@@ -260,3 +260,18 @@ test('a game socket that failed before the session opened is a transient launch 
     expect(classifyLiveEnd({ reason: 'gave-up after 1 runs', result: 'RESULT fail script threw: Error: login: the game socket failed before the session opened ([object WebSocket])' }))
         .toMatchObject({ retry: true });
 });
+
+test('currentRowOf reads the running row of the newest state file of the account', async () => {
+    const { currentRowOf } = await import('./stage-receipt');
+    const dir = mkdtempSync(join(tmpdir(), 'state-row-'));
+    expect(currentRowOf(dir, 'HaggisIron')).toBeNull();
+    writeFileSync(join(dir, 'state-HaggisIron-Mightyrod.json'), JSON.stringify({ stages: {
+        'plan-53-underground-pass': { status: 'passed', startedAt: '2026-12-18T04:09:00Z' },
+        'plan-54-regicide': { status: 'running', startedAt: '2026-12-18T04:30:00Z' },
+    } }));
+    writeFileSync(join(dir, 'state-IronKilt-Mightyrod.json'), JSON.stringify({ stages: { 'plan-70-qp-morytania-chain': { status: 'running' } } }));
+    expect(currentRowOf(dir, 'HaggisIron')).toBe('regicide');
+    expect(currentRowOf(dir, 'IronKilt')).toBe('qp-morytania-chain');
+    writeFileSync(join(dir, 'state-Bad-x.json'), '{');
+    expect(currentRowOf(dir, 'Bad')).toBeNull();
+});

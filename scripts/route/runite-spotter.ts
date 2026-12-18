@@ -3,27 +3,37 @@
 // default) watches the Heroes' Guild runite rocks for scripts/route/rune-axe.ts; SITE=shilo-gems watches the Shilo gem
 // rocks for scripts/route/crest-prep.ts. The Iron Man runner holds a logged-out rerun while the record shows every
 // unit taken and none due within the login lead (site-census.ts gateRerunLogin).
+// AHEAD=<rows> with FOR=<account> goes ahead of that account along the planned order (plan-stages.ts planStages): it
+// waits logged out until a row that needs a site is at most <rows> rows ahead of the account's current row (the
+// runner state file, stage-receipt.ts currentRowOf), then logs in, walks to that site and watches it until the
+// account's current row is past that row. Then it goes on to the next site in reach, or logs out.
 // Use a finished account: its boards are complete, so its logged-in ticks cost nothing (spotterAccountRefusal refuses
 // the main account, reserved specialists and the Iron Man runs). The watch-only gate (core/src/watch-only-gate.ts) is
 // on the client before the first step: the spotter cannot buy, sell, drop, take, attack or trade.
-// FOR=<account> names the account it serves: the spotter ends when that account's status row shows the site done
-// (a rune axe, Family Crest complete). It also ends at HOURS or at the site's done file written after it started.
-// Usage: bun scripts/route/runite-spotter.ts <account> [SITE=heroes-runite|shilo-gems] [FOR=<account>] [HOURS=12] [RESPAWN=<ticks>]
+// FOR=<account> names the account it serves: with SITE=, the spotter ends when that account's status row shows the site
+// done (a rune axe, Family Crest complete). It also ends at HOURS or at the site's done file written after it started.
+// Usage: bun scripts/route/runite-spotter.ts <account> [SITE=heroes-runite|shilo-gems | AHEAD=<rows>] [FOR=<account>] [HOURS=12] [RESPAWN=<ticks>]
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
-import { readStatusRow } from '../../packages/core/src/practice-paths';
+import type { Session } from '../../packages/core/src/inprocess';
+import { readStatusRow, repoRoot } from '../../packages/core/src/practice-paths';
 import { SPOT_HEARTBEAT_MS as SITE_HEARTBEAT_MS, isSpotSite, spotDonePath, spotSitePath, spotterAccountRefusal, type SpotSiteKey } from '../../packages/core/src/spot-hold';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
+import { currentRowOf, stageRow } from '../ironman-live-run/stage-receipt';
 import { installWatchOnlyGate, stateLocOp } from '../../packages/core/src/watch-only-gate';
 import {
     SITE_WATCH,
     SPOT_END_CHECK_MS,
+    nextSpotStop,
     readSpotSeed,
     rockSpotter,
+    rowPassed,
     spotDoneMtime,
     spotterEnd,
     writeRuniteSpot,
+    type OrderRow,
     type RuniteSpot,
 } from '../../packages/workers/src/gather/runite-spot';
 
@@ -31,23 +41,85 @@ import {
 export const SPOTTER_STAND = SITE_WATCH['heroes-runite'].stand;
 /** Write the record at least this often so the runner sees a live spotter. */
 export const SPOT_HEARTBEAT_MS = SITE_HEARTBEAT_MS;
+/** The time between two reads of the served account's row while the spotter waits logged out. */
+export const AHEAD_POLL_MS = 30_000;
+/** The runner state files (scripts/ironman-live-run/live-runner.ts LIVE_DIR). */
+export const RUNNER_LIVE_DIR = join(repoRoot, '.practice', 'ironman-live-run');
 
-export type SpotterArgs = { account: string; site: SpotSiteKey; served?: string; hours: number; respawn?: number };
+export type SpotterArgs = { account: string; site?: SpotSiteKey; ahead?: number; served?: string; hours: number; respawn?: number };
 
 /** The spotter's arguments, or the reason to refuse the run. */
 export function spotterArgs(argv: readonly string[]): SpotterArgs | { error: string } {
     const [account, ...rest] = argv;
-    if (!account) return { error: 'usage: bun scripts/route/runite-spotter.ts <account> [SITE=heroes-runite|shilo-gems] [FOR=<account>] [HOURS=12] [RESPAWN=<ticks>]' };
+    if (!account) return { error: 'usage: bun scripts/route/runite-spotter.ts <account> [SITE=heroes-runite|shilo-gems | AHEAD=<rows>] [FOR=<account>] [HOURS=12] [RESPAWN=<ticks>]' };
     const arg = (k: string) => rest.find(a => a.startsWith(`${k}=`))?.slice(k.length + 1);
-    const site = arg('SITE') ?? 'heroes-runite';
-    if (!isSpotSite(site)) return { error: `unknown SITE=${site}` };
     const served = arg('FOR') || undefined;
     const refused = spotterAccountRefusal(account, served);
     if (refused) return { error: `spotter refused: ${refused}` };
-    const hours = Number(arg('HOURS') ?? 12);
+    const hoursArg = Number(arg('HOURS') ?? 12);
+    const hours = Number.isFinite(hoursArg) && hoursArg > 0 ? hoursArg : 12;
     // A respawn delay measured before this run, used until the spotter measures one.
     const respawn = Number(arg('RESPAWN')) || undefined;
-    return { account, site, hours: Number.isFinite(hours) && hours > 0 ? hours : 12, ...(served ? { served } : {}), ...(respawn ? { respawn } : {}) };
+    const common = { account, hours, ...(served ? { served } : {}), ...(respawn ? { respawn } : {}) };
+    const aheadArg = arg('AHEAD');
+    if (aheadArg !== undefined) {
+        const ahead = Number(aheadArg);
+        if (!Number.isInteger(ahead) || ahead < 0) return { error: `AHEAD=${aheadArg} is not a row count` };
+        if (!served) return { error: 'AHEAD needs FOR=<account>: the order is that account\'s' };
+        if (arg('SITE') !== undefined) return { error: 'give SITE= or AHEAD=, not both' };
+        return { ...common, ahead };
+    }
+    const site = arg('SITE') ?? 'heroes-runite';
+    if (!isSpotSite(site)) return { error: `unknown SITE=${site}` };
+    return { ...common, site };
+}
+
+type Stop = () => string | null;
+
+/** Watches `site` from `s` until `stop` gives a reason. Walks to the stand first. Returns the reason and the changes. */
+async function watchSite(s: Session, account: string, site: SpotSiteKey, respawnArg: number | undefined, stop: Stop): Promise<{ end: string; changes: number }> {
+    const watch = SITE_WATCH[site];
+    const path = spotSitePath(site);
+    const p = () => s.sdk.getState()!.player!;
+    if (p().level !== watch.stand.level || Math.max(Math.abs(p().worldX - watch.stand.x), Math.abs(p().worldZ - watch.stand.z)) > 8) {
+        const r = await goTo(s, await getWorld(), watch.stand, accountOf(s));
+        if (!r.ok) throw Error(`walk to ${site}: ${r.detail ?? r.reason}`);
+    }
+    // The last measured respawn delay carries over a spotter restart: the player count moves slowly.
+    let carried: number | undefined;
+    try { carried = (JSON.parse(readFileSync(path, 'utf8')) as RuniteSpot).respawnTicks; } catch { /* no record */ }
+    // The depletion times of units still down carry over too: live HaggisIron lost them at a release-move restart
+    // and its miner left on a blind 600-tick wait.
+    const seed = readSpotSeed(Date.now(), path);
+    const spotter = rockSpotter({ rocks: watch.rocks, isUp: watch.isUp, respawnTicks: carried ?? respawnArg, trackUnknown: true, seed });
+    console.log(`SITE_SPOTTER ${JSON.stringify({ site, respawnTicks: carried ?? respawnArg ?? null, seed: seed?.rocks ?? null })}`);
+    let lastWrite = 0, lastCheck = 0, changes = 0;
+    for (;;) {
+        const now = Date.now();
+        if (now - lastCheck >= SPOT_END_CHECK_MS) {
+            lastCheck = now;
+            const end = stop();
+            if (end) return { end, changes };
+        }
+        const changed = spotter.observe(s.sdk.getState()?.nearbyLocs ?? [], now);
+        for (const c of changed) console.log(`SITE_SPOT ${JSON.stringify({ site, ...c })}`);
+        changes += changed.length;
+        if (changed.length > 0 || now - lastWrite >= SPOT_HEARTBEAT_MS) {
+            writeRuniteSpot({ ...spotter.snapshot(now), by: account }, path);
+            lastWrite = now;
+        }
+        await waitTicks(s, 1);
+    }
+}
+
+/** The planned order: each plan stage's row and the text of its steps. */
+async function plannedOrder(): Promise<OrderRow[]> {
+    const { planStages, PLAN_ROWS } = await import('../ironman-live-run/plan-stages');
+    return planStages().map(st => {
+        const row = stageRow(st.id);
+        const spec = PLAN_ROWS[row];
+        return { row, steps: spec && 'steps' in spec ? spec.steps.map(step => step.text) : [] };
+    });
 }
 
 if (import.meta.main) {
@@ -56,57 +128,61 @@ if (import.meta.main) {
         console.log(`RESULT fail runite-spotter ${args.error}`);
         process.exit(2);
     }
-    const { account, site, served, hours } = args;
-    const watch = SITE_WATCH[site];
-    const path = spotSitePath(site);
+    const { account, served, hours } = args;
+    const startedAtMs = Date.now();
+    const endAtMs = startedAtMs + hours * 3_600_000;
     // The spotter gains no XP, items or dialog by design: the 900-tick no-progress stop (core/src/bot/rules.ts) ended
     // live IrnBru spotter runs. Read at session open; a pool host scopes process.env per bot (core/src/host.ts).
     process.env.STALL_TICKS ??= '0';
     let stopped = '';
-    const s = await openBot(account, { onStop: async (_session, detail) => { stopped = String(detail); } });
+    const held: { s: Session | null } = { s: null };
+    const open = async () => {
+        if (held.s) return held.s;
+        const session = await openBot(account, { onStop: async (_session, detail) => { stopped = String(detail); } });
+        installWatchOnlyGate(session.client as unknown as Record<string, unknown>, { account, locOp: stateLocOp(() => session.sdk.getState() as never) });
+        held.s = session;
+        return session;
+    };
+    let changes = 0;
+    let end = 'stop';
     try {
-        installWatchOnlyGate((s as unknown as { client: Record<string, unknown> }).client, { account, locOp: stateLocOp(() => s.sdk.getState() as never) });
-        const p = () => s.sdk.getState()!.player!;
-        if (p().level !== watch.stand.level || Math.max(Math.abs(p().worldX - watch.stand.x), Math.abs(p().worldZ - watch.stand.z)) > 8) {
-            const r = await goTo(s, await getWorld(), watch.stand, accountOf(s));
-            if (!r.ok) throw Error(`walk to ${site}: ${r.detail ?? r.reason}`);
-        }
-        // The last measured respawn delay carries over a spotter restart: the player count moves slowly.
-        let carried: number | undefined;
-        try { carried = (JSON.parse(readFileSync(path, 'utf8')) as RuniteSpot).respawnTicks; } catch { /* no record */ }
-        // The depletion times of units still down carry over too: live HaggisIron lost them at a release-move restart
-        // and its miner left on a blind 600-tick wait.
-        const seed = readSpotSeed(Date.now(), path);
-        const spotter = rockSpotter({ rocks: watch.rocks, isUp: watch.isUp, respawnTicks: carried ?? args.respawn, trackUnknown: true, seed });
-        const startedAtMs = Date.now();
-        const endAtMs = startedAtMs + hours * 3_600_000;
-        let lastWrite = 0;
-        let lastCheck = 0;
-        let changes = 0;
-        let end: ReturnType<typeof spotterEnd> = null;
-        console.log(`SITE_SPOTTER ${JSON.stringify({ site, for: served ?? null, hours, respawnTicks: carried ?? args.respawn ?? null, seed: seed?.rocks ?? null })}`);
-        while (!stopped) {
-            const now = Date.now();
-            if (now - lastCheck >= SPOT_END_CHECK_MS) {
-                lastCheck = now;
-                end = spotterEnd({ startedAtMs, nowMs: now, endAtMs, doneMtimeMs: spotDoneMtime(spotDonePath(site)), servedRow: served ? readStatusRow(served) : undefined, site });
-                if (end) break;
+        if (args.site) {
+            const site = args.site;
+            const session = await open();
+            const r = await watchSite(session, account, site, args.respawn, () => stopped ? 'stop'
+                : spotterEnd({ startedAtMs, nowMs: Date.now(), endAtMs, doneMtimeMs: spotDoneMtime(spotDonePath(site)), servedRow: served ? readStatusRow(served) : undefined, site }));
+            changes = r.changes;
+            end = r.end;
+        } else {
+            const ahead = args.ahead!;
+            const order = await plannedOrder();
+            const current = () => (served ? currentRowOf(RUNNER_LIVE_DIR, served) : null);
+            console.log(`SITE_SPOTTER_AHEAD ${JSON.stringify({ for: served, ahead, rows: order.length, at: current() })}`);
+            for (;;) {
+                if (stopped) break;
+                if (Date.now() >= endAtMs) { end = 'hours'; break; }
+                const stop = nextSpotStop(order, current(), ahead);
+                if (!stop) {
+                    // Nothing near: log out (a spotter's ticks cost no board, but its slot and memory do) and look again.
+                    if (held.s) { await settle([held.s], true, 'runite-spotter ahead: no site near'); held.s = null; }
+                    await Bun.sleep(AHEAD_POLL_MS);
+                    continue;
+                }
+                console.log(`SITE_SPOTTER_STOP ${JSON.stringify({ ...stop, for: served })}`);
+                const session = await open();
+                const r = await watchSite(session, account, stop.site, args.respawn, () => stopped ? 'stop'
+                    : Date.now() >= endAtMs ? 'hours'
+                    : rowPassed(order, current(), stop.row) ? 'passed' : null);
+                changes += r.changes;
+                if (r.end !== 'passed') { end = r.end; break; }
             }
-            const changed = spotter.observe(s.sdk.getState()?.nearbyLocs ?? [], now);
-            for (const c of changed) console.log(`SITE_SPOT ${JSON.stringify({ site, ...c })}`);
-            changes += changed.length;
-            if (changed.length > 0 || now - lastWrite >= SPOT_HEARTBEAT_MS) {
-                writeRuniteSpot({ ...spotter.snapshot(now), by: account }, path);
-                lastWrite = now;
-            }
-            await waitTicks(s, 1);
         }
-        const ok = await settle([s], true, `runite-spotter site=${site} changes=${changes} end=${end ?? 'stop'}`);
-        console.log(`RESULT ${ok ? 'ok' : 'fail'} runite-spotter site=${site} changes=${changes} end=${end ?? 'stop'} file=${path}${stopped ? ` stopped=${stopped}` : ''}`);
+        const ok = held.s ? await settle([held.s], true, `runite-spotter changes=${changes} end=${end}`) : true;
+        console.log(`RESULT ${ok ? 'ok' : 'fail'} runite-spotter ${args.site ? `site=${args.site}` : `ahead=${args.ahead}`} changes=${changes} end=${end}${stopped ? ` stopped=${stopped}` : ''}`);
         if (!ok) process.exitCode = 1;
     } catch (err) {
-        await settle([s], false, String(err));
-        console.error(`RESULT fail runite-spotter site=${site} ${String(err)}`);
+        if (held.s) await settle([held.s], false, String(err));
+        console.error(`RESULT fail runite-spotter ${String(err)}`);
         process.exitCode = 1;
     }
 }
