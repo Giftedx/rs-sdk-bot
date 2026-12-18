@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {beginSessionAttempt} from '../src/session-lifecycle';
-import {liveLogoutRef,withSessionAdmission} from '../src/session-admission';
+import {SessionAdmissionError,liveLogoutRef,withSessionAdmission} from '../src/session-admission';
 const server='rs-sdk-demo.fly.dev';
 function fixture(){
  const base=mkdtempSync(join(tmpdir(),'launch-session-')),root=join(base,'.practice/session-lifecycle');
@@ -81,6 +81,65 @@ test('dead pre-connect failures after a disconnected session remain unconfirmed'
  const fail=f.attempt('DiscPrev');
  fail.record('connect-failed',SOCKET_NEVER_OPENED);
  for(const required of [true,false])expect(()=>liveLogoutRef('DiscPrev',f.base,required,Date.now()+AGED,dead)).toThrow('not confirmed');
+});
+
+// The IronKilt receipt after the server stopped answering: the /crc request of the cache load threw before any socket.
+const CRC_FETCH_REFUSED='TypeError: ECONNREFUSED: Unable to connect http=[{"url":"rs-sdk.maxbittker.com/api/version","status":200,"length":"16","ms":2782},{"url":"rs-sdk.maxbittker.com/crc","error":"TypeError: ECONNREFUSED: Unable to connect","ms":40319}]';
+test('a bootstrap request that threw before the game socket counts as a dead pre-connect failure',()=>{
+ const {f,confirmed}=afterLogout('CrcFail',CRC_FETCH_REFUSED);
+ expect(liveLogoutRef('CrcFail',f.base,false,Date.now()+AGED,dead)).toEqual({kind:'producer',attemptId:confirmed.attemptId});
+ // The thrown error must be the last observed request's error: a request that answered, a different error, a cut
+ // request list and a request with no address prove nothing about the socket.
+ for(const detail of [
+  'TypeError: ECONNREFUSED: Unable to connect http=[{"url":"rs-sdk.maxbittker.com/crc","status":200,"ms":40}]',
+  'TypeError: ECONNREFUSED: Unable to connect http=[{"url":"rs-sdk.maxbittker.com/crc","error":"TypeError: fetch failed","ms":40}]',
+  'TypeError: ECONNREFUSED: Unable to connect http=[{"url":"rs-sdk.maxbittker.com/crc","error":"TypeError: ECONNREFUSED: Unable to connect"',
+  'TypeError: ECONNREFUSED: Unable to connect http=[{"url":null,"error":"TypeError: ECONNREFUSED: Unable to connect","ms":40}]',
+  'TypeError: ECONNREFUSED: Unable to connect http=[]']){
+  const held=afterLogout('CrcHeld',detail);
+  expect(()=>liveLogoutRef('CrcHeld',held.f.base,false,Date.now()+AGED,dead)).toThrow('not confirmed');
+ }
+});
+
+test('a live Ironman start admits a dropped session under dead pre-connect failures; nothing else does',()=>{
+ const dropped=(account:string,...details:string[])=>{
+  const f=fixture(),drop=f.attempt(account);
+  drop.record('connected');drop.record('ready');drop.record('ended','disconnected');
+  for(const detail of details)f.attempt(account).record('connect-failed',detail);
+  return{f,drop};
+ };
+ const {f,drop}=dropped('KiltDrop',CRC_FETCH_REFUSED,SOCKET_NEVER_OPENED);
+ const ref={kind:'producer' as const,attemptId:drop.attemptId};
+ expect(liveLogoutRef('KiltDrop',f.base,false,Date.now()+AGED,dead,{dropped:true})).toEqual(ref);
+ // The default start and a repair keep it held.
+ for(const required of [true,false])expect(()=>liveLogoutRef('KiltDrop',f.base,required,Date.now()+AGED,dead)).toThrow('not confirmed');
+ expect(()=>liveLogoutRef('KiltDrop',f.base,true,Date.now()+AGED,dead,{dropped:true})).toThrow('not confirmed');
+ // The same safety conditions as after a logout: a live owner, a failure younger than the server's session drop.
+ expect(()=>liveLogoutRef('KiltDrop',f.base,false,Date.now()+AGED,alive,{dropped:true})).toThrow('not confirmed');
+ expect(()=>liveLogoutRef('KiltDrop',f.base,false,Date.now()+60_000,dead,{dropped:true})).toThrow('not confirmed');
+ // A status newer than the dropped session that it does not cover refuses.
+ f.status('KiltDrop',{started:Date.now()+10_000,sessionAttemptId:'other'});
+ expect(()=>liveLogoutRef('KiltDrop',f.base,false,Date.now()+AGED,dead,{dropped:true})).toThrow('not covered');
+ // An attempt that sent its login block, an open session and an unknown end below the failures stay held.
+ const sent=dropped('KiltSent',SOCKET_NEVER_OPENED,'LoginError: Account already logged in',CRC_FETCH_REFUSED);
+ expect(()=>liveLogoutRef('KiltSent',sent.f.base,false,Date.now()+AGED,dead,{dropped:true})).toThrow('not confirmed');
+ for(const end of [undefined,'timeout']){
+  const g=fixture(),open=g.attempt('KiltOpen');open.record('connected');
+  if(end)open.record('ended',end);
+  g.attempt('KiltOpen').record('connect-failed',CRC_FETCH_REFUSED);
+  expect(()=>liveLogoutRef('KiltOpen',g.base,false,Date.now()+AGED,dead,{dropped:true})).toThrow('not confirmed');
+ }
+});
+
+test('an admission refusal names its account and keeps the text of the refusal',()=>{
+ const f=fixture();let launches=0;
+ f.attempt('Rod').record('connect-failed','LoginError: Account already logged in');
+ let caught:unknown;
+ try{withSessionAdmission(['Rod'],f.base,()=>++launches);}catch(e){caught=e;}
+ expect(caught).toBeInstanceOf(SessionAdmissionError);
+ expect((caught as SessionAdmissionError).account).toBe('Rod');
+ expect(String(caught)).toBe('Error: account logout is not confirmed: Rod connect failed without an observed end');
+ expect(launches).toBe(0);
 });
 
 test('live admission reads producer proofs and status rows from .practice/live without legacy directories',()=>{

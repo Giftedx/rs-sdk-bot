@@ -47,7 +47,7 @@ import { hasStopFile, lifecycleReadRoots, liveRoot, operatorCommandsDir, practic
 import { laterProcessHolds, PID_START_SLACK_MS, processInfoBatchAsync, processMatchesRecentAsync, processStartTimes, processStartTimesAsync } from '../../core/src/proc';
 import { ensureLiveProcessPriority } from '../../core/src/process-priority';
 import {
-    BOOTSTRAP_STATUS_AGE_MS, DROPPED_SESSION_REASON, missionSignature as sharedMissionSignature, successfulEnd, withSessionAdmission,
+    BOOTSTRAP_STATUS_AGE_MS, DROPPED_SESSION_REASON, SessionAdmissionError, missionSignature as sharedMissionSignature, successfulEnd, withSessionAdmission,
     type LiveAdmissionOptions,
 } from '../../core/src/session-admission';
 import {
@@ -1961,6 +1961,12 @@ export function observeSwarmInfraFault(breaker: InfraCircuitBreaker, errorOrText
     return true;
 }
 
+/** A failed swarm start. One account's admission refusal holds that account only (its row shows the refusal); it never
+ * opens the shared infra circuit, which holds every account's start. */
+export function observeSwarmStartFailure(breaker: InfraCircuitBreaker, error: unknown): boolean {
+    return error instanceof SessionAdmissionError ? false : observeSwarmInfraFault(breaker, error);
+}
+
 export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2), root = repoRoot): Promise<void> {
     const infraBreaker = new InfraCircuitBreaker({ stateFile: join(liveRoot(root), 'infra-circuit-breaker.json') });
     const positional = argv.filter(a => !a.startsWith('--'));
@@ -3393,7 +3399,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                                 infraBreaker.recordSuccess('server_drain');
                                 for (const a of go) st[a] = 'starting';
                             } catch (e) {
-                                observeSwarmInfraFault(infraBreaker, e);
+                                observeSwarmStartFailure(infraBreaker, e);
                                 for (const a of go) st[a] = `paused: ${String(e)}`;
                             }
                         }
