@@ -2638,6 +2638,87 @@ test('essence exit steps keep all four rocks in reach, stop at a useful edge and
     expect(essenceExitStep({ x: 1, z: 1 }, { worldX: 0, worldZ: 2 })).toBeUndefined();
 });
 
+// Perimeter tiles of the four essence rocks that the SDK collision data blocks (pathfinding.isTileWalkable, level 0).
+const ESSENCE_RING_BLOCKED = new Set(['2896,4848', '2896,4849', '2895,4811', '2896,4811', '2927,4847', '2928,4847', '2926,4813']);
+const essenceRingOpen = (x: number, z: number) => !ESSENCE_RING_BLOCKED.has(`${x},${z}`);
+const walkExitSteps = (rock: { x: number; z: number }, x: number, z: number, walkable?: (x: number, z: number) => boolean) => {
+    const tiles = [`${x},${z}`];
+    let p = { worldX: x, worldZ: z };
+    for (let n = 0; n < 24; n++) {
+        const next = essenceExitStep(rock, p, walkable);
+        if (!next) break;
+        tiles.push(`${next.x},${next.z}`);
+        p = { worldX: next.x, worldZ: next.z };
+    }
+    return tiles;
+};
+
+test('essence exit steps go the open way round when the shorter way is blocked', () => {
+    // Live IronKilt plan-77 trips that stood on these tiles took 16.3 (NE) and 14.0 (SW) ticks from the last essence
+    // to the bank, against 9.3 and 11.5 from the exit side: the first step hit a blocked tile and striding stopped.
+    const NE = { x: 2925, z: 4848 };
+    const SW = { x: 2893, z: 4812 };
+    expect(walkExitSteps(NE, 2926, 4847)).toContain('2928,4847');
+    expect(walkExitSteps(NE, 2926, 4847, essenceRingOpen)).toEqual([
+        '2926,4847', '2925,4847', '2924,4848', '2924,4850', '2924,4852', '2925,4853', '2927,4853', '2929,4853',
+    ]);
+    expect(walkExitSteps(SW, 2897, 4811)).toContain('2895,4811');
+    expect(walkExitSteps(SW, 2897, 4811, essenceRingOpen).at(-1)).toBe('2892,4814');
+    // Both ways shut: no step.
+    expect(essenceExitStep(NE, { worldX: 2926, worldZ: 4847 }, (x, z) => essenceRingOpen(x, z) && `${x},${z}` !== '2924,4850')).toBeUndefined();
+    // An open ring keeps the shorter way.
+    expect(essenceExitStep(NE, { worldX: 2926, worldZ: 4847 }, () => true)).toEqual({ x: 2928, z: 4847 });
+    for (const rock of [{ x: 2891, z: 4847 }, SW, NE, { x: 2927, z: 4814 }]) {
+        for (let x = rock.x - 1; x <= rock.x + 5; x++) {
+            for (let z = rock.z - 1; z <= rock.z + 5; z++) {
+                if (!isEssenceKnifeSideTile(rock, { x, z }) || !essenceRingOpen(x, z)) continue;
+                const tiles = walkExitSteps(rock, x, z, essenceRingOpen);
+                expect(tiles.length).toBeLessThan(24);
+                expect(new Set(tiles).size).toBe(tiles.length);
+                expect(tiles.filter(t => ESSENCE_RING_BLOCKED.has(t))).toEqual([]);
+            }
+        }
+    }
+});
+
+test('mineEssenceBatch strides the open way round the NE rock', async () => {
+    let tick = 0;
+    const sent: string[] = [];
+    const listeners = new Set<() => void>();
+    const player = { worldX: 2926, worldZ: 4847, level: 0, runEnergy: 100 };
+    const session: any = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({ player }),
+            findPath: (x: number, z: number) => ESSENCE_RING_BLOCKED.has(`${x},${z}`)
+                ? { success: true, reachedDestination: false, waypoints: [{ x: 2924, z: 4847 }, { x: 2924, z: 4853 }] }
+                : { success: true, reachedDestination: true, waypoints: [{ x, z }] },
+        },
+        direct: async (a: { x: number; z: number }) => {
+            sent.push(`${tick}:walk:${a.x},${a.z}`);
+            player.worldX = a.x;
+            player.worldZ = a.z;
+        },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    try {
+        await mineEssenceBatch(session, {
+            count: () => Math.floor(tick / 3), full: () => tick >= 13, stop: () => false, busy: () => false,
+            click: async () => sent.push(`${tick}:mine`), gain: () => {},
+            runeRock: { x: 2925, z: 4848 },
+            walkable: essenceRingOpen,
+        });
+        expect(sent.filter(a => a.includes('walk'))[0]).toMatch(/walk:2925,4847$/);
+        expect(sent.some(a => a.includes('2928,4847'))).toBe(false);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
 test.each(['detour', 'blocked', 'tired', 'interrupted', 'wrong rate', 'missed step'])('essence exit handles %s without repeated moves', async mode => {
     let tick = 0;
     let moves = 0;
