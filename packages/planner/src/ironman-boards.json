@@ -2916,10 +2916,10 @@
             "rune-axe"
           ],
           "factor": {
-            "floor": 0.6706,
-            "realistic": 0.6769
+            "floor": 0.6922,
+            "realistic": 0.6966
           },
-          "source": "The rune axe of the rune-axe row (plan-stages.ts rune-axe; the worker takes the best bank axe, WC_TOOLS_FROM_BANK, skiller-bench-cases.ts). This server lets any axe chop at any level (woodcut.rs2 woodcutting_axe_checker: the level checks are comments). Expected roll ticks from Woodcutting 25 to 99 at 3 ticks a roll (woodcut.rs2 successchance on willows): steel 5,112, mithril 4,079, rune 2,911. Chop cut against the steel axe: (5,112 - 2,911) x 5,140 / 5,112 measured steel chopTicks = 2213. The shop trip the mithril axe also saves (the rest of its measured factor after its chopTicks 5,140 -> 3,979) is cut too. Factor = (steel work - 2213 - shop trip) / steel work. An estimate from the roll odds; no route chain has run the row with a rune axe."
+          "source": "The rune axe of the rune-axe row (plan-stages.ts rune-axe; the worker takes the best bank axe, WC_TOOLS_FROM_BANK, skiller-bench-cases.ts). This server lets any axe chop at any level (woodcut.rs2 woodcutting_axe_checker: the level checks are comments). Expected roll ticks from Woodcutting 25 to 99 at 3 ticks a roll (woodcut.rs2 successchance on willows): steel 5,112, mithril 4,079, rune 2,911. Chop cut against the steel axe: (5,112 - 2,911) x 5,140 / 5,112 measured steel chopTicks = 2213. The Bob's stop is cut too: shopTicks=61 at every seed of MoreHaggis chain 50237482484 (the knife spawn beside Bob's stays on the walk). Factor = (steel work - 2213 - 61) / steel work. An estimate from the roll odds; no route chain has run the row with a rune axe."
         }
       ]
     },
