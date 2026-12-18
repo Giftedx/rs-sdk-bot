@@ -10,7 +10,6 @@
 // SQUIRE_FROM=<%squire> starts at that stage. On a started journal the quest sweep reads the stage from the journal
 // (packages/workers/src/quest/resume.ts squireJournalStage) and the script starts there from the start tile.
 import { chebyshev, chooseStandAway } from '../../packages/core/src/stand-away';
-import { VYVIN_CUPBOARD_STANDS } from '../../packages/workers/src/quest/npc-rules';
 import { openQuest } from './quest-lib';
 
 const SQUIRE = { x: 2977, z: 3342 };
@@ -24,7 +23,7 @@ const CUPBOARD = { x: 2984, z: 3336 };                     // vyvincupboardshut 
 // The cupboard is 2x1 at angle 1 with forceapproach=east, so only its south side reaches it (cupboards.loc,
 // engine routefinder/Rotation.ts). The room behind the shut door is 12 tiles (sdk/collision-data.json); Vyvin spawns
 // on 2983,3335 (maps/m46_52.jm2), 1 tile from the west stand tile and 2 from the east one.
-const CUPBOARD_STANDS = VYVIN_CUPBOARD_STANDS;
+const CUPBOARD_STANDS = [{ x: 2984, z: 3335 }, { x: 2985, z: 3335 }];
 const VYVIN_ROOM = [
     [2981, 3334], [2981, 3335], [2981, 3336], [2982, 3334], [2982, 3335], [2982, 3336],
     [2983, 3334], [2983, 3335], [2983, 3336], [2984, 3334], [2984, 3335], [2985, 3335],

@@ -33,7 +33,6 @@
 //   bank, shop, combat: no rule floor here; the least ticks of any attempt measured, labelled "best seen"
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { inVyvinRoom, inWitchGarden, VYVIN_NAME, vyvinBlocksCupboard, WITCH_NAME, witchCatches } from '../packages/workers/src/quest/npc-rules';
 
 export type Phase = 'travel' | 'bank' | 'shop' | 'dialogue' | 'combat' | 'action' | 'wait';
 export const PHASES: readonly Phase[] = ['travel', 'bank', 'shop', 'dialogue', 'combat', 'action', 'wait'];
@@ -309,7 +308,33 @@ export function serverScripts(ticks: Tick[], commands: readonly Command[]): void
     }
 }
 
-/** The npcs whose tiles a quest rule checks (packages/workers/src/quest/npc-rules.ts). */
+// Quest rules that refuse an op, or catch the player, while an npc stands near (vendor/rs-sdk/server/content/scripts/
+// quests/). The quest workers keep their own copy of these tiles; ruleWaits reads them from the record's npc tiles.
+// Distances are square (|dx| and |dz|), as in the engine's npc and hunt iterators.
+type Tile = { x: number; z: number };
+const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+// The Knight's Sword: the search of Sir Vyvin's cupboard (2984,3336, level 2) refuses while he stands within 1 tile of
+// the player (quest_squire.rs2:212 npc_find(coord, sir_vyvin, 1, 0)). Only these two tiles south of it reach it
+// (scripts/generated/quest-squire.ts CUPBOARD_STANDS).
+const VYVIN_NAME = 'Sir Vyvin';
+const VYVIN_CUPBOARD_STANDS: readonly Tile[] = [{ x: 2984, z: 3335 }, { x: 2985, z: 3335 }];
+const vyvinBlocksCupboard = (v: Tile) => VYVIN_CUPBOARD_STANDS.every(t => cheb(t, v) <= 1);
+const inVyvinRoom = (t: Tile, level: number) => level === 2 && t.x >= 2981 && t.x <= 2985 && t.z >= 3334 && t.z <= 3336;
+
+// Witch's House: Nora T. Hagg walks her row z 3463, 1 tile a tick, with timer=1. Her check (witch.rs2:1-8) catches a
+// player within 3 tiles, off her row, in line of sight and with no hedge on the tile toward her row (a hedge or hedge
+// corner for a player north of her, a hedge only south of her). Hedge tiles from maps/m45_54.jm2 (as in
+// scripts/generated/quest-ball.ts COVER_N and COVER_S). Line of sight is not modelled.
+const WITCH_NAME = 'Nora T. Hagg';
+const WITCH_ROW = 3463;
+const WITCH_COVER_S = new Set([2903, 2907, 2908, 2909, 2915, 2916, 2917, 2923, 2924, 2925, 2929, 2930, 2931].map(x => `${x},3461`));
+const WITCH_COVER_N = new Set([2902, 2903, 2904, 2905, 2906, 2907, 2908, 2909, 2911, 2912, 2913, 2914, 2919, 2920, 2921, 2926, 2927, 2928, 2932].map(x => `${x},3465`));
+const witchCatches = (t: Tile, wx: number) => cheb(t, { x: wx, z: WITCH_ROW }) <= 3 && t.z !== WITCH_ROW
+    && !(t.z > WITCH_ROW ? WITCH_COVER_N.has(`${t.x},${t.z - 1}`) : WITCH_COVER_S.has(`${t.x},${t.z + 1}`));
+const inWitchGarden = (t: Tile, level: number) => level === 0 && t.x >= 2900 && t.x <= 2934 && t.z >= 3459 && t.z <= 3467;
+
+/** The npcs whose tiles a quest rule checks. */
 const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME]);
 export const VYVIN_RULE = 'quest_squire.rs2:212 Sir Vyvin within 1 tile of both cupboard stands';
 export const WITCH_RULE = 'witch.rs2:1-8 the witch catches a player who leaves cover sooner';
@@ -339,7 +364,7 @@ export function earliestArrival(path: readonly { x: number; z: number }[], from:
 
 /**
  * Bot waits that a quest rule forces (idle `rule`): at that tick the server refuses the op, or catches the player. The
- * npc's tile in the state of the tick shows the rule, not a claim of the bot. Each rule is in npc-rules.ts.
+ * npc's tile in the state of the tick shows the rule, not a claim of the bot.
  * - Sir Vyvin's cupboard (quest_squire.rs2:212): a tick in his room in which he stands within 1 tile of both stand tiles.
  * - The witch's garden (witch.rs2:1-8; her check at tick T uses the player and witch tiles of the state of T-1): a walk
  *   through the garden, its ticks moves and bot waits only. On the same path, with the witch at her recorded tiles, the
@@ -654,7 +679,7 @@ function uncutCause(p: Phase, st: PhaseStat, uncut: number): string {
     if (delay) parts.push(`action delays ${delay} t`);
     if (respawn) parts.push(`respawn waits ${respawn} t`);
     if (script) parts.push(`server script waits ${script} t`);
-    if (rule) parts.push(`quest rule waits ${rule} t`);
+    if (rule) parts.push(`quest rule waits ${rule} t (${top(st.ruleBy, 2)})`);
     if (uncut > timer + respawn + script + rule) parts.push(`${uncut - timer - respawn - script - rule} t with no named cause`);
     return parts.join(', ');
 }

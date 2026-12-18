@@ -249,6 +249,10 @@ test('bot waits while Sir Vyvin blocks both cupboard stand tiles are quest rule 
     expect(span(false).ticks.map(k => k.idle)).toEqual([undefined, ...Array(10).fill('botWait')]);
     const stat = phaseStats([span(true)]).get('wait')!;
     expect([stat.rule, stat.botWait, [...stat.ruleBy.keys()]]).toEqual([9, 1, ['quest_squire.rs2:212 Sir Vyvin within 1 tile of both cupboard stands']]);
+    // READY_CHECK names the rule of the uncut ticks.
+    const out: string[] = [];
+    measureReport('r', [{ label: 'live A', kind: 'live', spans: [span(true)] }], l => out.push(l));
+    expect(out.find(l => l.trim().startsWith('READY_CHECK'))).toContain('quest rule waits 9 t (quest_squire.rs2:212 Sir Vyvin within 1 tile of both cupboard stands 9)');
 });
 
 test('a witch-garden walk is a rule wait only above the earliest arrival the witch allows (route chain 50250737461 seed 9)', () => {
