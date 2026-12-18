@@ -295,7 +295,24 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     } : undefined;
     if (client && observer) client.executeBotAction = observer;
 
-    const off = s.onTick(() => {
+    // A prayer button clears the pending interaction (each prayer's if_button script runs p_clearpendingaction). When the
+    // guard drops a walk to a talk or a loc for a protection prayer, the click is sent again after the toggles of that
+    // tick, unless the player may be at the target already (the op may have run). Practice chain 50295358473 seed 8:
+    // Protect from Melee during the walk to Waydar on Crash Island lost the talk, and the bot stood 18 ticks.
+    let lost: { pending: Pending & { kind: 'other' }; at: number } | null = null;
+    const resendLost = () => {
+        const l = lost;
+        lost = null;
+        const a = l?.pending.action;
+        if (!l || !a || stopped || l.at !== s.tick() || sentAt !== l.at || sent === 0) return;
+        if (a.type !== 'interactNpc' && a.type !== 'interactLoc' && a.type !== 'useItemOnLoc') return;
+        const st = s.sdk.getState();
+        if (targetDistance(a, st) <= (a.type === 'interactNpc' ? 1 : 2) || sent + actionInputCost(a, st) > TICK_INPUTS) return;
+        send({ ...a });
+        stats.resends++;
+        pending = { ...l.pending, still: 0 };
+    };
+    const tickBody = () => {
         if (stopped || stats.yielded || holders > 0) return;
         const st = s.sdk.getState(), p = st?.player, prayers = st?.prayers;
         if (!p || p.isDead || !prayers || !Array.isArray(prayers.activePrayers)) return;
@@ -487,7 +504,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             return;
         }
         const protectMissing = wanted.some(i => i >= 12 && !active.includes(i));
-        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem') && protectMissing))) pending = { kind: 'none' };
+        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem') && protectMissing))) { lost = { pending, at: now }; pending = { kind: 'none' }; }
         const safe = !windows && pending.kind !== 'other';
 
         // The second tick of a flick of three or four prayers.
@@ -650,7 +667,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         expect = active; expectAt = now; flickAt = now;
         stats.flicks++;
         if (used + order.length + Math.min(now1, order.length) + attack <= TICK_INPUTS) resend(st);
-    });
+    };
+    const off = s.onTick(() => { tickBody(); resendLost(); });
 
     const stop = () => {
         if (stopped) return;
