@@ -100,7 +100,7 @@ import {
     type EndRecord,
 } from './swarm-stop';
 import { askWorkersToLogOut } from './worker-stop';
-import { RETRY_REPEAT_FLAG, failedStageVerdict, isProtectedIronmanName } from '../../core/src/ironman-accounts';
+import { RETRY_REPEAT_FLAG, failedStageVerdict, ironmanPartners, isProtectedIronmanName } from '../../core/src/ironman-accounts';
 import { readyRowCheck, readyStopOf } from '../../core/src/ironman-ready-rows';
 import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairLogoutOf, liveRepairRecord, liveRepairSteps } from './live-repair';
 
@@ -1852,13 +1852,20 @@ export function openHold(holds: readonly ScriptHold[], account: string, script: 
     return holds.find(h => h.account.toLowerCase() === key && scriptKey(h.script) === s && !h.restored);
 }
 
-export function holdCandidates(selection: { start: string[]; blocked: Record<string, string> }, script: string, holds: readonly ScriptHold[]) {
+export function holdCandidates(
+    selection: { start: string[]; blocked: Record<string, string> }, script: string, holds: readonly ScriptHold[],
+    partnerOf?: (account: string) => readonly string[] | undefined,
+) {
     const start: string[] = [], blocked = { ...selection.blocked };
     for (const a of selection.start) {
         const h = openHold(holds, a, script);
+        const runs = partnerOf?.(a);
         // A protected Iron Man account runs only its live-runner job: any other job (a Fleet Brain job, a trade, a
         // walk) starts nothing. The login gate (ironman-accounts.ts) refuses such a login as well.
         if (isProtectedIronmanName(a) && !isLiveIronmanScript(script)) blocked[a] = `refused: Iron Man account ${a} runs only the Iron Man live-runner`;
+        // A partner of an Iron Man run (ironman-accounts.ts ironmanPartners) logs in only from that run's live-runner,
+        // which starts its sessions itself: the swarm starts no job on it.
+        else if (runs?.length) blocked[a] = `refused: ${a} is the Iron Man partner of ${runs.join(', ')}; only that live-runner logs it in`;
         else if (h) blocked[a] = `held: failed ${h.script} (${h.reason} at ${h.at}) needs same-script qualification`;
         else start.push(a);
     }
@@ -3273,6 +3280,8 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
 
         const startT0 = performance.now();
         let startsThisTick = 0;
+        // The partners that the enabled Iron Man live-runner jobs name: the swarm starts no job on them.
+        const ironPartners = ironmanPartners(plan);
         for (let rowIdx = 0; rowIdx < combinedJobs.length; rowIdx++) {
             const raw = combinedJobs[rowIdx]!;
             if (isReservation(raw)) {
@@ -3405,7 +3414,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         a => noOpHold(a, jobSig),
                         readyRowNow,
                     ),
-                    job.script, holds,
+                    job.script, holds, a => ironPartners.get(a.toLowerCase()),
                 ), () =>
                     job.whenFoodLowFrom !== undefined && !foodSupplyDemand(job, statuses)
                         ? 'waiting offline: no fresh low-food farm or dated source food stock'
