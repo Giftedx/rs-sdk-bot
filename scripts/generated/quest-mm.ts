@@ -140,8 +140,17 @@ try {
     // goes out only with no meal in flight, and the quest's own meals wait while a loc op is pending. The session's HP
     // floor (packages/core/src/hp-floor.ts) still eats at its line.
     let locOpPending = false;
-    const mealFree = async (): Promise<void> => { if (mealBusy()) await q.waitUntil(() => !mealBusy(), EAT_TICKS + 2); };
+    // P_DELAY sets delayedUntil = tick + 1 + n (engine PlayerOps.ts), and the engine still refuses input on that tick: a
+    // meal with message_delay 2 refuses loc ops for the 3 ticks after its own. Route chain 50269333298 seeds 8 and 9 sent
+    // the bridge jump 3 ticks after a meal (OpLoc delayed=true) and stood 18 ticks. So a loc op waits one tick past
+    // mealBusy(): LOC_AFTER_MEAL_TICKS after a quest meal, and one tick after the HP floor's meal stops reading in flight.
+    const LOC_AFTER_MEAL_TICKS = EAT_TICKS + 1;
+    let floorMealSeen = -Infinity;
+    const locOpBlocked = (): boolean =>
+        mealBusy() || q.T() < nextBite - EAT_TICKS + LOC_AFTER_MEAL_TICKS || q.T() - floorMealSeen <= 1;
+    const mealFree = async (): Promise<void> => { if (locOpBlocked()) await q.waitUntil(() => !locOpBlocked(), LOC_AFTER_MEAL_TICKS + 2); };
     addTick(() => {
+        if (hpFloorOf(q.s)?.mealInFlight()) floorMealSeen = q.T();
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
         if (mealBusy() || locOpPending) return;
@@ -1326,7 +1335,7 @@ try {
                     lastZ = cz;
                     const dOpen = q.dialogOpen();
                     if (dOpen) void q.s.sdk.sendClickDialog(0);
-                    if ((!sent || dOpen || idleTicks >= 2) && !mealBusy()) {
+                    if ((!sent || dOpen || idleTicks >= 2) && !locOpBlocked()) {
                         const loc = q.findLoc(l => l.x === xLoc && l.z === zLoc && nameRe.test(l.name)) ?? { id, x: xLoc, z: zLoc };
                         await q.opLoc(loc, 1);
                         sent = true;

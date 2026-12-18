@@ -164,7 +164,12 @@ describe('talk-plans.json integrity', () => {
         // Route chain 50264772666 seed 7: the bridge jump went again 1 tick after a tangled toads legs meal, inside its
         // p_delay (consume_effects.rs2 message_delay 2), was lost, and the bot stood 18 ticks.
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
-        expect(src).toContain('const mealFree = async (): Promise<void> => { if (mealBusy()) await q.waitUntil(() => !mealBusy(), EAT_TICKS + 2); };');
+        expect(src).toContain('const mealFree = async (): Promise<void> => { if (locOpBlocked()) await q.waitUntil(() => !locOpBlocked(), LOC_AFTER_MEAL_TICKS + 2); };');
+        // Route chain 50269333298 seeds 8 and 9: the jump went 3 ticks after a meal, on the last tick of its p_delay
+        // (delayedUntil = tick + 1 + n), and was lost. A loc op waits one tick more than the meal cooldown.
+        expect(src).toContain('const LOC_AFTER_MEAL_TICKS = EAT_TICKS + 1;');
+        expect(src).toContain('mealBusy() || q.T() < nextBite - EAT_TICKS + LOC_AFTER_MEAL_TICKS || q.T() - floorMealSeen <= 1;');
+        expect(src).toContain('if (hpFloorOf(q.s)?.mealInFlight()) floorMealSeen = q.T();');
         // Both tick eaters hold while a loc op is pending.
         expect(src.match(/if \(mealBusy\(\) \|\| locOpPending\) return;/g)?.length).toBe(2);
         // locOp: no meal in flight before the op; the hold ends with the op's wait, also on a throw.
@@ -173,7 +178,7 @@ describe('talk-plans.json integrity', () => {
         expect(cleared.slice(0, cleared.indexOf('continue;'))).not.toContain('waitTicks(1)');
         // sprintLoc: an op goes out only with no meal in flight, and the hold covers the whole sprint.
         const sprint = src.slice(src.indexOf('const sprintLoc = async'), src.indexOf('if (inCell()) throw new Jailed(subLabel);', src.indexOf('const sprintLoc = async')));
-        expect(sprint).toContain('if ((!sent || dOpen || idleTicks >= 2) && !mealBusy()) {');
+        expect(sprint).toContain('if ((!sent || dOpen || idleTicks >= 2) && !locOpBlocked()) {');
         expect(sprint).toMatch(/locOpPending = true;\s+try \{/);
         expect(sprint).toMatch(/\} finally \{\s+locOpPending = false;\s+\}/);
     });
