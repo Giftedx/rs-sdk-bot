@@ -22,7 +22,6 @@ import { siteToken } from '../../packages/core/src/site-census';
 import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { XP_RATE } from '../../packages/core/src/content-facts';
 import { componentId } from '../../packages/core/src/logout';
-import { liveRoot } from '../../packages/core/src/practice-paths';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { runMiningSession } from '../../packages/workers/src/gather/mining';
@@ -34,9 +33,12 @@ import {
     readRuniteSpot,
     respawnBound,
     rockSpotter,
+    SHILO_GEM_SPOT_ROCKS,
+    shiloGemUp,
     writeRuniteSpot,
     type RuniteSpot,
 } from '../../packages/workers/src/gather/runite-spot';
+import { SPOT_SITES, spotSitePath } from '../../packages/core/src/spot-hold';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 
 export const CREST_PREP_ITEMS = {
@@ -514,25 +516,17 @@ async function talkChoiceUntil(
 // rocks too. A watcher records when each rock goes down, in a record that outlasts the logout (rockSpotter in
 // gather/runite-spot.ts). The miner waits online only for a rock due back soon. Else it logs out until just before the
 // first rock is due, and logs in beside the rocks with the knife kit set to roll at once.
-export const SHILO_GEM_RESPAWN_TICKS = 200;
+export const SHILO_GEM_RESPAWN_TICKS: number = SPOT_SITES['shilo-gems'].respawnTicks;
 /** XP for one gem: mine.dbrow gem_rock rock_exp 650 tenths, times the server XP rate (Player.ts addXp). */
 export const SHILO_GEM_XP = 65 * XP_RATE;
-// The 7 gem rock tiles (m44_46.jm2 loc 2111). A mined one turns into rocks2 (rocks.loc next_loc_stage_mining).
-const SHILO_GEM_TILES = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [2823, 3002], [2825, 3001], [2825, 3003]] as const;
-const SHILO_GEM_SPOT_ROCKS = SHILO_GEM_TILES.map(([x, z]) => ({ x, z, level: 0 }));
-/** The record path; a test points it at a temporary folder. */
-export const shiloGemSpot = { path: `${liveRoot()}/shilo-gem-spot.json` };
+/** The record path, shared with the Shilo spotter (runite-spotter.ts SITE=shilo-gems); a test points it at a temporary folder. */
+export const shiloGemSpot = { path: spotSitePath('shilo-gems') };
 // A measured respawn stays useful while the player count holds; the spotter drops depletion times a respawn old.
 const SHILO_SPOT_FRESH_MS = 3_600_000;
 /** The longest online stretch without a gem in one login. A relog costs 6 ticks on each open board. */
 export const SHILO_IDLE_TICKS = SNIPE_ONLINE_MAX_TICKS;
 
-/** True for a gem rock up, false for rocks2 (mined), null when the tile is not in view. */
-export function shiloGemUp(locs: readonly { id: number; x: number; z: number; level: number; optionsWithIndex: readonly { text: string }[] }[], r: { x: number; z: number; level: number }): boolean | null {
-    const here = locs.filter(l => l.x === r.x && l.z === r.z && (l.level ?? 0) === r.level);
-    if (!here.length) return null;
-    return here.some(l => l.id === 2111 && (l.optionsWithIndex ?? []).some(o => /^mine$/i.test(o.text)));
-}
+export { shiloGemUp };
 
 export type ShiloGemStep =
     | { action: 'mine' }

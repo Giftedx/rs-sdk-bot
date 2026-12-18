@@ -230,3 +230,17 @@ test('a rock first seen down gets a latest return, which bounds the miner\'s log
     const timedFirst = { ...mixed, rocks: [{ ...A, up: false, downSinceMs: 300 * TICK }, { ...B, up: false, depletedAtMs: 200 * TICK }] };
     expect(snipeTarget(timedFirst, later)).toEqual({ ...B, dueTicks: SPOT_RESPAWN_TICKS - 200, known: true });
 });
+
+test('the Shilo spotter ends when the account it serves completes Family Crest, and watches all 7 gem rocks', async () => {
+    const { SITE_WATCH, spotterEnd } = await import('../src/gather/runite-spot');
+    const base = { startedAtMs: 0, nowMs: 1, endAtMs: 10, doneMtimeMs: null, site: 'shilo-gems' as const };
+    expect(spotterEnd({ ...base, servedRow: { quests: [{ name: 'Family Crest', state: 'started' }] } })).toBeNull();
+    expect(spotterEnd({ ...base, servedRow: { quests: [{ name: 'Family Crest', state: 'complete' }] } })).toBe('quest');
+    // A rune axe ends only the runite spotter.
+    expect(spotterEnd({ ...base, servedRow: { bank: [{ id: 1359, count: 1 }] } })).toBeNull();
+    expect(spotterEnd({ ...base, site: 'heroes-runite', servedRow: { bank: [{ id: 1359, count: 1 }] } })).toBe('axe');
+    expect(SITE_WATCH['shilo-gems'].rocks).toHaveLength(7);
+    const gem = { id: 2111, x: 2820, z: 2998, level: 0, optionsWithIndex: mine };
+    expect(SITE_WATCH['shilo-gems'].isUp([gem], { x: 2820, z: 2998, level: 0 })).toBe(true);
+    expect(SITE_WATCH['shilo-gems'].isUp([{ ...gem, id: 452, optionsWithIndex: [] }], { x: 2820, z: 2998, level: 0 })).toBe(false);
+});

@@ -19,7 +19,8 @@ export interface SpawnTile { x: number; z: number; level: number }
  * a tile already empty, so it is back by `downSinceMs` plus one respawn at the latest.
  */
 export interface SpotRock { x: number; z: number; up: boolean | null; depletedAtMs?: number; upAtMs?: number; downSinceMs?: number }
-export interface SpotRecord { at: number; tickMs: number; rocks: SpotRock[]; respawnTicks?: number }
+/** `by` names the spotter account that wrote the record; a worker that writes its own view leaves it out. */
+export interface SpotRecord { at: number; tickMs: number; rocks: SpotRock[]; respawnTicks?: number; by?: string }
 
 /** A measured respawn delay, or null outside the delays the server can give (1 to `maxTicks` ticks). */
 export function measuredRespawn(depletedAtMs: number, upAtMs: number, tickMs: number, maxTicks: number): number | null {
@@ -118,6 +119,33 @@ export function nextDue(spot: SpotRecord, nowMs: number, respawnTicks: number, l
         if (!best || due < best.dueTicks) best = { x: r.x, z: r.z, dueTicks: due };
     }
     return best;
+}
+
+/**
+ * The latest tick that a tile first seen empty is back, for tiles with no depletion time (`downSinceMs` plus one
+ * respawn). Null when no such tile is on record. A record with no tick length uses `fallbackTickMs`.
+ */
+export function respawnBound(spot: SpotRecord, nowMs: number, respawnTicks: number, fallbackTickMs = 1): { x: number; z: number; dueTicks: number } | null {
+    const tickMs = spot.tickMs > 0 ? spot.tickMs : fallbackTickMs;
+    let best: { x: number; z: number; dueTicks: number } | null = null;
+    for (const r of spot.rocks) {
+        if (r.up !== false || r.depletedAtMs !== undefined || r.downSinceMs === undefined) continue;
+        const due = Math.ceil((r.downSinceMs + (spot.respawnTicks ?? respawnTicks) * tickMs - nowMs) / tickMs);
+        if (!best || due < best.dueTicks) best = { x: r.x, z: r.z, dueTicks: due };
+    }
+    return best;
+}
+
+/**
+ * The tile to wait for: the earlier of a timed respawn (nextDue) and the latest return of a tile first seen empty
+ * (respawnBound). `known` is false for a bound. Null when the record has neither.
+ */
+export function dueTarget(spot: SpotRecord, nowMs: number, respawnTicks: number, lateTicks: number, fallbackTickMs = 1): { x: number; z: number; dueTicks: number; known: boolean } | null {
+    const timed = spot.tickMs > 0 ? spot : { ...spot, tickMs: fallbackTickMs };
+    const known = nextDue(timed, nowMs, respawnTicks, lateTicks);
+    const bound = respawnBound(spot, nowMs, respawnTicks, fallbackTickMs);
+    if (known && (!bound || known.dueTicks <= bound.dueTicks)) return { ...known, known: true };
+    return bound ? { ...bound, known: false } : null;
 }
 
 /**
