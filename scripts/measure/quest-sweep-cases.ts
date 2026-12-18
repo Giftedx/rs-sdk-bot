@@ -274,7 +274,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // 2808,3067), where route chain 50298528624 seed 7 stood 23 ticks for one out of view (gather/execute.ts
     // nextKillPack). QUEST_SWEEP_KILLS gives the ticks and the idle ticks of the series.
     { key: 'extra:zombiequeen-bones-tai-bwo', script: 'scripts/aio-quester.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
-      scriptArgs: ['sweep', 'junglepotion', 'QUEST_CHAIN_NEXT=zombiequeen', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1'],
+      scriptArgs: ['sweep', 'junglepotion', 'QUEST_CHAIN_NEXT=zombiequeen', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
         skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 },
         bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => i.id !== 526),
