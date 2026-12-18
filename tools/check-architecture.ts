@@ -48,6 +48,14 @@ export const ROUTE_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {
     'scripts/route/zoo-iron.ts': 1,
 };
 
+// Per-file cap on bank closes that a walk follows (closeThenWalkLines) in scripts/ and packages/, outside scripts/measure/
+// and packages/core/src/bank-trip.ts. A file not listed has cap 0. Never raise a cap: leave the bank with walkFromBank.
+// microbot-bank-jobs.ts closes only when no walk follows, and items-order.ts closes with no wait before its gather walk.
+export const CLOSE_THEN_WALK_RATCHET: Readonly<Record<string, number>> = {
+    'packages/workers/src/quest/items-order.ts': 1,
+    'scripts/microbot-bank-jobs.ts': 1,
+};
+
 // Per-file cap on slow single-item s.bot bank / eat calls in packages/workers/src. A file not listed has cap 0.
 // Lower a cap when a file moves to the fast calls in packages/core/src/bank-fast.ts; never raise one.
 export const WORKER_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {
@@ -192,6 +200,39 @@ export const HAND_ROLLED_WINDOW_ALLOWLIST: ReadonlySet<string> = new Set([
 
 const GUARD_DISABLE_RE = /\bprocess\.env\.(PRAYER_GUARD|EAT_GUARD|FLEE_GUARD|SESSION_HP_FLOOR)\s*(?:\?\?=|=)\s*['"]0['"]/;
 const HAND_ROLLED_WINDOW_RE = /bank\?\.isOpen\s*\|\|\s*st(?:ate)?\??\.shop\?\.isOpen|st(?:ate)?\??\.shop\?\.isOpen\s*\|\|\s*st(?:ate)?\??\.trade\?\.isOpen/;
+// A bank close that a walk follows: bot.closeBank and closeBankChecked wait a tick for the closed state, and so does a
+// wait for that state after a direct close. walkFromBank (packages/core/src/bank-trip.ts) sends the close and the walk
+// in the same tick. The scan skips blank lines, comments, log lines and waits for the closed state between the close
+// and the walk. It does not count a close that the direct channel skips (a walk closes the bank by itself).
+const CLOSE_CALL_RE = /(?:\.closeBank|\bcloseBankChecked|\bcloseBank)\s*\(/;
+const DIRECT_CLOSE_RE = /type:\s*'closeModal'/;
+const CLOSE_DEF_RE = /\bfunction\s+closeBank|\bcloseBank\w*\s*[:=]\s*(?:async\b|\()|async\s+closeBank\w*\s*\(/;
+const DIRECT_SKIP_RE = /hasDirectChannel\(|\bdirectBank\b/;
+const CLOSED_WAIT_RE = /\b(?:waitUntil|waitFor|waitTicks)\b.*(?:isOpen|modalOpen|mainModalId|closeTick)/;
+const WALK_CALL_RE = /(?:^|[^\w.])(?:walk|walkTo|walkToTile|walkPath|walkFar|walkFarLegs|walkNoSpells|walkTarget|walkRoute|walkCorridor|travel|travelTo|goTo|go|toBank)\s*\(|\.(?:walkTo|walk|travel)\s*\(|\bsessionWalker\s*\(/;
+const FUNCTION_START_RE = /^(?:export\s+)?(?:async\s+)?function\b|^(?:export\s+)?(?:const|let)\s+\w+\s*=\s*(?:async\s*)?\(/;
+export function closeThenWalkLines(text: string): number[] {
+    const lines = text.split('\n'), found: number[] = [];
+    const comment = (l: string) => /^(?:\/\/|\/?\*)/.test(l);
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]!.trim();
+        const direct = DIRECT_CLOSE_RE.test(line);
+        if ((!direct && !CLOSE_CALL_RE.test(line)) || comment(line) || CLOSE_DEF_RE.test(line)) continue;
+        if (DIRECT_SKIP_RE.test(line) || DIRECT_SKIP_RE.test(lines[i - 1] ?? '')) continue;
+        let waited = false;
+        for (let j = i + 1, seen = 0; j < lines.length && seen < 3; j++) {
+            const next = lines[j]!.trim();
+            if (CLOSED_WAIT_RE.test(next)) { waited = true; continue; }
+            if (!next || comment(next) || /^}+[;)]*$/.test(next) || /^console\.log\(/.test(next)) continue;
+            if (FUNCTION_START_RE.test(next) || /^}\s*else\b/.test(next) || /\b(?:walkFromBank|fromBank)\(/.test(next)) break;
+            seen++;
+            if (WALK_CALL_RE.test(next)) { if (!direct || waited) found.push(i + 1); break; }
+            if (/\bawait\b|\breturn\b|\bthrow\b|\bbreak\b|\bcontinue\b/.test(next)) break;
+        }
+    }
+    return found;
+}
+
 const SLOW_BANK_CALL_RE = /\bs\.bot\.(withdrawItem|depositItem|openBank|eatFood)\b/g;
 const WORKER_SLOW_BANK_CALL_RE = /\bbot\.(withdrawItem|depositItem|openBank|eatFood)\b/g;
 
@@ -334,10 +375,18 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
         }
     }
 
-    // 7. Ratchet on the copies of known parallel jobs.
+    // 7. Ratchet on bank closes that a walk follows: each costs a tick before the walk (bank-trip.ts walkFromBank).
+    for (const [rel, text] of allNonTestText) {
+        if (rel.startsWith('scripts/measure/') || rel === 'packages/core/src/bank-trip.ts') continue;
+        const at = closeThenWalkLines(text);
+        const cap = CLOSE_THEN_WALK_RATCHET[rel] ?? 0;
+        if (at.length > cap) errors.push(`${rel}: ${at.length} bank closes that a walk follows (lines ${at.join(', ')}) exceed ratchet cap ${cap}; leave the bank with walkFromBank or leaveBank of packages/core/src/bank-trip.ts`);
+    }
+
+    // 8. Ratchet on the copies of known parallel jobs.
     errors.push(...parallelCopyErrors(rootDir));
 
-    // 8. Ratchet on duplicate function bodies (a fixture root with no baseline file skips it).
+    // 9. Ratchet on duplicate function bodies (a fixture root with no baseline file skips it).
     if (existsSync(join(rootDir, DUP_BODY_BASELINE_FILE))) errors.push(...duplicateBodyErrors(rootDir));
 
     return errors;

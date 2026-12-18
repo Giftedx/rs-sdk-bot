@@ -1,5 +1,5 @@
 // Multi-trip strict Blue Dragon ranged worker (Falador West Bank <-> Taverley Dungeon safespot) to target level 99.
-import { ensureBankOpen } from '../../../core/src/bank-trip';
+import { ensureBankOpen, walkFromBank } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
@@ -969,8 +969,7 @@ export async function runRangedDragons(
                     if ((needBody || needChaps) && (seersStock[COINS_ID] ?? 0) >= 1700) {
                         const coinRow = s.sdk.getState()?.bank.items.find(i => i.id === COINS_ID);
                         if (coinRow && (await s.bot.withdrawItem(coinRow, 2000)).success) {
-                            await s.bot.closeBank();
-                            const shopWalk = await goTo(s, world, HICKTON_SHOP, acct, { legTimeoutTicks: 60 }).catch(() => ({ ok: false }));
+                            const shopWalk = await walkFromBank(s, () => goTo(s, world, HICKTON_SHOP, acct, { legTimeoutTicks: 60 }).catch(() => ({ ok: false })));
                             if (shopWalk.ok) {
                                 const opened = await openShopWithDoor(
                                     s.bot,

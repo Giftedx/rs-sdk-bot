@@ -226,3 +226,60 @@ describe("the runner's verdict on a failed stage", () => {
         }).kind).toBe('owner-hold');
     });
 });
+
+// Live HaggisIron plan-61-legends-quest (.practice/swarm-logs/HaggisIron.log and .practice/swarm-deaths.json): the stage
+// failed, and each later deploy resumed the job by its release change with no repair (2 relogs).
+describe('a failed live Ironman stage holds across release changes until a new repair mark', async () => {
+    const { startable } = await import('../src/swarm-stop');
+    const { missionSignature } = await import('../../core/src/session-mission');
+    const LEGENDS = 'plan-61-legends-quest';
+    const ARGS = ['--account', 'HaggisIron', '--alt', 'Mightyrod', '--arrav-alt', 'Billionaire', '--plan', 'optimized', '--resume'];
+    const sig = (args: string[]) => missionSignature({ script: 'scripts/ironman-live-run/live-runner.ts', account: 'HaggisIron', args });
+    const STAGE_FAIL = `RESULT fail Error: PLAN_ROW_STEP_FAILED ${LEGENDS}: scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=Prayer,Prayer,Prayer,Prayer: RESULT fail rune 563  xp=magic=2912`;
+    const end = (args: string[], repair: { kind: string; retry: boolean; why: string; stage?: string }, reason = GAVE_UP) =>
+        new Map([['HaggisIron', { at: 1, reason, revision: sig(args), release: 'bb829907d1f2', repair: { ...repair, attempts: 0 } }]]);
+    type End = { at: number; reason: string; revision?: string; release?: string; repair?: { kind: string; why: string; stage?: string } };
+    const start = (ended: Map<string, End>, args: string[], release = '8945b951d800') =>
+        startable(['HaggisIron'], false, ended, () => Infinity, undefined, sig(args), undefined, undefined, release);
+
+    test('the stage-failure end keeps its stage', () => {
+        const repair = classifyLiveEnd({ reason: GAVE_UP, result: STAGE_FAIL });
+        expect(repair).toMatchObject({ kind: 'stage-failure', retry: false, stage: LEGENDS });
+    });
+
+    test('a deploy alone does not resume it, and the swarm says why', () => {
+        const ended = end(ARGS, classifyLiveEnd({ reason: GAVE_UP, result: STAGE_FAIL }));
+        const r = start(ended, ARGS);
+        expect(r.start).toEqual([]);
+        expect(r.blocked.HaggisIron).toBe(`held: stage-failure at ${LEGENDS}: a release change is not a repair; the job resumes when its args hold --retry-repeat ${LEGENDS} after the fix passes on practice`);
+    });
+
+    test('the live repeat-failure record with no stage field holds too', () => {
+        // The record as .practice/swarm-deaths.json held it, before ends kept the stage.
+        const ended = end(ARGS, { kind: 'repeat-failure', retry: false, why: `RESULT fail REPEAT_FAILURE ${LEGENDS}: the same failure 2 times in a row with no progress` }, 'blocked after 1 runs');
+        expect(start(ended, ARGS).blocked.HaggisIron).toContain(`held: repeat-failure at ${LEGENDS}`);
+    });
+
+    test('a new mark resumes it once, and the run that failed with it spends it', () => {
+        const marked = [...ARGS, '--retry-repeat', LEGENDS];
+        const repair = classifyLiveEnd({ reason: GAVE_UP, result: STAGE_FAIL });
+        expect(start(end(ARGS, repair), marked, 'bb829907d1f2').start).toEqual(['HaggisIron']);
+        // The marked run failed again: the stale mark and a later deploy do not resume it.
+        const spent = start(end(marked, repair), marked);
+        expect(spent.start).toEqual([]);
+        expect(spent.blocked.HaggisIron).toContain(`--retry-repeat ${LEGENDS} is spent`);
+        expect(spent.blocked.HaggisIron).toContain(`a new repair needs --retry-repeat ${LEGENDS}:2`);
+        expect(start(end(marked, repair), [...ARGS, '--retry-repeat', `${LEGENDS}:2`]).start).toEqual(['HaggisIron']);
+        // A mark for another stage is not a repair of this one.
+        expect(start(end(ARGS, repair), [...ARGS, '--retry-repeat', 'plan-59-regicide']).start).toEqual([]);
+    });
+
+    test('the release-reload and release-paused restarts stay as they are', () => {
+        // Line 20619: the runner stopped before the stage for a new release; the swarm restarts it on that release.
+        const reload = classifyLiveEnd({ reason: GAVE_UP, runnerLine: `[live-runner] Stopped before ${LEGENDS}: release moved from be30279932cc to c0ed72aa7cc1; a new runner process (--resume) loads it` });
+        expect(reload.kind).toBe('release-reload');
+        expect(start(end(ARGS, reload), ARGS).start).toEqual(['HaggisIron']);
+        const paused = new Map([['HaggisIron', { at: 1, reason: 'release-paused', revision: sig(ARGS), release: 'bb829907d1f2' }]]);
+        expect(start(paused, ARGS).start).toEqual(['HaggisIron']);
+    });
+});

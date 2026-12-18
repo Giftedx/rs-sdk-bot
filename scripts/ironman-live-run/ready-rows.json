@@ -89,10 +89,11 @@
    "reviews": [
     "#2622",
     "#2662",
-    "#2674"
+    "#2674",
+    "#2700"
    ],
-   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2674: READY_ROW code pass on 3/3 seeds (bot waits 15/15/16 t, quest rule waits 0/11/0 t, quest_squire.rs2:212)",
-   "method": "KEEP: quest sweep squire, 1432/1455/1439 t; kit from the Falador west bank (2 iron bars from smith-15-unlock, bronze pickaxe, 12 air runes, 277 coins); Thurgo's redberry pie made on the way (Wydin flour and redberries, Falador bucket spawn, Varrock dish and range); blurite mined on the first Thurgo visit; the cupboard searched from a stand tile 2+ tiles from Sir Vyvin. Uncuttable: travel 89-95 t over the path floor of a 1297-1312 t walk, rule waits, cooking chance. Magic 13 here, so no Varrock or Falador teleport. Open lever, not measured: a bought redberry pie (no pie shop found on the route)"
+   "practice": "hosted route chain 50277628255 (#2700 head d7b69bdf1b, --to knights-sword, seeds 7-12): 6 of 6 pass, each cooked at the Port Sarim range; board cost 1489/1511/1450 t on seeds 7/8/9. After-burn case extra:squire-pie-after-burn, hosted bench 50279663557 (#2700 head 3090e19fbe, seeds 7/8/9): 3 of 3 pass (931/824/822 t), seed 7 burnt the remade pie and made a third from the dish",
+   "method": "KEEP: quest sweep squire; kit from the Falador west bank (2 iron bars from smith-15-unlock, bronze pickaxe, 12 air runes, coins); the uncooked redberry pie made on the way (Wydin flour and redberries, Falador bucket spawn, Varrock dish) and cooked at the Port Sarim range (3019,3237) on the walk to Thurgo; after a burn the pie is made again from the dish with redberries bought from Wydin (restock wait up to 110 t), up to 6 cooks; blurite mined on the first Thurgo visit; the cupboard searched from a stand tile 2+ tiles from Sir Vyvin. Priced: Port Sarim cook +24 t a seed against about 100 t expected burn cost and about 4% row fails on the Varrock range. Uncuttable: travel over the path floor, rule waits, cooking chance (a second burn costs about 108 t). Magic 13 here, so no Varrock or Falador teleport. Rejected: Lumbridge range (off route), fire (cannot cook a pie), no redberry bush or spawn, no pie shop"
   },
   "druidic-ritual": {
    "reviews": [
@@ -176,6 +177,29 @@
    ],
    "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: pick flax and spin, 2701-2718 t; Crafting chance timers 696 t, travel 16 t over its floor"
+  },
+  "sea-slug": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: aio-quester sweep seaslug; the crane boat out to the platform and back, 4 jumps; travel 390 t over a 363 t floor, 18 dialogue pages; 471/469/462 t"
+  },
+  "grand-tree": {
+   "reviews": [
+    "#2622",
+    "#2666"
+   ],
+   "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: aio-quester sweep grandtree; the Black demon by melee under prayer, no casts and no potions, the glider to Karamja and back; travel 1274 t over a 1103 t floor, 34 jumps; 1898/1950/2014 t; the King Narnode talk retry of #2666"
+  },
+  "dragon-slayer": {
+   "reviews": [
+    "#2622",
+    "#2678"
+   ],
+   "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: steel-nails.ts 12 (6 steel bars to 12 nails, mithril axe, 463 t), then aio-quester sweep dragon, Elvarg by melee; travel 2077 t at its 2121 t floor; 3091/3156/3085 t"
   }
  }
 }

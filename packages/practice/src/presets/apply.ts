@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createSaveData } from '../../../../vendor/rs-sdk/sdk/test/utils/save-generator';
+import { createSaveData, Skills } from '../../../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { isLiteRunning } from '../lite';
 import { rsSdkRoot } from '../paths';
 import { extendVarps, extendVarpsBytes } from '../presets-mm';
@@ -13,6 +13,24 @@ export function preparePresetDirectory(root = rsSdkRoot()): string {
     return dir;
 }
 
+// Sets the current level of each named skill in a generated save. Skill i keeps 4 XP bytes and then its current-level
+// byte at 32 + 5i, after the 28-byte header (the layout of fleet-player-save.ts setPracticeSkills); the last 4 bytes are
+// the CRC32 of the body. A current level above the base, or Hitpoints at 0, is refused.
+export function presetCurrentLevels(save: Uint8Array, current: Readonly<Record<string, number>>): Buffer {
+    const b = Buffer.from(save);
+    for (const [name, level] of Object.entries(current)) {
+        const i = (Skills as Record<string, number>)[name.toUpperCase()];
+        if (i === undefined) throw new Error(`preset current level: unknown skill ${name}`);
+        const base = b.readUInt8(32 + i * 5);
+        if (!Number.isSafeInteger(level) || level < (i === Skills.HITPOINTS ? 1 : 0) || level > base) {
+            throw new Error(`preset current level: ${name} ${level} is outside 0-${base}`);
+        }
+        b.writeUInt8(level, 32 + i * 5);
+    }
+    b.writeUInt32BE(Bun.hash.crc32(b.subarray(0, -4)) >>> 0, b.length - 4);
+    return b;
+}
+
 // The engine writes the save on logout, so a preset written while logged in is lost.
 export async function applyPreset(name: string, preset: SaveConfig, options: { root?: string } = {}): Promise<string> {
     if (isLiteRunning(name)) throw new Error(`bot ${name} is logged in`);
@@ -22,6 +40,7 @@ export async function applyPreset(name: string, preset: SaveConfig, options: { r
         const expected = resolve(preparePresetDirectory(root), `${name.toLowerCase()}.sav`);
         let data: Uint8Array = createSaveData(preset as never);
         if (needsExtendedVarps) data = extendVarpsBytes(Buffer.from(data), preset.varps!, expected);
+        if (preset.current) data = presetCurrentLevels(data, preset.current);
         writeFileSync(expected, data);
         return expected;
     }
@@ -44,5 +63,6 @@ console.log('SAVE=' + p);`;
     if (path !== expected || !existsSync(expected)) throw new Error(`generateSave wrote an unexpected path for ${name}: ${path}, expected ${expected}`);
     // The generator keeps varps 0-308 only; higher ids (Monkey Madness 365-374) are written here.
     if (needsExtendedVarps) extendVarps(path, preset.varps!);
+    if (preset.current) writeFileSync(path, presetCurrentLevels(readFileSync(path), preset.current));
     return path;
 }

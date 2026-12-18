@@ -247,6 +247,7 @@ test('presets facade preserves every public export and aggregates all presets-* 
         'PRESETS',
         'applyPreset',
         'preparePresetDirectory',
+        'presetCurrentLevels',
     ]);
 
     const groups = [

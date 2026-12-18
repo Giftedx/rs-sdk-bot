@@ -74,3 +74,23 @@ test('the gate names the runner by a pattern, so no worker release takes the run
     // connect.ts imports ironman-accounts.ts, and the release of each worker follows every path literal in its imports.
     expect(releaseFiles(['packages/core/src/inprocess/connect.ts'], ROOT)).not.toContain(IRONMAN_LIVE_RUNNER);
 });
+
+test('the repair mark of a failed stage names that stage and starts it once', async () => {
+    const { failedStageOf, failedStageVerdict, nextRetryRepeatMark, retryRepeatMark } = await import('../src/ironman-accounts');
+    const stage = 'plan-61-legends-quest';
+    expect(retryRepeatMark(['--resume', '--retry-repeat', stage], stage)).toBe(stage);
+    expect(retryRepeatMark(['--retry-repeat', `${stage}:3`], stage)).toBe(`${stage}:3`);
+    expect(retryRepeatMark(['--retry-repeat', 'plan-61-legends'], stage)).toBeUndefined();
+    expect(retryRepeatMark(['--retry-repeat'], stage)).toBeUndefined();
+    expect([nextRetryRepeatMark(stage), nextRetryRepeatMark(stage, stage), nextRetryRepeatMark(stage, `${stage}:3`)])
+        .toEqual([stage, `${stage}:2`, `${stage}:4`]);
+    expect(failedStageOf(`[live-runner] Stage ${stage} failed (exit 1); trace and repair on practice before a retry.`)).toBe(stage);
+    expect(failedStageOf('RESULT ok release changed before plan-02-cooks-assistant')).toBeUndefined();
+    // Not a failed stage: no verdict, so the other restart rules decide.
+    expect(failedStageVerdict({ kind: 'release-reload', why: 'x' }, [], [])).toBeUndefined();
+    // An end that names no stage (an anomaly abort) resumes on any mark that the ended run did not hold.
+    const anomaly = { kind: 'stage-failure', why: 'LIVE_ANOMALY_ABORT: hp dropped :: tick=1' };
+    expect(failedStageVerdict(anomaly, [], [])).toMatchObject({ act: 'hold' });
+    expect(failedStageVerdict(anomaly, ['--retry-repeat', stage], [])).toEqual({ act: 'resume', mark: stage });
+    expect(failedStageVerdict(anomaly, ['--retry-repeat', stage], ['--retry-repeat', stage])).toMatchObject({ act: 'hold' });
+});

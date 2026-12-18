@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { join } from 'node:path';
 import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
 import { COOKED_FOOD, cookedFoodRestock, selectCookedFoodSource } from '../../../core/src/bank-demand';
-import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, leaveBank, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { disembark as disembarkBoat, sail as sailBoat } from '../../../core/src/boat';
 import { accountOf, assertServerAllowed, countItems, finish, getWorld, openBot, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
 import { cargoDir, exactItem, type Cargo } from '../../../core/src/cargo';
@@ -723,7 +723,8 @@ export async function runFoodCourier(account: string, env: Record<string, string
                         await s.bot.depositItem(new RegExp(`^${item}$`, 'i'), -1);
                     }
                     await s.bot.withdrawItem(/^coins$/i, 500);
-                    await s.bot.closeBank();
+                    // Each branch below walks first or fails, and the walk shuts the bank in the same tick.
+                    await leaveBank(s);
                 }
                 console.log(`MILESTONE fares from bank coins=${coins()} t=${used()}`);
             }

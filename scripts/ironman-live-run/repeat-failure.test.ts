@@ -138,9 +138,8 @@ test('a step that the attempt before also finished does not reset the streak (li
     expect(streak!.count).toBe(REPEAT_FAILURE_LIMIT);
     expect(streak!.steps).toEqual(['scripts/route/frem-ikov-misc-prep.ts sharks']);
     expect(repeatFailureBlock(viking, streak, [])).toContain('viking stage unobserved within deadline');
-    // The same release blocks the third login; a deploy since the last failure gets one more.
-    expect(repeatFailureBlock(viking, streak, [], '9bf97bd3c1ab' + 'f'.repeat(52))).toContain('REPEAT_FAILURE');
-    expect(repeatFailureBlock(viking, streak, [], '0123456789ab' + 'f'.repeat(52))).toBeNull();
+    // A deploy since the last failure is not a repair: only a mark starts the third login.
+    expect(repeatFailureBlock(viking, streak, [RETRY_REPEAT_FLAG, viking])).toBeNull();
     // A new step finished after the same failure is progress.
     const more = attempt(15).replace('RESULT fail quest-sweep viking Error', 'x').concat(
         `\nPLAN_ROW_STEP {"stage":"${viking}","step":"scripts/aio-quester.ts sweep misc","result":"RESULT ok qp=2"}`);
@@ -160,4 +159,32 @@ test('the supervisor ends a repeat-failure stop as blocked, before another login
     const streak = { signature: 'x', count: REPEAT_FAILURE_LIMIT, sample: 'quest-sweep viking Error: viking stage unobserved within deadline', release: 'r', at: 't' };
     const line = repeatFailureResult('plan-44-qp-frem-ikov-misc', streak);
     expect(failedRunEnd(line, { died: false, hpFloor: false })).toBe('blocked');
+});
+
+// Live HaggisIron plan-61-legends-quest: the same walk failure on releases 8945b951d800 and 07ac23524226. Each deploy
+// changed files the stage loads (legends-prep.ts, prep-utils.ts), and each gave the stage one more login.
+test('a release change never starts a repeat failure again, and a mark starts it once', () => {
+    const legends = 'plan-61-legends-quest';
+    const walk = `${legends}: scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=Prayer,Prayer,Prayer,Prayer: RESULT fail walk travel legends solo start bank: quest corridor exhausted bounded retries; the routed walk to its start did not arrive  xp= at=2788,9296,0 ticks=15`;
+    const first = nextFailureStreak(undefined, walk, '8945b951d800', 't1');
+    const second = nextFailureStreak(first, walk.replace('ticks=15', 'ticks=7'), '07ac23524226', 't2');
+    expect(isRepeatFailure(second)).toBe(true);
+    const block = repeatFailureBlock(legends, second, ['--account', 'HaggisIron', '--resume']);
+    expect(block).toContain(`REPEAT_FAILURE ${legends}`);
+    expect(block).toContain(`rerun with ${RETRY_REPEAT_FLAG} ${legends})`);
+
+    // The coordinator marks the repair: one login. The attempt fails again and spends the mark.
+    const marked = ['--resume', RETRY_REPEAT_FLAG, legends];
+    expect(repeatFailureBlock(legends, second, marked)).toBeNull();
+    const third = nextFailureStreak(second, walk, '07ac23524226', 't3', undefined, undefined, legends);
+    expect(third.spentMark).toBe(legends);
+    const spent = repeatFailureBlock(legends, third, marked);
+    expect(spent).toContain(`${RETRY_REPEAT_FLAG} ${legends} is spent`);
+    expect(spent).toContain(`rerun with ${RETRY_REPEAT_FLAG} ${legends}:2;`);
+    // A later failure with no mark keeps the spent mark, so the stale flag stays spent.
+    expect(nextFailureStreak(third, 'another cause', 'r', 't4').spentMark).toBe(legends);
+    // A new mark is a new repair.
+    expect(repeatFailureBlock(legends, third, ['--resume', RETRY_REPEAT_FLAG, `${legends}:2`])).toBeNull();
+    // A mark of another stage, or a stage whose name starts the same, is not this stage's mark.
+    expect(repeatFailureBlock(legends, second, [RETRY_REPEAT_FLAG, 'plan-61-legends'])).not.toBeNull();
 });

@@ -11,6 +11,7 @@
 // old script always went back to pickpocketing for 5 coins and only waited at HP 2. Now each step runs only when
 // its item or level is missing, the bot eats when HP is low, sells spare pack items at the Lumbridge general store,
 // and pickpockets only at HP 5 or more and only when coins are still short.
+import { bankShut, leaveBank } from '../../packages/core/src/bank-trip';
 import { accountOf, openBot, finish, countItems, getWorld, sessionDied } from '../../packages/core/src/bot';
 import { goTo, sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -412,9 +413,10 @@ try {
                     if (!w.success) lastFail = `withdraw ${it.name}: ${w.message}`;
                 }
             }
-            await s.bot.closeBank();
+            await leaveBank(s);
             banks++;
             if (!final && !(await walk(BANK_TO_NET))) return false;
+            await bankShut(s);
             return true;
         } finally { bankTicks += now() - b0; }
     };

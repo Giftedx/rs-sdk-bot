@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { RefusalCause } from '../../core/src/order-refusal';
 import type { LiveRepairKind } from './live-repair';
+import { failedStageVerdict } from '../../core/src/ironman-accounts';
 import { stopFilePaths } from '../../core/src/practice-paths';
 import { successfulEnd } from '../../core/src/session-admission';
 import { isAutoStopText, swarmWroteStop } from '../../core/src/stop-text';
@@ -19,7 +20,7 @@ export type EndRecord = {
     marketVenue?: string;
     marketRefusal?: RefusalCause;
     /** For an enabled live Ironman job that ended for good: retry or hold, and why (live-repair.ts). */
-    repair?: { kind: LiveRepairKind; retry: boolean; why: string; attempts: number };
+    repair?: { kind: LiveRepairKind; retry: boolean; why: string; attempts: number; stage?: string };
 };
 
 export function persistentEnd(reason: string): boolean {
@@ -135,6 +136,15 @@ function revisionJob(revision: string | undefined): { script: string; brain: boo
     } catch { return null; }
 }
 
+/** The args of a missionSignature() revision (session-mission.ts: field 5 when the job has args), else []. */
+export function revisionArgs(revision: string | undefined): string[] {
+    try {
+        const r = JSON.parse(revision ?? '');
+        const args: unknown = Array.isArray(r) ? r[5] : undefined;
+        return Array.isArray(args) ? args.filter((a): a is string => typeof a === 'string') : [];
+    } catch { return []; }
+}
+
 // True when the end belongs to a different job than the one the account has now: another script, or a brain
 // job while the brain does not manage the account. That end does not hold the new job.
 function foreignEnd(revision: string | undefined, current: string | undefined, brainManaged: boolean): boolean {
@@ -161,10 +171,13 @@ export function releasePauseWaitMs(
     return wait > 0 ? wait : 0;
 }
 
+/** The end record fields that startable reads. */
+type StartEnd = { reason: string; at?: number; revision?: string; release?: string; repair?: { kind: string; why: string; stage?: string } };
+
 export function startable(
     accounts: string[],
     repeat: boolean | undefined,
-    ended: Map<string, { reason: string; at?: number; revision?: string; release?: string }>,
+    ended: Map<string, StartEnd>,
     statusAge: (a: string) => number,
     statusStarted?: (a: string) => number | undefined,
     revision?: string,
@@ -176,7 +189,7 @@ export function startable(
 ): { start: string[]; blocked: Record<string, string> } {
     const start: string[] = [];
     const blocked: Record<string, string> = {};
-    let lowerMap: Map<string, { reason: string; at?: number; revision?: string; release?: string }> | null = null;
+    let lowerMap: Map<string, StartEnd> | null = null;
     for (const a of accounts) {
         let end = ended.get(a);
         if (end === undefined && ended.size > 0) {
@@ -189,18 +202,21 @@ export function startable(
         const newMission = !!end?.revision && !!revision && end.revision !== revision
             && (/^done(?: after \d+ runs)?$/.test(end.reason) || (!/^died\b/.test(end.reason) && foreignEnd(end.revision, revision, !!brainManaged?.(a))));
         const brainSwitched = !!brainManaged?.(a) && !!end?.revision && !!revision && end.revision !== revision && !/^died\b/.test(end.reason);
-        const releaseChanged = !!end?.release && !!release && end.release !== release && !/^died\b/.test(end.reason) && !successfulEnd(end.reason);
+        // A failed Iron Man stage resumes only on a new repair mark, never on a release change (ironman-accounts.ts).
+        const stageVerdict = end && !newMission ? failedStageVerdict(end.repair, revisionArgs(revision), revisionArgs(end.revision)) : undefined;
+        const releaseChanged = !stageVerdict && !!end?.release && !!release && end.release !== release && !/^died\b/.test(end.reason) && !successfulEnd(end.reason);
         const releaseWait = end && /^release-paused\b/.test(end.reason) ? (releasePauseWait?.(a) ?? 0) : 0;
         const resumable = !!end && (
             (/^refused\b/.test(end.reason) && !!end.revision && !!revision && end.revision !== revision)
             || (/^release-paused\b/.test(end.reason) && releaseWait <= 0)
             || /^released\b/.test(end.reason)
-            || brainSwitched || releaseChanged
+            || brainSwitched || releaseChanged || stageVerdict?.act === 'resume'
         );
         if (stopped?.(a)) blocked[a] = 'paused: stop file';
         else {
             const noOp = noOpHold?.(a);
             if (noOp) blocked[a] = noOp;
+            else if (stageVerdict?.act === 'hold') blocked[a] = `held: ${stageVerdict.why}`;
             else if (releaseWait > 0) {
                 blocked[a] = `paused: worker release backoff (${Math.ceil(releaseWait / 1000)}s)`;
             } else if (endedForGood(end, repeat) && !newMission && !resumable) {

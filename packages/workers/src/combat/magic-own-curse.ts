@@ -1,5 +1,5 @@
 // Strict own-rune Curse training: gather essence -> Air (<5) -> Water / Body Runecraft -> -65 splash armor -> Ardougne Curse splash.
-import { depositBatchFast, directLocRouted, ensureBankOpen, hasFastBankDirect, type FastBankSession } from '../../../core/src/bank-trip';
+import { depositBatchFast, directLocRouted, ensureBankOpen, hasFastBankDirect, walkFromBank, type FastBankSession } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, finish, getWorld as defaultGetWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -611,12 +611,12 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
                     const wantCoins = Math.min(bankCount(COINS), 100 - invCount(COINS));
                     if (wantCoins > 0) await withdrawFastOrBot(s, [{ id: COINS, amount: wantCoins }], { timeoutTicks: 8 });
                 }
-                if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
             }
             if (pos() && cheb(pos()!, essBank) > 20) {
-                const tr = await travel(s, essBank);
+                const tr = await walkFromBank<{ ok: boolean; detail?: string }>(s, () => travel(s, essBank));
                 if (!tr.ok) throw Error(`route refusal essence bank (${plan.site}): ${tr.detail ?? 'walk failed'}`);
             }
+            if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
 
             const bestOwnedPick = (MINING_PICKAXES_DESC as readonly number[]).find(id => totalOwned(id) > 0);
             const useKnifeCap =

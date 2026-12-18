@@ -113,6 +113,7 @@ import {
     KNIGHT_FOOD_ROOM,
     KEEP_FREE,
     knightStallDue,
+    knightBakeryWaitBeforeStall,
     knightEmptyTrips,
     knightSuccessesLeft,
     parseGoldfarmTargetLevel,
@@ -707,6 +708,21 @@ test('the baker remains available after buying enough for another knight pass', 
     expect(knightStallDue(low)).toBe(true);
     expect(knightStallDue({ ...low, heldHeal: 24, need: 56 })).toBe(false);
     expect(knightStallDue({ ...low, heldHeal: 1, need: 79 })).toBe(true);
+});
+
+test('a live knight farm steals at the stall when another account empties the bakery shop', () => {
+    // Live MoreHaggis plan-09: Bread 0, Cake 0, Chocolate slice 0 on the first shop trip, then "RESULT fail bakery
+    // depleted wait_offline=2400" at 21 of 50 Hitpoints with no food. Route chain 50277628255 seed 7: 38 bought, then
+    // the wait, then 13 bought after it.
+    expect(knightBakeryWaitBeforeStall(0)).toBe(false);
+    expect(knightBakeryWaitBeforeStall(38)).toBe(true);
+    const source = readFileSync(resolve(import.meta.dir, '../src/gather/thieving.ts'), 'utf8');
+    const branch = source.slice(source.indexOf('const need = foodNeed();'), source.indexOf('await stallTrip(heldHeal() + need);'));
+    expect(branch).toContain('if (waitForBakery() && knightBakeryWaitBeforeStall(bought)) noSupply();');
+    // A bench case sets the live stage with an IRONMAN_LIVE_STAGE=1 argument: bench 50287068533 read "next pick
+    // requires HP > 6" with the argument, since the farm read the live stage from the process environment only.
+    expect(source).toContain("const liveStage = resolveSetting(cfg, 'IRONMAN_LIVE_STAGE') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';");
+    expect(source).toContain('const waitForBakery = () => liveStage && ');
 });
 
 test('a stall steal consumed while picking resets the count of empty trips', () => {

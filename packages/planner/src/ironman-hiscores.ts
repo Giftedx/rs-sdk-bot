@@ -242,14 +242,16 @@ export function boardTimeNow(snapshot: IronSnapshot, us: string): number {
 const ticksText = (t: number) => t.toLocaleString('en-US');
 
 /** The now.ts lines and alerts for the accounts `accounts` (the live Ironman jobs). */
-export function ironmanBoardLines(snapshot: IronSnapshot | null, accounts: readonly string[], planned: ReadonlyMap<number, number | null>, ageMs: number | null): { lines: string[]; alerts: string[] } {
+/** `planned`: the plan finish of each category, one map for every account or a map for each account (its own order). */
+export function ironmanBoardLines(snapshot: IronSnapshot | null, accounts: readonly string[],
+    planned: ReadonlyMap<number, number | null> | ((account: string) => ReadonlyMap<number, number | null>), ageMs: number | null): { lines: string[]; alerts: string[] } {
     if (!snapshot) return { lines: ['ironman-boards no Iron Man hiscore snapshot yet: the swarm hiscore refresh writes it'], alerts: [] };
     const age = ageMs === null ? 'age not known' : `${Math.round(ageMs / 60_000)} min old`;
     const ours = new Set(accounts.map(a => a.toLowerCase()));
     const lines: string[] = [];
     const alerts: string[] = [];
     for (const account of accounts) {
-        const verdicts = boardVerdicts(snapshot, account, ours, planned, boardTimeNow(snapshot, account));
+        const verdicts = boardVerdicts(snapshot, account, ours, typeof planned === 'function' ? planned(account) : planned, boardTimeNow(snapshot, account));
         const listed = verdicts.filter(v => v.us);
         if (!listed.length) {
             const other = snapshot.others?.find(o => o.name === account.toLowerCase());

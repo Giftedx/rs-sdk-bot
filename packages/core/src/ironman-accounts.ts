@@ -51,3 +51,75 @@ export function ironmanLoginRefusal(
     if (runAccount && runAccount.trim().toLowerCase() === account.trim().toLowerCase()) return null;
     return `Iron Man account ${account.trim()} logs in only through the Iron Man live-runner, not ${opts.entry || 'an unknown entry'}`;
 }
+
+/**
+ * The repair mark of a failed Iron Man stage: `--retry-repeat <stage>` in the live-runner job's args. A person adds it
+ * after the fix passes on practice. A release change alone is not a repair: a deploy changes files that every stage
+ * loads, so live HaggisIron plan-61-legends-quest logged in 3 times on 3 deploys with no repair. Each mark starts one
+ * retry. After that retry, the mark is spent, and a new repair needs a new mark such as `<stage>:2`.
+ */
+export const RETRY_REPEAT_FLAG = '--retry-repeat';
+
+/** The mark in `args` that names `stage` (`<stage>` or `<stage>:<suffix>`), or undefined. */
+export function retryRepeatMark(args: readonly string[] | undefined, stage: string): string | undefined {
+    if (!args) return undefined;
+    for (let i = 0; i < args.length - 1; i++) {
+        if (args[i] !== RETRY_REPEAT_FLAG) continue;
+        const mark = args[i + 1]!;
+        if (mark === stage || mark.startsWith(`${stage}:`)) return mark;
+    }
+    return undefined;
+}
+
+/** The mark to ask for after `spent`: `<stage>` first, then `<stage>:2`, `<stage>:3` and so on. */
+export function nextRetryRepeatMark(stage: string, spent?: string): string {
+    if (!spent) return stage;
+    const n = /:(\d+)$/.exec(spent);
+    return `${stage}:${n ? Number(n[1]) + 1 : 2}`;
+}
+
+/**
+ * The live repair kinds (packages/fleet/src/live-repair.ts) of an end that a failed stage gives. Only a repair mark
+ * starts such a stage again, never a release change.
+ */
+export const FAILED_STAGE_KINDS: ReadonlySet<string> = new Set(['stage-failure', 'repeat-failure']);
+
+/** The stage that a runner line names as failed: `PLAN_ROW_STEP_FAILED <stage>:`, `REPEAT_FAILURE <stage>:`, `Stage <stage> failed`. */
+export function failedStageOf(text: string | undefined): string | undefined {
+    if (!text) return undefined;
+    return /\b(?:PLAN_ROW_STEP_FAILED|REPEAT_FAILURE)\s+([\w.-]+):/.exec(text)?.[1] ?? /\bStage ([\w.-]+) failed\b/.exec(text)?.[1];
+}
+
+/** The marks that `args` holds, in any stage. */
+const allMarks = (args: readonly string[]): string[] =>
+    args.flatMap((arg, i) => arg === RETRY_REPEAT_FLAG && i + 1 < args.length ? [args[i + 1]!] : []);
+
+export type FailedStageVerdict = { act: 'hold'; why: string } | { act: 'resume'; mark: string };
+
+/**
+ * Whether the job of a failed-stage end starts again. The job resumes only when its args (`args`) hold a repair mark
+ * for the failed stage (`--retry-repeat <stage>`) that the args of the ended run (`endArgs`) did not hold: the ended
+ * run spent each mark it ran with. A release change is not a repair: live HaggisIron plan-61-legends-quest logged in on
+ * 3 deploys in a row and failed each time (2 relogs). Undefined when the end is not a failed stage.
+ */
+export function failedStageVerdict(
+    repair: { kind: string; why: string; stage?: string } | undefined,
+    args: readonly string[],
+    endArgs: readonly string[],
+): FailedStageVerdict | undefined {
+    if (!repair || !FAILED_STAGE_KINDS.has(repair.kind)) return undefined;
+    const stage = repair.stage ?? failedStageOf(repair.why);
+    if (!stage) {
+        // An end with no stage name (LIVE_ANOMALY_ABORT, IRONMAN_LOST): any new mark is the repair.
+        const spent = new Set(allMarks(endArgs)), mark = allMarks(args).find(m => !spent.has(m));
+        return mark ? { act: 'resume', mark } : { act: 'hold', why: `${repair.kind} at an unnamed stage: a release change is not a repair; the job resumes when its args hold a new ${RETRY_REPEAT_FLAG} <stage> mark` };
+    }
+    const mark = retryRepeatMark(args, stage);
+    if (!mark) {
+        return { act: 'hold', why: `${repair.kind} at ${stage}: a release change is not a repair; the job resumes when its args hold ${RETRY_REPEAT_FLAG} ${stage} after the fix passes on practice` };
+    }
+    if (retryRepeatMark(endArgs, stage) === mark) {
+        return { act: 'hold', why: `${repair.kind} at ${stage}: ${RETRY_REPEAT_FLAG} ${mark} is spent, because the run that failed ran with it; a new repair needs ${RETRY_REPEAT_FLAG} ${nextRetryRepeatMark(stage, mark)}` };
+    }
+    return { act: 'resume', mark };
+}

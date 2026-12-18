@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveRoot } from '../packages/core/src/practice-paths';
 import { boardIdOf, ironmanAccounts, ironmanBoardLines, ironmanBoards, IRONMAN_HISCORES_FILE, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
-import { planSchedule } from '../scripts/ironman-live-run/plan-stages';
+import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
 
 export { ironmanAccounts, RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
 
@@ -26,7 +26,8 @@ export function readIronmanBoards(main: string, now: number): { lines: string[];
         const file = ironmanHiscoresPath(main);
         const snapshot = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as IronSnapshot : null;
         const at = snapshot ? Date.parse(snapshot.takenAt) : NaN;
-        return ironmanBoardLines(snapshot, accounts, plannedFinishes(planSchedule().boards), Number.isFinite(at) ? now - at : null);
+        // Each account against its own order (ironman-seeds.json accounts), the plan its live run plays.
+        return ironmanBoardLines(snapshot, accounts, account => plannedFinishes(accountPlanSchedule(account).boards), Number.isFinite(at) ? now - at : null);
     } catch {
         return null;
     }

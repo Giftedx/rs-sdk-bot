@@ -253,6 +253,7 @@ test('packages/knowledge/src stays leaf-only with zero SCCs and CLI entrypoints 
 
 test('facades preserve every public runtime export and keep internal helpers private', () => {
     expect(Object.keys(shortcutsFacade).sort()).toEqual([
+        'astOf',
         'buildShortcuts',
         'loadInput',
         'movingScripts',

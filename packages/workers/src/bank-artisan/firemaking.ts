@@ -1,6 +1,7 @@
 // Unified firemaking workers: line firemaking order, multi-helper line drops, and Varrock GE regular-fire loop.
 // Supports banked normal logs ladder method.
 import { isFleetAccountName } from '../../../core/src/account-name';
+import { walkFromBank } from '../../../core/src/bank-trip';
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
@@ -668,8 +669,8 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
         if (coins() < unit) await withdraw(COINS, Math.min(banked(COINS), o.toolBudget), true);
         const reserve = Math.max(0, o.cashReserve - banked(COINS));
         const coins0 = coins();
-        await closeBank();
-        await walk(TINDER_SHOP.route, 'walk to Lumbridge general store', 600);
+        await walkFromBank(s, () => walk(TINDER_SHOP.route, 'walk to Lumbridge general store', 600));
+        live();
         const shop = await s.bot.openShop(TINDER_SHOP.npc);
         live();
         if (!shop.success || !await waitUntil(s, () => !!st()?.shop?.isOpen, { timeoutTicks: 10 })) {

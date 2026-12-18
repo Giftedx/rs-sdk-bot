@@ -1,10 +1,13 @@
 // Shared banking, shopping, equipment, and ground-pickup helpers for strict quest preparation.
-import { ensureBankOpen, withdrawBatchFast, type BankTargetPoint } from '../../../core/src/bank-trip';
+import { ensureBankOpen, walkFromBank, withdrawBatchFast, type BankTargetPoint } from '../../../core/src/bank-trip';
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
 import { offMap } from '../../../core/src/shop-index';
+import { itemStackable } from '../bank-artisan/catalog';
+import { dropSlotsBurst } from '../gather/knife-reset';
+import { loadoutSlotsNeeded, PACK_SLOTS } from '../logistics/loadout-space';
 
 export interface QuestPrepHandle {
     s: Session;
@@ -130,6 +133,9 @@ export async function openBankChecked(q: QuestPrepHandle, label: string, targetB
     return bankCounts(q.s);
 }
 
+/** Leave the open bank and walk in the same tick (bank-trip.ts walkFromBank). closeBankChecked waits a tick first. */
+export const fromBank = <T>(q: QuestPrepHandle, walk: () => Promise<T>): Promise<T> => walkFromBank(q.s, walk);
+
 export async function closeBankChecked(q: QuestPrepHandle): Promise<void> {
     for (let i = 0; i < 6 && q.st()?.bank?.isOpen; i++) {
         await q.s.direct({ type: 'closeModal', reason: 'SDK close bank' });
@@ -201,9 +207,43 @@ export function findNearestNpc(q: QuestPrepHandle, pred: (n: any) => boolean): a
         .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999))[0];
 }
 
-export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, specs: readonly ShopBuySpec[]): Promise<void> {
+/** The pack slots that buying each shortfall takes: a stackable id the pack does not hold takes one, an unstackable
+ *  unit one each. */
+export function shopBuySlots(
+    pack: readonly { id: number }[],
+    needs: readonly { id: number; need: number }[],
+    stackable: (id: number) => boolean,
+): number {
+    return needs.reduce((n, b) => n + loadoutSlotsNeeded(b.id, b.need, pack, stackable(b.id)), 0);
+}
+
+/** The slots of `junk` items to drop so the pack has `required` free slots, fewest first: none when it has them. */
+export function shopRoomDrops(pack: readonly { id: number; slot: number }[], required: number, junk: ReadonlySet<number>): number[] {
+    const short = required - (PACK_SLOTS - pack.length);
+    if (short <= 0) return [];
+    return pack.filter((i) => junk.has(i.id)).slice(0, short).map((i) => i.slot);
+}
+
+export interface ShopBuyOptions {
+    /** Items the caller does not need: dropped, before the shop opens, when the pack has no room for the buy. */
+    junk?: ReadonlySet<number>;
+}
+
+// crest-prep (route chain 50253846552 seed 8) went to Jiminua with 27 items, 9 of them big-net by-catch: the first
+// Antipoison(3) took the last slot and the second had no room, so the row failed. The pack is made to fit every
+// shortfall before the shop opens (the shop's own inventory panel hides the pack, and a drop under it is refused).
+export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, specs: readonly ShopBuySpec[], opts: ShopBuyOptions = {}): Promise<void> {
     const pending = specs.filter((s) => q.cnt(s.id) < s.wantTotal);
     if (!pending.length) return;
+    const required = shopBuySlots(q.inv(), pending.map((s) => ({ id: s.id, need: s.wantTotal - q.cnt(s.id) })), (id) => itemStackable(q.s.client, id));
+    const drops = opts.junk ? shopRoomDrops(q.inv(), required, opts.junk) : [];
+    if (drops.length) {
+        const before = q.inv().length;
+        await dropSlotsBurst((a) => q.s.direct(a), drops, { step: () => q.waitTicks(1), reason: 'shop room' });
+        await q.waitUntil(() => q.inv().length <= before - drops.length, 4);
+    }
+    const free = PACK_SLOTS - q.inv().length;
+    if (free < required) console.log(`SHOP_BUY_ROOM_SHORT ${JSON.stringify({ shop: String(npcPattern), required, free, dropped: drops.length })}`);
     for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
         await q.guard('open shop');
         if (attempt > 0) {

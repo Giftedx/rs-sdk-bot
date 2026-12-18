@@ -12,6 +12,7 @@ export const BUILD_STEPS: readonly string[] = [
     'packages/knowledge/src/teleports.ts',
     'packages/knowledge/src/npc-travel.ts',
     'packages/knowledge/src/shortcuts.ts',
+    'packages/knowledge/src/landing-holds.ts',
     'packages/knowledge/src/ladders.ts',
     'packages/knowledge/src/skill-tools.ts',
     'packages/knowledge/src/item-sources.ts',

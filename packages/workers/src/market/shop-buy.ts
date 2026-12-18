@@ -1,5 +1,5 @@
 import { isStopFilePresent } from '../stop';
-import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { bankShut, depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, leaveBank, walkFromBank, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf, countItems, getWorld, sessionDied } from '../../../core/src/bot';
 import { pickDisembarkPlank, type BoatSession } from '../../../core/src/boat';
 import { bankCargo, courierWaiting, exactItem } from '../../../core/src/cargo';
@@ -1395,8 +1395,7 @@ export async function runEarthRefill(
             await withdraw(995, Math.min(needed, banked(995)));
             if (held(995) <= o.reserve) throw Error('earth refill reserve unavailable');
             if (banked(557) > 0) await withdraw(557, 1);
-            await s.bot.closeBank();
-            await walk(conf.npcSpot);
+            await walkFromBank(s, () => walk(conf.npcSpot));
             if (!(await s.bot.openShop(conf.npc)).success || !await waitUntil(s, () => st()?.shop.isOpen === true && shelf() !== undefined, { timeoutTicks: 10 })) {
                 throw Error('earth refill shop unobserved');
             }
@@ -1641,11 +1640,12 @@ export async function runOwnedSword(
         }
         capture();
         if (bankCount(995) !== (original.get(995) ?? 0) - o.maximumSpend) throw new Error('owned coin bank debit mismatch');
-        await s.bot.closeBank();
+        await leaveBank(s);
         for (const [x, z] of SWORD_ROUTE) {
             await walk(x, z, 1);
             routeReached++;
         }
+        await bankShut(s);
         if (over()) throw new Error('sword production cap/stop');
         const npc = state()?.nearbyNpcs.find(n => [551, 552].includes(n.id) && n.distance <= 8 && n.optionsWithIndex.some(p => /^trade$/i.test(p.text)));
         if (!npc || !swordTileSafe({ x: npc.tileX ?? npc.x, z: npc.tileZ ?? npc.z, level: 0 })) throw new Error('exact swordshop NPC not observed in range');
@@ -1772,7 +1772,7 @@ export async function runOwnedSwordFromEast(
         let deposited = 0;
         if (coins) deposited = await depositObserved(s, coins);
         if (over()) throw Error('Eastbank preparation ended after deposit');
-        await s.bot.closeBank();
+        await leaveBank(s);
         const deps = await sessionWalker(s);
         const plan = deps.plan;
         const allowed = new Set(EAST_BUYER_PATHS.flatMap(l => [l.from, ...expandPath(l.from, l.corners)].map(pt => pt.x + ',' + pt.z)));
@@ -1795,6 +1795,7 @@ export async function runOwnedSwordFromEast(
             const r = await walkPath(deps, [{ ...point, tol: 0 }], { maxTicks: 180, stop: () => refused || over() || s.tick() - start >= 250 });
             if (!r.ok || refused || over()) throw Error('Eastbank preparation route incomplete');
         }
+        await bankShut(s);
         const transitTicks = s.tick() - start;
         const remaining = o.cap - transitTicks;
         if (remaining < 1) throw Error('Eastbank preparation exhausted purchase budget');

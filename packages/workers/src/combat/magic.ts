@@ -10,7 +10,7 @@ let cachedPathfinding: typeof import('../../../../vendor/rs-sdk/sdk/pathfinding'
 let cachedRsmod: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | undefined;
 const loadPathfinding = () => (cachedPathfinding ??= require('../../../../vendor/rs-sdk/sdk/pathfinding') as typeof import('../../../../vendor/rs-sdk/sdk/pathfinding'));
 const loadRsmod = () => (cachedRsmod ??= require('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') as typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder'));
-import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, withdrawBatchFast, type FastBankSession } from '../../../core/src/bank-trip';
+import { bankShut, depositBatchFast, ensureBankOpen, fastBankWaitUntil, leaveBank, withdrawBatchFast, type FastBankSession } from '../../../core/src/bank-trip';
 import { isGameText } from '../../../core/src/game-messages';
 import { accountOf, finish, getWorld, openBot, randomEventsOf } from '../../../core/src/bot';
 import { awaitLogoutQuiet, LOGOUT_QUIET_TICKS, logoutQuiet } from '../../../core/src/combat-end';
@@ -1038,10 +1038,11 @@ export async function runSplash(
                         walkTo: o.walkTo,
                         stop: () => ended || !!o.stop?.() || s.tick() - start >= o.cap,
                     });
-                    if (st()?.bank?.isOpen) await closeBank();
+                    await leaveBank(s);
                 }
             }
             await toBank();
+            await bankShut(s);
             await openBank();
             await depositAll(runeIds);
             const staffRes = await prepareSplashStaffAtBank(s, {
@@ -2201,10 +2202,15 @@ export async function runMagicOrder(
                 await withdraw(MIND, banked(MIND));
                 coinsWithdrawn = Math.min(banked(COINS), Math.max(0, allowance0 - pack(COINS)));
                 await withdraw(COINS, coinsWithdrawn);
-                await closeBank();
+                if (bankOpen) {
+                    lastBankGeneration = s.bankObservation?.()?.generation ?? lastBankGeneration;
+                    await leaveBank(s);
+                    bankOpen = false;
+                }
                 r.stop = 'travel';
                 if (region === 'draynor') await walk(draynorToVarrock(), 'Draynor to Varrock East bank');
                 await walk([CAST_SITE], 'cast site');
+                await bankShut(s);
                 const buy = async () => {
                     const need = remaining();
                     const air = pack(AIR);

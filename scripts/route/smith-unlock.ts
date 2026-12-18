@@ -4,7 +4,7 @@
 // at 25x), then smelts the iron and mines more only if short of two bars (an iron smelt fails half the time, smelting.rs2
 // randominc(1)). Everything goes into the Falador west bank at the end for the quest sweep.
 // Usage: bun scripts/route/smith-unlock.ts <account>
-import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { bankShut, ensureBankOpen, leaveBank } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { gatherItems, type Gather } from '../../packages/core/src/gather';
@@ -132,7 +132,7 @@ export async function smithUnlock(s: Session) {
             }
         }
     }
-    await s.bot.closeBank();
+    await leaveBank(s);
 
     if (startAtVarrock && held(s, LAW_RUNE) >= 1 && held(s, AIR_RUNE) >= 3) {
         if (held(s, WATER_RUNE) < 1 && held(s, COINS) >= 10) {
@@ -150,6 +150,7 @@ export async function smithUnlock(s: Session) {
         }
     }
     if (!near(FALADOR_WEST_BANK, 60)) await walk(s, FALADOR_WEST_BANK, 'Falador bank');
+    await bankShut(s);
 
     const bronze = bronzeBarsFor(s.sdk.getSkillXp('Smithing') ?? 0);
     let bronzeMade = 0;

@@ -52,6 +52,15 @@ const LEGENDS_STRICT_BANK: ReadonlyArray<{ id: number; count: number }> = [
 ];
 const PRAYER_POTION_4 = 2434;
 const SNAPE_GRASS = 231;
+
+// The rune door stop of live HaggisIron plan-61 (extra:legends-wall-resume cases).
+const QUEST_SWEEP_LEGENDS_WALL = { ...PRESETS.quest_legends_c!,
+    position: { level: 0, x: 2780, z: 9305 },
+    varps: { ...PRESETS.quest_legends_c!.varps, 139: 10, 140: 0b111 | 0b111000 | (0b1111 << 7) },
+    skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
+    equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
+    inventory: [975, 715, 716, 726, 1523, 1275, 1609, 1611, 1613, 1607, 1601, 1603, 1605, 2434, 2434, ...Array(10).fill(329)].map(id => ({ id, count: 1 })),
+    bank: [{ id: 563, count: 2 }, { id: 329, count: 60 }, { id: 2434, count: 4 }, { id: 1333, count: 1 }] };
 // The pack of live IronKilt at the plan-61 start bank (its DEPOSIT_RECEIPT lines), less the lockpick, which the case
 // keeps in the bank: 4 salmon, a rune axe, a mithril scimitar and an anti-dragon shield.
 const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { id: 1329, count: 1 }, { id: 1540, count: 1 }];
@@ -324,6 +333,17 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_waterfall!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { Hitpoints: 40, Defence: 40 },
         bank: [{ id: 556, count: 6 }, { id: 557, count: 4 }, { id: 555, count: 6 }, { id: 379, count: 12 }] },
       pass: (s: string) => ok(s) && (mode === 'carry') === /^QUEST_SWEEP_CARRY .*"gathers":\[\{"id":1059/m.test(s) } as BenchCase)),
+    // Live MoreHaggis plan-05-waterfall: logged out at the barrel landing (2527,3413) at %waterfall_quest 5 with the
+    // ledge kit and the key, Hitpoints 10, no food, and 6 of 47 prayer points after three shadow spider drains. The
+    // sweep reads stage 5 and goes on in place; 'low' prays at the East Ardougne altar before the raft, 'full' does not.
+    ...(['low', 'full'] as const).map(points => ({ key: `extra:waterfall-ledge-resume-${points}-prayer`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_waterfall_falls', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_LIVE_STAGE=1'],
+      presetConfig: { ...PRESETS.quest_waterfall_falls!, position: { x: 2527, z: 3413, level: 0 }, skills: { Prayer: 47 },
+        inventory: [295, 296, 298, 954].map(id => ({ id, count: 1 })).concat([556, 557, 555].map(id => ({ id, count: 6 }))),
+        ...(points === 'low' ? { current: { Prayer: 6 } } : {}) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":5,.*"inPlace":true/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s)
+        && (points === 'low') === /^WATERFALL_RECHARGE .*why=resume/m.test(s) } as BenchCase)),
     { key: 'extra:scorpion-with-barcrawl', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=4000'], pass: ok, timeoutMs: 900_000,
       presetConfig: (() => {
         const p = PRESETS.quest_scorpion!, extra = new Map([[995, 268], [563, 3], [556, 11], [555, 1], [554, 1]]);
@@ -451,6 +471,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], coins: 0,
         bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2325), { id: 995, count: 500 }] },
       pass: (s: string) => ok(s) && /^MILESTONE 100 /m.test(s) },
+    // The redberry pie burnt (about 21% at MoreHaggis's Cooking 30): the account holds the burnt pie (2329) and no pie
+    // part, at %squire 2 on the Falador road. bakePie buys the redberries and the flour at Wydin, makes the dough, empties
+    // the burnt pie to its dish, combines the shell and the uncooked pie, and cooks again at Port Sarim.
+    { key: 'extra:squire-pie-after-burn', script: 'scripts/aio-quester.ts', preset: 'quest_squire', scriptArgs: ['squire', 'SQUIRE_FROM=2'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_squire!, position: { x: 3007, z: 3320, level: 0 }, skills: { ...PRESETS.quest_squire!.skills, Cooking: 30 },
+        varps: { ...PRESETS.quest_squire!.varps, 122: 2 }, coins: 100,
+        inventory: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2325), { id: 2329, count: 1 }] },
+      pass: (s: string) => ok(s) && /^SQUIRE_WYDIN /m.test(s) && /^QUEST_SWEEP_GATHER \{"item":2321,"how":"combine"/m.test(s)
+        && /^SQUIRE_PIE .*"pie":true/m.test(s) && /^MILESTONE 100 /m.test(s) },
     // Doric's Quest with a known bank that holds none of its ores: a bank pass that has nothing to withdraw. The smelt step opens the bank, so the sweep has a bank view (Session.bankView); the walk
     // leaves the account at the Rimmington mine, where a bank pass is a detour of about 250 tiles.
     { key: 'extra:chain-smelt-doric-known-bank', script: 'scripts/chain.ts', preset: 'quest_doric', timeoutMs: 600_000,
@@ -889,6 +918,25 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
         equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
         inventory: PRESETS.quest_legends_d2!.inventory!.filter(i => i.id !== 1359 && i.id !== 385).concat(Array.from({ length: 13 }, () => ({ id: 329, count: 1 }))) } },
+    // Live HaggisIron plan-61: a run stopped at the rune door (2780,9305) with no law rune left ("RESULT fail rune 563"),
+    // the wall holding soul, mind, earth and one law (legends_bits 7-10, stage 10 bowl filled). The next run logs in there:
+    // it leaves the trial cave by the quest locs (LEGENDS_CAVE_ESCAPE), takes the wall laws and the B kit at the Shilo
+    // bank, and goes back to the wall, which takes the second law first (LEGENDS_WALL_RESUME placed 4).
+    { key: 'extra:legends-wall-resume', script: 'scripts/aio-quester.ts', preset: 'quest_legends_c',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 900_000,
+      pass: (s: string) => ok(s) && /LEGENDS_CAVE_ESCAPE \{"step":"jagged"/.test(s) && /LEGENDS_WALL_RESUME \{"placed":4/.test(s) && /MILESTONE book\b/.test(s),
+      presetConfig: QUEST_SWEEP_LEGENDS_WALL },
+    // The same stop with no law anywhere, as live HaggisIron: the resume buys the wall laws at Lundail first
+    // (LEGENDS_WALL_LAWS), with the coins in the bank. HaggisIron wore its Mithril scimitar (attackrate 4) and carried its
+    // rune axe (attackrate 5), which the start bank takes: the Lundail trip keeps the worn scimitar for the webs and for
+    // the fights after it (lundailSlashSource).
+    { key: 'extra:legends-wall-resume-laws', script: 'scripts/aio-quester.ts', preset: 'quest_legends_c',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 1_200_000,
+      pass: (s: string) => ok(s) && /LEGENDS_WALL_LAWS \{"bank":0/.test(s) && /LEGENDS_WALL_RESUME \{"placed":4/.test(s) && /MILESTONE book\b/.test(s),
+      presetConfig: { ...QUEST_SWEEP_LEGENDS_WALL,
+        equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [...QUEST_SWEEP_LEGENDS_WALL.inventory, { id: 1359, count: 1 }],
+        bank: [{ id: 995, count: 5000 }, { id: 329, count: 60 }, { id: 2434, count: 4 }] } },
     ...legendsPrepCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
     // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,
