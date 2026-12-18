@@ -1073,7 +1073,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             const left = () => Math.max(1, ticks - (s.tick() - sentAt));
             overflow.arm(ticks + 5);
             for (let quick = 0; ; quick++) {
-                const refused = refusal();
+                const refused = refusal(), unreached0 = msgCount(/can't reach that/i);
                 await send();
                 await waitUntil(s, () => until() || (fast && refused()) || message(), { timeoutTicks: left() });
                 for (let pages = 0; pages < 4 && !until() && message() && s.tick() - sentAt < ticks; pages++) {
@@ -1082,6 +1082,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                     if (!until()) await waitUntil(s, () => until() || message(), { timeoutTicks: left() });
                 }
                 if (!fast || until() || !refused() || quick >= 4 || s.tick() - sentAt >= ticks) break;
+                // "I can't reach that!" ends the op: no effect follows, so the step sends again at once. Route chain
+                // 50278693727 seed 7 lost 2 ticks here at Ana's mine cart in each Tourist Trap run.
+                if (msgCount(/can't reach that/i) > unreached0) continue;
                 await waitUntil(s, until, { timeoutTicks: 2 });
                 if (until()) break;
             }

@@ -1402,7 +1402,7 @@ test('a step sends again at once after "I can\'t reach that!", not at the end of
  const { openQuest } = await import('./quest-lib');
  // Tourist Trap, Ana in the mine cart (route chain 50226565062): the use sent in the last tick of the walk got "I can't
  // reach that!" and no opFeedback count; the step waited 11 of its 12 ticks, then the same send worked.
- let tick = 0, sends = 0, doneAt = Infinity;
+ let tick = 0, sends = 0, doneAt = Infinity, unreachedAt = -1, resentAt = -1;
  const messages: { type: number; text: string; tick: number; observationId: number }[] = [];
  const callbacks = new Set<() => void>();
  const session: any = {
@@ -1433,11 +1433,13 @@ test('a step sends again at once after "I can\'t reach that!", not at the end of
   const start = tick;
   await q.step('ana in cart', () => {
    sends++;
-   if (sends === 1) messages.push({ type: 0, text: "I can't reach that!", tick: tick + 2, observationId: 1 });
-   else doneAt = tick + 1;
+   if (sends === 1) { unreachedAt = tick + 2; messages.push({ type: 0, text: "I can't reach that!", tick: unreachedAt, observationId: 1 }); }
+   else { resentAt = tick; doneAt = tick + 1; }
   }, () => tick >= doneAt, 12, 3);
   expect(sends).toBe(2);
   expect(tick - start).toBeLessThan(9);
+  // The message ends the op: the step sends again on the state that shows it, not 2 ticks later.
+  expect(resentAt - unreachedAt).toBeLessThanOrEqual(1);
   await q.dispose();
  } finally {
   clearInterval(timer);
