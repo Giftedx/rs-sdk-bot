@@ -132,6 +132,14 @@
    "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: zoo iron to Mining 99, 2286-2300 t, 1% spread; Mining action 2020-2033 t"
   },
+  "fish-3t-shilo": {
+   "reviews": [
+    "#2622",
+    "#2670"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; after chain 50252742357 (#2670, s7 rerun): code pass, s7 3511 -> 2944 t",
+   "method": "KEEP + #2670: 3-tick fly fishing at Shilo to Fishing 99, 2836-3027 t; the feather kit no longer sends the account to the Lumbridge chicken pen (s7 walk 743 -> 450 t). Open: s8 spent 337 t on 32 fishing-spot moves against 210 t before (spot rolls or run energy, not proved)"
+  },
   "cook-catherby": {
    "reviews": [
     "#2622"
