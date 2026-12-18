@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { bestSeen, codeCheck, commandTarget, measureReport, measureSpan, phaseStats, phaseWaste, readyCheckLine, rowSpans, sharedReport, walkFloor, type Attempt, type Phase, type PhaseStat } from './ironman-row-measure';
+import { bestSeen, codeCheck, commandTarget, earliestArrival, measureReport, measureSpan, phaseStats, phaseWaste, readyCheckLine, rowSpans, sharedReport, walkFloor, type Attempt, type Phase, type PhaseStat } from './ironman-row-measure';
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
 
-type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[] };
+type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[]; named?: [string, number, number][] };
 /** Record lines with a full state on each tick (a delta line may hold every key). */
 function record(states: S[], extra: any[] = []): any[] {
     const lines: any[] = [{ k: 'meta', v: 1, account: 'Fixture', row: 'r' }];
@@ -12,7 +12,7 @@ function record(states: S[], extra: any[] = []): any[] {
         skills: [{ name: 'Mining', experience: s.mining ?? 0 }], inventory: [{ slot: 0, id: 440, count: s.inv ?? 0 }],
         bank: { isOpen: !!s.bank }, shop: { isOpen: false }, dialog: s.dialog ? { isOpen: true, text: s.dialog, options: [] } : { isOpen: false },
         nearbyPlayers: [], gameMessages: (s.msgs ?? []).map(text => ({ tick: i + 1, text })),
-        nearbyLocs: (s.locs ?? []).map(([id, x, z]) => ({ id, x, z })), nearbyNpcs: (s.npcs ?? []).map(index => ({ index })),
+        nearbyLocs: (s.locs ?? []).map(([id, x, z]) => ({ id, x, z })), nearbyNpcs: [...(s.npcs ?? []).map(index => ({ index })), ...(s.named ?? []).map(([name, x, z], j) => ({ index: 900 + j, name, x, z }))],
     } }));
     return [...lines, ...extra].sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
 }
@@ -118,7 +118,7 @@ test('the ready check names a phase over its margin and the ticks that code can 
 
 test('the code check passes excess that code cannot cut and names it; cuttable ticks over the margin fail', () => {
     const stat = (o: Partial<PhaseStat>): PhaseStat => ({
-        ticks: 0, commands: 1, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, script: 0, floor: 0, floorRule: 'rule', timerRules: new Set(),
+        ticks: 0, commands: 1, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, script: 0, rule: 0, ruleBy: new Map(), floor: 0, floorRule: 'rule', timerRules: new Set(),
         timerBy: new Map(), refused: new Map(), messages: new Map(), players: 0, walkTicks: 0, jumps: 0, noRun: 0, skills: new Map(), toward: new Map(), ...o,
     });
     // fm-30-unlock seed 9 in short: 238 t of action above a floor of 100 with 147 t of woodcut chance timers and 2 t of
@@ -236,4 +236,41 @@ test('1-2 tick bot waits inside the action delay and on arrival are engine time;
     const fireLines = record(fire, [...cmd(0, 0, { type: 'useItemOnItem', slot: 1 }), ...cmd(3, 1, tree), ...cmd(9, 2, tree)]);
     const f = measureSpan(fireLines, 0, 10, info);
     expect([3, 6, 9].map(t => at(f, t))).toEqual(['timer engine', 'botWait', 'botWait']);
+});
+
+test('bot waits while Sir Vyvin blocks both cupboard stand tiles are quest rule waits (route chain 50250737461 seed 8)', () => {
+    // Ticks 10354-10364 of the knights-sword row: the player waits on 2981,3334 on level 2; Sir Vyvin's tiles as recorded.
+    const vyvin: [number, number][] = [[2984, 3334], [2984, 3334], [2984, 3334], [2984, 3334], [2984, 3334], [2984, 3334], [2984, 3335], [2985, 3335], [2985, 3335], [2984, 3335], [2983, 3335]];
+    // The walk to 2981,3334 lands at the first of these ticks.
+    const room = (named: boolean): S[] => [{ x: 2983, z: 3334, level: 2 }, ...vyvin.map(([x, z]) => ({ x: 2981, z: 3334, level: 2, ...(named ? { named: [['Sir Vyvin', x, z]] as [string, number, number][] } : {}) }))];
+    const span = (named: boolean) => measureSpan(record(room(named), [{ k: 'a', t: 1, i: 0, a: { type: 'walkTo' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]), 1, 12, info);
+    // At 2983,3335 he stands 2 tiles from the east stand tile: that tick is the bot's.
+    expect(span(true).ticks.map(k => k.idle)).toEqual([undefined, ...Array(9).fill('rule'), 'botWait']);
+    expect(span(false).ticks.map(k => k.idle)).toEqual([undefined, ...Array(10).fill('botWait')]);
+    const stat = phaseStats([span(true)]).get('wait')!;
+    expect([stat.rule, stat.botWait, [...stat.ruleBy.keys()]]).toEqual([9, 1, ['quest_squire.rs2:212 Sir Vyvin within 1 tile of both cupboard stands']]);
+});
+
+test('a witch-garden walk is a rule wait only above the earliest arrival the witch allows (route chain 50250737461 seed 9)', () => {
+    // Ticks 8262-8290 of the witchs-house row: the player waits on 2921,3466 (hedge cover) for 17 t, then runs to the shed
+    // door at 2934,3463. The witch's x as recorded; she is out of view from 8286.
+    const p: [number, number][] = [[2918, 3466], [2920, 3466], ...Array(18).fill([2921, 3466]), [2923, 3466], [2925, 3466], [2927, 3466], [2929, 3466], [2931, 3466], [2933, 3466], [2933, 3464], [2933, 3463], [2934, 3463]];
+    const w = [2923, 2924, 2925, 2926, 2927, 2928, 2929, 2930, 2929, 2928, 2927, 2926, 2925, 2924, 2923, 2922, 2921, 2920, 2919, 2918, 2917, 2916, 2915, 2914];
+    const states: S[] = [{ x: 2916, z: 3466 }, ...p.map(([x, z], i) => ({ x, z, ...(w[i] !== undefined ? { named: [['Nora T. Hagg', w[i]!, 3463]] as [string, number, number][] } : {}) }))];
+    // The bot's commands as recorded (tick 8262 is tick 2 here): walks at 8261, 8281, 8283, 8285 and 8287, the shed key at 8289.
+    const sent = [[1, 'walkTo'], [21, 'walkTo'], [23, 'walkTo'], [25, 'walkTo'], [27, 'walkTo'], [29, 'useItemOnLoc']].flatMap(([t, type], i) => [{ k: 'a', t, i, a: { type } }, { k: 'r', t, i, r: { success: true } }]);
+    const span = measureSpan(record(states, sent), 1, states.length, info);
+    // The same path with the witch at her recorded tiles: 2922 at 8265, 2924 at 8267 and 2926 at 8268 behind her, the
+    // hedge at 2928 until she is back at 2926 (8273), then the run: the shed door at 8277, 13 t before 8290.
+    const rule = span.ticks.filter(k => k.idle === 'rule').length, bot = span.ticks.filter(k => k.idle === 'botWait').length;
+    expect([rule, bot]).toEqual([4, 13]);
+});
+
+test('earliestArrival walks 2 tiles a tick and waits where it is not caught', () => {
+    const path = [0, 1, 2, 3, 4].map(x => ({ x, z: 0 }));
+    expect(earliestArrival(path, 0, 50, () => false)).toBe(2);
+    // Tile 2 is caught until tick 6: a run from 0 lands on it, so the player goes 1, 3, 4.
+    expect(earliestArrival(path, 0, 50, (t, k) => t.x === 2 && k < 6)).toBe(3);
+    // Tiles 1-3 caught until tick 6: 0 at ticks 1-5, then 2 at 6, 4 at 7.
+    expect(earliestArrival(path, 0, 50, (t, k) => t.x >= 1 && t.x <= 3 && k < 6)).toBe(7);
 });

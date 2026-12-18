@@ -18,6 +18,7 @@
 import { openQuest, fireSpell as resolveFireSpell } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
+import { WITCH_X0, WITCH_X1, witchCatches, witchHidden } from '../../packages/workers/src/quest/npc-rules';
 
 const BOY = { x: 2928, z: 3456 };
 const POT = { id: 2867, x: 2900, z: 3474 };               // witchpot: the door key (quest_ball.rs2:1-8)
@@ -32,14 +33,10 @@ const FOUNTAIN = { id: 2864, x: 2909, z: 3470 };          // op2 Check: the shed
 const SHED = { id: 2863, x: 2934, z: 3463 };              // witchsheddoor, west wall
 // The garden (SDK and client collision; the soil and grass patches in the hedge rows z 3461 and 3465 block walking):
 // the witch's pen is z 3462-3464, x 2904-2930, shut. A player walks the corridors round it: x 2901 (z 3460-3465),
-// z 3460 (x 2901-2933), x 2933 (z 3460-3466), z 3466 (x 2912-2933). Hedge tiles from maps/m45_54.jm2.
-const WITCH_X0 = 2904, WITCH_X1 = 2930;
-const COVER_S = new Set([2903, 2907, 2908, 2909, 2915, 2916, 2917, 2923, 2924, 2925, 2929, 2930, 2931].map(x => `${x},3461`));
-const COVER_N = new Set([2902, 2903, 2904, 2905, 2906, 2907, 2908, 2909, 2911, 2912, 2913, 2914, 2919, 2920, 2921, 2926, 2927, 2928, 2932].map(x => `${x},3465`));
+// z 3460 (x 2901-2933), x 2933 (z 3460-3466), z 3466 (x 2912-2933). The witch's row and the hedge cover are in npc-rules.ts.
 const ITEM = { key: 2409, magnet: 2410, shedKey: 2411, ball: 2407, cheese: 1985, food: 379, gloves: 1059 };
 const PFM = 14;
 type Tile = [number, number];
-const ROW = 3463;                                          // the witch's patrol row (witches_house.npc patrol1-6)
 
 // The witch walks her row 1 tile a tick and turns at x 2904 and x 2930 with no stop (route chain 50237482484 seed 7:
 // x 2929 at tick 8360, 2930 at 8361, 2929 at 8362). From her x and direction, her x k ticks later is known.
@@ -115,15 +112,10 @@ try {
     offCatch = q.s.onTick(() => {
         if (inGarden && q.near(2929, 3456, 1) && q.lvl() === 0) { caught++; inGarden = false; console.log(`WARN caught at ${q.T()}`); }
     });
-    // Exposure (witch.rs2:4-8): within 3 tiles of the witch, not on her row, and no cover: a hedge on the tile toward
-    // her row (a hedge or hedge corner for a player north of her, a hedge only for a player south of her). Line of
-    // sight is not modelled (conservative).
-    const exposed = (t: Tile, wx: number): boolean => {
-        const [tx, tz] = t;
-        if (Math.max(Math.abs(tx - wx), Math.abs(tz - ROW)) > 3 || tz === ROW) return false;
-        return !(tz > ROW ? COVER_N.has(`${tx},${tz - 1}`) : COVER_S.has(`${tx},${tz + 1}`));
-    };
-    const hidden = (t: Tile): boolean => { for (let ax = WITCH_X0; ax <= WITCH_X1; ax++) if (exposed(t, ax)) return false; return true; };
+    // Exposure (witch.rs2:4-8, npc-rules.ts witchCatches): within 3 tiles of the witch, not on her row, and no hedge
+    // cover. Line of sight is not modelled (conservative).
+    const exposed = (t: Tile, wx: number): boolean => witchCatches({ x: t[0], z: t[1] }, wx);
+    const hidden = (t: Tile): boolean => witchHidden({ x: t[0], z: t[1] });
     // Walks `path` (tile by tile, the bot already on path[0]) in hops between hidden tiles. A hop goes only when no tile
     // of it is exposed to any witch position she can reach by then (she walks 1 tile a tick, the bot runs 2). The bot
     // waits on a hidden tile. The client routes each hop along the 1-tile corridor.
