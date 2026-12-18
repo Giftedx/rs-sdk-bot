@@ -85,6 +85,17 @@ second with the same segments as a separate route) both give ores 311/247/231 an
 at seeds 7, 8, 9. In the 21-board order Doric's Quest is the second row: 553-593 ticks from a new account (see the
 21-board order below).
 
+## legends-quest: a stop at the rune wall
+
+**Claim:** a Legends run that stops in the Kharazi trial cave before the Book of Binding resumes at the rune wall in
+1273-1297 ticks to the end of segment B when the bank holds the 2 wall laws, and in 1644-1792 ticks when it holds none
+(the Lundail trip). **Conditions:** bench cases `extra:legends-wall-resume` and `extra:legends-wall-resume-laws` start at
+the rune door (2780,9305), stage 10, with the wall holding soul, mind, earth and one law (`%legends_bits` 7-10); the
+second banks no law and no slash weapon, as live HaggisIron in plan-61. The route data has no edge through the trial
+cave's quest locs, so the run leaves by the script's return path (`legendsCaveEscapeStep`). **Evidence:** hosted run
+50270994626, seeds 7, 8, 9: 9 of 9 cases pass, each with `LEGENDS_WALL_RESUME {"placed":4,"laws":1}`. **Gap:** the run
+cannot read `%legends_bits`, so the Lundail trip also buys a soul, mind and earth rune that the bank lacks.
+
 ## The finished live run against the plan
 
 **Claim:** in IrnBru's finished end-to-end run, the quest sweeps cost 3.2 times the plan's quest rows; the skilling loops
