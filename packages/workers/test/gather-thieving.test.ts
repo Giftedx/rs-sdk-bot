@@ -109,6 +109,9 @@ import {
     knightPickSafe,
     knightFoodNeed,
     knightShopBackoff,
+    knightPackDepositDue,
+    KNIGHT_FOOD_ROOM,
+    KEEP_FREE,
     knightStallDue,
     knightEmptyTrips,
     knightSuccessesLeft,
@@ -129,6 +132,19 @@ test('a single loaf that covers the last coin picks keeps the baker available fo
     expect(knightShopBackoff(1, 5)).toBe(true);
     expect(knightShopBackoff(0, 0, 3)).toBe(true);
     expect(knightShopBackoff(2, 10, 12)).toBe(false);
+});
+
+test('a pack with quest items gets banked so the shop can sell a full food trip', () => {
+    // Route chain 50239380440 seed 8: 26 items held, one loaf bought a trip.
+    expect(knightPackDepositDue(26)).toBe(true);
+    expect(knightPackDepositDue(28 - KEEP_FREE - KNIGHT_FOOD_ROOM + 1)).toBe(true);
+    expect(knightPackDepositDue(28 - KEEP_FREE - KNIGHT_FOOD_ROOM)).toBe(false);
+    expect(knightPackDepositDue(1)).toBe(false);
+});
+
+test('the knight bank trip banks a crowded pack, not only a full one', () => {
+    const src = readFileSync(resolve(import.meta.dir, '../src/gather/thieving.ts'), 'utf8');
+    expect(src).toContain('if (knightPackDepositDue(inv().length)) {');
 });
 
 // --- Blood chest (formerly blood-chest.test.ts) ---
