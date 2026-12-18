@@ -640,6 +640,7 @@ try {
         await talkChoose('daero orders', /^daero$/i, daeroMenu, () => q.near(HANGAR.x, HANGAR.z, 12) && z() > 6400, 160, DAERO, true, undefined, { phases: daeroPhases, postWait: 10 });
         // Wait out ~fade_in; p_delay(4) at mm_daero.rs2:236-238 so the hangar talk is not dropped.
         await q.waitTicks(5);
+        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen(), 3);   // the fade overlay reads as a dialog for a tick
         q.milestone('hangar');
         await talkChoose('daero hangar', /^daero$/i, () => -1, () => q.sawText(/wait till reinitialisation is complete/i) && !q.dialogOpen(), 80);
         await ms(40);
@@ -1629,6 +1630,9 @@ try {
         }
         await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
         await q.waitTicks(5);   // mm_daero.rs2:237-238: fade_in p_delay(4) before if_openoverlay(null)
+        // The fade overlay reads as an open dialog for a tick, so talk1 sent no Talk-to and waited for it to stay shut:
+        // route chain 50373523891 seed 7 stood 14 t at 2649,4516 (t23929-23943), seed 9 6 t.
+        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen(), 3);
         await talk1('waydar back', /^waydar$/i, [/^yes/i], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40, undefined, 4, true, 6, { postWait: 8 });
         await crashClear();
         await talk1('lumdo back', /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 6, { postWait: 8 });
@@ -2229,6 +2233,7 @@ try {
         const krukMsg0 = q.msgCount(/kruk escorts you/i);
         await talk1('kruk', /^kruk$/i, [], () => inThrone() && q.msgCount(/kruk escorts you/i) > krukMsg0, 40, { x: 2728, z: 2765 }, 4, true, 6, { postWait: 12 });
         await q.waitTicks(5);   // mm_kruk.rs2:33-34: fade_in p_delay(4) before if_openoverlay(null)
+        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen(), 3);   // the fade overlay reads as a dialog for a tick
         q.milestone('awowogei');
         await throne('awowogei mission', () => q.sawText(/with one of the captives/i) && !q.dialogOpen());
         await ms(115);
@@ -2261,6 +2266,7 @@ try {
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
         await talk1('minder cage', minder, [], () => inCage() && !q.dialogOpen(), 40, { x: 2602, z: 3274 }, 4, true, 6, { postWait: 10 });
         await q.waitTicks(5);   // mm_monkey_minder.rs2:48-49: fade_in p_delay(4) before if_openoverlay(null)
+        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen(), 3);   // the fade overlay reads as a dialog for a tick
         const zooMonkey = (): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monkey$/i.test(n.name) && (n.optionsWithIndex ?? []).some((o: any) => /talk/i.test(o.text)))
             .sort((a: any, b: any) => a.distance - b.distance)[0];
         await talk1('zoo monkey', zooMonkey, [], () => q.has(ITEM.backpackMonkey) && !q.dialogOpen(), 60);
