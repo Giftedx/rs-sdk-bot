@@ -8,6 +8,8 @@
 // mortton_shades.rs2, mortton_pyre.rs2; skill_herblore/scripts/herblore.rs2:16-17 (the serum stage).
 // The temple state is world-wide (flamtaer_temple.vars: %current_temple_build; the wall locs change for 9000 ticks,
 // flamtaer_temple.rs2:138-153), so the script logs the wall levels it finds at the temple (TEMPLE line).
+// A started journal runs this script again (packages/workers/src/quest/resume.ts morttonJournalStage) with
+// MT_STAGE=<stage>: it skips each step whose stage is reached. Benches: extra:sweep-mortton-resume-*.
 import { actionInterrupted, openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
@@ -154,102 +156,18 @@ try {
     };
     // MT_FROM=ulsquire (debug preset quest_mortton_ulsquire): the state after Ulsquire sees a remains (47).
     const FROM = process.env.MT_FROM ?? '';
-    if (FROM !== 'ulsquire') {
-        // 1. The diary from Herbi Flax's shelf (quest_mortton.rs2:1-11); read to the last page with the forward button book:com_86 (5, serum_book.rs2:3-29, book.rs2:31-48).
-        await q.step('shelf', () => q.opLoc(SHELF), () => q.has(ITEM.book), 15, 4);
-        await shut();
-        await q.step('read', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 1, reason: 'SDK' }), () => q.dialogOpen() || q.st()?.modalInterface > 0, 10, 3);
-        await chat([], () => q.st()?.modalInterface > 0 && !q.dialogOpen(), 10);
-        for (let i = 0; i < 12; i++) { await q.s.direct({ type: 'clickComponent', componentId: componentId('book:com_86'), reason: 'SDK' }); await q.waitTicks(1); }
-        await q.s.sdk.sendCloseModal();
-        await q.waitTicks(1);
-        q.milestone(5);
-        // The one-use table beside the diary gives two unidentified tarromin and a rogue's purse
-        // (quest_mortton.rs2, oploc5). Search only for doses missing from the pack.
-        const need = Math.max(0, 2 - q.cnt(3410));
-        if (q.cnt(ITEM.tarromin) < need) {
-            const dirty = 203, purse = 1533;
-            if (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) {
-                if (q.inv().length > 25) await q.fail('Mortton table needs three free slots');
-                const before = q.cnt(dirty), other = q.cnt(purse);
-                await q.step('herb table', () => q.opLoc({ id: 4064, x: 3482, z: 3278 }, 5),
-                    () => q.cnt(dirty) >= before + 2 && q.cnt(purse) > other, 8, 2);
-                await shut();
-                await q.step('free table slot', () => q.s.direct({ type: 'dropItem', slot: q.slot(purse)!, reason: 'SDK' }),
-                    () => q.cnt(purse) === other, 4, 2);
-            }
-            while (q.cnt(ITEM.tarromin) < need) {
-                const clean = q.cnt(ITEM.tarromin);
-                await q.step('clean tarromin', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(dirty)!, optionIndex: 1, reason: 'SDK' }),
-                    () => q.cnt(ITEM.tarromin) > clean, 5, 2);
-            }
-            console.log(`MORTTON_TABLE clean=${q.cnt(ITEM.tarromin)}`);
-        }
-        // 2a. The vials of water the pack lacks: the sweep withdraws banked ones and buys none (sweep-plan.ts QUEST_FINDS),
-        // because live vial shelves read 0 on most visits. Two empty vials spawn in this house (maps/m54_51.jm2 OBJ
-        // "0 25 14" and "0 25 15": 229) and the Mort'ton sink fills them (loc mortton_sink 4063 at 3495,3288,
-        // water_sources.loc category watersource; water_sources.rs2 fill_container_water).
-        const vialsShort = () => Math.max(0, Math.min(2 - q.cnt(3410), q.cnt(ITEM.tarromin), q.cnt(ITEM.ashes)) - q.cnt(ITEM.vial));
-        if (vialsShort() > 0) {
-            const blocked = new Set<string>();
-            for (let i = 0; i < 40 && q.cnt(VIAL_EMPTY) < vialsShort(); i++) {
-                await q.guard('vial spawn');
-                const g = (q.st()?.groundItems ?? [])
-                    .filter((it: any) => it.id === VIAL_EMPTY && it.distance <= 12 && !blocked.has(`${it.x},${it.z}`) && canSessionLootGroundItem(q.s, it))
-                    .sort((a: any, b: any) => a.distance - b.distance)[0];
-                if (!g) {
-                    if (q.cheb(VIAL_SPAWN.x, VIAL_SPAWN.z) > 3) await q.walk('vial spawn', [{ x: VIAL_SPAWN.x, z: VIAL_SPAWN.z, tol: 2 }]);
-                    await q.waitTicks(1);
-                    continue;
-                }
-                const e0 = q.cnt(VIAL_EMPTY);
-                await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
-                if (!(await q.waitUntil(() => q.cnt(VIAL_EMPTY) > e0, 6))) blocked.add(`${g.x},${g.z}`);
-            }
-            // The sink stands in Ulsquire's house: walk to the tile open() uses for his talk.
-            if (q.has(VIAL_EMPTY)) await q.walk('sink', [{ x: ULSQUIRE.x, z: ULSQUIRE.z + 1, tol: 3 }]);
-            for (let i = 0; i < 6 && q.has(VIAL_EMPTY) && vialsShort() > 0; i++) {
-                const sink = q.locAt(SINK.x, SINK.z) ?? q.findLoc((l: any) => l.id === SINK.id);
-                if (!sink) { await q.waitTicks(1); continue; }
-                const w0 = q.cnt(ITEM.vial);
-                await q.useOnLoc(VIAL_EMPTY, sink);
-                // fill_container_water changes the item before p_delay(0) releases the next input.
-                if (await q.waitUntil(() => q.cnt(ITEM.vial) > w0, 8)) await q.waitTicks(1);
-            }
-            console.log(`VIALS ${q.T()} water=${q.cnt(ITEM.vial)} empty=${q.cnt(VIAL_EMPTY)} short=${vialsShort()}`);
-        }
-        // 2. Serum 207: tarromin into the water, then the ashes (10, brew_potion.struct:286-300, herblore.rs2:16-17).
-        // Only a brew at stage 5 sets stage 10. A held or banked serum does not, and below 10 a serum turns Razmire for
-        // one tick only (razmire_keelgan.rs2:35-39), so brew one even when the pack already holds two.
-        let brewed = 0;
-        while (q.has(ITEM.tarromin) && q.has(ITEM.vial) && q.has(ITEM.ashes) && (brewed === 0 || q.cnt(3410) < 2)) {
-            const u0 = q.cnt(ITEM.unf);
-            await q.step('unf', () => q.useOnItem(ITEM.tarromin, ITEM.vial), () => q.cnt(ITEM.unf) > u0, 8, 3);
-            await shut();
-            const s0 = q.cnt(3410);
-            await q.step('serum', () => q.useOnItem(ITEM.ashes, ITEM.unf), () => q.cnt(3410) > s0, 8, 3);
-            await shut();
-            brewed++;
-        }
-        q.milestone(10);
-        await q.step('drop book', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 5, reason: 'SDK' }), () => !q.has(ITEM.book), 6, 3);
-        await shut();
-
-        // 3. Razmire: "What are all these shadow creatures?", "Yes, I'll dispatch those dark and evil creatures." (15,
-        // razmire_keelgan.rs2:85-93,149-184).
-        await open('razmire 1', 'razmire');
-        await chat([/what are all these shadow/i, /yes, i'll dispatch/i], () => q.sawText(/that's what i wanted to hear/i) && !q.dialogOpen(), 80);
-        q.milestone(15);
-
-        // 4. Five Loar shades (a Loar Shadow turns when attacked, mortton_shades.rs2:81-111) and their remains (20-40,
-        // :7-46). Auto retaliate is off, so the bot attacks each one that is on it.
-        const shadeOn = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shade$/i.test(n.name) && n.targetIndex >= 0 && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
-        const shadow = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shad(ow|e)$/i.test(n.name) && n.reachable !== false && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
-        let kills = 0, patrol = 0;
-        // The shadows wander 30 tiles from their spawns (mortton_shades.npc) and drift to the temple (proof logs).
-        const PATROL = [{ x: 3488, z: 3285 }, { x: 3487, z: 3274 }, { x: 3480, z: 3280 }, { x: 3484, z: 3297 }, { x: 3497, z: 3292 }, { x: 3499, z: 3306 }, { x: 3500, z: 3316 }, { x: 3496, z: 3279 }];
-        const badLoot = new Set<string>();
-        for (let i = 0; i < 80 && q.cnt(ITEM.remains) < 5; i++) {
+    const STAGE = q.stageFrom('MT_STAGE');
+    // 4. Five Loar shades (a Loar Shadow turns when attacked, mortton_shades.rs2:81-111) and their remains (20-40,
+    // :7-46). Auto retaliate is off, so the bot attacks each one that is on it.
+    const shadeOn = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shade$/i.test(n.name) && n.targetIndex >= 0 && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
+    const shadow = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shad(ow|e)$/i.test(n.name) && n.reachable !== false && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
+    let kills = 0, patrol = 0;
+    // The shadows wander 30 tiles from their spawns (mortton_shades.npc) and drift to the temple (proof logs).
+    const PATROL = [{ x: 3488, z: 3285 }, { x: 3487, z: 3274 }, { x: 3480, z: 3280 }, { x: 3484, z: 3297 }, { x: 3497, z: 3292 }, { x: 3499, z: 3306 }, { x: 3500, z: 3316 }, { x: 3496, z: 3279 }];
+    const badLoot = new Set<string>();
+    // A shade drops its remains at any stage (mortton_shades.rs2:7-13): Razmire wants 5 until 45, the pyre 1 until 80.
+    const killShades = async (want: number) => {
+        for (let i = 0; i < 80 && q.cnt(ITEM.remains) < want; i++) {
             await q.guard('shades');
             const ground = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.remains && g.distance <= 8 && !badLoot.has(`${g.x},${g.z}`));
             if (ground) {
@@ -278,9 +196,108 @@ try {
             await q.waitUntil(() => lootReady(4), 6);
             if (kills <= 12) console.log(`SHADE ${q.T()} t=${t.name}@${t.x},${t.z} reach=${t.reachable} after=${JSON.stringify((q.st()?.nearbyNpcs ?? []).filter((n: any) => n.index === idx).map((n: any) => [n.name, n.hp, n.maxHp]))} ground=${JSON.stringify((q.st()?.groundItems ?? []).filter((g: any) => g.distance <= 6).map((g: any) => [g.id, g.name]))} msg=${(q.st()?.gameMessages ?? []).slice(-1)[0]?.text}`);
         }
-        if (q.cnt(ITEM.remains) < 5) await q.fail(`remains ${q.cnt(ITEM.remains)}`);
-        console.log(`SHADES remains=${q.cnt(ITEM.remains)} tries=${kills} at ${q.T()}`);
-        q.milestone(40);
+    };
+    if (FROM !== 'ulsquire' && STAGE < 47) {
+        if (STAGE < 5) {
+            // 1. The diary from Herbi Flax's shelf (quest_mortton.rs2:1-11); read to the last page with the forward button book:com_86 (5, serum_book.rs2:3-29, book.rs2:31-48).
+            await q.step('shelf', () => q.opLoc(SHELF), () => q.has(ITEM.book), 15, 4);
+            await shut();
+            await q.step('read', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 1, reason: 'SDK' }), () => q.dialogOpen() || q.st()?.modalInterface > 0, 10, 3);
+            await chat([], () => q.st()?.modalInterface > 0 && !q.dialogOpen(), 10);
+            for (let i = 0; i < 12; i++) { await q.s.direct({ type: 'clickComponent', componentId: componentId('book:com_86'), reason: 'SDK' }); await q.waitTicks(1); }
+            await q.s.sdk.sendCloseModal();
+            await q.waitTicks(1);
+            q.milestone(5);
+        }
+        if (STAGE < 10) {
+            // The one-use table beside the diary gives two unidentified tarromin and a rogue's purse
+            // (quest_mortton.rs2, oploc5). Search only for doses missing from the pack.
+            const need = Math.max(0, 2 - q.cnt(3410));
+            if (q.cnt(ITEM.tarromin) < need) {
+                const dirty = 203, purse = 1533;
+                if (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) {
+                    if (q.inv().length > 25) await q.fail('Mortton table needs three free slots');
+                    const before = q.cnt(dirty), other = q.cnt(purse);
+                    await q.step('herb table', () => q.opLoc({ id: 4064, x: 3482, z: 3278 }, 5),
+                        () => q.cnt(dirty) >= before + 2 && q.cnt(purse) > other, 8, 2);
+                    await shut();
+                    await q.step('free table slot', () => q.s.direct({ type: 'dropItem', slot: q.slot(purse)!, reason: 'SDK' }),
+                        () => q.cnt(purse) === other, 4, 2);
+                }
+                while (q.cnt(ITEM.tarromin) < need) {
+                    const clean = q.cnt(ITEM.tarromin);
+                    await q.step('clean tarromin', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(dirty)!, optionIndex: 1, reason: 'SDK' }),
+                        () => q.cnt(ITEM.tarromin) > clean, 5, 2);
+                }
+                console.log(`MORTTON_TABLE clean=${q.cnt(ITEM.tarromin)}`);
+            }
+            // 2a. The vials of water the pack lacks: the sweep withdraws banked ones and buys none (sweep-plan.ts QUEST_FINDS),
+            // because live vial shelves read 0 on most visits. Two empty vials spawn in this house (maps/m54_51.jm2 OBJ
+            // "0 25 14" and "0 25 15": 229) and the Mort'ton sink fills them (loc mortton_sink 4063 at 3495,3288,
+            // water_sources.loc category watersource; water_sources.rs2 fill_container_water).
+            const vialsShort = () => Math.max(0, Math.min(2 - q.cnt(3410), q.cnt(ITEM.tarromin), q.cnt(ITEM.ashes)) - q.cnt(ITEM.vial));
+            if (vialsShort() > 0) {
+                const blocked = new Set<string>();
+                for (let i = 0; i < 40 && q.cnt(VIAL_EMPTY) < vialsShort(); i++) {
+                    await q.guard('vial spawn');
+                    const g = (q.st()?.groundItems ?? [])
+                        .filter((it: any) => it.id === VIAL_EMPTY && it.distance <= 12 && !blocked.has(`${it.x},${it.z}`) && canSessionLootGroundItem(q.s, it))
+                        .sort((a: any, b: any) => a.distance - b.distance)[0];
+                    if (!g) {
+                        if (q.cheb(VIAL_SPAWN.x, VIAL_SPAWN.z) > 3) await q.walk('vial spawn', [{ x: VIAL_SPAWN.x, z: VIAL_SPAWN.z, tol: 2 }]);
+                        await q.waitTicks(1);
+                        continue;
+                    }
+                    const e0 = q.cnt(VIAL_EMPTY);
+                    await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+                    if (!(await q.waitUntil(() => q.cnt(VIAL_EMPTY) > e0, 6))) blocked.add(`${g.x},${g.z}`);
+                }
+                // The sink stands in Ulsquire's house: walk to the tile open() uses for his talk.
+                if (q.has(VIAL_EMPTY)) await q.walk('sink', [{ x: ULSQUIRE.x, z: ULSQUIRE.z + 1, tol: 3 }]);
+                for (let i = 0; i < 6 && q.has(VIAL_EMPTY) && vialsShort() > 0; i++) {
+                    const sink = q.locAt(SINK.x, SINK.z) ?? q.findLoc((l: any) => l.id === SINK.id);
+                    if (!sink) { await q.waitTicks(1); continue; }
+                    const w0 = q.cnt(ITEM.vial);
+                    await q.useOnLoc(VIAL_EMPTY, sink);
+                    // fill_container_water changes the item before p_delay(0) releases the next input.
+                    if (await q.waitUntil(() => q.cnt(ITEM.vial) > w0, 8)) await q.waitTicks(1);
+                }
+                console.log(`VIALS ${q.T()} water=${q.cnt(ITEM.vial)} empty=${q.cnt(VIAL_EMPTY)} short=${vialsShort()}`);
+            }
+            // 2. Serum 207: tarromin into the water, then the ashes (10, brew_potion.struct:286-300, herblore.rs2:16-17).
+            // Only a brew at stage 5 sets stage 10. A held or banked serum does not, and below 10 a serum turns Razmire for
+            // one tick only (razmire_keelgan.rs2:35-39), so brew one even when the pack already holds two.
+            let brewed = 0;
+            while (q.has(ITEM.tarromin) && q.has(ITEM.vial) && q.has(ITEM.ashes) && (brewed === 0 || q.cnt(3410) < 2)) {
+                const u0 = q.cnt(ITEM.unf);
+                await q.step('unf', () => q.useOnItem(ITEM.tarromin, ITEM.vial), () => q.cnt(ITEM.unf) > u0, 8, 3);
+                await shut();
+                const s0 = q.cnt(3410);
+                await q.step('serum', () => q.useOnItem(ITEM.ashes, ITEM.unf), () => q.cnt(3410) > s0, 8, 3);
+                await shut();
+                brewed++;
+            }
+            q.milestone(10);
+        }
+        if (q.has(ITEM.book)) {
+            await q.step('drop book', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 5, reason: 'SDK' }), () => !q.has(ITEM.book), 6, 3);
+            await shut();
+        }
+
+        // 3. Razmire: "What are all these shadow creatures?", "Yes, I'll dispatch those dark and evil creatures." (15,
+        // razmire_keelgan.rs2:85-93,149-184).
+        if (STAGE < 15) {
+            await open('razmire 1', 'razmire');
+            await chat([/what are all these shadow/i, /yes, i'll dispatch/i], () => q.sawText(/that's what i wanted to hear/i) && !q.dialogOpen(), 80);
+            q.milestone(15);
+        }
+
+        if (STAGE < 45) await killShades(5);
+        if (STAGE < 45) {
+            if (q.cnt(ITEM.remains) < 5) await q.fail(`remains ${q.cnt(ITEM.remains)}`);
+            console.log(`SHADES remains=${q.cnt(ITEM.remains)} tries=${kills} at ${q.T()}`);
+            q.milestone(40);
+        }
 
         const clearShade = async () => {
             for (let k = 0; k < 3; k++) {
@@ -294,7 +311,7 @@ try {
         };
 
         // Kill attacking Loar shades and re-open if one closes Razmire's dialog mid-conversation.
-        for (let t = 0; t < 4 && !q.st()?.shop?.isOpen && q.cnt(ITEM.remains) > 3; t++) {
+        for (let t = 0; t < 4 && STAGE < 45 && !q.st()?.shop?.isOpen && q.cnt(ITEM.remains) > 3; t++) {
             await shut();
             await clearShade();
             await open(`razmire 2.${t}`, 'razmire');
@@ -305,8 +322,10 @@ try {
                 return closed >= 3;
             }, 60);
         }
-        if (q.cnt(ITEM.remains) > 3) await q.fail('razmire kept the remains');
-        q.milestone(45);
+        if (STAGE < 45) {
+            if (q.cnt(ITEM.remains) > 3) await q.fail('razmire kept the remains');
+            q.milestone(45);
+        }
         await buy('store 1');
 
         // 6. Ulsquire sees a remains (47, ulsquire_shauncy.rs2:73-87).
@@ -323,105 +342,122 @@ try {
         }
         if (q.cnt(ITEM.remains) > 2) await q.fail('ulsquire kept the remains');
         q.milestone(47);
-    } else {
+    } else if (STAGE < 50) {
         await buy('store 1');
     }
     // "What can you tell me about that temple?" sets 50 after the player's "How can you rebuild" line (:171-180).
-    let told = false;
-    for (let t = 0; t < 3 && !told; t++) {
-        await shut();
-        await open(`ulsquire 2.${t}`, 'ulsquire');
-        told = await chat([], () => q.sawText(/how can you rebuild a totally destroyed temple/i) && !q.dialogOpen(), 60,
-            () => q.sawText(/how can you rebuild a totally destroyed temple/i) ? /^ok thanks/i : /about that temple/i);
-        if (!told) console.log(`WARN ulsquire 2.${t} no temple talk at ${q.T()}`);
+    if (STAGE < 50) {
+        let told = false;
+        for (let t = 0; t < 3 && !told; t++) {
+            await shut();
+            await open(`ulsquire 2.${t}`, 'ulsquire');
+            told = await chat([], () => q.sawText(/how can you rebuild a totally destroyed temple/i) && !q.dialogOpen(), 60,
+                () => q.sawText(/how can you rebuild a totally destroyed temple/i) ? /^ok thanks/i : /about that temple/i);
+            if (!told) console.log(`WARN ulsquire 2.${t} no temple talk at ${q.T()}`);
+        }
+        if (!told) await q.fail('ulsquire temple talk');
+        q.milestone(50);
     }
-    if (!told) await q.fail('ulsquire temple talk');
-    q.milestone(50);
 
     // 7. The temple: Repair on each wall until all 15 are templewall_10 (temple_repaired_p 100, flamtaer_temple.rs2:
     // 236-252); one build every 3 ticks while the bot stands (:21-46,155-156); the stages need %current_temple_build
     // (:138-153). A trip ends when the pack has no set left and the pool is under 100 (:27-33,64-66).
-    const wallAt = (x: number, z: number) => q.findLoc((l: any) => l.x === x && l.z === z && wallLevel(l.id) >= 0);
-    const levels = () => WALLS.map(([x, z]) => wallLevel(wallAt(x, z)?.id ?? -1));
-    await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
-    console.log(`TEMPLE start levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} at ${q.T()}`);
     let trips = 1, ops = 0;
-    const hasSet = () => q.has(ITEM.plank) && q.has(ITEM.brick) && q.cnt(ITEM.paste) >= 5;
-    // Done when the overlay counts all 15 walls (temple_repaired_p 100, :236-252), a build saw it and moved the stage
-    // to 60 (the message, :80-84), and the sanctity holds the 10% that the altar and the oil need (:176,290) after the
-    // drain of 30 a 100 ticks (:160-164). A temple that another player built still needs that build.
-    // Lighting the altar and sanctifying olive oil only require 10% sanctity (flamtaer_temple.rs2:178,287).
-    const allowed = () => q.msgCount(/allowed to light the holy fire/i) > 0;
-    for (let i = 0; i < 400 && !(repairedP() >= 100 && allowed() && sanctityP() >= 15); i++) {
-        await q.guard('temple');
-        if (!hasSet() && resourcesP() < 1) {
-            // Out of resources: the next trip to the builders' store.
-            trips++;
-            await buy(`store ${trips}`);
-            await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
-            continue;
+    if (STAGE < 60) {
+        const wallAt = (x: number, z: number) => q.findLoc((l: any) => l.x === x && l.z === z && wallLevel(l.id) >= 0);
+        const levels = () => WALLS.map(([x, z]) => wallLevel(wallAt(x, z)?.id ?? -1));
+        await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
+        console.log(`TEMPLE start levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} at ${q.T()}`);
+        const hasSet = () => q.has(ITEM.plank) && q.has(ITEM.brick) && q.cnt(ITEM.paste) >= 5;
+        // Done when the overlay counts all 15 walls (temple_repaired_p 100, :236-252), a build saw it and moved the stage
+        // to 60 (the message, :80-84), and the sanctity holds the 10% that the altar and the oil need (:176,290) after the
+        // drain of 30 a 100 ticks (:160-164). A temple that another player built still needs that build.
+        // Lighting the altar and sanctifying olive oil only require 10% sanctity (flamtaer_temple.rs2:178,287).
+        const allowed = () => q.msgCount(/allowed to light the holy fire/i) > 0;
+        for (let i = 0; i < 400 && !(repairedP() >= 100 && allowed() && sanctityP() >= 15); i++) {
+            await q.guard('temple');
+            if (!hasSet() && resourcesP() < 1) {
+                // Out of resources: the next trip to the builders' store.
+                trips++;
+                await buy(`store ${trips}`);
+                await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
+                continue;
+            }
+            const lv = levels();
+            // One Repair click repeats by itself every 3 ticks (p_oploc(3), flamtaer_temple.rs2:18-60), and a wall goes up
+            // one level for each attempt that succeeds once the build total is past its step. So the bot stays on the
+            // highest unfinished wall until it is at level 10: no walk between walls and no new 3-tick start.
+            let k = -1;
+            for (let j = 0; j < WALLS.length; j++) if (lv[j]! >= 0 && lv[j]! < 10 && (k < 0 || lv[j]! > lv[k]!)) k = j;
+            if (k < 0) {
+                // All 15 at level 10: Repair still builds (stage and sanctity) without a wall change.
+                k = 0;
+            }
+            const [wx, wz] = WALLS[k]!;
+            const w = wallAt(wx, wz);
+            if (!w) { await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]); continue; }
+            const l0 = wallLevel(w.id);
+            if (q.dialogOpen()) {
+                const d: any = q.s.sdk.getDialog();
+                if (ops < 4) console.log(`WARN temple page: ${[d?.text ?? '', ...(d?.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' | ').slice(0, 300)}`);
+                await shut();
+            }
+            await q.opLoc(w, q.opIndex(w, /repair/i));
+            ops++;
+            // Each repeat plays human_pickuptable, including a failed Crafting roll.
+            const interrupted = actionInterrupted(q.T(), 2);
+            await q.waitUntil(() => (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10)
+                || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15)
+                || (!hasSet() && resourcesP() < 1)
+                || interrupted(q.T(), !q.near(wx, wz, 1) || q.pos()?.animId === 832), l0 === 10 ? 6 : 60);
+            if (i % 10 === 0) console.log(`TEMPLE ${q.T()} levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} sets=${q.cnt(ITEM.plank)}`);
         }
-        const lv = levels();
-        // One Repair click repeats by itself every 3 ticks (p_oploc(3), flamtaer_temple.rs2:18-60), and a wall goes up
-        // one level for each attempt that succeeds once the build total is past its step. So the bot stays on the
-        // highest unfinished wall until it is at level 10: no walk between walls and no new 3-tick start.
-        let k = -1;
-        for (let j = 0; j < WALLS.length; j++) if (lv[j]! >= 0 && lv[j]! < 10 && (k < 0 || lv[j]! > lv[k]!)) k = j;
-        if (k < 0) {
-            // All 15 at level 10: Repair still builds (stage and sanctity) without a wall change.
-            k = 0;
-        }
-        const [wx, wz] = WALLS[k]!;
-        const w = wallAt(wx, wz);
-        if (!w) { await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]); continue; }
-        const l0 = wallLevel(w.id);
-        if (q.dialogOpen()) {
-            const d: any = q.s.sdk.getDialog();
-            if (ops < 4) console.log(`WARN temple page: ${[d?.text ?? '', ...(d?.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' | ').slice(0, 300)}`);
-            await shut();
-        }
-        await q.opLoc(w, q.opIndex(w, /repair/i));
-        ops++;
-        // Each repeat plays human_pickuptable, including a failed Crafting roll.
-        const interrupted = actionInterrupted(q.T(), 2);
-        await q.waitUntil(() => (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10)
-            || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15)
-            || (!hasSet() && resourcesP() < 1)
-            || interrupted(q.T(), !q.near(wx, wz, 1) || q.pos()?.animId === 832), l0 === 10 ? 6 : 60);
-        if (i % 10 === 0) console.log(`TEMPLE ${q.T()} levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} sets=${q.cnt(ITEM.plank)}`);
+        if (repairedP() < 100 || !allowed()) await q.fail(`temple ${repairedP()} allowed=${allowed()}`);
+        console.log(`TEMPLE done ops=${ops} trips=${trips} sanctity=${sanctityP()} at ${q.T()}`);
+        q.milestone(60);
     }
-    if (repairedP() < 100 || !allowed()) await q.fail(`temple ${repairedP()} allowed=${allowed()}`);
-    console.log(`TEMPLE done ops=${ops} trips=${trips} sanctity=${sanctityP()} at ${q.T()}`);
-    q.milestone(60);
 
     // 8. The altar lit with the tinderbox (flamtaer_temple.rs2:167-234); olive oil from Razmire's general store,
     // sanctified in the flame (65, :280-304); the sacred oil on the logs (70, mortton_pyre.rs2:1-42).
-    await shut();
-    const altar = () => q.findLoc((l: any) => l.x === ALTAR.x && l.z === ALTAR.z && l.id >= 4090 && l.id <= 4092);
-    await q.step('light altar', () => { const a = altar(); return a ? q.opLoc(a, q.opIndex(a, /light/i)) : q.waitTicks(1); }, () => altar()?.id === 4090, 20, 4);
-    q.milestone('altar');
-    if (!first(ITEM.olive)) {
-        await open('general store', 'razmire', 3);
-        if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
-        await q.s.bot.buyFromShop(/^olive oil\(3\)$/i, 1);
-        await q.s.bot.closeShop();
-        await q.waitTicks(1);
-        await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
+    if (STAGE < 65 && !first(ITEM.sacred)) {
+        await shut();
+        const altar = () => q.findLoc((l: any) => l.x === ALTAR.x && l.z === ALTAR.z && l.id >= 4090 && l.id <= 4092);
+        if (!altar()) await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
+        await q.step('light altar', () => { const a = altar(); return a ? q.opLoc(a, q.opIndex(a, /light/i)) : q.waitTicks(1); }, () => altar()?.id === 4090, 20, 4);
+        q.milestone('altar');
+        if (!first(ITEM.olive)) {
+            await open('general store', 'razmire', 3);
+            if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
+            await q.s.bot.buyFromShop(/^olive oil\(3\)$/i, 1);
+            await q.s.bot.closeShop();
+            await q.waitTicks(1);
+            await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
+        }
+        await q.step('sacred oil', () => { const a = altar(); return a ? q.useOnLoc(first(ITEM.olive)!, a) : q.waitTicks(1); }, () => !!first(ITEM.sacred), 15, 4);
+        await shut();
+        q.milestone(65);
     }
-    await q.step('sacred oil', () => { const a = altar(); return a ? q.useOnLoc(first(ITEM.olive)!, a) : q.waitTicks(1); }, () => !!first(ITEM.sacred), 15, 4);
-    await shut();
-    q.milestone(65);
-    await q.step('pyre logs', () => q.useOnItem(first(ITEM.sacred)!, ITEM.logs), () => q.has(ITEM.pyreLogs), 8, 3);
-    q.milestone(70);
+    // From 70 a resume holds the pyre logs, or makes them again from the sacred oil and the logs.
+    if (STAGE < 80 && !q.has(ITEM.pyreLogs) && (STAGE < 70 || first(ITEM.sacred))) {
+        await q.step('pyre logs', () => q.useOnItem(first(ITEM.sacred)!, ITEM.logs), () => q.has(ITEM.pyreLogs), 8, 3);
+        q.milestone(70);
+    }
 
     // 9. A funeral pyre: the pyre logs (75), a remains, the tinderbox (80, mortton_pyre.rs2:44-209).
-    await q.walk('to pyre', [{ x: PYRE.x + 1, z: PYRE.z + 1, tol: 1 }]);
-    const pyreLoc = (ids: number[]) => q.findLoc((l: any) => ids.includes(l.id) && Math.abs(l.x - PYRE.x) <= 1 && Math.abs(l.z - PYRE.z) <= 1);
-    await q.step('logs on pyre', () => q.useOnLoc(ITEM.pyreLogs, pyreLoc([4093]) ?? PYRE), () => !q.has(ITEM.pyreLogs), 12, 4);
-    q.milestone(75);
-    await q.step('remains on pyre', () => { const p = pyreLoc([4094]); return p ? q.useOnLoc(ITEM.remains, p) : q.waitTicks(1); }, () => !!pyreLoc([4100]), 12, 4);
-    await q.step('light pyre', () => { const p = pyreLoc([4100]); return p ? q.opLoc(p, q.opIndex(p, /light/i)) : q.waitTicks(1); }, () => !pyreLoc([4100]), 20, 4);
-    q.milestone(80);
+    if (STAGE < 80) {
+        // A resume that lost its remains kills one more shade for the pyre.
+        if (!q.has(ITEM.remains)) await killShades(1);
+        await q.walk('to pyre', [{ x: PYRE.x + 1, z: PYRE.z + 1, tol: 1 }]);
+        const pyreLoc = (ids: number[]) => q.findLoc((l: any) => ids.includes(l.id) && Math.abs(l.x - PYRE.x) <= 1 && Math.abs(l.z - PYRE.z) <= 1);
+        // At 75 the logs may have left the pyre: held pyre logs go on again (mortton_pyre.rs2:44-91 takes them from 70).
+        if (STAGE < 75 || (!pyreLoc([4094]) && q.has(ITEM.pyreLogs))) {
+            await q.step('logs on pyre', () => q.useOnLoc(ITEM.pyreLogs, pyreLoc([4093]) ?? PYRE), () => !q.has(ITEM.pyreLogs), 12, 4);
+            q.milestone(75);
+        }
+        await q.step('remains on pyre', () => { const p = pyreLoc([4094]); return p ? q.useOnLoc(ITEM.remains, p) : q.waitTicks(1); }, () => !!pyreLoc([4100]), 12, 4);
+        await q.step('light pyre', () => { const p = pyreLoc([4100]); return p ? q.opLoc(p, q.opIndex(p, /light/i)) : q.waitTicks(1); }, () => !pyreLoc([4100]), 20, 4);
+        q.milestone(80);
+    }
 
     // 10. Ulsquire: "I've put the Shade's spirit to rest!" queues the completion (ulsquire_shauncy.rs2:106-110).
     await open('ulsquire 3', 'ulsquire');

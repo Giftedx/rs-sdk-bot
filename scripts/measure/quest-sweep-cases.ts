@@ -1404,6 +1404,24 @@ export function buildQuestSweepCases(): BenchCase[] {
     }),
     // Shades of Mort'ton with no vial of water and no serum: the script fills the empty vials from the spawns in Herbi
     // Flax's house at the Mort'ton sink (VIALS line), then makes the serums.
+    // Shades of Mort'ton from a started journal (resume.ts morttonJournalStage), %morttonquest is varp 339. -25-remains:
+    // two shades killed and their remains in the pack, so three more, then Razmire, Ulsquire and the temple.
+    // -55-temple: the repair, with no remains left, so one more shade for the pyre. -65-sacred: the sacred oil banked,
+    // so the pyre logs, the pyre and Ulsquire. -75-relog: the pyre lost its logs after 49 ticks, the pyre logs and the
+    // remains banked, so the logs go on again. -75-oil: the pyre logs lost too, so the sacred oil makes them again.
+    // Before the reader, the sweep refused any started Shades of Mort'ton.
+    ...([
+        ['25-remains', 25, [3396, 3396], []],
+        ['55-temple', 55, [], []],
+        ['65-sacred', 65, [], [3432, 3396]],
+        ['75-relog', 75, [], [3438, 3396]],
+        ['75-oil', 75, [], [3430, 3396]],
+    ] as const).map(([name, stage, pack, bank]) => ({ key: `extra:sweep-mortton-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: stage },
+        inventory: [...PRESETS.quest_mortton!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
     { key: 'extra:mortton-no-vials', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', scriptArgs: ['mortton'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mortton!, inventory: [...(PRESETS.quest_mortton!.inventory ?? []).filter(i => i.id !== 227 && i.id !== 3410), { id: 253, count: 1 }, { id: 592, count: 1 }] },
       pass: s => ok(s) && /^VIALS \d+ water=2 empty=0 short=0$/m.test(s) },
