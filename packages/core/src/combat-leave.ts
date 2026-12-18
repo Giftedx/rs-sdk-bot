@@ -9,6 +9,9 @@ import { waitTicks, waitUntil, type TickSource } from './ticks';
 import { sessionWalker, walkPath } from './walk';
 
 import { LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
+import { inWilderness, RETALIATE_OFF, RETALIATE_ON } from './retaliate';
+
+export { inWilderness, RETALIATE_OFF, RETALIATE_ON };
 export { LOGOUT_QUIET_TICKS, logoutQuiet };
 
 // Before logout: the retreat walk ends the player's own attack, then the wait runs until no hit lands for the
@@ -55,9 +58,6 @@ export function combatSquares(at: Tile, npcs: readonly SeenNpc[], skills: Record
 const RING_COS = Array.from({ length: 16 }, (_, i) => Math.cos(i * Math.PI / 8));
 const RING_SIN = Array.from({ length: 16 }, (_, i) => Math.sin(i * Math.PI / 8));
 
-// Surface Wilderness (z 3520..6399) and Edgeville Dungeon Wilderness north of the gate (z 9918..12799).
-export const inWilderness = (t: { x: number; z: number }): boolean =>
-    t.x >= 2944 && t.x < 3392 && ((t.z >= 3520 && t.z < 6400) || (t.z >= 9918 && t.z < 12800));
 
 // Safe-tile retreats never cross into Wilderness from non-Wilderness and never walk deeper north inside Wilderness.
 export function crossesWildernessCeiling(from: { x: number; z: number }, to: { x: number; z: number }): boolean {
@@ -117,9 +117,6 @@ export type LeaveDeps = EatPolicy & {
     log?: (line: string) => void;
     walkTicks?: number; quietTicks?: number; moves?: number;
 };
-// The interface buttons of auto-retaliate (combat tab): 150 on, 151 off. A monster that still fights holds an account
-// with auto-retaliate on in place to hit back (scripts/gather-combat.ts leave), so the walk out turns it off.
-export const RETALIATE_ON = 150, RETALIATE_OFF = 151;
 
 // The eater of the end step. The eat guard of the session stops for the rest of the session after the worker ate by
 // its own input (eat-guard.ts `yielded`), and a combat worker eats by its own input. So the step eats by itself, on

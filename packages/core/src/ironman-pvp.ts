@@ -4,8 +4,17 @@
 // damage at 25x). The route never attacks a player, so the XP can come only from auto-retaliate against a player who
 // attacks the account in the Wilderness. In the Wilderness the account keeps auto-retaliate off. It turns it on again
 // after it leaves, if it was on before.
-import { inWilderness, RETALIATE_OFF, RETALIATE_ON } from './combat-leave';
-import type { Session } from './inprocess';
+// It imports no session module: the login attaches it (inprocess/connect.ts), so an import of inprocess.ts here would
+// close an import cycle.
+import { inWilderness, RETALIATE_OFF, RETALIATE_ON } from './retaliate';
+
+/** The parts of a session the guard uses (inprocess/types.ts Session). */
+export interface RetaliateSession {
+    sdk: { getState(): unknown };
+    tick(): number;
+    onTick(cb: () => void): () => void;
+    direct(action: { type: 'clickComponent'; componentId: number; reason: string }): Promise<unknown>;
+}
 
 export const RETALIATE_RESEND_TICKS = 5;
 
@@ -27,7 +36,7 @@ const guarded = new WeakSet<object>();
  * second attach (the live runner's) returns a function that does nothing.
  */
 export function attachIronmanRetaliateGuard(
-    s: Pick<Session, 'sdk' | 'tick' | 'onTick' | 'direct'>,
+    s: RetaliateSession,
     log: (line: string) => void = line => console.log(line),
 ): () => void {
     if (guarded.has(s)) return () => {};
