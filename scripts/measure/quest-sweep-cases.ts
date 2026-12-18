@@ -2,6 +2,7 @@
 import { PRESETS } from '../../packages/practice/src/presets';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { MEALS } from '../../packages/workers/src/quest/sweep-plan';
+import { UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
 import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
@@ -1273,6 +1274,22 @@ export function buildQuestSweepCases(): BenchCase[] {
             inventory: items([[1492, 1], [590, 1], [1925, 1], ...Array.from({ length: 14 }, () => [385, 1])]),
           } },
         // Iban dead (%upass 9) and the staff in the pack at a bank outside the pass: the walk to King Lathas.
+        // %upass 2-4 in the upper cave (upass-resume.ts inUpassSwing, inUpassOrbs, upassArea2Step and the horn), which the
+        // sweep refused: "Underground Pass journal stage 2 has no resume from the start tile or from x,z,0". swing:
+        // between rockslides 4 and 5 (%upass 2). orbs: west of the portcullis (%upass 2). cages: between the two cage
+        // doors (%upass 3). unicorn: the horn held west of the boulder (%upass 4). Benches:
+        // extra:sweep-upass-resume-swing, extra:sweep-upass-resume-orbs, extra:sweep-upass-resume-cages and
+        // extra:sweep-upass-resume-unicorn.
+        ...([
+          ['swing', PRESETS.quest_upass_grid!, { x: 2491, z: 9690, level: 0 }, 'swing',
+            (s: string) => /^MILESTONE swing [\s\S]*^MILESTONE grid /m.test(s) && !/^MILESTONE 2 /m.test(s)],
+          ['orbs', PRESETS.quest_upass_orbs!, { x: 2464, z: 9677, level: 0 }, 'orbs', (s: string) => /^MILESTONE orbs [\s\S]*^MILESTONE 3 /m.test(s) && !/^MILESTONE grid /m.test(s)],
+          ['cages', PRESETS.quest_upass_area2!, { x: 2381, z: 9619, level: 0 }, 'area2', (s: string) => /^MILESTONE unicorn side [\s\S]*^MILESTONE 4 /m.test(s) && !/^LEDGE /m.test(s)],
+          ['unicorn', PRESETS.quest_upass_paladins!, { x: 2380, z: 9600, level: 0 }, 'paladins', (s: string) => /^MILESTONE badges [\s\S]*^MILESTONE 5 /m.test(s) && !/^MILESTONE 4 /m.test(s)],
+        ] as const).map(([name, preset, position, block, steps]) => ({
+          key: `extra:sweep-upass-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 900_000,
+          pass: (s: string) => resumed(s) && s.includes(`"from":${UPASS_STAGES.indexOf(block)},`) && steps(s),
+          presetConfig: { ...preset, position } }) satisfies BenchCase),
         { key: 'extra:sweep-upass-resume-lathas', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 90_000,
           pass: (s: string) => resumed(s) && !/^MILESTONE [89] /m.test(s),
           presetConfig: {

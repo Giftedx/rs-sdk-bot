@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
-import { dollParts, UPASS_ITEM, UPASS_STAGES, upassInPlace, type UpassStage } from '../src/quest/upass-resume';
+import { dollParts, UPASS_ITEM, UPASS_STAGES, upassArea2Step, upassInPlace, type UpassArea2Step, type UpassStage } from '../src/quest/upass-resume';
 
 const QUEST = 'vendor/rs-sdk/server/content/scripts/quests/quest_upass';
 const r = QUEST_RESUME.upass!;
@@ -13,6 +13,51 @@ const { doll, staff, zamrobetop, zamrobebottom } = UPASS_ITEM;
 const at = (stage: UpassStage) => UPASS_STAGES.indexOf(stage);
 
 describe('underground pass resume in place', () => {
+    // The upper cave at %upass 2-4: the journal shows the bridge line for each (upass_journal.rs2), so the tile and the
+    // items name the part. The tiles are the landing tiles of the obstacles in quest-upass.ts.
+    test('the upper cave at %upass 2-4 goes on from the part where the account stands', () => {
+        const { horn, spade, rope } = UPASS_ITEM;
+        const parts: [ReturnType<typeof tile>, UpassStage][] = [
+            [tile(2440, 9718), 'swing'], [tile(2462, 9699), 'swing'], [tile(2466, 9699), 'swing'], [tile(2491, 9690), 'swing'],
+            [tile(2477, 9677), 'grid'], [tile(2481, 9678), 'grid'],
+            [tile(2464, 9677), 'orbs'], [tile(2416, 9698), 'orbs'], [tile(2386, 9677), 'orbs'], [tile(2454, 9683), 'orbs'], [tile(2383, 9669), 'orbs'],
+            [tile(2423, 9660), 'area2'], [tile(2392, 9646), 'area2'], [tile(2371, 9645), 'area2'], [tile(2374, 9638), 'area2'],
+            [tile(2381, 9619), 'area2'], [tile(2404, 9620), 'area2'], [tile(2413, 9605), 'area2'], [tile(2380, 9600), 'area2'],
+        ];
+        for (const [t, block] of parts) expect([t, upassInPlace(2, t, holding(spade, rope))]).toEqual([t, block]);
+        // The swing needs the rope; the mud and the rat pit need the spade.
+        expect(upassInPlace(2, tile(2462, 9699), holding())).toBeUndefined();
+        expect(upassInPlace(2, tile(2466, 9699), holding())).toBe('swing');
+        expect(upassInPlace(2, tile(2423, 9660), holding())).toBeUndefined();
+        expect(upassInPlace(2, tile(2392, 9646), holding())).toBeUndefined();
+        expect(upassInPlace(2, tile(2374, 9638), holding())).toBe('area2');
+        // With the unicorn horn: the paladins, from the unicorn's side and from the tunnel 2 landing.
+        expect(upassInPlace(2, tile(2380, 9600), holding(horn))).toBe('paladins');
+        expect(upassInPlace(2, tile(2371, 9666), holding(horn))).toBe('paladins');
+        expect(upassInPlace(2, tile(2615, 3332), holding(horn))).toBeUndefined();
+        // East of the bridge (before the shot, %upass 1) and on the spike grid no part starts.
+        for (const t of [tile(2449, 9716), tile(2470, 9677), tile(2440, 9600)]) expect([t, upassInPlace(2, t, holding(spade, rope))]).toEqual([t, undefined]);
+        expect(resumeStart(r, 'Underground Pass', 2, { here: tile(2381, 9619), held: holding() }))
+            .toEqual({ kind: 'resume', from: at('area2'), spent: [], held: [], extra: [], inPlace: true });
+    });
+
+    test('the cells block starts at the step where the account stands', () => {
+        const steps: [ReturnType<typeof tile>, UpassArea2Step | undefined][] = [
+            [tile(2423, 9660), 'cell'], [tile(2393, 9656), 'cell'], [tile(2371, 9645), 'cell'], [tile(2392, 9646), 'ledge'],
+            [tile(2376, 9644), 'ledge'], [tile(2374, 9638), 'cage1'], [tile(2379, 9619), 'cage1'], [tile(2381, 9619), 'cage2'],
+            [tile(2397, 9630), 'cage2'], [tile(2404, 9620), 'pipe'], [tile(2419, 9605), 'pipe'], [tile(2413, 9605), 'railing'],
+            [tile(2397, 9598), 'railing'], [tile(2384, 9600), 'horn'], [tile(2372, 9600), 'horn'], [tile(2464, 9677), undefined],
+        ];
+        for (const [t, step] of steps) expect([t, upassArea2Step(t)]).toEqual([t, step]);
+        const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-upass.ts'), 'utf8');
+        expect(src).toContain("if (z() >= 9691) await slide('slide 4', 2491, 9691);");
+        expect(src).toContain("if (x() >= 2483) await slide('slide 5', 2482, 9679);");
+        expect(src).toContain("const step = UPASS_AREA2_STEPS.indexOf(upassArea2Step({ x: x(), z: z(), level: q.lvl() }) ?? 'cell');");
+        // The rockslide moves the bot across from the side it stands on.
+        const obstacles = readFileSync(join(REPO_ROOT, QUEST, 'scripts/upass_obstacles.rs2'), 'utf8');
+        expect(obstacles).toContain('if(coordz(coord) > coordz(loc_coord)) {');
+    });
+
     // IronKilt plan-58: "RESULT fail temple reward space ... at=2162,4653,1" after the disciple, robes worn, and the retry
     // "refused: Underground Pass journal stage 2 has no resume from the start tile" (.practice/swarm-logs/IronKilt.log).
     test('the live stop south of the temple bridges goes on at the temple block, with no bank pass', () => {
