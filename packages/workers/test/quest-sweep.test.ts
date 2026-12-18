@@ -1825,7 +1825,22 @@ test('a strict sweep takes a shop its open record shows stocked when the gather 
  expect(gatherPlan([{id:1951,count:1}],at,spawns,gatherSeller(seller,env,()=>0.1),()=>[]).gathers).toEqual([{id:1951,count:1,how:'spawn'}]);
 });
 
-test('the stock chance needs three opens in the window; one lucky open is no chance',async()=>{
+test('a normal sweep prices a shop by its live stock: a camped shelf loses to a farther spawn, a shop with no record keeps its distance',async()=>{
+ const {gatherSeller}=await import('../src/quest/sweep');
+ const seller=(id:number)=>id===1951?30:Infinity;
+ const at={x:3014,z:3210,level:0};
+ const spawns=(id:number)=>id===1951?[{x:3267,z:3371,level:0}]:[];
+ // No live record (chance 1): the shop 30 tiles off wins over the spawn 253 tiles off, as before.
+ expect(gatherPlan([{id:1951,count:1}],at,spawns,gatherSeller(seller,{},()=>0,()=>false,()=>1),()=>[]).still).toEqual([{id:1951,count:1}]);
+ // Stocked on 5 of 30 live opens (Jatix's vial): 30 + 5 misses * 12 = 90, under 253, so the shop wins.
+ expect(gatherPlan([{id:1951,count:1}],at,spawns,gatherSeller(seller,{},()=>0,()=>false,()=>5/30),()=>[]).still).toEqual([{id:1951,count:1}]);
+ // Stocked on 1 of 25: 30 + 24 misses * 12 = 318, past 253, so the spawn wins.
+ expect(gatherPlan([{id:1951,count:1}],at,spawns,gatherSeller(seller,{},()=>0,()=>false,()=>1/25),()=>[]).gathers).toEqual([{id:1951,count:1,how:'spawn'}]);
+ // Never stocked on record: the shop counts as empty.
+ expect(gatherSeller(seller,{},()=>0,()=>false,()=>0)(1951)).toBe(Infinity);
+});
+
+test('the stock chance needs three opens; one lucky open is no chance, and an older record counts when the window holds too few',async()=>{
  const {shopStockChance}=await import('../src/quest/sweep');
  const {appendShopSeen}=await import('../../core/src/shop-seen');
  const {mkdtempSync,rmSync}=await import('node:fs');
@@ -1839,8 +1854,8 @@ test('the stock chance needs three opens in the window; one lucky open is no cha
   expect(shopStockChance('b',"Wydin's Food Store.",1951,now,base)).toBe(0);
   open(now-50_000,0);open(now-40_000,2);
   expect(shopStockChance('b',"Wydin's Food Store.",1951,now,base)).toBeCloseTo(2/3);
-  // Opens older than six hours do not count.
-  expect(shopStockChance('b',"Wydin's Food Store.",1951,now+7*3_600_000,base)).toBe(0);
+  // Past the six-hour window the last opens of any age count (recentStockChance).
+  expect(shopStockChance('b',"Wydin's Food Store.",1951,now+7*3_600_000,base)).toBeCloseTo(2/3);
   expect(shopStockChance('b',undefined,1951,now,base)).toBe(0);
  }finally{rmSync(base,{recursive:true,force:true});}
 });
@@ -2014,6 +2029,18 @@ test('Family Crest substitutes regular 3-dose antipoison when 4-dose bottles are
  expect(plan(crestAntipoisonNeeds(base,[],[]),[],[]).missing).toContainEqual({id:175,count:2});
  expect(plan(crestAntipoisonNeeds(base,[],[{id:2446,count:2}]),[],[{id:2446,count:2}]).withdraw).toContainEqual({id:2446,count:2});
  expect(plan(crestAntipoisonNeeds(base,[],[{id:175,count:1}]),[],[{id:175,count:1}]).missing).toContainEqual({id:175,count:1});
+});
+
+test('The Dig Site packs an owned pair of leather gloves and boots for the level-1 opal dig and buys none',async()=>{
+ const {digOpalKitNeeds,upcomingQuestNeeds}=await import('../src/quest/sweep-plan');
+ const base=needs(presetFor('dig'),false,'dig');
+ expect(base.has(1059)||base.has(1061)).toBe(false);
+ const kit=[{id:1059,count:1},{id:1061,count:1}];
+ expect(plan(digOpalKitNeeds(base,[],kit),[],kit).withdraw).toEqual(expect.arrayContaining(kit));
+ expect(digOpalKitNeeds(base,[],[{id:1059,count:1}])).toEqual(base);
+ const wornBoots=digOpalKitNeeds(base,[],[{id:1059,count:1}],[{id:1061,count:1}]);
+ expect(wornBoots.get(1059)).toBe(1);expect(wornBoots.has(1061)).toBe(false);
+ expect(upcomingQuestNeeds('dig',[],kit).get(1061)).toBe(1);
 });
 
 test('Scorpion stages an owned antipoison or one shop bottle and confirms each poison cure before the next sting',async()=>{
@@ -3872,4 +3899,50 @@ test('shopPlan does not consolidate closer primary shops onto a farther non-prim
         (d: string) => sellers[d] ?? [],
     );
     expect(res.buys.map((b: any) => b.npc)).toEqual(['Jatix', 'Kortan']);
+});
+
+test('a nearer seller whose live shelf is camped goes after a farther stocked one, and one never stocked goes last',async()=>{
+ const {sellersByTravel,sellerStockChance}=await import('../src/quest/sweep');
+ const {appendShopSeen}=await import('../../core/src/shop-seen');
+ const {mkdtempSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const falador={x:2965,z:3380,level:0};
+ const sellers=[{npc:'Jatix',title:"Jatix's Herblore Shop.",tile:{x:2899,z:3427,level:0}},{npc:'Betty',title:"Betty's Magic Emporium.",tile:{x:3012,z:3259,level:0}},{npc:'Aemad',title:"Aemad's Adventuring Supplies.",tile:{x:2614,z:3293,level:0}}];
+ // With no chance the order is by travel alone.
+ expect(sellersByTravel(sellers,falador).map(s=>s.npc)).toEqual(['Jatix','Betty','Aemad']);
+ const base=mkdtempSync(join(tmpdir(),'seller-stock-'));
+ try{
+  const last=1_000_000_000,now=last+13*3_600_000;
+  // Jatix's vial stocked on 5 of 30 live opens, all older than the window; Aemad's on 0 of 4; Betty never opened.
+  for(let i=0;i<30;i++) appendShopSeen('live',{at:last-(29-i)*60_000,tick:i,bot:'Solo',shop:'jatixs-herblore-shop',items:[{id:229,name:'Vial',count:i%6===0?1:0}]},base);
+  for(let i=0;i<4;i++) appendShopSeen('live',{at:now-i*60_000,tick:i,bot:'Solo',shop:'aemads-adventuring-supplies',items:[{id:229,name:'Vial',count:0}]},base);
+  const chance=(s:{title:string})=>sellerStockChance('Solo',s.title,229,now,base);
+  expect(chance(sellers[0]!)).toBeCloseTo(5/30);
+  expect(chance(sellers[1]!)).toBe(1);
+  expect(chance(sellers[2]!)).toBe(0);
+  // From Falador Jatix is 66 tiles and Betty 121. Jatix's 5 expected misses cost 5 * SHOP_RETRY_TICKS (12) = 60: 126.
+ expect(sellersByTravel(sellers,falador,undefined,undefined,chance).map(s=>s.npc)).toEqual(['Betty','Jatix','Aemad']);
+  // From Taverley Jatix is 13 tiles and Betty 181: 73 < 181, so the camped shelf stays first. A miss there costs a
+  // logged-out wait and a relog, not the walk to Betty.
+  expect(sellersByTravel(sellers,{x:2895,z:3440,level:0},undefined,undefined,chance).map(s=>s.npc)).toEqual(['Jatix','Betty','Aemad']);
+ }finally{rmSync(base,{recursive:true,force:true});}
+});
+
+test('a melee kill gather wields the best melee weapon owned, unless the account wears it or owns none', async () => {
+ const {armMeleeKills}=await import('../src/quest/sweep');
+ type Gather=Parameters<typeof armMeleeKills>[0][number];
+ const maxed=(k:string)=>({Attack:99,Strength:99,Defence:99} as Record<string,number>)[k]??1;
+ const plan=():Gather[]=>[{id:288,count:3,how:'kill' as const},{id:1957,count:2,how:'pick' as const},{id:526,count:5,how:'kill' as const,kit:'ranged' as const}];
+ // Goblin Diplomacy's goblin mail: the banked mithril scimitar beats the bronze sword, and only the melee kill takes it.
+ const gathers=plan();
+ expect(armMeleeKills(gathers,[{id:1277,count:1},{id:1329,count:1},{id:841,count:1}],[],maxed)).toBe(1329);
+ expect(gathers.map((g)=>g.weapon)).toEqual([1329,undefined,undefined]);
+ // Worn already: nothing to take from the bank.
+ const worn=plan();
+ expect(armMeleeKills(worn,[{id:1277,count:1}],[{id:1329,count:1}],maxed)).toBeUndefined();
+ expect(worn[0]!.weapon).toBeUndefined();
+ // A staff and a bow are no melee weapon; a plan with no melee kill takes nothing.
+ expect(armMeleeKills(plan(),[{id:1387,count:1},{id:841,count:1}],[],maxed)).toBeUndefined();
+ expect(armMeleeKills([{id:1957,count:2,how:'pick'}],[{id:1329,count:1}],[],maxed)).toBeUndefined();
 });

@@ -465,12 +465,13 @@ export const PROFILES: Record<string, ShopProfile> = {
         items: [{ re: /^priest gown$/i, buyPerTick: 1 }],
     },
     // The Varrock fancy dress shop (crafting-production.ts CRAFT_SUPPLY_SHOPS): thread when Dommik's shelf reads 0
-    // (IronHaggis opens of fancy-clothes-store listed 100 thread and 3 needles).
+    // (IronHaggis opens of fancy-clothes-store listed 100 thread and 3 needles). The leather gloves and boots (10 each,
+    // varrock.inv fancyclothesstore) are the Dig Site's level-1 dig kit (plan-stages.ts DIG_OPAL_KIT_ORDER).
     varrock_fancy_dress: {
         npc: /^fancy dress shop owner$/i,
         npcSpot: { x: 3281, z: 3398 },
         bankSpot: { x: 3253, z: 3420 },
-        items: [{ re: /^thread$/i, buyPerTick: 10 }, { re: /^needle$/i, buyPerTick: 1 }],
+        items: [{ re: /^thread$/i, buyPerTick: 10 }, { re: /^needle$/i, buyPerTick: 1 }, { re: /^leather gloves$/i, buyPerTick: 1 }, { re: /^leather boots$/i, buyPerTick: 1 }],
     },
     baker: {
         npc: /^baker$/i,

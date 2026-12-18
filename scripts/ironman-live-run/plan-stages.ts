@@ -10,7 +10,7 @@
 // runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
 // past 99.
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
+import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -177,9 +177,22 @@ export const CURSE_KIT_THREAD = 2;
 const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
 /** The Superheat row's natures and staff speed up only Smithing XP: at Smithing 99 (IronKilt's order) they buy nothing. */
 const SUPERHEAT_SUPPLY_DONE = { skill: 'Smithing', level: 99 };
-const threadOrder = (count: number): RowStep => ({
+export const threadOrder = (count: number): RowStep => ({
     text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600`,
     skipIfOwnedIds: [1734], skipIfOwnedMin: count,
+});
+// Leather gloves and boots from the same Varrock shop as the thread (varrock.inv fancyclothesstore: 10 each, 100-tick
+// restock): the dig-site row wears them to dig its opal (quest-dig.ts digForOpal, sweep-plan.ts digOpalKitNeeds).
+export const DIG_OPAL_KIT_ORDER: RowStep = {
+    text: 'scripts/aio-market.ts ITEMS=^Leather.(gloves|boots)$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=2 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600',
+    skipIfOwnedIds: [...DIG_OPAL_KIT], skipIfOwnedMin: DIG_OPAL_KIT.length,
+};
+// qp-free-early's thread with the dig kit in the same shop visit. One STOCK_TARGET covers every item, so it buys as many
+// gloves and boots as thread. A second visit for the kit alone costs a bank-shop-bank walk (100 ticks from the Varrock
+// west bank, extra:qp-free-early-dig-kit-buy). DIG_OPAL_KIT_ORDER after it buys the kit only when this step was skipped.
+export const threadAndDigKitOrder = (count: number): RowStep => ({
+    ...threadOrder(count),
+    text: threadOrder(count).text.replace('ITEMS=^Thread$', 'ITEMS=^(Thread|Leather.(gloves|boots))$').replace(`MAX_ITEMS=${count} `, `MAX_ITEMS=${3 * count} `),
 });
 /**
  * Superheat bars from Smithing 87 (434,374 XP; HaggisIron's live status reads 447,422 before its Superheat row) to 99
@@ -505,7 +518,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/aio-logistics.ts bank-all 3185 3436 0', quest: 'Shield of Arrav' },
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
-            threadOrder(CURSE_KIT_THREAD + 1),
+            threadAndDigKitOrder(CURSE_KIT_THREAD + 1),
+            DIG_OPAL_KIT_ORDER,
         ],
         needsAlt: true,
         altRole: 'arrav',

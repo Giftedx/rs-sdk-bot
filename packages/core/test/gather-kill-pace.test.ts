@@ -13,9 +13,11 @@ const goblin = (index: number, dx: number): Npc => ({ id: GOBLIN, index, name: '
 // A Goblin Village fight on a fake session. `script(index, tick)` says what an attack does: the tick the lethal hit
 // lands (hp 0), the tick the goblin leaves, and whether goblin mail lands on its tile then. An attack with no script
 // is refused after the state showed the target ("I'm already under attack!"): no hit ever lands.
-function village(npcs: Npc[], script: (index: number, tick: number) => { lethal: number; leaves: number; mail: boolean } | null) {
+function village(npcs: Npc[], script: (index: number, tick: number) => { lethal: number; leaves: number; mail: boolean } | null, weapon?: number) {
     let tick = 0;
-    const inv: { id: number; count: number; slot: number }[] = [];
+    const inv: { id: number; count: number; slot: number }[] = weapon === undefined ? [] : [{ id: weapon, count: 1, slot: 0 }];
+    const equipment: { id: number; count: number }[] = [];
+    const equips: { id: number; tick: number }[] = [];
     const ground: { id: number; x: number; z: number; distance: number; reachable: boolean }[] = [];
     const attacks: { index: number; tick: number }[] = [];
     const removals: { index: number; tick: number }[] = [];
@@ -26,7 +28,7 @@ function village(npcs: Npc[], script: (index: number, tick: number) => { lethal:
         nearbyNpcs: npcs, groundItems: ground,
     });
     const session = {
-        sdk: { getState: state, getEquipment: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }) },
+        sdk: { getState: state, getEquipment: () => equipment, getSkill: () => ({ level: 99, baseLevel: 99 }) },
         tick: () => tick,
         onTick: (fn: () => void) => {
             const timer = setInterval(() => {
@@ -56,11 +58,17 @@ function village(npcs: Npc[], script: (index: number, tick: number) => { lethal:
                 inv.push({ id: item.id, count: 1, slot: inv.length });
                 return { success: true };
             },
+            equipItem: async (item: { id: number }) => {
+                equips.push({ id: item.id, tick });
+                inv.splice(inv.findIndex(i => i.id === item.id), 1);
+                equipment.push({ id: item.id, count: 1 });
+                return { success: true };
+            },
             dismissBlockingUI: async () => {},
         },
     } as unknown as Session;
-    const run = () => gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: MAIL, count: 1, how: 'kill' }], async () => ({ ok: true }));
-    return { run, attacks, removals, inv };
+    const run = () => gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: MAIL, count: 1, how: 'kill', ...(weapon === undefined ? {} : { weapon }) }], async () => ({ ok: true }));
+    return { run, attacks, removals, inv, equipment, equips };
 }
 
 test('a kill gather attacks the next goblin at the lethal hit and still takes the drop that lands after it', async () => {
@@ -98,4 +106,20 @@ test('the goblin that fights the player is the next target, even in combat and f
     expect(killTarget(st, [GOBLIN], 5)?.index).toBe(2);
     expect(killTarget(st, [GOBLIN], 6)).toBeUndefined();
     expect(killTarget({ ...st, nearbyNpcs: [near] }, [GOBLIN], 5)).toBeUndefined();
+});
+
+test('a melee kill wields its weapon from the pack before the first attack', async () => {
+    const EXCALIBUR = 35;
+    const v = village([goblin(1, 1)], (_index, t) => ({ lethal: t + 2, leaves: t + 4, mail: true }), EXCALIBUR);
+    expect(await v.run()).toBeNull();
+    expect(v.equipment.map(i => i.id)).toEqual([EXCALIBUR]);
+    expect(v.equips).toHaveLength(1);
+    expect(v.equips[0]!.tick).toBeLessThanOrEqual(v.attacks[0]!.tick);
+    expect(v.inv.map(i => i.id)).toEqual([MAIL]);
+});
+
+test('a melee kill with no weapon fights bare-handed and equips nothing', async () => {
+    const v = village([goblin(1, 1)], (_index, t) => ({ lethal: t + 2, leaves: t + 4, mail: true }));
+    expect(await v.run()).toBeNull();
+    expect(v.equips).toHaveLength(0);
 });

@@ -41,6 +41,7 @@ import {
     BOAT_FARES,
     jungleFare,
     BUILD_MEALS,
+    armMeleeKills,
     COINS,
     fireMeleeWeapon,
     fireQuestMelee,
@@ -77,6 +78,7 @@ import {
     bareWornDeposits,
     buildPack,
     catalogItem,
+    sellerStockChance,
     shelfCamped,
     shelfShortSinceSeen,
     coalesceItems,
@@ -143,6 +145,7 @@ import {
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
+    digOpalKitNeeds,
     scorpionShopBeforeBank,
     wydinBeforeBank,
     merlinBaker,
@@ -1011,6 +1014,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], [], baseLevel('Hitpoints'));
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], []);
+        if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
         // An owned elemental staff in place of the runes it stands in for (cast-staff.ts): the script wields it for the cast.
         const castStaff = (bank: readonly { id: number; count: number }[], log = false) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
@@ -1414,6 +1418,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(rows(), BARCRAWL_CARD) > 0 && countItems(pack(), BARCRAWL_CARD) === 0) base.set(BARCRAWL_CARD, 1);
             }
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food);
             const lawBuyable = lawShopCanSupply(
                 baseLevel('Magic'),
@@ -1498,7 +1503,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const ranked = (d: string, at: Tile, count?: number) => {
                 if (empty.has(itemIdOf(d) ?? -1)) return [];
                 const id = itemIdOf(d);
-                const list = sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s))
+                const stocked = (n: { title?: string }) => (id === undefined ? 1 : sellerStockChance(account, n.title, id));
+                const list = sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s), stocked)
                     .filter((n) => (vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId)) && (watchtowerComplete || !WATCHTOWER_LOCKED_SHOPS.has(n.npcId)));
                 const short = (n: (typeof list)[number]) => count !== undefined && id !== undefined && shelfShortSinceSeen(account, n.title, id, count, n.restockTicks);
                 return [...list.filter((n) => !short(n)), ...list.filter(short)]
@@ -1514,6 +1520,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const stockAt = (id: number) => {
                 const it = catalogItem(id);
                 return it && id !== COINS ? shopStockChance(account, ranked(it.debugname, here())[0]?.title, id) : 0;
+            };
+            const liveAt = (id: number) => {
+                const it = catalogItem(id);
+                return it && id !== COINS ? sellerStockChance(account, ranked(it.debugname, here())[0]?.title, id) : 1;
             };
             const worn = (): Item[] => s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }));
             const owned = [...pack(), ...rows(), ...worn()];
@@ -1539,7 +1549,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             };
             const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => {
                 const plan = (sell: (id: number) => number) => {
-                    const g = questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt, knownEmpty), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
+                    const g = questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt, knownEmpty, liveAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
                     const need257 = g.gathers.find((step) => step.id === 257 && step.how === 'identify');
                     if (need257) {
                         const owned257 = countItems(pack(), 257) + countItems(rows(), 257);
@@ -1569,6 +1579,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     gather = melee;
                 }
             }
+            const killWeapon = armMeleeKills(gather.gathers, owned, worn(), skill);
+            if (killWeapon !== undefined) gather.tools.push({ id: killWeapon, count: 1 });
             const questArrows = kit && skill('Ranged') > skill('Attack') ? QUEST_ARROWS[quest] ?? 0 : 0;
             if (kit && (gather.gathers.some((g) => g.kit === 'ranged') || questArrows)) {
                 gather.tools.push(

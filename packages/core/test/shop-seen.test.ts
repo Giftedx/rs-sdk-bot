@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    appendShopSeen, opportunisticShopDecision, readShopSeen, readShopSeenFor, shopReach, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen,
+    appendShopSeen, opportunisticShopDecision, readShopSeen, readShopSeenFor, recentStockChance, SHOP_RETRY_TICKS, SHOP_SEEN_RECENT_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, shopVisitCost, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen,
 } from '../src/shop-seen';
 
 const shelf = (title: string, items: { id: number; name: string; count: number }[]) => ({ isOpen: true, title, shopItems: items });
@@ -139,4 +139,32 @@ test('opportunisticShopDecision requires minOpens before suppressing unrecorded 
     } finally {
         rmSync(base, { recursive: true, force: true });
     }
+});
+
+test('the stock chance reads the last opens of any age when the window holds too few', () => {
+    // Jatix's vial on the live record: 5 of 30 opens stocked, the last one 13 hours before the plan.
+    const vial = (count: number) => ({ id: 229, name: 'Vial', count });
+    const last = 1_000_000_000;
+    const opens: ShopSeen[] = Array.from({ length: 30 }, (_, i) => ({ at: last - (29 - i) * 60_000, tick: i, bot: 'Abc', shop: 'jatixs-herblore-shop', items: [vial(i % 6 === 0 ? 1 : 0)] }));
+    const now = last + 13 * 3_600_000;
+    expect(stockChance(opens, 229, now - SHOP_SEEN_WINDOW_MS)).toEqual({ chance: 0, opens: 0 });
+    expect(recentStockChance(opens, 229, now)).toEqual({ chance: 5 / 30, opens: 30 });
+    // Only the last SHOP_SEEN_RECENT_OPENS count: 40 older stocked opens do not hide the 30 camped ones.
+    const older: ShopSeen[] = Array.from({ length: 40 }, (_, i) => ({ ...opens[0]!, at: last - 10_000_000 - i, items: [vial(5)] }));
+    expect(recentStockChance([...older, ...opens], 229, now).opens).toBe(SHOP_SEEN_RECENT_OPENS);
+    expect(recentStockChance([...older, ...opens], 229, now).chance).toBe(5 / 30);
+    // Three or more opens in the window: the window alone.
+    const fresh: ShopSeen[] = [1, 2, 3].map(i => ({ ...opens[0]!, at: now - i * 60_000, items: [vial(2)] }));
+    expect(recentStockChance([...opens, ...fresh], 229, now)).toEqual({ chance: 1, opens: 3 });
+});
+
+test('a shop visit costs its travel and a logged-out retry for each expected miss', () => {
+    // A retry: the relog penalty (6), the login ticks (3) and an open (3).
+    expect(SHOP_RETRY_TICKS).toBe(12);
+    expect(shopVisitCost({ chance: 1, travel: 40 })).toBe(40);
+    expect(shopVisitCost({ chance: 2, travel: 40 })).toBe(40);
+    expect(shopVisitCost({ chance: 0.5, travel: 40 })).toBe(52);
+    expect(shopVisitCost({ chance: 5 / 30, travel: 13 })).toBeCloseTo(73);
+    expect(shopVisitCost({ chance: 0, travel: 13 })).toBe(Infinity);
+    expect(shopVisitCost({ chance: 0.5, travel: Infinity })).toBe(Infinity);
 });
