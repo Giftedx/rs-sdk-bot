@@ -474,3 +474,12 @@ export function auntGardenExitTicks(x: number, z: number): number {
     const steps = x === 2746 ? 2799 - z : Math.max(Math.abs(2746 - x), Math.abs(2796 - z)) + 3;
     return Math.ceil(steps / 2) + 1;
 }
+
+// Ticks of one talk stage with the Monkey Child, for the aunt's away window. A stage whose plan has not gone out yet
+// leaves in one write (talk1 plan): the first page shows 1-2 ticks after the click and the pages close within 3 ticks
+// (route chain 50295358473 seed 8: stage 1, 7 tokens, click t24143, closed t24146; stage 2, 12 tokens, first page
+// t24224, closed t24227). Else converse1 answers a page each 2 ticks. With 2 ticks a page for a planned stage 2, the
+// bot waited 74 ticks for a 28-tick window while the aunt was away for 24 more ticks.
+export function childTalkTicks(pages: number, burst: boolean): number {
+    return burst ? 4 + Math.ceil(pages / 4) : 2 * pages;
+}

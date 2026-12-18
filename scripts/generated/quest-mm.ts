@@ -31,6 +31,7 @@ import {
     JAIL_FALLBACK_ITER,
     planTempleEscape,
     ropeExitMove,
+    childTalkTicks,
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     templeEscapePath,
@@ -1916,11 +1917,24 @@ try {
             if (!q.sawText(/told me to pick loads|ok uncle!/i)) return 12;
             return 4;
         };
+        // The childPlanUsed key of the child's next talk stage, as childTalk picks its plan; null when no plan is left.
+        const childStage = (label: string): number | null => {
+            if (label === 'child toy') return 4;
+            if (q.cnt(ITEM.banana) >= 5 && q.sawText(/ok uncle!|did you get any bananas/i)) return 3;
+            if (!q.sawText(/you look strange to me|i'm not a stranger/i)) return 0;
+            if (!q.sawText(/then what are you|you do look like my uncle/i)) return 1;
+            if (!q.sawText(/told me to pick loads|ok uncle!/i)) return 2;
+            return q.cnt(ITEM.banana) >= 5 ? 3 : null;
+        };
+        const childWork = (label: string): number => {
+            const stage = childStage(label);
+            return childTalkTicks(childPages(label), stage !== null && !childPlanUsed.has(stage));
+        };
         const childTalk = async (label: string, pats: RegExp[], ok: () => boolean, tries: number): Promise<void> => {
             for (let i = 0; i < tries && !ok(); i++) {
                 await q.guard(label);
                 await toOutside();
-                await auntWait(label, auntNeed(2 * childPages(label)));
+                await auntWait(label, auntNeed(childWork(label)));
                 const child = q.npc(/^monkey child$/i);
                 // Line 160 sets %mm_monkey_child before "Ok Uncle!"; opnpcu skips greeting pages (3 'R' -> inv_del + 100t timer).
                 if (label === 'child' && !eatBananas && q.cnt(ITEM.banana) >= 5 && (!childPlanUsed.has(3) || i % 2 === 0) && q.sawText(/ok uncle!|did you get any bananas/i) && child && !q.dialogOpen()) {
@@ -1936,7 +1950,7 @@ try {
                     await converse1(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 2; }, 40);
                     if (ok()) break;
                     await toOutside();
-                    await auntWait(label, auntNeed(2 * childPages(label)));
+                    await auntWait(label, auntNeed(childWork(label)));
                 }
                 let stagePlan: readonly PlanToken[] | null = null;
                 let stepOk: () => boolean = ok;
