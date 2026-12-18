@@ -10,48 +10,17 @@
 //   method    the evidence that the method (tool, gear, site, order) is the best measured option for the ticks above the
 //             floor that code cannot cut: server chance timers, combat hit rolls
 // A stop at the gate is a normal end: the runner prints READY_STOP and RESULT ok, exits 0, and the swarm's supervisor
-// ends the job as done (packages/practice/src/supervise.ts), so no restart and no login follows.
-import { readFileSync } from 'node:fs';
+// ends the job as done (packages/practice/src/supervise.ts). The account waits logged out. When a later ready-rows.json
+// holds the stop row, the swarm starts the job again (packages/fleet/src/swarm-stop.ts startable).
 import { join, resolve } from 'node:path';
+import { READY_ONLY_FLAG, loadReadyRows as loadReadyRowsFile, parseReadyRows, type ReadyRow } from '../../packages/core/src/ironman-ready-rows';
 import { stageRowId } from '../../packages/core/src/tick-record';
 
-export const READY_ONLY_FLAG = '--ready-only';
+export { READY_ONLY_FLAG, parseReadyRows, type ReadyRow };
 export const READY_ROWS_FILE = resolve(import.meta.dir, 'ready-rows.json');
 
-export interface ReadyRow {
-    reviews: string[];
-    practice: string;
-    method: string;
-    note?: string;
-}
-
-/** The ready rows of a ready-rows.json text. A malformed file throws: the gate fails closed before any login. */
-export function parseReadyRows(text: string, file = 'ready-rows.json'): Map<string, ReadyRow> {
-    let json: unknown;
-    try { json = JSON.parse(text); } catch (e) { throw Error(`${file}: not JSON: ${e instanceof Error ? e.message : String(e)}`); }
-    const rows = (json as { rows?: unknown } | null)?.rows;
-    if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw Error(`${file}: expected an object "rows" keyed by plan row id`);
-    const out = new Map<string, ReadyRow>();
-    for (const [row, value] of Object.entries(rows as Record<string, unknown>)) {
-        const v = value as Partial<ReadyRow> | null;
-        if (!/^[a-z0-9][a-z0-9-]*$/.test(row)) throw Error(`${file}: row id ${JSON.stringify(row)} is not a plan row id (lower case, digits and -)`);
-        if (!v || typeof v !== 'object') throw Error(`${file}: row ${row}: expected an object`);
-        if (!Array.isArray(v.reviews) || v.reviews.length === 0 || !v.reviews.every(r => typeof r === 'string' && /^#\d+$/.test(r))) {
-            throw Error(`${file}: row ${row}: "reviews" must list one or more review PRs as "#<number>"`);
-        }
-        if (typeof v.practice !== 'string' || !v.practice.trim()) throw Error(`${file}: row ${row}: "practice" must name the practice proof`);
-        if (typeof v.method !== 'string' || !v.method.trim()) throw Error(`${file}: row ${row}: "method" must name the evidence that the method is the best measured option`);
-        if (v.note !== undefined && typeof v.note !== 'string') throw Error(`${file}: row ${row}: "note" must be text`);
-        out.set(row, { reviews: v.reviews, practice: v.practice, method: v.method, ...(v.note !== undefined ? { note: v.note } : {}) });
-    }
-    return out;
-}
-
-export function loadReadyRows(file = READY_ROWS_FILE): Map<string, ReadyRow> {
-    let text: string;
-    try { text = readFileSync(file, 'utf8'); } catch (e) { throw Error(`${READY_ONLY_FLAG}: cannot read ${file}: ${e instanceof Error ? e.message : String(e)}`); }
-    return parseReadyRows(text, file);
-}
+/** The ready rows of the run's ready-rows.json (ironman-ready-rows.ts loadReadyRows). */
+export const loadReadyRows = (file = READY_ROWS_FILE): Map<string, ReadyRow> => loadReadyRowsFile(file);
 
 export { stageRowId };
 

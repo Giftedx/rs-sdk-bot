@@ -21,6 +21,8 @@ export type EndRecord = {
     marketRefusal?: RefusalCause;
     /** For an enabled live Ironman job that ended for good: retry or hold, and why (live-repair.ts). */
     repair?: { kind: LiveRepairKind; retry: boolean; why: string; attempts: number; stage?: string };
+    /** For a --ready-only live Ironman run that stopped logged out before a row that was not ready (ready-gate.ts). */
+    readyStop?: { stage: string; row: string };
 };
 
 export function persistentEnd(reason: string): boolean {
@@ -172,7 +174,11 @@ export function releasePauseWaitMs(
 }
 
 /** The end record fields that startable reads. */
-type StartEnd = { reason: string; at?: number; revision?: string; release?: string; repair?: { kind: string; why: string; stage?: string } };
+type StartEnd = {
+    reason: string; at?: number; revision?: string; release?: string;
+    repair?: { kind: string; why: string; stage?: string };
+    readyStop?: { stage: string; row: string };
+};
 
 export function startable(
     accounts: string[],
@@ -186,6 +192,7 @@ export function startable(
     release?: string,
     releasePauseWait?: (a: string) => number,
     noOpHold?: (a: string) => string | undefined,
+    readyRow?: (row: string) => boolean,
 ): { start: string[]; blocked: Record<string, string> } {
     const start: string[] = [];
     const blocked: Record<string, string> = {};
@@ -206,11 +213,14 @@ export function startable(
         const stageVerdict = end && !newMission ? failedStageVerdict(end.repair, revisionArgs(revision), revisionArgs(end.revision)) : undefined;
         const releaseChanged = !stageVerdict && !!end?.release && !!release && end.release !== release && !/^died\b/.test(end.reason) && !successfulEnd(end.reason);
         const releaseWait = end && /^release-paused\b/.test(end.reason) ? (releasePauseWait?.(a) ?? 0) : 0;
+        // A run that stopped logged out before a row that was not ready starts again once the ready list holds the row.
+        const readyStop = end?.readyStop && successfulEnd(end.reason) ? end.readyStop : undefined;
+        const readyNow = !!readyStop && !!readyRow?.(readyStop.row);
         const resumable = !!end && (
             (/^refused\b/.test(end.reason) && !!end.revision && !!revision && end.revision !== revision)
             || (/^release-paused\b/.test(end.reason) && releaseWait <= 0)
             || /^released\b/.test(end.reason)
-            || brainSwitched || releaseChanged || stageVerdict?.act === 'resume'
+            || brainSwitched || releaseChanged || stageVerdict?.act === 'resume' || readyNow
         );
         if (stopped?.(a)) blocked[a] = 'paused: stop file';
         else {
@@ -220,7 +230,9 @@ export function startable(
             else if (releaseWait > 0) {
                 blocked[a] = `paused: worker release backoff (${Math.ceil(releaseWait / 1000)}s)`;
             } else if (endedForGood(end, repeat) && !newMission && !resumable) {
-                blocked[a] = /^release-paused\b/.test(end!.reason) ? 'paused: worker release' : `ended: ${end!.reason}`;
+                blocked[a] = /^release-paused\b/.test(end!.reason) ? 'paused: worker release'
+                    : readyStop ? `waiting offline: ready stop before ${readyStop.stage}: row ${readyStop.row} is not in the ready list`
+                    : `ended: ${end!.reason}`;
             } else if (statusAge(a) < 30_000) {
                 let started: number | undefined;
                 try { started = statusStarted?.(a); } catch { /* unknown remains external */ }
