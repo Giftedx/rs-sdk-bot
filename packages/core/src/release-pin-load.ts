@@ -12,8 +12,8 @@
 // files) and the vendor trees, whose modules other plugins rewrite (collision-lazy.ts, bunzip-cache.ts,
 // inprocess/headless-slim.ts). drift() names those that changed since the pin.
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
-import { extname, join, relative, resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const RELEASE_PIN_ENV = 'RELEASE_PIN';
@@ -51,14 +51,26 @@ const regexText = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const pathPattern = (p: string) => [...posix(p)].map(c => c === '/' ? '[\\\\/]' : /[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : regexText(c)).join('');
 
 /** The plugin filter: a code file under one of the pinned roots of the checkout, at a plain path (no import query). */
-export function pinFilter(root: string, roots: readonly string[]): RegExp {
-    const base = pathPattern(resolve(root));
-    return new RegExp(`^${base}[\\\\/](?:${roots.map(pathPattern).join('|')})[\\\\/][^?]*\\.(?:[cm]?[jt]s|[jt]sx)$`);
+export function pinFilter(root: string | readonly string[], roots: readonly string[]): RegExp {
+    const base = ([] as string[]).concat(root).map(r => pathPattern(resolve(r))).join('|');
+    return new RegExp(`^(?:${base})[\\\\/](?:${roots.map(pathPattern).join('|')})[\\\\/][^?]*\\.(?:[cm]?[jt]s|[jt]sx)$`);
+}
+
+/**
+ * The checkout root as the manifest names it and as the file system resolves it. Bun loads a module at its real path,
+ * and a root can be a link or a short 8.3 path (Windows CI: tmpdir() is C:\Users\RUNNER~1\...).
+ */
+export function rootSpellings(root: string): string[] {
+    let real = root;
+    try { real = realpathSync.native(root); } catch { /* a missing root keeps its one spelling */ }
+    return [...new Set([resolve(root), resolve(real)])];
 }
 
 /** The repository-relative path of a module path that the filter matched, with no query. */
-export function pinKey(root: string, path: string): string {
-    return posix(relative(resolve(root), path.replace(/\?.*$/, '')));
+export function pinKey(root: string | readonly string[], path: string): string {
+    const file = path.replace(/\?.*$/, ''), bases = ([] as string[]).concat(root);
+    const under = bases.map(r => relative(resolve(r), file)).find(p => p && !p.startsWith('..') && !isAbsolute(p));
+    return posix(under ?? relative(resolve(bases[0]!), file));
 }
 
 /**
@@ -118,16 +130,16 @@ export function readPinManifest(manifestPath: string): PinManifest {
 export function installReleasePin(manifestPath: string): ActivePin {
     const held = activePin();
     if (held) return held;
-    const m = readPinManifest(manifestPath), pinDir = pinDirOf(manifestPath);
+    const m = readPinManifest(manifestPath), pinDir = pinDirOf(manifestPath), bases = rootSpellings(m.root);
     // A file the snapshot does not hold (one that the pull added) comes from the checkout.
     const source = (path: string) => {
-        const file = path.replace(/\?.*$/, ''), sha = m.code[pinKey(m.root, file)];
+        const file = path.replace(/\?.*$/, ''), sha = m.code[pinKey(bases, file)];
         return readFileSync(sha ? blobPath(pinDir, sha) : file, 'utf8');
     };
     Bun.plugin({
         name: 'release-pin',
         setup(build) {
-            build.onLoad({ filter: pinFilter(m.root, m.roots) }, args => ({ contents: source(args.path), loader: loaderOf(args.path) }));
+            build.onLoad({ filter: pinFilter(bases, m.roots) }, args => ({ contents: source(args.path), loader: loaderOf(args.path) }));
         },
     });
     const Base = globalThis.Worker;

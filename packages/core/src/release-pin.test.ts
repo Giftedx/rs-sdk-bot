@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { driftOf, pinFilter, pinKey, readPinManifest } from './release-pin-load';
@@ -70,6 +70,17 @@ describe('release pin', () => {
         expect(await runChild(base, { ...process.env, RELEASE_PIN: undefined }, code)).toBe('b-old:old');
     });
 
+    // Windows CI: tmpdir() is a short 8.3 path (RUNNER~1) and Bun loads a module at its long path. A link gives the same
+    // two spellings of one folder on every platform.
+    test('a pin holds when the checkout root and the module paths spell the folder in two ways', async () => {
+        const real = checkout(), link = `${real}-link`;
+        symlinkSync(real, link, 'junction');
+        dirs.push(link);
+        const manifest = pin(link);
+        pull(real);
+        expect(await runChild(link, pinnedEnv(process.env, manifest), "console.log((await import('./scripts/b.ts')).b);\n")).toBe('b-old:old');
+    });
+
     test('a pin that cannot be read leaves the process on the checkout', async () => {
         const base = checkout();
         pull(base);
@@ -105,18 +116,21 @@ describe('release pin', () => {
     });
 
     test('the filter matches code under the pinned roots in any case and separator, with an import query', () => {
-        const f = pinFilter('F:\\dev\\repo', ['scripts', 'packages']);
-        expect(f.test('F:\\dev\\repo\\scripts\\route\\x.ts')).toBe(true);
-        expect(f.test('f:/DEV/repo/scripts/x.ts')).toBe(true);
+        // A path of the platform the test runs on: node:path resolves a Windows path only on Windows.
+        const win = process.platform === 'win32', base = win ? 'F:\\dev\\repo' : '/dev/repo';
+        const at = (...p: string[]) => [base, ...p].join(win ? '\\' : '/');
+        const f = pinFilter(base, ['scripts', 'packages']);
+        expect(f.test(at('scripts', 'route', 'x.ts'))).toBe(true);
+        if (win) expect(f.test('f:/DEV/repo/scripts/x.ts')).toBe(true);
         // An import with a query belongs to its owner's plugin (host.ts, plan-row-live.ts), which reads pinnedSource.
-        expect(f.test('F:\\dev\\repo\\scripts\\x.ts?hostfn=1')).toBe(false);
-        expect(f.test('F:\\dev\\repo\\packages\\core\\src\\bot.mjs')).toBe(true);
+        expect(f.test(at('scripts', 'x.ts?hostfn=1'))).toBe(false);
+        expect(f.test(at('packages', 'core', 'src', 'bot.mjs'))).toBe(true);
         // A vendor module stays on disk: other plugins rewrite vendor modules, and drift() checks the vendor files.
-        expect(f.test('F:\\dev\\repo\\vendor\\rs-sdk\\sdk\\pathfinding.ts')).toBe(false);
-        expect(f.test('F:\\dev\\repo\\knowledge\\items.json')).toBe(false);
-        expect(f.test('F:\\dev\\repo\\node_modules\\x\\index.js')).toBe(false);
-        expect(f.test('F:\\dev\\repo2\\scripts\\x.ts')).toBe(false);
-        expect(pinKey('F:\\dev\\repo', 'F:\\dev\\repo\\scripts\\x.ts?hostfn=1')).toBe('scripts/x.ts');
+        expect(f.test(at('vendor', 'rs-sdk', 'sdk', 'pathfinding.ts'))).toBe(false);
+        expect(f.test(at('knowledge', 'items.json'))).toBe(false);
+        expect(f.test(at('node_modules', 'x', 'index.js'))).toBe(false);
+        expect(f.test(`${base}2${win ? '\\' : '/'}scripts${win ? '\\' : '/'}x.ts`)).toBe(false);
+        expect(pinKey(base, at('scripts', 'x.ts?hostfn=1'))).toBe('scripts/x.ts');
     });
 
     test('the pin env adds one preload to BUN_OPTIONS and keeps options already set', () => {
@@ -166,7 +180,7 @@ describe('release pin', () => {
 describe('release check of a pinned process', () => {
     const r = 'a'.repeat(64), held = (drift: string[]) => ({ release: r, manifest: 'm.json', drift: () => drift, source: () => '' });
     test('the pin answers the check while no data file changed; a WORKER_ENTRY release or no pin checks the checkout', async () => {
-        const { pinnedReleaseHold } = await import('./worker-release/peers');
+        const { pinnedReleaseHold } = await import('./worker-release');
         expect(pinnedReleaseHold(r, {}, held([]))).toBeNull();
         expect(pinnedReleaseHold('b'.repeat(64), {}, held([]))).toContain('release source changed');
         expect(pinnedReleaseHold(r, {}, held(['knowledge/items.json']))).toContain('release source changed');

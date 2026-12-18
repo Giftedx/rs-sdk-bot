@@ -30,6 +30,7 @@ export {
     closedSessionRow,
     crashResidue,
     ironmanJobAccount,
+    pinnedReleaseHold,
     ironmanRunPeer,
     isWorkerReleaseHold,
     loginBlockers,

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { writeAtomicFile } from './atomic-file';
 import { PIN_CODE, PIN_VERSION, blobPath, sha256, type PinManifest, type PinStamp } from './release-pin-load';
 import { cachedReleaseFiles, workerSourceRoots } from './worker-release';
-import { root as repoRoot } from './worker-release/paths';
+import { repoRoot } from './practice-paths';
 
 export { RELEASE_PIN_ENV, activePin, installReleasePin, pinnedEnv, pinnedSource } from './release-pin-load';
 
