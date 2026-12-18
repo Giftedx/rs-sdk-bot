@@ -889,9 +889,12 @@ export function chompybirdJournalStage(body: string): number | undefined {
     return undefined;
 }
 const CHOMPY_KIT = [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 1982, 1573];
-// The achey log and the wolf bones make the arrows for Rantz (10); at 60 only the cooked chompy is left to hand over.
+// The achey log, the wolf bones and the bronze axe for the wolves make the arrows for Rantz (10); at 60 only the cooked
+// chompy is left to hand over. Without the axe in spent, a resume fetched one from a spawn (889 ticks, hosted run
+// 50345252585 extra:sweep-chompybird-resume-60).
+const CHOMPY_ARROW_KIT = [2862, 2859, 1351];
 export function chompybirdSpent(stage: number): readonly number[] {
-    return stage >= 60 ? CHOMPY_KIT : stage >= 10 ? [2862, 2859] : [];
+    return stage >= 60 ? [...CHOMPY_KIT, 1351] : stage >= 10 ? CHOMPY_ARROW_KIT : [];
 }
 // The bellows (the chest gives none while one is held or banked, ogre_chest.rs2), Rantz's bow (from 45 he sells another
 // only for coins, rantz.rs2:2-21), the raw chompy, and at 60 the cooked one.

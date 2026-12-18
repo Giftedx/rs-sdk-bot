@@ -77,9 +77,12 @@ try {
         if (!q.locAt(CAVE_OUT.x, CAVE_OUT.z)) await q.walk('to cave exit', [{ x: CAVE_ARRIVE.x, z: CAVE_ARRIVE.z, tol: 1 }]);
         await q.climb('cave out', () => q.locAt(CAVE_OUT.x, CAVE_OUT.z) ?? q.findLoc(l => /cave exit/i.test(l.name)) ?? CAVE_OUT, /walk through/i, () => !inCave());
     };
+    // From 45, with no ogre bow held, banked or worn, Rantz first offers one for 500-550 coins; after either answer
+    // his talk goes on (rantz.rs2:2-22). The bot buys one only for the hunt.
     const rantz = async (label: string, pats: RegExp[], ok: () => boolean, stopOpen = false) => {
         await outCave();
-        await q.talk(label, /^rantz$/i, pats, ok, RANTZ, 80, stopOpen);
+        const sale = label === 'rantz bow' && q.cnt(995) >= 550 ? /^yes, i'll buy the bow/i : /^no thanks\.\.\./i;
+        await q.talk(label, /^rantz$/i, [...pats, sale], ok, RANTZ, 80, stopOpen);
     };
 
     const FROM = q.stageFrom('CHOMPYBIRD_FROM');
