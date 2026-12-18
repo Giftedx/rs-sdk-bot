@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { componentId } from '../../core/src/logout';
 import { BARCRAWL_BAR_KEYS, BARCRAWL_FULL_COST, SCROLL, barcrawlCost, barcrawlSigned, readBarcrawlCard, type BarcrawlBar } from '../src/quest/barcrawl';
-import { questEntry, resumeStart, scorpionJournalStage, QUEST_RESUME, SCORPION_OUTPOST_WEST } from '../src/quest/resume';
+import { questEntry, resumeStart, scorpionJournalStage, QUEST_RESUME, SCORPION_CAGE_EMPTY, SCORPION_OUTPOST_WEST, SCORPION_SEERS } from '../src/quest/resume';
 import { COINS, catalogItem, needs, presetFor, scorpionAntipoisonNeeds, scorpionBarcrawlNeeds, shopPlan, upcomingQuestNeeds } from '../src/quest/sweep-plan';
 import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal } from '../../../scripts/generated/quest-barcrawl';
@@ -95,7 +95,9 @@ test('Scorpion Catcher resumes after the Seer, in place with the card and at the
     expect(questEntry('scorpion', 'Scorpion Catcher', 'started')).toEqual({ kind: 'resume', resume: r });
     expect(resumeStart(r, 'Scorpion Catcher', 2)).toMatchObject({ kind: 'resume', from: 2, spent: [], held: [] });
     expect(resumeStart(r, 'Scorpion Catcher', 3)).toMatchObject({ kind: 'resume', from: 2 });
-    expect(resumeStart(r, 'Scorpion Catcher', 1).kind).toBe('refuse');
+    // Stage 1: Thormac gave the cage; the Seer is next. The sweep fetches the cage from the bank and stages at the Seers.
+    expect(resumeStart(r, 'Scorpion Catcher', 1)).toMatchObject({ kind: 'resume', from: 1, held: [SCORPION_CAGE_EMPTY] });
+    expect(r.start!(1, (id) => (id === 455 ? 1 : 0), { x: 2965, z: 3376, level: 0 })).toEqual(SCORPION_SEERS);
     expect(resumeStart(r, 'Scorpion Catcher', 6).kind).toBe('refuse');
     const falador = { x: 2965, z: 3376, level: 0 };
     expect(r.start!(2, (id) => (id === 455 ? 1 : 0), falador)).toEqual(falador);

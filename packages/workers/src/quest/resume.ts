@@ -69,6 +69,9 @@ export function scorpionJournalStage(body: string): number | undefined {
     return undefined;
 }
 export const SCORPION_OUTPOST_WEST = { x: 2538, z: 3570, level: 0 } as const;
+// The tile that quest-scorpion.ts walks to for the Seer (SEER 2702,3475, z - 2), and Thormac's empty cage (obj 456).
+export const SCORPION_SEERS = { x: 2702, z: 3473, level: 0 } as const;
+export const SCORPION_CAGE_EMPTY = 456;
 
 // The Knight's Sword: %squire (varp 122), quests/quest_squire/configs/quest_squire.constant and quest.constant:55. The
 // active lines of squire_journal.rs2, from the highest stage down.
@@ -1180,11 +1183,13 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // quest-scorpion.ts goes on after the Seer (FROM 2): the three catches have no stage check
     // (quest_scorpcatcher.rs2:14-39), so journal stages 2 and 3 both go on there. With the Barcrawl card in the pack the
     // script signs the bars left from where the account stands, so the sweep stages it in place; without the card it
-    // starts west of the Barbarian Outpost gate (debug preset quest_scorpion_s2).
+    // starts west of the Barbarian Outpost gate (debug preset quest_scorpion_s2). Stage 1 (Thormac gave the empty cage)
+    // goes on at the Seers (FROM 1, seer.rs2 case scorpcatcher_started) with the cage from the bank.
     scorpion: {
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
-        from: (stage) => (stage >= 2 ? 2 : undefined),
-        start: (_stage, held, here) => (held(BARCRAWL_CARD) > 0 && here ? here : SCORPION_OUTPOST_WEST),
+        from: (stage) => (stage >= 2 ? 2 : stage === 1 ? 1 : undefined),
+        held: (stage) => (stage === 1 ? [SCORPION_CAGE_EMPTY] : []),
+        start: (stage, held, here) => (stage === 1 ? SCORPION_SEERS : held(BARCRAWL_CARD) > 0 && here ? here : SCORPION_OUTPOST_WEST),
     },
     // waterfall_journal.rs2 keeps the lines of the earlier stages struck through, so the latest stage is tested first.
     // Stage 5 (entered the falls) goes on in place with the ledge kit: waterfall.ts goes back in by the ledge door. The

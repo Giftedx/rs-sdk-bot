@@ -130,6 +130,7 @@ poison=watchScorpionPoison({
 void q.s.ended.then(()=>poison!.stop());
 try {
     if(cureRequired&&!q.st()?.inventory?.some((i:any)=>i.count>0&&ANTIPOISON_NEXT[i.id]!==undefined))throw Error('Scorpion missing usable antipoison dose');
+    // 1: after Thormac, with the empty cage (the sweep's resume of journal stage 1; bench extra:sweep-scorpion-resume-stage-1).
     // 2: after the Seer (the sweep's resume of journal stages 2 and 3, packages/workers/src/quest/resume.ts scorpion;
     // debug preset quest_scorpion_s2, outside the outpost, empty cage); 3: quest_scorpion_s3 (Taverley dungeon ladder, cage with B)
     const FROM = q.stageFrom('SC_FROM');
@@ -140,13 +141,14 @@ try {
     const ladderAt = (at: { x: number; z: number }, re: RegExp) => () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - at.x), Math.abs(l.z - at.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
 
     if (FROM < 2) {
-        // 1. Thormac: "What do you need assistance with?", "What's in it for me?", "Ok, I will do it then." (the cage
-        // comes with the start; the "how would I catch them" branch adds a 4-tick delay, thormac.rs2:29-38).
-        await q.talk('thormac 1', /^thormac$/i, [/what do you need assistance/i, /what's in it for me/i, /ok, i will do it/i], () => q.has(CAGE.empty), THORMAC, 40);
-        q.milestone(1);
-
-        // Down the tower.
-        for (let lv = 3; lv >= 1; lv--) {
+        if (FROM < 1) {
+            // 1. Thormac: "What do you need assistance with?", "What's in it for me?", "Ok, I will do it then." (the cage
+            // comes with the start; the "how would I catch them" branch adds a 4-tick delay, thormac.rs2:29-38).
+            await q.talk('thormac 1', /^thormac$/i, [/what do you need assistance/i, /what's in it for me/i, /ok, i will do it/i], () => q.has(CAGE.empty), THORMAC, 40);
+            q.milestone(1);
+        }
+        // Down the tower. A stage-1 resume (SC_FROM=1) starts at the Seers, on the ground.
+        for (let lv = q.lvl(); lv >= 1 && q.cheb(THORMAC.x, THORMAC.z) <= 8; lv--) {
             const at = TOWER[lv - 1]!;
             await q.climb(`tower down ${lv}`, ladderAt(at, /climb-down/i), /climb-down/i, () => q.lvl() === lv - 1);
         }
