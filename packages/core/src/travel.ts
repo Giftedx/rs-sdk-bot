@@ -11,6 +11,7 @@
 // damage of a fall.
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isFreeQuestEdge } from '../../knowledge/src/shortcuts/free-quest';
 import { writeAtomicFile } from './atomic-file';
 import { wildernessLevel } from './danger';
 import type { Account, Tile } from './world-types';
@@ -385,7 +386,8 @@ export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
         if (SKIP_SHORTCUT_PORTALS.has(e.locName)) continue;
         const rolled = e.kind === 'quest' ? ROLLED_QUEST_PASSAGES[e.locName] : undefined;
         const failureAllowed = !!rolled || e.kind === 'shortcut';
-        if ((e.kind !== 'shortcut' && e.kind !== 'passage' && !(e.kind === 'quest' && (UNGATED_QUEST_PASSAGES.has(e.locName) || rolled))) || e.via || (e.failure && !failureAllowed) || e.requires?.useItem) continue;
+        const quest = e.kind === 'quest' && (UNGATED_QUEST_PASSAGES.has(e.locName) || rolled || isFreeQuestEdge(e));
+        if ((e.kind !== 'shortcut' && e.kind !== 'passage' && !quest) || e.via || (e.failure && !failureAllowed) || e.requires?.useItem) continue;
         // RIVER_LOG_TRAVEL owns zq_logbalance; KARAMJA_STONES_TRAVEL owns the 3-stone chain zqrockjump1..3.
         if (e.locName === 'zq_logbalance' && e.failure) continue;
         if (e.locName === 'zqrockjump1' || e.locName === 'zqrockjump2' || e.locName === 'zqrockjump3') continue;

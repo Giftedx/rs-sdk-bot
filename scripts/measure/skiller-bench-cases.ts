@@ -1630,6 +1630,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // in the arena below lands on the ground floor, login.rs2:77-79, so no case starts there.)
     { key: 'extra:walk-off-thorvald-balcony', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2727', '3492', '0'], pass: ok,
       timeoutMs: 300_000, presetConfig: { position: { x: 2667, z: 3692, level: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
+    // Quest landings that only a quest loc leaves (knowledge/src/shortcuts/free-quest.ts): a stop or a restart there
+    // left the next row with no route. Each case walks from the landing to the nearest bank by that loc.
+    { key: 'extra:walk-out-of-plague-sewer', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2655', '3283', '0'], pass: ok,
+      timeoutMs: 300_000, presetConfig: { position: { x: 2562, z: 9737, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
+    { key: 'extra:walk-out-of-watchtower-cave', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2612', '3092', '0'], pass: ok,
+      timeoutMs: 300_000, presetConfig: { position: { x: 2498, z: 9418, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
+    { key: 'extra:walk-out-of-hazeel-sewer', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2655', '3283', '0'], pass: ok,
+      timeoutMs: 300_000, presetConfig: { position: { x: 2593, z: 9694, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
+    { key: 'extra:walk-out-of-myreque-hideout', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3512', '3480', '0'], pass: ok,
+      timeoutMs: 300_000, presetConfig: { position: { x: 3491, z: 9824, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
     { key: 'extra:walk-out-of-paterdomus', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3405', '3505', '0'], timeoutMs: 300_000,
       pass: s => ok(s) && /WALK_JOURNAL_REPLAN \{[^\n]*"priestperil":5\}[^\n]*"ok":true/.test(s),
       presetConfig: { position: { x: 3428, z: 9891, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 302: 5 } } },

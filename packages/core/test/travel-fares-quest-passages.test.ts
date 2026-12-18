@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { isFreeQuestEdge } from '../../knowledge/src/shortcuts/free-quest';
 import { npcTravel, ROLLED_QUEST_PASSAGES, shortcutTravel, travelAllowed, UNGATED_QUEST_PASSAGES } from '../src/travel';
 import { createWorld, rsPathLength, type Account } from '../src/world';
 
@@ -28,9 +29,20 @@ test('the lumber yard fence is a walker edge, and quest-kind trap rows stay out'
     expect(fence.length).toBeGreaterThan(0);
     const edges = shortcutTravel(fence);
     expect(edges.some(e => e.from?.x === 3305 && e.from?.z === 3494 && e.to.x === 3305 && e.to.z === 3492 && e.to.level === 0)).toBe(true);
-    // The pocket exits listed in travel.ts are the other quest rows that go in (pocket-exits.test.ts).
-    const others = cutRows.filter(e => e.kind === 'quest' && !UNGATED_QUEST_PASSAGES.has(e.locName) && !ROLLED_QUEST_PASSAGES[e.locName]);
+    // The pocket exits listed in travel.ts and the quest locs with no check (knowledge shortcuts/free-quest.ts) are the
+    // other quest rows that go in (pocket-exits.test.ts).
+    const others = cutRows.filter(e => e.kind === 'quest' && !UNGATED_QUEST_PASSAGES.has(e.locName) && !ROLLED_QUEST_PASSAGES[e.locName] && !isFreeQuestEdge(e));
     expect(shortcutTravel(others)).toEqual([]);
+    // A quest stage need goes into the edge's needs. A quest row with an item need, a fee, a dialog choice or a world
+    // condition stays out even when its loc is in shortcuts.json.
+    const free = cutRows.find(e => e.locName === 'hazeelcultstairs')!;
+    expect(shortcutTravel([free]).length).toBeGreaterThan(0);
+    const staged = shortcutTravel([{ ...free, requires: { varps: [{ varp: 'hazeelcult', op: '>=', value: 1, quest: true }] } }]);
+    expect(staged.length).toBeGreaterThan(0);
+    for (const t of staged) expect(t.needs).toContainEqual({ varp: 'hazeelcult', op: '>=', value: 1 });
+    for (const gate of [{ requires: { items: [{ item: 'rope', op: '>', count: 0 }] } }, { fee: 10 }, { choices: ['Yes'] }, { conditions: ['npc_find'] }, { exact: false }]) {
+        expect(shortcutTravel([{ ...free, ...gate }])).toEqual([]);
+    }
 });
 
 test('a route out of the lumber yard crosses the fence', async () => {
