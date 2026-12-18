@@ -260,6 +260,37 @@ export function grailExtra(stage: number): readonly { id: number; count: number 
     return stage >= 2 && stage <= 7 ? [{ id: 995, count: 500 }] : [];
 }
 
+// Goblin Diplomacy: %goblinquest (varp 62; quest_gobdip.constant: bartender 1, orange asked 2, orange given 3, blue
+// given 4, brown given 5; quest.constant complete 6). Each stage's last journal line is its own; a later page keeps the
+// earlier lines struck through, so the reader checks the highest stage first. Wartface takes one armour a stage
+// (quest_gobdip.rs2 inv_del), and at 5 his greeting queues the reward (goblin_diplomacy_greet_player_reply case 5).
+export function gobdipJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 6;
+    if (/I should see if they liked the Brown Goblin Armour/i.test(text)) return 5;
+    if (/original Brown Goblin Armour to try out instead/i.test(text)) return 4;
+    if (/Blue Goblin Armour to try out instead/i.test(text)) return 3;
+    if (/I should bring the goblins some Orange Goblin Armour/i.test(text)) return 2;
+    if (/I should investigate before it turns into a full blown war/i.test(text)) return 1;
+    if (/I can start this quest by talking to the Bartender/i.test(text)) return 0;
+    return undefined;
+}
+const GOBDIP_MAIL = 288;
+const GOBDIP_ORANGE_DYE = 1769;
+const GOBDIP_BLUE_DYE = 1767;
+// The kit is 3 plain mails and both dyes. Each given colour drops its dye and one mail; spent removes every mail, extra
+// asks again for the mails still owed.
+export function gobdipSpent(stage: number): readonly number[] {
+    return stage >= 4 ? [GOBDIP_MAIL, GOBDIP_ORANGE_DYE, GOBDIP_BLUE_DYE] : stage === 3 ? [GOBDIP_MAIL, GOBDIP_ORANGE_DYE] : [];
+}
+export function gobdipExtra(stage: number): readonly { id: number; count: number }[] {
+    return stage === 4 ? [{ id: GOBDIP_MAIL, count: 1 }] : stage === 3 ? [{ id: GOBDIP_MAIL, count: 2 }] : [];
+}
+// A mail dyed before the stop (orange 286, blue 287) is taken from the bank.
+export function gobdipHeld(stage: number): readonly number[] {
+    return stage === 2 ? [286, 287] : stage === 3 ? [287] : [];
+}
+
 // Merlin's Crystal: %arthur (varp 14), quests/quest_arthur/configs/quest_arthur.constant:1-7 and quest.constant:4
 // (complete 7). The journal (arthur_journal.rs2, questlist:arthur) also reads bit 0 of %excalibur_components_progress
 // (varp 15) and the pack at stage 4 (arthur_journal.rs2:45-63); the stage comes from the one line that only that
@@ -1195,6 +1226,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent },
     grail: { key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra },
+    gobdip: { key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld },
     ball: {
         key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7,
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
