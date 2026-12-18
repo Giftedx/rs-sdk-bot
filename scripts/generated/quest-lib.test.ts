@@ -1399,3 +1399,66 @@ test('the Waterfall step and the Gnome Stronghold gate end their wait on "I can\
  expect(gate).toContain("q.msgCount(/can't reach that/i) > unreached0, 10);");
  expect(gate).toContain("if (!through() && !q.dialogOpen() && q.msgCount(/can't reach that/i) > unreached0) { await q.waitTicks(1); continue; }");
 });
+
+test('refusal() sees a send the server refused: an opFeedback count or "I can\'t reach that!"', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 0, rejected = 5938;
+ const messages: { type: number; text: string; tick: number; observationId: number }[] = [];
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'NarnodeBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { worldX: 2465, worldZ: 3493, level: 0, hp: 50, maxHp: 50, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50, xp: 101333 }],
+    inventory: [], equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], varps: {},
+    gameMessages: messages.filter(m => m.tick <= tick),
+    dialog: { isOpen: false, text: '', options: [] },
+    opFeedback: { opRejectedCount: rejected },
+   }),
+   getInventory: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+   getSkill: () => ({ level: 50, baseLevel: 50 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }),
+  },
+  direct: async () => ({ success: true }),
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  // Route chain 50247987017, the Grand Tree: the Talk-to sent in the tick the tree door let the player in raised
+  // opRejectedCount 5938 -> 5940 one tick later, and no page opened.
+  const byCount = q.refusal();
+  expect(byCount()).toBe(false);
+  rejected += 2;
+  expect(byCount()).toBe(true);
+  const byMessage = q.refusal();
+  expect(byMessage()).toBe(false);
+  messages.push({ type: 0, text: "I can't reach that!", tick, observationId: 1 });
+  await q.waitTicks(1);
+  expect(byMessage()).toBe(true);
+  // A refusal taken after the refused send does not see it.
+  expect(q.refusal()()).toBe(false);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
+test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a refused Talk-to', () => {
+ const { readFileSync } = require('node:fs') as typeof import('node:fs');
+ const { join } = require('node:path') as typeof import('node:path');
+ // Route chain 50247987017: King Narnode, 20 ticks after a refused Talk-to on every seed, in both rows.
+ for (const [file, from, to] of [['quest-grandtree.ts', 'const talkOnce = async', 'if (!ok()) await q.fail(`talk ${label}`);'], ['quest-mm.ts', 'const until = q.T() + TALK_PAGE_TICKS;', 'if (i === 0 && q.dialogOpen()) {']] as const) {
+  const src = readFileSync(join(import.meta.dir, file), 'utf8');
+  const loop = src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
+  expect(loop).toContain('const refused = q.refusal();');
+  expect(loop).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);');
+  expect(loop.indexOf('const refused = q.refusal();')).toBeLessThan(loop.indexOf('await q.talkTo('));
+ }
+});
