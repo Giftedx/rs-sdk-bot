@@ -3413,6 +3413,20 @@ test('applyTeleRuneAdds counts all duplicate withdraw entries and preserves ques
     expect(ikovWithdraw.find((w) => w.id === 563)?.count).toBe(2);
 });
 
+test('teleRuneWork: the bank-view pass walks to the bank only for runes the pack and the withdraw rows lack', async () => {
+    const { teleRuneWork } = await import('../src/quest/sweep');
+    const bank = [{ id: 556, count: 40 }, { id: 563, count: 5 }];
+    const falador = async () => [{ id: 556, count: 3 }, { id: 563, count: 1 }];
+    const withdraw = [{ id: 1947, count: 10 }];
+    expect(await teleRuneWork(falador, withdraw, [], bank, new Map(), new Map())).toBe(true);
+    expect(withdraw).toEqual([{ id: 1947, count: 10 }]);
+    expect(await teleRuneWork(falador, withdraw, [{ id: 556, count: 3 }, { id: 563, count: 1 }], bank, new Map(), new Map())).toBe(false);
+    expect(await teleRuneWork(falador, [{ id: 556, count: 2 }], [{ id: 563, count: 1 }], bank, new Map(), new Map())).toBe(true);
+    expect(await teleRuneWork(async () => [], withdraw, [], bank, new Map(), new Map())).toBe(false);
+    // A bank short of the runes adds nothing (applyTeleRuneAdds).
+    expect(await teleRuneWork(falador, withdraw, [], [{ id: 556, count: 3 }], new Map(), new Map())).toBe(false);
+});
+
 test('trimUnder66TeleRunes trims optional laws for scorpion and caps eadgar Air/Water reserves', async () => {
     const { trimUnder66TeleRunes } = await import('../src/quest/sweep');
     const scorpTwo = new Map([[563, 5], [556, 20], [555, 4]]);
