@@ -451,6 +451,14 @@ async function acquireLockpickAndMagicGuild(
 // Lundail (Mage Arena cellar) sells cosmic and law runes (mage_arena.inv stock9=lawrune,250,300); one trip buys both.
 // The way in slashes three webs, so the trip needs one of LUNDAIL_SLASH in the bank (a knife or a slash weapon).
 export const LUNDAIL_SLASH = [4587, 1333, 1303, 1329, 1359, 946] as const;
+// The slash weapon for the Lundail trip: the best one in the bank, else one the player wears (a run that resumes from the
+// field wears its rune axe and banks no other).
+export function lundailSlashSource(bank: Readonly<Record<number, number>>, worn: readonly number[]): { id: number; worn: boolean } | undefined {
+    const banked = LUNDAIL_SLASH.find((id) => (bank[id] ?? 0) > 0);
+    if (banked !== undefined) return { id: banked, worn: false };
+    const wornId = LUNDAIL_SLASH.find((id) => worn.includes(id));
+    return wornId === undefined ? undefined : { id: wornId, worn: true };
+}
 // The laws the Lundail trip carries for an Ardougne Teleport to the lever: 2 when the bank holds 2 laws and 2 waters.
 export function lundailTravelLaws(bank: Readonly<Record<number, number>>): number {
     return (bank[LEGENDS_ITEMS.law] ?? 0) >= 2 && (bank[LEGENDS_ITEMS.water] ?? 0) >= 2 ? 2 : 0;
@@ -483,8 +491,9 @@ export async function acquireCosmicRunes(
 ): Promise<void> {
     const extraShort = extra.filter((e) => e.short > 0);
     if (needCosmic <= 0 && needLaw <= 0 && extraShort.length === 0) return;
-    const slashId = LUNDAIL_SLASH.find((id) => (bank[id] ?? 0) > 0);
-    if (slashId === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank');
+    const slash = lundailSlashSource(bank, (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number'));
+    if (slash === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank or worn');
+    const slashId = slash!.id;
     const wantFood: Array<{ id: number; amount: number }> = [];
     let remFood = 4;
     for (const fid of LEGENDS_FOOD_PRIORITY) {
@@ -506,13 +515,13 @@ export async function acquireCosmicRunes(
     ]);
     await withdrawIdsChecked(q, [
         { id: LEGENDS_ITEMS.coins, amount: coinTake },
-        { id: slashId!, amount: 1 },
+        ...(slash!.worn ? [] : [{ id: slashId, amount: 1 }]),
         ...wantFood,
         ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),
     ]);
     await closeBankChecked(q);
     const lawsCarried = q.cnt(LEGENDS_ITEMS.law);
-    if (slashId !== 946) await equipFirstOwned(q, [slashId!]);
+    if (slashId !== 946) await equipFirstOwned(q, [slashId]);
 
     if ((q.st()?.prayers?.prayerPoints ?? 0) < 35) {
         await q.travel('to ardy altar cosmic', { x: 2617, z: 3308, tol: 2 });
@@ -1616,11 +1625,39 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
 }
 
-export async function soloSwapB(q: QuestPrepHandle): Promise<void> {
+// `wallLaws`: a run that resumes at the rune wall (quest-legends.ts segBWallResume) needs that many laws in the bank. With
+// fewer, it buys them at Lundail (acquireCosmicRunes) or takes them at the ice dungeon, then comes back to the Shilo bank.
+export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } = {}): Promise<void> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
     await depositAllExcept(q, new Set([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.bull, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete]));
     bank = bankCounts(q.s);
+    const wallLaws = opts.wallLaws ?? 0;
+    if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) {
+        // The whole pack goes in first: the Lundail trip takes its slash weapon (the rune axe can be one) from the bank.
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+        // The SDK reads no varps, so the run cannot see which runes the wall holds (%legends_bits): the same trip buys a
+        // soul, mind and earth rune that the bank lacks, and 2 laws cost the same trip as 1.
+        const wallExtra = ([[LEGENDS_ITEMS.soul, /^soul rune$/i], [LEGENDS_ITEMS.mind, /^mind rune$/i], [LEGENDS_ITEMS.earth, /^earth rune$/i]] as const)
+            .map(([id, pattern]) => ({ id, pattern, short: (bank[id] ?? 0) > 0 ? 0 : 1 }));
+        console.log(`LEGENDS_WALL_LAWS ${JSON.stringify({ bank: bank[LEGENDS_ITEMS.law] ?? 0, want: wallLaws, extra: wallExtra.filter(e => e.short).map(e => e.id) })}`);
+        await acquireCosmicRunes(q, bank, 0, wallLaws - (bank[LEGENDS_ITEMS.law] ?? 0), wallExtra);
+        bank = await openBankChecked(q, 'post lundail wall laws', undefined, LAW_TRAVEL_RESERVE);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+        if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) bank = await acquireIceDungeonLaws(q, bank, wallLaws - (bank[LEGENDS_ITEMS.law] ?? 0));
+        if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) await q.fail(`legends wall resume short on Law runes: bank=${bank[LEGENDS_ITEMS.law] ?? 0} < ${wallLaws}`);
+        // The fares to Shilo leave with the bot: the walk's own fare withdraw at this bank stalled 562 and 900+ ticks
+        // (bench extra:legends-wall-resume-laws seeds 7 and 9, WALK_FARE_FLOAT "withdraw outcome unknown 995:0/400").
+        const fare = Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, 400);
+        if (fare > 0) await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: fare }]);
+        await fromBank(q, () => q.travel('wall laws to shilo cart', { x: 2879, z: 2951, tol: 1 }));
+        await enterShiloVillage(q);
+        bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
 
     const hasBowl = q.has(LEGENDS_ITEMS.bowl) || q.has(LEGENDS_ITEMS.bowlBless) || q.has(LEGENDS_ITEMS.bowlPure)
         || (bank[LEGENDS_ITEMS.bowl] ?? 0) > 0 || (bank[LEGENDS_ITEMS.bowlBless] ?? 0) > 0 || (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0;
