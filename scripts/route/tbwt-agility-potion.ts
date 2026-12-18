@@ -4,6 +4,7 @@
 // Chaos Druid Tower (Thieving >= 46) or Taverley Chaos Druids -> collects 2x Swamp toad (2150) at Gnome Stronghold ->
 // brews 2x Agility potion(3) (3034) and decants them into Agility potion(4) (3032) -> banks at Ardougne North Bank.
 // Usage: bun scripts/route/tbwt-agility-potion.ts <account>
+// Bench: extra:tbwt-agility-potion-resume (live HaggisIron plan-66 logout state, inside the druid tower).
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
