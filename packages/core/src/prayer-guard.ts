@@ -25,7 +25,7 @@
 // for the next tick.
 
 export type { AttackStyle, GuardSession, Hunter, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './prayer-guard/types';
-export { attackTarget, findAttackerNpc, meleeGap, npcDead, wildernessLevel } from './prayer-guard/threats';
+export { assessThreat, attackTarget, findAttackerNpc, meleeGap, npcDead, QUIET_MARGIN, QuietHunters, wildernessLevel } from './prayer-guard/threats';
 export { afterToggle, areExclusivePrayers, believedPrayers, chooseWantedPrayers, intendToggle, PROTECT, protectByStyle, weakNpc } from './prayer-guard/choice';
 export { IDLE_TICKS, NEUTRAL, levelUpDialog } from './prayer-guard/interactions';
 export { startPrayerGuard } from './prayer-guard/guard';

@@ -9,7 +9,7 @@ const ids = new Map([...parsePack(readFileSync(join(contentRoot(), 'pack/npc.pac
 const of = (name: string) => npcHunters().get(ids.get(name)!);
 
 test('an NPC with a too-strong rule: lesser demon and hill giant', () => {
-    expect(of('giant')).toEqual({ range: 2, wander: 3, level: 28, tooStrong: true });
+    expect(of('giant')).toEqual({ range: 2, wander: 3, level: 28, tooStrong: true, rate: 1 });
     expect(of('lesser_demon')).toMatchObject({ range: 2, level: 82, tooStrong: true });
 });
 
@@ -28,6 +28,7 @@ test('each row has a hunt range above 0 and finite numbers', () => {
     for (const h of table.values()) {
         expect(h.range).toBeGreaterThan(0);
         expect(Number.isFinite(h.level) && Number.isFinite(h.wander)).toBe(true);
+        expect(h.rate).toBeGreaterThanOrEqual(1);
     }
 });
 
