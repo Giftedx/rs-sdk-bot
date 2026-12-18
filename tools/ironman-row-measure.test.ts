@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { bestSeen, measureReport, measureSpan, phaseStats, phaseWaste, rowSpans, sharedReport, walkFloor, type Attempt } from './ironman-row-measure';
+import { bestSeen, codeCheck, commandTarget, measureReport, measureSpan, phaseStats, phaseWaste, readyCheckLine, rowSpans, sharedReport, walkFloor, type Attempt, type Phase, type PhaseStat } from './ironman-row-measure';
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
 
-type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number };
+type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[] };
 /** Record lines with a full state on each tick (a delta line may hold every key). */
 function record(states: S[], extra: any[] = []): any[] {
     const lines: any[] = [{ k: 'meta', v: 1, account: 'Fixture', row: 'r' }];
@@ -11,7 +11,8 @@ function record(states: S[], extra: any[] = []): any[] {
         player: { worldX: s.x ?? 3200, worldZ: s.z ?? 3200, level: s.level ?? 0, animId: s.anim ?? -1, runEnergy: 100, combat: { inCombat: false } },
         skills: [{ name: 'Mining', experience: s.mining ?? 0 }], inventory: [{ slot: 0, id: 440, count: s.inv ?? 0 }],
         bank: { isOpen: !!s.bank }, shop: { isOpen: false }, dialog: s.dialog ? { isOpen: true, text: s.dialog, options: [] } : { isOpen: false },
-        nearbyPlayers: [], gameMessages: [],
+        nearbyPlayers: [], gameMessages: (s.msgs ?? []).map(text => ({ tick: i + 1, text })),
+        nearbyLocs: (s.locs ?? []).map(([id, x, z]) => ({ id, x, z })), nearbyNpcs: (s.npcs ?? []).map(index => ({ index })),
     } }));
     return [...lines, ...extra].sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
 }
@@ -99,7 +100,8 @@ test('the report prints the board cost, the waste above floor, and bench against
     const text = out.join('\n');
     expect(text).toContain('MEASURE bench seed 7: board cost 15 t = logged-in 9 t + 6 x 1 login(s)');
     expect(text).toMatch(/WASTE \d+ t above floor: travel \+\d+/);
-    expect(text).toContain('READY_CHECK every phase within its margin');
+    expect(text).toContain('READY_CHECK code pass; uncuttable: travel');
+    expect(text).toMatch(/READY_ROW r: code pass \(2\/2 attempt\(s\) pass\); board cost bench seed 7 15, live A 11; spread 11-15 t \(36%\)/);
     expect(text).toContain('BENCH_VS_LIVE r: bench 1 attempt(s) mean 9 t, live 1 mean 5 t');
     expect(text).toMatch(/ {2}travel: bench 8 t, live 4 t \(\+4\)/);
 });
@@ -110,7 +112,32 @@ test('the ready check names a phase over its margin and the ticks that code can 
     const lines = record(states, [{ k: 'a', t: 1, i: 0, a: { type: 'walkTo' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]);
     const out: string[] = [];
     measureReport('r', [{ label: 'live A', kind: 'live', spans: [measureSpan(lines, 0, 32, info)] }], l => out.push(l));
-    expect(out.join('\n')).toContain('READY_CHECK over margin: wait +31 over a margin of 20 (code can cut 31 t of it)');
+    expect(out.join('\n')).toContain('READY_CHECK code fail: wait cut 31 t over a margin of 20 (+31 above floor); uncuttable: none');
+    expect(out.join('\n')).toContain('READY_ROW r: code fail (0/1 attempt(s) pass)');
+});
+
+test('the code check passes excess that code cannot cut and names it; cuttable ticks over the margin fail', () => {
+    const stat = (o: Partial<PhaseStat>): PhaseStat => ({
+        ticks: 0, commands: 1, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, floor: 0, floorRule: 'rule', timerRules: new Set(),
+        timerBy: new Map(), refused: new Map(), messages: new Map(), players: 0, walkTicks: 0, jumps: 0, noRun: 0, skills: new Map(), toward: new Map(), ...o,
+    });
+    // fm-30-unlock seed 9 in short: 238 t of action above a floor of 100 with 147 t of woodcut chance timers and 2 t of
+    // no-effect commands; 32 t of bot waits; 60 t of combat above its floor.
+    const none = (['travel', 'bank', 'shop', 'dialogue', 'combat', 'action', 'wait'] as Phase[]).map(p => [p, stat({ commands: 0 })] as const);
+    const stats = new Map<Phase, PhaseStat>([
+        ...none,
+        ['action', stat({ ticks: 338, floor: 100, timer: 147, rest: 2, timerBy: new Map([['Woodcutting', 140], ['no new command', 7]]) })],
+        ['wait', stat({ ticks: 32, botWait: 32 })],
+        ['combat', stat({ ticks: 260, floor: 200 })],
+    ]);
+    const phases = phaseWaste(stats, new Map());
+    const action = phases.find(w => w.p === 'action')!;
+    expect([action.n, action.cut, action.uncut, action.uncutCause]).toEqual([238, 2, 236, 'Woodcutting chance timers 147 t, 89 t with no named cause']);
+    expect(codeCheck(phases).over.map(w => w.p)).toEqual(['wait']);
+    expect(readyCheckLine(phases)).toBe('READY_CHECK code fail: wait cut 32 t over a margin of 20 (+32 above floor); uncuttable: action 236 t (Woodcutting chance timers 147 t, 89 t with no named cause); combat 60 t (combat hit rolls 60 t)');
+    // Without the bot waits the same luck passes the code check.
+    const lucky = phaseWaste(new Map([...stats, ['wait', stat({ commands: 0 })]]), new Map());
+    expect(readyCheckLine(lucky)).toStartWith('READY_CHECK code pass; uncuttable: action 236 t');
 });
 
 test('the shared sum takes the mean of the bench seeds and of the runs, times the boards open at the row', () => {
@@ -134,4 +161,31 @@ test('the shared sum takes the mean of the bench seeds and of the runs, times th
     expect(lines.some(l => l.startsWith('SHARED 1 bot waits between commands (wait): '))).toBe(true);
     expect(lines.find(l => l.startsWith('CAUSE wait offline'))).toContain('252 board-t of relogs');
     expect(lines.find(l => l.startsWith('CAUSE route-service timeout'))).toContain('1 in rows outside the order');
+});
+
+test('a door op, a server message and a respawn are effects of the world, not bot waits; a failure message is not', () => {
+    const door: [number, number, number][] = [[1530, 3202, 3200]], open: [number, number, number][] = [[1531, 3202, 3200]];
+    const states: S[] = [
+        { x: 3200, locs: door }, { x: 3201, locs: door }, { x: 3201, locs: door },          // t1-3: walk, arrive
+        { x: 3201, locs: open },                                                              // t4: the door opens
+        { x: 3203, locs: open }, { x: 3203, locs: open, msgs: ['You buy a pint.'] },          // t5 walk, t6 a server message
+        { x: 3203, locs: open, msgs: ["I can't reach that!"] },                              // t7 a failure message
+        { x: 3203, locs: open }, { x: 3203, locs: open }, { x: 3203, locs: open, npcs: [7] }, // t8-9 no wizard; t10 it respawns
+        { x: 3203, locs: open, npcs: [7] },
+    ];
+    const cmd = (t: number, i: number, a: any) => [{ k: 'a', t, i, a }, { k: 'r', t, i, r: { success: true } }];
+    const lines = record(states, [
+        ...cmd(0, 0, { type: 'walkTo', x: 3201, z: 3200 }), ...cmd(3, 1, { type: 'interactLoc', locId: 1530, x: 3202, z: 3200 }),
+        ...cmd(4, 2, { type: 'walkTo', x: 3203, z: 3200 }), ...cmd(10, 3, { type: 'interactNpc', npcIndex: 7, optionIndex: 2 }),
+    ]);
+    expect(commandTarget({ type: 'interactNpc', npcIndex: 7 })).toEqual({ npc: 7 });
+    expect(commandTarget({ type: 'pickupItem', itemId: 557, x: 1, z: 2 })).toEqual({ item: '557@1,2' });
+    const span = measureSpan(lines, 0, 11, info);
+    const at = (t: number) => span.ticks.find(k => k.t === t)!;
+    expect([at(4).world, at(4).phase, at(4).idle]).toEqual(['loc', 'travel', undefined]);
+    expect([at(6).world, at(6).idle]).toEqual(['message', undefined]);
+    // The failure message is no effect: t7 stays idle, and with t8-9 it waits for the wizard that respawns at t10.
+    expect([at(7).world, at(7).idle, at(8).idle, at(9).idle, at(10).idle]).toEqual([undefined, 'respawn', 'respawn', 'respawn', 'botWait']);
+    const st = phaseStats([span]).get('wait')!;
+    expect([st.botWait, st.respawn]).toEqual([2, 3]);
 });

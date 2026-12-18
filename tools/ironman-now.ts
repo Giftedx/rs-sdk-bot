@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
 import { liveHold, stopped } from '../scripts/ironman-live-run/owner-hold';
 import { planRowTicks } from '../scripts/ironman-live-run/plan-stages';
-import { stateFileFor } from '../scripts/ironman-live-run/stage-receipt';
+import { currentStage, stateFileFor, type CurrentStage as StageState } from '../scripts/ironman-live-run/stage-receipt';
 import { stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
 
 export { RUNNER_SCRIPT };
@@ -21,8 +21,7 @@ export const LOG_TAIL_BYTES = 262_144;
 export const OVERRUN_FACTOR = 2;
 
 export type IronmanJob = { account: string; alt: string; to: string | null };
-type StageRecord = { status?: unknown; startedAt?: unknown };
-export type StageState = { stage: string; status: string; startedAt: number | null };
+export { currentStage, type StageState };
 export type StageTail = {
     stage: string | null;
     row: string | null;
@@ -67,20 +66,6 @@ export function ironmanJobs(swarm: unknown): IronmanJob[] {
     return out;
 }
 
-/** The stage that runs, or else the stage that started last, of a runner state file. */
-export function currentStage(state: unknown): StageState | null {
-    const stages = (state as { stages?: Record<string, StageRecord> } | null)?.stages;
-    if (!stages || typeof stages !== 'object') return null;
-    let best: StageState | null = null;
-    for (const [stage, rec] of Object.entries(stages)) {
-        const status = typeof rec?.status === 'string' ? rec.status : 'unknown';
-        const parsed = typeof rec?.startedAt === 'string' ? Date.parse(rec.startedAt) : NaN;
-        const cand = { stage, status, startedAt: Number.isFinite(parsed) ? parsed : null };
-        if (status === 'running') return cand;
-        if (!best || (cand.startedAt ?? -1) > (best.startedAt ?? -1)) best = cand;
-    }
-    return best;
-}
 
 const HEADER = /^=== \[[^\]]+\] START (\S+)(.*)$/;
 const LOGIN = /^START -?\d+ -?\d+ -?\d+$/;

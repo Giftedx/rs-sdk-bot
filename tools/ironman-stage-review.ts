@@ -19,10 +19,14 @@
 // --trace writes them to trace/<segment>/ticks/) or the folders given with --trace. Per attempt: the board cost, the
 // phases with ticks, commands, idle split and packets, the floor of each phase, the waste above it, and bench against live.
 //
-// The ready rule. A row is ready when every phase of its live attempts is within max(10%, 20 t) of its floor, or the
-// excess has a named cause that no code change can cut: a server timer, other players at the spot, shop stock, or a
-// random event. A phase whose floor is "best seen" passes only when the best attempt names the cause of its ticks.
-// Bot waits, refused commands and commands with no effect are causes that code can cut.
+// The ready rule has two checks (READY_CHECK and READY_ROW lines, tools/ironman-row-measure.ts codeCheck).
+//   code    each phase of each attempt passes when its ticks that code can cut (bot waits, refused commands, commands
+//           with no effect) are within max(10%, 20 t) of its floor. Ticks above the floor that code cannot cut (server
+//           chance timers, combat hit rolls, walks above the path floor) do not fail it: the line names them.
+//   method  the reviewer records in ready-rows.json ("method") the evidence that the method is the best measured option
+//           for the uncuttable ticks (tool, gear, site, order). scripts/ironman-live-run/ready-gate.ts refuses a row
+//           with no method.
+// READY_ROW prints the board cost of each attempt and their spread, so luck does not read as waste.
 //
 // Units. Every tick count comes from a tick record, a LEDGER line or a RESULT line, never from wall time (a live tick
 // is 400 ms, LIVE_TICK_MS in packages/core/src/websocket-proxy.ts, and a lockstep bench tick has no fixed length). The

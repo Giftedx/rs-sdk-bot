@@ -249,9 +249,49 @@ export const SITE_WATCH: Record<SpotSiteKey, {
     isUp: (locs: readonly RuniteRockLoc[], r: { x: number; z: number; level: number }) => boolean | null;
     servedDone: (row: SiteRow) => boolean;
     servedDoneText: 'axe' | 'quest';
+    /** The worker script of a plan row step that needs the site (scripts/ironman-live-run/plan-stages.ts PLAN_ROWS). */
+    stepScript: string;
 }> = {
     // A tile in view of both rocks that blocks neither stand tile (SNIPE_STANDS).
-    'heroes-runite': { stand: { x: 2939, z: 9886, level: 0 }, rocks: HEROES_RUNITE_ROCKS, isUp: rockUp, servedDone: ownsRuneAxe, servedDoneText: 'axe' },
+    'heroes-runite': { stand: { x: 2939, z: 9886, level: 0 }, rocks: HEROES_RUNITE_ROCKS, isUp: rockUp, servedDone: ownsRuneAxe, servedDoneText: 'axe', stepScript: 'scripts/route/rune-axe.ts' },
     // The middle of the rocks: every rock is within 3 tiles (scripts/route/crest-prep.ts walks the miner to it too).
-    'shilo-gems': { stand: { x: 2823, z: 3001, level: 0 }, rocks: SHILO_GEM_SPOT_ROCKS, isUp: shiloGemUp, servedDone: row => questDone(row, 'Family Crest'), servedDoneText: 'quest' },
+    'shilo-gems': { stand: { x: 2823, z: 3001, level: 0 }, rocks: SHILO_GEM_SPOT_ROCKS, isUp: shiloGemUp, servedDone: row => questDone(row, 'Family Crest'), servedDoneText: 'quest', stepScript: 'scripts/route/crest-prep.ts' },
 };
+
+/** One row of the planned order: its name and the text of each step. */
+export type OrderRow = { readonly row: string; readonly steps: readonly string[] };
+
+/** The spot site that a step needs, or null: the step runs the site's worker script. */
+export function siteOfStep(step: string): SpotSiteKey | null {
+    const script = step.trim().split(/\s+/)[0] ?? '';
+    for (const [site, watch] of Object.entries(SITE_WATCH) as [SpotSiteKey, (typeof SITE_WATCH)[SpotSiteKey]][]) {
+        if (script === watch.stepScript) return site;
+    }
+    return null;
+}
+
+/**
+ * The next site that the served account needs: the first row at or after its current row in the planned order that runs
+ * a site's worker, `rowsAway` rows ahead, when that is within `ahead` rows. Null when no such row is near, or when the
+ * current row is not in the order: the spotter then waits logged out and does not guess.
+ */
+export function nextSpotStop(order: readonly OrderRow[], currentRow: string | null, ahead: number): { site: SpotSiteKey; row: string; rowsAway: number } | null {
+    if (!currentRow) return null;
+    const at = order.findIndex(r => r.row === currentRow);
+    if (at < 0) return null;
+    for (let i = at; i < order.length && i - at <= ahead; i++) {
+        for (const step of order[i]!.steps) {
+            const site = siteOfStep(step);
+            if (site) return { site, row: order[i]!.row, rowsAway: i - at };
+        }
+    }
+    return null;
+}
+
+/** True when the served account's current row is after `stopRow` in the order: the site's row is behind it. */
+export function rowPassed(order: readonly OrderRow[], currentRow: string | null, stopRow: string): boolean {
+    if (!currentRow) return false;
+    const at = order.findIndex(r => r.row === currentRow);
+    const stop = order.findIndex(r => r.row === stopRow);
+    return at >= 0 && stop >= 0 && at > stop;
+}

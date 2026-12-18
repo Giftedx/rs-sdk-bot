@@ -7,11 +7,16 @@
 //   dialogue  a dialog is open
 //   travel    the player moved (a jump of more than 2 tiles or a level change is a teleport, ladder or stair)
 //   action    also: the inventory changed, or an animation played
-// A tick with none of these is idle, in one of three kinds:
+//   (world)   with none of these, a loc within LOC_NEAR tiles changed in place (a door, gate or stair op runs the tick
+//             after arrival), or a server message came (a server script: a drink, a boat trip). The tick takes the
+//             phase of the effect nearest to it.
+// A tick with none of these is idle, in one of four kinds:
 //   timer     inside a delay the server sets: the next effect came with no new command (a gather loop such as
 //             mining.rs2:77 `%action_delay = map_clock + $mining_rate`, or the delay of a teleport). The tick goes to
 //             the phase of that loop or command. TIMER_RULES cites the rule of each skill.
 //   bot wait  the last command had its effect and the bot sent nothing: the phase `wait` (waits online)
+//   respawn   a bot wait for the target of the next command (an npc, a loc or a ground item) that was not in view and
+//             appears: the phase `wait`, a wait on the world that code cannot cut
 //   rest      the last command was refused, or had no effect for longer than a server delay: the command's phase
 // Waits offline are the wall time between the sessions of an attempt: they cost no board ticks.
 //
@@ -29,7 +34,7 @@ import { join } from 'node:path';
 
 export type Phase = 'travel' | 'bank' | 'shop' | 'dialogue' | 'combat' | 'action' | 'wait';
 export const PHASES: readonly Phase[] = ['travel', 'bank', 'shop', 'dialogue', 'combat', 'action', 'wait'];
-export type IdleKind = 'timer' | 'botWait' | 'rest';
+export type IdleKind = 'timer' | 'botWait' | 'rest' | 'respawn';
 
 /** The server rule of the action delay of each skill (vendor/rs-sdk/server/content/scripts/...). */
 export const TIMER_RULES: Record<string, string> = {
@@ -55,15 +60,22 @@ interface Snap {
     x: number; z: number; level: number; anim: number; run: number; players: number;
     xp: Map<string, number>; inv: string; bank: boolean; shop: boolean; dialog: string | null; combat: boolean;
     messages: string[];
+    /** The locs within LOC_NEAR tiles (id@x,z), the npc indexes in view, and the ground items in view (id@x,z). */
+    near: string; locs: Set<string>; npcs: Set<number>; items: Set<string>;
 }
 
-export interface Command { t: number; i: number; type: string; ok: boolean | null; message: string; running?: boolean }
+/** The target of a command: an npc index, a loc or a ground item (the command's own fields). */
+export interface Target { npc?: number; loc?: string; item?: string }
+
+export interface Command { t: number; i: number; type: string; ok: boolean | null; message: string; running?: boolean; target?: Target }
 
 export interface Tick {
     t: number; phase: Phase; idle?: IdleKind; jump: boolean; moved: number; x: number; z: number; level: number;
     run: number; players: number; xpSkill?: string; page: boolean; messages: string[];
     /** The skill of the reward run an action tick belongs to (loopTicks). */
     skill?: string;
+    /** A tick whose only effect is the world's: a loc next to the player changed, or a server message came. */
+    world?: 'loc' | 'message';
 }
 
 export interface Span {
@@ -81,8 +93,28 @@ const DEFINITE: Record<string, Phase> = {
     setCombatStyle: 'combat', setSpecialAttack: 'combat', spellOnNpc: 'combat', spellOnPlayer: 'combat', interactPlayer: 'combat',
 };
 
+/** A loc this close to the player that changes in a tick with no other effect is the effect of an op (a door opens). */
+export const LOC_NEAR = 3;
+
+/** Server messages that say a command failed: they are no effect. */
+const FAIL_MESSAGE = /^(I can't reach that|Nothing interesting happens|You can't|I can't)/i;
+
+const objKey = (id: unknown, x: unknown, z: unknown) => `${id}@${x},${z}`;
+
+/** The target of a command line (`a` line of a tick record). */
+export function commandTarget(a: any): Target | undefined {
+    if (typeof a?.npcIndex === 'number') return { npc: a.npcIndex };
+    if (typeof a?.locId === 'number') return { loc: objKey(a.locId, a.x, a.z) };
+    if (typeof a?.itemId === 'number' && typeof a?.x === 'number' && /pickup|GroundItem/i.test(String(a.type))) return { item: objKey(a.itemId, a.x, a.z) };
+    return undefined;
+}
+
+const inView = (s: Snap, t: Target) => (t.npc !== undefined && s.npcs.has(t.npc)) || (t.loc !== undefined && s.locs.has(t.loc)) || (t.item !== undefined && s.items.has(t.item));
+
 function snapOf(s: any, prev: Snap | null): Snap {
     const p = s.player ?? {};
+    const px = Number(p.worldX ?? prev?.x ?? 0), pz = Number(p.worldZ ?? prev?.z ?? 0);
+    const locs = ((s.nearbyLocs ?? []) as any[]);
     const xp = new Map<string, number>();
     for (const k of (s.skills ?? []) as any[]) if (k?.name) xp.set(k.name, Number(k.experience ?? k.xp ?? 0));
     const msgs = (s.gameMessages ?? []) as any[];
@@ -95,6 +127,10 @@ function snapOf(s: any, prev: Snap | null): Snap {
         combat: !!p.combat?.inCombat,
         // Server messages only: a message with a sender is another player's chat.
         messages: msgs.filter(m => !m?.sender).map(m => `${m?.tick ?? ''}:${String(m?.text ?? '')}`),
+        near: locs.filter(l => Math.max(Math.abs(l.x - px), Math.abs(l.z - pz)) <= LOC_NEAR).map(l => objKey(l.id, l.x, l.z)).sort().join(' '),
+        locs: new Set(locs.map(l => objKey(l.id, l.x, l.z))),
+        npcs: new Set(((s.nearbyNpcs ?? []) as any[]).map(n => n.index).filter((i: unknown) => typeof i === 'number')),
+        items: new Set(((s.groundItems ?? []) as any[]).map(i => objKey(i.id, i.x, i.z))),
     };
 }
 
@@ -144,7 +180,8 @@ export function measureSpan(lines: readonly any[], from: number, to: number, inf
     const results = new Map<number, any>(lines.filter(l => l.k === 'r').map(l => [l.i, l.r]));
     const commands: Command[] = lines.filter(l => l.k === 'a' && l.t >= from && l.t < to).map(l => {
         const r = results.get(l.i);
-        return { t: l.t, i: l.i, type: String(l.a?.type ?? 'unknown'), ok: r === undefined ? null : r?.success !== false, message: String(r?.message ?? ''), ...(l.a?.running !== undefined ? { running: !!l.a.running } : {}) };
+        const target = commandTarget(l.a);
+        return { t: l.t, i: l.i, type: String(l.a?.type ?? 'unknown'), ok: r === undefined ? null : r?.success !== false, message: String(r?.message ?? ''), ...(l.a?.running !== undefined ? { running: !!l.a.running } : {}), ...(target ? { target } : {}) };
     });
     const packets = new Map<number, number[]>();
     for (const l of lines) if (l.k === 'n' && l.t >= from && l.t < to) packets.set(l.t, [...(packets.get(l.t) ?? []), ...l.ops]);
@@ -163,13 +200,54 @@ export function measureSpan(lines: readonly any[], from: number, to: number, inf
         // dialog that the XP opens.
         const phase: Phase | null = s.bank ? 'bank' : s.shop ? 'shop' : s.combat ? 'combat' : (xpSkill && !jump) ? 'action'
             : s.dialog ? 'dialogue' : (moved > 0 || jump) ? 'travel' : ((prev && s.inv !== prev.inv) || s.anim !== -1) ? 'action' : null;
-        ticks.push({ t, phase: phase ?? 'wait', ...(phase ? {} : { idle: 'botWait' as IdleKind }), jump, moved, x: s.x, z: s.z, level: s.level,
+        // With no other effect, a loc next to the player that changed in place (a door, gate or stair op) or a server
+        // message (a server script: a drink, a boat trip) is the world's effect, not a bot wait.
+        const world = phase ? undefined : prev && !moved && !jump && s.near !== prev.near ? 'loc' as const
+            : messages.some(m => !FAIL_MESSAGE.test(m)) ? 'message' as const : undefined;
+        ticks.push({ t, phase: phase ?? 'wait', ...(phase || world ? {} : { idle: 'botWait' as IdleKind }), ...(world ? { world } : {}), jump, moved, x: s.x, z: s.z, level: s.level,
             run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.dialog && s.dialog !== prev?.dialog, messages });
         prev = s;
     }
+    worldPhases(ticks);
     classifyIdle(ticks, commands);
+    respawnWaits(ticks, commands, states);
     loopTicks(ticks);
     return { ...info, from, to, ticks, commands, packets };
+}
+
+/** The phase of a world tick: the phase of the next effect within a server delay, else of the effect before, else action. */
+export function worldPhases(ticks: Tick[]): void {
+    const real = (k: Tick) => !k.idle && !k.world;
+    for (let j = 0; j < ticks.length; j++) {
+        const k = ticks[j]!;
+        if (!k.world) continue;
+        const near = ticks.slice(j + 1, j + 2 + MAX_TIMER_TICKS).find(real) ?? ticks.slice(Math.max(0, j - MAX_TIMER_TICKS), j).reverse().find(real);
+        k.phase = near?.phase ?? 'action';
+    }
+}
+
+/**
+ * Bot waits for a respawn: a stretch of bot waits that the next command ends, when the command's target (an npc, a loc
+ * or a ground item) was not in view at the start of the stretch and is in view when the command goes out. The ticks
+ * until the target appears are waits on the world (idle `respawn`), which code cannot cut.
+ */
+export function respawnWaits(ticks: Tick[], commands: readonly Command[], states: ReadonlyMap<number, Snap>): void {
+    for (let j = 0; j < ticks.length; j++) {
+        if (ticks[j]!.idle !== 'botWait') continue;
+        let e = j;
+        while (e + 1 < ticks.length && ticks[e + 1]!.idle === 'botWait') e++;
+        const first = ticks[j]!, last = ticks[e]!;
+        const c = commands.find(x => x.t >= first.t && x.t <= last.t + 1);
+        const start = states.get(first.t), sent = c && states.get(c.t);
+        if (c?.target && start && sent && !inView(start, c.target) && inView(sent, c.target)) {
+            for (let n = j; n <= e; n++) {
+                const s = states.get(ticks[n]!.t);
+                if (s && inView(s, c.target)) break;
+                ticks[n]!.idle = 'respawn';
+            }
+        }
+        j = e;
+    }
 }
 
 /**
@@ -243,7 +321,11 @@ export function classifyIdle(ticks: Tick[], commands: readonly Command[]): void 
 export interface PhaseStat {
     ticks: number; commands: number; packets: number; ops: Map<number, number>;
     timer: number; botWait: number; rest: number;
+    /** Bot waits for the target of the next command to respawn (respawnWaits). */
+    respawn: number;
     floor: number | null; floorRule: string; timerRules: Set<string>;
+    /** Timer ticks by the skill of the effect that ended them (a chance roll that failed, or a delay longer than the least seen). */
+    timerBy: Map<string, number>;
     refused: Map<string, number>; messages: Map<string, number>; players: number; walkTicks: number; jumps: number;
     /** Travel ticks with no run energy: the player walks 1 tile a tick. */
     noRun: number;
@@ -268,7 +350,7 @@ export function walkFloor(level: number, a: { x: number; z: number }, b: { x: nu
 /** Ticks, commands, packets, idle split and rule floor of each phase of the spans of one attempt. */
 export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase, PhaseStat> {
     const out = new Map<Phase, PhaseStat>(PHASES.map(p => [p, {
-        ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, floor: 0, floorRule: '', timerRules: new Set(),
+        ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, floor: 0, floorRule: '', timerRules: new Set(), timerBy: new Map(),
         refused: new Map(), messages: new Map(), players: 0, walkTicks: 0, jumps: 0, noRun: 0, skills: new Map(), toward: new Map(),
     }]));
     // A stretch is a run of rewards of one skill at most MAX_TIMER_TICKS apart: n rewards take (n - 1) x k + 1 ticks.
@@ -285,7 +367,7 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
         for (const k of span.ticks) {
             const st = out.get(k.phase)!;
             st.ticks++; st.players += k.players;
-            if (k.idle === 'timer') st.timer++; else if (k.idle === 'botWait') st.botWait++; else if (k.idle === 'rest') st.rest++;
+            if (k.idle === 'timer') st.timer++; else if (k.idle === 'botWait') st.botWait++; else if (k.idle === 'rest') st.rest++; else if (k.idle === 'respawn') st.respawn++;
             for (const m of k.messages) bump(st.messages, m.slice(0, 70));
             if (k.page) pages++;
             if (k.jump) st.jumps++;
@@ -317,6 +399,7 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
             const end = span.ticks.slice(j + 1).find(n => !n.idle);
             const rule = end?.xpSkill ? TIMER_RULES[end.xpSkill] ?? `${end.xpSkill}: no rule tabled, the gap seen` : end?.jump ? 'teleport, ladder or stair delay seen' : 'effect seen with no new command';
             out.get(k.phase)!.timerRules.add(rule);
+            bump(out.get(k.phase)!.timerBy, end?.xpSkill ?? (end?.jump ? 'teleport, ladder or stair' : 'no new command'));
         }
         // Travel floor: each walk between jumps (walkFloor); each jump at the ticks it took with its timer.
         let walk: { x: number; z: number; level: number; taken: number } | null = null, walks = 0, jumpTicks = 0;
@@ -387,8 +470,28 @@ export function bestSeen(reports: readonly AttemptReport[]): Map<Phase, number> 
     return best;
 }
 
-/** A phase of an attempt against its floor: `n` ticks above it, the ticks of those that code can cut, and the margin. */
-export interface PhaseWaste { p: Phase; floor: number; floorLabel: string; n: number; cause: string; codeCut: number; margin: number }
+/**
+ * A phase of an attempt against its floor: `n` ticks above it, the ticks of the phase that code can cut, and the margin.
+ * `cut` is the part of `n` that code can cut, and `uncut` the rest, which `uncutCause` names.
+ */
+export interface PhaseWaste {
+    p: Phase; floor: number; floorLabel: string; n: number; cause: string; codeCut: number; margin: number;
+    cut: number; uncut: number; uncutCause: string;
+}
+
+/** The cause of the ticks above the floor that code cannot cut: server chance timers, combat hit rolls, or the walk. */
+function uncutCause(p: Phase, st: PhaseStat, uncut: number): string {
+    if (!uncut) return '';
+    if (p === 'combat') return `combat hit rolls ${uncut} t`;
+    if (p === 'travel') return `walks above the path floor ${uncut} t`;
+    const timer = Math.min(st.timer, uncut), respawn = Math.min(st.respawn, uncut - timer);
+    // A timer that ends in a skill's effect is that skill's chance roll; one with no new command is a server delay.
+    const skills = [...st.timerBy].filter(([k]) => k !== 'no new command').sort((a, b) => b[1] - a[1]).map(([k]) => k);
+    const parts = timer ? [`${skills.length ? `${skills.join(', ')} chance timers` : 'server delays'} ${timer} t`] : [];
+    if (respawn) parts.push(`respawn waits ${respawn} t`);
+    if (uncut > timer + respawn) parts.push(`${uncut - timer - respawn} t with no named cause`);
+    return parts.join(', ');
+}
 
 /** Each phase that ran, its floor (the rule floor, else the best seen) and its ticks above it, with the causes the record shows. */
 export function phaseWaste(stats: ReadonlyMap<Phase, PhaseStat>, best: ReadonlyMap<Phase, number>): PhaseWaste[] {
@@ -401,6 +504,7 @@ export function phaseWaste(stats: ReadonlyMap<Phase, PhaseStat>, best: ReadonlyM
             st.refused.size ? `refused ${[...st.refused.values()].reduce((x, y) => x + y, 0)} (${top(st.refused, 2)})` : '',
             st.rest ? `${st.rest} t of commands with no effect` : '',
             st.botWait ? `${st.botWait} t the bot sent nothing` : '',
+            st.respawn ? `${st.respawn} t waiting for a respawn` : '',
             // Travel counts its timers (teleport, ladder and stair delays) in its floor.
             p !== 'travel' && st.timer ? `${st.timer} t of server timers (a chance roll that failed, or a delay longer than the least seen)` : '',
             p === 'travel' && st.walkTicks ? `${st.walkTicks} walk ticks` : '',
@@ -408,9 +512,11 @@ export function phaseWaste(stats: ReadonlyMap<Phase, PhaseStat>, best: ReadonlyM
             st.messages.size ? `messages: ${top(st.messages, 2)}` : '',
             st.ticks && st.players / st.ticks >= 1 ? `${(st.players / st.ticks).toFixed(1)} players near` : '',
         ].filter(Boolean).join('; ');
+        const n = Math.max(0, st.ticks - floor), codeCut = st.botWait + st.rest, cut = Math.min(codeCut, n);
         out.push({
-            p, floor, floorLabel: st.floor === null ? `best seen ${floor}` : `floor ${floor} (${st.floorRule})`, n: Math.max(0, st.ticks - floor),
-            cause: cause || 'no cause in the record', codeCut: st.botWait + st.rest, margin: Math.max(Math.round(floor * READY_MARGIN), READY_MARGIN_TICKS),
+            p, floor, floorLabel: st.floor === null ? `best seen ${floor}` : `floor ${floor} (${st.floorRule})`, n,
+            cause: cause || 'no cause in the record', codeCut, margin: Math.max(Math.round(floor * READY_MARGIN), READY_MARGIN_TICKS),
+            cut, uncut: n - cut, uncutCause: uncutCause(p, st, n - cut),
         });
     }
     return out;
@@ -507,10 +613,42 @@ export function sharedReport(rows: readonly RowMeasure[], causes: readonly LogCa
     return ranked.map(({ refused: _r, messages: _m, ...p }) => p);
 }
 
+// The ready rule (tools/ironman-stage-review.ts header) has two checks. The CODE check: each phase passes when the ticks
+// of it that code can cut (bot waits, commands with no effect, refused commands) are within max(10%, 20 t) of its floor.
+// The rest of the ticks above the floor (server chance timers, combat hit rolls, walks above the path floor) do not
+// fail it, and the verdict names them. The METHOD check is the reviewer's: the "method" field of the row in
+// scripts/ironman-live-run/ready-rows.json records the evidence that the method (tool, gear, site, order) is the best
+// measured option for those ticks.
+
+/** The code check of one attempt: the phases whose cuttable ticks are over the margin, and the uncuttable ticks. */
+export function codeCheck(phases: readonly PhaseWaste[]): { pass: boolean; over: PhaseWaste[]; uncut: PhaseWaste[] } {
+    const over = phases.filter(w => w.cut > w.margin);
+    return { pass: !over.length, over, uncut: phases.filter(w => w.uncut > 0).sort((x, y) => y.uncut - x.uncut) };
+}
+
+/** The READY_CHECK line of one attempt. */
+export function readyCheckLine(phases: readonly PhaseWaste[]): string {
+    const { pass, over, uncut } = codeCheck(phases);
+    const fails = over.map(w => `${w.p} cut ${w.cut} t over a margin of ${w.margin} (+${w.n} above floor)`).join('; ');
+    const rest = uncut.map(w => `${w.p} ${w.uncut} t (${w.uncutCause})`).join('; ');
+    return `READY_CHECK code ${pass ? 'pass' : `fail: ${fails}`}; uncuttable: ${rest || 'none'}`;
+}
+
+/** The READY_ROW line: the code check over the attempts and the spread of their board cost, so luck shows as luck. */
+export function readyRowLine(row: string, reports: readonly AttemptReport[], code: readonly boolean[]): string {
+    const cost = reports.map(r => r.ticks + 6 * r.logins);
+    const lo = Math.min(...cost), hi = Math.max(...cost);
+    const passed = code.filter(Boolean).length;
+    // A bench label holds the record's folder: keep its last part (seed-7 aiobf_x).
+    const label = (r: AttemptReport) => r.attempt.label.replace(/\S*[\\/]/g, '');
+    return `READY_ROW ${row}: code ${passed === code.length ? 'pass' : 'fail'} (${passed}/${code.length} attempt(s) pass); board cost ${reports.map((r, i) => `${label(r)} ${cost[i]}`).join(', ')}; spread ${lo}-${hi} t (${lo ? Math.round((hi - lo) / lo * 100) : 0}%); method: the reviewer's "method" in ready-rows.json`;
+}
+
 /** Print the measure of each attempt and the bench against live comparison (the header of this file). */
 export function measureReport(row: string, attempts: readonly Attempt[], log: (line: string) => void = console.log, path?: PathSteps): AttemptReport[] {
     const reports = attempts.map(a => ({ attempt: a, stats: phaseStats(a.spans, path), ticks: a.spans.reduce((n, s) => n + s.ticks.length, 0), logins: a.spans.filter(s => s.login).length }));
     const best = bestSeen(reports);
+    const code: boolean[] = [];
     log(`\n== measure ${row}: ${attempts.length} attempt(s) from tick records`);
     for (const r of reports) {
         const { attempt: a, stats } = r;
@@ -529,7 +667,7 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
         const phases = phaseWaste(stats, best);
         for (const w of phases) {
             const st = stats.get(w.p)!;
-            log(`  PHASE ${w.p}: ${st.ticks} t, ${st.commands} command(s); idle timer ${st.timer}, bot wait ${st.botWait}, rest ${st.rest}; ${w.floorLabel}`);
+            log(`  PHASE ${w.p}: ${st.ticks} t, ${st.commands} command(s); idle timer ${st.timer}, bot wait ${st.botWait}, respawn ${st.respawn}, rest ${st.rest}; ${w.floorLabel}`);
             if (st.timer) log(`    timer rule: ${[...st.timerRules].join('; ')}`);
             if (st.toward.size) log(`    toward: ${top(st.toward, 8)}`);
             if (st.skills.size) log(`    by skill: ${[...st.skills].sort((x, y) => y[1].ticks - x[1].ticks).map(([k, v]) => `${k} ${v.ticks} t (${v.rewards} reward(s))`).join(', ')}`);
@@ -537,11 +675,10 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
         }
         const waste = phases.filter(w => w.n > 0).sort((x, y) => y.n - x.n);
         log(`  WASTE ${waste.reduce((n, w) => n + w.n, 0)} t above floor: ${waste.map(w => `${w.p} +${w.n} (${w.cause})`).join(' | ') || 'none'}`);
-        // The ready rule (tools/ironman-stage-review.ts header): each phase within max(10%, 20 t) of its floor. Bot waits,
-        // commands with no effect and refused commands are ticks that code can cut.
-        const over = waste.filter(w => w.n > w.margin).map(w => `${w.p} +${w.n} over a margin of ${w.margin} (code can cut ${w.codeCut} t of it)`);
-        log(`  READY_CHECK ${over.length ? `over margin: ${over.join('; ')}` : 'every phase within its margin'}`);
+        log(`  ${readyCheckLine(phases)}`);
+        code.push(codeCheck(phases).pass);
     }
+    if (reports.length) log(readyRowLine(row, reports, code));
     const bench = reports.filter(r => r.attempt.kind === 'bench'), live = reports.filter(r => r.attempt.kind === 'live');
     if (bench.length && live.length) {
         const mean = (rs: AttemptReport[], f: (st: PhaseStat) => number, p: Phase) => rs.reduce((n, r) => n + f(r.stats.get(p)!), 0) / rs.length;

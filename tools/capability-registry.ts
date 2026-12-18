@@ -84,7 +84,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
             { words: 'we should change the in progress live route to take live shop stock into account. being aware it might change quickly.', source: 'owner, 2 messages; owner-ideas audit addition to OI-1' },
         ],
         words: ['blind-act', 'blind act', 'respawn race', 'snipe', 'first tick', 'ground spawn', 'restock', 'shop shelf', 'strike on sight', 'spotter', 'scout', 'watcher', 'census', 'check ahead', 'wait offline', 'busy resources', 'contested', 'rival players', 'other players', 'world feed', 'PLAN_ROW_SPOTTER_WAKE', 'RUNITE_NO_SPOTTER'],
-        scope: 'Each Iron Man stage step that depends on a thing that other players change. A spotter account, or the free world feed, checks the thing before the Iron Man logs in. The Iron Man waits logged out until the spotter confirms the best live option. A late, wrong or missing spotter never blocks a row.',
+        scope: 'Each Iron Man stage step that depends on a thing that other players change. A spotter account, or the free world feed, checks the thing before the Iron Man logs in. The Iron Man waits logged out until the spotter confirms the best live option. The spotter watches until the Iron Man arrives and withdraws the confirm if the thing changes. A late, wrong or missing spotter never blocks a row.',
         modules: [
             ...SPOTTER_MODULES, 'packages/core/src/wait-offline.ts', 'packages/core/src/gather/respawn-race.ts', 'packages/core/src/shop-stock-wait.ts',
             'packages/workers/src/bank-artisan/druid-site-census.ts', 'packages/workers/src/bank-artisan/druid-site-contest.ts', 'packages/workers/src/bank-artisan/druid-site-memory-store.ts',
@@ -122,6 +122,8 @@ const CORE_CAPABILITIES: readonly Capability[] = [
             { place: 'Blind-act: NPC respawns of the magic worker (TARGET_WAIT)', kind: 'worker', files: ['packages/workers/src/combat/magic.ts'], via: BLIND_ACT_MODULES },
             { place: 'Blind-act: The shop-buy steps of the Iron Man plan (BLIND_BUY)', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-stages.ts'], match: 'BLIND_BUY' },
             { place: 'A spotter job for IronKilt and MoreHaggis in swarm.json', kind: 'account', files: [] },
+            { place: 'A move-ahead spotter for sites other than heroes-runite and shilo-gems', kind: 'stage-row', files: [] },
+            { place: 'The census leaves out only spotters, not every own account', kind: 'need-kind', files: [] },
             { place: 'The confirm and withdraw handoff from the spotter to the live runner', kind: 'stage-row', files: [] },
             { place: 'Lava Maze runite in the mining worker', kind: 'worker', files: [] },
             { place: 'A detour of the live runner to a passed shop by live stock', kind: 'stage-row', files: [] },
