@@ -1132,6 +1132,11 @@ export function itwatchtowerOgreTasks(body: string): WatchtowerOgreTasks | undef
 export function itwatchtowerFrom(stage: number): number | undefined {
     return stage === 1 || stage === 11 ? stage : undefined;
 }
+// The direct run (aio-quester.ts itwatchtower, after watchtower-prep.ts stages the quest items of a stopped run) goes on
+// from every stage: quest-itwatchtower.ts gates each block on its stage. Stage 2 also reads the ogre tasks.
+export function itwatchtowerDirectFrom(stage: number): number | undefined {
+    return stage >= 2 && stage <= 10 ? stage : itwatchtowerFrom(stage);
+}
 
 // Tai Bwo Wannai Trio: %tbwt_main (varp 320), quests/quest_tbwt/configs/quest_tbwt.constant (started 3,
 // completed_all_brothers 4). Each brother and Lubufu prints its own lines once its track leaves unknown
