@@ -130,6 +130,10 @@ export interface IronmanActivity {
      *  step's work ticks (its `ticks`, train work, spare use and setup) by `factor` in each mode, so the step's travel
      *  and work at its chain place add up to the measured row ticks. Relogs stay `relogs`. */
     calibration?: WorkCalibration;
+    /** A tool another row makes that speeds this row's work (the Dragon Slayer mithril axe for wc-3t-draynor). Once
+     *  any of `rows` is done, the step's work ticks are multiplied by `factor`, before `calibration`. A calibration
+     *  measured with the tool held divides it out: its plan work is the simulation's, with the tool. */
+    tool?: { rows: string[]; factor: { floor: number; realistic: number }; source: string };
     /** Relogs the step makes (a stun relog for each pickpocket fail). Each charges RELOG_PENALTY_TICKS on every open
      *  board, so the step pays them before its work (stepRelogs). `count`: a fixed number; `xpPerRelog`: one for each
      *  this much `train` XP. A coin farm at the step relogs at its rate per work tick (farmRelogTicks). */
@@ -302,10 +306,15 @@ export interface WorkCalibration {
     planWork: { floor: number; realistic: number };
 }
 
-/** The work ticks of a step after its calibration: `work` x the mode's factor, at least 1 tick when `work` > 0. */
-export function calibratedWork(a: Pick<IronmanActivity, 'calibration'>, mode: Mode, work: number): number {
+/** The work ticks of a step after its tool and its calibration: `work` x the tool factor (once `done` holds a tool
+ *  row) x the calibration factor of the mode, at least 1 tick when `work` > 0. */
+export function calibratedWork(
+    a: Pick<IronmanActivity, 'calibration' | 'tool'>, mode: Mode, work: number, done: (id: string) => boolean = () => false,
+): number {
+    const t = a.tool && a.tool.rows.some(done) ? a.tool.factor[mode] : undefined;
     const f = a.calibration?.factor[mode];
-    return f === undefined || work <= 0 ? work : Math.max(1, Math.round(work * f));
+    if (work <= 0 || (t === undefined && f === undefined)) return work;
+    return Math.max(1, Math.round(work * (t ?? 1) * (f ?? 1)));
 }
 
 export interface HiscoreEntry {
@@ -562,6 +571,13 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
                 throw new Error(`Activity ${a.id} has an invalid calibration ${JSON.stringify(c)}`);
             }
         }
+        if (a.tool) {
+            const t = a.tool;
+            if (!Array.isArray(t.rows) || t.rows.length === 0 || t.rows.some(r => typeof r !== 'string' || r === a.id) || !t.source
+                || ![t.factor?.floor, t.factor?.realistic].every(v => Number.isFinite(v) && v! > 0)) {
+                throw new Error(`Activity ${a.id} has an invalid tool ${JSON.stringify(t)}`);
+            }
+        }
         if (a.coins) {
             const { cost = 0, gain = 0, perTick = 0, farmPerTick = 0, source } = a.coins;
             if (![cost, gain, perTick, farmPerTick].every(n => Number.isFinite(n) && n >= 0) || !source) {
@@ -623,6 +639,9 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         }
         if (a.inside && !ids.has(a.inside)) {
             throw new Error(`Activity ${a.id} references unknown host ${a.inside}`);
+        }
+        for (const r of a.tool?.rows ?? []) {
+            if (!ids.has(r)) throw new Error(`Activity ${a.id} references unknown tool row ${r}`);
         }
     }
     if (totalQp !== MAX_QP) {
@@ -1267,7 +1286,7 @@ export function trySimulate(
         workTicks += setup;
         // Coins per tick follow the step's actions (its uncalibrated ticks); the clock follows the measured work.
         const actionTicks = workTicks;
-        workTicks = calibratedWork(a, mode, workTicks);
+        workTicks = calibratedWork(a, mode, workTicks, id => done.has(id));
 
         const hasForeground = workTicks > 0 || (a.qp ?? 0) > 0;
         const needsMove = a.place && currentPlace && a.place !== currentPlace && hasForeground;

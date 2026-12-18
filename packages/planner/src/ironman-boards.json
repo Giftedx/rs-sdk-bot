@@ -192,7 +192,8 @@
       "source": "ironman-plan-stages 33-qp-free-early on HaggisIron's order (plan_account HaggisIron, hosted chained run 50011059952): 586/589/586 ticks at seeds 7/8/9 from the flax-bowstrings end, with the bank walk to Varrock, less the planner's 194-tick walk in. Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late. Combat 13: Shield of Arrav walks past the Varrock muggers (npc mugger, huntmode cowardly, vislevel 6), which hunt an account at combat 12 or less (Npc.ts check_nottoostrong: combat > 2 x vislevel). As the first row (combat 3, 10 Hitpoints) it fled from Mugger#175 at 3229,3389 at seeds 8 and 9 and stalled at seed 7 (practice route chain 50225894880).",
       "coins": {
         "gain": 600,
-        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600"
+        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600. The row's shop step buys 3 thread (plan-stages.ts, varrock_fancy_dress; thread cost 1): 3 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json), shop delta 10.",
+        "cost": 3
       },
       "strict": {
         "segment": "ironman-plan-stages 33-qp-free-early",
@@ -1856,8 +1857,8 @@
     },
     {
       "id": "lundail-runes",
-      "label": "Lundail Trip for the Teleport Runes of the Later Quest Sweeps: 24 Law, 107 Air, 9 Fire, 7 Water, 3 Earth",
-      "guideOrder": 22.5,
+      "label": "Lundail Trip for the Teleport and Telekinetic Grab Runes: 126 Law, 209 Air, 9 Fire, 7 Water, 3 Earth",
+      "guideOrder": 31.95,
       "kind": "prep",
       "place": "ardougne",
       "qp": 0,
@@ -1872,11 +1873,11 @@
         "count": 24,
         "float": true,
         "evidence": "CODE-READ",
-        "source": "plan-stages.ts LUNDAIL_FLOAT_STEP: lundail-laws.ts buys laws up to 24 (skipIfOwnedMin 24) and the elementals of 24 Varrock, Camelot, Falador and Lumbridge casts (107 air, 9 fire, 7 water, 3 earth). The spells need Magic 45 (EARLY_TELEPORT_MAGIC_LEVEL): the planner casts them in the moves after this row while quests are open (ironman-travel.json teleportEarly)."
+        "source": "plan-stages.ts LUNDAIL_FLOAT_STEP: lundail-laws.ts buys laws up to LUNDAIL_ROW_BUY (126, skipIfOwnedMin 126): the 24 of the teleport float and the 102 Telekinetic Grab casts that craft-flax uses up, with the elementals of 24 Varrock, Camelot, Falador and Lumbridge casts (107 air, 9 fire, 7 water, 3 earth). The float counts the 24 only. The spells need Magic 45 (EARLY_TELEPORT_MAGIC_LEVEL), and the stage skips the trip below it (needsLevel Magic 45): minLevel holds the row to it. The planner casts them in the moves after this row while quests are open (ironman-travel.json teleportEarly)."
       },
       "coins": {
-        "cost": 2047,
-        "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): 24 law 1,282, 83 air 701 (the account banks 24), 4 fire, 4 water. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
+        "cost": 17139,
+        "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): plan-stages.ts LUNDAIL_ROW_BUY buys 126 laws (24 teleport float and 102 Telekinetic Grab casts of craft-flax) 14,440 coins, and holds 209 air, 9 fire, 7 water and 3 earth; less the tutorial's runes (tutorial.rs2: 25 air, 6 water, 4 earth) that is 184 air 2,659, 9 fire 36 and 1 water 4. 17,139 coins in all, shelfCostSpan from a full shelf. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 31-lundail-runes on HaggisIron's order (plan_account HaggisIron, hosted run 50009473118): 412/412/472 ticks at seeds 7/8/9 from the cook-catherby end to the Ardougne north bank, less the planner's 110-tick Catherby to Ardougne walk. lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3 at the start of flax-bowstrings, from the cook-catherby end of HaggisIron's order (row 31): hosted probe run 50006358123 took 3,035/3,029/3,071 ticks (seeds 7/8/9), the same row without the trip run 50006362729 took 2,830/2,833/2,830, so the trip costs 205/196/241. The trip step itself took 431-474 ticks; the row after it starts at the Ardougne north bank, nearer the Seers flax. 24 laws bought at each seed. The runes let the route planner cast Varrock, Camelot, Falador and Lumbridge Teleport (Magic 45) in later quest sweeps: an offline replay of 208 logged walks with and without them saved about 3,565 running ticks in rows 33-58 of HaggisIron's order (.practice/walk-ticks/teleport); those rows' tick prices do not count the saving yet.",
@@ -1889,6 +1890,9 @@
           472
         ],
         "travel": 110
+      },
+      "minLevel": {
+        "magic": 45
       }
     },
     {
@@ -2133,6 +2137,10 @@
           2295,
           2282
         ]
+      },
+      "coins": {
+        "cost": 450,
+        "source": "The row's lundail-laws.ts 10 step buys 10 law runes at Lundail (law cost 40, shop delta 30): 450 coins with no law held, shelfCostSpan from a full shelf at the item cost (knowledge/items.json)."
       }
     },
     {
@@ -2562,8 +2570,8 @@
         "realistic": 246
       },
       "coins": {
-        "cost": 1500,
-        "source": "A staff of earth from Zaff (varrock.inv staffshop stock 2, restock 1,000 ticks; staves.obj 1,500), worn in place of the 3 earth runes a Curse. No rune is bought: other bot farms empty the rune shops. extra:zaff-staff-earth paid 1,500."
+        "cost": 1502,
+        "source": "A staff of earth from Zaff (varrock.inv staffshop stock 2, restock 1,000 ticks; staves.obj 1,500), worn in place of the 3 earth runes a Curse. No rune is bought: other bot farms empty the rune shops. extra:zaff-staff-earth paid 1,500. The row also buys 2 thread (plan-stages.ts threadOrder; thread cost 1): 1,502 coins."
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 57-curse-kit hosted lockstep run 48004685467 (275/278/276t, seeds 7/8/9); The staff of earth from Zaff, 43 ticks from the Varrock west bank and back at each seed (extra:zaff-staff-earth, hosted run 47431418378, aio-market shop-buy zaff); one air trip from Falador bank for Runecraft 5, which the water altar asks (air talisman from rune-mysteries; extra:air-supply-higher-altar run 47429402611, 186 ticks at each seed); its 3 essence from Aubury (5.46-5.59 ticks each, extra:essence-28-trip). A row of its own, so a Curse row pays it even when the Magic quests leave magic-66-curse no XP to train.",
@@ -2869,19 +2877,19 @@
       },
       "calibration": {
         "factor": {
-          "floor": 0.8029,
-          "realistic": 0.8056
+          "floor": 0.9876,
+          "realistic": 0.9857
         },
-        "run": "50221659778",
+        "run": "50227560520",
         "seeds": [
           7,
           8,
           9
         ],
         "ticks": [
-          6007,
-          6269,
-          6099
+          7506,
+          7389,
+          7588
         ],
         "travel": {
           "floor": 0,
@@ -2891,6 +2899,16 @@
           "floor": 7482,
           "realistic": 7603
         }
+      },
+      "tool": {
+        "rows": [
+          "dragon-slayer"
+        ],
+        "factor": {
+          "floor": 0.813,
+          "realistic": 0.8173
+        },
+        "source": "The mithril axe that dragon-slayer smiths (plan-stages.ts steel-nails.ts MITHRIL_AXE=1). Route chain 50221659778 ran the row after dragon-slayer with it (RESULT axe=mithril chopTicks=3979 walkTicks=21 shopTicks=0; 6,007/6,269/6,099 ticks at seeds 7/8/9, factor 0.8029/0.8056 on the plan work); route chain 50227560520 ran it at row 13 with no axe better than bronze, so the row bought a steel axe at Bob's (WC_TOOLS_FROM_BANK axe bronze; RESULT axe=steel chopTicks=5140 walkTicks=295 shopTicks=61; 7,506/7,389/7,588 ticks, factor 0.9876/0.9857), for 994,937 XP against 989,500. The tool factor is the ratio: 0.8029 / 0.9876 and 0.8056 / 0.9857."
       }
     },
     {
@@ -3044,7 +3062,8 @@
         "perTick": 11.95,
         "farmPerTick": 20.38,
         "farm": true,
-        "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here farmPerTick: the knight farm the row runner runs at Thieving 99 before a costly row (PLAN_ROW_FARM, scripts/aio-skiller.ts thieving knights TARGET_COINS): 21,700 coins in 1,059 ticks and 22,050 in 1,088 (RESULT ok ... coinsPerTick=20.49 / 20.27, plan-39-smith-iron-furnace of route run 50007666165 seeds 7 / 9), 20.38 pooled."
+        "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here farmPerTick: the knight farm the row runner runs at Thieving 99 before a costly row (PLAN_ROW_FARM, scripts/aio-skiller.ts thieving knights TARGET_COINS): 21,700 coins in 1,059 ticks and 22,050 in 1,088 (RESULT ok ... coinsPerTick=20.49 / 20.27, plan-39-smith-iron-furnace of route run 50007666165 seeds 7 / 9), 20.38 pooled. The row's shop step buys 3 ropes (plan-stages.ts, adventurershop; rope cost 18): 54 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json), shop delta 10.",
+        "cost": 54
       },
       "setupTicks": {
         "floor": 103,
@@ -3355,6 +3374,16 @@
           4258,
           4416
         ]
+      },
+      "tool": {
+        "rows": [
+          "lundail-runes"
+        ],
+        "factor": {
+          "floor": 0.9117,
+          "realistic": 0.9117
+        },
+        "source": "The Telekinetic Grab runes that lundail-runes buys (plan-stages.ts TELEGRAB_GLASS, 102 laws and 102 air): the Entrana glass worker grabs the 2 water seaweed spawns a cycle (bank-artisan/crafting.ts entranaTelegrabRunes). Hosted run 50018078942 made 530 glass in 13,925 ticks with the runes against 15,274 without (plan-stages.ts note): 13,925 / 15,274. The row rate (run 48184926601) is the rate without them."
       }
     },
     {
@@ -3562,6 +3591,10 @@
           "floor": 1588,
           "realistic": 1615
         }
+      },
+      "coins": {
+        "cost": 20,
+        "source": "The row's shop step buys 10 buckets (plan-stages.ts, arheinstore; bucket cost 2): 20 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json), shop delta 10."
       }
     },
     {
@@ -3621,7 +3654,8 @@
             }
           ]
         },
-        "source": "A High Alchemy costs 1 nature and 5 fire runes (magic_spells.dbrow magic_spell_high_alch runesrequired); the worn staff of fire pays the fire runes. Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop stock7=naturerune,250,300; mage_arena.npc shop_sell_multiplier 1000, shop_delta 30): 250 nature runes, restock 1 each 300 world ticks, which the plan counts over logged-in ticks only (restockTicks); the k-th rune bought costs floor((1000 + min(30k, 5000)) x 20 / 1000) (shop.rs2 calc_shop_value; runes.obj naturerune cost 20). The live shelf read 250 nature runes (.practice/live/shop-seen/lundails-arena-side-rune-shop.jsonl, tick 523 of plan-51-legends-quest), against 0 on the Magic Guild nature shelf (research/smith-magic-strict.md 'Own runes'). The stock caps the row at 250 casts, 406,250 Magic XP; another Magic row trains the rest. The staff of fire from the Magic Guild store (magic_guild.inv staff_of_fire stock 2; staves.obj cost 1500), the shelf magic-firebolt-shop-99 also buys from, priced as one unit for any Magic XP. Back: 336 coins a cast (alchemy.rs2 0.6 x iron_platebody cost 560; 18,144 coins for 54 casts in the bench) for at most the platebodies smith-iron-furnace made: 96 platebodies for 487,188 Smithing XP in its strict route chain (run 48184926601), one each 5,075 XP. smith-superheat-shop-99 (alsoFrom) smiths the same platebodies: 92 for 567,812 Smithing XP from Smithing 87 (bench run 50037249148, RESULT platesSmithed 92), one each 6,172 XP. The live account banked 13 iron platebodies by the Magic stage (DEPOSIT_RECEIPT bankBefore 13, plan-66 log:641), so the back coins are an upper bound. A cast past the platebodies alchs a willow longbow of the Fletching rows (bows.obj cost 320, 192 coins back), not counted."
+        "source": "A High Alchemy costs 1 nature and 5 fire runes (magic_spells.dbrow magic_spell_high_alch runesrequired); the worn staff of fire pays the fire runes. Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop stock7=naturerune,250,300; mage_arena.npc shop_sell_multiplier 1000, shop_delta 30): 250 nature runes, restock 1 each 300 world ticks, which the plan counts over logged-in ticks only (restockTicks); the k-th rune bought costs floor((1000 + min(30k, 5000)) x 20 / 1000) (shop.rs2 calc_shop_value; runes.obj naturerune cost 20). The live shelf read 250 nature runes (.practice/live/shop-seen/lundails-arena-side-rune-shop.jsonl, tick 523 of plan-51-legends-quest), against 0 on the Magic Guild nature shelf (research/smith-magic-strict.md 'Own runes'). The stock caps the row at 250 casts, 406,250 Magic XP; another Magic row trains the rest. The staff of fire from the Magic Guild store (magic_guild.inv staff_of_fire stock 2; staves.obj cost 1500), the shelf magic-firebolt-shop-99 also buys from, priced as one unit for any Magic XP. Back: 336 coins a cast (alchemy.rs2 0.6 x iron_platebody cost 560; 18,144 coins for 54 casts in the bench) for at most the platebodies smith-iron-furnace made: 96 platebodies for 487,188 Smithing XP in its strict route chain (run 48184926601), one each 5,075 XP. smith-superheat-shop-99 (alsoFrom) smiths the same platebodies: 92 for 567,812 Smithing XP from Smithing 87 (bench run 50037249148, RESULT platesSmithed 92), one each 6,172 XP. The live account banked 13 iron platebodies by the Magic stage (DEPOSIT_RECEIPT bankBefore 13, plan-66 log:641), so the back coins are an upper bound. A cast past the platebodies alchs a willow longbow of the Fletching rows (bows.obj cost 320, 192 coins back), not counted. Fixed cost: the row's lundail-laws.ts 45 step (RUNES_HELD 554:70,555:16,556:100,557:15,560:24,564:4) buys 45 laws and the held runes less the tutorial's (tutorial.rs2: 25 air, 6 water, 4 earth) at Lundail, shop delta 30: 5,209 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json).",
+        "cost": 5209
       },
       "evidence": "MEASURED",
       "source": "High Alchemy option for Magic 66-99 on bought nature runes (research/smith-magic-strict.md 'Magic methods': 323.8 XP a tick against 107.47 for magic-curse-shop-99). The stage is scripts/ironman-live-run/plan-stages.ts magic-alch-lundail; no strict route chain proves it; the cast rate is a hosted bench and the Lundail trip one live run. The optimizer runs it only when it lowers the 21-board tick sum; when another Magic 99 row runs first, this row has no Magic XP left and costs nothing. Camelot Teleport on Lundail law runes (347 XP a tick for the casts, tools/measure/floor-teleport.ts) is not priced: no hosted bench at this volume.",

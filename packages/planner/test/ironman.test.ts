@@ -250,7 +250,8 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         // Its route chain calibration scales the chop and bank ticks.
         const wcRow = activities.find(a => a.id === 'wc-3t-draynor')!;
         const chopTicks = Math.ceil(wc.xpGained.woodcutting! / wcRow.train!.xpPerTick.realistic);
-        expect(wc.workTicks).toBe(calibratedWork(wcRow, 'realistic', chopTicks + Math.ceil((logs + Math.min(made, kept)) * 0.887)));
+        expect(wc.workTicks).toBe(calibratedWork(wcRow, 'realistic', chopTicks + Math.ceil((logs + Math.min(made, kept)) * 0.887),
+            id => r.order.findIndex(s => s.id === id) < wcAt && r.order.some(s => s.id === id)));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 

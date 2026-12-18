@@ -873,7 +873,6 @@ describe('the row runner rules', () => {
         const p = PROFILES.magic_guild!;
         expect(FIRE_STAFF_PRICE).toBe(unitBound({ name: 'Staff of fire', baseCost: 1500 }, undefined, undefined, shopRules(p.npc, p.npcSpot)));
         expect(alchToLevel()).toBe(99);
-        expect(planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.coinCost).toBe(0);
         const magic = xpForLevel(66);
         const casts = Math.min(250, Math.ceil((xpForLevel(99) - magic) / 1625));
         const v = parseStatusView({
@@ -887,7 +886,12 @@ describe('the row runner rules', () => {
         expect(presets).toBe(2577);
         const runes = presets + lundailShelfCost(564, REGICIDE_FLOAT_COSMICS);
         const laws = lundailShelfCost(563, ALCH_TRIP_LAWS);
-        const cost = purchaseCost('magic-alch-lundail', 0, v);
+        // The planner's fixed cost is the laws and held runes less the tutorial's (plan-row-needs.test.ts): a floor
+        // under the live price of a bank with none of them.
+        const fixed = planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.coinCost;
+        expect(fixed).toBeGreaterThan(0);
+        expect(fixed).toBeLessThanOrEqual(runes + laws);
+        const cost = purchaseCost('magic-alch-lundail', fixed, v);
         expect(cost).toBe(FIRE_STAFF_PRICE + lundailShelfCost(561, casts) + runes + laws);
         expect(coinFarmStep(cost, v)).toMatchObject({ short: cost - 300 });
         v.ownedCounts!.set(1387, 1);
@@ -952,11 +956,14 @@ describe('the row runner rules', () => {
         expect(parseStatusView(raw, 'Solo')!.bankObserved).toBe(false);
         const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 16 }] }, 'Solo')!;
         expect(v.bankObserved).toBe(true);
-        expect(purchaseCost('curse-kit', 1500, v)).toBe(price('zaff', 'Staff of earth', 1500) + 2 * price('varrock_fancy_dress', 'Thread', 1));
-        expect(coinFarmStep(purchaseCost('curse-kit', 1500, v), v)).toMatchObject({ short: 1520 });
+        // The planner's cost: the staff and the 2 thread at 1 coin each.
+        const kit = planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost;
+        expect(kit).toBe(1502);
+        expect(purchaseCost('curse-kit', kit, v)).toBe(price('zaff', 'Staff of earth', 1500) + 2 * price('varrock_fancy_dress', 'Thread', 1));
+        expect(coinFarmStep(purchaseCost('curse-kit', kit, v), v)).toMatchObject({ short: 1520 });
         v.ownedItems!.add('staff of earth');
         v.ownedCounts!.set(1734, 1);
-        expect(purchaseCost('curse-kit', 1500, v)).toBe(3);
+        expect(purchaseCost('curse-kit', kit, v)).toBe(3);
         expect(purchaseCost('rune-pickaxe', 32000, v)).toBe(32000);
     });
 
@@ -1018,6 +1025,21 @@ test('a closed bank retains the observed stock and live Prayer XP for Legends an
     expect(stepDecision(bury, observedAccountView(closed(1_106_262), stock)).run).toBe(false);
     expect(observedAccountView(stock, closed(0))).toBe(stock);
     expect(observedAccountView(null, stock)).toBe(stock);
+});
+
+test("a session with no bank read keeps the status row's bank and its own newer pack", async () => {
+    const { observedAccountView } = await import('./plan-row-live');
+    // Practice chain 50228336110: the status row held the 25 tutorial coins in the bank and an empty pack; Doric then
+    // paid 180 coins into the pack, and the waterfall row saw 25 and asked for a coin farm.
+    const status = parseStatusView({ name: 'Iron', inventory: [], bank: [{ id: 995, count: 25 }, { id: 536, count: 2 }] }, 'Iron');
+    const session = parseStatusView({ name: 'Iron', inventory: [{ id: 995, count: 180 }, { id: 954, count: 1 }], equipment: [{ id: 1351, count: 1 }] }, 'Iron');
+    const v = observedAccountView(session, status)!;
+    expect(v.coins).toBe(205);
+    expect([...v.ownedCounts!].sort((a, b) => a[0] - b[0])).toEqual([[536, 2], [954, 1], [995, 205], [1351, 1]]);
+    expect(v.packUsed).toBe(2);
+    // A session view with no pack list keeps the status row's pack.
+    const noPack = parseStatusView({ name: 'Iron', skills: [{ name: 'Prayer', xp: 5 }] }, 'Iron');
+    expect(observedAccountView(noPack, status)!.coins).toBe(25);
 });
 
 test('pray-finish keeps a dragon bone only until Watch Tower is complete', async () => {

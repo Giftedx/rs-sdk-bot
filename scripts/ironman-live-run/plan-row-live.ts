@@ -86,6 +86,8 @@ export interface AccountView {
     packIds?: ReadonlySet<number>;
     /** The account's tile, for the boat fares of a coin quote. */
     pos?: { x: number; z: number; level: number };
+    /** The last observed bank alone, for observedAccountView: a session view with no bank read adds its own pack. */
+    bank?: { coins: number; items: ReadonlySet<string>; ids: ReadonlySet<number>; counts: ReadonlyMap<number, number> };
 }
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
@@ -128,7 +130,20 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
     }
     const p = row.pos as { x?: unknown; z?: unknown; level?: unknown } | undefined;
     const pos = typeof p?.x === 'number' && typeof p.z === 'number' ? { x: p.x, z: p.z, level: typeof p.level === 'number' ? p.level : 0 } : undefined;
-    return { skills, completeQuests, startedQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(pos ? { pos } : {}), ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
+    let bank: AccountView['bank'];
+    if (Array.isArray(row.bank)) {
+        const b = { coins: 0, items: new Set<string>(), ids: new Set<number>(), counts: new Map<number, number>() };
+        for (const i of row.bank) {
+            const it = i as { id?: unknown; name?: unknown; count?: unknown };
+            const held = it.count === undefined || (typeof it.count === 'number' && it.count > 0);
+            if ((it.id === 995 || (typeof it.name === 'string' && it.name.toLowerCase() === COINS)) && typeof it.count === 'number') b.coins += it.count;
+            if (typeof it.name === 'string' && it.name.length > 0 && held) b.items.add(it.name.toLowerCase());
+            if (typeof it.id === 'number' && held) b.ids.add(it.id);
+            if (typeof it.id === 'number' && typeof it.count === 'number' && it.count > 0) b.counts.set(it.id, (b.counts.get(it.id) ?? 0) + it.count);
+        }
+        bank = b;
+    }
+    return { skills, completeQuests, startedQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(pos ? { pos } : {}), ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}), ...(bank ? { bank } : {}) };
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -193,11 +208,27 @@ export function legendsFourthPick(view: AccountView | null, minShortXp?: number)
  * bank-all while taking the latest skill XP and completed quests from the session. */
 export function observedAccountView(current: AccountView | null, status: AccountView | null): AccountView | null {
     if (!current || current.bankObserved || !status?.bankObserved) return current ?? status;
-    return {
+    const merged: AccountView = {
         ...status,
         skills: { ...status.skills, ...current.skills },
         completeQuests: new Set([...status.completeQuests, ...current.completeQuests]),
         ...(current.pos ? { pos: current.pos } : {}),
+    };
+    // The session's pack and worn items are newer than the status row's: a quest reward lands in the pack after the
+    // last status (practice chain 50228336110: Doric's 180 coins, then waterfall saw only the 25 banked). Keep the
+    // status row's bank and take the rest from the session, when the session read its pack.
+    const bank = status.bank;
+    if (!bank || current.packUsed === undefined) return merged;
+    const counts = new Map(current.ownedCounts ?? []);
+    for (const [id, n] of bank.counts) counts.set(id, (counts.get(id) ?? 0) + n);
+    return {
+        ...merged,
+        coins: current.coins + bank.coins,
+        ownedItems: new Set([...(current.ownedItems ?? []), ...bank.items]),
+        ownedIds: new Set([...(current.ownedIds ?? []), ...bank.ids]),
+        ownedCounts: counts,
+        packUsed: current.packUsed,
+        ...(current.packIds ? { packIds: current.packIds } : {}),
     };
 }
 
@@ -403,8 +434,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         return Math.max(cost, staff + lundailShelfCost(NATURE_RUNE, Math.min(short, room)));
     }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
-        // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the
-        // row's coin cost is 0 and no farm ran before it. HaggisIron reaches it with the rows before it farmed to their
+        // The planner pays this row's staff and natures from its own coin balance (coins.shelf), and its laws and held
+        // runes as coins.cost; with the bank observed, this sum replaces both. HaggisIron reaches it with the rows before it farmed to their
         // own cost: the staff buy would wait offline, and the natures it cannot buy move Magic XP to a Curse row at a
         // third of the XP a tick (ironman-boards.json: 311 against 107).
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
@@ -418,7 +449,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
         const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
         const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
-        return cost + staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
+        return staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
     }
     // A rerun of the Heroes' row after quest-hero.ts stopped part way holds the prep's buys (hero-prep.ts skips its
     // bank pass then): only the ship fares are left. plan-39-heroes-quest stopped in the mansion with 161 coins against
@@ -427,7 +458,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         return HERO_RESUME_FARES;
     }
     if (row !== 'curse-kit') return cost;
-    const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);
+    // The planner's cost is the staff and the thread at 1 coin each (plan-row-needs.test.ts); the thread is priced below.
+    const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor((cost - CURSE_KIT_THREAD) * 102 / 100);
     return staff + 3 * Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
 }
 
