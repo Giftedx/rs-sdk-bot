@@ -339,14 +339,22 @@ export const outsideWilderness = (tiles: readonly Tile[]): Tile[] => tiles.filte
 // and stopped at "Door at (2611, 3394) cant_reach". The Cooks' Guild door (loc 2712 chefdoor at 3143,3444,
 // skill_cooking/scripts/cooking_guild.rs2) asks Cooking 32 and a worn chef's hat; its walls (map m49_53) enclose
 // 3138-3146, 3444-3453 on every floor, with a pie dish spawn at 3142,3447,1. Below Cooking 32 the walk to that dish
-// searched 15 s and found no route (hosted run 47501291522, knights-sword).
+// searched 15 s and found no route (hosted run 47501291522, knights-sword). The Crafting Guild door (loc 2647
+// crafting_guild_door at 2933,3289, skill_crafting/scripts/crafting_guild/crafting_guild.rs2) asks Crafting 40 and a
+// worn brown apron. With the door shut, its walls (maps m45_51) enclose 217 tiles in 2927-2943, 3275-3292, and every
+// spawn in that box lies inside: a hammer, a chisel, shears, jugs and moulds. Live IronKilt plan-65 (Vampire Slayer)
+// ranked the guild hammer at 2934,3286 first from Draynor and searched 7.4 s for no route. `worn` is the item the door
+// asks to be worn; an area that asks one stays shut unless `wearing` says it is worn.
 export const SKILL_GATED_AREAS = [
     { name: 'Fishing Guild', skill: 'Fishing', level: 68, x0: 2584, x1: 2624, z0: 3395, z1: 3446 },
     { name: 'Mining Guild', skill: 'Mining', level: 60, x0: 3010, x1: 3060, z0: 9720, z1: 9755 },
-    { name: "Cooks' Guild", skill: 'Cooking', level: 32, x0: 3138, x1: 3146, z0: 3444, z1: 3453 },
+    { name: "Cooks' Guild", skill: 'Cooking', level: 32, worn: 1949, x0: 3138, x1: 3146, z0: 3444, z1: 3453 },
+    { name: 'Crafting Guild', skill: 'Crafting', level: 40, worn: 1757, x0: 2927, x1: 2943, z0: 3275, z1: 3292 },
 ] as const;
-export const gateOpen = (skill: (name: string) => number) => (t: Tile) =>
-    !SKILL_GATED_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1 && skill(a.skill) < a.level);
+const noneWorn = (_id: number): boolean => false;
+export const gateOpen = (skill: (name: string) => number, wearing: (id: number) => boolean = noneWorn) => (t: Tile) =>
+    !SKILL_GATED_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1 &&
+        (skill(a.skill) < a.level || ('worn' in a && !wearing(a.worn))));
 // The tiles a gatherer at these skill levels can stand on: outside the Wilderness, outside a guild it cannot enter, and
 // off Entrana, whose monks turn back anyone with a weapon or armour (monk_of_entrana.rs2 has_entrana_restricted_items),
 // which a sweep's kit holds.
@@ -356,8 +364,8 @@ const BLOCKED_GATHER_AREAS = [
     { name: 'Yanille Agility Dungeon', x0: 2568, x1: 2622, z0: 9475, z1: 9540 },
 ] as const;
 const gatherBlocked = (t: Tile) => BLOCKED_GATHER_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1);
-export const openTiles = (tiles: readonly Tile[], skill: (name: string) => number = () => 99): Tile[] =>
-    outsideWilderness(tiles).filter(gateOpen(skill)).filter(t => !onEntrana(t) && !gatherBlocked(t));
+export const openTiles = (tiles: readonly Tile[], skill: (name: string) => number = () => 99, wearing: (id: number) => boolean = noneWorn): Tile[] =>
+    outsideWilderness(tiles).filter(gateOpen(skill, wearing)).filter(t => !onEntrana(t) && !gatherBlocked(t));
 
 export const nearest = (tiles: readonly Tile[], at: Tile) => {
     const scored: { t: Tile; d: number }[] = [];

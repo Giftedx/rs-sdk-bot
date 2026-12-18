@@ -370,6 +370,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_drunkmonk!, varps: { ...PRESETS.quest_drunkmonk!.varps, 30: stage },
         inventory: (PRESETS.quest_drunkmonk!.inventory ?? []).filter(i => stage < 50 || i.id !== 1937) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    // Vampire Slayer from Draynor bank with no hammer, as live IronKilt plan-65: the nearest hammer spawn lies in the
+    // Crafting Guild (2934,3286), whose door asks a worn brown apron (sources.ts SKILL_GATED_AREAS). The gather takes
+    // an open spawn on its first walk.
+    { key: 'extra:sweep-vampire-hammer-draynor', script: 'scripts/aio-quester.ts', preset: 'quest_vampire', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'vampire', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_vampire!, position: { x: 3092, z: 3243, level: 0 },
+        inventory: (PRESETS.quest_vampire!.inventory ?? []).filter(i => i.id !== 2347) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_GATHER \{"item":2347,/m.test(s) && !/^QUEST_SWEEP_GATHER_WALK \{"item":2347,.*"ok":false/m.test(s) },
     { key: 'extra:scorpion-with-barcrawl', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=4000'], pass: ok, timeoutMs: 900_000,
       presetConfig: (() => {
         const p = PRESETS.quest_scorpion!, extra = new Map([[995, 268], [563, 3], [556, 11], [555, 1], [554, 1]]);
