@@ -1616,11 +1616,31 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
 }
 
-export async function soloSwapB(q: QuestPrepHandle): Promise<void> {
+// `wallLaws`: a run that resumes at the rune wall (quest-legends.ts segBWallResume) needs that many laws in the bank. With
+// fewer, it buys them at Lundail (acquireCosmicRunes) or takes them at the ice dungeon, then comes back to the Shilo bank.
+export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } = {}): Promise<void> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
     await depositAllExcept(q, new Set([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.bull, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete]));
     bank = bankCounts(q.s);
+    const wallLaws = opts.wallLaws ?? 0;
+    if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) {
+        // The whole pack goes in first: the Lundail trip takes its slash weapon (the rune axe can be one) from the bank.
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+        console.log(`LEGENDS_WALL_LAWS ${JSON.stringify({ bank: bank[LEGENDS_ITEMS.law] ?? 0, want: wallLaws })}`);
+        await acquireCosmicRunes(q, bank, 0, wallLaws - (bank[LEGENDS_ITEMS.law] ?? 0));
+        bank = await openBankChecked(q, 'post lundail wall laws', undefined, LAW_TRAVEL_RESERVE);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+        if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) bank = await acquireIceDungeonLaws(q, bank, wallLaws - (bank[LEGENDS_ITEMS.law] ?? 0));
+        if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) await q.fail(`legends wall resume short on Law runes: bank=${bank[LEGENDS_ITEMS.law] ?? 0} < ${wallLaws}`);
+        await fromBank(q, () => q.travel('wall laws to shilo cart', { x: 2879, z: 2951, tol: 1 }));
+        await enterShiloVillage(q);
+        bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
 
     const hasBowl = q.has(LEGENDS_ITEMS.bowl) || q.has(LEGENDS_ITEMS.bowlBless) || q.has(LEGENDS_ITEMS.bowlPure)
         || (bank[LEGENDS_ITEMS.bowl] ?? 0) > 0 || (bank[LEGENDS_ITEMS.bowlBless] ?? 0) > 0 || (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0;

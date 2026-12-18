@@ -889,6 +889,20 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
         equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
         inventory: PRESETS.quest_legends_d2!.inventory!.filter(i => i.id !== 1359 && i.id !== 385).concat(Array.from({ length: 13 }, () => ({ id: 329, count: 1 }))) } },
+    // Live HaggisIron plan-61: a run stopped at the rune door (2780,9305) with no law rune left ("RESULT fail rune 563"),
+    // the wall holding soul, mind, earth and one law (legends_bits 7-10, stage 10 bowl filled). The next run logs in there:
+    // it leaves the trial cave by the quest locs (LEGENDS_CAVE_ESCAPE), takes the wall laws and the B kit at the Shilo
+    // bank, and goes back to the wall, which takes the second law first (LEGENDS_WALL_RESUME placed 4).
+    { key: 'extra:legends-wall-resume', script: 'scripts/aio-quester.ts', preset: 'quest_legends_c',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 900_000,
+      pass: (s: string) => /LEGENDS_CAVE_ESCAPE \{"step":"jagged"/.test(s) && /LEGENDS_WALL_RESUME \{"placed":4/.test(s) && /MILESTONE book\b/.test(s),
+      presetConfig: { ...PRESETS.quest_legends_c!,
+        position: { level: 0, x: 2780, z: 9305 },
+        varps: { ...PRESETS.quest_legends_c!.varps, 139: 10, 140: 0b111 | 0b111000 | (0b1111 << 7) },
+        skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
+        equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [975, 715, 716, 726, 1523, 1275, 1609, 1611, 1613, 1607, 1601, 1603, 1605, 2434, 2434, ...Array(10).fill(329)].map(id => ({ id, count: 1 })),
+        bank: [{ id: 563, count: 2 }, { id: 329, count: 60 }, { id: 2434, count: 4 }, { id: 1333, count: 1 }] } },
     ...legendsPrepCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
     // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,
