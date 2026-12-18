@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_SPOTS, arravPartnerRefusals, onceStart, runQuestArrav, seesPartner } from './quest-arrav';
+import { ARRAV_SPOTS, arravJournalStage, arravPartnerRefusals, arravTraded, onceStart, runQuestArrav, seesPartner } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 import { GANG_PRESETS } from '../../packages/practice/src/presets-gang';
 
@@ -18,6 +18,38 @@ describe('Shield of Arrav quest script', () => {
         expect(arravPartnerRefusals('started', 1, 0)).toEqual(['Shield of Arrav started without the key and the Phoenix half: the helper part starts at Reldo']);
         // A staged helper (a --prepare-helper pre-stage passed) holds both items: it serves.
         expect(arravPartnerRefusals('started', 1, 1)).toEqual([]);
+        // With its journal read, a started Phoenix helper resumes (or traded its items before); a Black Arm one refuses.
+        expect(arravPartnerRefusals('started', 0, 0, { black: 0, phoenix: 4, complete: false })).toEqual([]);
+        expect(arravPartnerRefusals('started', 0, 0, { black: 0, phoenix: 9, complete: false })).toEqual([]);
+        expect(arravPartnerRefusals('started', 0, 0, { black: 1, phoenix: 0, complete: false })).toHaveLength(1);
+    });
+
+    // Journal lines of quest_blackarmgang/scripts/blackarmgang_journal.rs2, as the client shows them.
+    const page = (...lines: string[]) => lines.map(l => `@dbl@${l}`).join(' ');
+    test('the journal gives each Black Arm and Phoenix stage', () => {
+        expect(arravJournalStage(page("I can start this quest by speaking to @dre@Reldo@dbl@ in @dre@Varrock's|Palace Library"))).toEqual({ black: 0, phoenix: 0, complete: false });
+        expect(arravJournalStage(page('@str@To start this quest, I spoke to the Tramp in Varrock.|', 'He directed me to speak to @dre@Katrine@dbl@ in the @dre@gang HQ@dbl@.|'))!.black).toBe(1);
+        expect(arravJournalStage(page('@str@He directed me to speak to Katrine in the Gang|@str@Headquarters.|',
+            'I spoke to @dre@Katrine@dbl@ in the @dre@Black Arm Gang Headquarters.|@dbl@She offered to let me join the gang in return for|',
+            'stealing two @dre@Phoenix Crossbows@dbl@ from the @dre@Phoenix Gang.@dbl@|'))!.black).toBe(2);
+        expect(arravJournalStage(page('@str@I spoke to Katrine in the Black Arm Gang Headquarters.|@str@She offered to let me join the gang in return for|',
+            'With the help of a @dre@Fellow Adventurer@dbl@, I was able to obtain|two @dre@Phoenix Crossbows@dbl@. @dbl@I gave them to @dre@Katrine@dbl@ and she|',
+            'allowed me to join the @dre@Black Arm Gang@dbl@. I can now search|the @dre@Gang Headquarters@dbl@ for the @dre@Shield of Arrav@dbl@.|'))!.black).toBe(3);
+        expect(arravJournalStage(page('@dre@Reldo@dbl@ says there is a @dre@quest@dbl@ hidden in one of the books in|'))!.phoenix).toBe(1);
+        expect(arravJournalStage(page('I should ask @dre@Reldo@dbl@ in the @dre@Varrock palace library@dbl@ if he knows anything more about this.|'))!.phoenix).toBe(2);
+        expect(arravJournalStage(page('@dre@Baraek@dbl@, knows about the @dre@Phoenix Gang@dbl@. I should speak to|him next.|'))!.phoenix).toBe(3);
+        expect(arravJournalStage(page('as the @dre@VTAM Corporation@dbl@. I should find them and join.|'))!.phoenix).toBe(4);
+        expect(arravJournalStage(page('join the @dre@Gang@dbl@ in return for killing @dre@Jonny the Beard@dbl@ and|'))!.phoenix).toBe(8);
+        expect(arravJournalStage(page('gave this @dre@Report@dbl@ to @dre@Straven@dbl@ and he allowed me to join the|@dre@Phoenix Gang@dbl@. I can now search'))!.phoenix).toBe(9);
+        expect(arravJournalStage(page('@red@QUEST COMPLETE!'))!.complete).toBe(true);
+        expect(arravJournalStage('')).toBeUndefined();
+    });
+    test('a joined Phoenix helper with no key and no half traded them to the main', () => {
+        const joined = { black: 0, phoenix: 9, complete: false };
+        expect(arravTraded(joined, 0, 0)).toBe(true);
+        expect(arravTraded(joined, 1, 1)).toBe(false);
+        expect(arravTraded({ ...joined, phoenix: 8 }, 0, 0)).toBe(false);
+        expect(arravTraded(undefined, 0, 0)).toBe(false);
     });
     test('importing quest-arrav is side-effect free outside main or QUEST_SESSION', () => {
         expect(typeof runQuestArrav).toBe('function');
@@ -73,12 +105,12 @@ describe('Shield of Arrav quest script', () => {
         const store = source.slice(source.indexOf('async function helperStore'), source.indexOf('async function helperPart'));
         expect(store).not.toMatch(/waitUntil/);
         expect(store.indexOf("q.milestone('h-kill')")).toBeLessThan(store.indexOf("q.milestone('h-ready')"));
-        const body = source.slice(source.indexOf('if (!staged) await helperPart(h);'));
+        const body = source.slice(source.indexOf('if (!staged) await helperPart(h, hStage?.phoenix ?? 0);'));
         expect(body.indexOf('await helperStore(h);')).toBeGreaterThan(0);
         expect(body.indexOf('startMain();')).toBeGreaterThan(body.indexOf('await helperStore(h);'));
         expect(body.indexOf('await mainReady();')).toBeGreaterThan(body.indexOf('startMain();'));
         // A main already online starts at once; that is the only start before the helper is ready.
-        const early = source.slice(0, source.indexOf('if (!staged) await helperPart(h);'));
+        const early = source.slice(0, source.indexOf('if (!staged) await helperPart(h, hStage?.phoenix ?? 0);'));
         expect(early.match(/startMain\(\);/g)?.length).toBe(1);
         expect(early).toContain('if (mainOnline && !PREPARE) startMain();');
         // A plan row's pooled main is online too (route chain 50271303922 seed 7: no main command from t=19995 to t=20052).
@@ -93,7 +125,7 @@ describe('Shield of Arrav quest script', () => {
         expect(run.indexOf('.QUEST_SESSION;')).toBeLessThan(run.indexOf('openQuest({ name: HELPER'));
         expect(source).toContain('openQuest({ name: MAIN, session: mainSession,');
         // A pre-staged helper (it holds the key and the Phoenix half) skips its Phoenix part.
-        expect(source).toContain('const staged = READY || (h.has(ITEM.key) && h.has(ITEM.half1));');
+        expect(source).toContain('const staged = READY || traded || (h.has(ITEM.key) && h.has(ITEM.half1));');
         // One openQuest for the main, inside the once-started mainReady.
         expect(source.match(/openQuest\(\{ name: MAIN/g)?.length).toBe(1);
         expect(source.indexOf('const mainReady = onceStart(')).toBeLessThan(source.indexOf('openQuest({ name: MAIN'));

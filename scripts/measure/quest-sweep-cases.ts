@@ -1138,6 +1138,23 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_arrav_helper!, position: { x: 3185, z: 3436, level: 0 }, coins: 0,
         equipment: [], inventory: [], bank: [{ id: 995, count: 1000 }] },
       pass: s => ok(s) && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE trade') },
+    // Shield of Arrav from a started journal (quest-arrav.ts arravJournalStage). The row's bank-all step banked the main's
+    // quest items, and the helper gave its key and half before (traded: %phoenixgang 9, nothing held). Before the
+    // resume, the helper refused: "started without the key and the Phoenix half".
+    ...([[3, [763]], [1, [759, 763]]] as const).map(([black, banked]) => ({
+      key: `extra:arrav-resume-black-${black}`, script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav'],
+      presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, varps: { ...PRESETS.quest_arrav!.varps, 145: black },
+        bank: banked.map(id => ({ id, count: 1 })) },
+      companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready',
+        presetConfig: { ...PRESETS.quest_arrav_helper_ready!, inventory: [], varps: { ...PRESETS.quest_arrav_helper_ready!.varps, 146: 9 } } }],
+      timeoutMs: 900_000,
+      pass: (s: string) => ok(s) && s.includes(`ARRAV_RESUME {"black":${black},`) && s.includes('helperDone=true') && !s.includes('MILESTONE trade') } as BenchCase)),
+    // The helper's pre-stage after Baraek (%phoenixgang 4): it goes on at Straven, with no coins and no Reldo talk.
+    { key: 'extra:arrav-helper-resume-phoenix-4', script: 'scripts/generated/quest-arrav.ts', preset: 'quest_arrav_helper', scriptArgs: ['--prepare-helper'],
+      presetConfig: { ...PRESETS.quest_arrav_helper!, position: { x: 3218, z: 3434, level: 0 }, coins: 0, equipment: [], inventory: [],
+        varps: { ...PRESETS.quest_arrav_helper!.varps, 146: 4 } },
+      timeoutMs: 900_000,
+      pass: s => ok(s) && s.includes('ARRAV_HELPER_RESUME {"phoenix":4,') && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE h-reldo') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
     // Witch's Potion from the Falador West bank with no eye of newt. On the way to Hetty, Betty is a detour of 0 tiles
