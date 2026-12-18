@@ -1,173 +1,79 @@
 {
- "about": "Plan rows that an Iron Man run with live-runner.ts --ready-only may play (scripts/ironman-live-run/ready-gate.ts). Each row: reviews (merged review PRs, \"#<number>\") and practice (the passing practice run). Only the coordinating session adds rows.",
+ "about": "Plan rows that an Iron Man run with live-runner.ts --ready-only may play (scripts/ironman-live-run/ready-gate.ts). Each row: reviews (merged review PRs, \"#<number>\"), practice (the passing practice run, READY_ROW code pass) and method (why the method is the best measured option). Only the coordinating session adds rows.",
  "rows": {
   "start": {
    "reviews": [
     "#2622"
    ],
    "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2/2/2 ticks",
-   "note": "review A: no fix needed"
-  },
-  "cooks-assistant": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 257/257/255 ticks",
-   "note": "review A: no fix needed"
+   "method": "KEEP: login and kit check only, 2 ticks a seed; no method choice"
   },
   "restless-ghost": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 540/547/536 ticks",
-   "note": "review A: no fix needed"
+   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: quest sweep plus Lumbridge teleport back; 377 of 540 t is walking on the shortest path. Open planner question: place it beside imp-catcher (both visit the Wizards' Tower basement)"
   },
-  "fm-30-unlock": {
+  "cooks-assistant": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 290/258/302 ticks",
-   "note": "review A: no fix needed"
-  },
-  "tourist-trap": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1606/1576/2091 ticks",
-   "note": "review B: no fix needed; live HaggisIron 1089, IronKilt 1066"
-  },
-  "fm-willows": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1/1/1 ticks",
-   "note": "review B: skipped at Firemaking 99"
-  },
-  "wc-36-unlock": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1/1/1 ticks",
-   "note": "review B: skipped at the level"
-  },
-  "sea-slug": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 661/658/660 ticks",
-   "note": "review B: no fix needed; live 625/598"
-  },
-  "grand-tree": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1972/1973/1847 ticks",
-   "note": "review B: no fix needed; live 1376/1276"
-  },
-  "monkey-madness": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 3935/4007/3948 ticks",
-   "note": "review B: no fix needed; live 2626/2608"
-  },
-  "shilo-village": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 3063/3228/3187 ticks",
-   "note": "review B: no fix needed; live 2038/2071"
-  },
-  "fish-3t-shilo": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2742/3012/2835 ticks",
-   "note": "review B: no fix needed; live 2055/2010"
-  },
-  "cook-catherby": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2108/2139/2114 ticks",
-   "note": "review B: no fix needed; live 1448/1473"
+   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: spawn gathers, 254-257 t, longest idle 2 t, no retries"
   },
   "dorics-quest": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 526/607/566 ticks",
-   "note": "review A: no fix needed; review probes 526/535/522"
+   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: 12 ores mined on the walk to Doric; the Draynor bank stop is on the walk line; quest step 6 t; the excess is mining roll luck"
   },
-  "waterfall": {
+  "tree-gnome-village": {
    "reviews": [
-    "#2622"
+    "#2622",
+    "#2626"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2092/2089/2088 ticks",
-   "note": "review A: no fix needed; one planned offline wait for the single Earth rune spawn (102 ticks online against 6 per open board offline)"
-  },
-  "fight-arena": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 845/776/715 ticks",
-   "note": "review A: no fix needed; the live route-service timeout path changed in #2574"
-  },
-  "knights-sword": {
-   "reviews": [
-    "#2625"
-   ],
-   "practice": "review A probes on the #2625 branch: s7 1989 -> 1465, s8 1968 -> 2006 (pie burned), s9 2029 -> 1469 ticks",
-   "note": "redberry spares taken only when on hand: no restock wait, no relog"
+   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP after #2626 (bank skip): one offline log respawn wait costs 6 t a board against about 100 online"
   },
   "knight-coins": {
    "reviews": [
-    "#2622"
+    "#2622",
+    "#2638"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1081/3572/2020 ticks",
-   "note": "review A: no bug; the spread is imp bead luck (35/156/62 kills); an offline respawn wait is under test"
+   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP after #2638 (direct imp attack, -111.7 t over 30 kills, t=-5.84, 14 of 14 seeds faster); the rest is bead drop luck, 5/128 a kill"
   },
   "thieve-knights": {
    "reviews": [
-    "#2622"
+    "#2622",
+    "#2650"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1417/1481/1327 ticks",
-   "note": "review A: no fix needed; stun relogs are priced (research/thieving-ladder.md)"
+   "practice": "hosted route chain 50241014117 (#2650, plan_account=MoreHaggis, seeds 7/8/9): 1400/1354/1447 t against 1508/1739/fail on 50241030092; READY_ROW code pass on 3/3 seeds of 50237482484",
+   "method": "KEEP + #2650: Ardougne knights with shop bread, 14.6-16.0 coins a tick against 12.6-14.3 before; stun relogs priced in research/thieving-ladder.md"
   },
   "imp-catcher": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 402/402/407 ticks",
-   "note": "review A: no fix needed"
+   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: 402-406 t of travel to the Wizards' Tower; quest step 6 t"
   },
-  "wc-3t-draynor": {
+  "smith-15-unlock": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 6007/6269/6099 ticks",
-   "note": "review A: no fix needed; 3.0 ticks a cycle, the spread is chop luck"
+   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: an iron smelt fails half the time (smelting.rs2 randominc); a 4-ore retry is within 1 t of the best retry size (286 t against 287/294)"
   },
-  "merlins-crystal": {
+  "druidic-ritual": {
    "reviews": [
-    "#2622"
+    "#2622",
+    "#2636"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1039/1058/1051 ticks",
-   "note": "review B: no fix needed; the HaggisIron fail was the PKer safety guard working"
-  },
-  "holy-grail": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1329/1402/1315 ticks",
-   "note": "review B: no fix needed; runes for teleports come from lundail-runes and shilo-village (#2501) and the bank-stop refill (#2619)"
-  },
-  "flax-bowstrings": {
-   "reviews": [
-    "#2622"
-   ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2842/2831/2828 ticks",
-   "note": "review B: no fix needed; the idle is the spin timing"
+   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP after #2636 (meat tour, -72 to -105 t)"
   }
  }
 }
