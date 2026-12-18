@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { USE_SOURCES } from '../../packages/core/src/gather/sources';
+import { USE_SOURCES } from '../../packages/core/src/gather';
 
 describe('quest-squire pie', () => {
     test('the pie is cooked at Port Sarim on the walk to Thurgo, before the pie talk', () => {
