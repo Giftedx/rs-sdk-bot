@@ -147,6 +147,27 @@
    ],
    "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 6007/6269/6099 ticks",
    "note": "review A: no fix needed; 3.0 ticks a cycle, the spread is chop luck"
+  },
+  "merlins-crystal": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1039/1058/1051 ticks",
+   "note": "review B: no fix needed; the HaggisIron fail was the PKer safety guard working"
+  },
+  "holy-grail": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1329/1402/1315 ticks",
+   "note": "review B: no fix needed; runes for teleports come from lundail-runes and shilo-village (#2501) and the bank-stop refill (#2619)"
+  },
+  "flax-bowstrings": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2842/2831/2828 ticks",
+   "note": "review B: no fix needed; the idle is the spin timing"
   }
  }
 }
