@@ -1,5 +1,7 @@
 import {test,expect} from 'bun:test';
-import {GIVE_RAILINGS,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {dwarfcannonJournal,GIVE_RAILINGS,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
 
 test('the commander pages that end the first talk, for a new and a resumed account', () => {
  // lawgof2.rs2: the first talk, and the later talk of an account that took the railings in an earlier run.
@@ -44,4 +46,30 @@ test('a start far from the commander takes the teleport runes from the bank with
  expect(runeBankFor(2572, 3464, lawgof)).toBeUndefined();
  // North of the commander both banks are more than RUNE_BANK_DETOUR tiles out of the way.
  expect(runeBankFor(2600, 3600, lawgof)).toBeUndefined();
+});
+
+// The string literals of mcannon_journal.rs2 as the client receives them: colour tags and | line breaks included.
+const JOURNAL=[...readFileSync(join(import.meta.dir,'../../vendor/rs-sdk/server/content/scripts/quests/quest_mcannon/scripts/mcannon_journal.rs2'),'utf8')
+ .matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m=>m[1]!);
+const page=(...parts:string[])=>parts.map(p=>{const hit=JOURNAL.find(l=>l.includes(p));if(hit===undefined)throw Error(`no literal with ${p}`);return hit;}).join('');
+
+test('each %mcannon journal names its stage and whether the step of that stage is done', () => {
+ const head='@str@I have spoken to the Commander, he recruited me|';
+ const cases:[string[],number,boolean][]=[
+  [['I can start this quest by speaking to'],0,false],
+  [['@dbl@My first task is to'],1,false],
+  [['@dbl@I should report back to the Commander'],1,true],
+  [['The Commander has asked me to check up on his guards'],2,false],
+  [['I should take them back to'],2,true],
+  [['He sent me to find the'],3,false],
+  [['Next I need to find the'],4,false],
+  [['I have rescued the dwarf child'],5,false],
+  [['asked me to @dre@fix the multicannon'],6,false],
+  [["@str@I've fixed the broken multicannon"],8,false],
+  [['find @dre@Nulodion the Cannon Engineer'],9,false],
+  [["@str@I've spoken to Nulodion"],10,false],
+  [['QUEST COMPLETE!'],11,false],
+ ];
+ for(const [parts,stage,done] of cases) expect([parts[0],dwarfcannonJournal(page(head,...parts))]).toEqual([parts[0],{stage,done}]);
+ expect(dwarfcannonJournal('Dwarf Cannon')).toBeUndefined();
 });

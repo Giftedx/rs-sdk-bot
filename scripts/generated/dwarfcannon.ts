@@ -17,6 +17,8 @@ import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { countById } from '../../packages/core/src/inventory-count';
 import { watchQuestOverflow, type QuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
+import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { questFlags } from '../../packages/core/src/quest-status';
 
 const LOC = {
     towerLadder: { id: 1747, x: 2570, z: 3441 },     // ladders.rs2:52, 0_40_53_10_49 (needs %mcannon >= 2)
@@ -101,11 +103,34 @@ export const runeBankFor = (x: number, z: number, lawgof: { x: number; z: number
     return RUNE_BANKS.filter(b => detour(b) <= RUNE_BANK_DETOUR).sort((a, b) => detour(a) - detour(b))[0];
 };
 
+// The %mcannon stage that the journal shows (mcannon_journal.rs2), and whether the step of that stage is done: the six
+// railings fixed at 1, the remains held at 2. Stages 6 and 7 share one line and read as 6. Benches:
+// extra:dwarfcannon-resume-2, extra:dwarfcannon-resume-5 and extra:dwarfcannon-resume-7.
+export type DwarfCannonJournal = { stage: number; done: boolean };
+export function dwarfcannonJournal(body: string): DwarfCannonJournal | undefined {
+    const text = journalText(body);
+    const at = (stage: number, done = false): DwarfCannonJournal => ({ stage, done });
+    if (/QUEST COMPLETE!/i.test(text)) return at(11);
+    if (/I've spoken to Nulodion/i.test(text)) return at(10);
+    if (/The Commander asked me to find Nulodion/i.test(text)) return at(9);
+    if (/I've fixed the broken multicannon/i.test(text)) return at(8);
+    if (/The Commander has asked me to fix the multicannon/i.test(text)) return at(6);
+    if (/I have rescued the dwarf child/i.test(text)) return at(5);
+    if (/Next I need to find the Dwarf child/i.test(text)) return at(4);
+    if (/He sent me to find the Goblin base/i.test(text)) return at(3);
+    if (/I should take them back to the Commander/i.test(text)) return at(2, true);
+    if (/asked me to check up on his guards at the watchtower/i.test(text)) return at(2);
+    if (/I should report back to the Commander/i.test(text)) return at(1, true);
+    if (/My first task is to fix the broken railings/i.test(text)) return at(1);
+    if (/I can start this quest by speaking to the Commander of the Black Watch/i.test(text)) return at(0);
+    return undefined;
+}
+
 export async function runDwarfCannon(opts: DwarfCannonOptions = {}): Promise<{ ok: boolean; craftingXp: number; detail: string }> {
 const owned = !opts.session;
 const CAP = opts.cap ?? 3000;
 const EAT_AT = opts.eatAt ?? 40;
-const FROM = opts.from ?? Number(process.env.FROM ?? 0);
+const FROM_SET = opts.from ?? (process.env.FROM !== undefined ? Number(process.env.FROM) : undefined);
 const s = opts.session ?? await openBot(opts.bot ?? process.argv[2]!);
 // A quest session uses explicit healing thresholds. Release on exit when sharing a caller session.
 const eatHold = holdSessionEater(s.sdk);
@@ -277,8 +302,15 @@ try {
                 }
             }
             if (dialogOpen() || ok()) {
-                let shut = 0;
-                await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && !dialogOpen()) || shut >= 3; }, maxTicks);
+                // A game message restarts the count: the commander's repaired-cannon talk shuts the dialog and prints "pops
+                // into the shed" between two p_delay(1) (lawgof2.rs2:147-151), 4 shut ticks in all.
+                let shut = 0, said = msgCount(/[\s\S]/);
+                await converse(pats, () => {
+                    const n = msgCount(/[\s\S]/);
+                    shut = dialogOpen() || n !== said ? 0 : shut + 1;
+                    said = n;
+                    return (ok() && !dialogOpen()) || shut >= 3;
+                }, maxTicks);
             }
             await takeOverflow(label, skip);
             if (ok()) return;
@@ -316,9 +348,21 @@ try {
     const walker = await sessionWalker(s as any);
 
     const magicLvl = (): number => s.sdk.getSkill('Magic')?.baseLevel ?? s.sdk.getSkill('Magic')?.level ?? 1;
-    // FROM=8 resumes after the cannon repair: the SDK state has no varps, so the caller names the last milestone the
-    // account passed (a MILESTONE line of the run that stopped). Only 0 and 8 are resume points.
-    if (FROM !== 0 && FROM !== 8) await fail(`FROM=${FROM}: only 0 and 8 are resume points`);
+    // The stage to go on from: FROM (opts.from or the env) names the last milestone that the account passed. Without
+    // it, a started quest reads the journal (the SDK state has no varps), and a new quest starts at 0.
+    let FROM = FROM_SET ?? 0;
+    let stepDone = false;
+    if (FROM_SET === undefined) {
+        const flag = () => questFlags((s as any).client)?.find(f => /^dwarf cannon$/i.test(f.name))?.state ?? 'unknown';
+        await waitUntil(s, () => flag() !== 'unknown', { timeoutTicks: 15 });
+        if (flag() === 'started') {
+            const j = await readQuestJournalStage({ s, waitUntil: (f, t) => waitUntil(s, f, { timeoutTicks: t }) }, 'mcannon', /Dwarf Cannon/i, dwarfcannonJournal);
+            FROM = j.stage;
+            stepDone = j.done;
+            console.log(`DC_FROM ${JSON.stringify(j)}`);
+        }
+    }
+    if (!Number.isSafeInteger(FROM) || FROM < 0 || FROM > 10) await fail(`FROM=${FROM}: no resume point`);
     if (FROM < 8) {
     const runeBank = runeBankFor(pos()?.worldX ?? LAWGOF.x, pos()?.worldZ ?? LAWGOF.z, LAWGOF);
     if (FROM === 0 && !opts.travelToNulodion && !opts.travelBackFromNulodion && magicLvl() >= 45
@@ -334,9 +378,11 @@ try {
         }
     }
     // 1. Commander: "Yeah, I'd love to help." sets 1 and gives six railings (lawgof2.rs2:30-41).
-    const railings0 = cnt(ITEM.railing);
-    await talk('commander 1', /^dwarf commander$/i, [/love to help/i], () => railingsGiven(railings0, cnt(ITEM.railing), sawText(GIVE_RAILINGS)), 60, LAWGOF, new Set([ITEM.railing]));
-    milestone(1);
+    if (FROM < 1) {
+        const railings0 = cnt(ITEM.railing);
+        await talk('commander 1', /^dwarf commander$/i, [/love to help/i], () => railingsGiven(railings0, cnt(ITEM.railing), sawText(GIVE_RAILINGS)), 60, LAWGOF, new Set([ITEM.railing]));
+        milestone(1);
+    }
 
     // 2. Six broken railings. Each try: two 2-tick searches, a choice, 2 ticks, then a Crafting roll (railings.rs2:66-91).
     // Sending the loc click from where the bot stands lets the client route to the railing in the same input.
@@ -345,7 +391,7 @@ try {
     const OK_RAIL = /replace the railing with no problems|already fixed this railing/i;
     const FAIL_RAIL = /fail and cut yourself/i;
     const SEARCH = /you search the railing/i;
-    for (const r of RAILINGS) {
+    for (const r of FROM < 2 && !(FROM === 1 && stepDone) ? RAILINGS : []) {
         const ok0 = msgCount(OK_RAIL);
         const fixed = () => msgCount(OK_RAIL) > ok0;
         for (let i = 0; i < 60 && !fixed(); i++) {
@@ -376,28 +422,32 @@ try {
         }
         if (!fixed()) await fail(`railing ${r.x},${r.z} not fixed`);
     }
-    milestone('railings');
-
-    // 3. Commander again: all six bits (getbit_range 5-10 = 63) set 2 (lawgof2.rs2:47-56).
-    await talk('commander 2', /^dwarf commander$/i, [], () => sawText(/check up on a guard|watch tower/i));
-    milestone(2);
+    if (FROM < 2) {
+        milestone('railings');
+        // 3. Commander again: all six bits (getbit_range 5-10 = 63) set 2 (lawgof2.rs2:47-56).
+        await talk('commander 2', /^dwarf commander$/i, [], () => sawText(/check up on a guard|watch tower/i));
+        milestone(2);
+    }
 
     // 4. Watch tower: ladder up twice, the remains on level 2 (obj 0 at 2567,3444,2, maps/m40_53.jm2), ladders down.
     // A double gate (loc 1557/1558 at 2567-2568,3458) shuts the fence: the client cannot route a loc click through it,
     // so walkPath (which opens it) goes first.
-    await walk('to tower', [{ x: LOC.towerLadder.x, z: LOC.towerLadder.z - 1, tol: 1 }]);
-    await climb('tower up 1', LOC.towerLadder, /climb-up/i, () => lvl() === 1);
-    await climb('tower up 2', LOC.towerLadder1, /climb-up/i, () => lvl() === 2);
-    await step('remains', () => {
-        const g = (st()?.groundItems ?? []).find((x: any) => x.id === ITEM.remains);
-        return s.direct({ type: 'pickupItem', x: g?.x ?? 2567, z: g?.z ?? 3444, itemId: ITEM.remains, reason: 'SDK' });
-    }, () => has(ITEM.remains), 10, 4);
-    await climb('tower down 2', LOC.towerTop2, /climb-down/i, () => lvl() === 1);
-    await climb('tower down 1', LOC.towerTop1, /climb-down/i, () => lvl() === 0);
-
-    // 5. Commander: the remains set 3 (lawgof2.rs2:80-86).
-    await talk('commander 3', /^dwarf commander$/i, [], () => !has(ITEM.remains) && sawText(/seek out the goblins base|hide out/i));
-    milestone(3);
+    if (FROM < 3) {
+        if (!has(ITEM.remains)) {
+            await walk('to tower', [{ x: LOC.towerLadder.x, z: LOC.towerLadder.z - 1, tol: 1 }]);
+            await climb('tower up 1', LOC.towerLadder, /climb-up/i, () => lvl() === 1);
+            await climb('tower up 2', LOC.towerLadder1, /climb-up/i, () => lvl() === 2);
+            await step('remains', () => {
+                const g = (st()?.groundItems ?? []).find((x: any) => x.id === ITEM.remains);
+                return s.direct({ type: 'pickupItem', x: g?.x ?? 2567, z: g?.z ?? 3444, itemId: ITEM.remains, reason: 'SDK' });
+            }, () => has(ITEM.remains), 10, 4);
+            await climb('tower down 2', LOC.towerTop2, /climb-down/i, () => lvl() === 1);
+            await climb('tower down 1', LOC.towerTop1, /climb-down/i, () => lvl() === 0);
+        }
+        // 5. Commander: the remains set 3 (lawgof2.rs2:80-86).
+        await talk('commander 3', /^dwarf commander$/i, [], () => !has(ITEM.remains) && sawText(/seek out the goblins base|hide out/i));
+        milestone(3);
+    }
 
     // 6. Goblin cave by the Fishing Guild sets 4; the crate frees the child and his talk sets 5 (mcannon_crate.rs2:3-21).
     const inCave = () => (pos()?.worldZ ?? 0) > 9000;
@@ -409,39 +459,49 @@ try {
         if (p() === on) return;
         await step(`cave pfm ${on ? 'on' : 'off'}`, () => s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MELEE, reason: 'SDK' }), () => p() === on || (on && pts() <= 0), 3, 2);
     };
-    await walk('to cave', [{ x: LOC.cave.x, z: LOC.cave.z + 1, tol: 2 }]);
-    await setCavePfm(true);
-    await step('cave', () => opLoc(LOC.cave), inCave, 12, 4);
-    milestone(4);
-    await walk('to crate', [{ x: LOC.crate.x, z: LOC.crate.z + 1, tol: 2 }]);
-    // Only the message counts: %mcannon = 5 is set after it, and a walk click before the last page cancels the script.
-    const freed = () => msgCount(/runs off into the caverns/i) > 0;
-    await step('crate', async () => {
-        await opLoc(LOC.crate);
-        await waitUntil(s, () => dialogOpen() || halted(), { timeoutTicks: 15 });
-        await converse([], freed, 20);
-    }, freed, 5, 4);
-    milestone(5);
+    if (FROM < 5) {
+        if (!inCave()) {
+            await walk('to cave', [{ x: LOC.cave.x, z: LOC.cave.z + 1, tol: 2 }]);
+            await setCavePfm(true);
+            await step('cave', () => opLoc(LOC.cave), inCave, 12, 4);
+        }
+        if (FROM < 4) milestone(4);
+        await walk('to crate', [{ x: LOC.crate.x, z: LOC.crate.z + 1, tol: 2 }]);
+        // Only the message counts: %mcannon = 5 is set after it, and a walk click before the last page cancels the script.
+        const freed = () => msgCount(/runs off into the caverns/i) > 0;
+        await step('crate', async () => {
+            await opLoc(LOC.crate);
+            await waitUntil(s, () => dialogOpen() || halted(), { timeoutTicks: 15 });
+            await converse([], freed, 20);
+        }, freed, 5, 4);
+        milestone(5);
+    }
     // From 2615,9802 the client could not route a click to the mud pile ("I can't reach that!"): walk beside it first.
-    await walk('to mud pile', [{ x: LOC.mud.x - 1, z: LOC.mud.z + 1, tol: 1 }]);
-    await step('mud pile', () => opLoc(LOC.mud), () => !inCave(), 10, 4);
-    await setCavePfm(false);
+    if (inCave()) {
+        await walk('to mud pile', [{ x: LOC.mud.x - 1, z: LOC.mud.z + 1, tol: 1 }]);
+        await step('mud pile', () => opLoc(LOC.mud), () => !inCave(), 10, 4);
+        await setCavePfm(false);
+    }
 
     // 7. Commander: "Ok, I'll see what I can do." gives the tool kit and sets 6 (lawgof2.rs2:119-125).
-    await walk('to commander', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
-    await talk('commander 4', /^dwarf commander$/i, [/see what i can do/i], () => has(ITEM.toolkit));
-    milestone(6);
+    if (FROM < 6) {
+        await walk('to commander', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
+        await talk('commander 4', /^dwarf commander$/i, [/see what i can do/i], () => has(ITEM.toolkit));
+        milestone(6);
+    }
 
     // 8. The shed door (mcannondoor1), then the cannon: the first inspect sets 7; each later inspect rolls, lists the
     // parts, and the chosen part rolls again; with all four bits the inspect sets 8 (mcannon_broken_cannon.rs2).
     const doorShut = () => !!findLoc(l => l.id === LOC.shedDoor.id && l.x === LOC.shedDoor.x && l.z === LOC.shedDoor.z);
     await step('shed door', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => !doorShut(), 10, 4);
+    const inspected0 = msgCount(/you inspect the multi cannon/i);
+    const inspected = () => sawText(/better fix it with the toolkit/i) || (FROM >= 6 && msgCount(/you inspect the multi cannon/i) > inspected0);
     await step('inspect 1', async () => {
         await opLoc(LOC.cannon);
-        await waitUntil(s, () => sawText(/better fix it with the toolkit/i) || died, { timeoutTicks: 15 });
+        await waitUntil(s, () => inspected() || died, { timeoutTicks: 15 });
         await converse([], () => !dialogOpen(), 4);
-    }, () => sawText(/better fix it with the toolkit/i), 3, 4);
-    milestone(7);
+    }, inspected, 3, 4);
+    if (FROM < 7) milestone(7);
     // The inspect click sent on the tick after "manage to fix it" lands inside p_delay(2) and is dropped (MEASURED
     // practice: 16 idle ticks per part). So it is sent again every 2 ticks until the inspect message comes.
     const INSPECT = /you see that there are some damaged|can't quite find the problem|you inspect the multi cannon/i;
@@ -481,14 +541,18 @@ try {
 
     // 9. Commander: "Ok then, just for you!" sets 9 (lawgof2.rs2:139-175). The shed door shuts behind the bot
     // (~open_and_close_door) and no planned walk opens it, so the bot ops it from inside (west wall of 2576,3461).
-    await step('shed door out', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => (pos()?.worldX ?? 2576) < 2576, 10, 4);
-    await walk('out of shed', [{ x: LAWGOF.x + 1, z: LAWGOF.z, tol: 2 }]);
-    await talk('commander 5', /^dwarf commander$/i, [/just for you/i], () => sawText(/speak to nulodion|nulodion, the dwarf cannon/i), 80);
-    milestone(9);
+    if (FROM < 9) {
+        await step('shed door out', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => (pos()?.worldX ?? 2576) < 2576, 10, 4);
+        await walk('out of shed', [{ x: LAWGOF.x + 1, z: LAWGOF.z, tol: 2 }]);
+        await talk('commander 5', /^dwarf commander$/i, [/just for you/i], () => sawText(/speak to nulodion|nulodion, the dwarf cannon/i), 80);
+        milestone(9);
+    }
 
     const travelCtx: DwarfCannonTravelCtx = { s, walk, step, teleport, near, loc: LOC, nulodion: NULODION, lawgof: LAWGOF };
     // 10. Travel to Nulodion (Falador teleport by default, walk fallback when runes are absent, or caller hook); his talk gives the notes and the mould and sets 10.
-    if (opts.travelToNulodion) {
+    if (FROM >= 10) {
+        // The notes and the mould are held from the stop.
+    } else if (opts.travelToNulodion) {
         await opts.travelToNulodion(travelCtx);
     } else if (magicLvl() >= 37 && has(563) && cnt(556) >= 3 && has(555)) {
         await teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
@@ -496,10 +560,12 @@ try {
         await walk('to nulodion walk', [{ x: 3015, z: 3453, tol: 2 }]);
     }
     // Nulodion's room opens only by the quest door, which no planned walk opens: the porch, then the door by hand.
-    await walk('to nulodion porch', [{ x: LOC.nulodionDoor.x, z: LOC.nulodionDoor.z, tol: 0 }]);
-    await step('nulodion door', () => opLoc(LOC.nulodionDoor, opIndex(findLoc(l => l.id === LOC.nulodionDoor.id), /open/i)), () => (pos()?.worldX ?? 3015) < 3015, 10, 4);
-    await talk('nulodion', /^nulodion$/i, [], () => has(ITEM.notes) && has(ITEM.mould), 60, NULODION);
-    milestone(10);
+    if (FROM < 10) {
+        await walk('to nulodion porch', [{ x: LOC.nulodionDoor.x, z: LOC.nulodionDoor.z, tol: 0 }]);
+        await step('nulodion door', () => opLoc(LOC.nulodionDoor, opIndex(findLoc(l => l.id === LOC.nulodionDoor.id), /open/i)), () => (pos()?.worldX ?? 3015) < 3015, 10, 4);
+        await talk('nulodion', /^nulodion$/i, [], () => has(ITEM.notes) && has(ITEM.mould), 60, NULODION);
+        milestone(10);
+    }
 
     // 11. Travel back to commander (Camelot teleport by default, walk fallback when runes are absent, or caller hook); the commander takes both and queues the reward (lawgof2.rs2:177-201).
     if (opts.travelBackFromNulodion) {
@@ -508,8 +574,11 @@ try {
         await teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
         await walk('back to commander', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
     } else {
-        await walk('to nulodion door out', [{ x: LOC.nulodionDoor.x - 1, z: LOC.nulodionDoor.z, tol: 0 }]);
-        await step('nulodion door out', () => opLoc(LOC.nulodionDoor, opIndex(findLoc(l => l.id === LOC.nulodionDoor.id), /open/i)), () => (pos()?.worldX ?? 3014) >= 3015, 10, 4);
+        // Only a bot in Nulodion's room opens the quest door: a run that stopped at 10 can stand anywhere.
+        if (near(NULODION.x, NULODION.z, 4) && (pos()?.worldX ?? 3015) < 3015) {
+            await walk('to nulodion door out', [{ x: LOC.nulodionDoor.x - 1, z: LOC.nulodionDoor.z, tol: 0 }]);
+            await step('nulodion door out', () => opLoc(LOC.nulodionDoor, opIndex(findLoc(l => l.id === LOC.nulodionDoor.id), /open/i)), () => (pos()?.worldX ?? 3014) >= 3015, 10, 4);
+        }
         await walk('back to commander walk', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
     }
     const rewarded = () => xp('Crafting') - craft0 >= 18_750;
