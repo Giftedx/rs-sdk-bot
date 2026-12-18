@@ -2718,10 +2718,12 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const coins = () => countWhere(inv(), i => COINS_RE.test(i.name));
     const cheb = (a: Tile, p: { worldX: number; worldZ: number }) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ));
     const heldHeal = () => inv().filter(isFood).reduce((n, i) => n + (foodTotalHeal(i.id) ?? foodBiteHeal(i) ?? 0) * (i.count ?? 1), 0);
-    const guarded = resolveSetting(cfg, 'FLEE_GUARD') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';
+    // The live Ironman stage, from the environment or the job's own IRONMAN_LIVE_STAGE=1 argument (a bench case).
+    const liveStage = resolveSetting(cfg, 'IRONMAN_LIVE_STAGE') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';
+    const guarded = resolveSetting(cfg, 'FLEE_GUARD') === '1' || liveStage;
     const guardFloor = () => guarded && maxHp() >= FRAIL_HP ? knightGuardFloor(maxHp()) : undefined;
     // A wait for the bakery to restock helps only while the baker trades: a locked baker stays locked offline.
-    const waitForBakery = () => process.env.IRONMAN_LIVE_STAGE === '1' && TARGET_LEVEL !== undefined && coins() >= 12 && !bakerLock();
+    const waitForBakery = () => liveStage && TARGET_LEVEL !== undefined && coins() >= 12 && !bakerLock();
     // Three cakes at 800 ticks each replenish the slowest bakery stock (knowledge/shops.json).
     const noSupply = () => end(false, waitForBakery() ? `bakery depleted ${waitOfflineText(2400)}` : 'insufficient food for next knight stun');
     const eatAt = () => guardFloor() === undefined ? knightEatAt(maxHp()) : guardFloor()! + DMG;

@@ -985,7 +985,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_LEVEL=99', 'TICKS=20000', 'IRONMAN_LIVE_STAGE=1', 'SHOP=0', 'DEMO_OK=1'], { output: /ticks=(\d+)/ }),
       key: 'extra:thieve-knights-empty-bakery', timeoutMs: 1_200_000,
       presetConfig: { position: { x: 2657, z: 3309, level: 0 }, skills: { Thieving: 68, Hitpoints: 50 }, current: { Hitpoints: 21 }, coins: 950, bank: [{ id: 995, count: 1500 }] },
-      pass: (s: string) => ok(s) && /^STALL trip=\d+ .*stolen=[1-9]/m.test(s) && !/wait_offline=/.test(s) && /^RESULT ok .*hpMin=/m.test(s) },
+      pass: (s: string) => ok(s) && /^KNIGHT_RESERVE no packed food, next pick requires HP > 18$/m.test(s) && /^STALL trip=\d+ .*stolen=[1-9]/m.test(s) && !/wait_offline=/.test(s) },
     skiller('foraging', 'flax', 'gather_flax', ['1500'], { output: /banked=(\d+)/ }),
     skiller('foraging', 'grapes', 'grapes_cooksguild'),
     { key: 'fighter:chicken', script: 'scripts/aio-fighter.ts', preset: 'bank_draynor', presetConfig: CHICKEN_FIXTURE, scriptArgs: ['chicken', 'TARGET_LEVEL=25', 'CAP=1500'], pass: s => ok(s) && s.includes('chicken-qualification'), timeoutMs: 300_000 },
