@@ -64,6 +64,8 @@ export function liveStageEnv(
         SHOP_MEMORY_FILE: baseEnv.SHOP_MEMORY_FILE ?? SHOP_MEMORY_PATH,
         DISCREPANCIES_FILE: discrepanciesPath,
         ...stage.extraEnv,
+        // The per-tick run record (tick-record.ts) of each live stage: each command and its result, for the stage review.
+        TICK_RECORD: baseEnv.TICK_RECORD ?? '1',
         IRONMAN_LIVE_STAGE: '1',
         SIM_LOCKSTEP: undefined,
         SIM_DET: undefined,

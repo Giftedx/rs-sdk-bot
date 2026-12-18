@@ -46,8 +46,8 @@ export async function fetchIronmanStatus(url: string, request: typeof fetch = fe
 }
 
 /**
- * Sets IRONMAN_LEGACY=1 when the server reports the account as legacy, so the Iron Man guards stay off for it
- * (ironmanGroundRules). Any other answer, or none, leaves the guards on. Call it before the login: it waits for the server.
+ * Sets IRONMAN_LEGACY=1 when the server reports the account as legacy, and returns the status at the start of the run.
+ * The Iron Man guards stay on either way (ironmanGroundRules). Call it before the login: it waits for the server.
  */
 export async function markLegacyIronman(
     account: string,
@@ -62,12 +62,15 @@ export async function markLegacyIronman(
 }
 
 /**
- * lost: the account is not an Iron Man now for a reason other than legacy, or it was one at the start of the run.
- * legacy: it never was (an account made before the rules). unknown: the server did not answer. A new account has no
- * status at the start of its first run (the server does not know it yet), so a loss is read from the reason.
+ * lost: the account was an Iron Man at the start of the run and is not now, or a new account is not one for a reason
+ * other than legacy. legacy: it never was (an account made before the rules). unofficial: it was already not an Iron Man
+ * at the start of the run for another reason, so the run has no status to lose. unknown: the server did not answer.
+ * A new account has no status at the start of its first run (the server does not know it yet), so a loss is read from
+ * the reason.
  */
-export function ironmanVerdict(atStart: IronmanStatus | null | undefined, now: IronmanStatus | null): 'kept' | 'lost' | 'legacy' | 'unknown' {
+export function ironmanVerdict(atStart: IronmanStatus | null | undefined, now: IronmanStatus | null): 'kept' | 'lost' | 'legacy' | 'unofficial' | 'unknown' {
     if (!now) return 'unknown';
     if (now.ironman) return 'kept';
+    if (atStart && !atStart.ironman) return atStart.reason === 'legacy' ? 'legacy' : 'unofficial';
     return atStart?.ironman || now.reason !== 'legacy' ? 'lost' : 'legacy';
 }

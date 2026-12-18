@@ -2,12 +2,12 @@
 
 Current user instructions win. Read [GLOSSARY.md](GLOSSARY.md) for domain terms, the [plan](docs/plans/joined-plan.md) for priorities and the [script contract](docs/script-contract.md) for acceptance. Carry forward explicit authorization. Verify current state before acting.
 
-Goals (owner, detailed in [the plan](docs/plans/joined-plan.md)): the multi-hiscore Ironman speedrun of HaggisIron and IronKilt (below); Haggis rank 1 Overall under the record; specialist rank 1 on each winnable skill board by a priced margin (not all 24 at once); every quest; useful items and best-in-slot gear; a maxed-tribrid PK army holding the Wilderness. Gold and helper levels count only when they supply a route, unlock, kit, or specialist win.
+Goals (owner, detailed in [the plan](docs/plans/joined-plan.md)): the multi-hiscore Ironman speedrun of IronCaber, HaggisIron and IronKilt (below); Haggis rank 1 Overall under the record; specialist rank 1 on each winnable skill board by a priced margin (not all 24 at once); every quest; useful items and best-in-slot gear; a maxed-tribrid PK army holding the Wilderness. Gold and helper levels count only when they supply a route, unlock, kit, or specialist win.
 
-**The Ironman goal: a multi-hiscore speedrun.** Two strict solo Ironman runs race all 21 hiscore boards at once: Overall, the 19 skills and Quest Points.
+**The Ironman goal: a multi-hiscore speedrun.** Three strict solo Ironman runs race all 21 hiscore boards at once: Overall, the 19 skills and Quest Points. All three play by the official Iron Man rules (the guards in `packages/core/src/ironman-ground.ts` and `ironman-ground-gate.ts`).
 
-- HaggisIron is the official Iron Man run and priority 1. The server gives it Iron Man status, so it appears on the Iron Man hiscores.
-- IronKilt is the unofficial run. It started before the server had Iron Man status, so the server marks it legacy and it appears only on the all-players boards. It must finish. A failure, stall or waste that IronKilt shows on a row that HaggisIron has not reached is a lesson: fix it in shared code before HaggisIron gets there.
+- IronCaber is the official Iron Man run and priority 1. The server gives it Iron Man status, so it appears on the Iron Man hiscores. It plays only the stages of its order that are ready: each finished stage of the unofficial runs is reviewed for ticks, actions and packets, its fixes are merged, deployed and proved on practice, and every stage before it in IronCaber's order is ready. It waits logged out at the first stage that is not ready.
+- HaggisIron and IronKilt are the unofficial runs. They appear only on the all-players boards: HaggisIron lost its Iron Man status (server reason `ground_pickup`), and the server marks IronKilt legacy because it started before Iron Man status existed. Both must finish. A failure, stall or waste that they show on a row is a lesson: fix it in shared code before IronCaber gets there.
 
 Each run is scored on its own. Each board has its own finish time on one shared clock: the logged-in ticks from the account's first login to the tick that board completes (99 in a skill, every quest for Quest Points), plus 6 ticks for each relog before that tick. So:
 

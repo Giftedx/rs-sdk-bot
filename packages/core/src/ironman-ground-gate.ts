@@ -21,13 +21,13 @@ export const GROUND_ITEM_OPCODES: ReadonlySet<number> = new Set([
 ]);
 
 /**
- * Accounts that keep official Iron Man status. A session of one of these accounts gets the gate in every process,
- * whatever the environment: the protection follows the account, not the tool that logs it in.
+ * The Iron Man run accounts: the official run and the unofficial runs that rehearse it. A session of one of these
+ * accounts gets the gate in every process, whatever the environment: the protection follows the account, not the tool
+ * that logs it in.
  */
-export const PROTECTED_IRONMAN_ACCOUNTS: ReadonlySet<string> = new Set(['haggisiron']);
+export const PROTECTED_IRONMAN_ACCOUNTS: ReadonlySet<string> = new Set(['ironcaber', 'haggisiron', 'ironkilt']);
 
 export function isProtectedIronmanAccount(account: string | undefined, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
-    if (env.IRONMAN_LEGACY === '1') return false;
     return ironmanGroundRules(env) || (!!account && PROTECTED_IRONMAN_ACCOUNTS.has(account.trim().toLowerCase()));
 }
 
