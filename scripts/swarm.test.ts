@@ -1468,3 +1468,17 @@ test('a protected Iron Man account starts only its live-runner job (MoreHaggis g
     expect(pick('scripts/ironman-live-run/live-runner.ts').start).toEqual(['MoreHaggis', 'Packhorse']);
     expect(pick('.\\scripts\\ironman-live-run\\live-runner.ts').start).toEqual(['MoreHaggis', 'Packhorse']);
 });
+
+test('the swarm starts no job on an Iron Man partner (Fleet Brain started a flax job on mmtha0205)', async () => {
+    const { ironmanPartners } = await import('../packages/core/src/ironman-accounts');
+    const partners = ironmanPartners({ jobs: [{ account: 'MoreHaggis', script: 'scripts/ironman-live-run/live-runner.ts', enabled: true,
+        args: ['--account', 'MoreHaggis', '--alt', 'Mightyrod', '--arrav-alt', 'mmtha0205', '--ready-only'] }] });
+    const pick = (script: string) => holdCandidates({ start: ['mmtha0205', 'Mightyrod', 'Packhorse'], blocked: {} }, script, [], a => partners.get(a.toLowerCase()));
+    const flax = pick('scripts/aio-skiller.ts');
+    expect(flax.start).toEqual(['Packhorse']);
+    expect(flax.blocked.mmtha0205).toBe('refused: mmtha0205 is the Iron Man partner of MoreHaggis; only that live-runner logs it in');
+    expect(flax.blocked.Mightyrod).toContain('Iron Man partner of MoreHaggis');
+    expect(pick('scripts/fleet-trade.ts').start).toEqual(['Packhorse']);
+    // With no partner lookup, the rule is as before.
+    expect(holdCandidates({ start: ['mmtha0205'], blocked: {} }, 'scripts/aio-skiller.ts', []).start).toEqual(['mmtha0205']);
+});

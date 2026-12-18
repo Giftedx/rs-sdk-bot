@@ -553,6 +553,29 @@ describe('WorldSnapshot loader & AccountLifecycle', () => {
         expect(snapshot.accounts.autobot?.lifecycle).toBe('idle');
         expect(accountDiags.mightyrod?.reason).toBe('swarm.json owner hold');
     });
+
+    // Live mmtha0205: MoreHaggis named it --arrav-alt, and Fleet Brain gave it a flax job one second later.
+    test('the partners that an enabled Iron Man live-runner job names have a protected clock', () => {
+        const fleetDir = join(tempRoot, '.practice', 'live', 'fleet-data', 'fleet');
+        writeJson(join(fleetDir, 'owners.json'), {
+            accounts: Object.fromEntries(['MoreHaggis', 'mmtha0205', 'Mightyrod', 'Kiltlifter', 'FreeBot']
+                .map(name => [name, { side: 'local', server: DEFAULT_LIVE_SERVER }])),
+        });
+        writeJson(join(tempRoot, 'swarm.json'), {
+            maxBots: 10,
+            jobs: [
+                { account: 'MoreHaggis', script: 'scripts/ironman-live-run/live-runner.ts', enabled: true, repeat: false,
+                    args: ['--account', 'MoreHaggis', '--alt', 'Mightyrod', '--arrav-alt', 'mmtha0205', '--plan', 'optimized', '--resume', '--ready-only'] },
+                { account: 'IronKilt', script: 'scripts/ironman-live-run/live-runner.ts', enabled: false, args: ['--alt', 'Kiltlifter'] },
+            ],
+        });
+        const { snapshot } = inspectWorldSnapshot({ root: tempRoot, now: NOW, side: 'local' });
+        expect(snapshot.accounts.mmtha0205?.protectedClock).toBe(true);
+        expect(snapshot.accounts.mightyrod?.protectedClock).toBe(true);
+        // A disabled live-runner job protects no partner.
+        expect(snapshot.accounts.kiltlifter?.protectedClock).toBe(false);
+        expect(snapshot.accounts.freebot?.protectedClock).toBe(false);
+    });
 });
 
 test('an account in walled West Ardougne before Biohazard needs location recovery; after Biohazard it is idle', () => {

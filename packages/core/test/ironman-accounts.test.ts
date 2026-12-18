@@ -94,3 +94,25 @@ test('the repair mark of a failed stage names that stage and starts it once', as
     expect(failedStageVerdict(anomaly, ['--retry-repeat', stage], [])).toEqual({ act: 'resume', mark: stage });
     expect(failedStageVerdict(anomaly, ['--retry-repeat', stage], ['--retry-repeat', stage])).toMatchObject({ act: 'hold' });
 });
+
+// The live-runner jobs of swarm.json when MoreHaggis named mmtha0205 its Arrav partner.
+test('the partners of the enabled live-runner jobs, with the runs that name them', async () => {
+    const { ironmanPartners } = await import('../src/ironman-accounts');
+    const runner = 'scripts/ironman-live-run/live-runner.ts';
+    const partners = ironmanPartners({ jobs: [
+        { account: 'IrnBru', script: runner, enabled: false, args: ['--alt', 'OldAlt'] },
+        { account: 'IronKilt', script: runner, enabled: true, args: ['--account', 'IronKilt', '--alt', 'Mightyrod', '--arrav-alt', 'Kiltlifter', '--plan', 'optimized', '--resume', '--retry-repeat', 'plan-59-regicide'] },
+        { account: 'MoreHaggis', script: runner, enabled: true, args: ['--account', 'MoreHaggis', '--alt', 'Mightyrod', '--arrav-alt', 'mmtha0205', '--plan', 'optimized', '--resume', '--ready-only'] },
+        { account: 'HaggisIron', script: runner, enabled: true, args: ['--account', 'HaggisIron', '--alt', 'Mightyrod', '--arrav-alt', 'Billionaire', '--plan', 'optimized', '--resume'] },
+        { account: 'Trader', script: 'scripts/aio-logistics.ts', enabled: true, args: ['--alt', 'NotAPartner'] },
+        { account: 'Odd', script: runner, enabled: true, args: ['--alt', 'HaggisIron', '--arrav-alt'] },
+    ] });
+    expect(Object.fromEntries(partners)).toEqual({
+        mightyrod: ['IronKilt', 'MoreHaggis', 'HaggisIron'],
+        kiltlifter: ['IronKilt'],
+        mmtha0205: ['MoreHaggis'],
+        billionaire: ['HaggisIron'],
+    });
+    expect(ironmanPartners(undefined).size).toBe(0);
+    expect(ironmanPartners({ jobs: 'x' }).size).toBe(0);
+});

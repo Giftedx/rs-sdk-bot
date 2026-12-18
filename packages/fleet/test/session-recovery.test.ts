@@ -860,3 +860,40 @@ test('recoveryBudgetExhaustedAccounts resets automatically when recoveryRelease 
 test('queues no session recovery for an Iron Man run account: its live-runner job takes the session back', () => {
     for (const name of ['morehaggis', 'haggisiron', 'ironkilt']) expect(NEVER_RECOVERED).toContain(name);
 });
+
+// Live mmtha0205: MoreHaggis named it --arrav-alt, and a Fleet Brain flax job (pid 8836) held its claim. The swarm now
+// refuses that start (swarm.test.ts). A claim that such a job left, or that the live-runner's own partner session left,
+// is recovered with no person, and never while a process of the run holds it.
+test('recovers a held Iron Man partner claim, and waits while its run uses the partner', async () => {
+    const { hostname } = await import('node:os');
+    const root = scratch(), server = 'rs-sdk-demo.fly.dev', lRoot = join(liveRoot(root), 'session-lifecycle');
+    const now = Date.now(), endedAt = now - 60 * 60_000;
+    mkdirSync(join(root, '.practice'), { recursive: true });
+    writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [
+        { account: 'MoreHaggis', script: 'scripts/ironman-live-run/live-runner.ts', enabled: true, args: ['--account', 'MoreHaggis', '--alt', 'Mightyrod', '--arrav-alt', 'mmtha0205', '--ready-only'] },
+        { account: 'HaggisIron', script: 'scripts/ironman-live-run/live-runner.ts', enabled: true, args: ['--account', 'HaggisIron', '--alt', 'Mightyrod', '--arrav-alt', 'Billionaire'] },
+    ] }));
+    const deaths = (rows: Record<string, { at: number; reason: string }>) => writeFileSync(join(root, '.practice', 'swarm-deaths.json'), JSON.stringify(rows));
+    // A held logout proof: the session of each account started before the ends below.
+    for (const account of ['mmtha0205', 'billionaire']) beginSessionAttempt({ account, server }, { root: lRoot, now: () => endedAt - 2_000 }).record('ready');
+    const owners = new Map(['mmtha0205', 'billionaire'].map(a => [a, { side: 'local', server }]));
+    let holder = 0;
+    const claim = (account: string) => ({ phase: 'held' as const, kind: 'swarm', pid: account === 'mmtha0205' ? 8836 : 9100, host: hostname(), at: endedAt - 2_000 });
+    const pass = async () => (await runStandaloneRecoveryPass({
+        root, server, side: 'local', owners, dry: true, now: () => now, log: () => {}, processStarts: () => new Map<number, number>(),
+        readClaim: claim, pidAlive: pid => pid === holder,
+    })).targets.map(t => t.account).sort();
+
+    // The flax job ended "stopped after 1 runs" and its pid is dead: its claim is recovered.
+    // Billionaire's session came from HaggisIron's live-runner, which has no end after it yet: the recovery waits.
+    deaths({ mmtha0205: { at: endedAt, reason: 'stopped after 1 runs' }, haggisiron: { at: endedAt - 10_000, reason: 'gave-up after 1 runs' } });
+    expect(await pass()).toEqual(['mmtha0205']);
+    // A live process holds the claim (the live-runner uses the partner): no recovery.
+    holder = 8836;
+    expect(await pass()).toEqual([]);
+    holder = 0;
+    // HaggisIron's run ended after the partner session: the partner has no end of its own, and its run's end decides.
+    deaths({ mmtha0205: { at: endedAt, reason: 'stopped after 1 runs' }, haggisiron: { at: endedAt, reason: 'gave-up after 1 runs' } });
+    expect(await pass()).toEqual(['billionaire', 'mmtha0205']);
+    expect(NEVER_RECOVERED).not.toContain('mmtha0205');
+});

@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { admittedByLevels, handNamed } from '../../core/src/army-roster';
 import { readLease } from '../../core/src/controllers';
+import { ironmanPartners } from '../../core/src/ironman-accounts';
 import { loadOwners, mySide, SIDE_NAME, type Owner } from '../../core/src/fleet';
 import { publishedSideHold } from '../../core/src/fleet-side-card';
 import { canonicalRows, ownerOfIn, readSnapshotFiles } from '../../core/src/fleet-snapshots';
@@ -1168,6 +1169,8 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
 
     const swarmPlan = readJsonStatCached<any>(join(root, 'swarm.json')) ?? {};
     const swarmRoleIndex = buildSwarmRoleIndex(swarmPlan);
+    // The partners of the Iron Man runs (ironman-accounts.ts ironmanPartners): Fleet Brain plans no job on them.
+    const ironPartners = ironmanPartners(swarmPlan);
     const swarmState = safeReadJson<any>(join(liveRoot(root), 'swarm-state.json'))
         ?? safeReadJson<any>(join(practiceRoot(root), 'swarm-state.json'));
     const swarmRunByAccount = new Map<string, any>();
@@ -1250,7 +1253,7 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
             : (remoteRow && (!localStatus || (remoteRow.at ?? 0) >= (localStatus.at ?? 0)) ? remoteRow : localStatus);
         const name = typeof status?.name === 'string' && ACCOUNT_NAME_RE.test(status.name) ? status.name : rawName;
 
-        const protectedClock = isProtectedAccountName(name);
+        const protectedClock = isProtectedAccountName(name) || ironPartners.has(lower);
         const skills = normalizeSkills(status?.skills);
         const role = resolveAccountRole(name, skills, swarmRoleIndex);
         const quests = normalizeQuests(status);
