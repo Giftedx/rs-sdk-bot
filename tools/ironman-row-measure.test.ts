@@ -3,7 +3,7 @@ import { bestSeen, codeCheck, commandTarget, earliestArrival, measureReport, mea
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
 
-type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[]; named?: [string, number, number][]; delayed?: boolean };
+type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[]; named?: [string, number, number][]; delayed?: boolean; greegree?: boolean };
 /** Record lines with a full state on each tick (a delta line may hold every key). */
 function record(states: S[], extra: any[] = []): any[] {
     const lines: any[] = [{ k: 'meta', v: 1, account: 'Fixture', row: 'r' }];
@@ -11,7 +11,7 @@ function record(states: S[], extra: any[] = []): any[] {
         player: { worldX: s.x ?? 3200, worldZ: s.z ?? 3200, level: s.level ?? 0, animId: s.anim ?? -1, runEnergy: 100, combat: { inCombat: false }, ...(s.delayed !== undefined ? { delayed: s.delayed } : {}) },
         skills: [{ name: 'Mining', experience: s.mining ?? 0 }], inventory: [{ slot: 0, id: 440, count: s.inv ?? 0 }],
         bank: { isOpen: !!s.bank }, shop: { isOpen: false }, dialog: s.dialog ? { isOpen: true, text: s.dialog, options: [] } : { isOpen: false },
-        nearbyPlayers: [], gameMessages: (s.msgs ?? []).map(text => ({ tick: i + 1, text })),
+        equipment: s.greegree ? [{ slot: 3, id: 4031 }] : [], nearbyPlayers: [], gameMessages: (s.msgs ?? []).map(text => ({ tick: i + 1, text })),
         nearbyLocs: (s.locs ?? []).map(([id, x, z]) => ({ id, x, z })), nearbyNpcs: [...(s.npcs ?? []).map(index => ({ index })), ...(s.named ?? []).map(([name, x, z], j) => ({ index: 900 + j, name, x, z }))],
     } }));
     return [...lines, ...extra].sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
@@ -296,4 +296,20 @@ test('a diagonal step at a witch garden corner goes round it (route chain 502564
     // Off the corridor a diagonal step stays 1 tile.
     expect(stepsBetween({ x: 2950, z: 3400 }, { x: 2951, z: 3401 })).toEqual([{ x: 2951, z: 3401 }]);
     expect(stepsBetween({ x: 2904, z: 3460 }, { x: 2906, z: 3460 })).toEqual([{ x: 2905, z: 3460 }, { x: 2906, z: 3460 }]);
+});
+
+test("bot waits while the Monkey's Aunt catches each tile beside the Monkey Child are quest rule waits (route chain 50261125121 seed 7)", () => {
+    // Ticks 23315-23322 of the monkey-madness row: the player waits on 2746,2800 outside her garden, the tiles as recorded.
+    const aunt: [number, number][] = [[2742, 2794], [2742, 2794], [2742, 2794], [2742, 2794], [2742, 2794], [2743, 2793], [2743, 2792], [2743, 2792]];
+    const child: [number, number][] = [[2744, 2795], [2743, 2795], [2743, 2795], [2743, 2795], [2743, 2795], [2743, 2795], [2743, 2795], [2743, 2794]];
+    // Tick 23240 of the same row: she is south of her garden (2741,2786) and the child is in it, so the talk is safe.
+    const away: S = { x: 2746, z: 2800, named: [["The Monkey's Aunt", 2741, 2786], ['Monkey Child', 2745, 2795]] };
+    const wait = (greegree: boolean): S[] => [{ x: 2746, z: 2802 }, ...aunt.map(([x, z], i) => ({ x: 2746, z: 2800, greegree, named: [["The Monkey's Aunt", x, z], ['Monkey Child', child[i]![0], child[i]![1]]] as [string, number, number][] })), away];
+    const span = (greegree: boolean) => measureSpan(record(wait(greegree), [{ k: 'a', t: 1, i: 0, a: { type: 'walkTo' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]), 1, 11, info);
+    // The walk lands on the first tick (a move); the 7 ticks after it are rule waits.
+    expect(span(false).ticks.map(k => k.idle)).toEqual([undefined, ...Array(7).fill('rule'), 'botWait']);
+    // A worn greegree turns her check off.
+    expect(span(true).ticks.map(k => k.idle)).toEqual([undefined, ...Array(8).fill('botWait')]);
+    const stat = phaseStats([span(false)]).get('wait')!;
+    expect([stat.rule, stat.botWait, [...stat.ruleBy.keys()]]).toEqual([7, 1, ["mm_monkeys_aunt.rs2:5-29 the Monkey's Aunt within 5 tiles of each tile beside the Monkey Child"]]);
 });
