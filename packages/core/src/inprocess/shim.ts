@@ -6,7 +6,7 @@ import { setEquipmentObserved } from '../container-observation';
 import type { TickRecorder } from '../tick-record';
 import { createLockstepClock } from './lockstep';
 import { prepareCharacterDesign } from '../character-design';
-import type { PacketCounts } from './packet-counts';
+import { opcodeTap, type OpcodeTap, type PacketCounts } from './packet-counts';
 import type { BankObservation, ClientLike, Shim } from './types';
 
 type Queued = { actionId: string; action: { type: string; ticks?: number } };
@@ -123,6 +123,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
     let waitDone: (() => void) | null = null;
     const queue: Queued[] = [];
     let recorder: TickRecorder | null = null;
+    let taps: OpcodeTap | null = null;
     let commands = 0;
     const indexes = new Map<string, number>();
     const listeners = new Set<() => void>();
@@ -329,6 +330,8 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         lockstep.onTickPublishStart();
         const listenersBefore = listeners.size;
         try {
+            // The opcodes that the commands of the closing tick encoded, before the next tick's state.
+            if (recorder && taps) recorder.packets(tick, taps.take());
             tick++;
             const t0 = performance.now();
             pushState('s');
@@ -446,6 +449,9 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             listeners.clear();
             listenerSnapshot = [];
             listenersDirty = false;
+            if (recorder && taps) recorder.packets(tick, taps.take());
+            taps?.restore();
+            taps = null;
             recorder?.end(tick, reason);
             recorder = null;
             waitDone?.();
@@ -479,6 +485,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         record(next) {
             if (recorder && recorder !== next) recorder.end(tick, 'record replaced');
             recorder = stopped ? null : next;
+            if (recorder && !taps) taps = opcodeTap(client) ?? null;
             if (recorder) recorder.publish(tick, client.collectBotState(tick), 'p');
         },
     };
