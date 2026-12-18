@@ -1377,7 +1377,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             await guard(label);
             if (done()) return;
             if (i > 0) noteRetry('talk', label, i);
-            if (!npc(re) && near(home.x, home.z, 15)) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
+            if (!npc(re) && npcMayShow([cheb(home.x, home.z)])) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
             if (done()) return;
             if (!npc(re)) {
                 await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 5 }]);
@@ -1691,8 +1691,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex) : { release() {} };
     const holdPrayer = (): { release(): void } =>
         prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };
+    const waitContact = (ticks: number, ok: () => boolean = () => false): Promise<boolean> => waitNpcContact({
+        at: () => `${pos()?.worldX},${pos()?.worldZ},${pos()?.level}`,
+        reached: () => dialogOpen() || ok() || stats.died || retreating || T() > CAP,
+        tick: async () => { await waitTicks(s, 1); await guard('npc contact'); },
+    }, ticks);
     return {
         stageFrom, stageName,
+        waitNpcContact: waitContact,
         s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
@@ -1701,6 +1707,39 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };
+}
+
+/** A spot farther than this many tiles gets no wait for its NPC to show (talk's bound before waitNpcContact). */
+export const NPC_SHOW_TILES = 15;
+
+/**
+ * Whether a short wait for an NPC that the state does not show yet can find it: only when one of its spots is within
+ * NPC_SHOW_TILES (the NPC list can fill a tick late, after a climb). For a far NPC the wait finds nothing and costs its
+ * whole bound before the walk (dig-site, bench extra:dig-sweep-kharid-opal-kit: 3 such waits of 3 ticks each a seed).
+ */
+export function npcMayShow(spotDistances: readonly number[]): boolean {
+    return spotDistances.length === 0 || spotDistances.some(d => d <= NPC_SHOW_TILES);
+}
+
+/** The still ticks after which an op on an NPC with no dialog counts as missed (waitNpcContact). */
+export const CONTACT_STILL_TICKS = 3;
+
+/**
+ * The wait after an op on an NPC (a talk, an item used on it): it ends at reached() (the dialog, or the caller's own
+ * check), or once the player has stood still CONTACT_STILL_TICKS ticks with neither. A wandering NPC, such as a Digsite
+ * student, steps off the tile that the walk aimed at. The player stops there and no dialog comes, so the caller sends
+ * the op again at once instead of at the timeout (route chain 50291468678 seed 7: 10 still ticks at 3349,3411).
+ */
+export async function waitNpcContact(d: { at(): string; reached(): boolean; tick(): Promise<void> }, timeoutTicks: number): Promise<boolean> {
+    let at0 = d.at(), still = 0;
+    for (let w = 0; w < timeoutTicks && !d.reached(); w++) {
+        await d.tick();
+        const at = d.at();
+        still = at === at0 ? still + 1 : 0;
+        at0 = at;
+        if (still >= CONTACT_STILL_TICKS) break;
+    }
+    return d.reached();
 }
 
 // The router reserve of a walk: for each item, the larger of the quest keep (keepForQuest) and the call's own reserve.

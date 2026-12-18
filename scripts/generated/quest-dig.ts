@@ -9,7 +9,7 @@
 // areas/area_varrock/scripts/curator.rs2. Map: maps/m52_52.jm2, m52_53.jm2 (surface), m52_153.jm2 (caves before the
 // blast), m52_152.jm2 (after).
 // DIG_FROM=errands|e2|e3|talisman|cave starts at that stage (debug presets quest_dig_<stage>).
-import { openQuest, spareSlots, type Loc } from './quest-lib';
+import { npcMayShow, openQuest, spareSlots, type Loc } from './quest-lib';
 
 const ITEM = {
     tea: 1978, opal: 1609, uncutOpal: 1625, chisel: 1755, rope: 954, vial: 229, charcoal: 973, pestle: 233, tinderbox: 590,
@@ -97,9 +97,9 @@ try {
     const nearestSpawn = (id: number) => [...(SPAWNS[id] ?? [])].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
     // Finds an NPC by type id: the nearest in view, else walks to its spawns in turn.
     const findNpc = async (label: string, id: number, home?: { x: number; z: number }): Promise<any> => {
-        if (!npcs(id)[0]) await q.waitUntil(() => !!npcs(id)[0], 3);
-        if (npcs(id)[0]) return npcs(id)[0];
         const spots = home ? [home] : [...(SPAWNS[id] ?? [])].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z));
+        if (!npcs(id)[0] && npcMayShow(spots.map(sp => q.cheb(sp.x, sp.z)))) await q.waitUntil(() => !!npcs(id)[0], 3);
+        if (npcs(id)[0]) return npcs(id)[0];
         for (const sp of spots) {
             await q.walk(`${label} approach`, [{ x: sp.x, z: sp.z, tol: 4 }]);
             if (npcs(id)[0]) return npcs(id)[0];
@@ -116,7 +116,7 @@ try {
             if (i > 0) q.stats.retries++;
             const n = await findNpc(label, id, home);
             await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
-            await q.waitUntil(() => q.dialogOpen(), 20);
+            await q.waitNpcContact(20);
             if (!q.dialogOpen()) { console.log(`WARN ${label} no dialog: npc ${n.x},${n.z} me ${x()},${z()} t=${q.T()}`); continue; }
             let shut = 0;
             await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 2; }, maxTicks);
@@ -131,7 +131,7 @@ try {
             const n = await findNpc(label, id, home);
             if (!q.has(item)) await q.fail(`${label}: no item ${item}`);
             await q.useOnNpc(item, n);
-            await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+            await q.waitNpcContact(20, ok);
             let shut = 0;
             await q.converse([], () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 2; }, maxTicks);
         }
