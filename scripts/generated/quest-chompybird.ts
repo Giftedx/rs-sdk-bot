@@ -13,6 +13,9 @@
 // is always 0 on this engine, NumberOps.ts:32-35; the bot reads them from the dialog); the spit roast with all three
 // seasonings (60) hands the chompy to Rantz when he is within 10 tiles (raw_chompy.rs2:36-58) and the queue completes
 // the quest.
+// The sweep's resume (packages/workers/src/quest/resume.ts chompybirdJournalStage) or CHOMPYBIRD_FROM=<varp stage>
+// skips the done steps: the arrows before 10, Rantz's toad talk before 15, the toad shown at 25, Rantz's miss at 40,
+// the hunt when a raw chompy is held, the seasonings and the roast at 60. Benches: extra:sweep-chompybird-resume-*.
 import { openQuest } from './quest-lib';
 
 const ITEM = {
@@ -74,14 +77,21 @@ try {
         if (!q.locAt(CAVE_OUT.x, CAVE_OUT.z)) await q.walk('to cave exit', [{ x: CAVE_ARRIVE.x, z: CAVE_ARRIVE.z, tol: 1 }]);
         await q.climb('cave out', () => q.locAt(CAVE_OUT.x, CAVE_OUT.z) ?? q.findLoc(l => /cave exit/i.test(l.name)) ?? CAVE_OUT, /walk through/i, () => !inCave());
     };
+    // From 45, with no ogre bow held, banked or worn, Rantz first offers one for 500-550 coins; after either answer
+    // his talk goes on (rantz.rs2:2-22). The bot buys one only for the hunt.
     const rantz = async (label: string, pats: RegExp[], ok: () => boolean, stopOpen = false) => {
         await outCave();
-        await q.talk(label, /^rantz$/i, pats, ok, RANTZ, 80, stopOpen);
+        const sale = label === 'rantz bow' && q.cnt(995) >= 550 ? /^yes, i'll buy the bow/i : /^no thanks\.\.\./i;
+        await q.talk(label, /^rantz$/i, [...pats, sale], ok, RANTZ, 80, stopOpen);
     };
 
+    const FROM = q.stageFrom('CHOMPYBIRD_FROM');
+
     // 1. Rantz: "Ok, I'll make you some 'stabbers'." (5).
-    await rantz('rantz start', [/ok, i'll make you some 'stabbers'/i], () => q.sawText(/sticksies from achey tree/i));
-    q.milestone(5);
+    if (FROM < 5) {
+        await rantz('rantz start', [/ok, i'll make you some 'stabbers'/i], () => q.sawText(/sticksies from achey tree/i));
+        q.milestone(5);
+    }
 
     // 2. Ogre arrows made by the bot set the made_arrows bit; Rantz takes 6 (10). His first question sets 15.
     const arrowEquip = (): number => (q.st()?.equipment ?? []).find((e: any) => e?.id === ITEM.arrow)?.count ?? 0;
@@ -179,25 +189,35 @@ try {
             }
         }
     };
-    const a0 = q.cnt(ITEM.arrow);
-    await makeOgreArrows(needArrows);
-    console.log(`MILESTONE made ${q.cnt(ITEM.arrow) - a0} arrows ${q.T()}`);
-    await rantz('rantz arrows', [/how do we make the chompys come/i], () => q.sawText(/fussie eaters/i), true);
-    await q.converse([/^ok, thanks/i], () => !q.dialogOpen(), 30);
-    q.milestone(15);
-
-    // 3. The cave: the rock off the chest (20; a Strength roll, retried), the bellows from the open chest.
-    await toCave();
-    await q.walk('to chest', [{ x: CHEST.x, z: CHEST.z - 1, tol: 1 }]);
-    for (let i = 0; i < 8 && !q.has(ITEM.bellows); i++) {
-        await closeDlg();
-        const open = q.findLoc(l => l.id === CHEST_OPEN && l.x === CHEST.x && l.z === CHEST.z);
-        await q.opLoc(open ?? q.locAt(CHEST.x, CHEST.z) ?? CHEST, 1);
-        await q.waitUntil(() => q.has(ITEM.bellows) || q.dialogOpen() || (!open && !!q.findLoc(l => l.id === CHEST_OPEN)), 8);
+    if (FROM < 10) {
+        const a0 = q.cnt(ITEM.arrow);
+        await makeOgreArrows(needArrows);
+        console.log(`MILESTONE made ${q.cnt(ITEM.arrow) - a0} arrows ${q.T()}`);
     }
-    if (!q.has(ITEM.bellows)) await q.fail('step bellows');
-    await closeDlg();
-    q.milestone('bellows');
+    if (FROM < 15) {
+        await rantz('rantz arrows', [/how do we make the chompys come/i], () => q.sawText(/fussie eaters/i), true);
+        await q.converse([/^ok, thanks/i], () => !q.dialogOpen(), 30);
+        q.milestone(15);
+    }
+
+    // 3. The cave: the rock off the chest (20; a Strength roll, retried), the bellows from the open chest. A resume that
+    // holds a raw chompy needs no toads, so no bellows.
+    const hunt = FROM < 60 && !q.has(ITEM.raw);
+    if (FROM < 40 || hunt) {
+        if (!q.has(ITEM.bellows) && !bellows()) {
+            await toCave();
+            await q.walk('to chest', [{ x: CHEST.x, z: CHEST.z - 1, tol: 1 }]);
+            for (let i = 0; i < 8 && !q.has(ITEM.bellows); i++) {
+                await closeDlg();
+                const open = q.findLoc(l => l.id === CHEST_OPEN && l.x === CHEST.x && l.z === CHEST.z);
+                await q.opLoc(open ?? q.locAt(CHEST.x, CHEST.z) ?? CHEST, 1);
+                await q.waitUntil(() => q.has(ITEM.bellows) || q.dialogOpen() || (!open && !!q.findLoc(l => l.id === CHEST_OPEN)), 8);
+            }
+            if (!q.has(ITEM.bellows)) await q.fail('step bellows');
+            await closeDlg();
+        }
+        q.milestone('bellows');
+    }
 
     // 4. Swamp gas, then 3 bloated toads (3 is the most the bot can hold, swamp_toad.rs2:36-46).
     const fillToads = async () => {
@@ -225,12 +245,14 @@ try {
             await q.waitUntil(() => q.cnt(ITEM.toad) > t0, 10);
         }
     };
-    await fillToads();
-    q.milestone('toads');
+    if (FROM < 25) {
+        await fillToads();
+        q.milestone('toads');
 
-    // 5. Rantz sees the toad (25).
-    await rantz('rantz toad', [], () => q.sawText(/put da toadies over der/i));
-    q.milestone(25);
+        // 5. Rantz sees the toad (25).
+        await rantz('rantz toad', [], () => q.sawText(/put da toadies over der/i));
+        q.milestone(25);
+    }
 
     // 6. Drop up to 3 bloated toads across distinct clearing tiles so all 3 roll independently (3x spawn rate).
     const bait = async (label: string, done: () => boolean, maxTicks: number) => {
@@ -264,20 +286,24 @@ try {
             await q.waitTicks(1);
         }
     };
-    await bait('rantz shot', () => q.msgCount(/rantz keeps missing/i) > 0, 900);
-    q.milestone(40);
+    if (FROM < 40) {
+        await bait('rantz shot', () => q.msgCount(/rantz keeps missing/i) > 0, 900);
+        q.milestone(40);
+    }
 
     // 7. Rantz lends the bow (45); wield it (two-handed, the shield goes to the pack). 50 ogre arrows are worn.
-    await rantz('rantz bow', [/come on, let me have a go/i, /i'm actually quite strong/i], () => q.has(ITEM.bow) || worn(ITEM.bow));
-    q.milestone(45);
-    await q.step('wield bow', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.bow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.bow), 3, 3);
-    if (!worn(ITEM.arrow) && q.has(ITEM.arrow)) {
-        await q.step('wield arrows', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.arrow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.arrow), 3, 3);
-    }
-    await q.waitUntil(() => q.st()?.combatStyle?.known && /ogre/i.test(q.st()?.combatStyle?.weaponName ?? ''), 6);
-    const rapid = q.st()?.combatStyle?.styles?.find((st: any) => /rapid/i.test(st.name));
-    if (rapid && q.st()?.combatStyle?.currentStyle !== rapid.index) await q.s.sdk.sendSetCombatStyle(rapid.index);
-    else await q.styleOnly('chompy', 'Ranged');
+    const wieldBow = async () => {
+        await rantz('rantz bow', [/come on, let me have a go/i, /i'm actually quite strong/i], () => q.has(ITEM.bow) || worn(ITEM.bow));
+        q.milestone(45);
+        await q.step('wield bow', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.bow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.bow), 3, 3);
+        if (!worn(ITEM.arrow) && q.has(ITEM.arrow)) {
+            await q.step('wield arrows', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.arrow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.arrow), 3, 3);
+        }
+        await q.waitUntil(() => q.st()?.combatStyle?.known && /ogre/i.test(q.st()?.combatStyle?.weaponName ?? ''), 6);
+        const rapid = q.st()?.combatStyle?.styles?.find((st: any) => /rapid/i.test(st.name));
+        if (rapid && q.st()?.combatStyle?.currentStyle !== rapid.index) await q.s.sdk.sendSetCombatStyle(rapid.index);
+        else await q.styleOnly('chompy', 'Ranged');
+    };
 
     // 8. The bot's own chompy: bait, shoot (op5), pluck (op4), pick up the raw chompy (50).
     const huntRawChompy = async () => {
@@ -316,8 +342,11 @@ try {
             await bait('chompy bait', () => !!liveChompy() || !!deadChompy(), 900);
         }
     };
-    await huntRawChompy();
-    q.milestone(50);
+    if (hunt) {
+        await wieldBow();
+        await huntRawChompy();
+        q.milestone(50);
+    }
 
     // 9. Rantz sees the chompy (55) and names his seasoning; Bugs and Fycie name theirs.
     // Each ogre's pick, read from its line: the two picks of one ogre never match another ogre's (rantz.rs2:149-155,
@@ -328,17 +357,20 @@ try {
         if (!m) return q.fail(`${who}: seasoning not read`) as never;
         return m;
     };
-    await rantz('rantz chompy', [], () => q.sawText(/go and ask 'em wat dey/i));
-    const want = [seasoning('Rantz', ['potato', 'onion'], k => `wants[^a-z]+${k}`)];
-    q.milestone(55);
-    await toCave();
-    const bugsPat = (k: string) => `have[^a-z]+${k}[^a-z]+wiv mine`;
-    await q.talk('bugs', /^bugs$/i, [], () => q.sawText(new RegExp(bugsPat('(equa leaves|cabbage)'), 'i')), BUGS, 40);
-    want.push(seasoning('Bugs', ['equa leaves', 'cabbage'], bugsPat));
-    const fyciePat = (k: string) => `wants[^a-z]+${k}[^a-z]+wiv mine`;
-    await q.talk('fycie', /^fycie$/i, [], () => q.sawText(new RegExp(fyciePat('(tomato|doogle leaves)'), 'i')), FYCIE, 40);
-    want.push(seasoning('Fycie', ['tomato', 'doogle leaves'], fyciePat));
-    for (const w of want) if (!q.has(SEASON[w] ?? -1)) await q.fail(`no seasoning ${w}`);
+    const want: string[] = [];
+    if (FROM < 60) {
+        await rantz('rantz chompy', [], () => q.sawText(/go and ask 'em wat dey/i));
+        want.push(seasoning('Rantz', ['potato', 'onion'], k => `wants[^a-z]+${k}`));
+        q.milestone(55);
+        await toCave();
+        const bugsPat = (k: string) => `have[^a-z]+${k}[^a-z]+wiv mine`;
+        await q.talk('bugs', /^bugs$/i, [], () => q.sawText(new RegExp(bugsPat('(equa leaves|cabbage)'), 'i')), BUGS, 40);
+        want.push(seasoning('Bugs', ['equa leaves', 'cabbage'], bugsPat));
+        const fyciePat = (k: string) => `wants[^a-z]+${k}[^a-z]+wiv mine`;
+        await q.talk('fycie', /^fycie$/i, [], () => q.sawText(new RegExp(fyciePat('(tomato|doogle leaves)'), 'i')), FYCIE, 40);
+        want.push(seasoning('Fycie', ['tomato', 'doogle leaves'], fyciePat));
+        for (const w of want) if (!q.has(SEASON[w] ?? -1)) await q.fail(`no seasoning ${w}`);
+    }
 
     const restockSeasonings = async () => {
         const missingHudo = want.filter(w => w !== 'doogle leaves' && !q.has(SEASON[w]!));
@@ -383,6 +415,8 @@ try {
     // 10. The spit roast (60); Rantz within 10 tiles takes the chompy and the queue completes the quest.
     // On a burn at moderate Cooking, restock consumed seasonings, hunt another chompy, and retry.
     await outCave();
+    // At 60 the cooked chompy is held: Rantz takes it (hand_chompy_to_rantz).
+    if (FROM >= 60) await rantz('rantz cooked', [], () => questDone);
     for (let roast = 0; roast < 4 && !questDone; roast++) {
         if (roast > 0) {
             const ruined = q.inv().find((i: any) => i.id === 2880);
