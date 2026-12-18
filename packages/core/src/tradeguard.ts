@@ -6,6 +6,7 @@ import { playerNameForms } from '../../../vendor/rs-sdk/sdk/action-quantity';
 import { writeAtomicFile } from './atomic-file';
 import { listedAccounts } from './fleet';
 import { simBotsDir, simStatusDir, statusReadDirs } from './practice-paths';
+import { serverFromEnv } from './bot-env-server';
 
 const root = resolve(import.meta.dir, '../../..');
 const defaultVerifiedFile = join(root, '.practice/owned-accounts.json');
@@ -40,7 +41,7 @@ function readBotServer(dir: string, name: string): string | null {
     try {
         const env = fs.readFileSync(join(dir, name, 'bot.env'), 'utf8');
         if (!/^PASSWORD=\S+/m.test(env)) return null;
-        return (env.match(/^SERVER=(.*)$/m)?.[1]?.trim() || 'localhost:8888').toLowerCase();
+        return serverFromEnv(env).toLowerCase();
     } catch { return null; }
 }
 

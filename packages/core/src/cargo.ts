@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { bindActionScope } from './action-scope';
 import { simBotsDir } from './practice-paths';
 import { countWhere } from './inventory-count';
+import { serverFromEnv } from './bot-env-server';
 
 const cargoRepoRoot = resolve(import.meta.dir, '../../..');
 export const cargoDir = resolve(import.meta.dir, '../../../.practice/cargo');
@@ -50,7 +51,7 @@ export function cargoAccountServer(name: string, now = Date.now()): string {
         const directEnv = join(dir, name, 'bot.env');
         if (existsSync(directEnv)) {
             const env = readFileSync(directEnv, 'utf8');
-            const server = env.match(/^SERVER=(.*)$/m)?.[1]?.trim() || 'localhost:8888';
+            const server = serverFromEnv(env);
             accountServerCache.set(lower, { at: now, server });
             return server;
         }
@@ -58,7 +59,7 @@ export function cargoAccountServer(name: string, now = Date.now()): string {
         if (matches.length > 1) throw Error('cargo: unique account configuration required for ' + name);
         if (matches.length === 1) {
             const env = readFileSync(join(dir, matches[0]!, 'bot.env'), 'utf8');
-            const server = env.match(/^SERVER=(.*)$/m)?.[1]?.trim() || 'localhost:8888';
+            const server = serverFromEnv(env);
             accountServerCache.set(lower, { at: now, server });
             return server;
         }

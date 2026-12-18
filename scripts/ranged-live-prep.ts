@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { accountOf, finish, getWorld, openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { isLocalServer } from '../packages/core/src/localserver';
+import { serverLineOf } from '../packages/core/src/bot-env-server';
 import { runDirectChild } from '../packages/core/src/run-child';
 import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
@@ -260,7 +261,7 @@ async function useItemPairConfirmed(s: Session, aId: number, bId: number, check:
 
 export async function runRangedLivePrep(opts: RangedLivePrepArgs): Promise<void> {
     const root = resolve(import.meta.dir, '..');
-    const serverHost = (readFileSync(join(root, 'vendor', 'rs-sdk', 'bots', opts.account, 'bot.env'), 'utf8').match(/^SERVER=(.*)$/m)?.[1] ?? '').trim();
+    const serverHost = serverLineOf(readFileSync(join(root, 'vendor', 'rs-sdk', 'bots', opts.account, 'bot.env'), 'utf8')) ?? '';
     if (!serverHost) throw Error(`missing SERVER in bot.env for ${opts.account}`);
 
     let boughtLeatherBody = false;

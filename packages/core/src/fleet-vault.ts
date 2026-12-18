@@ -9,6 +9,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isFleetAccountName } from './account-name';
+import { serverLineOf } from './bot-env-server';
 import { writeAtomicFile } from './atomic-file';
 import { baseProcessEnv } from './base-env';
 import { FLEET_WORKTREE } from './fleet';
@@ -47,7 +48,7 @@ function checkName(name: string) {
 }
 
 export function serverOf(envText: string): string {
-    const server = envText.match(/^SERVER=(.*)$/m)?.[1]?.trim().toLowerCase();
+    const server = serverLineOf(envText)?.toLowerCase();
     if (!server || !SERVER.test(server)) throw Error('fleet vault: bot.env has no valid SERVER');
     return server;
 }
