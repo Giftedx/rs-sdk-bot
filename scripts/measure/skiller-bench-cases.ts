@@ -816,6 +816,34 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => /^ {2}\| ESSENCE_SHOP_PICKAXE .*"bought":true/m.test(s) && /^ {2}\| RESULT ok essence /m.test(s),
     },
+    // The plan row rune-pickaxe through the live path (plan-row-live.ts: funding bank read, then the aio-market
+    // shop-buy nurmof step) from the druid site banks that end herb-druids, with IronKilt's bank before the row: 54,146
+    // coins and the runes of 24 Falador Teleports (1 law, 3 air, 1 water). The stage receipt needs 145 quest points
+    // and the 18 skills at 99. questPointVarps gives 143: Horror from the Deep (2) is the varbit horrorquest, bits 0-10 of
+    // varp 351 deephorror (quest_horror.varbit), so the case sets it to 10. From Yanille the walk takes the
+    // runes at the bank and casts Falador Teleport, then goes down the Ice Mountain trapdoor (planner cost 255). From
+    // Edgeville it walks to the trapdoor (cost 231): the teleport route costs 245 before its bank stop. The pickaxe ends
+    // in the Falador east bank, the best end bank for fire-talisman (to the dark wizards: 145 from there, 204 from
+    // Falador west bank).
+    // The pass checks the law runes held after the row: 23 from Yanille (one Falador Teleport), 24 from Edgeville.
+    ...([['extra:rune-pickaxe-row-edgeville', { x: 3094, z: 3491 }, 24], ['extra:rune-pickaxe-row-yanille', { x: 2612, z: 3092 }, 23]] as const).map(([key, at, laws]) => ({
+      key,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/ironman-live-run/run-module.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'rune-pickaxe'],
+      timeoutMs: 900_000,
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_STEP .*shop-buy nurmof.*"result":"RESULT ok/m.test(s)
+        && new RegExp(`^PLAN_ROW_PROVISIONED .*"held":\\{[^}]*"563":${laws}[,}][^}]*"1275":1`, 'm').test(s),
+      presetConfig: {
+        position: { ...at, level: 0 },
+        varps: { ...questPointVarps(145), 351: 10 },
+        skills: Object.fromEntries(['Attack', 'Thieving', 'Mining', 'Strength', 'Hitpoints', 'Defence', 'Woodcutting', 'Firemaking', 'Fishing', 'Cooking',
+          'Crafting', 'Smithing', 'Fletching', 'Ranged', 'Magic', 'Agility', 'Prayer', 'Herblore'].map(skill => [skill, 99])),
+        equipment: [{ id: 1287, count: 1, slot: 3 }],
+        bank: [{ id: 995, count: 54146 }, { id: 563, count: 24 }, { id: 556, count: 390 }, { id: 555, count: 22 }, { id: 1265, count: 1 }],
+      },
+    })),
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
