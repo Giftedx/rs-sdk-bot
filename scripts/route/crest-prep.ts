@@ -652,7 +652,7 @@ async function buyArdougneRuby(q: QuestPrepHandle, want: number): Promise<boolea
         return false;
     }
     await q.travel('to ardougne gem merchant', { x: GEM_MERCHANT.x, z: GEM_MERCHANT.z, tol: 2 });
-    await buyFromNpcShop(q, GEM_MERCHANT_NPC, [{ id: CREST_PREP_ITEMS.ruby, pattern: /^ruby$/i, wantTotal: want }]);
+    await buyFromNpcShop(q, GEM_MERCHANT_NPC, [{ id: CREST_PREP_ITEMS.ruby, pattern: /^ruby$/i, wantTotal: want }], { junk: JUNK_NET_DROPS });
     const got = q.cnt(CREST_PREP_ITEMS.ruby) + q.cnt(CREST_PREP_ITEMS.uncutRuby) >= want;
     console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ got, held: q.cnt(CREST_PREP_ITEMS.ruby), want })}`);
     return got;
@@ -979,7 +979,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         await q.travel('to jiminua antipoison', { x: 2767, z: 3122, tol: 3 });
         await buyFromNpcShop(q, /^jiminua$/i, [
             { id: CREST_PREP_ITEMS.antipoison3, pattern: /^antipoison\(3\)$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.antipoison3) + needBuy },
-        ]);
+        ], { junk: JUNK_NET_DROPS });
         if (q.cnt(CREST_PREP_ITEMS.antipoison3) < needBuy) await q.fail('crest-prep failed to buy antipoison from Jiminua');
     }
 
