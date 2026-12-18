@@ -20,6 +20,7 @@ import {
     LEGENDS_BLESS_MAX_PRAYER,
     LEGENDS_FOOD_PRIORITY,
     LEGENDS_PRAYER_POTS,
+    LEGENDS_RUNE_WALL,
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
     legendsSummonPrayer,
     type LegendsSummon,
@@ -341,6 +342,8 @@ try {
         if (SOLO && !process.env.LEG_SKIP_PREP) {
             await (await loadPrep()).prepSoloSegA(q as any);
         }
+        // The router keeps the cave wall runes until the wall takes them (the solo prep sets the same keep at its kit).
+        q.keepForQuest(LEGENDS_RUNE_WALL);
         if (PREP_ONLY) return;
         if (z() < 3350) await must('guard', drive('guard', [/^What is this place\?$/, /^Can I go on the quest\?$/, /^Yes, I'd like to talk to Grand Vizier Erkle\.$/],
             () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }));
@@ -471,6 +474,7 @@ try {
     };
     const segB = async () => {
         if (SOLO && process.env.LEG_B2 === '1') { await segBFight(); return; }
+        q.keepForQuest(LEGENDS_RUNE_WALL);
         await enterCave('cave 1');
         await walk('fire wall', { x: 2787, z: 9326 }, 0);
         await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
@@ -553,6 +557,7 @@ try {
             if (seen(/burns red hot/i, m3)) await q.fail('rune wall refused a rune');
             await drive('rune pages', [], () => !open() || (q.s.sdk.getDialog()?.options ?? []).length > 1, 10);
         }
+        q.keepForQuest();
         await must('wall in', drive('wall in', [/^Yes, I'll go through!$/], () => x() <= 2775 && z() <= 9302, 30));
         await shut();
         q.milestone('gem room');
@@ -890,7 +895,7 @@ try {
         // 4 tiles (Chebyshev) from 2728,3346 as arrived (quest-lib travel), and segA talks to the guard from there.
         await segA();
         const atGate = Math.max(Math.abs(x() - 2728), Math.abs(z() - 3346)) <= 4 && z() < 3349;
-        await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate}`);
+        await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate} laws=${q.cnt(ITEM.law)}`);
     } else {
         for (let i = FROM; i <= TO; i++) await segs[i]!();
         await q.end(TO < 4 || questDone, `qp=4 from=${ORDER[FROM]} to=${ORDER[TO]} questDone=${questDone}`);

@@ -10,6 +10,7 @@ import {
     createTrainingPicker,
     decideKharaziBeltStep,
     guildLawTarget,
+    LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
@@ -142,6 +143,30 @@ test('a funded Shilo recharge casts before trying a cross-island walk and checks
     expect(calls).toEqual(['clickComponent']);
 });
 
+test('the cave wall runes are the server wall order, and a recharge before the wall leaves its 2 laws', async () => {
+    // quest_legends.rs2 [oplocu,lgancientwalldoor]: soul, mind, earth, law, law.
+    expect([...LEGENDS_RUNE_WALL]).toEqual([[566, 1], [558, 1], [557, 1], [563, 2]]);
+    // Live HaggisIron plan-61 held only the 2 wall laws; a Camelot Teleport spent one and the wall refused the second.
+    const calls: string[] = [];
+    let keep: ReadonlyMap<number, number> | undefined = LEGENDS_RUNE_WALL;
+    let laws = 2;
+    const q = {
+        pos: () => ({ worldX: 2853, worldZ: 2956 }),
+        cnt: (id: number) => id === 563 ? laws : id === 556 ? 25 : 0,
+        keptForQuest: () => keep,
+        s: { sdk: { getSkill: () => ({ baseLevel: 99 }) }, direct: async (a: any) => calls.push(a.type) },
+        waitUntil: async () => true,
+    };
+    await leaveKaramjaForAltar(q as any);
+    expect(calls).toEqual([]);
+    laws = 3;
+    await leaveKaramjaForAltar(q as any);
+    expect(calls).toEqual(['clickComponent']);
+    laws = 2;
+    keep = undefined;
+    await leaveKaramjaForAltar(q as any);
+    expect(calls).toEqual(['clickComponent', 'clickComponent']);
+});
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
         const xp: Record<string, number> = { Prayer: 75_000, Herblore: 2_673_000 };

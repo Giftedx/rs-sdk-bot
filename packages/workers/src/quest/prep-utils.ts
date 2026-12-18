@@ -24,6 +24,9 @@ export interface QuestPrepHandle {
     guard: (label: string) => Promise<void>;
     walk: (label: string, pts: Array<{ x: number; z: number; tol?: number }>) => Promise<void>;
     travel: (label: string, to: { x: number; z: number; level?: number; tol?: number }, opts?: { reserve?: ReadonlyMap<number, number> }) => Promise<void>;
+    // quest-lib keepForQuest: item counts that every later router walk of the quest keeps for a later step.
+    keepForQuest?: (keep?: ReadonlyMap<number, number>) => void;
+    keptForQuest?: () => ReadonlyMap<number, number> | undefined;
     opLoc: (loc: any, op?: number) => Promise<unknown>;
     findLoc: (pred: (l: any) => boolean) => any;
     talkTo: (npc: any) => Promise<unknown>;

@@ -17,6 +17,7 @@ import {
  fightForDrop,
  isContinueOnlyOptions,
  liveDialoguePage,
+ mergeKeep,
  safeContinueRunLength,
  type DialoguePage,
 } from './quest-lib';
@@ -655,6 +656,62 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
  expect(out).toContain('QUEST_TELEPORT {"label":"lumbridge teleport","comp":"magic:lumbridge_teleport"');
  expect(out).toContain('"to":{"x":3221,"z":3218}');
  expect(out).toContain('TELEPORT_WALKTO_VERIFIED');
+});
+
+test('the quest keep reaches every router walk of travel and the teleport fallback, above a smaller own reserve', () => {
+ expect(mergeKeep(new Map([[563, 2], [566, 1]]), new Map([[563, 1_000_000]]), undefined)).toEqual(new Map([[563, 1_000_000], [566, 1]]));
+ expect(mergeKeep(new Map([[563, 0]]), undefined)).toBeUndefined();
+ const root = resolve(import.meta.dir, '../..');
+ const bot = pathToFileURL(resolve(root, 'packages/core/src/bot.ts')).href;
+ const sweep = pathToFileURL(resolve(root, 'packages/workers/src/quest/sweep-travel.ts')).href;
+ const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
+ const code = `import { mock } from 'bun:test';
+ import assert from 'node:assert/strict';
+ const botUrl = ${JSON.stringify(bot)}, sweepUrl = ${JSON.stringify(sweep)}, libraryUrl = ${JSON.stringify(library)};
+ const [actualBot, actualSweep] = await Promise.all([import(botUrl), import(sweepUrl)]);
+ let tick = 0;
+ const callbacks = new Set();
+ let player = { lifeId: 1, respawnCount: 0, worldX: 2853, worldZ: 2956, level: 0 };
+ const reserves = [];
+ mock.module(botUrl, () => ({ ...actualBot, getWorld: async () => ({}) }));
+ mock.module(sweepUrl, () => ({
+  ...actualSweep,
+  walkFar: async (_s, _w, to, _legs, opts) => {
+   reserves.push(opts.reserve ? Object.fromEntries(opts.reserve) : null);
+   player = { ...player, worldX: to.x, worldZ: to.z, level: to.level };
+   return { ok: true };
+  },
+ }));
+ const { openQuest } = await import(libraryUrl);
+ const state = () => ({ player, inventory: [{ id: 563, count: 2, slot: 0 }, { id: 556, count: 20, slot: 1 }], skills: [{ name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 }, { name: 'Magic', level: 1, baseLevel: 1, experience: 0 }], nearbyNpcs: [], nearbyLocs: [], recentDialogs: [], gameMessages: [] });
+ const session = {
+  name: 'KeepTestBot', tick: () => tick, ended: new Promise(() => {}),
+  onTick: cb => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: { getState: state, getInventory: () => state().inventory, getEquipment: () => [], getDialog: () => ({ isOpen: false }), getSkill: name => name === 'Magic' ? { level: 1, baseLevel: 1 } : { level: 10, baseLevel: 10 }, getSkillXp: () => 0 },
+  direct: async () => ({ success: true }),
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+  await q.travel('no keep', { x: 2728, z: 3346 });
+  q.keepForQuest(new Map([[566, 1], [563, 2]]));
+  assert.deepEqual(q.keptForQuest(), new Map([[566, 1], [563, 2]]));
+  await q.travel('to legends guild gate', { x: 2853, z: 2956 });
+  await q.travel('law farm', { x: 2728, z: 3346 }, { reserve: new Map([[563, 1_000_000]]) });
+  await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+  q.keepForQuest();
+  await q.travel('after the wall', { x: 2853, z: 2956 });
+  assert.deepEqual(reserves, [null, { 566: 1, 563: 2 }, { 566: 1, 563: 1_000_000 }, { 566: 1, 563: 2 }, null]);
+  await q.dispose();
+  console.log('QUEST_KEEP_VERIFIED');
+ } finally {
+  clearInterval(timer);
+ }`;
+ const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
+ const out = result.stdout.toString();
+ expect(out).toContain('QUEST_KEEP {"563":2,"566":1}');
+ expect(out).toContain('QUEST_KEEP_VERIFIED');
 });
 
 test('talk skips the 3-tick local NPC wait when far from home and keeps it when near home', () => {

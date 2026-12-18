@@ -92,8 +92,13 @@ export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as con
 export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
 export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
 
+// The runes the cave wall takes, in its order (quest_legends.rs2 [oplocu,lgancientwalldoor]: soul, mind, earth, then
+// 2 laws). Every router walk from the segment A kit to the wall keeps them (quest-lib keepForQuest).
+export const LEGENDS_RUNE_WALL: ReadonlyMap<number, number> = new Map([
+    [LEGENDS_ITEMS.soul, 1], [LEGENDS_ITEMS.mind, 1], [LEGENDS_ITEMS.earth, 1], [LEGENDS_ITEMS.law, 2],
+]);
 // Two laws open the wall. The gate, altar visits and final Camelot trip share four more.
-const LEGENDS_LAWS = 6;
+export const LEGENDS_LAWS = 6;
 export function guildLawTarget(leftInBank: number, exitYanille: boolean): number {
     const exit = exitYanille ? 2 : 0;
     return Math.max(0, LEGENDS_LAWS - leftInBank) + exit;
