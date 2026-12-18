@@ -129,11 +129,11 @@ const VIKING_LOOKING: readonly [RegExp, number][] = [
 export function vikingTrials(body: string): VikingTrials | undefined {
     const t = journalText(body);
     if (!/I spoke to Brundt the Fremennik chieftan/i.test(t)) return undefined;
-    const trial = (who: string) => new RegExp(`I now have the ${who}'s vote at the council`, 'i').test(t) ? 2
-        : new RegExp(`The ${who} will vote for me if I can pass his trial`, 'i').test(t) ? 1 : 0;
-    const merchant = trial('Merchant');
+    const trial = (title: RegExp) => new RegExp(`I now have the ${title.source}'s vote at the council`, 'i').test(t) ? 2
+        : new RegExp(`The ${title.source} will vote for me if I can pass his trial`, 'i').test(t) ? 1 : 0;
+    const merchant = trial(/Merchant/);
     const sigmund = merchant === 2 ? 15 : merchant === 1 ? (VIKING_LOOKING.find(([re]) => re.test(t))?.[1] ?? 1) : 0;
-    return { swensen: trial('Navigator'), reveller: trial('Reveller'), sigli: trial('Hunter'), thorvald: trial('Warrior'), olaf: trial('Bard'), sigmund };
+    return { swensen: trial(/Navigator/), reveller: trial(/Reveller/), sigli: trial(/Hunter/), thorvald: trial(/Warrior/), olaf: trial(/Bard/), sigmund };
 }
 
 // The merchant chain out (each talk sets the next sigmund step) and back (each swap takes the item before it).
