@@ -1360,6 +1360,14 @@ export function vikingJournalStage(body: string): number | undefined {
     ) {
         return 4;
     }
+    // Before the Draugen, the stage is the quest-viking.ts STAGES block to go on in; the script reads the journal again
+    // and skips the trials done (vikingTrials). The bot's order: the Navigator's vote (start, 0), the Bard's and the
+    // Warrior's trials started (olaf1, 1), the Merchant's chain (chain, 2), its vote (east2, 3).
+    const navigator = won('Navigator'), merchant = won('Merchant');
+    const merchantOpen = /The Merchant will vote for me if I can pass his trial/i.test(text);
+    if (/I don't have any votes yet/i.test(text)) return 0;
+    if (/I have\s+one vote so far/i.test(text) && navigator) return merchantOpen ? 2 : 1;
+    if (/I have\s+two votes so far/i.test(text) && navigator && merchant) return 3;
     return undefined;
 }
 
@@ -1368,14 +1376,20 @@ export const VIKING_ALL_PRESET_ITEMS = [995, 1917, 590, 1359, 946, 1965, 1942, 1
 const VIKING_EAST_SPENT = [995, 1917, 1965, 1942, 1957, 383] as const;
 // The quest items of each middle stage (packages/practice/src/presets-long.ts quest_viking_<stage>): hunters'
 // talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713, lyre 3689.
-const VIKING_HELD: Readonly<Record<number, readonly number[]>> = { 4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713], 6: [3690], 7: [3689] };
+// Before the Draugen: every quest item of the stages before it, which the sweep fetches from the bank when banked
+// (talisman, lyre parts, rock, fleece, wool, keg, cracker and the trade chain items 3698-3710).
+const VIKING_EARLY_HELD = [3697, 3688, 3689, 3690, 3692, 3693, 3694, 3695, 3712, 3713, 3698, 3699, 3700, 3701, 3702, 3703, 3704, 3705, 3706, 3707, 3708, 3709, 3710] as const;
+const VIKING_HELD: Readonly<Record<number, readonly number[]>> = {
+    0: VIKING_EARLY_HELD, 1: VIKING_EARLY_HELD, 2: VIKING_EARLY_HELD, 3: VIKING_EARLY_HELD,
+    4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713], 6: [3690], 7: [3689],
+};
 // The preset start tile of each middle stage.
 const VIKING_START: Readonly<Record<number, { x: number; z: number; level: number }>> = {
     4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2660, z: 3683, level: 0 },
 };
 
 export function vikingFrom(stage: number): number | undefined {
-    return stage >= 4 && stage <= 9 ? stage : undefined;
+    return stage >= 0 && stage <= 9 ? stage : undefined;
 }
 export const vikingSpent = (stage: number): readonly number[] => stage >= 8 ? VIKING_ALL_PRESET_ITEMS : stage >= 4 ? VIKING_EAST_SPENT : [];
 export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];

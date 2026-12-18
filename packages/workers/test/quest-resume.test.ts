@@ -804,7 +804,7 @@ describe('tbwt resume', () => {
         )).toBe(8);
         expect(vikingJournalStage('I have seven votes! I should go speak to Brundt again')).toBe(9);
         expect(vikingJournalStage('An honorary member. QUEST COMPLETE!')).toBe(10);
-        expect([8, 9, 5, 3, 10].map(vikingFrom)).toEqual([8, 9, 5, undefined, undefined]);
+        expect([8, 9, 5, 3, 0, 10].map(vikingFrom)).toEqual([8, 9, 5, 3, 0, undefined]);
         expect(questEntry('viking', 'The Fremennik Trials', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.viking! });
         expect(resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 8)).toEqual({
             kind: 'resume',
@@ -831,11 +831,26 @@ describe('tbwt resume', () => {
         const lyre = '@dbl@Now I have an enchanted @dre@Lyre@dbl@ I should go play it at the @dre@long hall@dbl@ to pass the @dre@Bard\'s trial|';
         expect(vikingJournalStage(vikingJournal('two', navigator, merchant, draugenOpen, lyre))).toBe(4);
         // East2 has the same two votes and no enchanted lyre yet.
-        expect(vikingJournalStage(vikingJournal('two', navigator, merchant, draugenOpen, '@dbl@I now have some @dre@golden wool@dbl@ to string my lyre|'))).toBeUndefined();
+        expect(vikingJournalStage(vikingJournal('two', navigator, merchant, draugenOpen, '@dbl@I now have some @dre@golden wool@dbl@ to string my lyre|'))).toBe(3);
         expect(resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 4)).toEqual({
             kind: 'resume', from: 4, spent: [995, 1917, 1965, 1942, 1957, 383], held: [3697, 3690, 3712, 3713], extra: [],
         });
         expect(QUEST_RESUME.viking!.start?.(4, () => 0)).toEqual({ x: 2626, z: 3600, level: 0 });
+    });
+    test('viking journal: before the Draugen the stage is the block of quest-viking.ts STAGES', () => {
+        const merchantOpen = '@dbl@The @dre@Merchant@dbl@ will vote for me if I can pass his trial.| @dbl@Someone in this town has a @dre@rare flower@dbl@ that he wants.|';
+        const none = '@str@I spoke to Brundt the Fremennik chieftan| @dbl@I don\'t have any votes yet| @dbl@I should try and find some of the @dre@council members|';
+        expect(vikingJournalStage(none)).toBe(0);
+        const one = (...lines: string[]) => ['@str@I spoke to Brundt the Fremennik chieftan|', '@dbl@I have @dre@one@dbl@ vote so far|', ...lines].join(' ');
+        expect(vikingJournalStage(one(navigator))).toBe(1);
+        expect(vikingJournalStage(one(navigator, merchantOpen))).toBe(2);
+        // One vote that is not the Navigator's is not the bot's order: no resume.
+        expect(vikingJournalStage(one(merchant))).toBeUndefined();
+        expect(vikingJournalStage(vikingJournal('two', navigator, merchant))).toBe(3);
+        // The sweep fetches the banked quest items of the stages before the Draugen.
+        expect(resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 2)).toMatchObject({ kind: 'resume', from: 2, spent: [] });
+        expect(QUEST_RESUME.viking!.held!(2)).toContain(3709);
+        expect(QUEST_RESUME.viking!.held!(0)).toContain(3697);
     });
     test('viking journal: each later trial won moves the stage by one', () => {
         const hunter = '@str@I now have the Hunter\'s vote at the council.|';
