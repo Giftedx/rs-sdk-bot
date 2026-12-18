@@ -193,6 +193,25 @@ test('a door op, a server message and a respawn are effects of the world, not bo
     expect([st.botWait, st.respawn]).toEqual([2, 3]);
 });
 
+// Route chain 50278698592 seed 8, tourist-trap t4977-4998: every chicken of the pen was dead. The bot stood until one
+// respawned, walked toward it, and attacked it 2 ticks later.
+test('a respawn wait that a walk toward the new target ends is a wait on the world', () => {
+    const states: S[] = [
+        { x: 3200 }, { x: 3201 }, { x: 3201 }, { x: 3201 }, { x: 3201 }, // t2 arrive; t3-5 no chicken
+        ...[3201, 3202, 3203, 3203].map(x => ({ x, named: [['Chicken', 3205, 3200]] as [string, number, number][] })), // t6 one respawns 4 tiles off
+    ];
+    const cmd = (t: number, i: number, a: any) => [{ k: 'a', t, i, a }, { k: 'r', t, i, r: { success: true } }];
+    // In the other run the chicken is first seen 12 tiles off, after the walk: the walk brought it into view.
+    const far = states.map((s, i) => (i === 5 ? { x: 3201 } : s.named ? { ...s, named: [['Chicken', 3214, 3200]] as [string, number, number][] } : s));
+    const lines = (later: boolean) => record(later ? far : states, [
+        ...cmd(1, 0, { type: 'walkTo', x: 3201, z: 3200 }),
+        ...cmd(6, 1, { type: 'walkTo', x: 3203, z: 3200 }), ...cmd(8, 2, { type: 'interactNpc', npcIndex: 900, optionIndex: 2 }),
+    ]);
+    const idle = (later: boolean) => measureSpan(lines(later), 1, 9, info).ticks.filter(k => k.t >= 3 && k.t <= 6).map(k => k.idle);
+    expect(idle(false)).toEqual(['respawn', 'respawn', 'respawn', 'botWait']);
+    expect(idle(true)).toEqual(['botWait', 'botWait', 'botWait', 'botWait']);
+});
+
 test('bot waits inside a server script are not bot waits; an idle that the bot ends is', () => {
     // fight-arena seed 7 in short: the bot uses the key (t1) and stands still t2-10 (longer than a server timer); the
     // script teleports the player (t11), holds it (t12) and forcemoves it (t13-14); t15 is a server message; then the

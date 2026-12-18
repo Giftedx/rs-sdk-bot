@@ -63,8 +63,8 @@ interface Snap {
     x: number; z: number; level: number; anim: number; run: number; players: number;
     xp: Map<string, number>; inv: string; bank: boolean; shop: boolean; dialog: string | null; combat: boolean;
     messages: string[];
-    /** The locs within LOC_NEAR tiles (id@x,z), the npc indexes in view, and the ground items in view (id@x,z). */
-    near: string; locs: Set<string>; npcs: Set<number>; items: Set<string>;
+    /** The locs within LOC_NEAR tiles (id@x,z), the npcs in view (index to tile), and the ground items in view (id@x,z). */
+    near: string; locs: Set<string>; npcs: Map<number, { x: number; z: number }>; items: Set<string>;
     /** The tiles of the npcs in view that a quest rule checks (RULE_NPCS). */
     ruleNpcs: { name: string; x: number; z: number }[];
     /** A greegree is worn: the Monkey's Aunt ignores a monkey (quest_mm.rs2:1168-1172). */
@@ -144,7 +144,7 @@ function snapOf(s: any, prev: Snap | null): Snap {
         messages: msgs.filter(m => !m?.sender).map(m => `${m?.tick ?? ''}:${String(m?.text ?? '')}`),
         near: locs.filter(l => Math.max(Math.abs(l.x - px), Math.abs(l.z - pz)) <= LOC_NEAR).map(l => objKey(l.id, l.x, l.z)).sort().join(' '),
         locs: new Set(locs.map(l => objKey(l.id, l.x, l.z))),
-        npcs: new Set(((s.nearbyNpcs ?? []) as any[]).map(n => n.index).filter((i: unknown) => typeof i === 'number')),
+        npcs: new Map(((s.nearbyNpcs ?? []) as any[]).filter(n => typeof n?.index === 'number').map(n => [n.index as number, { x: Number(n.x), z: Number(n.z) }])),
         items: new Set(((s.groundItems ?? []) as any[]).map(i => objKey(i.id, i.x, i.z))),
         ruleNpcs: ((s.nearbyNpcs ?? []) as any[]).filter(n => RULE_NPCS.has(n?.name)).map(n => ({ name: String(n.name), x: Number(n.x), z: Number(n.z) })),
         greegree: ((s.equipment ?? []) as any[]).some(e => GREEGREES.has(e?.id)),
@@ -263,20 +263,47 @@ export function worldPhases(ticks: Tick[]): void {
 /**
  * Bot waits for a respawn: a stretch of bot waits that the next command ends, when the command's target (an npc, a loc
  * or a ground item) was not in view at the start of the stretch and is in view when the command goes out. The ticks
- * until the target appears are waits on the world (idle `respawn`), which code cannot cut.
+ * until the target appears are waits on the world (idle `respawn`), which code cannot cut. A walk toward the target can
+ * end the stretch first (the kill sweep walks to a new chicken, then attacks it): the target is then that of the first
+ * other command within APPROACH_TICKS of the walk. The target must be in view when the walk goes out, or first show
+ * within SPAWN_NEAR tiles of the tile the bot stood on, inside the view range: either way it was absent, and the walk
+ * did not bring it into view.
  */
+export const APPROACH_TICKS = 8;
+const tileOfKey = (key: string): { x: number; z: number } | undefined => {
+    const m = /@(-?\d+),(-?\d+)/.exec(key);
+    return m ? { x: Number(m[1]), z: Number(m[2]) } : undefined;
+};
+export const SPAWN_NEAR = 8;
 export function respawnWaits(ticks: Tick[], commands: readonly Command[], states: ReadonlyMap<number, Snap>): void {
     for (let j = 0; j < ticks.length; j++) {
         if (ticks[j]!.idle !== 'botWait') continue;
         let e = j;
         while (e + 1 < ticks.length && ticks[e + 1]!.idle === 'botWait') e++;
         const first = ticks[j]!, last = ticks[e]!;
-        const c = commands.find(x => x.t >= first.t && x.t <= last.t + 1);
-        const start = states.get(first.t), sent = c && states.get(c.t);
-        if (c?.target && start && sent && !inView(start, c.target) && inView(sent, c.target)) {
+        const end = commands.find(x => x.t >= first.t && x.t <= last.t + 1);
+        const approach = end && !end.target && end.type === 'walkTo' ? commands.find(x => x.t >= end.t && x.t <= end.t + APPROACH_TICKS && x.type !== 'walkTo') : undefined;
+        const c = approach?.target ? approach : end;
+        const target = c?.target, start = states.get(first.t);
+        if (!c || !target || !start || inView(start, target)) { j = e; continue; }
+        let absent: boolean;
+        if (c === approach) {
+            // The first state that shows the target, and the target's tile there (an npc's tile, or the tile of id@x,z).
+            let at: { x: number; z: number } | undefined;
+            for (let t = first.t; t <= c.t && !at; t++) {
+                const s = states.get(t);
+                if (s && inView(s, target)) at = target.npc !== undefined ? s.npcs.get(target.npc) : tileOfKey(target.loc ?? target.item ?? '');
+            }
+            const walkSent = states.get(end!.t);
+            absent = (!!walkSent && inView(walkSent, target)) || (!!at && Number.isFinite(at.x) && Math.max(Math.abs(at.x - start.x), Math.abs(at.z - start.z)) <= SPAWN_NEAR);
+        } else {
+            const sent = states.get(c.t);
+            absent = !!sent && inView(sent, target);
+        }
+        if (absent) {
             for (let n = j; n <= e; n++) {
                 const s = states.get(ticks[n]!.t);
-                if (s && inView(s, c.target)) break;
+                if (s && inView(s, target)) break;
                 ticks[n]!.idle = 'respawn';
             }
         }
