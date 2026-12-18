@@ -437,7 +437,8 @@ try {
         await shut();
         q.milestone(65);
     }
-    if (STAGE < 70 && !q.has(ITEM.pyreLogs)) {
+    // From 70 a resume holds the pyre logs, or makes them again from the sacred oil and the logs.
+    if (STAGE < 80 && !q.has(ITEM.pyreLogs) && (STAGE < 70 || first(ITEM.sacred))) {
         await q.step('pyre logs', () => q.useOnItem(first(ITEM.sacred)!, ITEM.logs), () => q.has(ITEM.pyreLogs), 8, 3);
         q.milestone(70);
     }

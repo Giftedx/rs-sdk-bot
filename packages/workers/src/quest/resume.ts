@@ -659,11 +659,12 @@ export function morttonJournalStage(body: string): number | undefined {
 }
 
 // The tarromin, the vial and the ashes make the serum (10); the hammer, the planks, the limestone bricks and the paste
-// repair the temple (to 60; sweep-plan.ts BUILD_PACK); the olive oil becomes the sacred oil (65); the logs become the
-// pyre logs (70); the tinderbox lights the altar (60) and the pyre (80).
+// repair the temple (to 60; sweep-plan.ts BUILD_PACK); the olive oil becomes the sacred oil (65); the tinderbox lights
+// the altar (60) and the pyre (80). The logs stay to 80: the pyre holds its logs for 49 ticks only
+// (mortton_pyre.rs2 add_logs_to_funeral_pyre), so a resume at 75 makes pyre logs again when it holds none.
 export function morttonSpent(stage: number): readonly number[] {
     return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [2347, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
-        ...(stage >= 70 ? [1511] : []), ...(stage >= 80 ? [590] : [])];
+        ...(stage >= 80 ? [1511, 590] : [])];
 }
 // A serum 207 opens each talk with the afflicted Razmire and Ulsquire (razmire_keelgan.rs2:30-48,
 // ulsquire_shauncy.rs2:4-53) from 10 to the last talk at 80. The diary, the shade remains, the olive oil, the sacred
@@ -671,7 +672,7 @@ export function morttonSpent(stage: number): readonly number[] {
 export function morttonHeld(stage: number): readonly number[] {
     return [...(stage === 5 ? [3395] : []), ...(stage >= 10 && stage < 85 ? [3414, 3412, 3410, 3408] : []),
         ...(stage >= 15 && stage < 80 ? [3396] : []), ...(stage >= 60 && stage < 65 ? [3424, 3422, 3426, 3428] : []),
-        ...(stage >= 65 && stage < 70 ? [3432, 3430, 3434, 3436] : []), ...(stage >= 70 && stage < 75 ? [3438] : [])];
+        ...(stage >= 65 && stage < 80 ? [3432, 3430, 3434, 3436] : []), ...(stage >= 70 && stage < 80 ? [3438] : [])];
 }
 
 // Troll Stronghold: %troll_quest (varp 317), quests/quest_troll/configs/quest_troll.constant (started 10, Dad 20, prison

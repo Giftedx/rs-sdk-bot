@@ -72,11 +72,12 @@ describe("Shades of Mort'ton resume", () => {
         expect(resumeStart(resume, "Shades of Mort'ton", 85).kind).toBe('refuse');
         expect(resume.spent!(5)).toEqual([]);
         expect(resume.spent!(30)).toEqual([253, 227, 592]);
-        expect(resume.spent!(75)).toEqual([253, 227, 592, 2347, 960, 3420, 1941, 3424, 1511]);
+        expect(resume.spent!(75)).toEqual([253, 227, 592, 2347, 960, 3420, 1941, 3424]);
+        expect(resume.spent!(80)).toEqual([253, 227, 592, 2347, 960, 3420, 1941, 3424, 1511, 590]);
         expect(resume.held!(5)).toEqual([3395]);
         const SERUM = [3414, 3412, 3410, 3408];
         expect(resume.held!(30)).toEqual([...SERUM, 3396]);
-        expect(resume.held!(70)).toEqual([...SERUM, 3396, 3438]);
+        expect(resume.held!(75)).toEqual([...SERUM, 3396, 3432, 3430, 3434, 3436, 3438]);
         expect(resume.held!(80)).toEqual(SERUM);
     });
 });
