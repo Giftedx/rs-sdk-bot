@@ -85,6 +85,16 @@
    "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: an iron smelt fails half the time (smelting.rs2 randominc); a 4-ore retry is within 1 t of the best retry size (286 t against 287/294)"
   },
+  "knights-sword": {
+   "reviews": [
+    "#2622",
+    "#2662",
+    "#2674",
+    "#2700"
+   ],
+   "practice": "hosted route chain 50277628255 (#2700 head d7b69bdf1b, --to knights-sword, seeds 7-12): 6 of 6 pass, each cooked at the Port Sarim range; board cost 1489/1511/1450 t on seeds 7/8/9. After-burn case extra:squire-pie-after-burn, hosted bench 50279663557 (#2700 head 3090e19fbe, seeds 7/8/9): 3 of 3 pass (931/824/822 t), seed 7 burnt the remade pie and made a third from the dish",
+   "method": "KEEP: quest sweep squire; kit from the Falador west bank (2 iron bars from smith-15-unlock, bronze pickaxe, 12 air runes, coins); the uncooked redberry pie made on the way (Wydin flour and redberries, Falador bucket spawn, Varrock dish) and cooked at the Port Sarim range (3019,3237) on the walk to Thurgo; after a burn the pie is made again from the dish with redberries bought from Wydin (restock wait up to 110 t), up to 6 cooks; blurite mined on the first Thurgo visit; the cupboard searched from a stand tile 2+ tiles from Sir Vyvin. Priced: Port Sarim cook +24 t a seed against about 100 t expected burn cost and about 4% row fails on the Varrock range. Uncuttable: travel over the path floor, rule waits, cooking chance (a second burn costs about 108 t). Magic 13 here, so no Varrock or Falador teleport. Rejected: Lumbridge range (off route), fire (cannot cook a pie), no redberry bush or spawn, no pie shop"
+  },
   "druidic-ritual": {
    "reviews": [
     "#2622",
