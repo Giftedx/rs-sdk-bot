@@ -715,6 +715,39 @@ export function drunkmonkSpent(stage: number): readonly number[] {
     return stage >= 70 ? [DRUNKMONK_WATER, DRUNKMONK_LOGS] : stage >= 50 ? [DRUNKMONK_WATER] : [];
 }
 
+// Sea Slug: %seaslugquest (quest_seaslug.constant: started 1, spoken Holgart 2, boat repaired 3, spoken Kennith 4, sailed
+// to Kent 5, spoken Kent 6, lit torch 7, Kennith needs an escape 8, panel opened 9, Kennith needs a path 10, saved
+// Kennith 11; quest.constant complete 12). The lines of seaslug_journal.rs2 that each stage adds, from the highest down.
+// The journal shows the same text at 4 and 5 and at 8 and 9: the reader returns the lower stage, and the script takes
+// both (quest-seaslug.ts: Holgart rows to the island at 4 and 5, the panel says "nothing interesting" at 9).
+export function seaslugJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 12;
+    if (/I need to take the boat back to shore and talk to Caroline/i.test(text)) return 11;
+    if (/Kennith can't get downstairs without some help/i.test(text)) return 10;
+    if (/I've created an opening to let Kenneth escape/i.test(text)) return 8;
+    if (/Kennith won't go near the Sea Slugs/i.test(text)) return 7;
+    if (/I should find a way of lighting this damp torch/i.test(text)) return 6;
+    if (/I've found Kennith, he's hiding behind some boxes/i.test(text)) return 4;
+    if (/I gave Holgart the Swamp Paste/i.test(text)) return 3;
+    if (/I've spoken to Holgart, but his boat is broken|I need to take the Swamp Paste to Holgart/i.test(text)) return 2;
+    if (/I need to talk to Holgart/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Caroline/i.test(text)) return 0;
+    return undefined;
+}
+const SEASLUG_PASTE = 1941;
+const SEASLUG_DRY_STICKS = 1468;
+const SEASLUG_TORCH = 596;
+// The paste goes to Holgart at 2. The dry sticks light the torch from 4 to 10 (the platform has more), and Bailey gives
+// a torch only from 6 to 9 (bailey.rs2), so at 10 the account needs its own (the boat puts a lit torch out).
+export const seaslugSpent = (stage: number): readonly number[] => (stage >= 3 ? [SEASLUG_PASTE] : []);
+export const seaslugHeld = (stage: number): readonly number[] =>
+    stage >= 4 && stage <= 10 ? [SEASLUG_DRY_STICKS, ...(stage >= 6 ? [SEASLUG_TORCH] : [])] : [];
+// The platform (two floors) and Kent's island lie in map square 43_51 (^seaslug_platform_coord, ^seaslug_island_coord).
+export const seaslugAtSea = (here: { x: number; z: number }): 'platform' | 'island' | undefined =>
+    here.x >= 2790 && here.x <= 2810 && here.z >= 3310 && here.z <= 3330 ? 'island'
+        : here.x >= 2755 && here.x <= 2792 && here.z >= 3266 && here.z <= 3296 ? 'platform' : undefined;
+
 // Sheep Shearer: %sheep (quest_sheep.constant: started 1, last wool 20; quest.constant complete 22). The journal names
 // the balls still owed: 20 - (%sheep - 1) (sheep_journal.rs2:13-15).
 export function sheepJournalStage(body: string): number | undefined {
@@ -1232,6 +1265,15 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         complete: 10,
         from: horrorFrom,
         spent: horrorSpent,
+    },
+    // A stop at sea leaves the account on the platform or the island, with no walk to a bank: the script goes on there.
+    // Stage 5 lasts one crossing (platform Holgart sets it and rows to the island), so it goes on only from the island.
+    seaslug: {
+        key: 'seaslug', title: /Sea Slug/i, stage: seaslugJournalStage, complete: 12, spent: seaslugSpent, held: seaslugHeld,
+        inPlace: (stage, here) => {
+            const sea = stage >= 3 ? seaslugAtSea(here) : undefined;
+            return sea && (stage !== 5 || sea === 'island') ? stage : undefined;
+        },
     },
     tbwt: {
         key: 'tbwt',

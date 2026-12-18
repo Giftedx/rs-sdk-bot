@@ -378,6 +378,19 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_vampire!, position: { x: 3092, z: 3243, level: 0 },
         inventory: (PRESETS.quest_vampire!.inventory ?? []).filter(i => i.id !== 2347 && i.id !== 1550) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_GATHER \{"item":2347,/m.test(s) && !/^QUEST_SWEEP_GATHER_WALK \{"item":2347,.*"ok":false/m.test(s) },
+    // Sea Slug from a started journal (resume.ts seaslugJournalStage), %seaslugquest is varp 159. From the start tile at 6
+    // (Kent done: the torch and upstairs) and at 10 (the crane; the sticks made again for the torch), and in place
+    // upstairs on the platform at 8. Before the reader, the sweep refused any started Sea Slug.
+    ...([6, 10] as const).map(stage => ({ key: `extra:sweep-seaslug-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_seaslug',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'seaslug', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_seaslug!, varps: { ...PRESETS.quest_seaslug!.varps, 159: stage },
+        inventory: (PRESETS.quest_seaslug!.inventory ?? []).filter(i => i.id !== 1941) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    { key: 'extra:sweep-seaslug-resume-8-platform', script: 'scripts/aio-quester.ts', preset: 'quest_seaslug',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'seaslug', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_seaslug!, position: { x: 2781, z: 3286, level: 1 }, varps: { ...PRESETS.quest_seaslug!.varps, 159: 8 },
+        inventory: (PRESETS.quest_seaslug!.inventory ?? []).filter(i => i.id !== 1941) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":8,.*"inPlace":true/m.test(s) } as BenchCase,
     { key: 'extra:scorpion-with-barcrawl', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=4000'], pass: ok, timeoutMs: 900_000,
       presetConfig: (() => {
         const p = PRESETS.quest_scorpion!, extra = new Map([[995, 268], [563, 3], [556, 11], [555, 1], [554, 1]]);
