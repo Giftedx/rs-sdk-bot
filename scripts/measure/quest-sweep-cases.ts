@@ -460,6 +460,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], coins: 0,
         bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2325), { id: 995, count: 500 }] },
       pass: (s: string) => ok(s) && /^MILESTONE 100 /m.test(s) },
+    // The redberry pie burnt (about 21% at MoreHaggis's Cooking 30): the account holds the burnt pie (2329) and no pie
+    // part, at %squire 2 on the Falador road. bakePie buys the redberries and the flour at Wydin, makes the dough, empties
+    // the burnt pie to its dish, combines the shell and the uncooked pie, and cooks again at Port Sarim.
+    { key: 'extra:squire-pie-after-burn', script: 'scripts/aio-quester.ts', preset: 'quest_squire', scriptArgs: ['squire', 'SQUIRE_FROM=2'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_squire!, position: { x: 3007, z: 3320, level: 0 }, skills: { ...PRESETS.quest_squire!.skills, Cooking: 30 },
+        varps: { ...PRESETS.quest_squire!.varps, 122: 2 }, coins: 100,
+        inventory: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2325), { id: 2329, count: 1 }] },
+      pass: (s: string) => ok(s) && /^SQUIRE_WYDIN /m.test(s) && /^QUEST_SWEEP_GATHER \{"item":2321,"how":"combine"/m.test(s)
+        && /^SQUIRE_PIE .*"pie":true/m.test(s) && /^MILESTONE 100 /m.test(s) },
     // Doric's Quest with a known bank that holds none of its ores: a bank pass that has nothing to withdraw. The smelt step opens the bank, so the sweep has a bank view (Session.bankView); the walk
     // leaves the account at the Rimmington mine, where a bank pass is a detour of about 250 tiles.
     { key: 'extra:chain-smelt-doric-known-bank', script: 'scripts/chain.ts', preset: 'quest_doric', timeoutMs: 600_000,
