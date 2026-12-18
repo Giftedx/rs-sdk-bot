@@ -1416,3 +1416,15 @@ test('a drain run is an Ironman run only when its job runs the Ironman live runn
     expect(ironmanJobAccount({ script: 'scripts\\ironman-live-run\\live-runner.ts', account: 'HaggisIron' })).toBe('HaggisIron');
     expect(ironmanJobAccount({ script: 'scripts/aio-logistics.ts', account: 'Trader' })).toBeNull();
 });
+
+test('a protected Iron Man account starts only its live-runner job (MoreHaggis got a Fleet Brain walk job)', () => {
+    const pick = (script: string) => holdCandidates({ start: ['MoreHaggis', 'Packhorse'], blocked: {} }, script, []);
+    const walk = pick('scripts/aio-logistics.ts');
+    expect(walk.start).toEqual(['Packhorse']);
+    expect(walk.blocked.MoreHaggis).toBe('refused: Iron Man account MoreHaggis runs only scripts/ironman-live-run/live-runner.ts');
+    for (const name of ['HaggisIron', 'IronKilt']) {
+        expect(holdCandidates({ start: [name], blocked: {} }, 'scripts/fleet-trade.ts', []).start).toEqual([]);
+    }
+    expect(pick('scripts/ironman-live-run/live-runner.ts').start).toEqual(['MoreHaggis', 'Packhorse']);
+    expect(pick('.\\scripts\\ironman-live-run\\live-runner.ts').start).toEqual(['MoreHaggis', 'Packhorse']);
+});

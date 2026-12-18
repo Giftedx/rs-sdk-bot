@@ -8,10 +8,11 @@
 // - every other cause (a death, an owner hold, a repeated failure, a gameplay failure, an unknown end) holds, with
 //   the reason in the SWARM log line and in the end record.
 
+import { IRONMAN_LIVE_RUNNER } from '../../core/src/ironman-accounts';
 import { isWorkerReleaseHold } from '../../core/src/worker-release';
 
 /** The live runner script of the strict Ironman accounts. */
-export const LIVE_IRONMAN_SCRIPT = 'scripts/ironman-live-run/live-runner.ts';
+export const LIVE_IRONMAN_SCRIPT = IRONMAN_LIVE_RUNNER;
 // The same key as swarm-stop.ts scriptKey. swarm-stop.ts imports this module, so this module does not import it.
 export const isLiveIronmanScript = (script: string | undefined): boolean =>
     !!script && script.trim().replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase() === LIVE_IRONMAN_SCRIPT;
