@@ -7,7 +7,7 @@
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { journalText } from '../../../core/src/quest-journal';
 import { UPASS_STAGES, upassInPlace } from './upass-resume';
-import { BARCRAWL_CARD } from './barcrawl';
+import { BARCRAWL_CARD, barcrawlDoneByCage } from './barcrawl';
 
 export type QuestJournalState = 'not started' | 'started' | 'complete' | 'unknown';
 
@@ -1721,13 +1721,15 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // quest-scorpion.ts goes on after the Seer (FROM 2): the three catches have no stage check
     // (quest_scorpcatcher.rs2:14-39), so journal stages 2 and 3 both go on there. With the Barcrawl card in the pack the
     // script signs the bars left from where the account stands, so the sweep stages it in place; without the card it
-    // starts west of the Barbarian Outpost gate (debug preset quest_scorpion_s2). Stage 1 (Thormac gave the empty cage)
+    // starts west of the Barbarian Outpost gate (debug preset quest_scorpion_s2). A cage that holds scorpion B also goes on
+    // in place: the script skips the outpost. Stage 1 (Thormac gave the empty cage)
     // goes on at the Seers (FROM 1, seer.rs2 case scorpcatcher_started) with the cage from the bank.
     scorpion: {
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
         from: (stage) => (stage >= 2 ? 2 : stage === 1 ? 1 : undefined),
         held: (stage) => (stage === 1 ? [SCORPION_CAGE_EMPTY] : []),
-        start: (stage, held, here) => (stage === 1 ? SCORPION_SEERS : held(BARCRAWL_CARD) > 0 && here ? here : SCORPION_OUTPOST_WEST),
+        start: (stage, held, here) => (stage === 1 ? SCORPION_SEERS
+            : (held(BARCRAWL_CARD) > 0 || barcrawlDoneByCage(held)) && here ? here : SCORPION_OUTPOST_WEST),
     },
     // waterfall_journal.rs2 keeps the lines of the earlier stages struck through, so the latest stage is tested first.
     // Stage 5 (entered the falls) goes on in place with the ledge kit: waterfall.ts goes back in by the ledge door. The

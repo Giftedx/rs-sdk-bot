@@ -11,7 +11,7 @@
 import { openQuest, fightForDrop } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { establishBarcrawlGate, runBarcrawl } from './quest-barcrawl';
-import { BARCRAWL_CARD } from '../../packages/workers/src/quest/barcrawl';
+import { BARCRAWL_CARD, barcrawlDoneByCage } from '../../packages/workers/src/quest/barcrawl';
 // At Hitpoints 90 or more the cure is optional: the sweep takes an owned dose and buys none (scorpionAntipoisonNeeds).
 import { antipoisonRequired } from '../../packages/workers/src/quest/scorpion-poison';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -179,7 +179,11 @@ try {
     // The gate moves the bot through (outpost_gate.rs2:7-11).
     // The yard between the gate and the hut door 2551,3569-3570. The land east of the hut is also x >= 2546, and it has no way in.
     const inOutpost = () => { const x = q.pos()?.worldX ?? 0; return x >= 2546 && x <= 2552; };
-    if (FROM < 3) {
+    // A run that caught scorpion B before it stopped holds a cage with B: the outpost has nothing left for it, unless the
+    // run stopped inside, where only this block's way out leads on (bench extra:sweep-scorpion-resume-cage-b).
+    const caughtB = barcrawlDoneByCage(id => q.cnt(id));
+    if (caughtB) console.log(`SCORPION_B_HELD ${JSON.stringify({ inOutpost: inOutpost() })}`);
+    if (FROM < 3 && (!caughtB || inOutpost())) {
         // A card in the pack is a Barcrawl in progress: the bars left come first, from where the account stands, and the
         // Barcrawl ends with the guard at the gate (quest-barcrawl.ts runBarcrawl).
         if (!inOutpost() && q.has(BARCRAWL_CARD)) await runBarcrawl(q);

@@ -447,6 +447,16 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 76: 1 },
         bank: [{ id: 456, count: 1 }, { id: 995, count: 1000 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"quest":"scorpion","stage":1/m.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[456\]/m.test(s) },
+    // Scorpion Catcher stopped after scorpion B (journal stage 2, cage 460 in the pack), west of the outpost gate. The
+    // finished Barcrawl (%barcrawl 77 = 2) does not reach the client, so the sweep staged the Barcrawl kit (268 coins and
+    // 17 runes) and the script went back through the outpost. A cage with B now shows both done (barcrawl.ts).
+    { key: 'extra:sweep-scorpion-resume-cage-b', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500'],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2538, z: 3570, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 76: 2 },
+        inventory: [...(PRESETS.quest_scorpion!.inventory ?? []), { id: 460, count: 1 }],
+        bank: [{ id: 995, count: 1000 }, { id: 554, count: 5 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_SCORPION_ENTRY .*"cageB":true,"stagesBarcrawl":false/m.test(s)
+        && /^SCORPION_B_HELD \{"inOutpost":false\}/m.test(s) },
     // The Barcrawl with no law rune: the walking bar order (quest-barcrawl.ts barcrawlTeleportOrder).
     { key: 'extra:scorpion-barcrawl-walk', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=5000'], pass: ok, timeoutMs: 1_200_000,
       presetConfig: (() => {
