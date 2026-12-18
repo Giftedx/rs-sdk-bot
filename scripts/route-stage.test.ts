@@ -235,3 +235,8 @@ test('each giver gets one order with all its lines, split at one trade window', 
     const many = groupOrders(Array.from({ length: 30 }, (_, i) => ({ from: 'Balls', item: `Item ${i}`, count: 1, busy: false })));
     expect(many.map(g => g.lines.length)).toEqual([28, 2]);
 });
+
+test('a protected Iron Man account is never a donor', () => {
+    const rows = ['MoreHaggis', 'HaggisIron', 'IronKilt', 'Free'].map(name => ({ name, bank: [{ name: 'Oak logs', count: 10 }] }));
+    expect(stageDonorRows(rows, 'local', { localSide: 'local' }).map(r => r.name)).toEqual(['Free']);
+});

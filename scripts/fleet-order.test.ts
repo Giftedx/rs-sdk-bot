@@ -7,7 +7,7 @@ import { makeOrder, orderMeet, orderWarnings, parseWith, withdrawFleetOrder, wit
 import { validOrder } from '../packages/core/src/fleet-trade-settlement';
 
 const server = 'rs-sdk-demo.fly.dev';
-const owners = new Map([['mmthv2350', { side: 'local', server }], ['pocketpython', { side: 'local', server }], ['thefullmonty', { side: 'claude-cloud', server }]]) as any;
+const owners = new Map([['mmthv2350', { side: 'local', server }], ['pocketpython', { side: 'local', server }], ['thefullmonty', { side: 'claude-cloud', server }], ['ironkilt', { side: 'local', server }]]) as any;
 const coins = (n: number) => [{ id: 995, name: 'Coins', count: n }];
 
 test('an order warns for a party in an enabled job on its side and for a donor short of coins; a free, funded donor warns nothing', () => {
@@ -197,4 +197,9 @@ test('--withdraw reports a cross-side order withdrawn when the sync kept only a 
         expect(out[0]!.status).toBe('refused');
         expect(out[1]).toEqual({ id: cross, status: 'withdrawn', detail: 'deletion published' });
     } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('no order gives to or takes from a protected Iron Man account', () => {
+    expect(() => makeOrder('Pocketpython', 'IronKilt', 10, 'Big bones', 1_000_000, 0, 60, owners)).toThrow('Iron Man account IronKilt never trades by fleet order');
+    expect(() => makeOrder('IronKilt', 'Pocketpython', 10, 'Big bones', 1_000_000, 0, 60, owners)).toThrow('Iron Man account IronKilt never trades by fleet order');
 });

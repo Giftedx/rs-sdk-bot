@@ -31,6 +31,7 @@ import { makeOrder, orderMeet } from './fleet-order';
 import { MAX_ORDER_LINES } from '../packages/core/src/fleet-trade-settlement';
 import { swarmWroteStop } from '../packages/fleet/src/swarm';
 import { readHeldFleetTradeClaims } from '../packages/core/src/fleet-trade-claim';
+import { isProtectedIronmanName } from '../packages/core/src/ironman-ground-gate';
 
 export interface StageLine { item: string; count: number }
 // busy: an enabled autopilot job, which the autopilot frees for an open order. blocked: an enabled job that it does not own.
@@ -120,9 +121,11 @@ export function stageJobs(side: string, options: { base?: string; fleetDir?: str
 
 // Remote sides publish their owner pauses and death holds separately from their jobs. Local staging keeps its
 // direct stop/assignment checks. Main-account observations remain usable for the receiver, never as donor stock.
+// A protected Iron Man account never gives, even when --from names it: a trade ends its status.
 export function stageDonorRows(rows: readonly any[], side: string, options: { fleetDir?: string; localSide?: string } = {}): any[] {
     const card = side === (options.localSide ?? mySide()) ? null : readJson(join(options.fleetDir ?? FLEET_DIR(), 'sides', `${side}.json`));
-    return rows.filter(row => typeof row?.name === 'string' && row.name.toLowerCase() !== 'haggis' && !publishedSideHold(card, side, row.name));
+    return rows.filter(row => typeof row?.name === 'string' && row.name.toLowerCase() !== 'haggis' && !isProtectedIronmanName(row.name)
+        && !publishedSideHold(card, side, row.name));
 }
 
 // Current observations for the receiver's side and server, including an adopted account's last published row.
@@ -165,6 +168,7 @@ if (import.meta.main) {
     if (!meet) throw Error(`unknown bank ${bank}: ${BANK_MEETS.map(r => r.bank).join(', ')}`);
     const owners = loadOwners(), receiver = owners.get(account.toLowerCase()), side = receiver?.side;
     if (!side) throw Error(`${account} is not in fleet/owners.json`);
+    if (isProtectedIronmanName(account)) throw Error(`${account} is an Iron Man account: it takes no fleet order`);
     const snapshot = stageObservations(side, receiver!.server, { owners });
     const plan = stageJobs(side);
     const busy = swarmBusy(plan), owned = swarmBusy(plan.filter((j: any) => typeof j?.autopilot === 'string'));
