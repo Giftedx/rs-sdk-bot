@@ -3402,7 +3402,7 @@
     },
     {
       "id": "herb-druids",
-      "label": "Loop B: Yanille Dungeon Chaos Druids (Herbs and Vials of Water, Lockpick Door) + Snape Grass, Blue Dragon Scales (Prayer, Fishing, Weapon Poison, Antifire) -> Herblore 99",
+      "label": "Loop B: Goutweed (Troll Stronghold storeroom crate, Sanfew's swap) + Wizards' Tower Vials, Snape Grass, Blue Dragon Scales (Prayer, Fishing, Weapon Poison, Antifire) -> Herblore 99",
       "guideOrder": 51,
       "kind": "skill",
       "place": "yanille",
@@ -3410,7 +3410,6 @@
       "requires": [
         "druidic-ritual",
         "ranged-dragons",
-        "thieve-knights",
         "qp-troll-chain"
       ],
       "coins": {
@@ -3418,13 +3417,7 @@
         "cost": 5000
       },
       "minLevel": {
-        "thieving": 82
-      },
-      "setupTicks": {
-        "floor": 699,
-        "realistic": 972,
-        "evidence": "MEASURED",
-        "source": "The lockpick for the Yanille room door (locked_door.dbrow loc_2559: Thieving 82, tool lockpick, not used up) from the Wilderness rogues: extra:lockpick-trip (scripts/measure/lockpick-trip.ts, hosted run 47441160412, seeds 7/8/9) 972 / 865 / 699 t from the Edgeville bank and back. No shop supply: the live shelves read 0 vials of water at Aemad (adventurershop) and 0 eyes of newt at Jatix (herbloreshop) (.practice/live/shop-shelves), so the row buys nothing."
+        "magic": 61
       },
       "train": {
         "skill": "herblore",
@@ -3433,13 +3426,8 @@
           "floor": 15.96,
           "realistic": 15.29,
           "evidence": "MEASURED",
-          "source": "ironman-plan-stages 67-herb-druids, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT herblore-druids herblore=92->99 xpGain 357,018 / 358,010 / 351,362 (AIO_BENCH_RESULT savedTicks 23,345 / 24,880 / 24,419); the account held its lockpick before the segment, so the plan's lockpick setupTicks are charged inside the rate span. Rate = train XP / (segment ticks - 972 setupTicks): 15.96 / 14.97 / 14.99 XP a tick at seeds 7, 8, 9; realistic the pooled 15.29, floor the best seed."
+          "source": "ironman-plan-stages 67-herb-druids, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT herblore-druids herblore=92->99 xpGain 357,018 / 358,010 / 351,362 (AIO_BENCH_RESULT savedTicks 23,345 / 24,880 / 24,419); the account held its lockpick before the segment, so the plan's lockpick setupTicks are charged inside the rate span. Rate = train XP / (segment ticks - 972 setupTicks): 15.96 / 14.97 / 14.99 XP a tick at seeds 7, 8, 9; realistic the pooled 15.29, floor the best seed. The plan stage takes its herbs from goutweed (HERB_SOURCE=goutweed), which needs no lockpick, gives no law runes and is uncontested: a herb costs 35.46 / 35.48 / 35.58 ticks (seeds 9, 8, 7) over trips 2 and 3 of extra:goutweed-trip (hosted run 50375250671: the bank, food for the HP budget, Trollheim teleport, the crate, Falador teleport, Sanfew), against 38.1-39.5 ticks for the uncontested Yanille druids that set this rate (research/combat-measure.md). The healing is in that cost: the worker eats on the walk (no input delay, the walk queue stays), and the food comes in the same bank withdraw. So the druid rate is an upper bound on the row's ticks until a goutweed segment runs to Herblore 99."
         }
-      },
-      "lawRunes": {
-        "count": 140,
-        "evidence": "CODE-READ",
-        "source": "570 herbs / 0.445 herbs a kill = 1,281 kills; chaos_druid.rs2:12 drops 2 law runes on 7 of 128 kills = 140.1 law runes, and 9 earth runes on 2 of 128 (180) and 36 air runes on 3 of 128 (1,081), the elementals of a Watchtower, Lumbridge or Camelot cast. The druid worker loots and banks them (melee-gather.ts lootFilter, tick-combat.ts GLOBAL_COMBAT_STACKABLE_IDS). Gap: no druid bench reports its law count."
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 67-herb-druids hosted lockstep run 48004685467 (31088/29548/32050t, seeds 7/8/9); hosted runs 47433729220, 47434170262, 47441160412, 47446061229, 47446736103, 47421882423 and 47423361914, the server drop and XP tables, and the live shop shelf records",
