@@ -1648,6 +1648,10 @@ export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } 
         bank = bankCounts(q.s);
         if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) bank = await acquireIceDungeonLaws(q, bank, wallLaws - (bank[LEGENDS_ITEMS.law] ?? 0));
         if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) await q.fail(`legends wall resume short on Law runes: bank=${bank[LEGENDS_ITEMS.law] ?? 0} < ${wallLaws}`);
+        // The fares to Shilo leave with the bot: the walk's own fare withdraw at this bank stalled 562 and 900+ ticks
+        // (bench extra:legends-wall-resume-laws seeds 7 and 9, WALK_FARE_FLOAT "withdraw outcome unknown 995:0/400").
+        const fare = Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, 400);
+        if (fare > 0) await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: fare }]);
         await fromBank(q, () => q.travel('wall laws to shilo cart', { x: 2879, z: 2951, tol: 1 }));
         await enterShiloVillage(q);
         bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
