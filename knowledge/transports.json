@@ -14339,6 +14339,34 @@
   }
  },
  {
+  "locName": "viking_warrior_ladder_up",
+  "option": "op1",
+  "from": {
+   "x": 2672,
+   "z": 10099,
+   "level": 2
+  },
+  "to": {
+   "x": 2666,
+   "z": 3694,
+   "level": 0
+  },
+  "exact": true,
+  "src": "maps/m41_157.jm2:14319",
+  "toSrc": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:174",
+  "handler": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:164",
+  "interaction": {
+   "id": 4188,
+   "shape": 10,
+   "angle": 1,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 11,
+   "src": "maps/m41_157.jm2:14319",
+   "configSrc": "scripts/quests/quest_viking/configs/viking.loc:473"
+  }
+ },
+ {
   "locName": "ladder",
   "option": "op1",
   "from": {

@@ -297,6 +297,9 @@ const RUNTIME_QUEST_LOCS = new Set([
     'troll_stronghold_top_exit_left',
     'troll_stronghold_top_exit_mid',
     'troll_stronghold_top_exit_right',
+    // The ladder down from Thorvald's balcony (viking_thorvald.rs2:441-442), with no check. The Koschei fight ends with
+    // the player on the balcony (2667,3692,1; viking_thorvald.rs2:419), and the ladder is its one way down.
+    'viking_warrior_ladder_down',
 ]);
 
 export function filterRuntimeShortcutEdges(edges: readonly ShortcutEdge[]): ShortcutEdge[] {

@@ -13,10 +13,10 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 - shops: 126
 - shopStockLines: 1116
 - banks: 24
-- transportHandlers: 87
-- transportEdges: 981
-- transportPhysicalEdges: 979
-- transportInteractionGeometry: 979
+- transportHandlers: 88
+- transportEdges: 982
+- transportPhysicalEdges: 980
+- transportInteractionGeometry: 980
 - transportInteractionUnknown: 0
 - transportDynamic: 1
 - transportSuperseded: 2

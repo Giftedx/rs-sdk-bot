@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { KNIGHT_COINS_PER_TICK, openRowSweeps, rowCoinFarm, type AccountView } from './plan-row-live';
+import { KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
@@ -363,4 +363,37 @@ test('the floor counts the fees of lacking gather items and the boat fares from 
     const gobdip = (from?: { x: number; z: number; level: number }) => stageSupply(['gobdip'], SKILLS, () => 99, 0, () => false, from).coins.floor;
     expect(gobdip({ x: 2655, z: 3283, level: 0 }) - gobdip()).toBe(60);
     expect(gobdip({ x: 3185, z: 3436, level: 0 })).toBe(gobdip());
+});
+
+test('a row restart runs the started quest\'s own steps before the knight farm', () => {
+    // Live HaggisIron stopped on Thorvald's balcony after Koschei (Fremennik Trials started, Horror complete). The restart
+    // priced a 5,482-coin farm and walked to Ardougne first: the status bank missed the coins Peer banked.
+    const info = planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('qp-frem-ikov-misc has no row');
+    const steps = info.spec.steps;
+    const at = (text: string) => steps.findIndex(s => s.text === text);
+    const mid = { ...view(4799, 2985027, ['Horror from the Deep']), startedQuests: new Set(['the fremennik trials']) };
+    expect(startedResumeSweep(steps, mid)).toBe('viking');
+    // Seven votes (journal stage 9, resume.ts vikingJournalStage): the stage spent the preset coins (vikingSpent).
+    const level = () => 99;
+    const whole = (q: string) => stageSupply([q], mid.skills, () => 0, mid.coins, () => false).coins.floor;
+    const floor = (q: string) => q === 'viking' ? resumedSweepFloor(q, 9, whole(q), level) : whole(q);
+    expect(whole('viking')).toBeGreaterThan(mid.coins);
+    expect(floor('viking')).toBeLessThanOrEqual(mid.coins);
+    // Before Draugen (stage 3) and with no stage read, the sweep stages the preset coins: the floor stays whole.
+    expect(resumedSweepFloor('viking', 3, whole('viking'), level)).toBe(whole('viking'));
+    expect(resumedSweepFloor('viking', undefined, whole('viking'), level)).toBe(whole('viking'));
+    // The viking prep (the resume bank) and the sweep run first; the farm goes before the Miscellania prep.
+    expect(resumeBeforeFarm(steps, mid, floor)).toBe(at('scripts/route/frem-ikov-misc-prep.ts misc'));
+    // A sweep that needs more coins than the view holds farms first.
+    expect(resumeBeforeFarm(steps, mid, () => mid.coins + 1)).toBe(0);
+    // No started quest, or a first step to run that is not part of the started quest: the farm runs first.
+    expect(resumeBeforeFarm(steps, view(4799, 2985027, ['Horror from the Deep']), floor)).toBe(0);
+    expect(resumeBeforeFarm(steps, { ...view(4799, 2985027), startedQuests: new Set(['the fremennik trials']) }, floor)).toBe(0);
+    expect(resumeBeforeFarm(steps, null, floor)).toBe(0);
+    expect(resumeBeforeFarm(steps, mid, whole)).toBe(0);
+    expect(startedResumeSweep(steps, view(4799, 2985027, ['Horror from the Deep']))).toBeUndefined();
+    // The started quest's steps are the last to run: the farm waits for the row end.
+    const head = steps.slice(0, at('scripts/route/frem-ikov-misc-prep.ts misc'));
+    expect(resumeBeforeFarm(head, mid, floor)).toBe(head.length);
 });

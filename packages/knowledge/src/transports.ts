@@ -68,6 +68,9 @@ export const NAMED_TRANSPORT_FILES: Record<string, string[]> = {
     'scripts/quests/quest_dragon/scripts/melzars_maze.rs2': ['funladdertop'],
     // The dark stairs down drop a player with no light in a pocket at 2641,9741; these stairs up are its one way out.
     'scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2': ['ikov_darkstairs'],
+    // Thorvald's arena (2671,10098,2): its ladder up is the one way out on foot, with no check (viking_thorvald.rs2:164-174).
+    // A worker that leaves the Koschei fight still logged in walks out by it; a login there lands outside (login.rs2:77-79).
+    'scripts/quests/quest_viking/scripts/viking_thorvald.rs2': ['viking_warrior_ladder_up'],
 };
 
 // Small adapters for the pinned dynamic handlers. Every adapter validates the
