@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { walkFromBank } from '../../../core/src/bank-trip';
 import { isStopFilePresent } from '../stop';
 import type { BotWorldState, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { finish, openBot, sessionDied } from '../../../core/src/bot';
@@ -1540,9 +1541,9 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
             throw Error('trawler initial bank unavailable');
         }
         for (const i of s.bankObservation!()!.items) initialStock.set(i.id, (initialStock.get(i.id) ?? 0) + i.count);
-        await s.bot.closeBank();
+        if (o.collectOnly) await s.bot.closeBank();
         if (!o.collectOnly) {
-            await walk(2675, 3170);
+            await walkFromBank(s, () => walk(2675, 3170));
             console.log('TRAWLER_PHASE boarding');
             await loc(2178);
             if (!(await wait(() => insideLegacyTrawler(st()), 160))) throw Error('trawler boarding timeout');

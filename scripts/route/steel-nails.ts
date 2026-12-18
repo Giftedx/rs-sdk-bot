@@ -6,7 +6,7 @@
 // smelting.rs2:103, Smithing 30) and smiths the nails on Doric's anvil (2950,3451; Doric's Quest is complete). The nails
 // stay in the pack for the quest sweep. Run after knights-sword: Smithing 82.
 // Usage: bun scripts/route/steel-nails.ts <account> [nails=12]
-import { OVERWORLD_BANKS, ensureBankOpen, findNearestBank } from '../../packages/core/src/bank-trip';
+import { OVERWORLD_BANKS, ensureBankOpen, findNearestBank, walkFromBank } from '../../packages/core/src/bank-trip';
 import { accountOf, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -117,9 +117,7 @@ async function topUpCoinsFromBankPlates(s: Session) {
         if (!plateRow) return;
         if (!(await s.bot.withdrawItem(plateRow, sellCount)).success) throw Error('iron platebody withdraw refused');
         await waitUntil(s, () => held(s, IRON_PLATEBODY) > 0, { timeoutTicks: 4 });
-        await s.bot.closeBank();
-
-        await walk(s, FALADOR_GENERAL_STORE, 'Falador general store');
+        await walkFromBank(s, () => walk(s, FALADOR_GENERAL_STORE, 'Falador general store'));
         await openFaladorGeneralStore(s);
         const plate = s.sdk.getInventory().find(i => i.id === IRON_PLATEBODY);
         if (plate) await s.bot.sellToShop(plate, held(s, IRON_PLATEBODY));
@@ -301,11 +299,10 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
             }
             // Only the plate sale needs Falador. The local bank can issue all mining supplies.
             prepared = held(s, COINS) + bankCount(s, COINS) >= COIN_TOPUP_THRESHOLD || bankCount(s, IRON_PLATEBODY) < MIN_BANK_PLATES_KEEP * 2;
-            if (!prepared) await s.bot.closeBank();
         }
     }
     if (!prepared) {
-        await walk(s, FALADOR_WEST_BANK, 'Falador bank');
+        await walkFromBank(s, () => walk(s, FALADOR_WEST_BANK, 'Falador bank'));
         if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
         await prepBank();
         await topUpCoinsFromBankPlates(s);

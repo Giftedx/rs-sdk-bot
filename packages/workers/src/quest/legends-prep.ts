@@ -36,6 +36,7 @@ import {
     buyFromNpcShop,
     buyVialsOfWaterWithFallback,
     closeBankChecked,
+    fromBank,
     depositAllExcept,
     equipFirstOwned,
     openBankChecked,
@@ -1454,8 +1455,7 @@ async function topUpLegendsCoins(
         }
         if (!toSell.length) break;
         await withdrawIdsChecked(q, toSell);
-        await closeBankChecked(q);
-        await q.travel(`to ${seller.label}`, { x: seller.store.x, z: seller.store.z, tol: 2 });
+        await fromBank(q, () => q.travel(`to ${seller.label}`, { x: seller.store.x, z: seller.store.z, tol: 2 }));
         for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
             await q.guard(`open ${seller.label}`);
             await q.s.bot.openShop(seller.npc).catch(() => undefined);
@@ -1592,8 +1592,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(1500, bank[LEGENDS_ITEMS.coins] ?? 0) },
         ]);
-        await closeBankChecked(q);
-        await q.travel('to obli shilo store', { x: 2824, z: 2959, tol: 1 });
+        await fromBank(q, () => q.travel('to obli shilo store', { x: 2824, z: 2959, tol: 1 }));
         await buyFromNpcShop(q, /^obli$/i, [
             ...(miss.needPapyrus > 0 ? [{ id: LEGENDS_ITEMS.papyrus, pattern: /^papyrus$/i, wantTotal: miss.needPapyrus }] : []),
             ...(miss.needCharcoal > 0 ? [{ id: LEGENDS_ITEMS.charcoal, pattern: /^charcoal$/i, wantTotal: miss.needCharcoal }] : []),
@@ -1612,10 +1611,9 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
     await withdrawIdsChecked(q, shiloSwapLoadout('A', bank));
-    await closeBankChecked(q);
     // From this kit to the cave wall, a router teleport spends only the runes above the wall's.
     q.keepForQuest?.(LEGENDS_RUNE_WALL);
-    await q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 });
+    await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
 }
 
 export async function soloSwapB(q: QuestPrepHandle): Promise<void> {

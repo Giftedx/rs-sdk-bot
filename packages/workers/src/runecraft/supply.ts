@@ -1,4 +1,5 @@
 // Fresh-account Runecraft supply chain (starter exit, chicken food, Rune Mysteries, essence mining, air crafting).
+import { bankShut, leaveBank } from '../../../core/src/bank-trip';
 import { isStopFilePresent } from '../stop';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
@@ -423,9 +424,10 @@ export async function runRuneSupply(
             const available = Math.min(bankCount(1436), 28 - inv().length);
             if (available < 1) throw Error('next acquisition: free pack slots and mined rune essence1436');
             await withdraw(1436, available);
-            await action('close-bank', () => s.bot.closeBank());
+            await action('close-bank', () => leaveBank(s));
             stage = 'altar-outbound';
             await walk(VARROCK_TO_DRAYNOR);
+            await bankShut(s);
             await walk(WEST);
             await action('enter-air', () => enterAirAltar(s));
             stage = 'craft';

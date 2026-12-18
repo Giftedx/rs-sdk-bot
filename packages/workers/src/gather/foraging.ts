@@ -5,7 +5,7 @@ import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied } from '../../../core/src/bot';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
-import { openBankOrChest } from '../../../core/src/bank-trip';
+import { openBankOrChest, walkFromBank } from '../../../core/src/bank-trip';
 import { gatherItems, KILL_SOURCES, LOC_SOURCES, PICK_SOURCES, raceObjTake } from '../../../core/src/gather';
 import { objSpawns } from '../../../core/src/spawn-index';
 import { isAnyWindowOpen } from '../../../core/src/windows';
@@ -1754,8 +1754,7 @@ export async function runCrystalChest(
         const carry = Math.min(2, totalGoal - opened, bankCount(CRYSTAL_KEY));
         if (carry < 1) break;
         await withdraw(CRYSTAL_KEY, carry);
-        await closeBank();
-        await walkTo(TAVERLEY_CHEST_STAND, 'Taverley Crystal Chest');
+        await walkFromBank(s, () => walkTo(TAVERLEY_CHEST_STAND, 'Taverley Crystal Chest'));
         while (count(CRYSTAL_KEY) > 0 && opened < totalGoal && !stopped()) {
             if (28 - inv().length + 1 < MIN_FREE_SLOTS) break;
             const findClosedChest = () =>

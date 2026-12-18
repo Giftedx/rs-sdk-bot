@@ -53,3 +53,19 @@ test('the toll gate passage from 3267,3229 is not done one tile short of its lan
     const through = fixture(toll, { x: 3268, z: 3227 });
     expect(await through.run()).toMatchObject({ ok: true });
 });
+
+test('an NPC passage right after a bank left with no wait waits for the bank to read closed', async () => {
+    // bank-trip.ts leaveBank: the bank reads open until the next tick. The guard's loop stops on an open interface, so
+    // the passage first waits for the closed state (one tick) instead of failing on the open bank.
+    const f = fixture(shantay, { x: 3304, z: 3115 });
+    const state = f.s.sdk.getState();
+    state.bank = { isOpen: true };
+    let tick = 0;
+    f.s.tick = () => tick;
+    f.s.onTick = (cb: () => void) => { queueMicrotask(() => { tick++; state.bank.isOpen = false; cb(); }); return () => {}; };
+    const direct = f.s.direct;
+    const sentAt: number[] = [];
+    f.s.direct = async (a: any) => { if (a.type === 'interactNpc') sentAt.push(tick); return direct(a); };
+    expect(await f.run()).toMatchObject({ ok: true });
+    expect(sentAt).toEqual([1]);
+});

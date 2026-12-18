@@ -6,7 +6,7 @@ import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
-import { depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { bankShut, depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
@@ -1942,7 +1942,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (!observed) return fail(`withdraw debit unobserved ${w.id}:${w.count}`);
                 }
             }
-            // Every step after the bank pass walks before it opens a bank again: the walk need not wait for the close.
+            // Each step after the bank pass walks or talks first (the server closes the bank for both at once); the kit
+            // equip below waits for the close when no step ran.
             await leaveBank(s);
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
             // A quest whose first talk is on the prep route takes it now, and the prep ends where the script goes next.
@@ -2059,6 +2060,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             break;
             }
         }
+        // The bank pass leaves the bank with no wait (leaveBank). With no walk since, the bank still reads open and an
+        // equip would be dropped: bankShut waits for the closed state then, and costs nothing after a walk.
+        await bankShut(s);
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);
         for (const id of bareAfterGathers(quest, gatherWeapon, s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), wornKit.wear)) {

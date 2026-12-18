@@ -16,6 +16,7 @@ import {
     bankCounts,
     buyFromNpcShop,
     closeBankChecked,
+    fromBank,
     depositAllExcept,
     equipFirstOwned,
     openBankChecked,
@@ -436,19 +437,19 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         ];
         appendFoodRequests(requests, bank, 4);
         await withdrawIdsChecked(q, requests);
-        await closeBankChecked(q);
-
         if (needRopes > 0) {
-            await q.travel('to aemad ropes', { x: 2613, z: 3294, tol: 2 });
+            await fromBank(q, () => q.travel('to aemad ropes', { x: 2613, z: 3294, tol: 2 }));
             await buyFromNpcShop(q, /^aemad$/i, [{ id: REGICIDE_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.rope) + needRopes }]);
         }
         if (needWool > 0) {
-            await q.travel('to kortan wool', { x: 2615, z: 3292, tol: 2 });
+            await fromBank(q, () => q.travel('to kortan wool', { x: 2615, z: 3292, tol: 2 }));
             await buyFromNpcShop(q, /^kortan$/i, [{ id: REGICIDE_PREP_ITEMS.ballOfWool, pattern: /^ball of wool$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.ballOfWool) + needWool }]);
         }
+        await closeBankChecked(q);
     } else {
         await closeBankChecked(q);
     }
+    await closeBankChecked(q);
 
     if (needDruidLaws) {
         bank = await openBankChecked(q, 'regicide-prep falador bank', FALADOR_WEST_BANK);
@@ -466,18 +467,17 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         ];
         appendFoodRequests(requests, bank, 4);
         await withdrawIdsChecked(q, requests);
-        await closeBankChecked(q);
-
         // Buy the pestle here. The sweep collects the spade in Ardougne on the way to the castle.
         if (needPestle && q.cnt(REGICIDE_PREP_ITEMS.coins) > 0) {
-            await q.travel('to jatix pestle', JATIX);
+            await fromBank(q, () => q.travel('to jatix pestle', JATIX));
             await buyFromNpcShop(q, /^jatix$/i, [{ id: REGICIDE_PREP_ITEMS.pestle, pattern: /^pestle and mortar$/i, wantTotal: 1 }]);
         }
 
         if ((needLimestone || needCoal > 0) && !PICKS.some((id) => q.has(id))) {
-            await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
+            await fromBank(q, () => q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 }));
             await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
         }
+        await closeBankChecked(q);
         // Adjacent Dwarven Mine coal first, then Varrock Lowe (arrows + shortbow), then Limestone, then Spirit Tree home.
         if (needCoal > 0) await mineCoal(q, needCoal);
         const needLoweArrows = needIronArrows > 0;
@@ -521,16 +521,14 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         ...FOOD_TIERS,
     ]));
     bank = bankCounts(q.s);
-    await closeBankChecked(q);
-
     const stillNeedRopes = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.rope));
     if (stillNeedRopes > 0) {
-        await q.travel('to aemad ropes', { x: 2613, z: 3294, tol: 2 });
+        await fromBank(q, () => q.travel('to aemad ropes', { x: 2613, z: 3294, tol: 2 }));
         await buyFromNpcShop(q, /^aemad$/i, [{ id: REGICIDE_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.rope) + stillNeedRopes }]);
     }
     const stillNeedWool = Math.max(0, 4 - (bank[REGICIDE_PREP_ITEMS.ballOfWool] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.ballOfWool));
     if (stillNeedWool > 0) {
-        await q.travel('to kortan wool', { x: 2615, z: 3292, tol: 2 });
+        await fromBank(q, () => q.travel('to kortan wool', { x: 2615, z: 3292, tol: 2 }));
         await buyFromNpcShop(q, /^kortan$/i, [{ id: REGICIDE_PREP_ITEMS.ballOfWool, pattern: /^ball of wool$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.ballOfWool) + stillNeedWool }]);
     }
 

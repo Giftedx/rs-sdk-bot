@@ -1,6 +1,6 @@
 // World walking, ferry fallbacks, bank/knight relocation, Edgeville walking, and Draynor staging.
 import type { Outcome } from '../../../core/src/act';
-import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { bankShut, depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, leaveBank, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf, getWorld } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
@@ -711,12 +711,13 @@ export async function relocateBank(s: Session, options: { stop?: () => boolean; 
             }
         }
         if (!relocationPreserved(initial, assets())) throw new Error('no relocation progress: initial asset mismatch');
-        await s.bot.closeBank();
+        await leaveBank(s);
         const walker = options.walker ?? await sessionWalker(s);
         walker.plan = completeBankPlan(walker.plan);
         const guard = guardCowWalker(walker, safety);
         const points = profile.points.map(([x, z]) => ({ x: x!, z: z!, tol: 2 }));
         const r = await walkPath(guard.deps, points, { look: 6, maxTicks: 900, stop: () => !!guard.reason() });
+        await bankShut(s);
         walkTicks = r.ticks;
         if (!r.ok || guard.reason()) throw new Error(`no relocation progress: route ${guard.reason() ?? r.detail}`);
         const finalBank = await open(initialGeneration);
@@ -789,10 +790,11 @@ export async function relocateKnight(s: Session, name: string, options: { stop?:
             }
         }
         if (!relocationPreserved(initial, assets())) throw new Error('no relocation progress: initial asset mismatch');
-        await s.bot.closeBank();
+        await leaveBank(s);
         const guard = guardCowWalker(options.walker ?? await sessionWalker(s), safety);
         const points = profile.points.map(([x, z]) => ({ x: x!, z: z!, tol: 2 }));
         const r = await walkPath(guard.deps, points, { look: 6, maxTicks: 750, stop: () => !!guard.reason() });
+        await bankShut(s);
         walkTicks = r.ticks;
         if (!r.ok || guard.reason()) throw new Error(`no relocation progress: route ${guard.reason() ?? r.detail}`);
         const finalBank = await open(initialGeneration);

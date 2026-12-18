@@ -1,4 +1,5 @@
 // Fresh-account 1->99 Body carrier opening prefix (tutorial exit, Air warmup, donor swaps, and first Body craft).
+import { walkFromBank } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -79,9 +80,8 @@ export async function freshBodyStart(
             await withdraw(1446, 1);
             await withdraw(1436, 27);
             check();
-            if (!(await h.bot.closeBank()).success) throw Error('fresh donor bank close refused');
             check();
-            await travel(h, body.outside.x, body.outside.z);
+            await walkFromBank(h, () => travel(h, body.outside.x, body.outside.z));
             record(h, 'body-donor-ready');
         })().catch(e => { failure = e; cancel.abort(e); });
         await travel(s, 2986, 3294);
