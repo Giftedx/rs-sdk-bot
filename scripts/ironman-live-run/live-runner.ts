@@ -8,7 +8,7 @@ import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { readLogoutProof } from '../../packages/core/src/session-lifecycle';
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, freemem, setPriority } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
 import { setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
 import { anyPlannedLowHp } from '../../packages/core/src/hp-floor';
@@ -18,9 +18,10 @@ import {
     checkoutRev, launchService, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
+import { createReleasePin, installReleasePin, pinnedEnv } from '../../packages/core/src/release-pin';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
-import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
+import { STEP_RELEASE_HOLD, carriesSessionInto, inProcessStartLine, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
@@ -32,7 +33,7 @@ import {
     type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
-import { READY_ONLY_FLAG, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
+import { READY_ONLY_FLAG, READY_ROWS_FILE, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
 export const ROUTE_PREWARM_BUDGET_MS = 300_000;
@@ -630,6 +631,31 @@ async function runInProcessStage(
     return { code, text: lines.join('\n'), session: nextSession, usedQuest };
 }
 
+/**
+ * Pins this process to the release it loaded (packages/core/src/release-pin.ts): from here on each module that a stage
+ * imports comes from the snapshot of that release, and each child process and Worker thread takes the same pin. A pull
+ * in the middle of a plan row then stops no step (plan-row-live.ts holdIfReleaseMoved); the runner takes the new release
+ * at its next stage edge (main). A release that moved while the snapshot was read ends the run before any login, as
+ * release-paused, so that the swarm starts it again on the new code. ready-rows.json is read only before the first login.
+ */
+export async function pinLoadedRelease(
+    release: string,
+    deps: {
+        create?: typeof createReleasePin;
+        current?: () => Promise<string>;
+        install?: (manifest: string) => unknown;
+        env?: Record<string, string | undefined>;
+    } = {},
+): Promise<string> {
+    const manifest = (deps.create ?? createReleasePin)(release, ROOT, { startOnly: [relative(ROOT, READY_ROWS_FILE).replaceAll('\\', '/')] });
+    if (await (deps.current ?? (() => cachedReleaseForAsync([], ROOT)))() !== release) throw Error(STEP_RELEASE_HOLD);
+    (deps.install ?? installReleasePin)(manifest);
+    const env = deps.env ?? process.env, pinned = pinnedEnv(env, manifest);
+    env.RELEASE_PIN = pinned.RELEASE_PIN;
+    env.BUN_OPTIONS = pinned.BUN_OPTIONS;
+    return manifest;
+}
+
 async function main(): Promise<void> {
     // The release of the modules this process loaded: the static imports above loaded them before main() ran. Hash it
     // now, before the route prewarm (up to minutes). A hash taken after the prewarm missed a deploy that landed during
@@ -693,6 +719,12 @@ async function main(): Promise<void> {
         }
     }
 
+    // The release of the modules this process loaded (loadedRelease). settleCarried resets initialRelease: this one never changes.
+    const startRelease = await loadedRelease;
+    setLoadedRelease(startRelease);
+    const pinManifest = await pinLoadedRelease(startRelease);
+    console.log(`[live-runner] RELEASE_PIN ${JSON.stringify({ release: startRelease.slice(0, 12), manifest: relative(ROOT, pinManifest).replaceAll('\\', '/') })}`);
+
     await warmStaticBotTables();
     await prepareIronmanRoutes({
         root: ROOT, logsDir: LOGS_DIR, account, rows: plan.slice(0, PREWARM_NEXT_ROWS).map(s => s.id.replace(/^plan-\d+-/, '')),
@@ -705,9 +737,6 @@ async function main(): Promise<void> {
     let carriedSession: Session | null = null;
     let sessionUsedQuest = false;
     let initialRelease: string | null = null;
-    // The release of the modules this process loaded (loadedRelease). settleCarried resets initialRelease: this one never changes.
-    const startRelease = await loadedRelease;
-    setLoadedRelease(startRelease);
     let prevStage: StageDef | null = null;
     const origWorkerRelease = process.env.WORKER_RELEASE;
     const origWorkerEntry = process.env.WORKER_ENTRY;
@@ -775,6 +804,10 @@ async function main(): Promise<void> {
                 throw new Error(`Aborted before ${stage.id}: free RAM ${freeGB.toFixed(2)} GiB < ${requiredGB.toFixed(2)} GiB`);
             }
 
+            // A pull since the start: the stages so far ran the pinned release, and the next one runs the new release in a new
+            // runner process. The runner logs out here and ends; the supervisor's next start refuses on the moved release
+            // (packages/practice/src/supervise.ts, release-paused), and the swarm starts the run again with --resume on the
+            // new code. That costs one relog, at a stage edge, and only when the session was carried.
             let release = await cachedReleaseForAsync([], ROOT);
             if (releaseMovedSinceStart(release, startRelease)) {
                 await settleCarried(true, `release changed before ${stage.id}`);

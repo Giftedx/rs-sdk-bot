@@ -186,6 +186,7 @@ test('routeServiceEnv keeps DFG JIT enabled, enables concurrent GC without MiniV
         BUN_JSC_forceRAMSize: '268435456',
         RS_HOST_POOL: '1',
         HOST_POOL: '1',
+        RELEASE_PIN: 'pin.json',
         PATH: 'x',
     });
     expect(env.BUN_JSC_useDFGJIT).toBe('1');
@@ -198,6 +199,8 @@ test('routeServiceEnv keeps DFG JIT enabled, enables concurrent GC without MiniV
     expect(env.BUN_JSC_forceRAMSize).toBeUndefined();
     expect(env.RS_HOST_POOL).toBeUndefined();
     expect(env.HOST_POOL).toBeUndefined();
+    // The shared service runs the checkout, not the pinned release of the live run that started it.
+    expect(env.RELEASE_PIN).toBeUndefined();
     expect(env.BUN_JSC_numberOfWasmCompilerThreads).toBe('1');
     expect(DEFAULT_WORKERS).toBe(3);
 });

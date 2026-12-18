@@ -1,5 +1,15 @@
 // Fast-forwards master to origin/master and tells affected fleet daemons to reload cleanly.
 // Usage: bun packages/fleet/src/live-update.ts [--dry]   Env: LIVE_UPDATE=0 turns it off. .practice/stop-live-update pauses it.
+// Deploys under a live Ironman run need no pause and no hand timing. Each runner pins the release it loaded
+// (scripts/ironman-live-run/live-runner.ts pinLoadedRelease, packages/core/src/release-pin.ts), so a pull in the middle of
+// a plan row stops no step: the row goes on with the pinned code and logs PLAN_ROW_RELEASE_PINNED. At its own next stage
+// edge each run logs out and ends, and the swarm starts it again with --resume on the new release (one relog, only when
+// it carried its session into that edge). The swarm does not drain-stop an Ironman run (swarm.ts drainStopAccounts). So
+// the coordinator merges, lets this pull, and reads the new release in each run's `[live-runner] RELEASE_PIN` line and
+// in the release= field of its next stage `START` line. A merge that changes
+// a data file of the release (JSON, wasm or lock files under the worker source roots or knowledge/, but not
+// scripts/ironman-live-run/ready-rows.json) or a vendor file still holds a running row at its next step
+// (PLAN_ROW_RELEASE_MOVED with its drift list): pull such a merge while no run is in the middle of a row.
 import { resolve } from 'node:path';
 import { runLiveUpdateCli } from './live-update/reload';
 

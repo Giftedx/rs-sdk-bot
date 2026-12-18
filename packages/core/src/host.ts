@@ -22,8 +22,9 @@
 // Limits: only the script file itself is rewritten. A helper module that calls finish() or reads process.argv[2]
 // for the bot name sees the host values, not the bot's. Scripts that call process.exit() directly stop there (the
 // rest of that script does not run), as in a real exit.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
+import { pinnedSource } from './release-pin-load';
 import { dirname, join, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { BASE_PROCESS_ENV, baseProcessEnv, stripSensitiveEnv } from './base-env';
@@ -175,14 +176,15 @@ function install(out: (line: string) => void, guard: boolean): void {
     Bun.plugin({
         name: 'rs-bot-host',
         setup(build) {
+            // A script of a pinned process comes from its release pin (release-pin-load.ts), not from the checkout.
             build.onLoad({ filter: SCRIPT_FN_LOAD_FILTER }, args => {
                 const [file] = args.path.split('?') as [string, string];
-                return { contents: hostedCallableSource(readFileSync(file, 'utf8'), dirname(file)), loader: 'js' };
+                return { contents: hostedCallableSource(pinnedSource(file), dirname(file)), loader: 'js' };
             });
             build.onLoad({ filter: SCRIPT_LOAD_FILTER }, args => {
                 const [file, query] = args.path.split('?') as [string, string];
                 const id = new URLSearchParams(query).get(SCRIPT_Q)!;
-                return { contents: hostedEntrySource(readFileSync(file, 'utf8'), id, dirname(file)), loader: 'js' };
+                return { contents: hostedEntrySource(pinnedSource(file), id, dirname(file)), loader: 'js' };
             });
             build.onLoad({ filter: BOT_LOAD_FILTER }, args => {
                 const id = new URLSearchParams(args.path.split('?')[1]).get(BOT_Q)!;
