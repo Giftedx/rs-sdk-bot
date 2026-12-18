@@ -11,7 +11,7 @@
 // damage of a fall.
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isFreeQuestEdge } from '../../knowledge/src/shortcuts/free-quest';
+import { isFreeQuestEdge } from '../../knowledge/src/free-quest';
 import { writeAtomicFile } from './atomic-file';
 import { wildernessLevel } from './danger';
 import type { Account, Tile } from './world-types';

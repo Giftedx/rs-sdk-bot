@@ -7,7 +7,7 @@ import { createWorld, rsPathLength, type Account, type Tile } from '../src/world
 // A quest script moves the player with p_teleport or p_telejump into rooms, caves and dungeons. A stop or a restart
 // there leaves the next row on that tile, and live HaggisIron had no route off Thorvald's balcony after The Fremennik
 // Trials. The quest locs with no check, or with only quest-stage and skill checks, are walker edges
-// (knowledge/src/shortcuts/free-quest.ts). These are the quest folders of the plan rows from plan-47 on
+// (knowledge/src/free-quest.ts). These are the quest folders of the plan rows from plan-47 on
 // (scripts/ironman-live-run/plan-stages.ts).
 const AHEAD = ['quest_runemysteries', 'quest_crest', 'quest_elena', 'quest_itwatchtower', 'quest_romeojuliet', 'quest_demon', 'quest_haunted',
     'quest_prince', 'quest_cog', 'quest_hazeelcult', 'quest_drunkmonk', 'quest_sheepherder', 'quest_fluffs', 'quest_hunt', 'quest_blackknight',

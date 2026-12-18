@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { freeQuestEdges, isFreeQuestEdge, type QuestEdgeFields } from '../src/shortcuts/free-quest';
+import { freeQuestEdges, isFreeQuestEdge, type QuestEdgeFields } from '../src/free-quest';
 
 const at = (x: number, z: number) => ({ x, z, level: 0 });
 const edge = (over: Partial<QuestEdgeFields> = {}): QuestEdgeFields => ({ kind: 'quest', locName: 'cave', option: 'op1', from: at(10, 10), starts: [at(10, 11)], to: at(50, 50), exact: true, ...over });
