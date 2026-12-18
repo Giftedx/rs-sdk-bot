@@ -30,6 +30,8 @@ import {
     minderRetryTile,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
+    ropeExitMove,
+    WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     templeEscapePath,
     type PatrolGuardState,
@@ -1296,7 +1298,10 @@ try {
         await locOp('mould', { x: 2782, z: 9172 }, /crate/i, /search/i, [/^yes$/i], () => q.has(ITEM.mould) && !q.dialogOpen());
         // The eastern rope (2798,9169): the western one lands in a warehouse whose only ground door (2744,2767) is locked
         // (quest_mm.rs2:1019-1020). The eastern lands within 2 of 2764,2769, inside the sleeping guard's zone, so the bot
-        // runs south out of it at once (a guard call means a knockout and the jail, which toDungeon handles).
+        // runs south out of it at once (a guard call means a knockout and the jail, which toDungeon handles). It stops on
+        // the door's front tile: from the side tile (2765,2764) the door holds the player one tick more (hosted run
+        // 50295358473 seed 8, Uyoro reached it then). A guard that the call put outside the shut door cannot come in, so
+        // the bot waits inside until it leaves (ropeExitMove).
         await walk('to east rope', [{ x: 2797, z: 9169, tol: 1 }]);
         for (let i = 0; i < 6 && z() > 6400; i++) {
             await q.guard('east rope');
@@ -1305,7 +1310,15 @@ try {
             await q.waitUntil(() => z() < 6400, 10);
         }
         if (z() > 6400) await q.fail('east rope');
-        await walkStop('to warehouse exit', [{ x: 2764, z: 2765, tol: 1 }], inCell);
+        await walkStop('to warehouse exit', [WAREHOUSE_DOOR_FRONT], inCell);
+        const ropeGuards = () => (q.st()?.nearbyNpcs ?? [])
+            .filter((n: any) => /^(duke|oipuis|uyoro|ouhai|uodai|monkey guard)$/i.test(n.name))
+            .map((n: any) => ({ x: n.x, z: n.z }));
+        if (!inCell() && ropeExitMove(ropeGuards()) === 'hold') {
+            const t0 = q.T();
+            await q.waitUntil(() => inCell() || ropeExitMove(ropeGuards()) === 'door', 55);
+            console.log(`NOTE warehouse door held ${q.T() - t0} t for guards outside`);
+        }
         for (let i = 0; i < 6 && z() >= 2764 && !inCell(); i++) {
             await q.guard('warehouse exit');
             const d = q.findLoc(l => l.x === 2764 && l.z === 2764 && /door/i.test(l.name)) ?? { id: 4710, x: 2764, z: 2764 };

@@ -154,6 +154,27 @@ export function bridgeStagingWaypoints(from: { x: number; z: number }): Point2D[
     return [...prefix, { x: 2786, z: 2758, tol: 1 }, { x: 2791, z: 2747, tol: 1 }];
 }
 
+// The eastern warehouse rope (quest_mm.rs2:1011-1016) lands within 2 tiles of 2764,2769, inside the sleeping guard's
+// zone 2762-2767,2767-2772 (mm_sleeping_monkey_guard.rs2:1-14). Its call (~aa_summon_guards, quest_mm.rs2:730-768)
+// puts a named guard within 10 tiles of the player and in its line of sight, and that guard knocks the player out on
+// contact. The warehouse is closed on the south by a wall with one door (2764,2764) and open on the north
+// (2763-2766,2773-2775). A guard cannot open the door, and it leaves 50 ticks after it comes (npc_add duration 50).
+export const WAREHOUSE_DOOR_FRONT: Point2D = { x: 2764, z: 2765, tol: 0 };
+const WAREHOUSE_DOOR_OUTSIDE = { x: 2764, z: 2763 };
+const inWarehouse = (t: { x: number; z: number }): boolean => t.x >= 2760 && t.x <= 2770 && t.z >= 2764 && t.z <= 2775;
+
+/**
+ * What the bot does at the warehouse door front after the eastern rope: 'hold' (stay inside, door shut) while a
+ * summoned guard waits outside near the door and no guard is inside, else 'door'. Opening the door to a guard
+ * outside lets it in (hosted run 50269333298 seed 7: four guards at 2763-2765,2761-2762, the jail at +11 ticks).
+ */
+export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold' | 'door' {
+    if (guards.some(inWarehouse)) return 'door';
+    // South of the wall only: a guard west, east or north of the warehouse walks in through the open north side.
+    const outside = guards.some(g => g.z <= WAREHOUSE_DOOR_OUTSIDE.z && Math.max(Math.abs(g.x - WAREHOUSE_DOOR_OUTSIDE.x), Math.abs(g.z - WAREHOUSE_DOOR_OUTSIDE.z)) <= 8);
+    return outside ? 'hold' : 'door';
+}
+
 export interface GuardFootprint {
     x: number;
     z: number;
