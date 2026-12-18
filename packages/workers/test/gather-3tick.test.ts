@@ -1246,7 +1246,7 @@ test('two side gems close a banked iron trip early with both gems retained and o
 test('runRotationMining with contest mines a rock that another player stands beside', async () => {
     const p = miningProfiles().find(p => p.name === 'iron_rock_table')!;
     const rock = { x: 2602, z: 3233, level: 0 };
-    const run = async (contest: boolean) => {
+    const run = async (contest: boolean | undefined) => {
         let tick = 0;
         const sent: any[] = [];
         await runRotationMining({
@@ -1268,4 +1268,7 @@ test('runRotationMining with contest mines a rock that another player stands bes
     };
     expect(await run(false)).toBe(0);
     expect(await run(true)).toBeGreaterThan(0);
+    // The default mines it too: live MoreHaggis plan-20 waited at the zoo iron rocks while two rivals stood by the rocks
+    // that were up.
+    expect(await run(undefined)).toBeGreaterThan(0);
 });
