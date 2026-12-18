@@ -46,6 +46,19 @@ describe('the optimized-order stage plan', () => {
         expect(parseStep(spec.steps[0]!.text).env.FISH_COOK_99).toBe('1');
         expect(stepDecision(spec.steps[0]!, view({ skills: { Fishing: XP_99 } })).run).toBe(true);
     });
+    test('qp-free-early buys the dig kit at the thread shop before dig-site, unless the account owns it', () => {
+        const steps = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
+        const thread = steps.findIndex(s => /ITEMS=\^Thread\$/.test(s.text));
+        const kit = steps.find(s => /ITEMS=\^Leather\.\(gloves\|boots\)\$/.test(s.text))!;
+        expect(steps.indexOf(kit)).toBe(thread + 1);
+        const p = parseStep(kit.text);
+        expect(p.script).toBe('scripts/aio-market.ts');
+        expect(p.args).toEqual(expect.arrayContaining(['shop-buy', 'varrock_fancy_dress']));
+        const bank = (items: { id: number; count: number }[]) => parseStatusView({ name: 'Solo', bank: items.map(i => ({ ...i, name: String(i.id) })) }, 'Solo');
+        expect(stepDecision(kit, bank([{ id: 1059, count: 1 }, { id: 1061, count: 1 }])).run).toBe(false);
+        expect(stepDecision(kit, bank([{ id: 1059, count: 1 }])).run).toBe(true);
+        expect(stepDecision(kit, view()).run).toBe(true);
+    });
     test('restock before the tower only at a reachable banker with low HP and an empty food pack', async () => {
         let level = 41, open = true, held = 0, closes = 0;
         const session = {
