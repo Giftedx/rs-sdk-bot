@@ -328,12 +328,17 @@ export async function withinProbeDeadline<T>(deadline: number, run: () => Promis
 }
 
 // Runs the bench case of one segment in a child aio-practice-bench process (used for --trace or ROUTE_CHAIN_WARM_REUSE=0).
+// A traced stage keeps its profile, its packet counts and its tick records in its trace folder, which the hosted run
+// uploads: tools/ironman-stage-review.ts --measure reads the records (tick-record.ts) of each row from there.
+export const traceEnv = (dir: string): Record<string, string> =>
+  ({ BENCH_TRACE: dir, BENCH_PROFILE_DIR: dir, TICK_RECORD: '1', TICK_RECORD_DIR: join(dir, 'ticks') });
+
 async function benchSegmentSubprocess(o: { deadline?: number; key: string; seed: number; sets: readonly string[]; traceDir: string | null; start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string; force?: boolean; env?: Record<string, string> }) {
   let pid: number | undefined;
   const read = async () => {
     const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
       cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
-      env: { ...process.env, ...o.env, BENCH_START_SAVE: resolve(root, o.start), BENCH_END_SAVE: resolve(root, o.endSave), BENCH_MODULES_OUT: resolve(root, o.modules), BENCH_OUTPUT_DIR: o.outDir, BENCH_OUT: o.benchOut, BENCH_ALL: '1', ...(o.traceDir ? { BENCH_TRACE: resolve(root, o.traceDir), BENCH_PROFILE_DIR: resolve(root, o.traceDir) } : {}) },
+      env: { ...process.env, ...o.env, BENCH_START_SAVE: resolve(root, o.start), BENCH_END_SAVE: resolve(root, o.endSave), BENCH_MODULES_OUT: resolve(root, o.modules), BENCH_OUTPUT_DIR: o.outDir, BENCH_OUT: o.benchOut, BENCH_ALL: '1', ...(o.traceDir ? traceEnv(resolve(root, o.traceDir)) : {}) },
     });
     pid = proc.pid;
     const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
