@@ -5,7 +5,7 @@
 import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, type IronmanStatus } from '../../packages/core/src/ironman-status';
 import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
-import { IRONMAN_RUN_ACCOUNT_ENV } from '../../packages/core/src/ironman-accounts';
+import { IRONMAN_RUN_ACCOUNT_ENV, retryRepeatMark } from '../../packages/core/src/ironman-accounts';
 import { readLogoutProof } from '../../packages/core/src/session-lifecycle';
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, freemem, setPriority } from 'node:os';
@@ -792,7 +792,7 @@ async function main(): Promise<void> {
             }
 
             // The same failure twice in a row stops the stage before another login (repeat-failure.ts).
-            const repeatBlock = repeatFailureBlock(stage.id, state.failures?.[stage.id], args, await cachedReleaseForAsync([], ROOT));
+            const repeatBlock = repeatFailureBlock(stage.id, state.failures?.[stage.id], args);
             if (repeatBlock) {
                 await settleCarried(true, `repeat failure before ${stage.id}`);
                 console.log(repeatBlock);
@@ -1016,6 +1016,7 @@ async function main(): Promise<void> {
                 const streak = transient ? prevStreak : nextFailureStreak(
                     prevStreak, stageFailureText(text, why), release, finishedAt,
                     attemptProgress(text, receipt.state, prevStreak?.state, prevStreak?.steps), receipt.state,
+                    retryRepeatMark(args, stage.id),
                 );
                 if (streak) (state.failures ??= {})[stage.id] = streak;
                 saveState(state);

@@ -106,6 +106,18 @@ export function planSneak(path: readonly Tile[], at: number, range: (k: number) 
 // The sneak plans for a walk one tick late, on live and practice alike.
 export const SNEAK_LATE_TICKS = 1;
 
+// The tile inside the back door has no hedge: the witch on 2904 sees it. The back door click on state t puts the
+// player there on state t + 2 (route chain 50268358759 seeds 7-9), and the sneak's first walk moves it off on t + 3, or
+// on t + 4 when the walk lands late. True when the witch can be on 2904 on one of those states: the click waits a tick.
+export const BACK_TILE: Tile = [2901, 3465];
+export function backTileWatched(x: number | undefined, dir: 1 | -1 | 0, drift: number): boolean {
+    for (let k = 2; k <= 4; k++) {
+        const [lo, hi] = witchRange(x, dir, drift + k);
+        for (let wx = lo; wx <= hi; wx++) if (witchExposed(BACK_TILE, wx)) return true;
+    }
+    return false;
+}
+
 /** The path index to walk to now: along the plan while it runs 2 tiles a tick, then one last step of 1 tile. */
 export function sneakTarget(plan: readonly number[]): number {
     let k = 0;
@@ -279,6 +291,8 @@ try {
         // 5. The back door, the fountain (shed key), the shed door with the key (spawns the experiment), by the garden
         // corridors round the witch's pen.
         inGarden = true;
+        // Out of view (x 2917 or more from the house) the witch needs 13 ticks or more to reach 2904.
+        for (let w = 0; w < 8 && witch() && backTileWatched(wLast, wDir, q.T() - wSeen); w++) { waited++; await q.waitTicks(1); }
         await q.step('back door', () => q.opLoc(BACK, 1), () => z() <= 3465, 8, 4);
         await shut();
         if (FROM < 6 && !q.has(ITEM.shedKey)) {

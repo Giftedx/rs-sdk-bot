@@ -91,6 +91,7 @@ import {
     RELEASE_PAUSE_MAX_MS,
     releasePauseBackoffMs,
     releasePauseWaitMs,
+    revisionArgs,
     scriptKey,
     startable,
     SWARM_STOP,
@@ -99,7 +100,7 @@ import {
     type EndRecord,
 } from './swarm-stop';
 import { askWorkersToLogOut } from './worker-stop';
-import { isProtectedIronmanName } from '../../core/src/ironman-accounts';
+import { RETRY_REPEAT_FLAG, failedStageVerdict, isProtectedIronmanName } from '../../core/src/ironman-accounts';
 import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairLogoutOf, liveRepairRecord, liveRepairSteps } from './live-repair';
 
 export {
@@ -3340,10 +3341,14 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                     for (const { account: a, step } of steps) {
                         const hit = endedByLower.get(a.toLowerCase()), key = hit![0], end = hit![1];
                         if (step.act === 'hold') {
-                            const note = `${a.toLowerCase()}@${end.at}`;
+                            // A failed stage holds across release changes until a new repair mark (ironman-accounts.ts).
+                            const verdict = failedStageVerdict(end.repair, job.args ?? [], revisionArgs(end.revision));
+                            const why = verdict?.act === 'resume' ? `resumes: ${RETRY_REPEAT_FLAG} ${verdict.mark} marks the repair`
+                                : verdict ? verdict.why : step.why;
+                            const note = `${a.toLowerCase()}@${end.at}:${why}`;
                             if (!liveRepairHoldsLogged.has(note)) {
                                 liveRepairHoldsLogged.add(note);
-                                console.log(`SWARM live repair hold ${a} after ${end.reason}: ${step.why}`);
+                                console.log(`SWARM live repair ${verdict?.act === 'resume' ? 'resume' : 'hold'} ${a} after ${end.reason}: ${why}`);
                             }
                             continue;
                         }

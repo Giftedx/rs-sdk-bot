@@ -291,6 +291,16 @@ export type KharaziBeltStep =
     | { kind: 'chop'; loc: KharaziBeltLoc }
     | { kind: 'wait_respawn'; x: number; z: number };
 
+/**
+ * The ticks to wait after a chop before the next click. A chop that crosses ends in p_teleport and p_delay(0)
+ * (jungle_tree.rs2), and the server drops a click from a delayed player (OpLocHandler: "cannot interact while delayed").
+ * Live HaggisIron plan-61 clicked the next plant in the tick of the landing at each of its 7 belt crossings (ticks 155,
+ * 894, ...); the click did nothing, and the chop wait ran its 14 ticks before the next click.
+ */
+export function kharaziLandingWait(z0: number, z: number, dir: -1 | 1): number {
+    return (z - z0) * dir >= 1 ? 1 : 0;
+}
+
 /** Chooses the next action to cross the Kharazi jungle foliage belt without oscillation. */
 export function decideKharaziBeltStep(
     locs: ReadonlyArray<KharaziBeltLoc>,

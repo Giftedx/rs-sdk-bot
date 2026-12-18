@@ -133,8 +133,11 @@ test('a Superheat top-up buys the natures short of its bars and leaves the alch 
     expect(lundailSuperheatShort({}, 685, 87)).toEqual([]);
 });
 
-test('the Lundail trip takes a banked slash weapon first, else the worn rune axe', () => {
+test('the Lundail trip takes the first slash weapon worn or banked, the worn one on a tie', () => {
     expect(lundailSlashSource({ 1333: 1 }, [1359])).toEqual({ id: 1333, worn: false });
     expect(lundailSlashSource({}, [1359, 1115])).toEqual({ id: 1359, worn: true });
     expect(lundailSlashSource({ 995: 500 }, [1115])).toBeUndefined();
+    // HaggisIron plan-61: the Mithril scimitar worn, the rune axe just banked. The scimitar stays.
+    expect(lundailSlashSource({ 1359: 1 }, [1151, 1329])).toEqual({ id: 1329, worn: true });
+    expect(lundailSlashSource({ 1329: 1 }, [1329])).toEqual({ id: 1329, worn: true });
 });

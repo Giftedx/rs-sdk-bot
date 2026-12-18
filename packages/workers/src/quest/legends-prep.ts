@@ -451,13 +451,16 @@ async function acquireLockpickAndMagicGuild(
 // Lundail (Mage Arena cellar) sells cosmic and law runes (mage_arena.inv stock9=lawrune,250,300); one trip buys both.
 // The way in slashes three webs, so the trip needs one of LUNDAIL_SLASH in the bank (a knife or a slash weapon).
 export const LUNDAIL_SLASH = [4587, 1333, 1303, 1329, 1359, 946] as const;
-// The slash weapon for the Lundail trip: the best one in the bank, else one the player wears (a run that resumes from the
-// field wears its rune axe and banks no other).
+// The slash weapon for the Lundail trip: the first of LUNDAIL_SLASH that the player wears or banks, the worn one when it
+// is both. The trip wields it, and the quest's fights after it use it. HaggisIron plan-61 (live) wore its Mithril scimitar
+// (attackrate 4) and had just banked its rune axe (attackrate 5): taking the banked axe made every later swing a tick
+// slower, 1630 fight ticks at 5 ticks a swing.
 export function lundailSlashSource(bank: Readonly<Record<number, number>>, worn: readonly number[]): { id: number; worn: boolean } | undefined {
-    const banked = LUNDAIL_SLASH.find((id) => (bank[id] ?? 0) > 0);
-    if (banked !== undefined) return { id: banked, worn: false };
-    const wornId = LUNDAIL_SLASH.find((id) => worn.includes(id));
-    return wornId === undefined ? undefined : { id: wornId, worn: true };
+    for (const id of LUNDAIL_SLASH) {
+        if (worn.includes(id)) return { id, worn: true };
+        if ((bank[id] ?? 0) > 0) return { id, worn: false };
+    }
+    return undefined;
 }
 // The laws the Lundail trip carries for an Ardougne Teleport to the lever: 2 when the bank holds 2 laws and 2 waters.
 export function lundailTravelLaws(bank: Readonly<Record<number, number>>): number {

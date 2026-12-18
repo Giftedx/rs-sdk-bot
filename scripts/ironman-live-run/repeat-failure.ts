@@ -5,13 +5,14 @@
 // before also finished is not progress: live IronKilt plan-44 finished its shark prep step on each of 5 logins, then
 // failed `viking stage unobserved within deadline` with 0 XP, and each login reset the streak.
 
+import { RETRY_REPEAT_FLAG, nextRetryRepeatMark, retryRepeatMark } from '../../packages/core/src/ironman-accounts';
 import type { StageState } from './stage-receipt';
 
 /** Failures in a row with one signature that end the stage's retries. */
 export const REPEAT_FAILURE_LIMIT = 2;
 
 /** The flag that lets the runner start a stage blocked by a repeat failure, after a person fixed its cause. */
-export const RETRY_REPEAT_FLAG = '--retry-repeat';
+export { RETRY_REPEAT_FLAG };
 
 export interface FailureStreak {
     /** The normalized failure text. */
@@ -28,6 +29,8 @@ export interface FailureStreak {
     progress?: string[];
     /** The row steps the last attempt finished (PLAN_ROW_STEP with RESULT ok), for the next attempt's comparison. */
     steps?: string[];
+    /** The `--retry-repeat` mark that an attempt of this stage ran with. It does not start the stage again. */
+    spentMark?: string;
 }
 
 export interface AttemptProgress {
@@ -127,16 +130,20 @@ export function nextFailureStreak(
     at: string,
     progress: AttemptProgress = { progressed: false, evidence: [] },
     state?: StageState | null,
+    mark?: string,
 ): FailureStreak {
     const signature = normalizeFailure(text);
     // A worker that refuses to start on a moved release (worker-release/peers.ts) did not try the game: a deploy, not a
     // fault, so it never builds a streak. Live IronKilt plan-40 was blocked after two deploys in a row.
     const count = !progress.progressed && prev && prev.signature === signature && !RELEASE_MOVED.test(text) ? prev.count + 1 : 1;
+    // The mark of this attempt, else the mark an earlier attempt spent: a stale mark never starts the stage again.
+    const spentMark = mark ?? prev?.spentMark;
     return {
         signature, count, sample: text.slice(0, 300), release: release.slice(0, 12), at,
         ...(state ? { state } : prev?.state ? { state: prev.state } : {}),
         ...(progress.progressed ? { progress: progress.evidence } : {}),
         ...(progress.steps?.length ? { steps: progress.steps } : {}),
+        ...(spentMark ? { spentMark } : {}),
     };
 }
 
@@ -145,24 +152,24 @@ export const isRepeatFailure = (streak: FailureStreak | undefined): boolean =>
 
 /** The RESULT line of a stage stopped by a repeat failure. */
 export function repeatFailureResult(stageId: string, streak: FailureStreak): string {
+    const spent = streak.spentMark ? `; ${RETRY_REPEAT_FLAG} ${streak.spentMark} is spent` : '';
     return `RESULT fail REPEAT_FAILURE ${stageId}: the same failure ${streak.count} times in a row with no progress: ${streak.sample} `
-        + `(fix the cause while logged out, then rerun with ${RETRY_REPEAT_FLAG} ${stageId})`;
+        + `(fix the cause while logged out, then rerun with ${RETRY_REPEAT_FLAG} ${nextRetryRepeatMark(stageId, streak.spentMark)}${spent})`;
 }
 
 /**
- * Whether the runner may log in for a stage: not after a repeat failure on the same release, unless the operator
- * names it with the flag. A release that moved since the last failure (`release`, the worker release now) may hold
- * the fix, so the stage gets one more login; the same failure on it blocks again.
+ * Whether the runner may log in for a stage: not after a repeat failure, unless the operator marks the repair with
+ * `--retry-repeat <stage>` (ironman-accounts.ts retryRepeatMark). A release change alone is not a repair: live
+ * HaggisIron plan-61-legends-quest failed on each of 3 deploys, and each deploy changed files the stage loads. A mark
+ * that an earlier attempt of the stage ran with is spent and does not start the stage again.
  */
 export function repeatFailureBlock(
     stageId: string,
     streak: FailureStreak | undefined,
     args: readonly string[],
-    release?: string,
 ): string | null {
     if (!isRepeatFailure(streak)) return null;
-    const i = args.indexOf(RETRY_REPEAT_FLAG);
-    if (i >= 0 && args[i + 1] === stageId) return null;
-    if (release !== undefined && release.slice(0, 12) !== streak!.release) return null;
+    const mark = retryRepeatMark(args, stageId);
+    if (mark && mark !== streak!.spentMark) return null;
     return repeatFailureResult(stageId, streak!);
 }

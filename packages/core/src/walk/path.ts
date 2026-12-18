@@ -52,6 +52,10 @@ export interface PathDeps {
     prayer?(): { points: number; max: number } | null;
     inCombat?(): boolean;
     inWilderness?(): boolean;
+    // True when the player is out of combat and has no modal, dialog or interface open. A walk packet's only effects
+    // other than the path are to clear the pending action and close the modal (MoveClickHandler clearPendingAction),
+    // so then a walk to the tile the bot stands still on changes nothing. Absent or false: every walk is sent.
+    idle?(): boolean;
 }
 export interface PathOptions {
     signal?: AbortSignal;
@@ -444,6 +448,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         let runClickedAt = -Infinity;
         const runThreshold = Math.max(1, Math.min(100, opts.runThreshold ?? DEFAULT_RUN_THRESHOLD));
         let sentThisTick = false;
+        let lastSendWalk = false;
         let replanning = false;
         let movementEpoch = 0, rejectedWalks = 0, movementRepaths = 0;
         let rejectionReplan = false, rejectionReplanned = false;
@@ -458,6 +463,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         const send = (what: string, f: () => unknown, reply?: (value: unknown) => void): boolean => {
             if (sentThisTick) return false;
             sentThisTick = true;
+            lastSendWalk = /^(walk|hold) /.test(what);
             try {
                 const r = f() as { then?: unknown } | undefined;
                 if (r && typeof r.then === 'function') Promise.resolve(r).then(value => reply?.(value), error => reply?.({ success: false, phase: 'dispatch', reason: 'exception', message: String(error) }));
@@ -483,6 +489,9 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
             // Skip redundant re-clicks to the exact tile the bot is already moving toward.
             if (i === target && still === 0 && target >= 0) return;
             const t = tiles[i]!;
+            // The bot stands still on the click tile (the last tile of a plan that ends short of the goal): the walk
+            // moves nothing. Sent only when it can clear a door click of this walk, a fight or an open modal.
+            if (still > 0 && t.x === from.x && t.z === from.z && lastSendWalk && deps.idle?.() === true) { target = i; return; }
             const epoch = movementEpoch;
             res.clicks++; // Dispatch attempts, including an explicit client refusal.
             if (send(`walk ${t.x},${t.z}`, () => deps.walk(t.x, t.z), reply => walkReply(reply, from, t, epoch))) target = i;
