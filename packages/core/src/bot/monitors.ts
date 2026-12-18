@@ -1,4 +1,4 @@
-// Per-session monitors, hooks, readiness, logout, tick-stall watches, and close cleanup.
+// Per-session monitors, hooks, readiness, logout, tick-stall and stand watches, and close cleanup.
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { startEatGuard } from '../eat-guard';
 import type { Session } from '../inprocess';
@@ -8,6 +8,7 @@ import type { startPrayerGuard } from '../prayer-guard';
 import type { RandomEventWatch } from '../randomevents';
 import type { startStatus } from '../status';
 import type { createTickRecorder } from '../tick-record';
+import { startStandWatch } from '../session-stand';
 import { startTickStallWatch } from '../tick-stall';
 import { waitUntil } from '../ticks';
 import type { FinishDetail, OpenBotOptions } from './rules';
@@ -15,6 +16,7 @@ import type { FinishDetail, OpenBotOptions } from './rules';
 export const ledgers = new Map<Session, ReturnType<typeof startLedger>>();
 export const statuses = new Map<Session, ReturnType<typeof startStatus>>();
 export const stallWatches = new Map<Session, { stop(): void }>();
+export const standWatches = new Map<Session, { stop(): void }>();
 export const randomEvents = new Map<Session, RandomEventWatch>();
 // A WeakMap: finish() and deathRecoveryOf() read it after the session ended, so nothing deletes an entry, and a long host
 // process must not keep each dead session's object graph through it.
@@ -70,6 +72,8 @@ export function logoutSession(s: Session): Promise<string> {
 function cleanupClosedSession(s: Session): void {
     stallWatches.get(s)?.stop();
     stallWatches.delete(s);
+    standWatches.get(s)?.stop();
+    standWatches.delete(s);
     if (settling.has(s)) return;
     stopSessionMonitors(s);
 }
@@ -78,6 +82,8 @@ function cleanupClosedSession(s: Session): void {
 export function stopSessionMonitors(s: Session): void {
     stallWatches.get(s)?.stop();
     stallWatches.delete(s);
+    standWatches.get(s)?.stop();
+    standWatches.delete(s);
     statuses.get(s)?.stop();
     statuses.delete(s);
     // A session closed outside the settlement still prints its ledger, so its logged-in ticks are not lost.
@@ -116,6 +122,25 @@ export function attachTickStallWatch(
     const disarm = () => {
         stallWatches.get(s as Session)?.stop();
         stallWatches.delete(s as Session);
+    };
+    void s.ended.then(disarm, disarm);
+    return watch;
+}
+
+/** Attaches a stand watch (session-stand.ts) that disarms when `s.ended` settles or `closeWithin` closes `s`. */
+export function attachStandWatch(
+    s: Parameters<typeof startStandWatch>[0] & Pick<Session, 'ended'>,
+    onStand: (detail: string) => void,
+    opts?: Parameters<typeof startStandWatch>[2],
+): { stop(): void } {
+    const watch = startStandWatch(s, detail => {
+        standWatches.delete(s as Session);
+        onStand(detail);
+    }, opts);
+    standWatches.set(s as Session, watch);
+    const disarm = () => {
+        standWatches.get(s as Session)?.stop();
+        standWatches.delete(s as Session);
     };
     void s.ended.then(disarm, disarm);
     return watch;

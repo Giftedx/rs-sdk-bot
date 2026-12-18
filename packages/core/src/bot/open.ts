@@ -10,6 +10,7 @@ import { hasSimStopFile, hasStopFile, simBotsDir } from '../practice-paths';
 import type { Account, World } from '../world';
 import {
     attachLedger,
+    attachStandWatch,
     attachTickStallWatch,
     awaitBotReady,
     deathRecoveries,
@@ -403,6 +404,14 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     attachTickStallWatch(s, reason => {
         if (stopping || settling.has(s)) return;
         stopping = true;
+        void (opts.onStop ? opts.onStop(s, reason) : finish([s], false, reason));
+    });
+    // A stand (session-stand.ts): the ticks go on, the bot's accepted commands get no answer. Live stands ended in a
+    // disconnect after 28-48 ticks; the watch ends the session the same way after STAND_TICKS.
+    attachStandWatch(s, reason => {
+        if (stopping || settling.has(s)) return;
+        stopping = true;
+        log(`STAND ${reason} bot=${name}`);
         void (opts.onStop ? opts.onStop(s, reason) : finish([s], false, reason));
     });
     // Live status for the dashboard (packages/dashboard).

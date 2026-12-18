@@ -29,6 +29,8 @@ export interface Shim {
     // Sends one action straight to the client, skipping the queue (used for logout, which must not wait
     // behind a slow or stuck action).
     direct(action: DirectAction): Promise<unknown>;
+    // Each command the client answered: the tick it was sent on, the action and its result (session-stand.ts).
+    onCommand(cb: (sentAt: number, action: unknown, result: unknown) => void): () => void;
     // Starts the per-tick run record (tick-record.ts) from the next publication; null stops it.
     record(recorder: TickRecorder | null): void;
 }
