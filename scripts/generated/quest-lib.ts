@@ -1365,7 +1365,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             await guard(label);
             if (done()) return;
             if (i > 0) noteRetry('talk', label, i);
-            if (!npc(re) && near(home.x, home.z, 15)) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
+            if (!npc(re) && npcMayShow([cheb(home.x, home.z)])) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
             if (done()) return;
             if (!npc(re)) {
                 await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 5 }]);
@@ -1697,8 +1697,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
 }
 
-/** A spot farther than this many tiles holds no NPC that the state can show: the bound is wider than the server's NPC view. */
-export const NPC_SHOW_TILES = 32;
+/** A spot farther than this many tiles gets no wait for its NPC to show (talk's bound before waitNpcContact). */
+export const NPC_SHOW_TILES = 15;
 
 /**
  * Whether a short wait for an NPC that the state does not show yet can find it: only when one of its spots is within
