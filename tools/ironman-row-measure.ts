@@ -62,6 +62,8 @@ export interface Span {
     source: string; account: string; row: string; file: string; from: number; to: number;
     /** The session logged in inside this row (its record starts in the row). */
     login: boolean; startedAt: number; endedAt?: number;
+    /** The steps of the row that started in this span (plan-row-live.ts runStep marks): the step and its first tick. */
+    steps?: { step: string; from: number }[];
     ticks: Tick[]; commands: Command[]; packets: Map<number, number[]>;
 }
 
@@ -102,22 +104,30 @@ function snaps(lines: readonly any[]): Map<number, Snap> {
     return out;
 }
 
-/** The row spans of a record: from each row mark (`m` line, or meta.row at its start) to the next mark or the end. */
-export function rowSpans(lines: readonly any[]): { row: string | null; from: number; to: number; login: boolean }[] {
+export interface RowSpan { row: string | null; from: number; to: number; login: boolean; steps?: { step: string; from: number }[] }
+
+/**
+ * The row spans of a record: from each row mark (`m` line, or meta.row at its start) to the next mark of another row or
+ * the end. A step mark (`m` with a step) of the open row stays in its span.
+ */
+export function rowSpans(lines: readonly any[]): RowSpan[] {
     const meta = lines.find(l => l.k === 'meta') ?? {};
     const end = lines.find(l => l.k === 'end');
     const last = Math.max(0, ...lines.map(l => (typeof l.t === 'number' ? l.t : 0)));
     const stop = typeof end?.t === 'number' ? end.t : last;
     const marks = lines.filter(l => l.k === 'm');
-    const out: { row: string | null; from: number; to: number; login: boolean }[] = [];
+    const out: RowSpan[] = [];
     // A record of a fresh session starts at tick 1; a record that a later step of a session opens starts at its tick.
     const first = Math.min(...lines.filter(l => (l.k === 's' || l.k === 'p') && typeof l.t === 'number').map(l => l.t as number));
     let row: string | null = typeof meta.row === 'string' ? meta.row : null, from = Number.isFinite(first) ? Math.max(0, first - 1) : 0, login = first <= 2;
+    let steps: { step: string; from: number }[] = [];
+    const close = (to: number) => out.push({ row, from, to, login, ...(steps.length ? { steps } : {}) });
     for (const m of marks) {
-        if (m.t > from || row !== null) out.push({ row, from, to: m.t, login });
-        row = m.row; from = m.t; login = false;
+        if (m.step && m.row === row) { steps.push({ step: String(m.step), from: m.t }); continue; }
+        if (m.t > from || row !== null) close(m.t);
+        row = m.row; from = m.t; login = false; steps = m.step ? [{ step: String(m.step), from: m.t }] : [];
     }
-    out.push({ row, from, to: stop, login });
+    close(stop);
     return out.filter(s => s.to > s.from || s.row !== null);
 }
 
@@ -359,6 +369,16 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
         const { attempt: a, stats } = r;
         const offline = a.spans.slice(1).reduce((n, s, i) => n + Math.max(0, (s.startedAt - (a.spans[i]!.endedAt ?? s.startedAt)) / 1000), 0);
         log(`MEASURE ${a.label}: board cost ${r.ticks + 6 * r.logins} t = logged-in ${r.ticks} t + 6 x ${r.logins} login(s) in the row (a login after the account's first is a relog)${offline ? `; offline ${Math.round(offline)} s between sessions (no board ticks)` : ''}`);
+        for (const span of a.spans) {
+            const steps = span.steps ?? [];
+            steps.forEach((st, i) => {
+                const to = steps[i + 1]?.from ?? span.to;
+                const ticks = span.ticks.filter(k => k.t > st.from && k.t <= to);
+                const by = new Map<string, number>();
+                for (const k of ticks) bump(by, k.phase === 'action' ? `action ${k.skill ?? 'no XP'}` : k.idle === 'botWait' ? 'bot wait' : k.phase);
+                log(`  STEP ${st.step}: ${ticks.length} t (${top(by, 4)})`);
+            });
+        }
         const waste: { p: Phase; n: number; cause: string }[] = [];
         for (const p of PHASES) {
             const st = stats.get(p)!;

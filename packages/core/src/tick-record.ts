@@ -10,7 +10,8 @@
 //   {k:'a',t,i,a,direct?}  command i sent (queued sdk_action, or a direct click such as logout)
 //   {k:'r',t,i,r}   result of command i
 //   {k:'n',t,ops}   the client packet opcodes encoded in tick t, in send order (inprocess/packet-counts.ts opcodeTap)
-//   {k:'m',t,row}   a plan row starts at tick t (markRecords); meta.row names the row open when the record starts
+//   {k:'m',t,row,step?}  a plan row, or a step of it, starts at tick t (markRecords); meta.row names the row open when
+//                   the record starts
 //   {k:'cut',t,rawBytes}  raw size limit reached; nothing after this line
 //   {k:'end',t,reason,ticks,rawBytes,cpuMs}
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
@@ -40,8 +41,8 @@ export interface TickRecorder {
     result(tick: number, index: number, result: unknown): void;
     /** The client packet opcodes encoded in `tick`. */
     packets(tick: number, ops: readonly number[]): void;
-    /** A plan row starts at the last published tick. */
-    mark(row: string): void;
+    /** A plan row, or a step of it, starts at the last published tick. */
+    mark(row: string, step?: string): void;
     end(tick: number, reason: string): void;
     stats(): { ticks: number; rawBytes: number; cpuMs: number; cut: boolean };
 }
@@ -51,9 +52,9 @@ export interface TickRecorder {
 // that carries several rows at these marks (tools/ironman-stage-review.ts).
 let currentRow: string | undefined;
 const openRecorders = new Set<TickRecorder>();
-export function markRecords(row: string): void {
+export function markRecords(row: string, step?: string): void {
     currentRow = row;
-    for (const r of openRecorders) r.mark(row);
+    for (const r of openRecorders) r.mark(row, step);
 }
 
 // Shallow delta against the previous publication: the JSON of each top-level key, compared as text.
@@ -157,7 +158,7 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string): void
         action(tick, index, action, direct) { timed(() => write(direct ? { k: 'a', t: tick, i: index, a: action, direct: true } : { k: 'a', t: tick, i: index, a: action }, tick)); },
         result(tick, index, result) { timed(() => write({ k: 'r', t: tick, i: index, r: result ?? null }, tick)); },
         packets(tick, ops) { if (ops.length) timed(() => write({ k: 'n', t: tick, ops }, tick)); },
-        mark(row) { timed(() => write({ k: 'm', t: lastTick, row }, lastTick)); },
+        mark(row, step) { timed(() => write(step ? { k: 'm', t: lastTick, row, step } : { k: 'm', t: lastTick, row }, lastTick)); },
         end(tick, reason) {
             openRecorders.delete(self);
             if (ended) return;

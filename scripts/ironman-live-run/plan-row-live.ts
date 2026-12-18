@@ -1550,6 +1550,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         return Math.min(xp, xpForLevel(trains.level), XP_99);
     });
     const runStep = async (text: string, step: RowStep | null = null) => {
+        markRecords(row, text.slice(0, 120));
         const execute = () => recoverTrip(() => runOnce(text), step?.trains);
         let result = await execute();
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).

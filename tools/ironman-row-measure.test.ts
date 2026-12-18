@@ -67,9 +67,13 @@ test('dialogue pages set its floor, the bank has no rule floor, and packets go t
 
 test('row spans cut a carried session at its row marks; a record that a later step opens is no login', () => {
     const lines = [
-        { k: 'meta', row: 'a' }, { k: 's', t: 1, d: {} }, { k: 's', t: 5, d: {} }, { k: 'm', t: 5, row: 'b' }, { k: 's', t: 9, d: {} }, { k: 'end', t: 9 },
+        { k: 'meta', row: 'a' }, { k: 's', t: 1, d: {} }, { k: 'm', t: 2, row: 'a', step: 'one' }, { k: 's', t: 5, d: {} },
+        { k: 'm', t: 5, row: 'b' }, { k: 'm', t: 6, row: 'b', step: 'two' }, { k: 's', t: 9, d: {} }, { k: 'end', t: 9 },
     ];
-    expect(rowSpans(lines)).toEqual([{ row: 'a', from: 0, to: 5, login: true }, { row: 'b', from: 5, to: 9, login: false }]);
+    expect(rowSpans(lines)).toEqual([
+        { row: 'a', from: 0, to: 5, login: true, steps: [{ step: 'one', from: 2 }] },
+        { row: 'b', from: 5, to: 9, login: false, steps: [{ step: 'two', from: 6 }] },
+    ]);
     const later = [{ k: 'meta' }, { k: 'p', t: 40, d: {} }, { k: 's', t: 41, d: {} }, { k: 'end', t: 50 }];
     expect(rowSpans(later)).toEqual([{ row: null, from: 39, to: 50, login: false }]);
 });

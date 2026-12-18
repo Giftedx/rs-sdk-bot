@@ -20,10 +20,12 @@ test('a record writes the opcodes of a tick and a row mark at the last published
     r.packets(4, []);
     r.packets(4, [ClientProt.MOVE_GAMECLICK, ClientProt.OPLOC1]);
     r.mark('waterfall');
+    r.mark('waterfall', 'scripts/route/stall-cakes.ts 15');
     r.end(5, 'logged-out');
-    expect(lines.map(l => l.k)).toEqual(['meta', 's', 'n', 'm', 'end']);
+    expect(lines.map(l => l.k)).toEqual(['meta', 's', 'n', 'm', 'm', 'end']);
     expect(lines[2]).toEqual({ k: 'n', t: 4, ops: [ClientProt.MOVE_GAMECLICK, ClientProt.OPLOC1] });
     expect(lines[3]).toEqual({ k: 'm', t: 4, row: 'waterfall' });
+    expect(lines[4]).toEqual({ k: 'm', t: 4, row: 'waterfall', step: 'scripts/route/stall-cakes.ts 15' });
 });
 
 test('markRecords marks each open record, names the row in a later record, and skips an ended one', async () => {

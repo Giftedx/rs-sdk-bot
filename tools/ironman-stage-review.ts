@@ -365,7 +365,7 @@ export function recordRowSpans(file: string, row: string, source: string, accoun
     const startedAt = Number(meta.startedAt ?? 0);
     const ticks = Math.max(0, ...lines.map(l => (typeof l.t === 'number' ? l.t : 0)));
     return mine.map(s => measureSpan(lines, s.from, s.to, {
-        source: source.replace(/\\/g, '/'), account: String(meta.account ?? account), row, file, login: s.login, startedAt,
+        source: source.replace(/\\/g, '/'), account: String(meta.account ?? account), row, file, login: s.login, startedAt, ...(s.steps ? { steps: s.steps } : {}),
         ...(end ? { endedAt: startedAt + ticks * 600 } : {}),
     }));
 }
@@ -384,7 +384,7 @@ export function tracedRuns(runsDir: string): string[] {
     return [...new Set(out)];
 }
 
-/** One bench attempt per seed folder: the spans of `row` in the main account's tick records of its trace folders. */
+/** One bench attempt per bench account (a seed of a run): the spans of `row` in its tick records under each folder. */
 export function benchAttempts(seedDirs: readonly string[], row: string, root: string): MeasureAttempt[] {
     const out: MeasureAttempt[] = [];
     for (const dir of seedDirs) {
@@ -396,7 +396,9 @@ export function benchAttempts(seedDirs: readonly string[], row: string, root: st
         const names = new Set(spans.map(s => s.account));
         const partner = (a: string) => [...names].some(n => n !== a && a.startsWith(n));
         const label = relative(root, dir).replace(/\\/g, '/');
-        out.push({ label: `bench ${label}`, kind: 'bench', spans: spans.filter(s => !partner(s.account)).sort((a, b) => a.startedAt - b.startedAt || a.from - b.from) });
+        for (const account of [...names].filter(a => !partner(a)).sort()) {
+            out.push({ label: `bench ${label} ${account}`, kind: 'bench', spans: spans.filter(s => s.account === account).sort((a, b) => a.startedAt - b.startedAt || a.from - b.from) });
+        }
     }
     return out;
 }
