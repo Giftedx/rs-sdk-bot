@@ -57,6 +57,22 @@ export function resumeFrom(resume: QuestResume, stage: number): number | undefin
     return resume.from ? resume.from(stage) : stage;
 }
 
+// Murder Mystery: %murderquest (varp 192) is 1 for the whole quest and 2 when complete (quest.constant). The proofs are
+// other varps that the client cannot read (193 poison proof, 194 evidence bits), so a resume runs the script again
+// from the guard: the window gives the thread again, the print match sets its bit again, and the salesman's question
+// sets the poison proof back to 1 before the murderer's talk and loc (poison_salesman.rs2, quest_murder.rs2). The
+// journal shows "indisputable evidence" once the poison proof is 3; the run is the same.
+export function murderJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 2;
+    if (/One of the guards has asked me for my help|I have indisputable evidence of who the murderer must be/i.test(text)) return 1;
+    if (/I can start this quest by speaking to one of the Guards/i.test(text)) return 0;
+    return undefined;
+}
+// A banked copy blocks a new one: the dagger's pickup checks the bank (quest_murder.rs2 opobj3,murderweapon), and each
+// suspect's barrel checks ~obj_gettotal (murderbarrela-f). The run uses the dagger and the two suspects of the thread.
+export const MURDER_HELD: readonly number[] = [1813, 1796, 1798, 1800, 1802, 1804, 1806];
+
 // Scorpion Catcher: %scorpcatcher (varp 76), quests/quest_scorpcatcher/configs/quest_scorpcatcher.constant and
 // quest.constant:51 (complete 6). The lines of scorpcatcher_journal.rs2 that only each stage shows, from the highest down.
 export function scorpionJournalStage(body: string): number | undefined {
@@ -1214,6 +1230,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // (quest_scorpcatcher.rs2:14-39), so journal stages 2 and 3 both go on there. With the Barcrawl card in the pack the
     // script signs the bars left from where the account stands, so the sweep stages it in place; without the card it
     // starts west of the Barbarian Outpost gate (debug preset quest_scorpion_s2).
+    murder: { key: 'murder', title: /Murder Mystery/i, stage: murderJournalStage, complete: 2, held: () => MURDER_HELD },
     scorpion: {
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
         from: (stage) => (stage >= 2 ? 2 : undefined),
