@@ -12,6 +12,7 @@ import { gameTextWatch } from '../../packages/core/src/game-messages';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
+import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -245,9 +246,11 @@ async function ensureMainland(s: Session) {
     }
 }
 
+// wantToadflax 0 from inside the arena (or its pit) only leaves it: no ticket, no trade.
 async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () => boolean, beforeSail?: () => Promise<void>) {
     const pEnter = s.sdk.getState()!.player!;
-    if (pEnter.worldX < 2740) {
+    const inside = inBrimhavenArena(pEnter) || inBrimhavenPit(pEnter);
+    if (!inside && pEnter.worldX < 2740) {
         await charterShip(
             s,
             /^captain barnaby$/i,
@@ -256,9 +259,9 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2750,
         );
     }
-    await walkToTile(s, BRIMHAVEN_ARENA.clerkTile, 'agility arena entrance', 2);
+    if (!inside) await walkToTile(s, BRIMHAVEN_ARENA.clerkTile, 'agility arena entrance', 2);
     const arenaPaid = () => (((s.client as any)?.varServ?.[BRIMHAVEN_ARENA.varpId] ?? 0) & BRIMHAVEN_ARENA.paidBitMask) !== 0;
-    if (!arenaPaid()) {
+    if (!inside && !arenaPaid()) {
         await talkDialog(s, /^cap'n izzy/i, [/use the agility arena/i, /here's 200 coins/i], arenaPaid, 50);
     }
 
@@ -282,10 +285,12 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
     };
 
     try {
-        const down = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === BRIMHAVEN_ARENA.ladderDown.id) ?? BRIMHAVEN_ARENA.ladderDown;
-        await s.direct({ type: 'interactLoc', x: down.x, z: down.z, locId: down.id, optionIndex: 1, reason: 'SDK' });
-        await waitUntil(s, () => inBrimhavenArena(s.sdk.getState()!.player!), { timeoutTicks: 12 });
-        if (!inBrimhavenArena(s.sdk.getState()!.player!)) throw Error('failed to enter Brimhaven arena');
+        if (!inside) {
+            const down = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === BRIMHAVEN_ARENA.ladderDown.id) ?? BRIMHAVEN_ARENA.ladderDown;
+            await s.direct({ type: 'interactLoc', x: down.x, z: down.z, locId: down.id, optionIndex: 1, reason: 'SDK' });
+            await waitUntil(s, () => inBrimhavenArena(s.sdk.getState()!.player!), { timeoutTicks: 12 });
+            if (!inBrimhavenArena(s.sdk.getState()!.player!)) throw Error('failed to enter Brimhaven arena');
+        }
 
         const xs = BRIMHAVEN_ARENA.platformX;
         const zs = BRIMHAVEN_ARENA.platformZ;
@@ -655,6 +660,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
     } finally {
         cAny.activate = origActivate;
     }
+    if (wantToadflax <= 0) return;
 
     await walkToTile(s, BRIMHAVEN_ARENA.traderTile, 'Pirate Jackie', 2);
     const comp = componentId('agilityarena_trade:com_89');
@@ -844,14 +850,39 @@ async function leaveArdyDruidTower(s: Session) {
     if ((s.sdk.getState()?.player?.worldX ?? 0) < 2565) throw Error('Ardy druid tower exit door stayed shut');
 }
 
+// Tamayu takes doses after the watched hunt until he holds 4 (tbwt_tamayu.rs2), and the journal (tbwt_journal.rs2) shows
+// when no dose is left to give: the agility line, his kill, his spear reward, or the quest's end. Live HaggisIron gave
+// the potion, failed the Cairn climb later in the row, and the next retry brewed a new potion.
+export function tbwtPotionGiven(body: string): boolean | undefined {
+    const text = journalText(body);
+    if (!text) return undefined;
+    return /QUEST COMPLETE/i.test(text)
+        || /Tamayu has slain the Shaikahan/i.test(text)
+        || /Tamayu has given me a Karambwan poisoned rune spear/i.test(text)
+        || /increased his agility to match/i.test(text);
+}
+
+// A stopped run can leave the account inside the arena (live HaggisIron at 2785,9579,3 after a dropped session).
+// The walker has no route from there: leave by the platforms and the ladder before any walk.
+export async function leaveBrimhavenArena(s: Session, stop: () => boolean): Promise<boolean> {
+    const p = s.sdk.getState()?.player;
+    if (!p || !(inBrimhavenArena(p) || inBrimhavenPit(p))) return false;
+    await earnBrimhavenToadflax(s, 0, stop);
+    return true;
+}
+
 export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; stop?: () => boolean } = {}) {
     const start = s.tick();
     const cap = opts.cap ?? Number(process.env.CAP ?? 11000);
     const stop = () => !!opts.stop?.() || s.tick() - start >= cap;
 
+    const leftArena = await leaveBrimhavenArena(s, stop);
     if (held(s, AGILITY_POT_4) >= 1) {
-        return { ok: true, ticks: 0, potion4: held(s, AGILITY_POT_4), alreadyOwned: true };
+        return { ok: true, ticks: s.tick() - start, potion4: held(s, AGILITY_POT_4), alreadyOwned: true, leftArena };
     }
+    const given = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, 'tbwt', /Tai Bwo Wannai Trio/i, tbwtPotionGiven);
+    console.log(`[TBWT_POT] journal potionGiven=${given} leftArena=${leftArena}`);
+    if (given) return { ok: true, ticks: s.tick() - start, potion4: 0, alreadyGiven: true, leftArena };
 
     await dropUnbankables(s);
     await leaveArdyDruidTower(s);
