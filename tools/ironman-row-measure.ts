@@ -138,18 +138,30 @@ function snapOf(s: any, prev: Snap | null): Snap {
     };
 }
 
-/** The state of every published tick of a record, rebuilt from its delta lines. */
-function snaps(lines: readonly any[]): Map<number, Snap> {
-    const out = new Map<number, Snap>();
+/**
+ * Rebuilds the state of a record from its delta lines, one line at a time, and keeps the snapshot of a published tick
+ * only when `keep(t)`. A streamed record (ironman-stage-review.ts forEachRecordLine) keeps one state, not its lines.
+ */
+export function stateFolder(keep: (t: number) => boolean = () => true): { add(line: any): void; states: Map<number, Snap> } {
+    const states = new Map<number, Snap>();
     let state: Record<string, unknown> = {};
     let last: Snap | null = null;
-    for (const l of lines) {
-        if (l.k !== 's' && l.k !== 'p') continue;
-        state = { ...state, ...(l.d ?? {}) };
-        for (const k of l.x ?? []) delete state[k];
-        if (l.k === 's' && typeof l.t === 'number') { last = snapOf(state, last); out.set(l.t, last); }
-    }
-    return out;
+    return {
+        states,
+        add(l: any): void {
+            if (l.k !== 's' && l.k !== 'p') return;
+            state = { ...state, ...(l.d ?? {}) };
+            for (const k of l.x ?? []) delete state[k];
+            if (l.k === 's' && typeof l.t === 'number' && keep(l.t)) { last = snapOf(state, last); states.set(l.t, last); }
+        },
+    };
+}
+
+/** The state of every published tick of a record, rebuilt from its delta lines. */
+function snaps(lines: readonly any[]): Map<number, Snap> {
+    const folder = stateFolder();
+    for (const l of lines) folder.add(l);
+    return folder.states;
 }
 
 export interface RowSpan { row: string | null; from: number; to: number; login: boolean; steps?: { step: string; from: number }[] }
