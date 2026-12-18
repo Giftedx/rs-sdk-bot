@@ -7,14 +7,15 @@
 // plan-61 lost 14 ticks at each of 7 Kharazi belt crossings (jungle_tree.rs2:161-162, p_delay(0)) and 5-7 ticks at each
 // cave boulder (quest_legends.rs2:549-552, p_delay(2)) that way.
 //
-// The in-process shim (inprocess/shim.ts) tells this hold what it sends and when the server places the local player by
-// teleport. After a listed loc op, the first teleport that moves the player sets the first tick the server accepts a
-// click: the landing tick + 1 + n. A click sent before that tick waits for it. A teleport the table does not list, and a
-// trigger with a path that moves with no delay (`free`), set no hold.
+// The in-process shim (inprocess/shim.ts) tells this hold what it sends, whether a dialogue is open, and when the server
+// places the local player by teleport. After a listed loc op, a teleport that moves the player sets the first tick the
+// server accepts a click: the landing tick + 1 + n, with n the table's `dialogDelay` when a dialogue opened after the op
+// and `delay` when none did. A click sent before that tick waits for it. A teleport the table does not list, and a kind
+// of path that can land with no delay (`free`, `dialogFree`), set no hold.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-export interface LandingHoldEntry { delay: number; free?: true }
+export interface LandingHoldEntry { delay?: number; free?: true; dialogDelay?: number; dialogFree?: true }
 export type LandingHoldTable = Readonly<Record<string, LandingHoldEntry>>;
 
 // The client actions whose packets the server drops while the player is delayed: OpLoc*, OpNpc*, OpObj*, OpPlayer*,
@@ -55,28 +56,35 @@ export function locOpKey(action: Action): string | null {
 export interface LandingHold {
     /** Notes an action that goes to the server in `tick`. */
     sent(action: Action, tick: number): void;
-    /** Notes a published tick: `teleported` when the server placed the local player by teleport, `moved` when its tile changed. */
-    tick(tick: number, teleported: boolean, moved: boolean): void;
+    /** Notes a published tick: `teleported` when the server placed the local player by teleport, `moved` when its tile
+     * changed, `dialog` when a dialogue is open. */
+    tick(tick: number, teleported: boolean, moved: boolean, dialog?: boolean): void;
     /** The first tick `action` may go out: `tick` itself unless the server would drop it. */
     readyAt(action: Action, tick: number): number;
 }
 
 export function createLandingHold(table: LandingHoldTable = landingHoldTable()): LandingHold {
-    let armed: { delay: number; at: number } | null = null;
+    let armed: { key: string; entry: LandingHoldEntry; at: number; dialog: boolean } | null = null;
     let until = -Infinity;
     return {
         sent(action, tick) {
             const key = locOpKey(action);
             if (key) {
                 const e = table[key];
-                armed = e && !e.free ? { delay: e.delay, at: tick } : null;
+                // A repeat click on the same loc op while its script runs keeps the dialogue that the script opened.
+                armed = e ? { key, entry: e, at: tick, dialog: armed?.key === key && armed.dialog } : null;
             } else if (action?.type && HELD_WHILE_DELAYED.has(action.type)) {
                 armed = null;
             }
         },
-        tick(tick, teleported, moved) {
+        tick(tick, teleported, moved, dialog = false) {
             if (armed && tick - armed.at > LANDING_ARM_TICKS) armed = null;
-            if (armed && teleported && moved) until = Math.max(until, tick + 1 + armed.delay);
+            if (!armed) return;
+            if (dialog) armed.dialog = true;
+            if (!teleported || !moved) return;
+            const e = armed.entry;
+            const delay = armed.dialog ? (e.dialogFree ? undefined : e.dialogDelay) : (e.free ? undefined : e.delay);
+            if (delay !== undefined) until = Math.max(until, tick + 1 + delay);
         },
         readyAt(action, tick) {
             return action?.type && HELD_WHILE_DELAYED.has(action.type) && tick < until ? until : tick;
