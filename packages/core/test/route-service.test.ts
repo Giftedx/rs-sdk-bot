@@ -996,6 +996,42 @@ test('a warm pool asks slot 0 to build its world before the first plan, and only
     cold.stop();
 });
 
+// Live IronKilt plan-60: a cost-4 plan went to an open slot that had never planned and waited 7973 ms for its world.
+test('a warm pool builds one idle spare world ahead of demand, and no more', async () => {
+    FakeWorker.made = [];
+    const pool = workerPool(3, make, { warmWorkers: 3 });
+    try {
+        pool.warm();
+        const kinds = () => FakeWorker.made.map(w => w.requests.map(r => r.kind ?? 'plan'));
+        expect(kinds()).toEqual([['warm'], [], []]);
+        // Slot 0 takes a prewarm plan: slot 1 builds its world now, before a live plan needs it.
+        const low = pool.plan({ ...req, priority: 'low' });
+        expect(kinds()).toEqual([['warm', 'plan'], ['warm'], []]);
+        // The live plan goes to warm slot 1; slot 2 becomes the spare.
+        const live = pool.plan(req);
+        expect(kinds()).toEqual([['warm', 'plan'], ['warm', 'plan'], ['warm']]);
+        const [w0, w1] = FakeWorker.made;
+        w0!.reply(w0!.requests[1].id, { plan: null });
+        w1!.reply(w1!.requests[1].id, { plan: null });
+        await Promise.all([low, live]);
+        // Idle warm workers exist: another plan warms nothing more.
+        void pool.plan(req);
+        expect(kinds().flat().filter(k => k === 'warm').length).toBe(3);
+    } finally {
+        pool.stop();
+    }
+    // A pool with no warm workers opens and builds workers only on demand.
+    FakeWorker.made = [];
+    const cold = workerPool(3, make);
+    try {
+        void cold.plan(req);
+        void cold.plan(req);
+        expect(FakeWorker.made.flatMap(w => w.requests).some(r => r.kind === 'warm')).toBe(false);
+    } finally {
+        cold.stop();
+    }
+});
+
 test('a slow live plan logs ROUTE_PLAN_SLOW with its timing and the pool it met; a slow low plan does not', async () => {
     FakeWorker.made = [];
     const dir = mkdtempSync(join(tmpdir(), 'route-service-slow-')), file = join(dir, 'route-service.json');

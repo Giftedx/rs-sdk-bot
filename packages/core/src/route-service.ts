@@ -192,6 +192,8 @@ type Slot = {
     sentAreas: boolean;
     served: number;
     idleTimer: ReturnType<typeof setTimeout> | null;
+    // A request or a warm message went to the worker, so it builds or holds its world.
+    warmed: boolean;
 };
 
 export type WorkerPoolOptions = {
@@ -295,11 +297,33 @@ export function workerPool(
         try {
             slot.w.postMessage(sharedAreas ? { ...req.msg, id, sharedAreas } : { ...req.msg, id });
             if (sharedAreas) slot.sentAreas = true;
+            slot.warmed = true;
+            warmSpare();
         } catch (error) {
             slot.pending.delete(id);
             scheduleIdle(i, slot);
             req.resolve({ error: String(error) });
         }
+    };
+    // A warm pool keeps one idle worker with a built world ahead of demand. pool.warm() opens every warm slot, and only
+    // slot 0 builds its world then; slots 1 and 2 stayed open and cold until their first plan, which waited for the
+    // build. Live IronKilt plan-60 waited 7973 ms for a cost-4 plan (2897,3427,1 to 2897,3428,0) in a slot whose
+    // pathfinding started with that plan (service.log ROUTE_PLAN_SLOW legsMeasured 1, labelMs 0); 10 short slow plans
+    // of that kind in service.log took 107.6 s. When a request goes to a worker and no idle worker holds a world, the
+    // first idle cold worker gets a warm message. Each warmed worker is one that the next concurrent plan would build.
+    const warmSpare = () => {
+        if (warmWorkers <= 0 || stopping) return;
+        let spare = -1;
+        for (let i = 0; i < size; i++) {
+            const slot = slots[i];
+            if (!slot || slot.pending.size > 0) continue;
+            if (slot.warmed) return;
+            if (spare < 0) spare = i;
+        }
+        if (spare < 0) return;
+        const slot = slots[spare]!;
+        slot.warmed = true;
+        try { slot.w.postMessage({ kind: 'warm' }); } catch { /* the next plan builds the world */ }
     };
     const armOverflowTimer = () => {
         if (overflowTimer || overflowDelayMs <= 0 || normalQueue.length === 0) return;
@@ -352,7 +376,7 @@ export function workerPool(
         }
     };
     const open = (i: number): Slot => {
-        const slot: Slot = { w: make(), pending: new Map(), sentAreas: false, served: 0, idleTimer: null };
+        const slot: Slot = { w: make(), pending: new Map(), sentAreas: false, served: 0, idleTimer: null, warmed: false };
         const fail = (reason: string) => {
             if (slots[i] !== slot) return;
             clearIdle(slot);
@@ -394,6 +418,7 @@ export function workerPool(
         slot.w.onmessageerror = () => fail('route worker message unreadable');
         // Slot 0 of a warm pool builds its world now, not at the first live plan (route-worker.ts warmWorld).
         if (i === 0 && warmWorkers > 0) {
+            slot.warmed = true;
             try { slot.w.postMessage({ kind: 'warm' }); } catch { /* the first plan builds the world */ }
         }
         return slots[i] = slot;
