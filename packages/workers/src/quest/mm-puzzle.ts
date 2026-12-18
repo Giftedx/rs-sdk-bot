@@ -179,14 +179,19 @@ function byLines(start: number[], columnsFirst: boolean): number[] | null {
     return place(18, 19) && place(23) && solved(b) ? path : null;
 }
 
-export function solvePanel(start: number[], shortSearch = 4096): number[] | null {
+// A click is one move and the server takes 5 a tick, so the solution length sets the ticks; the search time is online
+// time too (0.6 s a tick). On 40 boards of the server's scramble (.practice/mm-jail/puzzle-bench2.ts in the iron-review-a
+// worktree): weight 1.6 with 4096 nodes then the line method, mean 28.6 ticks (max 37.0); weight 2 with 200000 nodes,
+// then weight 3 with 100000, then the line method, mean 16.1 ticks (max 23.3) with the search time, at most 0.8 s.
+// Route chain 50295358473 seed 8 took 115 moves (23 ticks).
+export function solvePanel(start: number[], shortSearch = 200_000): number[] | null {
     if (start.length !== 25 || new Set(start).size !== 25 || start.some(t => !Number.isInteger(t) || t < 0 || t > 24)) return null;
     let inversions = 0;
     for (const [i, tile] of start.entries()) {
         if (tile) for (let j = 0; j < i; j++) if (start[j]! > tile) inversions++;
     }
     if (inversions % 2) return null;
-    const short = solve(start, 1.6, shortSearch);
+    const short = solve(start, 2, shortSearch) ?? solve(start, 3, shortSearch >> 1);
     if (short) return short;
     const rows = byLines(start, false), cols = byLines(start, true);
     return rows && (!cols || rows.length <= cols.length) ? rows : cols;
