@@ -1005,6 +1005,7 @@ interface StepHostInstance {
     log(line: string): void;
     exit(code?: number): never;
     openBot(name: string, opts?: OpenBotOptions): Promise<Session>;
+    isOnline(name: string): boolean;
     finish(sessions: Session[], ok: boolean, detail: Parameters<typeof settle>[2]): Promise<never>;
     sessions: Session[];
     result: string;
@@ -1124,6 +1125,8 @@ export async function runStepInProcess(opts: {
     account: string;
     step: Step;
     open: typeof openBot;
+    /** True when `open(name)` gives back a session that is online already (the row's pooled session). */
+    online?: (name: string) => boolean;
     out?: (line: string) => void;
     cancel?: AbortSignal;
     root?: string;
@@ -1272,6 +1275,7 @@ export async function runStepInProcess(opts: {
             resolveDone(final ? 0 : 1);
             return never;
         },
+        isOnline: name => opts.online?.(name) === true,
         sessions: [],
         result: '',
         done,
@@ -1562,6 +1566,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 account: ctx.account,
                 step,
                 open: pooledOpen,
+                online: name => name.toLowerCase() === accountKey && activeSession !== null && !activeEnded,
                 out: line => {
                     const scope = coldTripScope.getStore();
                     // The solo Legends entry starts at the guild. Replaying it after accepting

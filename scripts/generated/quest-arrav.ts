@@ -27,6 +27,7 @@
 import { openQuest } from './quest-lib';
 import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
+import { accountOnline } from '../../packages/core/src/bot';
 
 const MAIN = process.argv[2]!;
 const PREPARE = process.argv[3] === '--prepare-helper';
@@ -106,7 +107,11 @@ const mainReady = onceStart(async () => {
 });
 // The rejection reaches the `await mainReady()` below.
 const startMain = () => { mainReady().catch(() => {}); };
-if (mainSession && !PREPARE) startMain();
+// A plan row keeps the main online between its steps (plan-row-live.ts pooled session): the bank-all step before this one
+// leaves it at the bank. Route chain 50271303922 seed 7 read only the sweep handover here: the main sent nothing from
+// t=19995 to t=20052 at 3185,3436 with the bank open, while the helper logged in and killed the weaponsmaster.
+const mainOnline = mainSession !== undefined || accountOnline(MAIN);
+if (mainOnline && !PREPARE) startMain();
 const h: Q = await openQuest({ name: HELPER, cap: 6000, others: () => m ? [m.s] : [], burst: true });
 helper = h;
 const done = (q: Q) => { let d = false; q.s.onTick(() => { if (!d && q.msgCount(/quest complete/i) > 0) d = true; }); return () => d; };
