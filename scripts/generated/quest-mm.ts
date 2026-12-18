@@ -28,6 +28,8 @@ import {
     jailPickBranch,
     jailStagingWalkReady,
     minderRetryTile,
+    minderInSight,
+    opClickDropped,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
     ropeExitMove,
@@ -1196,7 +1198,7 @@ try {
         stopOpen = false,
         plan?: readonly PlanToken[] | null,
     ): Promise<void> => {
-        let cleared = 0;
+        let cleared = 0, resent = 0;
         for (let i = 0; i < tries && !ok(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
@@ -1209,16 +1211,31 @@ try {
             // the last meal until mealFree timed out (route chain 50293320617 seed 7, bananas t=27323/27326/27329).
             locOpPending = true;
             let sentAt = q.T();
+            let dropped = false;
             try {
                 await mealFree();
                 sentAt = q.T();
+                const p0 = q.pos();
+                const from = { x: p0?.worldX ?? 0, z: p0?.worldZ ?? 0 };
                 await q.opLoc(l, q.opIndex(l, op));
-                await q.waitUntil(() => q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt), 15);
+                await q.waitUntil(() => {
+                    if (q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt)) return true;
+                    const p = q.pos();
+                    dropped = opClickDropped(from, p ? { x: p.worldX, z: p.worldZ } : undefined, l, q.T() - sentAt, q.st()?.player?.animId ?? -1, q.dialogOpen());
+                    return dropped;
+                }, 15);
             } finally {
                 locOpPending = false;
             }
             if (inCell()) throw new Jailed(label);
             if (ok()) break;
+            // The server dropped the click (a script held the player): send it again now, not after the 15 t wait.
+            if (dropped && resent < 2) {
+                resent++;
+                i--;
+                console.log(`NOTE ${label} op dropped at ${q.T()}`);
+                continue;
+            }
             // A meal of the HP floor cleared the op: op the loc again when that meal is done (mealFree above). Route chain
             // 50261125121 waited 14 t at the bridge jump on every seed after a chocolate bomb in the op's tick.
             if (mealSentSince(sentAt) && !q.dialogOpen() && cleared < 4) {
@@ -2244,7 +2261,20 @@ try {
         }
         // mm_monkey_minder.rs2:13-25: 3 'R' -> fade_out p_delay(3) -> p_telejump -> fade_in p_delay(4) -> L23 chatplayer;
         // wait for L23 to open (confirming p_delay(4) finished) then walk out immediately to skip L23-24.
-        await talk1('minder out', minder, [], () => !inCage(), 40, undefined, 20, true, 6, { postWait: 10 });
+        // Talk only to a minder in sight of the call tile (mm-helpers minderInSight): a Talk-to with none in sight
+        // never fires, and its resends end in a stand. The wait sends no command.
+        const seenMinder = (): any => {
+            const p = q.pos();
+            const at = { x: p?.worldX ?? 0, z: p?.worldZ ?? 0 };
+            return (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monkey minder$/i.test(n.name) && minderInSight(at, n))
+                .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+        };
+        if (inCage() && !seenMinder()) {
+            const w0 = q.T();
+            await q.waitUntil(() => !!seenMinder() || !inCage() || q.dialogOpen(), 60);
+            console.log(`NOTE minder sight wait ${q.T() - w0} t seen=${!!seenMinder()}`);
+        }
+        await talk1('minder out', () => seenMinder() ?? minder(), [], () => !inCage(), 40, undefined, 20, true, 6, { postWait: 10 });
         await q.waitUntil(() => q.dialogOpen(), 6);
         q.milestone('zoo');
         if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => q.cnt(id), q.cnt(ITEM.banana),

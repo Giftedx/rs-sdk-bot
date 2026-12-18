@@ -19,6 +19,8 @@ import {
     jailPickBranch,
     jailStagingWalkReady,
     minderRetryTile,
+    minderInSight,
+    opClickDropped,
     planTempleEscape,
     ropeExitMove,
     WAREHOUSE_DOOR_FRONT,
@@ -172,6 +174,31 @@ describe('Monkey Madness pure helpers', () => {
         expect(minderRetryTile(2600, 3276)).toEqual({ x: 2601, z: 3276, tol: 0 });
         expect(minderRetryTile(2601, 3276)).toBeUndefined();
         expect(minderRetryTile(2600, 3273)).toBeUndefined();
+    });
+    test('a loc click that moves nothing in 2 ticks was dropped by the server', () => {
+        const door = { x: 2802, z: 2759 }, throne = { x: 2802, z: 2765 };
+        // Chain 50373523891 seed 8: the click at the hall door, the player still there 2 ticks on.
+        expect(opClickDropped(door, door, throne, 2, -1, false)).toBe(true);
+        expect(opClickDropped(door, door, throne, 1, -1, false)).toBe(false);
+        expect(opClickDropped(door, { x: 2802, z: 2761 }, throne, 2, -1, false)).toBe(false);
+        expect(opClickDropped(door, door, throne, 2, 828, false)).toBe(false);
+        expect(opClickDropped(door, door, throne, 2, -1, true)).toBe(false);
+        // Beside the loc, the op runs where the player stands.
+        expect(opClickDropped(door, door, { x: 2802, z: 2760 }, 3, -1, false)).toBe(false);
+    });
+    test('the minder talk waits for a minder south of the cage gate', () => {
+        const call = { x: 2601, z: 3276 };
+        // Fired on chain 50373523891 seeds 7, 9 and 8.
+        expect(minderInSight(call, { x: 2601, z: 3274 })).toBe(true);
+        expect(minderInSight(call, { x: 2602, z: 3274 })).toBe(true);
+        expect(minderInSight(call, { x: 2603, z: 3274 })).toBe(true);
+        // Never fired: the locs at 2602,3276 and 2603,3276 block the line.
+        expect(minderInSight(call, { x: 2603, z: 3275 })).toBe(false);
+        expect(minderInSight(call, { x: 2604, z: 3275 })).toBe(false);
+        expect(minderInSight(call, { x: 2606, z: 3276 })).toBe(false);
+        expect(minderInSight(call, { x: 2596, z: 3277 })).toBe(false);
+        // Another tile: no rule, any minder.
+        expect(minderInSight({ x: 2604, z: 3281 }, { x: 2606, z: 3276 })).toBe(true);
     });
     test('a meal arriving mid-purchase cannot close the waiter shop', () => {
         const waiter = {worldX:2448,worldZ:3501,level:1};

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bestSeen, codeCheck, commandTarget, earliestArrival, measureReport, measureSpan, phaseStats, phaseWaste, readyCheckLine, rowSpans, sharedReport, stepsBetween, walkFloor, type Attempt, type Phase, type PhaseStat } from './ironman-row-measure';
+import { bestSeen, codeCheck, commandTarget, earliestArrival, measureReport, measureSpan, MINDER_RULE, phaseStats, phaseWaste, readyCheckLine, rowSpans, sharedReport, SIGIL_RULE, stepsBetween, walkFloor, type Attempt, type Phase, type PhaseStat } from './ironman-row-measure';
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
 
@@ -358,6 +358,27 @@ test("bot waits while the Monkey's Aunt catches each tile beside the Monkey Chil
     expect(span(true).ticks.map(k => k.idle)).toEqual([undefined, ...Array(8).fill('botWait')]);
     const stat = phaseStats([span(false)]).get('wait')!;
     expect([stat.rule, stat.botWait, [...stat.ruleBy.keys()]]).toEqual([7, 1, ["mm_monkeys_aunt.rs2:5-29 the Monkey's Aunt within 5 tiles of each tile beside the Monkey Child"]]);
+});
+
+test('bot waits before the sigil shakes are rule waits (route chain 50373523891 seed 8 t25058-25066)', () => {
+    // The sigil op, 12 still ticks, then the shake message on the last tick.
+    const still: S[] = Array.from({ length: 12 }, () => ({ x: 2805, z: 2762 }));
+    const lines = record([...still, { x: 2805, z: 2762, msgs: ['The 10th squad sigil begins to shake violently!'] }],
+        [{ k: 'a', t: 1, i: 0, a: { type: 'useInventoryItem' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]);
+    const span = measureSpan(lines, 1, 13, info);
+    // Ticks 2-3 are the bot's own; ticks 4-12 (the 9 before the message at 13) are the timer.
+    expect(span.ticks.filter(k => k.idle === 'rule').map(k => k.t)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(span.ticks.filter(k => k.idle === 'rule').every(k => k.rule === SIGIL_RULE)).toBe(true);
+});
+
+test('bot waits on the zoo cage call tile with no minder in sight are rule waits (route chain 50374340598 seed 8)', () => {
+    const minder = (x: number, z: number): S => ({ x: 2601, z: 3276, named: [['Monkey Minder', x, z]] });
+    const lines = record([{ x: 2601, z: 3277 }, minder(2603, 3275), minder(2604, 3275), minder(2606, 3276), minder(2602, 3274), minder(2602, 3274)],
+        [{ k: 'a', t: 1, i: 0, a: { type: 'walkTo' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]);
+    const span = measureSpan(lines, 1, 6, info);
+    // Ticks 3-4 have the minder out of sight; tick 5 has him south of the gate, so that wait is the bot's own.
+    expect(span.ticks.map(k => k.idle)).toEqual([undefined, 'rule', 'rule', 'botWait', 'botWait']);
+    expect(span.ticks.find(k => k.idle === 'rule')!.rule).toBe(MINDER_RULE);
 });
 
 test('the Marim jail cell waits up to the patrol window are rule waits; the bot owns the ticks after it', () => {
