@@ -5,6 +5,7 @@
 // the next tile. Sanfew swaps each goutweed for one ~randomherb.
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
+import { foodTotalHeal } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import {
     CRATE_TILE, GOUTWEED_CRATE, GUARD_PATROLS, KNOCKOUT_TILE, patrolLoop, phasesOf, planCrateWalk,
@@ -12,8 +13,56 @@ import {
 } from './goutweed-guards';
 
 export const GOUTWEED_ID = 3261;
-/** Foods the trip takes and eats, best first (shark, swordfish, lobster, salmon, trout). */
-export const GOUTWEED_FOODS: readonly number[] = [385, 373, 379, 329, 333];
+/** Foods the trip takes and eats, best first (shark, swordfish, bass, lobster, tuna, salmon, pike, trout). */
+export const GOUTWEED_FOODS: readonly number[] = [385, 373, 365, 379, 361, 329, 351, 333];
+const healOf = (id: number) => foodTotalHeal(id) ?? 0;
+
+/** The largest knock-out hit (troll_guard_knockout ~damage_self(random(7))). The mean is 3, the variance 4. */
+export const KNOCKOUT_MAX_HIT = 6;
+/**
+ * No take below this HP: after a knock-out of KNOCKOUT_MAX_HIT the player keeps more than FLOOR_HITS (2) such hits,
+ * so the session HP floor (hp-floor.ts) never acts.
+ */
+export const MIN_TAKE_HP = 3 * KNOCKOUT_MAX_HIT + 1;
+/** A trip from the bank refuses to start when HP and food cover fewer takes than this. */
+export const GOUTWEED_MIN_TAKES = 10;
+
+/**
+ * The hitpoints a trip of `takes` takes needs from food, beyond `hp`: the mean knock-out damage, two standard
+ * deviations, and MIN_TAKE_HP left at the end. Live HaggisIron lost 71 HP in 23 takes (plan-69, trip 1).
+ */
+export function goutweedHealNeed(hp: number, takes: number): number {
+    return Math.max(0, Math.ceil(3 * takes + 2 * Math.sqrt(4 * takes) + MIN_TAKE_HP - hp));
+}
+
+/** The foods to withdraw for `need` HP, best heal first, from bank rows; at most `slots` items. */
+export function goutweedFoodWithdraw(need: number, bank: readonly { id: number; count: number }[], slots: number): { id: number; amount: number }[] {
+    const out: { id: number; amount: number }[] = [];
+    let left = need, room = slots;
+    for (const id of GOUTWEED_FOODS) {
+        if (left <= 0 || room <= 0) break;
+        const have = bank.find(b => b.id === id)?.count ?? 0, heal = healOf(id);
+        if (!have || !heal) continue;
+        const n = Math.min(have, room, Math.ceil(left / heal));
+        out.push({ id, amount: n });
+        left -= n * heal;
+        room -= n;
+    }
+    return out;
+}
+
+/**
+ * The pack food to eat now, or undefined. It eats when the missing HP is at least the food's heal (no heal lost), or
+ * below MIN_TAKE_HP. Eating does not stop a walk (consume.rs2 player_consume_item sets only %eat_delay, 2 ticks).
+ */
+export function goutweedEatChoice(hp: number, maxHp: number, pack: readonly { id: number; slot: number }[]): { id: number; slot: number } | undefined {
+    const foods = pack.filter(i => GOUTWEED_FOODS.includes(i.id)).sort((a, b) => healOf(b.id) - healOf(a.id));
+    if (!foods.length) return undefined;
+    const missing = maxHp - hp;
+    const fits = foods.find(f => healOf(f.id) <= missing);
+    if (fits) return fits;
+    return hp < MIN_TAKE_HP ? foods[foods.length - 1] : undefined;
+}
 /** troll_stronghold_interior_door (quest_troll.loc, category door_closed): the walk back crosses it. ~open_door(500). */
 export const STOREROOM_DOOR = { x: 2861, z: 10092 };
 const DOOR_EAST: Tile = { x: 2862, z: 10092 };
@@ -100,8 +149,10 @@ export interface CrateResult {
     runTicks: number;
     doorOpens: number;
     eats: number;
+    /** The lowest HP the loop saw. */
+    hpMin: number;
     ticks: number;
-    end: 'want' | 'full' | 'stop' | 'cap' | 'left';
+    end: 'want' | 'full' | 'stop' | 'cap' | 'left' | 'hp';
 }
 
 /**
@@ -110,8 +161,6 @@ export interface CrateResult {
  */
 export async function runGoutweedCrate(s: Session, o: {
     want?: number; stop?: () => boolean; maxTicks?: number; log?: (line: string) => void; canStep?: CanStep;
-    /** Eat a pack food at or below this HP (default 12: two knock-outs of at most 6). */
-    eatAt?: number;
 } = {}): Promise<CrateResult> {
     const log = o.log ?? (l => console.log(l));
     const baseStep = o.canStep ?? await loadCanStep();
@@ -119,9 +168,8 @@ export async function runGoutweedCrate(s: Session, o: {
     const start = s.tick();
     const count = () => countById(s.sdk.getInventory(), GOUTWEED_ID);
     const want = o.want ?? 28;
-    const r: CrateResult = { goutweed: count(), takes: 0, patrolHits: 0, walks: 0, walkTicks: 0, runTicks: 0, doorOpens: 0, eats: 0, ticks: 0, end: 'cap' };
-    const eatAt = o.eatAt ?? 12;
-    let takeAt = -1, walkFrom = -1, lastTile = '';
+    const r: CrateResult = { goutweed: count(), takes: 0, patrolHits: 0, walks: 0, walkTicks: 0, runTicks: 0, doorOpens: 0, eats: 0, hpMin: 999, ticks: 0, end: 'cap' };
+    let takeAt = -1, walkFrom = -1, lastTile = '', eatTick = -99;
     for (;;) {
         const t = s.tick();
         r.ticks = t - start;
@@ -133,6 +181,8 @@ export async function runGoutweedCrate(s: Session, o: {
         if (o.stop?.()) { r.end = 'stop'; break; }
         if (o.maxTicks !== undefined && r.ticks >= o.maxTicks) { r.end = 'cap'; break; }
         if (!p || p.level !== 0 || p.worldZ < 10000) { r.end = 'left'; break; }
+        const hp = Number(p.hp ?? 0), maxHp = Number(p.maxHp ?? hp);
+        r.hpMin = Math.min(r.hpMin, hp);
         const here = { x: p.worldX, z: p.worldZ };
         const tileKey = `${here.x},${here.z}`;
         // A knock-out puts the player on KNOCKOUT_TILE: after a take that is the plan, else a patrol guard hit.
@@ -149,19 +199,22 @@ export async function runGoutweedCrate(s: Session, o: {
             continue;
         }
         const { guards } = tracker.update((st.nearbyNpcs ?? []) as any[]);
-        // Each knock-out does 0-6 damage (troll_guard_knockout ~damage_self(random(7))): eat before two can kill.
-        const food = Number(p.hp ?? 99) <= eatAt ? s.sdk.getInventory().find(i => GOUTWEED_FOODS.includes(i.id)) : undefined;
+        // Each knock-out does 0-6 damage: eat on the walk whenever a whole food fits (one eat in 3 ticks).
+        const food = t - eatTick >= 3 ? goutweedEatChoice(hp, maxHp, s.sdk.getInventory()) : undefined;
         if (food) {
             await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' } as any);
+            eatTick = t;
             r.eats++;
         }
+        // No take below MIN_TAKE_HP. With no food left the loop ends, and the trip takes its goutweed to Sanfew.
+        if (takeAt < 0 && hp < MIN_TAKE_HP && !s.sdk.getInventory().some(i => GOUTWEED_FOODS.includes(i.id))) { r.end = 'hp'; break; }
         if (takeAt >= 0) {
             // The take, the knock-out (2 ticks) and the teleport (1 tick): no patrol check hits meanwhile.
             if (t - takeAt > 8) takeAt = -1;
             await waitTicks(s, 1);
             continue;
         }
-        if (here.x === CRATE_TILE.x && here.z === CRATE_TILE.z) {
+        if (here.x === CRATE_TILE.x && here.z === CRATE_TILE.z && hp >= MIN_TAKE_HP) {
             const before = r.goutweed;
             await s.sdk.sendInteractLoc(GOUTWEED_CRATE.x, GOUTWEED_CRATE.z, GOUTWEED_CRATE.id, 1);
             r.takes++;
@@ -257,7 +310,7 @@ export interface GoutweedTripResult { goutweed: number; herbs: number; crate: Cr
  * the Herblore driver banks, identifies and brews them. It throws on a step that cannot go on.
  */
 export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
-    bank: { x: number; z: number; level: number }; stop: () => boolean; food?: number; log?: (line: string) => void; canStep?: CanStep;
+    bank: { x: number; z: number; level: number }; stop: () => boolean; log?: (line: string) => void; canStep?: CanStep;
     /** Goutweed to take (default: a full pack). */
     want?: number;
 }): Promise<GoutweedTripResult> {
@@ -275,9 +328,13 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
     if (!inStoreroom(player()) && held(GOUTWEED_ID) === 0) {
         const worn = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
         const need = goutweedTripRunes(worn).map(r => ({ id: r.id, amount: r.amount - held(r.id) })).filter(r => r.amount > 0);
-        const foodHeld = countById(s.sdk.getInventory(), GOUTWEED_FOODS);
-        const foodWant = Math.max(0, (o.food ?? 2) - foodHeld);
-        if (need.length || foodWant) {
+        // HP for the next pack: the takes are the pack slots left after the runes.
+        const pack = s.sdk.getInventory();
+        const heldHeal = pack.filter(i => GOUTWEED_FOODS.includes(i.id)).reduce((n, i) => n + healOf(i.id) * i.count, 0);
+        const runeSlots = need.filter(r => !pack.some(i => i.id === r.id)).length;
+        const takes = Math.max(0, 28 - pack.length - runeSlots);
+        const healNeed = Math.max(0, goutweedHealNeed(Number(player()?.hp ?? 0), takes) - heldHeal);
+        if (need.length || healNeed > 0) {
             await deps.openBank(o.bank);
             const bank = s.sdk.getBankItems?.() ?? [];
             const missing = need.filter(r => (bank.find(b => b.id === r.id)?.count ?? 0) < r.amount);
@@ -285,8 +342,15 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
                 await deps.leaveBank();
                 throw Error(`goutweed trip: the bank has too few runes (${missing.map(m => `${m.id}x${m.amount}`).join(',')}): buy them first (shop-buy magic_guild)`);
             }
-            const foodRow = GOUTWEED_FOODS.map(id => bank.find(b => b.id === id)).find(b => b && b.count > 0);
-            await deps.withdraw([...need, ...(foodWant && foodRow ? [{ id: foodRow.id, amount: Math.min(foodWant, foodRow.count) }] : [])]);
+            // Eaten food frees its slot for a goutweed, so the food takes at most half of the pack.
+            const food = goutweedFoodWithdraw(healNeed, bank, Math.floor(takes / 2));
+            // With too little food a trip takes a few goutweed for a whole trip of travel: refuse it.
+            const heal = Number(player()?.hp ?? 0) + heldHeal + food.reduce((n, f) => n + healOf(f.id) * f.amount, 0);
+            if (heal - MIN_TAKE_HP < 3 * GOUTWEED_MIN_TAKES) {
+                await deps.leaveBank();
+                throw Error(`goutweed trip: hp and food heal ${heal} for under ${GOUTWEED_MIN_TAKES} takes: bank food first`);
+            }
+            await deps.withdraw([...need, ...food]);
             await deps.leaveBank();
         }
         phase('bank');
@@ -325,7 +389,7 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
         phase('sanfew');
     }
     const r: GoutweedTripResult = { goutweed, herbs: herbsNow() - herbs0, crate, ticks: s.tick() - start, phases };
-    log(`GOUTWEED_TRIP ${JSON.stringify({ goutweed: r.goutweed, herbs: r.herbs, ticks: r.ticks, phases, patrolHits: crate?.patrolHits ?? 0, eats: crate?.eats ?? 0 })}`);
+    log(`GOUTWEED_TRIP ${JSON.stringify({ goutweed: r.goutweed, herbs: r.herbs, ticks: r.ticks, phases, patrolHits: crate?.patrolHits ?? 0, eats: crate?.eats ?? 0, hpMin: crate?.hpMin ?? null, end: crate?.end ?? null })}`);
     return r;
 }
 
