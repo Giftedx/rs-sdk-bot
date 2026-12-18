@@ -5,6 +5,9 @@
 // key cut from the spine (2, :12-24), the 2 valves and the water lever (3-5, quest_elemental_workshop.rs2:79-130), the
 // bellows (6, :164-183), the lava in the furnace (7, :208-221), the air lever (9, :132-148), the shield at the workbench
 // queues completion (:246-268).
+// The sweep's resume (packages/workers/src/quest/resume.ts elementalJournalStage) or ELEMENTAL_FROM=<stage> skips the
+// parts the journal shows done: the water, the bellows, the furnace and the bar. Benches: extra:sweep-elemental-resume-*.
+import { ELEMENTAL_BELLOWS, ELEMENTAL_FURNACE, ELEMENTAL_INSIDE, ELEMENTAL_WATER } from '../../packages/workers/src/quest/resume';
 import { openQuest } from './quest-lib';
 
 const BOOKCASE = { id: 3389, x: 2716, z: 3481 };
@@ -34,11 +37,18 @@ try {
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? l;
     const near = async (label: string, l: { x: number; z: number }) => { if (!q.locAt(l.x, l.z) || q.cheb(l.x, l.z) > 16) await q.walk(label, [{ x: l.x, z: l.z, tol: 2 }]); };
 
-    // 1. The bookcase gives the book; read it (bit 1), close it; the knife on the book gives the key (bit 2).
-    await q.step('bookcase', () => q.opLoc(loc(BOOKCASE), 1), () => q.has(ITEM.book), 10, 4);
-    await q.step('read book', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 1, reason: 'SDK' }), () => msg(/flip the book open/i), 4, 3);
-    await q.s.direct({ type: 'closeModal', reason: 'SDK' });
-    await q.step('cut book', () => q.useOnItem(ITEM.knife, ITEM.book), () => q.has(ITEM.key), 4, 3);
+    const FROM = q.stageFrom('ELEMENTAL_FROM');
+    const done = (flag: number) => FROM >= ELEMENTAL_INSIDE && ((FROM - ELEMENTAL_INSIDE) & flag) !== 0;
+    const inside = FROM >= ELEMENTAL_INSIDE;
+
+    // 1. The bookcase gives the book; read it (bit 1), close it; the knife on the book gives the key (bit 2). A resume
+    // takes a new book or key only when it holds none (both check the inventory only).
+    if (!q.has(ITEM.book)) await q.step('bookcase', () => q.opLoc(loc(BOOKCASE), 1), () => q.has(ITEM.book), 10, 4);
+    if (FROM < 1) {
+        await q.step('read book', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 1, reason: 'SDK' }), () => msg(/flip the book open/i), 4, 3);
+        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+    }
+    if (!q.has(ITEM.key)) await q.step('cut book', () => q.useOnItem(ITEM.knife, ITEM.book), () => q.has(ITEM.key), 4, 3);
     q.milestone(2);
 
     // 2. Out of the house (door 2713,3483), the key on the odd wall north, the stairs down.
@@ -78,33 +88,59 @@ try {
     };
 
     // 3. The stone bowl from the box; the right valve, then the left, then the water lever (bit 5).
-    await searchOrLoot('bowl box', BOX_BOWL, ITEM.bowl);
-    await searchOrLoot('leather box', BOX_LEATHER, ITEM.leather);
-    await searchOrLoot('needle box', BOX_NEEDLE, ITEM.needle);
-    await near('to right valve', VALVE_R);
-    await q.step('right valve', () => q.opLoc(loc(VALVE_R), 1), () => q.msgCount(/you turn the handle/i) >= 1, 8, 4);
-    await near('to left valve', VALVE_L);
-    await q.step('left valve', () => q.opLoc(loc(VALVE_L), 1), () => q.msgCount(/you turn the handle/i) >= 2, 8, 4);
-    await near('to water lever', WATER_LEVER);
-    await q.step('water lever', () => q.opLoc(loc(WATER_LEVER), 1), () => msg(/water wheel starting up/i), 8, 3);
-    q.milestone(5);
+    const needBar = !q.has(ITEM.bar);
+    if (needBar && !done(ELEMENTAL_FURNACE) && !q.has(ITEM.lava)) await searchOrLoot('bowl box', BOX_BOWL, ITEM.bowl);
+    if (needBar && !done(ELEMENTAL_BELLOWS)) {
+        await searchOrLoot('leather box', BOX_LEATHER, ITEM.leather);
+        await searchOrLoot('needle box', BOX_NEEDLE, ITEM.needle);
+    }
+    if (needBar && !done(ELEMENTAL_WATER)) {
+        // The valve bits of an earlier try are not in the journal. The lever either starts the wheel (both set) or
+        // resets both gates (quest_elemental_workshop.rs2 elemental_workshop_water_lever), so a resume pulls it first.
+        // A lever pull with the water flowing stops it, so a journal with the water line skips this part.
+        let flowing = false;
+        if (inside) {
+            await near('to water lever', WATER_LEVER);
+            await q.step('reset gates', () => q.opLoc(loc(WATER_LEVER), 1), () => msg(/water wheel starting up|flow gates resetting/i), 8, 3);
+            flowing = msg(/water wheel starting up/i);
+        }
+        if (!flowing) {
+            const turned = q.msgCount(/you turn the handle/i);
+            await near('to right valve', VALVE_R);
+            await q.step('right valve', () => q.opLoc(loc(VALVE_R), 1), () => q.msgCount(/you turn the handle/i) >= turned + 1, 8, 4);
+            await near('to left valve', VALVE_L);
+            await q.step('left valve', () => q.opLoc(loc(VALVE_L), 1), () => q.msgCount(/you turn the handle/i) >= turned + 2, 8, 4);
+            await near('to water lever', WATER_LEVER);
+            await q.step('water lever', () => q.opLoc(loc(WATER_LEVER), 1), () => msg(/water wheel starting up/i), 8, 3);
+        }
+        q.milestone(5);
+    }
 
-    // 4. The bellows (needle, leather, thread; bit 6) and the air lever (bit 9).
-    await near('to bellows', BELLOWS);
-    await q.step('fix bellows', () => q.opLoc(loc(BELLOWS), 1), () => !q.has(ITEM.leather), 8, 4);
-    await near('to air lever', AIR_LEVER);
-    await q.step('air lever', () => q.opLoc(loc(AIR_LEVER), 1), () => msg(/bellows pump air/i), 8, 3);
-    q.milestone(9);
+    // 4. The bellows (needle, leather, thread; bit 6) and the air lever (bit 9). The air bit is not in the journal: a pull
+    // that stops the bellows ("The bellows stop pumping air.") is pulled again by the step.
+    if (needBar) {
+        if (!done(ELEMENTAL_BELLOWS)) {
+            await near('to bellows', BELLOWS);
+            await q.step('fix bellows', () => q.opLoc(loc(BELLOWS), 1), () => !q.has(ITEM.leather), 8, 4);
+        }
+        await near('to air lever', AIR_LEVER);
+        await q.step('air lever', () => q.opLoc(loc(AIR_LEVER), 1), () => msg(/bellows pump air/i), 8, 3);
+        q.milestone(9);
+    }
 
     // 5. Lava from the trough into the furnace lights it (bit 7; p_delay 4).
-    await near('to trough', TROUGH);
-    await q.step('fill bowl', () => q.useOnLoc(ITEM.bowl, loc(TROUGH)), () => q.has(ITEM.lava), 8, 4);
-    await near('to furnace', FURNACE);
-    await q.step('lava in furnace', () => q.useOnLoc(ITEM.lava, loc(FURNACE)), () => msg(/bursts in to life/i), 10, 4);
-    q.milestone(7);
+    if (needBar && !done(ELEMENTAL_FURNACE)) {
+        if (!q.has(ITEM.lava)) {
+            await near('to trough', TROUGH);
+            await q.step('fill bowl', () => q.useOnLoc(ITEM.bowl, loc(TROUGH)), () => q.has(ITEM.lava), 8, 4);
+        }
+        await near('to furnace', FURNACE);
+        await q.step('lava in furnace', () => q.useOnLoc(ITEM.lava, loc(FURNACE)), () => msg(/bursts in to life/i), 10, 4);
+        q.milestone(7);
+    }
 
     // 6. Mining an elemental rock wakes an earth elemental (:185-206); its death drops the ore (elemental_earth.rs2:1-7).
-    await near('to rock', ROCK);
+    if (!q.has(ITEM.ore) && !q.has(ITEM.bar)) await near('to rock', ROCK);
     // Earth elementals also roam the mine and drop no ore (elemental_earth.rs2:9-27, trial 2 got 28,100 Attack XP and no ore), so the
     // bot attacks only the elemental that appears after its own Mine click.
     const elems = (): any[] => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^earth elemental$/i.test(n.name));
@@ -112,10 +148,10 @@ try {
     const ground = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.ore);
     let seen = new Set<number>(elems().map(n => n.index));
     let mine: number | undefined;
-    const pfm = q.prayerGuardOn() ? q.protectPrayer(14) : null;
+    const pfm = !q.has(ITEM.ore) && !q.has(ITEM.bar) && q.prayerGuardOn() ? q.protectPrayer(14) : null;
     try {
         let pickedTick = -10;
-        for (let t = 0; t < 240 && !q.has(ITEM.ore); t++) {
+        for (let t = 0; t < 240 && !q.has(ITEM.ore) && !q.has(ITEM.bar); t++) {
             await q.guard('ore');
             const g = ground();
             const e = mine !== undefined ? elems().find(n => n.index === mine) : undefined;
@@ -131,12 +167,14 @@ try {
     } finally {
         pfm?.release();
     }
-    if (!q.has(ITEM.ore)) await q.fail('no elemental ore');
+    if (!q.has(ITEM.ore) && !q.has(ITEM.bar)) await q.fail('no elemental ore');
     q.milestone('ore');
 
     // 7. The ore and 4 coal in the hot furnace give the bar; the bar on the workbench with the book and a hammer.
-    await near('to furnace 2', FURNACE);
-    await q.step('smelt', () => q.useOnLoc(ITEM.ore, loc(FURNACE)), () => q.has(ITEM.bar), 10, 4);
+    if (!q.has(ITEM.bar)) {
+        await near('to furnace 2', FURNACE);
+        await q.step('smelt', () => q.useOnLoc(ITEM.ore, loc(FURNACE)), () => q.has(ITEM.bar), 10, 4);
+    }
     await near('to bench', BENCH);
     await q.step('shield', () => q.useOnLoc(ITEM.bar, loc(BENCH)), () => q.has(ITEM.shield), 10, 4);
     await q.waitUntil(() => questDone, 10);

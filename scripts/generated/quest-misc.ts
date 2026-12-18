@@ -11,8 +11,12 @@
 // flowers and the dance emote in her room, set 2 a bow, set 3 the blow-kiss emote and a ring (:622-766).
 // The approval: each herb weeded in the garden by the castle adds 1 (area_miscellania/scripts/weed_herbs.rs2), with
 // no decay before the quest ends (managing_miscellania.rs2:148-150).
-// MI_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { openQuest } from './quest-lib';
+// MI_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts). The sweep's resume
+// (packages/workers/src/quest/resume.ts miscJournalStage) or MI_STAGE=<stage> picks the part from the journal and skips
+// each peace talk already done; a second weeding stops on the gardener's full-approval line. Benches:
+// extra:sweep-misc-resume-*.
+import { openQuest, readQuestJournalStage } from './quest-lib';
+import { MISC_SUPPORTED, miscJournalStage } from '../../packages/workers/src/quest/resume';
 import { componentId } from '../../packages/core/src/logout';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
@@ -34,13 +38,17 @@ const HERBS = [4677, 4678, 4679];                           // misc_heather_ligh
 const EMOTE = { dance: 'controls:com_18', kiss: 'controls:com_45' };
 const NEED = 64;                                            // approval 32 -> 96
 
-const FROM = process.env.MI_FROM ?? 'start';
 const STAGES = ['start', 'weed', 'peace', 'pen'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
 
 
 const q = await openQuest({ cap: 4000, burst: true });
+// The resume stage: %misc_quest plus the Astrid and approval flags (resume.ts miscJournalStage); 0 on a fresh start.
+const RESUME = q.stageFrom('MI_STAGE');
+const QV = RESUME - (RESUME % 10);
+const supported = (RESUME % 10 & MISC_SUPPORTED) !== 0;
+const FROM = process.env.MI_FROM ?? (QV === 0 ? 'start' : QV < 20 ? 'weed' : QV < 70 ? 'peace' : 'pen');
 try {
     let questDone = false;
     const seen = new Set<string>();
@@ -171,16 +179,31 @@ try {
         q.milestone('astrid3');
         await down();
     }
-    if (from('weed')) {
-        // 3. The approval: weed the herbs by the castle until 64 have counted.
+    // 3. The approval: weed the herbs by the castle until 64 have counted (approval 32 -> 96 on a fresh start), or until
+    // the gardener says the approval is full. At full approval weed_herbs.rs2 returns before "You swing your sickle": the
+    // gardener says so only when he stands by his spawn, so 3 clicks in a row with no swing also count. A resume does not
+    // know the approval (it decays each day, managing_miscellania.rs2:181-182): with check, it re-reads the journal every
+    // 3 weeds and stops when the stage-90 support line is gone (misc_journal.rs2:110-124).
+    const weed = async (check: boolean) => {
+        let support = false, checked = weeded;
+        const enough = () => (check ? support : weeded >= NEED);
+        let swings = q.msgCount(/you swing your sickle/i), noSwing = 0;
+        const full = () => q.sawText(/don't trouble yourself further/i) || noSwing >= 3;
+        await down();
         // Inside the fence: 2523,3851 is the far side of the castle wall, where every herb has no route and each
         // refused click costs about a minute. The way in is the fence's north-east corner (2530,3855).
         await q.walk('to herbs', [{ x: 2527, z: 3852, tol: 1 }]);
         const t1 = q.T();
         let target: { id: number; x: number; z: number } | null = null;
         let sent = 0, lastCount = weeded, idle = 0;
-        while (weeded < NEED && q.T() - t1 < 1200) {
+        while (!enough() && !full() && q.T() - t1 < 1200) {
             await q.guard('weeding');
+            if (check && weeded - checked >= 3) {
+                checked = weeded;
+                const stage = await readQuestJournalStage(q as never, 'misc', /Throne of Miscellania/i, miscJournalStage);
+                support = stage === 100 || (stage !== undefined && (stage % 10 & MISC_SUPPORTED) !== 0);
+                continue;
+            }
             if (q.dialogOpen()) { await closeDlg(); continue; }
             if (weeded !== lastCount) { lastCount = weeded; target = null; idle = 0; }
             const locs = q.st()?.nearbyLocs ?? [];
@@ -200,64 +223,94 @@ try {
                 idle = 0;
                 target = { id: herb.id, x: herb.x, z: herb.z };
                 sent++;
+                const now = q.msgCount(/you swing your sickle/i);
+                noSwing = now > swings ? 0 : noSwing + 1;
+                swings = now;
                 await q.opLoc(herb, q.opIndex(herb, /weed|clear|pick/i));
             }
             await q.waitTicks(1);
         }
-        console.log(`WEED weeded=${weeded} clicks=${sent} ticks=${q.T() - t1}`);
-        if (weeded < NEED) await q.fail('weeding');
+        console.log(`WEED weeded=${weeded} clicks=${sent} ticks=${q.T() - t1} check=${check} support=${support}`);
+        if (!enough() && !full()) await q.fail('weeding');
         q.milestone('approval');
-    }
+    };
+    if (RESUME === 0 || process.env.MI_FROM ? from('weed') : QV === 90 && !supported) await weed(RESUME > 0);
     if (from('peace')) {
         // 4. The peace: Sigrid (20), the King (30), Sigrid (40), Brand's anthem (50), Ghrim's (60), Sigrid's treaty (70).
-        await sigrid('sigrid 1', [], () => q.sawText(/officially recognise etceteria/i));
-        q.milestone(20);
-        await king('king 2', [], () => q.sawText(/better anthems/i));
-        q.milestone(30);
-        await sigrid('sigrid 2', [], () => q.sawText(/find a bard/i));
-        q.milestone(40);
-        // Brand's room is south of the throne room: up by the south stairs.
-        await q.walk('to stairs s', [{ x: STAIRS_S.x - 1, z: STAIRS_S.z, tol: 1 }]);
-        await climb('stairs s up', STAIRS_S, /climb-up/i, 1);
-        // Two shut doors the planner treats as open: the landing's north door (2506,3851) and Brand's east door (2504,3853).
-        if (q.shutAt(2506, 3851)) {
-            await q.walk('brand landing', [{ x: 2506, z: 3851, tol: 0 }]);
-            await q.openDoor('brand landing door', 2506, 3851);
+        if (QV < 20) {
+            await sigrid('sigrid 1', [], () => q.sawText(/officially recognise etceteria/i));
+            q.milestone(20);
         }
-        if (q.shutAt(2504, 3853)) {
-            await q.walk('brand corridor', [{ x: 2505, z: 3853, tol: 0 }]);
-            await q.openDoor('brand door', 2504, 3853);
+        if (QV < 30) {
+            await king('king 2', [], () => q.sawText(/better anthems/i));
+            q.milestone(30);
         }
-        await q.talk('brand', /prince brand/i, [], () => q.has(ITEM.anthemBad) && q.sawText(/don't mention it/i), BRAND, 120);
-        await closeDlg();
-        if (q.shutAt(2504, 3853)) {
-            await q.walk('brand door out', [{ x: 2504, z: 3853, tol: 0 }]);
-            await q.openDoor('brand door out', 2504, 3853);
+        if (QV < 40) {
+            await sigrid('sigrid 2', [], () => q.sawText(/find a bard/i));
+            q.milestone(40);
         }
-        if (q.shutAt(2506, 3851)) {
-            await q.walk('brand corridor out', [{ x: 2505, z: 3853, tol: 0 }]);
-            await q.openDoor('brand landing door out', 2506, 3851);
+        if (QV < 50) {
+            // Brand's room is south of the throne room: up by the south stairs. A resume at 40 starts on level 1 by the
+            // throne room, so it goes down first.
+            if (QV === 40) await down();
+            await q.walk('to stairs s', [{ x: STAIRS_S.x - 1, z: STAIRS_S.z, tol: 1 }]);
+            await climb('stairs s up', STAIRS_S, /climb-up/i, 1);
+            // Two shut doors the planner treats as open: the landing's north door (2506,3851) and Brand's east door (2504,3853).
+            if (q.shutAt(2506, 3851)) {
+                await q.walk('brand landing', [{ x: 2506, z: 3851, tol: 0 }]);
+                await q.openDoor('brand landing door', 2506, 3851);
+            }
+            if (q.shutAt(2504, 3853)) {
+                await q.walk('brand corridor', [{ x: 2505, z: 3853, tol: 0 }]);
+                await q.openDoor('brand door', 2504, 3853);
+            }
+            await q.talk('brand', /prince brand/i, [], () => q.has(ITEM.anthemBad) && q.sawText(/don't mention it/i), BRAND, 120);
+            await closeDlg();
+            if (q.shutAt(2504, 3853)) {
+                await q.walk('brand door out', [{ x: 2504, z: 3853, tol: 0 }]);
+                await q.openDoor('brand door out', 2504, 3853);
+            }
+            if (q.shutAt(2506, 3851)) {
+                await q.walk('brand corridor out', [{ x: 2505, z: 3853, tol: 0 }]);
+                await q.openDoor('brand landing door out', 2506, 3851);
+            }
+            q.milestone(50);
         }
-        q.milestone(50);
-        await throne();
-        await q.talk('ghrim', /advisor ghrim/i, [/what am i meant to be doing/i], () => q.has(ITEM.anthemGood) && q.sawText(/negotiating peace/i), GHRIM, 120);
-        await closeDlg();
-        q.milestone(60);
-        await sigrid('sigrid 3', [], () => q.has(ITEM.treaty));
-        q.milestone(70);
+        if (QV < 60) {
+            await throne();
+            await q.talk('ghrim', /advisor ghrim/i, [/what am i meant to be doing/i], () => q.has(ITEM.anthemGood) && q.sawText(/negotiating peace/i), GHRIM, 120);
+            await closeDlg();
+            q.milestone(60);
+        }
+        if (QV < 70) {
+            await sigrid('sigrid 3', [], () => q.has(ITEM.treaty));
+            q.milestone(70);
+        }
     }
     if (from('pen')) {
         // 5. The King takes the treaty (80); Derrik makes the nib from the iron bar; the nib on the logs is the pen; the
         // King signs (90) and, with Astrid's yes and the approval, queues the completion.
-        await king('king 3', [], () => !q.has(ITEM.treaty) && q.sawText(/pen large enough/i));
-        q.milestone(80);
-        await down();
-        await q.walk('to derrik', [{ x: DERRIK.x, z: DERRIK.z - 2, tol: 2 }]);
-        await q.talk('derrik', /derrik/i, [/slightly strange request/i], () => q.has(ITEM.nib), DERRIK, 80);
-        await closeDlg();
-        await q.step('pen', async () => { await closeDlg(); return q.useOnItem(ITEM.nib, ITEM.logs); }, () => q.has(ITEM.pen), 6, 4);
-        q.milestone('pen');
-        await king('king 4', [], () => questDone);
+        if (QV < 80) {
+            await king('king 3', [], () => !q.has(ITEM.treaty) && q.sawText(/pen large enough/i));
+            q.milestone(80);
+        }
+        if (QV < 90 && !q.has(ITEM.pen)) {
+            if (!q.has(ITEM.nib)) {
+                await down();
+                await q.walk('to derrik', [{ x: DERRIK.x, z: DERRIK.z - 2, tol: 2 }]);
+                await q.talk('derrik', /derrik/i, [/slightly strange request/i], () => q.has(ITEM.nib), DERRIK, 80);
+                await closeDlg();
+            }
+            await q.step('pen', async () => { await closeDlg(); return q.useOnItem(ITEM.nib, ITEM.logs); }, () => q.has(ITEM.pen), 6, 4);
+            q.milestone('pen');
+        }
+        // Below 75 % approval the King refuses (king_vargas.rs2:148-151): a resume that skipped the weeding weeds now.
+        const refused = () => q.sawText(/not yet very supportive/i);
+        await king('king 4', [], () => questDone || refused());
+        if (!questDone && refused()) {
+            await weed(true);
+            await king('king 4 again', [], () => questDone);
+        }
         await q.waitUntil(() => questDone, 10);
     }
     off();

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import {
     DIG_STAGES, digFrom, digHeld, digJournalStage, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
-    fishingcompoFrom, fishingcompoJournalStage, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
+    fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideSpent, resumeStart, sheepJournalStage, TROLL_STAGES, trollFrom,
     trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
@@ -259,6 +259,8 @@ describe('watch tower resume', () => {
         expect(itwatchtowerJournalStage(struck + journal(F, 'throw the @dre@lever'))).toBe(11);
         expect(itwatchtowerJournalStage(struck)).toBeUndefined();
         expect([1, 2, 5, 10, 11].map(itwatchtowerFrom)).toEqual([1, undefined, undefined, undefined, 11]);
+        // The direct run after watchtower-prep goes on from every started stage; the complete journal (13) refuses.
+        expect([0, 1, 2, 3, 6, 10, 11, 13].map(itwatchtowerDirectFrom)).toEqual([undefined, 1, 2, 3, 6, 10, 11, undefined]);
         expect(resumeStart(QUEST_RESUME.itwatchtower!, 'Watch Tower', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [2384], extra: [] });
     });
     test('the stage-2 journal names each ogre task as open, asked or done', () => {
