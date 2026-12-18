@@ -132,7 +132,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
     // A click the server would drop after a loc op's teleport waits for the first tick it accepts (landing-hold.ts).
     const hold = createLandingHold();
     const holdWaits = new Set<() => void>();
-    let teleported = false, lastTile: string | null = null, hookedPlayer: object | null = null;
+    let teleported = false, lastTile: string | null = null, hookedPlayer: object | null = null, lastMessageObs = -1;
     // The server places the local player by teleport with player-info op 3, which the client applies through
     // ClientEntity.teleport (lite/protocol/entities.ts:105-109). Walk and run steps are ops 1 and 2.
     const hookTeleport = () => {
@@ -355,10 +355,20 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             if (recorder && taps) recorder.packets(tick, taps.take());
             tick++;
             const t0 = performance.now();
-            const state = pushState('s') as { player?: { worldX?: number; worldZ?: number; level?: number }; dialog?: { isOpen?: boolean } } | null;
+            const state = pushState('s') as { player?: { worldX?: number; worldZ?: number; level?: number }; dialog?: { isOpen?: boolean };
+                gameMessages?: { type?: number; text?: string; observationId?: number }[] } | null;
             const p = state?.player;
             const tile = p ? `${p.worldX},${p.worldZ},${p.level}` : null;
-            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile, !!state?.dialog?.isOpen);
+            // The game messages that this tick shows for the first time (a script's mes is type 0).
+            const texts: string[] = [];
+            let seenObs = lastMessageObs;
+            for (const m of state?.gameMessages ?? []) {
+                if (typeof m.observationId !== 'number' || m.observationId <= lastMessageObs) continue;
+                seenObs = Math.max(seenObs, m.observationId);
+                if (m.type === 0 && typeof m.text === 'string') texts.push(m.text);
+            }
+            lastMessageObs = seenObs;
+            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile, !!state?.dialog?.isOpen, texts);
             teleported = false;
             if (tile !== null) lastTile = tile;
             hookTeleport();

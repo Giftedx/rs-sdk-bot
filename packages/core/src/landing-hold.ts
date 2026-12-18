@@ -12,11 +12,18 @@
 // server accepts a click: the landing tick + 1 + n, with n the table's `dialogDelay` when a dialogue opened after the op
 // and `delay` when none did. A click sent before that tick waits for it. A teleport the table does not list, and a kind
 // of path that can land with no delay (`free`, `dialogFree`), set no hold.
+//
+// A loc or item script that prints its last game message and then runs p_delay(n) holds the player the same way
+// (the table's `messages`). Shilo Village's dig prints "You might just be able to crawl through it..." and runs
+// p_delay(1), and the candle used on the fissure in that tick was dropped (route chain 50304550294 seed 8). Within
+// LANDING_ARM_TICKS of a held op, a new game message that the table lists sets the first accepted tick: the message tick
+// + 1 + n.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export interface LandingHoldEntry { delay?: number; free?: true; dialogDelay?: number; dialogFree?: true }
 export type LandingHoldTable = Readonly<Record<string, LandingHoldEntry>>;
+export type MessageHoldTable = Readonly<Record<string, { delay: number }>>;
 
 // The client actions whose packets the server drops while the player is delayed: OpLoc*, OpNpc*, OpObj*, OpPlayer*,
 // OpHeld*, InvButton* (bank, shop and worn items) and MoveClick. Dialogue, interface buttons and prayers are not held.
@@ -30,16 +37,27 @@ export const HELD_WHILE_DELAYED: ReadonlySet<string> = new Set([
 // the player. A repeat of the same op arms it again.
 export const LANDING_ARM_TICKS = 30;
 
-let loaded: LandingHoldTable | null = null;
-export function landingHoldTable(): LandingHoldTable {
+let loaded: { holds: LandingHoldTable; messages: MessageHoldTable } | null = null;
+function loadTables(): { holds: LandingHoldTable; messages: MessageHoldTable } {
     if (loaded) return loaded;
     try {
         const file = join(resolve(import.meta.dir, '..', '..', '..'), 'knowledge', 'landing-holds.json');
-        loaded = (JSON.parse(readFileSync(file, 'utf8')) as { holds: LandingHoldTable }).holds ?? {};
+        const j = JSON.parse(readFileSync(file, 'utf8')) as { holds?: LandingHoldTable; messages?: MessageHoldTable };
+        loaded = { holds: j.holds ?? {}, messages: j.messages ?? {} };
     } catch {
-        loaded = {};
+        loaded = { holds: {}, messages: {} };
     }
     return loaded;
+}
+export const landingHoldTable = (): LandingHoldTable => loadTables().holds;
+export const messageHoldTable = (): MessageHoldTable => loadTables().messages;
+
+// Each table text as a matcher of the client's message: `<...>` is a computed part of the script's text.
+export function messageMatchers(table: MessageHoldTable): { re: RegExp; delay: number }[] {
+    return Object.entries(table).map(([text, h]) => ({
+        re: new RegExp(`^${text.split(/<[^>]*>/).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*?')}$`),
+        delay: h.delay,
+    }));
 }
 
 type Action = { type?: string; locId?: unknown; optionIndex?: unknown; [k: string]: unknown } | null | undefined;
@@ -57,17 +75,19 @@ export interface LandingHold {
     /** Notes an action that goes to the server in `tick`. */
     sent(action: Action, tick: number): void;
     /** Notes a published tick: `teleported` when the server placed the local player by teleport, `moved` when its tile
-     * changed, `dialog` when a dialogue is open. */
-    tick(tick: number, teleported: boolean, moved: boolean, dialog?: boolean): void;
+     * changed, `dialog` when a dialogue is open, `messages` the game messages that are new in it. */
+    tick(tick: number, teleported: boolean, moved: boolean, dialog?: boolean, messages?: readonly string[]): void;
     /** The first tick `action` may go out: `tick` itself unless the server would drop it. */
     readyAt(action: Action, tick: number): number;
 }
 
-export function createLandingHold(table: LandingHoldTable = landingHoldTable()): LandingHold {
+export function createLandingHold(table: LandingHoldTable = landingHoldTable(), messages: MessageHoldTable = messageHoldTable()): LandingHold {
     let armed: { key: string; entry: LandingHoldEntry; at: number; dialog: boolean } | null = null;
-    let until = -Infinity;
+    let until = -Infinity, opAt = -Infinity;
+    let matchers: { re: RegExp; delay: number }[] | null = null;
     return {
         sent(action, tick) {
+            if (action?.type && HELD_WHILE_DELAYED.has(action.type)) opAt = tick;
             const key = locOpKey(action);
             if (key) {
                 const e = table[key];
@@ -77,7 +97,11 @@ export function createLandingHold(table: LandingHoldTable = landingHoldTable()):
                 armed = null;
             }
         },
-        tick(tick, teleported, moved, dialog = false) {
+        tick(tick, teleported, moved, dialog = false, texts = []) {
+            if (texts.length && tick - opAt <= LANDING_ARM_TICKS) {
+                matchers ??= messageMatchers(messages);
+                for (const t of texts) for (const m of matchers) if (m.re.test(t)) until = Math.max(until, tick + 1 + m.delay);
+            }
             if (armed && tick - armed.at > LANDING_ARM_TICKS) armed = null;
             if (!armed) return;
             if (dialog) armed.dialog = true;
