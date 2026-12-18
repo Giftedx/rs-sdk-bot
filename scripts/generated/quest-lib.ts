@@ -75,6 +75,20 @@ const CONTINUE_TEXT = /click here to continue/i;
 export const questRetryLine = (kind: 'step' | 'talk' | 'walk', label: string, attempt: number, tick: number, at: string): string =>
     `QUEST_RETRY ${JSON.stringify({ kind, label, attempt, tick, at })}`;
 
+/**
+ * The pack slots to drop: every item not in `keep`, and each copy of a kept item past its cap in `keepMax` (by item id,
+ * counted in slot order). Without a cap a kept id keeps every copy, so a loot that repeats fills the pack.
+ */
+export function spareSlots(inv: readonly { id: number; slot: number }[], keep: ReadonlySet<number>, keepMax: Readonly<Record<number, number>> = {}): number[] {
+    const seen = new Map<number, number>();
+    const out: number[] = [];
+    for (const it of [...inv].sort((a, b) => a.slot - b.slot)) {
+        const n = (seen.get(it.id) ?? 0) + 1;
+        seen.set(it.id, n);
+        if (!keep.has(it.id) || n > (keepMax[it.id] ?? Infinity)) out.push(it.slot);
+    }
+    return out;
+}
 export const BUTTON_OK = 1;
 export const BUTTON_CONTINUE = 6;
 
