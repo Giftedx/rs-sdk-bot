@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { itemsByDebugname, itemsById } from '../../knowledge/src/catalog-items';
-import { ensureBankOpen, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from './bank-trip';
+import { bankLeftThisTick, bankOpenNow, ensureBankOpen, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from './bank-trip';
 import { isLocalServer } from './localserver';
 import { practiceRoot, simStatusDir, statusReadDirs } from './practice-paths';
 import { findCoveringStaff, staffCovers, staffCoversAny } from './travel';
@@ -329,12 +329,14 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
     if(!Number.isSafeInteger(coins)||coins<0||list.some(([,n])=>!Number.isSafeInteger(n)||n<1))return {ok:false,detail:'invalid bank route supply count'};
     const required=new Map<number,number>();for(const[id,n]of list as [number,number][])required.set(id,(required.get(id)??0)+n);
     const stopped=()=>options.stop?.()||executionContext.getStore()?.signal.aborted||options.deadline!==undefined&&performance.now()>=options.deadline;
-    const current=()=>s.sdk.getState()?.bank?.isOpen?s.bankObservation?.()??null:null;
+    const current=()=>bankOpenNow(s)?s.bankObservation?.()??null:null;
     const stored=(observation:BankObservation,id:number)=>countRowsById(observation.items,id);
     return withExecutionDeadline(Math.max(0,(options.deadline??performance.now()+30_000)-performance.now()),async()=>{
         let opening=false,dispatched=false,result:BankTakeResult;
         const perform=async():Promise<BankTakeResult>=>{
             if(stopped())return {ok:false,detail:'bank stop stopped'};
+            // A bank left in this tick (leaveBank) reads open and closes at the end of the tick, with any bank opened in it.
+            if(bankLeftThisTick(s))await waitTicks(1);
             const prior=s.bankObservation?.(),alreadyCurrent=current(),wasCurrent=!!alreadyCurrent,generation=prior?.generation??-1;
             opening=true;
             if(!wasCurrent){

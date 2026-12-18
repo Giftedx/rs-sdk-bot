@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { bankStopSlotsNeeded, itemsFor, planTrip, planTripOutcome, takeItems } from '../src/trip';
+import { bankLeftThisTick, leaveBank } from '../src/bank-trip';
 import { createWorld, type PathLength, type World } from '../src/world';
 import { loadTravel, staffCovers, travelAllowed, type Travel } from '../src/travel';
 
@@ -442,4 +443,35 @@ test('a direct route under the gain bound skips bank searches whose own bounds a
     const searched = run(40);
     expect(searched.out.plan?.cost).toBe(60);
     expect(searched.banks.length).toBeGreaterThan(0);
+});
+
+test('a fare stop in the tick the walk left the bank waits a tick and opens the bank before its withdrawal', async () => {
+    // Bench extra:legends-wall-resume-laws: leaveBank closed the bank at tick 823, and the fare stop of the walk sent
+    // its 400-coin Withdraw-X in the same tick on the state that still read the bank open.
+    let tick = 823, serverOpen = true, held = 0, generation = 1;
+    const row = { id: 995, count: 5000 };
+    const log: string[] = [];
+    const s = {
+        tick: () => tick,
+        bankObservation: () => serverOpen ? { generation, items: [row] } : null,
+        // The state of a tick: the close asked in tick 823 shows from tick 824 on.
+        sdk: { getState: () => ({ tick, inventory: [{ id: 995, count: held }], bank: { isOpen: serverOpen || tick === 823, items: [row] } }) },
+        direct: async (a: { type: string }) => { log.push(a.type); if (a.type === 'closeModal') serverOpen = false; return { success: true }; },
+        bot: {
+            openBank: async () => { log.push(`open@${tick}`); serverOpen = true; generation++; return { success: true }; },
+            withdrawItem: async (_row: unknown, amount: number) => {
+                log.push(`withdraw@${tick}`);
+                if (!serverOpen) return { success: false, message: 'Timeout waiting for count dialog' };
+                row.count -= amount; held += amount; generation++;
+                return { success: true };
+            },
+            closeBank: async () => { log.push('closeBank'); serverOpen = false; },
+        },
+    };
+    const wait = async () => { tick++; };
+    await leaveBank(s);
+    expect(bankLeftThisTick(s)).toBe(true);
+    expect(await takeItems(s, 400, {}, wait)).toEqual({ ok: true, detail: 'took 995x400' });
+    expect(log).toEqual(['closeModal', 'open@824', 'withdraw@824', 'closeBank']);
+    expect(held).toBe(400);
 });
