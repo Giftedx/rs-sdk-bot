@@ -1,6 +1,7 @@
 // Multi-account rune carrier staging CLI (--rune-carriers and --rune-opening).
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { walkFromBank } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, assertServerAllowed, getWorld as defaultGetWorld, openBot as defaultOpenBot, serverFromEnv, settle as defaultSettle } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import { assertSideOwns } from '../../../core/src/fleet';
@@ -249,9 +250,8 @@ export async function mainRuneStage(args: readonly string[], deps: RunecraftExte
             await withdraw(s, 1436, 27);
             await withdraw(s, 1438, 1);
             const stored = snapshot(s);
-            await s.bot.closeBank();
             check();
-            await travel(s, 3222, 3223);
+            await walkFromBank(s, () => travel(s, 3222, 3223));
             assertRuneDonor(state(s).player, s.sdk.getInventory());
             if (!sameXp(xp(s), beforeXp)) throw Error('Rune staging changed donor XP');
             record(s, stored, { role: 'opening', receivedEssence: 0, receivedTalismans: 0 });

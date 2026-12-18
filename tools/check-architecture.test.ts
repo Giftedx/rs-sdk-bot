@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkArchitecture, PARALLEL_COPIES_RATCHET, parallelCopyErrors, ROUTE_SLOW_BANK_RATCHET, WORKER_SLOW_BANK_RATCHET } from './check-architecture';
+import { checkArchitecture, closeThenWalkLines, PARALLEL_COPIES_RATCHET, parallelCopyErrors, ROUTE_SLOW_BANK_RATCHET, WORKER_SLOW_BANK_RATCHET } from './check-architecture';
 
 const repoRoot = resolve(import.meta.dir, '..');
 
@@ -110,6 +110,67 @@ test('check-architecture holds the parallel copies at their caps: a new copy fai
         expect(errs.some(e => e.startsWith('PC-1 ') && e.includes('2 copies exceed ratchet cap 1'))).toBe(true);
         expect(errs.some(e => e.startsWith('PC-2 ') && e.includes('lower its cap'))).toBe(true);
         expect(parallelCopyErrors(dir, {}).every(e => e.includes('no cap in PARALLEL_COPIES_RATCHET'))).toBe(true);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('closeThenWalkLines finds a bank close that a walk follows and passes the walks that leave the bank in the same tick', () => {
+    const flagged = [
+        'async function a(s) {',
+        '    await s.bot.closeBank();',
+        '    // to the rocks',
+        '    await walkToTile(site.center, 2);',
+        '}',
+        'async function b(q) {',
+        '    await closeBankChecked(q);',
+        '    if (need) {',
+        "        await q.travel('to shop', SHOP);",
+        '    }',
+        '}',
+        'async function c(s) {',
+        "    await s.direct({ type: 'closeModal', reason: 'x' });",
+        '    await waitUntil(s, st => !st.bank.isOpen, { timeoutTicks: 4 });',
+        '    await walk(s, SPOT);',
+        '}',
+    ].join('\n');
+    expect(closeThenWalkLines(flagged)).toEqual([2, 7, 13]);
+    const passed = [
+        'async function a(s) {',
+        '    await walkFromBank(s, () => walkToTile(site.center, 2));',
+        '}',
+        'async function b(q) {',
+        '    if (need) {',
+        "        await fromBank(q, () => q.travel('to shop', SHOP));",
+        '    }',
+        '    await closeBankChecked(q);',
+        '    await buyFromNpcShop(q, /^bob$/i, []);',
+        '}',
+        'async function c(s) {',
+        "    await s.direct({ type: 'closeModal', reason: 'x' });",
+        '    await walk(s, SPOT);',
+        '}',
+        'async function d(s) {',
+        '    if (gather) await leaveBank(s);',
+        '    else await s.bot.closeBank();',
+        '    return;',
+        '}',
+    ].join('\n');
+    expect(closeThenWalkLines(passed)).toEqual([]);
+});
+
+test('check-architecture fails a new bank close that a walk follows outside scripts/measure', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'arch-close-walk-'));
+    try {
+        const body = 'export async function f(s: any) {\n    await s.bot.closeBank();\n    await walkTo(s, 1, 2);\n}\n';
+        mkdirSync(join(dir, 'scripts', 'measure'), { recursive: true });
+        mkdirSync(join(dir, 'packages', 'workers', 'src'), { recursive: true });
+        writeFileSync(join(dir, 'scripts', 'measure', 'probe.ts'), body);
+        writeFileSync(join(dir, 'packages', 'workers', 'src', 'job.ts'), body);
+        const errors = checkArchitecture(dir).filter(e => e.includes('bank closes that a walk follows'));
+        expect(errors).toEqual([
+            'packages/workers/src/job.ts: 1 bank closes that a walk follows (lines 2) exceed ratchet cap 0; leave the bank with walkFromBank or leaveBank of packages/core/src/bank-trip.ts',
+        ]);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

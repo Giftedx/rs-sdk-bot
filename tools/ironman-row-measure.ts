@@ -67,6 +67,8 @@ interface Snap {
     near: string; locs: Set<string>; npcs: Set<number>; items: Set<string>;
     /** The tiles of the npcs in view that a quest rule checks (RULE_NPCS). */
     ruleNpcs: { name: string; x: number; z: number }[];
+    /** A greegree is worn: the Monkey's Aunt ignores a monkey (quest_mm.rs2:1168-1172). */
+    greegree: boolean;
     /** player.delayed: the engine refuses a command next tick (a server script holds the player). Only the practice server sends it. */
     delayed?: boolean;
 }
@@ -145,6 +147,7 @@ function snapOf(s: any, prev: Snap | null): Snap {
         npcs: new Set(((s.nearbyNpcs ?? []) as any[]).map(n => n.index).filter((i: unknown) => typeof i === 'number')),
         items: new Set(((s.groundItems ?? []) as any[]).map(i => objKey(i.id, i.x, i.z))),
         ruleNpcs: ((s.nearbyNpcs ?? []) as any[]).filter(n => RULE_NPCS.has(n?.name)).map(n => ({ name: String(n.name), x: Number(n.x), z: Number(n.z) })),
+        greegree: ((s.equipment ?? []) as any[]).some(e => GREEGREES.has(e?.id)),
         ...(typeof p.delayed === 'boolean' ? { delayed: p.delayed } : {}),
     };
 }
@@ -347,10 +350,24 @@ const gardenCorridor = (t: Tile) => (t.x === 2901 && t.z >= 3460 && t.z <= 3465)
     || (t.x === 2933 && t.z >= 3460 && t.z <= 3466) || (t.z === 3466 && t.x >= 2912 && t.x <= 2933);
 const inWitchGarden = (t: Tile, level: number) => level === 0 && t.x >= 2900 && t.x <= 2934 && t.z >= 3459 && t.z <= 3467;
 
+// Monkey Madness: the Monkey's Aunt (timer 2 t) calls the guards on a human within 5 tiles (mm_monkeys_aunt.rs2:5-29
+// huntall(npc_coord, 5, 0)), unless both are on different sides of her garden edge (2740-2746,2792-2798; lines 15-18),
+// or she is in her house (2733-2739,2792-2794) and the player is out of 2732-2739,2789-2796 (lines 19-21). Her timer also
+// closes the player's dialog (line 22). So a human talks to the Monkey Child only from a tile beside it that she does
+// not catch. A worn greegree (ids 4024-4031, category mm_greegree) turns the check off (lines 8-10).
+const AUNT_NAME = "The Monkey's Aunt";
+const CHILD_NAME = 'Monkey Child';
+const GREEGREES: ReadonlySet<number> = new Set([4024, 4025, 4026, 4027, 4028, 4029, 4030, 4031]);
+const inAuntGarden = (t: Tile) => t.x >= 2740 && t.x <= 2746 && t.z >= 2792 && t.z <= 2798;
+const auntCatches = (t: Tile, a: Tile) => cheb(t, a) <= 5 && inAuntGarden(t) === inAuntGarden(a)
+    && !(a.x >= 2733 && a.x <= 2739 && a.z >= 2792 && a.z <= 2794 && !(t.x >= 2732 && t.x <= 2739 && t.z >= 2789 && t.z <= 2796));
+const besideChild = (c: Tile): Tile[] => [{ x: c.x + 1, z: c.z }, { x: c.x - 1, z: c.z }, { x: c.x, z: c.z + 1 }, { x: c.x, z: c.z - 1 }];
+
 /** The npcs whose tiles a quest rule checks. */
-const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME]);
+const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME, AUNT_NAME, CHILD_NAME]);
 export const VYVIN_RULE = 'quest_squire.rs2:212 Sir Vyvin within 1 tile of both cupboard stands';
 export const WITCH_RULE = 'witch.rs2:1-8 the witch catches a player who leaves cover sooner';
+export const AUNT_RULE = "mm_monkeys_aunt.rs2:5-29 the Monkey's Aunt within 5 tiles of each tile beside the Monkey Child";
 
 /** The tiles of a step from `a` to `b` (at most 2 apart, the run of one tick): the tile between them, if any, and `b`. */
 export function stepsBetween(a: { x: number; z: number }, b: { x: number; z: number }): { x: number; z: number }[] {
@@ -384,6 +401,8 @@ export function earliestArrival(path: readonly { x: number; z: number }[], from:
  * Bot waits that a quest rule forces (idle `rule`): at that tick the server refuses the op, or catches the player. The
  * npc's tile in the state of the tick shows the rule, not a claim of the bot.
  * - Sir Vyvin's cupboard (quest_squire.rs2:212): a tick in his room in which he stands within 1 tile of both stand tiles.
+ * - The Monkey Child (mm_monkeys_aunt.rs2:5-29): a tick on level 0 within 10 tiles of the child, with no greegree worn,
+ *   in which the aunt catches each tile beside the child.
  * - The witch's garden (witch.rs2:1-8; her check at tick T uses the player and witch tiles of the state of T-1): a walk
  *   through the garden, its ticks moves and bot waits after a walkTo only. On the same path, with the witch at her recorded tiles, the
  *   player could arrive at its end no sooner than earliestArrival. Its bot waits above that cut are rule waits. A tick
@@ -395,6 +414,11 @@ export function ruleWaits(ticks: Tick[], commands: readonly Command[], states: R
         if (k.idle !== 'botWait' || !inVyvinRoom(k, k.level)) continue;
         const v = npc(k.t, VYVIN_NAME);
         if (v && vyvinBlocksCupboard(v)) Object.assign(k, { idle: 'rule' as IdleKind, rule: VYVIN_RULE });
+    }
+    for (const k of ticks) {
+        const c = npc(k.t, CHILD_NAME), a = npc(k.t, AUNT_NAME);
+        if (k.idle !== 'botWait' || k.level !== 0 || !c || !a || states.get(k.t)?.greegree || cheb(k, c) > 10) continue;
+        if (besideChild(c).every(t => auntCatches(t, a))) Object.assign(k, { idle: 'rule' as IdleKind, rule: AUNT_RULE });
     }
     // The command before a tick moves it: a walk only after a walkTo. A loc op moves the player at the server's pace (the
     // back door 2862 at 2901,3465 takes the player through 1 tile a tick).

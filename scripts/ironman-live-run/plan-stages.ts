@@ -960,7 +960,11 @@ export const PLAN_ACCOUNT_ENV = 'IRONMAN_PLAN_ACCOUNT';
 /** The planner's optimized realistic order: the account's own order (ironman-seeds.json accounts) when
  *  IRONMAN_PLAN_ACCOUNT names one, else the stored best order, which the optimizer also searches. */
 export function planOrder(): string[] {
-    const account = process.env[PLAN_ACCOUNT_ENV];
+    return planOrderFor(process.env[PLAN_ACCOUNT_ENV]);
+}
+
+/** planOrder of `account` (its own order when ironman-seeds.json accounts has one), without IRONMAN_PLAN_ACCOUNT. */
+export function planOrderFor(account: string | undefined): string[] {
     const own = account ? loadIronmanAccountOrder(account) : undefined;
     if (own) return own;
     const order = loadIronmanSeeds('realistic')[0];
@@ -980,6 +984,7 @@ function checkPlanCache(): void {
     if (cachedFor === planCacheKey()) return;
     cachedFor = planCacheKey();
     cachedSchedule = undefined;
+    accountSchedules.clear();
     cachedStages = undefined;
     cachedInfo = undefined;
 }
@@ -992,9 +997,23 @@ export function planSchedule(): IronmanScheduleResult {
     return cachedSchedule;
 }
 
-/** The planner's realistic logged-in ticks for a row (work plus travel), or undefined for a row the schedule does not place. */
-export function planRowTicks(row: string): number | undefined {
-    const step = planSchedule().order.find(s => s.id === row);
+const accountSchedules = new Map<string, IronmanScheduleResult>();
+/** The schedule of `account`'s own order (planOrderFor): one process can read several live accounts' plans, as
+ *  tools/now.ts does, where planSchedule reads only the IRONMAN_PLAN_ACCOUNT one. */
+export function accountPlanSchedule(account: string): IronmanScheduleResult {
+    checkPlanCache();
+    let schedule = accountSchedules.get(account);
+    if (!schedule) {
+        schedule = simulateIronmanSchedule(planOrderFor(account), loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
+        accountSchedules.set(account, schedule);
+    }
+    return schedule;
+}
+
+/** The planner's realistic logged-in ticks for a row (work plus travel), or undefined for a row the schedule does not
+ *  place; in `account`'s own order when given, else in planOrder. */
+export function planRowTicks(row: string, account?: string): number | undefined {
+    const step = (account === undefined ? planSchedule() : accountPlanSchedule(account)).order.find(s => s.id === row);
     return step ? step.workTicks + step.travelTicks : undefined;
 }
 

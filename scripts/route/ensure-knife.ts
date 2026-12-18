@@ -1,6 +1,6 @@
 // Ensures a Knife (946) is owned in pack or bank before knife-consuming stages (e.g. fletch-banked-willows after Temple of Ikov drops it).
 // Usage: bun scripts/route/ensure-knife.ts <account>
-import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { ensureBankOpen, walkFromBank } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
@@ -177,9 +177,7 @@ export async function ensureKnife(
             await waitUntil(s, () => inv().length < 28 || over(), { timeoutTicks: 5 });
         }
     }
-    await s.bot.closeBank().catch(() => undefined);
-
-    await walkTo(knifeTarget, useSeersKnife ? 'Seers knife' : 'Lumbridge knife');
+    await walkFromBank(s, () => walkTo(knifeTarget, useSeersKnife ? 'Seers knife' : 'Lumbridge knife'));
     let picked = held() > 0;
     for (let i = 0; i < KNIFE_RESPAWN_WAIT_TICKS && !picked && !over(); i++) {
         const ground = s.sdk.findGroundItem(/^knife$/i);

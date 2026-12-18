@@ -8,6 +8,7 @@ import {
     fastBankWaitUntil,
     hasFastBankDirect,
     tryOpenBankerNpc,
+    walkFromBank,
     withdrawBatchFast,
 } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
@@ -973,9 +974,8 @@ export async function runWoodSupply(
                 if (owned === 'missing') needSpawnKnife = true;
             }
             if (needSpawnKnife) {
-                if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
                 check();
-                await travel(SUPPLY_KNIFE);
+                await walkFromBank(s, () => travel(SUPPLY_KNIFE));
                 for (let n = 0; n < 8 && !held(946); n++) {
                     check();
                     const k = s.sdk.findGroundItem(/^knife$/i);

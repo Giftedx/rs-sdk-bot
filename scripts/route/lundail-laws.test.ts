@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LUNDAIL_TOPUP_MIN, lundailSuperheatShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, lundailCoinTake } from '../../packages/workers/src/quest/legends-prep';
+import { LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, lundailCoinTake, lundailSlashSource } from '../../packages/workers/src/quest/legends-prep';
 import { LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
@@ -131,4 +131,13 @@ test('a Superheat top-up buys the natures short of its bars and leaves the alch 
     // Too few to pay for the trip, or no slash item for the webs: no buy.
     expect(lundailSuperheatShort({ ...knife, 561: 685 - LUNDAIL_TOPUP_MIN + 1 }, 685, 87)).toEqual([]);
     expect(lundailSuperheatShort({}, 685, 87)).toEqual([]);
+});
+
+test('the Lundail trip takes the first slash weapon worn or banked, the worn one on a tie', () => {
+    expect(lundailSlashSource({ 1333: 1 }, [1359])).toEqual({ id: 1333, worn: false });
+    expect(lundailSlashSource({}, [1359, 1115])).toEqual({ id: 1359, worn: true });
+    expect(lundailSlashSource({ 995: 500 }, [1115])).toBeUndefined();
+    // HaggisIron plan-61: the Mithril scimitar worn, the rune axe just banked. The scimitar stays.
+    expect(lundailSlashSource({ 1359: 1 }, [1151, 1329])).toEqual({ id: 1329, worn: true });
+    expect(lundailSlashSource({ 1329: 1 }, [1329])).toEqual({ id: 1329, worn: true });
 });

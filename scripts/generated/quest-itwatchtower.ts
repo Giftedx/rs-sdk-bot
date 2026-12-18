@@ -18,6 +18,7 @@ import { itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, type
 import {
     buyFromNpcShop,
     closeBankChecked,
+    fromBank,
     openBankChecked,
     withdrawIdsChecked,
     type QuestPrepHandle,
@@ -504,13 +505,12 @@ try {
                     if (!q.has(O.rawBatBones) && (bank[O.rawBatBones] ?? 0) > 0) reqs.push({ id: O.rawBatBones, amount: 1 });
                     if (reqs.length) await withdrawIdsChecked(qp, reqs);
                 }
-                await closeBankChecked(qp);
                 if (!q.has(O.batBones) && !q.has(O.pestle)) {
-                    await q.travel('jatix pestle watchtower', { x: 2899, z: 3427, tol: 2 });
+                    await fromBank(qp, () => q.travel('jatix pestle watchtower', { x: 2899, z: 3427, tol: 2 }));
                     await buyFromNpcShop(qp, /^jatix$/i, [{ id: O.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
                 }
                 if (!q.has(O.batBones) && !q.has(O.rawBatBones)) {
-                    await q.travel('coal trucks giant bats fallback', { x: 2582, z: 3476, tol: 3 });
+                    await fromBank(qp, () => q.travel('coal trucks giant bats fallback', { x: 2582, z: 3476, tol: 3 }));
                     const deadline = q.T() + 360;
                     while (!q.has(O.rawBatBones) && q.T() < deadline) {
                         await q.guard('giant bat fallback');
@@ -543,6 +543,7 @@ try {
                     }
                     if (!q.has(O.rawBatBones)) await q.fail('fallback giant bat bones');
                 }
+                await closeBankChecked(qp);
                 if (!q.has(O.batBones)) {
                     await q.step('grind bat bones', () => q.useOnItem(O.pestle, O.rawBatBones), () => q.has(O.batBones), 8, 3);
                 }

@@ -31,6 +31,9 @@ import {
     legendsGateLanding,
     shouldBurnLegendsBlessPrayer,
     legendsFightLog,
+    inLegendsGemRoom,
+    legendsCaveEscapeStep,
+    legendsWallResume,
 } from '../../packages/workers/src/quest/legends-helpers';
 
 const MAIN = process.argv[2]!;
@@ -339,6 +342,7 @@ try {
 
     // ---- A: guild, map, Gujuo ----
     const segA = async () => {
+        if (inCave()) await escapeCave();
         if (SOLO && !process.env.LEG_SKIP_PREP) {
             await (await loadPrep()).prepSoloSegA(q as any);
         }
@@ -546,19 +550,63 @@ try {
         q.milestone('blessed');
         await pureWater();
         q.milestone('pure water');
-        await enterCave('cave 2');
-        await walk('bookcase', { x: 2795, z: 9338 }, 2);
-        await trialsIn();
-        await walk('rune door', { x: 2780, z: 9305 }, 2);
+        await segBCave(false);
+    };
+    const inGemRoom = () => inLegendsGemRoom({ x: x(), z: z() });
+    const doorOffered = () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Yes, I'll go through!$/.test(o.text));
+    const WALL_RUNES = [ITEM.soul, ITEM.mind, ITEM.earth, ITEM.law, ITEM.law];
+    // One rune on the rune wall (quest_legends.rs2): 'taken' (it merged), 'burnt' (the wall holds that rune already: it
+    // burns red hot, deals 5 and drops, and is picked up again) or 'inside' (all 5 are placed: any rune opens the door).
+    const tryRune = async (r: number): Promise<'taken' | 'burnt' | 'inside'> => {
+        const m = mark(), n0 = q.cnt(r);
+        await drive(`probe ${r}`, [], () => q.cnt(r) < n0 || seen(/burns red hot/i, m) || inGemRoom() || doorOffered(), 30, () => useL(r, LOC.markIn), 6);
+        if (inGemRoom()) return 'inside';
+        if (seen(/burns red hot/i, m)) {
+            await must(`pick ${r}`, drive(`pick ${r}`, [], () => q.cnt(r) >= n0, 20, () => {
+                const g = ground(r);
+                return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined;
+            }, 4));
+            return 'burnt';
+        }
+        if (q.cnt(r) < n0) return 'taken';
+        await q.fail(`rune ${r}: the wall gave no answer`);
+        return 'burnt';
+    };
+    // The 5 runes in the wall's order. `resume`: the wall keeps the runes a stopped run placed (%legends_bits), so the probe
+    // goes back from the last law until the wall takes one, and the order goes on from there.
+    const placeWallRunes = async (resume: boolean) => {
+        let from = 0;
+        if (resume) {
+            from = -1;
+            for (const k of [3, 2, 1, 0]) {
+                const r = WALL_RUNES[k]!;
+                if (!q.has(r)) continue;
+                const res = await tryRune(r);
+                if (res === 'inside') return;
+                if (res === 'taken') { from = k + 1; break; }
+            }
+            if (from < 0) await q.fail('rune wall took no rune on resume');
+            console.log(`LEGENDS_WALL_RESUME ${JSON.stringify({ placed: from, laws: q.cnt(ITEM.law) })}`);
+            await drive('rune pages', [], () => !open() || (q.s.sdk.getDialog()?.options ?? []).length > 1, 10);
+        }
         const m3 = mark();
-        for (const r of [ITEM.soul, ITEM.mind, ITEM.earth, ITEM.law, ITEM.law]) {
+        for (const r of WALL_RUNES.slice(from)) {
+            if (doorOffered()) return;
             const n0 = q.cnt(r);
             await must(`rune ${r}`, drive(`rune ${r}`, [], () => q.cnt(r) < n0, 40, () => useL(r, LOC.markIn), 6));
             if (seen(/burns red hot/i, m3)) await q.fail('rune wall refused a rune');
             await drive('rune pages', [], () => !open() || (q.s.sdk.getDialog()?.options ?? []).length > 1, 10);
         }
+    };
+    // From the cave rocks to the end of segment B. `resume`: a run that stopped in the trials (legendsWallResume).
+    const segBCave = async (resume: boolean) => {
+        await enterCave('cave 2');
+        await walk('bookcase', { x: 2795, z: 9338 }, 2);
+        await trialsIn();
+        await walk('rune door', { x: 2780, z: 9305 }, 2);
+        await placeWallRunes(resume);
         q.keepForQuest();
-        await must('wall in', drive('wall in', [/^Yes, I'll go through!$/], () => x() <= 2775 && z() <= 9302, 30));
+        if (!inGemRoom()) await must('wall in', drive('wall in', [/^Yes, I'll go through!$/], inGemRoom, 30));
         await shut();
         q.milestone('gem room');
         for (const [g, gx, gz] of GEMS) {
@@ -610,6 +658,45 @@ try {
         await opUntil('lock back', LOC.lockGateL, 1, () => z() >= 9332 && !open(), [], 60, 8);
         await walk('crevice', { x: 2800, z: 9340 }, 1);
         await opUntil('crevice', LOC.crevice, 2, () => x() <= 2798, [/^Yes please!$/], 60, 6);
+    };
+    // A run that logs in inside the trial cave walks out by the script's return path: the route data has no edge through
+    // the quest locs between its parts (live HaggisIron plan-61: "no route" from 2788,9296, legendsCaveEscapeStep).
+    const escapeCave = async () => {
+        for (let k = 0; k < 8; k++) {
+            const step = legendsCaveEscapeStep({ x: x(), z: z(), level: q.lvl() }, canWalkTo);
+            if (step === 'none') return;
+            console.log(`LEGENDS_CAVE_ESCAPE ${JSON.stringify({ step, at: { x: x(), z: z() } })}`);
+            if (step === 'gemWall') {
+                await walk('escape wall out', { x: 2775, z: 9303 }, 1);
+                await opUntil('escape wall out', LOC.markOut, 1, () => x() >= 2780 && z() >= 9305, [], 60, 6);
+            } else if (step === 'jagged') {
+                await walk('escape jagged', { x: 2789, z: 9296 }, 0);
+                await opUntil('escape jagged', LOC.jagged, 2, () => z() <= 9295, [], 40, 8);
+            } else if (step === 'trials') {
+                await trialsBack();
+            } else if (step === 'crevice') {
+                await walk('escape crevice', { x: 2800, z: 9340 }, 1);
+                await opUntil('escape crevice', LOC.crevice, 2, () => x() <= 2798, [/^Yes please!$/], 60, 6);
+            } else if (step === 'exit') {
+                await leaveCave();
+                return;
+            } else {
+                await q.fail(`cave escape: no step from ${x()},${z()}`);
+            }
+        }
+        await q.fail(`cave escape: still in the cave at ${x()},${z()}`);
+    };
+    // Resume at the rune wall: out of the cave, the wall laws and the B kit at the Shilo bank, then back to the wall.
+    const segBWallResume = async () => {
+        q.milestone('wall resume');
+        await escapeCave();
+        await beltNorth('wall resume out');
+        await (await loadPrep()).soloSwapB(q as any, { wallLaws: 2 });
+        q.keepForQuest(LEGENDS_RUNE_WALL);
+        await beltSouth('wall resume in');
+        // The belt empties the bowl both ways (jungle_tree.rs2), so it fills at the pool as in segment B.
+        if (!q.has(ITEM.bowlPure)) await pureWater();
+        await segBCave(true);
     };
 
     const pocket = (): string => {
@@ -897,7 +984,13 @@ try {
         const atGate = Math.max(Math.abs(x() - 2728), Math.abs(z() - 3346)) <= 4 && z() < 3349;
         await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate} laws=${q.cnt(ITEM.law)}`);
     } else {
-        for (let i = FROM; i <= TO; i++) await segs[i]!();
+        const here = { x: x(), z: z(), level: q.lvl() };
+        if (SOLO && FROM === 0 && legendsWallResume(here, legendsCaveEscapeStep(here, canWalkTo), q.has(ITEM.bowlPure) || q.has(ITEM.bowlBless), q.has(ITEM.book))) {
+            await segBWallResume();
+            for (let i = 2; i <= TO; i++) await segs[i]!();
+        } else {
+            for (let i = FROM; i <= TO; i++) await segs[i]!();
+        }
         await q.end(TO < 4 || questDone, `qp=4 from=${ORDER[FROM]} to=${ORDER[TO]} questDone=${questDone}`);
     }
 } catch (e) {

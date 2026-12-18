@@ -249,3 +249,31 @@ test('leaving the bank for a walk sends one close and waits no tick', async () =
  await leaveBank({sdk:{getState:()=>({bank:{isOpen:true}})},bot:{closeBank:async()=>{closes.push('close');}}});
  expect(closes).toEqual(['close']);
 });
+
+test('walking from the bank sends the walk in the close tick and waits only when the walk sends no step', async () => {
+ const {walkFromBank}=await import('../src/bank-trip');
+ // The server closes the bank at once for a walk (MoveClickHandler) but only at the end of the tick for a close
+ // (CloseModalHandler requestModalClose): a walk with no step leaves the bank open for the next command of that tick.
+ let tick=0;const sent:string[]=[];
+ const state:any={bank:{isOpen:true},interface:{isOpen:true}};
+ const cbs=new Set<()=>void>();
+ const s={sdk:{getState:()=>state},direct:async(a:any)=>{sent.push(`${tick}:${a.type}`);return {success:true};},
+  onTick:(cb:()=>void)=>{cbs.add(cb);return ()=>cbs.delete(cb);},tick:()=>tick};
+ const step=()=>{tick++;if(sent.some(x=>x.startsWith(`${tick-1}:`))){state.bank.isOpen=false;state.interface.isOpen=false;}for(const cb of [...cbs])cb();};
+ // A walk of two ticks: the walk goes out in the close tick, and no wait follows it.
+ const walked=walkFromBank(s,async()=>{sent.push(`${tick}:walkTo`);await new Promise<void>(r=>{const off=s.onTick(()=>{if(tick>=2){off();r();}});});return 'there';});
+ for(let i=0;i<2;i++){await Promise.resolve();await new Promise(r=>setTimeout(r,0));step();}
+ expect(await walked).toBe('there');
+ expect(sent).toEqual(['0:closeModal','0:walkTo']);
+ expect(tick).toBe(2);
+ // A walk with no step: the bank still reads open, so it waits one tick for the closed state.
+ state.bank.isOpen=true;state.interface.isOpen=true;sent.length=0;
+ let done=false;
+ const still=walkFromBank(s,async()=>'here').then(v=>{done=true;return v;});
+ await new Promise(r=>setTimeout(r,0));
+ expect(done).toBe(false);
+ step();
+ expect(await still).toBe('here');
+ expect(sent).toEqual(['2:closeModal']);
+ expect(tick).toBe(3);
+});

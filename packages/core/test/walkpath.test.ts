@@ -788,6 +788,18 @@ test('walkPath walks straight past a harmless live hunter and dodges it once the
     }
 });
 
+// shilo-village (route chain 50247987017, seeds 8 and 9): an Undead One stood on 2892,9480, beside the walk's goal
+// 2892,9481 (the tomb door). The walk held at the edge of its square for HOLD (30) ticks, then walked in anyway.
+test('walkPath does not hold for a hunter whose square holds the walk\'s own goal', async () => {
+    const hunter = { x: 3040, z: 3200, r: 2 };
+    const f = field({ hunter, road: true });
+    const r = await walkField(f, { x: 3041, z: 3200 });
+    expect(r.ok).toBe(true);
+    expect(f.pos).toEqual({ x: 3041, z: 3200 });
+    // 41 tiles at 2 tiles a tick, with no 30-tick hold at the square's edge.
+    expect(r.ticks).toBeLessThan(30);
+});
+
 // witchs-house (route chain 50247987017, every seed): the walk's open of the front door (2861) went out one tick after
 // the back door (2862), the client sent it with no route and the server answered "I can't reach that!". The walk
 // waited 6 ticks for no effect before it opened again.
@@ -806,4 +818,30 @@ test('a door open answered "I can\'t reach that!" goes out again 2 ticks later, 
     expect(r.ok).toBe(true);
     expect(opens.length).toBe(2);
     expect(opens[1]! - opens[0]!).toBe(2);
+});
+
+// Route chain 50275719974 seed 7, monkey-madness t14124-14130: a plan that ends short of the goal (at a spider's
+// square) brings the bot to its last tile. On the first still tick the click went to that tile, which moved nothing;
+// on the second the walk planned again.
+test('a walk to the tile the bot stands still on is not sent while the player is idle', async () => {
+    const result = async (idle: boolean | undefined) => {
+        const w = road();
+        let plans = 0;
+        w.deps.plan = (_l, _f, to) => (plans++ === 0 ? [{ x: 3010, z: 3200 }] : [{ x: to.x, z: to.z }]);
+        if (idle !== undefined) w.deps.idle = () => idle;
+        const own: number[] = [];
+        const walk = w.deps.walk;
+        w.deps.walk = (x, z) => { if (x === w.at()) own.push(w.tick()); return walk(x, z); };
+        const r = await run(w, 3030);
+        return { ok: r.ok, ticks: r.ticks, own, plans };
+    };
+    const sent = await result(undefined);
+    expect(sent.ok).toBe(true);
+    expect(sent.own.length).toBe(1);
+    expect((await result(false)).own.length).toBe(1);
+    const skipped = await result(true);
+    expect(skipped.ok).toBe(true);
+    expect(skipped.own).toEqual([]);
+    expect(skipped.ticks).toBe(sent.ticks);
+    expect(skipped.plans).toBe(sent.plans);
 });

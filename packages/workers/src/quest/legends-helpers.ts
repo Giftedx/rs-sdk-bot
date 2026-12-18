@@ -640,3 +640,40 @@ export function legendsFightLog(label: string, names: Readonly<Record<number, st
     const struck = (index: number): boolean => (open.get(index)?.firstHit ?? null) !== null || done.some(p => p.index === index && p.firstHit !== null);
     return { observe, end, struck, phases: () => done as readonly LegendsFightPhase[] };
 }
+
+// The Legends trial cave under the Kharazi jungle (enter at the cave rocks 2782,2935, leave at the cave exit 2773,9342).
+// Its parts join only through quest locs that the route data has no edge for: the bookcase and crevice, the lock gate,
+// 3 boulders, the strength gate, the jagged wall and the rune wall. A run that stopped inside one part cannot walk out
+// (live HaggisIron plan-61: "no route" from 2788,9296 to Yanille bank in 231 ms, three times).
+export type LegendsCaveStep = 'none' | 'gemWall' | 'jagged' | 'trials' | 'crevice' | 'exit' | 'unknown';
+export const LEGENDS_CAVE_TILES = {
+    exit: { x: 2773, z: 9341 },
+    runeSide: { x: 2789, z: 9296 },
+    strGate: { x: 2809, z: 9313 },
+    creviceIn: { x: 2800, z: 9340 },
+} as const;
+export function inLegendsTrialCave(p: { x: number; z: number; level?: number }): boolean {
+    return (p.level ?? 0) === 0 && p.x >= 2740 && p.x <= 2830 && p.z >= 9280 && p.z <= 9350;
+}
+// The gem room behind the rune wall: the wall's door lands the player at 2774,9301 (quest_legends.rs2 enter_marked_wall).
+export const inLegendsGemRoom = (p: { x: number; z: number }) => p.x <= 2775 && p.z <= 9302;
+// The next step out of the trial cave, from the part the player stands in. `canWalk` answers whether a tile can be walked
+// to from here with no quest loc. The steps are the script's own return path: wall out, jagged back, the trials back
+// (strength gate, boulders, lock gate, crevice), then the cave exit.
+export function legendsCaveEscapeStep(p: { x: number; z: number; level?: number }, canWalk: (x: number, z: number) => boolean): LegendsCaveStep {
+    if (!inLegendsTrialCave(p)) return 'none';
+    if (inLegendsGemRoom(p)) return 'gemWall';
+    const t = LEGENDS_CAVE_TILES;
+    if (canWalk(t.exit.x, t.exit.z)) return 'exit';
+    if (canWalk(t.runeSide.x, t.runeSide.z)) return 'jagged';
+    // Between the boulders the player stands on no tile that reaches another part.
+    if (canWalk(t.strGate.x, t.strGate.z) || (p.x >= 2805 && p.x <= 2813 && p.z >= 9314 && p.z <= 9331)) return 'trials';
+    if (canWalk(t.creviceIn.x, t.creviceIn.z)) return p.z < 9332 ? 'trials' : 'crevice';
+    return 'unknown';
+}
+// A run that stopped inside the trials before the Book of Binding, holding the blessed golden bowl (pure water or empty),
+// resumes at the rune wall instead of segment A: the quest is at stage 10 and the wall keeps the runes already placed
+// (%legends_bits).
+export function legendsWallResume(p: { x: number; z: number; level?: number }, step: LegendsCaveStep, hasBlessedBowl: boolean, hasBook: boolean): boolean {
+    return inLegendsTrialCave(p) && step !== 'none' && step !== 'exit' && hasBlessedBowl && !hasBook;
+}

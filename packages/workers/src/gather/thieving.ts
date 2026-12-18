@@ -1788,6 +1788,15 @@ export const knightSuccessesLeft = (successes: number, gained: number, left: num
     successes > 0 && gained > 0 ? left / (gained / successes) : Infinity;
 /** The Thieving XP of the stall steals of one trip: the XP of the trip less the XP of its knight picks. */
 export const stallStealXp = (tripXp: number, knightPickXp: number) => Math.max(0, tripXp - knightPickXp);
+/**
+ * Whether a live knight farm with an empty bakery shop waits offline for the restock before it steals at the stall.
+ * The wait costs one relog, and a steal locks the shop for 1,520 logged-in ticks. But the wait gives food only when the
+ * shelf refills for this thief: when the run bought food there (`bought` > 0), the thief emptied the shelf itself, and
+ * the restock is its own (route chain 50277628255 seed 7: 38 bought, "bakery depleted wait_offline=2400", 13 bought
+ * after the wait). When the run bought nothing, another account empties the shelf: live MoreHaggis plan-09 read Bread
+ * 0, Cake 0, Chocolate slice 0 on its first trip, and the wait would find the same empty shelf. The thief steals.
+ */
+export const knightBakeryWaitBeforeStall = (bought: number) => bought > 0;
 /** A stall trip is due when food is still needed and the Hitpoints and food held are one stun above the eat line. */
 export const knightStallDue = (v: { hp: number; heldHeal: number; maxHp: number; need: number; floor?: number }) =>
     v.need > 0 && v.hp + v.heldHeal <= (v.floor === undefined ? knightEatAt(v.maxHp) : v.floor + DMG) + DMG;
@@ -2709,10 +2718,12 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const coins = () => countWhere(inv(), i => COINS_RE.test(i.name));
     const cheb = (a: Tile, p: { worldX: number; worldZ: number }) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ));
     const heldHeal = () => inv().filter(isFood).reduce((n, i) => n + (foodTotalHeal(i.id) ?? foodBiteHeal(i) ?? 0) * (i.count ?? 1), 0);
-    const guarded = resolveSetting(cfg, 'FLEE_GUARD') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';
+    // The live Ironman stage, from the environment or the job's own IRONMAN_LIVE_STAGE=1 argument (a bench case).
+    const liveStage = resolveSetting(cfg, 'IRONMAN_LIVE_STAGE') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';
+    const guarded = resolveSetting(cfg, 'FLEE_GUARD') === '1' || liveStage;
     const guardFloor = () => guarded && maxHp() >= FRAIL_HP ? knightGuardFloor(maxHp()) : undefined;
     // A wait for the bakery to restock helps only while the baker trades: a locked baker stays locked offline.
-    const waitForBakery = () => process.env.IRONMAN_LIVE_STAGE === '1' && TARGET_LEVEL !== undefined && coins() >= 12 && !bakerLock();
+    const waitForBakery = () => liveStage && TARGET_LEVEL !== undefined && coins() >= 12 && !bakerLock();
     // Three cakes at 800 ticks each replenish the slowest bakery stock (knowledge/shops.json).
     const noSupply = () => end(false, waitForBakery() ? `bakery depleted ${waitOfflineText(2400)}` : 'insufficient food for next knight stun');
     const eatAt = () => guardFloor() === undefined ? knightEatAt(maxHp()) : guardFloor()! + DMG;
@@ -3480,7 +3491,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                         const need = foodNeed();
                         // Stealing locks out the baker for 1,520 ticks. Use the shop supply while it lasts.
                         if (knightStallDue({ hp: hp(), heldHeal: heldHeal(), maxHp: maxHp(), need, floor: guardFloor() })) {
-                            if (waitForBakery()) noSupply();
+                            if (waitForBakery() && knightBakeryWaitBeforeStall(bought)) noSupply();
                             await stallTrip(heldHeal() + need);
                         }
                     }

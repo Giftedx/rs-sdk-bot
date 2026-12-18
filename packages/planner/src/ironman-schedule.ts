@@ -758,15 +758,20 @@ export function loadFullHiscoreBoards(snapshotPath = defaultHiscoresPath()): Ful
     return { takenAt: raw.takenAt ?? 'unknown', boards };
 }
 
-/** Project where `finishTicks` at max level/QP places against a board's top-21 rows. */
-export function projectedBoardRank(rows: readonly HiscoreEntry[] | undefined, finishTicks: number | null): ProjectedRank {
+/** The ranks a projection counts: the all-players snapshot holds the top 21 of a board, the Iron Man one every row. */
+const RANKED_ROWS = 21;
+
+/** Project where `finishTicks` at max level/QP places against a board's top-21 rows. A board of fewer than 21 rows
+ *  ranks a finish after all of them just below them, inside the top 21. */
+export function projectedBoardRank(allRows: readonly HiscoreEntry[] | undefined, finishTicks: number | null): ProjectedRank {
+    const rows = allRows?.slice(0, RANKED_ROWS);
     if (!rows || rows.length === 0 || finishTicks === null) {
         return {
             rank: null,
             top21: false,
             leaderTicks: rows?.[0]?.ticks ?? null,
             top10Ticks: rows?.[9]?.ticks ?? null,
-            top21Ticks: rows?.[rows.length - 1]?.ticks ?? null,
+            top21Ticks: rows?.[RANKED_ROWS - 1]?.ticks ?? null,
             gapTo1: null,
             gapTo10: null,
             gapTo21: null,
@@ -774,8 +779,10 @@ export function projectedBoardRank(rows: readonly HiscoreEntry[] | undefined, fi
     }
     const maxScore = rows.reduce((m, r) => Math.max(m, r.level), 0);
     const leaderTicks = rows[0]?.ticks ?? null;
-    const top10Row = rows.length >= 10 ? rows[9] : undefined;
-    const top21Row = rows[rows.length - 1];
+    // A row below the board's top level is an account still training: its ticks are not a finish time.
+    const finished = (row: HiscoreEntry | undefined) => (row && row.level === maxScore ? row : undefined);
+    const top10Row = finished(rows[9]);
+    const top21Row = finished(rows[RANKED_ROWS - 1]);
     let rank: number | null = null;
     for (let i = 0; i < rows.length; i++) {
         const row = rows[i]!;
@@ -784,6 +791,7 @@ export function projectedBoardRank(rows: readonly HiscoreEntry[] | undefined, fi
             break;
         }
     }
+    if (rank === null && rows.length < RANKED_ROWS) rank = rows.length + 1;
     return {
         rank,
         top21: rank !== null,

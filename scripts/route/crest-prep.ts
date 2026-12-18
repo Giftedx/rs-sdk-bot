@@ -10,6 +10,7 @@ import {
     bankCounts,
     buyFromNpcShop,
     closeBankChecked,
+    fromBank,
     depositAllExcept,
     openBankChecked,
     withdrawIdsChecked,
@@ -182,9 +183,7 @@ async function topUpCoinsAtFaladorStore(
         }
         if (!toSell.length) break;
         await withdrawIdsChecked(q, toSell);
-        await closeBankChecked(q);
-
-        await q.travel('to falador general store', { x: FALADOR_GENERAL_STORE.x, z: FALADOR_GENERAL_STORE.z, tol: 2 });
+        await fromBank(q, () => q.travel('to falador general store', { x: FALADOR_GENERAL_STORE.x, z: FALADOR_GENERAL_STORE.z, tol: 2 }));
         for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
             await q.guard('open falador general store');
             await q.s.bot.openShop(/^shop\s*(?:keeper|assistant)$/i).catch(() => undefined);
@@ -526,6 +525,31 @@ const SHILO_SPOT_FRESH_MS = 3_600_000;
 /** The longest online stretch without a gem in one login. A relog costs 6 ticks on each open board. */
 export const SHILO_IDLE_TICKS = SNIPE_ONLINE_MAX_TICKS;
 
+// A gem rock roll gives an uncut ruby 5 times in 128 (gem_rock_table.dbrow). Rubies have no other source an Iron Man
+// keeps: the Ardougne gem merchant holds 1 (ARDOUGNE_RUBY_RESTOCK_TICKS), and the Al Kharid and Falador gem shops
+// stock none (a buy of what a player sold them costs the status, shop_unstocked).
+export const SHILO_RUBY_CHANCE = 5 / 128;
+/** The most a mining call may miss `need` rubies by luck. */
+export const SHILO_RUBY_MISS = 0.01;
+/** The online ticks a gem may take before the call stops: the trace rate was 3609 ticks for 93 gems. */
+export const SHILO_TICKS_PER_GEM_CAP = 60;
+
+/** The gems to mine before a call stops short of `need` rubies: the least n where n rolls give fewer than `need`
+ *  rubies with chance `miss` or less. A tick bound of 3600 stopped master route chain 50251109692 seed 9 after 93
+ *  gems with no ruby (chance 2.5% for 1 ruby, 11.8% for 2). */
+export function shiloRubyGemBound(need: number, p = SHILO_RUBY_CHANCE, miss = SHILO_RUBY_MISS): number {
+    if (need <= 0) return 0;
+    for (let n = need; ; n++) {
+        // P(X < need) for X ~ Binomial(n, p).
+        let term = (1 - p) ** n, below = 0;
+        for (let k = 0; k < need; k++) {
+            below += term;
+            term *= ((n - k) / (k + 1)) * (p / (1 - p));
+        }
+        if (below <= miss) return n;
+    }
+}
+
 export { shiloGemUp };
 
 export type ShiloGemStep =
@@ -653,7 +677,7 @@ async function buyArdougneRuby(q: QuestPrepHandle, want: number): Promise<boolea
         return false;
     }
     await q.travel('to ardougne gem merchant', { x: GEM_MERCHANT.x, z: GEM_MERCHANT.z, tol: 2 });
-    await buyFromNpcShop(q, GEM_MERCHANT_NPC, [{ id: CREST_PREP_ITEMS.ruby, pattern: /^ruby$/i, wantTotal: want }]);
+    await buyFromNpcShop(q, GEM_MERCHANT_NPC, [{ id: CREST_PREP_ITEMS.ruby, pattern: /^ruby$/i, wantTotal: want }], { junk: JUNK_NET_DROPS });
     const got = q.cnt(CREST_PREP_ITEMS.ruby) + q.cnt(CREST_PREP_ITEMS.uncutRuby) >= want;
     console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ got, held: q.cnt(CREST_PREP_ITEMS.ruby), want })}`);
     return got;
@@ -670,7 +694,8 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
     }
     await q.walk('to shilo gem rocks', [{ x: SHILO_GEM_ROCKS.x, z: SHILO_GEM_ROCKS.z, tol: 2 }]);
     await dropJunk(q);
-    const deadline = q.s.tick() + 3600;
+    const gemBound = shiloRubyGemBound(want - held());
+    const deadline = q.s.tick() + gemBound * SHILO_TICKS_PER_GEM_CAP;
     const legendsDone = questFlags(q.s.client)?.find(f => f.name === 'Legends Quest')?.state === 'complete';
     const spotter = rockSpotter({
         rocks: SHILO_GEM_SPOT_ROCKS,
@@ -690,7 +715,7 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
     let idleFrom = q.s.tick();
     let primeBase = -1;
     try {
-        while (held() < want && q.s.tick() < deadline) {
+        while (held() < want && gems < gemBound && q.s.tick() < deadline) {
             await q.guard('mine shilo gem rock');
             await closeAnyDialog(q);
             for (const it of shiloGemDrops(q.inv(), id => bank[id] ?? 0, legendsDone)) {
@@ -890,11 +915,9 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         }
     }
     await withdrawIdsChecked(q, reqs);
-    await closeBankChecked(q);
-
     // Buy missing jewellery moulds from Dommik in Al Kharid while passing through for the glider.
     if ((haveRingMould < 1 || haveNeckMould < 1) && (q.pos()?.worldX ?? 0) >= 2950) {
-        await q.travel('to al kharid dommik', { x: DOMMIK_CRAFTING.x, z: DOMMIK_CRAFTING.z, tol: 2 });
+        await fromBank(q, () => q.travel('to al kharid dommik', { x: DOMMIK_CRAFTING.x, z: DOMMIK_CRAFTING.z, tol: 2 }));
         await buyFromNpcShop(q, /^dommik$/i, [
             ...(haveRingMould < 1 ? [{ id: CREST_PREP_ITEMS.ringMould, pattern: /^ring mould$/i, wantTotal: 1 }] : []),
             ...(haveNeckMould < 1 ? [{ id: CREST_PREP_ITEMS.neckMould, pattern: /^necklace mould$/i, wantTotal: 1 }] : []),
@@ -902,9 +925,10 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     }
 
     if ((needMineRuby || (needCutRubies > 0 && q.has(CREST_PREP_ITEMS.uncutRuby))) && !q.has(CREST_PREP_ITEMS.chisel)) {
-        await q.travel('to catherby arhein chisel', { x: 2803, z: 3430, tol: 2 });
+        await fromBank(q, () => q.travel('to catherby arhein chisel', { x: 2803, z: 3430, tol: 2 }));
         await buyFromNpcShop(q, /^arhein$/i, [{ id: CREST_PREP_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }]);
     }
+    await closeBankChecked(q);
     if (needCutRubies > 0 && q.has(CREST_PREP_ITEMS.uncutRuby)) {
         for (let i = 0; i < 6 && q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < needCutRubies; i++) {
             await q.guard('cut ruby');
@@ -981,7 +1005,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         await q.travel('to jiminua antipoison', { x: 2767, z: 3122, tol: 3 });
         await buyFromNpcShop(q, /^jiminua$/i, [
             { id: CREST_PREP_ITEMS.antipoison3, pattern: /^antipoison\(3\)$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.antipoison3) + needBuy },
-        ]);
+        ], { junk: JUNK_NET_DROPS });
         if (q.cnt(CREST_PREP_ITEMS.antipoison3) < needBuy) await q.fail('crest-prep failed to buy antipoison from Jiminua');
     }
 

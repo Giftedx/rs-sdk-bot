@@ -8,6 +8,7 @@
 // - every other cause (a death, an owner hold, a repeated failure, a gameplay failure, an unknown end) holds, with
 //   the reason in the SWARM log line and in the end record.
 
+import { FAILED_STAGE_KINDS, failedStageOf } from '../../core/src/ironman-accounts';
 import { isWorkerReleaseHold } from '../../core/src/worker-release';
 
 /** The live runner script of the strict Ironman accounts. */
@@ -24,6 +25,8 @@ export interface LiveRepair {
     kind: LiveRepairKind;
     retry: boolean;
     why: string;
+    /** The failed stage of a stage-failure or repeat-failure end, when its text names one. */
+    stage?: string;
 }
 
 /** The new runs one streak of repairs may start. A run that made progress starts a new streak. */
@@ -74,13 +77,13 @@ export function classifyLiveEnd(o: { reason: string; result?: string; runnerLine
     if (/^died\b/.test(o.reason)) return { kind: 'died', retry: false, why: 'the account died; the route or the food plan needs a repair' };
     const texts = [o.result, o.runnerLine].filter((t): t is string => !!t && t.trim() !== '');
     for (const text of texts) {
-        for (const [kind, re] of OWNER) if (re.test(text)) return { kind, retry: false, why: text.slice(0, 200) };
+        for (const [kind, re] of OWNER) if (re.test(text)) return failedStageRepair({ kind, retry: false, why: text.slice(0, 200) }, texts);
     }
     for (const text of texts) {
         if (TRANSIENT_STAGE.test(text)) return { kind: 'transient-stage', retry: true, why: text.slice(0, 200) };
     }
     for (const text of texts) {
-        for (const [kind, re] of HOLD) if (re.test(text)) return { kind, retry: false, why: text.slice(0, 200) };
+        for (const [kind, re] of HOLD) if (re.test(text)) return failedStageRepair({ kind, retry: false, why: text.slice(0, 200) }, texts);
     }
     for (const text of texts) {
         if (isWorkerReleaseHold(text) || /no worker progress: (?:release source changed|active legacy\/different release)/.test(text)) {
@@ -89,6 +92,12 @@ export function classifyLiveEnd(o: { reason: string; result?: string; runnerLine
         for (const [kind, re] of RETRY) if (re.test(text)) return { kind, retry: true, why: text.slice(0, 200) };
     }
     return { kind: 'unknown', retry: false, why: texts[0]?.slice(0, 200) ?? `no RESULT line (${o.reason})` };
+}
+
+function failedStageRepair(repair: LiveRepair, texts: readonly string[]): LiveRepair {
+    if (!FAILED_STAGE_KINDS.has(repair.kind)) return repair;
+    const stage = texts.map(failedStageOf).find(Boolean);
+    return stage ? { ...repair, stage } : repair;
 }
 
 export type LiveRepairStep =

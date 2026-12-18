@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { bankStopSlotsNeeded, itemsFor, planTrip, planTripOutcome, takeItems } from '../src/trip';
+import { bankStopSlotsNeeded, itemsFor, planTrip, planTripOutcome, settledTake, takeItems } from '../src/trip';
+import { bankLeftThisTick, leaveBank } from '../src/bank-trip';
 import { createWorld, type PathLength, type World } from '../src/world';
 import { loadTravel, staffCovers, travelAllowed, type Travel } from '../src/travel';
 
@@ -442,4 +443,100 @@ test('a direct route under the gain bound skips bank searches whose own bounds a
     const searched = run(40);
     expect(searched.out.plan?.cost).toBe(60);
     expect(searched.banks.length).toBeGreaterThan(0);
+});
+
+test('a fare stop in the tick the walk left the bank waits a tick and opens the bank before its withdrawal', async () => {
+    // Bench extra:legends-wall-resume-laws: leaveBank closed the bank at tick 823, and the fare stop of the walk sent
+    // its 400-coin Withdraw-X in the same tick on the state that still read the bank open.
+    let tick = 823, serverOpen = true, held = 0, generation = 1;
+    const row = { id: 995, count: 5000 };
+    const log: string[] = [];
+    const s = {
+        tick: () => tick,
+        bankObservation: () => serverOpen ? { generation, items: [row] } : null,
+        // The state of a tick: the close asked in tick 823 shows from tick 824 on.
+        sdk: { getState: () => ({ tick, inventory: [{ id: 995, count: held }], bank: { isOpen: serverOpen || tick === 823, items: [row] } }) },
+        direct: async (a: { type: string }) => { log.push(a.type); if (a.type === 'closeModal') serverOpen = false; return { success: true }; },
+        bot: {
+            openBank: async () => { log.push(`open@${tick}`); serverOpen = true; generation++; return { success: true }; },
+            withdrawItem: async (_row: unknown, amount: number) => {
+                log.push(`withdraw@${tick}`);
+                if (!serverOpen) return { success: false, message: 'Timeout waiting for count dialog' };
+                row.count -= amount; held += amount; generation++;
+                return { success: true };
+            },
+            closeBank: async () => { log.push('closeBank'); serverOpen = false; },
+        },
+    };
+    const wait = async () => { tick++; };
+    await leaveBank(s);
+    expect(bankLeftThisTick(s)).toBe(true);
+    expect(await takeItems(s, 400, {}, wait)).toEqual({ ok: true, detail: 'took 995x400' });
+    expect(log).toEqual(['closeModal', 'open@824', 'withdraw@824', 'closeBank']);
+    expect(held).toBe(400);
+});
+
+function closingBankFixture(credit: number) {
+    // Route chain 03-thieve-knights, elena walk from the Ardougne north bank: the bank stop withdrew 1 law, and the bank
+    // closed in the same tick (the sweep's leaveBank). The pack held the law, and the bank view was gone.
+    let tick = 0, serverOpen = true, held = 0, generation = 5;
+    const row = { slot: 0, id: 563, count: 3 };
+    const s = {
+        tick: () => tick,
+        onTick: () => () => {},
+        bankObservation: () => serverOpen ? { generation, items: [row] } : null,
+        sdk: { getState: () => ({ tick, inventory: held ? [{ id: 563, count: held }] : [], bank: { isOpen: serverOpen, items: [row] } }) },
+        direct: async (a: { type: string; amount?: number }) => {
+            if (a.type === 'bankWithdraw') { held += credit; row.count -= credit; serverOpen = false; }
+            return { success: true };
+        },
+        bot: { openBank: async () => ({ success: true }), withdrawItem: async () => ({ success: true }), closeBank: async () => {} },
+    };
+    return { s, wait: async () => { tick++; } };
+}
+
+test('a bank stop whose bank closes in the tick of the withdrawal reads the result from the pack', async () => {
+    const f = closingBankFixture(1);
+    expect(await takeItems(f.s as any, 0, { lawrune: 1 }, f.wait)).toEqual({ ok: true, detail: 'took 563x1' });
+    // Before, the wait ran its 5 ticks for a bank view that never came (tick 38820 to 38825).
+    expect(f.s.tick()).toBeLessThan(2);
+});
+
+test('a bank stop in the tick the walk left the bank sends a withdrawal of 1 at once', async () => {
+    // Route chain 03-thieve-knights, tick 38820: closeModal "leave bank", then bankWithdraw 1 of the law in the same
+    // tick. The server served the withdrawal before it closed the bank.
+    let tick = 38820, serverOpen = true, held = 0;
+    const row = { slot: 144, id: 563, count: 3 };
+    const log: string[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: () => () => {},
+        bankObservation: () => serverOpen ? { generation: 9, items: [row] } : null,
+        sdk: { getState: () => ({ tick, inventory: held ? [{ id: 563, count: held }] : [], bank: { isOpen: serverOpen, items: [row] } }) },
+        direct: async (a: { type: string }) => {
+            log.push(`${a.type}@${tick}`);
+            if (a.type === 'bankWithdraw') { held += 1; row.count -= 1; }
+            return { success: true };
+        },
+        bot: { openBank: async () => { log.push(`open@${tick}`); return { success: true }; }, withdrawItem: async () => ({ success: true }), closeBank: async () => {} },
+    };
+    await leaveBank(s);
+    const wait = async () => { tick++; serverOpen = false; };
+    expect(await takeItems(s as any, 0, { lawrune: 1 }, wait)).toEqual({ ok: true, detail: 'took 563x1' });
+    expect(log).toEqual(['closeModal@38820', 'bankWithdraw@38820']);
+    expect(tick).toBe(38821);
+});
+
+test('a bank stop whose bank closes with nothing in the pack still reports an unknown outcome', async () => {
+    const f = closingBankFixture(0);
+    expect(await takeItems(f.s as any, 0, { lawrune: 1 }, f.wait)).toMatchObject({ ok: false, unknown: true, detail: 'withdraw outcome unknown 563:0/1' });
+});
+
+test('settledTake needs the exact pack gain, and the bank debit while the bank reads open', () => {
+    const obs = { generation: 6, items: [] };
+    expect(settledTake(null, 5, 1, 1, () => false)).toBe(true);
+    expect(settledTake(null, 5, 2, 1, () => true)).toBe(false);
+    expect(settledTake(obs, 5, 1, 1, () => true)).toBe(true);
+    expect(settledTake(obs, 5, 1, 1, () => false)).toBe(false);
+    expect(settledTake(obs, 6, 1, 1, () => true)).toBe(false);
 });

@@ -1,7 +1,7 @@
 // Strict Ironman Herblore loop: Chaos Druids (Ardougne tower / Yanille dungeon / Taverley) + strict secondaries
 // (Edgeville red spiders' eggs, Hill Giant limpwurts, Rimmington snape grass, Taverley blue dragon scales, unicorn
 // horns) + optional Wizards' Guild Yanille vial spawns + 5/tick identifying and potion brewing.
-import { ensureBankOpen } from '../../../core/src/bank-trip';
+import { bankShut, ensureBankOpen, leaveBank } from '../../../core/src/bank-trip';
 import { accountOf, borrowedFrom, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import { accountServer } from '../../../core/src/quest-complete';
@@ -1725,13 +1725,14 @@ async function acquireLockpickFromRogues(s: Session, cap: number, stop: () => bo
     if (!rogue) return false;
     await openBankAt(s, EDGEVILLE_BANK, 'rogue lockpick bank', localStop);
     await depositPack(s);
-    await s.bot.closeBank();
+    await leaveBank(s);
     const walker = await sessionWalker(s as any);
     const north = [{ x: 3090, z: 3525 }, { x: 3085, z: 3620 }, { x: 3080, z: 3720 }, { x: 3078, z: 3820 }, { x: 3078, z: 3912 }];
     for (const pt of north) {
         if (localStop()) return false;
         await walkPath(walker, [{ x: pt.x, z: pt.z, tol: 3 }], { maxTicks: 250 });
     }
+    await bankShut(s);
     while (!localStop() && held(s, LOCKPICK_ID) === 0) {
         try {
             await runPickpockets(s as any, rogue, {

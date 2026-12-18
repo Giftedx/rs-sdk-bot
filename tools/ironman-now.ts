@@ -197,7 +197,7 @@ export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string
         }
         const row = tail?.row ?? stage?.stage.replace(/^plan-\d+-/, '') ?? null;
         let planned: number | null = null;
-        try { planned = row ? planRowTicks(row) ?? null : null; } catch { /* the planner did not load */ }
+        try { planned = row ? planRowTicks(row, job.account) ?? null : null; } catch { /* the planner did not load */ }
         const hold = holdText(liveHold(job.account, undefined, () => swarmText, f => stopped(f, main)), file => {
             try { return readFileSync(file, 'utf8').split(/\r?\n/)[0]!.trim() || null; } catch { return null; }
         });

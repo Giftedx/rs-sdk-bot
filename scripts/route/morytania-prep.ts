@@ -2,7 +2,7 @@
 // Death/Air runes + Haunted Mine / Mort'ton / Myreque shop supplies stocked along the Varrock -> Al Kharid -> Falador
 // loop, and fallback Catherby sharks only when banked meals are low.
 // Usage: bun scripts/route/morytania-prep.ts <account> [exit]
-import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../packages/core/src/shop-memory';
@@ -505,9 +505,8 @@ async function coalFirstSteel(s: Session, needBars: number): Promise<void> {
         if (rows.length && !(await withdrawBatchFast(s as any, rows, undefined, { requireObservation: true })).ok) {
             throw Error(`steel ${leg.kind} leg withdrawal unobserved`);
         }
-        await s.bot.closeBank();
         if (leg.kind === 'mine') {
-            await walkNoSpells(s, mineAt, 'Mining Guild coal');
+            await walkFromBank(s, () => walkNoSpells(s, mineAt, 'Mining Guild coal'));
             for (let round = 0; round < 4 && held(s, COAL) < leg.coal && s.sdk.getInventory().length < 28; round++) {
                 try {
                     await mine(s, [{ id: COAL, count: leg.coal - held(s, COAL), how: 'mine' }]);
@@ -517,7 +516,7 @@ async function coalFirstSteel(s: Session, needBars: number): Promise<void> {
             }
             await reopen('Mining Guild bank iron');
         } else {
-            await walkNoSpells(s, FALADOR_FURNACE_STAND, 'Falador furnace');
+            await walkFromBank(s, () => walkNoSpells(s, FALADOR_FURNACE_STAND, 'Falador furnace'));
             if (await smelt(s, 'steel', COAL, leg.bars, STEEL_BAR) !== leg.bars) throw Error('steel smelt short');
             await reopen('Mining Guild bank steel bars');
         }
@@ -649,19 +648,21 @@ async function smeltAndSmithAllNails(
             await waitUntil(s, () => held(s, STEEL_BAR) >= needBarsTotal, { timeoutTicks: 4 });
         }
         await withdrawVialCoinsAtOpenBank();
-        await s.bot.closeBank();
+        await leaveBank(s);
     }
     if (needVials > 0 && held(s, COINS) < vialCoinsNeeded(needVials)) {
         await walk(s, FALADOR_WEST_BANK, 'Falador bank vial coins');
+        await bankShut(s);
         if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
             throw Error('Falador bank did not open for vial coins');
         }
         await withdrawVialCoinsAtOpenBank();
-        await s.bot.closeBank();
+        await leaveBank(s);
     }
 
     if (held(s, STEEL_BAR) > 0) {
         await walkNoSpells(s, DORIC_ANVIL_STAND, "Doric's anvil");
+        await bankShut(s);
         const nailsBarsAvailable = needWarhammer ? Math.max(0, held(s, STEEL_BAR) - WARHAMMER_RECIPE.bars) : held(s, STEEL_BAR);
         if (nailsBarsAvailable > 0 && totalNails < targetNails) {
             await smithAllNails(s, nailsBarsAvailable);
@@ -670,6 +671,7 @@ async function smeltAndSmithAllNails(
             await smithOneWarhammer(s);
         }
     }
+    await bankShut(s);
     if (needVials > 0) {
         await ensureVialsOfWater(s, needVials);
     }
@@ -832,7 +834,7 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
             throw Error('shark fishing kit withdrawal unobserved');
         }
     }
-    await s.bot.closeBank();
+    await leaveBank(s);
 
     if (needToolBuy && held(s, plan.toolId) === 0 && plan.toolShopName) {
         await walk(s, HARRY_SHOP, 'Harry fishing shop');
@@ -841,6 +843,7 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
         await s.bot.closeShop();
         if (held(s, plan.toolId) === 0) throw Error(`failed to buy fishing tool ${plan.toolId} from Harry`);
     }
+    await bankShut(s);
 
     if (rawHeld() < need) {
         await walk(s, CATHERBY_SHARKS, 'Catherby fishing spots');
@@ -1151,7 +1154,7 @@ export async function morytaniaPrep(s: Session) {
             await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
         }
     }
-    await s.bot.closeBank();
+    await leaveBank(s);
 
     // 1. Varrock shops on-foot pass (Aubury + General Store + Sword Shop + Zaff), saving sweep detours later.
     if (deathBuyQty > 0 || needAir > 0) {
@@ -1162,6 +1165,7 @@ export async function morytaniaPrep(s: Session) {
             await s.bot.closeShop();
         }
     }
+    await bankShut(s);
     if (needChisel || needTinder > 0) {
         await walk(s, VARROCK_GENERAL_STORE, 'Varrock general store');
         if (await openNearestShop(s, /^shop\s*(?:keeper|assistant)$/i, 10, n => n.z >= 3408)) {

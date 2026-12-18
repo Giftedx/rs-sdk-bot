@@ -11,6 +11,8 @@ import {
     CREST_RUBIES,
     SHILO_GEM_RESPAWN_TICKS,
     SHILO_IDLE_TICKS,
+    SHILO_RUBY_CHANCE,
+    shiloRubyGemBound,
     ensureCrestPrep,
     planCrestCoinBudget,
     shiloGemDrops,
@@ -1079,4 +1081,27 @@ test('past the idle limit, a rock due within a relog waits online and a rock pas
         .toMatchObject({ action: 'leave', waitTicks: SHILO_RELOG_TICKS + 1 });
     // Still down at its due tick: the rival mined it as it came back.
     expect(shiloGemStep(due(0), NOW, SHILO_IDLE_TICKS)).toMatchObject({ action: 'leave', waitTicks: 143 - SNIPE_LEAD_TICKS });
+});
+
+// Master route chain 50251109692 seed 9: the Shilo call mined 93 gems in 3609 ticks with no ruby and stopped at its
+// 3600-tick bound; plan-50-family-crest failed. The bound is in gems now, sized so a call misses 1% or less.
+test('the Shilo ruby bound mines enough gems that a call misses its rubies 1% of the time or less', () => {
+    const below = (n: number, need: number) => {
+        let sum = 0;
+        for (let k = 0; k < need; k++) {
+            let c = 1;
+            for (let j = 0; j < k; j++) c = (c * (n - j)) / (j + 1);
+            sum += c * SHILO_RUBY_CHANCE ** k * (1 - SHILO_RUBY_CHANCE) ** (n - k);
+        }
+        return sum;
+    };
+    expect(shiloRubyGemBound(0)).toBe(0);
+    expect(shiloRubyGemBound(1)).toBe(116);
+    expect(below(93, 1)).toBeGreaterThan(0.02);
+    for (const need of [1, 2]) {
+        const n = shiloRubyGemBound(need);
+        expect(n).toBeGreaterThan(93);
+        expect(below(n, need)).toBeLessThanOrEqual(0.01);
+        expect(below(n - 1, need)).toBeGreaterThan(0.01);
+    }
 });

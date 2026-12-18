@@ -1541,3 +1541,11 @@ test('the Dig Site drop caps the brush, gloves and ropes a workman gives', () =>
     expect(src).toContain('const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.rope]: 2 };');
     expect(src).toContain('for (const slot of spareSlots(q.inv(), KEEP, KEEP_MAX))');
 });
+
+test('talk returns on the state before a plan last batch reaches the server (route chain 50268828597 seed 7, Mizgog t487-490)', async () => {
+    const { planLastBatchNext } = await import('./quest-lib');
+    // 12 tokens sent on state 487 drain in 3 batches, in ticks 488-490: the early return is on state 489.
+    expect([487, 488, 489, 490].map(t => planLastBatchNext(t, 487, 3))).toEqual([false, false, true, false]);
+    // A plan of one batch has no early return.
+    expect(planLastBatchNext(487, 487, 1)).toBe(false);
+});

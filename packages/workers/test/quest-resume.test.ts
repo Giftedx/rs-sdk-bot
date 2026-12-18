@@ -27,12 +27,32 @@ test('Waterfall resumes at the player after reading the book and rejects later s
     const book = "From what I understand @dre@Glarial's pebble@dbl@ was hidden in a cave under the @dre@Tree Gnome Village@dbl@ by Golrie's ancestors.";
     expect(r.stage(book)).toBe(3);
     expect(r.stage('I found Hudon a short raft ride down the river.')).toBeUndefined();
-    expect(r.stage(book + '|I have managed to enter the tomb of Glarial.')).toBeUndefined();
+    expect(r.stage(book + '|I have managed to enter the tomb of Glarial.')).toBe(4);
     expect(r.stage(book + '|QUEST COMPLETE!')).toBe(10);
     const at = { x: 2520, z: 3179, level: 0 };
     expect(r.start!(3, () => 0, at)).toEqual(at);
     expect(resumeStart(r, 'Waterfall Quest', 3)).toMatchObject({ kind: 'resume', from: 3 });
-    expect(resumeStart(r, 'Waterfall Quest', 4).kind).toBe('refuse');
+    for (const stage of [4, 6, 8]) expect(resumeStart(r, 'Waterfall Quest', stage).kind).toBe('refuse');
+});
+
+// Live MoreHaggis plan-05-waterfall: a login at 2527,3413 at stage 5 failed "waterfall stage unobserved within deadline".
+test('Waterfall reads every journal stage and goes on in place at stage 5 with the ledge kit', () => {
+    const k = constants(`${QUESTS}/quest_waterfall/configs/quest_waterfall.constant`, 'vendor/rs-sdk/server/content/scripts/general/configs/quest.constant');
+    const r = QUEST_RESUME.waterfall!;
+    const expected: Record<number, number | undefined> = { 0: undefined, 1: undefined, 2: undefined, 3: 3, 4: 4, 5: 5, 6: 6, 8: 8, 10: 10 };
+    const cases = journalCases(`${QUESTS}/quest_waterfall/scripts/waterfall_journal.rs2`);
+    expect(cases.length).toBe(9);
+    for (const c of cases) {
+        const stage = k[c.labels[0]!]!;
+        expect([c.labels[0], r.stage(c.text)]).toEqual([c.labels[0], expected[stage]]);
+    }
+    const kit: Record<number, number> = { 295: 1, 296: 1, 954: 1, 556: 6, 557: 6, 555: 6 };
+    const here = { x: 2527, z: 3413, level: 0 };
+    const held = (id: number) => kit[id] ?? 0;
+    expect(resumeStart(r, 'Waterfall Quest', 5, { here, held })).toEqual({ kind: 'resume', from: 5, spent: [], held: [], extra: [], inPlace: true });
+    expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 296 ? 0 : held(id) })).toMatchObject({ kind: 'resume', from: 5, held: [295, 296] });
+    expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 556 ? 5 : held(id) }).kind).toBe('resume');
+    expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 556 ? 5 : held(id) })).not.toHaveProperty('inPlace');
 });
 
 // The `^name = value` constants of the given .constant files.

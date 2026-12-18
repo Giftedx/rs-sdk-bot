@@ -1680,13 +1680,13 @@ test('prefix travel overlaps preparation and the first body craft waits for read
     let preparing=false,prepared=false,travelDuringPreparation=false,craftedAfterReady=false,release;
     const actor=name=>({name,tick:()=>1,inventory:[],xp:0,state:{player:{worldX:2523,worldZ:4832,level:0},bank:{items:[{id:1446,count:1},{id:1436,count:27}]}},
      bankObservation(){return{generation:1,items:this.state.bank.items}},
-     sdk:{getInventory(){return this.owner.inventory},getSkillXp(){return this.owner.xp}},
+     sdk:{getState(){return this.owner.state},getInventory(){return this.owner.inventory},getSkillXp(){return this.owner.xp}},
      bot:{openBank:async()=>({success:true}),closeBank:async()=>({success:true}),async withdrawItem(item,n){item.count-=n;h.inventory.push({id:item.id,count:n,slot:h.inventory.length});return{success:true}}},
      async direct(){craftedAfterReady=prepared;this.xp=8437}});
     const s=actor('crafter'),h=actor('donor');for(const a of[s,h])a.sdk.owner=a;
     const mods={
     'packages/core/src/bot':{getWorld:async()=>({}),accountOf:()=>({})},
-    'packages/core/src/ticks':{waitUntil:async()=>true},
+    'packages/core/src/ticks':{waitUntil:async()=>true,waitTicks:async()=>{}},
     'packages/core/src/walk':{goTo:async(a,_w,to)=>{if(a===s&&to.x===3050){travelDuringPreparation=preparing&&!prepared;setTimeout(()=>release(),10)}return{ok:true}},walkPath:async()=>({ok:true}),sessionWalker:async()=>({})},
     'packages/core/src/deposit':{depositObserved:async()=>{}},
     'packages/core/src/world':{interactionApproach:async()=>({})},

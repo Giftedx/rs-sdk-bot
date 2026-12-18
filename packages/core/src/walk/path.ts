@@ -52,6 +52,10 @@ export interface PathDeps {
     prayer?(): { points: number; max: number } | null;
     inCombat?(): boolean;
     inWilderness?(): boolean;
+    // True when the player is out of combat and has no modal, dialog or interface open. A walk packet's only effects
+    // other than the path are to clear the pending action and close the modal (MoveClickHandler clearPendingAction),
+    // so then a walk to the tile the bot stands still on changes nothing. Absent or false: every walk is sent.
+    idle?(): boolean;
 }
 export interface PathOptions {
     signal?: AbortSignal;
@@ -284,6 +288,7 @@ function selectClickIndex(
     inside: boolean,
     held: number,
     look: number,
+    holdsGoal: (h: HunterSquare) => boolean = () => false,
 ): number {
     // The furthest tile within `span` the client can reach; a tile behind a closed door or out of the scene is
     // skipped (rs2b0t selectClickTarget). Without a reach probe, the tile `span` ahead.
@@ -298,7 +303,7 @@ function selectClickIndex(
         let clear = top;
         while (clear > Math.max(0, idx) && lineHitsSquare(here, tiles[clear]!, squares)) clear--;
         if (clear > Math.max(0, idx)) top = clear;
-        else if (!inside && held < HOLD) return -1;
+        else if (!inside && held < HOLD && !squares.some(holdsGoal)) return -1;
     }
     if (!deps.reach) return top;
     for (let i = top; i > Math.max(0, idx); i--) if (deps.reach({ ...tiles[i]!, level }) !== false) return i;
@@ -349,6 +354,11 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         ({ squares, inside } = collectHunterSquares(deps.hunters?.(), p, look));
         return squares;
     };
+    // A square that holds every tile that ends the walk: the walk must go in to finish, so a hold at its edge only
+    // waits HOLD ticks and then walks in (shilo-village, route chain 50247987017: an Undead One on the tile beside the
+    // tomb door held the walk 31 ticks, seeds 8 and 9). Plans still go round it, and a caller can refuse a plan that
+    // stops short of the goal.
+    const holdsGoal = (h: HunterSquare) => d8(h, goal) + goalTol <= h.r;
     // Plans round the live squares; when that finds no plan, plans without them (the walk goes on as before).
     // A way round more than DETOUR tiles longer than the plain plan is refused for the first HOLD ticks of holding:
     // the bot waits at the edge of the square for the monster to wander off. Taking each shortest way round as the
@@ -438,6 +448,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         let runClickedAt = -Infinity;
         const runThreshold = Math.max(1, Math.min(100, opts.runThreshold ?? DEFAULT_RUN_THRESHOLD));
         let sentThisTick = false;
+        let lastSendWalk = false;
         let replanning = false;
         let movementEpoch = 0, rejectedWalks = 0, movementRepaths = 0;
         let rejectionReplan = false, rejectionReplanned = false;
@@ -452,6 +463,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         const send = (what: string, f: () => unknown, reply?: (value: unknown) => void): boolean => {
             if (sentThisTick) return false;
             sentThisTick = true;
+            lastSendWalk = /^(walk|hold) /.test(what);
             try {
                 const r = f() as { then?: unknown } | undefined;
                 if (r && typeof r.then === 'function') Promise.resolve(r).then(value => reply?.(value), error => reply?.({ success: false, phase: 'dispatch', reason: 'exception', message: String(error) }));
@@ -463,7 +475,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         let holdAt = '';
         const holdKey = (p: PathTile) => [p.x, p.z, idx, ...squares.flatMap(h => [h.x, h.z, h.r])].join(',');
         const clickAhead = (span: number) => {
-            const i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, held, look);
+            const i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, held, look, holdsGoal);
             if (sentThisTick) return;
             const from = deps.pos();
             if (!from) return;
@@ -477,6 +489,9 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
             // Skip redundant re-clicks to the exact tile the bot is already moving toward.
             if (i === target && still === 0 && target >= 0) return;
             const t = tiles[i]!;
+            // The bot stands still on the click tile (the last tile of a plan that ends short of the goal): the walk
+            // moves nothing. Sent only when it can clear a door click of this walk, a fight or an open modal.
+            if (still > 0 && t.x === from.x && t.z === from.z && lastSendWalk && deps.idle?.() === true) { target = i; return; }
             const epoch = movementEpoch;
             res.clicks++; // Dispatch attempts, including an explicit client refusal.
             if (send(`walk ${t.x},${t.z}`, () => deps.walk(t.x, t.z), reply => walkReply(reply, from, t, epoch))) target = i;

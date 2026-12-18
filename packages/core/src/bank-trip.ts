@@ -1,6 +1,6 @@
 import { baseId, certId } from './obj-pack';
 import { USER_EVENT_CAP } from './tick-burst';
-import { waitUntil } from './ticks';
+import { waitUntil, type TickSource } from './ticks';
 
 export interface OverworldBankSite {
  name: string;
@@ -251,18 +251,56 @@ export interface FastBankSession {
  ended?: Promise<{ reason: string }>;
 }
 
+type LeaveBankSession = { sdk: { getState(): any }; direct?(action: { type: string; [k: string]: unknown }): Promise<unknown>; bot?: { closeBank?(): Promise<unknown> } };
+
 /**
  * Leave an open bank for a walk: send the close and do not wait for the closed state. bot.closeBank waits one tick for
- * that state, so the walk after it went out one tick later (route chain 50226565062: 153 close-then-walk pairs on seed
- * 7). The server runs the commands of one tick in the order sent, so a command sent after this close finds the bank
- * closed, and a walk closes an open bank by itself (MoveClickHandler: clearPendingAction closes the modal). The
- * session's bank state reads open until the next tick: no bank open may follow before a walk.
+ * that state, so the walk after it went out one tick later (route chain 50226565062: 152 close-then-walk pairs on seed
+ * 7). Only a walk may come next. A walk closes the bank as the server reads it (MoveClickHandler: clearPendingAction
+ * closes the modal). The close itself only asks for the close (CloseModalHandler: requestModalClose), which the server
+ * does after it has read every command of the tick: an inventory command of the same tick still finds the bank open and
+ * is dropped, and a bank opened in the same tick closes again. Use walkFromBank, which waits when the walk sends no step.
  */
-export async function leaveBank(s: { sdk: { getState(): any }; direct?(action: { type: string; [k: string]: unknown }): Promise<unknown>; bot?: { closeBank?(): Promise<unknown> } }): Promise<void> {
+export async function leaveBank(s: LeaveBankSession): Promise<void> {
  const st = s.sdk.getState();
  if (!st?.bank?.isOpen && !st?.interface?.isOpen) return;
+ if (typeof st?.tick === 'number') leftBankAt.set(s.sdk, st.tick);
  if (s.direct) await s.direct({ type: 'closeModal', reason: 'leave bank' });
  else await s.bot?.closeBank?.();
+}
+
+// The state tick at which leaveBank asked the server to close the bank, for each SDK. The state of that tick still
+// reads the bank open, and the server closes a bank opened in that tick again. A fare stop inside the walk after
+// leaveBank sent its Withdraw-X into the closed bank on the stale state: the client waited 5 s for an amount prompt
+// that never came (bench extra:legends-wall-resume-laws, tick 823 close and withdraw, "Timeout waiting for count
+// dialog" at tick 1462 on the lockstep clock).
+const leftBankAt = new WeakMap<object, number>();
+
+/** leaveBank asked to close the bank in the tick of the current state. */
+export function bankLeftThisTick(s: { sdk: { getState(): any } }): boolean {
+ const at = leftBankAt.get(s.sdk);
+ const now = s.sdk.getState()?.tick;
+ return at !== undefined && typeof now === 'number' && now <= at;
+}
+
+/** The bank reads open and leaveBank did not close it in this tick. */
+export function bankOpenNow(s: { sdk: { getState(): any } }): boolean {
+ return !!s.sdk.getState()?.bank?.isOpen && !bankLeftThisTick(s);
+}
+
+/** Wait until the bank reads closed (at most 4 ticks). No wait when it already reads closed. */
+export async function bankShut(s: TickSource): Promise<void> {
+ if (s.sdk.getState()?.bank?.isOpen) await waitUntil(s, st => !st?.bank?.isOpen, { timeoutTicks: 4 });
+}
+
+/**
+ * Leave an open bank and walk in the same tick (leaveBank). A walk that sends no step (the player already stands at its
+ * end) leaves the bank reading open: then this waits for the closed state, as bot.closeBank did, so the next command
+ * finds the bank closed. A walk of one tick or more ends with the bank reading closed and waits no tick.
+ */
+export async function walkFromBank<T>(s: LeaveBankSession & TickSource, walk: () => Promise<T>): Promise<T> {
+ await leaveBank(s);
+ try { return await walk(); } finally { await bankShut(s); }
 }
 
 export function hasFastBankDirect(s: unknown): boolean {
@@ -405,7 +443,7 @@ export async function ensureBankOpen(
  const waitFn = options.waitUntilFn ?? fastBankWaitUntil(s);
  const timeoutTicks = options.timeoutTicks ?? 12;
  const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
- if (s.sdk.getState()?.bank?.isOpen) {
+ if (bankOpenNow(s)) {
   if (!requireObs || s.bankObservation?.()) return { ok: true, opened: false };
   const okObs = await waitFn(() => Boolean(options.stop?.()) || (!!s.sdk.getState()?.bank?.isOpen && !!s.bankObservation?.()), timeoutTicks);
   if (okObs && !options.stop?.()) return { ok: true, opened: false };
@@ -592,7 +630,8 @@ export async function withdrawBatchFast(
    if (toggleInThisBatch && typeof st?.bank?.noteMode === 'boolean' && st.bank.noteMode !== wantNote) return false;
    const inv = st?.inventory;
    const obs = requireObs ? s.bankObservation?.() : null;
-   if (requireObs && (!obs || obs.generation <= genBefore)) return false;
+   // A bank that closed in the tick of the withdrawal gives no view: the pack is the proof (trip.ts settledTake).
+   if (requireObs && (obs ? obs.generation <= genBefore : !!st?.bank?.isOpen)) return false;
    for (const [id, plan] of plannedById) {
     if (countWithdrawnInv(inv, id, wantNote) < plan.before + plan.expectedMin) return false;
     if (obs && countById(obs.items, id) > plan.bankBefore - plan.expectedMin) return false;

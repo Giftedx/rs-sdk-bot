@@ -7,4 +7,7 @@ export interface SaveConfig {
     bank?: Array<{ id: number; count: number }>;
     coins?: number;
     varps?: Record<number, number>;
+    // Current levels below the base levels of `skills`, by skill name: a fixture that starts with drained prayer or lost
+    // Hitpoints (presets/apply.ts presetCurrentLevels). createSaveData writes each current level equal to its base.
+    current?: Record<string, number>;
 }
