@@ -8,6 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFil
 import { join } from 'node:path';
 import { isLocalServer } from './localserver';
 import { liveRoot, repoRoot, simBotsDir, simRoot } from './practice-paths';
+import { relogTicksPerBoard } from './relog-cost';
 
 export type ShopSeenItem = { readonly id: number; readonly name: string; readonly count: number };
 export type ShopSeen = { readonly at: number; readonly tick: number; readonly bot: string; readonly shop: string; readonly items: readonly ShopSeenItem[] };
@@ -92,6 +93,19 @@ export function readShopSeenFor(account: string, shop: string, base = repoRoot):
 export const SHOP_SEEN_MIN_OPENS = 3;
 export const SHOP_SEEN_WINDOW_MS = 6 * 3_600_000;
 export const SHOP_OPEN_TICKS = 3;
+/**
+ * The opens read when the window holds fewer than SHOP_SEEN_MIN_OPENS: the last ones of any age. A shelf that other
+ * players camp stays camped. The live record of Jatix's vial (5 of 30 opens stocked) was all older than the window 13
+ * hours after its last open, so the sweep read no record and took the nearest seller.
+ */
+export const SHOP_SEEN_RECENT_OPENS = 30;
+
+/** stockChance over the window, or over the last SHOP_SEEN_RECENT_OPENS opens when the window holds too few. */
+export function recentStockChance(seen: readonly ShopSeen[], itemId: number, now = Date.now(), windowMs = SHOP_SEEN_WINDOW_MS): { chance: number; opens: number } {
+    const inWindow = stockChance(seen, itemId, now - windowMs);
+    if (inWindow.opens >= SHOP_SEEN_MIN_OPENS) return inWindow;
+    return stockChance([...seen].filter(r => r.at <= now).sort((a, b) => a.at - b.at).slice(-SHOP_SEEN_RECENT_OPENS), itemId);
+}
 
 /**
  * The fewest ticks a gather must cost before a visit to this shop pays (shouldLookInShop at the detour and open cost):
@@ -101,6 +115,24 @@ export const SHOP_OPEN_TICKS = 3;
 export function shopReach(o: { chance: number; detourTicks: number; openTicks?: number }): number {
     if (!(o.chance > 0) || !Number.isFinite(o.detourTicks)) return Infinity;
     return (o.detourTicks + (o.openTicks ?? SHOP_OPEN_TICKS)) / o.chance;
+}
+
+/**
+ * The board ticks of one more look at an empty shelf from where the bot stands: the logged-out wait costs no board, then
+ * a relog (relogTicksPerBoard) and an open. Live IronKilt plan-16-dig-site retried Jatix's empty vial shelf this way in
+ * 6 and 4 logged-in ticks plus a relog.
+ */
+export const SHOP_RETRY_TICKS = relogTicksPerBoard() + SHOP_OPEN_TICKS;
+
+/**
+ * The expected cost of buying at a shop `travel` away whose shelf is stocked on a share `chance` of opens: the walk once,
+ * then SHOP_RETRY_TICKS for each expected miss, (1 - chance) / chance. A shelf with no chance costs Infinity. At chance 1
+ * it is the travel.
+ */
+export function shopVisitCost(o: { chance: number; travel: number }): number {
+    if (!(o.chance > 0) || !Number.isFinite(o.travel)) return Infinity;
+    const chance = Math.min(1, o.chance);
+    return o.travel + ((1 - chance) / chance) * SHOP_RETRY_TICKS;
 }
 
 export function shopStockChanceFor(
@@ -113,7 +145,7 @@ export function shopStockChanceFor(
     const windowMs = opts?.windowMs ?? SHOP_SEEN_WINDOW_MS;
     const minOpens = opts?.minOpens ?? SHOP_SEEN_MIN_OPENS;
     const seen = readShopSeenFor(account, shop, opts?.base);
-    const { chance, opens } = stockChance(seen, itemId, now - windowMs);
+    const { chance, opens } = recentStockChance(seen, itemId, now, windowMs);
     if (opens < minOpens) return { chance: 0, opens, knownEmpty: false };
     return { chance, opens, knownEmpty: chance <= 0 };
 }

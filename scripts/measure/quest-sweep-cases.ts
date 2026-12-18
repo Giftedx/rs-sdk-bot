@@ -928,6 +928,16 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => ok(s) && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE trade') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
+    // Witch's Potion from the Falador West bank with no eye of newt. On the way to Hetty, Betty is a detour of 0 tiles
+    // and Jatix 118, so with no record the sweep buys at Betty. shop-seen-seed.ts writes a camped record for Betty's eye
+    // of newt (2 of 30 opens stocked, the last 13 hours before the run): 14 expected misses at 12 ticks each put Jatix
+    // first. The practice shelf is stocked: the case proves the choice, not a live tick saving.
+    ...([['camped', 'scripts/measure/shop-seen-seed.ts bettys-magic-emporium 221 30 15 13', 'Jatix'], ['no-record', 'scripts/measure/shop-seen-seed.ts bettys-magic-emporium 221 0 15 13', 'Betty']] as const).map(([variant, seed, npc]) =>
+      ({ key: `extra:sweep-hetty-newt-${variant}`, script: 'scripts/chain.ts', preset: 'quest_hetty', timeoutMs: 300_000,
+        scriptArgs: [seed, 'scripts/aio-quester.ts sweep hetty'],
+        presetConfig: { ...PRESETS.quest_hetty!, position: { x: 2947, z: 3368, level: 0 }, coins: 1000, inventory: PRESETS.quest_hetty!.inventory!.filter(i => i.id !== 221) },
+        pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s)
+          && new RegExp(`^ {2}\\| QUEST_SWEEP_BUY \\{"item":221,[^\\r\\n]*"npc":"${npc}",[^\\r\\n]*"after":1,`, 'm').test(s) } as BenchCase)),
     { key: 'extra:ironman-death-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_death',
       // qp-troll-chain uses sweep('death') with the stage shop setting.
       scriptArgs: ['sweep', 'death', 'SHOP=1'], timeoutMs: 60_000,
