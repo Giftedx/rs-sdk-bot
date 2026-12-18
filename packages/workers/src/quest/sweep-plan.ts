@@ -216,6 +216,17 @@ export function armMeleeKills(gathers: Gather[], owned: readonly Item[], worn: r
     return weapon;
 }
 
+/**
+ * The worn items that a bare quest (BARE) takes off after its gathers: the melee weapon that a kill gather wielded
+ * (armMeleeKills), unless the quest kit wears it. The Tourist Trap camp guards jail a player who holds a weapon in the
+ * right hand (quest_desertrescue.rs2 mercenary_search_equip): a weapon in the pack is safe.
+ */
+export function bareAfterGathers(quest: string, killWeapon: number | undefined, worn: readonly Item[], kit: readonly { id: number }[]): number[] {
+    if (!BARE.has(quest) || killWeapon === undefined) return [];
+    if (kit.some((k) => k.id === killWeapon) || countItems(worn, killWeapon) === 0) return [];
+    return [killWeapon];
+}
+
 export const IKOV_BOWS = [861, 859, 857, 855] as const;
 const IKOV_BOW_LEVEL: Record<number, number> = { 861: 50, 859: 50, 857: 40, 855: 40 };
 export function ikovBowFor(owned: readonly Item[], ranged: number): number | undefined {

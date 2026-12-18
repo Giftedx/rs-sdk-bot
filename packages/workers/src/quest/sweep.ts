@@ -42,6 +42,7 @@ import {
     jungleFare,
     BUILD_MEALS,
     armMeleeKills,
+    bareAfterGathers,
     COINS,
     fireMeleeWeapon,
     fireQuestMelee,
@@ -1208,6 +1209,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const seekGhostSkull = quest === 'priest' && ghostState() === 'started' && s.sdk.getEquipment().some((i) => i.id === 552);
         const skill = (name: string) => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
         const tradeableId = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
+        // The melee weapon that a kill gather wields (armMeleeKills); a bare quest takes it off again (bareAfterGathers).
+        let gatherWeapon: number | undefined;
         const bare =
             (BARE.has(quest) || build.length > 0) &&
             (s.sdk.getEquipment().length > 0 ||
@@ -1581,6 +1584,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             const killWeapon = armMeleeKills(gather.gathers, owned, worn(), skill);
+            gatherWeapon = killWeapon;
             if (killWeapon !== undefined) gather.tools.push({ id: killWeapon, count: 1 });
             const questArrows = kit && skill('Ranged') > skill('Attack') ? QUEST_ARROWS[quest] ?? 0 : 0;
             if (kit && (gather.gathers.some((g) => g.kit === 'ranged') || questArrows)) {
@@ -2056,6 +2060,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);
+        for (const id of bareAfterGathers(quest, gatherWeapon, s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), wornKit.wear)) {
+            const item = s.sdk.getEquipment().find((e) => e.id === id);
+            if (!item) continue;
+            await s.bot.unequipItem(item);
+            if (!(await waitUntil(s, () => !s.sdk.getEquipment().some((e) => e.id === id), { timeoutTicks: 8 }))) return fail(`kill weapon ${id} did not come off`);
+            console.log(`QUEST_SWEEP_BARE_AFTER_GATHER ${JSON.stringify({ quest, off: id })}`);
+        }
         if (retained()) return await returnSkull();
         const holds = [...pack(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
         const resumeTile = resumed?.resume.start?.(resumed.stage, (id) => countItems(holds, id), here());
