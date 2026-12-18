@@ -424,7 +424,9 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         }
 
         // Equip best gear (including mandatory Anti-dragon shield 1540) and stage Watchtower start pack.
-        await withdrawIdsChecked(q, gearIds.map((id) => ({ id, amount: 1 })));
+        // The bat fight leaves its weapon worn, so take from the bank only the gear that is not worn or held yet.
+        const wornNow = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
+        await withdrawIdsChecked(q, gearIds.filter((id) => !wornNow(id) && !q.has(id)).map((id) => ({ id, amount: 1 })));
         await closeBankChecked(q);
         for (const tier of [melee, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
             await equipFirstOwned(q, tier);
