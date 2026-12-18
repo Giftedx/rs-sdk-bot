@@ -573,6 +573,35 @@ export const SQUIRE_OPENER: QuestOpener = {
 const DRUID_RAW_MEATS = [2132, 2134, 2136, 2138];
 const DRUID_ENCHANTED_MEATS = [522, 523, 524, 525];
 
+// Ernest the Chicken: %haunted (varp 32), quests/quest_haunted/configs/quest_haunted.constant (Veronica 1, Oddenstein's
+// story 2) and complete 3 (veronica.rs2:17). The parts come at any stage (quest_haunted.rs2). At 2 haunted_journal.rs2
+// marks each part in the inventory struck through (@str@) and each missing one red (@dre@); the reader returns 2 plus
+// a HAUNTED_PART bit per part held. complete is 100 so those bits fit below it. The engine's line split puts @bla@
+// after a @str@ that follows a coloured line (FontType.split), so colour tags may stand between @str@ and the words.
+export const HAUNTED_PART = { oil: 4, gauge: 8, tube: 16 } as const;
+export const HAUNTED_COMPLETE = 100;
+const hauntedHeldPart = (body: string, part: string) => new RegExp(`@str@(?:@[a-z]{3}@)*1 ${part}`, 'i').test(body);
+export function hauntedJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return HAUNTED_COMPLETE;
+    if (/I've spoken to Dr Oddenstein/i.test(text)) {
+        return 2 + (hauntedHeldPart(body, 'Oil Can') ? HAUNTED_PART.oil : 0) + (hauntedHeldPart(body, 'Pressure Gauge') ? HAUNTED_PART.gauge : 0)
+            + (hauntedHeldPart(body, 'Rubber Tube') ? HAUNTED_PART.tube : 0);
+    }
+    if (/I need to find Ernest/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Veronica/i.test(text)) return 0;
+    return undefined;
+}
+
+// The fish food and the poison are for the pressure gauge, the spade for the closet key and so the rubber tube: spent
+// once the part shows in the journal. A banked part does not show; the sweep takes it.
+export function hauntedSpent(stage: number): readonly number[] {
+    return [...((stage & HAUNTED_PART.gauge) !== 0 ? [272, 273, 274] : []), ...((stage & HAUNTED_PART.tube) !== 0 ? [952] : [])];
+}
+export function hauntedHeld(stage: number): readonly number[] {
+    return stage >= 1 ? [277, 271, 276, 275, 274] : [];
+}
+
 // Death Plateau: two independent tracks in death_journal.rs2:
 //   %death_equiproom (0, 10, 20, 30, 40, 50, 55, 60, 70, 80=complete)
 //   ~death_get_map   (0..8)
@@ -1469,6 +1498,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: (stage, _here, held) => stage === 5 && waterfallLedgeKit(held) ? 5 : undefined,
     },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
+    haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
     squire: {
         key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,

@@ -605,6 +605,20 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2351), { id: 440, count: 16 }] },
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| RESULT ok mode=iron .*"made":2,"banked":2/m.test(s)
         && /^ {2}\| QUEST_SWEEP_WITHDRAW \{"id":2351,"count":2,/m.test(s) && /^ {2}\| QUEST_SWEEP_BANK_DONE /m.test(s) && /^ {2}\| MILESTONE 100 /m.test(s) && !/missing 2351/.test(s) },
+    // Ernest the Chicken from a started journal (resume.ts hauntedJournalStage), %haunted is varp 32. -1-poisoned: the
+    // fountain poisoned (varp 34), so the search gives the gauge with no pour. -2-gauge-banked: the gauge banked, so no
+    // fountain. -2-oil-tube: the oil can and the tube in the pack, so the spade is spent and no basement. Before the
+    // reader, the sweep refused any started Ernest the Chicken.
+    ...([
+        ['1-poisoned', 1, 1, { 34: 1 }, [], []],
+        ['2-gauge-banked', 2, 2, {}, [], [271]],
+        ['2-oil-tube', 2, 22, {}, [277, 276], []],
+    ] as const).map(([name, stage, from, varps, pack, bank]) => ({ key: `extra:sweep-haunted-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_haunted', timeoutMs: 900_000, scriptArgs: ['sweep', 'haunted', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_haunted!, varps: { ...PRESETS.quest_haunted!.varps, ...varps, 32: stage },
+        inventory: [...PRESETS.quest_haunted!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) } as BenchCase)),
     // Observatory Quest from a started journal (resume.ts itgronigenJournalStage), %itgronigen is varp 112. At 2 with
     // the bar and the glass; at 4 with the keep key in the bank (no chest: from the ladder to the keep gate); at 5 with
     // the glass and the mould in the bank (no cavern trip before the lens). Before the reader, the sweep refused any
