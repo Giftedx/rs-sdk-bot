@@ -426,6 +426,14 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
       pass: s => ok(s) && /^TBWT_SPEAR \{.*"spear":12(39|41|43|45|47)\b/m.test(s) },
+    // Tai Bwo Wannai Trio's jogre bones as HaggisIron plan-66 came to them: the staff of fire worn and the adamant sword
+    // (1287, the sweep's fireMeleeWeapon) in the pack, no jogre bones. The run wields the sword, kills a jogre in the
+    // Pothole Dungeon and prints TBWT_JOGRE. Before the fix it stood at the jogre spawn with no attack (STALL_HIGH_IDLE).
+    { key: 'extra:tbwt-jogre-sword', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=jogre'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_tbwt!,
+        equipment: [...(PRESETS.quest_tbwt!.equipment ?? []).filter(e => e.slot !== 3), { id: 1387, count: 1, slot: 3 }],
+        inventory: [...(PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 3125), { id: 1287, count: 1 }] },
+      pass: s => ok(s) && /^TBWT_JOGRE \{"tick":\d+,"bones":true,"worn":\[[^\]]*\b1287\b/m.test(s) },
     // The same loop for 800 ticks with no spear pickup: the hobgoblin kill rate without the drop luck.
     { key: 'extra:tbwt-hob-rate', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear', 'TBWT_HOB_WINDOW=800'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
