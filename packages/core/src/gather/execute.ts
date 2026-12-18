@@ -705,12 +705,19 @@ async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepO
     return 'wait';
 }
 
-// Village spawns in m46_54 span more than the 15-tile target window.
-// Move toward the other group once per depletion, never bounce on a failed walk.
-export function nextVillagePack(item: number, here: Tile, kills: number, switchedAt: number): Tile | undefined {
-    if (item !== 288 || kills <= switchedAt || here.level !== 0 ||
-        here.x < 2944 || here.x > 2968 || here.z < 3474 || here.z > 3520) return;
-    return here.z >= 3495 ? {x:2953,z:3484,level:0} : {x:2955,z:3501,level:0};
+// The server shows an NPC only within 15 tiles (BuildArea.PREFERRED_VIEW_DISTANCE). When no free animal is in view after
+// a kill, the next pack is the nearest spawn of the same source out of view and at most KILL_PACK_TILES away: the Tai
+// Bwo Wannai chickens spawn at 2780,3064 and 2808,3067, and a sweep that waited at 2790,3064 stood 23 ticks for a chicken
+// that was 21 tiles east (route chain 50298528624 seed 7, shilo-village). Goblin Village keeps its two measured packs in
+// m46_54. A move is made once per kill, so a failed walk never bounces between packs. Bench: extra:zombiequeen-bones-tai-bwo.
+export const KILL_PACK_TILES = 40;
+export function nextKillPack(item: number, here: Tile, kills: number, switchedAt: number): Tile | undefined {
+    if (kills <= switchedAt) return;
+    if (item === 288 && here.level === 0 && here.x >= 2944 && here.x <= 2968 && here.z >= 3474 && here.z <= 3520)
+        return here.z >= 3495 ? {x:2953,z:3484,level:0} : {x:2955,z:3501,level:0};
+    const d = (t: Tile) => Math.max(Math.abs(t.x - here.x), Math.abs(t.z - here.z));
+    const t = killSpawns(item).filter(t => t.level === here.level && d(t) > 15 && d(t) <= KILL_PACK_TILES).sort((a, b) => d(a) - d(b))[0];
+    return t && { x: t.x, z: t.z, level: t.level };
 }
 
 // The kill NPC that fights the player, nearest first. Outside a multi-combat area the game refuses an attack on another
@@ -767,14 +774,17 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
             }
             return 'continue';
         }
-        const other = nextVillagePack(g.id, here(), tally.kills, tally.switchedAt);
+        // A kill counts at the lethal hit and its drop lands when the animal leaves: no pack move while one is dying in view.
+        const dyingInView = () => (st()?.nearbyNpcs ?? []).some((n: any) => ids.includes(n.id) && n.distance <= 15 && npcDead(n, st()));
+        const dying = dyingInView();
+        const other = dying ? undefined : nextKillPack(g.id, here(), tally.kills, tally.switchedAt);
         if (other) {
             tally.switchedAt = tally.kills;
             const moved = await s.direct({ type: 'walkTo', x: other.x, z: other.z, running: true, reason: 'SDK' });
             if ((moved as {success?: boolean} | undefined)?.success && await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free) || lying().length > 0 ||
                 cheb(here(), other) <= 1, {timeoutTicks: 16})) return 'continue';
         }
-        const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free) || lying().length > 0, { timeoutTicks: tally.kills ? 100 : 30 });
+        const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free) || lying().length > 0 || (dying && !dyingInView()), { timeoutTicks: tally.kills ? 100 : 30 });
         tally.idle += s.tick() - t0;
         if (!found) return 'break';
         return 'continue';

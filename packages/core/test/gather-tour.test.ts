@@ -184,14 +184,23 @@ test('a fire beside the last log does not count as that log catching: three ashe
     expect(f.lights.length).toBe(3);
     expect(f.lights[2]! - f.lights[1]!).toBeGreaterThanOrEqual(20);
 });
-import { seaweedForRange, nextVillagePack } from '../src/gather';
+import { seaweedForRange, nextKillPack, KILL_PACK_TILES } from '../src/gather';
 
-test('a depleted village moves to the other pack once per kill and stays local', () => {
-    expect(nextVillagePack(288, t(2952,3506), 9, 0)).toEqual(t(2953,3484));
-    expect(nextVillagePack(288, t(2953,3484), 10, 9)).toEqual(t(2955,3501));
-    expect(nextVillagePack(288, t(2953,3484), 9, 9)).toBeUndefined();
-    expect(nextVillagePack(288, t(3234,3220), 1, 0)).toBeUndefined();
-    expect(nextVillagePack(288, t(2952,3506), 0, 0)).toBeUndefined();
+test('a depleted village moves to the other pack once per kill', () => {
+    expect(nextKillPack(288, t(2952,3506), 9, 0)).toEqual(t(2953,3484));
+    expect(nextKillPack(288, t(2953,3484), 10, 9)).toEqual(t(2955,3501));
+    expect(nextKillPack(288, t(2953,3484), 9, 9)).toBeUndefined();
+    expect(nextKillPack(288, t(2952,3506), 0, 0)).toBeUndefined();
+});
+
+test('a depleted pack moves to the nearest spawn out of view, once per kill', () => {
+    // Route chain 50298528624 seed 7: the chicken pack at 2790,3064 was empty and the next chicken stood 21 tiles east.
+    expect(nextKillPack(526, t(2790,3064), 2, 0)).toEqual(t(2808,3067));
+    expect(nextKillPack(526, t(2790,3064), 2, 2)).toBeUndefined();
+    // Lumbridge goblins: the east pack is out of view (18 tiles) and in reach.
+    expect(nextKillPack(288, t(3234,3220), 1, 0)).toEqual(t(3250,3238));
+    // No spawn of the source within KILL_PACK_TILES: stay and wait.
+    expect(nextKillPack(526, t(2790 + KILL_PACK_TILES + 200, 3064), 1, 0)).toBeUndefined();
 });
 
 test('a lighthouse glass trip uses the northern beach before trying offshore spawns', () => {
