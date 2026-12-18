@@ -12,7 +12,18 @@
 // It prints the practice bench command that records the row's packet counts (BENCH_PACKET_COUNTS=1 with --profile) and,
 // with --packets <dir>, sums the packets-*.jsonl files of such a run.
 //
+// With --measure it also prints the row measure (tools/ironman-row-measure.ts) of each attempt: the live tick records of
+// each account, and the bench tick records of the traced hosted route-chain runs in .practice/route-runs/ (route-chain.ts
+// --trace writes them to trace/<segment>/ticks/) or the folders given with --trace. Per attempt: the board cost, the
+// phases with ticks, commands, idle split and packets, the floor of each phase, the waste above it, and bench against live.
+//
+// The ready rule. A row is ready when every phase of its live attempts is within max(10%, 20 t) of its floor, or the
+// excess has a named cause that no code change can cut: a server timer, other players at the spot, shop stock, or a
+// random event. A phase whose floor is "best seen" passes only when the best attempt names the cause of its ticks.
+// Bot waits, refused commands and commands with no effect are causes that code can cut.
+//
 // Usage: bun tools/ironman-stage-review.ts <row> [--accounts HaggisIron,IronKilt] [--root <checkout>] [--packets <dir>]
+//          [--measure] [--trace <dir>]...
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { constants as zlibConstants, gunzipSync } from 'node:zlib';
@@ -21,6 +32,7 @@ import { parseLedgers } from '../scripts/measure/route-chain';
 import { stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
 import { stageRowId } from '../scripts/ironman-live-run/ready-gate';
 import { parseStageLog } from './ironman-stage-audit';
+import { measureReport, measureSpan, rowSpans, type Attempt as MeasureAttempt, type Span } from './ironman-row-measure';
 
 export interface Receipt { stage: string; account: string; startedAt: string; finishedAt: string; pass: boolean; exitCode?: number | null }
 
@@ -245,6 +257,10 @@ async function main(argv: string[]): Promise<void> {
     const root = resolve(value('--root') ?? mainCheckout(resolve(import.meta.dir, '..')));
     const accountsArg = value('--accounts');
     const packetsDir = value('--packets');
+    const traceDirs: string[] = [];
+    for (let t = value('--trace'); t; t = value('--trace')) traceDirs.push(resolve(t));
+    const measure = argv.includes('--measure');
+    const measured: MeasureAttempt[] = [];
     const row = argv.find(a => !a.startsWith('--'));
     if (!row) throw Error('Usage: bun tools/ironman-stage-review.ts <row> [--accounts A,B] [--root <checkout>] [--packets <dir>]');
     const liveDir = join(root, '.practice', 'ironman-live-run');
@@ -296,6 +312,7 @@ async function main(argv: string[]): Promise<void> {
             const toMs = Date.parse(r?.finishedAt ?? '') || Date.parse(a.startedAt) + 24 * 3600_000;
             const files = recordsIn(join(root, '.practice', 'ticks'), account, Date.parse(a.startedAt), toMs);
             if (!files.length) console.log('  TICK_RECORD none started in this attempt (live records need TICK_RECORD=1; tick-record.ts keeps 3 days)');
+            if (measure && files.length) measured.push({ label: `live ${account} attempt ${n + 1}`, kind: 'live', spans: files.flatMap(f => recordRowSpans(f, row, relative(root, f), account, true)) });
             for (const f of files) {
                 let v: RecordView;
                 try { const { lines, complete } = readRecordLines(readFileSync(f)); v = recordView(relative(root, f).replace(/\\/g, '/'), lines, complete); } catch (e) { console.log(`  TICK_RECORD ${f}: unreadable (${String(e)})`); continue; }
@@ -330,11 +347,63 @@ async function main(argv: string[]): Promise<void> {
         const s = packetSum(resolve(packetsDir));
         console.log(`PACKETS ${packetsDir}: ${s.files} file(s), ${s.drains} tick drains, ${s.encoded} client packets (${s.keepalives} keepalives), ${s.ambiguous} ambiguous drains; top opcodes ${s.opcodes.slice(0, 8).map(([op, c]) => `${op}:${c}`).join(' ') || 'none'}`);
     }
+    if (measure) {
+        measured.push(...benchAttempts([...traceDirs, ...tracedRuns(join(root, '.practice', 'route-runs'))], row, root));
+        if (!measured.length) console.log(`MEASURE none: no tick record of ${row} (live: TICK_RECORD=1; bench: a route-chain run with --trace from this tool's commit on)`);
+        else measureReport(row, measured);
+    }
+}
+
+/** The spans of `row` in a record. A record with no row mark is one stage process: all of it is the row when `whole`. */
+export function recordRowSpans(file: string, row: string, source: string, account: string, whole: boolean): Span[] {
+    const { lines } = readRecordLines(readFileSync(file));
+    const meta = lines.find(l => l.k === 'meta') ?? {};
+    const end = lines.find(l => l.k === 'end');
+    const spans = rowSpans(lines);
+    const marked = spans.some(s => s.row !== null);
+    const mine = spans.filter(s => s.row === row || (!marked && whole));
+    const startedAt = Number(meta.startedAt ?? 0);
+    const ticks = Math.max(0, ...lines.map(l => (typeof l.t === 'number' ? l.t : 0)));
+    return mine.map(s => measureSpan(lines, s.from, s.to, {
+        source: source.replace(/\\/g, '/'), account: String(meta.account ?? account), row, file, login: s.login, startedAt,
+        ...(end ? { endedAt: startedAt + ticks * 600 } : {}),
+    }));
+}
+
+/** The seed folders of the downloaded hosted route-chain runs that hold tick records (route-chain.ts --trace). */
+export function tracedRuns(runsDir: string): string[] {
+    if (!existsSync(runsDir)) return [];
+    const out: string[] = [];
+    for (const run of readdirSync(runsDir).filter(d => /^\d+$/.test(d))) {
+        for (const f of readdirSync(join(runsDir, run), { recursive: true }) as string[]) {
+            const parts = f.replace(/\\/g, '/').split('/');
+            const at = parts.indexOf('trace');
+            if (at > 0 && parts[at + 2] === 'ticks' && parts.length === at + 3 && /^seed-\d+$/.test(parts[at - 1]!)) out.push(join(runsDir, run, ...parts.slice(0, at)));
+        }
+    }
+    return [...new Set(out)];
+}
+
+/** One bench attempt per seed folder: the spans of `row` in the main account's tick records of its trace folders. */
+export function benchAttempts(seedDirs: readonly string[], row: string, root: string): MeasureAttempt[] {
+    const out: MeasureAttempt[] = [];
+    for (const dir of seedDirs) {
+        if (!existsSync(dir)) continue;
+        const files = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).map(f => join(dir, f)).sort();
+        const spans = files.flatMap(f => recordRowSpans(f, row, relative(root, f), '?', false));
+        if (!spans.length) continue;
+        // A partner is the main account's name with a suffix (ironman-plan-route.ts PARTNER_SUFFIXES).
+        const names = new Set(spans.map(s => s.account));
+        const partner = (a: string) => [...names].some(n => n !== a && a.startsWith(n));
+        const label = relative(root, dir).replace(/\\/g, '/');
+        out.push({ label: `bench ${label}`, kind: 'bench', spans: spans.filter(s => !partner(s.account)).sort((a, b) => a.startedAt - b.startedAt || a.from - b.from) });
+    }
+    return out;
 }
 
 if (import.meta.main) {
     if (process.argv.includes('--help')) {
-        console.log('Usage: bun tools/ironman-stage-review.ts <row> [--accounts HaggisIron,IronKilt] [--root <checkout>] [--packets <dir>]');
+        console.log('Usage: bun tools/ironman-stage-review.ts <row> [--accounts HaggisIron,IronKilt] [--root <checkout>] [--packets <dir>] [--measure] [--trace <dir>]...');
         process.exit(0);
     }
     await main(process.argv.slice(2));

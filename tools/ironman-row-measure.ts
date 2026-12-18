@@ -1,0 +1,409 @@
+// The row measure of tools/ironman-stage-review.ts --measure: where the ticks of one plan row go, read tick by tick
+// from tick records (packages/core/src/tick-record.ts). Each tick of a row gets one phase from the state and the
+// commands of the record, in this order:
+//   bank      the bank is open                      shop      a shop is open
+//   dialogue  a dialog is open                      combat    the player is in combat
+//   travel    the player moved (a jump of more than 2 tiles or a level change is a teleport, ladder or stair)
+//   action    a skill gave XP, the inventory changed, or an animation played
+// A tick with none of these is idle, in one of three kinds:
+//   timer     inside a delay the server sets: the next effect came with no new command (a gather loop such as
+//             mining.rs2:77 `%action_delay = map_clock + $mining_rate`, or the delay of a teleport). The tick goes to
+//             the phase of that loop or command. TIMER_RULES cites the rule of each skill.
+//   bot wait  the last command had its effect and the bot sent nothing: the phase `wait` (waits online)
+//   rest      the last command was refused, or had no effect for longer than a server delay: the command's phase
+// Waits offline are the wall time between the sessions of an attempt: they cost no board ticks.
+//
+// Floors (the least ticks the game rules allow), per phase:
+//   travel    for each walk between jumps, the Chebyshev distance / 2 tiles per tick (run), rounded up: a path round a
+//             wall is longer, so this is a lower bound; each jump with the timer ticks before it counts as seen
+//   action    rewards x k: k is the least gap between two XP rewards of the skill seen in the span (the server delay)
+//   dialogue  one tick for each dialog page: a page shows for one tick at least
+//   wait      0: no rule makes the bot wait
+//   bank, shop, combat: no rule floor here; the least ticks of any attempt measured, labelled "best seen"
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export type Phase = 'travel' | 'bank' | 'shop' | 'dialogue' | 'combat' | 'action' | 'wait';
+export const PHASES: readonly Phase[] = ['travel', 'bank', 'shop', 'dialogue', 'combat', 'action', 'wait'];
+export type IdleKind = 'timer' | 'botWait' | 'rest';
+
+/** The server rule of the action delay of each skill (vendor/rs-sdk/server/content/scripts/...). */
+export const TIMER_RULES: Record<string, string> = {
+    Mining: 'skill_mining/scripts/mining.rs2:77 %action_delay = map_clock + $mining_rate (the pickaxe)',
+    Runecraft: 'skill_runecraft/scripts/runecraft.rs2:44 p_delay(1), :99 p_delay(3)',
+    Woodcutting: 'skill_woodcutting/scripts/woodcut.rs2:59 %action_delay = map_clock + 3',
+    Fishing: 'skill_fishing/scripts/fishing_spots/freshfish.rs2:38 %action_delay = map_clock + 4',
+    Firemaking: 'skill_firemaking/scripts/firemaking.rs2:59 +3, :62 +4',
+    Fletching: 'skill_fletching/scripts/cut_logs.rs2:84 %action_delay = map_clock + 2',
+    Cooking: 'skill_cooking/scripts/cooking.rs2:172 p_delay(1)',
+    Smithing: 'skill_smithing/scripts/smithing/smithing.rs2:272 p_delay(1), :286 p_delay(2)',
+    Thieving: 'skill_thieving/scripts/thieving.rs2:49 %action_delay = map_clock + $stun_ticks',
+};
+
+/** The longest server delay this measure accepts as a timer: no action delay of TIMER_RULES is longer. */
+export const MAX_TIMER_TICKS = 8;
+
+interface Snap {
+    x: number; z: number; level: number; anim: number; run: number; players: number;
+    xp: Map<string, number>; inv: string; bank: boolean; shop: boolean; dialog: string | null; combat: boolean;
+    messages: string[];
+}
+
+export interface Command { t: number; i: number; type: string; ok: boolean | null; message: string; running?: boolean }
+
+export interface Tick {
+    t: number; phase: Phase; idle?: IdleKind; jump: boolean; moved: number; x: number; z: number; level: number;
+    run: number; players: number; xpSkill?: string; page: boolean; messages: string[];
+    /** The skill of the reward run an action tick belongs to (loopTicks). */
+    skill?: string;
+}
+
+export interface Span {
+    source: string; account: string; row: string; file: string; from: number; to: number;
+    /** The session logged in inside this row (its record starts in the row). */
+    login: boolean; startedAt: number; endedAt?: number;
+    ticks: Tick[]; commands: Command[]; packets: Map<number, number[]>;
+}
+
+const DEFINITE: Record<string, Phase> = {
+    walkTo: 'travel', bankDeposit: 'bank', bankWithdraw: 'bank', shopBuy: 'shop', shopSell: 'shop', closeShop: 'shop',
+    talkToNpc: 'dialogue', clickDialogOption: 'dialogue', submitCountDialog: 'dialogue',
+    setCombatStyle: 'combat', setSpecialAttack: 'combat', spellOnNpc: 'combat', spellOnPlayer: 'combat', interactPlayer: 'combat',
+};
+
+function snapOf(s: any, prev: Snap | null): Snap {
+    const p = s.player ?? {};
+    const xp = new Map<string, number>();
+    for (const k of (s.skills ?? []) as any[]) if (k?.name) xp.set(k.name, Number(k.experience ?? k.xp ?? 0));
+    const msgs = (s.gameMessages ?? []) as any[];
+    return {
+        x: Number(p.worldX ?? prev?.x ?? 0), z: Number(p.worldZ ?? prev?.z ?? 0), level: Number(p.level ?? prev?.level ?? 0),
+        anim: Number(p.animId ?? -1), run: Number(p.runEnergy ?? 100), players: Array.isArray(s.nearbyPlayers) ? s.nearbyPlayers.length : 0,
+        xp, inv: JSON.stringify(((s.inventory ?? []) as any[]).map(i => [i.slot, i.id, i.count])),
+        bank: !!s.bank?.isOpen, shop: !!s.shop?.isOpen,
+        dialog: s.dialog?.isOpen ? JSON.stringify([s.dialog.text ?? '', (s.dialog.options ?? []).map((o: any) => o?.text ?? o)]) : null,
+        combat: !!p.combat?.inCombat,
+        // Server messages only: a message with a sender is another player's chat.
+        messages: msgs.filter(m => !m?.sender).map(m => `${m?.tick ?? ''}:${String(m?.text ?? '')}`),
+    };
+}
+
+/** The state of every published tick of a record, rebuilt from its delta lines. */
+function snaps(lines: readonly any[]): Map<number, Snap> {
+    const out = new Map<number, Snap>();
+    let state: Record<string, unknown> = {};
+    let last: Snap | null = null;
+    for (const l of lines) {
+        if (l.k !== 's' && l.k !== 'p') continue;
+        state = { ...state, ...(l.d ?? {}) };
+        for (const k of l.x ?? []) delete state[k];
+        if (l.k === 's' && typeof l.t === 'number') { last = snapOf(state, last); out.set(l.t, last); }
+    }
+    return out;
+}
+
+/** The row spans of a record: from each row mark (`m` line, or meta.row at its start) to the next mark or the end. */
+export function rowSpans(lines: readonly any[]): { row: string | null; from: number; to: number; login: boolean }[] {
+    const meta = lines.find(l => l.k === 'meta') ?? {};
+    const end = lines.find(l => l.k === 'end');
+    const last = Math.max(0, ...lines.map(l => (typeof l.t === 'number' ? l.t : 0)));
+    const stop = typeof end?.t === 'number' ? end.t : last;
+    const marks = lines.filter(l => l.k === 'm');
+    const out: { row: string | null; from: number; to: number; login: boolean }[] = [];
+    // A record of a fresh session starts at tick 1; a record that a later step of a session opens starts at its tick.
+    const first = Math.min(...lines.filter(l => (l.k === 's' || l.k === 'p') && typeof l.t === 'number').map(l => l.t as number));
+    let row: string | null = typeof meta.row === 'string' ? meta.row : null, from = Number.isFinite(first) ? Math.max(0, first - 1) : 0, login = first <= 2;
+    for (const m of marks) {
+        if (m.t > from || row !== null) out.push({ row, from, to: m.t, login });
+        row = m.row; from = m.t; login = false;
+    }
+    out.push({ row, from, to: stop, login });
+    return out.filter(s => s.to > s.from || s.row !== null);
+}
+
+/** The phase of the ticks and commands of one row span of a record. */
+export function measureSpan(lines: readonly any[], from: number, to: number, info: Omit<Span, 'ticks' | 'commands' | 'packets' | 'from' | 'to'>, states = snaps(lines)): Span {
+    const results = new Map<number, any>(lines.filter(l => l.k === 'r').map(l => [l.i, l.r]));
+    const commands: Command[] = lines.filter(l => l.k === 'a' && l.t >= from && l.t < to).map(l => {
+        const r = results.get(l.i);
+        return { t: l.t, i: l.i, type: String(l.a?.type ?? 'unknown'), ok: r === undefined ? null : r?.success !== false, message: String(r?.message ?? ''), ...(l.a?.running !== undefined ? { running: !!l.a.running } : {}) };
+    });
+    const packets = new Map<number, number[]>();
+    for (const l of lines) if (l.k === 'n' && l.t >= from && l.t < to) packets.set(l.t, [...(packets.get(l.t) ?? []), ...l.ops]);
+    const ticks: Tick[] = [];
+    let prev = states.get(from) ?? null;
+    for (let t = from + 1; t <= to; t++) {
+        const s = states.get(t);
+        if (!s) continue;
+        const moved = prev ? Math.max(Math.abs(s.x - prev.x), Math.abs(s.z - prev.z)) : 0;
+        const jump = !!prev && (moved > 2 || s.level !== prev.level);
+        let xpSkill: string | undefined, best = 0;
+        if (prev) for (const [k, v] of s.xp) { const d = v - (prev.xp.get(k) ?? v); if (d > best) { best = d; xpSkill = k; } }
+        const seen = new Set(prev?.messages ?? []);
+        const messages = s.messages.filter(m => !seen.has(m)).map(m => m.slice(m.indexOf(':') + 1));
+        const phase: Phase | null = s.bank ? 'bank' : s.shop ? 'shop' : s.dialog ? 'dialogue' : s.combat ? 'combat'
+            : (moved > 0 || jump) ? 'travel' : (xpSkill || (prev && s.inv !== prev.inv) || s.anim !== -1) ? 'action' : null;
+        ticks.push({ t, phase: phase ?? 'wait', ...(phase ? {} : { idle: 'botWait' as IdleKind }), jump, moved, x: s.x, z: s.z, level: s.level,
+            run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.dialog && s.dialog !== prev?.dialog, messages });
+        prev = s;
+    }
+    classifyIdle(ticks, commands);
+    loopTicks(ticks);
+    return { ...info, from, to, ticks, commands, packets };
+}
+
+/**
+ * The ticks between two XP rewards of one skill at most MAX_TIMER_TICKS apart are the server's loop: the reward came on
+ * its delay whatever the tick showed (a 1-tile step, no command). They go to the action phase; the idle ones are timer.
+ */
+export function loopTicks(ticks: Tick[]): void {
+    let last: { skill: string; at: number } | null = null;
+    for (let j = 0; j < ticks.length; j++) {
+        const k = ticks[j]!;
+        if (k.xpSkill && k.phase === 'action') {
+            if (last && last.skill === k.xpSkill && k.t - ticks[last.at]!.t <= MAX_TIMER_TICKS) {
+                for (let n = last.at + 1; n < j; n++) {
+                    const m = ticks[n]!;
+                    if (m.phase !== 'travel' && m.phase !== 'wait' && m.phase !== 'action') continue;
+                    if (m.jump) continue;
+                    m.phase = 'action';
+                    m.skill = k.xpSkill;
+                    if (m.idle) m.idle = 'timer';
+                }
+            }
+            k.skill = k.xpSkill;
+            last = { skill: k.xpSkill, at: j };
+        }
+    }
+    // The other action ticks: the skill of the next reward within a server delay, else of the reward before.
+    for (let j = 0; j < ticks.length; j++) {
+        const k = ticks[j]!;
+        if (k.phase !== 'action' || k.skill) continue;
+        const near = ticks.slice(j + 1, j + 2 + MAX_TIMER_TICKS).find(n => n.xpSkill) ?? ticks.slice(Math.max(0, j - MAX_TIMER_TICKS), j).reverse().find(n => n.xpSkill);
+        k.skill = near?.xpSkill ?? 'no XP';
+    }
+}
+
+/** The phase a command works in: its type, else the phase of the first effect after it. */
+export function commandPhase(c: Command, ticks: readonly Tick[]): Phase {
+    const definite = DEFINITE[c.type];
+    if (definite) return definite;
+    const next = ticks.find(k => k.t > c.t && k.t <= c.t + MAX_TIMER_TICKS + 4 && !k.idle);
+    return next?.phase ?? 'action';
+}
+
+/** The idle kind and phase of each idle tick (the header of this file). */
+export function classifyIdle(ticks: Tick[], commands: readonly Command[]): void {
+    let ci = 0, lastCmd: Command | null = null, lastEffect: Tick | null = null;
+    for (let k = 0; k < ticks.length; k++) {
+        const tick = ticks[k]!;
+        // A command sent in tick t acts from tick t + 1.
+        while (ci < commands.length && commands[ci]!.t < tick.t) lastCmd = commands[ci++]!;
+        if (!tick.idle) { lastEffect = tick; continue; }
+        let next: Tick | null = null;
+        for (let j = k + 1; j < ticks.length && j <= k + MAX_TIMER_TICKS * 4; j++) if (!ticks[j]!.idle) { next = ticks[j]!; break; }
+        const commandBefore = (t: number) => commands.some(c => c.t >= tick.t && c.t < t);
+        if (!lastCmd) continue;
+        if (lastCmd.ok === false && (!lastEffect || lastCmd.t >= lastEffect.t)) {
+            tick.idle = 'rest'; tick.phase = commandPhase(lastCmd, ticks); continue;
+        }
+        if (lastEffect && lastCmd.t < lastEffect.t) {
+            // The command had its effect: a loop the server keeps running, or the bot waits.
+            if (next && !commandBefore(next.t) && next.t - lastEffect.t <= MAX_TIMER_TICKS && (lastEffect.phase === 'action' || lastEffect.phase === 'combat' || next.jump)) {
+                tick.idle = 'timer'; tick.phase = next.jump ? 'travel' : lastEffect.phase;
+            }
+            continue;
+        }
+        // An accepted command with no effect yet.
+        if (next && !commandBefore(next.t) && next.t - lastCmd.t <= MAX_TIMER_TICKS + 1) { tick.idle = 'timer'; tick.phase = next.jump ? 'travel' : next.phase; }
+        else { tick.idle = 'rest'; tick.phase = commandPhase(lastCmd, ticks); }
+    }
+}
+
+export interface PhaseStat {
+    ticks: number; commands: number; packets: number; ops: Map<number, number>;
+    timer: number; botWait: number; rest: number;
+    floor: number | null; floorRule: string; timerRules: Set<string>;
+    refused: Map<string, number>; messages: Map<string, number>; players: number; walkTicks: number; jumps: number;
+    /** Travel ticks with no run energy: the player walks 1 tile a tick. */
+    noRun: number;
+    /** Action ticks and rewards by skill. */
+    skills: Map<string, { ticks: number; rewards: number }>;
+    /** Travel ticks by what came after the walk: a phase, or the skill of an action. */
+    toward: Map<string, number>;
+}
+
+const bump = <K>(m: Map<K, number>, k: K, n = 1) => m.set(k, (m.get(k) ?? 0) + n);
+
+/** Ticks, commands, packets, idle split and rule floor of each phase of the spans of one attempt. */
+export function phaseStats(spans: readonly Span[]): Map<Phase, PhaseStat> {
+    const out = new Map<Phase, PhaseStat>(PHASES.map(p => [p, {
+        ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, floor: 0, floorRule: '', timerRules: new Set(),
+        refused: new Map(), messages: new Map(), players: 0, walkTicks: 0, jumps: 0, noRun: 0, skills: new Map(), toward: new Map(),
+    }]));
+    // A stretch is a run of rewards of one skill at most MAX_TIMER_TICKS apart: n rewards take (n - 1) x k + 1 ticks.
+    const rewardGap = new Map<string, number>(), rewards = new Map<string, number>(), stretches = new Map<string, number>();
+    let pages = 0;
+    for (const span of spans) {
+        const byTick = new Map(span.ticks.map(k => [k.t, k]));
+        let after = 'row end';
+        for (let j = span.ticks.length - 1; j >= 0; j--) {
+            const k = span.ticks[j]!;
+            if (k.phase === 'travel') bump(out.get('travel')!.toward, after);
+            else if (k.phase !== 'wait') after = k.phase === 'action' ? (k.skill ?? 'no XP') : k.phase;
+        }
+        for (const k of span.ticks) {
+            const st = out.get(k.phase)!;
+            st.ticks++; st.players += k.players;
+            if (k.idle === 'timer') st.timer++; else if (k.idle === 'botWait') st.botWait++; else if (k.idle === 'rest') st.rest++;
+            for (const m of k.messages) bump(st.messages, m.slice(0, 70));
+            if (k.page) pages++;
+            if (k.jump) st.jumps++;
+            if (k.phase === 'travel' && k.moved > 0 && k.run <= 0) st.noRun++;
+            if (k.phase === 'action') {
+                const sk = st.skills.get(k.skill ?? 'no XP') ?? { ticks: 0, rewards: 0 };
+                sk.ticks++; if (k.xpSkill) sk.rewards++;
+                st.skills.set(k.skill ?? 'no XP', sk);
+            }
+        }
+        const cmdPhase = new Map<number, Phase>();
+        for (const c of span.commands) {
+            const p = commandPhase(c, span.ticks);
+            cmdPhase.set(c.t, cmdPhase.get(c.t) ?? p);
+            const st = out.get(p)!;
+            st.commands++;
+            if (c.ok === false) bump(st.refused, `${c.type}: ${c.message.slice(0, 60)}`);
+        }
+        for (const [t, ops] of span.packets) {
+            const p = cmdPhase.get(t) ?? byTick.get(t)?.phase ?? byTick.get(t + 1)?.phase ?? 'wait';
+            const st = out.get(p)!;
+            st.packets += ops.length;
+            for (const op of ops) bump(st.ops, op);
+        }
+        // Timer rules: the skill of the effect that ends each timer stretch.
+        for (let j = 0; j < span.ticks.length; j++) {
+            const k = span.ticks[j]!;
+            if (k.idle !== 'timer') continue;
+            const end = span.ticks.slice(j + 1).find(n => !n.idle);
+            const rule = end?.xpSkill ? TIMER_RULES[end.xpSkill] ?? `${end.xpSkill}: no rule tabled, the gap seen` : end?.jump ? 'teleport, ladder or stair delay seen' : 'effect seen with no new command';
+            out.get(k.phase)!.timerRules.add(rule);
+        }
+        // Travel floor: each walk between jumps at 2 tiles a tick; each jump at the ticks it took with its timer.
+        let walk: { x: number; z: number } | null = null, walkFloor = 0, jumpTicks = 0;
+        let pos = span.ticks[0] ? { x: span.ticks[0].x, z: span.ticks[0].z } : null;
+        for (const k of span.ticks) {
+            if (k.phase === 'travel' && !k.jump && k.idle !== 'timer') { walk ??= pos; out.get('travel')!.walkTicks++; }
+            if (k.jump || (k.phase === 'travel' && k.idle === 'timer')) {
+                if (walk && pos) walkFloor += Math.ceil(Math.max(Math.abs(pos.x - walk.x), Math.abs(pos.z - walk.z)) / 2);
+                walk = null; jumpTicks++;
+            } else if (k.phase !== 'travel' && walk && pos) {
+                walkFloor += Math.ceil(Math.max(Math.abs(pos.x - walk.x), Math.abs(pos.z - walk.z)) / 2); walk = null;
+            }
+            pos = { x: k.x, z: k.z };
+        }
+        if (walk && pos) walkFloor += Math.ceil(Math.max(Math.abs(pos.x - walk.x), Math.abs(pos.z - walk.z)) / 2);
+        out.get('travel')!.floor! += walkFloor + jumpTicks;
+        // Action floor: the least gap between two rewards of a skill.
+        const lastReward = new Map<string, number>();
+        for (const k of span.ticks) {
+            if (!k.xpSkill || k.phase !== 'action') continue;
+            bump(rewards, k.xpSkill);
+            const before = lastReward.get(k.xpSkill);
+            if (before !== undefined && k.t - before <= MAX_TIMER_TICKS) rewardGap.set(k.xpSkill, Math.min(rewardGap.get(k.xpSkill) ?? Infinity, k.t - before));
+            else bump(stretches, k.xpSkill);
+            lastReward.set(k.xpSkill, k.t);
+        }
+    }
+    const travel = out.get('travel')!;
+    travel.floorRule = `walks at 2 tiles a tick in a straight line, ${travel.jumps} jump(s) at the ticks seen`;
+    const action = out.get('action')!;
+    if (rewards.size) {
+        const gap = (skill: string) => rewardGap.get(skill) ?? 1;
+        action.floor = [...rewards].reduce((n, [skill, count]) => n + (count - (stretches.get(skill) ?? 0)) * gap(skill) + (stretches.get(skill) ?? 0), 0);
+        action.floorRule = 'rewards at the least gap seen: ' + [...rewards].map(([skill, count]) => `${skill} ${count} in ${stretches.get(skill) ?? 0} run(s), ${gap(skill)} t apart`).join(', ');
+    } else { action.floor = null; action.floorRule = 'no XP reward: best seen'; }
+    out.get('dialogue')!.floor = pages; out.get('dialogue')!.floorRule = `${pages} page(s), 1 t each`;
+    out.get('wait')!.floorRule = 'no rule makes the bot wait';
+    for (const p of ['bank', 'shop', 'combat'] as const) { out.get(p)!.floor = null; out.get(p)!.floorRule = 'best seen'; }
+    return out;
+}
+
+export interface Attempt { label: string; kind: 'bench' | 'live'; spans: Span[] }
+
+let opNames: Map<number, string> | undefined;
+/** The opcode names of the webclient's ClientProt (a const enum: read from its source text). */
+export function opcodeName(op: number, root = join(import.meta.dir, '..')): string {
+    if (!opNames) {
+        opNames = new Map();
+        try {
+            const text = readFileSync(join(root, 'vendor/rs-sdk/server/webclient/src/io/ClientProt.ts'), 'utf8');
+            for (const m of text.matchAll(/^\s*([A-Z0-9_]+) = (\d+),/gm)) opNames.set(Number(m[2]), m[1]!);
+        } catch { /* names are optional */ }
+    }
+    return opNames.get(op) ?? String(op);
+}
+
+const top = <K>(m: Map<K, number>, n: number, name: (k: K) => string = String) =>
+    [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, c]) => `${name(k)} ${c}`).join(', ');
+
+export interface AttemptReport { attempt: Attempt; stats: Map<Phase, PhaseStat>; ticks: number; logins: number }
+
+/** Print the measure of each attempt and the bench against live comparison (the header of this file). */
+export function measureReport(row: string, attempts: readonly Attempt[], log: (line: string) => void = console.log): AttemptReport[] {
+    const reports = attempts.map(a => ({ attempt: a, stats: phaseStats(a.spans), ticks: a.spans.reduce((n, s) => n + s.ticks.length, 0), logins: a.spans.filter(s => s.login).length }));
+    // The best seen of each phase: the least ticks of any attempt in which the phase ran.
+    const best = new Map<Phase, number>();
+    for (const r of reports) for (const [p, st] of r.stats) if (st.ticks > 0) best.set(p, Math.min(best.get(p) ?? Infinity, st.ticks));
+    log(`\n== measure ${row}: ${attempts.length} attempt(s) from tick records`);
+    for (const r of reports) {
+        const { attempt: a, stats } = r;
+        const offline = a.spans.slice(1).reduce((n, s, i) => n + Math.max(0, (s.startedAt - (a.spans[i]!.endedAt ?? s.startedAt)) / 1000), 0);
+        log(`MEASURE ${a.label}: board cost ${r.ticks + 6 * r.logins} t = logged-in ${r.ticks} t + 6 x ${r.logins} login(s) in the row (a login after the account's first is a relog)${offline ? `; offline ${Math.round(offline)} s between sessions (no board ticks)` : ''}`);
+        const waste: { p: Phase; n: number; cause: string }[] = [];
+        for (const p of PHASES) {
+            const st = stats.get(p)!;
+            if (!st.ticks && !st.commands) continue;
+            const floor = st.floor ?? best.get(p) ?? st.ticks;
+            const floorLabel = st.floor === null ? `best seen ${floor}` : `floor ${floor} (${st.floorRule})`;
+            log(`  PHASE ${p}: ${st.ticks} t, ${st.commands} command(s); idle timer ${st.timer}, bot wait ${st.botWait}, rest ${st.rest}; ${floorLabel}`);
+            if (st.timer) log(`    timer rule: ${[...st.timerRules].join('; ')}`);
+            if (st.toward.size) log(`    toward: ${top(st.toward, 8)}`);
+            if (st.skills.size) log(`    by skill: ${[...st.skills].sort((x, y) => y[1].ticks - x[1].ticks).map(([k, v]) => `${k} ${v.ticks} t (${v.rewards} reward(s))`).join(', ')}`);
+            log(`    packets ${st.packets}${st.ops.size ? `: ${top(st.ops, 6, op => opcodeName(op))}` : ' (none recorded: a record from before the n lines, or no command)'}`);
+            const cause = [
+                st.refused.size ? `refused ${[...st.refused.values()].reduce((x, y) => x + y, 0)} (${top(st.refused, 2)})` : '',
+                st.rest ? `${st.rest} t of commands with no effect` : '',
+                st.botWait ? `${st.botWait} t the bot sent nothing` : '',
+                p === 'travel' && st.walkTicks ? `${st.walkTicks} walk ticks` : '',
+                st.noRun ? `${st.noRun} t with no run energy` : '',
+                st.messages.size ? `messages: ${top(st.messages, 2)}` : '',
+                st.ticks && st.players / st.ticks >= 1 ? `${(st.players / st.ticks).toFixed(1)} players near` : '',
+            ].filter(Boolean).join('; ');
+            if (st.ticks > floor) waste.push({ p, n: st.ticks - floor, cause: cause || 'no cause in the record' });
+        }
+        waste.sort((x, y) => y.n - x.n);
+        log(`  WASTE ${waste.reduce((n, w) => n + w.n, 0)} t above floor: ${waste.map(w => `${w.p} +${w.n} (${w.cause})`).join(' | ') || 'none'}`);
+    }
+    const bench = reports.filter(r => r.attempt.kind === 'bench'), live = reports.filter(r => r.attempt.kind === 'live');
+    if (bench.length && live.length) {
+        const mean = (rs: AttemptReport[], f: (st: PhaseStat) => number, p: Phase) => rs.reduce((n, r) => n + f(r.stats.get(p)!), 0) / rs.length;
+        log(`BENCH_VS_LIVE ${row}: bench ${bench.length} attempt(s) mean ${Math.round(bench.reduce((n, r) => n + r.ticks, 0) / bench.length)} t, live ${live.length} mean ${Math.round(live.reduce((n, r) => n + r.ticks, 0) / live.length)} t`);
+        for (const p of PHASES) {
+            const b = mean(bench, s => s.ticks, p), l = mean(live, s => s.ticks, p);
+            if (!b && !l) continue;
+            const factors: [string, number][] = [
+                ['bot waits', mean(bench, s => s.botWait, p) - mean(live, s => s.botWait, p)],
+                ['commands with no effect', mean(bench, s => s.rest, p) - mean(live, s => s.rest, p)],
+                ['server timers', mean(bench, s => s.timer, p) - mean(live, s => s.timer, p)],
+                ['walk ticks', mean(bench, s => s.walkTicks, p) - mean(live, s => s.walkTicks, p)],
+            ];
+            const players = (rs: AttemptReport[]) => mean(rs, s => (s.ticks ? s.players / s.ticks : 0), p);
+            const reason = factors.filter(([, d]) => Math.abs(d) >= 1).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1])).map(([k, d]) => `${k} ${d > 0 ? '+' : ''}${Math.round(d)}`).join(', ');
+            log(`  ${p}: bench ${Math.round(b)} t, live ${Math.round(l)} t (${b - l >= 0 ? '+' : ''}${Math.round(b - l)}); bench minus live: ${reason || 'no factor of 1 t or more'}; players near ${players(bench).toFixed(1)} vs ${players(live).toFixed(1)}`);
+        }
+        const start = (r: AttemptReport) => r.attempt.spans[0]?.ticks[0];
+        const bs = start(bench[0]!), ls = start(live[0]!);
+        if (bs && ls) log(`  start tile: bench ${bs.x},${bs.z},${bs.level}, live ${ls.x},${ls.z},${ls.level}`);
+    }
+    return reports;
+}

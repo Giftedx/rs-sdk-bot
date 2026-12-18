@@ -1,0 +1,91 @@
+import { expect, test } from 'bun:test';
+import { measureReport, measureSpan, phaseStats, rowSpans, type Attempt } from './ironman-row-measure';
+
+const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
+
+type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number };
+/** Record lines with a full state on each tick (a delta line may hold every key). */
+function record(states: S[], extra: any[] = []): any[] {
+    const lines: any[] = [{ k: 'meta', v: 1, account: 'Fixture', row: 'r' }];
+    states.forEach((s, i) => lines.push({ k: 's', t: i + 1, d: {
+        player: { worldX: s.x ?? 3200, worldZ: s.z ?? 3200, level: s.level ?? 0, animId: s.anim ?? -1, runEnergy: 100, combat: { inCombat: false } },
+        skills: [{ name: 'Mining', experience: s.mining ?? 0 }], inventory: [{ slot: 0, id: 440, count: s.inv ?? 0 }],
+        bank: { isOpen: !!s.bank }, shop: { isOpen: false }, dialog: s.dialog ? { isOpen: true, text: s.dialog, options: [] } : { isOpen: false },
+        nearbyPlayers: [], gameMessages: [],
+    } }));
+    return [...lines, ...extra].sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
+}
+
+test('a gather loop counts its in-between ticks as server timer, and its floor is (n - 1) x gap + 1', () => {
+    // A click at tick 1, then one ore every 3 ticks from tick 3: ticks 4,5 / 7,8 are the pickaxe delay.
+    const states: S[] = [{}, {}, { mining: 35, inv: 1 }, { mining: 35, inv: 1 }, { mining: 35, inv: 1 }, { mining: 70, inv: 2 }, { mining: 70, inv: 2 }, { mining: 70, inv: 2 }, { mining: 105, inv: 3 }];
+    const lines = record(states, [{ k: 'a', t: 1, i: 0, a: { type: 'interactLoc' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]);
+    const span = measureSpan(lines, 0, 9, info);
+    const idle = span.ticks.filter(k => k.idle).map(k => `${k.t}:${k.idle}:${k.phase}`);
+    // Tick 1 is the login tick: the bot sends its first command after it.
+    expect(idle).toEqual(['1:botWait:wait', '2:timer:action', '4:timer:action', '5:timer:action', '7:timer:action', '8:timer:action']);
+    const action = phaseStats([span]).get('action')!;
+    expect(action.floor).toBe(2 * 3 + 1);
+    expect(action.skills.get('Mining')).toEqual({ ticks: 8, rewards: 3 });
+    expect(action.timerRules).toContain('skill_mining/scripts/mining.rs2:77 %action_delay = map_clock + $mining_rate (the pickaxe)');
+});
+
+test('idle ticks after an effect with no command are bot waits; after a refused command they are rest', () => {
+    const states: S[] = [{}, { x: 3202 }, { x: 3202 }, { x: 3202 }, { x: 3202 }, { x: 3202 }];
+    const lines = record(states, [
+        { k: 'a', t: 1, i: 0, a: { type: 'walkTo' } }, { k: 'r', t: 1, i: 0, r: { success: true } },
+        { k: 'a', t: 4, i: 1, a: { type: 'walkTo' } }, { k: 'r', t: 4, i: 1, r: { success: false, message: 'Failed to walk' } },
+    ]);
+    const span = measureSpan(lines, 0, 6, info);
+    expect(span.ticks.map(k => `${k.t}:${k.phase}${k.idle ? '/' + k.idle : ''}`)).toEqual(['1:wait/botWait', '2:travel', '3:wait/botWait', '4:wait/botWait', '5:travel/rest', '6:travel/rest']);
+    const stats = phaseStats([span]);
+    expect(stats.get('travel')!.refused.get('walkTo: Failed to walk')).toBe(1);
+    expect(stats.get('wait')!.botWait).toBe(3);
+});
+
+test('the travel floor is the straight run between jumps; a jump counts at the ticks it took', () => {
+    // 10 tiles in 6 ticks (floor 5), then a teleport (1 tick).
+    const states: S[] = [{ x: 3200 }, { x: 3202 }, { x: 3204 }, { x: 3205 }, { x: 3206 }, { x: 3208 }, { x: 3210 }, { x: 2900 }];
+    const span = measureSpan(record(states), 0, 8, info);
+    const travel = phaseStats([span]).get('travel')!;
+    expect(travel.ticks).toBe(7);
+    expect(travel.jumps).toBe(1);
+    expect(travel.floor).toBe(5 + 1);
+});
+
+test('dialogue pages set its floor, the bank has no rule floor, and packets go to the phase of their command', () => {
+    const states: S[] = [{}, { dialog: 'a' }, { dialog: 'a' }, { dialog: 'b' }, {}, { bank: true }];
+    const lines = record(states, [
+        { k: 'a', t: 2, i: 0, a: { type: 'clickDialogOption' } }, { k: 'r', t: 2, i: 0, r: { success: true } },
+        { k: 'n', t: 2, ops: [166] }, { k: 'n', t: 5, ops: [181] },
+    ]);
+    const stats = phaseStats([measureSpan(lines, 0, 6, info)]);
+    expect(stats.get('dialogue')!.floor).toBe(2);
+    expect(stats.get('dialogue')!.ops.get(166)).toBe(1);
+    expect(stats.get('bank')!.floor).toBeNull();
+});
+
+test('row spans cut a carried session at its row marks; a record that a later step opens is no login', () => {
+    const lines = [
+        { k: 'meta', row: 'a' }, { k: 's', t: 1, d: {} }, { k: 's', t: 5, d: {} }, { k: 'm', t: 5, row: 'b' }, { k: 's', t: 9, d: {} }, { k: 'end', t: 9 },
+    ];
+    expect(rowSpans(lines)).toEqual([{ row: 'a', from: 0, to: 5, login: true }, { row: 'b', from: 5, to: 9, login: false }]);
+    const later = [{ k: 'meta' }, { k: 'p', t: 40, d: {} }, { k: 's', t: 41, d: {} }, { k: 'end', t: 50 }];
+    expect(rowSpans(later)).toEqual([{ row: null, from: 39, to: 50, login: false }]);
+});
+
+test('the report prints the board cost, the waste above floor, and bench against live per phase', () => {
+    const walk = (n: number): S[] => Array.from({ length: n }, (_, i) => ({ x: 3200 + i }));
+    const span = (n: number, kind: string) => measureSpan(record(walk(n)), 0, n, { ...info, source: kind });
+    const attempts: Attempt[] = [
+        { label: 'bench seed 7', kind: 'bench', spans: [span(9, 'bench')] },
+        { label: 'live A', kind: 'live', spans: [span(5, 'live')] },
+    ];
+    const out: string[] = [];
+    measureReport('r', attempts, l => out.push(l));
+    const text = out.join('\n');
+    expect(text).toContain('MEASURE bench seed 7: board cost 15 t = logged-in 9 t + 6 x 1 login(s)');
+    expect(text).toMatch(/WASTE \d+ t above floor: travel \+\d+/);
+    expect(text).toContain('BENCH_VS_LIVE r: bench 1 attempt(s) mean 9 t, live 1 mean 5 t');
+    expect(text).toMatch(/ {2}travel: bench 8 t, live 4 t \(\+4\)/);
+});
