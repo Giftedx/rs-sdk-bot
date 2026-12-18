@@ -33,6 +33,7 @@ import { objPack } from '../../packages/core/src/obj-pack';
 import { countById } from '../../packages/core/src/inventory-count';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 import { writeOpObjU, type OpObjUClient } from '../../packages/core/src/op-obj-u';
+import { isLastPage, warmLastPages } from './last-page';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
 const loadSweepTravel = () => (sweepTravelMod ??= import('../../packages/workers/src/quest/sweep-travel'));
@@ -253,6 +254,8 @@ export type ConverseIO = {
     settleBurst?(): void;
     burstRefused?(): void;
     clicked?(dialog: any, option: DialogueOption | undefined, choice: boolean): void;
+    // True on the state of a continue click on a script's last page: the page reads closed (TALK_EARLY, last-page.ts).
+    closedEarly?(): boolean;
 };
 // One dialog page per tick: the first option matching a pattern, else "continue". Stops when ok() holds.
 export async function converseDialogue(
@@ -297,6 +300,7 @@ export async function converseDialogue(
                 await io.fail(`dialogue click refused: ${reply.message} (${what}; options ${JSON.stringify(opts.map(o => o.text))}; live ${flags})`);
             }
             io.clicked?.(d, opt, choice);
+            if (io.closedEarly?.() && ok()) return true;
             if (io.tick() !== beforeClick) continue;
         }
         await io.wait();
@@ -693,6 +697,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const handoff = globalThis as { QUEST_SESSION?: Session; QUEST_SESSION_TAKEN?: () => void };
     const offered = handoff.QUEST_SESSION;
     const matching = offered && (!opts.name || offered.name.toLowerCase() === opts.name.toLowerCase());
+    // The last-page table reads the content scripts (about 0.8 s): before the login, not on the first click.
+    if (TALK_EARLY) warmLastPages();
     const s: Session = opts.session ?? (matching ? offered : undefined) ?? await openBot(opts.name ?? process.argv[2]!);
     // A quest session has no eat guard (packages/core/src/eat-guard.ts): a fish can be a quest item here. Only the
     // quest sustain below eats, with the reserve rules of the quest. The hold has no release.
@@ -736,7 +742,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         if (lite && typeof lite.chatModalId === 'number') return lite.chatModalId !== -1;
         return true;
     };
+    // The state of a continue click on a script's last page (TALK_EARLY): the page reads closed on it.
+    let closedAt = -1;
     const dialogOpen = (): boolean => {
+        if (closedAt === s.tick()) return false;
         if (lite && typeof lite.chatModalId === 'number' && lite.chatModalId === -1 && !lite.dialogInputOpen) return false;
         return !!s.sdk.getDialog()?.isOpen || pagePending();
     };
@@ -1158,7 +1167,18 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 burstRefused: () => burster.onRefused(),
                 burst: (opt, choice, dlg) => burster.tryBurst(dlg, opt, choice),
                 // A choice records its component; a choice with no component ends the record for this talk.
+                closedEarly: () => closedAt === s.tick(),
                 clicked: (d, opt, choice) => {
+                    // A continue click on a script's last page ends the script in the same server cycle, so the caller's
+                    // next command can go out behind it, as after a talk plan's last batch.
+                    if (TALK_EARLY && !choice && !opt) {
+                        const text = [d?.text ?? '', ...(d?.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ');
+                        if (isLastPage(text)) {
+                            closedAt = s.tick();
+                            talkEarly++;
+                            console.log(`TALK_EARLY page t${s.tick()} ${JSON.stringify(text.slice(0, 60))}`);
+                        }
+                    }
                     const token: PlanToken | undefined = choice ? (opt ?? d.options[0])?.componentId : 'R';
                     if (activePlanTail) activePlanTail = token !== undefined ? advancePlanTail(activePlanTail, token) : undefined;
                     if (!recording) return;
