@@ -110,7 +110,7 @@ async function fullPack(ctx: GatherCtx, full: { error: string }): Promise<StepOu
 // the Falador cow field can all lie in the Taverley pen, which has no route.
 const SOURCE_WALKS = 6;
 const SOURCE_CANDIDATES = 24;
-function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): Tile[] {
+function gatherSources(g: Gather, here: Tile, skill: (name: string) => number, wearing?: (id: number) => boolean): Tile[] {
     if (g.how === 'combine' || g.how === 'burn' || g.how === 'identify') return [here];
     return openTiles(
         g.how === 'milk' ? nearest(cows(), here)
@@ -123,6 +123,7 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
             : g.how === 'chop' ? nearest(CHOP_SOURCES[g.id]!.tiles, here)
             : spawnsByDistance(g.id, here),
         skill,
+        wearing,
     ).slice(0, SOURCE_CANDIDATES);
 }
 
@@ -152,12 +153,12 @@ export function ranksByTour(gathers: readonly Gather[], i: number, destination?:
 
 // The source tiles a gather's tour considers: the nearest from each anchor (the start and the destination), thinned to
 // one tile in each TOUR_SPREAD box. Null for a gather with no place of its own.
-export function gatherTourTiles(g: Gather, anchors: readonly Tile[], skill: (name: string) => number = () => 99): Tile[] | null {
+export function gatherTourTiles(g: Gather, anchors: readonly Tile[], skill: (name: string) => number = () => 99, wearing?: (id: number) => boolean): Tile[] | null {
     if (placeless(g)) return null;
-    if (killSeries(g)) return gatherSources(g, anchors[0]!, skill).slice(0, 1);
+    if (killSeries(g)) return gatherSources(g, anchors[0]!, skill, wearing).slice(0, 1);
     const reps: Tile[] = [];
     for (const a of anchors) {
-        for (const t of gatherSources(g, a, skill)) {
+        for (const t of gatherSources(g, a, skill, wearing)) {
             if (reps.length >= TOUR_REPS) break;
             if (!reps.some(r => r.level === t.level && cheb(r, t) <= TOUR_SPREAD)) reps.push(t);
         }
@@ -1071,12 +1072,13 @@ export async function gatherItems(
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => count((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
     const skillLevel = (name: string): number => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
+    const wearing = (id: number): boolean => s.sdk.getEquipment().some((i: any) => i.id === id);
     const here = (): Tile => { const p = st()?.player; return { x: p?.worldX ?? 0, z: p?.worldZ ?? 0, level: p?.level ?? 0 }; };
     // Each gather's target is fixed before any runs: a bead taken during another colour's series counts toward its own.
     // Two gathers of one id (an onion asked for and two more for Aggie's dye) add up: each one's target is the start count
     // plus the counts of that id up to and including it, and the map holds the sum of all of them.
     const start = here(), destination = opts.destination;
-    const plannedSets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel));
+    const plannedSets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel, wearing));
     const order = killTourOrder(planned, start, destination, plannedSets);
     const gathers = order.map(k => planned[k]!), tourSets = order.map(k => plannedSets[k]!);
     if (order.some((k, i) => k !== i)) console.log(`QUEST_SWEEP_GATHER_ORDER ${JSON.stringify({ from: start, to: destination ?? null, gathers: gathers.map(g => g.id) })}`);
@@ -1097,15 +1099,15 @@ export async function gatherItems(
 
     for (const [i, g] of gathers.entries()) {
         const target = goals[i]!, floor = floors[i]!;
-        let sources = gatherSources(g, here(), skillLevel);
+        let sources = gatherSources(g, here(), skillLevel, wearing);
         // An upstairs shop buy (e.g. Magic Store owner on level 1) leaves here().level > 0; descend first when ground sources exist.
         if (!sources.length && here().level > 0) {
             await climbDownToGround(s, st, here);
-            sources = gatherSources(g, here(), skillLevel);
+            sources = gatherSources(g, here(), skillLevel, wearing);
             // No way down in view: rank the ground sources from the tile below, and the routed walk takes the stairs.
             // Route chain 50066689913 seed 8 combined pineapple chunks at Heckel Funch (Grand Tree, 2489,3488,1), saw no
             // climb-down, and failed "gathered 0 of 5 item 2138 (kill)" with no walk: every chicken spawn is on floor 0.
-            if (!sources.length && here().level > 0) sources = gatherSources(g, { ...here(), level: 0 }, skillLevel);
+            if (!sources.length && here().level > 0) sources = gatherSources(g, { ...here(), level: 0 }, skillLevel, wearing);
         }
         const rest = tourSets.slice(i + 1);
         const toGo = ranksByTour(gathers, i, destination) ? tourCostToGo(rest, destination) : null;
