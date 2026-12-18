@@ -289,8 +289,10 @@ export interface RotationOptions {
     players?: number;
     rocks?: readonly Tile[];
     pick?: 'roll' | 'nearest';
-    // Mine a rock with another player beside it, after the free rocks. A race for a few rocks (the Shilo gem rocks,
-    // where live IronKilt shared 7 rocks with one rival) loses every rock the rival stands by when it skips them.
+    // Mine a rock with another player beside it, after the free rocks (default on; false skips such rocks). A race for
+    // a few rocks loses every rock a rival stands by when it skips them: live IronKilt shared the 7 Shilo gem rocks
+    // with one rival, and live MoreHaggis plan-20 shared the 6 Ardougne zoo iron rocks with two (4.18 ticks an ore
+    // against 3.00 alone; 474 of its wait ticks had only rocks beside a rival up).
     contest?: boolean;
 }
 
@@ -550,7 +552,7 @@ export async function runRotationMining(
             const crowded = (r: Tile) => s.nearbyPlayers.some(q => cheb(q, r) <= 1);
             const free = rocks
                 .map(r => ({ r, loc: locAt(r) }))
-                .filter(v => v.loc && v.loc.reachable !== false && (o.contest || !crowded(v.r)));
+                .filter(v => v.loc && v.loc.reachable !== false && (o.contest !== false || !crowded(v.r)));
             const freeRoll = (r: Tile) => {
                 const op = n + 1 + ticksTo(r);
                 return delay >= op ? delay : canCut ? Math.max(op, n + 3) : op + rate;
