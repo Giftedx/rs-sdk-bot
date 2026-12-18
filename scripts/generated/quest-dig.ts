@@ -116,7 +116,7 @@ try {
             if (i > 0) q.stats.retries++;
             const n = await findNpc(label, id, home);
             await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
-            await q.waitUntil(() => q.dialogOpen(), 20);
+            await q.waitNpcContact(20);
             if (!q.dialogOpen()) { console.log(`WARN ${label} no dialog: npc ${n.x},${n.z} me ${x()},${z()} t=${q.T()}`); continue; }
             let shut = 0;
             await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 2; }, maxTicks);
@@ -131,7 +131,7 @@ try {
             const n = await findNpc(label, id, home);
             if (!q.has(item)) await q.fail(`${label}: no item ${item}`);
             await q.useOnNpc(item, n);
-            await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+            await q.waitNpcContact(20, ok);
             let shut = 0;
             await q.converse([], () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 2; }, maxTicks);
         }
