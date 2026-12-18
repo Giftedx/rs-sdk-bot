@@ -719,12 +719,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     }) as BenchCase),
     // Digsite from the Al Kharid bank with no opal, as on the live row: with no kit the tray pans for the opal (3 in 40
     // an uncut opal, half crushed at Crafting 1); with leather gloves and boots banked the sweep packs them and the opal
-    // comes from level-1 digs (1 in 12). The pass needs the quest done.
+    // comes from level-1 digs (1 in 12). The pass needs the quest done; MILESTONE 5 (exam 3 passed) gives the opal's ticks.
     ...([['pan', []], ['kit', [{ id: 1059, count: 1 }, { id: 1061, count: 1 }]]] as const).map(([mode, kit]) => ({
       key: `extra:dig-sweep-kharid-opal-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dig', scriptArgs: ['sweep', 'dig'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [],
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => i.id !== 1609), ...kit, { id: 995, count: 2000 }] },
-      pass: (s: string) => ok(s) && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) && (mode === 'pan' || /^OPAL_DIGS \d+/m.test(s)),
+      pass: (s: string) => /^RESULT ok qp=2\b/m.test(s) && /^MILESTONE 5 /m.test(s) && new RegExp(`^PANS .* opalByDig=${mode === 'kit'} `, 'm').test(s),
     }) as BenchCase),
     // qp-free-early's dig kit buy (plan-stages.ts DIG_OPAL_KIT_ORDER) at the thread shop, from the Varrock west bank.
     { key: 'extra:qp-free-early-dig-kit-buy', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
