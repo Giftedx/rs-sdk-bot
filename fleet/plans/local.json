@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797613536145,
+ "at": 1797622234343,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -130,7 +130,7 @@
     "optimized",
     "--resume",
     "--retry-repeat",
-    "plan-69-herb-druids"
+    "plan-69-herb-druids:2"
    ],
    "enabled": true,
    "repeat": false,
