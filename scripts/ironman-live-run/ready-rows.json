@@ -12,21 +12,29 @@
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: quest sweep plus Lumbridge teleport back; 377 of 540 t is walking on the shortest path. Open planner question: place it beside imp-catcher (both visit the Wizards' Tower basement)"
   },
   "cooks-assistant": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: spawn gathers, 254-257 t, longest idle 2 t, no retries"
+  },
+  "fm-30-unlock": {
+   "reviews": [
+    "#2622",
+    "#2660"
+   ],
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds (bot waits 3/2/3 t)",
+   "method": "KEEP the bronze axe: the account has 0 coins at this row; an iron axe (56 coins at Bob's Axes) needs a sell detour of about +53 t against about 33 t saved on 8 logs. The seed 9 excess is chop roll luck (25% a roll at Woodcutting 1). The prayer guard re-send does not reset the roll timer (bench: flick periods 2-5 all give 11 logs)"
   },
   "dorics-quest": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: 12 ores mined on the walk to Doric; the Draynor bank stop is on the walk line; quest step 6 t; the excess is mining roll luck"
   },
   "tree-gnome-village": {
@@ -34,7 +42,7 @@
     "#2622",
     "#2626"
    ],
-   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP after #2626 (bank skip): one offline log respawn wait costs 6 t a board against about 100 online"
   },
   "knight-coins": {
@@ -42,29 +50,21 @@
     "#2622",
     "#2638"
    ],
-   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP after #2638 (direct imp attack, -111.7 t over 30 kills, t=-5.84, 14 of 14 seeds faster); the rest is bead drop luck, 5/128 a kill"
-  },
-  "thieve-knights": {
-   "reviews": [
-    "#2622",
-    "#2650"
-   ],
-   "practice": "hosted route chain 50241014117 (#2650, plan_account=MoreHaggis, seeds 7/8/9): 1400/1354/1447 t against 1508/1739/fail on 50241030092; READY_ROW code pass on 3/3 seeds of 50237482484",
-   "method": "KEEP + #2650: Ardougne knights with shop bread, 14.6-16.0 coins a tick against 12.6-14.3 before; stun relogs priced in research/thieving-ladder.md"
   },
   "imp-catcher": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: 402-406 t of travel to the Wizards' Tower; quest step 6 t"
   },
   "smith-15-unlock": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: an iron smelt fails half the time (smelting.rs2 randominc); a 4-ore retry is within 1 t of the best retry size (286 t against 287/294)"
   },
   "druidic-ritual": {
@@ -72,7 +72,7 @@
     "#2622",
     "#2636"
    ],
-   "practice": "hosted route chain 50237482484 (master dbbd3af995 order, plan_account=MoreHaggis, seeds 7/8/9): READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP after #2636 (meat tour, -72 to -105 t)"
   }
  }
