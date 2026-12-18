@@ -4,6 +4,7 @@ import type { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { BotSDK } from '../../../../vendor/rs-sdk/sdk/index';
 import type { acquireFleetSwarmClaimAsync, acquireFleetTradeClaimAsync } from '../fleet-trade-claim';
 import { shareLocIndex } from '../loc-index-share';
+import { installIronmanGroundGate, isProtectedIronmanAccount } from '../ironman-ground-gate';
 import { isLocalServer } from '../localserver';
 import { loadPathfinding, pathfindingSnapshotUsable } from '../pathcache';
 import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
@@ -241,6 +242,9 @@ export async function startInProcessSession(
             cacheDir,
             quiet: true,
             onClient: (client: ClientLike) => {
+                // Before the first packet: no ground packet of a protected Iron Man account leaves without the loot
+                // guard's approval, whichever tool opened the session (ironman-ground-gate.ts).
+                if (isProtectedIronmanAccount(opts.name)) installIronmanGroundGate(client as unknown as Record<string, unknown>, { account: opts.name });
                 const extraTradePartners = (opts.allowTradePartners ?? []).map(n => n.trim().toLowerCase()).filter(Boolean);
                 const created = createShim(client, sdk, action => {
                     const a = action as any;

@@ -3,6 +3,7 @@
 // unused config tables, IfType rope strings, and per-bot array duplication.
 import { plugin } from 'bun';
 import { readFileSync } from 'node:fs';
+import { REVEAL_LEDGER_FLAG } from '../ironman-ground-gate';
 import { recordVendorRewriteMiss } from '../vendor-rewrite';
 import { vendor } from './transport';
 
@@ -1110,7 +1111,16 @@ export function slimZoneSource(src: string): string {
         ],
         [
             '            if (inArea && pid !== c.selfSlot) {\n                if (!c.groundObj[level][x][z]) {\n                    c.groundObj[level][x][z] = new LinkList();\n                }\n                c.groundObj[level][x][z]?.push(new ClientObj(id, count));\n            }',
-            '            if (inArea && pid !== c.selfSlot) {\n                const row = (c.groundObj[level][x] ??= new Array(BuildArea.SIZE).fill(null));\n                if (!row[z]) row[z] = new LinkList();\n                row[z]!.push(new ClientObj(id, count));\n                c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n            }',
+            '            if (inArea && pid !== c.selfSlot) {\n                const row = (c.groundObj[level][x] ??= new Array(BuildArea.SIZE).fill(null));\n                if (!row[z]) row[z] = new LinkList();\n                row[z]!.push(new ClientObj(id, count));\n                c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n'
+            // Another player's drop turned public here; the server keeps that player as its owner (ironman-ground-gate.ts).
+            + '                const revealed = ((c as any).revealedGround ??= []) as { x: number; z: number; level: number; id: number; pid: number }[];\n'
+            + '                revealed.push({ x: c.mapBuildBaseX + x, z: c.mapBuildBaseZ + z, level, id, pid });\n'
+            + '                if (revealed.length > 256) revealed.splice(0, revealed.length - 256);\n'
+            + '            }',
+        ],
+        [
+            'export function zonePacket(',
+            `(globalThis as any).${REVEAL_LEDGER_FLAG} = true;\nexport function zonePacket(`,
         ],
     ], 'zone.ts');
 }

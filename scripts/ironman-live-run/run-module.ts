@@ -8,7 +8,9 @@ import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ironmanGroundRules } from '../../packages/core/src/ironman-ground';
-import { markLegacyIronman } from '../../packages/core/src/ironman-status';
+import { hasIronmanGroundGate, onGroundOp } from '../../packages/core/src/ironman-ground-gate';
+import { startIronmanSentinel, type IronmanSentinel } from '../../packages/core/src/ironman-sentinel';
+import { accountServer, fetchIronmanStatus, ironmanStatusUrl, markLegacyIronman, type IronmanStatus } from '../../packages/core/src/ironman-status';
 import { attachIronmanRetaliateGuard } from '../../packages/core/src/ironman-pvp';
 import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironman-shop-guard';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
@@ -167,10 +169,13 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         delete process.env.SIM_DET;
     }
     // A legacy account has no Iron Man status to keep: its stage runs without the Iron Man guards. Read before the login.
+    let ironStart: IronmanStatus | null = null;
     if (!positionalAccount && ironmanGroundRules()) {
-        const status = await markLegacyIronman(account);
-        emit(`IRONMAN_STAGE_STATUS ${JSON.stringify({ account, ironman: status?.ironman ?? null, reason: status?.reason ?? null, guards: ironmanGroundRules() })}`);
+        ironStart = await markLegacyIronman(account);
+        emit(`IRONMAN_STAGE_STATUS ${JSON.stringify({ account, ironman: ironStart?.ironman ?? null, reason: ironStart?.reason ?? null, guards: ironmanGroundRules() })}`);
     }
+    const ironServer = !positionalAccount && ironmanGroundRules() ? accountServer(account) : null;
+    let sentinel: IronmanSentinel | null = null;
 
     const [
         { openBot: rawOpenBot },
@@ -282,6 +287,28 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             attachIronmanShopGuard(s, { account, log: emit });
             const offRetaliate = attachIronmanRetaliateGuard(s, emit);
             void s.ended?.then(offRetaliate, offRetaliate);
+            if (!positionalAccount) {
+                // The login installs the ground gate (inprocess/connect.ts). A live Iron Man session without it stops.
+                if (!hasIronmanGroundGate(s.client)) {
+                    void startAnomalyAbort(`IRONMAN_NO_GROUND_GATE: live Iron Man session ${account} has no ground gate`, true);
+                }
+                if (ironServer && !sentinel) {
+                    const url = ironmanStatusUrl(ironServer, account);
+                    sentinel = startIronmanSentinel({
+                        account,
+                        atStart: ironStart,
+                        read: () => fetchIronmanStatus(url),
+                        log: emit,
+                        onLost: (status, ops) => {
+                            const reason = `IRONMAN_LOST_LIVE ${account} reason=${status.reason} lastGroundOps=${JSON.stringify(ops.slice(-5))}`;
+                            try { writeFileSync(abortFlag, `${reason}\n`); } catch { /* the abort below still runs */ }
+                            void startAnomalyAbort(reason, true);
+                        },
+                    });
+                }
+                const offOps = onGroundOp(s.client, e => sentinel?.noteGroundOp(e));
+                void s.ended?.then(offOps, offOps);
+            }
         }
         const ageShops = replayShops && s.name === account;
         let ticksSinceFlagCheck = 0;
@@ -522,6 +549,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         throw err;
     } finally {
         clearInterval(abortPoll);
+        (sentinel as IronmanSentinel | null)?.stop();
         if (abandonTimer) clearTimeout(abandonTimer);
         for (const off of abortTickUnsubs) {
             try { off(); } catch { /* ignore */ }
