@@ -673,6 +673,45 @@ function currentLine(phrase: string): RegExp {
     return new RegExp(`@(?:dbl|dre)@${words.join('(?:\\s|@[a-z0-9]+@)+')}`, 'i');
 }
 
+// Prince Ali Rescue: %princequest (varp 273), quests/quest_prince/configs/quest_prince.constant (Hassan 10, Osman 20,
+// Leela's prep 30, Joe drunk 40, Keli tied 50, the prince out 100) and complete 110. At 20 prince_journal.rs2 says
+// "with me" for each disguise part in the inventory; the reader returns 20 plus a PRINCE_HELD bit for the key, the
+// paste and the wig. %prince_keystatus (made by Osman, claimed from Leela) is not in the journal.
+export const PRINCE_HELD = { key: 1, paste: 2, wig: 4 } as const;
+export function princeJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 110;
+    if (/I should return to Hassan to claim my reward/i.test(text)) return 100;
+    if (/I can now free Prince Ali/i.test(text)) return 50;
+    if (/The last thing I need to do is deal with Lady Keli/i.test(text)) return 40;
+    if (/Before I can free Prince Ali, I need to deal with the Guard/i.test(text)) return 30;
+    if (/Talk to Leela near Draynor Village for advice/i.test(text)) {
+        return 20 + (/I have a duplicate of the key with me/i.test(text) ? PRINCE_HELD.key : 0)
+            + (/I have some skin paste with me/i.test(text) ? PRINCE_HELD.paste : 0) + (/I have a wig suitable for a disguise with me/i.test(text) ? PRINCE_HELD.wig : 0);
+    }
+    if (/I should go and speak to Osman for details/i.test(text)) return 10;
+    if (/I can start this quest by speaking to Hassan/i.test(text)) return 0;
+    return undefined;
+}
+
+// The kit's parts by what they make: the soft clay and the bronze bar the key (Keli's print, Osman), the 3 wool and the
+// yellow dye the wig (Ned), the ashes, redberries, flour and water the paste (Aggie); then the beers for Joe (40) and
+// the rope for Keli (50). The prince takes the key and the disguise (100).
+const PRINCE_KEY_KIT = [1761, 2349], PRINCE_WIG_KIT = [1759, 1765], PRINCE_PASTE_KIT = [592, 1951, 1933, 1929];
+export function princeSpent(stage: number): readonly number[] {
+    if (stage >= 20 && stage < 30) {
+        return [...((stage - 20) & PRINCE_HELD.key ? PRINCE_KEY_KIT : []), ...((stage - 20) & PRINCE_HELD.paste ? PRINCE_PASTE_KIT : []),
+            ...((stage - 20) & PRINCE_HELD.wig ? PRINCE_WIG_KIT : [])];
+    }
+    if (stage < 30) return [];
+    return [...PRINCE_KEY_KIT, ...PRINCE_WIG_KIT, ...PRINCE_PASTE_KIT, ...(stage >= 40 ? [1917] : []), ...(stage >= 50 ? [954] : []), ...(stage >= 100 ? [1013] : [])];
+}
+// The print, the plain wig, the key, the blond wig and the paste: a banked one is taken.
+export function princeHeld(stage: number): readonly number[] {
+    if (stage >= 20 && stage < 30) return [2423, 2421, 2418, 2419, 2424];
+    return stage >= 30 && stage < 100 ? [2418, 2419, 2424] : [];
+}
+
 // Regicide: %regicide_quest (varp 328, quests/quest_regicide/configs/quest_regicide.constant; complete 15). Stage 1 is set
 // by the King's messenger before talking to King Lathas (regicide_kings_messenger.rs2:24-26), so the quest enters with a
 // started journal. regicide_journal.rs2 prints a paragraph for every reached stage, struck through below the current
@@ -1544,6 +1583,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
     },
     regicide: { key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld },
+    prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
     troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
     // Stages 15 and 71 refuse. 15 never comes from quest-eadgar.ts. At 71 Eadgar still owes part of the items, the
     // staged pack holds the full counts, and the items talk waits for an empty grain stack (quest-eadgar.ts items).
