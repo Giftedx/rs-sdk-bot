@@ -34,6 +34,7 @@ import { objPack } from '../../packages/core/src/obj-pack';
 import { countById } from '../../packages/core/src/inventory-count';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 import { writeOpObjU, type OpObjUClient } from '../../packages/core/src/op-obj-u';
+import { isLastPage, warmLastPages } from './last-page';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
 const loadSweepTravel = () => (sweepTravelMod ??= import('../../packages/workers/src/quest/sweep-travel'));
@@ -254,6 +255,8 @@ export type ConverseIO = {
     settleBurst?(): void;
     burstRefused?(): void;
     clicked?(dialog: any, option: DialogueOption | undefined, choice: boolean): void;
+    // True on the state of a continue click on a script's last page: the page reads closed (TALK_EARLY, last-page.ts).
+    closedEarly?(): boolean;
 };
 // One dialog page per tick: the first option matching a pattern, else "continue". Stops when ok() holds.
 export async function converseDialogue(
@@ -298,6 +301,7 @@ export async function converseDialogue(
                 await io.fail(`dialogue click refused: ${reply.message} (${what}; options ${JSON.stringify(opts.map(o => o.text))}; live ${flags})`);
             }
             io.clicked?.(d, opt, choice);
+            if (io.closedEarly?.() && ok()) return true;
             if (io.tick() !== beforeClick) continue;
         }
         await io.wait();
@@ -686,6 +690,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const handoff = globalThis as { QUEST_SESSION?: Session; QUEST_SESSION_TAKEN?: () => void };
     const offered = handoff.QUEST_SESSION;
     const matching = offered && (!opts.name || offered.name.toLowerCase() === opts.name.toLowerCase());
+    // The last-page table reads the content scripts (about 0.8 s): before the login, not on the first click.
+    if (TALK_EARLY) warmLastPages();
     const s: Session = opts.session ?? (matching ? offered : undefined) ?? await openBot(opts.name ?? process.argv[2]!);
     // A quest session has no eat guard (packages/core/src/eat-guard.ts): a fish can be a quest item here. Only the
     // quest sustain below eats, with the reserve rules of the quest. The hold has no release.
@@ -729,7 +735,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         if (lite && typeof lite.chatModalId === 'number') return lite.chatModalId !== -1;
         return true;
     };
+    // The state of a continue click on a script's last page (TALK_EARLY): the page reads closed on it.
+    let closedAt = -1;
     const dialogOpen = (): boolean => {
+        if (closedAt === s.tick()) return false;
         if (lite && typeof lite.chatModalId === 'number' && lite.chatModalId === -1 && !lite.dialogInputOpen) return false;
         return !!s.sdk.getDialog()?.isOpen || pagePending();
     };
@@ -1052,6 +1061,27 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         const r0 = rejected(), u0 = msgCount(/can't reach that/i);
         return () => rejected() > r0 || msgCount(/can't reach that/i) > u0;
     };
+    // Sends, then lets `settle` wait for the effect; sends again on a refusal, at most 4 more times within `ticks`. The
+    // engine also drops an op sent inside a script delay (OpLocUHandler: "cannot interact while delayed"): Shilo
+    // Village's candle went to the fissure on the tick of "You might just be able to crawl through it...", one tick
+    // before the dig script's last p_delay ended, and waited 13 ticks (route chain 50304550294 seed 8). An accepted op
+    // that stops a walk raises the count too, so it waits 2 ticks for an effect before it sends again.
+    const sendUntil = async (send: () => unknown, settle: (refused: () => boolean, left: () => number) => Promise<unknown>,
+        until: () => boolean, ticks: number, fast = true): Promise<void> => {
+        const sentAt = s.tick();
+        const left = () => Math.max(1, ticks - (s.tick() - sentAt));
+        for (let quick = 0; ; quick++) {
+            const refused = refusal(), unreached0 = msgCount(/can't reach that/i);
+            await send();
+            await settle(fast ? refused : () => false, left);
+            if (!fast || until() || !refused() || quick >= 4 || s.tick() - sentAt >= ticks) return;
+            // "I can't reach that!" ends the op: no effect follows, so it sends again at once. Route chain
+            // 50278693727 seed 7 lost 2 ticks here at Ana's mine cart in each Tourist Trap run.
+            if (msgCount(/can't reach that/i) > unreached0) continue;
+            await waitUntil(s, until, { timeoutTicks: 2 });
+            if (until()) return;
+        }
+    };
     // Sends, then waits up to `ticks` for `ok`; retries. A stray dialog page is clicked through between tries.
     const step = async (label: string, send: () => unknown, ok: () => boolean, ticks = 20, tries = 3): Promise<void> => {
         for (let i = 0; i < tries; i++) {
@@ -1075,24 +1105,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 return !!d?.isOpen && !d.isWaiting && isContinueOnlyOptions(d.options ?? []);
             };
             const sentAt = s.tick();
-            const left = () => Math.max(1, ticks - (s.tick() - sentAt));
             overflow.arm(ticks + 5);
-            for (let quick = 0; ; quick++) {
-                const refused = refusal(), unreached0 = msgCount(/can't reach that/i);
-                await send();
-                await waitUntil(s, () => until() || (fast && refused()) || message(), { timeoutTicks: left() });
+            await sendUntil(send, async (refused, left) => {
+                await waitUntil(s, () => until() || refused() || message(), { timeoutTicks: left() });
                 for (let pages = 0; pages < 4 && !until() && message() && s.tick() - sentAt < ticks; pages++) {
                     await s.sdk.sendClickDialog(0);
                     await waitUntil(s, () => until() || !message(), { timeoutTicks: Math.min(2, left()) });
                     if (!until()) await waitUntil(s, () => until() || message(), { timeoutTicks: left() });
                 }
-                if (!fast || until() || !refused() || quick >= 4 || s.tick() - sentAt >= ticks) break;
-                // "I can't reach that!" ends the op: no effect follows, so the step sends again at once. Route chain
-                // 50278693727 seed 7 lost 2 ticks here at Ana's mine cart in each Tourist Trap run.
-                if (msgCount(/can't reach that/i) > unreached0) continue;
-                await waitUntil(s, until, { timeoutTicks: 2 });
-                if (until()) break;
-            }
+            }, until, ticks, fast);
             await guard(label);
             await takeOverflow(label);
             if (ok()) return;
@@ -1154,7 +1175,18 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 burstRefused: () => burster.onRefused(),
                 burst: (opt, choice, dlg) => burster.tryBurst(dlg, opt, choice),
                 // A choice records its component; a choice with no component ends the record for this talk.
+                closedEarly: () => closedAt === s.tick(),
                 clicked: (d, opt, choice) => {
+                    // A continue click on a script's last page ends the script in the same server cycle, so the caller's
+                    // next command can go out behind it, as after a talk plan's last batch.
+                    if (TALK_EARLY && !choice && !opt) {
+                        const text = [d?.text ?? '', ...(d?.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ');
+                        if (isLastPage(text)) {
+                            closedAt = s.tick();
+                            talkEarly++;
+                            console.log(`TALK_EARLY page t${s.tick()} ${JSON.stringify(text.slice(0, 60))}`);
+                        }
+                    }
                     const token: PlanToken | undefined = choice ? (opt ?? d.options[0])?.componentId : 'R';
                     if (activePlanTail) activePlanTail = token !== undefined ? advancePlanTail(activePlanTail, token) : undefined;
                     if (!recording) return;
@@ -1698,7 +1730,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
-        step, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
+        step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},

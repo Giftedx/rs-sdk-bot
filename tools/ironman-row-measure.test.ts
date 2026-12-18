@@ -255,11 +255,11 @@ test('bot waits inside a server script are not bot waits; an idle that the bot e
     ]);
     const span = measureSpan(lines, 0, 19, info);
     const at = (t: number) => span.ticks.find(k => k.t === t)!.idle ?? '';
-    // The flick starts a server timer (t6-10); the wait before it is still the script's.
-    expect([2, 5, 6, 12, 16, 18].map(at)).toEqual(['script', 'script', 'timer', 'script', 'botWait', 'botWait']);
+    // The flick acts on nothing: the wait after it (t6-10) is still the script's.
+    expect([2, 5, 6, 12, 16, 18].map(at)).toEqual(['script', 'script', 'script', 'script', 'botWait', 'botWait']);
     const st = phaseStats([span]).get('wait')!;
-    expect([st.script, st.botWait]).toEqual([5, 3]);
-    expect(phaseWaste(phaseStats([span]), new Map()).find(w => w.p === 'wait')!.uncutCause).toBe('server script waits 5 t');
+    expect([st.script, st.botWait]).toEqual([10, 3]);
+    expect(phaseWaste(phaseStats([span]), new Map()).find(w => w.p === 'wait')!.uncutCause).toBe('server script waits 10 t');
 });
 
 test('1-2 tick bot waits inside the action delay and on arrival are engine time; a longer idle is a bot wait', () => {
@@ -358,4 +358,39 @@ test("bot waits while the Monkey's Aunt catches each tile beside the Monkey Chil
     expect(span(true).ticks.map(k => k.idle)).toEqual([undefined, ...Array(8).fill('botWait')]);
     const stat = phaseStats([span(false)]).get('wait')!;
     expect([stat.rule, stat.botWait, [...stat.ruleBy.keys()]]).toEqual([7, 1, ["mm_monkeys_aunt.rs2:5-29 the Monkey's Aunt within 5 tiles of each tile beside the Monkey Child"]]);
+});
+
+test('the Marim jail cell waits up to the patrol window are rule waits; the bot owns the ticks after it', () => {
+    // monkey-madness, route chain 50295358473 seed 8 t22914-22918: Trefaji stands at the lane top (SW 2772,2801), Aberab
+    // rests (2765,2803); at t22917 Trefaji steps west down the column (2771,2801) and the bot leaves the cell on the next
+    // state. The bot toggles prayer each tick: a flick acts on nothing, so the cell ticks are bot waits.
+    const cell = (z: number, trefaji: number): S => ({ x: 2771, z, named: [['Trefaji', trefaji, 2801], ['Aberab', 2765, 2803]] });
+    const states: S[] = [cell(2794, 2772), cell(2794, 2772), cell(2794, 2772), cell(2794, 2771), cell(2795, 2770), cell(2795, 2770), cell(2795, 2770)];
+    const prayer = [2, 3, 4, 5, 6].map((t, i) => [{ k: 'a', t, i, a: { type: 'togglePrayer' } }, { k: 'r', t, i, r: { success: true } }]).flat();
+    const kinds = (leave: boolean) => {
+        const span = measureSpan(record(states.map((s, i) => (!leave && i >= 4 ? { ...s, z: 2794 } : s)), [...prayer, ...(leave ? [{ k: 'a', t: 4, i: 9, a: { type: 'interactLoc', x: 2771, z: 2795 } }, { k: 'r', t: 4, i: 9, r: { success: true } }] : [])]), 1, 7, info);
+        return span.ticks.map(k => `${k.t}:${k.idle ?? '-'}`);
+    };
+    // Ticks 2-4 wait for the window (open on 4); the bot leaves on 5.
+    expect(kinds(true).slice(0, 4)).toEqual(['2:rule', '3:rule', '4:rule', '5:-']);
+    // The bot misses the window: tick 5 on is its own waste.
+    expect(kinds(false).slice(0, 4)).toEqual(['2:rule', '3:rule', '4:rule', '5:botWait']);
+});
+
+test('the toy timer after the bananas and the aunt in her garden are rule waits, also for ticks with prayer flicks alone', () => {
+    // monkey-madness, route chain 50295358473 seed 8: the bot gives the bananas at t24229 (2743,2794); it waits by the
+    // child for the toy timer, then at 2746,2800 while the aunt stands in her garden (t24299 on, 2741-2743,2792-2794).
+    // It flicks prayer each tick.
+    const child: [string, number, number] = ['Monkey Child', 2742, 2794];
+    const give: S = { x: 2743, z: 2794, dialog: 'You give the monkey child your bananas.', named: [child, ["The Monkey's Aunt", 2743, 2787]] };
+    const byChild: S = { x: 2743, z: 2793, named: [child, ["The Monkey's Aunt", 2733, 2792]] };
+    const outside = (ax: number, az: number): S => ({ x: 2746, z: 2800, named: [child, ["The Monkey's Aunt", ax, az]] });
+    // Tick 2 opens the page and tick 3 closes it; ticks 4-101 wait on the timer (it ends on tick 102); the bot walks
+    // out (sent on 101); ticks 103-104 wait for the aunt; on tick 105 she is home.
+    const states: S[] = [byChild, give, ...Array.from({ length: 99 }, () => byChild), outside(2742, 2794), outside(2742, 2794), outside(2743, 2792), outside(2733, 2792)];
+    const flicks = states.map((_, t) => [{ k: 'a', t, i: t, a: { type: 'togglePrayer' } }, { k: 'r', t, i: t, r: { success: true } }]).flat();
+    const walk = [{ k: 'a', t: 101, i: 999, a: { type: 'walkTo', x: 2746, z: 2800 } }, { k: 'r', t: 101, i: 999, r: { success: true } }];
+    const span = measureSpan(record(states, [...flicks, ...walk]), 1, 105, info);
+    const rule = (t: number) => { const k = span.ticks.find(k => k.t === t)!; return k.idle === 'rule' ? k.rule!.split(' ')[0] : k.idle ?? '-'; };
+    expect([4, 50, 101, 103, 104, 105].map(rule)).toEqual(['mm_monkey_child.rs2:142', 'mm_monkey_child.rs2:142', 'mm_monkey_child.rs2:142', 'mm_monkeys_aunt.rs2:5-29', 'mm_monkeys_aunt.rs2:5-29', 'botWait']);
 });

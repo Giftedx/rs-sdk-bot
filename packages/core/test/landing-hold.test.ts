@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { createLandingHold, landingHoldTable, locOpKey } from '../src/landing-hold';
+import { createLandingHold, landingHoldTable, locOpKey, messageHoldTable, messageMatchers } from '../src/landing-hold';
 
 const TABLE = {
     '2893:1': { delay: 0, dialogFree: true as const },
@@ -148,4 +148,31 @@ test('a stop releases a held click without sending it', async () => {
     f.shim.stop('fixture-ended');
     expect(await held).toMatchObject({ success: false, message: 'session stopped' });
     expect(f.sent).toEqual([[0, 'interactLoc']]);
+});
+
+test('a click after a listed last game message waits to the message tick + 1 + the script delay', () => {
+    // Route chain 50304550294 seed 8, Shilo Village: the dig printed its last message at 26746 and ran p_delay(1); the
+    // candle used on the fissure in that tick was dropped.
+    const crawl = 'You might just be able to crawl through it...';
+    const MESSAGES = { [crawl]: { delay: 1 }, 'You find <tostring($n)> coins.': { delay: 2 } };
+    const candle = { type: 'useItemOnLoc', locId: 2218, x: 2921, z: 2999 };
+    const h = createLandingHold({}, MESSAGES);
+    h.sent({ type: 'useItemOnLoc', locId: 2217, x: 2921, z: 2999 }, 26738);
+    h.tick(26746, false, false, false, [crawl]);
+    expect(h.readyAt(candle, 26746)).toBe(26748);
+    expect(h.readyAt(candle, 26748)).toBe(26748);
+    expect(h.readyAt({ type: 'clickDialogOption' }, 26746)).toBe(26746);
+    // A computed part of the text matches any text.
+    const c = createLandingHold({}, MESSAGES);
+    c.sent(candle, 10);
+    c.tick(11, false, false, false, ['You find 25 coins.']);
+    expect(c.readyAt(candle, 11)).toBe(14);
+    // A message long after the bot's last op is not its script's: no hold.
+    const late = createLandingHold({}, MESSAGES);
+    late.sent(candle, 10);
+    late.tick(100, false, false, false, [crawl]);
+    expect(late.readyAt(candle, 100)).toBe(100);
+    expect(messageMatchers(MESSAGES)[0]!.re.test(`${crawl} extra`)).toBe(false);
+    // The built table holds the Shilo fissure message.
+    expect(messageHoldTable()[crawl]?.delay).toBe(1);
 });

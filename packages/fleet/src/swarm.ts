@@ -101,6 +101,7 @@ import {
 } from './swarm-stop';
 import { askWorkersToLogOut } from './worker-stop';
 import { RETRY_REPEAT_FLAG, failedStageVerdict, isProtectedIronmanName } from '../../core/src/ironman-accounts';
+import { readyRowCheck, readyStopOf } from '../../core/src/ironman-ready-rows';
 import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairLogoutOf, liveRepairRecord, liveRepairSteps } from './live-repair';
 
 export {
@@ -2109,6 +2110,10 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     // The repair runs in a row of each live Ironman account (live-repair.ts); a run with game progress resets it.
     const liveRepairAttempts = new Map<string, number>();
     const liveRepairHoldsLogged = new Set<string>();
+    // The ready list that the --ready-only live-runner reads (ready-gate.ts): a ready stop starts again when it holds the row.
+    const readyRowNow = readyRowCheck(join(root, 'scripts', 'ironman-live-run', 'ready-rows.json'),
+        why => console.log(`SWARM ready list unreadable: ${why}; every ready stop waits offline`));
+    const readyStopsLogged = new Set<string>();
     const previousEnabled = new Map<string, boolean>();
     const pendingResume = new Set<string>();
     const deathsFile = join(prac, 'swarm-deaths.json');
@@ -2404,7 +2409,11 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         });
                         if (!repair) liveRepairAttempts.delete(acctLower);
                         const repairRecord = repair ? { repair } : {};
-                        ended.set(account, { at: Date.now(), reason: endReason, revision: run.revision, ...(run.workerRelease ? { release: run.workerRelease } : {}), ...stockOutEnd(run, own, lastResultLine), ...repairRecord });
+                        // A --ready-only run that stopped before a row that was not ready waits offline for that row.
+                        const readyStop = /^done\b/.test(endReason) && isLiveIronmanScript(failedScript({ at: 0, reason: endReason, revision: run.revision }) ?? undefined)
+                            ? readyStopOf(lastResultLine) : undefined;
+                        const readyStopRecord = readyStop ? { readyStop } : {};
+                        ended.set(account, { at: Date.now(), reason: endReason, revision: run.revision, ...(run.workerRelease ? { release: run.workerRelease } : {}), ...stockOutEnd(run, own, lastResultLine), ...repairRecord, ...readyStopRecord });
                         console.log(`SWARM end ${account} ${endReason}`);
                         if (repair) console.log(`SWARM live repair ${account} ${repair.kind} ${repair.retry ? 'retry' : 'hold'}: ${repair.why}`);
                     } else {
@@ -3359,6 +3368,16 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         persistEnded(deathsFile, ended);
                         console.log(`SWARM live repair retry ${a} ${end.repair!.kind} ${step.attempt}/${LIVE_REPAIR_MAX_ATTEMPTS} after ${end.reason}`);
                     }
+                    for (const a of p.accounts) {
+                        const end = endedByLower.get(a.toLowerCase())?.[1];
+                        if (!end?.readyStop || !/^done\b/.test(end.reason)) continue;
+                        const ready = readyRowNow(end.readyStop.row), note = `${a.toLowerCase()}@${end.at}:${ready}`;
+                        if (readyStopsLogged.has(note)) continue;
+                        readyStopsLogged.add(note);
+                        console.log(ready
+                            ? `SWARM ready stop resume ${a}: row ${end.readyStop.row} is in the ready list; the run starts at ${end.readyStop.stage}`
+                            : `SWARM ready stop ${a} before ${end.readyStop.stage}: waiting offline until row ${end.readyStop.row} is in the ready list`);
+                    }
                 }
                 if (!stopAll) {
                     for (const a of p.accounts) {
@@ -3384,6 +3403,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         jobRelease,
                         releasePauseWait,
                         a => noOpHold(a, jobSig),
+                        readyRowNow,
                     ),
                     job.script, holds,
                 ), () =>

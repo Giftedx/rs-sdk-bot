@@ -448,7 +448,7 @@ _Avoid_: audit (`tools/ironman-stage-audit.ts` checks the open stages of one acc
 _Source_: `tools/ironman-stage-review.ts`
 
 **Ready gate**:
-The stop of an Iron Man run with `--ready-only` before the first stage of its order whose plan row is not in `scripts/ironman-live-run/ready-rows.json`. Each row there names its review PRs and its practice proof. The run stops logged out and ends with `RESULT ok`, so the swarm does not restart it.
+The stop of an Iron Man run with `--ready-only` before the first stage of its order whose plan row is not in `scripts/ironman-live-run/ready-rows.json`. Each row there names its review PRs and its practice proof. The run stops logged out and ends with `RESULT ok`. The swarm keeps the stop row in the end record and does not log the account in while the row is not ready. When a later `ready-rows.json` holds the row, the swarm starts the job again with the same args (`packages/core/src/ironman-ready-rows.ts`, the reader that the runner also uses).
 _Avoid_: whitelist
 _Source_: `scripts/ironman-live-run/ready-gate.ts`
 

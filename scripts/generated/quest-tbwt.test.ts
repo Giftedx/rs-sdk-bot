@@ -3,6 +3,7 @@ import {runNpcMagic,nativeNpcSpell} from '../../packages/workers/src/combat';
 import {readFileSync} from 'node:fs';
 import {describe,test,expect} from 'bun:test';
 import { leaveJogreCave } from './jogre-cave';
+import { tbwtMeleeChoice } from './quest-tbwt';
 
 test('the jogre cave climb needs the message and an observed surface position',async()=>{
  let at:any={worldX:2830,worldZ:9522,level:0},climbs=0;
@@ -238,4 +239,12 @@ test('the hobgoblin target choice keeps the living fight over a nearer free hobg
     // maps/m45_50.jm2 and m45_51.jm2: each peninsula spawn is inside the 20-tile target range of the site tile.
     const spawns = [[2905, 3295], [2906, 3288], [2908, 3291], [2909, 3282], [2909, 3285], [2912, 3279], [2915, 3273], [2917, 3269], [2920, 3266]];
     expect(Math.max(...spawns.map(([x, z]) => Math.max(Math.abs(x! - TBWT_PENINSULA_HOBS.x), Math.abs(z! - TBWT_PENINSULA_HOBS.z))))).toBe(15);
+});
+
+test('the jogre fight wields the melee weapon that the sweep took (HaggisIron plan-66: adamant sword, staff of fire worn)', () => {
+ const lv = () => 99;
+ // Staff of fire (1387) and shortbow (841) are not melee weapons; the adamant sword (1287) in the pack is.
+ expect(tbwtMeleeChoice([{ id: 1287, count: 1 }, { id: 841 }], [{ id: 1387 }], lv)).toBe(1287);
+ expect(tbwtMeleeChoice([], [{ id: 1333 }], lv)).toBe('worn');
+ expect(tbwtMeleeChoice([{ id: 1387 }, { id: 841 }], [], lv)).toBeUndefined();
 });

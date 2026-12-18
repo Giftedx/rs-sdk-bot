@@ -55,3 +55,39 @@ describe('ready gate', () => {
         expect(failedRunEnd(result, { died: false, hpFloor: false })).toBeNull();
     });
 });
+
+// Live MoreHaggis (.practice/swarm-logs/MoreHaggis.log line 2559): the run stopped before plan-17-tourist-trap, and a
+// later ready-rows.json added the row. The swarm reads the stop from the RESULT line and checks the row in this list.
+describe('the swarm reads a ready stop with the runner\'s reader', () => {
+    test('the stop line gives the stage and the row', async () => {
+        const { readyStopOf } = await import('../../packages/core/src/ironman-ready-rows');
+        const lines = readyStopLines({ stage: 'plan-17-tourist-trap', row: 'tourist-trap', index: 8 }, 8);
+        expect(lines[1]).toBe('RESULT ok ready-stop before plan-17-tourist-trap: row tourist-trap is not in scripts/ironman-live-run/ready-rows.json; 8 ready stage(s) played, logged out');
+        expect(readyStopOf(lines[1])).toEqual({ stage: 'plan-17-tourist-trap', row: 'tourist-trap' });
+        expect(readyStopOf('RESULT ok release changed before plan-02-cooks-assistant')).toBeUndefined();
+    });
+
+    test('the row check sees a row that a new file adds, and fails closed on a bad file', async () => {
+        const { readyRowCheck } = await import('../../packages/core/src/ironman-ready-rows');
+        const { mkdtempSync, rmSync, utimesSync, writeFileSync } = await import('node:fs');
+        const { tmpdir } = await import('node:os');
+        const { join } = await import('node:path');
+        const dir = mkdtempSync(join(tmpdir(), 'ready-rows-')), file = join(dir, 'ready-rows.json'), errors: string[] = [];
+        try {
+            const write = (rows: Record<string, unknown>, time: number) => {
+                writeFileSync(file, JSON.stringify({ about: 'test', rows }));
+                utimesSync(file, time, time);
+            };
+            write({ 'cooks-assistant': ok }, 1_000);
+            const ready = readyRowCheck(file, why => errors.push(why));
+            expect(ready('tourist-trap')).toBe(false);
+            write({ 'cooks-assistant': ok, 'tourist-trap': ok }, 2_000);
+            expect(ready('tourist-trap')).toBe(true);
+            writeFileSync(file, '{ not json'); utimesSync(file, 3_000, 3_000);
+            expect(ready('tourist-trap')).toBe(false);
+            expect(ready('cooks-assistant')).toBe(false);
+            expect(errors).toHaveLength(1);
+            expect(errors[0]).toContain('not JSON');
+        } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+});

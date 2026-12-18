@@ -270,6 +270,17 @@ export function buildQuestSweepCases(): BenchCase[] {
     },
     // Sheep Shearer at Fred with the 20 balls and no food (the sheep-shearer row after its bank-all): a no-fight quest
     // (sweep-plan.ts NO_FIGHT_QUESTS) walks to no bank for the preset's meals.
+    // The zombiequeen bones as Shilo Village's row gathers them: the jungle potion sweep, chained to zombiequeen, from
+    // Varrock West with both kits banked and no bones, kills chickens for them (gather/execute.ts nextKillPack). A bench
+    // session has no own-kill loot guard, so the case runs without the Iron Man ground gate, which takes no drop without
+    // one. QUEST_SWEEP_KILLS gives the ticks and the idle ticks of the series.
+    { key: 'extra:jungle-zombiequeen-bone-kills', script: 'scripts/aio-quester.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'junglepotion', 'QUEST_CHAIN_NEXT=zombiequeen', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
+        skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 },
+        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => i.id !== 526),
+          { id: 995, count: 2000 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS \{"item":526,/m.test(s) },
     { key: 'extra:sheep-sweep-no-food', script: 'scripts/aio-quester.ts', preset: 'quest_sheep', scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_sheep!, inventory: (PRESETS.quest_sheep!.inventory ?? []).filter(i => i.id === 1759) },
       pass: s => ok(s) && !/^QUEST_SWEEP_BANK /m.test(s) && /^RESULT ok qp=1 woolLeft=0\b[^\r\n]*\bdied=false\b/m.test(s) },
@@ -426,6 +437,14 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
       pass: s => ok(s) && /^TBWT_SPEAR \{.*"spear":12(39|41|43|45|47)\b/m.test(s) },
+    // Tai Bwo Wannai Trio's jogre bones as HaggisIron plan-66 came to them: the staff of fire worn and the adamant sword
+    // (1287, the sweep's fireMeleeWeapon) in the pack, no jogre bones. The run wields the sword, kills a jogre in the
+    // Pothole Dungeon and prints TBWT_JOGRE. Before the fix it stood at the jogre spawn with no attack (STALL_HIGH_IDLE).
+    { key: 'extra:tbwt-jogre-sword', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=jogre'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_tbwt!,
+        equipment: [...(PRESETS.quest_tbwt!.equipment ?? []).filter(e => e.slot !== 3), { id: 1387, count: 1, slot: 3 }],
+        inventory: [...(PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 3125), { id: 1287, count: 1 }] },
+      pass: s => ok(s) && /^TBWT_JOGRE \{"tick":\d+,"bones":true,"worn":\[[^\]]*\b1287\b/m.test(s) },
     // The same loop for 800 ticks with no spear pickup: the hobgoblin kill rate without the drop luck.
     { key: 'extra:tbwt-hob-rate', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear', 'TBWT_HOB_WINDOW=800'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },

@@ -1564,3 +1564,44 @@ test('killSettled ends a kill on 0 hitpoints, on the target leaving view, or on 
  expect(killSettled(st([{ index: 2919, hp: null }], false), 2919, 13725, 13726)).toBe(false);
  expect(killSettled(st([{ index: 2919, hp: null }], false), 2919, 13725, 13730)).toBe(true);
 });
+
+test('sendUntil sends again 2 ticks after a refused op, not at the end of its bound (route chain 50304550294 seed 8, Shilo fissure candle)', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 0, rejected = 0, sends = 0, usedAt = -1;
+ const callbacks = new Set<() => void>();
+ const state = () => ({
+  inGame: true,
+  player: { worldX: 2922, worldZ: 2998, level: 0, hp: 50, maxHp: 50, combat: { inCombat: false } },
+  skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50, xp: 101333 }],
+  inventory: [], equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], gameMessages: [], varps: {},
+  dialog: { isOpen: false, text: '', options: [] },
+  opFeedback: { opRejectedCount: rejected },
+ });
+ const session: any = {
+  name: 'FissureBot', tick: () => tick, ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: { getState: state, getInventory: () => [], getDialog: () => ({ isOpen: false }), getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0, sendClickDialog: async () => ({ success: true }) },
+  // The first use lands inside the dig script's last p_delay: the engine drops it with UNSET_MAP_FLAG.
+  direct: async () => { sends++; if (sends === 1) rejected++; else usedAt = tick + 1; return { success: true }; },
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  const used = () => usedAt >= 0 && tick >= usedAt;
+  const t0 = tick;
+  await q.sendUntil(() => session.direct({ type: 'useItemOnLoc' }), (refused, left) => q.waitUntil(() => used() || refused(), left()), used, 15);
+  expect(sends).toBe(2);
+  expect(used()).toBe(true);
+  expect(tick - t0).toBeLessThan(8);
+  // With no refusal the op is sent once and the bound is the wait.
+  sends = 1; usedAt = -1;
+  const t1 = tick;
+  await q.sendUntil(() => { sends++; usedAt = tick + 3; }, (refused, left) => q.waitUntil(() => used() || refused(), left()), used, 15);
+  expect(sends).toBe(2);
+  expect(tick - t1).toBeLessThan(8);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});

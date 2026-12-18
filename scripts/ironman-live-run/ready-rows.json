@@ -211,6 +211,17 @@
    "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: aio-quester sweep grandtree; the Black demon by melee under prayer, no casts and no potions, the glider to Karamja and back; travel 1274 t over a 1103 t floor, 34 jumps; 1898/1950/2014 t; the King Narnode talk retry of #2666"
   },
+  "shilo-village": {
+   "reviews": [
+    "#2622",
+    "#2719",
+    "#2724",
+    "#2727",
+    "#2728"
+   ],
+   "practice": "hosted route chain 50307656709 (claude/last-page-proof: #2727 with #2719 and #2724, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, --to holy-grail, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 2999/3027/2965 t; dialogue 160/158/164 t (175/182/181 t before #2727); wait 40/41/30 t (63/79/46 t before #2724)",
+   "method": "KEEP: the jungle potion sweep chained to zombiequeen; bread bought at Jiminua for the Shilo falls (#2719); the zombiequeen bones by chicken kills that move to the next pack out of view (#2724); travel 1889-1947 t over 1820-1877 t floors; combat 766-777 t is the river falls (an Agility roll) and the undead fights; action 82-87 t over 30-32 t floors; the fissure candle held to its first accepted tick (#2728)"
+  },
   "merlins-crystal": {
    "reviews": [
     "#2622",
