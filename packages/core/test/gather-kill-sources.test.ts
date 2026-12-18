@@ -5,7 +5,8 @@ import type {Session} from '../src/inprocess';
 const RAW_RAT_MEAT=2134,PEN={x:2935,z:3248};
 const near=(a:{x:number;z:number},b:{x:number;z:number})=>Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z))<=20;
 
-// The Falador cow field (3031,3301): the nearest giant rat spawns are in the Taverley pen, which has no route.
+// The Falador cow field (3031,3301): the nearest giant rat spawns are in the pen south-west of Falador, which has no
+// route. The rat rule walks to the 2999,3194 rats first; when that walk fails too, the pen takes one walk for its cluster.
 test('a kill gather walks past a whole cluster with no route to the next place',async()=>{
  let tick=0;
  const session={
@@ -17,8 +18,9 @@ test('a kill gather walks past a whole cluster with no route to the next place',
  const walk=async(to:{x:number;z:number})=>{walks.push(to);return {ok:false,detail:'no route'};};
  const result=await gatherItems(session,{} as Parameters<typeof gatherItems>[1],[{id:RAW_RAT_MEAT,count:1,how:'kill'}],walk);
  expect(result).toContain('gathered 0 of 1 item 2134 (kill)');
- expect(near(walks[0]!,PEN)).toBe(true);
- expect(walks.some(w=>!near(w,PEN))).toBe(true);
+ expect(walks[0]).toMatchObject({x:2999,z:3194});
+ expect(walks.filter(w=>near(w,PEN)).length).toBe(1);
+ expect(walks.some(w=>!near(w,PEN)&&!(w.x===2999&&w.z===3194))).toBe(true);
  expect(walks.length).toBeLessThanOrEqual(6);
 });
 
