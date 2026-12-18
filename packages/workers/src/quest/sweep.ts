@@ -160,6 +160,7 @@ import {
     wornKitPlan,
     sweepBankView,
     bankPassWork,
+    inputsLeaveFirst,
     netBankPass,
     questPickupSlots,
     type CastSwap,
@@ -1819,7 +1820,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw = net.withdraw;
                 // A deposit that only makes room is no bank work when the pack holds the quest's own pickup slots (questPickupSlots).
                 const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;
-                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots });
+                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) });
                 if (work) p.withdraw = planned;
                 else planDeposits.length = 0;
                 if (work) {
