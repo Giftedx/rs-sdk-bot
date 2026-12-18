@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797529104333,
+ "at": 1797566110487,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -109,7 +109,7 @@
    ],
    "enabled": true,
    "repeat": false,
-   "goal": "Official Iron Man multi-hiscore speedrun via scripts/ironman-live-run/live-runner.ts --account HaggisIron --plan optimized",
+   "goal": "Unofficial Iron Man multi-hiscore speedrun (status lost: ground_pickup) via scripts/ironman-live-run/live-runner.ts --account HaggisIron --plan optimized, by official Iron Man rules",
    "role": "rehearsal"
   }
  ],
