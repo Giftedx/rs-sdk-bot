@@ -15,6 +15,7 @@ import { join, relative, sep } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { amendKillReceipt, KILL_MESSAGES, killMessage, killReceiptProof, writeKillReceipt, type KillHead, type KillItem } from '../../../core/src/kill-receipt';
 import { componentId } from '../../../core/src/logout';
+import { POISON_HITMARK, poisonSplat } from '../../../core/src/own-hitsplats';
 import { decodeHeadicons, weaponNameStyle } from '../../../core/src/opponent';
 import { believedPrayers, holdSessionPrayer, intendToggle, type PrayerIntent } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
@@ -449,19 +450,11 @@ export async function rewearStart(s: Session, start: readonly number[], log: (li
 
 // Poison. The server prints "You have been poisoned!" only when the poison was at 0 (poison.rs2 poison_player), so a poison that carries into the next fight, or one that is
 // renewed while it runs, gives no message. Its damage is a hitsplat of type hitmark_poison (2, hitmark.constant), which the client keeps for the own player
-// (ClientEntity damageTypes): poisonSplat reads it. A hit comes each 30 ticks (the poison timer), so the state holds POISON_HOLD ticks after its last sign and is
+// (ClientEntity damageTypes): poisonSplat (core own-hitsplats) reads it. A hit comes each 30 ticks (the poison timer), so the state holds POISON_HOLD ticks after its last sign and is
 // carried between fights of one account (poisonCarry). The client shows a hitsplat for 70 cycles (ClientEntity.ts: damageCycles = loopCycle + 70), about 2.3 ticks, so one
 // splat is on screen for 3 ticks: a splat counts once, by its end cycle (poisonSplat returns it), or a cure on the first tick would be undone by the same splat on the next.
-export const POISON_HITMARK = 2, POISON_HOLD = 40;
-export function poisonSplat(client: unknown): number {
-    const c = client as { localPlayer?: { damageTypes?: ArrayLike<number>; damageCycles?: ArrayLike<number> }; getClientCycle?: () => number } | undefined;
-    const p = c?.localPlayer;
-    if (!p?.damageTypes || !p.damageCycles || typeof c?.getClientCycle !== 'function') return 0;
-    const cycle = c.getClientCycle();
-    let end = 0;
-    for (let i = 0; i < 4; i++) if (p.damageTypes[i] === POISON_HITMARK && (p.damageCycles[i] ?? 0) > cycle) end = Math.max(end, p.damageCycles[i]!);
-    return end;
-}
+export const POISON_HOLD = 40;
+export { POISON_HITMARK, poisonSplat };
 export const ownPoisonHit = (client: unknown): boolean => poisonSplat(client) > 0;
 const poisonCarry = new WeakMap<object, { poisoned: boolean; seenAt: number; splat: number }>();
 export const carriedPoison = (client: unknown, now: number): boolean => { const c = typeof client === 'object' && client ? poisonCarry.get(client) : undefined; return !!c && c.poisoned && now - c.seenAt <= POISON_HOLD; };

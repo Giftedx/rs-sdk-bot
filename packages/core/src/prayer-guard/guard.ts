@@ -27,6 +27,7 @@ import {
     windowOpen,
 } from './interactions';
 import { isGameText } from '../game-messages';
+import { splatReader } from '../own-hitsplats';
 import { isInputDelayed, postDelayActionInTick, postDelayActionPending } from '../sustain';
 import { markGuardAttackSent, registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat, QuietHunters } from './threats';
@@ -77,6 +78,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     if (!Number.isSafeInteger(every) || every < 1 || every > 4) throw new Error('prayer guard: every must be 1..4');
     // Hunters that a hunt check keeps off the player's tile (threats.ts QuietHunters).
     const quietHunters = new QuietHunters();
+    // Poison damage comes each 30 ticks (poison.rs2 timer) with no attacker, so no prayer stops it. Counted as a hit, it
+    // turned Protect from Melee on for the calm time after each splat: 50-64% of the Monkey Madness jail cell ticks in
+    // practice chain 50310931159, with no NPC able to hit the bot there.
+    const splats = splatReader();
+    const poisonTicks = new Set<number>();
     const threatOpts = { ...o, quiet: (n: any) => quietHunters.quiet(n, o.hunters) };
     const stats: PrayerGuardStats = { flicks: 0, early: 0, holds: 0, holdsBy: {}, takenFrom: {}, protects: 0, repairs: 0, resends: 0, spent: 0, manual: false, yielded: false };
     const own = new WeakSet<object>();
@@ -330,9 +336,14 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         quietHunters.update(st, p, o.hunters, now);
         const protectsNow = protectsActiveThreat(st, selfSlot, wornNow, threatOpts);
         let newest = lastEvent, hit = false;
+        const freshSplats = splats.fresh(s.client);
+        for (const t of poisonTicks) if (now - t > 20) poisonTicks.delete(t);
         for (const e of st.combatEvents ?? []) {
             if (e.type === 'damage_taken' && e.targetType === 'player') {
                 const stunned = e.tick >= pickpocketFailTick - 1 && e.tick <= pickpocketFailTick + 4;
+                // A new event whose new splats are all poison splats. A tick with a poison splat and another splat counts as a hit.
+                if (e.tick > lastEvent && freshSplats?.poisonOnly) poisonTicks.add(e.tick);
+                const poison = poisonTicks.has(e.tick);
                 if (e.tick > lastEvent) {
                     taken += e.damage;
                     if (e.damage > 0) {
@@ -347,7 +358,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         const dagMotherSwitch = by !== undefined && by.id >= 1348 && by.id <= 1356 && (worn === 13 || worn === 14) && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
                         const inFlightFromProtected = (needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 4) || dagMotherSwitch;
                         const koscheiForm4Zero = by?.id === 1293 && prayers.prayerPoints === 0;
-                        const reason = stunned ? 'pickpocket' : koscheiForm4Zero ? 'koschei-drain'
+                        const reason = poison ? 'poison' : stunned ? 'pickpocket' : koscheiForm4Zero ? 'koschei-drain'
                             : !((prayers.prayerLevel ?? 1) >= reqLevel) ? 'level'
                             : /^unknown\//i.test(key) ? 'unknown-source' : /^elvarg\/14$/i.test(key) ? 'elvarg-melee'
                             : worn === needed ? 'worn' : believed === needed ? 'intent'
@@ -367,7 +378,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     }
                 }
                 const hitWindow = p.combat?.inCombat ? 8 : 3;
-                if (!stunned && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
+                if (!stunned && !poison && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
             }
             if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick > swingAt) { swingBefore = swingAt; swingAt = e.tick; }
             newest = Math.max(newest, e.tick);
