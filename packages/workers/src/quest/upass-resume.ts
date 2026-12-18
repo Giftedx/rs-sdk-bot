@@ -5,12 +5,12 @@
 
 // The blocks of quest-upass.ts, in order. The quest sweep starts the script at an index of this list.
 export const UPASS_STAGES = [
-    'start', 'koftik', 'cave', 'bridge', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove',
+    'start', 'koftik', 'cave', 'bridge', 'swing', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove',
     'temple', 'altar', 'out', 'lathas',
 ] as const;
 export type UpassStage = (typeof UPASS_STAGES)[number];
 
-export const UPASS_ITEM = { doll: 1492, staff: 1409, zamrobetop: 1035, zamrobebottom: 1033, gauntlets: 1495, dove: 1496 } as const;
+export const UPASS_ITEM = { doll: 1492, staff: 1409, zamrobetop: 1035, zamrobebottom: 1033, gauntlets: 1495, dove: 1496, horn: 1487, spade: 952, rope: 954 } as const;
 
 type Tile = { readonly x: number; readonly z: number; readonly level: number };
 const inBox = (t: Tile, level: number, x0: number, x1: number, z0: number, z1: number): boolean =>
@@ -37,6 +37,49 @@ export const inUpassWitchRoom = (t: Tile): boolean => inBox(t, 1, 2150, 2160, 45
 // to 2482,9607, and Koftik waits at 2443,9607.
 export const inUpassUpper = (t: Tile): boolean => inBox(t, 0, 2365, 2500, 9590, 9735);
 
+// The parts of the upper cave at %upass 2-4, in the order of the run. Each box holds the tiles of one walk area of the
+// static server maps and no tile of another (a flood fill of the SDK collision data, vendor/rs-sdk/sdk/pathfinding.ts,
+// with the step rule of packages/core/src/reach.ts canStepLocal): the obstacle between two areas is a one-way move.
+// A tile of a box set is in one of its boxes.
+type Box = readonly [x0: number, x1: number, z0: number, z1: number];
+const inBoxes = (t: Tile, boxes: readonly Box[]): boolean => boxes.some(([x0, x1, z0, z1]) => inBox(t, 0, x0, x1, z0, z1));
+// %upass 2 before the spike grid: the bridge landing and the swing rope stand (2462,9699); east of the swing (2466,9699)
+// before slide 4 (rockslide 2491,9691, z 9691 and up); between slide 4 and slide 5 (rockslide 2482,9679, x 2483 and up).
+const SWING_BOXES: readonly Box[] = [[2429, 2444, 9689, 9726], [2445, 2463, 9689, 9708], [2433, 2441, 9686, 9688], [2464, 2495, 9691, 9707], [2483, 2495, 9670, 9690]];
+export const inUpassSwing = (t: Tile): boolean => inBoxes(t, SWING_BOXES);
+// %upass 2: the hand holds landing east of the spike grid (2477,9677, upass_grid.rs2:62-106) and slide 5's foot.
+export const inUpassGridEast = (t: Tile): boolean => inBox(t, 0, 2477, 2481, 9670, 9685);
+// %upass 2: west of the portcullis (the lever lands at 2464,9677): the four orbs, the furnace and the well.
+const ORB_BOXES: readonly Box[] = [[2379, 2464, 9664, 9685], [2379, 2432, 9686, 9688], [2442, 2464, 9686, 9688], [2406, 2420, 9689, 9698]];
+export const inUpassOrbs = (t: Tile): boolean => inBoxes(t, ORB_BOXES);
+// %upass 3: the well lands at 2423,9660 in the corridor of the cells (the cell lock at 2393,9655); the rat pit below the
+// ledge joins it (x 2369-2373).
+export const inUpassCells = (t: Tile): boolean => inBoxes(t, [[2365, 2430, 9648, 9663], [2369, 2373, 9640, 9647]]);
+// The tunnel under the mud (2392,9646) west to the ledge (2374,9644).
+export const inUpassTunnel = (t: Tile): boolean => inBox(t, 0, 2374, 2395, 9640, 9647);
+// Past the ledge (2374,9638) to cage door 1 (2380,9619).
+export const inUpassPastLedge = (t: Tile): boolean => inBoxes(t, [[2365, 2380, 9615, 9639], [2381, 2392, 9621, 9639]]);
+// Between cage door 1 and cage door 2 (2404,9620).
+export const inUpassCageDoors = (t: Tile): boolean => inBoxes(t, [[2381, 2403, 9615, 9620], [2393, 2403, 9621, 9636]]);
+// East of cage door 2 to the pipe (2417,9605).
+export const inUpassPipeEast = (t: Tile): boolean => inBoxes(t, [[2415, 2432, 9598, 9614], [2404, 2432, 9615, 9646]]);
+// West of the pipe: the unicorn's side. The boulder puts the bot west of x 2385; the smashed cage (2371,9603) and
+// tunnel 2 (2375,9611) up to the paladins are there.
+export const inUpassUnicorn = (t: Tile): boolean => inBox(t, 0, 2365, 2414, 9590, 9614);
+
+// The step of the cells block (quest-upass.ts 'area2') where a stop there goes on, in the order of the run.
+export const UPASS_AREA2_STEPS = ['cell', 'ledge', 'cage1', 'cage2', 'pipe', 'railing', 'horn'] as const;
+export type UpassArea2Step = (typeof UPASS_AREA2_STEPS)[number];
+export function upassArea2Step(t: Tile): UpassArea2Step | undefined {
+    if (inUpassCells(t)) return 'cell';
+    if (inUpassTunnel(t)) return 'ledge';
+    if (inUpassPastLedge(t)) return 'cage1';
+    if (inUpassCageDoors(t)) return 'cage2';
+    if (inUpassPipeEast(t)) return 'pipe';
+    if (inUpassUnicorn(t)) return t.x >= 2385 ? 'railing' : 'horn';
+    return undefined;
+}
+
 /**
  * The block of quest-upass.ts that goes on where the account stands, from the tile and the items that it holds
  * (pack and worn), or undefined when no block can go on there. Only journal stage 2 (%upass 2-9) reads the tile.
@@ -45,6 +88,13 @@ export const inUpassUpper = (t: Tile): boolean => inBox(t, 0, 2365, 2500, 9590, 
  * - The doll (%upass 7 or 8): the area names the block. The script searches the doll and skips the parts done. The
  *   south of the main cavern away from the witch's room has no block that starts there.
  * - No doll in the dwarves' cave or at the skull door landing: %upass 5 or 6, the talk to Nilhoof and on.
+ * - The unicorn horn in the upper cave: %upass 4, the paladins (from the unicorn's side, tunnel 2 first).
+ * - No horn below the well: %upass 3 or 4, the cells block from the step where the account stands. The mud and the
+ *   rat pit need the spade.
+ * - No horn west of the portcullis: %upass 2, the orbs (a burned orb comes again from its floor spawn, and the
+ *   furnace sets its bit again, quest_upass.rs2 destroy_orboflight). East of the grid: the grid. Before the grid: the
+ *   swing and the slides that are left. Benches: extra:sweep-upass-resume-swing, extra:sweep-upass-resume-orbs,
+ *   extra:sweep-upass-resume-cages and extra:sweep-upass-resume-unicorn.
  */
 export function upassInPlace(stage: number, here: Tile, held: (id: number) => number): UpassStage | undefined {
     if (stage !== 2) return undefined;
@@ -58,6 +108,13 @@ export function upassInPlace(stage: number, here: Tile, held: (id: number) => nu
         return undefined;
     }
     if (inUpassLower(here) || inUpassSkullLanding(here)) return 'main';
+    if (held(UPASS_ITEM.horn) > 0) return inUpassUpper(here) ? 'paladins' : undefined;
+    const step = upassArea2Step(here);
+    if (step !== undefined) return (step === 'cell' || step === 'ledge') && held(UPASS_ITEM.spade) === 0 ? undefined : 'area2';
+    if (inUpassOrbs(here)) return 'orbs';
+    if (inUpassGridEast(here)) return 'grid';
+    // The rope swings the bot over (upass_obstacles.rs2:94-131).
+    if (inUpassSwing(here)) return here.x <= 2463 && held(UPASS_ITEM.rope) === 0 ? undefined : 'swing';
     return undefined;
 }
 
