@@ -118,6 +118,15 @@
    "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: 3-tick woodcutting at Draynor with burn, 7445-7627 t; 3675 t is Woodcutting chance timers and action delays; steel axe at Bob's is 61 t of shop (measured); the rune axe comes later in the order and moving this row after it costs +47,163 board-ticks (#2659)"
   },
+  "witchs-house": {
+   "reviews": [
+    "#2622",
+    "#2674",
+    "#2676"
+   ],
+   "practice": "hosted route chain 50256421439 (#2676 c9fa1ebee4, plan_account=MoreHaggis, seeds 7/8/9, --to witchs-house), measure #2674 (0702a3dbf0): READY_ROW code pass on 3/3 seeds (bot waits 19/18/18 t, witch rule waits 28/9/10 t, no catch)",
+   "method": "KEEP + #2676: the garden sneak plans its path from the witch's position and the witch.rs2 catch rule (3 tiles, hedge), so the player goes behind her instead of waiting for her to pass; board cost 551-625 t. The old sneak waited 28-45 t (chains 50250737461, 50255275659)"
+  },
   "fletch-10-unlock": {
    "reviews": [
     "#2622"
