@@ -1,12 +1,22 @@
 import { describe, expect, test } from 'bun:test';
 import {
+    GOLD_ORE_TICKS,
     WATCHTOWER_PREP_ITEMS,
+    goldOreStop,
     missingWatchtowerSupplies,
     watchtowerFastLocalOnly,
     watchtowerPackRequest,
 } from '../src/quest/watchtower-prep';
 
 describe('watchtower-prep planners', () => {
+    test('the gold-ore loop stops with a named reason', () => {
+        const base = { tick: 100, deadline: 100 + GOLD_ORE_TICKS, mining: 40, pick: true };
+        expect(goldOreStop(base)).toBeUndefined();
+        expect(goldOreStop({ ...base, mining: 39 })).toBe('gold ore needs Mining 40 (has 39)');
+        expect(goldOreStop({ ...base, pick: false })).toBe('gold ore: no pickaxe held or worn');
+        expect(goldOreStop({ ...base, tick: base.deadline })).toBe(`gold ore: none mined in ${GOLD_ORE_TICKS} ticks at Al Kharid`);
+    });
+
     test('takes the quest items a stopped run banked: Toban key and the relic parts', () => {
         const pack = watchtowerPackRequest({ [WATCHTOWER_PREP_ITEMS.coins]: 500, 2378: 1, 2373: 1, 2380: 1, 247: 3 });
         for (const id of [2378, 2373, 2380, 247]) expect(pack).toContainEqual({ id, amount: 1 });

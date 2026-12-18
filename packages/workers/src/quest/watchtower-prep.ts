@@ -74,6 +74,18 @@ export interface WatchtowerMissingSupplies {
 }
 
 /** Reports which Watch Tower prerequisites are missing from combined bank + inventory counts. */
+// The gold-ore loop's bound. Two Al Kharid gold rocks (2098, 2099) at Mining 40 give an ore in well under 600 ticks
+// with any pickaxe. Past that, the rocks are taken or the account cannot mine them.
+export const GOLD_ORE_TICKS = 600;
+
+/** Why the gold-ore loop must stop now, or undefined to mine on. */
+export function goldOreStop(o: { tick: number; deadline: number; mining: number; pick: boolean }): string | undefined {
+    if (o.mining < 40) return `gold ore needs Mining 40 (has ${o.mining})`;
+    if (!o.pick) return 'gold ore: no pickaxe held or worn';
+    if (o.tick >= o.deadline) return `gold ore: none mined in ${GOLD_ORE_TICKS} ticks at Al Kharid`;
+    return undefined;
+}
+
 export function missingWatchtowerSupplies(owned: Readonly<Record<number, number>>): WatchtowerMissingSupplies {
     const cnt = (id: number) => owned[id] ?? 0;
     const hasGroundBones = cnt(WATCHTOWER_PREP_ITEMS.groundBatBones) > 0;
@@ -351,7 +363,11 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             const pickId = PICK_TIERS.find((id) => (bank[id] ?? 0) > 0) ?? 1265;
             await withdrawIdsChecked(q, [{ id: pickId, amount: 1 }]);
             await fromBank(q, () => q.travel('to al kharid gold wt', { x: 3294, z: 3287, tol: 3 }));
+            const goldDeadline = q.s.tick() + GOLD_ORE_TICKS;
+            const pickHeld = () => PICK_TIERS.some((id) => q.has(id) || (q.st()?.equipment ?? []).some((e: any) => e?.id === id));
             while (!q.has(WATCHTOWER_PREP_ITEMS.goldOre)) {
+                const stop = goldOreStop({ tick: q.s.tick(), deadline: goldDeadline, mining: q.s.sdk.getSkill?.('Mining')?.baseLevel ?? 1, pick: pickHeld() });
+                if (stop) await q.fail(stop);
                 const rock = q.findLoc((l: any) => (l.id === 2098 || l.id === 2099) && l.reachable !== false);
                 if (rock) await q.opLoc(rock, 1);
                 await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.goldOre), 12);
