@@ -73,7 +73,7 @@ describe('underground pass resume in place', () => {
         const murder = QUEST_RESUME.murder!;
         expect(murder.inPlace).toBeUndefined();
         expect(resumeStart(murder, 'Murder Mystery', 1, { here: tile(2162, 4653, 1), held }))
-            .toEqual(resumeStart(murder, 'Murder Mystery', 1, { held }));
+            .toEqual(resumeStart(murder, 'Murder Mystery', 1, { here: tile(3222, 3218, 0), held }));
     });
 });
 
