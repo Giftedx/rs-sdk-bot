@@ -1,4 +1,5 @@
 // Strict Watch Tower item-acquisition & bank-staging helpers (pure planners + live runner).
+import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { runGenericCombatSession, TAVERLEY_ROUTE } from '../combat/melee-gather';
@@ -48,7 +49,8 @@ export const WATCHTOWER_LIT_LIGHTS = [WATCHTOWER_PREP_ITEMS.litCandle, WATCHTOWE
 export const WATCHTOWER_QUEST_ITEMS = [2378, 2377, 2393, 2373, 2374, 2375, 2372, 2376, 2380, 2381, 2382, 2383, 2379, 2398, 2390, 2394, 2395] as const;
 // The ogre potion's jangerberries (Grew's island spawn): a banked one saves the island crossing.
 const WATCHTOWER_JANGERBERRIES = 247;
-const PICK_TIERS = [1275, 1273, 1271, 1269, 1267, 1265] as const;
+// The shared pickaxe order (gather/tools MINING_PICKAXES_DESC): adamant above mithril.
+const PICK_TIERS: readonly number[] = MINING_PICKAXES_DESC;
 const FOOD_TIERS = [385, 373, 379, 1891, 1901, 329, 361, 333] as const;
 const MELEE_WEPS = [1305, 1434, 1377, 1333, 1303, 1289, 1329] as const;
 const HELMS = [3751, 1163, 1151, 1147] as const;
@@ -360,7 +362,9 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         }
 
         if ((bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0) {
-            const pickId = PICK_TIERS.find((id) => (bank[id] ?? 0) > 0) ?? 1265;
+            const mining = q.s.sdk.getSkill?.('Mining')?.baseLevel ?? 1;
+            const stock = Object.entries(bank).map(([id, count]) => ({ id: Number(id), count }));
+            const pickId = bestMiningPickaxe(stock, { mining }).current?.item.id ?? PICK_TIERS.find((id) => (bank[id] ?? 0) > 0) ?? 1265;
             await withdrawIdsChecked(q, [{ id: pickId, amount: 1 }]);
             await fromBank(q, () => q.travel('to al kharid gold wt', { x: 3294, z: 3287, tol: 3 }));
             const goldDeadline = q.s.tick() + GOLD_ORE_TICKS;
