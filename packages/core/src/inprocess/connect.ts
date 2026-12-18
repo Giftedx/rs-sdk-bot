@@ -306,6 +306,7 @@ export async function startInProcessSession(
         onTick: cb => sh.onTick(cb),
         bankObservation: () => sh.bankObservation(),
         direct: a => sh.direct(a),
+        onCommand: cb => sh.onCommand(cb),
         record: r => sh.record(r),
         ended,
         client: session.client,

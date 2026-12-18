@@ -41,6 +41,9 @@ export interface SessionCore {
     bankView?(): { id: number; count: number }[] | null;
     // This session's own lifecycle attempt (session-lifecycle.ts). Absent on test doubles.
     lifecycle?: SessionAttempt;
+    // Each command the client answered: the tick it was sent on, the action and its result (session-stand.ts). Absent
+    // on test doubles.
+    onCommand?(cb: (sentAt: number, action: unknown, result: unknown) => void): () => void;
     // Per-tick run record (tick-record.ts). Absent on test doubles.
     record?(recorder: TickRecorder | null): void;
 }

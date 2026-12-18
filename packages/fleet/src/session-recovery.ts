@@ -39,7 +39,7 @@ import {
     verifyNativeRecoveryProof,
     type ControlledRecoveryRequest,
 } from '../../core/src/session-recovery-permit';
-import { PROTECTED_IRONMAN_ACCOUNTS } from '../../core/src/ironman-accounts';
+import { PROTECTED_IRONMAN_ACCOUNTS, ironmanPartners } from '../../core/src/ironman-accounts';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
 import { swarmWroteStop } from '../../core/src/stop-text';
 import { cachedLaunchRevision, cachedReleaseFor } from '../../core/src/worker-release';
@@ -168,6 +168,30 @@ export function assessRecoveryEligibility(v: {
     if (/^died\b/.test(v.end.reason)) return { eligible: false, reason: 'death requires diagnosis before recovery', log: true };
     if (!RECOVERABLE_END.test(v.end.reason)) return { eligible: false, reason: `end reason not recoverable: ${v.end.reason}`, log: true };
     return { eligible: true, endedAt: v.end.at };
+}
+
+/**
+ * The end record that decides a recovery of `account` (lower case). A partner of an Iron Man run (ironman-accounts.ts
+ * ironmanPartners) is not in NEVER_RECOVERED: a held partner claim stops the run with "partner <name> needs a session
+ * recovery" (owner-hold.ts partnerClaimHold), and only a recovery clears it. The live-runner logs the partner in from its
+ * own processes, so a partner session that it left held has no swarm end of the partner. The newest end of the partner
+ * and of each run that names it decides. While a process of the run holds the claim, the run uses the partner, and the
+ * recovery skips it ("worker still alive"). While the run has not ended after the held attempt, the recovery waits.
+ */
+export function recoveryEndOf(
+    account: string,
+    ended: ReadonlyMap<string, EndRecord>,
+    partners: ReadonlyMap<string, readonly string[]>,
+): EndRecord | undefined {
+    const own = ended.get(account);
+    const runs = partners.get(account);
+    if (!runs?.length) return own;
+    let newest = own;
+    for (const run of runs) {
+        const end = ended.get(run.toLowerCase());
+        if (end && (!newest || end.at > newest.at)) newest = end;
+    }
+    return newest;
 }
 
 const leaseFile = (root: string, account: string) =>
@@ -471,6 +495,7 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
 
     const owners = opts.owners ?? loadOwners();
     const ended = loadEndedRecords(join(root, '.practice', 'swarm-deaths.json'));
+    const partners = ironmanPartners(readJson(join(root, 'swarm.json'), {}));
     const history = readStandaloneHistory(root);
     const cloud = side !== 'local';
     const readClaim = opts.readClaim ?? ((account: string) => readFleetAccountClaim(root, { account, server }) as ClaimView);
@@ -519,7 +544,7 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
         }
 
         const stopText = readStopFile(lower, root);
-        const end = ended.get(lower);
+        const end = recoveryEndOf(lower, ended, partners);
         const attempts = end ? (spentAttemptCounts.get(`${lower}|${end.at}`) ?? 0) : 0;
         const e = assessRecoveryEligibility({
             proof,

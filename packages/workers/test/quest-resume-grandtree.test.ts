@@ -1,0 +1,63 @@
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { grandtreeAway, grandtreeJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
+import { REPO_ROOT } from '../src/quest/types';
+
+const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_grandtree';
+
+// The journal page of each stage, built from the server's grandtree_journal.rs2: the lines appended before each
+// `if (%grandtree = ^stage)` block, then that block's own lines (both arms of an inner if). Past every block: complete.
+function serverPages(): Map<number, string> {
+    const constants = new Map<string, number>();
+    for (const m of readFileSync(join(REPO_ROOT, DIR, 'configs/quest_grandtree.constant'), 'utf8').matchAll(/^\^(grandtree_\w+) = (\d+)$/gm)) {
+        constants.set(m[1]!, Number(m[2]));
+    }
+    const lines = readFileSync(join(REPO_ROOT, DIR, 'scripts/grandtree_journal.rs2'), 'utf8').split(/\r?\n/);
+    const appended = (line: string) => line.match(/\$x = append\(\$x, "([^"]*)"\)/)?.[1];
+    const pages = new Map<number, string>();
+    let page = '';
+    for (let i = 0; i < lines.length; i++) {
+        const head = lines[i]!.match(/^if \(%grandtree = \^(\w+)\)/);
+        if (!head) { page += appended(lines[i]!) ?? ''; continue; }
+        let own = '';
+        for (i++; lines[i] !== '}'; i++) own += appended(lines[i]!) ?? '';
+        pages.set(constants.get(head[1]!)!, page + own);
+    }
+    pages.set(160, page);
+    return pages;
+}
+
+describe('Grand Tree resume', () => {
+    test('reads every server journal stage', () => {
+        const pages = serverPages();
+        expect([...pages.keys()].sort((a, b) => a - b)).toEqual([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]);
+        for (const [stage, page] of pages) expect(grandtreeJournalStage(page)).toBe(stage);
+    });
+
+    test('every started stage resumes from the start tile; the cell, Karamja and the roots go on in place', () => {
+        const resume = QUEST_RESUME.grandtree!;
+        expect(questEntry('grandtree', 'The Grand Tree', 'started')).toEqual({ kind: 'resume', resume });
+        for (let stage = 10; stage < 160; stage += 10) expect(resumeStart(resume, 'The Grand Tree', stage)).toMatchObject({ kind: 'resume', from: stage });
+        expect(resumeStart(resume, 'The Grand Tree', 160).kind).toBe('refuse');
+        expect(resume.held!(10)).toEqual([783]);
+        expect(resume.held!(110)).toEqual([794]);
+        expect(resume.held!(120)).toEqual([789, 790, 791, 792]);
+        expect(resume.held!(150)).toEqual([793]);
+        expect(resume.held!(90)).toEqual([]);
+        const none = () => 0;
+        const jail = { x: 2464, z: 3496, level: 3 }, karamja = { x: 2997, z: 3043, level: 0 }, roots = { x: 2464, z: 9893, level: 0 };
+        expect(grandtreeAway(jail)).toBe('jail');
+        expect(grandtreeAway({ x: 2466, z: 3495, level: 3 })).toBeUndefined(); // outside the cell door
+        expect(grandtreeAway(karamja)).toBe('karamja');
+        expect(grandtreeAway(roots)).toBe('roots');
+        expect(grandtreeAway({ x: 2466, z: 3494, level: 0 })).toBeUndefined();
+        expect(resumeStart(resume, 'The Grand Tree', 70, { here: jail, held: none })).toMatchObject({ from: 70, inPlace: true });
+        expect(resumeStart(resume, 'The Grand Tree', 80, { here: karamja, held: none })).toMatchObject({ from: 80, inPlace: true });
+        expect(resumeStart(resume, 'The Grand Tree', 90, { here: karamja, held: none })).toMatchObject({ from: 90, inPlace: true });
+        expect(resumeStart(resume, 'The Grand Tree', 150, { here: roots, held: none })).toMatchObject({ from: 150, inPlace: true });
+        // Not in place: a stage that the place does not serve goes by the start tile.
+        expect('inPlace' in resumeStart(resume, 'The Grand Tree', 100, { here: karamja, held: none })).toBe(false);
+        expect('inPlace' in resumeStart(resume, 'The Grand Tree', 130, { here: roots, held: none })).toBe(false);
+    });
+});

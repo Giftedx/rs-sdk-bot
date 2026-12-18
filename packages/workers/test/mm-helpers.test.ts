@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import {
     dungeonStops,
+    childTalkTicks,
     sigilEntryHp,
     gardenEntryHp,
     atollEatAt,
@@ -19,6 +20,8 @@ import {
     jailStagingWalkReady,
     minderRetryTile,
     planTempleEscape,
+    ropeExitMove,
+    WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     templeEscapePath,
     TEMPLE_TRAPDOOR_GUARD,
@@ -32,6 +35,35 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    // Guard tiles one tick after the eastern rope landing, from hosted runs 50269333298, 50293320617, 50295358473.
+    test('ropeExitMove holds the door shut only for guards outside it', () => {
+        // Seed 7 of 50269333298: four guards outside the south door; opening it was the jail.
+        expect(ropeExitMove([{ x: 2764, z: 2762 }, { x: 2763, z: 2762 }, { x: 2763, z: 2761 }, { x: 2765, z: 2761 }])).toBe('hold');
+        // Seed 8 of 50295358473: Uyoro inside at 2762,2767 races the bot to the door.
+        expect(ropeExitMove([{ x: 2762, z: 2767 }, { x: 2761, z: 2766 }])).toBe('door');
+        // Seed 8 of 50269333298: Ouhai north of the warehouse comes in through the open north side.
+        expect(ropeExitMove([{ x: 2764, z: 2774 }])).toBe('door');
+        expect(ropeExitMove([{ x: 2759, z: 2771 }])).toBe('door');
+        expect(ropeExitMove([{ x: 2764, z: 2762 }, { x: 2765, z: 2770 }])).toBe('door');
+        expect(ropeExitMove([])).toBe('door');
+    });
+
+    test('the walk from a south rope landing to the door front leaves the sleeping zone in one run tick', () => {
+        const zone = (x: number, z: number) => x >= 2762 && x <= 2767 && z >= 2767 && z <= 2772;
+        for (let x = 2762; x <= 2766; x++) for (let z = 2767; z <= 2768; z++) {
+            // Two steps: one run tick.
+            let px = x, pz = z, steps = 0;
+            for (const turn of findLongPath(0, x, z, WAREHOUSE_DOOR_FRONT.x, WAREHOUSE_DOOR_FRONT.z)) {
+                while ((px !== turn.x || pz !== turn.z) && steps < 2) {
+                    px += Math.sign(turn.x - px);
+                    pz += Math.sign(turn.z - pz);
+                    steps++;
+                }
+            }
+            expect(zone(px, pz)).toBe(false);
+        }
+    });
+
     test('reacquire the missing squad guide near the actual sigil landing without leaving the arena', () => {
         for (const [x, z] of [[2702, 9173], [2729, 9200], [2700, 9202], [2729, 9173]] as const) {
             const entry = { x, z };
@@ -390,4 +422,14 @@ describe('Monkey Madness pure helpers', () => {
         expect(auntGardenExitTicks(2746, 2796)).toBe(3);
         expect(auntGardenExitTicks(2741, 2793)).toBe(5);
     });
+});
+
+test('childTalkTicks: a planned stage takes its burst time, a fallback stage 2 ticks a page', () => {
+    // Route chain 50295358473 seed 8: stage 2 (12 pages) closed 3 ticks after its first page.
+    expect(childTalkTicks(12, true)).toBe(7);
+    expect(childTalkTicks(7, true)).toBe(6);
+    expect(childTalkTicks(4, true)).toBe(5);
+    expect(childTalkTicks(12, false)).toBe(24);
+    // The aunt's window for stage 2 from the child's corner (auntNeed: 0 in, 4 out): 11 ticks, not 28.
+    expect(childTalkTicks(12, true) + 4).toBeLessThanOrEqual(24);
 });

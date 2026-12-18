@@ -27,9 +27,10 @@ import {
     windowOpen,
 } from './interactions';
 import { isGameText } from '../game-messages';
+import { splatReader } from '../own-hitsplats';
 import { isInputDelayed, postDelayActionInTick, postDelayActionPending } from '../sustain';
 import { markGuardAttackSent, registerSessionPrayer, unregisterSessionPrayer } from './hold';
-import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat } from './threats';
+import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat, QuietHunters } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
 // Each input is its own network write, and a server tick can start between two writes: the off and the on of a
@@ -75,6 +76,14 @@ function createTracer(trace?: (line: string) => void) {
 export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const every = o.every ?? 3, calm = o.calmTicks ?? 20;
     if (!Number.isSafeInteger(every) || every < 1 || every > 4) throw new Error('prayer guard: every must be 1..4');
+    // Hunters that a hunt check keeps off the player's tile (threats.ts QuietHunters).
+    const quietHunters = new QuietHunters();
+    // Poison damage comes each 30 ticks (poison.rs2 timer) with no attacker, so no prayer stops it. Counted as a hit, it
+    // turned Protect from Melee on for the calm time after each splat: 50-64% of the Monkey Madness jail cell ticks in
+    // practice chain 50310931159, with no NPC able to hit the bot there.
+    const splats = splatReader();
+    const poisonTicks = new Set<number>();
+    const threatOpts = { ...o, quiet: (n: any) => quietHunters.quiet(n, o.hunters) };
     const stats: PrayerGuardStats = { flicks: 0, early: 0, holds: 0, holdsBy: {}, takenFrom: {}, protects: 0, repairs: 0, resends: 0, spent: 0, manual: false, yielded: false };
     const own = new WeakSet<object>();
     // Prayers the guard turned on, with the tick, and the tick up to which each is still wanted.
@@ -286,7 +295,24 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     } : undefined;
     if (client && observer) client.executeBotAction = observer;
 
-    const off = s.onTick(() => {
+    // A prayer button clears the pending interaction (each prayer's if_button script runs p_clearpendingaction). When the
+    // guard drops a walk to a talk or a loc for a protection prayer, the click is sent again after the toggles of that
+    // tick, unless the player may be at the target already (the op may have run). Practice chain 50295358473 seed 8:
+    // Protect from Melee during the walk to Waydar on Crash Island lost the talk, and the bot stood 18 ticks.
+    let lost: { pending: Pending & { kind: 'other' }; at: number } | null = null;
+    const resendLost = () => {
+        const l = lost;
+        lost = null;
+        const a = l?.pending.action;
+        if (!l || !a || stopped || l.at !== s.tick() || sentAt !== l.at || sent === 0) return;
+        if (a.type !== 'interactNpc' && a.type !== 'interactLoc' && a.type !== 'useItemOnLoc') return;
+        const st = s.sdk.getState();
+        if (targetDistance(a, st) <= (a.type === 'interactNpc' ? 1 : 2) || sent + actionInputCost(a, st) > TICK_INPUTS) return;
+        send({ ...a });
+        stats.resends++;
+        pending = { ...l.pending, still: 0 };
+    };
+    const tickBody = () => {
         if (stopped || stats.yielded || holders > 0) return;
         const st = s.sdk.getState(), p = st?.player, prayers = st?.prayers;
         if (!p || p.isDead || !prayers || !Array.isArray(prayers.activePrayers)) return;
@@ -324,11 +350,17 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // A hit on the player has the player as its target: a hit of another player on an NPC is `damage_taken` too.
         const selfSlot = (s.client as any)?.selfSlot;
         const wornNow = activeProtectionIndex(prayers.activePrayers as boolean[]);
-        const protectsNow = protectsActiveThreat(st, selfSlot, wornNow, o);
+        quietHunters.update(st, p, o.hunters, now);
+        const protectsNow = protectsActiveThreat(st, selfSlot, wornNow, threatOpts);
         let newest = lastEvent, hit = false;
+        const freshSplats = splats.fresh(s.client);
+        for (const t of poisonTicks) if (now - t > 20) poisonTicks.delete(t);
         for (const e of st.combatEvents ?? []) {
             if (e.type === 'damage_taken' && e.targetType === 'player') {
                 const stunned = e.tick >= pickpocketFailTick - 1 && e.tick <= pickpocketFailTick + 4;
+                // A new event whose new splats are all poison splats. A tick with a poison splat and another splat counts as a hit.
+                if (e.tick > lastEvent && freshSplats?.poisonOnly) poisonTicks.add(e.tick);
+                const poison = poisonTicks.has(e.tick);
                 if (e.tick > lastEvent) {
                     taken += e.damage;
                     if (e.damage > 0) {
@@ -343,7 +375,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         const dagMotherSwitch = by !== undefined && by.id >= 1348 && by.id <= 1356 && (worn === 13 || worn === 14) && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
                         const inFlightFromProtected = (needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 4) || dagMotherSwitch;
                         const koscheiForm4Zero = by?.id === 1293 && prayers.prayerPoints === 0;
-                        const reason = stunned ? 'pickpocket' : koscheiForm4Zero ? 'koschei-drain'
+                        const reason = poison ? 'poison' : stunned ? 'pickpocket' : koscheiForm4Zero ? 'koschei-drain'
                             : !((prayers.prayerLevel ?? 1) >= reqLevel) ? 'level'
                             : /^unknown\//i.test(key) ? 'unknown-source' : /^elvarg\/14$/i.test(key) ? 'elvarg-melee'
                             : worn === needed ? 'worn' : believed === needed ? 'intent'
@@ -363,7 +395,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     }
                 }
                 const hitWindow = p.combat?.inCombat ? 8 : 3;
-                if (!stunned && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
+                if (!stunned && !poison && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
             }
             if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick > swingAt) { swingBefore = swingAt; swingAt = e.tick; }
             newest = Math.max(newest, e.tick);
@@ -442,7 +474,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 && p.combat?.targetIndex !== lastPickpocketNpcIndex
                 ? lastPickpocketNpcIndex
                 : null;
-            const threat = assessThreat(st, p, selfSlot, o, hit, stunFaceNpc);
+            const threat = assessThreat(st, p, selfSlot, threatOpts, hit, stunFaceNpc);
             if (threat.threatNow) { threatAt = now; threatNow = true; }
             if (threat.npc || threat.rival) activeThreat = true;
             const forced = forcedProtects.at(-1)?.index;
@@ -472,7 +504,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             return;
         }
         const protectMissing = wanted.some(i => i >= 12 && !active.includes(i));
-        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem') && protectMissing))) pending = { kind: 'none' };
+        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem') && protectMissing))) { lost = { pending, at: now }; pending = { kind: 'none' }; }
         const safe = !windows && pending.kind !== 'other';
 
         // The second tick of a flick of three or four prayers.
@@ -635,7 +667,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         expect = active; expectAt = now; flickAt = now;
         stats.flicks++;
         if (used + order.length + Math.min(now1, order.length) + attack <= TICK_INPUTS) resend(st);
-    });
+    };
+    const off = s.onTick(() => { tickBody(); resendLost(); });
 
     const stop = () => {
         if (stopped) return;

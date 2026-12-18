@@ -149,6 +149,41 @@ describe('talk-plans.json integrity', () => {
         expect(src).toMatch(/talkChoose\('waydar lumdo'.*cut2.*postWait: 10/);
     });
 
+    test('a quest-mm loc op cleared by a meal is sent again at once, not after the 15-tick wait', () => {
+        // Route chain 50261125121: a chocolate bomb in the bridge jump's tick cleared the op (OpHeldHandler.ts
+        // clearPendingAction) and the jump waited 14 t on every seed.
+        const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        expect(src).toContain('const mealSentSince = (t: number): boolean => nextBite - EAT_TICKS >= t;');
+        expect(src).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt), 15);');
+        expect(src).toMatch(/if \(mealSentSince\(sentAt\) && !q\.dialogOpen\(\) && cleared < 4\) \{\s+cleared\+\+;\s+i--;/);
+        // Every meal path stamps nextBite when it sends the eat.
+        expect(src.match(/nextBite = q\.T\(\) \+ EAT_TICKS/g)?.length).toBe(3);
+    });
+
+    test('a quest-mm loc op never goes out inside an eat delay, and the quest meals wait while one is pending', () => {
+        // Route chain 50264772666 seed 7: the bridge jump went again 1 tick after a tangled toads legs meal, inside its
+        // p_delay (consume_effects.rs2 message_delay 2), was lost, and the bot stood 18 ticks.
+        const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        expect(src).toContain('const mealFree = async (): Promise<void> => { if (locOpBlocked()) await q.waitUntil(() => !locOpBlocked(), LOC_AFTER_MEAL_TICKS + 2); };');
+        // Route chain 50269333298 seeds 8 and 9: the jump went 3 ticks after a meal, on the last tick of its p_delay
+        // (delayedUntil = tick + 1 + n), and was lost. A loc op waits one tick more than the meal cooldown.
+        expect(src).toContain('const LOC_AFTER_MEAL_TICKS = EAT_TICKS + 1;');
+        expect(src).toContain('mealBusy() || q.T() < nextBite - EAT_TICKS + LOC_AFTER_MEAL_TICKS || q.T() - floorMealSeen <= 1;');
+        expect(src).toContain('if (hpFloorOf(q.s)?.mealInFlight()) floorMealSeen = q.T();');
+        // Both tick eaters hold while a loc op is pending.
+        expect(src.match(/if \(mealBusy\(\) \|\| locOpPending\) return;/g)?.length).toBe(2);
+        // locOp: no meal in flight before the op; the hold ends with the op's wait, also on a throw.
+        // The hold starts before mealFree, so a quest meal cannot keep the op waiting (route chain 50293320617 seed 7).
+        expect(src).toMatch(/locOpPending = true;\s+let sentAt = q\.T\(\);\s+try \{\s+await mealFree\(\);\s+sentAt = q\.T\(\);\s+await q\.opLoc/);
+        const cleared = src.slice(src.indexOf('if (mealSentSince(sentAt) && !q.dialogOpen() && cleared < 4) {'));
+        expect(cleared.slice(0, cleared.indexOf('continue;'))).not.toContain('waitTicks(1)');
+        // sprintLoc: an op goes out only with no meal in flight, and the hold covers the whole sprint.
+        const sprint = src.slice(src.indexOf('const sprintLoc = async'), src.indexOf('if (inCell()) throw new Jailed(subLabel);', src.indexOf('const sprintLoc = async')));
+        expect(sprint).toContain('if ((!sent || dOpen || idleTicks >= 2) && !locOpBlocked()) {');
+        expect(sprint).toMatch(/locOpPending = true;\s+try \{/);
+        expect(sprint).toMatch(/\} finally \{\s+locOpPending = false;\s+\}/);
+    });
+
     test('both Crash Island departures use the verified Waydar home plan and clear interruptions per attempt', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
         expect(src.match(/await returnWithWaydar\(\)/g)).toHaveLength(2);

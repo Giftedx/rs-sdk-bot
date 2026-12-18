@@ -37,6 +37,33 @@ export function processEntry(): string {
 }
 
 /**
+ * The partners of the enabled Iron Man live-runner jobs of a swarm.json plan: each name after `--alt` or `--arrav-alt`,
+ * lower case, with the Iron Man accounts whose job names it. A partner logs in only from the live-runner of such a job:
+ * Fleet Brain gave live partner mmtha0205 a flax job one second after MoreHaggis named it, and the job's session held
+ * the partner claim, so MoreHaggis stopped with "partner mmtha0205 needs a session recovery".
+ */
+export function ironmanPartners(plan: unknown): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    const jobs = (plan as { jobs?: unknown } | null | undefined)?.jobs;
+    if (!Array.isArray(jobs)) return out;
+    for (const job of jobs as { script?: unknown; enabled?: unknown; account?: unknown; args?: unknown }[]) {
+        if (!job || job.enabled !== true || typeof job.script !== 'string' || !isIronmanLiveRunner(job.script) || !Array.isArray(job.args)) continue;
+        const owner = typeof job.account === 'string' && job.account.trim() ? job.account.trim() : 'an Iron Man run';
+        const args = job.args as unknown[];
+        for (let i = 0; i < args.length - 1; i++) {
+            const name = args[i + 1];
+            if ((args[i] !== '--alt' && args[i] !== '--arrav-alt') || typeof name !== 'string' || !name.trim()) continue;
+            const lower = name.trim().toLowerCase();
+            if (PROTECTED_IRONMAN_ACCOUNTS.has(lower)) continue;
+            const owners = out.get(lower) ?? [];
+            if (!owners.includes(owner)) owners.push(owner);
+            out.set(lower, owners);
+        }
+    }
+    return out;
+}
+
+/**
  * Why this process must not log the account in to the live server, or null. A protected Iron Man account logs in only
  * from live-runner.ts or from a stage process of a live-runner of that same account. Every other path (a Fleet Brain
  * job, a fleet order, a session recovery, a pool host, a manual tool) is refused.

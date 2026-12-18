@@ -1,0 +1,124 @@
+import { expect, test } from 'bun:test';
+import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
+import { createShim } from '../src/inprocess';
+import { createStandWatch, STAND_TICKS, standTicksNow, startStandWatch } from '../src/session-stand';
+
+type View = { x: number; z: number; level?: number; anim?: number; pack?: number; xp?: number; msgs?: string[]; dialog?: boolean };
+const state = (v: View) => ({
+    player: { worldX: v.x, worldZ: v.z, level: v.level ?? 0, animId: v.anim ?? -1, spotanimId: -1, isDead: false },
+    inventory: [{ id: 995, count: v.pack ?? 100 }],
+    skills: [{ experience: v.xp ?? 1000 }],
+    gameMessages: (v.msgs ?? []).map((text, i) => ({ tick: i, text })),
+    dialog: { isOpen: !!v.dialog },
+    interface: { isOpen: false },
+});
+type Cmd = { type: string; x?: number; z?: number; ok?: boolean };
+/** Runs states from tick `from` on; `cmds` maps a tick to the commands sent after its state. Returns the fire tick. */
+function run(from: number, views: View[], cmds: Record<number, Cmd[]>, limit = STAND_TICKS): { at: number; stand: ReturnType<ReturnType<typeof createStandWatch>['tick']> } | null {
+    const w = createStandWatch({ limit });
+    for (let i = 0; i < views.length; i++) {
+        const t = from + i;
+        const hit = w.tick(t, state(views[i]!));
+        if (hit) return { at: t, stand: hit };
+        for (const c of cmds[t] ?? []) w.command(t, c, c.ok !== false);
+    }
+    return null;
+}
+const still = (n: number, v: View): View[] => Array.from({ length: n }, () => ({ ...v }));
+
+test('the HaggisIron agility arena stand ends 25 ticks after its first accepted walk', () => {
+    // tbwt-agility-potion haggisiron-1797606375557 t466-512: the player stops at 2785,9579 (level 3) on t466. The
+    // walks and loc clicks get no move, animation, message or dialog, and the session drops on t512.
+    const walk = (x: number, z: number): Cmd[] => [{ type: 'walkTo', x, z }];
+    const cmds: Record<number, Cmd[]> = {
+        468: walk(2778, 9579), 481: walk(2783, 9580), 487: [{ type: 'interactLoc', x: 2783, z: 9581 }], 489: [{ type: 'interactLoc', x: 2783, z: 9581 }],
+        493: walk(2783, 9574), 495: walk(2783, 9574), 512: walk(2792, 9579),
+    };
+    const hit = run(465, [{ x: 2786, z: 9579, level: 3 }, ...still(47, { x: 2785, z: 9579, level: 3 })], cmds);
+    expect(hit?.at).toBe(468 + STAND_TICKS);
+    expect(hit?.stand).toEqual({ since: 468, ticks: 25, commands: 4, tile: '2785,9579,3', first: 'walkTo(2778,9579)' });
+});
+
+test('clicks that need no step count too: the regicide-prep stand at the fishing spot', () => {
+    // regicide-prep haggisiron-1797568240800 t15269-15317: the bot clicks the spot next to it and its items each tick;
+    // no animation, catch or XP comes until the disconnect.
+    const cmds: Record<number, Cmd[]> = {};
+    for (let t = 15269; t < 15318; t += 3) cmds[t] = [{ type: 'interactNpc' }, { type: 'useItemOnItem' }, { type: 'closeModal' }];
+    expect(run(15268, still(50, { x: 2836, z: 3432 }), cmds)?.at).toBe(15269 + STAND_TICKS);
+});
+
+test('the longest legit stretch (23 ticks of walks to a blocked tile, then a step) does not fire', () => {
+    // dwarfcannon haggisiron-1797590490235 t3890-3913: walks to 2562,3356 from 2561,3356 every 2 ticks; the player
+    // steps on t3913.
+    const cmds: Record<number, Cmd[]> = {};
+    for (let t = 3890; t < 3913; t += 2) cmds[t] = [{ type: 'walkTo', x: 2562, z: 3356 }];
+    const views = [...still(24, { x: 2561, z: 3356 }), ...still(10, { x: 2562, z: 3357 })];
+    expect(run(3889, views, cmds)).toBeNull();
+});
+
+test('a sign of life starts a new stretch: a step, animation, pack, XP, new message or open dialog', () => {
+    const cmds: Record<number, Cmd[]> = {};
+    for (let t = 1; t < 60; t += 2) cmds[t] = [{ type: 'interactLoc', x: 10, z: 10 }];
+    const signs: View[] = [{ x: 1, z: 2 }, { x: 1, z: 1, anim: 875 }, { x: 1, z: 1, pack: 101 }, { x: 1, z: 1, xp: 1010 }, { x: 1, z: 1, msgs: ['Nothing interesting happens.'] }, { x: 1, z: 1, dialog: true }];
+    for (const sign of signs) {
+        const views = [...still(20, { x: 1, z: 1 }), sign, ...still(20, { x: 1, z: 1, ...(sign.x === 1 && sign.z === 2 ? { z: 2 } : {}), ...(sign.pack ? { pack: sign.pack } : {}), ...(sign.xp ? { xp: sign.xp } : {}), ...(sign.msgs ? { msgs: sign.msgs } : {}) })];
+        expect(run(0, views, cmds)).toBeNull();
+    }
+    // With no sign the same commands fire.
+    expect(run(0, still(41, { x: 1, z: 1 }), cmds)?.at).toBe(1 + STAND_TICKS);
+});
+
+test('one command and a wait, refused commands, prayer flicks and walks to the own tile are not a stand', () => {
+    const many = (c: Cmd): Record<number, Cmd[]> => Object.fromEntries(Array.from({ length: 30 }, (_, i) => [1 + 2 * i, [c]]));
+    const views = still(70, { x: 5, z: 5 });
+    // aio-market morehaggis-1797595764828 t9823-9851: one useItemOnItem, then 28 ticks until a dialog opens.
+    expect(run(0, views, { 1: [{ type: 'useItemOnItem' }] })).toBeNull();
+    // quest-legends haggisiron-1797581696624 t2938-2978: the client refuses each useItemOnLoc (item_not_found).
+    expect(run(0, views, many({ type: 'useItemOnLoc', x: 9, z: 9, ok: false }))).toBeNull();
+    expect(run(0, views, many({ type: 'togglePrayer' }))).toBeNull();
+    expect(run(0, views, many({ type: 'walkTo', x: 5, z: 5 }))).toBeNull();
+});
+
+test('startStandWatch fires once from the session hooks, and STAND_TICKS=0 or a session with no command hook gets no watch', () => {
+    let tick = 0, onTick: (() => void) | null = null, onCmd: ((sentAt: number, a: unknown, r: unknown) => void) | null = null;
+    const s = {
+        tick: () => tick,
+        sdk: { getState: () => state({ x: 3, z: 3 }) },
+        onTick: (cb: () => void) => { onTick = cb; return () => { onTick = null; }; },
+        onCommand: (cb: (sentAt: number, a: unknown, r: unknown) => void) => { onCmd = cb; return () => { onCmd = null; }; },
+    };
+    const stands: string[] = [];
+    startStandWatch(s, d => stands.push(d), { limit: 5 });
+    const hooks = () => ({ tick: onTick as (() => void) | null, cmd: onCmd as ((sentAt: number, a: unknown, r: unknown) => void) | null });
+    for (; tick < 12 && hooks().tick; tick++) { hooks().tick!(); hooks().cmd?.(tick, { type: 'walkTo', x: 9, z: 9 }, { success: true }); }
+    expect(stands).toEqual(['stand: 5 ticks at 3,3,0 with 5 accepted commands and no move, animation, pack, XP, message or dialog (first walkTo(9,9) at t0)']);
+    expect(onTick).toBeNull();
+    expect(onCmd).toBeNull();
+    expect(standTicksNow({ STAND_TICKS: '0' })).toBe(0);
+    expect(standTicksNow({})).toBe(STAND_TICKS);
+    let hooked = false;
+    startStandWatch({ ...s, onTick: () => { hooked = true; return () => {}; } }, () => {}, { limit: 0 });
+    const { onCommand: _none, ...bare } = s;
+    startStandWatch({ ...bare, onTick: () => { hooked = true; return () => {}; } }, () => {});
+    expect(hooked).toBe(false);
+});
+
+test('the shim reports each answered command with the tick it was sent on, refused ones included', async () => {
+    const client = {
+        collectBotState: (tick: number) => ({ tick, inGame: true, player: { worldX: 1, worldZ: 1, level: 0 }, skills: [], inventory: [], gameMessages: [] }),
+        executeBotAction: (action: any): unknown => action.type === 'useItemOnLoc' ? { success: false, message: 'item_not_found' } : { success: true },
+        setOnGameTickCallback: (_cb: (() => void) | null) => {},
+    };
+    const sdk = new BotSDK({ botUsername: 'standfixture', password: 'fixture', autoLaunchBrowser: false, autoReconnect: false } as any);
+    const shim = createShim(client, sdk);
+    shim.start();
+    const seen: string[] = [];
+    const off = shim.onCommand((t, a: any, r: any) => seen.push(`${t}:${a.type}:${r.success}`));
+    try {
+        await shim.direct({ type: 'walkTo', x: 2, z: 2, reason: 'test' } as any);
+        await sdk.sendUseItemOnLoc(0, 3, 3, 1);
+        off();
+        await shim.direct({ type: 'closeModal', reason: 'test' });
+        expect(seen).toEqual(['0:walkTo:true', '0:useItemOnLoc:false']);
+    } finally { shim.stop('fixture-ended'); }
+});
