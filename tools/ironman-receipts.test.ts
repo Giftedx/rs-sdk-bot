@@ -587,7 +587,7 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
         logLines.push(`PRAYER_GUARD {"taken":3,"protectableTaken":0} bot=${actorInfo.name}`);
         const pktText = [
           JSON.stringify({ kind: 'start', version: 1, actor: actorInfo.actor, at: 1000 + i * 100 + aIdx * 10 + sNum }),
-          JSON.stringify({ kind: 'end', encoded: 2, first: 1, opcodes: [3, 181], outputTick: 1, socketErrors: 0, socketReturns: 1, writes: [[2, true]] }),
+          JSON.stringify({ kind: 'end', encoded: 2, first: 1, opcodes: [3, 181], outputTick: aIdx === 0 ? mainTicksSplit[sNum - 1]! : 1, socketErrors: 0, socketReturns: 1, writes: [[2, true]] }),
         ].join('\n') + '\n';
         writeFileSync(join(traceDir, `${actorInfo.prefix}packets-s${sNum}.jsonl`), pktText);
         actionLines.push(
