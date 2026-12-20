@@ -374,11 +374,11 @@ test(`a door that shuts ${reshut} ticks behind the bot is not opened again`, asy
 
 // The bot stands on a gate tile (3000,3200) whose wall is on its west edge. `shipyard`: an Open from the east side
 // moves the player out to the west, as the Karamja shipyard gate does (quest_grandtree.rs2 open_shipyard_gate).
-function gateTile(shipyard: boolean) {
+function gateTile(shipyard: boolean, id = 2438, name = 'Gate') {
     const pos = { x: 3000, z: 3200 };
     let tick = 0, shut = true, openAt = -1, route: number[] = [];
     const inputs: string[] = [], listeners = new Set<() => void>();
-    const gate: PathLoc = { id: 2438, x: 3000, z: 3200, name: 'Gate', optionsWithIndex: [{ text: 'Open', opIndex: 1 }] };
+    const gate: PathLoc = { id, x: 3000, z: 3200, name, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] };
     const crosses = (a: number, b: number) => (a >= 3000) !== (b >= 3000);
     const deps: PathDeps = {
         tick: () => tick, pos: () => ({ ...pos, level: 0 }),
@@ -409,6 +409,15 @@ async function walkFromGate(g: ReturnType<typeof gateTile>, x: number) {
     for (let i = 0; i < 50 && !result; i++) { await Promise.resolve(); g.step(); await Promise.resolve(); }
     return done;
 }
+
+test('a walk from either leaf of the Troll Arena opens the blocking passage before walking', async () => {
+    for (const id of [3782, 3783, 3785, 3786]) {
+        const g = gateTile(false, id, id < 3785 ? 'Arena Entrance' : 'Arena Exit');
+        expect((await walkFromGate(g, 2990)).ok).toBe(true);
+        expect(g.inputs[0]).toBe('open@0');
+        expect(g.inputs.filter(i => i.startsWith('open'))).toHaveLength(1);
+    }
+});
 
 test('a shut gate on the bot\'s own tile with its wall behind the bot is not opened', async () => {
     const g = gateTile(true);

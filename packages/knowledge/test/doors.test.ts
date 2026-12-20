@@ -84,6 +84,15 @@ test('plain gates open through ~open_gate and ~open_outer_gate', () => {
 });
 
 
+test('the Troll Arena exit requires Dad defeated on both leaves, the entrance does not', () => {
+    const file = 'scripts/quests/quest_troll/scripts/quest_troll.rs2';
+    const real = parseTriggers([{ file, text: readFileSync(resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content', file), 'utf8') }]);
+    for (const side of ['left', 'right']) {
+        expect(classifyDoor('troll_stronghold_arena_exit_' + side, undefined, real)).toMatchObject({ kind: 'quest', need: { varp: 'troll_quest', minimum: 20 } });
+        expect(classifyDoor('troll_stronghold_arena_entrance_' + side, undefined, real).kind).toBe('open');
+    }
+});
+
 test('real thieving Open handlers2550/2551 are side-locked despite an open procedure in the expanded body', () => {
     const file = 'scripts/skill_thieving/scripts/doors/locked_door.rs2';
     const axis = 'scripts/doors/scripts/door_procs.rs2';

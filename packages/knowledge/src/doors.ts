@@ -112,6 +112,10 @@ export function classifyDoor(loc: string, category: string | undefined, t: Trigg
     const cw=loc.match(/^castlewars_(saradomin|zamorak)_maindoor[lr]$/);
     if(cw){const enemy=cw[1]==='saradomin'?'zamorak':'saradomin';if(body.includes(`%castlewars_team = ^castlewars_team_${enemy}`)&&/~check_axis_locactive\(coord\) = true/.test(body)&&/It's shut, you'll have to break it down\./.test(body))return {kind:'team',need:{team:cw[1]==='saradomin'?0:1,whenAxis:true},trigger:src};}
     // These thresholds are pinned quest constants, not generic varp truthiness.
+    // quest_troll.rs2 forces a fight instead of opening the north door until Dad yields.
+    if (/^troll_stronghold_arena_exit_(left|right)$/.test(loc) && /%troll_quest\s*<\s*\^troll_defeated_dad/.test(body)) {
+        return { kind: 'quest', need: { varp: 'troll_quest', minimum: constants?.get('troll_defeated_dad')?.value ?? 20 }, trigger: src };
+    }
     if(loc==='championdoor'&&/%qp\s*<\s*32/.test(body))return {kind:'quest',need:{varp:'qp',minimum:32},trigger:src};
     // Dwarf Cannon (quest_mcannon/scripts/locs/mcannon_doors.rs2, quest_mcannon.constant): Nulodion's door opens from
     // ^mcannon_tasked_with_speaking_to_nulodion (9), the cannon shed's from ^mcannon_tasked_with_fixing_cannon (6).
