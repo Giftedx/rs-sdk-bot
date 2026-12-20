@@ -1,4 +1,6 @@
-// Keep dispatch validation independent of the route table and engine imports.
+// Validate Ironman stage probe arguments before dispatch and checkpoint download.
+// The launcher and runner share the allowed settings without loading the route table or engine.
+
 export const PROBE_SETS = /^(?:IRONMAN_ELIGIBLE=1|ROUTE_PLAN_DELAY_MS=\d{1,5})$/;
 export const probeSetsOk = (sets: readonly string[]) => sets.every(s => PROBE_SETS.test(s));
 
