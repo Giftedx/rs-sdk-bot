@@ -16,6 +16,7 @@ test('only a complete load on the castle side can skip the outbound Paterdomus t
         stageOnCastleSide(quest, at, needsWithAmulet, food, items, missing);
     expect(ready()).toBe(false);
     const full = [...pack, amulet];
+    expect(stageOnCastleSide('fenk', null, needsWithAmulet, food, full, 0)).toBe(false);
     expect(ready(p, full)).toBe(true);
     for (const item of full) expect(ready(p, full.map(i => i === item ? { ...i, count: i.count - 1 } : i))).toBe(false);
     expect(ready(p, full, 1)).toBe(false);

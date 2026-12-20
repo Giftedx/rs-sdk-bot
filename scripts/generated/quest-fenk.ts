@@ -115,8 +115,10 @@ async function parts() {
         // A fresh key from the open chest is cosmetic. The lock persists in bit 21.
         await q.dash('west side of door', 3510, 9957, 0);
         await operate('exit mausoleum', loc(5170, 3510, 9957), () => x() > 3510);
-        await q.dash('east cavern', 3577, 9927, 2, 80);
-        await operate('surface', loc(1757, 3578, 9927), () => z() < 4000);
+        // The ladder is outside the build area at the door. Rebuild at the bend on the 68-tile return,
+        // then let the climb interaction cover the remaining 26 tiles and the west-only approach.
+        await q.dash('east cavern bend', 3551, 9949, 0, 36);
+        await operate('surface', loc(1757, 3578, 9927), () => z() < 4000, 1, 26);
     }
     if (!flag(3) && !q.has(4198)) {
         if (!q.has(4199)) {
@@ -130,7 +132,7 @@ async function parts() {
         await q.travel('return to castle', { x: 3548, z: 3534 });
         await front(true);
     }
-    await q.talk('all body parts', doc, [/have some body parts/i], () => stage() === 2, lab, 40, true);
+    await q.talk('all body parts', doc, [/have some body parts/i], () => stage() === 2, lab, 40);
 }
 
 async function makeBrush() {

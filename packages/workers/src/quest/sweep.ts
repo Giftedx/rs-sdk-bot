@@ -234,7 +234,7 @@ export type ApiSweepDeps = {
 
 // A complete Fenkenstrain pack can reach the castle from Canifis without recrossing the Salve.
 export function stageOnCastleSide(
-    quest: string, p: { worldX: number; worldZ: number; level: number } | undefined,
+    quest: string, p: { worldX: number; worldZ: number; level: number } | null | undefined,
     need: ReadonlyMap<number, number>, food: ReadonlyMap<number, number>, pack: readonly Item[], missingHeld: number,
 ) {
     return quest === 'fenk' && !!p && onMorytaniaSurface(p) && p.worldZ >= 3458
