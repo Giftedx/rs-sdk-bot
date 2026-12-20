@@ -9,7 +9,7 @@
 // 300), so at level 99 a climb fails at most 1 time in 256 and a pickpocket never fails.
 // Server truth: quests/quest_troll/scripts/*.rs2, quests/quest_death/scripts/death_ig_commander.rs2, death_smithy.rs2.
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { trollLocationStep } from '../../packages/workers/src/quest/troll-rocks';
+import { trollLocationStep, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
 import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
 import { guardAttackSentAt } from '../../packages/core/src/prayer-guard';
 import { openQuest } from './quest-lib';
@@ -56,7 +56,6 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? q.findLoc((k: any) => k.id === l.id && Math.abs(k.x - l.x) <= 1 && Math.abs(k.z - l.z) <= 1) ?? l;
     // A game message at or after tick t (the buffer is capped, so a count of matches can stay flat).
-    const msgSince = (re: RegExp, t: number) => (q.st()?.gameMessages ?? []).some((m: any) => m.type === 0 && m.tick >= t && re.test(m.text));
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 12); };
     const op = trollLocationStep(q, loc, closeDlg);
     const PFM = 14;
@@ -183,17 +182,15 @@ try {
         if (godric) await pickpocket('twig', /^twig$/i, ITEM.keyGodric);
         await pickpocket('berry', /^berry$/i, ITEM.keyEadgar);
         await pfm(false);
-        let t0 = q.s.tick();
         if (godric) {
             await q.walk('to godric cell', [{ x: CELL_GODRIC.x + 1, z: CELL_GODRIC.z, tol: 0 }]);
-            await op('godric cell', CELL_GODRIC, () => !q.has(ITEM.keyGodric) || msgSince(/you unlock the cell door/i, t0));
+            await unlockTrollCell(op, q, 'godric cell', CELL_GODRIC, ITEM.keyGodric);
             q.milestone(40);
             await closeDlg();
         }
         // A freed Eadgar leaves (troll_eadgar ai_queue5 npc_del), so the cell takes the key again (quest_troll.rs2:272-276).
-        t0 = q.s.tick();
         await q.walk('to eadgar cell', [{ x: CELL_EADGAR.x + 1, z: CELL_EADGAR.z, tol: 0 }]);
-        await op('eadgar cell', CELL_EADGAR, () => !q.has(ITEM.keyEadgar) || msgSince(/you unlock the cell door/i, t0));
+        await unlockTrollCell(op, q, 'eadgar cell', CELL_EADGAR, ITEM.keyEadgar);
         q.milestone('eadgar');
         await closeDlg();
         // 7. The back exit (sets %troll_opened_back_exit) to the mountain west of the stronghold.
