@@ -102,6 +102,8 @@ test('knife mining skips the blocked fourth tick only for a guaranteed normal or
   [47,CLAY,2108,false,[0,3]], [48,CLAY,2108,false,[0]], [51,436,2090,false,[0]],
   [51,438,2094,false,[0]], [51,440,2092,false,[0,3]], [51,436,2090,true,[0,3]],
   [51,438,2094,false,[0,3],0],
+  [62,440,2092,false,[0,3]], [63,440,2092,false,[0]], [99,440,2093,false,[0]],
+  [99,440,2092,true,[0,3]], [99,440,2092,false,[0,3],0], [99,453,2096,false,[0,3]],
  ] as const){
   const f=mineSession({}, {success:true});
   const s:any=f.session;

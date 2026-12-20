@@ -388,9 +388,10 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
             if (!knife || !log) break;
             const winOpen = !!(st()?.dialog?.isOpen || st()?.modalOpen);
             const sentTick = s.tick();
-            // mine.dbrow (128,400) and PlayerOps.STAT_RANDOM reach 256/256 at level 48.
+            // PlayerOps.STAT_RANDOM reaches 256/256 at 48 for clay, copper and tin
+            // (mine.dbrow 128,400) and at 63 for iron (96,350). Coal can still miss at 99.
             // get_ore_normal delays that award one tick. A gem replaces the roll immediately.
-            const delayedOre = mining >= 48 && (g.id === 434 || g.id === 436 || g.id === 438);
+            const delayedOre = g.id === 440 ? mining >= 63 : mining >= 48 && (g.id === 434 || g.id === 436 || g.id === 438);
             const slots = curInv().length;
             // A distant rock can still be on the approach when the reset is due.
             const swung = () => s.sdk.getState()?.gameMessages?.some(m =>
