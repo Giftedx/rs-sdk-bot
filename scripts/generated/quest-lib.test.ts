@@ -1727,3 +1727,96 @@ test('a talk after a talk plan returns early clicks the npc on that tick, not in
   clearInterval(timer);
  }
 });
+
+test('talk waits through a delayed sailing cutscene modal without re-clicking the NPC', async () => {
+ // Run 50670547089 s7: Monk of Entrana (3043,3236 & 2836,3335) and Ardougne sailor (2675,3276) open ship_journey
+ // (mainModalId=3281) and p_delay(13) after chatbox closes; talkTurns aborted converse after 3 ticks and sent 6-7
+ // refused OpNpc|delayed packets during the voyage.
+ const { openQuest } = await import('./quest-lib');
+ let tick = 0;
+ let arrived = false;
+ let sailEnd = -1;
+ const callbacks = new Set<() => void>();
+ let talkClicks = 0;
+ let dialogOpen = false;
+ let arrivalDialog = false;
+ const npc = { index: 5, name: 'Monk of Entrana', x: 3044, z: 3236, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] };
+ const client: any = {
+  chatModalId: -1,
+  mainModalId: -1,
+  writeOpcode: () => {},
+  out: { p1: () => {}, p2: () => {} },
+  flush: () => {},
+ };
+ const state = () => ({
+  inGame: true,
+  player: { lifeId: 1, respawnCount: 0, worldX: arrived ? 2834 : 3043, worldZ: arrived ? 3331 : 3236, level: arrived ? 1 : 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+  skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+  inventory: [], equipment: [], nearbyNpcs: [npc], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+ });
+ const page = () => ({
+  isOpen: dialogOpen,
+  isWaiting: false,
+  text: arrivalDialog ? 'The ship arrives at Entrana.' : 'Ready to sail?',
+  options: dialogOpen ? [{ index: 0, text: 'Click here to continue', componentId: 4886 }] : [],
+  allComponents: [],
+ });
+ const session: any = {
+  name: 'SailCutsceneBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client,
+  sdk: {
+   getState: state,
+   getInventory: () => [],
+   getDialog: page,
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => {
+    if (arrivalDialog) {
+     dialogOpen = false;
+     client.chatModalId = -1;
+     arrivalDialog = false;
+    } else if (dialogOpen) {
+     // Last dialogue continue starts ship_journey (3281) for 10 ticks.
+     dialogOpen = false;
+     client.chatModalId = -1;
+     client.mainModalId = 3281;
+     sailEnd = tick + 10;
+    }
+    return { success: true };
+   },
+  },
+  direct: async (a: any) => {
+   if (a?.type === 'interactNpc') {
+    talkClicks++;
+    if (client.mainModalId === -1 && !arrived) {
+     dialogOpen = true;
+     client.chatModalId = 4882;
+    }
+   }
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (sailEnd > 0 && tick === sailEnd) {
+   client.mainModalId = -1;
+   arrived = true;
+   arrivalDialog = true;
+   dialogOpen = true;
+   client.chatModalId = 4882;
+  }
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  await q.talk('sail entrana', /monk of entrana/i, [], () => arrived, { x: 3043, z: 3236 }, 30, false);
+  expect(arrived).toBe(true);
+  expect(talkClicks).toBe(1);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});

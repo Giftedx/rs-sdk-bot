@@ -42,20 +42,30 @@ export const LANDING_ARM_TICKS = 30;
 // avoids 2 refused MoveClick/op packets per cast (e.g. 108/seed on Entrana seaweed glassblowing).
 export const TELEGRAB_POST_XP_DELAY = 1;
 
-let loaded: { holds: LandingHoldTable; messages: MessageHoldTable } | null = null;
-function loadTables(): { holds: LandingHoldTable; messages: MessageHoldTable } {
+let loaded: { holds: LandingHoldTable; messages: MessageHoldTable; modals: ReadonlySet<number> } | null = null;
+function loadTables(): { holds: LandingHoldTable; messages: MessageHoldTable; modals: ReadonlySet<number> } {
     if (loaded) return loaded;
     try {
         const file = join(resolve(import.meta.dir, '..', '..', '..'), 'knowledge', 'landing-holds.json');
-        const j = JSON.parse(readFileSync(file, 'utf8')) as { holds?: LandingHoldTable; messages?: MessageHoldTable };
-        loaded = { holds: j.holds ?? {}, messages: j.messages ?? {} };
+        const j = JSON.parse(readFileSync(file, 'utf8')) as {
+            holds?: LandingHoldTable;
+            messages?: MessageHoldTable;
+            modals?: Record<string, unknown>;
+        };
+        const modals = new Set<number>();
+        for (const k of Object.keys(j.modals ?? {})) {
+            const id = Number(k);
+            if (Number.isSafeInteger(id) && id >= 0) modals.add(id);
+        }
+        loaded = { holds: j.holds ?? {}, messages: j.messages ?? {}, modals };
     } catch {
-        loaded = { holds: {}, messages: {} };
+        loaded = { holds: {}, messages: {}, modals: new Set<number>() };
     }
     return loaded;
 }
 export const landingHoldTable = (): LandingHoldTable => loadTables().holds;
 export const messageHoldTable = (): MessageHoldTable => loadTables().messages;
+export const delayedModalTable = (): ReadonlySet<number> => loadTables().modals;
 
 // Each table text as a matcher of the client's message: `<...>` is a computed part of the script's text.
 export function messageMatchers(table: MessageHoldTable): { re: RegExp; delay: number }[] {
@@ -92,15 +102,21 @@ export interface LandingHold {
     /** Notes an action that goes to the server in `tick` (with optional resolved NPC type ID and current Magic XP). */
     sent(action: Action, tick: number, npcId?: number, magicXp?: number): void;
     /** Notes a published tick: `teleported` when the server placed the local player by teleport, `moved` when its tile
-     * changed, `dialog` when a dialogue is open, `messages` the game messages that are new in it, `magicXp` current Magic XP. */
-    tick(tick: number, teleported: boolean, moved: boolean, dialog?: boolean, messages?: readonly string[], magicXp?: number): void;
+     * changed, `dialog` when a dialogue is open, `messages` the game messages that are new in it, `magicXp` current
+     * Magic XP, `mainModalId` the client's open main modal ID (-1 when closed). */
+    tick(tick: number, teleported: boolean, moved: boolean, dialog?: boolean, messages?: readonly string[], magicXp?: number, mainModalId?: number): void;
     /** The first tick `action` may go out: `tick` itself unless the server would drop it. */
     readyAt(action: Action, tick: number): number;
 }
 
-export function createLandingHold(table: LandingHoldTable = landingHoldTable(), messages: MessageHoldTable = messageHoldTable()): LandingHold {
+export function createLandingHold(
+    table: LandingHoldTable = landingHoldTable(),
+    messages: MessageHoldTable = messageHoldTable(),
+    modals: ReadonlySet<number> = delayedModalTable(),
+): LandingHold {
     let armed: { key: string; entry: LandingHoldEntry; at: number; dialog: boolean } | null = null;
     let telegrab: { at: number; xp: number } | null = null;
+    let modalHeld = false;
     let until = -Infinity, opAt = -Infinity;
     let matchers: { re: RegExp; delay: number }[] | null = null;
     return {
@@ -123,7 +139,8 @@ export function createLandingHold(table: LandingHoldTable = landingHoldTable(), 
                 armed = null;
             }
         },
-        tick(tick, teleported, moved, dialog = false, texts = [], magicXp) {
+        tick(tick, teleported, moved, dialog = false, texts = [], magicXp, mainModalId) {
+            modalHeld = typeof mainModalId === 'number' && modals.has(mainModalId);
             if (texts.length && tick - opAt <= LANDING_ARM_TICKS) {
                 matchers ??= messageMatchers(messages);
                 for (const t of texts) for (const m of matchers) if (m.re.test(t)) until = Math.max(until, tick + 1 + m.delay);
@@ -145,7 +162,9 @@ export function createLandingHold(table: LandingHoldTable = landingHoldTable(), 
             if (delay !== undefined) until = Math.max(until, tick + 1 + delay);
         },
         readyAt(action, tick) {
-            return action?.type && HELD_WHILE_DELAYED.has(action.type) && tick < until ? until : tick;
+            if (!action?.type || !HELD_WHILE_DELAYED.has(action.type)) return tick;
+            const target = modalHeld ? Math.max(until, tick + 1) : until;
+            return tick < target ? target : tick;
         },
     };
 }

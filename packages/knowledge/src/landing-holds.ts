@@ -259,11 +259,17 @@ export interface MessageHold {
     delaySrc: string;
 }
 
+export interface DelayedModalHold {
+    modal: string;
+    src: string; // first if_openmain callsite
+}
+
 export interface LandingHoldsOutput {
     note: string;
-    counts: { triggers: number; holds: number; free: number; unread: number; messageTriggers: number; messages: number };
+    counts: { triggers: number; holds: number; free: number; unread: number; messageTriggers: number; messages: number; modals: number };
     holds: Record<string, LandingHold>;
     messages: Record<string, MessageHold>;
+    modals: Record<string, DelayedModalHold>;
 }
 
 // The op triggers of locs, held items, ground objs and NPCs: the scripts that a bot's click starts.
@@ -303,6 +309,69 @@ export function buildMessageHolds(scripts: Map<string, Script>): { triggers: num
     return { triggers, messages };
 }
 
+// Non-interactive main modals (such as sailing cutscenes: ship_journey, misc_shipjourney, swamp_boatjourney) that
+// have no if_button handler and where every non-test if_openmain callsite delays the player and closes the modal
+// with if_close. While such a modal is open the server drops world ops and MoveClick (player.delayed).
+export function buildDelayedModals(
+    scripts: Map<string, Script>,
+    interfacePack?: Map<number, string>,
+    effects: Map<string, Effects> = scriptEffects(scripts),
+): Record<string, DelayedModalHold> {
+    if (!interfacePack) return {};
+    const idByName = new Map<string, number>();
+    for (const [id, name] of interfacePack) {
+        if (!name.includes(':')) idByName.set(name, id);
+    }
+    const hasButton = new Set<string>();
+    const closes = new Set<string>();
+    const callees = new Map<string, string[]>();
+    for (const [k, s] of scripts) {
+        if (s.type === 'if_button') hasButton.add(s.name.split(':')[0]!);
+        const t = s.body.map(b => b.text).join('\n');
+        if (/\bif_close\b/.test(t)) closes.add(k);
+        const list: string[] = [];
+        for (const m of t.matchAll(/~(\w+)/g)) list.push(`proc,${m[1]}`);
+        for (const m of t.matchAll(/@(\w+)/g)) list.push(`label,${m[1]}`);
+        callees.set(k, list);
+    }
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const [k, list] of callees) {
+            if (closes.has(k)) continue;
+            if (list.some(c => closes.has(c))) { closes.add(k); changed = true; }
+        }
+    }
+    const opens = new Map<string, { src: string; ok: boolean }[]>();
+    for (const [, s] of scripts) {
+        if (s.file.startsWith('_test/') || s.file.includes('/_test/')) continue;
+        for (let i = 0; i < s.body.length; i++) {
+            const line = s.body[i]!;
+            for (const m of line.text.matchAll(/\bif_openmain\s*\(\s*([a-z0-9_]+)\s*\)/g)) {
+                const name = m[1]!;
+                const tail = s.body.slice(i).map(b => b.text).join('\n');
+                const tailCalls = [...tail.matchAll(/([~@])(\w+)/g)].map(x => `${x[1] === '~' ? 'proc' : 'label'},${x[2]}`);
+                const delays = DELAY_RE.test(tail) || tailCalls.some(c => effects.get(c)?.delay);
+                const closed = /\bif_close\b/.test(tail) || tailCalls.some(c => closes.has(c));
+                const list = opens.get(name) ?? [];
+                list.push({ src: `${s.file}:${line.line}`, ok: delays && closed });
+                opens.set(name, list);
+            }
+        }
+    }
+    const entries: [number, string, string][] = [];
+    for (const [name, list] of opens) {
+        if (hasButton.has(name) || !list.every(x => x.ok)) continue;
+        const id = idByName.get(name);
+        if (id === undefined) continue;
+        const firstSrc = [...list].sort((a, b) => (a.src < b.src ? -1 : 1))[0]!.src;
+        entries.push([id, name, firstSrc]);
+    }
+    entries.sort((a, b) => a[0] - b[0]);
+    const modals: Record<string, DelayedModalHold> = {};
+    for (const [id, modal, src] of entries) modals[String(id)] = { modal, src };
+    return modals;
+}
+
 // Builds the table from parsed scripts, loc/npc configs and loc.pack/npc.pack. Loc keys are `<loc id>:<op>`, NPC keys
 // are `npc:<npc id>:<op>`, with op 1-5, u (item on target) or t (spell on target). An entity's own trigger wins over
 // its category trigger, as in the engine. Of several holds on a trigger's paths the table keeps the longest: a click
@@ -313,6 +382,7 @@ export function buildLandingHolds(
     locPack: Map<number, string>,
     npcConfigs?: Map<string, ConfigBlock>,
     npcPack?: Map<number, string>,
+    interfacePack?: Map<number, string>,
 ): LandingHoldsOutput {
     const moving = movingScripts(scripts);
     const effects = scriptEffects(scripts);
@@ -353,15 +423,18 @@ export function buildLandingHolds(
     collect(locPack, locConfigs, TRIGGERS, (id, op) => `${id}:${op}`);
     if (npcConfigs && npcPack) collect(npcPack, npcConfigs, NPC_TRIGGERS, (id, op) => `npc:${id}:${op}`);
     const msg = buildMessageHolds(scripts);
+    const modals = buildDelayedModals(scripts, interfacePack, effects);
     return {
         note: 'Generated by packages/knowledge/src/landing-holds.ts. The ticks the server keeps the player delayed after a loc or NPC op '
             + 'moves it (p_teleport, p_telejump or p_exactmove, then p_delay(n)). Key: <loc id>:<op> or npc:<npc id>:<op>. A click sent less than delay + 1 ticks after '
             + 'the landing tick is dropped (OpLocHandler.ts:14). delay/free: paths with no dialogue before the last move; '
             + 'dialogDelay/dialogFree: paths with one. free: a path of that kind lands with no delay. messages: the same hold after '
-            + 'a loc, item, obj or NPC op script prints its last game message (mes, then p_delay(n)). Key: the message text.',
-        counts: { triggers: cache.size, holds: Object.keys(holds).length, free, unread, messageTriggers: msg.triggers, messages: Object.keys(msg.messages).length },
+            + 'a loc, item, obj or NPC op script prints its last game message (mes, then p_delay(n)). Key: the message text. '
+            + 'modals: non-interactive main modals whose every if_openmain callsite delays the player until if_close. Key: interface id.',
+        counts: { triggers: cache.size, holds: Object.keys(holds).length, free, unread, messageTriggers: msg.triggers, messages: Object.keys(msg.messages).length, modals: Object.keys(modals).length },
         holds,
         messages: msg.messages,
+        modals,
     };
 }
 
@@ -371,6 +444,7 @@ export function loadLandingHoldsInput(): {
     locPack: Map<number, string>;
     npcConfigs: Map<string, ConfigBlock>;
     npcPack: Map<number, string>;
+    interfacePack: Map<number, string>;
 } {
     const root = contentRoot();
     const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
@@ -385,14 +459,15 @@ export function loadLandingHoldsInput(): {
         locPack: parsePack(read('pack/loc.pack')),
         npcConfigs,
         npcPack: parsePack(read('pack/npc.pack')),
+        interfacePack: parsePack(read('pack/interface.pack')),
     };
 }
 
 if (import.meta.main) {
-    const { scripts, locConfigs, locPack, npcConfigs, npcPack } = loadLandingHoldsInput();
-    const out = buildLandingHolds(scripts, locConfigs, locPack, npcConfigs, npcPack);
+    const { scripts, locConfigs, locPack, npcConfigs, npcPack, interfacePack } = loadLandingHoldsInput();
+    const out = buildLandingHolds(scripts, locConfigs, locPack, npcConfigs, npcPack, interfacePack);
     writeFileSync(join(knowledgeDir(), 'landing-holds.json'), JSON.stringify(out, null, 1) + '\n');
     console.log(`landing-holds: ${out.counts.holds} loc/NPC ops hold the player after a move (${out.counts.free} also move with no hold); `
         + `${out.counts.triggers} moving triggers read, ${out.counts.unread} not read; ${out.counts.messages} messages hold the player `
-        + `(${out.counts.messageTriggers} op triggers read)`);
+        + `(${out.counts.messageTriggers} op triggers read); ${out.counts.modals} delayed modals`);
 }
