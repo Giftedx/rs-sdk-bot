@@ -10,6 +10,7 @@ import { append, DEMO, FILES, liveAccounts, OBJS, remoteNames, root, SKILL_SLOTS
 
 // ---------- world feed: who is in the world, server tick, player count ----------
 const roster = new Map<string, { name: string; x: number; z: number; level: number; combat: number; seen: number }>();
+const rosterPresent = new Set<string>();
 const firstSeen = new Map<string, number>();
 const world = { players: 0, tick: 0, tickAt: 0, tickMs: 400, connected: false, rev: 0 };
 // The feed sends a roster every few seconds. A half-open socket reports no close, so silence is the only sign of it.
@@ -38,23 +39,25 @@ function connectFeed() {
                 feedHeardAt = now;
                 if (m.t === 'hello') { world.players = m.players ?? world.players; world.tick = m.tick ?? world.tick; world.tickAt = now; world.tickMs = m.tickMs ?? 400; world.rev = m.rev ?? 0; }
                 if (m.t !== 'roster') return;
-                if (!Array.isArray(m.p) || !m.p.every((p:any)=>Array.isArray(p)&&p.length>=6&&typeof p[1]==='string'&&[p[2],p[3],p[4],p[5]].every(Number.isFinite))) return;
+                if (!Array.isArray(m.p) || !m.p.every((p:any)=>Array.isArray(p)&&p.length>=6&&typeof p[1]==='string'&&Number.isFinite(p[2])&&Number.isFinite(p[3])&&Number.isFinite(p[4])&&Number.isFinite(p[5]))) return;
                 world.players = m.p.length;
                 if (m.k) { world.tick = m.k; world.tickAt = now; }
-                const present=new Set<string>();
+                rosterPresent.clear();
                 const aliases=fleetDisplayNames([...liveAccounts(),...remoteNames()]);
                 for (const p of m.p) {
                     const n = playerKey(p[1]);
                     const name = aliases.get(n) ?? p[1];
-                    present.add(n);
+                    rosterPresent.add(n);
                     if (!firstSeen.has(n)) {
                         if (firstSeen.size >= 4096) firstSeen.delete(firstSeen.keys().next().value!);
                         firstSeen.set(n, now);
                     }
-                    roster.set(n, { name, x: p[2], z: p[3], level: p[4], combat: p[5], seen: now });
+                    const cur = roster.get(n);
+                    if (cur) { cur.name = name; cur.x = p[2]; cur.z = p[3]; cur.level = p[4]; cur.combat = p[5]; cur.seen = now; }
+                    else roster.set(n, { name, x: p[2], z: p[3], level: p[4], combat: p[5], seen: now });
                 }
                 // RosterFeed makes each roster message the full player set, so an absent name has left.
-                for(const name of roster.keys())if(!present.has(name))roster.delete(name);
+                for(const name of roster.keys())if(!rosterPresent.has(name))roster.delete(name);
             } catch (err) {
                 console.error(`world feed message failed: ${String(err)}`);
             }

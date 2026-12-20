@@ -206,23 +206,66 @@ export function lookupView(name: string, rows: HiscoreRow[] | null, at: number |
 // "Johnbpockt02") groups by its stem; random names that share their first two characters and their length, with
 // at least three digits ("671nb2fxy", "6728br6td"), group by that prefix. Groups of three or more are listed, each
 // with how many members stand at each of our claimed spots. Fleet accounts are never counted.
+const FARM_SERIES_RE = /^(.*?[A-Za-z])[ _-]?(\d{1,3})$/;
+const FARM_RANDOM_RE = /^[0-9a-z]{8,12}$/i;
+function hasAtLeastDigits(s: string, min: number): boolean {
+    let digits = 0;
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c >= 48 && c <= 57 && ++digits >= min) return true;
+    }
+    return false;
+}
+function hasAsciiLetter(s: string): boolean {
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) return true;
+    }
+    return false;
+}
 export function farmsView(roster: ReadonlyMap<string, Seen & { name?: string }>, fleet: ReadonlySet<string>, spots: { resource: string; others: string[] }[], now: number, min = 3) {
     const groups = new Map<string, { key: string; label: string; names: string[]; numbers: number[]; tiles: [number, number][] }>();
     for (const [n, p] of roster) {
         const name = p.name ?? n;
         if (now - p.seen >= ONLINE_MS || fleet.has(playerKey(name))) continue;
-        const series = name.match(/^(.*?[A-Za-z])[ _-]?(\d{1,3})$/), random = /^[0-9a-z]{8,12}$/i.test(name) && (name.match(/\d/g) ?? []).length >= 3 && /[a-z]/i.test(name);
+        const series = FARM_SERIES_RE.exec(name);
+        const random = !series && FARM_RANDOM_RE.test(name) && hasAtLeastDigits(name, 3) && hasAsciiLetter(name);
         const key = series ? 'series:' + series[1]!.toLowerCase().trim() : random ? `random:${name.slice(0, 2).toLowerCase()}:${name.length}` : null;
         if (!key) continue;
         const g = groups.get(key) ?? { key, label: series ? series[1]!.trim() + ' ##' : `${name.slice(0, 2)}… (${name.length} characters, random)`, names: [], numbers: [], tiles: [] };
         g.names.push(name); if (series) g.numbers.push(Number(series[2])); g.tiles.push([p.x, p.z]); groups.set(key, g);
     }
-    return [...groups.values()].filter(g => g.names.length >= min).map(g => {
+    // Two sides can claim one spot; keep the last entry per resource once before scoring groups.
+    const uniqueSpots: { resource: string; others: string[] }[] = [];
+    if (spots.length) {
+        const seenSpot = new Set<string>();
+        for (let i = spots.length - 1; i >= 0; i--) {
+            const s = spots[i]!;
+            if (seenSpot.has(s.resource)) continue;
+            seenSpot.add(s.resource);
+            uniqueSpots.push(s);
+        }
+        uniqueSpots.reverse();
+    }
+    const ranked: { row: { key: string; label: string; count: number; names: string[]; range: [number, number] | null; tiles: [number, number][]; atSpots: { resource: string; count: number }[] }; spotTotal: number }[] = [];
+    for (const g of groups.values()) {
+        if (g.names.length < min) continue;
         const members = new Set(g.names);
-        return { key: g.key, label: g.label, count: g.names.length, names: g.names.sort(), range: g.numbers.length ? [Math.min(...g.numbers), Math.max(...g.numbers)] as [number, number] : null, tiles: g.tiles,
-            // Two sides can claim one spot; the farm counts that spot once.
-            atSpots: [...new Map(spots.map(s => [s.resource, s])).values()].map(s => ({ resource: s.resource, count: s.others.filter(o => members.has(o)).length })).filter(s => s.count > 0) };
-    }).sort((a, b) => b.atSpots.reduce((n, s) => n + s.count, 0) - a.atSpots.reduce((n, s) => n + s.count, 0) || b.count - a.count);
+        const atSpots: { resource: string; count: number }[] = [];
+        let spotTotal = 0;
+        for (let i = 0; i < uniqueSpots.length; i++) {
+            const s = uniqueSpots[i]!;
+            let count = 0;
+            for (let j = 0; j < s.others.length; j++) if (members.has(s.others[j]!)) count++;
+            if (count > 0) { atSpots.push({ resource: s.resource, count }); spotTotal += count; }
+        }
+        ranked.push({
+            spotTotal,
+            row: { key: g.key, label: g.label, count: g.names.length, names: g.names.sort(), range: g.numbers.length ? [Math.min(...g.numbers), Math.max(...g.numbers)] as [number, number] : null, tiles: g.tiles, atSpots },
+        });
+    }
+    ranked.sort((a, b) => b.spotTotal - a.spotTotal || b.row.count - a.row.count);
+    return ranked.map(x => x.row);
 }
 
 // Overtake planner: for each board, the fleet account with the best rank, the XP it needs to pass the next rows of the
@@ -251,8 +294,15 @@ export function overtakeView(tops: ReadonlyMap<string, { rows: BoardRow[] }>, ac
         const best = bestByBoard.get(board);
         if (!best) continue;
         const skill = best.a.skills?.find(k => k.name === board), xp = skill?.xp ?? null, rate = best.a.goalSkill === board && best.a.xpPerHour && best.a.xpPerHour > 0 ? best.a.xpPerHour : null;
-        const above = t.rows.filter(r => r.rank < best!.rank);
-        const picks = [...new Map([above[above.length - 1], above[0]].filter(Boolean).map(r => [r!.rank, r!])).values()];
+        let firstAbove: BoardRow | undefined, lastAbove: BoardRow | undefined;
+        for (let i = 0; i < t.rows.length; i++) {
+            const r = t.rows[i]!;
+            if (r.rank < best!.rank) {
+                if (!firstAbove) firstAbove = r;
+                lastAbove = r;
+            }
+        }
+        const picks = !firstAbove ? [] : lastAbove!.rank === firstAbove.rank ? [firstAbove] : [lastAbove!, firstAbove];
         const targets = picks.map(r => {
             const theirs = Math.round(r.ticks * 0.4), xpTo = (l: number) => xp == null ? null : Math.max(0, xpForLevel(l) - xp);
             // Our board time when we reach their level: the time so far plus the hours to get there, when the rate is known.
