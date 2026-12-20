@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, spyOn, test } from 'bun:test';
 import { settle } from '../../core/src/bot';
+import { installIronmanLossGate, SHOP_SHELF_INV } from '../../core/src/ironman-loss-gate';
+import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { setEquipmentObserved } from '../../core/src/container-observation';
 import type { Session } from '../../core/src/inprocess';
 import * as walking from '../../core/src/walk';
@@ -2892,6 +2894,46 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
             },
         };
         return { s, player, stop: () => clearInterval(timer), getTicks: () => tick };
+    }
+
+    // retry-safe-stop launches the knight worker outside the stage host. A normal bread
+    // purchase still needs one exact approval, and the raw packet must stay blocked.
+    const market = makeKnightSession(99);
+    try {
+        const written: number[] = [];
+        const client = market.s.client = {
+            writeOpcode(op: number) { written.push(op); },
+            out: { p2(_v: number) {} },
+            executeBotAction(a: { slot: number }) {
+                this.writeOpcode(ClientProt.INV_BUTTON3);
+                this.out.p2(2309);
+                this.out.p2(a.slot);
+                this.out.p2(SHOP_SHELF_INV);
+                return { success: true };
+            },
+        };
+        installIronmanLossGate(client, { account: market.s.name, log: () => {} });
+        const raw = client.executeBotAction.bind(client);
+        const state = market.s.sdk.getState;
+        market.player.worldX = 2655;
+        market.player.worldZ = 3310;
+        market.s.sdk.getState = () => ({ ...state(), shop: { shopItems: [
+            { id: 2309, slot: 0, count: 10 }, { id: 1891, slot: 1, count: 3 }, { id: 1901, slot: 2, count: 8 },
+        ] } });
+        const action = { type: 'shopBuy', slot: 0, amount: 5 };
+        let checked = false;
+        await runGoldfarmKnights(market.s, normalizeGatherConfig({ skill: 'thieving', method: 'knights', target: { level: 99 } }), () => {
+            if (!checked) {
+                expect(client.executeBotAction(action)).toEqual({ success: true });
+                expect(() => raw(action)).toThrow('IRONMAN_LOSS_GATE');
+                checked = true;
+            }
+            return false;
+        });
+        expect(checked).toBe(true);
+        expect(written).toEqual([ClientProt.INV_BUTTON3]);
+    } finally {
+        market.stop();
     }
 
     // 1. runGoldfarmKnights stops immediately when TARGET_LEVEL is already reached without burning the 9000t budget.
