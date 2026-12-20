@@ -9,7 +9,7 @@
 // A file that fails in a shard runs once more alone: a test that fails only beside other processes then passes,
 // and a real failure fails twice and is reported. A file that throws outside a test runs alone too (shardFailure).
 import { Glob } from 'bun';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, win32 } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type TS from 'typescript';
 import { TEST_SHARD_GB, cpuCapacity, floorGB, freeGB, unitsThatFit } from './heavy-admission';
@@ -432,13 +432,44 @@ export async function runShard(files: string[]): Promise<{ code: number; output:
     return runProcess(files);
 }
 
+// Git for Windows' cmd/ and bin/ launchers spawn an extra wrapper process on every git call.
+// Prefer the same installation's direct mingw64 binary for child test processes on Windows x64.
+export function windowsDirectGitEnv(
+    env: NodeJS.ProcessEnv,
+    launcher: string | null,
+    installed: (path: string) => boolean = existsSync,
+): NodeJS.ProcessEnv {
+    const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH');
+    if (!key || !launcher || !/[\\/]Git[\\/](?:cmd|bin)[\\/]git\.exe$/i.test(launcher)) return env;
+    const bin = win32.join(win32.dirname(launcher), '..', 'mingw64', 'bin');
+    if (!installed(win32.join(bin, 'git.exe'))) return env;
+    const current = env[key] ?? '';
+    if (current.toLowerCase().startsWith(bin.toLowerCase() + ';')) return env;
+    return { ...env, [key]: bin + ';' + current };
+}
+
+let cachedDirectGit: { pathKey: string; pathVal: string; bin: string | null } | undefined;
+function shardProcessEnv(): NodeJS.ProcessEnv {
+    const env = { ...process.env };
+    if (process.platform !== 'win32' || process.arch !== 'x64') return env;
+    const pathKey = Object.keys(env).find(k => k.toUpperCase() === 'PATH');
+    if (!pathKey) return env;
+    const pathVal = env[pathKey] ?? '';
+    if (!cachedDirectGit || cachedDirectGit.pathKey !== pathKey || cachedDirectGit.pathVal !== pathVal) {
+        const resolved = windowsDirectGitEnv(env, Bun.which('git'));
+        const nextVal = resolved[pathKey] ?? '';
+        cachedDirectGit = { pathKey, pathVal, bin: nextVal !== pathVal ? nextVal.slice(0, nextVal.indexOf(';')) : null };
+    }
+    return cachedDirectGit.bin ? { ...env, [pathKey]: cachedDirectGit.bin + ';' + pathVal } : env;
+}
+
 async function runProcess(files: string[], isolated = false) {
     const junit = process.env.TEST_SHARDS_JUNIT;
     if (junit) mkdirSync(dirname(resolve(root, junit)), { recursive: true });
     const name = junit ? `${junit}-${process.pid}-${++runs}` : '';
     const t0 = performance.now();
     const runtime = process.env.WINDOWS_HEADLESS_TESTS === 'true' ? ['--no-install'] : [];
-    const child = Bun.spawn(['bun', ...runtime, 'test', ...(isolated ? ['--isolate'] : []), '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const child = Bun.spawn(['bun', ...runtime, 'test', ...(isolated ? ['--isolate'] : []), '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: shardProcessEnv(), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     // JUnit times leave out process start and imports: the process's wall time goes beside it (tools/test-times.ts).
     const elapsed = performance.now() - t0;
