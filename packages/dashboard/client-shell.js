@@ -213,7 +213,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   function runeCasts(b,runes){if(!spellbookData&&typeof loadSpellbook==='function')loadSpellbook();const have=n=>(b.inventory||[]).filter(i=>i?.name===n).reduce((t,i)=>t+(i.count||1),0),weapon=b.equipmentObserved===false?null:b.equipment?.find(e=>e.slot===3)?.name;const free=new Set(Object.entries(spellbookData?.staffs||{}).filter(([,s])=>Array.isArray(s)&&s.includes(weapon)).map(([r])=>r));return Math.min(...runes.map(([r,c])=>free.has(r)?Infinity:Math.floor(have(r)/c)));}
   // Magic max hit (Equipment Stats): the combat spell with the highest max hit (spellbook.json, the server's
   // magic_combat_spells.dbrow) that the account can cast now: its current Magic level, the runes for one cast, the staff
-  // a spell needs worn. A spell's max hit is fixed in this game (no magic damage bonus).
+  // a spell needs worn. Magic Dart scales as floor(Magic / 10) + 10 in rev 289 (pvp_magic.rs2).
   function bestSpell(b){
     if(!spellbookData&&typeof loadSpellbook==='function')loadSpellbook();
     if(!spellbookData?.combat?.length||!Array.isArray(b?.inventory))return null;
@@ -223,7 +223,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const worn=new Set();let weapon=null;for(const e of equip){if(e?.name)worn.add(e.name);if(e?.slot===3)weapon=e.name;}
     const free=new Set();if(weapon&&spellbookData.staffs)for(const [r,s] of Object.entries(spellbookData.staffs))if(Array.isArray(s)&&s.includes(weapon))free.add(r);
     const castsOf=runes=>{let m=Infinity;for(let i=0;i<runes.length;i++){const [r,c]=runes[i];if(free.has(r))continue;const n=Math.floor((invCounts.get(r)||0)/c);if(n<m)m=n;if(m<=0)return 0;}return m;};
-    let best=null;for(const [name,lv,max,runes,staff,exp] of spellbookData.combat){if(lv>mg||(staff&&!worn.has(staff)))continue;const casts=castsOf(runes);if(casts>0&&Number.isFinite(casts)&&(!best||max>best.max)){const charge=mg>=80&&/^(Saradomin Strike|Claws of Guthix|Flames of Zamorak)$/.test(name)&&castsOf([['Blood rune',3],['Fire rune',3],['Air rune',3]])>=1;best={name,max,casts,charge,xp:(exp||0)*2.5};}}
+    let best=null;for(const [name,lv,baseMax,runes,staff,exp] of spellbookData.combat){if(lv>mg||(staff&&!worn.has(staff)))continue;const max=name==='Magic Dart'?Math.floor(mg/10)+10:baseMax;const casts=castsOf(runes);if(casts>0&&Number.isFinite(casts)&&(!best||max>best.max)){const charge=mg>=80&&/^(Saradomin Strike|Claws of Guthix|Flames of Zamorak)$/.test(name)&&castsOf([['Blood rune',3],['Fire rune',3],['Air rune',3]])>=1;best={name,max,casts,charge,xp:(exp||0)*2.5};}}
     return best;
   }
   function teleCasts(b){
@@ -704,7 +704,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const grid=b?skills.filter(n=>reported(b,n)).map(n=>{const k=b.skills?.find(x=>x.name===n),r=rank(n);return cell(n,n,k?String(k.level):'--',n+(k?'\nLevel: '+k.level+(k.xp!=null?'\nExperience: '+nf(k.xp):''):' is not reported')+(r?'\nRank: '+nf(r.rank)+(r.delta?(r.delta>0?', up ':', down ')+nf(Math.abs(r.delta))+(r.since?' in '+age(r.since):''):''):''));}).join(''):'';
     const overall=b?.ranks?.find(r=>r.board==='Overall');const total=reportedTotal(b);
     const extra=(b?.ranks||[]).filter(r=>['Quest Points','Equipment','Bank','Runite'].includes(r.board)).map(r=>`<div class="hs-row"><span>${E(r.board)}</span><span>Rank ${nf(r.rank)}</span><span>${E(r.level)}${r.board==='Quest Points'?' QP':''}</span></div>`).join('');
-    return b?`<div class="hs-head"><span>${E(safeName(b.name))}</span><span>${overall?'Rank '+nf(overall.rank):''}</span></div><div class="hs-grid">${grid}<div class="hs-cell hs-overall" title="${E('Overall\nTotal level: '+(total??'not reported')+(overall?'\nRank: '+nf(overall.rank)+'\nTime: '+overall.time:''))}"><img src="${asset('rl-xp.png')}" alt="Overall"><span>${total??'--'}</span></div></div>${extra?'<div class="hs-extra">'+extra+'</div>':''}`
+    const imBadge=b?.ironman?.ironman===true?' <span class="op-badge succeeded" title="Official Iron Man">IM</span>':b?.ironman?.reason?' <span class="op-badge pending" title="Unofficial Iron Man: '+E(b.ironman.reason)+'">'+E(b.ironman.reason)+'</span>':'';
+    return b?`<div class="hs-head"><span>${E(safeName(b.name))}${imBadge}</span><span>${overall?'Rank '+nf(overall.rank):''}</span></div><div class="hs-grid">${grid}<div class="hs-cell hs-overall" title="${E('Overall\nTotal level: '+(total??'not reported')+(overall?'\nRank: '+nf(overall.rank)+'\nTime: '+overall.time:''))}"><img src="${asset('rl-xp.png')}" alt="Overall"><span>${total??'--'}</span></div></div>${extra?'<div class="hs-extra">'+extra+'</div>':''}`
         :worldLookup&&worldLookup.name.toLowerCase()===name.toLowerCase()?lookupCard(worldLookup):'<p class="xp-muted">'+(name?'Press Enter to look up '+E(typeof safeName==='function'?safeName(name):name)+'.':'Type a player name.')+'</p>';
   }
   function refreshHiscoreAccount(){
@@ -1627,10 +1628,13 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       {id:1329,name:'Mithril scimitar',slot:3,skills:{Attack:20},quest:null},
       {id:1331,name:'Adamant scimitar',slot:3,skills:{Attack:30},quest:null},
       {id:1333,name:'Rune scimitar',slot:3,skills:{Attack:40},quest:null},
+      {id:4153,name:'Granite maul',slot:3,skills:{Attack:50,Strength:50},quest:null},
+      {id:4158,name:'Leaf-bladed spear',slot:3,skills:{Attack:50,Slayer:55},quest:null},
       {id:1231,name:'Dragon dagger(p)',slot:3,skills:{Attack:60},quest:'Lost City',also:[1215]},
       {id:1305,name:'Dragon longsword',slot:3,skills:{Attack:60},quest:'Lost City'},
       {id:1434,name:'Dragon mace',slot:3,skills:{Attack:60},quest:"Hero's Quest"},
-      {id:3204,name:'Dragon halberd',slot:3,skills:{Attack:60,Strength:30},quest:'Regicide'}
+      {id:3204,name:'Dragon halberd',slot:3,skills:{Attack:60,Strength:30},quest:'Regicide'},
+      {id:4151,name:'Abyssal whip',slot:3,skills:{Attack:70},quest:null}
     ]},
     {id:'ranged-weapon',label:'Ranged bow',items:[
       {id:841,name:'Shortbow',slot:3,skills:{Ranged:1},quest:null},
@@ -1646,13 +1650,15 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       {id:886,name:'Steel arrow',slot:13,skills:{Ranged:5},quest:null},
       {id:888,name:'Mithril arrow',slot:13,skills:{Ranged:20},quest:null},
       {id:890,name:'Adamant arrow',slot:13,skills:{Ranged:30},quest:null},
-      {id:892,name:'Rune arrow',slot:13,skills:{Ranged:40},quest:null}
+      {id:892,name:'Rune arrow',slot:13,skills:{Ranged:40},quest:null},
+      {id:4160,name:'Broad arrows',slot:13,skills:{Ranged:50,Slayer:55},quest:null}
     ]},
     {id:'magic-weapon',label:'Magic staff',items:[
       {id:1387,name:'Staff of fire',slot:3,skills:{Magic:1},quest:null,also:[1381,1383,1385]},
       {id:1391,name:'Battlestaff',slot:3,skills:{Magic:30,Attack:30},quest:null,also:[1393,1395,1397,1399]},
       {id:1401,name:'Mystic fire staff',slot:3,skills:{Magic:40,Attack:40},quest:null,also:[1403,1405,1407]},
       {id:1409,name:'Staff of iban',slot:3,skills:{Magic:50,Attack:50},quest:'Underground Pass'},
+      {id:4170,name:"Slayer's staff",slot:3,skills:{Magic:50,Slayer:55},quest:null},
       {id:2417,name:'Staff of zamorak',slot:3,skills:{Magic:60},quest:null,also:[2415,2416],note:'Mage Arena'}
     ]},
     {id:'helm',label:'Headgear',items:[
@@ -1664,7 +1670,10 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       {id:1161,name:'Adamant full helm',slot:0,skills:{Defence:30},quest:null},
       {id:1163,name:'Rune full helm',slot:0,skills:{Defence:40},quest:null},
       {id:3751,name:'Berserker helm',slot:0,skills:{Defence:45},quest:'The Fremennik Trials',also:[3753,3749,3755]},
-      {id:1149,name:'Dragon med helm',slot:0,skills:{Defence:60},quest:null}
+      {id:1149,name:'Dragon med helm',slot:0,skills:{Defence:60},quest:null},
+      {id:4164,name:'Facemask',slot:0,skills:{Slayer:10},quest:null},
+      {id:4166,name:'Earmuffs',slot:0,skills:{Slayer:15},quest:null},
+      {id:4168,name:'Nose peg',slot:0,skills:{Slayer:60},quest:null}
     ]},
     {id:'body-melee',label:'Body armour (Melee)',items:[
       {id:1117,name:'Bronze platebody',slot:4,skills:{Defence:1},quest:null},
@@ -1710,7 +1719,22 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       {id:1197,name:'Mithril kiteshield',slot:5,skills:{Defence:20},quest:null},
       {id:1199,name:'Adamant kiteshield',slot:5,skills:{Defence:30},quest:null},
       {id:1201,name:'Rune kiteshield',slot:5,skills:{Defence:40},quest:null},
+      {id:4156,name:'Mirror shield',slot:5,skills:{Defence:20,Slayer:25},quest:null},
       {id:1187,name:'Dragon sq shield',slot:5,skills:{Defence:60},quest:"Legends Quest"}
+    ]},
+    {id:'boots',label:'Boots',items:[
+      {id:4119,name:'Bronze boots',slot:10,skills:{Defence:1},quest:null},
+      {id:4121,name:'Iron boots',slot:10,skills:{Defence:1},quest:null},
+      {id:4123,name:'Steel boots',slot:10,skills:{Defence:5},quest:null},
+      {id:4125,name:'Black boots',slot:10,skills:{Defence:10},quest:null},
+      {id:4127,name:'Mithril boots',slot:10,skills:{Defence:20},quest:null},
+      {id:4129,name:'Adamant boots',slot:10,skills:{Defence:30},quest:null},
+      {id:4131,name:'Rune boots',slot:10,skills:{Defence:40},quest:null}
+    ]},
+    {id:'magic-robe',label:'Magic robes',items:[
+      {id:4089,name:'Mystic hat',slot:0,skills:{Magic:40,Defence:20},quest:null,also:[4099,4109]},
+      {id:4091,name:'Mystic robe top',slot:4,skills:{Magic:40,Defence:20},quest:null,also:[4101,4111]},
+      {id:4093,name:'Mystic robe bottom',slot:7,skills:{Magic:40,Defence:20},quest:null,also:[4103,4113]}
     ]},
     {id:'neck',label:'Necklace / Amulet',items:[
       {id:1478,name:'Amulet of accuracy',slot:2,skills:{},quest:null},
@@ -2156,7 +2180,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // map turns. A fleet bot is green (dim when it does not play). Another player by class (RuneLite's minimap
   // plugin colours): a ranked rival is blue, a bot farm account is grey, any other player is white. The sets are made
   // once for each snapshot.
-  function minimap(){const c=hud.querySelector('.game-minimap canvas');if(!c||!S)return;const g=c.getContext('2d'),W=c.width,H=c.height,m=S.map||{x0:2368,z0:2880,w:560,h:416,scale:2};const b=account(),bp=b?.live||b?.pos,other=typeof mode!=='undefined'&&mode==='3d'&&window.atlasFollowOther?(S.roster||[]).find(r=>String(r[0]).toLowerCase()===window.atlasFollowOther.toLowerCase()):null,floor=other?.[3]??bp?.level??0,markers=mapWorld();hud.querySelector('.game-minimap')?.setAttribute('aria-label',markers.practice?'Practice minimap':'Minimap');
+  function minimap(){const c=hud.querySelector('.game-minimap canvas');if(!c||!S)return;const g=c.getContext('2d'),W=c.width,H=c.height,m=S.map||{x0:2368,z0:2880,w:640,h:416,scale:2};const b=account(),bp=b?.live||b?.pos,other=typeof mode!=='undefined'&&mode==='3d'&&window.atlasFollowOther?(S.roster||[]).find(r=>String(r[0]).toLowerCase()===window.atlasFollowOther.toLowerCase()):null,floor=other?.[3]??bp?.level??0,markers=mapWorld();hud.querySelector('.game-minimap')?.setAttribute('aria-label',markers.practice?'Practice minimap':'Minimap');
     const c3=typeof mode!=='undefined'&&mode==='3d'&&window.atlasCam3d&&$('#rsw')?.getAttribute('src')?window.atlasCam3d:null,p=c3&&(!bp||window.atlasFreeCamera||window.atlasFollowOther)?{x:c3.x,z:c3.z}:bp,angle=c3?(2047-c3.yaw)*Math.PI/1024:0;
     const D=minimap,PX=p?D.zoom||4:Math.min(W/(m.w*m.scale),H/(m.h*m.scale)),cx=p?p.x:m.x0+m.w*m.scale/2,cz=p?p.z:m.z0+m.h*m.scale/2;miniView={cx,cz,PX,angle,floor};
     const compass=hud.querySelector('.minimap-compass');if(compass)compass.style.transform=angle?`rotate(${angle*180/Math.PI}deg)`:'';
@@ -2425,7 +2449,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // the wheel zooms about the cursor and a drag pans, which lets go of the account (free camera).
   const FOLLOW_PX=5,MIN_PX=0.3,MAX_PX=10;
   const cam={cx:null,cz:null,ppt:null,tx:null,tz:null,tppt:null,user:false,userPpt:null,raf:0};
-  function mapInfo(){return S?.map||{x0:2368,z0:2880,w:560,h:416,scale:2};}
+  function mapInfo(){return S?.map||{x0:2368,z0:2880,w:640,h:416,scale:2};}
   function camTarget(){
     const m=mapInfo(),b=account(),p=b&&(b.live||b.pos);
     if(p&&!window.atlasFreeCamera){cam.tx=p.x;cam.tz=p.z;cam.tppt=cam.userPpt||FOLLOW_PX;return;}

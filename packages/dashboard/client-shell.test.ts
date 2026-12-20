@@ -2312,7 +2312,7 @@ test('Gear Advisor handles rev 289 ID tiers, quests, tools, operator privacy and
   quests:[{name:'Lost City',state:'not started'},{name:'Dragon Slayer',state:'complete'}]};
  const ownerAdvice=setup(rangerBot,true).gearAdvisorFor(rangerBot);
  expect(ownerAdvice.rows.find((r:any)=>r.id==='body-ranged')).toMatchObject({status:'ready',target:{id:2503,name:'Dragonhide body (Black)'}});
- expect(ownerAdvice.rows.find((r:any)=>r.id==='melee-weapon')).toMatchObject({status:'locked',target:{id:1231,name:'Dragon dagger(p)'},reason:'Needs Lost City'});
+ expect(ownerAdvice.rows.find((r:any)=>r.id==='melee-weapon')).toMatchObject({status:'ready',target:{id:4153,name:'Granite maul'}});
  expect(ownerAdvice.rows.find((r:any)=>r.id==='pickaxe')).toMatchObject({status:'ready',target:{id:1275,name:'Rune pickaxe'}});
  const meleeBot={name:'Melee1',combat:85,skills:[{name:'Attack',level:60},{name:'Strength',level:70},{name:'Defence',level:40},{name:'Ranged',level:50},{name:'Magic',level:1}],
   equipment:[{slot:4,id:1127,name:'Rune platebody'},{slot:7,id:1079,name:'Rune platelegs'}],
@@ -2343,10 +2343,10 @@ test('Gear Advisor handles rev 289 ID tiers, quests, tools, operator privacy and
  expect(lvl1Adv.rows.find((r:any)=>r.id==='magic-weapon')).toMatchObject({status:'ready',target:{id:1387,name:'Staff of fire'}});
  expect(lvl1Adv.rows.find((r:any)=>r.id==='ammo')).toMatchObject({status:'ready',target:{id:884,name:'Iron arrow'}});
  expect(lvl1Adv.rows.find((r:any)=>r.id==='pickaxe')).toMatchObject({status:'ready',target:{id:1275,name:'Rune pickaxe'},reason:'Mining 41'});
- const mid={...lvl1,skills:[{name:'Attack',level:60},{name:'Strength',level:25},{name:'Defence',level:40},{name:'Ranged',level:35},{name:'Magic',level:55}],equipment:[{slot:0,id:1163,name:'Rune full helm'},{slot:3,id:1434,name:'Dragon mace'},{slot:3,id:1409,name:'Staff of iban'},{slot:13,id:890,name:'Adamant arrow'}],quests:[{name:'Lost City',state:'complete'},{name:"Hero's Quest",state:'complete'},{name:'Regicide',state:'complete'},{name:'The Fremennik Trials',state:'complete'}]};
+ const mid={...lvl1,skills:[{name:'Attack',level:60},{name:'Strength',level:25},{name:'Defence',level:40},{name:'Ranged',level:35},{name:'Magic',level:55},{name:'Slayer',level:1}],equipment:[{slot:0,id:1163,name:'Rune full helm'},{slot:3,id:1434,name:'Dragon mace'},{slot:3,id:1409,name:'Staff of iban'},{slot:13,id:890,name:'Adamant arrow'}],quests:[{name:'Lost City',state:'complete'},{name:"Hero's Quest",state:'complete'},{name:'Regicide',state:'complete'},{name:'The Fremennik Trials',state:'complete'}]};
  const midAdv=harness.gearAdvisorFor(mid);
  expect(midAdv.rows.find((r:any)=>r.id==='helm')).toMatchObject({status:'locked',target:{id:3751,name:'Berserker helm'},reason:'Needs Defence 45'});
- expect(midAdv.rows.find((r:any)=>r.id==='magic-weapon')).toMatchObject({status:'locked',target:{id:2417,name:'Staff of zamorak'},reason:'Needs Magic 60'});
+ expect(midAdv.rows.find((r:any)=>r.id==='magic-weapon')).toMatchObject({status:'locked',target:{id:4170,name:"Slayer's staff"},reason:'Needs Slayer 55'});
  expect(midAdv.rows.find((r:any)=>r.id==='ammo')).toMatchObject({status:'locked',target:{id:892,name:'Rune arrow'},reason:'Needs Ranged 40'});
  expect(midAdv.rows.find((r:any)=>r.id==='melee-weapon')).toMatchObject({status:'locked',target:{id:3204,name:'Dragon halberd'},reason:'Needs Strength 30'});
  // Completing Lost City reveals banked Dragon longsword to operator as 'owned', but hides bank from public viewer.
