@@ -6,7 +6,7 @@ import { waitUntil } from '../../../core/src/ticks';
 import { walkPath, sessionWalker, goTo, type PathPoint } from '../../../core/src/walk';
 import { boneXp, objId } from '../../../core/src/content-facts';
 import { ferryWalk } from '../logistics/walk';
-import { depositItemsBatchFast, hasDirectChannel, reserveUserEvents, withdrawItemsBatchFast } from './burst';
+import { depositItemsBatchFast, hasDirectChannel, reserveUserEvents, tryDirectBankOpen, withdrawItemsBatchFast } from './burst';
 import { xpForLevel } from './catalog';
 import { walkCloseBank } from './magic';
 import { combatDescend } from '../combat/melee-gather';
@@ -208,8 +208,14 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         for (let attempt = 0; attempt < 2; attempt++) {
             if (blockingUi()) await s.bot.dismissBlockingUI();
             if (ended || died) throw new Error('no prayer progress: session ended before bank cleanup');
-            if (!(await s.bot.openBank()).success) throw new Error('no prayer progress: bank open failed');
-            await waitUntil(s, () => (!!state()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen) || blockingUi() || ended || died, { timeoutTicks: 15 });
+            // An event's NPC click can replace an accepted bank click in the same tick.
+            // Return unspent bones on interruption without waiting for the SDK wall timeout.
+            if (stopped() && hasDirectChannel(s)) {
+                if (!await tryDirectBankOpen(s, bank, { requireObservation: true, timeoutTicks: 4, stop: () => ended || died })) continue;
+            } else {
+                if (!(await s.bot.openBank()).success) throw new Error('no prayer progress: bank open failed');
+                await waitUntil(s, () => (!!state()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen) || blockingUi() || ended || died, { timeoutTicks: 15 });
+            }
             if (state()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen) {
                 capture();
                 return;
