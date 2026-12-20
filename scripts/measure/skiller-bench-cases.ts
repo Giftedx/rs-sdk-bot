@@ -1427,6 +1427,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: arrow, count: 600 }, { id: 1590, count: 1 }, { id: 385, count: 4 }] },
     })),
+    // A first task needs the master's dialogue, a free gem, travel and XP without any injected assignment.
+    {
+      key: 'extra:slayer-training-first', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['2', 'CAP=2000'], timeoutMs: 60_000,
+      pass: (s: string) => ok(s) && /MILESTONE slayer task=.+ credited=[1-9]\d* xp=[1-9]\d*/.test(s) && /"level":(?:[2-9]|\d{2})\b/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 75, Strength: 75, Defence: 70, Hitpoints: 75, Prayer: 60 },
+        bank: [{ id: 1333, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 6 }] },
+    },
     // An in-progress goblin assignment starts at the bank with no worn items. One village goblin gives
     // 120 Slayer XP at 10x. Require both the server credit and the target level after a gem resume.
     {

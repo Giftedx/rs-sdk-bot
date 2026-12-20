@@ -665,6 +665,7 @@ export async function pinLoadedRelease(
 }
 
 async function main(): Promise<void> {
+    if (process.env.IRONMAN_PUBLIC_PLAN) throw Error('Public route rehearsals are practice only');
     // The release of the modules this process loaded: the static imports above loaded them before main() ran. Hash it
     // now, before the route prewarm (up to minutes). A hash taken after the prewarm missed a deploy that landed during
     // it: live IronKilt plan-60 then loaded the new sweep.ts beside the old sweep-plan.ts and threw

@@ -195,7 +195,7 @@ export function fireMeleeWeapon(
     opts: { oneHanded?: boolean; slash?: boolean } = {},
 ): number | undefined {
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));
-    const levels = { attack: level('Attack'), strength: level('Strength'), defence: level('Defence'), ranged: level('Ranged'), magic: level('Magic') };
+    const levels = { attack: level('Attack'), strength: level('Strength'), defence: level('Defence'), ranged: level('Ranged'), magic: level('Magic'), slayer: level('Slayer') };
     let best: { id: number; score: number } | undefined;
     for (const { id, count } of owned) {
         const g = gearById.get(id);

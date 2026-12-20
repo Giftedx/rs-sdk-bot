@@ -385,6 +385,7 @@ if (import.meta.main) {
   const start = performance.now();
   const args = process.argv.slice(2);
   const strict = args.at(-1) === '--qualify';
+  if (strict && process.env.IRONMAN_PUBLIC_PLAN === 'trial') throw Error('Unpriced trial orders cannot qualify');
   if (strict) args.pop();
   ok(args.length <= 3, 'unexpected arguments');
   const [folder, sha, list = '7,8,9'] = args;
