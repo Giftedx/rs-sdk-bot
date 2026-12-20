@@ -3,6 +3,7 @@ import type { Outcome } from '../act';
 import type { BoatSession } from '../boat';
 import { onEntrana } from '../danger';
 import { accountForSdk } from '../door-policy';
+import { clientStep } from '../reach';
 import { waitTicks, waitUntil } from '../ticks';
 import { stoneInputLocked } from './karamja-stones';
 import { cheb, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
@@ -78,6 +79,8 @@ async function travelNpcButtonLeg(
     try {
         let answered = new Set<string>();
         let npcClicks = 0, lastInteract = -10;
+        let sidestep: { x: number; z: number; level: number } | undefined;
+        let stepAt = -1;
         const norm = (v: string) => v.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
         for (let i = 0; i < 60 && !mapOpen() && !otherModalOpen() && !unsafe(); i++) {
             const d = b.sdk.getDialog();
@@ -91,6 +94,29 @@ async function travelNpcButtonLeg(
                     await b.direct({ type: 'clickDialogOption', optionIndex: option?.index ?? d.options[0]?.index ?? 0, reason: 'SDK' });
                 }
             } else if (!d?.isOpen && npcClicks < 6 && i - lastInteract >= 7) {
+                // A glider can land on the pilot. The server's exclusive NPC reach
+                // test needs a side tile even when the client accepts Talk-to.
+                const pos = here();
+                if (sidestep && (pos?.x !== sidestep.x || pos.z !== sidestep.z || pos.level !== sidestep.level)) {
+                    if (i - stepAt >= 4) return fail('precondition', 'step beside travel NPC unobserved');
+                    await waitTicks(s, 1);
+                    continue;
+                }
+                const current = st()?.nearbyNpcs?.find((n: any) => n.index === npc.index);
+                if (!current || current.id !== npc.id || current.name !== npc.name) return fail('precondition', 'travel NPC changed');
+                sidestep = undefined;
+                if (pos && pos.x === (current.tileX ?? current.x) && pos.z === (current.tileZ ?? current.z) && current.size === 1) {
+                    if (stepAt >= 0) return fail('precondition', 'travel NPC still on landing tile');
+                    const step = clientStep(s.client, here);
+                    sidestep = [{ ...pos, x: pos.x + 1 }, { ...pos, x: pos.x - 1 }, { ...pos, z: pos.z + 1 }, { ...pos, z: pos.z - 1 }]
+                        .find(to => step?.(pos, to) && step(to, pos));
+                    if (!sidestep) return fail('precondition', 'no clear side beside travel NPC');
+                    stepAt = i;
+                    await b.direct({ type: 'walkTo', x: sidestep.x, z: sidestep.z, running: false, reason: 'SDK' });
+                    if (unsafe()) return fail('aborted', 'travel owner changed during step');
+                    await waitTicks(s, 1);
+                    continue;
+                }
                 lastInteract = i;
                 npcClicks++;
                 answered = new Set<string>();
