@@ -1,10 +1,12 @@
 import { PRAYER_LEVELS, type GroundItem, type NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import {
+    BANK_BATCH_MAX,
     depositBatchFast,
     ensureBankOpen,
     withdrawBatchFast,
     type FastBankSession,
 } from '../../../core/src/bank-trip';
+import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { isGameText } from '../../../core/src/game-messages';
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { getWorld, randomEventsOf } from '../../../core/src/bot';
@@ -1022,6 +1024,31 @@ export async function pickupFastOrBot(
     );
     const gained = Math.max(0, countInv(item.id) - before);
     return { success: gained > 0, gained };
+}
+
+/** The rune workers price each next leg from a bank snapshot. Never accept an open interface alone. */
+export async function openObservedRuneBank(s: CombatSession, stage: string, stop: () => boolean): Promise<void> {
+    if (stop()) throw Error(`stopped at ${stage}`);
+    const result = await ensureBankOpen(s as FastBankSession, { requireObservation: true, timeoutTicks: 15, stop });
+    if (!result.ok || !s.bankObservation?.() || !s.sdk.getState()?.bank?.isOpen) {
+        throw Error(`bank observation unavailable at ${stage}`);
+    }
+}
+
+/** Deposit a rune kit in verified batches. Keep the stop check between batches and the debit/credit checks. */
+export async function depositRunePack(s: CombatSession, stop: () => boolean): Promise<void> {
+    if (canUseFastBankDirect(s)) {
+        const ids = [...new Set(s.sdk.getInventory().map(item => item.id))];
+        for (let i = 0; i < ids.length && !stop(); i += BANK_BATCH_MAX) {
+            const group = ids.slice(i, i + BANK_BATCH_MAX);
+            await depositPack(s as Session, item => !group.includes(item.id));
+        }
+        return;
+    }
+    for (const item of [...s.sdk.getInventory()]) {
+        if (stop()) return;
+        if (s.sdk.getInventory().some(i => i.id === item.id)) await depositObserved(s as Session, item);
+    }
 }
 
 export async function ensureBankOpenFast(s: CombatSession): Promise<{ ok: boolean; opened: boolean; message?: string }> {

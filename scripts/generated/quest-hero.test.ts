@@ -7,6 +7,7 @@ import {
     heroAssistSpell,
     heroCastTarget,
     heroHelperAssists,
+    gripLureLapsed,
     inHeroSideRoom,
     heroPhoenixStage,
     heroPickaxeDeposit,
@@ -184,4 +185,16 @@ describe('heroAssistExit', () => {
         expect(heroAssistExit({ 556: 2, 563: 1, 554: 1 }, [], 99)).toBe('logout');
         expect(heroAssistExit({ 556: 3, 563: 1, 554: 1 }, [], 24)).toBe('logout');
     });
+});
+
+test('a Grip lure lapses only after Grip reached the lure tile and left it alive (route chain 50373523891 seed 8)', () => {
+    expect(gripLureLapsed(false, { x: 2775, z: 3193 })).toBe(false);
+    expect(gripLureLapsed(true, { x: 2777, z: 3198 })).toBe(false);
+    for (let x = 2774; x <= 2779; x++) expect(gripLureLapsed(true, { x, z: 3198 })).toBe(false);
+    expect(gripLureLapsed(true, { x: 2773, z: 3198 })).toBe(true);
+    expect(gripLureLapsed(true, { x: 2780, z: 3198 })).toBe(true);
+    expect(gripLureLapsed(true, { x: 2776, z: 3197 }, true)).toBe(false);
+    expect(gripLureLapsed(true, { x: 2776, z: 3197 })).toBe(true);
+    expect(gripLureLapsed(true, { x: 2776, z: 3197, hp: 0 })).toBe(false);
+    expect(gripLureLapsed(true, undefined)).toBe(false);
 });
