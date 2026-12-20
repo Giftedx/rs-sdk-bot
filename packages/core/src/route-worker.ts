@@ -265,7 +265,19 @@ export function cpuSince(mark: { cpu: NodeJS.CpuUsage; faults: number }): { cpuM
 
 self.onmessage = async e => {
     const req = e.data;
-    if ((req as { kind?: string }).kind === 'warm') { await warmWorld(); return; }
+    if ((req as { kind?: string }).kind === 'warm') {
+        try {
+            const sharedAreas = (req as { sharedAreas?: SharedLabels }).sharedAreas;
+            if (sharedAreas) {
+                const { attachSharedLabels } = await import('./components');
+                attachSharedLabels(sharedAreas);
+            }
+            await warmWorld();
+        } finally {
+            self.postMessage({ kind: 'warmed' });
+        }
+        return;
+    }
     const { id } = req;
     if (isRouteQuery(req)) {
         try {
