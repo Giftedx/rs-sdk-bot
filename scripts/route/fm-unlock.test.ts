@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { dangerTiles } from '../../packages/core/src/danger';
 import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, freeSlotsShort, logsFor, pickChopTree, selectChopZone } from './fm-unlock';
 
 test('eight normal logs take a new account to Firemaking 30', () => {
@@ -74,7 +75,7 @@ test('selectChopZone picks Lumbridge west road cluster east of Draynor and Drayn
     expect(selectChopZone({ worldX: 3092, worldZ: 3243, level: 0 }).stand).toEqual(TREE_STAND);
     expect(selectChopZone({ worldX: 3208, worldZ: 3220, level: 2 }).name).toBe('draynor');
     expect(DRAYNOR_BURN_START).toEqual({ x: 3094, z: 3248, level: 0 });
-    // North road waypoints clear Draynor jail guards (z<=3249, aggro z<=3256) before dropping to the burn start.
+    // North road waypoints clear Draynor jail guards (spawns z<=3249, reach 10) before dropping to the burn start.
     expect(DRAYNOR_NORTH_BURN_ROUTE.slice(0, -1).every(p => p.z >= 3262)).toBe(true);
     expect(DRAYNOR_NORTH_BURN_ROUTE.at(-1)).toMatchObject({ x: DRAYNOR_BURN_START.x, z: DRAYNOR_BURN_START.z });
 });
@@ -102,12 +103,29 @@ test('pickChopTree filters unsafe NPC perimeter trees and steers west toward the
     expect(fallbackLumby?.x).toBe(3197);
 
     const draynor = selectChopZone({ worldX: 3092, worldZ: 3243, level: 0 });
-    // Excludes jail-guard south/east pocket (3104,3242 and 3110,3247), keeps safe burn-adjacent 3099,3247 over far north 3077,3273.
+    // Rejects the trees inside the 3109,3237 jail guard's reach of 10 (3099,3242 and 3099,3247) and keeps 3101,3252.
     const pickedDraynor = pickChopTree(
-        [mk(3104, 3242, 1), mk(3110, 3247, 1), mk(3077, 3273, 4), mk(3099, 3247, 5)],
+        [mk(3104, 3242, 1), mk(3110, 3247, 1), mk(3099, 3242, 1), mk(3099, 3247, 2), mk(3077, 3273, 6), mk(3101, 3252, 5)],
         draynor,
         { worldX: 3092, worldZ: 3248 },
     );
-    expect(pickedDraynor?.x).toBe(3099);
-    expect(pickedDraynor?.z).toBe(3247);
+    expect(pickedDraynor).toMatchObject({ x: 3101, z: 3252 });
+    expect(pickChopTree([mk(3099, 3247, 1), mk(3086, 3243, 6)], draynor, { worldX: 3092, worldZ: 3248 })).toMatchObject({ x: 3086, z: 3243 });
+});
+
+test('every chop stand the zones allow and the north corridor lie outside the reach of the danger catalog hunters', () => {
+    const acct = { skills: { hitpoints: 10 }, varps: {}, items: [] } as any;
+    const box = { minX: 3060, maxX: 3210, minZ: 3215, maxZ: 3280 };
+    const danger = new Set(dangerTiles(acct, 0, box).map(t => `${t.x},${t.z}`));
+    // The 4 jail guards are in the catalog: the old Draynor tree band (3099,3247 chop stand 3100,3247) is in reach.
+    expect(danger.has('3100,3247')).toBe(true);
+    const stands = (t: { x: number; z: number }) => [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dz]) => `${t.x + dx!},${t.z + dz!}`);
+    for (const [p, zone] of [[{ worldX: 3248, worldZ: 3193 }, 'lumbridge-west'], [{ worldX: 3092, worldZ: 3243 }, 'draynor']] as const) {
+        const z = selectChopZone({ ...p, level: 0 });
+        expect(z.name).toBe(zone);
+        for (let x = box.minX; x <= box.maxX; x++) for (let zz = box.minZ; zz <= box.maxZ; zz++) {
+            if (z.allowsTree({ x, z: zz }) && x >= 3076) expect(stands({ x, z: zz }).filter(s => danger.has(s))).toEqual([]);
+        }
+    }
+    for (const w of DRAYNOR_NORTH_BURN_ROUTE) expect(danger.has(`${w.x},${w.z}`)).toBe(false);
 });

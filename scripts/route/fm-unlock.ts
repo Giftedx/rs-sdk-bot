@@ -23,7 +23,8 @@ export const KNIFE = 946;
 export const AXES = [1351, 1349, 1353, 1361, 1355, 1357, 1359];
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 };
 // The two normal trees west of the Draynor bank (3083,3242 and 3086,3243, maps/m48_50.jm2 loc 1278). East of Draynor,
-// jail guards spawn at 3109,3237 / 3120,3238 / 3121,3249 / 3127,3248 (draynor.npc wanderrange=2, huntrange=5).
+// jail guards spawn at 3109,3237 / 3120,3238 / 3121,3249 / 3127,3248 (draynor.npc huntrange=5 and no wanderrange, so the
+// NpcType.ts default 5: reach 10, danger/catalog.ts).
 export const TREE_STAND = { x: 3085, z: 3244, level: 0 };
 // Dense agro-free normal-tree cluster directly on the Lumbridge -> Draynor road (9 trees in 3180..3196, 3230..3242,
 // outside bear 3176,3223 wander+hunt z<=3228 and giant spider 3200,3238 x>=3199). Hosted probe 50680600772 put the
@@ -32,7 +33,8 @@ export const LUMBRIDGE_WEST_TREES = { x: 3192, z: 3234, level: 0 };
 // Safe burn start on DRAYNOR_SITE row 0 (z=3248, west of jail guards x>=3109 and north of dark wizards z<=3238);
 // burning 8 logs finishes at 3087,3248, 5 tiles north of Draynor Bank for the next row.
 export const DRAYNOR_BURN_START = { x: 3094, z: 3248, level: 0 };
-// North-road corridor from LUMBRIDGE_WEST_TREES to DRAYNOR_BURN_START staying north of jail guards (z<=3249, aggro z<=3256).
+// North-road corridor from LUMBRIDGE_WEST_TREES to DRAYNOR_BURN_START staying north of jail guards (spawns z<=3249,
+// reach 10: z<=3259).
 // The straight walk passed 3121,3249 / 3127,3248 and drew a guard onto the burn line (probe 50678059686 seed 8: 120 ticks).
 // From 3182,3233 the corridor is 92 tiles against 88 straight.
 export const DRAYNOR_NORTH_BURN_ROUTE: readonly PathPoint[] = [
@@ -41,6 +43,9 @@ export const DRAYNOR_NORTH_BURN_ROUTE: readonly PathPoint[] = [
     { x: DRAYNOR_BURN_START.x, z: DRAYNOR_BURN_START.z, tol: 1 },
 ];
 const DRAYNOR_TREE_MAX_X = 3106;
+// Draynor trees east of the bank stand inside the 3109,3237 guard's reach (3099,3242 and 3099,3247 chop stands are 8 and 9
+// tiles away); north of z 3250 every chop stand is 12 or more tiles from all four guards.
+const draynorTreeSafe = (t: { x: number; z: number }) => t.x <= 3095 || (t.x <= DRAYNOR_TREE_MAX_X && t.z >= 3250);
 const ROUNDS = 3;
 
 export interface ChopZone {
@@ -61,16 +66,17 @@ export function selectChopZone(p?: { worldX: number; worldZ: number; level: numb
         return {
             name: 'lumbridge-west',
             stand: LUMBRIDGE_WEST_TREES,
-            primaryTree: t => t.x >= 3180 && t.x <= 3196 && t.z >= 3230 && t.z <= 3242,
-            allowsTree: t => t.x >= 3180 && t.x <= 3198 && t.z >= 3229 && t.z <= 3249,
+            // z >= 3231: the bear at 3176,3223 reaches 3170..3182 up to z 3229 (danger catalog), so no chop stand south of 3230.
+            primaryTree: t => t.x >= 3180 && t.x <= 3196 && t.z >= 3231 && t.z <= 3242,
+            allowsTree: t => t.x >= 3180 && t.x <= 3198 && t.z >= 3231 && t.z <= 3249,
             scoreTree: (t, cur) => t.distance + (cur ? Math.max(0, t.x - cur.worldX) * 0.35 : 0),
         };
     }
     return {
         name: 'draynor',
         stand: TREE_STAND,
-        primaryTree: t => t.x <= DRAYNOR_TREE_MAX_X && !(t.x >= 3102 && t.z <= 3244) && t.z <= 3258,
-        allowsTree: t => t.x <= DRAYNOR_TREE_MAX_X && !(t.x >= 3102 && t.z <= 3244),
+        primaryTree: t => draynorTreeSafe(t) && t.z <= 3258,
+        allowsTree: draynorTreeSafe,
         scoreTree: t => t.distance + 0.5 * cheb(t, DRAYNOR_BURN_START),
     };
 }
