@@ -1464,6 +1464,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                         talkEarly++;
                         console.log(`TALK_EARLY ${label} t${s.tick()} tokens ${planned.length} drain ${drain}`);
                         activePlanTail = undefined; recording = null;
+                        // A follow-up talk must target its NPC instead of sending its plan into the previous page.
+                        closedAt = s.tick();
                         return;
                     }
                 }

@@ -1628,3 +1628,62 @@ test('sendUntil sends again 2 ticks after a refused op, not at the end of its bo
   clearInterval(timer);
  }
 });
+
+// Goblin Diplomacy, route chain 50378174471 seed 8. The last batch drains while the SDK still reports an open page.
+test('a talk after a talk plan returns early clicks the npc on that tick, not into the old page', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 0;
+ const callbacks = new Set<() => void>();
+ const talks: { npc: number; click: number; openAt: number; closeAt: number }[] = [];
+ const open = () => talks.some(t => t.openAt <= tick && tick < t.closeAt);
+ let current: (typeof talks)[number] | undefined, pending = 0;
+ const npcs = [1, 2].map(index => ({ index, name: index === 1 ? 'General Wartface' : 'General Bentnoze', x: 2958, z: 3510, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }));
+ const client: any = {
+  chatModalId: -1,
+  writeOpcode: () => { pending++; },
+  out: { p1: () => {}, p2: () => {} },
+  flush: () => { if (current && pending) current.closeAt = tick + Math.ceil(pending / 5); pending = 0; },
+ };
+ const state = () => ({
+  inGame: true,
+  player: { lifeId: 1, respawnCount: 0, worldX: 2958, worldZ: 3509, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+  skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+  inventory: [], equipment: [], nearbyNpcs: npcs, nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+ });
+ const page = () => ({ isOpen: open(), isWaiting: false, text: '', options: open() ? [{ index: 1, text: 'Click here to continue', componentId: 4886 }] : [], allComponents: [] });
+ const session: any = {
+  name: 'TalkEarlyBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client,
+  sdk: {
+   getState: state,
+   getInventory: () => [],
+   getDialog: page,
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }),
+  },
+  direct: async (a: any) => {
+   if (a?.type === 'interactNpc') { current = { npc: a.npcIndex, click: tick, openAt: tick + 1, closeAt: Infinity }; talks.push(current); }
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => { tick++; client.chatModalId = open() ? 4882 : -1; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  const R = ['R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+  await q.talk('wartface 2', /wartface/i, [], () => talks.length >= 1 && tick >= talks[0]!.openAt, { x: 2958, z: 3509 }, 15, false, R);
+  const early = tick;
+  await q.talk('bentnoze', /bentnoze/i, [], () => talks.some(t => t.npc === 2 && tick >= t.openAt), { x: 2958, z: 3509 }, 15, true, R);
+  const second = talks.find(t => t.npc === 2);
+  expect(talks[0]!.closeAt - talks[0]!.openAt).toBeGreaterThan(1);
+  expect(early).toBe(talks[0]!.closeAt - 1);
+  expect(talks).toHaveLength(2);
+  expect(second?.click).toBe(early);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
