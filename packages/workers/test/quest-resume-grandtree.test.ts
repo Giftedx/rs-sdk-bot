@@ -5,6 +5,16 @@ import { grandtreeAway, grandtreeJournalStage, QUEST_RESUME, questEntry, resumeS
 import { REPO_ROOT } from '../src/quest/types';
 import { componentId } from '../../core/src/logout';
 import { questSail } from '../src/quest/helpers';
+import { grandTreeAttackTick } from '../../../scripts/generated/quest-grandtree';
+
+test('Glough locks the eight attack ticks after the spawn, with no extra delay on a resume', () => {
+    const source = readFileSync(join(REPO_ROOT, DIR, 'scripts/glough.rs2'), 'utf8');
+    const cutscene = source.split('npc_add($demon_spawn, grandtree_blackdemon,')[1]!.split('cam_reset;')[0]!;
+    const delays = [...cutscene.matchAll(/p_delay\((\d+)\)/g)].map(m => Number(m[1]) + 1);
+    expect(delays).toEqual([5, 3]);
+    expect(grandTreeAttackTick(1352)).toBe(1352 + delays[0]! + delays[1]!);
+    expect(grandTreeAttackTick(undefined)).toBeLessThanOrEqual(0);
+});
 
 test('Brimhaven customs accepts the journey interface once and waits for the Ardougne deck', async () => {
     const at = { x: 2772, z: 3230 }, deck = { x: 2683, z: 3268 };
