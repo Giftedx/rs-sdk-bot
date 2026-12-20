@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { inWilderness } from '../../core/src/danger';
 import { registerSessionPrayer, unregisterSessionPrayer } from '../../core/src/prayer-guard/hold';
-import { readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerGoal, slayerSupplies, slayerTarget, slayerWithdrawals } from '../src/combat/slayer-training';
+import { readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerGoal, slayerSupplies, slayerTarget, slayerWithdrawals } from '../src/combat/slayer-training';
 
 test('assignment lines cover first, repeat and gem recovery with wrapped names', () => {
     expect(readSlayerTask("We'll start you off hunting Crawling|Hands, you'll need to kill 48 of them.")).toEqual({ name: 'crawling hands', left: 48 });
@@ -14,6 +14,31 @@ test('assignment lines cover first, repeat and gem recovery with wrapped names',
     expect(readSlayerTask('I need another assignment.')).toBeUndefined();
     expect(() => readSlayerTask('Your new task is to kill 18 Dragons.')).toThrow('unsupported');
     expect(() => readSlayerTask('Your new task is to kill 0 Bears.')).toThrow('unsupported');
+});
+
+test('first assignment and repeat assignment both use observed text and send a single click per page', async () => {
+    for (const route of [
+        { choices: ['Who are you?', 'Never heard of you...', 'Wow, can you teach me?'], text: "We'll start you off hunting Cows, you'll need to kill 18 of them." },
+        { choices: ['I need another assignment.', "No that's okay, I'll take a task from you."], text: 'Your new task is to kill 18 Cows.' },
+    ]) {
+        let tick = 0;
+        const clicks: string[] = [];
+        const pages = [...route.choices, 'Okay, great!'];
+        const session = {
+            tick: () => tick,
+            onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+            sdk: {
+                getState: () => ({ recentDialogs: tick < route.choices.length * 2 ? [] : [{ observationId: 20, text: [route.text] }] }),
+                getDialog: () => {
+                    const i = Math.floor(tick / 2);
+                    return pages[i] ? { isOpen: true, pageId: String(i), options: [{ index: 1, text: 'No, thanks.' }, { index: 3, text: pages[i] }] } : null;
+                },
+                clickDialogByText: async (choice: string) => { clicks.push(choice); return { success: true }; },
+            },
+        } as unknown as Session;
+        expect(await readSlayerDialogue(session, false, () => false, 18)).toEqual({ name: 'cows', left: 18 });
+        expect(clicks).toEqual(pages);
+    }
 });
 
 test('all Turael camps avoid the Wilderness and have distinct task IDs', () => {

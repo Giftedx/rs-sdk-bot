@@ -9,6 +9,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { wornWeaponStyle } from '../../../core/src/opponent';
+import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -355,7 +356,8 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     if (!account || argv.length > 2 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
         throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99]');
     }
-    if (isStopFilePresent(account)) throw Error('Slayer owner stop before login');
+    const holds = stopFilePaths(account);
+    if (isStopFilePresent(account, holds)) throw Error('Slayer owner stop before login');
     const s = await openBot(account);
     let stopped = false;
     s.ended?.then(() => { stopped = true; });
@@ -364,7 +366,7 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     process.once('SIGTERM', interrupt);
     let detail: string, ok = false;
     try {
-        const result = await runSlayerTraining(s, target, cap, () => stopped || isStopFilePresent(account));
+        const result = await runSlayerTraining(s, target, cap, () => stopped || isStopFilePresent(account, holds));
         detail = JSON.stringify(result);
         ok = true;
     } catch (e) {
