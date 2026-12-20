@@ -13,7 +13,7 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { canSlashLundail, acquireCosmicRunes } from '../../packages/workers/src/quest/legends-prep';
-import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
@@ -145,9 +145,16 @@ if (import.meta.main) {
             waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
         };
         let bank = await openBankChecked(handle, 'lundail laws start');
-        // A knight farm just before this step leaves its coins in the pack, and lundailLawTrip sizes the buy from the
-        // bank's coins (route chain 50026144190 seed 7: 12,805 coins in the pack, 4,484 banked, 0 of 126 laws bought).
-        if (q.cnt(995) > 0) {
+        // A knight farm or Staff-of-fire buy just before this step can leave coins, the fire staff, or alchables in
+        // pack/equipment, and lundailLawTrip / lundailSelfFundPlan size from bank counts (route chain 50026144190 s7).
+        const hasHeldSelfFund = !topUp && naturesTo !== undefined && (
+            SELF_FUND_FIRE_STAVES.some((id) => q.cnt(id) > 0 || (q.st()?.equipment ?? []).some((e: any) => e?.id === id))
+            || SELF_FUND_ALCH_ITEMS.some((it) => q.cnt(it.id) > 0)
+        );
+        if (q.cnt(995) > 0 || hasHeldSelfFund) {
+            if (hasHeldSelfFund && SELF_FUND_FIRE_STAVES.some((id) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id))) {
+                await unequipAll(handle);
+            }
             await depositAllExcept(handle, new Set());
             bank = bankCounts(q.s);
         }

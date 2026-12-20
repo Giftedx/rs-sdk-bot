@@ -536,18 +536,32 @@ export async function openGundaiBank(q: QuestPrepHandle): Promise<Record<number,
     if (q.cheb(GUNDAI_BANK_TILE.x, GUNDAI_BANK_TILE.z) > 3) {
         await q.walk('to gundai bank', [{ x: GUNDAI_BANK_TILE.x, z: GUNDAI_BANK_TILE.z, tol: 2 }]);
     }
-    for (let attempt = 0; attempt < 12 && !q.st()?.bank?.isOpen; attempt++) {
+    for (let attempt = 0; attempt < 16 && !q.st()?.bank?.isOpen; attempt++) {
         await q.guard('gundai bank dialog');
         if (q.dialogOpen()) {
             const dlg = q.st()?.dialog;
+            if (dlg?.isWaiting) {
+                await q.waitTicks(1);
+                continue;
+            }
             const opts = (dlg?.options ?? []) as Array<{ index: number; text: string }>;
-            if (opts.length > 0 && !dlg?.isWaiting) {
+            const hadOpts = opts.length > 0;
+            const prevText = dlg?.text ?? '';
+            if (hadOpts) {
                 const access = opts.find((o) => /access my bank/i.test(o.text ?? ''));
                 await q.s.sdk.sendClickDialog(access?.index ?? 0);
             } else {
                 await q.s.sdk.sendClickDialog(0);
             }
-            await q.waitUntil(() => Boolean(q.st()?.bank?.isOpen) || !q.dialogOpen() || (q.st()?.dialog?.options?.length ?? 0) > 0, 6);
+            await q.waitTicks(1);
+            await q.waitUntil(
+                () => Boolean(q.st()?.bank?.isOpen)
+                    || !q.dialogOpen()
+                    || (hadOpts
+                        ? (q.st()?.dialog?.options?.length ?? 0) === 0
+                        : (q.st()?.dialog?.text ?? '') !== prevText || (q.st()?.dialog?.options?.length ?? 0) > 0),
+                6,
+            );
         } else {
             const gundai = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^gundai$/i.test(n.name ?? ''));
             if (!gundai) {

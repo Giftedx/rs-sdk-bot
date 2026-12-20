@@ -175,18 +175,34 @@ test('lundailSelfFundPlan self-funds 250 natures + laws/presets from banked iron
     expect(lundailMaxAffordableNatures(lundailNatureCostRange(0, 20) - 1, 250, 250)).toBe(19);
 });
 
-test('openGundaiBank talks to Gundai, selects bank access in gundai.rs2 dialog, and returns bank counts', async () => {
+test('openGundaiBank talks to Gundai, waits across ticks for gundai.rs2 continues/choice2/isWaiting, and returns bank counts', async () => {
     let stage = 0;
+    let pendingStage: number | null = null;
+    let pendingDelay = 0;
     const clicks: number[] = [];
+    const advanceTick = () => {
+        if (pendingStage !== null) {
+            if (pendingDelay > 0) {
+                pendingDelay--;
+            } else {
+                stage = pendingStage;
+                pendingStage = null;
+            }
+        }
+    };
     const st = () => ({
         player: { worldX: GUNDAI_BANK_TILE.x, worldZ: GUNDAI_BANK_TILE.z, level: 0 },
         nearbyNpcs: [{ index: 902, name: 'Gundai', x: GUNDAI_BANK_TILE.x, z: GUNDAI_BANK_TILE.z }],
         dialog: stage === 1
-            ? { isOpen: true, isWaiting: false, options: [] }
+            ? { isOpen: true, isWaiting: false, text: 'Hello, what are you doing out here?', options: [] }
             : stage === 2
-                ? { isOpen: true, isWaiting: false, options: [{ index: 0, text: "Cool, I'd like to access my bank account please." }, { index: 1, text: 'Well, now I know.' }] }
-                : { isOpen: false, isWaiting: false, options: [] },
-        bank: stage >= 3
+                ? { isOpen: true, isWaiting: true, text: 'waiting...', options: [] }
+                : stage === 3
+                    ? { isOpen: true, isWaiting: false, text: "I'm a banker, the only one around these dangerous parts.", options: [] }
+                    : stage === 4
+                        ? { isOpen: true, isWaiting: false, text: 'Select an Option', options: [{ index: 0, text: "Cool, I'd like to access my bank account please." }, { index: 1, text: 'Well, now I know.' }] }
+                        : { isOpen: false, isWaiting: false, options: [] },
+        bank: stage >= 5
             ? { isOpen: true, items: [{ id: 1387, count: 1 }, { id: 1115, count: 49 }] }
             : { isOpen: false, items: [] },
     });
@@ -196,7 +212,10 @@ test('openGundaiBank talks to Gundai, selects bank access in gundai.rs2 dialog, 
                 getState: st,
                 sendClickDialog: async (idx: number) => {
                     clicks.push(idx);
-                    stage++;
+                    // Never mutate state synchronously: server processes click on the next tick (2 ticks for choice -> @openbank).
+                    if (stage === 1) { pendingStage = 2; pendingDelay = 0; }
+                    else if (stage === 3) { pendingStage = 4; pendingDelay = 0; }
+                    else if (stage === 4) { pendingStage = 5; pendingDelay = 1; }
                     return { success: true };
                 },
             },
@@ -206,12 +225,23 @@ test('openGundaiBank talks to Gundai, selects bank access in gundai.rs2 dialog, 
         dialogOpen: () => st().dialog.isOpen,
         guard: async () => {},
         walk: async () => {},
-        talkTo: async () => { stage = 1; },
-        waitTicks: async () => {},
-        waitUntil: async (pred: () => boolean) => pred(),
+        talkTo: async () => { pendingStage = 1; pendingDelay = 0; },
+        waitTicks: async (n = 1) => {
+            for (let i = 0; i < n; i++) {
+                if (stage === 2 && pendingStage === null) stage = 3;
+                else advanceTick();
+            }
+        },
+        waitUntil: async (pred: () => boolean, ticks = 6) => {
+            for (let i = 0; i < ticks; i++) {
+                if (pred()) return true;
+                advanceTick();
+            }
+            return pred();
+        },
         fail: async (msg: string) => { throw Error(msg); },
     };
     const counts = await openGundaiBank(q);
-    expect(clicks).toEqual([0, 0]);
+    expect(clicks).toEqual([0, 0, 0]);
     expect(counts).toEqual({ 1387: 1, 1115: 49 });
 });
