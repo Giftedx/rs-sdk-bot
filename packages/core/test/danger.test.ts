@@ -147,7 +147,7 @@ test('a live melee-only hunter has no square only while the account is protected
     expect(liveHunters(seen, prayer99, 2, [dog, archer], styles, true).map(h => h.name)).toEqual(['Archer']);
 });
 
-import { activeDanger, dangerSet, npcReach, pack, unpack, withDanger } from '../src/danger';
+import { activeDanger, dangerSet, guardRoute, npcReach, pack, unpack, withDanger, withOpened } from '../src/danger';
 test('the danger scope names only the keep tiles inside the closed ground', () => {
     const closed = new Set<string>();
     const grid = { isFlagged: () => false, changeFloor: (x: number, z: number, level: number, add: boolean) => { const k = `${level},${x},${z}`; if (add) closed.add(k); else closed.delete(k); } };
@@ -292,4 +292,54 @@ test('npcReach enforces line-of-sight and solid rock barriers for distant threat
     const stationaryMelee = { id: 99126, name: 'Guard', x: 100, z: 100, level: 0, r: 2, wander: 0, vislevel: 91, tooStrong: true, distant: false, maxHit: 23, attackRoll: 100, attackRate: 6 };
     expect(r(stationaryMelee, 101, 101)).toBe(true);
     expect(r(stationaryMelee, 102, 102)).toBe(false);
+});
+
+test('withDanger and withOpened never call changeFloor on unallocated zones', () => {
+    const touched: string[] = [];
+    const closed = new Set<string>();
+    const allocatedZones = new Set<string>(['0,1,1']); // zone (8..15, 8..15) allocated; (16..23, 8..15) unallocated
+    const grid = {
+        isZoneAllocated: (x: number, z: number, level: number) => allocatedZones.has(`${level},${x >>> 3},${z >>> 3}`),
+        isFlagged: (x: number, z: number, level: number) => closed.has(`${level},${x},${z}`),
+        changeFloor: (x: number, z: number, level: number, add: boolean) => {
+            touched.push(`${level},${x},${z}:${add ? 1 : 0}`);
+            const k = `${level},${x},${z}`;
+            if (add) closed.add(k); else closed.delete(k);
+        },
+    };
+    const tiles = [
+        { x: 10, z: 10, level: 0 }, // allocated
+        { x: 11, z: 10, level: 0 }, // allocated + kept
+        { x: 16, z: 10, level: 0 }, // unallocated
+        { x: 17, z: 10, level: 0 }, // unallocated + kept
+    ];
+    const inside = withDanger(grid, tiles, [{ x: 11, z: 10, level: 0 }, { x: 17, z: 10, level: 0 }], () => {
+        const outer = activeDanger()!;
+        const inner = withOpened(grid, Int32Array.from([pack(0, 10, 10), pack(0, 16, 10)]), 't', () => ({
+            innerClosed: [...closed],
+            innerKept: [...activeDanger()!.kept].sort(),
+        }));
+        return { outerKept: [...outer.kept].sort(), outerClosed: Array.from(outer.closed), inner };
+    }, 'k');
+    expect(inside.outerKept).toEqual(['0,11,10']);
+    expect(inside.outerClosed).toEqual([pack(0, 10, 10)]);
+    expect(inside.inner.innerClosed).toEqual([]);
+    expect(inside.inner.innerKept).toEqual(['0,10,10', '0,11,10']);
+    expect(touched).toEqual(['0,10,10:1', '0,10,10:0', '0,10,10:1', '0,10,10:0']);
+    expect(closed.size).toBe(0);
+});
+
+test('guardRoute never allocates unallocated map-edge zones such as m56_55 beside Fenkenstrain swamp', async () => {
+    const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
+    const grid: any = await import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    pf.initPathfinding();
+    expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+    // Reproduces route-worker warmWorld() (combat 3, HP 10) and avoidHarm=true across Fenkenstrain swamp.
+    guardRoute(grid, { skills: {}, varps: {}, items: [] } as any, [{ x: 3222, z: 3218, level: 0 }], () => 0);
+    guardRoute(grid, { skills: {}, varps: {}, items: [], avoidHarm: true } as any, [{ x: 3548, z: 3534, level: 0 }, { x: 3607, z: 3491, level: 0 }], () => 0);
+    expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+    const corners = pf.findLongPath(0, 3548, 3534, 3607, 3491, 500) as { x: number; z: number }[];
+    expect(corners.length).toBeGreaterThan(0);
+    expect(corners.some(c => c.x >= 3584 && c.z >= 3520)).toBe(false);
+    expect(corners.some(c => c.x === 3580 && c.z === 3525)).toBe(false);
 });

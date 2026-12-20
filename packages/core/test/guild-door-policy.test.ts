@@ -79,3 +79,26 @@ test('actor adapter uses current stats and exact worn IDs; held apron and unknow
  expect(doorBlocks(door,accountFromState({...base,skills:[{name:'Crafting',level:40,baseLevel:39}],equipment:[{id:1757,name:'spoofed',count:1}]}))).toBe(false);
  expect(accountFromState({...base,equipment:[{id:999999,name:'Brown apron',count:1}]}).worn).toBeUndefined();
 });
+test('withDoorPolicy never writes or restores tiles in unallocated zones',()=>{
+ const writes:string[]=[];const walls:string[]=[];const values=new Map<string,number>();
+ const k=(x:number,z:number,l:number)=>`${l},${x},${z}`;
+ const grid={
+  isZoneAllocated:(x:number,_z:number,_l:number)=>x<16,
+  isFlagged:(x:number,z:number,l:number,m:number)=>!!((values.get(k(x,z,l))??0)&m),
+  __set:(x:number,z:number,l:number,m:number)=>{writes.push(`${l},${x},${z}`);values.set(k(x,z,l),m);},
+  changeWall:(x:number,z:number,l:number)=>{walls.push(`${l},${x},${z}`);},
+ };
+ // Door on zone edge x=15 facing west (angle=0 -> x=14, allocated): neighbor x=16 is unallocated and must not be touched by restore.
+ withDoorPolicy(grid,[
+  {x:15,z:10,level:0,angle:0,shape:0,blockrange:false},
+  // Doors whose changeWall writes into unallocated x=16 (straight east, diagonal corner NE, L-wall N+E) and door inside unallocated x=16: all skipped.
+  {x:15,z:12,level:0,angle:2,shape:0,blockrange:false},
+  {x:15,z:13,level:0,angle:1,shape:1,blockrange:false},
+  {x:15,z:15,level:0,angle:1,shape:2,blockrange:false},
+  {x:16,z:10,level:0,angle:0,shape:0,blockrange:false},
+  // Directional mask targeting unallocated x=16: skipped.
+  {x:15,z:14,level:0,angle:2,whenAxis:true},
+ ],()=>0);
+ expect(walls).toEqual(['0,15,10']);
+ expect(writes.every(w=>Number(w.split(',')[1])<16)).toBe(true);
+});
