@@ -4,7 +4,7 @@ import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/Cl
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied } from '../../../core/src/bot';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
-import { depositObserved } from '../../../core/src/deposit';
+import { depositObserved, depositPack, UNBANKABLE } from '../../../core/src/deposit';
 import { openBankOrChest, walkFromBank } from '../../../core/src/bank-trip';
 import { gatherItems, KILL_SOURCES, LOC_SOURCES, PICK_SOURCES, raceObjTake } from '../../../core/src/gather';
 import { objSpawns } from '../../../core/src/spawn-index';
@@ -1333,8 +1333,10 @@ export function spawnGatherHow(id: number, spawns: ReadonlyMap<number, readonly 
     return KILL_SOURCES[id] && !spawns.get(id)?.length ? 'kill' : 'spawn';
 }
 
-export function tripSize(left: number, stackable: boolean, freeSlots: number): number {
-    return Math.max(0, Math.min(left, stackable ? left : freeSlots));
+export function tripSize(left: number, stackable: boolean, freeSlots: number, hasStack = false): number {
+    if (left <= 0) return 0;
+    if (stackable) return hasStack || freeSlots > 0 ? left : 0;
+    return Math.max(0, Math.min(left, freeSlots));
 }
 
 export function safeSpawnWalk(
@@ -1386,13 +1388,42 @@ export function spawnDepositMiss(o: { stopped: boolean; reachedBank: boolean }):
 }
 
 /**
+ * Why a spawn run with a full pack could not free inventory space before gathering.
+ */
+export function spawnPackFullMiss(o: { stopped: boolean; reachedBank: boolean; unbankableOnly?: boolean }): string {
+    if (o.unbankableOnly) return 'pack full of unbankable items';
+    if (o.stopped) return 'pack full: stopped before banking';
+    return o.reachedBank ? 'pack full: bank freed no slots' : 'pack full: no bank in reach';
+}
+
+/**
+ * Which items to keep in the pack when `runSpawn` banks clutter to make room for `needSlots` target items.
+ * Always keeps `targetId` (so target units are only credited through `depositObserved`) and keeps Coins (`995`)
+ * when `needSlots < 28` and other bankable clutter exists (saving a single-item coin deposit tick and keeping
+ * toll/charter coins ready for travel).
+ */
+export function spawnClearKeep(
+    pack: readonly { id: number }[],
+    targetId: number,
+    needSlots: number,
+): (item: { id: number }) => boolean {
+    const unbankableSlots = pack.filter(i => i.id !== targetId && UNBANKABLE.has(i.id)).length;
+    const keepCoins =
+        targetId !== 995
+        && needSlots + unbankableSlots < 28
+        && pack.some(i => i.id !== 995 && i.id !== targetId && !UNBANKABLE.has(i.id));
+    return item => item.id === targetId || (keepCoins && item.id === 995);
+}
+
+/**
  * The logged-out wait that a spawn run that ends short asks for. Only a spawn that was not there needs time to come
  * back. An item that the pack holds needs no respawn: the rerun only banks it, so a wait and a relog cost each open
  * board the relog ticks for nothing (live HaggisIron plan-33: doogle leaves held, `wait_offline=100 no bank in reach`,
- * then a relog to deposit at tick 3).
+ * then a relog to deposit at tick 3). A run blocked before gathering (e.g. Wilderness refusal or full pack that could
+ * not clear slots) also needs no respawn wait.
  */
-export function spawnWaitOffline(o: { failed: boolean; targetMet: boolean; held: number }): string | null {
-    if (o.failed || o.targetMet || o.held > 0) return null;
+export function spawnWaitOffline(o: { failed: boolean; targetMet: boolean; held: number; gathered?: boolean }): string | null {
+    if (o.failed || o.targetMet || o.held > 0 || o.gathered === false) return null;
     return offlineRespawnAsk({ waitTicks: 100, rerunCostTicks: 25, targetMet: false });
 }
 
@@ -1414,6 +1445,7 @@ export async function runSpawn(
     let start = s.tick();
     const inv = () => s.sdk.getInventory();
     const held = () => countById(inv(), id);
+    const stopped = () => !!opts.stop?.();
     const here = () => {
         const p = s.sdk.getState()!.player!;
         return { x: p.worldX, z: p.worldZ, level: p.level };
@@ -1423,37 +1455,13 @@ export async function runSpawn(
     let last = '';
     let failed = '';
     let nearWalked = false;
+    let triedGather = false;
+    let blockedBeforeGather = false;
     try {
         const world = await getWorld();
         start = s.tick();
         const walkSpawn = safeSpawnWalk(s, world, allowWilderness);
-        while (banked < target && s.tick() - start < TICKS && !opts.stop?.()) {
-            if (!allowWilderness && wildernessLevel(here().x, here().z) > 0) {
-                last = `refused Wilderness position ${here().x},${here().z}`;
-                break;
-            }
-            const stack = inv().find(i => i.id === id);
-            const stackable =
-                (stack?.count ?? 0) > 1
-                || /rune$/i.test(stack?.name ?? '')
-                || [554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566].includes(id);
-            const n = tripSize(target - banked - held(), stackable, 28 - inv().length);
-            if (n > 0) {
-                // The planned source first: from a far start, the tour rank can still pick another spawn on the way.
-                if (opts.near && !nearWalked && spawnNearWalk(here(), opts.near)) {
-                    nearWalked = true;
-                    const w = await walkSpawn(opts.near);
-                    console.log(`GATHER_SPAWN_NEAR ${JSON.stringify({ to: opts.near, ok: w.ok, ...(w.detail ? { detail: w.detail } : {}) })}`);
-                }
-                const gathers = [{ id, count: n, how: spawnGatherHow(id) }];
-                last = (await gatherItems(s, world, gathers, walkSpawn, opts.near ? { destination: opts.near } : {})) ?? '';
-            }
-            const got = held();
-            if (!got) break;
-            // TICKS bounds the gathering. The deposit of a held item runs past it: a stop there left the item in the
-            // pack and asked for a relog (live HaggisIron plan-33, ticks=445 of TICKS=400 on the bank walk).
-            const stopped = () => !!opts.stop?.();
-            let deposited = false;
+        const openNearestBank = async (action: () => Promise<boolean>): Promise<{ done: boolean; reachedBank: boolean }> => {
             let reachedBank = false;
             for (const bank of nonWildernessBanks(defaultNearestBanks(here(), opts.deps), allowWilderness).slice(0, 4)) {
                 if (!(await goTo(s, world, bank, accountOf(s), { legTimeoutTicks: 100 })).ok) continue;
@@ -1463,18 +1471,90 @@ export async function runSpawn(
                 if (!(await openBankOrChest(s)).success || !(await waitUntil(s, () => stopped() ||
                     (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation), { timeoutTicks: 6 }))) continue;
                 if (stopped()) break;
+                const done = await action();
+                await s.bot.closeBank();
+                return { done, reachedBank };
+            }
+            return { done: false, reachedBank };
+        };
+        while (banked < target && s.tick() - start < TICKS && !stopped()) {
+            if (!allowWilderness && wildernessLevel(here().x, here().z) > 0) {
+                last = `refused Wilderness position ${here().x},${here().z}`;
+                blockedBeforeGather = true;
+                break;
+            }
+            const stack = inv().find(i => i.id === id);
+            const stackable =
+                (stack?.count ?? 0) > 1
+                || /rune$/i.test(stack?.name ?? '')
+                || [554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566].includes(id);
+            const left = target - banked - held();
+            let n = tripSize(left, stackable, 28 - inv().length, Boolean(stack));
+            if (n === 0 && held() === 0 && left > 0) {
+                if (!inv().some(i => !UNBANKABLE.has(i.id))) {
+                    last = spawnPackFullMiss({ stopped: false, reachedBank: false, unbankableOnly: true });
+                    blockedBeforeGather = true;
+                    break;
+                }
+                const needSlots = stackable ? 1 : Math.min(left, 28);
+                const cleared = await openNearestBank(async () => {
+                    await depositPack(s, spawnClearKeep(inv(), id, needSlots));
+                    return 28 - inv().length > 0;
+                });
+                if (!cleared.done) {
+                    last = spawnPackFullMiss({ stopped: stopped(), reachedBank: cleared.reachedBank });
+                    blockedBeforeGather = true;
+                    break;
+                }
+                if (stopped() || s.tick() - start >= TICKS) {
+                    last = stopped() ? 'pack full: stopped after banking' : 'budget spent clearing pack';
+                    blockedBeforeGather = true;
+                    break;
+                }
+                const nextStack = inv().find(i => i.id === id);
+                n = tripSize(target - banked - held(), stackable, 28 - inv().length, Boolean(nextStack));
+                if (n <= 0) {
+                    last = spawnPackFullMiss({ stopped: false, reachedBank: cleared.reachedBank });
+                    blockedBeforeGather = true;
+                    break;
+                }
+            }
+            if (n > 0) {
+                // The planned source first: from a far start, the tour rank can still pick another spawn on the way.
+                if (opts.near && !nearWalked && spawnNearWalk(here(), opts.near)) {
+                    nearWalked = true;
+                    const w = await walkSpawn(opts.near);
+                    console.log(`GATHER_SPAWN_NEAR ${JSON.stringify({ to: opts.near, ok: w.ok, ...(w.detail ? { detail: w.detail } : {}) })}`);
+                }
+                const gathers = [{ id, count: n, how: spawnGatherHow(id) }];
+                triedGather = true;
+                last = (await gatherItems(s, world, gathers, walkSpawn, opts.near ? { destination: opts.near } : {})) ?? '';
+            }
+            const got = held();
+            if (!got) break;
+            // TICKS bounds the gathering. The deposit of a held item runs past it: a stop there left the item in the
+            // pack and asked for a relog (live HaggisIron plan-33, ticks=445 of TICKS=400 on the bank walk).
+            const deposited = await openNearestBank(async () => {
                 const item = inv().find(i => i.id === id);
                 const credited = item ? await depositObserved(s, item) : 0;
                 if (credited > 0) {
                     banked += credited;
                     trips++;
                 }
-                await s.bot.closeBank();
-                deposited = held() === 0 && credited === got;
-                break;
-            }
-            if (!deposited) {
-                last = spawnDepositMiss({ stopped: stopped(), reachedBank });
+                const ok = held() === 0 && credited === got;
+                // When another trip is still needed and clutter limits the next trip's free slots, clear bankable
+                // clutter while this bank is already open instead of taking extra short round trips.
+                if (ok && banked < target && !stopped()) {
+                    const nextNeed = target - banked;
+                    const nextNeedSlots = stackable ? (inv().some(i => i.id === id) ? 0 : 1) : Math.min(nextNeed, 28);
+                    if (28 - inv().length < nextNeedSlots && inv().some(i => i.id !== id && !UNBANKABLE.has(i.id))) {
+                        await depositPack(s, spawnClearKeep(inv(), id, nextNeedSlots));
+                    }
+                }
+                return ok;
+            });
+            if (!deposited.done) {
+                last = spawnDepositMiss({ stopped: stopped(), reachedBank: deposited.reachedBank });
                 break;
             }
             console.log(`GATHER_SPAWN trip=${trips} banked=${banked}/${target} t=${s.tick() - start} ${last}`);
@@ -1483,7 +1563,12 @@ export async function runSpawn(
         failed = String(e);
     }
     const targetMet = banked >= target;
-    const waitOffline = spawnWaitOffline({ failed: !!failed, targetMet, held: failed ? 0 : held() });
+    const waitOffline = spawnWaitOffline({
+        failed: !!failed,
+        targetMet,
+        held: failed ? 0 : held(),
+        gathered: triedGather && !blockedBeforeGather,
+    });
     return {
         ok: !failed && targetMet,
         item: id,

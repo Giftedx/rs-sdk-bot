@@ -30,7 +30,7 @@ import {
     safeSpawnWalk,
     tripSize,
 } from '../src/gather';
-import { chickenTakenByOther, chickenTargetingSelf, parseTileArg, runFeathers, selectFeatherChicken, spawnDepositMiss, spawnNearWalk, spawnWaitOffline } from '../src/gather/foraging';
+import { chickenTakenByOther, chickenTargetingSelf, parseTileArg, runFeathers, selectFeatherChicken, spawnClearKeep, spawnDepositMiss, spawnNearWalk, spawnPackFullMiss, spawnWaitOffline } from '../src/gather/foraging';
 
 // --- Crystal chest (formerly crystal-chest.test.ts) ---
 test('planCrystalChest sizes key combination and bounded opens cleanly', () => {
@@ -717,9 +717,28 @@ test('a stack trip takes all that is left; other items fill the free slots', () 
     expect(tripSize(5, false, 20)).toBe(5);
     expect(tripSize(2000, true, 2)).toBe(2000);
     expect(tripSize(-3, true, 9)).toBe(0);
+    expect(tripSize(3, false, 0)).toBe(0);
+    expect(tripSize(50, true, 0, false)).toBe(0);
+    expect(tripSize(50, true, 0, true)).toBe(50);
 });
 
-async function runSpawnCli(mode: 'complete' | 'partial' | 'error' | 'missing-credit' | 'world-error' | 'close-error' | 'slow-walk' | 'no-bank', extraEnv: Record<string, string> = {}) {
+async function runSpawnCli(
+    mode:
+        | 'complete'
+        | 'partial'
+        | 'error'
+        | 'missing-credit'
+        | 'world-error'
+        | 'close-error'
+        | 'slow-walk'
+        | 'no-bank'
+        | 'full-pack'
+        | 'full-pack-no-bank'
+        | 'full-pack-unbankable'
+        | 'tight-pack',
+    extraEnv: Record<string, string> = {},
+    targetCount = 2,
+) {
     const root = resolve(import.meta.dir, '../../..');
     const directory = resolve(root, '.practice/catalog-useful-gaps/unit-fixtures');
     mkdirSync(directory, { recursive: true });
@@ -727,23 +746,68 @@ async function runSpawnCli(mode: 'complete' | 'partial' | 'error' | 'missing-cre
     writeFileSync(
         preload,
         `import {mock} from 'bun:test';
-const mode=${JSON.stringify(mode)};let tick=0,pack=[],bank=0,generation=0,opened=false,calls=0,dest=null,walked=[];
+const mode=${JSON.stringify(mode)};
+const initPack=()=>{
+ if(mode==='full-pack'||mode==='full-pack-no-bank'){
+  return [
+   ...Array.from({length:27},(_,slot)=>({id:329,name:'Salmon',count:1,slot})),
+   {id:995,name:'Coins',count:15042,slot:27},
+  ];
+ }
+ if(mode==='full-pack-unbankable'){
+  return Array.from({length:28},(_,slot)=>({id:2875,name:'Bloated toad',count:1,slot}));
+ }
+ if(mode==='tight-pack'){
+  return [
+   ...Array.from({length:26},(_,slot)=>({id:329,name:'Salmon',count:1,slot})),
+   {id:995,name:'Coins',count:15042,slot:26},
+  ];
+ }
+ return [];
+};
+let tick=0,pack=initPack(),bank=0,generation=0,opened=false,calls=0,dest=null,walked=[];
+const bankByName=new Map();
 const state=()=>({player:{worldX:3185,worldZ:3436,level:0},inventory:pack,bank:{isOpen:opened,items:[]}});
 const session={name:'fixture',tick:()=>tick,onTick:()=>()=>{},ended:new Promise(()=>{}),client:{objType:()=>({stackable:false})},
- sdk:{getState:state,getInventory:()=>pack},bankObservation:()=>generation?{generation,items:bank?[{id:1573,name:'Doogle leaves',count:bank}]:[]}:null,
+ sdk:{getState:state,getInventory:()=>pack},bankObservation:()=>generation?{generation,items:[...bankByName.entries()].map(([name,count])=>({id:name==='Doogle leaves'?1573:329,name,count}))}:null,
  bot:{openBank:async()=>{opened=true;generation++;return{success:true};},closeBank:async()=>{opened=false;if(mode==='close-error')throw Error('bank close after credit failed');if(mode==='partial')tick=1000;},
- depositItem:async()=>{const n=pack.reduce((total,item)=>total+item.count,0);pack=[];if(mode!=='missing-credit')bank+=n;generation++;return{success:true};}}};
+ depositItem:async(target)=>{
+  const match=target&&typeof target==='object'&&'id' in target?pack.filter(item=>item.id===target.id):pack;
+  const n=match.reduce((total,item)=>total+item.count,0);
+  const name=match[0]?.name??'Doogle leaves';
+  const id=match[0]?.id??1573;
+  pack=target&&typeof target==='object'&&'id' in target?pack.filter(item=>item.id!==target.id):[];
+  if(mode!=='missing-credit'){
+   bankByName.set(name,(bankByName.get(name)??0)+n);
+   if(id===1573)bank+=n;
+  }
+  generation++;
+  return{success:true};
+ }}};
 const botMod=${JSON.stringify(resolve(root, 'packages/core/src/bot.ts'))},gatherMod=${JSON.stringify(resolve(root, 'packages/core/src/gather.ts'))},walkMod=${JSON.stringify(resolve(root, 'packages/core/src/walk.ts'))},ticksMod=${JSON.stringify(resolve(root, 'packages/core/src/ticks.ts'))},qsMod=${JSON.stringify(resolve(root, 'packages/workers/src/quest/sweep.ts'))};
 const [realBot,realGather,realWalk,realTicks,realQs]=await Promise.all([import(botMod),import(gatherMod),import(walkMod),import(ticksMod),import(qsMod)]);
 mock.module(botMod,()=>({...realBot,openBot:async()=>session,getWorld:async()=>{if(mode==='world-error')throw Error('world unavailable');return{};},accountOf:()=>({}),countItems:()=>0,
- finish:async(_sessions,ok,detail)=>{console.log('TEST_FINAL '+JSON.stringify({ok,detail,bank,calls,dest,walked}));process.exitCode=ok?0:1;}}));
-mock.module(gatherMod,()=>({...realGather,gatherItems:async(_s,_w,_g,_walk,o)=>{calls++;tick+=mode==='slow-walk'||mode==='no-bank'?150:1;dest=o?.destination??null;if(calls>1&&mode==='error')throw Error('collector fault after bank');pack=[{id:1573,name:'Doogle leaves',count:mode==='complete'||mode==='close-error'||mode==='slow-walk'||mode==='no-bank'?2:1,slot:0}];return null;}}));
-mock.module(walkMod,()=>({...realWalk,goTo:async(_s,_w,to)=>{walked.push({x:to.x,z:to.z});return mode==='no-bank'?{ok:false,reason:'timeout'}:{ok:true};}}));
+ finish:async(_sessions,ok,detail)=>{console.log('TEST_FINAL '+JSON.stringify({ok,detail,bank,bankByName:Object.fromEntries(bankByName),packIds:pack.map(i=>i.id),calls,dest,walked}));process.exitCode=ok?0:1;}}));
+mock.module(gatherMod,()=>({...realGather,gatherItems:async(_s,_w,gathers,_walk,o)=>{
+ calls++;
+ tick+=mode==='slow-walk'||mode==='no-bank'?150:1;
+ dest=o?.destination??null;
+ if(calls>1&&mode==='error')throw Error('collector fault after bank');
+ if(mode==='full-pack'||mode==='tight-pack'){
+  const want=gathers[0]?.count??1;
+  const take=Math.min(want,28-pack.length);
+  for(let i=0;i<take;i++)pack.push({id:1573,name:'Doogle leaves',count:1,slot:pack.length});
+  return null;
+ }
+ pack=[{id:1573,name:'Doogle leaves',count:mode==='complete'||mode==='close-error'||mode==='slow-walk'||mode==='no-bank'?2:1,slot:0}];
+ return null;
+}}));
+mock.module(walkMod,()=>({...realWalk,goTo:async(_s,_w,to)=>{walked.push({x:to.x,z:to.z});return mode==='no-bank'||mode==='full-pack-no-bank'?{ok:false,reason:'timeout'}:{ok:true};}}));
 mock.module(ticksMod,()=>({...realTicks,waitUntil:async(_s,test,options)=>{for(let i=0;i<(options?.timeoutTicks??20);i++){if(test(state()))return true;tick++;}return test(state());}}));
 mock.module(qsMod,()=>({...realQs,nearestBanks:()=>[{x:3185,z:3436,level:0}]}));
 `,
     );
-    const child = Bun.spawn([process.execPath, '--preload', preload, resolve(root, 'scripts/aio-skiller.ts'), 'fixture', 'gather', 'foraging', 'spawn', '1573', '2'], {
+    const child = Bun.spawn([process.execPath, '--preload', preload, resolve(root, 'scripts/aio-skiller.ts'), 'fixture', 'gather', 'foraging', 'spawn', '1573', String(targetCount)], {
         cwd: root,
         env: { ...process.env, TICKS: '100', ...extraEnv },
         windowsHide: true,
@@ -838,10 +902,73 @@ test('ground gather CLI asks no respawn wait for a held item that no bank took',
 
 test('spawnWaitOffline asks a wait only for a spawn that was not there', () => {
     expect(spawnWaitOffline({ failed: false, targetMet: false, held: 0 })).toBe('wait_offline=100');
+    expect(spawnWaitOffline({ failed: false, targetMet: false, held: 0, gathered: true })).toBe('wait_offline=100');
+    expect(spawnWaitOffline({ failed: false, targetMet: false, held: 0, gathered: false })).toBeNull();
     expect(spawnWaitOffline({ failed: false, targetMet: false, held: 1 })).toBeNull();
     expect(spawnWaitOffline({ failed: false, targetMet: true, held: 0 })).toBeNull();
     expect(spawnWaitOffline({ failed: true, targetMet: false, held: 0 })).toBeNull();
 });
+
+test('spawnClearKeep and spawnPackFullMiss keep coins only when other bankable slots fit the trip', () => {
+    const withSalmon = [{ id: 329 }, { id: 995 }];
+    const keepFor3 = spawnClearKeep(withSalmon, 231, 3);
+    expect(keepFor3({ id: 995 })).toBe(true);
+    expect(keepFor3({ id: 231 })).toBe(true);
+    expect(keepFor3({ id: 329 })).toBe(false);
+
+    const keepFor28 = spawnClearKeep(withSalmon, 231, 28);
+    expect(keepFor28({ id: 995 })).toBe(false);
+    expect(keepFor28({ id: 231 })).toBe(true);
+
+    const onlyCoinsAndUnbankable = [{ id: 2875 }, { id: 995 }];
+    expect(spawnClearKeep(onlyCoinsAndUnbankable, 231, 3)({ id: 995 })).toBe(false);
+
+    const mixedWithUnbankable = [{ id: 2875 }, { id: 329 }, { id: 995 }];
+    expect(spawnClearKeep(mixedWithUnbankable, 231, 27)({ id: 995 })).toBe(false);
+    expect(spawnClearKeep(mixedWithUnbankable, 231, 26)({ id: 995 })).toBe(true);
+
+    expect(spawnPackFullMiss({ stopped: false, reachedBank: false, unbankableOnly: true })).toBe('pack full of unbankable items');
+    expect(spawnPackFullMiss({ stopped: true, reachedBank: true })).toBe('pack full: stopped before banking');
+    expect(spawnPackFullMiss({ stopped: false, reachedBank: true })).toBe('pack full: bank freed no slots');
+    expect(spawnPackFullMiss({ stopped: false, reachedBank: false })).toBe('pack full: no bank in reach');
+});
+
+test('ground gather CLI clears a full pack at a bank before gathering and never emits wait_offline on pack-full failures', async () => {
+    const [cleared, noBank, unbankable, tightPack] = await Promise.all([
+        runSpawnCli('full-pack', {}, 3),
+        runSpawnCli('full-pack-no-bank', {}, 3),
+        runSpawnCli('full-pack-unbankable', {}, 3),
+        runSpawnCli('tight-pack', {}, 3),
+    ]);
+
+    expect(cleared.code).toBe(0);
+    expect(cleared.ok).toBe(true);
+    expect(cleared.bank).toBe(3);
+    expect(cleared.bankByName.Salmon).toBe(27);
+    expect(cleared.packIds).toEqual([995]);
+    expect(cleared.calls).toBe(1);
+    expect(cleared.detail).not.toContain('wait_offline');
+
+    expect(noBank.ok).toBe(false);
+    expect(noBank.bank).toBe(0);
+    expect(noBank.calls).toBe(0);
+    expect(noBank.detail).toContain('pack full: no bank in reach');
+    expect(noBank.detail).not.toContain('wait_offline');
+
+    expect(unbankable.ok).toBe(false);
+    expect(unbankable.bank).toBe(0);
+    expect(unbankable.calls).toBe(0);
+    expect(unbankable.walked).toEqual([]);
+    expect(unbankable.detail).toContain('pack full of unbankable items');
+    expect(unbankable.detail).not.toContain('wait_offline');
+
+    expect(tightPack.code).toBe(0);
+    expect(tightPack.ok).toBe(true);
+    expect(tightPack.bank).toBe(3);
+    expect(tightPack.bankByName.Salmon).toBe(26);
+    expect(tightPack.calls).toBe(2);
+    expect(tightPack.detail).toContain('trips=2');
+}, 15000);
 
 test('spawnDepositMiss names the cause of an unbanked held item', () => {
     expect(spawnDepositMiss({ stopped: true, reachedBank: true })).toBe('stopped before the deposit');
