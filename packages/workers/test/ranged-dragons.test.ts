@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
-import { PROTECT } from '../../core/src/prayer-guard';
-import { registerSessionPrayer, unregisterSessionPrayer } from '../../core/src/prayer-guard/hold';
+import { PROTECT, startPrayerGuard } from '../../core/src/prayer-guard';
 import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
 import { blueTripResumes, combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
@@ -420,6 +419,22 @@ describe('ranged-dragons camp idle', () => {
 });
 
 describe('dragon off-safespot loot melee protection', () => {
+    const attachGuard = (s: any, activePrayers: boolean[]) => {
+        const origDirect = s.direct;
+        const exec = (act: any) => {
+            if (act?.type === 'togglePrayer' && typeof act.prayerIndex === 'number') {
+                activePrayers[act.prayerIndex] = !activePrayers[act.prayerIndex];
+            }
+            return { success: true };
+        };
+        s.client = { ...(s.client ?? {}), executeBotAction: exec };
+        s.direct = async (act: any) => {
+            exec(act);
+            return origDirect ? origDirect(act) : { success: true };
+        };
+        return startPrayerGuard(s, { every: 3, calmTicks: 1 });
+    };
+
     test('collectCampArrows activates Protect from Melee before pickupItem leaves the safespot and releases it after returning', async () => {
         const safe = { x: 2904, z: 9808 };
         const IRON = 884;
@@ -429,26 +444,37 @@ describe('dragon off-safespot loot melee protection', () => {
         const callbacks = new Set<() => void>();
         const pos = { worldX: safe.x, worldZ: safe.z };
         const activePrayers: boolean[] = Array(20).fill(false);
-        let protectCount = 0;
         let meleeActiveAtPickup = false;
         let meleeHeldAtWalkBack = false;
         const s = {
             tick: () => tick,
             onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
-            bot: {},
             sdk: {
                 getState: () => ({
                     tick,
-                    player: { ...pos, level: 0, isDead: false },
+                    player: { ...pos, level: 0, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } },
+                    skills: [{ name: 'Prayer', level: 76, baseLevel: 76 }, { name: 'Hitpoints', level: 99, baseLevel: 99 }],
+                    nearbyNpcs: [],
+                    nearbyPlayers: [],
                     groundItems: ground,
-                    prayers: { activePrayers, prayerPoints: 76 },
+                    inventory,
+                    equipment: [{ slot: 5, id: ANTIDRAGON_SHIELD_ID, count: 1 }, { slot: 13, id: IRON, count: 100 }],
+                    gameMessages: [],
+                    combatEvents: [],
+                    dialog: { isOpen: false, options: [], isWaiting: false },
+                    interface: { isOpen: false },
+                    bank: { isOpen: false },
+                    shop: { isOpen: false },
+                    modalOpen: false,
+                    prayers: { activePrayers, prayerPoints: 76, prayerLevel: 76 },
                 }),
                 getGroundItems: () => ground,
                 getInventory: () => inventory,
                 getEquipment: () => [{ slot: 5, id: ANTIDRAGON_SHIELD_ID, count: 1 }, { slot: 13, id: IRON, count: 100 }],
                 getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
                 sendPickup: async (x: number, z: number, id: number) => {
-                    meleeActiveAtPickup = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    s.client.executeBotAction({ type: 'pickupItem', x, z, itemId: id });
+                    meleeActiveAtPickup = activePrayers[PROTECT.melee] === true;
                     pos.worldX = x;
                     pos.worldZ = z;
                     const pile = ground.find(g => g.x === x && g.z === z && g.id === id)!;
@@ -457,31 +483,17 @@ describe('dragon off-safespot loot melee protection', () => {
                     return { success: true };
                 },
                 sendWalk: async (x: number, z: number) => {
-                    meleeHeldAtWalkBack = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    s.client.executeBotAction({ type: 'walkTo', x, z });
+                    meleeHeldAtWalkBack = activePrayers[PROTECT.melee] === true;
                     pos.worldX = x;
                     pos.worldZ = z;
                     return { success: true };
                 },
             },
         } as any;
-        registerSessionPrayer(
-            s.sdk,
-            () => ({ release() {} }),
-            (idx) => {
-                if (idx === PROTECT.melee) protectCount++;
-                return {
-                    release() {
-                        if (idx === PROTECT.melee) {
-                            protectCount--;
-                            if (protectCount === 0) activePrayers[PROTECT.melee] = false;
-                        }
-                    },
-                };
-            },
-        );
+        const guard = attachGuard(s, activePrayers);
         const timer = setInterval(() => {
             tick++;
-            if (protectCount > 0) activePrayers[PROTECT.melee] = true;
             for (const cb of [...callbacks]) cb();
         }, 1);
         try {
@@ -489,10 +501,11 @@ describe('dragon off-safespot loot melee protection', () => {
             expect(got).toBe(20);
             expect(meleeActiveAtPickup).toBe(true);
             expect(meleeHeldAtWalkBack).toBe(true);
-            expect(protectCount).toBe(0);
+            for (let i = 0; i < 4; i++) { tick++; for (const cb of [...callbacks]) cb(); }
+            expect(activePrayers[PROTECT.melee]).toBe(false);
         } finally {
             clearInterval(timer);
-            unregisterSessionPrayer(s.sdk);
+            guard.stop();
         }
     });
 
@@ -500,10 +513,9 @@ describe('dragon off-safespot loot melee protection', () => {
         let tick = 0;
         const callbacks = new Set<() => void>();
         const activePrayers: boolean[] = Array(20).fill(false);
-        let protectCount = 0;
         let meleeActiveAtPickup = false;
         let rangedXp = 1000;
-        const player = { name: 'Ranger', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
+        const player = { name: 'Ranger', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
         const dragon: any = {
             id: 55, index: 10, name: 'Blue dragon', x: 2895, z: 9796, tileX: 2895, tileZ: 9796,
             distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
@@ -560,10 +572,14 @@ describe('dragon off-safespot loot melee protection', () => {
                     nearbyPlayers: [],
                     groundItems: ground.map(g => ({ ...g })),
                     gameMessages: [],
+                    combatEvents: [],
                     combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
                     autoRetaliateEnabled: false,
                     modalOpen: false,
-                    prayers: { activePrayers, prayerPoints: 76 },
+                    interface: { isOpen: false },
+                    bank: { isOpen: false },
+                    shop: { isOpen: false },
+                    prayers: { activePrayers, prayerPoints: 76, prayerLevel: 76 },
                     dialog: { isOpen: false, options: [], isWaiting: false },
                 }),
                 getInventory: () => inv,
@@ -583,7 +599,8 @@ describe('dragon off-safespot loot melee protection', () => {
                     return { success: true };
                 },
                 sendPickup: async (x: number, z: number, id: number) => {
-                    if (id === 536) meleeActiveAtPickup = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    s.client.executeBotAction({ type: 'pickupItem', x, z, itemId: id });
+                    if (id === 536) meleeActiveAtPickup = activePrayers[PROTECT.melee] === true;
                     const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
                     if (idx >= 0) {
                         const g = ground.splice(idx, 1)[0]!;
@@ -591,38 +608,29 @@ describe('dragon off-safespot loot melee protection', () => {
                     }
                     return { success: true };
                 },
-                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                sendWalk: async (x: number, z: number) => {
+                    s.client.executeBotAction({ type: 'walkTo', x, z });
+                    player.worldX = x;
+                    player.worldZ = z;
+                    return { success: true };
+                },
                 sendCloseModal: async () => ({ success: true }),
             },
         };
-        registerSessionPrayer(
-            s.sdk,
-            () => ({ release() {} }),
-            (idx) => {
-                if (idx === PROTECT.melee) protectCount++;
-                return {
-                    release() {
-                        if (idx === PROTECT.melee) {
-                            protectCount--;
-                            if (protectCount === 0) activePrayers[PROTECT.melee] = false;
-                        }
-                    },
-                };
-            },
-        );
+        const guard = attachGuard(s, activePrayers);
         const timer = setInterval(() => {
             tick++;
-            if (protectCount > 0) activePrayers[PROTECT.melee] = true;
             for (const cb of [...callbacks]) cb();
         }, 1);
         try {
             const res = await runRangedCamp(s, BLUE_DRAGON, { cap: 100, returnSafe: false, keepRetaliateOff: true, shootable: () => true });
             expect(res.ok).toBe(true);
             expect(meleeActiveAtPickup).toBe(true);
-            expect(protectCount).toBe(0);
+            for (let i = 0; i < 4; i++) { tick++; for (const cb of [...callbacks]) cb(); }
+            expect(activePrayers[PROTECT.melee]).toBe(false);
         } finally {
             clearInterval(timer);
-            unregisterSessionPrayer(s.sdk);
+            guard.stop();
         }
     });
 
@@ -634,7 +642,6 @@ describe('dragon off-safespot loot melee protection', () => {
         const callbacks = new Set<() => void>();
         const pos = { worldX: safe.x, worldZ: safe.z };
         const activePrayers: boolean[] = Array(20).fill(false);
-        let protectCount = 0;
         let meleeActiveAtPickup = false;
         let meleeHeldAtWalkBack = false;
         const s = {
@@ -643,16 +650,29 @@ describe('dragon off-safespot loot melee protection', () => {
             sdk: {
                 getState: () => ({
                     tick,
-                    player: { ...pos, level: 0, isDead: false },
+                    player: { ...pos, level: 0, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } },
+                    skills: [{ name: 'Prayer', level: 76, baseLevel: 76 }, { name: 'Hitpoints', level: 99, baseLevel: 99 }],
+                    nearbyNpcs: [],
+                    nearbyPlayers: [],
                     groundItems: ground,
-                    prayers: { activePrayers, prayerPoints: 76 },
+                    inventory,
+                    equipment: [{ slot: 5, id: ANTIDRAGON_SHIELD_ID, count: 1 }, { slot: 13, id: 884, count: 100 }],
+                    gameMessages: [],
+                    combatEvents: [],
+                    dialog: { isOpen: false, options: [], isWaiting: false },
+                    interface: { isOpen: false },
+                    bank: { isOpen: false },
+                    shop: { isOpen: false },
+                    modalOpen: false,
+                    prayers: { activePrayers, prayerPoints: 76, prayerLevel: 76 },
                 }),
                 getGroundItems: () => ground,
                 getInventory: () => inventory,
                 getEquipment: () => [{ slot: 5, id: ANTIDRAGON_SHIELD_ID, count: 1 }, { slot: 13, id: 884, count: 100 }],
                 getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
                 sendPickup: async (x: number, z: number, id: number) => {
-                    meleeActiveAtPickup = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    s.client.executeBotAction({ type: 'pickupItem', x, z, itemId: id });
+                    meleeActiveAtPickup = activePrayers[PROTECT.melee] === true;
                     pos.worldX = x;
                     pos.worldZ = z;
                     ground = ground.filter(g => !(g.x === x && g.z === z && g.id === id));
@@ -660,31 +680,17 @@ describe('dragon off-safespot loot melee protection', () => {
                     return { success: true };
                 },
                 sendWalk: async (x: number, z: number) => {
-                    meleeHeldAtWalkBack = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    s.client.executeBotAction({ type: 'walkTo', x, z });
+                    meleeHeldAtWalkBack = activePrayers[PROTECT.melee] === true;
                     pos.worldX = x;
                     pos.worldZ = z;
                     return { success: true };
                 },
             },
         } as any;
-        registerSessionPrayer(
-            s.sdk,
-            () => ({ release() {} }),
-            (idx) => {
-                if (idx === PROTECT.melee) protectCount++;
-                return {
-                    release() {
-                        if (idx === PROTECT.melee) {
-                            protectCount--;
-                            if (protectCount === 0) activePrayers[PROTECT.melee] = false;
-                        }
-                    },
-                };
-            },
-        );
+        const guard = attachGuard(s, activePrayers);
         const timer = setInterval(() => {
             tick++;
-            if (protectCount > 0) activePrayers[PROTECT.melee] = true;
             for (const cb of [...callbacks]) cb();
         }, 1);
         try {
@@ -692,10 +698,11 @@ describe('dragon off-safespot loot melee protection', () => {
             expect(recovered).toBe(true);
             expect(meleeActiveAtPickup).toBe(true);
             expect(meleeHeldAtWalkBack).toBe(true);
-            expect(protectCount).toBe(0);
+            for (let i = 0; i < 4; i++) { tick++; for (const cb of [...callbacks]) cb(); }
+            expect(activePrayers[PROTECT.melee]).toBe(false);
         } finally {
             clearInterval(timer);
-            unregisterSessionPrayer(s.sdk);
+            guard.stop();
         }
     });
 });
