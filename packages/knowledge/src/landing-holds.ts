@@ -59,7 +59,7 @@ export interface TriggerRead { holds: { delay: number; src: string; dialog: bool
 // A move is the path's anchor: the event the bot sees, after which the hold counts.
 interface St { m: string | null; mp: boolean; d: boolean; h: string | null; c: boolean; n: number }
 type K = (p: St) => void;
-const stKey = (p: St) => `${p.mp ? 1 : 0}${p.d ? 1 : 0}${p.c ? 1 : 0}${p.n}${p.m ?? ''}|${p.h ?? ''}`;
+const stKey = (p: St, trackN = true) => `${p.mp ? 1 : 0}${p.d ? 1 : 0}${p.c ? 1 : 0}${trackN ? p.n : 0}${p.m ?? ''}|${p.h ?? ''}`;
 // Procs whose moves are not the loc's own: the ring of life teleport (ring_of_life.rs2), which ~damage_self runs only for a
 // worn ring of life at low hitpoints.
 const RARE_PROCS = new Set(['ring_of_life_check']);
@@ -75,20 +75,91 @@ const callsOf = (e: Expr, out: Extract<Expr, { k: 'call' }>[] = []): Extract<Exp
 export interface Effects { move: boolean; delay: boolean; pause: boolean }
 const MOVE_RE = /\b(p_teleport|p_telejump|p_exactmove)\s*\(/, DELAY_RE = /\bp_delay\s*\(/, PAUSE_RE = /\b(p_pausebutton|p_countdialog)\b/;
 
+// Splits the top-level comma-separated arguments of a call starting at its '(' index, respecting string literals
+// (including nested `<...>` tags) and nested parentheses. Returns null if the call is unclosed.
+function splitTopArgs(text: string, openIdx: number): string[] | null {
+    const args: string[] = [];
+    let depth = 0, start = openIdx + 1;
+    for (let i = openIdx; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        if (c === 34 /* '"' */) {
+            let j = i + 1, tagDepth = 0;
+            while (j < text.length) {
+                const ch = text.charCodeAt(j);
+                if (ch === 92 /* '\\' */) { j += 2; continue; }
+                if (tagDepth === 0 && ch === 34 /* '"' */) break;
+                if (ch === 60 /* '<' */) tagDepth++;
+                else if (ch === 62 /* '>' */ && tagDepth > 0) tagDepth--;
+                else if (tagDepth > 0 && ch === 34 /* '"' */) {
+                    j++;
+                    while (j < text.length && text.charCodeAt(j) !== 34) j += text.charCodeAt(j) === 92 ? 2 : 1;
+                }
+                j++;
+            }
+            i = j;
+            continue;
+        }
+        if (c === 40 /* '(' */) depth++;
+        else if (c === 41 /* ')' */) {
+            depth--;
+            if (depth === 0) {
+                const tail = text.slice(start, i).trim();
+                if (tail || args.length) args.push(tail);
+                return args;
+            }
+        } else if (c === 44 /* ',' */ && depth === 1) {
+            args.push(text.slice(start, i).trim());
+            start = i + 1;
+        }
+    }
+    return null;
+}
+
+// Collects every static callee of each script: ~proc, @label, direct jump(label), and label-typed arguments passed to
+// trampolines such as @multi2..5(_header), @player_consume_item, and @mining_firstswing.
+function collectCallees(scripts: Map<string, Script>): Map<string, string[]> {
+    const labelParamIdx = new Map<string, number[]>();
+    for (const [k, s] of scripts) {
+        if (s.type !== 'label' && s.type !== 'proc') continue;
+        const idx: number[] = [];
+        s.params.forEach((q, i) => { if (q.type === 'label') idx.push(i); });
+        if (idx.length) labelParamIdx.set(k, idx);
+    }
+    const callees = new Map<string, string[]>();
+    for (const [k, s] of scripts) {
+        const t = s.body.map(b => b.text).join('\n');
+        const list: string[] = [];
+        for (const m of t.matchAll(/~(\.?\w+)/g)) list.push(`proc,${m[1]}`);
+        for (const m of t.matchAll(/@(\w+)/g)) list.push(`label,${m[1]}`);
+        for (const m of t.matchAll(/\bjump\s*\(\s*([A-Za-z_]\w*)\s*\)/g)) list.push(`label,${m[1]}`);
+        if (labelParamIdx.size) {
+            for (const m of t.matchAll(/([~@])(\.?\w+)\s*\(/g)) {
+                const target = `${m[1] === '~' ? 'proc' : 'label'},${m[2]}`;
+                const indices = labelParamIdx.get(target);
+                if (!indices) continue;
+                const args = splitTopArgs(t, m.index! + m[0].length - 1);
+                if (!args) continue;
+                for (const idx of indices) {
+                    const arg = args[idx];
+                    if (arg && /^[A-Za-z_]\w*$/.test(arg)) list.push(`label,${arg}`);
+                }
+            }
+        }
+        callees.set(k, list);
+    }
+    return callees;
+}
+
 // What each script can do, through the procs, labels and queues it names (as movingScripts follows them). A call to a
 // proc that can neither move nor delay the player is read as its summary: the statement parser does not read while
 // loops, and text procs such as ~mesbox have one.
 export function scriptEffects(scripts: Map<string, Script>, anchorRe: RegExp = MOVE_RE): Map<string, Effects> {
     const out = new Map<string, Effects>();
-    const callees = new Map<string, string[]>();
     for (const [k, s] of scripts) {
         const t = s.body.map(b => b.text).join('\n');
         out.set(k, { move: anchorRe.test(t), delay: DELAY_RE.test(t), pause: PAUSE_RE.test(t) });
-        const list: string[] = [];
-        for (const m of t.matchAll(/~(\w+)/g)) list.push(`proc,${m[1]}`);
-        for (const m of t.matchAll(/@(\w+)/g)) list.push(`label,${m[1]}`);
-        callees.set(k, list);
     }
+    const callees = collectCallees(scripts);
     for (let changed = true; changed;) {
         changed = false;
         for (const [k, list] of callees) {
@@ -108,8 +179,8 @@ export function scriptEffects(scripts: Map<string, Script>, anchorRe: RegExp = M
 // The script with each while loop removed that cannot move, delay or pause the player: the statement parser does not
 // read while loops, and such a loop (text wrapping, a search of a table) does not change a hold.
 export function withoutQuietLoops(s: Script, effects: Map<string, Effects>, anchorRe: RegExp = MOVE_RE): Script {
-    const loud = (t: string) => anchorRe.test(t) || DELAY_RE.test(t) || PAUSE_RE.test(t)
-        || [...t.matchAll(/([~@])(\w+)/g)].some(m => { const f = effects.get(`${m[1] === '~' ? 'proc' : 'label'},${m[2]}`); return !f || f.move || f.delay || f.pause; });
+    const loud = (t: string) => anchorRe.test(t) || DELAY_RE.test(t) || PAUSE_RE.test(t) || /\bjump\s*\(/.test(t)
+        || [...t.matchAll(/([~@])(\.?\w+)/g)].some(m => { const f = effects.get(`${m[1] === '~' ? 'proc' : 'label'},${m[2]}`); return !f || f.move || f.delay || f.pause; });
     const body: Script['body'] = [];
     for (let i = 0; i < s.body.length; i++) {
         if (!/^while\s*\(/.test(s.body[i]!.text.trim())) { body.push(s.body[i]!); continue; }
@@ -144,8 +215,12 @@ const SEP = '\u0001';
 export function readTrigger(scripts: Map<string, Script>, trigger: Script, effects: Map<string, Effects> = scriptEffects(scripts), anchor: Anchor = MOVE_ANCHOR): TriggerRead {
     const ctx = { ast: new Map() } as unknown as Ctx;
     const out: TriggerRead = { holds: [], free: 0, dialogFree: 0, freeSrc: [], freeAt: [], unread: null };
+    const trackN = anchor.must;
     // Each continuation runs once for each pending value: two branches that join run the rest of the script once.
-    const once = (k: K): K => { const done = new Set<string>(); return p => { const key = stKey(p); if (done.has(key)) return; done.add(key); k(p); }; };
+    const once = (k: K): K => { const done = new Set<string>(); return p => { const key = stKey(p, trackN); if (done.has(key)) return; done.add(key); k(p); }; };
+    // Tail-jumped labels with no open anchor or delay chain produce the same holds/freeAt regardless of which dialogue
+    // branch reached them; memoizing them collapses exponential multi-menu dialogue DAGs (e.g. gujuo, desertrescue).
+    const labelDone = new Set<string>();
     const freed = (p: St, at: string) => {
         if (p.m === null) return;
         if (p.mp) out.dialogFree++; else out.free++;
@@ -176,14 +251,32 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
         if (p.m !== null) return freed(p, 'end');
         recordHold(p.h);
     };
-    // The number arguments of the procs and labels on the path, by parameter name: agility_exactmove runs
-    // p_delay($movement_delay) with the delay its caller passes.
-    type Env = ReadonlyMap<string, number>;
-    const numOf = (a: Expr | undefined, env: Env): number | undefined =>
-        a?.k === 'num' ? a.v : a?.k === 'var' ? env.get(a.n.replace(/^\$/, '')) : undefined;
+    // The number and label arguments of the procs and labels on the path, by parameter name: agility_exactmove runs
+    // p_delay($movement_delay) with the delay its caller passes, and multi2..5 / player_consume_item / mining_firstswing
+    // transfer control via jump($label).
+    type Env = ReadonlyMap<string, number | string>;
+    const numOf = (a: Expr | undefined, env: Env): number | undefined => {
+        if (a?.k === 'num') return a.v;
+        if (a?.k === 'var') { const v = env.get(a.n.replace(/^\$/, '')); return typeof v === 'number' ? v : undefined; }
+        return undefined;
+    };
+    const labelOf = (a: Expr | undefined, env: Env): string | undefined => {
+        if (a?.k === 'id') return a.n;
+        if (a?.k === 'var') { const v = env.get(a.n.replace(/^\$/, '')); return typeof v === 'string' ? v : undefined; }
+        return undefined;
+    };
     const bind = (s: Script, args: Expr[], env: Env): Env => {
-        const out = new Map<string, number>();
-        s.params.forEach((q, i) => { const v = numOf(args[i], env); if (v !== undefined) out.set(q.name.replace(/^\$/, ''), v); });
+        const out = new Map<string, number | string>();
+        s.params.forEach((q, i) => {
+            const key = q.name.replace(/^\$/, '');
+            if (q.type === 'label') {
+                const l = labelOf(args[i], env);
+                if (l !== undefined) out.set(key, l);
+            } else {
+                const v = numOf(args[i], env);
+                if (v !== undefined) out.set(key, v);
+            }
+        });
         return out;
     };
     const calls = (list: Extract<Expr, { k: 'call' }>[], i: number, p: St, s: Script, depth: number, k: K, stack: string[], env: Env): void => {
@@ -192,6 +285,11 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
         const e = list[i]!;
         const next: K = once(q => calls(list, i + 1, q, s, depth, k, stack, env));
         if (!e.proc) {
+            if (e.n === 'jump') {
+                const target = labelOf(e.args[0], env);
+                const label = target ? scripts.get(`label,${target}`) : undefined;
+                return label ? body(label, p, depth, endScript, stack, bind(label, [], env)) : endScript(p);
+            }
             const at = anchor.at(e, s);
             if (at !== null) {
                 if (anchor.all) {
@@ -229,9 +327,16 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
     };
     // A proc's return and the end of its body go back to the caller. A label's go to the end of the script.
     const body = (s: Script, p: St, depth: number, k: K, stack: string[], env: Env): void => {
-        const key = `${s.type},${s.name}`;
+        const labelArgs = s.params.filter(q => q.type === 'label').map(q => String(env.get(q.name.replace(/^\$/, '')) ?? '')).join(',');
+        const key = labelArgs ? `${s.type},${s.name}(${labelArgs})` : `${s.type},${s.name}`;
         // A recursive call repeats what the path has read: the path goes on after it.
         if (stack.includes(key)) return k(p);
+        if (s.type === 'label' && k === endScript && p.m === null && p.h === null) {
+            const envKey = env.size ? [...env].map(([ek, ev]) => `${ek}=${ev}`).join(',') : '';
+            const lk = `${key}|${envKey}|${stKey(p, trackN)}`;
+            if (labelDone.has(lk)) return;
+            labelDone.add(lk);
+        }
         if (depth > MAX_DEPTH) return stop(`depth at ${key}`);
         list(ast(s), 0, p, s, depth, k, k, [...stack, key], env);
     };
@@ -303,9 +408,9 @@ const MIN_MESSAGE_CHARS = 12;
 // the fissure in the message tick was dropped (route chain 50304550294 seed 8, 13 ticks). The key is the message text
 // as the script writes it (`<...>` is a computed part). A text that ends any read path with no delay, or that a
 // computed message follows, gets no entry: the bot cannot tell which path printed it. Of several holds the longest wins.
-export function buildMessageHolds(scripts: Map<string, Script>): { triggers: number; messages: Record<string, MessageHold> } {
+export function buildMessageHolds(scripts: Map<string, Script>, freeMessages?: Iterable<string>): { triggers: number; messages: Record<string, MessageHold> } {
     const effects = scriptEffects(scripts, MES_ANCHOR.re);
-    const best = new Map<string, MessageHold>(), free = new Set<string>();
+    const best = new Map<string, MessageHold>(), free = new Set<string>(freeMessages);
     for (const [, s] of scripts) {
         if (OP_TRIGGER.test(s.type) || QUEUE_TRIGGER.test(s.type) || s.type === 'proc' || s.type === 'label') continue;
         if (s.file.startsWith('_test/') || s.file.includes('/_test/')) continue;
@@ -415,6 +520,7 @@ export function buildLandingHolds(
     npcConfigs?: Map<string, ConfigBlock>,
     npcPack?: Map<number, string>,
     interfacePack?: Map<number, string>,
+    freeMessages?: Iterable<string>,
 ): LandingHoldsOutput {
     const moving = movingScripts(scripts);
     const effects = scriptEffects(scripts);
@@ -437,15 +543,19 @@ export function buildLandingHolds(
             const category = configs.get(name)?.props.category?.[0];
             for (const [type, op] of triggers) {
                 const s = scripts.get(`${type},${name}`) ?? (category ? scripts.get(`${type},_${category}`) : undefined);
-                if (!s || !moving.has(`${s.type},${s.name}`)) continue;
+                const sk = s ? `${s.type},${s.name}` : '';
+                if (!s || (!moving.has(sk) && !effects.get(sk)?.move)) continue;
                 const r = read(s);
                 if (r.unread || !r.holds.length) continue;
-                const top = r.holds.reduce((a, b) => (b.delay > a.delay ? b : a));
+                const isNpc = s.type.startsWith('opnpc');
+                const top = isNpc
+                    ? r.holds.reduce((a, b) => (b.delay < a.delay ? b : a))
+                    : r.holds.reduce((a, b) => (b.delay > a.delay ? b : a));
                 const h: LandingHold = { loc: name, src: `${s.file}:${s.line}`, delaySrc: top.src };
                 const direct = r.holds.filter(x => !x.dialog), dialog = r.holds.filter(x => x.dialog);
                 if (direct.length) h.delay = Math.max(...direct.map(x => x.delay));
                 if (r.free > 0) h.free = true;
-                if (dialog.length) h.dialogDelay = Math.max(...dialog.map(x => x.delay));
+                if (dialog.length) h.dialogDelay = isNpc ? Math.min(...dialog.map(x => x.delay)) : Math.max(...dialog.map(x => x.delay));
                 if (r.dialogFree > 0) h.dialogFree = true;
                 if (h.free || h.dialogFree) free++;
                 holds[keyOf(id, op)] = h;
@@ -454,7 +564,7 @@ export function buildLandingHolds(
     };
     collect(locPack, locConfigs, TRIGGERS, (id, op) => `${id}:${op}`);
     if (npcConfigs && npcPack) collect(npcPack, npcConfigs, NPC_TRIGGERS, (id, op) => `npc:${id}:${op}`);
-    const msg = buildMessageHolds(scripts);
+    const msg = buildMessageHolds(scripts, freeMessages);
     const modals = buildDelayedModals(scripts, interfacePack, effects);
     return {
         note: 'Generated by packages/knowledge/src/landing-holds.ts. The ticks the server keeps the player delayed after a loc or NPC op '
@@ -477,14 +587,21 @@ export function loadLandingHoldsInput(): {
     npcConfigs: Map<string, ConfigBlock>;
     npcPack: Map<number, string>;
     interfacePack: Map<number, string>;
+    freeMessages: Set<string>;
 } {
     const root = contentRoot();
     const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
-    const files = listConfigFilesByExt(['.rs2', '.loc', '.npc'], root);
+    const files = listConfigFilesByExt(['.rs2', '.loc', '.npc', '.dbrow'], root);
     const locConfigs = new Map<string, ConfigBlock>();
     for (const f of files.get('.loc')!) for (const b of parseConfigs(read(f), f)) locConfigs.set(b.name, b);
     const npcConfigs = new Map<string, ConfigBlock>();
     for (const f of files.get('.npc')!) for (const b of parseConfigs(read(f), f)) npcConfigs.set(b.name, b);
+    // Consumption dbrow messages (e.g. "You eat the Karambwan.", "You drink the cocktail.") are printed via db_getfield
+    // with no p_delay on normal items; mark them free so a custom effect sharing the same text never creates a false hold.
+    const freeMessages = new Set<string>();
+    for (const f of files.get('.dbrow') ?? []) {
+        for (const m of read(f).matchAll(/^data=consume_message\d*,(.+)$/gm)) freeMessages.add(m[1]!.trim());
+    }
     return {
         scripts: parseScripts(files.get('.rs2')!.map(f => ({ text: read(f), file: f }))),
         locConfigs,
@@ -492,12 +609,13 @@ export function loadLandingHoldsInput(): {
         npcConfigs,
         npcPack: parsePack(read('pack/npc.pack')),
         interfacePack: parsePack(read('pack/interface.pack')),
+        freeMessages,
     };
 }
 
 if (import.meta.main) {
-    const { scripts, locConfigs, locPack, npcConfigs, npcPack, interfacePack } = loadLandingHoldsInput();
-    const out = buildLandingHolds(scripts, locConfigs, locPack, npcConfigs, npcPack, interfacePack);
+    const { scripts, locConfigs, locPack, npcConfigs, npcPack, interfacePack, freeMessages } = loadLandingHoldsInput();
+    const out = buildLandingHolds(scripts, locConfigs, locPack, npcConfigs, npcPack, interfacePack, freeMessages);
     writeFileSync(join(knowledgeDir(), 'landing-holds.json'), JSON.stringify(out, null, 1) + '\n');
     console.log(`landing-holds: ${out.counts.holds} loc/NPC ops hold the player after a move (${out.counts.free} also move with no hold); `
         + `${out.counts.triggers} moving triggers read, ${out.counts.unread} not read; ${out.counts.messages} messages hold the player `
