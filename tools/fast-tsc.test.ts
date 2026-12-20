@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { COLLISION_DATA_STUB, runTypecheck } from './fast-tsc.mjs';
+import { COLLISION_DATA_STUB, runNativeTypecheck, runTypecheck } from './fast-tsc.mjs';
 
 const root = resolve(import.meta.dir, '..');
 
@@ -181,6 +181,70 @@ test('fast-tsc full incremental mode via buildInfoFile persists buildinfo and ca
         expect(runTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile }).exitCode).toBe(0);
         rmSync(leaf);
         const r4 = runTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile });
+        expect(r4.exitCode).toBe(2);
+        expect(r4.diagnosticsText).toContain('TS2307');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('runNativeTypecheck stubs collision-data.json without leaving stray files, persists incremental buildinfo, and catches transitive/deleted import errors', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fast-tsc-native-'));
+    try {
+        mkdirSync(join(dir, 'vendor', 'rs-sdk', 'sdk'), { recursive: true });
+        mkdirSync(join(dir, 'src'), { recursive: true });
+        // Deliberately invalid shape in collision-data.json proves the .d.json.ts stub was resolved instead of parsing JSON.
+        writeFileSync(join(dir, 'vendor', 'rs-sdk', 'sdk', 'collision-data.json'), '{"wrong": true}\n');
+        writeFileSync(
+            join(dir, 'vendor', 'rs-sdk', 'sdk', 'pathfinding.ts'),
+            "import collisionData from './collision-data.json';\nexport const firstZone: [number, number, number] = collisionData.zones[0]!;\n",
+        );
+        const leaf = join(dir, 'src', 'leaf.ts');
+        const barrel = join(dir, 'src', 'barrel.ts');
+        const caller = join(dir, 'src', 'caller.ts');
+        const tsconfigPath = join(dir, 'tsconfig.json');
+        const buildInfoFile = join(dir, 'cache', 'ci.tsbuildinfo');
+        writeFileSync(leaf, 'export const score: number = 10;\n');
+        writeFileSync(barrel, "export { score } from './leaf';\n");
+        writeFileSync(caller, "import { score } from './barrel';\nimport { firstZone } from '../vendor/rs-sdk/sdk/pathfinding';\nexport const total: number = score + firstZone[0];\n");
+        writeFileSync(
+            tsconfigPath,
+            JSON.stringify({
+                compilerOptions: {
+                    target: 'ES2020',
+                    lib: ['ES2020'],
+                    types: [],
+                    module: 'ESNext',
+                    moduleResolution: 'bundler',
+                    strict: true,
+                    noEmit: true,
+                    skipLibCheck: true,
+                },
+                include: ['src/**/*.ts', 'vendor/rs-sdk/sdk/pathfinding.ts'],
+            }),
+        );
+
+        const stubPath = join(dir, 'vendor', 'rs-sdk', 'sdk', 'collision-data.d.json.ts');
+        const r1 = await runNativeTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile });
+        expect(r1.exitCode).toBe(0);
+        expect(existsSync(stubPath)).toBe(false);
+        expect(existsSync(buildInfoFile)).toBe(true);
+
+        // Warm incremental check passes and leaves no stub behind.
+        const r2 = await runNativeTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile });
+        expect(r2.exitCode).toBe(0);
+        expect(existsSync(stubPath)).toBe(false);
+
+        // 2-hop barrel mutation fails with TS2322.
+        writeFileSync(leaf, 'export const score: string = "broken";\n');
+        const r3 = await runNativeTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile });
+        expect(r3.exitCode).toBe(2);
+        expect(r3.diagnosticsText).toContain('TS2322');
+        expect(existsSync(stubPath)).toBe(false);
+
+        // Deleting leaf fails with TS2307.
+        rmSync(leaf);
+        const r4 = await runNativeTypecheck({ tsconfigPath, modulesDir: join(root, 'node_modules'), buildInfoFile });
         expect(r4.exitCode).toBe(2);
         expect(r4.diagnosticsText).toContain('TS2307');
     } finally {

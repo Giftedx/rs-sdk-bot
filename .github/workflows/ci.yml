@@ -867,6 +867,7 @@ jobs:
     env:
       TEST_SHARDS_JUNIT: .practice/test-times/junit
       FAST_TSC_BUILDINFO: ${{ matrix.role == 'typecheck' && '.practice/cache/ci.tsbuildinfo' || '' }}
+      FAST_TSC_NATIVE: ${{ matrix.role == 'typecheck' && '1' || '' }}
       CI_HEADLESS_TESTS: ${{ matrix.tests != '' }}
     # Part 1 runs typecheck with a cached incremental tsbuildinfo; parts 2-9 each run an eighth of the test files
     # (tools/test-shards.ts --part, split by tools/test-shards.times.json); part 10 runs the remaining checks in parallel.
@@ -922,9 +923,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/cache/ci.tsbuildinfo
-          key: tsc-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-${{ github.sha }}
+          key: tsc-native-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-${{ github.sha }}
           restore-keys: |
-            tsc-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-
+            tsc-native-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-
       # The caches under .practice/cache (route legs, the path snapshot, built tables) key each entry by the data it was
       # built from. Include only the two versioned release tables, leaving checkout timestamps on the originating runner.
       # Saves run only on master or dispatch when checkpointed cache bytes change
@@ -1004,7 +1005,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/cache/ci.tsbuildinfo
-          key: tsc-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-${{ github.sha }}
+          key: tsc-native-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-${{ github.sha }}
       - run: bun tools/test-shards.ts --part $TEST_PART ./scripts ./packages ./tools
         if: matrix.tests != ''
         env:
