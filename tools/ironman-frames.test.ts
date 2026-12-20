@@ -28,3 +28,26 @@ test('missing, mismatched and failed sends stay unresolved', () => {
     expect(() => compareFrames(actions, ['a', 'ap'], [record()])).toThrow();
     expect(() => compareFrames(actions, ['a'], [record(), record()])).toThrow();
 });
+
+test('a mismatch freezes attribution but later engine lines still require valid ordinals and sessions', () => {
+    const log = 'unrelated\r\n' + actions.replace('opcode=3', 'opcode=4').replace('\n', '\r\n');
+    expect(compareFrames(log, ['a'], [record()])[0]).toMatchObject({
+        matched: 0, observed: 2, firstUnmatched: 1, rejected: {}, keepalives: 0, delayed: 0,
+        engine: { tick: 2, opcode: 4, kind: 'IfButton', accepted: false, delayed: true },
+    });
+    expect(() => compareFrames(log.replace('ordinal=2', 'ordinal=3'), ['a'], [record()])).toThrow('sequence gap');
+    expect(() => compareFrames(log + '\nmalformed frame tail', ['a'], [record()])).toThrow('malformed');
+    expect(() => compareFrames(log.replaceAll('session=1', 'session=2'), ['a'], [record()])).toThrow('without clients');
+});
+
+test('frame comparison preserves extra and missing tails, including an unterminated final line', () => {
+    const [a, b] = actions.split('\n');
+    expect(compareFrames(a!, ['a'], [record()])[0]).toMatchObject({ matched: 1, observed: 1, firstUnmatched: 2, client: { opcode: 181 } });
+    expect(compareFrames(actions + '\n' + b!.replace('ordinal=2', 'ordinal=3'), ['a'], [record()])[0])
+        .toMatchObject({ matched: 2, observed: 3, firstUnmatched: 3, engine: { opcode: 181 } });
+    const head = JSON.stringify(first), tail = JSON.stringify(last);
+    expect(clientStream(head + '\r\n' + tail + '\r\n')).toEqual(record());
+    expect(() => clientStream(head)).toThrow('missing frame tail');
+    expect(() => clientStream(head + '\n\n' + tail)).toThrow();
+    expect(() => clientStream(head + '\n' + tail + '\n' + tail)).toThrow();
+});
