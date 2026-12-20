@@ -8,6 +8,7 @@ import {pointBotAt} from './rehearse';
 import {RANGED_BOT_HOST} from './ranged-train-proof';
 import {runBotName} from './prove';
 import {readPracticeSave,setPracticeSkills,waitPracticeSave} from './fleet-player-save';
+import {SKILLS as skillNames} from './save-library';
 import {serverFromEnv} from '../../core/src/bot';
 import {isLocalServer} from '../../core/src/localserver';
 import {capabilityRevision} from '../../core/src/worker-release';
@@ -19,7 +20,6 @@ const root=resolve(import.meta.dir,'../../..');
 const sourceStatus=resolve(import.meta.dir,'ranged-progression-entry.json');
 const proofSource=()=>createHash('sha256').update(readFileSync(import.meta.path)).digest('hex');
 export const RANGED_COMPARISON_TARGET=83;
-const skillNames=['Attack','Defence','Strength','Hitpoints','Ranged','Prayer','Magic','Cooking','Woodcutting','Fletching','Fishing','Firemaking','Crafting','Smithing','Mining','Herblore','Agility','Thieving','Stat18','Stat19','Runecraft'];
 type EntryItem={id:number;count:number};
 export interface RangedComparisonEntry{
  at:number;bankAt:number;sourceSha256:string;producer:{loggedOutAt:number;receiptSha256:string};
@@ -43,7 +43,10 @@ export function parseRangedEntry(raw:Uint8Array):{entry:RangedComparisonEntry;by
  if(!Array.isArray(e.skills)||e.skills.length!==21)throw Error('invalid Ranged entry skills');
  const skills=e.skills.map((row:unknown,i:number)=>{const s=entryRecord(row,['name','level','currentLevel','xp']);
   const level=entryNumber(s.level,1,99),currentLevel=entryNumber(s.currentLevel,i===3?1:0,99),xp=entryNumber(s.xp,0,214748364);
-  if(s.name!==skillNames[i]||levelForXp(xp)!==level)throw Error('invalid Ranged entry skill identity or base XP');
+  // A legacy capture has an unused slot 18. Only its untouched level-one default
+  // can stand for the new skill without inventing progress or changing source bytes.
+  const emptySlot=i===18&&s.name==='Stat18'&&level===1&&currentLevel===1&&xp===0;
+  if((s.name!==skillNames[i]&&!emptySlot)||levelForXp(xp)!==level)throw Error('invalid Ranged entry skill identity or base XP');
   return{name:skillNames[i]!,level,currentLevel,xp};
  });
  const rows=(value:unknown,limit:number,equipment=false)=>{

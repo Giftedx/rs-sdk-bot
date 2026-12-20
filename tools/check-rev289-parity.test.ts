@@ -14,6 +14,7 @@ import {
     checkSkillsList,
     checkSpellsList,
     findScriptParityIssues,
+    isPublicSkillIcon,
     loadRev289Baseline,
     runRev289Parity,
     validateItemIds,
@@ -35,6 +36,15 @@ test('loadRev289Baseline parses authoritative Lost City Jan 17, 2005 counts', ()
     expect(baseline.skills.has('slayer')).toBe(false);
     expect(baseline.prayers.has('smite')).toBe(false);
     expect(baseline.spells.has('teleblock')).toBe(false);
+});
+
+test('public hiscore display data cannot enable Slayer gameplay or a substitute icon in the practice pack', () => {
+    expect(isPublicSkillIcon('skill-slayer.png', new Uint8Array([1]))).toBe(false);
+    const path = 'packages/planner/src/scout.ts';
+    const invalid = "export const HISCORE_SKILLS: readonly (string | null)[] = ['Slayer', 'Runecraft'];";
+    expect(findScriptParityIssues(path, invalid, baseline, 'planner')).toHaveLength(1);
+    expect(findScriptParityIssues(path, "train('Slayer');", baseline, 'planner')).toHaveLength(1);
+    expect(checkSkillsList(['Slayer'], baseline, path, 'practice')).toHaveLength(1);
 });
 
 test('knowledge/ passes strict Rev 289 parity', () => {

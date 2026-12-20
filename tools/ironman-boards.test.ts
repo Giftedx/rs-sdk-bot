@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ironmanAccounts, ironmanHiscoresPath, plannedFinishes, readIronmanBoards, RUNNER_SCRIPT } from './ironman-boards';
+import { boardIdOf, ironmanBoards } from '../packages/planner/src/ironman-hiscores';
 
 test('ironmanAccounts takes each enabled live-runner job once, its --account before its account field', () => {
     expect(ironmanAccounts({ jobs: [
@@ -20,8 +21,13 @@ test('ironmanAccounts takes each enabled live-runner job once, its --account bef
 
 test('plannedFinishes maps each hiscore category to the planner board finish, null when the plan has none', () => {
     const p = plannedFinishes([{ id: 'overall', finish: 300 }, { id: 'cooking', finish: 50 }, { id: 'questpoints', finish: null }, { id: 'runecraft', finish: 7 }]);
-    expect(p.size).toBe(21);
-    expect([p.get(0), p.get(8), p.get(100), p.get(21), p.get(1)]).toEqual([300, 50, null, 7, null]);
+    expect(p.size).toBe(22);
+    expect([p.get(0), p.get(8), p.get(100), p.get(21), p.get(1)]).toEqual([null, 50, null, 7, null]);
+    const complete = ironmanBoards().map(b => ({ id: boardIdOf(b.category)!, finish: 500 }));
+    const previous = plannedFinishes(complete.filter(b => b.id !== 'slayer'), 145);
+    expect([previous.get(0), previous.get(19), previous.get(21), previous.get(100)]).toEqual([null, null, 500, null]);
+    const current = plannedFinishes(complete, 147);
+    expect([current.get(0), current.get(19), current.get(100)]).toEqual([500, 500, 500]);
 });
 
 test('readIronmanBoards reads swarm.json and the snapshot of the main checkout, and makes no request', () => {

@@ -3,11 +3,12 @@
 // value per `<br>`; the time cell carries the exact tick count as `title="N ticks"`).
 import { isFleetAccountName } from '../../core/src/account-name';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
+import publicBoards from './public-hiscores.json';
 
 export interface BoardRow { rank: number; name: string; level: number; ticks: number }
 
 /** The skill of each hiscore category after Overall (category i + 1); null marks a server skill with no board. */
-export const HISCORE_SKILLS: readonly (string | null)[] = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', null, null, 'Runecraft'];
+export const HISCORE_SKILLS: readonly (string | null)[] = publicBoards.categoriesAfterOverall;
 
 export function parseBoard(html: string, expectedTickMs?: number): BoardRow[] {
     const names = [...html.matchAll(/href="\/hiscores\/player\/([^"?]+)\?[^"]*"[^>]*>([^<]*)<\/a><br>/g)].map(m => decodeURIComponent(m[1]!));

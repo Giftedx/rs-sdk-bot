@@ -14,10 +14,10 @@ import {join, resolve} from 'node:path';
 import {parsePracticeSave} from './fleet-player-save';
 import {isLocalServer} from '../../core/src/localserver';
 import {rsSdkRoot} from './paths';
+import {SKILL_NAMES} from '../../../vendor/rs-sdk/server/webclient/src/bot/types';
 
 export const LIBRARY_DIR = resolve(import.meta.dir, '..', 'saves');
-export const SKILLS = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
-    'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Stat18', 'Stat19', 'Runecraft'] as const;
+export const SKILLS: readonly string[] = SKILL_NAMES;
 // Saved inventory types (InvType ids): 93 pack, 94 worn, 95 bank.
 const CONTAINERS = {inventory: 93, worn: 94, bank: 95} as const;
 export const DEFAULT_SAVE_PORT = 8899;

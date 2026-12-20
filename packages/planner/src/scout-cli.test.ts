@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
+import { ironmanBoards } from './ironman-hiscores';
 import { ironmanSnapshotIsFresh, keptProfiles, parseScoutArgs, snapshotIsFresh } from './scout-cli';
 
 const BASE = 'https://rs-sdk-demo.fly.dev';
 const NOW = 1_800_000_000_000, MIN = 60_000;
 const snap = (ageMs: number, profiles?: { name: string; status: number; at: number }[]) => ({
-    base: BASE, takenAt: new Date(NOW - ageMs).toISOString(), tickMs: 400, boards: [{ board: 'Overall', category: 0, rows: [] }],
+    base: BASE, takenAt: new Date(NOW - ageMs).toISOString(), tickMs: 400, boards: ironmanBoards().map(b => ({ ...b, rows: [] })),
     ...(profiles ? { profiles } : {}),
 });
 
@@ -14,6 +15,15 @@ test('parseScoutArgs reads --max-age-ms and --dry-run and refuses a bad value', 
     expect(parseScoutArgs(['--fresh-account=RockSolid'])).toEqual({ base: BASE, freshAccounts: ['rocksolid'] });
     expect(() => parseScoutArgs(['--max-age-ms=0'])).toThrow('invalid --max-age-ms');
     expect(() => parseScoutArgs(['--max-age-ms=soon'])).toThrow('invalid --max-age-ms');
+});
+
+test('both scouts refresh a young snapshot missing Slayer, even if a duplicate fills its place', () => {
+    const old = snap(MIN);
+    old.boards = old.boards.filter(b => b.category !== 19);
+    for (const boards of [old.boards, [...old.boards, old.boards[0]!]]) {
+        expect(snapshotIsFresh({ ...old, boards }, BASE, [], 50 * MIN, NOW)).toBe(false);
+        expect(ironmanSnapshotIsFresh({ ...old, boards }, BASE, 50 * MIN, NOW)).toBe(false);
+    }
 });
 
 test('snapshotIsFresh keeps a young snapshot of the same base and refreshes an old one', () => {

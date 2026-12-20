@@ -108,6 +108,9 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (door) {
             await q.walk(`to ${name} door`, [{ x: door.x + 1, z: door.z, tol: 0 }]);
             await q.openDoor(`${name} door`, door.x, door.z);
+        } else if (name !== 'blurberry' && q.lvl() !== 0) {
+            // A corridor walk stays on its floor. The world route can climb from Blurberry to a transport.
+            await q.travel(`to ${name}`, { ...b.at, level: 0, tol: 4 });
         } else if (!q.near(b.at.x, b.at.z, 6)) await q.walk(`to ${name}`, [{ x: b.at.x, z: b.at.z, tol: 4 }]);
         // The drink is paid before the p_delays and the signature (e.g. bartender.rs2 deadman_barcrawl): a talk that
         // waits for the signature alone re-opens the bartender's menu, now without the Barcrawl option (test run t2).
@@ -154,18 +157,12 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (!through()) await q.walk(`${label} approach`, [{ x: 2465, z: inside ? 3490 : 3494, tol: 1 }]);
         await q.step(label, () => { const d = q.findLoc(l => (l.id === 1967 || l.id === 1968) && l.z === 3492); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, through, 8, 4);
     };
-    // Blurberry: the Stronghold gate, the Grand Tree ladder, upstairs (2480,3490,1), and out again.
+    // Route from Blurberry upstairs. Forcing the Stronghold exit would double back on upper-floor transports.
     const blurberryIn = async (): Promise<void> => {
         await gate('gnome gate in', true);
         await treeDoor('tree door in', true);
         await q.walk('to blurberry ladder', [{ x: BLUR_LADDER.x, z: BLUR_LADDER.z - 1, tol: 1 }]);
         await q.climb('blurberry ladder', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text))), /climb-up/i, levelIs(1));
-    };
-    const blurberryOut = async (): Promise<void> => {
-        await q.walk('to ladder top', [{ x: BLUR_LADDER.x + 1, z: BLUR_LADDER.z - 1, tol: 2 }]);
-        await q.climb('blurberry ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, levelIs(0));
-        await treeDoor('tree door out', false);
-        await gate('gnome gate out', false);
     };
     const toKaramja = () => sail('to karamja', /^(seaman lorris|seaman thresnor|captain tobias)$/i, [/^yes please/i], SARIM_SAILOR, MUSA_DECK);
     const toArdougne = () => sail('to ardougne', /^customs officer$/i, [/can i journey on this ship/i, /search away/i, /^ok\.?$/i], BRIM_CUSTOMS, ARDY_DECK);
@@ -179,7 +176,6 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
             if (name === 'blurberry') {
                 await blurberryIn();
                 await bar('blurberry');
-                await blurberryOut();
                 continue;
             }
             if (name === karamja[0]) await toKaramja();
@@ -199,7 +195,6 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (teleports && q.canCast('magic:falador_teleport')) {
             await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
         } else {
-            await blurberryOut();
             if (!teleports) {
                 await bar('jollyboar');
                 await bar('bluemoon');
@@ -224,6 +219,8 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
     }
 
     // The guard with all ten signatures.
+    // A resumed card can finish upstairs at Blurberry.
+    if (q.lvl() !== 0) await q.travel('to guard', { ...GUARD, level: 0, tol: 4 });
     await q.talk('guard end', /^barbarian guard$/i, [], () => q.sawText(/you can come in now/i), GUARD, 40);
     await q.converse([], () => !q.dialogOpen(), 10);
     const done = q.sawText(/you can come in now/i) && !q.has(CARD);
