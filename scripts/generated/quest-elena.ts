@@ -48,7 +48,7 @@ const TED_PLAN = ['R', 'R', 'R'] as const;
 const MILLI_PLAN = ['R', 'R', 'R', 'R'] as const;
 const PLAGUE_DOOR1_PLAN = ['R', 'R', 2472, 'R', 'R', 'R', 'R', 'R'] as const;
 const CLERK_PLAN = ['R', 2471, 'R', 'R', 2473, 'R', 'R'] as const;
-const BRAVEK1_PLAN = ['R', 2471, 'R', 'R', 2473, 'R', 'R'] as const;
+const BRAVEK1_PLAN = ['R', 2461, 'R', 'R', 2473, 'R', 'R'] as const;
 const BRAVEK2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 2473, 'R', 'R', 'R', 'R'] as const;
 const PLAGUE_DOOR2_PLAN = ['R', 'R', 'R'] as const;
 const ELENA_PLAN = ['R', 'R', 'R', 'R'] as const;
@@ -83,9 +83,9 @@ try {
             return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1);
         }, () => q.has(ITEM.picture), 10, 4);
     }
-    // 2. Alrena makes the gas mask from the dwellberries: 2 (alrena.rs2:9-29).
+    // 2. Alrena makes the gas mask from the dwellberries: 2 (alrena.rs2:9-29; p_delay(2)+p_delay(2) after crushing).
     if (from <= 1) {
-        await q.talk('alrena', /^alrena$/i, [], () => q.has(ITEM.mask), ALRENA, 60, true, ALRENA_PLAN);
+        await q.talk('alrena', /^alrena$/i, [], () => q.has(ITEM.mask), ALRENA, 60, true, ALRENA_PLAN, /crushes the berries/i);
         q.milestone(2);
     }
     // 3. Edmond: 3 (edmond.rs2:18-22).

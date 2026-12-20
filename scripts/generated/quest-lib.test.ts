@@ -1820,3 +1820,161 @@ test('talk waits through a delayed sailing cutscene modal without re-clicking th
   clearInterval(timer);
  }
 });
+
+test('talk clicks the NPC and waits for its fresh dialog before sending a plan when a stale dialog is already open', async () => {
+ // Run 50670547089 s7: bravek 2 (t=38027), rantz cooked (t=52152), edmond pull (t=37819), ted (t=37892),
+ // and Observatory bronze/glass/lens entered q.talk while a prior stopOpen/mesbox/closeModal dialog was still
+ // open; talkTurns skipped talkTo and blasted the full talk plan into the stale dialog.
+ const { openQuest } = await import('./quest-lib');
+ let tick = 1, activeDialog: 'stale' | 'closed' | 'fresh' = 'stale';
+ let pendingClickAt = -1, talkClicks = 0, stalePlanPackets = 0, freshPlanPackets = 0;
+ let hasWarrant = false;
+ const callbacks = new Set<() => void>();
+ const client: any = {
+  chatModalId: 356,
+  mainModalId: -1,
+  writeOpcode: () => {
+   if (activeDialog === 'fresh') freshPlanPackets++;
+   else stalePlanPackets++;
+  },
+  out: { p1: () => {}, p2: () => {} },
+  flush: () => { if (freshPlanPackets >= 3) { hasWarrant = true; activeDialog = 'closed'; client.chatModalId = -1; } },
+ };
+ const state = () => ({
+  inGame: true,
+  player: { lifeId: 1, respawnCount: 0, worldX: 2533, worldZ: 3314, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+  skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+  inventory: hasWarrant ? [{ id: 1503, name: 'Warrant', count: 1, slot: 0 }] : [],
+  equipment: [],
+  nearbyNpcs: [{ index: 11, name: 'Bravek', x: 2534, z: 3314, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
+  nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+ });
+ const page = () => {
+  if (activeDialog === 'closed') return { isOpen: false, isWaiting: false, text: '', options: [], allComponents: [] };
+  const text = activeDialog === 'stale' ? 'Bravek hands you a tatty piece of paper.' : '*uurgh* My head still hurts...';
+  return { isOpen: true, isWaiting: false, pageId: activeDialog, text, options: [{ index: 1, text: 'Click here to continue', componentId: 4886 }], allComponents: [] };
+ };
+ const session: any = {
+  name: 'StaleDialogBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client,
+  sdk: {
+   getState: state,
+   getInventory: () => state().inventory,
+   getDialog: page,
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => {
+    if (activeDialog === 'stale') { activeDialog = 'closed'; client.chatModalId = -1; }
+    else if (activeDialog === 'fresh') { hasWarrant = true; activeDialog = 'closed'; client.chatModalId = -1; }
+    return { success: true };
+   },
+  },
+  direct: async (a: any) => {
+   if (a?.type === 'interactNpc') {
+    talkClicks++;
+    pendingClickAt = tick;
+   }
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  // Simulate OpNpcHandler: clearPendingAction() + new dialog on the tick after OpNpc is sent.
+  if (pendingClickAt >= 0 && tick === pendingClickAt + 1) {
+   pendingClickAt = -1;
+   activeDialog = 'fresh';
+   client.chatModalId = 4882;
+  }
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+  await q.talk('bravek 2', /^bravek$/i, [], () => hasWarrant, { x: 2533, z: 3314 }, 30, true, ['R', 'R', 'R']);
+  expect(hasWarrant).toBe(true);
+  expect(talkClicks).toBe(1);
+  expect(stalePlanPackets).toBe(0);
+  expect(freshPlanPackets).toBe(3);
+  expect(q.stats.retries).toBe(0);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
+test('talk withholds its plan if OpNpc is refused while a stale dialog remains open', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 1, activeDialog: 'stale' | 'closed' | 'fresh' = 'stale';
+ let talkClicks = 0, openFreshAt = -1, stalePlanPackets = 0, freshPlanPackets = 0;
+ let done = false;
+ const callbacks = new Set<() => void>();
+ const client: any = {
+  chatModalId: 356,
+  mainModalId: -1,
+  writeOpcode: () => {
+   if (activeDialog === 'fresh') freshPlanPackets++;
+   else stalePlanPackets++;
+  },
+  out: { p1: () => {}, p2: () => {} },
+  flush: () => { if (freshPlanPackets >= 2) { done = true; activeDialog = 'closed'; client.chatModalId = -1; } },
+ };
+ const state = () => ({
+  inGame: true,
+  player: { lifeId: 1, respawnCount: 0, worldX: 2574, worldZ: 3333, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+  skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+  inventory: [], equipment: [],
+  nearbyNpcs: [{ index: 7, name: 'Edmond', x: 2575, z: 3333, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
+  nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+ });
+ const page = () => {
+  if (activeDialog === 'closed') return { isOpen: false, isWaiting: false, text: '', options: [], allComponents: [] };
+  const text = activeDialog === 'stale' ? 'Stale prior page.' : 'Edmond fresh page.';
+  return { isOpen: true, isWaiting: false, pageId: activeDialog, text, options: [{ index: 1, text: 'Click here to continue', componentId: 4886 }], allComponents: [] };
+ };
+ const session: any = {
+  name: 'RefusedStaleBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client,
+  sdk: {
+   getState: state,
+   getInventory: () => [],
+   getDialog: page,
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }),
+  },
+  direct: async (a: any) => {
+   if (a?.type === 'interactNpc') {
+    talkClicks++;
+    // 1st click is dropped (delayed), leaving stale dialog intact; 2nd click opens fresh dialog next tick.
+    if (talkClicks >= 2) openFreshAt = tick + 1;
+   }
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (openFreshAt > 0 && tick === openFreshAt) {
+   openFreshAt = -1;
+   activeDialog = 'fresh';
+   client.chatModalId = 4882;
+  }
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+  await q.talk('edmond 2', /^edmond$/i, [], () => done, { x: 2574, z: 3333 }, 30, true, ['R', 'R']);
+  expect(done).toBe(true);
+  expect(talkClicks).toBe(2);
+  expect(stalePlanPackets).toBe(0);
+  expect(freshPlanPackets).toBe(2);
+  expect(q.stats.retries).toBe(0);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
