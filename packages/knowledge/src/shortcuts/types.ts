@@ -34,6 +34,7 @@ export interface ShortcutEdge {
     requires?: Requirements;
     fee?: number; // coins removed by inv_del
     consumes?: string[];
+    damage?: string[]; // unconditional damage dealt on the non-failure path (~damage_self / damage)
     side?: string[]; // player-position conditions this edge assumes, e.g. `coordx(coord) > coordx(loc_coord) = false`
     choices?: string[]; // dialogue choices taken
     conditions?: string[]; // world or state conditions this edge assumes (npc_find, timers, non-quest varps)

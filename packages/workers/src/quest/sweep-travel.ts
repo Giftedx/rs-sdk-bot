@@ -16,7 +16,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { coldTripScope, planTripOffThread, planTripOffThreadOutcome, type ColdTrip, type PlanTripOutcome } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { descendTrapdoor, eastTrapdoor, northTrapdoor } from './paterdomus';
-import type { TripPlan } from '../../../core/src/trip';
+import { isMorytaniaSurfaceTile, type TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
 import { relogBeatsWait } from '../../../core/src/relog-cost';
@@ -1633,6 +1633,16 @@ async function walkFarLegs(
     // shoreline. Route the crossing once, before committing to a ground hop.
     if (curPos.level === 0 && to.level === 0 && curPos.z < UNDERGROUND && to.z < UNDERGROUND &&
         crossesSea(curPos, to)) return router(to);
+    // Walking west from Morytania on foot hits the River Salve. Route once with bank stock
+    // (Canifis bank teleport or Paterdomus east trapdoor); fall back to scripted leaveMorytania
+    // for sub-pockets (Haunted Mine, Nature Grotto, Grotto Island) without a direct graph exit.
+    if (!routerOverride && inMorytania({ worldX: curPos.x, worldZ: curPos.z, level: curPos.level }) && !isMorytaniaTile(to)) {
+        const routed = await router(to);
+        if (routed.ok || stopped() || routed.reason !== 'precondition' || !/no route/i.test(routed.detail ?? '')) return routed;
+        const left = await leaveMorytania(s);
+        if (!left.ok || stopped()) return stopped() ? STOPPED : { ok: false, reason: 'transition', detail: left.detail ?? 'leaveMorytania failed' };
+        return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
+    }
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
@@ -2075,9 +2085,7 @@ const inGrottoIsland = (p: { worldX: number; worldZ: number; level: number }) =>
 const inPaterdomusCellar = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 3398 && p.worldX <= 3445 && p.worldZ >= 9880 && p.worldZ <= 9920;
 const inMorytaniaSurface = (p: { worldX: number; worldZ: number; level: number }) =>
-    p.level === 0 && ((p.worldX >= 3423 && p.worldX <= 3720 && p.worldZ >= 3150 && p.worldZ <= 3600) ||
-        // The ground floor of the Slayer Tower extends west of the Paterdomus exit (m53_55.jm2).
-        (p.worldX >= 3408 && p.worldX < 3423 && p.worldZ >= 3536 && p.worldZ <= 3579));
+    isMorytaniaSurfaceTile({ x: p.worldX, z: p.worldZ, level: p.level });
 /** Whether the player is east of the Salve (the surface, the Paterdomus cellar, the grotto or the Haunted Mine), where the
  * walker has no link west: the Paterdomus trapdoors are scripted steps (enterMorytania, leaveMorytania). */
 export const inMorytania = (p: { worldX: number; worldZ: number; level: number }) =>

@@ -170,11 +170,29 @@ async function travelLocLeg(
 ): Promise<Outcome> {
     // Spirit trees by kind: the Gnome Stronghold's and the village's are named ent and stronghold_ent (teleports.json).
     const name = run.loc.includes('spirit') || t.kind === 'spirit_tree' ? /spirit tree/i : /lever|door/i, at = run.at;
-    const loc = (st()?.nearbyLocs ?? []).filter((l: any) => at && run.id !== undefined ? l.id === run.id && l.x === at.x && l.z === at.z && l.level === at.level : name.test(l.name ?? ''))
-        .sort((x: any, y: any) => (x.distance ?? 0) - (y.distance ?? 0))[0]
+    const findAt = (id: number) => (st()?.nearbyLocs ?? []).find((l: any) => at && l.id === id && l.x === at.x && l.z === at.z && l.level === at.level);
+    const loc = (run.open && at && run.id !== undefined ? (findAt(run.id) ?? findAt(run.open.id)) : undefined)
+        ?? (st()?.nearbyLocs ?? []).filter((l: any) => at && run.id !== undefined ? l.id === run.id && l.x === at.x && l.z === at.z && l.level === at.level : name.test(l.name ?? ''))
+            .sort((x: any, y: any) => (x.distance ?? 0) - (y.distance ?? 0))[0]
         // The lite client sends an op for a loc it does not list (lite/actions.ts interactLoc); the server finds it.
         ?? (run.unlisted && at && run.id !== undefined ? { id: run.id, x: at.x, z: at.z } : undefined);
     if (!loc) return fail('precondition', `no ${run.loc} in sight`);
+    if (run.open && at && run.id !== undefined) {
+        const openId = run.id;
+        for (let attempt = 0; attempt < 6 && !arrived() && !stop(); attempt++) {
+            const opened = findAt(openId);
+            if (opened) {
+                await b.direct({ type: 'interactLoc', x: opened.x, z: opened.z, locId: opened.id, optionIndex: run.op, reason: 'SDK' });
+                await answerTravelDialog(s, b, choices, () => arrived() || stop(), stop, 12);
+                continue;
+            }
+            const closed = findAt(run.open.id);
+            if (!closed) break;
+            await b.direct({ type: 'interactLoc', x: closed.x, z: closed.z, locId: closed.id, optionIndex: run.open.op, reason: 'SDK' });
+            await waitUntil(s, () => arrived() || !!findAt(openId) || stop(), { timeoutTicks: 12 });
+        }
+        return arrived() ? { ok: true, ticks: s.tick() - start } : fail('timeout', `not at ${t.to.x},${t.to.z},${t.to.level} (at ${JSON.stringify(here())})`);
+    }
     // A short passage on one floor (the Grand Tree door moves the player two tiles) ends on its landing: within 8
     // tiles of it the player already stood, on the wrong side.
     const short = !!t.from && t.from.level === t.to.level && cheb(t.from, { worldX: t.to.x, worldZ: t.to.z }) <= 8;

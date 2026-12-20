@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { knownBankRecords } from '../../core/src/trip';
+import { knownBankRecords, knownBankRecordsFor, planTripOutcome } from '../../core/src/trip';
+import { createWorld, rsPathLength } from '../../core/src/world';
 import { BANK_FLOOR_TILES, UNDERGROUND_Z, bankRetryTarget, nearestBankRecord, openableBankRecords } from '../src/quest/prep-utils';
 
 const banks = () => knownBankRecords().filter(b => !/duel-arena|chest|mage-bank/i.test(b.site ?? ''));
@@ -51,3 +52,18 @@ test('a bank off the walker map is not openable', () => {
     expect(openableBankRecords(list).map(b => b.site)).toEqual(['bank:seers-village-bank:0']);
     expect(openableBankRecords(knownBankRecords()).some(b => b.x === 2534 && b.z === 4714)).toBe(false);
 });
+
+test('on the Morytania surface, Fenkenstrain castle banks at Canifis and plans teleports from Canifis bank', async () => {
+    const fenk = { x: 3552, z: 3548, level: 0 };
+    const pick = nearestBankRecord(openableBankRecords(knownBankRecordsFor(fenk)), { worldX: fenk.x, worldZ: fenk.z, level: 0 });
+    expect(pick?.site).toBe('bank:canifis-bank:0');
+    // Outside Morytania, Canifis bank stays excluded.
+    expect(knownBankRecordsFor({ x: 3254, z: 3420, level: 0 }).some(b => b.site === 'bank:canifis-bank:0')).toBe(false);
+    // Standing at Canifis bank with teleport runes banked, planTripOutcome withdraws runes at Canifis instead of walking out.
+    const world = createWorld({ pathLength: await rsPathLength() });
+    const acct = { skills: { attack: 80, defence: 99, hitpoints: 95, magic: 70, agility: 70 }, varps: {}, items: [], counts: {}, coins: 0, unlocks: ['complete:priestperil'] };
+    const stock = { coins: 40_000, items: { lawrune: 10, airrune: 100, waterrune: 50, earthrune: 50 } };
+    const out = planTripOutcome(world, { x: 3512, z: 3480, level: 0 }, { x: 3046, z: 3236, level: 0 }, acct, stock);
+    expect(out.plan?.bank?.at).toEqual({ x: 3512, z: 3480, level: 0 });
+    expect(out.plan?.bank?.then.some(l => l.kind === 'travel' && l.travel.kind === 'spell')).toBe(true);
+}, 30_000);

@@ -21,6 +21,7 @@ export interface QuestEdgeFields {
     choices?: string[];
     conditions?: string[];
     consumes?: string[];
+    damage?: readonly string[];
     requires?: { skill?: unknown; skills?: Need; varps?: readonly { varp: string; op: string; value: unknown; quest?: boolean }[]; items?: Need; worn?: Need; useItem?: unknown; coins?: number | null };
 }
 const VARP_OPS = new Set(['>=', '>', '=', '<', '<=']);
@@ -29,7 +30,7 @@ const VARP_OPS = new Set(['>=', '>', '=', '<', '<=']);
 export function isFreeQuestEdge(e: QuestEdgeFields): boolean {
     const r = e.requires;
     return e.kind === 'quest' && /^op[1-5]$/.test(e.option) && e.exact === true && !e.failure && !e.via && !e.fee
-        && !e.choices?.length && !e.conditions?.length && !e.consumes?.length
+        && !e.choices?.length && !e.conditions?.length && !e.consumes?.length && !e.damage?.length
         && !r?.items?.length && !r?.worn?.length && !r?.useItem && !r?.coins
         && (r?.varps ?? []).every(v => v.quest !== false && VARP_OPS.has(v.op) && typeof v.value === 'number');
 }

@@ -175,6 +175,7 @@ export function buildShortcuts(inp: BuildInput): BuildOutput {
                         ...(Object.keys(req).length ? { requires: req } : {}),
                         ...(r.st.fee ? { fee: r.st.fee } : {}),
                         ...(r.st.consumes.length ? { consumes: r.st.consumes } : {}),
+                        ...(r.st.damage.length ? { damage: r.st.damage } : {}),
                         ...(b.side.length ? { side: b.side } : {}),
                         ...(b.choices.length ? { choices: b.choices } : {}),
                         ...(b.conditions.length ? { conditions: b.conditions } : {}),
@@ -186,7 +187,7 @@ export function buildShortcuts(inp: BuildInput): BuildOutput {
                     };
                     // Runs with the same arrival and needs merge, from every start; a world condition is kept only
                     // when every merged run assumes it.
-                    const k = JSON.stringify([e.to, e.exact, e.requires, e.side, e.choices, e.fee, e.consumes]);
+                    const k = JSON.stringify([e.to, e.exact, e.requires, e.side, e.choices, e.fee, e.consumes, e.damage]);
                     const old = merged.get(k);
                     if (!old) { merged.set(k, e); continue; }
                     const common = (old.conditions ?? []).filter(c => e.conditions?.includes(c));

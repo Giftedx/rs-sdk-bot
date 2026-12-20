@@ -9,7 +9,8 @@ test('a quest loc is a walker edge only when the walker can test each of its che
     expect(isFreeQuestEdge(edge({ requires: { varps: [{ varp: 'upass', op: '>=', value: 4, quest: true }], skills: [{ name: 'agility', level: 28 }] } }))).toBe(true);
     for (const gate of [
         { kind: 'minigame' }, { option: 'opu' }, { exact: false }, { failure: {} }, { via: {} }, { fee: 10 }, { choices: ['Yes'] },
-        { conditions: ['random(250) = 0'] }, { consumes: ['rope'] }, { requires: { items: [{ item: 'rope' }] } }, { requires: { useItem: {} } },
+        { conditions: ['random(250) = 0'] }, { consumes: ['rope'] }, { damage: ['calc((stat(hitpoints) * 15) / 100)'] },
+        { requires: { items: [{ item: 'rope' }] } }, { requires: { useItem: {} } },
         { requires: { varps: [{ varp: 'druidspirit', op: '!', value: 110, quest: true }] } },
         { requires: { varps: [{ varp: 'elenaquestin', op: '=', value: '10 | 20', quest: true }] } },
         { requires: { varps: [{ varp: 'castlewars', op: '=', value: 1, quest: false }] } },
