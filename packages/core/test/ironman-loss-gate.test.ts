@@ -134,9 +134,9 @@ describe('shop shelf', () => {
     test('a buy passes only with the shop guard\'s approval for that item and slot, once', () => {
         const { client, written, payload } = makeClient();
         expect(() => client.invButton(ClientProt.INV_BUTTON2, 1931, 0, SHOP_SHELF_INV)).toThrow('IRONMAN_LOSS_GATE');
-        approveShopBuy(client, { slot: 1, id: 1931 });
+        approveShopBuy(client, { slot: 1, id: 1931, amount: 1 });
         expect(() => client.invButton(ClientProt.INV_BUTTON2, 1931, 0, SHOP_SHELF_INV)).toThrow('IRONMAN_LOSS_GATE');
-        approveShopBuy(client, { slot: 0, id: 1931 });
+        approveShopBuy(client, { slot: 0, id: 1931, amount: 1 });
         client.invButton(ClientProt.INV_BUTTON2, 1931, 0, SHOP_SHELF_INV);
         expect(() => client.invButton(ClientProt.INV_BUTTON2, 1931, 0, SHOP_SHELF_INV)).toThrow('IRONMAN_LOSS_GATE');
         expect(written).toEqual([ClientProt.INV_BUTTON2]);
@@ -148,6 +148,18 @@ describe('shop shelf', () => {
         client.invButton(ClientProt.INV_BUTTON1, 385, 4, 5382);
         expect(written).toEqual([ClientProt.INV_BUTTON1]);
         expect(payload).toEqual([385, 4, 5382]);
+    });
+    test('a smaller approval cannot authorize a larger buy or be reused after rejection', () => {
+        const { client, written } = makeClient();
+        for (const [amount, opcode] of [[1, ClientProt.INV_BUTTON2], [5, ClientProt.INV_BUTTON3], [10, ClientProt.INV_BUTTON4]] as const) {
+            const approve = () => approveShopBuy(client, { slot: 0, id: 1931, amount });
+            approve();
+            expect(() => client.invButton(amount === 10 ? ClientProt.INV_BUTTON2 : ClientProt.INV_BUTTON4, 1931, 0, SHOP_SHELF_INV)).toThrow('quantity');
+            expect(() => client.invButton(opcode, 1931, 0, SHOP_SHELF_INV)).toThrow('without an approval');
+            approve();
+            client.invButton(opcode, 1931, 0, SHOP_SHELF_INV);
+        }
+        expect(written).toEqual([ClientProt.INV_BUTTON2, ClientProt.INV_BUTTON3, ClientProt.INV_BUTTON4]);
     });
 });
 

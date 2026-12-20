@@ -10,6 +10,7 @@ import { fittingBankBatch, planBankTripSchedule } from '../src/bank-trip';
 import { attachTickStallWatch, settle } from '../src/bot';
 import { seal, unseal, vaultKey } from '../src/fleet-vault';
 import { startInProcessSession } from '../src/inprocess';
+import { hasIronmanLossGate } from '../src/ironman-loss-gate';
 import { claimOrderJournal, settleOrderJournal } from '../src/order-journal';
 import { startStatus } from '../src/status';
 import { pruneRecords } from '../src/tick-record';
@@ -153,6 +154,29 @@ test('settle stops and removes tick-stall watch even when logout throws', async 
     })).rejects.toThrow('logout exploded');
 
     expect(cleared).toBe(1);
+});
+
+test('generated practice names require the loss gate before the first eligible packet', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'eligible-client-'));
+    const old = process.env.IRONMAN_ELIGIBLE;
+    try {
+        process.env.IRONMAN_ELIGIBLE = '1';
+        const sdk = new BotSDK({ botUsername: 'AiobfFake', password: 'pw', autoLaunchBrowser: false, autoReconnect: false } as any);
+        const client: any = { writeOpcode() {}, collectBotState: () => ({}), setOnGameTickCallback() {},
+            executeBotAction: () => ({ success: true }), pumpPackets: async () => {}, ifMutable: () => ({}) };
+        await expect(startInProcessSession({ name: 'AiobfFake', password: 'pw', server: 'localhost:8888' }, {
+            cacheDir: dir, lifecycle: { root: join(dir, 'lifecycle') }, sdk, Actions: BotActions,
+            startSession: async cfg => {
+                cfg.onClient(client);
+                expect(hasIronmanLossGate(client)).toBe(true);
+                throw Error('fixture complete');
+            },
+        })).rejects.toThrow('fixture complete');
+    } finally {
+        if (old === undefined) delete process.env.IRONMAN_ELIGIBLE;
+        else process.env.IRONMAN_ELIGIBLE = old;
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test('startInProcessSession stops shim hooks when startSession rejects after onClient', async () => {

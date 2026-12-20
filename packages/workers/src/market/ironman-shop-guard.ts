@@ -116,13 +116,17 @@ export function attachIronmanShopGuard(
     const wrapped = function (this: unknown, action: unknown) {
         const a = action as { type?: string; slot?: number; amount?: number } | null;
         if (a?.type === 'shopBuy' && typeof a.slot === 'number') {
+            const amount = a.amount === undefined ? 1 : a.amount;
+            if (amount !== 1 && amount !== 5 && amount !== 10) {
+                return { success: false, reason: 'ironman_shop_guard', message: 'unsupported shop quantity' };
+            }
             const st = s.sdk?.getState?.() as any;
             const shelf: { slot: number; id: number; count: number }[] = st?.shop?.shopItems ?? [];
             const item = shelf.find(i => i.slot === a.slot);
             const pos = { x: st?.player?.worldX ?? 0, z: st?.player?.worldZ ?? 0, level: st?.player?.level ?? 0 };
             const spent = readIronmanShopSaving(opts.account, opts.root);
             const verdict = item
-                ? judgeIronmanShopBuy(shopRules(/./, pos, opts.root), shelf, item, Math.max(1, a.amount ?? 1), spent, itemCostMap())
+                ? judgeIronmanShopBuy(shopRules(/./, pos, opts.root), shelf, item, amount, spent, itemCostMap())
                 : { ok: false as const, why: 'unknown-shop' as const, detail: `no shop item in slot ${a.slot}` };
             if (!verdict.ok) {
                 log(`IRONMAN_SHOP_BLOCKED ${JSON.stringify({ why: verdict.why, detail: verdict.detail, spent })}`);
@@ -133,7 +137,7 @@ export function attachIronmanShopGuard(
                 log(`IRONMAN_SHOP_SAVING ${JSON.stringify({ inv: verdict.inv, saving: verdict.saving, total })}`);
             }
             // The loss gate on a protected account lets out one shelf INV_BUTTON for exactly this item and slot.
-            approveShopBuy(client, { slot: a.slot, id: item!.id });
+            approveShopBuy(client, { slot: a.slot, id: item!.id, amount });
             try {
                 return orig.call(this, action);
             } finally {

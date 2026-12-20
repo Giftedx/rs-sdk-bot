@@ -7,7 +7,7 @@ import { shareLocIndex } from '../loc-index-share';
 import { ironmanLoginRefusal, processEntry } from '../ironman-accounts';
 import { installIronmanGroundGate, isProtectedIronmanAccount, PROTECTED_IRONMAN_ACCOUNTS } from '../ironman-ground-gate';
 import { ironmanGroundRules } from '../ironman-ground';
-import { installIronmanLossGate } from '../ironman-loss-gate';
+import { hasIronmanLossGate, installIronmanLossGate } from '../ironman-loss-gate';
 import { isLocalServer } from '../localserver';
 import { loadPathfinding, pathfindingSnapshotUsable } from '../pathcache';
 import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
@@ -253,9 +253,12 @@ export async function startInProcessSession(
                 // Before the first packet: no ground packet of a protected Iron Man account leaves without the loot
                 // guard's approval, and no trade, duel, Grand Exchange, PvP or shop packet that ends Iron Man status
                 // leaves at all, whichever tool opened the session (ironman-ground-gate.ts, ironman-loss-gate.ts).
-                // The loss gate follows the account name only: a stage's partner account plays in the same process.
                 if (isProtectedIronmanAccount(opts.name)) installIronmanGroundGate(client as unknown as Record<string, unknown>, { account: opts.name });
-                if (ironmanByName) installIronmanLossGate(client as unknown as Record<string, unknown>, { account: opts.name });
+                // Practice uses generated account names. A live partner shares IRONMAN_LIVE_STAGE with the runner.
+                if (ironmanByName || process.env.IRONMAN_ELIGIBLE === '1') {
+                    installIronmanLossGate(client as unknown as Record<string, unknown>, { account: opts.name });
+                    if (!hasIronmanLossGate(client)) throw Error('IRONMAN_NO_LOSS_GATE: packet writer unavailable');
+                }
                 const extraTradePartners = (opts.allowTradePartners ?? []).map(n => n.trim().toLowerCase()).filter(Boolean);
                 const created = createShim(client, sdk, action => {
                     const a = action as any;
