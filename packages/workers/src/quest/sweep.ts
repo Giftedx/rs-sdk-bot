@@ -10,6 +10,7 @@ import { guardGatedSession } from '../../../core/src/loot';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { bankShut, depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
@@ -46,6 +47,7 @@ import {
     BUILD_MEALS,
     armMeleeKills,
     canWearGatherWeaponEarly,
+    displacedWornForEarlyWeapon,
     bareAfterGathers,
     COINS,
     fireMeleeWeapon,
@@ -1978,13 +1980,55 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             // The weapon is already planned for the kill. Wear it before the first purchase
             // rather than spending an inventory slot needed for the shop's coin stack.
+            // If a leftover non-quest weapon/shield (e.g. Staff of fire from a prior stage) occupies
+            // the slot, swap-equip killWeapon and bank the displaced item(s) before withdrawing the rest.
             let earlyWeapon: number | undefined;
             if (capacity?.startsWith('input capacity short') && killWeapon !== undefined && !need.has(killWeapon)
-                && countItems(p.withdraw, killWeapon) === 1 && inputSlots(s, p.withdraw) <= 28 - pack().length
-                && inputSlots(s, inputRows()) === 29 - pack().length
-                && canWearGatherWeaponEarly(killWeapon, s.sdk.getEquipment())) {
-                earlyWeapon = killWeapon;
-                capacity = null;
+                && countItems(p.withdraw, killWeapon) === 1 && inputSlots(s, inputRows()) === 29 - pack().length) {
+                const worn = ((s.sdk.getEquipment() ?? []) as { id: number; slot: number }[]).filter(Boolean);
+                const displaced = displacedWornForEarlyWeapon(killWeapon, worn);
+                if (displaced !== null && displaced.length === 0 && inputSlots(s, p.withdraw) <= 28 - pack().length) {
+                    earlyWeapon = killWeapon;
+                    capacity = null;
+                } else if (
+                    displaced !== null
+                    && displaced.every(e => !need.has(e.id) && !keep(e.id))
+                    && 28 - pack().length >= 1 + displaced.length
+                    && (st()?.bank?.items ?? []).some((i: any) => i.id === killWeapon && i.count > 0)
+                ) {
+                    const bankWeaponRow = (st()?.bank?.items ?? []).find((i: any) => i.id === killWeapon);
+                    const wOk = hasFastBankDirect(s)
+                        ? (await withdrawBatchFast(s, [{ id: killWeapon, amount: 1 }], waitBank, { timeoutTicks: 10 })).ok
+                        : bankWeaponRow ? (await withdrawFast(s, bankWeaponRow, 1)).success : false;
+                    if (wOk && await waitUntil(s, () => countItems(pack(), killWeapon) >= 1, { timeoutTicks: 6 })) {
+                        await leaveBank(s);
+                        await bankShut(s);
+                        const wearErr = await wearQuestKit(s, [{ id: killWeapon, required: true }]);
+                        if (wearErr) return fail(wearErr);
+                        if (!(await openBankOrChest(s)).success || !(await waitUntil(s, () => !!st()?.bank?.isOpen, { timeoutTicks: 10 }))) {
+                            return fail('sweep bank reopen after early weapon equip failed');
+                        }
+                        const depIds = [...new Set(displaced.map(e => e.id))].filter(id => countItems(pack(), id) > 0);
+                        if (depIds.length) {
+                            if (hasFastBankDirect(s)) {
+                                const depRes = await depositBatchFast(s, depIds.map(id => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
+                                if (!depRes.ok) return fail('sweep displaced weapon deposit unobserved');
+                            } else {
+                                for (const id of depIds) {
+                                    const row = (st()?.inventory ?? []).find((i: any) => i.id === id);
+                                    if (row) await depositFast(s, row, -1);
+                                }
+                            }
+                        }
+                        const idx = p.withdraw.findIndex(w => w.id === killWeapon);
+                        if (idx >= 0) {
+                            if (p.withdraw[idx]!.count > 1) p.withdraw[idx] = { id: killWeapon, count: p.withdraw[idx]!.count - 1 };
+                            else p.withdraw.splice(idx, 1);
+                        }
+                        console.log(`QUEST_SWEEP_EARLY_WEAPON_SWAP ${JSON.stringify({ quest, killWeapon, banked: depIds })}`);
+                        capacity = await reserve();
+                    }
+                }
             }
             const spare = capacity?.startsWith('input capacity short') ? spareStacks(pack(), keptStack) : [];
             if (spare.length) {

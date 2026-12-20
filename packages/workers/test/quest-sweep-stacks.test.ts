@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { spareStacks, keepsItem, canWearGatherWeaponEarly } from '../src/quest/sweep-plan';
+import { spareStacks, keepsItem, canWearGatherWeaponEarly, displacedWornForEarlyWeapon } from '../src/quest/sweep-plan';
 
 // Route chain 50066689913 seeds 7 and 9: the Demon Slayer bank pass held 60 coins, 2 fire runes from the Varrock
 // teleport and 7 prestaged bones (07-smith-iron-furnace.sav), and needed 17 bones, 1 kill bone, law and air runes.
@@ -18,6 +18,20 @@ test('the gather weapon can free one slot only when it displaces no other equipm
     expect(canWearGatherWeaponEarly(1287, [{ slot: 5 }])).toBe(true);
     expect(canWearGatherWeaponEarly(1319, [{ slot: 5 }])).toBe(false);
     expect(canWearGatherWeaponEarly(995, [])).toBe(false);
+});
+
+test('displacedWornForEarlyWeapon identifies leftover worn weapon/shield to bank when freeing a gather slot', () => {
+    expect(displacedWornForEarlyWeapon(1287, [])).toEqual([]);
+    // Leftover Staff of fire (1387, slot 3) from a prior stage is displaced by a 1h gather weapon.
+    expect(displacedWornForEarlyWeapon(1287, [{ id: 1387, slot: 3 }])).toEqual([{ id: 1387, slot: 3 }]);
+    // Shield (slot 5) is untouched by a 1h weapon, but displaced by a 2h sword (1319).
+    expect(displacedWornForEarlyWeapon(1287, [{ id: 1540, slot: 5 }])).toEqual([]);
+    expect(displacedWornForEarlyWeapon(1319, [{ id: 1387, slot: 3 }, { id: 1540, slot: 5 }])).toEqual([
+        { id: 1387, slot: 3 },
+        { id: 1540, slot: 5 },
+    ]);
+    // Non-weapon returns null.
+    expect(displacedWornForEarlyWeapon(995, [])).toBeNull();
 });
 
 test('a stack that the quest does not keep goes to the bank when the inputs do not fit', () => {
