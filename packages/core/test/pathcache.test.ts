@@ -1,27 +1,38 @@
-import { test, expect } from 'bun:test';
-import { mkdtempSync, existsSync } from 'node:fs';
+import { afterAll, test, expect } from 'bun:test';
+import { mkdtempSync, existsSync, statSync, rmSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const probe = join(import.meta.dir, 'fixtures', 'pathcache-probe.ts');
-async function run(file: string): Promise<{ restored: boolean; ms: number; paths: string[] }> {
-    const p = Bun.spawn(['bun', probe, file], { stdout: 'pipe', stderr: 'pipe' });
-    const out = await new Response(p.stdout).text();
-    await p.exited;
+const dir = mkdtempSync(join(tmpdir(), 'pathcache-'));
+const original = join(dir, 'cold.snap'), cut = join(dir, 'cut.snap'), first = join(dir, 'first.snap');
+afterAll(() => {
+    for (const f of [original, cut, first]) rmSync(f, { force: true });
+    rmdirSync(dir);
+});
+
+type Probe = { restored: boolean; ms: number; paths: string[]; written?: boolean };
+function run(file: string, fixture = 'pathcache-probe.ts'): Probe {
+    const p = Bun.spawnSync([process.execPath, '--no-install', join(import.meta.dir, 'fixtures', fixture), file],
+        { stdout: 'pipe', stderr: 'pipe', windowsHide: true, timeout: 12_000 });
+    if (!p.success) throw Error(fixture + ' exited ' + p.exitCode + ': ' + p.stderr.toString().slice(-400));
+    const out = p.stdout.toString();
     const line = out.split(/\r?\n/).find(l => l.startsWith('PROBE '));
     if (!line) throw new Error(`no PROBE line: ${out.slice(-400)}`);
     return JSON.parse(line.slice(6));
 }
 
+// Share only the immutable cold input. Each restore and rebuild runs in a fresh process.
+let built: Probe | undefined;
+const coldBuild = () => built ??= run(original);
+
 // Seen: three proof runs built the snapshot at once and wrote the same file. A cut-off file must be
 // rebuilt, never restored as a partial map.
 test('a truncated snapshot is rebuilt, not restored', async () => {
-    const { readFileSync, writeFileSync } = await import('node:fs');
-    const file = join(mkdtempSync(join(tmpdir(), 'pathcache-')), 'rsmod.snap');
-    const cold = await run(file);
-    const full = readFileSync(file);
-    writeFileSync(file, full.subarray(0, Math.floor(full.length / 2)));
-    const again = await run(file);
+    const cold = coldBuild();
+    const half = Math.floor(statSync(original).size / 2);
+    await Bun.write(cut, await Bun.file(original).slice(0, half).arrayBuffer());
+    expect(statSync(cut).size).toBe(half);
+    const again = run(cut);
     expect(again.restored).toBe(false);
     expect(again.paths).toEqual(cold.paths);
 }, 120_000);
@@ -29,11 +40,10 @@ test('a truncated snapshot is rebuilt, not restored', async () => {
 // Pathfinding setup takes about 14 s per process (12.8 s of it is allocating 136,704 zones in rsmod's wasm memory).
 // A saved copy of that memory must give the same paths, and load much faster.
 test('a restored pathfinding snapshot gives the same paths as a cold build, and loads fast', async () => {
-    const file = join(mkdtempSync(join(tmpdir(), 'pathcache-')), 'rsmod.snap');
-    const cold = await run(file);
+    const cold = coldBuild();
     expect(cold.restored).toBe(false);
-    expect(existsSync(file)).toBe(true);
-    const warm = await run(file);
+    expect(existsSync(original)).toBe(true);
+    const warm = run(original);
     expect(warm.restored).toBe(true);
     expect(warm.paths).toEqual(cold.paths);
     expect(warm.paths.every(p => p.length > 0)).toBe(true);
@@ -42,21 +52,11 @@ test('a restored pathfinding snapshot gives the same paths as a cold build, and 
 
 // A process that does not call loadPathfinding (a bot at one bank) reaches the grid by its first SDK path call.
 test('the first SDK path call restores a valid snapshot, and with none it builds the grid and saves the snapshot', async () => {
-    const firstUse = join(import.meta.dir, 'fixtures', 'pathcache-first-use-probe.ts');
-    const probeFirstUse = async (file: string): Promise<{ restored: boolean; ms: number; paths: string[]; written: boolean }> => {
-        const p = Bun.spawn(['bun', firstUse, file], { stdout: 'pipe', stderr: 'pipe' });
-        const out = await new Response(p.stdout).text();
-        await p.exited;
-        const line = out.split(/\r?\n/).find(l => l.startsWith('PROBE '));
-        if (!line) throw new Error(`no PROBE line: ${out.slice(-400)}`);
-        return JSON.parse(line.slice(6));
-    };
-    const file = join(mkdtempSync(join(tmpdir(), 'pathcache-')), 'rsmod.snap');
-    const none = await probeFirstUse(file);
+    const none = run(first, 'pathcache-first-use-probe.ts');
     expect(none.restored).toBe(false);
     expect(none.written).toBe(true);
     expect(none.paths.every(p => p.length > 0)).toBe(true);
-    const warm = await probeFirstUse(file);
+    const warm = run(first, 'pathcache-first-use-probe.ts');
     expect(warm.restored).toBe(true);
     expect(warm.paths).toEqual(none.paths);
     expect(warm.ms).toBeLessThan(5000);
