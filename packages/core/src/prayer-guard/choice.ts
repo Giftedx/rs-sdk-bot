@@ -1,4 +1,4 @@
-import { attackTarget, meleeGap } from './threats';
+import { attackableNpc, attackTarget, meleeGap } from './threats';
 import type { AttackStyle, Pending, PrayerGuardOptions, PrayerIntent, ThreatAssessment } from './types';
 
 export const PROTECT = { magic: 12, missiles: 13, melee: 14 } as const;
@@ -127,6 +127,8 @@ export const shouldDropOwned = (prayer: number, actionType: string, threatNow: b
  */
 export function weakNpc(npc: any, st: any): boolean {
     const mine = Number(st?.player?.combatLevel), theirs = Number(npc?.combatLevel);
+    // NpcConfig encodes vislevel=hide as zero even for fighters such as Koschei.
+    if (theirs === 0 && attackableNpc(npc)) return false;
     return Number.isFinite(mine) && Number.isFinite(theirs) && theirs >= 0 && theirs <= Math.floor(mine / 10);
 }
 

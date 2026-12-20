@@ -17,6 +17,18 @@ test('an NPC at most a tenth of the player combat level is weak', () => {
     expect(weakNpc(chicken, {})).toBe(false);
 });
 
+test('a hidden combat level gives no upper bound on an attackable NPC', () => {
+    // viking.npc gives the first three forms attack and strength 20, 40 and 60. NpcConfig packs vislevel=hide as 0.
+    for (const id of [1290, 1291, 1292]) {
+        const npc = { ...chicken, id, name: 'Koschei the deathless', combatLevel: 0 };
+        const state = st(npc);
+        const threat = { threatNow: true, rival: null, npc };
+        expect(weakNpc(npc, state)).toBe(false);
+        expect(chooseWantedPrayers(state, prayers, o, threat, attack(npc))).toContain(PROTECT.melee);
+        expect(chooseWantedPrayers(state, { ...prayers, prayerLevel: 42 }, o, threat, attack(npc))).not.toContain(PROTECT.melee);
+    }
+});
+
 test('the guard turns no prayer on for a weak NPC, and keeps them for a strong one', () => {
     expect(chooseWantedPrayers(st(chicken), prayers, o, { threatNow: true, rival: null, npc: chicken } as any, attack(chicken))).toEqual([]);
     const strong = chooseWantedPrayers(st(dragon), prayers, o, { threatNow: true, rival: null, npc: dragon } as any, attack(dragon));
