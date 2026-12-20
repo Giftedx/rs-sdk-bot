@@ -249,7 +249,8 @@ describe('microbot-combat-trip', () => {
 test('every staged kit item exists in native pack and wield handlers have no quest gate',()=>{
  expect(validateCombatKit(BLUE_KIT)).toEqual([{skill:'Ranged',level:1}]);
  expect(validateCombatKit(KBD_KIT)).toEqual([{skill:'Attack',level:40},{skill:'Defence',level:40},{skill:'Defence',level:40}]);
- expect(()=>validateCombatKit([{id:4151,count:1,slot:3}])).toThrow('invalid native');
+ expect(()=>validateCombatKit([{id:4151,count:1,slot:3}])).toThrow('native equipped item name required');
+ expect(()=>validateCombatKit([{id:65535,count:1,slot:3}])).toThrow('invalid native');
  expect(()=>validateCombatKit([{id:1127,native:'rune_platebody',count:1,slot:4}])).toThrow('unsupported');
  expect(()=>validateCombatKit([{id:838,native:'crossbow',count:1,slot:3}])).toThrow('invalid native');
 });

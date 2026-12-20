@@ -23,8 +23,9 @@ const NO_EXIT: Record<string, string[]> = {
     quest_tbwt: ['2520,4568,0', '2537,4568,0'],
     // The pass beyond the entrance: obstacles with Agility rolls, the portcullis grid (a parser gap), the unicorn and
     // temple doors that change with %upass, and the Iban temple floors.
+    // cavewalltunnel_upass_tocells returns to the locked cell. quest-upass.ts uses the spade on upass_mud to leave.
     quest_upass: ['2113,4729,1', '2150,4546,1', '2173,4725,1', '2305,9915,0', '2333,9866,0', '2335,9821,0', '2336,9794,0', '2370,9719,0',
-        '2371,9666,0', '2376,9610,0', '2392,9646,0', '2401,9610,0', '2418,9674,0', '2423,9660,0', '2477,9677,0', '2482,9607,0'],
+        '2371,9666,0', '2376,9610,0', '2392,9646,0', '2393,9651,0', '2401,9610,0', '2418,9674,0', '2423,9660,0', '2477,9677,0', '2482,9607,0'],
     // Tirannwn and the Isafdar forest: dense forest, traps and stick traps with Agility rolls; the Underground Pass
     // well and the voyage tunnels.
     quest_regicide: ['2010,4712,1', '2183,3185,0', '2209,3201,0', '2209,3205,0', '2267,3201,0', '2267,3205,0', '2274,3172,0', '2274,3176,0',

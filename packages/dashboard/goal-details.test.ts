@@ -11,7 +11,7 @@ test('gear target uses exact real IDs, observes age and cannot count invisible n
 });
 test('quest flags require known component identity, valid state and account timestamp',()=>{
  const b={name:'Worker',at:now-1,quests:[{id:7333,name:"Cook's Assistant",state:'complete'},{id:7333,name:"Cook's Assistant",state:'complete'},{id:7334,name:'wrong',state:'complete'},null]};
- let q=questProgress([b],now);expect(q.total).toBe(68);expect(q.completed).toBe(1);expect(q.observed).toBe(1);
+ let q=questProgress([b],now);expect(q.total).toBe(69);expect(q.completed).toBe(1);expect(q.observed).toBe(1);
  q=questProgress([{...b,at:now+1},{name:'Old client',at:now-1}],now);expect(q.completed).toBe(0);expect(q.observed).toBe(0);
 });
 test('batch accounting keeps consumed food separate and rejects missing or failed ledgers',()=>{

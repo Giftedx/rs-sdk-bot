@@ -6,7 +6,7 @@ import { expect, test } from 'bun:test';
 import { QUEST_SKILLS } from '../../workers/src/quest/chain';
 import { QUEST_PREREQUISITES } from '../../workers/src/quest/modes';
 import { QUEST_POINTS_REQUIRED } from '../../workers/src/quest/resume';
-import { loadIronmanActivities, type IronmanActivity } from '../src/ironman-model';
+import { withPublicIronmanActivities, loadIronmanActivities, type IronmanActivity } from '../src/ironman-model';
 
 // The quests each quest row completes, by the worker's quest key where the worker tables name one.
 const ROW_QUESTS: Readonly<Record<string, readonly string[]>> = {
@@ -21,6 +21,7 @@ const ROW_QUESTS: Readonly<Record<string, readonly string[]>> = {
     'qp-mid-skilling': ['elemental', 'chompybird', 'scorpion', 'zanaris'], 'qp-mid-late': ['totem', 'tbwt'],
     'shilo-village': ['junglepotion', 'zombiequeen'], 'dragon-slayer': ['dragon'], 'heroes-quest': ['hero'], 'dig-site': ['dig'],
     'family-crest': ['crest'], 'underground-pass': ['upass'],
+    'qp-fenkenstrain': ['fenk'],
     'qp-morytania-chain': ['priestperil', 'druidspirit', 'mortton', 'routequest', 'hauntedmine'],
     'qp-troll-chain': ['death', 'troll', 'eadgar', 'trolllove'], 'qp-frem-ikov-misc': ['horror', 'ikov', 'viking', 'misc'],
     regicide: ['regicide'], 'monkey-madness': ['mm'], 'legends-quest': ['legends'],
@@ -31,7 +32,11 @@ const DONE_INSIDE: Readonly<Record<string, string | null>> = {
     magearena: null, // no quest points
 };
 
-const rows = loadIronmanActivities();
+const cost = { source: 'gate test', coins: 50, relogs: { floor: 0, realistic: 0 } };
+const rows = withPublicIronmanActivities(loadIronmanActivities(), {
+    slayer: { ...cost, endPlace: 'falador', xpPerTick: { floor: 25, realistic: 20 } },
+    fenkenstrain: { ...cost, ticks: { floor: 76, realistic: 101 } },
+});
 const byId = new Map(rows.map(a => [a.id, a]));
 const rowOf = new Map<string, string>();
 for (const [row, quests] of Object.entries(ROW_QUESTS)) for (const q of quests) rowOf.set(q, row);

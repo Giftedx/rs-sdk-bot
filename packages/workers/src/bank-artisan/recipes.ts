@@ -406,7 +406,7 @@ export function jewelleryRecipes(): JewelleryRecipe[] {
         const body = match[2]!;
         const param = (key: string) => body.match(new RegExp('^param=' + key + ',(.+)$', 'm'))?.[1]?.trim();
         const product = param('product')!;
-        const silver = ['unstrung_symbol', 'unstrung_emblem', 'silver_sickle'].includes(name);
+        const silver = ['unstrung_symbol', 'unstrung_emblem', 'silver_sickle', 'fenk_conductor'].includes(name);
         const perfect = name.startsWith('perfect_');
         const shape = silver ? 'silver' : name.includes('ring') ? 'ring' : name.includes('necklace') ? 'necklace' : 'amulet';
         const gem = param('gem');
