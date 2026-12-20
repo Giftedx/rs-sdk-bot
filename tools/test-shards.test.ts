@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsPoolPart, testParts } from './test-shards';
+import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsDirectGitEnv, windowsPoolPart, testParts } from './test-shards';
 import { WINDOWS_BATCH, auditedBatch, completeBatch, groupWindowsBatch } from './windows-test-batch';
 
 test('only the complete audited group moves together across Windows parts and worker queues', () => {
@@ -369,4 +369,19 @@ test('timesFor reads the map of the platform, or one flat map for all', async ()
     expect(timesFor({ linux: { 'a.test.ts': 4 } }, 'win32')).toEqual({});
     expect(timesFor({ 'a.test.ts': 3 }, 'win32')).toEqual({ 'a.test.ts': 3 });
     expect(timesFor(null, 'linux')).toEqual({});
+});
+
+test('windowsDirectGitEnv prefers installed mingw64 git only for Git for Windows launchers and stays idempotent', () => {
+    const env = { Path: 'C:\\Tools;C:\\Program Files\\Git\\cmd', HOME: 'C:\\Users\\tester' };
+    const hosted = 'C:\\Program Files\\Git';
+    const has = (p: string) => p === hosted + '\\mingw64\\bin\\git.exe';
+    const promoted = windowsDirectGitEnv(env, hosted + '\\cmd\\git.exe', has);
+    expect(promoted).toEqual({ ...env, Path: hosted + '\\mingw64\\bin;' + env.Path });
+    expect(env.Path).toBe('C:\\Tools;C:\\Program Files\\Git\\cmd');
+    expect(windowsDirectGitEnv(promoted, hosted + '\\cmd\\git.exe', has)).toBe(promoted);
+    expect(windowsDirectGitEnv({ PATH: 'old' }, hosted + '\\bin\\git.exe', has)).toEqual({ PATH: hosted + '\\mingw64\\bin;old' });
+    expect(windowsDirectGitEnv(env, hosted + '\\mingw64\\bin\\git.exe', () => true)).toBe(env);
+    expect(windowsDirectGitEnv(env, hosted + '\\cmd\\git.exe', () => false)).toBe(env);
+    expect(windowsDirectGitEnv(env, 'C:\\Shims\\git.exe', () => true)).toBe(env);
+    expect(windowsDirectGitEnv(env, null, has)).toBe(env);
 });
