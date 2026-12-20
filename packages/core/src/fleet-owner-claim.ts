@@ -1,6 +1,6 @@
 import { isFleetAccountName } from './account-name';
 import { LIVE_SERVER } from './websocket-proxy';
-import {existsSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmdirSync, statSync, unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {FLEET_DIR, FLEET_WORKTREE, SIDE_NAME, type Owner} from './fleet';
@@ -11,6 +11,78 @@ const REF = 'refs/heads/fleet-data';
 const TRACKING = 'refs/remotes/origin/fleet-data';
 const GIT_TIMEOUT_MS = 10_000;
 const ATTEMPTS = 3;
+const SHA_RE = /^[0-9a-f]{40,64}$/;
+
+function resolveGitDirs(dir: string): { gitDir: string; commonDir: string } | null {
+    try {
+        const dotGit = join(dir, '.git');
+        const st = statSync(dotGit);
+        if (st.isDirectory()) {
+            const gitDir = resolve(dotGit);
+            return { gitDir, commonDir: gitDir };
+        }
+        if (st.isFile()) {
+            const firstLine = readFileSync(dotGit, 'utf8').split(/\r?\n/, 1)[0]?.trim() ?? '';
+            if (!firstLine.startsWith('gitdir:')) return null;
+            const target = firstLine.slice(7).trim();
+            if (!target) return null;
+            const gitDir = resolve(dir, target);
+            if (!existsSync(gitDir)) return null;
+            const commonFile = join(gitDir, 'commondir');
+            const commonDir = existsSync(commonFile) ? resolve(gitDir, readFileSync(commonFile, 'utf8').trim()) : gitDir;
+            return { gitDir, commonDir };
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+function readLooseRef(commonDir: string, ref: string): string | null {
+    if (!ref.startsWith('refs/')) return null;
+    try {
+        const refPath = join(commonDir, ref);
+        if (!existsSync(refPath)) return null;
+        const candidate = readFileSync(refPath, 'utf8').trim();
+        return SHA_RE.test(candidate) ? candidate : null;
+    } catch {
+        return null;
+    }
+}
+
+// Resolves `.git/HEAD` (supporting both standard repos and linked worktrees via `gitdir:` + `commondir`)
+// directly from disk so common-case symbolic-ref and already-at-tip checks skip spawning `git`.
+function readDirectWorktreeHead(worktree: string): { symbolicRef: string | null; sha: string | null } {
+    try {
+        const dirs = resolveGitDirs(worktree);
+        if (!dirs) return { symbolicRef: null, sha: null };
+        const headRaw = readFileSync(join(dirs.gitDir, 'HEAD'), 'utf8').trim();
+        if (!headRaw.startsWith('ref:')) return { symbolicRef: null, sha: null };
+        const symbolicRef = headRaw.slice(4).trim();
+        return { symbolicRef, sha: readLooseRef(dirs.commonDir, symbolicRef) };
+    } catch {
+        return { symbolicRef: null, sha: null };
+    }
+}
+
+function readDirectRef(root: string, ref: string): string | null {
+    const dirs = resolveGitDirs(root);
+    return dirs ? readLooseRef(dirs.commonDir, ref) : null;
+}
+
+// Single-command equivalent of (`status --porcelain -- fleet/owners.json` !== '' || `diff --cached --name-only` !== '').
+export function hasUnresolvedWorktreeStatus(porcelainZ: string): boolean {
+    const entries = porcelainZ.split('\0');
+    for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i]!;
+        if (entry.length < 4) continue;
+        const x = entry[0]!;
+        const path = entry.slice(3);
+        if (x !== ' ' && x !== '?' && x !== '!') return true;
+        if (path === OWNERS || (x === '?' && path.endsWith('/') && OWNERS.startsWith(path))) return true;
+    }
+    return false;
+}
 
 export function withFleetDataWrite<T>(root: string, action: () => T | Promise<T>, timeoutMs?: number) {
     return withPlanWrite(action, join(root, '.practice', 'fleet-data-write'), timeoutMs, recoverConcurrentPlanWrite);
@@ -89,22 +161,24 @@ const mustSync = (cwd: string, args: string[], options?: GitOptions) => {
  */
 export function transferFleetOwnersLocked(root: string, moves: readonly OwnerMove[], worktree = FLEET_WORKTREE): OwnerMove[] {
     if (!moves.length) return [];
-    if (mustSync(worktree, ['symbolic-ref', 'HEAD']) !== REF
-        || mustSync(worktree, ['status', '--porcelain', '--', OWNERS]) !== ''
-        || mustSync(worktree, ['diff', '--cached', '--name-only']) !== '')
+    const directHead = readDirectWorktreeHead(worktree);
+    if ((directHead.symbolicRef ?? mustSync(worktree, ['symbolic-ref', 'HEAD'])) !== REF
+        || hasUnresolvedWorktreeStatus(mustSync(worktree, ['status', '--porcelain', '-z'])))
         throw Error('fleet-data worktree has an unresolved local edit');
     const refreshCache = (revision: string, published = false) => {
+        if (!published && readDirectWorktreeHead(worktree).sha === revision) return;
         if (gitSync(worktree, ['merge', '--ff-only', '--quiet', revision]) === null)
             throw Error(`fleet owner transfer ${published ? 'published but ' : ''}local registry refresh failed`);
-        if (mustSync(worktree, ['rev-parse', 'HEAD']) !== revision)
+        if ((readDirectWorktreeHead(worktree).sha ?? mustSync(worktree, ['rev-parse', 'HEAD'])) !== revision)
             throw Error('fleet-data worktree has unpublished commits');
     };
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
         mustSync(root, ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', REF + ':' + TRACKING]);
-        const tip = mustSync(root, ['rev-parse', TRACKING]);
+        const tip = readDirectRef(root, TRACKING) ?? mustSync(root, ['rev-parse', TRACKING]);
         // A lost race still refreshes the authority local login admission reads.
         refreshCache(tip);
-        const registry = registryFrom(mustSync(root, ['show', tip + ':' + OWNERS]));
+        const ownersPath = join(worktree, OWNERS);
+        const registry = registryFrom(existsSync(ownersPath) ? readFileSync(ownersPath, 'utf8') : mustSync(root, ['show', tip + ':' + OWNERS]));
         const applied = applyMoves(registry, moves);
         if (!applied.length) return [];
         const scratch = mkdtempSync(join(tmpdir(), 'rsbot-owner-index-')), index = join(scratch, 'index');
@@ -135,21 +209,23 @@ export function transferFleetOwnersLocked(root: string, moves: readonly OwnerMov
  */
 export async function transferFleetOwnersLockedAsync(root: string, moves: readonly OwnerMove[], worktree = FLEET_WORKTREE): Promise<OwnerMove[]> {
     if (!moves.length) return [];
-    if (await requiredGit(worktree, ['symbolic-ref', 'HEAD']) !== REF
-        || await requiredGit(worktree, ['status', '--porcelain', '--', OWNERS]) !== ''
-        || await requiredGit(worktree, ['diff', '--cached', '--name-only']) !== '')
+    const directHead = readDirectWorktreeHead(worktree);
+    if ((directHead.symbolicRef ?? await requiredGit(worktree, ['symbolic-ref', 'HEAD'])) !== REF
+        || hasUnresolvedWorktreeStatus(await requiredGit(worktree, ['status', '--porcelain', '-z'])))
         throw Error('fleet-data worktree has an unresolved local edit');
     const refreshCache = async (revision: string, published = false) => {
+        if (!published && readDirectWorktreeHead(worktree).sha === revision) return;
         if (await git(worktree, ['merge', '--ff-only', '--quiet', revision]) === null)
             throw Error(`fleet owner transfer ${published ? 'published but ' : ''}local registry refresh failed`);
-        if (await requiredGit(worktree, ['rev-parse', 'HEAD']) !== revision)
+        if ((readDirectWorktreeHead(worktree).sha ?? await requiredGit(worktree, ['rev-parse', 'HEAD'])) !== revision)
             throw Error('fleet-data worktree has unpublished commits');
     };
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
         await requiredGit(root, ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', REF + ':' + TRACKING]);
-        const tip = await requiredGit(root, ['rev-parse', TRACKING]);
+        const tip = readDirectRef(root, TRACKING) ?? await requiredGit(root, ['rev-parse', TRACKING]);
         await refreshCache(tip);
-        const registry = registryFrom(await requiredGit(root, ['show', tip + ':' + OWNERS]));
+        const ownersPath = join(worktree, OWNERS);
+        const registry = registryFrom(existsSync(ownersPath) ? readFileSync(ownersPath, 'utf8') : await requiredGit(root, ['show', tip + ':' + OWNERS]));
         const applied = applyMoves(registry, moves);
         if (!applied.length) return [];
         const scratch = mkdtempSync(join(tmpdir(), 'rsbot-owner-index-')), index = join(scratch, 'index');
@@ -197,14 +273,15 @@ export async function reserveFleetOwner(
         throw Error('provisioning requires the synced fleet-data worktree');
 
     return withFleetDataWrite(root, async () => {
-        if (await git(worktree, ['symbolic-ref', 'HEAD']) !== REF
-            || await requiredGit(worktree, ['status', '--porcelain', '--', OWNERS]) !== ''
-            || await requiredGit(worktree, ['diff', '--cached', '--name-only']) !== '')
+        const directHead = readDirectWorktreeHead(worktree);
+        if ((directHead.symbolicRef ?? await git(worktree, ['symbolic-ref', 'HEAD'])) !== REF
+            || hasUnresolvedWorktreeStatus(await requiredGit(worktree, ['status', '--porcelain', '-z'])))
             throw Error('fleet-data worktree has an unresolved local edit');
 
         const refreshCache=async (revision:string) => {
+            if (readDirectWorktreeHead(worktree).sha === revision) return;
             await requiredGit(worktree, ['merge', '--ff-only', revision]);
-            if (await requiredGit(worktree, ['rev-parse', 'HEAD']) !== revision)
+            if ((readDirectWorktreeHead(worktree).sha ?? await requiredGit(worktree, ['rev-parse', 'HEAD'])) !== revision)
                 throw Error('fleet-data worktree has unpublished commits');
         };
         const confirmCache=async (revision:string) => {
