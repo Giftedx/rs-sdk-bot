@@ -50,7 +50,7 @@ import {
     type ProductionSnapshot,
     type Tile,
 } from './crafting-production';
-import { actionSessionOwner, finishActionSession, nearestBank, productionStopRequested, watchProductionLife } from './runtime';
+import { actionSessionOwner, BANKS, finishActionSession, nearestBank, productionStopRequested, watchProductionLife } from './runtime';
 import type { ArtisanExternalDeps, Session } from './types';
 import { countById, countWhere } from '../../../core/src/inventory-count';
 
@@ -2700,7 +2700,27 @@ export type EntranaGlassOptions = {
     telegrab: boolean;
     /** Wait at the seaweed for respawns until the batch is full (SEAWEED_WAIT=1). */
     waitRespawn: boolean;
+    /** Keep one blown Unpowered orb (567) at completion so Legends' Quest skips a second Entrana trip (default true when targetLevel >= 46). */
+    keepOrb: boolean;
 };
+
+/** Pick the level-0 mainland bank that minimizes travel from `at` to the bank plus the Port Sarim Entrana dock. */
+export function entranaStartBank(at: { x: number; z: number; level: number }) {
+    if (at.level !== 0) return nearestBank(at);
+    let best = nearestBank(at);
+    let bestScore = Infinity;
+    for (const b of BANKS) {
+        if (b.level !== 0) continue;
+        const dStart = Math.max(Math.abs(b.x - at.x), Math.abs(b.z - at.z));
+        const dDock = Math.max(Math.abs(b.x - ENTRANA_PORT_DOCK.x), Math.abs(b.z - ENTRANA_PORT_DOCK.z));
+        const score = dStart + dDock;
+        if (score < bestScore) {
+            bestScore = score;
+            best = b;
+        }
+    }
+    return best;
+}
 
 /** How to take one tour seaweed: walk onto it, stand on its shore tile, cast Telekinetic Grab, or leave it. */
 export function entranaSeaweedTake(
@@ -2744,6 +2764,7 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         returnPort: env.RETURN_MAINLAND !== '0',
         telegrab: env.TELEGRAB === '1',
         waitRespawn: env.SEAWEED_WAIT === '1',
+        keepOrb: env.KEEP_ORB !== undefined ? env.KEEP_ORB === '1' : (targetLevel !== undefined && targetLevel >= 46),
     };
 }
 
@@ -2852,10 +2873,19 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
     };
     const dropProducts = async () => {
         while (!over()) {
-            const products = inv().filter(i => ENTRANA_GLASS_PRODUCT_IDS.has(i.id));
+            const moreCycles = !targetReached() && (o.maximum === undefined || made < o.maximum);
+            const keepOneOrb = !moreCycles && o.keepOrb;
+            let keptOrb = false;
+            const products = inv().filter(i => {
+                if (!ENTRANA_GLASS_PRODUCT_IDS.has(i.id)) return false;
+                if (keepOneOrb && i.id === 567 && !keptOrb) {
+                    keptOrb = true;
+                    return false;
+                }
+                return true;
+            });
             if (!products.length) return;
             if (hasDirectChannel(s)) {
-                const moreCycles = !targetReached() && (o.maximum === undefined || made < o.maximum);
                 const cap = moreCycles && products.length <= USER_EVENT_CAP - 1 ? USER_EVENT_CAP - 1 : USER_EVENT_CAP;
                 const batch = products.slice(0, cap);
                 await reserveUserEvents(s, batch.length);
@@ -2969,7 +2999,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 || inv().some(i => !ENTRANA_KEEP_IDS.has(i.id))
                 || (held(1925) + held(1783) < o.bucketCount);
             if (needBank) {
-                const bank = nearestBank({ x: pAfter?.worldX ?? 3046, z: pAfter?.worldZ ?? 3236, level: pAfter?.level ?? 0 });
+                const bank = entranaStartBank({ x: pAfter?.worldX ?? 3046, z: pAfter?.worldZ ?? 3236, level: pAfter?.level ?? 0 });
                 await walkFar(bank, 2);
                 if (hasDirectChannel(s)) {
                     if (!(await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 10 })).ok) {
@@ -3000,8 +3030,12 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         entranaTelegrabRunes(remainingTargetCount(), o.bucketCount, magic, held(LAW_RUNE) + (lawRow?.count ?? 0)),
                         held(AIR_RUNE) + (airRow?.count ?? 0),
                     );
-                    if (lawRow && casts > held(LAW_RUNE)) withdrawList.push({ id: LAW_RUNE, amount: Math.min(lawRow.count, casts - held(LAW_RUNE)), name: lawRow.name });
-                    if (airRow && casts > held(AIR_RUNE)) withdrawList.push({ id: AIR_RUNE, amount: Math.min(airRow.count, casts - held(AIR_RUNE)), name: airRow.name });
+                    // Far banks (e.g. Catherby) may spend one Falador/Lumbridge teleport (1 Law + 3 Air) en route to Port Sarim.
+                    const farFromDock = Math.max(Math.abs(bank.x - ENTRANA_PORT_DOCK.x), Math.abs(bank.z - ENTRANA_PORT_DOCK.z)) > 80;
+                    const wantLaw = farFromDock ? casts + 1 : casts;
+                    const wantAir = farFromDock ? casts + 3 : casts;
+                    if (lawRow && wantLaw > held(LAW_RUNE)) withdrawList.push({ id: LAW_RUNE, amount: Math.min(lawRow.count, wantLaw - held(LAW_RUNE)), name: lawRow.name });
+                    if (airRow && wantAir > held(AIR_RUNE)) withdrawList.push({ id: AIR_RUNE, amount: Math.min(airRow.count, wantAir - held(AIR_RUNE)), name: airRow.name });
                 }
                 let bucketsHave = held(1925) + held(1783);
                 if (held(1785) < 1) {
@@ -3145,6 +3179,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         else {
                             gatheredSeaweed += held(401) - beforeWeed;
                             telegrabbed++;
+                            // telegrab.rs2:75-77 runs obj_takeitem(inv) then p_delay(1); let the trailing delay
+                            // expire so the next walk/pickup packet is never refused while delayed.
+                            if (s.sdk.getState()?.player?.delayed) {
+                                await wait(() => !s.sdk.getState()?.player?.delayed, 3);
+                            }
                         }
                         continue;
                     }
@@ -3197,14 +3236,20 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             if (held(401) > 0 && !over()) {
                 await walkLocal(ENTRANA_RANGE_STAND, 0);
                 while (held(401) > 0 && !over()) {
-                    const st = s.sdk.getState();
-                    if (st?.bank.isOpen || st?.interface?.isOpen || s.sdk.getDialog()?.isOpen) await closeModals();
                     const weed = inv().find(i => i.id === 401);
                     const range = s.sdk.getState()?.nearbyLocs.find(l => l.id === ENTRANA_RANGE_LOC.id && l.x === ENTRANA_RANGE_LOC.x && l.z === ENTRANA_RANGE_LOC.z);
                     if (!weed || !range) throw Error('entrana range or seaweed missing');
                     const beforeWeed = held(401);
                     const beforeAsh = held(1781);
-                    await s.sdk.sendUseItemOnLoc(weed.slot, range.x, range.z, range.id);
+                    if (hasDirectChannel(s)) {
+                        // OpLocUHandler.ts:68 calls clearPendingAction()->closeModal() synchronously.
+                        await reserveUserEvents(s, 1);
+                        await s.direct({ type: 'useItemOnLoc', itemSlot: weed.slot, x: range.x, z: range.z, locId: range.id, reason: 'SDK' }).catch(() => undefined);
+                    } else {
+                        const st = s.sdk.getState();
+                        if (st?.bank.isOpen || st?.interface?.isOpen || s.sdk.getDialog()?.isOpen) await closeModals();
+                        await s.sdk.sendUseItemOnLoc(weed.slot, range.x, range.z, range.id);
+                    }
                     await wait(() => held(401) < beforeWeed, 8);
                     cooked += Math.max(0, held(1781) - beforeAsh);
                 }

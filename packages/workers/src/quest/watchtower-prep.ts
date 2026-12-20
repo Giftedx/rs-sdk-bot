@@ -1,5 +1,6 @@
 // Strict Watch Tower item-acquisition & bank-staging helpers (pure planners + live runner).
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
+import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
@@ -50,6 +51,7 @@ export const WATCHTOWER_PREP_ITEMS = {
 export const ARDY_SOUTH_BANK = { x: 2655, z: 3283 } as const;
 const ARDY_TELE_MIN_DIST = 100;
 const JATIX_COIN_FLOAT = 50;
+const DRUID_COMBINED_FOOD = 5;
 
 export const WATCHTOWER_LIT_LIGHTS = [WATCHTOWER_PREP_ITEMS.litCandle, WATCHTOWER_PREP_ITEMS.litTorch, WATCHTOWER_PREP_ITEMS.litBlackCandle] as const;
 
@@ -147,6 +149,74 @@ export function watchtowerJatixWithdraw(bank: Readonly<Record<number, number>>):
         out.push({ id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 });
     }
     return out;
+}
+
+/**
+ * Combined Falador withdrawal when both Jatix (Taverley) and Taverley Dungeon Chaos Druids (Guam) are needed:
+ * equips melee gear and brings 5 PLAIN_FOOD alongside Jatix's pestle coins/bat bones so the run walks straight
+ * from Jatix (2899,3427) to Taverley Dungeon (2885,3397) without a 250-tile Falador bank roundtrip.
+ * Returns null if the bank cannot supply 5 PLAIN_FOOD (falling back to the separate-trips path).
+ */
+export function watchtowerCombinedJatixGuamWithdraw(
+    bank: Readonly<Record<number, number>>,
+    gearIds: readonly number[],
+): Array<{ id: number; amount: number }> | null {
+    const foodReqs: Array<{ id: number; amount: number }> = [];
+    let needFood = DRUID_COMBINED_FOOD;
+    for (const fid of FOOD_TIERS) {
+        if (needFood <= 0) break;
+        if (!PLAIN_FOOD.includes(fid)) continue;
+        const avail = bank[fid] ?? 0;
+        if (avail > 0) {
+            const take = Math.min(avail, needFood);
+            foodReqs.push({ id: fid, amount: take });
+            needFood -= take;
+        }
+    }
+    if (needFood > 0) return null;
+    const out: Array<{ id: number; amount: number }> = [];
+    const seen = new Set<number>();
+    for (const gid of gearIds) {
+        if (!seen.has(gid) && (bank[gid] ?? 0) > 0) {
+            seen.add(gid);
+            out.push({ id: gid, amount: 1 });
+        }
+    }
+    for (const req of watchtowerJatixWithdraw(bank)) {
+        if (!seen.has(req.id)) {
+            seen.add(req.id);
+            out.push(req);
+        }
+    }
+    for (const f of foodReqs) out.push(f);
+    return out;
+}
+
+/**
+ * Whether Watch Tower's final pack + Ardougne Teleport runes can be staged directly at the East bank
+ * (skipping the Ardougne South Bank detour after teleporting to 2661,3300).
+ */
+export function watchtowerCanStageDirectFromEast(o: {
+    bank: Readonly<Record<number, number>>;
+    magicLevel: number;
+    plagueCityComplete: boolean;
+    distToArdy: number;
+    reserve?: Readonly<Record<string, number>>;
+}): Array<{ id: number; amount: number }> {
+    const miss = missingWatchtowerSupplies(o.bank);
+    if (miss.needGoldBar || miss.needGuam || miss.needGroundBatBones || miss.needPestle || miss.needCandle || miss.needDeathRune) {
+        return [];
+    }
+    const runes = watchtowerArdyTeleportRunes(o);
+    if (!runes.length) return [];
+    const pack = watchtowerPackRequest(o.bank);
+    if (!watchtowerShopFitsStagingPack(pack, miss)) return [];
+    const packSlots = pack.reduce((sum, it) => sum + (it.id === WATCHTOWER_PREP_ITEMS.coins ? 1 : it.amount), 0);
+    const needCoinSlot = (miss.needRopes > 0 || miss.needVialWater || miss.needPickaxe || miss.foodCount < 10)
+        && !pack.some((it) => it.id === WATCHTOWER_PREP_ITEMS.coins) ? 1 : 0;
+    // Law + Water runes occupy 2 pack slots until the Ardougne Teleport cast consumes them before Aemad/Baker shopping.
+    if (packSlots + needCoinSlot + runes.length > 28) return [];
+    return runes;
 }
 
 /**
@@ -311,11 +381,16 @@ async function mineAlKharidGoldBar(q: QuestPrepHandle, bank: Readonly<Record<num
     return bankCounts(q.s);
 }
 
-async function acquireGuamFromDruids(q: QuestPrepHandle, initialBank: Record<number, number>): Promise<Record<number, number>> {
+async function acquireGuamFromDruids(
+    q: QuestPrepHandle,
+    initialBank: Record<number, number>,
+    opts: { fromJatix?: boolean; keepGear?: boolean } = {},
+): Promise<Record<number, number>> {
     let bank = initialBank;
+    let firstFromJatix = !!opts.fromJatix;
     const deadline = q.s.tick() + 2200;
     while ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0 && ((bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0 || q.s.tick() < deadline)) {
-        if ((bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0) {
+        if (!firstFromJatix && (bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0) {
             await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 }]);
             await closeBankChecked(q);
             const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
@@ -329,11 +404,13 @@ async function acquireGuamFromDruids(q: QuestPrepHandle, initialBank: Record<num
             break;
         }
         await closeBankChecked(q);
+        const direct = firstFromJatix;
+        firstFromJatix = false;
         await runGenericCombatSession(q.s as any, {
             target: 'druid',
             cap: Math.max(400, deadline - q.s.tick()),
             maximum: 200,
-            env: { RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
+            env: direct ? { RECONCILE_LOADOUT: '0', BANK_PACK: '0' } : { RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
             stop: () =>
                 q.has(WATCHTOWER_PREP_ITEMS.guam)
                 || q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)
@@ -360,7 +437,7 @@ async function acquireGuamFromDruids(q: QuestPrepHandle, initialBank: Record<num
             }
         }
         bank = await openBankChecked(q, 'post guam bank');
-        await unequipAll(q);
+        if (!opts.keepGear) await unequipAll(q);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
@@ -396,6 +473,7 @@ async function stageFinalPackAndShop(
     initialBank: Record<number, number>,
     gearIds: readonly number[],
     melee: readonly number[],
+    directArdyRunes: ReadonlyArray<{ id: number; amount: number }> = [],
 ): Promise<void> {
     let bank = initialBank;
     const wornNow = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
@@ -406,7 +484,7 @@ async function stageFinalPackAndShop(
         for (const tier of [melee, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
             await equipFirstOwned(q, tier);
         }
-        bank = await openBankChecked(q, 'watchtower final pack bank', ARDY_SOUTH_BANK);
+        bank = await openBankChecked(q, 'watchtower final pack bank', directArdyRunes.length ? undefined : ARDY_SOUTH_BANK);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
@@ -445,7 +523,13 @@ async function stageFinalPackAndShop(
         if (coinEntry) coinEntry.amount = Math.max(coinEntry.amount, coinTarget);
         else if (coinTarget > 0) reqWithCoins.push({ id: WATCHTOWER_PREP_ITEMS.coins, amount: coinTarget });
     }
+    for (const r of directArdyRunes) reqWithCoins.push({ ...r });
     await withdrawIdsChecked(q, reqWithCoins);
+    if (directArdyRunes.length) {
+        await closeBankChecked(q);
+        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'watchtower-prep direct to ardougne' });
+        await q.waitUntil(() => q.near(2661, 3301, 12), 10);
+    }
     if (needAemad) {
         await fromBank(q, () => q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 }));
         await buyFromNpcShop(q, /^(aemad|kortan)$/i, watchtowerAemadShopItems(finalMiss, true));
@@ -541,10 +625,18 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             bank = await mineAlKharidGoldBar(q, bank);
         }
 
-        if ((bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0 && (bank[WATCHTOWER_PREP_ITEMS.pestle] ?? 0) === 0) {
-            const jatixReqs = watchtowerJatixWithdraw(bank);
-            if (jatixReqs.length) await withdrawIdsChecked(q, jatixReqs);
-            await fromBank(q, () => q.travel('to jatix pestle', { x: 2899, z: 3427, tol: 2 }));
+        const needJatix = (bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0 && (bank[WATCHTOWER_PREP_ITEMS.pestle] ?? 0) === 0;
+        const canEastGuam = watchtowerCanRunEastGuam(bank);
+        const combinedJatixGuam = needJatix && canEastGuam
+            ? watchtowerCombinedJatixGuamWithdraw(bank, gearIds)
+            : null;
+        if (combinedJatixGuam) {
+            await withdrawIdsChecked(q, combinedJatixGuam);
+            await closeBankChecked(q);
+            for (const tier of [melee, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
+                await equipFirstOwned(q, tier);
+            }
+            await q.travel('to jatix pestle', { x: 2899, z: 3427, tol: 2 });
             await buyFromNpcShop(q, /^jatix$/i, [{ id: WATCHTOWER_PREP_ITEMS.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
             if (!q.has(WATCHTOWER_PREP_ITEMS.pestle)) {
                 await q.fail('watchtower-prep failed to buy pestle and mortar from Jatix');
@@ -556,93 +648,127 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                     await q.fail('watchtower-prep failed to grind bat bones');
                 }
             }
-            bank = await openBankChecked(q, 'post jatix pestle bank');
-            await depositAllExcept(q, new Set());
-            bank = bankCounts(q.s);
-        }
-
-        if (watchtowerCanRunEastGuam(bank)) {
-            bank = await acquireGuamFromDruids(q, bank);
-        }
-
-        // Phase 3: single crossing to Ardougne South Bank (casting Ardougne Teleport when legal and above law reserve).
-        if (q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z) > 12) {
-            await tryTeleportToArdougne(q, bank);
-            bank = await openBankChecked(q, 'watchtower ardy bank', ARDY_SOUTH_BANK);
-            await depositAllExcept(q, new Set());
-            bank = bankCounts(q.s);
-        }
-
-        // Fallback when gold mining or Taverley druids was deferred until a Bronze pickaxe / cakes were bought in Ardougne.
-        const deferredGold = (bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0;
-        const deferredGuam = (bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0;
-        if (deferredGold || deferredGuam) {
-            const needPickForGold = deferredGold && !PICK_TIERS.some((id) => (bank[id] ?? 0) > 0);
-            const needFoodForGuam = deferredGuam && FOOD_TIERS.reduce((sum, id) => sum + (bank[id] ?? 0), 0) < 10;
-            if (needPickForGold || needFoodForGuam) {
-                await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
-                if (needPickForGold) {
-                    await fromBank(q, () => q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 }));
-                    await buyFromNpcShop(q, /^(aemad|kortan)$/i, [{ id: 1265, pattern: /bronze pickaxe/i, wantTotal: 1 }]);
+            bank = await acquireGuamFromDruids(q, bank, { fromJatix: true, keepGear: true });
+        } else {
+            if (needJatix) {
+                const jatixReqs = watchtowerJatixWithdraw(bank);
+                if (jatixReqs.length) await withdrawIdsChecked(q, jatixReqs);
+                await fromBank(q, () => q.travel('to jatix pestle', { x: 2899, z: 3427, tol: 2 }));
+                await buyFromNpcShop(q, /^jatix$/i, [{ id: WATCHTOWER_PREP_ITEMS.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
+                if (!q.has(WATCHTOWER_PREP_ITEMS.pestle)) {
+                    await q.fail('watchtower-prep failed to buy pestle and mortar from Jatix');
                 }
-                if (needFoodForGuam) {
-                    await fromBank(q, () => q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 }));
-                    await buyFromNpcShop(q, /^baker$/i, [{ id: 1891, pattern: /^cake$/i, wantTotal: 8 }]);
+                if (q.has(WATCHTOWER_PREP_ITEMS.batBones)) {
+                    await q.useOnItem(WATCHTOWER_PREP_ITEMS.pestle, WATCHTOWER_PREP_ITEMS.batBones);
+                    await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.groundBatBones), 6);
+                    if (!q.has(WATCHTOWER_PREP_ITEMS.groundBatBones)) {
+                        await q.fail('watchtower-prep failed to grind bat bones');
+                    }
                 }
-                await closeBankChecked(q);
-                bank = await openBankChecked(q, 'post ardy prereq bank', ARDY_SOUTH_BANK);
+                bank = await openBankChecked(q, 'post jatix pestle bank');
                 await depositAllExcept(q, new Set());
                 bank = bankCounts(q.s);
             }
-            if (deferredGold) bank = await mineAlKharidGoldBar(q, bank);
-            if (deferredGuam) bank = await acquireGuamFromDruids(q, bank);
+
+            if (watchtowerCanRunEastGuam(bank)) {
+                bank = await acquireGuamFromDruids(q, bank, { keepGear: true });
+            }
+        }
+
+        // Phase 3: stage directly at East bank and Ardougne Teleport straight to Aemad/Watchtower when no West field
+        // fetches remain; otherwise cross to Ardougne South Bank once.
+        const directArdyRunes = q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z) > 12 && q.st()?.bank?.isOpen
+            ? watchtowerCanStageDirectFromEast({
+                bank,
+                magicLevel: q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1,
+                plagueCityComplete: Boolean(
+                    questFlags((q.s as { client?: unknown }).client)?.some((f) => f.name === 'Plague City' && f.state === 'complete'),
+                ),
+                distToArdy: q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z),
+                reserve: envReserveCounts(),
+            })
+            : [];
+        if (directArdyRunes.length) {
+            await stageFinalPackAndShop(q, bank, gearIds, melee, directArdyRunes);
+        } else {
             if (q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z) > 12) {
                 await tryTeleportToArdougne(q, bank);
                 bank = await openBankChecked(q, 'watchtower ardy bank', ARDY_SOUTH_BANK);
                 await depositAllExcept(q, new Set());
                 bank = bankCounts(q.s);
             }
-        }
 
-        // Phase 4: West / Ardougne field fetches (only if still missing in refreshed bank).
-        if (WATCHTOWER_LIT_LIGHTS.every((id) => (bank[id] ?? 0) === 0) && !((bank[WATCHTOWER_PREP_ITEMS.unlitCandle] ?? 0) > 0 && (bank[WATCHTOWER_PREP_ITEMS.tinderbox] ?? 0) > 0)) {
-            await closeBankChecked(q);
-            await pickupGroundItem(q, 'monastery lit candle', WATCHTOWER_PREP_ITEMS.litCandle, { x: 2598, z: 3211, tol: 2 }, 1, 60);
-            bank = await openBankChecked(q, 'post candle bank', ARDY_SOUTH_BANK);
-            await depositAllExcept(q, new Set());
-            bank = bankCounts(q.s);
-        }
-
-        if ((bank[WATCHTOWER_PREP_ITEMS.deathRune] ?? 0) === 0) {
-            await closeBankChecked(q);
-            await pickupGroundItem(q, 'swamp death rune', WATCHTOWER_PREP_ITEMS.deathRune, { x: 2500, z: 2967, tol: 2 }, 1, 60);
-            bank = await openBankChecked(q, 'post death rune bank', ARDY_SOUTH_BANK);
-            await depositAllExcept(q, new Set());
-            bank = bankCounts(q.s);
-        }
-
-        if ((bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
-            // The bat fight's weapon (bench extra:watchtower-prep-bat-sword: the adamant sword over the mithril scimitar).
-            const wep = prepMeleeTier(q, bank).find((id) => (bank[id] ?? 0) > 0);
-            await withdrawIdsChecked(q, [
-                ...(wep ? [{ id: wep, amount: 1 }] : []),
-                ...(bank[WATCHTOWER_PREP_ITEMS.pestle] ? [{ id: WATCHTOWER_PREP_ITEMS.pestle, amount: 1 }] : []),
-                ...(bank[WATCHTOWER_PREP_ITEMS.batBones] ? [{ id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 }] : []),
-            ]);
-            await closeBankChecked(q);
-            if (wep) await equipFirstOwned(q, [wep]);
-            if (!q.has(WATCHTOWER_PREP_ITEMS.batBones)) {
-                await killAndLootUntil(q, 'coal trucks giant bats', /giant bat/i, WATCHTOWER_PREP_ITEMS.batBones, { x: 2588, z: 3490, tol: 3 }, 1, 240);
+            // Fallback when gold mining or Taverley druids was deferred until a Bronze pickaxe / cakes were bought in Ardougne.
+            const deferredGold = (bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0;
+            const deferredGuam = (bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0;
+            if (deferredGold || deferredGuam) {
+                const needPickForGold = deferredGold && !PICK_TIERS.some((id) => (bank[id] ?? 0) > 0);
+                const needFoodForGuam = deferredGuam && FOOD_TIERS.reduce((sum, id) => sum + (bank[id] ?? 0), 0) < 10;
+                if (needPickForGold || needFoodForGuam) {
+                    await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
+                    if (needPickForGold) {
+                        await fromBank(q, () => q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 }));
+                        await buyFromNpcShop(q, /^(aemad|kortan)$/i, [{ id: 1265, pattern: /bronze pickaxe/i, wantTotal: 1 }]);
+                    }
+                    if (needFoodForGuam) {
+                        await fromBank(q, () => q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 }));
+                        await buyFromNpcShop(q, /^baker$/i, [{ id: 1891, pattern: /^cake$/i, wantTotal: 8 }]);
+                    }
+                    await closeBankChecked(q);
+                    bank = await openBankChecked(q, 'post ardy prereq bank', ARDY_SOUTH_BANK);
+                    await depositAllExcept(q, new Set());
+                    bank = bankCounts(q.s);
+                }
+                if (deferredGold) bank = await mineAlKharidGoldBar(q, bank);
+                if (deferredGuam) bank = await acquireGuamFromDruids(q, bank);
+                if (q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z) > 12) {
+                    await tryTeleportToArdougne(q, bank);
+                    bank = await openBankChecked(q, 'watchtower ardy bank', ARDY_SOUTH_BANK);
+                    await depositAllExcept(q, new Set());
+                    bank = bankCounts(q.s);
+                }
             }
-            await q.useOnItem(WATCHTOWER_PREP_ITEMS.pestle, WATCHTOWER_PREP_ITEMS.batBones);
-            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.groundBatBones), 6);
-            bank = await openBankChecked(q, 'post bat bones bank', ARDY_SOUTH_BANK);
-            await depositAllExcept(q, new Set());
-            bank = bankCounts(q.s);
-        }
 
-        // Phase 5: equip gear, stage final pack, and buy missing Ardougne shop items on the way to Watchtower.
-        await stageFinalPackAndShop(q, bank, gearIds, melee);
+            // Phase 4: West / Ardougne field fetches (only if still missing in refreshed bank).
+            if (WATCHTOWER_LIT_LIGHTS.every((id) => (bank[id] ?? 0) === 0) && !((bank[WATCHTOWER_PREP_ITEMS.unlitCandle] ?? 0) > 0 && (bank[WATCHTOWER_PREP_ITEMS.tinderbox] ?? 0) > 0)) {
+                await closeBankChecked(q);
+                await pickupGroundItem(q, 'monastery lit candle', WATCHTOWER_PREP_ITEMS.litCandle, { x: 2598, z: 3211, tol: 2 }, 1, 60);
+                bank = await openBankChecked(q, 'post candle bank', ARDY_SOUTH_BANK);
+                await depositAllExcept(q, new Set());
+                bank = bankCounts(q.s);
+            }
+
+            if ((bank[WATCHTOWER_PREP_ITEMS.deathRune] ?? 0) === 0) {
+                await closeBankChecked(q);
+                await pickupGroundItem(q, 'swamp death rune', WATCHTOWER_PREP_ITEMS.deathRune, { x: 2500, z: 2967, tol: 2 }, 1, 60);
+                bank = await openBankChecked(q, 'post death rune bank', ARDY_SOUTH_BANK);
+                await depositAllExcept(q, new Set());
+                bank = bankCounts(q.s);
+            }
+
+            if ((bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
+                // The bat fight's weapon (bench extra:watchtower-prep-bat-sword: the adamant sword over the mithril scimitar).
+                const wep = prepMeleeTier(q, bank).find((id) => (bank[id] ?? 0) > 0);
+                await withdrawIdsChecked(q, [
+                    ...(wep ? [{ id: wep, amount: 1 }] : []),
+                    ...(bank[WATCHTOWER_PREP_ITEMS.pestle] ? [{ id: WATCHTOWER_PREP_ITEMS.pestle, amount: 1 }] : []),
+                    ...(bank[WATCHTOWER_PREP_ITEMS.batBones] ? [{ id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 }] : []),
+                ]);
+                await closeBankChecked(q);
+                if (wep) await equipFirstOwned(q, [wep]);
+                if (!q.has(WATCHTOWER_PREP_ITEMS.batBones)) {
+                    await killAndLootUntil(q, 'coal trucks giant bats', /giant bat/i, WATCHTOWER_PREP_ITEMS.batBones, { x: 2588, z: 3490, tol: 3 }, 1, 240);
+                }
+                await q.useOnItem(WATCHTOWER_PREP_ITEMS.pestle, WATCHTOWER_PREP_ITEMS.batBones);
+                await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.groundBatBones), 6);
+                bank = await openBankChecked(q, 'post bat bones bank', ARDY_SOUTH_BANK);
+                await depositAllExcept(q, new Set());
+                bank = bankCounts(q.s);
+            }
+
+            // Phase 5: equip gear, stage final pack, and buy missing Ardougne shop items on the way to Watchtower.
+            await stageFinalPackAndShop(q, bank, gearIds, melee);
+        }
     }
 
     // Light unlit candle if that is what the bank held.

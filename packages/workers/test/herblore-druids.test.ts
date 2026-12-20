@@ -3,6 +3,7 @@ import {
     ARDY_NORTH_BANK,
     BLUE_DRAGON_SCALE_ID,
     EDGEVILLE_BANK,
+    FALADOR_WEST_BANK,
     LIMPWURT_ROOT_ID,
     LOCKPICK_ID,
     RED_SPIDERS_EGGS_ID,
@@ -37,6 +38,7 @@ import {
     druidDrinkPrayerDose,
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
+    prepareSecondaryBank,
     readyStockBrewXp,
     shouldLeaveContestedSpawnPatch,
     shouldLootEdgevilleUnlockItem,
@@ -44,6 +46,42 @@ import {
 } from '../src/bank-artisan/herblore-druids';
 import { waypointChain } from '../src/bank-artisan/herblore';
 import { BREW_XP_25X, PESTLE_AND_MORTAR, RECIPES, selectStrictBrewCandidate } from '../src/bank-artisan/herblore-recipes';
+
+test('low HP after goutweed requires observed food before entering a secondary gathering trip', async () => {
+    const inv: {id: number; count: number; slot: number}[] = [];
+    const bank = { isOpen: true, items: [{ id: 329, name: 'Salmon', count: 12, slot: 0 }] };
+    let hp = 12, closes = 0, withdrawals = 0;
+    const session = {
+        sdk: {
+            getSkill: () => ({ level: hp, baseLevel: 99 }),
+            getInventory: () => inv,
+            getState: () => ({ bank, player: { worldX: FALADOR_WEST_BANK.x, worldZ: FALADOR_WEST_BANK.z, level: 0 } }),
+        },
+        bot: {
+            withdrawItem: async (row: { id: number }, count: number) => {
+                withdrawals++;
+                inv.push({ id: row.id, count, slot: 0 });
+                return { success: true };
+            },
+            closeBank: async () => { closes++; },
+        },
+        tick: () => 1,
+    } as unknown as Parameters<typeof prepareSecondaryBank>[0];
+    const prepare = () => prepareSecondaryBank(session, FALADOR_WEST_BANK, 'taverley_scales', () => false);
+    await prepareSecondaryBank(session, FALADOR_WEST_BANK, 'taverley_scales', () => true);
+    expect([withdrawals, closes]).toEqual([0, 0]);
+    await prepare();
+    expect(inv).toEqual([{ id: 329, count: 1, slot: 0 }]);
+    await prepare();
+    inv.length = 0;
+    hp = 99;
+    await prepare();
+    expect([withdrawals, closes]).toEqual([1, 1]);
+    hp = 12;
+    bank.items.length = 0;
+    await expect(prepare()).rejects.toThrow(/no food: taverley_scales/);
+    expect(closes).toBe(2);
+});
 
 test('a restart at Edgeville still checks for a bulk water order before going to Yanille', () => {
     const s = { sdk: { getState: () => ({ player: { worldX: 3094, worldZ: 3489 } }) } } as Parameters<typeof druidSupplyBank>[0];

@@ -275,3 +275,33 @@ test('death cause: another player hitting an NPC is no damage to this player', (
     ] });
     expect(log.cause()).toBe('by=unknown taken=0 hits=0');
 });
+
+test('death cause: picks nearest targeting NPC and nearest attacking player among multiple candidates', () => {
+    const log = damageLog();
+    log.read({
+        tick: 10, player: { hp: 50, index: 5 },
+        nearbyNpcs: [
+            { index: 1, id: 10, name: 'Far Knight', distance: 6, targetIndex: 32768 + 5 },
+            { index: 2, id: 11, name: 'Idle Guard', distance: 1, targetIndex: -1 },
+            { index: 3, id: 12, name: 'Near Knight', distance: 2, targetIndex: 32768 + 5 },
+        ],
+        nearbyPlayers: [], combatEvents: [],
+    });
+    log.read({ tick: 11, player: { hp: 40, index: 5 }, nearbyNpcs: [], nearbyPlayers: [], combatEvents: [] });
+    expect(log.cause()).toBe('by=Near_Knight#12 taken=10 hits=0');
+
+    const pvp = damageLog();
+    pvp.read({
+        tick: 20, player: { hp: 50, index: 5 },
+        nearbyNpcs: [{ index: 3, id: 12, name: 'Near Knight', distance: 1, targetIndex: 32768 + 5 }],
+        nearbyPlayers: [
+            { index: 10, name: 'Bystander', distance: 1, combatTargetType: 'none', combatTargetIndex: -1 },
+            { index: 11, name: 'FarPK', distance: 7, combatTargetType: 'player', combatTargetIndex: 5 },
+            { index: 12, name: 'FightsBystander', distance: 1, combatTargetType: 'player', combatTargetIndex: 10 },
+            { index: 13, name: 'NearPK', distance: 2, combatTargetType: 'player', combatTargetIndex: 5 },
+        ],
+        combatEvents: [],
+    });
+    pvp.read({ tick: 21, player: { hp: 30, index: 5 }, nearbyNpcs: [], nearbyPlayers: [], combatEvents: [] });
+    expect(pvp.cause()).toBe('by=player:NearPK taken=20 hits=0');
+});

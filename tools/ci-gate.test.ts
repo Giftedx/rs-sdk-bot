@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {gateSteps,statusBody,checkoutProblem,localSteps,partSteps,postScopeProblem,skipArgs,skipSteps} from './ci-gate';
+import {gateSteps,statusBody,checkoutProblem,localSteps,partSteps,postScopeProblem,skipArgs,skipSteps,parallelCheckOrder,runParallelChecks} from './ci-gate';
 
 test('a posted status needs the SDK patch and no changed or untracked files',()=>{
  expect(checkoutProblem('',true,true)).toBeNull();
@@ -129,4 +129,27 @@ test('--checks runs the checks and no test step; --no-checks runs only the test 
  const all=[...partSteps(steps,undefined,'only'),...[1,2,3,4,5,6].flatMap(i=>partSteps(steps,`${i}/6`,'none'))];
  expect(all.filter(s=>s.cmd[1]!=='tools/test-shards.ts').length).toBe(2);
  expect(all.filter(s=>s.cmd[1]==='tools/test-shards.ts').length).toBe(6);
+});
+
+test('runParallelChecks schedules heavier checks first, caps concurrency, and returns results in original step order',async()=>{
+ const steps=[
+  {name:'pin',cmd:['bun','run','check-pin'],env:{}},
+  {name:'diary',cmd:['bun','tools/check-no-diary.ts','--list'],env:{}},
+  {name:'arch',cmd:['bun','tools/check-architecture.ts'],env:{}},
+  {name:'dash',cmd:['bun','test','./packages/dashboard'],env:{}},
+ ];
+ expect(parallelCheckOrder(steps)).toEqual([3,2,0,1]);
+ const started:string[]=[];
+ let active=0,maxActive=0;
+ const results=await runParallelChecks(steps,async step=>{
+  started.push(step.name);
+  active++;
+  maxActive=Math.max(maxActive,active);
+  await new Promise(r=>setTimeout(r,step.name==='dash'?25:5));
+  active--;
+  return {name:step.name,ok:step.name!=='diary',s:0.01};
+ },2);
+ expect(started.slice(0,2)).toEqual(['dash','arch']);
+ expect(maxActive).toBe(2);
+ expect(results.map(r=>[r.name,r.ok])).toEqual([['pin',true],['diary',false],['arch',true],['dash',true]]);
 });

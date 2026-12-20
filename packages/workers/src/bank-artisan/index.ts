@@ -190,6 +190,7 @@ export {
     entranaGlassOptions,
     entranaGlassProduct,
     entranaSeaweedTake,
+    entranaStartBank,
     entranaTelegrabRunes,
     excessInventoryInputDeposits,
     FOUNTAIN_OF_HEROES,

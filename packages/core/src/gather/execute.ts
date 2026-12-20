@@ -226,10 +226,72 @@ const inRatPen = (t: Tile) => t.level === 0 && t.x >= RAT_PEN.x0 && t.x <= RAT_P
 // then the Falador range and furnace: 2,249 ticks to stage. Sand, seaweed, planks is a 1,374-tile tour against 1,606.
 export const KILL_ORDER_EXACT = 6;
 const freeKill = (g: Gather) => g.how === 'spawn' || (g.how === 'kill' && !killSeries(g));
+const recipeStep = (g: Gather) => g.how === 'use' || g.how === 'combine' || g.how === 'identify';
+function gatherInputIds(g: Gather): number[] {
+    if (g.how === 'use') {
+        const src = USE_SOURCES[g.id];
+        if (!src) return [];
+        return src.refill ? [...src.uses, src.refill.back, ...src.refill.remake] : [...src.uses];
+    }
+    if (g.how === 'combine') return [...(COMBINE_SOURCES[g.id] ?? [])];
+    if (g.how === 'identify') {
+        const src = IDENTIFY_SOURCES[g.id];
+        return src ? [src.from] : [];
+    }
+    if (g.how === 'burn') {
+        const src = BURN_SOURCES[g.id];
+        return src ? (src.uses !== undefined ? [src.logs, src.uses] : [src.logs]) : [];
+    }
+    if (g.how === 'npc') return (NPC_SOURCES[g.id]?.needs ?? []).map(n => n.id);
+    return [];
+}
+
+/**
+ * Dependency-respecting topological tour order when a small gather list (<= KILL_ORDER_EXACT) consists of spawns and
+ * recipe steps (use/combine/identify) with at least one in-list producer->consumer edge (e.g. Horror from the Deep and
+ * Observatory Quest: planks, sand, seaweed, soda ash, molten glass). Independent spawns (such as Barbarian Outpost
+ * planks) can move after recipe steps near the destination, and seaweed can pair directly with its range step.
+ */
 export function killTourOrder(gathers: readonly Gather[], start: Tile, destination: Tile | undefined, sets: readonly (readonly Tile[] | null)[]): number[] {
     let order = gathers.map((_, i) => i);
     const open = sets.map(s => s && s.filter(t => !inRatPen(t)));
     const cost = (o: readonly number[]) => tourCost(start, o.map(k => open[k] ?? null), destination);
+    if (gathers.length >= 2 && gathers.length <= KILL_ORDER_EXACT && gathers.every(g => g.how === 'spawn' || recipeStep(g))) {
+        const deps: number[][] = gathers.map(() => []);
+        let hasEdge = false;
+        for (let i = 0; i < gathers.length; i++) {
+            const inputs = new Set(gatherInputIds(gathers[i]!));
+            for (let j = 0; j < i; j++) {
+                if (inputs.has(gathers[j]!.id) || gathers[j]!.id === gathers[i]!.id) {
+                    deps[i]!.push(j);
+                    hasEdge = true;
+                }
+            }
+        }
+        if (hasEdge) {
+            let best = order, bestCost = Infinity;
+            const used = new Array<boolean>(gathers.length).fill(false);
+            const taken: number[] = [];
+            const pickTopo = () => {
+                if (taken.length === gathers.length) {
+                    const c = cost(taken);
+                    if (c < bestCost) { best = [...taken]; bestCost = c; }
+                    return;
+                }
+                for (let i = 0; i < gathers.length; i++) {
+                    if (used[i]) continue;
+                    if (!deps[i]!.every(d => used[d])) continue;
+                    used[i] = true;
+                    taken.push(i);
+                    pickTopo();
+                    taken.pop();
+                    used[i] = false;
+                }
+            };
+            pickTopo();
+            return best;
+        }
+    }
     for (let a = 0; a < gathers.length;) {
         let b = a;
         while (b < gathers.length && freeKill(gathers[b]!)) b++;
