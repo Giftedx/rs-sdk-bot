@@ -44,6 +44,7 @@ describe('walkWhilePlanning', () => {
             sleep: async ms => { waits.push(ms); },
         });
         await tick();
+        expect(EARLY_WALK_GRACE_MS).toBe(1_200);
         expect(waits).toEqual([EARLY_WALK_GRACE_MS]);
         expect(w.started()).toBe(1);
         w.end({ ok: true });

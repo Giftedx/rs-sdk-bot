@@ -14,6 +14,11 @@ function probe(planBody: string, checks: string): string {
         console.log = (...a) => { logs.push(a.join(' ')); };
         let planCalls = 0;
         const targets = [];
+        const actualEarlyWalk = await import('./packages/core/src/walk/early-walk');
+        mock.module(resolve('packages/core/src/walk/early-walk.ts'), () => ({
+            ...actualEarlyWalk,
+            EARLY_WALK_GRACE_MS: 80,
+        }));
         const actualRoutePlan = await import('./packages/core/src/route-plan');
         mock.module(resolve('packages/core/src/route-plan.ts'), () => ({
             ...actualRoutePlan,
@@ -48,7 +53,7 @@ function probe(planBody: string, checks: string): string {
         const timer = setInterval(() => {
             pos.worldX = target.x; pos.worldZ = target.z;
             ticks++; for (const l of [...listeners]) l();
-        }, 25);
+        }, 15);
         const world = { ...createWorld({ transports: [], doors: [], travel: [], pathLength: () => 5 }), offThread: true };
         const acct = { skills: { hitpoints: 50 }, varps: {}, items: [] };
         const t0 = performance.now();
@@ -65,26 +70,32 @@ function probe(planBody: string, checks: string): string {
     `;
 }
 
-function run(code: string): void {
-    const sub = Bun.spawnSync(['bun', '-e', code], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe', windowsHide: true, timeout: 20_000 });
-    if (sub.exitCode !== 0) throw new Error(sub.stderr.toString() + sub.stdout.toString());
+async function run(code: string): Promise<void> {
+    const sub = Bun.spawn(['bun', '-e', code], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const timer = setTimeout(() => sub.kill(), 20_000);
+    try {
+        const [exitCode, out, err] = await Promise.all([sub.exited, new Response(sub.stdout).text(), new Response(sub.stderr).text()]);
+        if (exitCode !== 0) throw new Error(err + out);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
-test('a plan slower than the grace: the account walks the ground path and arrives before the plan comes', () => {
-    run(probe(
-        `await new Promise(r => setTimeout(r, 6000)); return { status: 'timeout', plan: null };`,
+test.concurrent('a plan slower than the grace: the account walks the ground path and arrives before the plan comes', async () => {
+    await run(probe(
+        `await new Promise(r => setTimeout(r, 3000)); return { status: 'timeout', plan: null };`,
         `assert.equal(r.ok, true, JSON.stringify(r) + ' ' + logs.join(' | '));
          assert.equal(planCalls, 1);
-         assert.ok(ms < 5000, 'walked without waiting for the plan: ' + ms);
+         assert.ok(ms < 2500, 'walked without waiting for the plan: ' + ms);
          assert.ok(Math.abs(pos.worldX - 3300) <= 2, 'at the goal: ' + pos.worldX);
          assert.ok(logs.some(l => l.startsWith('WALK_EARLY ')), logs.join('\\n'));
          assert.ok(logs.some(l => l.startsWith('WALK_EARLY_END ') && l.includes('"end":"arrived"')), logs.join('\\n'));`,
     ));
 }, 15_000);
 
-test('a much cheaper plan that comes mid-walk stops the ground walk and is walked from where the account stands', () => {
-    run(probe(
-        `await new Promise(r => setTimeout(r, 1300));
+test.concurrent('a much cheaper plan that comes mid-walk stops the ground walk and is walked from where the account stands', async () => {
+    await run(probe(
+        `while (targets.length === 0) await new Promise(r => setTimeout(r, 5));
          return { status: 'ok', plan: { cost: 10, legs: [{ kind: 'walk', to: { x: 3250, z: 3150, level: 0 } }, { kind: 'walk', to }] } };`,
         `assert.equal(r.ok, true, JSON.stringify(r) + ' ' + logs.join(' | '));
          assert.equal(planCalls, 1);
@@ -94,10 +105,10 @@ test('a much cheaper plan that comes mid-walk stops the ground walk and is walke
     ));
 }, 15_000);
 
-test('a plan that comes after the walk went 40 tiles, with its first leg back at the start, leaves the walk going', () => {
+test.concurrent('a plan that comes after the walk went 40 tiles, with its first leg back at the start, leaves the walk going', async () => {
     // 40 + 40 back + 20 margin is not under the 60 tiles left. Hosted probe run 50005966708 spliced such plans and
     // walked back.
-    run(probe(
+    await run(probe(
         `while (Math.max(Math.abs(pos.worldX - 3200), Math.abs(pos.worldZ - 3200)) < 40) await new Promise(r => setTimeout(r, 5));
          return { status: 'ok', plan: { cost: 40, legs: [{ kind: 'walk', to: { x: 3200, z: 3200, level: 0 } }, { kind: 'walk', to }] } };`,
         `assert.equal(r.ok, true, JSON.stringify(r) + ' ' + logs.join(' | '));
@@ -107,8 +118,8 @@ test('a plan that comes after the walk went 40 tiles, with its first leg back at
     ));
 }, 15_000);
 
-test('a plan inside the grace is walked as before, with no early walk', () => {
-    run(probe(
+test.concurrent('a plan inside the grace is walked as before, with no early walk', async () => {
+    await run(probe(
         `return { status: 'ok', plan: { cost: 100, legs: [{ kind: 'walk', to }] } };`,
         `assert.equal(r.ok, true, JSON.stringify(r) + ' ' + logs.join(' | '));
          assert.equal(planCalls, 1);

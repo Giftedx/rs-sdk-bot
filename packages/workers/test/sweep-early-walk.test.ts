@@ -12,6 +12,11 @@ function probe(planBody: string, checks: string, goalX = 3300): string {
         const log = console.log;
         console.log = (...a) => { logs.push(a.join(' ')); };
         let planCalls = 0;
+        const actualEarlyWalk = await import('./packages/core/src/walk/early-walk');
+        mock.module(resolve('packages/core/src/walk/early-walk.ts'), () => ({
+            ...actualEarlyWalk,
+            EARLY_WALK_GRACE_MS: 80,
+        }));
         const actualRoutePlan = await import('./packages/core/src/route-plan');
         mock.module(resolve('packages/core/src/route-plan.ts'), () => ({
             ...actualRoutePlan,
@@ -47,7 +52,7 @@ function probe(planBody: string, checks: string, goalX = 3300): string {
         const timer = setInterval(() => {
             pos.worldX = target.x; pos.worldZ = target.z;
             ticks++; for (const l of [...listeners]) l();
-        }, 40);
+        }, 15);
         const world = { ...createWorld({ transports: [], doors: [], travel: [], pathLength: () => 5 }), offThread: true };
         const t0 = performance.now();
         try {
@@ -62,25 +67,31 @@ function probe(planBody: string, checks: string, goalX = 3300): string {
     `;
 }
 
-function run(code: string): void {
-    const sub = Bun.spawnSync(['bun', '-e', code], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe', windowsHide: true, timeout: 20_000 });
-    if (sub.exitCode !== 0) throw new Error(sub.stderr.toString() + sub.stdout.toString());
+async function run(code: string): Promise<void> {
+    const sub = Bun.spawn(['bun', '-e', code], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const timer = setTimeout(() => sub.kill(), 20_000);
+    try {
+        const [exitCode, out, err] = await Promise.all([sub.exited, new Response(sub.stdout).text(), new Response(sub.stderr).text()]);
+        if (exitCode !== 0) throw new Error(err + out);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
-test('a sweep plan slower than the grace: the hops start and reach the goal before the plan comes', () => {
-    run(probe(
-        `await new Promise(r => setTimeout(r, 8000)); return { status: 'timeout', plan: null };`,
+test.concurrent('a sweep plan slower than the grace: the hops start and reach the goal before the plan comes', async () => {
+    await run(probe(
+        `await new Promise(r => setTimeout(r, 3000)); return { status: 'timeout', plan: null };`,
         `assert.equal(r.ok, true, JSON.stringify(r) + ' ' + logs.join(' | '));
-         assert.ok(ms < 7000, 'walked without waiting for the plan: ' + ms);
+         assert.ok(ms < 2500, 'walked without waiting for the plan: ' + ms);
          assert.ok(logs.some(l => l.startsWith('QUEST_SWEEP_EARLY_WALK ')), logs.join(' | '));
          assert.ok(logs.some(l => l.startsWith('QUEST_SWEEP_EARLY_END ') && l.includes('"ok":true')), logs.join(' | '));
          assert.ok(!logs.some(l => l.startsWith('QUEST_SWEEP_SPELL ')), logs.join(' | '));`,
     ));
 }, 15_000);
 
-test('a sweep plan that proves no route mid-walk stops the hops and hands the goal to goTo', () => {
-    run(probe(
-        `if (planCalls === 1) await new Promise(r => setTimeout(r, 1400)); return { status: 'no_route', plan: null };`,
+test.concurrent('a sweep plan that proves no route mid-walk stops the hops and hands the goal to goTo', async () => {
+    await run(probe(
+        `if (planCalls === 1) while (pos.worldX === 3200) await new Promise(r => setTimeout(r, 5)); return { status: 'no_route', plan: null };`,
         `assert.equal(r.ok, false, JSON.stringify(r) + ' ' + logs.join(' | '));
          const spell = logs.find(l => l.startsWith('QUEST_SWEEP_SPELL '));
          assert.ok(spell && spell.includes('"noRoute":true') && spell.includes('"spliced"'), logs.join(' | '));
@@ -89,8 +100,8 @@ test('a sweep plan that proves no route mid-walk stops the hops and hands the go
     ));
 }, 15_000);
 
-test('a sweep plan inside the grace decides the walk as before', () => {
-    run(probe(
+test.concurrent('a sweep plan inside the grace decides the walk as before', async () => {
+    await run(probe(
         `return { status: 'no_route', plan: null };`,
         `assert.ok(!logs.some(l => l.startsWith('QUEST_SWEEP_EARLY')), logs.join(' | '));
          assert.ok(logs.some(l => l.startsWith('QUEST_SWEEP_SPELL ') && l.includes('"noRoute":true') && !l.includes('spliced')), logs.join(' | '));
@@ -98,11 +109,11 @@ test('a sweep plan inside the grace decides the walk as before', () => {
     ));
 }, 15_000);
 
-test('a shortcut plan that comes after the account walked past 64 tiles leaves the walk going: no second search', () => {
+test.concurrent('a shortcut plan that comes after the account walked past 64 tiles leaves the walk going: no second search', async () => {
     // Hosted probe run 50005966708: a Spirit tree plan came 150-250 tiles into the hops, stopped them, and goTo searched
     // again from there (WALK_PLAN_SLOW, then WALK_FAIL "route-service timeout" at seed 8).
-    run(probe(
-        `if (planCalls === 1) while (Math.max(Math.abs(pos.worldX - 3200), Math.abs(pos.worldZ - 3200)) <= 80) await new Promise(r => setTimeout(r, 10));
+    await run(probe(
+        `if (planCalls === 1) while (Math.max(Math.abs(pos.worldX - 3200), Math.abs(pos.worldZ - 3200)) <= 80) await new Promise(r => setTimeout(r, 5));
          return { status: 'ok', plan: { cost: 10, legs: [] } };`,
         `assert.equal(r.ok, true, JSON.stringify(r) + ' ' + logs.join(' | '));
          assert.ok(logs.some(l => l.startsWith('QUEST_SWEEP_EARLY_END ') && l.includes('"ok":true')), logs.join(' | '));
