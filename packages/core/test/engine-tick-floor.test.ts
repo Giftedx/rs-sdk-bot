@@ -148,13 +148,20 @@ test('GameMap.ts caches warm maps-server.zip entries behind PRACTICE_SAVE_PORT a
     expect(gm).toContain('rsmod.collisionFlags.freezeBaseline();');
 });
 
-test('World.processWorld scans only rsbuf.getObservedNpcIds() and Npc.turn includes stationary-idle fast-path', () => {
+test('World.processWorld scans only rsbuf.getObservedNpcIds() and Npc.turn includes active WANDER/NONE fast-path', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('const observed = rsbuf.getObservedNpcIds();');
     expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
 
+    const infoSrc = engineSrc('network/rsbuf/info.ts');
+    expect(infoSrc).toContain('decNpcObservers');
+
+    const pathingSrc = engineSrc('engine/entity/PathingEntity.ts');
+    expect(pathingSrc).toContain('step1x1NormalAndOcc');
+
     const npcSrc = engineSrc('engine/entity/Npc.ts');
-    expect(npcSrc).toContain('Fast-path for stationary/idle NPCs');
+    expect(npcSrc).toContain('this.cachedHuntIsPlayer');
+    expect(npcSrc).toContain('(this.huntMode === -1 || huntIsPlayer)');
     expect(npcSrc).toContain('this.targetOp === NpcMode.WANDER || this.targetOp === NpcMode.NONE');
 });
 
