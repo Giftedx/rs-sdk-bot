@@ -1,14 +1,26 @@
 import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { IRONMAN_SAVE_TAG, RELOG_SAVE_TAG, parsePracticeSave, saveClock, saveFingerprint } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { buildRouteManifest } from '../scripts/measure/route-manifest';
-import type { SegmentRow } from '../scripts/measure/route-chain';
-import { harnessDigest } from '../scripts/measure/bench-exec';
-import { boardClocks, checkBenchIdentity, checkPracticeManifest, checkQualificationSkills, checkReceiptPartners, hostedSdkBytes, scoreBoards, takeAccountArg, traceLength, verifyPractice } from './ironman-receipts';
+import { loadIronmanNextOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
-import { planOrder, planStages, stageIdFor } from '../scripts/ironman-live-run/plan-stages';
+import { STAGE_GUARDS, planOrder, planStages, stageGameplay, stageIdFor, stageProfile, stagedHelperEnv } from '../scripts/ironman-live-run/plan-stages';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
-import { checkPublicRoute, proofSettings } from './ironman-receipts';
+import { harnessDigest } from '../scripts/measure/bench-exec';
+import { IRONMAN_PLAN_STAGES, segmentKey } from '../scripts/measure/route-cases';
+import type { SegmentRow } from '../scripts/measure/route-chain';
+import { ROUTE_MANIFEST_FILE, buildRouteManifest, segmentSignature } from '../scripts/measure/route-manifest';
+import { RELOG_PENALTY_TICKS } from '../vendor/rs-sdk/server/engine/src/util/Playtime';
+import { auditFrames } from './ironman-frames';
+import {
+  boardClocks, checkBenchIdentity, checkPracticeManifest, checkPublicRoute, checkQualificationSkills,
+  checkReceiptPartners, hostedSdkBytes, proofSettings, resolvePlanRoute, scoreBoards, takeAccountArg,
+  takeWorkflowShaArg, traceLength, verifyPractice, type Target,
+} from './ironman-receipts';
 
 test('the public proof includes start and every scheduled activity in order', () => {
   const prior = process.env.IRONMAN_PUBLIC_PLAN;
@@ -210,13 +222,724 @@ test('a fresh login after max QP preserves the earlier finish and counts only re
   expect(result.score).toBe(18 * 7 + 2 * 33 + 21);
 });
 
-test('--account takes the account name out of the arguments; a missing or bad name is refused', () => {
-  const argv = ['bun', 'tools/ironman-receipts.ts', 'dir', 'abc', '--account', 'HaggisIron', '7,8,9'];
+test('--account and --workflow-sha take their arguments out cleanly and refuse malformed inputs', () => {
+  const argv = ['bun', 'tools/ironman-receipts.ts', 'dir', 'abc', '--account', 'HaggisIron', '--workflow-sha', 'a'.repeat(40), '7,8,9'];
   expect(takeAccountArg(argv)).toBe('HaggisIron');
+  expect(takeWorkflowShaArg(argv)).toBe('a'.repeat(40));
   expect(argv).toEqual(['bun', 'tools/ironman-receipts.ts', 'dir', 'abc', '7,8,9']);
   expect(takeAccountArg(['dir', 'abc'])).toBeUndefined();
+  expect(takeWorkflowShaArg(['dir', 'abc'])).toBeUndefined();
   expect(() => takeAccountArg(['dir', '--account'])).toThrow();
   expect(() => takeAccountArg(['dir', '--account', 'x/../y'])).toThrow();
   expect(() => takeAccountArg(['dir', '--account', '--qualify'])).toThrow(/account name/);
   expect(() => takeAccountArg(['dir', '--account', '   '])).toThrow(/account name/);
+  expect(() => takeWorkflowShaArg(['dir', '--workflow-sha', 'deadbeef'])).toThrow(/40-char commit SHA/);
+  expect(() => verifyPractice('.', '1'.repeat(40), 7, undefined, 'bad')).toThrow('invalid commit or seed');
+});
+
+test('Section 3 relog accounting: 11 open boards cost 66 board ticks and 6 route ticks, post-close adds 0, QP transition stays separate from save publication', () => {
+  expect(RELOG_PENALTY_TICKS).toBe(6);
+  const levels = Array<number>(21).fill(0);
+  const levelRelogs = Array<number>(21).fill(0);
+  let closedCount = 0;
+  for (let i = 0; i < 21; i++) {
+    if (i === 19) continue; // Farming disabled (PlayerStatEnabled[19] === false)
+    if (closedCount < 11) {
+      levels[i] = 10;
+      levelRelogs[i] = 0;
+      closedCount++;
+    } else {
+      levels[i] = 20;
+      levelRelogs[i] = 1;
+    }
+  }
+  const ms = levels.map(t => BigInt(t * LIVE_TICK_MS));
+  const boards = boardClocks(levels, ms, 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs });
+  expect(boards.overall).toBe(20);
+  expect(boards.relogs!.overall).toBe(1);
+  expect(boards.relogs!.afterOverall).toBe(1);
+  expect(boards.chargedOverall).toBe(20 + 6);
+
+  const stage1Skills: Record<string, number> = {};
+  const stage2Skills: Record<string, number> = {};
+  for (const [i, name] of publicBoards.categoriesAfterOverall.entries()) {
+    if (!name) continue;
+    stage1Skills[name] = levels[i] === 10 ? xpForLevel(99) : 0;
+    stage2Skills[name] = xpForLevel(99);
+  }
+  const scored = scoreBoards(boards, [
+    { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, relogs: 0, checkpointRelogs: 0 },
+    {
+      stage: 's2', end: 20, checkpoint: 20, qp: 147, completedQuests: 69, skills: stage2Skills,
+      relogs: 1, checkpointRelogs: 1,
+      questClock: { before: 145, qp: 147, playtime: 18, playtimeMs: 18 * LIVE_TICK_MS, relogs: 1 },
+      publishPlaytime: 25, publishRelogs: 2,
+    },
+    { stage: 's3-after-close', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills, relogs: 2, checkpointRelogs: 2 },
+  ]);
+
+  const rawExpected = 11 * 10 + 9 * 20 + 20 + 18; // 328
+  expect(scored.score).toBe(rawExpected);
+  const acc = scored.relogAccounting!;
+  expect(acc.rawScore).toBe(rawExpected);
+  expect(acc.events).toEqual([
+    { relog: 1, openBoards: 11, routeTicks: 6, boardTicks: 66 },
+    { relog: 2, openBoards: 0, routeTicks: 0, boardTicks: 0 },
+  ]);
+  expect(acc.runPenaltyBoardTicks).toBe(66);
+  expect(acc.legacyPenaltyBoardTicks).toBe(0);
+  expect(acc.totalPenaltyBoardTicks).toBe(66);
+  expect(acc.chargedScore).toBe(rawExpected + 66);
+  expect(acc.stages).toEqual([
+    { stage: 's1', relogs: 0, boardTicks: 0 },
+    { stage: 's2', relogs: 1, boardTicks: 66 },
+    { stage: 's3-after-close', relogs: 1, boardTicks: 0 },
+  ]);
+  expect(acc.questTransition).toEqual({ playtime: 18, relogs: 1, chargeableRelogs: 1, charged: 24 });
+  expect(acc.questPublication).toEqual({ playtime: 25, relogs: 2, chargeableRelogs: 2, charged: 37 });
+
+  // Legacy account_relogs offset adds legacyOffset * 6 per board, kept separate from run relogs.
+  const withLegacy = boardClocks(levels, ms, 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs, legacyOffset: 3 });
+  const legacyScored = scoreBoards(withLegacy, [
+    { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, relogs: 0, checkpointRelogs: 0 },
+    {
+      stage: 's2', end: 20, checkpoint: 20, qp: 147, completedQuests: 69, skills: stage2Skills,
+      relogs: 1, checkpointRelogs: 1,
+      questClock: { before: 145, qp: 147, playtime: 18, playtimeMs: 18 * LIVE_TICK_MS, relogs: 1 },
+      publishPlaytime: 20, publishRelogs: 1,
+    },
+    { stage: 's3', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills, relogs: 2, checkpointRelogs: 2 },
+  ]);
+  expect(legacyScored.relogAccounting!.runPenaltyBoardTicks).toBe(66);
+  expect(legacyScored.relogAccounting!.legacyPenaltyBoardTicks).toBe(22 * 3 * 6);
+  expect(legacyScored.relogAccounting!.chargedScore).toBe(rawExpected + 66 + 22 * 3 * 6);
+
+  const badRelogs = [...levelRelogs];
+  badRelogs[0] = 2;
+  expect(() => boardClocks(levels, ms, 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs: badRelogs }))
+    .toThrow('non-monotonic levelRelogs');
+  const overRelogs = [...levelRelogs];
+  overRelogs[20] = 3;
+  expect(() => boardClocks(levels, ms, 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs: overRelogs }))
+    .toThrow('relog stamp outside account relogs');
+});
+
+function encodeV10Save(opts: {
+  playtime: number;
+  qp: number;
+  skillsXp: number[];
+  levelPlaytime: number[];
+  ironman?: { eligible: boolean; reasonCode?: number } | null;
+  relog?: { relogs: number; levelRelogs: number[] } | null;
+}): Buffer {
+  const parts: Buffer[] = [];
+  const head = Buffer.alloc(133);
+  head.writeUInt16BE(0x2004, 0);
+  head.writeUInt16BE(10, 2);
+  head.writeUInt16BE(3222, 4);
+  head.writeUInt16BE(3222, 6);
+  head.writeUInt8(0, 8);
+  head.writeUInt8(0, 21);
+  head.writeUInt16BE(10000, 22);
+  head.writeUInt32BE(opts.playtime >>> 0, 24);
+  for (let i = 0; i < 21; i++) {
+    const xp = opts.skillsXp[i] ?? 0;
+    head.writeInt32BE(xp * 10, 28 + i * 5);
+    head.writeUInt8(xp >= xpForLevel(99) ? 99 : 1, 32 + i * 5);
+  }
+  parts.push(head);
+
+  const qpBytes = opts.qp < 128 ? [opts.qp] : [((opts.qp >> 7) | 0x80), opts.qp & 0x7f];
+  const vars = Buffer.alloc(2 + 2 + qpBytes.length);
+  vars.writeUInt16BE(1, 0);
+  vars.writeUInt16BE(101, 2);
+  for (let i = 0; i < qpBytes.length; i++) vars.writeUInt8(qpBytes[i]!, 4 + i);
+  parts.push(vars);
+
+  parts.push(Buffer.alloc(1 + 1 + 2 + 1 + 8 + 2));
+
+  const clocks = Buffer.alloc(21 * 4 + 8 + 21 * 8);
+  let off = 0;
+  for (let i = 0; i < 21; i++) {
+    clocks.writeInt32BE(opts.levelPlaytime[i] ?? 0, off);
+    off += 4;
+  }
+  clocks.writeBigInt64BE(BigInt(opts.playtime) * BigInt(LIVE_TICK_MS), off);
+  off += 8;
+  for (let i = 0; i < 21; i++) {
+    clocks.writeBigInt64BE(BigInt(opts.levelPlaytime[i] ?? 0) * BigInt(LIVE_TICK_MS), off);
+    off += 8;
+  }
+  parts.push(clocks);
+
+  if (opts.ironman !== null) {
+    const im = Buffer.alloc(14);
+    im.writeUInt32BE(IRONMAN_SAVE_TAG, 0);
+    im.writeUInt8(opts.ironman?.eligible === false ? 0 : 1, 4);
+    im.writeUInt8(opts.ironman?.reasonCode ?? 0, 5);
+    im.writeInt32BE(0, 6);
+    im.writeInt32BE(0, 10);
+    parts.push(im);
+    if (opts.relog !== null && opts.relog !== undefined) {
+      const rl = Buffer.alloc(4 + 4 + 21 * 4);
+      rl.writeUInt32BE(RELOG_SAVE_TAG, 0);
+      rl.writeInt32BE(opts.relog.relogs, 4);
+      for (let i = 0; i < 21; i++) rl.writeInt32BE(opts.relog.levelRelogs[i] ?? 0, 8 + i * 4);
+      parts.push(rl);
+    }
+  }
+  const body = Buffer.concat(parts);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(Bun.hash.crc32(body) >>> 0, 0);
+  return Buffer.concat([body, crc]);
+}
+
+function makeMeasuredPublicPlanJson(): string {
+  const fresh = loadIronmanNextOrder()!;
+  const after = Math.max(fresh.indexOf('monkey-madness'), fresh.indexOf('cook-catherby'));
+  const order = fresh.flatMap((id, i) => i === after ? [id, 'slayer-99']
+    : id === 'qp-morytania-chain' ? [id, 'qp-fenkenstrain'] : [id]);
+  return JSON.stringify({
+    order,
+    measurements: {
+      fenkenstrain: { source: 'fixture', coins: 50, relogs: { floor: 0, realistic: 0 }, ticks: { floor: 400, realistic: 500 } },
+      slayer: { source: 'fixture', coins: 0, relogs: { floor: 0, realistic: 0 }, xpPerTick: { floor: 8, realistic: 6 }, endPlace: 'falador' },
+    },
+  });
+}
+
+function buildKnownGood80StageFixture() {
+  const prevPublic = process.env.IRONMAN_PUBLIC_PLAN;
+  const prevAccount = process.env.IRONMAN_PLAN_ACCOUNT;
+  const measuredPlan = makeMeasuredPublicPlanJson();
+  process.env.IRONMAN_PUBLIC_PLAN = measuredPlan;
+  delete process.env.IRONMAN_PLAN_ACCOUNT;
+
+  const parent = mkdtempSync(join(tmpdir(), 'ironman-receipts-80-'));
+  const testedSha = '1'.repeat(40);
+  const workflowSha = '2'.repeat(40);
+  const sdkSha = '3'.repeat(40);
+  const seed = 7;
+  const account = 'aiobf';
+  const seedDir = join(parent, `route-chain-ironman-plan-stages-s${seed}-${workflowSha}`, `seed-${seed}`);
+  mkdirSync(seedDir, { recursive: true });
+
+  const { stages, groups, segments } = resolvePlanRoute();
+  const { sets, caseEnvironment } = proofSettings(measuredPlan);
+  const envEntries = Object.entries(caseEnvironment).sort(([a], [b]) => a.localeCompare(b)) as [string, string][];
+  const plan = { ...IRONMAN_PLAN_STAGES, segments };
+  const harness = { 'bun.lock': 'e'.repeat(64) };
+  const sdkAndPatches = { 'rs-sdk.pin': 'b'.repeat(64), 'patches/rs-sdk-working.patch': 'f'.repeat(64) };
+  const vendorTreeDigest = '9'.repeat(64);
+  const baseDeps = { 'scripts/ironman-live-run/run-module.ts': 'a'.repeat(64) };
+  const digests: Record<string, string> = { ...harness, ...sdkAndPatches, ...baseDeps };
+
+  const enabledIndices = publicBoards.categoriesAfterOverall
+    .map((name, idx) => (name ? { idx, name } : null))
+    .filter((x): x is { idx: number; name: string } => x !== null);
+
+  const skillsXp = Array<number>(21).fill(0);
+  const levelPlaytime = Array<number>(21).fill(0);
+  const levelRelogs = Array<number>(21).fill(0);
+  const rows: SegmentRow[] = [];
+  const segManifests = [];
+  const segmentSignatures = segments.map((s, i) => ({ key: segmentKey(plan, i), signature: segmentSignature(s) }));
+  const caseHashes = segments.map((_, i) => createHash('sha256').update(`case-${i}-${seed}`).digest('hex').slice(0, 32));
+
+  let clock = 0;
+  let fingerprint = 'new-account';
+  let currentQp = 0;
+  let completedQuests = 0;
+  let segRelogsCount = 0;
+  const seg0EndGlobalIdx = groups[0]!.length - 1;
+  const qpFinishGlobalIdx = stages.length - 2;
+  const finalGlobalIdx = stages.length - 1;
+
+  let globalStageIdx = 0;
+  for (const [i, group] of groups.entries()) {
+    const seg = segments[i]!;
+    const name = String(i).padStart(2, '0') + '-' + seg.id;
+    const key = segmentSignatures[i]!.key;
+    const traceDir = join(seedDir, 'trace', name);
+    mkdirSync(traceDir, { recursive: true });
+    const segStartClock = clock;
+    const segStartFp = fingerprint;
+    if (i > 0) segRelogsCount += 1;
+
+    const partners = seg.companions?.map(c => c.preset);
+    const gameplayEnv = { ...stageGameplay(!!group[0]!.needsAlt, {}, group[0]!.args?.[1]), ...(partners?.length ? stagedHelperEnv(partners) : {}) };
+    const logLines: string[] = [
+      'IRONMAN_GAMEPLAY ' + JSON.stringify(gameplayEnv),
+      'IRONMAN_CLOCK ' + JSON.stringify({ BENCH_TICK_MS: String(LIVE_TICK_MS), SIM_TICK_MS: String(LIVE_TICK_MS), SIM_WAIT_TICK_MS: String(LIVE_TICK_MS) }),
+      'IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS),
+    ];
+
+    const stageTicksEach = 2;
+    const segTotalTicks = group.length * stageTicksEach;
+    const segEndClock = segStartClock + segTotalTicks;
+    const rowTicks = [];
+    let partnerCursor = 0;
+
+    // Segment 2 models a reconnect/takeover: 2 main logins (.ticks + packet streams) but only +1 chargeable relog!
+    const extraNonRelogLogin = i === 2;
+    const mainTicksSplit = extraNonRelogLogin ? [segTotalTicks - 1, 1] : [segTotalTicks];
+    for (const [lIdx, len] of mainTicksSplit.entries()) {
+      const tickLines = Array.from({ length: len }, (_, t) =>
+        JSON.stringify([t + 1, 'move', '3222,3222', null, false, null, 'walkTo']),
+      ).join('\n') + '\n';
+      writeFileSync(join(traceDir, `${account}-${1000 + lIdx}-1.ticks`), tickLines);
+    }
+
+    const actors = [
+      { name: account, actor: 'main', prefix: '', sessions: mainTicksSplit.length },
+      ...(seg.companions ?? []).map((c, idx) => ({
+        name: account + c.suffix.toLowerCase(),
+        actor: `partner-${idx + 1}`,
+        prefix: `partner-${idx + 1}-`,
+        sessions: 1,
+      })),
+    ];
+    const actionLines: string[] = [];
+    for (const [aIdx, actorInfo] of actors.entries()) {
+      if (aIdx > 0) {
+        writeFileSync(join(traceDir, `${actorInfo.name}-1000-2.ticks`), '[1,"idle","3222,3222","login",false,null,null]\n');
+      }
+      for (let sNum = 1; sNum <= actorInfo.sessions; sNum++) {
+        const pktText = [
+          JSON.stringify({ kind: 'start', version: 1, actor: actorInfo.actor, at: 1000 + i * 100 + aIdx * 10 + sNum }),
+          JSON.stringify({ kind: 'end', encoded: 2, first: 1, opcodes: [3, 181], outputTick: 1, socketErrors: 0, socketReturns: 1, writes: [[2, true]] }),
+        ].join('\n') + '\n';
+        writeFileSync(join(traceDir, `${actorInfo.prefix}packets-s${sNum}.jsonl`), pktText);
+        actionLines.push(
+          `t=${sNum * 2 - 1} ${actorInfo.name} frame session=${sNum} ordinal=1 opcode=3 kind=IfButton ok=true delayed=false`,
+          `t=${sNum * 2} ${actorInfo.name} frame session=${sNum} ordinal=2 opcode=181 kind=NoTimeout ok=true delayed=false`,
+        );
+      }
+    }
+    writeFileSync(join(traceDir, 'seg.actions'), actionLines.join('\n') + '\n');
+
+    let lastSaveBytes!: Buffer;
+    for (const [j, stage] of group.entries()) {
+      const last = j === group.length - 1;
+      const stageStartClock = segStartClock + j * stageTicksEach;
+      const stageEndClock = stageStartClock + stageTicksEach;
+
+      if (globalStageIdx === seg0EndGlobalIdx) {
+        for (const s of enabledIndices.slice(0, 11)) {
+          skillsXp[s.idx] = xpForLevel(99);
+          levelPlaytime[s.idx] = stageEndClock;
+          levelRelogs[s.idx] = segRelogsCount;
+        }
+      }
+      let questClock: { before: number; qp: number; playtime: number; playtimeMs: number; relogs: number } | null = null;
+      if (globalStageIdx === qpFinishGlobalIdx) {
+        const beforeQp = currentQp;
+        currentQp = publicBoards.maxQuestPoints;
+        completedQuests = publicBoards.questCount;
+        const transitionTick = stageStartClock + 1;
+        questClock = {
+          before: beforeQp, qp: currentQp, playtime: transitionTick,
+          playtimeMs: transitionTick * LIVE_TICK_MS, relogs: segRelogsCount,
+        };
+      }
+      if (globalStageIdx === finalGlobalIdx) {
+        for (const s of enabledIndices.slice(11)) {
+          skillsXp[s.idx] = xpForLevel(99);
+          levelPlaytime[s.idx] = stageEndClock;
+          levelRelogs[s.idx] = segRelogsCount;
+        }
+      }
+
+      const skillsRecord: Record<string, number> = {};
+      for (const s of enabledIndices) skillsRecord[s.name] = skillsXp[s.idx]!;
+
+      const partner = stage.needsAlt ? seg.companions?.[partnerCursor++] : undefined;
+      const alt = group.length > 1 && partner ? account + partner.suffix : null;
+      const prof = stageProfile(stage, {
+        IRONMAN_ELIGIBLE: '1',
+        ARRAV_HELPER_READY: '1',
+        HERO_HELPER_ASSIST: '1',
+      });
+      logLines.push('PLAN_ROW_START ' + JSON.stringify({ stage: stage.id, row: stage.args![1] }));
+      logLines.push('PLAN_ROW_DONE ' + JSON.stringify({ stage: stage.id, ran: 1, workers: 1, profile: prof }));
+      logLines.push('STAGE_STATE ' + JSON.stringify({ stage: stage.id, account, qp: currentQp, completedQuests, skills: skillsRecord }));
+      logLines.push('STAGE_RECEIPT ' + JSON.stringify({
+        stage: stage.id, account, alt,
+        source: { sha: testedSha, dirty: ['vendor/rs-sdk'] },
+        exitCode: 0, pass: true, evaluation: { pass: true, missing: [] },
+        state: { qp: currentQp, completedQuests, skills: skillsRecord },
+      }));
+
+      const snapBytes = encodeV10Save({
+        playtime: stageEndClock,
+        qp: currentQp,
+        skillsXp,
+        levelPlaytime,
+        ironman: { eligible: true, reasonCode: 0 },
+        relog: { relogs: segRelogsCount, levelRelogs },
+      });
+      let sha256: string | undefined;
+      if (!last) {
+        writeFileSync(join(traceDir, stage.id + '.sav'), snapBytes);
+        sha256 = createHash('sha256').update(snapBytes).digest('hex');
+      } else {
+        lastSaveBytes = snapBytes;
+      }
+      if (group.length > 1) {
+        logLines.push('SESSION_CHECKPOINT ' + JSON.stringify({
+          stage: stage.id, tick: stageEndClock, playtime: stageEndClock,
+          ...(sha256 ? { sha256 } : {}), questClock, carried: j > 0, logins: 1,
+        }));
+      }
+      rowTicks.push({ row: stage.args![1]!, ticks: stageTicksEach, carried: j > 0, logins: 1 });
+      globalStageIdx++;
+    }
+    logLines.push('LOGOUT logged-out');
+    writeFileSync(join(seedDir, name + '.log'), logLines.join('\n') + '\n');
+    writeFileSync(join(seedDir, name + '.sav'), lastSaveBytes);
+    writeFileSync(join(seedDir, name + '.modules.json'), JSON.stringify([seg.script]));
+
+    const endSaveParsed = parsePracticeSave(lastSaveBytes);
+    const endSavedClock = saveClock(lastSaveBytes);
+    const endFp = saveFingerprint(endSaveParsed, endSavedClock.energy);
+    const segRow: SegmentRow = {
+      i, id: seg.id, key, ok: true, cached: false, ticks: segTotalTicks,
+      startPlaytime: segStartClock, endPlaytime: segEndClock,
+      startFingerprint: segStartFp, endFingerprint: endFp,
+      ledger: null, wallMs: 10, result: 'RESULT ok', caseHash: caseHashes[i]!,
+      rows: rowTicks,
+    };
+    rows.push(segRow);
+    const benchLog = [
+      `AIO_BENCH start cases=1 runs=1 concurrency=1 timeoutMs=600000 lockstep seed=${seed} xpRate=25`,
+      'AIO_BENCH_RESULT ' + JSON.stringify({
+        case: key, ok: true, passes: 1, runs: 1, savedTicks: segTotalTicks,
+        endPlaytime: segEndClock, endFingerprint: endFp, endSettled: true,
+      }),
+    ].join('\n') + '\n';
+    writeFileSync(join(seedDir, name + '.bench.log'), benchLog);
+    segManifests.push({
+      i, id: seg.id, key, signature: segmentSignatures[i]!.signature, caseHash: caseHashes[i]!,
+      startFingerprint: segStartFp, endFingerprint: endFp, ticks: segTotalTicks, ok: true,
+      depSource: 'loaded' as const, deps: { ...baseDeps },
+    });
+
+    clock = segEndClock;
+    fingerprint = endFp;
+  }
+
+  const report = {
+    route: 'ironman-plan-stages', seed, ok: true, segments: rows.length, of: rows.length,
+    ticks: clock, partialTicks: clock, cached: 0, wallMs: 30, failed: null, rows,
+  };
+  writeFileSync(join(seedDir, 'report.json'), JSON.stringify(report, null, 2));
+
+  const manifest = buildRouteManifest({
+    route: 'ironman-plan-stages', seed, args: '', sets, env: envEntries,
+    harness, sdkAndPatches, vendorTreeDigest, segments: segManifests,
+  });
+  writeFileSync(join(seedDir, ROUTE_MANIFEST_FILE), JSON.stringify(manifest, null, 2));
+
+  const target: Target = {
+    sdk: sdkSha,
+    workflowSha,
+    route: 'ironman-plan-stages',
+    seed,
+    sets,
+    env: envEntries,
+    segmentSignatures,
+    harnessFiles: Object.keys(harness),
+    sdkPatchFiles: Object.keys(sdkAndPatches),
+    vendorTreeDigest,
+    digestOf: (rel: string) => digests[rel] ?? '-',
+    caseHashes,
+    modules: (idx: number, recorded: string[]) => {
+      if (!recorded.includes(segments[idx]!.script)) throw Error(segments[idx]!.id + ' missing loaded script');
+      return { source: 'loaded' as const, files: Object.keys(baseDeps).sort() };
+    },
+  };
+
+  return {
+    parent, seedDir, testedSha, workflowSha, seed, target, measuredPlan, segments, groups, manifest, report,
+    skillsXp, levelPlaytime, levelRelogs,
+    cleanup() {
+      rmSync(parent, { recursive: true, force: true });
+      if (prevPublic === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
+      else process.env.IRONMAN_PUBLIC_PLAN = prevPublic;
+      if (prevAccount === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT;
+      else process.env.IRONMAN_PLAN_ACCOUNT = prevAccount;
+    },
+  };
+}
+
+test('known-good 80-stage qualification fixture passes verifyPractice + auditFrames and rejects every single-property mutation', () => {
+  const fx = buildKnownGood80StageFixture();
+  const mutateFile = (file: string, edit: (orig: string) => string, pattern: RegExp | string) => {
+    const orig = readFileSync(file, 'utf8');
+    try {
+      writeFileSync(file, edit(orig));
+      expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha)).toThrow(pattern);
+    } finally {
+      writeFileSync(file, orig);
+    }
+  };
+  const mutateBytes = (file: string, next: Buffer, pattern: RegExp | string) => {
+    const orig = readFileSync(file);
+    try {
+      writeFileSync(file, next);
+      expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha)).toThrow(pattern);
+    } finally {
+      writeFileSync(file, orig);
+    }
+  };
+  try {
+    // Positive control: distinct workflowSha (artifact folder) vs testedSha (checkout + receipts), explicit RANDOM_EVENTS=0, all 80 stages, plus 1 reconnect/takeover login.
+    const verified = verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha);
+    expect(verified.receipts).toBe(80);
+    expect(verified.stages).toHaveLength(80);
+    expect(verified.stages[0]).toBe('plan-00-start');
+    expect(verified.packetAudit).toBe('verified');
+    expect(verified.logins).toBe(4); // 1 + 1 + 2 (1 extra non-relog reconnect/takeover in seg 2)
+    expect(verified.relogs).toBe(2); // 2 chargeable segment-boundary relogs (reconnect/takeover adds 0)
+    expect(verified.reconnectOrTakeoverLogins).toBe(1);
+    const acc = verified.boards.relogAccounting!;
+    expect(acc.events).toEqual([
+      { relog: 1, openBoards: 11, routeTicks: 6, boardTicks: 66 },
+      { relog: 2, openBoards: 11, routeTicks: 6, boardTicks: 66 },
+    ]);
+    expect(acc.runPenaltyBoardTicks).toBe(132);
+    expect(acc.chargedScore).toBe(verified.boards.score! + 132);
+    expect(acc.questTransition!.playtime).toBeLessThan(acc.questPublication.playtime);
+    expect(auditFrames(fx.seedDir, { strict: true }).every(g => g.sessions.every(s => s.complete))).toBe(true);
+
+    const reportPath = join(fx.seedDir, 'report.json');
+    const manifestPath = join(fx.seedDir, ROUTE_MANIFEST_FILE);
+    const seg0Name = '00-' + fx.segments[0]!.id;
+    const seg1Name = '01-' + fx.segments[1]!.id;
+    const seg2Name = '02-' + fx.segments[2]!.id;
+    const seg0Log = join(fx.seedDir, seg0Name + '.log');
+    const seg2Log = join(fx.seedDir, seg2Name + '.log');
+    const seg0Bench = join(fx.seedDir, seg0Name + '.bench.log');
+    const seg0Mods = join(fx.seedDir, seg0Name + '.modules.json');
+
+    // 1. Route identity: 78-stage baseline rejected dynamically (no module-load freeze)
+    delete process.env.IRONMAN_PUBLIC_PLAN;
+    expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha)).toThrow(/incomplete public order/);
+    process.env.IRONMAN_PUBLIC_PLAN = fx.measuredPlan;
+
+    // 2. Route identity: absent plan-00-start receipt rejected
+    mutateFile(seg0Log, t => t.replace(/^STAGE_RECEIPT \{"stage":"plan-00-start".+\n/m, ''), /receipts|STAGE_RECEIPT|plan-00-start/);
+
+    // 3. Route identity: duplicate STAGE_RECEIPT rejected
+    mutateFile(seg0Log, t => {
+      const line = t.match(/^STAGE_RECEIPT \{"stage":"plan-00-start".+\n/m)![0];
+      return t + line;
+    }, /receipts|STAGE_RECEIPT/);
+
+    // 4. Route identity: reordered STAGE_RECEIPT stages rejected
+    mutateFile(seg0Log, t => {
+      const s1 = fx.groups[0]![1]!.id, s2 = fx.groups[0]![2]!.id;
+      return t
+        .replace(`STAGE_RECEIPT {"stage":"${s1}"`, 'STAGE_RECEIPT {"stage":"__SWAP__"')
+        .replace(`STAGE_RECEIPT {"stage":"${s2}"`, `STAGE_RECEIPT {"stage":"${s1}"`)
+        .replace('STAGE_RECEIPT {"stage":"__SWAP__"', `STAGE_RECEIPT {"stage":"${s2}"`);
+    }, /receipts|STAGE_RECEIPT/);
+
+    // 5. Route identity: wrong seed rejected
+    mutateFile(reportPath, t => t.replace('"seed": 7', '"seed": 8'), /7|8/);
+    mutateFile(seg0Bench, t => t.replace('seed=7', 'seed=8'), /lockstep profile/);
+
+    // 6. Route identity: partial chain rejected
+    mutateFile(reportPath, t => {
+      const r = JSON.parse(t);
+      r.rows = r.rows.slice(0, -1);
+      r.segments = r.rows.length;
+      return JSON.stringify(r);
+    }, /partial chain/);
+
+    // 7. Effective settings: omitting RANDOM_EVENTS=0 rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.sets = m.sets.filter((s: string) => s !== 'RANDOM_EVENTS=0');
+      m.env = m.env.filter(([k]: [string, string]) => k !== 'RANDOM_EVENTS');
+      return JSON.stringify(buildRouteManifest(m));
+    }, /sets mismatch/);
+
+    // 8. Effective settings: conflicting RANDOM_EVENTS=1 rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.sets = m.sets.map((s: string) => s === 'RANDOM_EVENTS=0' ? 'RANDOM_EVENTS=1' : s);
+      m.env = m.env.map(([k, v]: [string, string]) => k === 'RANDOM_EVENTS' ? [k, '1'] : [k, v]);
+      return JSON.stringify(buildRouteManifest(m));
+    }, /sets mismatch/);
+
+    // 9. Effective settings: unexpected override (SIM_NPC_NEAR=96) rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.sets = [...m.sets, 'SIM_NPC_NEAR=96'];
+      m.env = [...m.env, ['SIM_NPC_NEAR', '96']];
+      return JSON.stringify(buildRouteManifest(m));
+    }, /sets mismatch/);
+
+    // 10. Effective settings: forged/copied caseHash rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.segments[0].caseHash = '0'.repeat(32);
+      return JSON.stringify(buildRouteManifest(m));
+    }, /case hash/);
+
+    // 11. Effective settings: worker STAGE_GUARDS with RANDOM_EVENTS=0 rejected
+    mutateFile(seg0Log, t => t.replace('IRONMAN_STAGE_GUARDS {"RANDOM_EVENTS":"1"', 'IRONMAN_STAGE_GUARDS {"RANDOM_EVENTS":"0"'), /guards|RANDOM_EVENTS/);
+
+    // 12. Build & state: wrong tested bot SHA rejected (even when workflowSha matches artifact folder)
+    mutateFile(seg0Log, t => t.replace(fx.testedSha, '9'.repeat(40)), /source/);
+
+    // 13. Build & state: unexpected dirty tracked file in STAGE_RECEIPT rejected
+    mutateFile(seg0Log, t => t.replace('"dirty":["vendor/rs-sdk"]', '"dirty":["vendor/rs-sdk","scripts/rogue.ts"]'), /source changes/);
+
+    // 14. Build & state: SDK working tree digest mismatch rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.vendorTreeDigest = '0'.repeat(64);
+      return JSON.stringify(buildRouteManifest(m));
+    }, /vendorTreeDigest mismatch/);
+
+    // 15. Build & state: observer patch digest mismatch rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.sdkAndPatches['patches/rs-sdk-working.patch'] = '0'.repeat(64);
+      return JSON.stringify(buildRouteManifest(m));
+    }, /file digest mismatch/);
+
+    // 16. Build & state: missing loaded script in modules.json rejected
+    mutateFile(seg0Mods, () => JSON.stringify(['scripts/other.ts']), /missing loaded script/);
+
+    // 17. Build & state: wrong staged partner identity in STAGE_RECEIPT.alt rejected
+    mutateFile(seg2Log, t => t.replace('"alt":"aiobfp"', '"alt":"aiobfq"'), /partner identity/);
+
+    // 18. Build & state: mismatched endFingerprint rejected
+    mutateFile(reportPath, t => t.replace(fx.report.rows[0]!.endFingerprint!, '0'.repeat(32)), /manifest row|end save/);
+
+    // 19. Build & state: lost Iron Man eligibility on an intermediate checkpoint .sav rejected
+    const cpStage = fx.groups[0]![1]!.id;
+    const cpSavePath = join(fx.seedDir, 'trace', seg0Name, cpStage + '.sav');
+    const cpOrigSave = readFileSync(cpSavePath);
+    const cpDisqualified = encodeV10Save({
+      playtime: saveClock(cpOrigSave).playtime,
+      qp: 0,
+      skillsXp: Array<number>(21).fill(0),
+      levelPlaytime: Array<number>(21).fill(0),
+      ironman: { eligible: false, reasonCode: 5 },
+      relog: { relogs: 0, levelRelogs: Array<number>(21).fill(0) },
+    });
+    const cpDisqSha = createHash('sha256').update(cpDisqualified).digest('hex');
+    const origSeg0Log = readFileSync(seg0Log, 'utf8');
+    try {
+      const cpOrigSha = createHash('sha256').update(cpOrigSave).digest('hex');
+      writeFileSync(cpSavePath, cpDisqualified);
+      writeFileSync(seg0Log, origSeg0Log.replace(cpOrigSha, cpDisqSha));
+      expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha))
+        .toThrow(/missing or lost server Iron Man status/);
+    } finally {
+      writeFileSync(cpSavePath, cpOrigSave);
+      writeFileSync(seg0Log, origSeg0Log);
+    }
+
+    // 20. Packet evidence: missing partner stream rejected
+    const seg2PartnerPkt = join(fx.seedDir, 'trace', seg2Name, 'partner-1-packets-s1.jsonl');
+    const origPartnerPkt = readFileSync(seg2PartnerPkt, 'utf8');
+    try {
+      unlinkSync(seg2PartnerPkt);
+      expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha)).toThrow(/partner-1 missing/);
+    } finally {
+      writeFileSync(seg2PartnerPkt, origPartnerPkt);
+    }
+
+    // 21. Packet evidence: opcode mismatch in engine .actions rejected
+    mutateFile(join(fx.seedDir, 'trace', seg0Name, 'seg.actions'), t => t.replace('opcode=181', 'opcode=77'), /incomplete packet evidence/);
+
+    // 22. Packet evidence: socket error in client stream rejected
+    mutateFile(
+      join(fx.seedDir, 'trace', seg0Name, 'packets-s1.jsonl'),
+      t => t.replace('"socketErrors":0,"socketReturns":1,"writes":[[2,true]]', '"socketErrors":1,"socketReturns":0,"writes":[[2,false]]'),
+      /incomplete packet evidence/,
+    );
+
+    // 23. Packet evidence: engine ordinal gap rejected
+    mutateFile(join(fx.seedDir, 'trace', seg0Name, 'seg.actions'), t => t.replace('ordinal=2', 'ordinal=3'), /engine sequence gap/);
+
+    // 24. Relog accounting: missing RLOG block on segment end save rejected
+    const seg1SavPath = join(fx.seedDir, seg1Name + '.sav');
+    const seg1NoRelog = encodeV10Save({
+      playtime: fx.report.rows[1]!.endPlaytime!,
+      qp: 0,
+      skillsXp: fx.skillsXp.map((x, idx) => (idx < 11 ? x : 0)),
+      levelPlaytime: fx.levelPlaytime.map((t, idx) => (idx < 11 ? t : 0)),
+      ironman: { eligible: true, reasonCode: 0 },
+      relog: null,
+    });
+    mutateBytes(seg1SavPath, seg1NoRelog, /missing server relog block/);
+
+    // 25. Relog accounting: segment boundary relog reset (delta = 0 on segment 1 with startPlaytime > 0) rejected
+    const seg1ZeroRelog = encodeV10Save({
+      playtime: fx.report.rows[1]!.endPlaytime!,
+      qp: 0,
+      skillsXp: fx.skillsXp.map((x, idx) => (idx < 11 ? x : 0)),
+      levelPlaytime: fx.levelPlaytime.map((t, idx) => (idx < 11 ? t : 0)),
+      ironman: { eligible: true, reasonCode: 0 },
+      relog: { relogs: 0, levelRelogs: Array<number>(21).fill(0) },
+    });
+    mutateBytes(seg1SavPath, seg1ZeroRelog, /relog delta 0 outside \[1, 1\]/);
+
+    // 26. Relog accounting: skill levelRelogs restamped after reaching 99 rejected
+    const seg1RestampedLevelRelogs = Array<number>(21).fill(0);
+    seg1RestampedLevelRelogs[0] = 1;
+    const seg1Restamped = encodeV10Save({
+      playtime: fx.report.rows[1]!.endPlaytime!,
+      qp: 0,
+      skillsXp: fx.skillsXp.map((x, idx) => (idx < 11 ? x : 0)),
+      levelPlaytime: fx.levelPlaytime.map((t, idx) => (idx < 11 ? t : 0)),
+      ironman: { eligible: true, reasonCode: 0 },
+      relog: { relogs: 1, levelRelogs: seg1RestampedLevelRelogs },
+    });
+    mutateBytes(seg1SavPath, seg1Restamped, /levelRelogs restamped after 99/);
+
+    // 27. Relog accounting: stripping questClock.relogs on QP transition checkpoint rejected under strict qualification
+    const seg2LogPath = join(fx.seedDir, seg2Name + '.log');
+    mutateFile(seg2LogPath, txt => txt.split('\n').map(line => {
+      if (!line.startsWith('SESSION_CHECKPOINT ') || !line.includes('"questClock":{')) return line;
+      const cp = JSON.parse(line.slice('SESSION_CHECKPOINT '.length));
+      delete cp.questClock.relogs;
+      return 'SESSION_CHECKPOINT ' + JSON.stringify(cp);
+    }).join('\n'), /missing questClock\.relogs/);
+
+    // 28. Relog accounting: monotonic-looking zeroed levelRelogs (< prevRelogs on 99-transition stage) rejected
+    const seg2SavPath = join(fx.seedDir, seg2Name + '.sav');
+    const seg2UnderStamped = encodeV10Save({
+      playtime: fx.report.rows[2]!.endPlaytime!,
+      qp: publicBoards.maxQuestPoints,
+      skillsXp: fx.skillsXp,
+      levelPlaytime: fx.levelPlaytime,
+      ironman: { eligible: true, reasonCode: 0 },
+      relog: { relogs: 2, levelRelogs: Array<number>(21).fill(0) },
+    });
+    const origSeg2Sav = readFileSync(seg2SavPath);
+    const origReportText = readFileSync(reportPath, 'utf8');
+    try {
+      writeFileSync(seg2SavPath, seg2UnderStamped);
+      const mutatedReport = JSON.parse(origReportText);
+      mutatedReport.rows[2].endFingerprint = saveFingerprint(parsePracticeSave(seg2UnderStamped), saveClock(seg2UnderStamped).energy);
+      writeFileSync(reportPath, JSON.stringify(mutatedReport, null, 2));
+      expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha))
+        .toThrow(/relog stamp mismatch/);
+    } finally {
+      writeFileSync(seg2SavPath, origSeg2Sav);
+      writeFileSync(reportPath, origReportText);
+    }
+
+    // Positive control passes again once every mutation is restored.
+    expect(verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha).receipts).toBe(80);
+  } finally {
+    fx.cleanup();
+  }
 });
