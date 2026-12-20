@@ -125,7 +125,7 @@ export class OwnGroundPiles {
                 // Only the first pile of an item on a tile can be named (a pickup may take the other one), unless the
                 // expectation names several: a script that adds them all for this account.
                 const e = this.expects.find(c => x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ && tick >= c.from
-                    && (!c.ids || c.ids.has(id)) && (i === 0 || c.piles > 1) && (c.taken.get(key) ?? 0) < c.piles);
+                    && (!c.ids || c.ids.has(id)) && i < c.piles && (c.taken.get(key) ?? 0) < c.piles);
                 if (e) {
                     e.taken.set(key, (e.taken.get(key) ?? 0) + 1);
                     this.own.set(key, (this.own.get(key) ?? 0) + 1);

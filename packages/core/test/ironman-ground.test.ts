@@ -12,6 +12,18 @@ describe('own ground piles for an Iron Man account', () => {
         expect(t.isOwn({ id: FEATHER, x: 3230, z: 3299 })).toBe(true);
     });
 
+    test('a generic kill and its two-item batch cannot claim a third same-tick arrival', () => {
+        const t = new OwnGroundPiles();
+        const herb = { id: 199, x: 3230, z: 3299 };
+        t.observe([], 10);
+        t.expectDrop(3230, 3299, 10);
+        t.expectArea({ minX: 3230, maxX: 3230, minZ: 3299, maxZ: 3299 }, 11, [199], 0, 2);
+        t.observe([herb, herb], 11);
+        expect(t.isOwn(herb)).toBe(true);
+        t.observe([herb, herb, herb], 11);
+        expect(t.isOwn(herb)).toBe(false);
+    });
+
     test('a pile that turns public on another tile is foreign', () => {
         const t = new OwnGroundPiles();
         t.observe([], 10);
