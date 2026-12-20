@@ -215,6 +215,49 @@ export function withEssence(r: SkillRow): SkillRow {
     return r.skill === 'runecraft' && !(r.inputs?.length) ? { ...r, inputs: ['blankrune'], counts: [1] } : r;
 }
 
+// Agility course XP (in tenths) parsed from skill_agility/scripts/*.rs2.
+// Course lap XP sums each lap obstacle (skipping entry gates/pipes and fall branches); Werewolf counts 5 stepping stones
+// and 3 hurdle rows from m55_154.jm2. Skullball uses its max par-time reward (`def_int $xp = ...`).
+export function agilityRows(c: { gnome: string; barbarian: string; wilderness: string; werewolf: string; skullball: string }): SkillRow[] {
+    const blockXp = (text: string, include: (head: string) => boolean, weight: (head: string) => number = () => 1): number => {
+        let sum = 0;
+        for (const block of text.split(/^\[/m).slice(1)) {
+            const head = block.slice(0, block.indexOf(']')).trim();
+            if (!include(head)) continue;
+            let local = 0;
+            for (const m of block.matchAll(/stat_advance\(\s*agility\s*,\s*(\d+)\s*\)|~agility_(?:force_move|climb_up)\(\s*(\d+)/g)) {
+                local += Number(m[1] ?? m[2]);
+            }
+            sum += local * weight(head);
+        }
+        return sum / 10;
+    };
+    const gateLevel = (text: string, fallback = 1) => {
+        const m = text.match(/stat\(\s*agility\s*\)\s*<\s*(\d+)/);
+        return m ? Number(m[1]) : fallback;
+    };
+    const skullMax = Number(c.skullball.match(/def_int\s+\$xp\s*=\s*(\d+)/)?.[1] ?? 0) / 10;
+    const rows: SkillRow[] = [
+        { skill: 'agility', row: 'gnome_stronghold_course', level: gateLevel(c.gnome, 1), xp: blockXp(c.gnome, () => true), inputs: [], outputs: [] },
+        { skill: 'agility', row: 'werewolf_skullball', level: gateLevel(c.skullball, 25), xp: skullMax, inputs: [], outputs: [] },
+        { skill: 'agility', row: 'barbarian_outpost_course', level: gateLevel(c.barbarian, 35), xp: blockXp(c.barbarian, h => h !== 'oploc1,barbarian_obstacle_pipe'), inputs: [], outputs: [] },
+        { skill: 'agility', row: 'wilderness_course', level: gateLevel(c.wilderness, 52), xp: blockXp(c.wilderness, h => h !== 'oploc1,loc_2309' && h !== 'label,open_course_gates'), inputs: [], outputs: [] },
+        {
+            skill: 'agility',
+            row: 'werewolf_agility_course',
+            level: gateLevel(c.werewolf, 60),
+            xp: blockXp(
+                c.werewolf,
+                h => h !== 'label,werewolf_deathslide_fall',
+                h => h === 'label,werewolf_jump_stone' ? 5 : h === 'label,werewolf_jump_hurdle' ? 3 : 1,
+            ),
+            inputs: [],
+            outputs: [],
+        },
+    ];
+    return rows.filter(r => r.xp > 0);
+}
+
 // Slayer XP is 1 XP per hitpoint of the assigned monster (times XP_RATE, per slayer_task.rs2:99).
 // Levels come from slayer_req.enum and monster HP from slayer_monsters.npc.
 export function slayerRows(monstersText: string, reqEnumText: string): SkillRow[] {
@@ -262,6 +305,13 @@ if (import.meta.main) {
             identify: read('skill_herblore/scripts/identifying/identify.rs2'), params: files(scripts, '.param').join('\n'),
         }),
         ...fishingRows(files(join(scripts, 'skill_fishing', 'scripts', 'fishing_spots'), '.rs2'), read('skill_fishing/configs/fishing.obj'), read('skill_fishing/configs/fishing.struct')),
+        ...agilityRows({
+            gnome: read('skill_agility/scripts/gnome_course.rs2'),
+            barbarian: read('skill_agility/scripts/barbarian_course.rs2'),
+            wilderness: read('skill_agility/scripts/wilderness_course.rs2'),
+            werewolf: read('skill_agility/scripts/werewolf_course.rs2'),
+            skullball: read('skill_agility/scripts/werewolf_skullball.rs2'),
+        }),
         ...slayerRows(read('skill_slayer/configs/slayer_monsters.npc'), read('skill_slayer/configs/slayer_req.enum'))], names, XP_RATE, ids);
     writeFileSync(join(import.meta.dir, 'client-assets', 'skill-actions.json'), JSON.stringify(actions));
     console.log(`skill-actions.json: ${Object.values(actions).reduce((n, l) => n + l.length, 0)} actions in ${Object.keys(actions).length} skills`);

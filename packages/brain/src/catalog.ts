@@ -1,4 +1,4 @@
-// Unified ActivityCatalog covering all 9 worker families, AIO routes, knowledge/skills.json actions, and all 68 quests.
+// Unified ActivityCatalog covering all 9 worker families, AIO routes, knowledge/skills.json actions, 20 skills (including Slayer), and all 69 quests.
 // Derives baseline XP/item/GP rates and setupTicks from knowledge/ + travel cache with minBatchUnits floors.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -266,6 +266,7 @@ const QUEST_ESTIMATE_TICKS: Readonly<Record<string, number>> = {
     dragon: 1180,
     desertrescue: 1380,
     zanaris: 1420,
+    fenk: 1350,
     troll: 1480,
     tbwt: 1550,
     hero: 1800,
@@ -645,6 +646,7 @@ const FIGHTER_SPECS: readonly FighterSeed[] = [
     { target: 'specialist-hp', script: 'scripts/hp-specialist.ts', label: 'Hitpoints 1-99 specialist route', location: HUB_TILES.lumbridge, skill: 'Hitpoints', skills: ['Hitpoints'], xpPerTick: 240, unitsPerTick: 0.05, gpPerTick: 0, minBatchUnits: 20 },
     { target: 'specialist-strength', script: 'scripts/strength-specialist.ts', label: 'Strength 1-99 specialist route', location: HUB_TILES.lumbridge, skill: 'Strength', skills: ['Strength'], xpPerTick: 260, unitsPerTick: 0.05, gpPerTick: 0, minBatchUnits: 20 },
     { target: 'specialist-defence', script: 'scripts/defence-specialist.ts', label: 'Defence 1-99 specialist route', location: HUB_TILES.lumbridge, skill: 'Defence', skills: ['Defence'], xpPerTick: 250, unitsPerTick: 0.05, gpPerTick: 0, minBatchUnits: 20 },
+    { target: 'slayer-turael', script: 'scripts/route/slayer-training.ts', label: 'Train Slayer through Turael', location: { x: 2931, z: 3536, level: 0 }, spotId: 'slayer-turael', maxConcurrentAccounts: 4, skill: 'Slayer', skills: ['Slayer', 'Attack', 'Strength', 'Defence', 'Hitpoints'], xpPerTick: 45, unitsPerTick: 0.05, gpPerTick: 0, minBatchUnits: 1, requiredSkills: { Slayer: 1 }, combatSurvivability: { minHitpoints: 20, minFoodCount: 6, foodIds: GENERIC_COMBAT_FOOD_IDS } },
 ];
 
 const TRAWLER_DOCK: WorkerTile = { x: 2675, z: 3170, level: 0 };
@@ -1618,6 +1620,8 @@ export function createActivityCatalog(opts: ActivityCatalogOptions = {}): Activi
         priestperil: { skills: { Attack: 20, Strength: 20 }, survivability: { minHitpoints: 30, minFoodCount: 6 } },
         biohazard: { skills: { Attack: 10, Strength: 10 }, survivability: { minHitpoints: 25, minFoodCount: 8 } },
         dwarfcannon: { survivability: { minHitpoints: 20, minFoodCount: 6 } },
+        // quest-fenk.ts fights the level 51 Experiment (fenk_experiment_1, HP 40 / Atk 40 / Str 50) for the mausoleum key.
+        fenk: { skills: { Attack: 20, Strength: 20 }, survivability: { minHitpoints: 30, minFoodCount: 8 } },
     };
 
     for (const [slug, meta] of [...questBySlug.entries()].sort(([a], [b]) => a.localeCompare(b))) {

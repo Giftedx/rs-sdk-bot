@@ -297,3 +297,16 @@ test('parseHiscoresApiRows reads live /api/hiscores?ironman=1 rows payload and d
     expect(parseHiscoresApiRows(null)).toEqual([]);
     expect(parseHiscoresApiRows({})).toEqual([]);
 });
+
+test('rev-289 slayer, fenkenstrain, and werewolf agility spots resolve by id and text hint', () => {
+    expect(resolveBotDestination({ spot: 'slayer-turael' })).toEqual({ x: 2931, z: 3536, level: 0, label: 'slayer-turael' });
+    expect(resolveBotDestination({ spot: 'slayer-duradel' })).toEqual({ x: 2869, z: 2982, level: 1, label: 'slayer-duradel' });
+    expect(resolveBotDestination({ spot: 'werewolf-agility' })).toEqual({ x: 3538, z: 9873, level: 0, label: 'werewolf-agility' });
+    expect(resolveBotDestination({ spot: 'werewolf-skullball' })).toEqual({ x: 3549, z: 9867, level: 0, label: 'werewolf-skullball' });
+    expect(resolveBotDestination({ spot: 'fenkenstrain-experiments' })).toEqual({ x: 3525, z: 9932, level: 0, label: 'fenkenstrain-experiments' });
+    expect(resolveBotDestination({ goal: 'Slayer Tower task' })).toEqual({ x: 3428, z: 3554, level: 0, label: 'Slayer Tower' });
+    expect(resolveBotDestination({ goal: 'Werewolf Agility Course' })).toEqual({ x: 3538, z: 9873, level: 0, label: 'Werewolf Agility' });
+    expect(resolveBotDestination({ phase: 'Skullball run' })).toEqual({ x: 3549, z: 9867, level: 0, label: 'Werewolf Skullball' });
+    expect(resolveBotDestination({ phase: 'Castle Wars bank' })).toEqual({ x: 2440, z: 3090, level: 0, label: 'Castle Wars' });
+    expect(resolveBotDestination({ phase: 'Canifis return' })).toEqual({ x: 3495, z: 3487, level: 0, label: 'Canifis' });
+});

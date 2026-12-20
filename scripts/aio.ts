@@ -321,12 +321,12 @@ function recommendAuthoredAioJob(
  if (goal !== 'max-overall') throw Error(`aio: unknown account goal "${goal}"`);
  // 'max-overall': pick the lowest non-99 skill and generate its next progressive band
  const combatSkills = new Set(['Attack', 'Strength', 'Defence', 'Hitpoints']);
- const allSkills = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
+ const allSkills = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft', 'Slayer'];
  const lowest = allSkills
   .map(name => ({ name, level: s[name] ?? (name === 'Hitpoints' ? 10 : 1) }))
   .filter(k => k.level < 99)
   .sort((a, b) => a.level - b.level)[0];
- if (!lowest) return {category: null, step: null, status: 'complete', reason: 'All 19 skills are level 99'};
+ if (!lowest) return {category: null, step: null, status: 'complete', reason: 'All 20 skills are level 99'};
  if (lowest.name === 'Herblore' && lowest.level < 3) {
   const unlock = assessQuestReadiness('druid', account.ownedItems, account.completedQuests, s);
   if (!unlock.ready) return {category: null, step: null, status: 'blocked', reason: `Herblore needs Druidic Ritual: ${unlock.blockers.concat(Object.entries(unlock.missingItems).map(([id, count]) => `${count}x${id}`)).join(', ') || 'refresh the observed Herblore level'}`};
@@ -352,6 +352,14 @@ function recommendAuthoredAioJob(
    category: 'fighter',
    reason: `Lowest skill Ranged (${lowest.level}); train to ${goalLvl}`,
    step: troopers ? getFighter().resolveFighterStep('trooper', ['TRAIN_SKILL=Ranged', `TARGET_LEVEL=${goalLvl}`]) : getFighter().resolveFighterStep('ranged', [`TARGET_LEVEL=${goalLvl}`]),
+  };
+ }
+ if (lowest.name === 'Slayer') {
+  const goalLvl = Math.min(99, lowest.level + 10);
+  return {
+   category: 'fighter',
+   reason: `Lowest skill Slayer (${lowest.level}); train to ${goalLvl}`,
+   step: { script: 'scripts/route/slayer-training.ts', args: [String(goalLvl)], env: {} },
   };
  }
  const band = planProgressiveSkiller(lowest.name.toLowerCase(), lowest.level, Math.min(99, lowest.level + 15), 25, account.ownedItems)[0]!;

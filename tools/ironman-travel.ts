@@ -40,7 +40,7 @@ type Matrix = { tiles: Record<string, Record<string, number | null>>; fixed: Rec
 if (import.meta.main) {
     const quests = JSON.parse(readFileSync(join(ROOT, 'knowledge', 'quests.json'), 'utf8')) as { varp: string; complete: number }[];
     const varps = Object.fromEntries(quests.map(q => [q.varp, q.complete]));
-    const skillNames = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
+    const skillNames = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft', 'Slayer'];
     // Travel requirements read lowercase skill keys (travel.ts travelAllowed); other checks read capitalised names.
     const skills = Object.fromEntries(skillNames.flatMap(n => [[n, 99], [n.toLowerCase(), 99]]));
     const walker = { skills, baseSkills: skills, combatLevel: 126, varps, items: [] as string[], coins: 100000 };
