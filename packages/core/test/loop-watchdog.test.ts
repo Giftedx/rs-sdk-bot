@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,16 +8,32 @@ const dir = mkdtempSync(join(tmpdir(), 'loop-watchdog-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const child = join(import.meta.dir, 'fixtures', 'loop-stall-child.ts');
 
-const run = async (name: string, env: Record<string, string>) => {
+type RunResult = { out: string; code: number; ms: number; status: any };
+const run = async (name: string, env: Record<string, string>): Promise<RunResult> => {
     const file = join(dir, `${name}.json`), t0 = performance.now();
     const p = Bun.spawn([process.execPath, 'run', child, file], { env: { ...process.env, ...env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
     return { out, code, ms: performance.now() - t0, status: JSON.parse(readFileSync(file, 'utf8')) };
 };
 
+// Launch the 4 independent child-process watchdog scenarios in parallel to overlap startup and stall waits.
+const pending = new Map<string, Promise<RunResult>>();
+const CHILD_SCENARIOS: Record<string, Record<string, string>> = {
+    Blocked: { STALL_MS: '550', BLOCK_MS: '30000', DELAY_MS: '200' },
+    Hosted: { STALL_MS: '550', BLOCK_MS: '30000', DELAY_MS: '200', HOSTED: '1' },
+    Short: { STALL_MS: '2500', BLOCK_MS: '200', DELAY_MS: '200' },
+    WorkerFallback: { STALL_MS: '550', BLOCK_MS: '30000', DELAY_MS: '200', LOOP_WATCHDOG_MODE: 'worker' },
+};
+beforeAll(() => {
+    for (const [name, env] of Object.entries(CHILD_SCENARIOS)) {
+        pending.set(name, run(name, env));
+    }
+});
+const getRun = (name: string) => pending.get(name) ?? run(name, CHILD_SCENARIOS[name]!);
+
 test('a blocked event loop is reported with its last log line, marked stalled in the status file, and ends the process', async () => {
-    // The loop blocks for 30 s; the watchdog ends it after 1.5 s with no beat.
-    const r = await run('Blocked', { STALL_MS: '1500', BLOCK_MS: '30000' });
+    // The loop blocks for 30 s; the watchdog ends it after 0.7 s with no beat.
+    const r = await getRun('Blocked');
     expect(r.out).toContain('READY');
     expect(r.out).not.toContain('UNBLOCKED');
     expect(r.out).toMatch(/^RESULT fail stalled: event loop blocked for \d+ s; last log line: WALK fixture phase before the block$/m);
@@ -28,7 +44,7 @@ test('a blocked event loop is reported with its last log line, marked stalled in
 }, 60_000);
 
 test('a hosted session names its own last line, and the host supervisor ends the account as blocked', async () => {
-    const r = await run('Hosted', { STALL_MS: '1500', BLOCK_MS: '30000', HOSTED: '1' });
+    const r = await getRun('Hosted');
     expect(r.out).toContain('last log line: [Fixture] WALK fixture phase before the block');
     // supervise-host.ts keeps only `[account] RESULT` lines and stops the account on a stall instead of a retry.
     const kept = r.out.split(/\r?\n/).filter(l => keptHostLine(l)).join('\n'), res = lastResults(kept).get('Hosted');
@@ -37,7 +53,7 @@ test('a hosted session names its own last line, and the host supervisor ends the
 }, 60_000);
 
 test('a loop that blocks for less than the stall bound is left alone', async () => {
-    const r = await run('Short', { STALL_MS: '5000', BLOCK_MS: '1000' });
+    const r = await getRun('Short');
     expect(r.out).toContain('UNBLOCKED');
     expect(r.out).not.toContain('RESULT fail stalled');
     expect(r.code).toBe(0);
@@ -45,7 +61,7 @@ test('a loop that blocks for less than the stall bound is left alone', async () 
 }, 60_000);
 
 test('worker fallback mode reports a blocked loop identically to the native watchdog', async () => {
-    const r = await run('WorkerFallback', { STALL_MS: '1500', BLOCK_MS: '30000', LOOP_WATCHDOG_MODE: 'worker' });
+    const r = await getRun('WorkerFallback');
     expect(r.out).toContain('READY');
     expect(r.out).not.toContain('UNBLOCKED');
     expect(r.out).toMatch(/^RESULT fail stalled: event loop blocked for \d+ s; last log line: WALK fixture phase before the block$/m);
@@ -58,12 +74,12 @@ test('startLoopWatchdog and stopLoopWatchdog start, watch, and stop cleanly with
     startLoopWatchdog({ stallMs: 60_000, beatMs: 50, exit: false });
     noteLoopPhase('phase-1');
     const unwatch = watchStatusFile(join(dir, 'noop.json'));
-    await Bun.sleep(80);
+    await Bun.sleep(40);
     unwatch();
     stopLoopWatchdog();
     // Restarting after stop must also succeed cleanly.
     startLoopWatchdog({ stallMs: 60_000, beatMs: 50, exit: false });
-    await Bun.sleep(60);
+    await Bun.sleep(30);
     stopLoopWatchdog();
 });
 
@@ -92,11 +108,11 @@ test('loop lag sampler emits LOOP_LAG reports with breadcrumbs on main-thread bl
         expect(recentLoopBreadcrumbs(20)).toHaveLength(16);
         expect(recentLoopBreadcrumbs(3)).toEqual(['step-17', 'step-18', 'step-19']);
         noteLoopPhase('phase-before-block');
-        await Bun.sleep(60);
-        // Synchronous block of ~620ms triggers the >=500ms warn tier without hitting 60s stall.
-        const end = performance.now() + 620;
+        await Bun.sleep(55);
+        // Synchronous block of ~570ms triggers the >=500ms warn tier without hitting 60s stall.
+        const end = performance.now() + 570;
         while (performance.now() < end) { /* intentional sync block */ }
-        await Bun.sleep(80);
+        await Bun.sleep(60);
         expect(reports.length).toBeGreaterThanOrEqual(1);
         const hit = reports.find(r => r.lagMs >= 500);
         expect(hit).toBeDefined();

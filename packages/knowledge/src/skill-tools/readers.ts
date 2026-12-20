@@ -121,12 +121,18 @@ export function itemId(debugname: string): number | null {
     return itemIdsCache.map.get(debugname) ?? null;
 }
 
+let rungsCache: { key: string; sig: string; rungs: Rung[] } | null = null;
+
 /** Load ladder rungs from `knowledge/ladders.json`. */
 export function loadRungs(): Rung[] {
     const p = join(knowledgeDir(), 'ladders.json');
-    if (!existsSync(p)) return [];
-    const j = JSON.parse(readFileSync(p, 'utf8')) as { ladders: Record<string, Rung[]> };
-    return Object.values(j.ladders).flat();
+    const sig = statSig(p);
+    if (!sig) return [];
+    if (!rungsCache || rungsCache.key !== p || rungsCache.sig !== sig) {
+        const j = JSON.parse(readFileSync(p, 'utf8')) as { ladders: Record<string, Rung[]> };
+        rungsCache = { key: p, sig, rungs: Object.values(j.ladders).flat() };
+    }
+    return rungsCache.rungs;
 }
 
 /** Output path for the generated `knowledge/skill-tools.json` artifact. */

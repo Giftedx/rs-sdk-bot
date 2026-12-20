@@ -123,13 +123,118 @@ const BANNED_PRAYERS_COMBINED_RE = new RegExp(BANNED_PRAYER_MATCHERS.map(m => `(
 const BANNED_SPELLS_COMBINED_RE = new RegExp(BANNED_SPELL_MATCHERS.map(m => `(?:${m.re.source})`).join('|'), 'i');
 const COORD_OR_PORT_RE = /\b(?:x|z|worldX|worldZ|port|tick|cap|budget)\b\s*[:=]/;
 const NEGATIVE_COMMENT_RE = /^\s*\/\/.*\b(no|absent|off|not in|never|neither|without)\b/i;
+const ABSENT_DECL_RE = /^\s*(?:const|let)\s+absent\s*=/;
+const POW7_PREFILTER_RE = /Math\.pow\s*\(|2\s*\*\*/;
+const POW7_LINE_RE = /\bMath\.pow\s*\(\s*2\s*,[^)]*\/\s*7\b|\b2\s*\*\*\s*\([^)]*\/\s*7\b/;
+const DFS_PREFILTER_RE = /dragonfire\s+shield/i;
+const DFS_LINE_RE = /\bdragonfire\s+shield\b[^\n]*\b75\b/i;
+const FOUR_DIGIT_RE = /\b\d{4,6}\b/;
+const ITEM_ID_DECL_RE = /\b(?:PURE_ESSENCE|ITEM_ID|itemId|objId)\s*[:=]\s*(\d{4,6})\b/gi;
+
+// Unified whitespace-folding lowercase Aho-Corasick automaton: finds all candidate skills, prayers, spells,
+// banned item phrases, DFS, and banned item IDs in one O(n) pass over each file's characters.
+const AC_SKILL = 1;
+const AC_PRAYER = 2;
+const AC_SPELL = 4;
+const AC_PHRASE = 8;
+const AC_DFS = 16;
+const AC_ID = 32;
+const AC_POW = 64;
+const AC_WS = 32;
+
+const parityAc = (() => {
+    const next: Int32Array[] = [new Int32Array(128).fill(-1)];
+    const fail: number[] = [0];
+    const out: number[] = [0];
+    const add = (raw: string, bit: number) => {
+        const w = raw.toLowerCase().replace(/\s+/g, ' ');
+        let s = 0;
+        for (let i = 0; i < w.length; i++) {
+            const c = w.charCodeAt(i);
+            if (c >= 128) return;
+            let ns = next[s]![c]!;
+            if (ns < 0) {
+                ns = next.length;
+                next[s]![c] = ns;
+                next.push(new Int32Array(128).fill(-1));
+                fail.push(0);
+                out.push(0);
+            }
+            s = ns;
+        }
+        out[s] |= bit;
+    };
+    for (const sk of BANNED_SKILLS) add(sk, AC_SKILL);
+    for (const pr of BANNED_PRAYERS) add(pr, AC_PRAYER);
+    for (const sp of BANNED_SPELLS) add(sp, AC_SPELL);
+    for (const ph of BANNED_OSRS_ITEM_PHRASES) add(ph, AC_PHRASE);
+    add('dragonfire shield', AC_DFS);
+    for (const id of BANNED_OSRS_ITEM_IDS.keys()) add(String(id), AC_ID);
+    add('math.pow', AC_POW);
+    add('**', AC_POW);
+
+    const q: number[] = [];
+    for (let c = 0; c < 128; c++) {
+        const ns = next[0]![c]!;
+        if (ns >= 0) { fail[ns] = 0; q.push(ns); }
+        else next[0]![c] = 0;
+    }
+    for (let qi = 0; qi < q.length; qi++) {
+        const u = q[qi]!;
+        for (let c = 0; c < 128; c++) {
+            const v = next[u]![c]!;
+            if (v >= 0) {
+                let f = fail[u]!;
+                while (next[f]![c]! < 0) f = fail[f]!;
+                const fn = next[f]![c]!;
+                fail[v] = fn;
+                out[v] |= out[fn]!;
+                q.push(v);
+            } else {
+                next[u]![c] = next[fail[u]!]![c]!;
+            }
+        }
+    }
+    const table = new Int32Array(next.length * 128);
+    for (let s = 0; s < next.length; s++) table.set(next[s]!, s * 128);
+    return { table, out: new Uint8Array(out) };
+})();
+
+function scanParityFlags(text: string): number {
+    const { table, out } = parityAc;
+    let s = 0;
+    let flags = 0;
+    let prevWs = false;
+    for (let i = 0; i < text.length; i++) {
+        let c = text.charCodeAt(i);
+        if (c === 32 || c === 9 || c === 10 || c === 13) {
+            if (prevWs) continue;
+            prevWs = true;
+            c = AC_WS;
+        } else {
+            prevWs = false;
+            if (c >= 65 && c <= 90) c += 32;
+            else if (c >= 128) { s = 0; continue; }
+        }
+        s = table[(s << 7) | c]!;
+        flags |= out[s]!;
+    }
+    return flags;
+}
+const STRUCT_ID_DECL_RE = /\{\s*id:\s*(\d{4,6})\s*,\s*(?:count|qty|amount)\s*:/gi;
+const NPC_ID_DECL_RE = /\bnpcId\s*[:=]\s*(\d{4,6})\b/gi;
+const LOC_ID_DECL_RE = /\blocId\s*[:=]\s*(\d{4,6})\b/gi;
+const PROTECT_SET_RE = /\bprotectedSet\s*=\s*new Set\(\[([^\]]+)\]/i;
+const FOUR_TO_SIX_DIGITS_RE = /\b(\d{4,6})\b/g;
+const ITEM_HELPER_ID_RE = /\b(?:sum|has|hasItem|invCount|bankCount|itemCount)\s*\([^)]*\b(\d{4,5})\b/g;
+const cmpEntryName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 // Cross-worker exclusion set (empty once all Wave 2/3 fixes landed on master); non-empty in tests/local overrides enforces --strict failure.
 export const KNOWN_CROSS_WORKER_FILES = new Set<string>();
 
 function walkExt(dir: string, ext: string, out: string[] = []): string[] {
     if (!existsSync(dir)) return out;
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort(cmpEntryName)) {
         const p = join(dir, entry.name);
         if (entry.isDirectory()) walkExt(p, ext, out);
         else if (entry.name.endsWith(ext)) out.push(p);
@@ -139,7 +244,7 @@ function walkExt(dir: string, ext: string, out: string[] = []): string[] {
 
 function walkExts(dir: string, tsOut: string[], jsonOut: string[]): void {
     if (!existsSync(dir)) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort(cmpEntryName)) {
         const p = join(dir, entry.name);
         if (entry.isDirectory()) walkExts(p, tsOut, jsonOut);
         else if (entry.name.endsWith('.ts')) tsOut.push(p);
@@ -449,15 +554,17 @@ export function findScriptParityIssues(
     baseline: Pick<Rev289Baseline, 'maxObjId'> & Partial<Pick<Rev289Baseline, 'maxNpcId' | 'maxLocId' | 'skills' | 'objNameById' | 'objNames'>>,
     scope: ParityIssue['scope'] = 'scripts',
 ): ParityIssue[] {
-    const hasPow7 = /Math\.pow\s*\(|2\s*\*\*/.test(text);
-    const hasIdDecl = ID_DECL_PREFILTER_RE.test(text);
-    const hasBannedId = BANNED_ITEM_IDS_COMBINED_RE.test(text);
-    const hasBannedSkill = BANNED_SKILLS_COMBINED_RE.test(text);
-    const hasBannedPhrase = BANNED_ITEM_PHRASES_PREFILTER_RE.test(text);
-    const hasDfs = /dragonfire\s+shield/i.test(text);
-    const hasBannedPrayer = BANNED_PRAYERS_COMBINED_RE.test(text);
-    const hasBannedSpell = BANNED_SPELLS_COMBINED_RE.test(text);
     const isStageFile = relPath === 'packages/workers/src/logistics/stage.ts';
+    const flags = scanParityFlags(text);
+    const hasIdHint = text.includes('id') || text.includes('Id') || text.includes('ID') || text.includes('ESSENCE') || text.includes('protectedSet');
+    const hasPow7 = (flags & AC_POW) !== 0 && POW7_PREFILTER_RE.test(text);
+    const hasIdDecl = hasIdHint && FOUR_DIGIT_RE.test(text) && ID_DECL_PREFILTER_RE.test(text);
+    const hasBannedId = (flags & AC_ID) !== 0 && BANNED_ITEM_IDS_COMBINED_RE.test(text);
+    const hasBannedSkill = (flags & AC_SKILL) !== 0 && BANNED_SKILLS_COMBINED_RE.test(text);
+    const hasBannedPhrase = (flags & AC_PHRASE) !== 0 && BANNED_ITEM_PHRASES_PREFILTER_RE.test(text);
+    const hasDfs = (flags & AC_DFS) !== 0 && DFS_PREFILTER_RE.test(text);
+    const hasBannedPrayer = (flags & AC_PRAYER) !== 0 && BANNED_PRAYERS_COMBINED_RE.test(text);
+    const hasBannedSpell = (flags & AC_SPELL) !== 0 && BANNED_SPELLS_COMBINED_RE.test(text);
     if (!hasPow7 && !hasIdDecl && !hasBannedId && !hasBannedSkill && !hasBannedPhrase && !hasDfs && !hasBannedPrayer && !hasBannedSpell && !isStageFile) {
         return [];
     }
@@ -467,33 +574,43 @@ export function findScriptParityIssues(
 
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i]!;
+        if (!line) continue;
         const trimmed = line.trim();
+        if (!trimmed) continue;
         const isComment = trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*');
-        const isNegativeComment = NEGATIVE_COMMENT_RE.test(line) || /^\s*(?:const|let)\s+absent\s*=/.test(line);
-        const caughtIdsOnLine = new Set<number>();
+        const isNegativeComment = (isComment && NEGATIVE_COMMENT_RE.test(line)) || ABSENT_DECL_RE.test(line);
+        let caughtIdsOnLine: Set<number> | undefined;
+        const markCaught = (id: number) => {
+            if (!caughtIdsOnLine) caughtIdsOnLine = new Set();
+            caughtIdsOnLine.add(id);
+            return caughtIdsOnLine;
+        };
 
-        if (hasPow7 && !isComment && (/\bMath\.pow\s*\(\s*2\s*,[^)]*\/\s*7\b/.test(line) || /\b2\s*\*\*\s*\([^)]*\/\s*7\b/.test(line))) {
+        if (hasPow7 && !isComment && (line.includes('Math.pow') || line.includes('**')) && POW7_LINE_RE.test(line)) {
             issues.push({ scope, file: `${relPath}:${i + 1}`, detail: 'post-rev-289 OSRS 2^(L/7) XP curve formula' });
         }
 
-        if (hasIdDecl && ID_DECL_PREFILTER_RE.test(line)) {
+        if (hasIdDecl && (line.includes('id') || line.includes('Id') || line.includes('ID') || line.includes('ESSENCE') || line.includes('protectedSet')) && ID_DECL_PREFILTER_RE.test(line)) {
             // Flag explicit item-ID declarations above obj.pack max (4088), excluding coords/ticks/ports/interface IDs.
-            for (const m of line.matchAll(/\b(?:PURE_ESSENCE|ITEM_ID|itemId|objId)\s*[:=]\s*(\d{4,6})\b/gi)) {
+            ITEM_ID_DECL_RE.lastIndex = 0;
+            for (const m of line.matchAll(ITEM_ID_DECL_RE)) {
                 const id = Number(m[1]);
-                if (id > baseline.maxObjId && !caughtIdsOnLine.has(id)) {
-                    caughtIdsOnLine.add(id);
+                if (id > baseline.maxObjId && !caughtIdsOnLine?.has(id)) {
+                    caughtIdsOnLine = markCaught(id);
                     issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `non-rev-289 item ID ${id} (max obj.pack=${baseline.maxObjId})` });
                 }
             }
-            for (const m of line.matchAll(/\{\s*id:\s*(\d{4,6})\s*,\s*(?:count|qty|amount)\s*:/gi)) {
+            STRUCT_ID_DECL_RE.lastIndex = 0;
+            for (const m of line.matchAll(STRUCT_ID_DECL_RE)) {
                 const id = Number(m[1]);
-                if (id > baseline.maxObjId && !caughtIdsOnLine.has(id)) {
-                    caughtIdsOnLine.add(id);
+                if (id > baseline.maxObjId && !caughtIdsOnLine?.has(id)) {
+                    caughtIdsOnLine = markCaught(id);
                     issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `non-rev-289 structured item ID ${id} (max obj.pack=${baseline.maxObjId})` });
                 }
             }
             if (baseline.maxNpcId !== undefined) {
-                for (const m of line.matchAll(/\bnpcId\s*[:=]\s*(\d{4,6})\b/gi)) {
+                NPC_ID_DECL_RE.lastIndex = 0;
+                for (const m of line.matchAll(NPC_ID_DECL_RE)) {
                     const id = Number(m[1]);
                     if (id > baseline.maxNpcId) {
                         issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `non-rev-289 npc ID ${id} (max npc.pack=${baseline.maxNpcId})` });
@@ -501,19 +618,21 @@ export function findScriptParityIssues(
                 }
             }
             if (baseline.maxLocId !== undefined) {
-                for (const m of line.matchAll(/\blocId\s*[:=]\s*(\d{4,6})\b/gi)) {
+                LOC_ID_DECL_RE.lastIndex = 0;
+                for (const m of line.matchAll(LOC_ID_DECL_RE)) {
                     const id = Number(m[1]);
                     if (id > baseline.maxLocId) {
                         issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `non-rev-289 loc ID ${id} (max loc.pack=${baseline.maxLocId})` });
                     }
                 }
             }
-            const protectSet = /\bprotectedSet\s*=\s*new Set\(\[([^\]]+)\]/i.exec(line);
+            const protectSet = PROTECT_SET_RE.exec(line);
             if (protectSet) {
-                for (const m of protectSet[1]!.matchAll(/\b(\d{4,6})\b/g)) {
+                FOUR_TO_SIX_DIGITS_RE.lastIndex = 0;
+                for (const m of protectSet[1]!.matchAll(FOUR_TO_SIX_DIGITS_RE)) {
                     const id = Number(m[1]);
                     if (id > baseline.maxObjId) {
-                        caughtIdsOnLine.add(id);
+                        caughtIdsOnLine = markCaught(id);
                         issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `non-rev-289 protected item ID ${id} (max obj.pack=${baseline.maxObjId})` });
                     }
                 }
@@ -521,17 +640,18 @@ export function findScriptParityIssues(
         }
         // Flag known post-289 OSRS item IDs in item-helper calls or non-coord ID references.
         if (hasBannedId && BANNED_ITEM_IDS_COMBINED_RE.test(line)) {
-            for (const m of line.matchAll(/\b(?:sum|has|hasItem|invCount|bankCount|itemCount)\s*\([^)]*\b(\d{4,5})\b/g)) {
+            ITEM_HELPER_ID_RE.lastIndex = 0;
+            for (const m of line.matchAll(ITEM_HELPER_ID_RE)) {
                 const id = Number(m[1]);
-                if (id > baseline.maxObjId && !caughtIdsOnLine.has(id) && BANNED_OSRS_ITEM_IDS.has(id)) {
-                    caughtIdsOnLine.add(id);
+                if (id > baseline.maxObjId && !caughtIdsOnLine?.has(id) && BANNED_OSRS_ITEM_IDS.has(id)) {
+                    caughtIdsOnLine = markCaught(id);
                     issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `non-rev-289 item ID ${id} (${BANNED_OSRS_ITEM_IDS.get(id)})` });
                 }
             }
             if (!isNegativeComment && !COORD_OR_PORT_RE.test(line)) {
                 for (const { id, label, re } of BANNED_ITEM_ID_MATCHERS) {
                     if (baseline.objNameById?.get(id)?.toLowerCase() === label.toLowerCase()) continue;
-                    if (!caughtIdsOnLine.has(id) && re.test(line)) {
+                    if (!caughtIdsOnLine?.has(id) && re.test(line)) {
                         issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `non-rev-289 item ID ${id} (${label})` });
                     }
                 }
@@ -556,7 +676,7 @@ export function findScriptParityIssues(
                     }
                 }
             }
-            if (hasDfs && /\bdragonfire\s+shield\b[^\n]*\b75\b/i.test(line)) {
+            if (hasDfs && DFS_LINE_RE.test(line)) {
                 issues.push({ scope, file: `${relPath}:${i + 1}`, detail: 'post-rev-289 75-Defence Dragonfire shield reference (Rev 289 Dragonfire shield is 1-Def antidragonbreathshield)' });
             }
             if (hasBannedPrayer && BANNED_PRAYERS_COMBINED_RE.test(line)) {
@@ -576,8 +696,9 @@ export function findScriptParityIssues(
         }
 
         if (isStageFile) {
+            const lower = line.toLowerCase();
             for (const term of BANNED_OSRS_BANK_TERMS) {
-                if (line.toLowerCase().includes(term)) {
+                if (lower.includes(term)) {
                     issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `post-rev-289 bank-sort keyword "${term}"` });
                 }
             }
@@ -591,14 +712,15 @@ export function findScriptParityIssues(
 export function checkScriptsParity(
     repoRoot: string,
     baseline: Rev289Baseline,
-    opts: { includeCrossWorker?: boolean; crossWorkerFiles?: ReadonlySet<string> } = {},
+    opts: { includeCrossWorker?: boolean; crossWorkerFiles?: ReadonlySet<string>; textCache?: Map<string, string> } = {},
 ): ParityIssue[] {
     const issues: ParityIssue[] = [];
     const crossFiles = opts.crossWorkerFiles ?? KNOWN_CROSS_WORKER_FILES;
     const scriptsRoot = join(repoRoot, 'scripts');
     if (!existsSync(scriptsRoot)) return issues;
+    const cache = opts.textCache;
     const walk = (dir: string) => {
-        for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        for (const entry of readdirSync(dir, { withFileTypes: true }).sort(cmpEntryName)) {
             const p = join(dir, entry.name);
             if (entry.isDirectory()) { walk(p); continue; }
             if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) continue;
@@ -606,7 +728,9 @@ export function checkScriptsParity(
             if (rel === 'tools/check-rev289-parity.ts') continue;
             const isCross = crossFiles.has(rel);
             if (isCross && !opts.includeCrossWorker) continue;
-            issues.push(...findScriptParityIssues(rel, readFileSync(p, 'utf8'), baseline, isCross ? 'cross-worker' : 'scripts'));
+            const text = cache?.get(rel) ?? readFileSync(p, 'utf8');
+            cache?.set(rel, text);
+            issues.push(...findScriptParityIssues(rel, text, baseline, isCross ? 'cross-worker' : 'scripts'));
         }
     };
     walk(scriptsRoot);
@@ -614,7 +738,7 @@ export function checkScriptsParity(
 }
 
 /** Audits packages/core/src/, packages/knowledge/src/, packages/workers/src/, and packages/dashboard/gen-*.ts against Rev 289 parity. */
-export function checkCoreAndKnowledgeCodeParity(repoRoot: string, baseline: Rev289Baseline): ParityIssue[] {
+export function checkCoreAndKnowledgeCodeParity(repoRoot: string, baseline: Rev289Baseline, textCache?: Map<string, string>): ParityIssue[] {
     const issues: ParityIssue[] = [];
     for (const [sub, scope] of [['core/src', 'core'], ['knowledge/src', 'knowledge'], ['workers/src', 'core']] as const) {
         const dir = join(repoRoot, 'packages', sub);
@@ -622,7 +746,9 @@ export function checkCoreAndKnowledgeCodeParity(repoRoot: string, baseline: Rev2
         for (const p of walkExt(dir, '.ts')) {
             if (p.endsWith('.test.ts') || p.endsWith('.d.ts')) continue;
             const rel = relative(repoRoot, p).replace(/\\/g, '/');
-            issues.push(...findScriptParityIssues(rel, readFileSync(p, 'utf8'), baseline, scope));
+            const text = textCache?.get(rel) ?? readFileSync(p, 'utf8');
+            textCache?.set(rel, text);
+            issues.push(...findScriptParityIssues(rel, text, baseline, scope));
         }
     }
     const dashDir = join(repoRoot, 'packages', 'dashboard');
@@ -630,14 +756,16 @@ export function checkCoreAndKnowledgeCodeParity(repoRoot: string, baseline: Rev2
         for (const f of readdirSync(dashDir).sort()) {
             if (!/^gen-.*\.ts$/.test(f) || f.endsWith('.test.ts')) continue;
             const rel = `packages/dashboard/${f}`;
-            issues.push(...findScriptParityIssues(rel, readFileSync(join(dashDir, f), 'utf8'), baseline, 'client-assets'));
+            const text = textCache?.get(rel) ?? readFileSync(join(dashDir, f), 'utf8');
+            textCache?.set(rel, text);
+            issues.push(...findScriptParityIssues(rel, text, baseline, 'client-assets'));
         }
     }
     return issues;
 }
 
 /** Audits packages/planner/ and packages/practice/src/ (.ts and .json) against Rev 289 parity. */
-export function checkPlannerRouterPracticeParity(repoRoot: string, baseline: Rev289Baseline): ParityIssue[] {
+export function checkPlannerRouterPracticeParity(repoRoot: string, baseline: Rev289Baseline, textCache?: Map<string, string>): ParityIssue[] {
     const issues: ParityIssue[] = [];
     const targets: { dir: string; scope: 'planner' | 'router' | 'practice' }[] = [
         { dir: join(repoRoot, 'packages', 'planner'), scope: 'planner' },
@@ -652,7 +780,9 @@ export function checkPlannerRouterPracticeParity(repoRoot: string, baseline: Rev
         for (const p of tsFiles) {
             if (p.endsWith('.test.ts')) continue;
             const rel = relative(repoRoot, p).replace(/\\/g, '/');
-            issues.push(...findScriptParityIssues(rel, readFileSync(p, 'utf8'), baseline, scope));
+            const text = textCache?.get(rel) ?? readFileSync(p, 'utf8');
+            textCache?.set(rel, text);
+            issues.push(...findScriptParityIssues(rel, text, baseline, scope));
         }
         for (const p of jsonFiles) {
             const rel = relative(repoRoot, p).replace(/\\/g, '/');
@@ -728,6 +858,8 @@ export function runRev289Parity(opts: {
     repoRoot?: string;
     strict?: boolean;
     crossWorkerFiles?: ReadonlySet<string>;
+    textCache?: Map<string, string>;
+    baseline?: Rev289Baseline;
 } = {}): {
     baseline: Rev289Baseline;
     ownedIssues: ParityIssue[];
@@ -735,10 +867,12 @@ export function runRev289Parity(opts: {
     passed: boolean;
 } {
     const repoRoot = opts.repoRoot ?? resolve(import.meta.dir, '..');
-    const baseline = loadRev289Baseline(repoRoot);
+    const baseline = opts.baseline ?? loadRev289Baseline(repoRoot);
+    const textCache = opts.textCache;
     const scriptIssues = checkScriptsParity(repoRoot, baseline, {
         includeCrossWorker: true,
         crossWorkerFiles: opts.crossWorkerFiles,
+        textCache,
     });
     const ownedScriptIssues: ParityIssue[] = [];
     const crossIssues: ParityIssue[] = [];
@@ -749,8 +883,8 @@ export function runRev289Parity(opts: {
     const ownedIssues = [
         ...checkKnowledgeParity(repoRoot, baseline),
         ...checkDashboardAssetsParity(repoRoot, baseline),
-        ...checkCoreAndKnowledgeCodeParity(repoRoot, baseline),
-        ...checkPlannerRouterPracticeParity(repoRoot, baseline),
+        ...checkCoreAndKnowledgeCodeParity(repoRoot, baseline, textCache),
+        ...checkPlannerRouterPracticeParity(repoRoot, baseline, textCache),
         ...ownedScriptIssues,
     ];
     const passed = ownedIssues.length === 0 && (!opts.strict || crossIssues.length === 0);
@@ -763,15 +897,71 @@ if (import.meta.main) {
         process.exit(0);
     }
     const strict = process.argv.includes('--strict');
-    const { baseline, ownedIssues, crossIssues, passed } = runRev289Parity({ strict });
+    const repoRoot = resolve(import.meta.dir, '..');
+    const textCache = new Map<string, string>();
+    // Pre-read source files in parallel so parity checks and scanNames share one fast async I/O pass.
+    const preloadPaths: string[] = [];
+    const skipNames = new Set(['node_modules', 'vendor', '.practice', 'generated-assets']);
+    const collectTs = (dir: string) => {
+        if (!existsSync(dir)) return;
+        for (const e of readdirSync(dir, { withFileTypes: true })) {
+            if (skipNames.has(e.name)) continue;
+            const p = join(dir, e.name);
+            if (e.isDirectory()) collectTs(p);
+            else if (e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') && !e.name.endsWith('.d.ts')) preloadPaths.push(p);
+        }
+    };
+    collectTs(join(repoRoot, 'scripts'));
+    collectTs(join(repoRoot, 'packages'));
+    collectTs(join(repoRoot, 'tools'));
+    // Walk content configs once and read all content + source files in a single parallel batch.
+    const content = join(repoRoot, 'vendor', 'rs-sdk', 'server', 'content');
+    const configFiles: { '.obj': string[]; '.npc': string[]; '.loc': string[] } = { '.obj': [], '.npc': [], '.loc': [] };
+    const cmpEnt = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    const collectCfg = (dir: string) => {
+        if (!existsSync(dir)) return;
+        for (const e of readdirSync(dir, { withFileTypes: true }).sort(cmpEnt)) {
+            const p = join(dir, e.name);
+            if (e.isDirectory()) { collectCfg(p); continue; }
+            if (e.name.endsWith('.obj')) configFiles['.obj'].push(p);
+            else if (e.name.endsWith('.npc')) configFiles['.npc'].push(p);
+            else if (e.name.endsWith('.loc')) configFiles['.loc'].push(p);
+        }
+    };
+    collectCfg(join(content, 'scripts'));
+    const extraPaths = [
+        join(content, 'pack', 'obj.pack'),
+        join(content, 'pack', 'npc.pack'),
+        join(content, 'pack', 'loc.pack'),
+        join(repoRoot, 'vendor', 'rs-sdk', 'server', 'engine', 'src', 'engine', 'entity', 'PlayerStat.ts'),
+        join(content, 'scripts', 'skill_prayer', 'configs', 'prayers.dbrow'),
+        join(content, 'scripts', 'skill_magic', 'interfaces', 'magic.if'),
+        join(content, 'scripts', 'general', 'configs', 'quest.enum'),
+        join(content, 'scripts', 'player', 'interfaces', 'questlist.if'),
+        join(repoRoot, 'packages', 'dashboard', 'client-assets', 'quest-rewards.json'),
+    ];
+    const allContentPaths = [...configFiles['.obj'], ...configFiles['.npc'], ...configFiles['.loc'], ...extraPaths];
+    const [preTexts, contentTexts, { loadNameSets, scanNames }] = await Promise.all([
+        Promise.all(preloadPaths.map(p => Bun.file(p).text())),
+        Promise.all(allContentPaths.map(p => Bun.file(p).text())),
+        import('./check-rev289-names'),
+    ]);
+    for (let i = 0; i < preloadPaths.length; i++) {
+        textCache.set(relative(repoRoot, preloadPaths[i]!).replace(/\\/g, '/'), preTexts[i]!);
+    }
+    const contentCache = new Map<string, string>();
+    for (let i = 0; i < allContentPaths.length; i++) contentCache.set(allContentPaths[i]!, contentTexts[i]!);
+    const readContent = (abs: string) => contentCache.get(abs) ?? readFileSync(abs, 'utf8');
+    const preBaseline = loadRev289Baseline(repoRoot, { readFile: readContent, objFiles: configFiles['.obj'], npcFiles: configFiles['.npc'] });
+    const { baseline, ownedIssues, crossIssues, passed } = runRev289Parity({ repoRoot, strict, textCache, baseline: preBaseline });
 
     console.log(`rev289-parity baseline: obj=${baseline.objById.size} (max ${baseline.maxObjId}), npc=${baseline.npcById.size} (max ${baseline.maxNpcId}), loc=${baseline.locById.size} (max ${baseline.maxLocId}), skills=${baseline.skills.size}, prayers=${baseline.prayers.size}, spells=${baseline.spells.size}`);
     for (const issue of ownedIssues) console.error(`[FAIL:${issue.scope}] ${issue.file}: ${issue.detail}`);
     for (const issue of crossIssues) console.warn(`[CROSS-WORKER] ${issue.file}: ${issue.detail}`);
     console.log(`rev289-parity: ${ownedIssues.length} owned error(s), ${crossIssues.length} cross-worker warning(s)${strict ? ' [strict]' : ''}`);
     // The name sweep (tools/check-rev289-names.ts) holds every game-call name against the content's names.
-    const { scanNames } = await import('./check-rev289-names');
-    const names = scanNames({ baseline });
+    const sets = loadNameSets(repoRoot, baseline, { readFile: readContent, configFiles });
+    const names = scanNames({ baseline, sets, textCache });
     for (const f of names.faults) console.error(`[FAIL:names] ${f.file}: ${f.kind} "${f.text}" in ${f.use}: ${f.detail}`);
     console.log(`rev289-names: ${names.namesChecked} names checked, ${names.idsChecked} ids checked, ${names.faults.length} fault(s)`);
     if (!passed || names.faults.length) process.exit(1);

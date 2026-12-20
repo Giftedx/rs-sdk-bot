@@ -2,11 +2,30 @@
 // that the revision-289 content defines. Compares string literals in scripts/ and packages/ against the names in
 // vendor/rs-sdk/server/content (.obj, .npc, .loc configs, quest.enum, skills, prayers, spells).
 // Usage: bun tools/check-rev289-names.ts [--all]   (--all also lists every checked literal count by callee)
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import ts from 'typescript';
+import type TS from 'typescript';
 import { loadRev289Baseline, type Rev289Baseline } from './rev289-baseline';
+
+let cachedTs: typeof TS | null = null;
+let cachedTsVersion: string | null = null;
+function getTs(): typeof TS {
+    if (!cachedTs) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        cachedTs = require('typescript') as typeof TS;
+        cachedTsVersion = cachedTs.version;
+    }
+    return cachedTs;
+}
+function getTsVersion(): string {
+    if (cachedTsVersion !== null) return cachedTsVersion;
+    try {
+        const pkgPath = resolve(import.meta.dir, '..', 'node_modules', 'typescript', 'package.json');
+        const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: string };
+        if (typeof pkg.version === 'string' && pkg.version) return (cachedTsVersion = pkg.version);
+    } catch { /* fall back to loading typescript */ }
+    return getTs().version;
+}
 
 export type NameFaultKind = 'osrs-only' | 'mismatch' | 'bad-id';
 
@@ -79,9 +98,11 @@ export const NAME_ALLOW: ReadonlyArray<{ file: string; text: string; reason: str
 
 const SKIP_DIRS = new Set(['node_modules', 'vendor', '.practice', 'generated-assets']);
 
+const cmpEntry = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
 function walkTs(dir: string, out: string[] = []): string[] {
     if (!existsSync(dir)) return out;
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort(cmpEntry)) {
         if (SKIP_DIRS.has(entry.name)) continue;
         const p = join(dir, entry.name);
         if (entry.isDirectory()) walkTs(p, out);
@@ -92,7 +113,7 @@ function walkTs(dir: string, out: string[] = []): string[] {
 
 function walkConfigExts(dir: string, byExt: Record<string, string[]>): void {
     if (!existsSync(dir)) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort(cmpEntry)) {
         const p = join(dir, entry.name);
         if (entry.isDirectory()) { walkConfigExts(p, byExt); continue; }
         const dot = entry.name.lastIndexOf('.');
@@ -113,16 +134,22 @@ function packById(path: string): Map<number, string> {
     return out;
 }
 
-export const norm = (s: string) => s.trim().toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ');
+export const norm = (s: string) => {
+    const low = s.toLowerCase();
+    if (!low.includes('_') && !low.includes('  ') && !low.includes('\t') && !low.includes('\n')) return low.trim();
+    return low.trim().replace(/_/g, ' ').replace(/\s+/g, ' ');
+};
 
 /** Names from the configs whose debugname the engine pack lists, and each id's display name and debugname. */
-function configNames(files: readonly string[], pack: Map<number, string>, debugNames: Set<string>): { names: Set<string>; byId: Map<number, string[]> } {
+function configNames(files: readonly string[], pack: Map<number, string>, debugNames: Set<string>, read: (p: string) => string): { names: Set<string>; byId: Map<number, string[]> } {
     const names = new Set<string>();
     const display = new Map<string, string>();
     const debugs = new Set(pack.values());
     for (const f of files) {
         let cur = '';
-        for (const raw of readFileSync(f, 'utf8').split(/\r?\n/)) {
+        const text = read(f);
+        if (!text.includes('name=')) continue;
+        for (const raw of text.split(/\r?\n/)) {
             const line = raw.trim();
             if (line.startsWith('[') && line.endsWith(']') && line.length > 2) { cur = line.slice(1, -1); continue; }
             if (cur && debugs.has(cur) && line.startsWith('name=')) {
@@ -138,31 +165,43 @@ function configNames(files: readonly string[], pack: Map<number, string>, debugN
     return { names, byId };
 }
 
+export interface LoadNameSetsOpts {
+    readFile?: (absPath: string) => string;
+    configFiles?: { '.obj': readonly string[]; '.npc': readonly string[]; '.loc': readonly string[] };
+}
+
 const nameSetCache = new Map<string, NameSets>();
 
 /** Reads the content once for each root; later calls return the same sets. */
-export function loadNameSets(repoRoot = resolve(import.meta.dir, '..'), baseline?: Rev289Baseline): NameSets {
+export function loadNameSets(repoRoot = resolve(import.meta.dir, '..'), baseline?: Rev289Baseline, opts?: LoadNameSetsOpts): NameSets {
     const cached = nameSetCache.get(repoRoot);
     if (cached) return cached;
-    const sets = readNameSets(repoRoot, baseline);
+    const sets = readNameSets(repoRoot, baseline, opts);
     nameSetCache.set(repoRoot, sets);
     return sets;
 }
 
-function readNameSets(repoRoot: string, baseline?: Rev289Baseline): NameSets {
-    const base = baseline ?? loadRev289Baseline(repoRoot);
+function readNameSets(repoRoot: string, baseline?: Rev289Baseline, opts?: LoadNameSetsOpts): NameSets {
+    const read = opts?.readFile ?? ((p: string) => readFileSync(p, 'utf8'));
+    const base = baseline ?? loadRev289Baseline(repoRoot, { readFile: read });
     const content = join(repoRoot, 'vendor', 'rs-sdk', 'server', 'content');
-    const byExt: Record<string, string[]> = { '.obj': [], '.npc': [], '.loc': [] };
-    walkConfigExts(join(content, 'scripts'), byExt);
+    let byExt: { '.obj': readonly string[]; '.npc': readonly string[]; '.loc': readonly string[] };
+    if (opts?.configFiles) {
+        byExt = opts.configFiles;
+    } else {
+        const walked: { '.obj': string[]; '.npc': string[]; '.loc': string[] } = { '.obj': [], '.npc': [], '.loc': [] };
+        walkConfigExts(join(content, 'scripts'), walked);
+        byExt = walked;
+    }
     const debugNames = new Set<string>();
-    const obj = configNames(byExt['.obj']!, packById(join(content, 'pack', 'obj.pack')), debugNames);
-    const npc = configNames(byExt['.npc']!, packById(join(content, 'pack', 'npc.pack')), debugNames);
-    const loc = configNames(byExt['.loc']!, packById(join(content, 'pack', 'loc.pack')), debugNames);
+    const obj = configNames(byExt['.obj'], baseline ? base.objById : packById(join(content, 'pack', 'obj.pack')), debugNames, read);
+    const npc = configNames(byExt['.npc'], baseline ? base.npcById : packById(join(content, 'pack', 'npc.pack')), debugNames, read);
+    const loc = configNames(byExt['.loc'], baseline ? base.locById : packById(join(content, 'pack', 'loc.pack')), debugNames, read);
     const quests = new Set<string>();
-    const enumText = readFileSync(join(content, 'scripts', 'general', 'configs', 'quest.enum'), 'utf8');
+    const enumText = read(join(content, 'scripts', 'general', 'configs', 'quest.enum'));
     for (const m of enumText.matchAll(/^val=\d+,(.+)$/gm)) quests.add(norm(m[1]!));
     // The journal prints its own spelling of each quest name.
-    const journal = readFileSync(join(content, 'scripts', 'player', 'interfaces', 'questlist.if'), 'utf8');
+    const journal = read(join(content, 'scripts', 'player', 'interfaces', 'questlist.if'));
     for (const m of journal.matchAll(/^text=(.+)$/gm)) quests.add(norm(m[1]!));
     const all = new Set<string>([...obj.names, ...npc.names, ...loc.names, ...quests]);
     for (const s of [...base.skills, ...base.prayers, ...base.spells]) all.add(norm(s));
@@ -336,14 +375,14 @@ const ID_KEYS = new Map<string, 'obj' | 'npc' | 'loc'>([
     ['itemId', 'obj'], ['objId', 'obj'], ['item_id', 'obj'], ['npcId', 'npc'], ['locId', 'loc'],
 ]);
 
-function calleeName(e: ts.Expression): string | null {
+function calleeName(ts: typeof TS, e: TS.Expression): string | null {
     if (ts.isIdentifier(e)) return e.text;
     if (ts.isPropertyAccessExpression(e)) return e.name.text;
     if (ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression)) return e.argumentExpression.text;
     return null;
 }
 
-function literalText(n: ts.Node): { text: string; regex: boolean; flags: string } | null {
+function literalText(ts: typeof TS, n: TS.Node): { text: string; regex: boolean; flags: string } | null {
     if (ts.isStringLiteralLike(n)) return { text: n.text, regex: false, flags: '' };
     if (ts.isRegularExpressionLiteral(n)) {
         const m = /^\/(.*)\/([a-z]*)$/s.exec(n.text);
@@ -354,9 +393,9 @@ function literalText(n: ts.Node): { text: string; regex: boolean; flags: string 
 
 /** Callees whose options object holds a `label` that is error text for a log, not a game name (scripts/gear-reconcile.ts reconcileLoadout, packages/workers/src/combat/gear.ts reconcileCombatLoadout). */
 export const LABEL_OPTION_CALLEES = new Set(['reconcileLoadout', 'reconcileCombatLoadout']);
-function isLabelOption(n: ts.Node, p: ts.Node | undefined, o: ts.Node | undefined, c: ts.Node | undefined): boolean {
+function isLabelOption(ts: typeof TS, n: TS.Node, p: TS.Node | undefined, o: TS.Node | undefined, c: TS.Node | undefined): boolean {
     return !!p && ts.isPropertyAssignment(p) && p.initializer === n && ts.isIdentifier(p.name) && p.name.text === 'label'
-        && !!o && ts.isObjectLiteralExpression(o) && !!c && ts.isCallExpression(c) && LABEL_OPTION_CALLEES.has(calleeName(c.expression) ?? '');
+        && !!o && ts.isObjectLiteralExpression(o) && !!c && ts.isCallExpression(c) && LABEL_OPTION_CALLEES.has(calleeName(ts, c.expression) ?? '');
 }
 
 interface Lit { start: number; text: string; regex: boolean; flags: string; callee: string | null; argIndex: number; container: number }
@@ -374,29 +413,32 @@ interface AnalyzedFile {
 
 const ID_CALL_RE = /^(?:findInventoryItemById|findBankItemById|hasItemId|invCountId|bankCountId|countById|withdrawId)$/;
 const RE_3_5_DIGITS = /^\d{3,5}$/;
-const PARSE_OPTS: ts.CreateSourceFileOptions = {
-    languageVersion: ts.ScriptTarget.Latest,
-    jsDocParsingMode: ts.JSDocParsingMode.ParseNone,
-};
+let cachedParseOpts: TS.CreateSourceFileOptions | null = null;
+function getParseOpts(ts: typeof TS): TS.CreateSourceFileOptions {
+    return (cachedParseOpts ??= {
+        languageVersion: ts.ScriptTarget.Latest,
+        jsDocParsingMode: ts.JSDocParsingMode.ParseNone,
+    });
+}
 
-function analyzeSource(sf: ts.SourceFile): { lits: Lit[]; idCalls: IdCall[]; idObjs: IdObj[]; spelledConsts: SpelledConst[] } {
+function analyzeSource(ts: typeof TS, sf: TS.SourceFile): { lits: Lit[]; idCalls: IdCall[]; idObjs: IdObj[]; spelledConsts: SpelledConst[] } {
     const lits: Lit[] = [];
     const idCalls: IdCall[] = [];
     const idObjs: IdObj[] = [];
     const spelledConsts: SpelledConst[] = [];
-    let curParent: ts.Node | undefined;
-    let curGrand: ts.Node | undefined;
-    let curGreat: ts.Node | undefined;
+    let curParent: TS.Node | undefined;
+    let curGrand: TS.Node | undefined;
+    let curGreat: TS.Node | undefined;
     let curContainer = 0;
     let nextCid = 0;
 
-    const visit = (n: ts.Node): void => {
+    const visit = (n: TS.Node): void => {
         const kind = n.kind;
         let nextContainer = curContainer;
         switch (kind) {
             case ts.SyntaxKind.CallExpression: {
-                const call = n as ts.CallExpression;
-                const nme = calleeName(call.expression);
+                const call = n as TS.CallExpression;
+                const nme = calleeName(ts, call.expression);
                 const a = call.arguments[0];
                 if (nme && ID_CALL_RE.test(nme) && a && ts.isNumericLiteral(a)) {
                     idCalls.push({ callee: nme, idText: a.text, start: a.getStart(sf) });
@@ -405,7 +447,7 @@ function analyzeSource(sf: ts.SourceFile): { lits: Lit[]; idCalls: IdCall[]; idO
             }
             case ts.SyntaxKind.ObjectLiteralExpression: {
                 nextContainer = ++nextCid;
-                const obj = n as ts.ObjectLiteralExpression;
+                const obj = n as TS.ObjectLiteralExpression;
                 const propsList = obj.properties;
                 let hasRelevantKey = false;
                 for (let i = 0; i < propsList.length; i++) {
@@ -418,7 +460,7 @@ function analyzeSource(sf: ts.SourceFile): { lits: Lit[]; idCalls: IdCall[]; idO
                     }
                 }
                 if (hasRelevantKey) {
-                    const props = new Map<string, ts.Expression>();
+                    const props = new Map<string, TS.Expression>();
                     for (let i = 0; i < propsList.length; i++) {
                         const p = propsList[i]!;
                         if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))) {
@@ -445,7 +487,7 @@ function analyzeSource(sf: ts.SourceFile): { lits: Lit[]; idCalls: IdCall[]; idO
                 break;
             case ts.SyntaxKind.PropertyAssignment:
             case ts.SyntaxKind.VariableDeclaration: {
-                const d = n as ts.PropertyAssignment | ts.VariableDeclaration;
+                const d = n as TS.PropertyAssignment | TS.VariableDeclaration;
                 if (ts.isIdentifier(d.name) && d.initializer && ts.isNumericLiteral(d.initializer) && RE_3_5_DIGITS.test(d.initializer.text)) {
                     spelledConsts.push({ name: d.name.text, idText: d.initializer.text, start: d.initializer.getStart(sf) });
                 }
@@ -454,16 +496,16 @@ function analyzeSource(sf: ts.SourceFile): { lits: Lit[]; idCalls: IdCall[]; idO
             case ts.SyntaxKind.StringLiteral:
             case ts.SyntaxKind.NoSubstitutionTemplateLiteral:
             case ts.SyntaxKind.RegularExpressionLiteral: {
-                const isCallArg = !!curParent && curParent.kind === ts.SyntaxKind.CallExpression && (curParent as ts.CallExpression).expression !== n;
+                const isCallArg = !!curParent && curParent.kind === ts.SyntaxKind.CallExpression && (curParent as TS.CallExpression).expression !== n;
                 if (!isCallArg && curContainer === 0) break;
-                const lt = literalText(n);
-                if (lt && !isLabelOption(n, curParent, curGrand, curGreat)) {
+                const lt = literalText(ts, n);
+                if (lt && !isLabelOption(ts, n, curParent, curGrand, curGreat)) {
                     let callee: string | null = null;
                     let argIndex = -1;
                     if (isCallArg) {
-                        const p = curParent as ts.CallExpression;
-                        callee = calleeName(p.expression);
-                        argIndex = p.arguments.indexOf(n as ts.Expression);
+                        const p = curParent as TS.CallExpression;
+                        callee = calleeName(ts, p.expression);
+                        argIndex = p.arguments.indexOf(n as TS.Expression);
                     }
                     if (callee !== null || curContainer !== 0) {
                         lits.push({ start: n.getStart(sf), ...lt, callee, argIndex, container: curContainer });
@@ -517,12 +559,13 @@ type AstCacheFile = {
     files: Record<string, CachedFileEntry>;
 };
 
-function parseFiles(repoRoot: string, files: readonly string[], cachePath: string | null): AnalyzedFile[] {
+function parseFiles(repoRoot: string, files: readonly string[], cachePath: string | null, sharedText?: Map<string, string>): AnalyzedFile[] {
     let prevFiles: Record<string, CachedFileEntry> | null = null;
+    const tsVersion = getTsVersion();
     if (cachePath !== null) {
         try {
             const raw = JSON.parse(readFileSync(cachePath, 'utf8')) as Partial<AstCacheFile>;
-            if (raw && raw.version === AST_CACHE_VERSION && raw.tsVersion === ts.version && raw.files && typeof raw.files === 'object') {
+            if (raw && raw.version === AST_CACHE_VERSION && raw.tsVersion === tsVersion && raw.files && typeof raw.files === 'object') {
                 prevFiles = raw.files;
             }
         } catch {
@@ -536,24 +579,26 @@ function parseFiles(repoRoot: string, files: readonly string[], cachePath: strin
     for (let i = 0; i < files.length; i++) {
         const path = files[i]!;
         const rel = relative(repoRoot, path).replace(/\\/g, '/');
-        const text = readFileSync(path, 'utf8');
+        const text = sharedText?.get(rel) ?? readFileSync(path, 'utf8');
         if (cachePath !== null) {
-            const sha256 = createHash('sha256').update(text).digest('hex');
+            const sha256 = new Bun.CryptoHasher('sha256').update(text).digest('hex');
             const hit = prevFiles?.[rel];
             if (hit && hit.sha256 === sha256) {
                 nextFiles![rel] = hit;
                 out[i] = { path, rel, lits: hit.lits, idCalls: hit.idCalls, idObjs: hit.idObjs, spelledConsts: hit.spelledConsts };
                 continue;
             }
-            const sf = ts.createSourceFile(path, text, PARSE_OPTS, false);
-            const analyzed = analyzeSource(sf);
+            const ts = getTs();
+            const sf = ts.createSourceFile(path, text, getParseOpts(ts), false);
+            const analyzed = analyzeSource(ts, sf);
             const entry: CachedFileEntry = { sha256, ...analyzed };
             nextFiles![rel] = entry;
             out[i] = { path, rel, ...analyzed };
             dirty = true;
         } else {
-            const sf = ts.createSourceFile(path, text, PARSE_OPTS, false);
-            out[i] = { path, rel, ...analyzeSource(sf) };
+            const ts = getTs();
+            const sf = ts.createSourceFile(path, text, getParseOpts(ts), false);
+            out[i] = { path, rel, ...analyzeSource(ts, sf) };
         }
     }
 
@@ -565,7 +610,7 @@ function parseFiles(repoRoot: string, files: readonly string[], cachePath: strin
         try {
             mkdirSync(dirname(cachePath), { recursive: true });
             const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
-            const payload: AstCacheFile = { version: AST_CACHE_VERSION, tsVersion: ts.version, files: nextFiles };
+            const payload: AstCacheFile = { version: AST_CACHE_VERSION, tsVersion: getTsVersion(), files: nextFiles };
             writeFileSync(tmpPath, JSON.stringify(payload));
             renameSync(tmpPath, cachePath);
         } catch {
@@ -583,6 +628,7 @@ export interface ScanOptions {
     files?: string[];
     allow?: typeof NAME_ALLOW;
     cachePath?: string;
+    textCache?: Map<string, string>;
 }
 
 export function scanNames(opts: ScanOptions = {}): NameScan {
@@ -594,7 +640,7 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
     const cachePath = opts.cachePath !== undefined
         ? (opts.cachePath || null)
         : (!opts.files && process.env.REV289_NO_CACHE !== '1' ? join(repoRoot, AST_CACHE_REL) : null);
-    const parsed = parseFiles(repoRoot, files, cachePath);
+    const parsed = parseFiles(repoRoot, files, cachePath, opts.textCache);
 
     // A callee is a game call when it is listed, or when most of its string arguments are exact real names.
     // The test runs per file, because a local helper of one file can share its name with a game helper of another.
@@ -604,15 +650,18 @@ export function scanNames(opts: ScanOptions = {}): NameScan {
     for (const { rel, lits } of parsed) {
         const local = new Map<string, Stat>();
         fileCallees.set(rel, local);
-        for (const l of lits) {
-            if (!l.callee) continue;
-            if (NOT_GAME_CALLEES.has(l.callee) || STRING_METHODS.has(l.callee) || (l.regex && GAME_CALLEES.has(l.callee))) continue;
+        for (let i = 0; i < lits.length; i++) {
+            const l = lits[i]!;
+            const callee = l.callee;
+            if (!callee) continue;
+            if (NOT_GAME_CALLEES.has(callee) || STRING_METHODS.has(callee) || (l.regex && GAME_CALLEES.has(callee))) continue;
             const real = l.regex ? patternMatches(l.text, true, l.flags, sets) : sets.all.has(norm(l.text));
-            for (const m of [callees, local]) {
-                const c = m.get(l.callee) ?? { total: 0, real: 0, rtotal: 0, rreal: 0 };
-                if (l.regex) { c.rtotal++; if (real) c.rreal++; } else { c.total++; if (real) c.real++; }
-                m.set(l.callee, c);
-            }
+            let c1 = callees.get(callee);
+            if (!c1) { c1 = { total: 0, real: 0, rtotal: 0, rreal: 0 }; callees.set(callee, c1); }
+            let c2 = local.get(callee);
+            if (!c2) { c2 = { total: 0, real: 0, rtotal: 0, rreal: 0 }; local.set(callee, c2); }
+            if (l.regex) { c1.rtotal++; c2.rtotal++; if (real) { c1.rreal++; c2.rreal++; } }
+            else { c1.total++; c2.total++; if (real) { c1.real++; c2.real++; } }
         }
     }
     // A helper that takes name patterns (findItem(/headless arrow/i)) joins when a third of its patterns match a name, and two do.

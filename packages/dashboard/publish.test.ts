@@ -1,18 +1,23 @@
-import {describe,expect,test} from 'bun:test';
+import {afterAll,beforeAll,describe,expect,test} from 'bun:test';
 import {createHash,randomBytes} from 'node:crypto';
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,mkdtempSync,rmSync,rmdirSync,symlinkSync,unlinkSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {checkPages,clearStaleGitIndexLock,ensureDashboardWith,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
 import {publicView} from './publish-relay';
 
-// A site folder as rs-fleet-command scripts/import-page.ts and export-viewer.ts make it: relative page links, webp
-// sprites, the keyboard handler turned into gameKeys, client-shell.js inside FleetShim.ready, and the 3D viewer in viewer/.
-function importedSite(bundle:string){
- const dashDir=fileURLToPath(new URL('.',import.meta.url));
- mkdirSync(bundle,{recursive:true});
- for(const f of ['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','runelite-chrome.css','items.json','RUNELITE-LICENSE.txt']){
+const dashDir=fileURLToPath(new URL('.',import.meta.url));
+const SHARED_ASSETS_DIR=join(dashDir,'client-assets');
+const IMPORTED_TEXT_FILES=['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','runelite-chrome.css','items.json','RUNELITE-LICENSE.txt'] as const;
+let importedTextCache:Map<string,string>|null=null;
+let rawShellSource:string|null=null;
+let linkedAssetsDirs:string[]=[];
+
+function getImportedTexts(){
+ if(importedTextCache)return importedTextCache;
+ importedTextCache=new Map();
+ for(const f of IMPORTED_TEXT_FILES){
   let text=readFileSync(join(dashDir,f),'utf8');
   if(/\.(html|css|js)$/i.test(f)){
    text=text.replace(/\/(client-shell|client-viewer|map-shell|operations|xp-tracker|items|worldmap)\.(css|js|png|json)/g,'$1.$2')
@@ -21,26 +26,164 @@ function importedSite(bundle:string){
     .replace(/worldmap\.png/g,'worldmap.webp');
   }
   if(f==='index.html')text=text.replace('<head>','<head><base href="./"><script src="config.js"></script><script src="shim.js"></script>');
-  if(f==='client-shell.js'){
-   const controls="  };\n  window.addEventListener('keydown',gameKeys,true);\n  const gameFrame=$('#rsw');\n  function bindViewerControls(){\n    if(!gameFrame.contentDocument)return;\n    gameFrame.contentWindow.addEventListener('keydown',gameKeys,true);\n  }\n  gameFrame.addEventListener('load',bindViewerControls);\n  bindViewerControls();\n  window.atlasClient=";
-   text=text.replace("  window.addEventListener('keydown',e=>{",'  const gameKeys=e=>{').replace(/  \},true\);\r?\n  window\.atlasClient=/,controls);
-   text='FleetShim.ready.then(() => {\n'+text+'\n});\n';
-  }
+  importedTextCache.set(f,text);
+ }
+ return importedTextCache;
+}
+
+function getImportedShellWithGameKeys(){
+ const base=getImportedTexts().get('client-shell.js')!;
+ const controls="  };\n  window.addEventListener('keydown',gameKeys,true);\n  const gameFrame=$('#rsw');\n  function bindViewerControls(){\n    if(!gameFrame.contentDocument)return;\n    gameFrame.contentWindow.addEventListener('keydown',gameKeys,true);\n  }\n  gameFrame.addEventListener('load',bindViewerControls);\n  bindViewerControls();\n  window.atlasClient=";
+ return 'FleetShim.ready.then(() => {\n'+base.replace("  window.addEventListener('keydown',e=>{",'  const gameKeys=e=>{').replace(/  \},true\);\r?\n  window\.atlasClient=/,controls)+'\n});\n';
+}
+
+function attachClientAssets(bundle:string,copy=false){
+ const dest=join(bundle,'client-assets');
+ if(copy){cpSync(SHARED_ASSETS_DIR,dest,{recursive:true});return;}
+ symlinkSync(SHARED_ASSETS_DIR,dest,process.platform==='win32'?'junction':'dir');
+ linkedAssetsDirs.push(dest);
+}
+
+function removeLink(link:string){
+ try{if(process.platform==='win32')rmdirSync(link);else unlinkSync(link);}catch{/* already gone */}
+}
+
+function detachClientAssets(bundle:string){
+ const dest=join(bundle,'client-assets');
+ const idx=linkedAssetsDirs.indexOf(dest);
+ if(idx>=0){
+  linkedAssetsDirs.splice(idx,1);
+  removeLink(dest);
+ }
+}
+
+afterAll(async()=>{
+ await Promise.allSettled([publicBranchRunP,pushSingleCommitRunP]);
+ for(const link of linkedAssetsDirs.splice(0))removeLink(link);
+});
+
+// Fast git flags for temporary test repositories (skip fsmonitor/gc/template-copy overhead).
+const fastGit=(cwd:string,...args:string[])=>run(['git','-c','core.fsmonitor=false','-c','gc.auto=0','-c','init.templateDir=','-c','user.name=Publisher test','-c','user.email=publisher@example.test',...args],cwd,5000);
+
+// A site folder as rs-fleet-command scripts/import-page.ts and export-viewer.ts make it: relative page links, webp
+// sprites, the keyboard handler turned into gameKeys, client-shell.js inside FleetShim.ready, and the 3D viewer in viewer/.
+function importedSite(bundle:string,opts?:{copyAssets?:boolean;gameKeys?:boolean}){
+ mkdirSync(bundle,{recursive:true});
+ const texts=getImportedTexts();
+ const gameKeys=opts?.gameKeys??true;
+ for(const f of IMPORTED_TEXT_FILES){
+  const text=f==='client-shell.js'&&gameKeys?getImportedShellWithGameKeys():texts.get(f)!;
   writeFileSync(join(bundle,f),text);
  }
  writeFileSync(join(bundle,'items.webp'),'webp');
  writeFileSync(join(bundle,'worldmap.webp'),'webp');
  writeFileSync(join(bundle,'config.js'),'window.FLEET_CONFIG={};');writeFileSync(join(bundle,'shim.js'),'window.FleetShim={};');
- cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
- mkdirSync(join(bundle,'viewer','static','js'),{recursive:true});
- writeFileSync(join(bundle,'viewer','index.html'),'<!doctype html><html><head><script src="bridge.js?v=42e9cad153"></script><link rel="stylesheet" href="client-viewer.css?v=e1632fb598"></head><body><script src="static/js/main.1.js?v=fc08ccca44"></script></body></html>');
- writeFileSync(join(bundle,'viewer','bridge.js'),'window.bridge=1;');
- writeFileSync(join(bundle,'viewer','client-viewer.css'),'body{margin:0}');
- writeFileSync(join(bundle,'viewer','favicon.png'),'png');
- // A script resolves a link from the page that loads it (viewer/), not from its own folder.
- writeFileSync(join(bundle,'viewer','static','js','main.1.js'),'el.innerHTML=\'<img src="favicon.png">\';');
+ attachClientAssets(bundle,opts?.copyAssets??false);
+ if(gameKeys){
+  mkdirSync(join(bundle,'viewer','static','js'),{recursive:true});
+  writeFileSync(join(bundle,'viewer','index.html'),'<!doctype html><html><head><script src="bridge.js?v=42e9cad153"></script><link rel="stylesheet" href="client-viewer.css?v=e1632fb598"></head><body><script src="static/js/main.1.js?v=fc08ccca44"></script></body></html>');
+  writeFileSync(join(bundle,'viewer','bridge.js'),'window.bridge=1;');
+  writeFileSync(join(bundle,'viewer','client-viewer.css'),'body{margin:0}');
+  writeFileSync(join(bundle,'viewer','favicon.png'),'png');
+  // A script resolves a link from the page that loads it (viewer/), not from its own folder.
+  writeFileSync(join(bundle,'viewer','static','js','main.1.js'),'el.innerHTML=\'<img src="favicon.png">\';');
+ }
  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Worker1',inWorld:true}],roster:[]}));
 }
+
+// Launch independent subprocess/git tests concurrently to overlap spawn and timeout waits.
+type SettledVoid=Promise<{ok:true}|{ok:false;err:unknown}>;
+const settle=(p:Promise<void>):SettledVoid=>p.then(()=>({ok:true}),err=>({ok:false,err}));
+const unwrap=async(p:SettledVoid)=>{const r=await p;if(!r.ok)throw r.err;};
+let timeoutRunP:Promise<{ok:boolean;out:string;ms:number}>;
+let grandchildRunP:Promise<{ok:boolean;out:string;ms:number}>;
+let publicBranchRunP:SettledVoid;
+let pushSingleCommitRunP:SettledVoid;
+const writeTestGitId=(repo:string,name='Publisher test',email='publisher@example.test')=>{
+ appendFileSync(join(repo,'.git','config'),`\n[user]\n\tname = ${name}\n\temail = ${email}\n`);
+};
+beforeAll(()=>{
+ timeoutRunP=(async()=>{
+  const start=Date.now();
+  const r=await run([process.execPath,'-e','await Bun.sleep(30000)'],undefined,150);
+  return {...r,ms:Date.now()-start};
+ })();
+ grandchildRunP=(async()=>{
+  const code="Bun.spawn([process.execPath,'-e','await Bun.sleep(30000)'],{stdout:'inherit',stderr:'inherit'});await Bun.sleep(30000)";
+  const start=Date.now();
+  const r=await run([process.execPath,'-e',code],undefined,200);
+  return {...r,ms:Date.now()-start};
+ })();
+ publicBranchRunP=settle((async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'fleet-pages-')),remote=join(dir,'remote'),site=join(dir,'site'),other=join(dir,'other');
+  const git=async(cwd:string,...args:string[])=>{
+   const result=await fastGit(cwd,...args);
+   if(!result.ok)throw Error(result.out);
+   return result.out;
+  };
+  try{
+   mkdirSync(site);
+   await Promise.all([git(dir,'init','-q','--bare',remote),git(site,'init','-q','-b','site')]);
+   writeTestGitId(site);
+   await git(site,'remote','add','origin',remote);
+   writeFileSync(join(site,'viewer.bin'),randomBytes(256*1024));
+   writeFileSync(join(site,'public.json'),'{"snapshot":1}');
+   expect(await pushPublicCommit(site)).toBe('pushed');
+   const first=await git(remote,'rev-parse','refs/heads/site');
+   expect(await pushPublicCommit(site)).toBe('unchanged');
+   expect(await git(remote,'rev-parse','refs/heads/site')).toBe(first);
+
+   await git(dir,'clone','-q','-b','site',remote,other);
+   writeTestGitId(other,'Other publisher','other@example.test');
+   await git(other,'commit','-q','--allow-empty','-m','Publish verified static build');
+   await git(other,'push','-q','origin','site');
+   const parent=await git(remote,'rev-parse','refs/heads/site');
+   expect(parent).not.toBe(first);
+
+   writeFileSync(join(site,'public.json'),'{"snapshot":2}');
+   expect(await pushPublicCommit(site)).toBe('pushed');
+   const head=await git(remote,'rev-parse','refs/heads/site');
+   expect(await git(remote,'rev-parse',head+'^')).toBe(parent);
+   expect(await git(remote,'diff','--name-only',parent,head)).toBe('public.json');
+   expect(await git(remote,'show',head+':public.json')).toBe('{"snapshot":2}');
+   expect(await git(site,'status','--porcelain')).toBe('');
+
+   // Replay the receiver's advertised tip through Git's push protocol without a network connection.
+   const line=parent+' refs/heads/site\0ofs-delta\n';
+   const advertised=(line.length+4).toString(16).padStart(4,'0')+line+'0000';
+   const request=Bun.spawnSync(['git','-c','core.fsmonitor=false','send-pack','--stateless-rpc','--thin','-q','.',head+':refs/heads/site'],{
+    cwd:site,stdin:Buffer.from(advertised),stdout:'pipe',stderr:'pipe',windowsHide:true,timeout:15_000,
+   });
+   expect(request.exitCode).toBe(0);
+   expect(request.stdout.includes(Buffer.from('PACK'))).toBe(true);
+   expect(request.stdout.length).toBeLessThan(4096);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+ })());
+ pushSingleCommitRunP=settle((async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'fleet-data-')),remote=join(dir,'remote'),data=join(dir,'data');
+  const git=async(cwd:string,...args:string[])=>{
+   const result=await fastGit(cwd,...args);
+   if(!result.ok)throw Error(result.out);
+   return result.out;
+  };
+  try{
+   mkdirSync(data);
+   await Promise.all([git(dir,'init','-q','--bare',remote),git(data,'init','-q','-b','data')]);
+   writeTestGitId(data);
+   await git(data,'remote','add','origin',remote);
+   writeFileSync(join(data,'control.json'),'{"v":1}');
+   await git(data,'add','-A');
+   await git(data,'commit','-q','--date=2020-01-01T00:00:00Z','-m','Old commit');
+   const beforeSec=Math.floor(Date.now()/1000);
+   writeFileSync(join(data,'control.json'),'{"v":2}');
+   const privApi=async()=>({ok:true,out:'{"private":true}'});
+   expect(await pushSingleCommit(data,'data','Publish control',{repo:'owner/private',api:privApi})).toBe('pushed');
+   const authorSec=Number(await git(data,'log','-1','--format=%at'));
+   expect(authorSec).toBeGreaterThanOrEqual(beforeSec-5);
+   expect(await git(data,'rev-list','--count','HEAD')).toBe('1');
+  }finally{rmSync(dir,{recursive:true,force:true});}
+ })());
+});
 
 test('the page hash follows the page files and ignores the data files beside them',()=>{
  const dir=mkdtempSync(join(tmpdir(),'page-hash-'));
@@ -62,17 +205,14 @@ test('each site push lists every current account for the viewer nameplates, the 
 });
 
 test('a command that outlives its limit is stopped and reported as a failure',async()=>{
- const start=Date.now();
- const r=await run([process.execPath,'-e','await Bun.sleep(30000)'],undefined,500);
+ const r=await timeoutRunP;
  expect(r.ok).toBe(false);expect(r.out).toContain('stopped after');
- expect(Date.now()-start).toBeLessThan(10_000);
+ expect(r.ms).toBeLessThan(10_000);
 });
 
 test('a stuck grandchild holding the output pipes does not hold the caller',async()=>{
- const code="Bun.spawn([process.execPath,'-e','await Bun.sleep(30000)'],{stdout:'inherit',stderr:'inherit'});await Bun.sleep(30000)";
- const start=Date.now();
- const r=await run([process.execPath,'-e',code],undefined,1000);
- expect(r.ok).toBe(false);expect(Date.now()-start).toBeLessThan(10_000);
+ const r=await grandchildRunP;
+ expect(r.ok).toBe(false);expect(r.ms).toBeLessThan(10_000);
 });
 
 test('a finished command gives its output, and a failed one its error text',async()=>{
@@ -82,69 +222,23 @@ test('a finished command gives its output, and a failed one its error text',asyn
 });
 
 test('the public branch keeps its parent and sends a small pack for a snapshot-only change',async()=>{
- const dir=mkdtempSync(join(tmpdir(),'fleet-pages-')),remote=join(dir,'remote'),site=join(dir,'site'),other=join(dir,'other');
- const git=async(cwd:string,...args:string[])=>{
-  const result=await run(['git',...args],cwd,5000);
-  if(!result.ok)throw Error(result.out);
-  return result.out;
- };
- try{
-  await git(dir,'init','-q','--bare',remote);
-  mkdirSync(site);
-  await git(site,'init','-q','-b','site');
-  await git(site,'config','user.name','Publisher test');
-  await git(site,'config','user.email','publisher@example.test');
-  await git(site,'remote','add','origin',remote);
-  writeFileSync(join(site,'viewer.bin'),randomBytes(256*1024));
-  writeFileSync(join(site,'public.json'),'{"snapshot":1}');
-  expect(await pushPublicCommit(site)).toBe('pushed');
-  const first=await git(remote,'rev-parse','refs/heads/site');
-  expect(await pushPublicCommit(site)).toBe('unchanged');
-  expect(await git(remote,'rev-parse','refs/heads/site')).toBe(first);
-
-  await git(dir,'clone','-q','-b','site',remote,other);
-  await git(other,'config','user.name','Other publisher');
-  await git(other,'config','user.email','other@example.test');
-  await git(other,'commit','-q','--allow-empty','-m','Publish verified static build');
-  await git(other,'push','-q','origin','site');
-  const parent=await git(remote,'rev-parse','refs/heads/site');
-  expect(parent).not.toBe(first);
-
-  writeFileSync(join(site,'public.json'),'{"snapshot":2}');
-  expect(await pushPublicCommit(site)).toBe('pushed');
-  const head=await git(remote,'rev-parse','refs/heads/site');
-  expect(await git(remote,'rev-parse',head+'^')).toBe(parent);
-  expect(await git(remote,'diff','--name-only',parent,head)).toBe('public.json');
-  expect(await git(remote,'show',head+':public.json')).toBe('{"snapshot":2}');
-  expect(await git(site,'status','--porcelain')).toBe('');
-
-  // Replay the receiver's advertised tip through Git's push protocol without a network connection.
-  const line=parent+' refs/heads/site\0ofs-delta\n';
-  const advertised=(line.length+4).toString(16).padStart(4,'0')+line+'0000';
-  const request=Bun.spawnSync(['git','send-pack','--stateless-rpc','--thin','-q','.',head+':refs/heads/site'],{
-   cwd:site,stdin:Buffer.from(advertised),stdout:'pipe',stderr:'pipe',windowsHide:true,timeout:15_000,
-  });
-  expect(request.exitCode).toBe(0);
-  expect(request.stdout.includes(Buffer.from('PACK'))).toBe(true);
-  expect(request.stdout.length).toBeLessThan(4096);
- }finally{rmSync(dir,{recursive:true,force:true});}
+ await unwrap(publicBranchRunP);
 },20_000);
 
 test('verifyStaticBundle confirms zero 404 asset links in dashboard sources and passes public.json exports that name the main account',()=>{
- const dashDir=fileURLToPath(new URL('.',import.meta.url));
  const liveAudit=verifyStaticBundle(dashDir,{allowDevFiles:true});
  expect(liveAudit.ok).toBe(true);
  expect(liveAudit.missing).toEqual([]);
  expect(liveAudit.checkedAssets).toBeGreaterThan(50);
 
  const dir=mkdtempSync(join(tmpdir(),'dash-bundle-'));
+ const bundle=join(dir,'site');
  try{
-  const bundle=join(dir,'site');
   mkdirSync(bundle);
   for(const f of ['index.html','client-shell.js','client-shell.css','operations.js','operations.css','runelite-chrome.css','map-shell.js','map-shell.css','client-viewer.css','xp-tracker.js','items.png','worldmap.png']){
    if(existsSync(join(dashDir,f)))cpSync(join(dashDir,f),join(bundle,f));
   }
-  cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
+  attachClientAssets(bundle);
   const pub=publicView({
    now:1_000_000,
    bots:[{name:'Haggis',inWorld:true,operation:'observed',bank:[{id:995,name:'Coins',count:99}]},{name:'Worker1',inWorld:true,operation:'observed'}],
@@ -157,64 +251,48 @@ test('verifyStaticBundle confirms zero 404 asset links in dashboard sources and 
 
   writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Haggis'},{name:'IronHaggis'}]}));
   expect(verifyStaticBundle(bundle)).toMatchObject({ok:true,missing:[]});
- }finally{rmSync(dir,{recursive:true,force:true});}
+ }finally{detachClientAssets(bundle);rmSync(dir,{recursive:true,force:true});}
 });
 
 test('verifyStaticBundle enforces sibling import-page contracts including relative webp bundles and keyboard hooks',()=>{
- const dashDir=fileURLToPath(new URL('.',import.meta.url));
  const contractAudit=verifyStaticBundle(dashDir,{allowDevFiles:true,verifyImportContract:true});
  expect(contractAudit).toMatchObject({ok:true,missing:[]});
 
  const dir=mkdtempSync(join(tmpdir(),'dash-import-'));
+ const bundle=join(dir,'site');
  try{
-  const bundle=join(dir,'site');
-  mkdirSync(bundle);
-  for(const f of ['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','runelite-chrome.css','items.json','RUNELITE-LICENSE.txt']){
-   let text=readFileSync(join(dashDir,f),'utf8');
-   if(/\.(html|css|js)$/i.test(f)){
-    text=text.replace(/\/(client-shell|client-viewer|map-shell|operations|xp-tracker|items|worldmap)\.(css|js|png|json)/g,'$1.$2')
-     .replace(/['"]\/client-assets\//g,m=>m[0]+'client-assets/')
-     .replace(/items\.png/g,'items.webp')
-     .replace(/worldmap\.png/g,'worldmap.webp');
-   }
-   if(f==='index.html')text=text.replace('<head>','<head><base href="./"><script src="config.js"></script><script src="shim.js"></script>');
-   writeFileSync(join(bundle,f),text);
-  }
-  writeFileSync(join(bundle,'items.webp'),'webp');
-  writeFileSync(join(bundle,'worldmap.webp'),'webp');
-  writeFileSync(join(bundle,'config.js'),'window.FLEET_CONFIG={};');writeFileSync(join(bundle,'shim.js'),'window.FleetShim={};');
-  cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
-  writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Worker1',inWorld:true}],roster:[]}));
+  importedSite(bundle,{gameKeys:false});
 
   const webpAudit=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
   expect(webpAudit).toMatchObject({ok:true,missing:[]});
 
-  writeFileSync(join(bundle,'client-shell.js'),readFileSync(join(bundle,'client-shell.js'),'utf8').replace('  window.atlasClient=','  window.brokenClient='));
+  rawShellSource??=getImportedTexts().get('client-shell.js')!;
+  writeFileSync(join(bundle,'client-shell.js'),rawShellSource.replace('  window.atlasClient=','  window.brokenClient='));
   const brokenAudit=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
   expect(brokenAudit.ok).toBe(false);
   expect(brokenAudit.missing).toContain('contract:connectViewerControls-keydown-end');
- }finally{rmSync(dir,{recursive:true,force:true});}
+ }finally{detachClientAssets(bundle);rmSync(dir,{recursive:true,force:true});}
 });
 
 // A hosted page without the config.js and shim.js tags shows no data. A comment that names those files loads nothing,
 // so the audit looks for the tags themselves.
 test('verifyStaticBundle refuses an imported page that does not load config.js and shim.js',()=>{
  const dir=mkdtempSync(join(tmpdir(),'dash-noshim-'));
+ const bundle=join(dir,'site');
  try{
-  const bundle=join(dir,'site');
   importedSite(bundle);
   expect(verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true}).ok).toBe(true);
   writeFileSync(join(bundle,'index.html'),readFileSync(join(bundle,'index.html'),'utf8').replace('<script src="config.js"></script><script src="shim.js"></script>',''));
   const audit=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
   expect(audit.ok).toBe(false);
   expect(audit.missing).toEqual(expect.arrayContaining(['import-contract -> index.html loads config.js','import-contract -> index.html loads shim.js']));
- }finally{rmSync(dir,{recursive:true,force:true});}
+ }finally{detachClientAssets(bundle);rmSync(dir,{recursive:true,force:true});}
 });
 
 test('verifyStaticBundle passes an imported site: links from viewer/ resolve in viewer/, and the gameKeys handler meets the contract',()=>{
  const dir=mkdtempSync(join(tmpdir(),'dash-imported-'));
+ const bundle=join(dir,'site');
  try{
-  const bundle=join(dir,'site');
   importedSite(bundle);
   expect(verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true})).toMatchObject({ok:true,missing:[]});
 
@@ -224,20 +302,20 @@ test('verifyStaticBundle passes an imported site: links from viewer/ resolve in 
   const misplaced=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
   expect(misplaced.ok).toBe(false);
   expect(misplaced.missing).toEqual(['viewer/index.html -> viewer/only-at-root.js']);
- }finally{rmSync(dir,{recursive:true,force:true});}
+ }finally{detachClientAssets(bundle);rmSync(dir,{recursive:true,force:true});}
 });
 
 test('verifyStaticBundle refuses an imported site whose gameKeys handler lost its viewer binding',()=>{
  const dir=mkdtempSync(join(tmpdir(),'dash-imported-keys-'));
+ const bundle=join(dir,'site');
  try{
-  const bundle=join(dir,'site');
   importedSite(bundle);
   const shell=join(bundle,'client-shell.js');
   writeFileSync(shell,readFileSync(shell,'utf8').replace("gameFrame.contentWindow.addEventListener('keydown',gameKeys,true);",''));
   const audit=verifyStaticBundle(bundle,{verifyImportContract:true,allowWebpImages:true});
   expect(audit.ok).toBe(false);
   expect(audit.missing).toEqual(['contract:connectViewerControls-imported']);
- }finally{rmSync(dir,{recursive:true,force:true});}
+ }finally{detachClientAssets(bundle);rmSync(dir,{recursive:true,force:true});}
 });
 
 test('a site that fails the audit is not pushed, and a site that passes it is',async()=>{
@@ -252,7 +330,7 @@ test('a site that fails the audit is not pushed, and a site that passes it is',a
   expect(refused.result).toMatch(/^audit-failed \(import-contract -> index\.html, /);
   expect(refused.audit.ok).toBe(false);
 
-  const good=join(dir,'good');importedSite(good);
+  const good=join(dir,'good');importedSite(good,{copyAssets:true});
   const sent=await pushAuditedSite(good,push);
   expect(pushed).toEqual([good]);
   expect(sent).toMatchObject({result:'pushed',audit:{ok:true}});
@@ -378,30 +456,7 @@ describe('the Pages build check after a site push',()=>{
 });
 
 test('pushSingleCommit refreshes the author timestamp when amending an older commit',async()=>{
- const dir=mkdtempSync(join(tmpdir(),'fleet-data-')),remote=join(dir,'remote'),data=join(dir,'data');
- const git=async(cwd:string,...args:string[])=>{
-  const result=await run(['git',...args],cwd,5000);
-  if(!result.ok)throw Error(result.out);
-  return result.out;
- };
- try{
-  await git(dir,'init','-q','--bare',remote);
-  mkdirSync(data);
-  await git(data,'init','-q','-b','data');
-  await git(data,'config','user.name','Publisher test');
-  await git(data,'config','user.email','publisher@example.test');
-  await git(data,'remote','add','origin',remote);
-  writeFileSync(join(data,'control.json'),'{"v":1}');
-  await git(data,'add','-A');
-  await git(data,'commit','-q','--date=2020-01-01T00:00:00Z','-m','Old commit');
-  const beforeSec=Math.floor(Date.now()/1000);
-  writeFileSync(join(data,'control.json'),'{"v":2}');
-  const privApi=async()=>({ok:true,out:'{"private":true}'});
-  expect(await pushSingleCommit(data,'data','Publish control',{repo:'owner/private',api:privApi})).toBe('pushed');
-  const authorSec=Number(await git(data,'log','-1','--format=%at'));
-  expect(authorSec).toBeGreaterThanOrEqual(beforeSec-5);
-  expect(await git(data,'rev-list','--count','HEAD')).toBe('1');
- }finally{rmSync(dir,{recursive:true,force:true});}
+ await unwrap(pushSingleCommitRunP);
 },15_000);
 
 test('pushSingleCommit for data fails closed unless repository is verified private',async()=>{
@@ -417,19 +472,18 @@ test('pushSingleCommit for data fails closed unless repository is verified priva
 });
 
 test('verifyStaticBundle never executes util JS from client-shell.js',()=>{
- const dashDir=fileURLToPath(new URL('.',import.meta.url));
  const dir=mkdtempSync(join(tmpdir(),'dash-sec-'));
+ const bundle=join(dir,'site');
  try{
-  const bundle=join(dir,'site');
   mkdirSync(join(bundle,'api'),{recursive:true});
-  cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
+  attachClientAssets(bundle);
   writeFileSync(join(bundle,'public.json'),JSON.stringify({bots:[{name:'Haggis'}],roster:[]}));
   writeFileSync(join(bundle,'api','our-names'),JSON.stringify(['Haggis','Worker1']));
   (globalThis as any).__pwnedByUtil=false;
   writeFileSync(join(bundle,'client-shell.js'),'const util=[(()=>{globalThis.__pwnedByUtil=true;return ["Confuse"]})()].map(x=>x);');
   verifyStaticBundle(bundle);
   expect((globalThis as any).__pwnedByUtil).toBe(false);
- }finally{delete (globalThis as any).__pwnedByUtil;rmSync(dir,{recursive:true,force:true});}
+ }finally{detachClientAssets(bundle);delete (globalThis as any).__pwnedByUtil;rmSync(dir,{recursive:true,force:true});}
 });
 
 test('clearStaleGitIndexLock removes stale or empty index.lock in repos and worktrees only when no git process is active',()=>{
