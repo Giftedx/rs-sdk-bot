@@ -1454,6 +1454,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 75, Strength: 75, Defence: 70, Hitpoints: 75, Prayer: 60, Slayer: level },
         varps: { 302: 61, 394: 12, 395: target }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 6 }] },
     })),
+    // Keep pulling after the first Worker. An attack through the Soldier tunnels can consume the
+    // full no-credit budget even when the client marks the NPC reachable across the wall.
+    {
+      key: 'extra:slayer-kalphite-pursuit', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['10', 'CAP=600'], timeoutMs: 60_000,
+      pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=kalphite credited=3 xp=1200') && !s.includes('"reason":"poison"'),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3483, z: 9510, level: 2 }, skills: { Attack: 90, Strength: 90, Defence: 90, Hitpoints: 99, Prayer: 60 },
+        varps: { 394: 12, 395: 53 }, equipment: [{ id: 1333, count: 1, slot: 3 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 1 }] },
+    },
     // A first task needs the master's dialogue, a free gem, travel and XP without any injected assignment.
     {
       key: 'extra:slayer-training-first', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',

@@ -117,6 +117,35 @@ test('target by config and attack op, never by display name or foreign engagemen
     expect(Object.is(slayerTarget(session, SLAYER_CAMPS.goblins), goblin)).toBe(true);
 });
 
+test('extra:slayer-kalphite-pursuit finishes at the camp edge instead of crossing the Soldier tunnels', async () => {
+    const { findLongPath } = await import('../../../vendor/rs-sdk/sdk/pathfinding');
+    const { expandPath } = await import('../../core/src/walk');
+    const site = SLAYER_CAMPS.kalphite;
+    const player = { worldX: 3506, worldZ: 9518, level: 2 };
+    const worker = { ...goblin, id: 1153, index: 6952, size: 2, tileX: 3509, tileZ: 9519, distance: 3, reachable: true };
+    const distant = { ...worker, index: 6941, tileX: 3505, tileZ: 9503, distance: 14 };
+    const nearbyNpcs = [distant, worker];
+    const session = { client: { selfSlot: 1 }, sdk: { getState: () => ({ player, nearbyNpcs }) } } as unknown as Session;
+    const plan: NonNullable<Parameters<typeof slayerTarget>[3]> = (level, from, to) => findLongPath(level, from.x, from.z, to.x, to.z);
+    const start = { x: player.worldX, z: player.worldZ };
+    expect(expandPath(start, plan(2, start, { x: 3505, z: 9503 }))).toHaveLength(153);
+    let searches = 0;
+    expect(slayerTarget(session, site, worker.index, (...args) => {
+        searches++;
+        return plan(...args);
+    })?.index).toBe(worker.index);
+    expect(searches).toBe(1);
+    expect(slayerTarget(session, site, undefined, plan)).toBeUndefined();
+    worker.reachable = distant.reachable = false;
+    expect(slayerTarget(session, site, worker.index, () => { throw Error('unreachable target must not be planned'); })).toBeUndefined();
+    worker.reachable = distant.reachable = true;
+    expect(slayerTarget(session, site, worker.index, () => [{ x: 3507, z: 9518 }])).toBeUndefined();
+    Object.assign(worker, { inCombat: true, targetIndex: 32769 });
+    expect(slayerTarget(session, site, undefined, plan)?.index).toBe(worker.index);
+    Object.assign(worker, { targetIndex: 32770 });
+    expect(slayerTarget(session, site, worker.index, plan)).toBeUndefined();
+});
+
 test('a wolf hit at the deadline gets its queued credit without extending stale, unrelated or endless attempts', () => {
     const hit = { tick: 34218, type: 'damage_dealt', damage: 13, sourceType: 'player', sourceIndex: -1, targetType: 'npc', targetIndex: 2201 } as const;
     expect(slayerCreditStalled(34222, 34137, 2201, [hit])).toBe(false);
