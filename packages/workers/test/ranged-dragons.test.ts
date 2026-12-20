@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
+import { attachOwnKillLootGuard, createOwnKillLootGuard } from '../../core/src/loot';
 import { PROTECT, startPrayerGuard } from '../../core/src/prayer-guard';
 import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
 import { blueTripResumes, combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
@@ -20,6 +21,7 @@ import {
     tripFailureContinues,
     combineStock,
     computeTripArrowWithdraw,
+    campMinArrows,
     needsCampArrowWalk,
     ensureRangedRapidStyle,
     findRecoverableDragonLoot,
@@ -94,6 +96,15 @@ describe('ranged-dragons helpers', () => {
         expect(needsCampArrowWalk(140, 105 * 4 * XP_RATE + 1)).toBe(true);
         expect(needsCampArrowWalk(140, 105 * 4 * XP_RATE)).toBe(false);
         expect(needsCampArrowWalk(650, undefined)).toBe(true);
+    });
+
+    test('campMinArrows lowers the floor for the final 1-2 kills while preserving minArrows for full trips and bone goals', () => {
+        expect(campMinArrows(100, undefined)).toBe(100);
+        expect(campMinArrows(100, 3_000)).toBe(30);
+        expect(campMinArrows(100, 14_000)).toBe(60);
+        expect(campMinArrows(100, 30_000)).toBe(90);
+        expect(campMinArrows(100, 50_000)).toBe(100);
+        expect(campMinArrows(100, 0)).toBe(100);
     });
 
     test('selectCampArrowPiles: own arrow piles near the safespot, nearest first, worth a walk', () => {
@@ -704,5 +715,190 @@ describe('dragon off-safespot loot melee protection', () => {
             clearInterval(timer);
             guard.stop();
         }
+    });
+
+    test('runRangedCamp honors final-kill minAmmo < 100, recovers multiple own death-tile arrow piles, and skips foreign arrows without OWN_KILL_LOOT_BLOCKED', async () => {
+        const runCase = async (foreignArrowsOnDeath: boolean) => {
+            let tick = 100;
+            const callbacks = new Set<() => void>();
+            const activePrayers: boolean[] = Array(20).fill(false);
+            let rangedXp = 1000;
+            const blockedLogs: string[] = [];
+            const arrowPickups: number[] = [];
+            const player: any = {
+                name: 'MoreHaggis',
+                worldX: 2895,
+                worldZ: 9792,
+                level: 0,
+                lifeId: 1,
+                isDead: false,
+                animId: -1,
+                combat: { inCombat: false, targetIndex: -1, targetType: 'none' },
+            };
+            const dragon: any = {
+                id: 55, index: 10, name: 'Blue dragon', x: 2895, z: 9796, tileX: 2895, tileZ: 9796,
+                distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
+                optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+            };
+            const inv: any[] = [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }];
+            const eq: any[] = [
+                { id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 },
+                { id: 884, name: 'Iron arrow', count: 66, slot: 13 },
+            ];
+            const ground: any[] = foreignArrowsOnDeath
+                ? [{ id: 884, name: 'Iron arrow', x: 2895, z: 9796, count: 12, distance: 4, reachable: true }]
+                : [];
+            const s: any = {
+                name: 'MoreHaggis',
+                client: {
+                    selfSlot: 1,
+                    var: { 300: 0, 301: 0 },
+                    objType: (id: number) => ({ cost: id === 536 ? 500 : 1000, stackable: id === 884 }),
+                    executeBotAction: (act: any) => {
+                        if (act?.type === 'togglePrayer' && typeof act.prayerIndex === 'number') {
+                            activePrayers[act.prayerIndex] = !activePrayers[act.prayerIndex];
+                        }
+                        return { success: true };
+                    },
+                },
+                tick: () => tick,
+                onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+                ended: new Promise(() => {}),
+                direct: async (a: any) => {
+                    const res = s.client.executeBotAction(a);
+                    if (res && res.success === false) return res;
+                    if (a.type === 'useInventoryItem') {
+                        const row = inv.find(i => i.slot === a.slot);
+                        if (row?.id === ANTIDRAGON_SHIELD_ID) {
+                            inv.splice(inv.indexOf(row), 1);
+                            const bow = eq.find(e => e.slot === 3);
+                            if (bow) {
+                                eq.splice(eq.indexOf(bow), 1);
+                                inv.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 2, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                            }
+                            eq.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 5 });
+                        } else if (row?.id === MAGIC_SHORTBOW_ID) {
+                            inv.splice(inv.indexOf(row), 1);
+                            const sh = eq.find(e => e.slot === 5);
+                            if (sh) {
+                                eq.splice(eq.indexOf(sh), 1);
+                                inv.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                            }
+                            eq.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 });
+                        }
+                    }
+                    return { success: true };
+                },
+                bot: {},
+                sdk: {
+                    getState: () => ({
+                        tick,
+                        player,
+                        skills: [
+                            { name: 'Hitpoints', level: 99, baseLevel: 99 },
+                            { name: 'Ranged', level: 98, baseLevel: 98 },
+                            { name: 'Prayer', level: 76, baseLevel: 76 },
+                        ],
+                        inventory: inv.map(i => ({ ...i })),
+                        equipment: eq.map(i => ({ ...i })),
+                        nearbyNpcs: [dragon],
+                        nearbyPlayers: [],
+                        groundItems: ground.map(g => ({ ...g })),
+                        gameMessages: [],
+                        combatEvents: [],
+                        combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
+                        autoRetaliateEnabled: false,
+                        modalOpen: false,
+                        interface: { isOpen: false },
+                        bank: { isOpen: false },
+                        shop: { isOpen: false },
+                        prayers: { activePrayers, prayerPoints: 76, prayerLevel: 76 },
+                        dialog: { isOpen: false, options: [], isWaiting: false },
+                    }),
+                    getInventory: () => inv,
+                    getEquipment: () => eq,
+                    getGroundItems: () => ground,
+                    getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
+                    getSkillXp: (name: string) => name === 'Ranged' ? rangedXp : 0,
+                    sendSetCombatStyle: async () => ({ success: true }),
+                    sendInteractNpc: async (npcIndex: number, optionIndex: number) => {
+                        s.client.executeBotAction({ type: 'interactNpc', npcIndex, optionIndex });
+                        player.combat = { inCombat: true, targetIndex: npcIndex, targetType: 'npc' };
+                        if (!foreignArrowsOnDeath) {
+                            // Own earlier pile + second private pile after objRevealTicks split.
+                            ground.push({ id: 884, name: 'Iron arrow', x: dragon.tileX, z: dragon.tileZ, count: 18, distance: 4, reachable: true });
+                            tick++;
+                            for (const cb of [...callbacks]) cb();
+                            ground.push({ id: 884, name: 'Iron arrow', x: dragon.tileX, z: dragon.tileZ, count: 7, distance: 4, reachable: true });
+                            tick++;
+                            for (const cb of [...callbacks]) cb();
+                        }
+                        rangedXp += BLUE_DRAGON.hp * 4;
+                        dragon.hp = 0;
+                        dragon.animId = BLUE_DRAGON.deathAnim;
+                        ground.push(
+                            { id: 536, name: 'Dragon bones', x: dragon.tileX, z: dragon.tileZ, count: 1, distance: 4, reachable: true },
+                            { id: 1751, name: 'Blue dragonhide', x: dragon.tileX, z: dragon.tileZ, count: 1, distance: 4, reachable: true },
+                        );
+                        return { success: true };
+                    },
+                    sendPickup: async (x: number, z: number, id: number) => {
+                        if (id === 884) arrowPickups.push(id);
+                        const check = s.client.executeBotAction({ type: 'pickupItem', x, z, itemId: id });
+                        if (check && check.success === false) return check;
+                        const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
+                        if (idx >= 0) {
+                            const g = ground.splice(idx, 1)[0]!;
+                            const existing = id === 884 ? inv.find(i => i.id === 884) : undefined;
+                            if (existing) existing.count += g.count;
+                            else inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 1 });
+                        }
+                        return { success: true };
+                    },
+                    sendWalk: async (x: number, z: number) => {
+                        s.client.executeBotAction({ type: 'walkTo', x, z });
+                        player.worldX = x;
+                        player.worldZ = z;
+                        return { success: true };
+                    },
+                    sendCloseModal: async () => ({ success: true }),
+                },
+            };
+            const lootGuard = attachOwnKillLootGuard(s, {
+                guard: createOwnKillLootGuard({ ironman: true }),
+                log: line => blockedLogs.push(line),
+            });
+            for (const cb of [...callbacks]) cb();
+            const timer = setInterval(() => {
+                tick++;
+                for (const cb of [...callbacks]) cb();
+            }, 1);
+            try {
+                const res = await runRangedCamp(s, BLUE_DRAGON, {
+                    cap: 100,
+                    returnSafe: false,
+                    keepRetaliateOff: true,
+                    recoverAmmo: true,
+                    minAmmo: 60,
+                    shootable: () => true,
+                });
+                const recoveredArrows = inv.find(i => i.id === 884)?.count ?? 0;
+                return { res, recoveredArrows, arrowPickups, blockedLogs };
+            } finally {
+                clearInterval(timer);
+                lootGuard.stop();
+            }
+        };
+
+        const own = await runCase(false);
+        expect(own.res.ok).toBe(true);
+        expect(own.recoveredArrows).toBe(25);
+        expect(own.blockedLogs).toEqual([]);
+
+        const foreign = await runCase(true);
+        expect(foreign.res.ok).toBe(true);
+        expect(foreign.recoveredArrows).toBe(0);
+        expect(foreign.arrowPickups).toEqual([]);
+        expect(foreign.blockedLogs).toEqual([]);
     });
 });

@@ -638,3 +638,79 @@ describe('hobgoblin spears at the TBWT peninsula', () => {
         });
     }
 });
+
+// Qualification 50675122048 (s7/s8/s9 plan-49-ranged-dragons): kills lasting >100t cross objRevealTicks so the
+// earlier own iron-arrow stack turns public (still owner64=self, no ObjReveal sent to self) and the next fired
+// arrow creates a second private stack on the same tile (World.addObj getObjOfReceiver). Both stacks are ours.
+describe('Iron Man own fired ammo across objRevealTicks stack split', () => {
+    const dragon = (hp: number) => ({
+        index: 1418,
+        id: 55,
+        name: 'Blue dragon',
+        x: 2901,
+        z: 9806,
+        tileX: 2899,
+        tileZ: 9804,
+        size: 4,
+        hp,
+    });
+    const mkState = (hp: number, ground: any[], others: any[] = []) => ({
+        player: {
+            name: 'MoreHaggis',
+            worldX: 2904,
+            worldZ: 9808,
+            level: 0,
+            combat: hp > 0 ? { inCombat: true, targetType: 'npc', targetIndex: 1418 } : { inCombat: false, targetType: 'none', targetIndex: -1 },
+        },
+        equipment: [
+            { slot: 3, id: 861, count: 1 },
+            { slot: 13, id: 884, count: 500 },
+        ],
+        nearbyPlayers: others,
+        nearbyNpcs: hp >= 0 ? [dragon(hp)] : [],
+        groundItems: ground,
+    });
+    const arrow = (count: number) => ({ id: 884, x: 2899, z: 9804, count, reachable: true, distance: 5 });
+
+    test('permits both own iron-arrow stacks after >100t kill while blocking revealed, foreign, and contested piles', () => {
+        const guard = createOwnKillLootGuard({ ironman: true });
+        guard.observe(mkState(105, []), 100);
+        // First own arrow stack lands on dragon SW tile.
+        const pile1 = arrow(18);
+        guard.observe(mkState(60, [pile1]), 104);
+        expect(guard.canLoot(mkState(60, [pile1]), pile1, 104)).toBe(true);
+
+        // Fight continues past objRevealTicks (100t): pile1 turns public on server (no ObjReveal to owner),
+        // then next shot adds a second private stack on the same tile.
+        for (let t = 110; t <= 200; t += 10) guard.observe(mkState(25, [pile1]), t);
+        const pile2 = arrow(6);
+        const twoPiles = [pile1, pile2];
+        guard.observe(mkState(10, twoPiles), 205);
+        guard.observe(mkState(0, [...twoPiles, { id: 536, x: 2899, z: 9804, count: 1, reachable: true }]), 209);
+        expect(guard.canLoot(mkState(-1, twoPiles), pile1, 212)).toBe(true);
+        // After picking up pile1, pile2 remains lootable.
+        guard.observe(mkState(-1, [pile2]), 213);
+        expect(guard.canLoot(mkState(-1, [pile2]), pile2, 213)).toBe(true);
+
+        // Safety 1: another player's revealed arrow on the same tile must still block the tile.
+        const gReveal = createOwnKillLootGuard({ ironman: true });
+        gReveal.observe(mkState(105, []), 100);
+        gReveal.observe(mkState(60, [pile1]), 104);
+        gReveal.noteRevealed!(884, 2899, 9804, 0, 150);
+        gReveal.observe(mkState(40, [pile1, pile2]), 150);
+        expect(gReveal.canLoot(mkState(40, [pile1, pile2]), pile1, 151)).toBe(false);
+
+        // Safety 2: a pre-existing foreign arrow pile on the tile must stay blocked even after our shot adds a pile.
+        const gForeign = createOwnKillLootGuard({ ironman: true });
+        gForeign.observe(mkState(105, [arrow(4)]), 100);
+        gForeign.observe(mkState(60, [arrow(4), arrow(3)]), 104);
+        expect(gForeign.canLoot(mkState(60, [arrow(4), arrow(3)]), arrow(3), 105)).toBe(false);
+
+        // Safety 3: another player contesting the dragon clears fired-ammo eligibility.
+        const gContest = createOwnKillLootGuard({ ironman: true });
+        gContest.observe(mkState(105, []), 100);
+        gContest.observe(mkState(60, [pile1]), 104);
+        gContest.observe(mkState(40, [pile1], [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 1418 }]), 105);
+        expect(gContest.canLoot(mkState(40, [pile1], [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 1418 }]), pile1, 106)).toBe(false);
+    });
+});

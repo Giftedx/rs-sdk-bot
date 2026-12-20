@@ -396,14 +396,16 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
         if (existing) {
             existing.firedAtTick = nowTick;
             existing.size = size;
-            own?.expectArea({ minX: gx - 1, maxX: gx + size, minZ: gz - 1, maxZ: gz + size }, nowTick, [ammoId]);
+            // player_ranged.rs2 drops ammo via inv_dropitem_delayed ($delay >= 1t), so any pile already on the ground
+            // on nowTick pre-dated this shot and must be observed as pre-existing before the expectation opens.
+            own?.expectFiredAmmo({ minX: gx - 1, maxX: gx + size, minZ: gz - 1, maxZ: gz + size }, nowTick + 1, ammoId);
             return;
         }
         const beforeMap = preSnapshot
             ?? (npcIndex >= 0 ? engaged.get(npcIndex)?.seenGroundCountsBefore : undefined)
             ?? snapshotGroundCounts(st, level);
         const seenBeforeCount = beforeMap.get(groundPileKey({ id: ammoId, x: gx, z: gz }, level)) ?? 0;
-        own?.expectArea({ minX: gx - 1, maxX: gx + size, minZ: gz - 1, maxZ: gz + size }, nowTick, [ammoId]);
+        own?.expectFiredAmmo({ minX: gx - 1, maxX: gx + size, minZ: gz - 1, maxZ: gz + size }, nowTick + 1, ammoId);
         firedAmmoSpots.push({
             npcIndex,
             ammoId,
@@ -741,7 +743,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 if (spot.ammoId !== item.id) continue;
                 if (nowTick - spot.firedAtTick > defaultMaxAmmoAge) continue;
                 const beforeCount = spot.seenGroundCountsBefore.get(key) ?? spot.seenBeforeCount;
-                if (nowCount <= beforeCount) continue;
+                if (!own && nowCount <= beforeCount) continue;
                 const inFootprint = item.x >= spot.x - 1 && item.x <= spot.x + spot.size && item.z >= spot.z - 1 && item.z <= spot.z + spot.size;
                 if (inFootprint) return true;
             }

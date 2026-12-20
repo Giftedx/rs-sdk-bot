@@ -514,6 +514,15 @@ export function needsCampArrowWalk(held: number, xpShort: number | undefined): b
     return held < 100 + 40 * kills;
 }
 
+// Keep the configured arrow floor (default 100) for full trips and bone goals, while allowing the final 1-2 kills
+// before targetXp to finish with the remaining quiver instead of aborting at 98 Ranged with 66-93 arrows left.
+export function campMinArrows(minArrows: number, xpShort: number | undefined): number {
+    if (xpShort === undefined || !Number.isFinite(xpShort)) return minArrows;
+    const kills = Math.ceil(Math.max(0, xpShort) / (BLUE_DRAGON.hp * 4 * XP_RATE));
+    if (kills <= 0) return minArrows;
+    return Math.min(minArrows, Math.max(15, kills * 30));
+}
+
 // Picks up own arrow piles, and stops at once when ready() turns true (a dragon to shoot).
 /** True for the error runRangedCamp throws when its entry check fails (see RANGED_CAMP_STAGING_ERROR). */
 export function isCampStagingError(e: unknown): boolean {
@@ -744,14 +753,15 @@ export async function campBlueDragonKills(
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < CAMP_WALK_MIN_HP) foods += await eatSharkIfLow(s, CAMP_EAT_TO_HP);
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
             await equipBowAndArrows();
-            if ((quiver0()?.count ?? 0) < 100) break;
+            const xpShort = o.targetXp === undefined ? undefined : o.targetXp - (s.sdk.getSkillXp('Ranged') ?? 0);
+            const minAmmo = campMinArrows(100, xpShort);
+            if ((quiver0()?.count ?? 0) < minAmmo) break;
             const hidingDone = o.hidesNeeded !== undefined && (drops[BLUE_DRAGONHIDE_ID] ?? 0) >= o.hidesNeeded;
             if (s.sdk.getInventory().length > (hidingDone ? 27 : 26)) break;
 
             const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], campProfile, own, shootable, claims);
             // The respawn wait is idle: spend it on our arrow piles, and end it the moment a dragon is ready. With a
             // dragon ready, only CAMP_ARROW_WALK_MIN arrows in reach are worth the walk (about 8 ticks, 3 shots).
-            const xpShort = o.targetXp === undefined ? undefined : o.targetXp - (s.sdk.getSkillXp('Ranged') ?? 0);
             const needWalk = needsCampArrowWalk(quiver0()?.count ?? 0, xpShort);
             const idle = needWalk && !ready();
             const ownGround = () => s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i));
@@ -781,6 +791,7 @@ export async function campBlueDragonKills(
                 stop: o.stop,
                 lootOnly: true,
                 recoverAmmo: true,
+                minAmmo,
                 keepRetaliateOff: true,
                 shootable,
                 injuryFloor: 40,
@@ -1055,12 +1066,15 @@ export async function runRangedDragons(
         const remaining = opts.cap - (s.tick() - start);
         if (remaining < 400) break;
 
-        const arrow = selectBlueArrow(stock, opts.arrow, opts.minArrows);
+        const tripMinArrows = bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides
+            ? opts.minArrows
+            : campMinArrows(opts.minArrows, targetXp - currentXp());
+        const arrow = selectBlueArrow(stock, opts.arrow, tripMinArrows);
         if (!arrow) {
-            failure = `out of usable arrows (<${opts.minArrows})`;
+            failure = `out of usable arrows (<${tripMinArrows})`;
             break;
         }
-        const arrowCount = computeTripArrowWithdraw(arrow.count, opts.minArrows, 2000);
+        const arrowCount = computeTripArrowWithdraw(arrow.count, tripMinArrows, 2000);
         const sharkLimit = blueTripFoodLimit(opts);
         const foodItems = selectBlueDragonFood(stock, sharkLimit);
         const sharkCount = sumCounts(foodItems);
