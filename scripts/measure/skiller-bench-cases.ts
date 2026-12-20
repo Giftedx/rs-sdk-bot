@@ -1466,6 +1466,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 394: 12, 395: target }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 6 },
           ...(target === 37 ? [{ id: 175, count: 2 }] : [])] },
     })),
+    // Start with the gem at Turael, the route's mithril scimitar and no teleport stock.
+    // Level thresholds force the last kill even on a maximum roll. A first kill cannot pass.
+    ...([['bears', 13, 41, 49, 13500], ['wolves', 9, 57, 64, 34500]] as const).map(([name, task, from, target, xp]): BenchCase => ({
+      key: 'extra:slayer-full-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [String(target), 'CAP=4800'], timeoutMs: 100_000,
+      pass: (s: string) => ok(s) && s.split(/\r?\n/).includes('MILESTONE slayer task=' + name + ' credited=50 xp=' + xp) &&
+        s.includes('"level":' + target + ','),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2931, z: 3536, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Prayer: 47, Magic: 62, Slayer: from },
+        varps: { 394: 50, 395: task }, equipment: [{ id: 1329, count: 1, slot: 3 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 15000 }, { id: 329, count: 1 }] },
+    })),
     // Turael's maximum roll. No antidotes in the bank. 55 to 58 needs 10,972 XP at 220 per kill.
     ...(['extra:slayer-crawlers-full', 'extra:slayer-crawlers-low-prayer'] as const).map((key): BenchCase => ({
       key, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',

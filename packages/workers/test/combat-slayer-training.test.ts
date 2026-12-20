@@ -107,6 +107,22 @@ test('extra:slayer-edgeville-zombies uses four reachable spawns south of the Wil
     }
 });
 
+test('extra:slayer-full-bears and extra:slayer-full-wolves have dense surface spawns of their assigned category', () => {
+    const content = join(import.meta.dir, '../../../vendor/rs-sdk/server/content');
+    const npc = readFileSync(join(content, 'scripts/_unpack/225/all.npc'), 'utf8');
+    for (const [site, key, category, count] of [[SLAYER_CAMPS.bears, 'brownbear', 'bear', 9], [SLAYER_CAMPS.wolves, 'wolf', 'wolf', 6]] as const) {
+        const mx = site.x >> 6, mz = site.z >> 6;
+        const map = readFileSync(join(content, 'maps/m' + mx + '_' + mz + '.jm2'), 'utf8');
+        const section = map.split('==== NPC ====')[1]!.split('==== OBJ ====')[0]!;
+        const matches = [...section.matchAll(/^0 (\d+) (\d+): (\d+)\r?$/gm)].filter(m => site.ids.includes(Number(m[3])) &&
+            Math.max(Math.abs(mx * 64 + Number(m[1]) - site.x), Math.abs(mz * 64 + Number(m[2]) - site.z)) <= 15);
+        expect(matches).toHaveLength(count);
+        const config = npc.split('[' + key + ']')[1]!.split('[')[0]!;
+        expect(config).toContain('param=slayer_category,^slayer_' + category);
+        expect(readFileSync(join(content, 'pack/npc.pack'), 'utf8').split(/\r?\n/)).toContain(site.ids[0] + '=' + key);
+    }
+});
+
 test('all Turael camps avoid the Wilderness and have distinct task IDs', () => {
     const rows = Object.values(SLAYER_CAMPS);
     expect(rows).toHaveLength(20);
