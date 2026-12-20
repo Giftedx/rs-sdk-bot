@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BRIMHAVEN_SHIP_FARE, chooseTbwtInitialBank, onKaramjaIsland, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
+import { BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtInitialBank, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
 
 // Journal lines from tbwt_journal.rs2, one component each.
 const TIADECHE = '@dre@Tiadeche:| @dbl@He will only return to the village once he has caught a|@dre@Karambwan@dbl@.||';
@@ -46,5 +46,67 @@ describe('chooseTbwtInitialBank', () => {
         const plan = chooseTbwtInitialBank({ worldX: 3201, worldZ: 3169, level: 0 }, 0, true);
         expect(plan.sailToMainlandFirst).toBe(false);
         expect(plan.bank).toEqual({ x: 3092, z: 3243, level: 0 });
+    });
+});
+
+describe('settleBrimhavenTrapLanding', () => {
+    test('skips waiting when Agility XP already landed or player fell to pit', async () => {
+        expect(brimhavenTrapSettled(1000, 1000, 3)).toBe(false);
+        expect(brimhavenTrapSettled(1000, 1240, 3)).toBe(true);
+        expect(brimhavenTrapSettled(1000, 1000, 0)).toBe(true);
+        let waitCalled = false;
+        const s = { sdk: { getSkill: () => ({ experience: 1240 }), getState: () => ({ player: { level: 3 } }) } } as any;
+        const ok = await settleBrimhavenTrapLanding(s, 1000, (async () => { waitCalled = true; return true; }) as any);
+        expect(ok).toBe(true);
+        expect(waitCalled).toBe(false);
+    });
+
+    test('waits up to BRIMHAVEN_TRAP_SETTLE_TICKS (3) until trap Agility XP arrives', async () => {
+        let xp = 1000;
+        let seenTimeout = 0;
+        let polls = 0;
+        const s = { sdk: { getSkill: () => ({ experience: xp }), getState: () => ({ player: { level: 3 } }) } } as any;
+        const fakeWait = (async (_s: any, pred: () => boolean, opts?: { timeoutTicks?: number }) => {
+            seenTimeout = opts?.timeoutTicks ?? 0;
+            for (let t = 1; t <= seenTimeout; t++) {
+                polls++;
+                if (t === 3) xp = 1240; // spikes/pressurepad/sawblades award XP at end of T+2 (free on T+3)
+                if (pred()) return true;
+            }
+            return false;
+        }) as any;
+        const ok = await settleBrimhavenTrapLanding(s, 1000, fakeWait);
+        expect(ok).toBe(true);
+        expect(seenTimeout).toBe(BRIMHAVEN_TRAP_SETTLE_TICKS);
+        expect(polls).toBe(3);
+    });
+
+    test('prior-obstacle XP arriving before reaching destination side refreshes baseline so trap settle still waits', async () => {
+        // Reproduces s7 50691141045 t=1212..1220: walking east (3,3)->(4,3) (ncx=2805, ncz=9579),
+        // prior obstacle XP arrives at (2794,9581) before landing at (2801,9579).
+        expect(brimhavenOnDestSide({ worldX: 2794, worldZ: 9581 }, 2805, 9579, 1, 0)).toBe(false);
+        expect(brimhavenOnDestSide({ worldX: 2799, worldZ: 9579 }, 2805, 9579, 1, 0)).toBe(false);
+        expect(brimhavenOnDestSide({ worldX: 2801, worldZ: 9579 }, 2805, 9579, 1, 0)).toBe(true);
+        expect(brimhavenOnDestSide({ worldX: 2794, worldZ: 9559 }, 2794, 9557, 0, -1)).toBe(true);
+        let xp = 1018000;
+        let baseline = xp;
+        // Approach tick on start side: prior obstacle trailing XP lands and refreshes baseline.
+        xp = 1018135;
+        if (!brimhavenOnDestSide({ worldX: 2794, worldZ: 9581 }, 2805, 9579, 1, 0)) baseline = xp;
+        expect(baseline).toBe(1018135);
+        // Landing tick on destination side: baseline stays frozen at 1018135 so settle waits for 1018785.
+        expect(brimhavenTrapSettled(baseline, xp, 3)).toBe(false);
+        let polls = 0;
+        const s = { sdk: { getSkill: () => ({ experience: xp }), getState: () => ({ player: { level: 3 } }) } } as any;
+        const ok = await settleBrimhavenTrapLanding(s, baseline, (async (_s: any, pred: () => boolean, opts?: { timeoutTicks?: number }) => {
+            for (let t = 1; t <= (opts?.timeoutTicks ?? 0); t++) {
+                polls++;
+                if (t === 1) xp = 1018785;
+                if (pred()) return true;
+            }
+            return false;
+        }) as any);
+        expect(ok).toBe(true);
+        expect(polls).toBe(1);
     });
 });
