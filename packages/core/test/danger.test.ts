@@ -386,3 +386,139 @@ test('guardWalk keeps non-Wilderness Edgeville walks out of Level 1 Wilderness w
     expect(dungeon.filter(t => inWilderness(t.x, t.z))).toEqual([]);
     expect(grid.isZoneAllocated(3391, 10392, 0)).toBe(false);
 });
+
+import { closedOf } from '../src/danger';
+import { withDoorPolicy } from '../src/door-policy';
+import { resolveDirectCollisionGrid } from '../src/wasm-grid';
+
+test('withDanger, withOpened, closedOf and withDoorPolicy direct-WASM paths match fallback bit-for-bit', async () => {
+    const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
+    const grid: any = await import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    pf.initPathfinding();
+    const direct = resolveDirectCollisionGrid(grid);
+    expect(direct).not.toBeNull();
+    // Wrapper hiding WASM memory forces the non-direct fallback path on the same underlying grid.
+    const fallbackGrid: any = {
+        isFlagged: (x: number, z: number, l: number, mask: number) => grid.isFlagged(x, z, l, mask),
+        changeFloor: (x: number, z: number, l: number, add: boolean) => grid.changeFloor(x, z, l, add),
+        __set: (x: number, z: number, l: number, mask: number) => grid.__set(x, z, l, mask),
+        changeWall: (x: number, z: number, l: number, a: number, s: number, br: boolean, r: boolean, add: boolean) => grid.changeWall(x, z, l, a, s, br, r, add),
+        isZoneAllocated: (x: number, z: number, l: number) => grid.isZoneAllocated(x, z, l),
+    };
+    const FLOOR = 2097152;
+    const sampleTiles = [
+        { x: 3222, z: 3218, level: 0 }, // allocated walkable
+        { x: 3223, z: 3218, level: 0 }, // allocated walkable (kept)
+        { x: 3224, z: 3218, level: 0 }, // allocated walkable (opened in nested scope)
+        { x: 3225, z: 3218, level: 0 }, // allocated walkable (extra keep for keepLen > 2)
+        { x: 3226, z: 3218, level: 0 }, // allocated walkable (extra keep for keepLen > 2)
+        { x: 3584, z: 3520, level: 0 }, // unallocated void zone
+    ];
+    const sortedPacked = Int32Array.from(sampleTiles.map(t => pack(t.level, t.x, t.z))).sort();
+    const readMasks = (tiles: { x: number; z: number; level: number }[]) => tiles.map(t => {
+        if (!grid.isZoneAllocated(t.x, t.z, t.level)) return -1;
+        const m = direct!.mem();
+        const zp = m[direct!.baseWord + ((t.level << 22) | ((t.z >>> 3) << 11) | (t.x >>> 3))]!;
+        return zp ? m[(zp >>> 2) + ((t.x & 7) | ((t.z & 7) << 3))]! : -1;
+    });
+    const beforeMasks = readMasks(sampleTiles);
+
+    const runDangerProbe = (g: any, keep: { x: number; z: number; level: number }[], tilesArg: Int32Array | typeof sampleTiles) =>
+        withDanger(g, tilesArg, keep, () => {
+            const outer = activeDanger()!;
+            const outerSnap = {
+                kept: [...outer.kept].sort(),
+                closed: Array.from(outer.closed),
+                closedLookup: Array.from(closedOf([sampleTiles[0]!, sampleTiles[1]!, sampleTiles[2]!, sampleTiles[5]!])),
+                masks: readMasks(sampleTiles),
+            };
+            const innerSnap = withOpened(g, Int32Array.from([pack(0, 3224, 3218), pack(0, 3584, 3520)]), 'esc', () => ({
+                kept: [...activeDanger()!.kept].sort(),
+                floorOpen: !grid.isFlagged(3224, 3218, 0, FLOOR),
+                masks: readMasks(sampleTiles),
+            }));
+            return { outerSnap, innerSnap, afterInnerMasks: readMasks(sampleTiles) };
+        }, 'probe');
+
+    // Test both keepLen <= 2 and keepLen > 2 on a sorted Int32Array and on a Tile list.
+    for (const keep of [[sampleTiles[1]!], [sampleTiles[1]!, sampleTiles[3]!, sampleTiles[4]!]]) {
+        for (const tilesArg of [sortedPacked, sampleTiles]) {
+            const directRes = runDangerProbe(grid, keep, tilesArg);
+            const fallbackRes = runDangerProbe(fallbackGrid, keep, tilesArg);
+            expect(directRes).toEqual(fallbackRes);
+            expect(readMasks(sampleTiles)).toEqual(beforeMasks);
+            expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+        }
+    }
+    // guardRoute's cached route tiles take the compiled static path on the WASM grid; the wrapper takes the per-tile path.
+    const weak = { skills: { hitpoints: 10 }, varps: {}, items: [] } as any;
+    const routeKeep = [{ x: 3222, z: 3218, level: 0 }, { x: 3210, z: 3424, level: 0 }];
+    const routeProbe = (g: any) => guardRoute(g, weak, routeKeep, () => {
+        const s = activeDanger()!;
+        const head = Array.from(s.closed.subarray(0, 256), unpack);
+        return {
+            key: s.key, kept: [...s.kept].sort(), n: s.closed.length,
+            hash: Bun.hash(new Uint8Array(s.closed.buffer, s.closed.byteOffset, s.closed.byteLength)).toString(),
+            head, headMasks: readMasks(head), lookup: Array.from(closedOf(head.slice(0, 8))),
+        };
+    });
+    const routeFirst = routeProbe(grid), routeSecond = routeProbe(grid), routeFallback = routeProbe(fallbackGrid);
+    expect(routeFirst.n).toBeGreaterThan(1000);
+    expect(routeFirst).toEqual(routeFallback);
+    expect(routeSecond).toEqual(routeFallback);
+    expect(routeFirst.head.every(t => !grid.isFlagged(t.x, t.z, t.level, FLOOR))).toBe(true);
+    expect(activeDanger()).toBeNull();
+    // Unsorted scope fallback in closedOf + throw restoration in direct withDanger.
+    const unsorted = Int32Array.from([pack(0, 3224, 3218), pack(0, 3222, 3218)]);
+    expect(() => withDanger(grid, unsorted, [], () => {
+        expect(Array.from(closedOf([sampleTiles[0]!, sampleTiles[2]!])).sort((a, b) => a - b)).toEqual([pack(0, 3222, 3218), pack(0, 3224, 3218)]);
+        throw Error('boom');
+    }, 'unsorted')).toThrow('boom');
+    expect(readMasks(sampleTiles)).toEqual(beforeMasks);
+    expect(activeDanger()).toBeNull();
+
+    // withDoorPolicy direct-WASM vs fallback parity across shapes 0, 1, 2, 3, 9, directional masks, nesting, and throw restore.
+    const watchBox: { x: number; z: number; level: number }[] = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) watchBox.push({ x: 3222 + dx, z: 3218 + dz, level: 0 });
+    const boxBefore = readMasks(watchBox);
+    const blocks = [
+        { x: 3222, z: 3218, level: 0, angle: 0, shape: 0, blockrange: true },
+        { x: 3222, z: 3218, level: 0, angle: 1, shape: 1, blockrange: false },
+        { x: 3222, z: 3218, level: 0, angle: 2, shape: 2, blockrange: true },
+        { x: 3222, z: 3218, level: 0, angle: 3, shape: 3, blockrange: false },
+        { x: 3222, z: 3218, level: 0, angle: 0, shape: 9, blockrange: true },
+        { x: 3222, z: 3218, level: 0, angle: 1, whenAxis: true },
+        { x: 3222, z: 3218, level: 0, angle: 3, whenAxis: false },
+        { x: 3584, z: 3520, level: 0, angle: 0, shape: 0, blockrange: false }, // unallocated -> skipped
+    ];
+    const insideDirect = withDoorPolicy(grid, blocks, () => withDoorPolicy(grid, blocks.slice(0, 2), () => readMasks(watchBox)));
+    const insideFallback = withDoorPolicy(fallbackGrid, blocks, () => withDoorPolicy(fallbackGrid, blocks.slice(0, 2), () => readMasks(watchBox)));
+    expect(insideDirect).toEqual(insideFallback);
+    expect(readMasks(watchBox)).toEqual(boxBefore);
+    expect(() => withDoorPolicy(grid, blocks, () => { throw Error('door-boom'); })).toThrow('door-boom');
+    expect(readMasks(watchBox)).toEqual(boxBefore);
+    expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+});
+
+test('escapeTiles default spatial index matches linear scan across accounts and levels', () => {
+    const allHunters = loadHunters();
+    const copy = [...allHunters]; // distinct array reference forces linear fallback path
+    const accts: { skills: Record<string, number>; varps: Record<string, number>; items: string[] }[] = [
+        { skills: { hitpoints: 10, prayer: 1 }, varps: {}, items: [] },
+        { skills: { hitpoints: 40, attack: 50, strength: 50, defence: 40, prayer: 43 }, varps: {}, items: [] },
+        { skills: { hitpoints: 99, attack: 99, strength: 99, defence: 99, prayer: 99 }, varps: {}, items: [] },
+    ];
+    const probeTiles = [
+        { x: 3222, z: 3218, level: 0 }, // Lumbridge safe
+        { x: 2845, z: 3495, level: 0 }, // White Wolf Mountain
+        { x: 3233, z: 3369, level: 0 }, // Dark wizards south of Varrock
+        { x: 2716, z: 9817, level: 0 }, // KBD lair
+        { x: 3110, z: 3160, level: 2 }, // Wizards' Tower floor 2
+    ];
+    const sortPacked = (ts: { x: number; z: number; level: number }[]) => ts.map(t => pack(t.level, t.x, t.z)).sort((a, b) => a - b);
+    for (const a of accts) {
+        for (const t of probeTiles) {
+            expect(sortPacked(escapeTiles(a, t))).toEqual(sortPacked(escapeTiles(a, t, copy)));
+        }
+    }
+});

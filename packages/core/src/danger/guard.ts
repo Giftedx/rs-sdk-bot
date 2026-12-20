@@ -4,7 +4,7 @@ import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { accountCombatLevel, inWilderness, loadHunters, type Hunter } from './catalog';
 import { harmThreats, npcReachMask, routeHarmKeep, routeHarmSet, type NpcReachMask, type WalkThreat } from './exposure';
 import { hasProtectMelee, isDeadlyWithCombat, meleeOnly } from './threat';
-import { activeDanger, pack, PackedTileSet, unpack, withDanger, type FloorGrid } from './tiles';
+import { activeDanger, markStaticDangerTiles, pack, PackedTileSet, unpack, withDanger, type FloorGrid } from './tiles';
 
 // A square at least this wide (reach + 1) closes only the tiles its monster can walk to or hit (exposure.ts npcReach):
 // the King black dragon (wanderrange 30, huntrange 20) at 2716,9817 has a square of 51 tiles each way, which covers the
@@ -76,13 +76,76 @@ export const dangerTiles = (acct: Account, level: number, box: { minX: number; m
     Array.from(dangerSet(acct, level, box, list), unpack);
 
 // Names the account's deadly hunters; accounts with the same key get the same closed tiles.
-function dangerKey(acct: Account, list = loadHunters()): string {
-    const styles = npcAttackStyles();
+const DANGER_KEY_CACHE_LIMIT = 128;
+let defaultHuntersRef: readonly Hunter[] | null = null;
+const dangerKeyMemo = new Map<string, string>();
+type LevelDeadlySpawns = { xs: Int32Array; zs: Int32Array; rs: Uint16Array; maxR: number };
+const DEADLY_SPAWN_CACHE_LIMIT = 16;
+const deadlySpawnsByKey = new Map<string, (LevelDeadlySpawns | null)[]>();
+
+function dangerKey(acct: Account, list?: readonly Hunter[]): string {
+    const defaultList = loadHunters();
+    const useDefault = list === undefined || list === defaultList;
+    if (useDefault && defaultHuntersRef !== defaultList) {
+        defaultHuntersRef = defaultList;
+        dangerKeyMemo.clear();
+        deadlySpawnsByKey.clear();
+    }
     const combat = accountCombatLevel(acct), hitpoints = acct.skills.hitpoints ?? 10;
     const prayerProtected = hasProtectMelee(acct);
+    const memoKey = useDefault ? `${combat}:${hitpoints}:${prayerProtected ? 1 : 0}` : '';
+    if (useDefault) {
+        const hit = dangerKeyMemo.get(memoKey);
+        if (hit !== undefined) return hit;
+    }
+    const activeList = useDefault ? defaultList : list!;
+    const styles = npcAttackStyles();
     const indices: number[] = [];
-    for (let i = 0; i < list.length; i++) if (isDeadlyWithCombat(list[i]!, combat, hitpoints, prayerProtected, styles)) indices.push(i);
-    return indices.length ? indices.join('.') : 'none';
+    for (let i = 0; i < activeList.length; i++) if (isDeadlyWithCombat(activeList[i]!, combat, hitpoints, prayerProtected, styles)) indices.push(i);
+    const out = indices.length ? indices.join('.') : 'none';
+    if (useDefault) {
+        if (dangerKeyMemo.size >= DANGER_KEY_CACHE_LIMIT) dangerKeyMemo.delete(dangerKeyMemo.keys().next().value!);
+        dangerKeyMemo.set(memoKey, out);
+    }
+    return out;
+}
+
+function deadlySpawnsForDefault(acct: Account): (LevelDeadlySpawns | null)[] {
+    const key = dangerKey(acct);
+    let levels = deadlySpawnsByKey.get(key);
+    if (levels) {
+        deadlySpawnsByKey.delete(key);
+        deadlySpawnsByKey.set(key, levels);
+        return levels;
+    }
+    const list = loadHunters(), styles = npcAttackStyles();
+    const combat = accountCombatLevel(acct), hitpoints = acct.skills.hitpoints ?? 10;
+    const prayerProtected = hasProtectMelee(acct);
+    const buckets: { x: number; z: number; r: number }[][] = [[], [], [], []];
+    for (let i = 0; i < list.length; i++) {
+        const h = list[i]!;
+        if (!isDeadlyWithCombat(h, combat, hitpoints, prayerProtected, styles)) continue;
+        const r = h.reach + 1;
+        for (let j = 0; j < h.spawns.length; j++) {
+            const s = h.spawns[j]!;
+            if (s.level >= 0 && s.level < 4) buckets[s.level]!.push({ x: s.x, z: s.z, r });
+        }
+    }
+    levels = buckets.map(arr => {
+        if (!arr.length) return null;
+        arr.sort((a, b) => a.x - b.x || a.z - b.z);
+        const xs = new Int32Array(arr.length), zs = new Int32Array(arr.length), rs = new Uint16Array(arr.length);
+        let maxR = 0;
+        for (let i = 0; i < arr.length; i++) {
+            const e = arr[i]!;
+            xs[i] = e.x; zs[i] = e.z; rs[i] = e.r;
+            if (e.r > maxR) maxR = e.r;
+        }
+        return { xs, zs, rs, maxR };
+    });
+    if (deadlySpawnsByKey.size >= DEADLY_SPAWN_CACHE_LIMIT) deadlySpawnsByKey.delete(deadlySpawnsByKey.keys().next().value!);
+    deadlySpawnsByKey.set(key, levels);
+    return levels;
 }
 
 // The account fields that guardRoute and escapeTiles read, as one key: two accounts with the same key get the same
@@ -94,11 +157,40 @@ export function routeDangerAccountKey(acct: Account): string {
 
 // The deadly ground around `at`: every danger square that holds it. An account that already stands there may walk
 // out through it (a hunter spawn inside Catherby otherwise closes every walk from the beach).
-export function escapeTiles(acct: Account, at: Tile, list = loadHunters()): Tile[] {
+export function escapeTiles(acct: Account, at: Tile, list?: readonly Hunter[]): Tile[] {
+    const defaultList = loadHunters();
+    if ((list === undefined || list === defaultList) && at.level >= 0 && at.level < 4) {
+        const lvl = deadlySpawnsForDefault(acct)[at.level];
+        if (!lvl) return [];
+        const { xs, zs, rs, maxR } = lvl;
+        const minX = at.x - maxR, maxX = at.x + maxR;
+        let lo = 0, hi = xs.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (xs[mid]! < minX) lo = mid + 1;
+            else hi = mid;
+        }
+        let out: Map<number, Tile> | null = null;
+        for (let i = lo; i < xs.length; i++) {
+            const sx = xs[i]!;
+            if (sx > maxX) break;
+            const r = rs[i]!;
+            if (Math.abs(sx - at.x) > r) continue;
+            const sz = zs[i]!;
+            if (Math.abs(sz - at.z) > r) continue;
+            if (!out) out = new Map<number, Tile>();
+            for (let x = sx - r; x <= sx + r; x++) for (let z = sz - r; z <= sz + r; z++) {
+                const k = pack(at.level, x, z);
+                if (!out.has(k)) out.set(k, { x, z, level: at.level });
+            }
+        }
+        return out ? [...out.values()] : [];
+    }
+    const activeList = list ?? defaultList;
     const styles = npcAttackStyles(), out = new Map<number, Tile>();
     const combat = accountCombatLevel(acct), hitpoints = acct.skills.hitpoints ?? 10;
     const prayerProtected = hasProtectMelee(acct);
-    for (const h of list) {
+    for (const h of activeList) {
         if (!isDeadlyWithCombat(h, combat, hitpoints, prayerProtected, styles)) continue;
         const r = h.reach + 1;
         for (const s of h.spawns) {
@@ -127,6 +219,10 @@ export function guardRoute<T>(grid: FloorGrid, acct: Account, keep: readonly Til
         const parts = [0, 1, 2, 3].map(l => dangerSet(acct, l, WORLD, undefined, grid)), all = new Int32Array(parts.reduce((n, p) => n + p.length, 0));
         let at = 0;
         for (const p of parts) { all.set(p, at); at += p.length; }
+        // Sort in ascending packed (level, x, z) order once so withDanger keeps zone cache locality and closedOf
+        // binary-searches s.closed directly without allocating a 390k-entry Set on every search.
+        all.sort();
+        markStaticDangerTiles(all);
         if (routeTiles.size >= ROUTE_TILES_LIMIT) {
             const oldest = routeTiles.keys().next().value;
             if (oldest !== undefined) routeTiles.delete(oldest);

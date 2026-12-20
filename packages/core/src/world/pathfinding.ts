@@ -382,8 +382,9 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         if (a.length !== b.length) return false;
         for (let i = 0; i < a.length; i++) {
             const x = a[i]!, y = b[i]!;
+            if (x === y) continue;
             if (x.length !== y.length) return false;
-            for (let k = 0; k < x.length; k++) if (x[k] !== y[k]) return false;
+            if (Buffer.compare(new Uint8Array(x.buffer, x.byteOffset, x.byteLength), new Uint8Array(y.buffer, y.byteOffset, y.byteLength)) !== 0) return false;
         }
         return true;
     };
@@ -393,7 +394,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         const seen = recentDanger.find(r => sameTiles(r.lists, lists));
         if (seen) return seen.table;
         const table = tileTable(lists, 2);
-        if (recentDanger.length >= 2) recentDanger.shift();
+        if (recentDanger.length >= 4) recentDanger.shift();
         recentDanger.push({ lists, table });
         return table;
     };
