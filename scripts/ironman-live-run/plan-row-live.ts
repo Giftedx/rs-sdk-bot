@@ -1372,6 +1372,19 @@ async function waitForJournalIfNeeded(s: Session, maxTicks: number): Promise<voi
     });
 }
 
+// Bloated toads cannot enter the bank. After Big Chompy Bird Hunting the
+// plan has no further use for them. opheld4 releases the whole pack at once.
+export async function releaseSpentBait(s: Session) {
+    const bait = s.sdk.getState()?.inventory?.find(item => item.id === 2875);
+    if (!bait || !questFlags((s as { client?: unknown }).client)?.some(q => q.name === 'Big Chompy Bird Hunting' && q.state === 'complete')) return;
+    if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+    const sent = await s.direct({ type: 'useInventoryItem', slot: bait.slot, optionIndex: 4, reason: 'SDK' });
+    if ((sent && typeof sent === 'object' && 'success' in sent && sent.success === false) ||
+        !await waitUntil(s, () => s.sdk.getState()?.inventory?.some(item => item.id === 2875) === false, { timeoutTicks: 3 })) {
+        throw Error('Bloated toad release unobserved');
+    }
+}
+
 export function sweepQuestName(text: string): string | undefined {
     return text.trim().match(/^scripts\/aio-quester\.ts\s+sweep\s+(\S+)/)?.[1];
 }
@@ -1569,6 +1582,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     release,
                     onLoggedOut: () => { activeEnded = true; },
                 });
+                await releaseSpentBait(real);
                 return handle.session;
             };
             const res = await runStepInProcess({
