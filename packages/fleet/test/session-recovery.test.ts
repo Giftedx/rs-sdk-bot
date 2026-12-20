@@ -948,5 +948,11 @@ test('recovers a held Iron Man partner claim, and waits while its run uses the p
     expect(await pass()).toEqual(['billionaire', 'mmtha0205']);
     heartbeat('running');
     expect(await pass()).toEqual(['mmtha0205']);
+    for (const failure of ['stage-failure', 'repeat-failure']) {
+        heartbeat('held: ' + failure + ' at quest');
+        expect(await pass()).toEqual(['billionaire', 'mmtha0205']);
+    }
+    heartbeat('held: owner');
+    expect(await pass()).toEqual(['mmtha0205']);
     expect(NEVER_RECOVERED).not.toContain('mmtha0205');
 });

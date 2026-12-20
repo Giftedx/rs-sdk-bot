@@ -67,6 +67,6 @@ export function assertFleetResolved(path: string, account: string, controllerPid
     if (observedAt - fleet.at > FLEET_HEARTBEAT_MAX_MS) refuse('stale');
     const jobs = fleet.jobs.filter((j: any) => same(j.account, account) || Array.isArray(j.accounts) && j.accounts.some((a: unknown) => same(a, account)));
     if (requireIdleRunner && !jobs.length) refuse('missing');
-    if (jobs.some((j: any) => requireIdleRunner ? !/^(?:ended|disabled|reserved|paused)(?:$|:)/.test(j.state ?? '')
+    if (jobs.some((j: any) => requireIdleRunner ? !/^(?:(?:ended|disabled|reserved|paused)(?:$|:)|held: (?:stage|repeat)-failure\b)/.test(j.state ?? '')
         : /^(?:running|starting|stopping)/.test(typeof j.state === 'string' ? j.state : ''))) refuse('account-active');
 }
