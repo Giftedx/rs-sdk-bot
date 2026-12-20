@@ -13,7 +13,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { wildernessLevel } from '../../../core/src/prayer-guard';
 import { ironmanGroundRules } from '../../../core/src/ironman-ground';
-import { canSessionLootGroundItem } from '../../../core/src/loot';
+import { canSessionLootGroundItem, guardGatedSession } from '../../../core/src/loot';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { offlineRespawnAsk } from '../../../core/src/wait-offline';
@@ -1047,6 +1047,7 @@ export async function runFeathers(
     opts: { pen?: string; ticks?: number; target?: number; stop?: () => boolean; guard?: () => Promise<void>; deps?: GatherExternalDeps } = {},
 ) {
     const PEN = parsePen(opts.pen);
+    guardGatedSession(s);
     const TICKS = opts.ticks ?? 3000;
     const TARGET = opts.target ?? 2000;
     const FEATHER = /^feather$/i;

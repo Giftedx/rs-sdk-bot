@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { expect, test } from 'bun:test';
 import { bankCargo } from '../../core/src/cargo';
 import type { Session } from '../../core/src/inprocess';
+import { installIronmanGroundGate } from '../../core/src/ironman-ground-gate';
+import { canSessionLootGroundItem, ownKillLootGuardOf } from '../../core/src/loot';
 import { wildernessLevel } from '../../core/src/prayer-guard';
 import { BotActions } from '../../../vendor/rs-sdk/sdk/actions';
 import { FALADOR_WEST_BANK } from '../src/logistics';
@@ -238,6 +240,36 @@ test('the pen walk ends at the first exact arrival, and a failed walk that ends 
     expect(walks).toEqual(['3015,3290,0', '3018,3287,0']);
     player = { worldX: 3016, worldZ: 3291, level: 0 };
     expect(await enterPen(s, pen, tiles, async () => ({ ok: true }))).toBe('exact pen entry unobserved');
+});
+
+test('standalone feather gathering installs the missing Iron Man guard and keeps it across calls', async () => {
+    const player = { worldX: 3229, worldZ: 3298, level: 0, index: 1 };
+    const foreign = { id: 314, x: 3228, z: 3298, reachable: true };
+    const client = { executeBotAction: () => ({ success: true }) };
+    installIronmanGroundGate(client, { account: 'Pen' });
+    const s = {
+        name: 'Pen', client, tick: () => 100, onTick: () => () => {}, ended: new Promise(() => {}),
+        direct: async () => client.executeBotAction(),
+        sdk: {
+            getInventory: () => [],
+            getState: () => ({ player, inventory: [], nearbyNpcs: [], nearbyPlayers: [], groundItems: [foreign] }),
+        },
+    } as unknown as Session;
+    const enter = () => runFeathers(s, {
+        pen: '3229,3298', ticks: 0,
+        deps: { approach: async (_, to) => {
+            player.worldX = to.x;
+            player.worldZ = to.z;
+            return { ok: true, ticks: 0 } as const;
+        } },
+    });
+    expect(ownKillLootGuardOf(s)).toBeFalsy();
+    await enter();
+    const guard = ownKillLootGuardOf(s);
+    expect(guard).toBeTruthy();
+    expect(canSessionLootGroundItem(s, foreign)).toBe(false);
+    await enter();
+    expect(ownKillLootGuardOf(s)).toBe(guard);
 });
 
 test('feather combat keeps the wounded chicken through boosted XP and respects the last hit cooldown', async () => {
