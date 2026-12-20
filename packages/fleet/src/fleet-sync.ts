@@ -18,13 +18,13 @@ import { fleetStateFile, lifecycleReadRoots, lifecycleRootForRead, liveRoot, pra
 import { listAttempts, localSwarmObservation, readLogoutProof } from '../../core/src/session-lifecycle';
 import { isLiveWorld } from '../../core/src/websocket-proxy';
 import { savedProcessAlive } from '../../core/src/session-takeover';
-import { FETCH_FLEET_DATA, FLEET_DATA_BRANCH, gitDirOf, STRAY_COMMITS, worktreeProblem } from './fleet-worktree';
+import { ensureFleetWorktree, FETCH_FLEET_DATA, FLEET_DATA_BRANCH, pullFleetData, reattach, restoreAutostashes, STRAY_COMMITS, worktreeProblem } from './fleet-worktree';
 import { selectBrainDispatchStep } from './swarm';
 import { loadEnded, swarmWroteStop } from './swarm-stop';
 import { brainBusyAccounts, CLAIM_MAX_AGE_MS, claimFor, jobAccounts } from './trade-plan';
 import { dispatchAccountPlan } from './worker-dispatch';
 
-export { brainBusyAccounts, FETCH_FLEET_DATA, STRAY_COMMITS, worktreeProblem };
+export { brainBusyAccounts, FETCH_FLEET_DATA, pullFleetData, reattach, restoreAutostashes, STRAY_COMMITS, worktreeProblem };
 
 const root = repoRoot;
 const BRANCH = FLEET_DATA_BRANCH, HEARTBEAT_MAX_AGE_MS = 60_000;
@@ -235,31 +235,7 @@ const git = (cwd: string, ...args: string[]) => {
 };
 
 export function ensureWorktree(dir = FLEET_WORKTREE, base = root): string {
-    if (process.platform === 'win32') {
-        const config = git(base, 'config', '--local', 'core.longpaths', 'true');
-        if (!config.ok) throw Error(`fleet worktree: cannot enable core.longpaths for Windows: ${config.out}`);
-    }
-    if (existsSync(join(dir, '.git'))) return dir;
-    git(base, ...FETCH_FLEET_DATA);
-    const remote = git(base, 'rev-parse', '--verify', `origin/${BRANCH}`).ok;
-    if (!remote && git(base, 'ls-remote', '--exit-code', '--heads', 'origin', BRANCH).ok) throw Error(`fleet worktree: origin has ${BRANCH} but it could not be fetched`);
-    const local = git(base, 'rev-parse', '--verify', BRANCH).ok;
-    const add = local ? git(base, 'worktree', 'add', dir, BRANCH) : remote ? git(base, 'worktree', 'add', '-b', BRANCH, dir, `origin/${BRANCH}`) : git(base, 'worktree', 'add', '-b', BRANCH, dir, 'HEAD');
-    if (!add.ok) throw Error(`fleet worktree: ${add.out}`);
-    git(dir, 'branch', '--set-upstream-to', `origin/${BRANCH}`);
-    return dir;
-}
-
-export function reattach(dir: string, branch = BRANCH): boolean {
-    if (git(dir, 'symbolic-ref', '-q', 'HEAD').ok) return false;
-    const gitDir = gitDirOf(dir);
-    if (gitDir && (existsSync(join(gitDir, 'rebase-merge')) || existsSync(join(gitDir, 'rebase-apply')))) return false;
-    if (git(dir, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`).ok && !git(dir, 'merge-base', '--is-ancestor', `refs/heads/${branch}`, 'HEAD').ok) {
-        throw Error(`reattach: HEAD is detached and ${branch} holds commits that HEAD lacks`);
-    }
-    const moved = git(dir, 'checkout', '-B', branch);
-    if (!moved.ok) throw Error(`reattach: ${moved.out}`);
-    return true;
+    return ensureFleetWorktree(dir, base);
 }
 
 export function readSyncStatuses(base: string): any[] {
@@ -646,100 +622,6 @@ export function releaseSyncedTrades(dir: string, side: string, base = root) {
         releaseFleetTradeClaims(base, pair);
         console.log(`FLEET_SYNC released the stranded trade claims of ${pair[0].account} and ${pair[1].account} for order ${pair[0].orderId}: both workers died while prepared and the window ended an hour ago; what moved is not known`);
     }
-}
-
-const rebaseStopped = (dir: string) => {
-    const gitDir = gitDirOf(dir);
-    return !gitDir || ['rebase-merge', 'rebase-apply'].some(m => existsSync(join(gitDir, m)));
-};
-
-// A rebase that fails, or whose autostash does not apply cleanly, keeps the local changes in a stash entry named
-// "autostash" and leaves those paths at HEAD or in conflict. The local changes are this side's receipts, and a settled
-// receipt kept there holds its trade claim for good: releasePublishedTradeClaims reads the committed receipt. Each
-// autostash entry made on this branch puts back each of its fleet/ paths that HEAD still holds as the entry's base had
-// it. The newest entry goes first, so of two entries that change one receipt the newer content wins. A path with a
-// newer commit since the base, or a newer local write (a newer entry put back first included), keeps the newer
-// content. A path in conflict goes back to HEAD first. An entry is dropped only when each of its paths was put back or
-// has newer content; an entry with a path that could not be put back stays for a later sync. Returns the paths put back.
-export function restoreAutostashes(dir: string): string[] {
-    const stashList = () => {
-        const list = git(dir, 'stash', 'list', '--format=%gd%x00%H%x00%P%x00%gs');
-        return list.ok && list.out ? list.out.split(/\r?\n/).map(line => line.split('\0')) : [];
-    };
-    // `git stash list` gives the newest entry first (stash@{0}).
-    const entries = stashList().filter(([ref, hash, parents, subject]) =>
-        /^stash@\{\d+\}$/.test(ref ?? '') && /^[0-9a-f]{40}$/.test(hash ?? '') && !!parents && subject === 'autostash');
-    if (!entries.length) return [];
-    const unmerged = new Set(git(dir, 'diff', '--name-only', '--diff-filter=U').out.split(/\r?\n/).map(l => l.trim()).filter(Boolean));
-    const restored: string[] = [];
-    for (const [, hash, parents] of entries) {
-        const base = parents!.split(' ')[0]!;
-        if (!git(dir, 'merge-base', '--is-ancestor', base, 'HEAD').ok) continue;
-        const diff = git(dir, 'diff', '--name-status', '--no-renames', '-z', base, hash!);
-        if (!diff.ok) continue;
-        const fields = diff.out.split('\0').filter(Boolean), changes: [string, string][] = [];
-        for (let i = 0; i + 1 < fields.length; i += 2) changes.push([fields[i]!, fields[i + 1]!]);
-        if (!changes.length || !changes.every(([, path]) => path.startsWith('fleet/'))) continue;
-        const paths = changes.map(([, path]) => path);
-        const unmergedPaths = paths.filter(path => unmerged.has(path));
-        if (unmergedPaths.length) {
-            if (git(dir, 'checkout', 'HEAD', '--', ...unmergedPaths).ok) {
-                for (const path of unmergedPaths) unmerged.delete(path);
-            } else {
-                for (const path of unmergedPaths) if (git(dir, 'checkout', 'HEAD', '--', path).ok) unmerged.delete(path);
-            }
-        }
-        const committedDiff = git(dir, 'diff', '--name-only', '-z', base, 'HEAD', '--', ...paths);
-        const worktreeDiff = git(dir, 'diff', '--name-only', '-z', 'HEAD', '--', ...paths);
-        const committedChanged = committedDiff.ok ? new Set(committedDiff.out.split('\0').filter(Boolean)) : null;
-        const worktreeChanged = worktreeDiff.ok ? new Set(worktreeDiff.out.split('\0').filter(Boolean)) : null;
-        let kept = false;
-        const eligible: [string, string][] = [];
-        const toCheckout: string[] = [];
-        for (const [status, path] of changes) {
-            if (unmerged.has(path)) { kept = true; continue; }
-            const hasCommittedDiff = committedChanged ? committedChanged.has(path) : !git(dir, 'diff', '--quiet', base, 'HEAD', '--', path).ok;
-            if (hasCommittedDiff) continue;
-            const hasWorktreeDiff = worktreeChanged ? worktreeChanged.has(path) : !git(dir, 'diff', '--quiet', 'HEAD', '--', path).ok;
-            if (hasWorktreeDiff || (status === 'A' && existsSync(join(dir, path)))) continue;
-            eligible.push([status, path]);
-            if (status !== 'D') toCheckout.push(path);
-        }
-        const failedCheckout = new Set<string>();
-        if (toCheckout.length && !git(dir, 'checkout', hash!, '--', ...toCheckout).ok) {
-            for (const path of toCheckout) {
-                if (!git(dir, 'checkout', hash!, '--', path).ok) { failedCheckout.add(path); kept = true; }
-            }
-        }
-        for (const [status, path] of eligible) {
-            if (failedCheckout.has(path)) continue;
-            if (status === 'D') rmSync(join(dir, path), { force: true });
-            restored.push(path);
-        }
-        if (kept) continue;
-        // The stash list is shared with the code checkout, and each drop renumbers the entries after it: drop the entry
-        // by the ref that names this commit now.
-        const ref = stashList().find(([, h]) => h === hash)?.[0];
-        if (ref && /^stash@\{\d+\}$/.test(ref)) git(dir, 'stash', 'drop', '-q', ref);
-    }
-    return restored;
-}
-
-// The fetch fills FETCH_HEAD alone (an empty --refmap): refs/remotes/origin/fleet-data is shared with the code checkout,
-// and runSync updates it with FETCH_FLEET_DATA. Returns the paths put back from autostash entries.
-export function pullFleetData(dir: string): string[] {
-    const fetched = git(dir, 'fetch', '--quiet', '--no-tags', '--refmap=', 'origin', BRANCH);
-    if (!fetched.ok) throw Error(`pull: fetch: ${fetched.out}`);
-    const rebase = git(dir, 'rebase', '--autostash', 'FETCH_HEAD');
-    // A rebase that stops (a conflict, or git killed mid-rebase) is aborted: HEAD goes back to the local commits and
-    // the autostash back to the worktree, or to a stash entry that restoreAutostashes reads. A stopped rebase left in
-    // place would make runSync refuse every later sync.
-    const aborted = !rebase.ok && rebaseStopped(dir) ? git(dir, 'rebase', '--abort') : null;
-    const restored = rebaseStopped(dir) ? [] : restoreAutostashes(dir);
-    if (!rebase.ok) throw Error(`pull: ${rebase.out}${aborted && !aborted.ok ? `; rebase --abort: ${aborted.out}` : ''}`);
-    const unmerged = git(dir, 'diff', '--name-only', '--diff-filter=U');
-    if (!unmerged.ok || unmerged.out) throw Error(`pull: local changes conflict with the fetched fleet data in ${unmerged.out || 'an unknown path'}; git keeps them in the stash`);
-    return restored;
 }
 
 export function runSync(push = true, base = root): string {
