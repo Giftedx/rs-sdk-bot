@@ -2,7 +2,7 @@ import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { KARAMJA_STONES_TRAVEL, loadTravel, RIVER_LOG_TRAVEL, TOBAN_PLATEAU_TRAVEL, travelAllowed, WATERFALL_ISLAND_TRAVEL, type Travel } from '../travel';
 import { doorBlock, doorBlocks, normalizeTransports, transportAllowed } from './filters';
 import { createRouteCache } from './route-cache';
-import { areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, upperBoundX, type ApproachTransport, type LowerBoundGraph, type WorldGraph } from './graph';
+import { areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, upperBoundX, type ApproachTransport, type LowerBoundFilter, type LowerBoundGraph, type WorldGraph } from './graph';
 import { landmarkBound, landmarkRange, landmarkValue } from './landmarks';
 import { GOAL_TOL, loadKnowledgeJson, MAX_LEG, PORTAL_TOL, routeFares, tileKey, TRANSPORT_COST, type Account, type Door, type Leg, type RouteOptions, type ScopeAreas, type Tile, type Transport, type World, type WorldOptions } from './model';
 
@@ -235,6 +235,44 @@ function staticTargetsOf(graph: WorldGraph): Tile[] {
     return list;
 }
 
+// Lossless compact key for an allowed-edge byte mask (14 bits/char in 0x0020..0x401f: zero surrogates, zero collisions).
+function encodeBitMask(mask: Uint8Array): string {
+    const len = mask.length;
+    const chunks = Math.ceil(len / 14);
+    const codes = new Array<number>(chunks);
+    for (let c = 0, i = 0; c < chunks; c++) {
+        let bits = 0;
+        for (let b = 0; b < 14 && i < len; b++, i++) if (mask[i]) bits |= 1 << b;
+        codes[c] = 0x20 + bits;
+    }
+    return String.fromCharCode(...codes);
+}
+
+function buildLowerBoundFilter(
+    allowedT: Uint8Array,
+    fixedTravel: readonly Travel[],
+    travelOk: (t: Travel) => boolean,
+    anywhereIndexed?: readonly { t: Travel; toIdx: number }[],
+): LowerBoundFilter {
+    const T = allowedT.length;
+    const F = fixedTravel.length;
+    const edgeAllowed = new Uint8Array(T + F);
+    edgeAllowed.set(allowedT, 0);
+    for (let j = 0; j < F; j++) edgeAllowed[T + j] = travelOk(fixedTravel[j]!) ? 1 : 0;
+    let key = encodeBitMask(edgeAllowed);
+    if (!anywhereIndexed) return { edgeAllowed, key };
+    const extraSeeds: { nodeIdx: number; cost: number }[] = [];
+    let anyTag = '';
+    for (let i = 0; i < anywhereIndexed.length; i++) {
+        const tr = anywhereIndexed[i]!;
+        if (!travelOk(tr.t)) continue;
+        extraSeeds.push({ nodeIdx: tr.toIdx, cost: tr.t.cost > 0 ? tr.t.cost : 0 });
+        anyTag += `,${i}`;
+    }
+    if (extraSeeds.length === 0) return { edgeAllowed, key };
+    return { edgeAllowed, key: `${key}|a${anyTag}`, extraSeeds };
+}
+
 /** Executes bidirectional lazy A* over a built world graph under an account's door, danger, and coin budgets. */
 export function routeOnGraph(
     graph: WorldGraph,
@@ -245,7 +283,7 @@ export function routeOnGraph(
     routeOpts?: RouteOptions,
 ): ReturnType<World['route']> {
     const {
-        transports, doors, travel, waypoints, waypointIndex, legByTransport,
+        transports, doors, travel, fixedTravel, waypoints, waypointIndex, legByTransport,
         outgoingByIdx, incomingByIdx, transportFromIdx, transportToIdx, strictMask,
         travelFromByIdx, travelToByIdx, anywhereIndexed, levelNodes,
         walkableMask, walkableLevelNodes, approachesByLevel, approachByIndex,
@@ -287,6 +325,10 @@ export function routeOnGraph(
     const travelZeroOk = new Map<Travel, boolean>();
     for (const t of travel) travelZeroOk.set(t, travelAllowed(t, acct));
     const hasAnywhere = anywhereIndexed.some(tr => travelZeroOk.get(tr.t));
+    const fwdLBFilter = buildLowerBoundFilter(allowedT, fixedTravel, t => travelZeroOk.get(t)!);
+    const bwdLBFilter = hasAnywhere
+        ? buildLowerBoundFilter(allowedT, fixedTravel, t => travelZeroOk.get(t)!, anywhereIndexed)
+        : fwdLBFilter;
     // A walk leg's estimate before it is measured: the landmark floor (landmarks.ts) where it beats the straight line,
     // so a leg behind a wall is not measured while the search can still finish without it. Node ranges cover the
     // radius box, which holds every leg end (tol <= radius); the route ends take their own values.
@@ -369,7 +411,7 @@ export function routeOnGraph(
             const startTile = backward ? to : from, finishTile = backward ? from : to;
             const rootIdx = backward ? toIdx : fromIdx, goalIdx = backward ? fromIdx : toIdx;
             const goalBoundIdx = goalIdx < W ? goalIdx : W;
-            const lower = solveLowerBounds(backward ? backwardLBGraph : forwardLBGraph, goalBoundIdx, finishTile, radius);
+            const lower = solveLowerBounds(backward ? backwardLBGraph : forwardLBGraph, goalBoundIdx, finishTile, radius, backward ? bwdLBFilter : fwdLBFilter);
             const h = (idx: number) => idx === goalIdx ? 0 : idx < W ? lower[idx]! : 0;
 
             const heap = new MinHeap<SearchEntry>();
@@ -748,9 +790,14 @@ function estimateLowerBoundFromTile(
 
 function buildWorld(opts: WorldOptions): World {
     const graph = buildWorldGraph(opts);
-    const { transports, travel, doors, waypointIndex, waypoints, anywhere, forwardLBGraph, backwardLBGraph, radius } = graph;
+    const { transports, travel, fixedTravel, doors, waypointIndex, waypoints, anywhere, anywhereIndexed, forwardLBGraph, backwardLBGraph, radius } = graph;
     const W = waypoints.length;
     const cache = opts.routeCache === false ? null : createRouteCache(graph, opts.pathLength);
+    const filterFor = (a: Account, withAnywhere: boolean): LowerBoundFilter => {
+        const allowedT = new Uint8Array(transports.length);
+        for (let i = 0; i < transports.length; i++) allowedT[i] = transportAllowed(transports[i]!, a) ? 1 : 0;
+        return buildLowerBoundFilter(allowedT, fixedTravel, t => travelAllowed(t, a), withAnywhere ? anywhereIndexed : undefined);
+    };
     return {
         navigationGraph: () => ({ transports, travel }),
         blockedDoors: acct => doors.filter(d => doorBlocks(d, acct)).map(doorBlock),
@@ -761,10 +808,11 @@ function buildWorld(opts: WorldOptions): World {
         lowerBounds(from, to, acct, richer) {
             const toIdx = waypointIndex.get(tileKey(to));
             const fromIdx = waypointIndex.get(tileKey(from));
-            const toLB = solveLowerBounds(forwardLBGraph, toIdx !== undefined ? toIdx : W, to, radius);
-            const fromLB = solveLowerBounds(backwardLBGraph, fromIdx !== undefined ? fromIdx : W, from, radius);
-            const startHasAnywhere = anywhere.some(t => travelAllowed(t, acct));
             const goalAcct = richer ?? acct;
+            const toFilter = filterFor(goalAcct, false);
+            const fromFilter = filterFor(acct, true);
+            const toLB = solveLowerBounds(forwardLBGraph, toIdx !== undefined ? toIdx : W, to, radius, toFilter);
+            const fromLB = solveLowerBounds(backwardLBGraph, fromIdx !== undefined ? fromIdx : W, from, radius, fromFilter);
             let bestAnywhereToGoal = Infinity;
             for (const t of anywhere) {
                 if (!travelAllowed(t, goalAcct)) continue;
@@ -773,7 +821,7 @@ function buildWorld(opts: WorldOptions): World {
                 const c = t.cost + rem;
                 if (c < bestAnywhereToGoal) bestAnywhereToGoal = c;
             }
-            const fromStart = (tile: Tile, maxCost?: number) => startHasAnywhere ? 0 : estimateLowerBoundFromTile(fromLB, backwardLBGraph, waypointIndex, tile, from, maxCost);
+            const fromStart = (tile: Tile, maxCost?: number) => estimateLowerBoundFromTile(fromLB, backwardLBGraph, waypointIndex, tile, from, maxCost);
             const toGoal = (tile: Tile, maxCost?: number) => {
                 const direct = estimateLowerBoundFromTile(toLB, forwardLBGraph, waypointIndex, tile, to, maxCost);
                 return bestAnywhereToGoal < direct ? bestAnywhereToGoal : direct;

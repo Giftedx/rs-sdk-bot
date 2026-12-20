@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
 import type { Tile } from '../world-types';
 // A test beside the world submodules may import one of them; other files use the facade (world-structure.test.ts).
-import { attachLandmarks, buildLowerBoundGraph, solveLowerBounds } from './graph';
+import { attachLandmarks, buildLowerBoundGraph, solveLowerBounds, type LowerBoundFilter } from './graph';
 import { buildLandmarks, landmarkBound, landmarkRange } from './landmarks';
 import { GOAL_TOL, PORTAL_TOL, TRANSPORT_COST, tileKey } from './model';
+import { createWorld } from './search';
+import { planTripOutcome } from '../trip';
 
 test('solveLowerBounds block pruning and hoisted landmarks match unpruned Dijkstra bit-for-bit', () => {
     // Synthetic multi-level graph with surface, underground (z >= 6400), upper level, wide-radius portals, and landmarks.
@@ -83,4 +85,92 @@ test('solveLowerBounds block pruning and hoisted landmarks match unpruned Dijkst
             expect(Array.from(got)).toEqual(Array.from(expected));
         }
     }
+});
+
+test('solveLowerBounds filters forbidden edges, uses fixedTravel cost, seeds anywhere teleports, and isolates cache by filter key', () => {
+    const waypoints: Tile[] = [
+        { x: 100, z: 100, level: 0 }, // 0: start side
+        { x: 110, z: 100, level: 0 }, // 1: locked transport entry / paid boat dock
+        { x: 250, z: 100, level: 0 }, // 2: far side landing
+        { x: 260, z: 100, level: 0 }, // 3: goal side
+    ];
+    const wpIdx = new Map<string, number>();
+    waypoints.forEach((w, i) => wpIdx.set(tileKey(w), i));
+    const transports: any[] = [
+        { locName: 'shortcut', option: 'op1', exact: true, from: waypoints[1]!, to: waypoints[2]!, src: 'a', toSrc: 'a', handler: 'a' },
+    ];
+    const fixedTravel: any[] = [
+        { name: 'boat', from: waypoints[1]!, to: waypoints[2]!, cost: 25, coins: 30, runes: [], needs: [], run: { how: 'npc' } },
+    ];
+    const fwd = buildLowerBoundGraph(waypoints, wpIdx, transports, fixedTravel, false);
+    const goal = waypoints[3]!;
+
+    // 1. Only fixedTravel allowed (transport forbidden): must use travel cost 25, not TRANSPORT_COST (1).
+    const boatOnly: LowerBoundFilter = { edgeAllowed: new Uint8Array([0, 1]), key: '01' };
+    const lbBoat = solveLowerBounds(fwd, 3, goal, PORTAL_TOL, boatOnly);
+    // From node 1 -> boat (25) -> node 2 -> walk to goal (10 - GOAL_TOL=9): 25 + 9 = 34 (walk from 1->3 is 150-1=149).
+    expect(lbBoat[1]).toBe(25 + (10 - GOAL_TOL));
+    expect(lbBoat[0]).toBeLessThan(50);
+
+    // 2. Neither transport nor boat allowed (same goal tile): must NOT return cached boatOnly bounds!
+    const walkOnly: LowerBoundFilter = { edgeAllowed: new Uint8Array([0, 0]), key: '00' };
+    const lbWalk = solveLowerBounds(fwd, 3, goal, PORTAL_TOL, walkOnly);
+    expect(lbWalk[0]).toBe(160 - GOAL_TOL);
+    expect(lbWalk[1]).toBe(150 - GOAL_TOL);
+
+    // 3. Transport allowed: uses TRANSPORT_COST (1), strictly cheaper than boatOnly.
+    const shortcutOk: LowerBoundFilter = { edgeAllowed: new Uint8Array([1, 0]), key: '10' };
+    const lbShort = solveLowerBounds(fwd, 3, goal, PORTAL_TOL, shortcutOk);
+    expect(lbShort[1]).toBe(TRANSPORT_COST + (10 - GOAL_TOL));
+
+    // 4. Backward graph with extraSeeds (anywhere teleport landing at node 2 with cost 12).
+    const bwd = buildLowerBoundGraph(waypoints, wpIdx, transports, fixedTravel, true);
+    const bwdNoTele: LowerBoundFilter = { edgeAllowed: new Uint8Array([0, 0]), key: '00' };
+    const bwdWithTele: LowerBoundFilter = { edgeAllowed: new Uint8Array([0, 0]), key: '00|a,0', extraSeeds: [{ nodeIdx: 2, cost: 12 }] };
+    const lbBwdNoTele = solveLowerBounds(bwd, 0, waypoints[0]!, PORTAL_TOL, bwdNoTele);
+    const lbBwdTele = solveLowerBounds(bwd, 0, waypoints[0]!, PORTAL_TOL, bwdWithTele);
+    expect(lbBwdNoTele[3]).toBe(160 - GOAL_TOL);
+    expect(lbBwdTele[2]).toBe(12);
+    expect(lbBwdTele[3]).toBe(12 + (10 - PORTAL_TOL));
+});
+
+test('account-filtered lowerBounds prune far banks blocked by unavailable travel while preserving optimal teleport and funded routes', () => {
+    const start: Tile = { x: 100, z: 100, level: 0 };
+    const goal: Tile = { x: 350, z: 100, level: 0 };
+    const nearBank: Tile = { x: 110, z: 100, level: 0 };
+    const farBank: Tile = { x: 600, z: 100, level: 0 };
+    const measuredToFarBank: Tile[] = [];
+    const pathLength = (from: Tile, to: Tile) => {
+        if (to.x === farBank.x && to.z === farBank.z) measuredToFarBank.push(to);
+        return Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z));
+    };
+    const travel: any[] = [
+        // Paid boat from nearBank -> goal (cost 20, 30 coins) — unavailable to 0-coin acct, available to richer.
+        { name: 'boat', from: nearBank, to: goal, cost: 20, coins: 30, runes: [], needs: [], run: { how: 'npc' } },
+        // Quest-locked glider from start -> farBank (unavailable to both acct and richer).
+        { name: 'locked-glider', from: start, to: farBank, cost: 5, coins: 0, runes: [], needs: [{ quest: 'grand_tree', stage: 100 }], run: { how: 'npc' } },
+    ];
+    const world = createWorld({ pathLength, transports: [], travel, doors: [], routeCache: false });
+    const acct = { skills: {}, varps: {}, items: [], coins: 0 };
+    const stock = { coins: 100 };
+
+    // lb.fromStart(farBank) must ignore the locked glider and reflect the true 500-tile distance.
+    const lb = world.lowerBounds!(start, goal, acct, { ...acct, coins: 100 });
+    expect(lb.fromStart(farBank)).toBeGreaterThanOrEqual(490);
+    expect(lb.toGoal(nearBank)).toBe(20);
+
+    // planTripOutcome finds nearBank + boat (10 + 10 + 20 = 40) and never searches farBank.
+    const out = planTripOutcome(world, start, goal, acct, stock, [nearBank, farBank]);
+    expect(out.plan?.cost).toBe(40);
+    expect(out.plan?.bank?.at).toEqual(nearBank);
+    expect(measuredToFarBank.length).toBe(0);
+
+    // Anywhere teleport: backward search with extraSeeds still returns the exact optimal teleport cost.
+    const teleTravel: any[] = [
+        { name: 'varrock-tele', from: null, to: { x: 340, z: 100, level: 0 }, cost: 12, coins: 0, runes: [], needs: [], run: { how: 'spell' } },
+    ];
+    const teleWorld = createWorld({ pathLength, transports: [], travel: teleTravel, doors: [], routeCache: false });
+    const teleRes = teleWorld.route(start, goal, acct);
+    expect(teleRes.ok).toBe(true);
+    if (teleRes.ok) expect(teleRes.cost).toBe(22); // 12 (tele) + 10 (walk 340->350)
 });
