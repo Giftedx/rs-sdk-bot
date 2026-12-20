@@ -47,7 +47,7 @@ function countChar(s: string, code: number): number {
 }
 
 export function parseDrops(text: string, file: string): DropTable[] {
-    if (!text.includes('[ai_queue3,') && !text.includes('[label,')) return [];
+    if (!text.includes('[ai_queue3,') && !text.includes('[ai_queue4,') && !text.includes('[label,')) return [];
     const out: DropTable[] = [];
     const lines = cleanLines(text);
     let cur: DropTable | null = null;
@@ -58,35 +58,70 @@ export function parseDrops(text: string, file: string): DropTable[] {
     let chainDepth = 0;
     let prev = 0;
     let slot: { chance: number; depth: number } | null = null;
+    let preRoll: { chance: number; depth: number } | null = null;
 
     lines.forEach((line, i) => {
         const src = `${file}:${i + 1}`;
         const head = line.match(/^\[(\w+),([^\]]+)\](.*)$/);
         if (head) {
             cur = null;
-            // Shared tables are labels (`[label,goblin_drop_table]`) that ai_queue3 triggers jump to with @label.
-            if (head[1] === 'ai_queue3' || head[1] === 'label') {
+            // Shared tables are labels (`[label,goblin_drop_table]`) that ai_queue3/ai_queue4 triggers jump to with @label.
+            // Some Slayer monsters (gargoyle, rockslug) defer death and drop rolling to ai_queue4.
+            if (head[1] === 'ai_queue3' || head[1] === 'ai_queue4' || head[1] === 'label') {
                 cur = { trigger: head[1] === 'label' ? `label:${head[2]}` : head[2]!, always: [], rolls: [], src };
                 const label = head[3]!.match(/@(\w+)/);
                 if (label) cur.uses = label[1];
                 out.push(cur);
             }
-            depth = 0; rollVar = null; inChain = false; slot = null; prev = 0;
+            depth = 0; rollVar = null; inChain = false; slot = null; preRoll = null; prev = 0;
             return;
         }
         if (!cur || !line) return;
         const c: DropTable = cur;
-        const def = line.match(/^def_int \$(\w+) = random\((\d+)\);$/);
-        if (def) { rollVar = def[1]!; die = Number(def[2]); prev = 0; return; }
+        const def = line.match(/^(?:def_int\s+)?\$(\w+)\s*=\s*random\((\d+)\);$/);
+        if (def) { rollVar = def[1]!; die = Number(def[2]); prev = 0; inChain = false; slot = null; return; }
+
+        // Standalone pre-roll inside a trigger (e.g. `if (random(512) = 0) { ... }` or `if (random(1024) < 5) { ... }`).
+        const inlineRand = line.match(/^if \(random\((\d+)\)\s*(=|<)\s*(\d+)\)\s*(.*)$/);
+        if (inlineRand) {
+            const n = Number(inlineRand[1]), op = inlineRand[2], k = Number(inlineRand[3]);
+            const chance = op === '=' ? 1 / n : k / n;
+            const tail = inlineRand[4]!.trim();
+            const tailObj = parseObj(tail);
+            if (tailObj) {
+                c.rolls.push({ chance, ...tailObj, conditional: depth > 0, src });
+                return;
+            }
+            if (tail === '{' || tail === '') {
+                preRoll = { chance, depth: depth + 1 };
+            }
+        }
 
         // `{` may sit on the same line or the next. Tables written as separate `if ($x < T) { ...; return(); }`
         // blocks keep counting from the previous threshold, because each earlier block returns.
-        const branch = line.match(/^(?:\}\s*else\s+)?if \(\$(\w+) < (\d+)\)\s*\{?$/);
-        if (branch && branch[1] === rollVar) {
+        const eqBranch = line.match(/^(?:\}?\s*else\s+)?if \(\$(\w+)\s*=\s*(\d+)\)\s*(.*)$/);
+        const branch = line.match(/^(?:\}?\s*else\s+)?if \(\$(\w+) < (\d+)\)\s*(.*)$/);
+        if (eqBranch && eqBranch[1] === rollVar && Number(eqBranch[2]) === 0) {
+            if (!inChain) { inChain = true; chainDepth = depth; }
+            slot = { chance: 1 / die, depth: chainDepth + 1 };
+            prev = 1;
+            const tailObj = parseObj(eqBranch[3]!.trim());
+            if (tailObj) {
+                const factor = preRoll && depth >= preRoll.depth ? preRoll.chance : 1;
+                c.rolls.push({ chance: slot.chance * factor, ...tailObj, conditional: depth > chainDepth, src });
+                return;
+            }
+        } else if (branch && branch[1] === rollVar) {
             if (!inChain) { inChain = true; chainDepth = depth; }
             const t = Number(branch[2]);
             slot = { chance: (t - prev) / die, depth: chainDepth + 1 };
             prev = t;
+            const tailObj = parseObj(branch[3]!.trim());
+            if (tailObj) {
+                const factor = preRoll && depth >= preRoll.depth ? preRoll.chance : 1;
+                c.rolls.push({ chance: slot.chance * factor, ...tailObj, conditional: depth > chainDepth, src });
+                return;
+            }
         } else if (inChain && /^\}\s*else\s*\{$/.test(line) && depth === chainDepth + 1) {
             slot = { chance: (die - prev) / die, depth: chainDepth + 1 };
             prev = die;
@@ -95,7 +130,10 @@ export function parseDrops(text: string, file: string): DropTable[] {
         const obj = parseObj(line);
         if (obj) {
             if (inChain && slot) {
-                c.rolls.push({ chance: slot.chance, ...obj, conditional: depth > slot.depth, src });
+                const factor = preRoll && depth >= preRoll.depth ? preRoll.chance : 1;
+                c.rolls.push({ chance: slot.chance * factor, ...obj, conditional: depth > slot.depth, src });
+            } else if (preRoll && depth >= preRoll.depth) {
+                c.rolls.push({ chance: preRoll.chance, ...obj, conditional: depth > preRoll.depth, src });
             } else if (!inChain && obj.item) {
                 c.always.push({ item: obj.item, count: obj.count ?? 1, conditional: depth > 0, src });
             }
@@ -109,9 +147,19 @@ export function parseDrops(text: string, file: string): DropTable[] {
         const closes = countChar(line, 125);
         depth += opens - closes;
         if (inChain && depth === chainDepth && closes > opens) { inChain = false; slot = null; }
+        if (preRoll && depth < preRoll.depth && closes > opens) { preRoll = null; }
     });
     // Labels are used everywhere in content; keep only those that actually drop something.
-    return out.filter(d => !d.trigger.startsWith('label:') || d.rolls.length > 0 || d.always.length > 0);
+    // When an NPC defines both an empty ai_queue3 (e.g. gargoyle/rockslug 1-HP heal) and a populated ai_queue4, prefer the populated one.
+    const byTrigger = new Map<string, DropTable>();
+    for (const d of out) {
+        if (d.trigger.startsWith('label:') && d.rolls.length === 0 && d.always.length === 0) continue;
+        const prevD = byTrigger.get(d.trigger);
+        if (!prevD || (prevD.rolls.length === 0 && prevD.always.length === 0 && !prevD.uses && (d.rolls.length > 0 || d.always.length > 0 || !!d.uses))) {
+            byTrigger.set(d.trigger, d);
+        }
+    }
+    return [...byTrigger.values()];
 }
 
 // Shared drop procs, `[proc,<name>]()(namedobj, int)` (drop tables/scripts/shared_droptables.rs2), that a table calls

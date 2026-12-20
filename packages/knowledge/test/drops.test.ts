@@ -88,8 +88,43 @@ if ($dropint < 5)
 }
 `;
     const d = parseDrops(text, 'd.rs2').find(x => x.trigger === 'testdragon')!;
-    expect(d.rolls.map(r => [r.table ?? r.item, r.chance * 128])).toEqual([['ultrarare_getitem', 1], ['rune_longsword', 4]]);
-    expect(d.always.map(a => [a.item, a.conditional])).toEqual([['death_drop', false], ['dragon_platelegs', true]]);
+    expect(d.rolls.map(r => [r.table ?? r.item, r.chance * 128])).toEqual([['dragon_platelegs', 128 / 1024], ['ultrarare_getitem', 1], ['rune_longsword', 4]]);
+    expect(d.always.map(a => [a.item, a.conditional])).toEqual([['death_drop', false]]);
+});
+
+test('ai_queue4 drops, bare $var = random(N), and inline/pre-roll branches parse Slayer monster tables', () => {
+    const text = `[ai_queue3,slayer_gargoyle]
+npc_statheal(hitpoints, 1, 0);
+
+[ai_queue4,slayer_gargoyle]
+gosub(npc_death);
+def_int $random = random(512);
+if ($random = 0) {
+    obj_add(npc_coord, granite_maul, 1, ^lootdrop_duration);
+}
+$random = random(128);
+if ($random < 10) {
+    obj_add(npc_coord, coins, 100, ^lootdrop_duration);
+}
+
+[ai_queue3,_slayer_infernalmage]
+if (random(1024) < 5) {
+    $random = random(5);
+    if ($random = 0) obj_add(npc_coord, lava_battlestaff, 1, ^lootdrop_duration);
+    else if ($random < 3) obj_add(npc_coord, mystic_boots_dark, 1, ^lootdrop_duration);
+}
+`;
+    const parsed = parseDrops(text, 'slayer.rs2');
+    const g = parsed.find(x => x.trigger === 'slayer_gargoyle')!;
+    expect(g.rolls.map(r => [r.item, r.chance])).toEqual([
+        ['granite_maul', 1 / 512],
+        ['coins', 10 / 128],
+    ]);
+    const im = parsed.find(x => x.trigger === '_slayer_infernalmage')!;
+    expect(im.rolls.map(r => [r.item, r.chance])).toEqual([
+        ['lava_battlestaff', (5 / 1024) * (1 / 5)],
+        ['mystic_boots_dark', (5 / 1024) * (2 / 5)],
+    ]);
 });
 
 test('a ~random_range(a, b) count keeps both ends instead of becoming 1', () => {

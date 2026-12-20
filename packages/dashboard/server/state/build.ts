@@ -16,7 +16,7 @@ import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
 import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
-import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
+import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
 import { gapHistory, gates, haggisPlan, race, requests, swarm, type SwarmJob } from './plans';
 import { died, fleetDiagnostics, nativeProofs, newestDeath, newestRes, resultProof, results, scripts } from './results';
@@ -378,8 +378,14 @@ function buildState() {
             const fleet = new Set(bots.map(b => b.name.toLowerCase()));
             const best = new Map(SKILL_BOARDS.map(b => [b, bestOverallByBoard.get(b) ?? null] as const));
             const rivals = rivalsView(boardTops, roster, fleet, best, now);
+            const ironmanBest = new Map<string, { rank: number; name: string } | null>();
+            for (const [board, entry] of ironmanTops) {
+                const ours = entry.rows.filter(r => fleet.has(r.name.toLowerCase())).sort((a, b) => a.rank - b.rank)[0];
+                ironmanBest.set(board, ours ? { rank: ours.rank, name: ours.name } : null);
+            }
+            const ironmanRivals = rivalsView(ironmanTops, roster, fleet, ironmanBest, now);
             const contention = contentionView(fleetList(join(FILES.fleet, 'claims')), roster, fleet, now);
-            return { roster: rosterView(roster, now), rivals, contention, farms: farmsView(roster, fleet, contention, now), wilderness: wildernessView(roster, fleet, now), overtake: overtakeView(boardTops, bots as any, cachedXpForLevel) };
+            return { roster: rosterView(roster, now), rivals, ironmanRivals, contention, farms: farmsView(roster, fleet, contention, now), wilderness: wildernessView(roster, fleet, now), overtake: overtakeView(boardTops, bots as any, cachedXpForLevel) };
         })(),
         prs: getPrRows(),
         scoreboard:currentScoreboard, fleetSides:fleetSides(now, snapshots),

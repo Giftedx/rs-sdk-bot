@@ -312,11 +312,33 @@ function startWorldFeed() {
     connectFeed();
 }
 
+const ironmanTops = new Map<string, { at: number; rows: BoardRow[] }>();
+async function refreshIronmanTops() {
+    const at = Date.now();
+    for (const b of SKILL_BOARDS) {
+        const cat = CATEGORY[b];
+        if (cat == null) continue;
+        try {
+            const response = await fetch(gameDialAddress(`${DEMO}/api/hiscores?category=${cat}&profile=main&ironman=1&limit=10`), { signal: AbortSignal.timeout(15_000) });
+            if (!response.ok) continue;
+            const d = await response.json() as any;
+            const entries = Array.isArray(d?.entries) ? d.entries : [];
+            const rows: BoardRow[] = entries
+                .filter((e: any) => e && Number.isFinite(e.rank) && typeof e.username === 'string')
+                .map((e: any) => ({ rank: Number(e.rank), name: e.username, level: Number(e.level) || 0, ticks: Number(e.playtime) || 0 }));
+            ironmanTops.set(b, { at, rows });
+        } catch { /* next round */ }
+        await Bun.sleep(400);
+    }
+}
+
 function startHiscoresRefresh() {
     setInterval(() => void refreshRanks(), 60_000);
     void refreshRanks();
     setInterval(() => void refreshLiveTops(), 900_000);
     void refreshLiveTops();
+    setInterval(() => void refreshIronmanTops(), 900_000);
+    void refreshIronmanTops();
     setInterval(() => void refreshExtra(), 600_000);
     void refreshExtra();
 }
@@ -331,6 +353,7 @@ export {
     fmtTicks,
     inferRole,
     ironmanByAccount,
+    ironmanTops,
     liveTop,
     lookupPlayer,
     NO_ROLE,

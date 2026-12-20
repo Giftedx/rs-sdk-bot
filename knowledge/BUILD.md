@@ -29,7 +29,7 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 - quests: 69
 - questPoints: 147
 - questLinesSkipped: 0
-- dropTables: 289
+- dropTables: 300
 - gearSourceNpc: 13
 - gearSourceQuest: 116
 - gearSourceClue: 107
