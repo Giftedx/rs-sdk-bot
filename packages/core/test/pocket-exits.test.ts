@@ -171,8 +171,9 @@ test('the walker plans out of the essence mine, the chaos altar and the Wizards\
     // (components.ts mapAreas opens those before it labels the map).
     const tower = world.route({ x: 3106, z: 9572, level: 0 }, { x: 3222, z: 3218, level: 0 }, broke);
     expect(exits(tower)).toEqual(['wizards_tower_ladder']);
-    // The five pockets that had no edge out. Trollheim needs Agility 15 and Troll Stronghold started (the rockslide).
+    // The rockslide needs stage 10. The passage through Dad's arena also needs stage 20 from either side.
     const able: Account = { ...strong, skills: { ...strong.skills, agility: 15 }, varps: { troll_quest: 10 }, items: ['coins'], counts: { coins: 100 }, coins: 100 };
+    const afterDad = { ...able, varps: { troll_quest: 20 } };
     const pockets: [Tile, Tile, string][] = [
         [{ x: 2933, z: 4713, level: 2 }, { x: 2606, z: 3093, level: 0 }, 'loc:watchladderdown'],
         [{ x: 2890, z: 3679, level: 0 }, { x: 2899, z: 3544, level: 0 }, 'loc:troll_pass_entrance'],
@@ -181,11 +182,15 @@ test('the walker plans out of the essence mine, the chaos altar and the Wizards\
         [{ x: 2588, z: 9410, level: 0 }, { x: 2606, z: 3093, level: 0 }, 'loc:enclavecave'],
     ];
     for (const [from, to, exit] of pockets) {
-        const r = world.route(from, to, able);
+        const r = world.route(from, to, exit === 'loc:troll_pass_entrance' ? afterDad : able);
         expect(exits(r)).toContain(exit);
     }
+    const [mountain, burthorpe, passage] = pockets[1]!;
+    expect(world.route(mountain, burthorpe, able).ok).toBe(false);
+    expect(world.route(mountain, burthorpe, { ...able, varps: { troll_quest: 19 } }).ok).toBe(false);
+    expect(exits(world.route(mountain, burthorpe, { ...able, varps: {}, unlocks: ['complete:troll_quest'] }))).toContain(passage);
     // Without Agility 15 no route leaves Trollheim: every way down is a climb (quest_troll.rs2:18, :140, :164).
-    expect(world.route(pockets[1]![0], pockets[1]![1], { ...able, skills: { ...able.skills, agility: 14 } }).ok).toBe(false);
+    expect(world.route(mountain, burthorpe, { ...afterDad, skills: { ...afterDad.skills, agility: 14 } }).ok).toBe(false);
     // Temple of Ikov Armadyl Guardian room (2645,9893,0): secretdoor2 (1586) at 2643,9892,0 opens to ladder_from_cellar
     // (2659,9892,0 -> 2659,3492,0), and ikov_shinykeydoor (2657,3496,0) opens out to mainland with ikov_shinykey.
     const toShack = world.route({ x: 2645, z: 9893, level: 0 }, { x: 2659, z: 3492, level: 0 }, broke);
