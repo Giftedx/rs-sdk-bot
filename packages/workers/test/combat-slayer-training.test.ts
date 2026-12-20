@@ -6,7 +6,7 @@ import { inWilderness } from '../../core/src/danger';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
-import { crawlerPrayer, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, chooseSlayerMaster, crawlerPrayer, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, safeEdgevilleWaypoint, shouldBuyAdamantSword, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -413,4 +413,172 @@ for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Sl
         expect(attacks).toBe(2);
         expect(dialogClicks).toBe(0);
     } finally { guard.stop(); }
+});
+
+test('all Vannaka camps avoid the Wilderness, have real server spawns, and every Vannaka task parses cleanly', () => {
+    const entries = Object.entries(VANNAKA_CAMPS);
+    expect(entries.length).toBe(11);
+    for (const [, site] of entries) {
+        expect(site.ids.length).toBeGreaterThan(0);
+        expect(inWilderness(site.x, site.z)).toBe(false);
+    }
+    const sdk = process.env.SLAYER_TEST_SDK ?? join(import.meta.dir, '../../../vendor/rs-sdk');
+    const base = join(sdk, 'server/content/scripts/skill_slayer/configs');
+    if (!process.env.SLAYER_TEST_SDK && !existsSync(base)) return;
+    const read = (file: string) => readFileSync(join(base, file), 'utf8');
+    const keys = [...read('slayer_master_tasks.dbrow').matchAll(/^data=task,(vannaka_\w+)/gm)].map(m => m[1]!);
+    const tasks = new Map([...read('slayer_tasks.dbrow').matchAll(/^\[(vannaka_\w+)\]\s+table=slayer_master_task\s+data=task,\^(\w+)/gm)].map(m => [m[1], m[2]]));
+    const names = new Map([...read('task_name.enum').matchAll(/^val=\^(\w+),([^\r\n]+)/gm)].map(m => [m[1], m[2]!.toLowerCase()]));
+    expect(keys.length).toBeGreaterThan(25);
+    for (const k of keys) {
+        const name = names.get(tasks.get(k)!)!;
+        expect(readSlayerTask(`Your new task is to kill 40 ${name}.`)).toEqual({ name, left: 40 });
+    }
+    // Verify every Vannaka camp has >= 2 matching spawns within 15 tiles in the server map.
+    for (const [name, site] of entries) {
+        const mx = site.x >> 6, mz = site.z >> 6;
+        const map = readFileSync(join(sdk, 'server/content/maps/m' + mx + '_' + mz + '.jm2'), 'utf8');
+        const section = map.split('==== NPC ====')[1]!.split('==== OBJ ====')[0]!;
+        const matches = [...section.matchAll(/^(\d+) (\d+) (\d+): (\d+)\r?$/gm)].filter(m =>
+            Number(m[1]) === site.level && site.ids.includes(Number(m[4])) &&
+            Math.max(Math.abs(mx * 64 + Number(m[2]) - site.x), Math.abs(mz * 64 + Number(m[3]) - site.z)) <= 15);
+        expect(matches.length, `camp ${name} spawns`).toBeGreaterThanOrEqual(2);
+    }
+    expect(Object.keys(ALL_SLAYER_CAMPS).length).toBe(Object.keys(SLAYER_CAMPS).length + entries.length);
+});
+
+test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
+    expect(chooseSlayerMaster(83)).toBe('turael');
+    expect(chooseSlayerMaster(3_000)).toBe('turael');
+    expect(chooseSlayerMaster(3_001)).toBe('vannaka');
+    expect(chooseSlayerMaster(998_458)).toBe('vannaka');
+
+    const rich = { hasWaterfallAccess: true, hasMirrorShield: false, coins: 15_000 };
+    // Never skip any Turael task (slayer_master.rs2:77 refuses).
+    for (const name of Object.keys(SLAYER_CAMPS)) expect(shouldSkipSlayerTask(name, rich)).toBe(false);
+    // Keep verified Vannaka camps when prerequisites hold; skip Wilderness/dragons/throwers/unaffordables.
+    expect(shouldSkipSlayerTask('fire giants', rich)).toBe(false);
+    expect(shouldSkipSlayerTask('fire giants', { ...rich, hasWaterfallAccess: false })).toBe(true);
+    expect(shouldSkipSlayerTask('basilisks', rich)).toBe(false);
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 500 })).toBe(true);
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true, coins: 500 })).toBe(false);
+    for (const kept of ['ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'hill giants', 'ogres', 'pyrefiends', 'jellies']) {
+        expect(shouldSkipSlayerTask(kept, { hasWaterfallAccess: false, hasMirrorShield: false, coins: 0 })).toBe(false);
+    }
+    for (const skipped of ['blue dragons', 'bronze dragons', 'green dragons', 'earth warriors', 'hellhounds', 'trolls', 'rockslugs', 'turoth', 'kurask']) {
+        expect(shouldSkipSlayerTask(skipped, rich)).toBe(true);
+    }
+
+    expect(shouldBuyAdamantSword(1329, 998_458, 21_700, new Set([1329]))).toBe(true);
+    expect(shouldBuyAdamantSword(1329, 34_500, 21_700, new Set([1329]))).toBe(false); // single-task wolf bench
+    expect(shouldBuyAdamantSword(1329, 998_458, 15_000, new Set([1329]))).toBe(false); // preserves coin floor
+    expect(shouldBuyAdamantSword(1333, 998_458, 25_000, new Set([1333]))).toBe(false); // already has rune scimitar
+    expect(shouldBuyAdamantSword(1329, 998_458, 25_000, new Set([1329, 1287]))).toBe(false); // already owns adamant sword
+});
+
+test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and missing pageId avoids duplicate clicks', async () => {
+    // 1. Turael skip flow selects "Yes, please." when skip=true.
+    let tick = 0;
+    const clicks: string[] = [];
+    const pages = [
+        { options: [{ index: 1, text: 'I need another assignment.' }, { index: 2, text: 'Er...nothing...' }] },
+        { options: [{ index: 1, text: 'Yes, please.' }, { index: 2, text: 'No, thanks.' }] },
+        { options: [{ index: 1, text: 'Got any tips for me?' }, { index: 2, text: 'Okay, great!' }] },
+    ];
+    const skipSession = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        sdk: {
+            getState: () => ({ recentDialogs: tick < 4 ? [] : [{ observationId: 30, text: ['Your new task is to kill 25 Bears.'] }] }),
+            getDialog: () => {
+                const i = Math.floor(tick / 2);
+                return pages[i] ? { isOpen: true, pageId: String(i), options: pages[i]!.options } : null;
+            },
+            clickDialogByText: async (choice: string) => { clicks.push(choice); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(skipSession, false, () => false, 20, { skip: true, master: 'turael' })).toEqual({ name: 'bears', left: 25 });
+    expect(clicks).toEqual(['I need another assignment.', 'Yes, please.', 'Okay, great!']);
+
+    // 2. Vannaka silent approach retry reacquires Vannaka (id 1597) and avoids consecutive clicks when pageId is absent.
+    let vTick = 0, continueClicks = 0;
+    const calls: number[] = [];
+    const vannakaSession = {
+        tick: () => vTick,
+        onTick(cb: () => void) { queueMicrotask(() => { vTick++; cb(); }); return () => {}; },
+        sdk: {
+            getState: () => ({
+                nearbyNpcs: [{ id: 1597, name: 'Vannaka', index: 88 }],
+                recentDialogs: vTick < 10 ? [] : [{ observationId: 40, text: ['Your new task is to kill 45 Fire Giants.'] }],
+            }),
+            // Simulate text streaming in 1 tick later on the same page with no pageId.
+            getDialog: () => vTick === 8 ? { isOpen: true, text: '', options: [{ index: 0, text: 'Continue' }] }
+                : vTick === 9 ? { isOpen: true, text: 'Good luck!', options: [{ index: 0, text: 'Continue' }] } : null,
+            sendInteractNpc: async (index: number, op: number) => { calls.push(vTick, index, op); return { success: true }; },
+            sendClickDialog: async () => { continueClicks++; return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(vannakaSession, false, () => false, 30, { master: 'vannaka' })).toEqual({ name: 'fire giants', left: 45 });
+    expect(calls).toEqual([6, 88, 1]);
+    expect(continueClicks).toBe(1);
+
+    // 3. High-HP stall budget honors Fire Giant (111 HP) 180/260 and high-HP 140/200 while keeping defaults (85/125) intact.
+    expect(slayerStallBudget('fire giants')).toEqual({ minTicks: 180, maxTicks: 260 });
+    expect(slayerStallBudget('lesser demons')).toEqual({ minTicks: 140, maxTicks: 200 });
+    expect(slayerStallBudget('wolves')).toEqual({ minTicks: 140, maxTicks: 200 });
+    expect(slayerStallBudget('goblins')).toEqual({ minTicks: 85, maxTicks: 125 });
+    const hit = { tick: 34270, type: 'damage_dealt', damage: 12, sourceType: 'player', sourceIndex: -1, targetType: 'npc', targetIndex: 2201 } as const;
+    expect(slayerCreditStalled(34272, 34137, 2201, [hit])).toBe(true); // 135 >= default 125
+    expect(slayerCreditStalled(34272, 34137, 2201, [hit], 200, 140)).toBe(false); // 135 < 140 minTicks on high-HP task
+    expect(slayerCreditStalled(34277, 34137, 2201, [], 260, 180)).toBe(false); // 140 < 180 minTicks on 111-HP fire giant miss streak
+    expect(slayerCreditStalled(34227, 34137, 2201, [])).toBe(true); // 90 >= default 85 with no hit
+    expect(slayerCreditStalled(34317, 34137, 2201, [], 260, 180)).toBe(true); // 180 >= 180 with no hit
+    expect(slayerCreditStalled(34397, 34137, 2201, [{ ...hit, tick: 34396 }], 260, 180)).toBe(true); // 260 >= 260
+
+    // 3b. Consecutive non-empty dialogue pages without pageId click without an extra 1-tick delay.
+    let fTick = 0;
+    const fastTicks: number[] = [];
+    const fastSession = {
+        tick: () => fTick,
+        onTick(cb: () => void) { queueMicrotask(() => { fTick++; cb(); }); return () => {}; },
+        sdk: {
+            getState: () => ({ recentDialogs: fTick < 2 ? [] : [{ observationId: 50, text: ['Your new task is to kill 30 Wolves.'] }] }),
+            getDialog: () => fTick === 0 ? { isOpen: true, text: 'Page one', options: [{ index: 0, text: 'Continue' }] }
+                : fTick === 1 ? { isOpen: true, text: 'Page two', options: [{ index: 0, text: 'Continue' }] } : null,
+            sendClickDialog: async () => { fastTicks.push(fTick); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(fastSession, true, () => false, 40)).toEqual({ name: 'wolves', left: 30 });
+    expect(fastTicks).toEqual([0, 1]);
+
+    // 4. Aggressive fallback switches off Defensive (+0 Str) to Aggressive (+3 Str) once all three melee skills reach 99.
+    const swordTab = {
+        known: true,
+        currentStyle: 3,
+        styles: [
+            { index: 0, trainsSkills: ['Attack'] },
+            { index: 1, trainsSkills: ['Strength'] },
+            { index: 2, trainsSkills: ['Strength'] },
+            { index: 3, trainsSkills: ['Defence'] },
+        ],
+    };
+    expect(aggressiveFallbackStyle(swordTab, k => k === 'Defence' ? 90 : 99)).toBeUndefined(); // Defence still open
+    expect(aggressiveFallbackStyle(swordTab, () => 99)).toBe(1); // Lunge (Stab + Strength)
+    expect(aggressiveFallbackStyle({ ...swordTab, currentStyle: 1 }, () => 99)).toBeUndefined(); // already Aggressive
+
+    // 5. Waterfall tree island (2512,3466) must never match onWaterfallLedge (2510..2513, 3462..3464).
+    expect(onWaterfallIsland({ worldX: 2512, worldZ: 3481, level: 0 })).toBe(true);
+    expect(onWaterfallIsland({ worldX: 2512, worldZ: 3466, level: 0 })).toBe(true);
+    expect(onWaterfallLedge({ worldX: 2512, worldZ: 3466, level: 0 })).toBe(false);
+    expect(onWaterfallLedge({ worldX: 2511, worldZ: 3463, level: 0 })).toBe(true);
+    expect(onWaterfallIsland({ worldX: 2511, worldZ: 3463, level: 0 })).toBe(false);
+
+    // 6. Edgeville Bank <-> Goblins/Dwarves routes via EDGE_EXIT (3096,3467) to stay south of Wilderness (z=3520).
+    const edgeBank = { worldX: 3094, worldZ: 3492, level: 0 };
+    expect(safeEdgevilleWaypoint(edgeBank, SLAYER_CAMPS.goblins)).toEqual({ x: 3096, z: 3467, level: 0 });
+    expect(safeEdgevilleWaypoint(edgeBank, SLAYER_CAMPS.dwarves)).toEqual({ x: 3096, z: 3467, level: 0 });
+    expect(safeEdgevilleWaypoint({ worldX: SLAYER_CAMPS.goblins.x, worldZ: SLAYER_CAMPS.goblins.z, level: 0 }, { x: 3094, z: 3492, level: 0 })).toEqual({ x: 3096, z: 3467, level: 0 });
+    expect(safeEdgevilleWaypoint({ worldX: 3096, worldZ: 3467, level: 0 }, SLAYER_CAMPS.goblins)).toBeUndefined();
+    expect(safeEdgevilleWaypoint(edgeBank, SLAYER_CAMPS.spiders)).toBeUndefined();
+    expect(safeEdgevilleWaypoint({ worldX: 3096, worldZ: 9900, level: 0 }, SLAYER_CAMPS.goblins)).toBeUndefined();
 });
