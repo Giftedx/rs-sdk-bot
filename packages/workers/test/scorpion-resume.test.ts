@@ -4,7 +4,7 @@ import { BARCRAWL_BAR_KEYS, BARCRAWL_FULL_COST, SCROLL, barcrawlCost, barcrawlDo
 import { questEntry, resumeStart, scorpionJournalStage, QUEST_RESUME, SCORPION_CAGE_EMPTY, SCORPION_OUTPOST_WEST, SCORPION_SEERS } from '../src/quest/resume';
 import { COINS, catalogItem, needs, presetFor, scorpionAntipoisonNeeds, scorpionBarcrawlNeeds, shopPlan, upcomingQuestNeeds } from '../src/quest/sweep-plan';
 import { keeperUnitPrice } from '../src/market/shop-price';
-import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal } from '../../../scripts/generated/quest-barcrawl';
+import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
 
 // Live HaggisIron after plan-37: bars 1-8 signed, the Dragon Inn and the Foresters Arms left, 9 coins in the pack.
 const HAGGIS_SIGNED = new Set<BarcrawlBar>(['blurberry', 'jollyboar', 'bluemoon', 'risingsun', 'rustyanchor', 'zambo', 'deadman', 'flyinghorse']);
@@ -113,4 +113,21 @@ test('a cage that holds scorpion B shows a finished Barcrawl, and the sweep stag
     const base = new Map([[COINS, 10]]);
     expect(scorpionBarcrawlNeeds(base, done(460) ? 2 : undefined)).toEqual(base);
     expect(scorpionBarcrawlNeeds(base, done(457) ? 2 : undefined).get(COINS)).toBe(10 + BARCRAWL_FULL_COST);
+});
+
+test('Barcrawl walks Outpost->Stronghold gate and Rising Sun->Rusty Anchor via walkable midpoints to keep quest teleports', () => {
+    const gatePath = barcrawlGnomeGatePath({ worldX: 2544, worldZ: 3571 }, true);
+    expect(gatePath).toEqual([
+        { x: 2551, z: 3473, tol: 4 },
+        { x: 2461, z: 3380, tol: 2 },
+    ]);
+    expect(barcrawlGnomeGatePath({ worldX: 2690, worldZ: 3493 }, true)).toEqual([{ x: 2461, z: 3380, tol: 2 }]);
+    expect(barcrawlGnomeGatePath({ worldX: 2544, worldZ: 3571 }, false)).toEqual([{ x: 2461, z: 3387, tol: 2 }]);
+    const rustyPath = barcrawlWalkPoints('rustyanchor', { worldX: 2959, worldZ: 3368 });
+    expect(rustyPath).toEqual([
+        { x: 3019, z: 3274, tol: 4 },
+        { x: 3045, z: 3257, tol: 4 },
+    ]);
+    expect(barcrawlWalkPoints('rustyanchor', { worldX: 3045, worldZ: 3257 })).toEqual([{ x: 3045, z: 3257, tol: 4 }]);
+    expect(barcrawlWalkPoints('dragoninn', { worldX: 2575, worldZ: 3320 })).toEqual([{ x: 2556, z: 3078, tol: 4 }]);
 });
