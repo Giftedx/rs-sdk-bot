@@ -14,10 +14,10 @@
 //                   the record starts
 //   {k:'cut',t,rawBytes}  size limit reached; only the session footer follows
 //   {k:'end',t,reason,ticks,rawBytes,cpuMs}
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { close as fsClose, existsSync, mkdirSync, openSync, readdirSync, readFileSync, write as fsWrite } from 'node:fs';
 import { readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
-import { createGzip, gunzipSync } from 'node:zlib';
+import { gunzipSync, gzip, gzipSync } from 'node:zlib';
 import { PROTECTED_IRONMAN_ACCOUNTS } from './ironman-ground-gate';
 import { isLocalServer } from './localserver';
 
@@ -215,8 +215,12 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string, bytes
     let rawBytes = 0, cpuMs = 0, ticks = 0, cut = false, ended = false, lastTick = 0;
     const writeLine = (line: string, tick: number) => {
         if (cut || ended) return;
-        const bytes = sink.retainedBytes ? Buffer.byteLength(line) : line.length;
-        if ((sink.retainedBytes?.() ?? rawBytes) + bytes > max) {
+        const retained = sink.retainedBytes ? sink.retainedBytes() : rawBytes;
+        // Every UTF-16 code unit encodes to <= 3 UTF-8 bytes; only scan exact UTF-8 byte length when near max.
+        const bytes = sink.retainedBytes
+            ? (retained + line.length * 3 <= max ? line.length : Buffer.byteLength(line))
+            : line.length;
+        if (retained + bytes > max) {
             cut = true;
             const mark = JSON.stringify({ k: 'cut', t: tick, rawBytes }) + '\n';
             rawBytes += mark.length;
@@ -287,10 +291,9 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
                 await pruneRecordTree(ticksRoot, { preserve: sessionFiles, held });
             })
             .catch(() => {});
-        const gzip = createGzip({ level: 1 });
-        const out = createWriteStream(file);
-        gzip.pipe(out);
-        const flushed = new Promise<void>(done => { out.on('close', () => done()); out.on('error', () => done()); gzip.on('error', () => done()); });
+        const fd = openSync(file, 'w');
+        let resolveFlushed!: () => void;
+        const flushed = new Promise<void>(done => { resolveFlushed = done; });
         // A repo-relative script, so a replay in a build workspace runs that workspace's copy.
         const rel = relative(opts.root ?? repoRoot, meta.script);
         const script = isAbsolute(meta.script) && !rel.startsWith('..') && !isAbsolute(rel) ? rel.replace(/\\/g, '/') : meta.script;
@@ -298,30 +301,114 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
         // and outstanding input against the same limit. Regular replay and live
         // records must still fit in memory as one uncompressed document.
         const trace = !!env.BENCH_TRACE && !!env.TICK_RECORD_DIR && isLocalServer(meta.server);
+        const maxRaw = Math.min(RECORD_MAX_RAW_BYTES, opts.maxBytes ?? RECORD_MAX_RAW_BYTES);
+        // Batch into 256 KB independent RFC 1952 gzip members compressed off-thread via zlib.gzip
+        // (capped concurrency to keep RSS flat) and written directly to fd in strict FIFO order.
+        const flushThreshold = Math.min(256 * 1024, Math.max(64 * 1024, Math.floor(maxRaw / 4)));
+        const MAX_INFLIGHT = 4;
+        const MAX_QUEUED = 32;
         let pending: string[] = [], pendingBytes = 0, buffered = 0, compressed = 0;
-        if (trace) gzip.on('data', (chunk: Buffer) => { compressed += chunk.length; });
+        let nextSeq = 0, nextWrite = 0, inflight = 0, writing = false, closing = false, fdClosed = false, failed = false;
+        const waitQueue: { seq: number; buf: Buffer }[] = [];
+        const ready = new Map<number, Buffer>();
+        const finishFd = () => {
+            if (fdClosed) return;
+            fdClosed = true;
+            fsClose(fd, () => resolveFlushed());
+        };
+        const writeBuf = (buf: Buffer, offset: number) => {
+            fsWrite(fd, buf, offset, buf.length - offset, null, (err, written) => {
+                if (err) {
+                    failed = true;
+                    writing = false;
+                    ready.clear();
+                    waitQueue.length = 0;
+                    finishFd();
+                    return;
+                }
+                const nextOff = offset + written;
+                if (nextOff < buf.length) {
+                    writeBuf(buf, nextOff);
+                    return;
+                }
+                writing = false;
+                drainReady();
+            });
+        };
+        const drainReady = () => {
+            if (writing || failed) return;
+            const gz = ready.get(nextWrite);
+            if (gz !== undefined) {
+                ready.delete(nextWrite++);
+                writing = true;
+                writeBuf(gz, 0);
+                return;
+            }
+            if (closing && nextWrite === nextSeq && inflight === 0 && waitQueue.length === 0) {
+                finishFd();
+            }
+        };
+        const pumpGzip = () => {
+            while (!failed && inflight < MAX_INFLIGHT && waitQueue.length > 0) {
+                const job = waitQueue.shift()!;
+                const rawLen = job.buf.length;
+                inflight++;
+                gzip(job.buf, { level: 1 }, (err, gz) => {
+                    inflight--;
+                    if (trace) {
+                        buffered -= rawLen;
+                        if (!err && gz) compressed += gz.length;
+                    }
+                    if (err || !gz) {
+                        failed = true;
+                        ready.clear();
+                        waitQueue.length = 0;
+                        if (!writing) finishFd();
+                        return;
+                    }
+                    ready.set(job.seq, gz);
+                    drainReady();
+                    pumpGzip();
+                });
+            }
+        };
         const flush = () => {
-            if (pending.length === 0) return;
+            if (pending.length === 0 || failed) return;
             const buf = Buffer.from(pending.join(''), 'utf8');
             pending = [];
-            const n = pendingBytes;
             pendingBytes = 0;
-            if (trace) {
-                buffered += n;
-                gzip.write(buf, () => { buffered -= n; });
-            } else {
-                gzip.write(buf);
+            const seq = nextSeq++;
+            if (waitQueue.length >= MAX_QUEUED) {
+                try {
+                    const gz = gzipSync(buf, { level: 1 });
+                    if (trace) compressed += gz.length;
+                    ready.set(seq, gz);
+                    drainReady();
+                } catch {
+                    failed = true;
+                    ready.clear();
+                    waitQueue.length = 0;
+                    if (!writing) finishFd();
+                }
+                return;
             }
+            if (trace) buffered += buf.length;
+            waitQueue.push({ seq, buf });
+            pumpGzip();
         };
         const recorder = tickRecorder({ ...meta, script, ...(currentRow && !meta.row ? { row: currentRow } : {}) }, {
             retainedBytes: trace ? () => compressed + buffered + pendingBytes : undefined,
             write(line, bytes) {
                 pending.push(line);
                 pendingBytes += bytes;
-                if (pendingBytes >= 64 * 1024) flush();
+                if (pendingBytes >= flushThreshold) flush();
             },
-            close() { flush(); gzip.end(); },
-        }, { maxRawBytes: Math.min(RECORD_MAX_RAW_BYTES, opts.maxBytes ?? RECORD_MAX_RAW_BYTES) });
+            close() {
+                flush();
+                closing = true;
+                drainReady();
+            },
+        }, { maxRawBytes: maxRaw });
         return { file, flushed, ...recorder };
     } catch {
         return null;
