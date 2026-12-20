@@ -6,6 +6,43 @@ import type { SegmentRow } from '../scripts/measure/route-chain';
 import { harnessDigest } from '../scripts/measure/bench-exec';
 import { boardClocks, checkBenchIdentity, checkPracticeManifest, checkQualificationSkills, checkReceiptPartners, hostedSdkBytes, scoreBoards, takeAccountArg, traceLength, verifyPractice } from './ironman-receipts';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
+import { planOrder, planStages, stageIdFor } from '../scripts/ironman-live-run/plan-stages';
+import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
+import { checkPublicRoute, proofSettings } from './ironman-receipts';
+
+test('the public proof includes start and every scheduled activity in order', () => {
+  const prior = process.env.IRONMAN_PUBLIC_PLAN;
+  try {
+    delete process.env.IRONMAN_PUBLIC_PLAN;
+    const baseline = planStages().map(s => s.id);
+    process.env.IRONMAN_PUBLIC_PLAN = 'trial';
+    const order = planOrder();
+    const ids = planStages().map(s => s.id);
+    const grouped = sessionGroups(planStages()).flat().map(s => s.id);
+    expect(ids).toHaveLength(80);
+    expect(ids[0]).toBe('plan-00-start');
+    expect(checkPublicRoute(order, grouped, ids)).toEqual(ids);
+    for (const wrong of [baseline, ids.slice(1), ids.slice(0, -1), [...ids, ids[0]!],
+      [ids[1]!, ids[0]!, ...ids.slice(2)], [ids[0]!, ids[0]!, ...ids.slice(2)]]) {
+      expect(() => checkPublicRoute(order, grouped, wrong)).toThrow(/receipts/);
+      expect(() => checkPublicRoute(order, wrong, ids)).toThrow(/sessions/);
+    }
+    expect(() => checkPublicRoute(order.slice(2), baseline, baseline)).toThrow(/public order/);
+    expect(() => checkPublicRoute([...order.slice(0, -1), order[0]!], grouped, ids)).toThrow(/public order/);
+    expect(ids).toEqual(['start', ...order].map((row, i) => stageIdFor(i, row)));
+  } finally {
+    if (prior === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
+    else process.env.IRONMAN_PUBLIC_PLAN = prior;
+  }
+});
+
+test('qualification derives explicit hosted settings independently of the manifest', () => {
+  const { sets, caseEnvironment } = proofSettings('serialized plan');
+  const expected = ['BENCH_PACKET_COUNTS=1', 'IRONMAN_SESSION_CHAIN=1', 'ROUTE_SERVICE=1', 'IRONMAN_ELIGIBLE=1',
+    'RANDOM_EVENTS=0', 'BENCH_TICK_MS=400', 'SIM_TICK_MS=400', 'SIM_WAIT_TICK_MS=400'];
+  expect(sets.toSorted()).toEqual(expected.toSorted());
+  expect(caseEnvironment).toEqual({ ...Object.fromEntries(expected.map(s => s.split('='))), IRONMAN_PUBLIC_PLAN: 'serialized plan' });
+});
 
 test('only carried partner rows name the matching staged helper', () => {
   const arrav = { id: 'qp-free-early', needsAlt: true };
@@ -180,4 +217,6 @@ test('--account takes the account name out of the arguments; a missing or bad na
   expect(takeAccountArg(['dir', 'abc'])).toBeUndefined();
   expect(() => takeAccountArg(['dir', '--account'])).toThrow();
   expect(() => takeAccountArg(['dir', '--account', 'x/../y'])).toThrow();
+  expect(() => takeAccountArg(['dir', '--account', '--qualify'])).toThrow(/account name/);
+  expect(() => takeAccountArg(['dir', '--account', '   '])).toThrow(/account name/);
 });
