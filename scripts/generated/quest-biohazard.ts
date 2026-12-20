@@ -133,7 +133,8 @@ try {
         }
         // 5. Omart: "Ok, lets do it." over the wall (omart.rs2:10-37, quest_biohazard.rs2:54-68).
         const ladders = () => q.msgCount(/climb up the rope ladder/i);
-        await q.talk('omart', /^omart$/i, [/ok, lets do it/i], () => ladders() >= 1, OMART, 60);
+        // His call starts two closed-page waits of six and four ticks (omart.rs2).
+        await q.talk('omart', /^omart$/i, [/ok, lets do it/i], () => ladders() >= 1, OMART, 60, false, undefined, /Omart calls to his associate/i);
         await q.waitUntil(() => x() <= 2556, 10);
         if (x() > 2556) await q.fail('omart ladder');
         q.milestone(5);
