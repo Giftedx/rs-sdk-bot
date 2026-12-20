@@ -1,12 +1,22 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { acquireFleetLease, fleetGitRetryable, fleetPushRetryable, fleetGitWindow, fleetGitWindowAsync, fleetLeaseAllowsWorker, gitErrorDetail, writeFence, FLEET_LEASE_RENEW_MS, FLEET_LEASE_TTL_MS } from '../src/fleet-lease';
 
-const git = (cwd: string, ...args: string[]) => fleetGitWindow(cwd, 'fleet lease fixture', 5000)(args);
+const git = (cwd: string, ...args: string[]) => fleetGitWindow(cwd, 'fleet lease fixture', 5000)([
+    '-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'init.templateDir=', ...args,
+]);
 
+function disableLeaseMaintenance(bare: string, ...repos: string[]) {
+    appendFileSync(join(bare, 'config'), '\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
+    for (const repo of repos) appendFileSync(join(repo, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+}
+
+const leaseChildCase = process.env.FLEET_LEASE_CASE;
+
+if (!leaseChildCase) {
 test('a network fault is tried again inside the budget; a rejected push fails at once with Git\'s text', () => {
     const fail = (stderr: string) => Object.assign(Error('Command failed'), { stderr });
     let calls = 0;
@@ -51,219 +61,285 @@ test('long Git diagnostics redact URL credentials before display and retry class
     const auth=fleetGitWindow('.', 'fleet swarm claim authority',5000,()=>{calls++;throw Object.assign(Error('push failed'),{stderr});});
     expect(()=>auth(['push'])).toThrow('authentication failed');expect(calls).toBe(1);
 });
+}
 
-test('the remote lease excludes another checkout, fences old workers, and permits expired takeover', () => {
-    const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
-    try {
-        const remote = join(base, 'origin.git'), a = join(base, 'a'), b = join(base, 'b');
-        git(base, 'init', '--bare', remote);
-        for (const root of [a, b]) {
-            mkdirSync(root);
-            git(root, 'init');
-            git(root, 'remote', 'add', 'origin', remote);
-        }
-        let clock = Date.now();
-        const now = () => clock;
-        const first = acquireFleetLease(a, 'local', now);
-        expect(fleetLeaseAllowsWorker(a, first.holder, clock)).toBe(true);
-        expect(() => acquireFleetLease(a, 'local', now)).toThrow('held');
-        expect(() => acquireFleetLease(b, 'local', now)).toThrow('held');
-
-        clock += FLEET_LEASE_RENEW_MS;
-        first.renew();
-        expect(fleetLeaseAllowsWorker(a, first.holder, clock)).toBe(true);
-        const takeover = clock + FLEET_LEASE_TTL_MS;
-        const second = acquireFleetLease(b, 'local', () => takeover);
-        expect(fleetLeaseAllowsWorker(b, second.holder, takeover)).toBe(true);
-        expect(fleetLeaseAllowsWorker(a, first.holder, takeover)).toBe(false);
-        // Simulate a stale local clock to reach the Git compare-and-swap. The old controller
-        // still thinks it can renew, but its commit is a sibling of the new remote head.
-        expect(() => first.renew()).toThrow('authority unavailable or changed');
-        expect(fleetLeaseAllowsWorker(a, first.holder, clock)).toBe(false);
-
-        const returnedAt = takeover + FLEET_LEASE_TTL_MS;
-        const returned = acquireFleetLease(a, 'local', () => returnedAt);
-        expect(returned.holder).not.toBe(first.holder);
-        expect(fleetLeaseAllowsWorker(a, first.holder, returnedAt)).toBe(false);
-    } finally {
-        if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
-    }
-}, 30_000);
-
-test('an unreadable authority fails closed', () => {
-    const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
-    try {
-        git(base, 'init');
-        expect(() => acquireFleetLease(base, 'local')).toThrow('authority');
-        expect(fleetLeaseAllowsWorker(base, 'unconfirmed')).toBe(false);
-    } finally {
-        if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
-    }
-}, 30_000);
-
-test('a replacement in the same checkout can adopt workers after the previous controller exits', async () => {
-    const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
-    try {
-        const remote = join(base, 'origin.git');
-        git(base, 'init', '--bare', remote);
-        git(base, 'init');
-        git(base, 'remote', 'add', 'origin', remote);
-        const modulePath = JSON.stringify(resolve(import.meta.dir, '../src/fleet-lease.ts'));
-        const child = Bun.spawn([process.execPath, '-e',
-            `import { acquireFleetLease } from ${modulePath}; console.log(acquireFleetLease(process.cwd(), 'local').holder)`],
-        { cwd: base, stdout: 'pipe', stderr: 'pipe', timeout: 15_000, windowsHide: true });
-        const [exit, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
-        expect(exit).toBe(0);
-        const oldHolder = output.trim();
-        const replacement = acquireFleetLease(base, 'local');
-        expect(replacement.holder).toBe(oldHolder);
-        expect(fleetLeaseAllowsWorker(base, oldHolder)).toBe(true);
-    } finally {
-        if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
-    }
-}, 30_000);
-
-test('a renewal that does not land leaves the lease standing until its deadline, and the next one lands', () => {
-    const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
-    try {
-        const remote = join(base, 'origin.git'), off = join(base, 'origin.off'), a = join(base, 'a');
-        git(base, 'init', '--bare', remote);
-        mkdirSync(a); git(a, 'init'); git(a, 'remote', 'add', 'origin', remote);
-        let clock = Date.now();
-        const lease = acquireFleetLease(a, 'local', () => clock);
-        const head = () => git(remote, 'rev-parse', 'refs/heads/fleet-lease/local');
-        const first = head();
-
-        // The remote cannot be reached: nothing landed and nobody else can hold the lease yet.
-        clock += FLEET_LEASE_RENEW_MS;
-        renameSync(remote, off);
-        expect(() => lease.renew()).toThrow('did not land');
-        expect(lease.allows()).toBe(true);
-        expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(true);
-        renameSync(off, remote);
-        expect(head()).toBe(first);
-
-        // The remote is back: the retry lands as a child of the same head.
-        clock += 20_000;
-        lease.renew();
-        expect(head()).not.toBe(first);
-        expect(git(remote, 'rev-parse', 'refs/heads/fleet-lease/local^')).toBe(first);
-        expect(lease.allows()).toBe(true);
-
-        // Past the deadline with no confirmed record the lease is gone, and the workers are fenced.
-        renameSync(remote, off);
-        clock += FLEET_LEASE_TTL_MS;
-        expect(() => lease.renew()).toThrow('expired');
-        expect(lease.allows()).toBe(false);
-        expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(false);
-    } finally {
-        if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
-    }
-}, 30_000);
-
-test('a renewal whose push landed but whose answer was lost is taken as landed', () => {
-    const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
-    try {
-        const remote = join(base, 'origin.git'), a = join(base, 'a');
-        git(base, 'init', '--bare', remote);
-        mkdirSync(a); git(a, 'init'); git(a, 'remote', 'add', 'origin', remote);
-        let clock = Date.now(), drop = false;
-        // The push runs, then its caller hears a failure, as when the answer times out.
-        const window: typeof fleetGitWindow = (root, authority, budget) => {
-            const run = fleetGitWindow(root, authority, budget);
-            return (args, input) => { const out = run(args, input); if (drop && args.includes('push')) { drop = false; throw Error('fleet controller lease authority unavailable or changed'); } return out; };
-        };
-        const lease = acquireFleetLease(a, 'local', () => clock, window);
-        const head = () => git(remote, 'rev-parse', 'refs/heads/fleet-lease/local');
-        const first = head();
-        clock += FLEET_LEASE_RENEW_MS; drop = true;
-        lease.renew();
-        const second = head();
-        expect(second).not.toBe(first);
-        expect(lease.allows()).toBe(true);
-        expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(true);
-        // The controller holds the new head: its next record is a child of it, not a rejected sibling.
-        clock += FLEET_LEASE_RENEW_MS;
-        lease.renew();
-        expect(git(remote, 'rev-parse', 'refs/heads/fleet-lease/local^')).toBe(second);
-    } finally {
-        if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
-    }
-}, 30_000);
-
-for (const landed of [false, true]) test(`an uncertain initial lease push requires exact remote confirmation: landed=${landed}`, () => {
-    const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
-    try {
-        const remote = join(base, 'origin.git'), root = join(base, 'checkout');
-        git(base, 'init', '--bare', remote);
-        mkdirSync(root); git(root, 'init'); git(root, 'remote', 'add', 'origin', remote);
-        let clock = Date.now(), drop = true;
-        const window: typeof fleetGitWindow = (directory, authority, budget) => {
-            const run = fleetGitWindow(directory, authority, budget);
-            return (args, input) => {
-                if (drop && args.includes('push')) {
-                    drop = false;
-                    if (landed) run(args, input);
-                    throw Error('initial lease push reply lost');
+const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void | Promise<void> }> = [
+    {
+        id: 'remote-lease',
+        name: 'the remote lease excludes another checkout, fences old workers, and permits expired takeover',
+        fn: () => {
+            const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
+            try {
+                const remote = join(base, 'origin.git'), a = join(base, 'a'), b = join(base, 'b');
+                git(base, 'init', '--bare', remote);
+                for (const root of [a, b]) {
+                    mkdirSync(root);
+                    git(root, 'init');
+                    git(root, 'remote', 'add', 'origin', remote);
                 }
-                return run(args, input);
-            };
-        };
-        if (!landed) {
-            expect(() => acquireFleetLease(root, 'local', () => clock, window)).toThrow('initial lease push reply lost');
-            expect(existsSync(join(root, '.practice/fleet-controller-fence.json'))).toBe(false);
-            expect(acquireFleetLease(root, 'local', () => clock).allows()).toBe(true);
-        } else {
-            const lease = acquireFleetLease(root, 'local', () => clock, window);
-            const ref = 'refs/heads/fleet-lease/local', first = git(remote, 'rev-parse', ref);
-            expect(lease.allows()).toBe(true);
-            expect(fleetLeaseAllowsWorker(root, lease.holder, clock)).toBe(true);
-            clock += FLEET_LEASE_RENEW_MS;
-            lease.renew();
-            expect(git(remote, 'rev-parse', ref + '^')).toBe(first);
+                disableLeaseMaintenance(remote, a, b);
+                let clock = Date.now();
+                const now = () => clock;
+                const first = acquireFleetLease(a, 'local', now);
+                expect(fleetLeaseAllowsWorker(a, first.holder, clock)).toBe(true);
+                expect(() => acquireFleetLease(a, 'local', now)).toThrow('held');
+                expect(() => acquireFleetLease(b, 'local', now)).toThrow('held');
+
+                clock += FLEET_LEASE_RENEW_MS;
+                first.renew();
+                expect(fleetLeaseAllowsWorker(a, first.holder, clock)).toBe(true);
+                const takeover = clock + FLEET_LEASE_TTL_MS;
+                const second = acquireFleetLease(b, 'local', () => takeover);
+                expect(fleetLeaseAllowsWorker(b, second.holder, takeover)).toBe(true);
+                expect(fleetLeaseAllowsWorker(a, first.holder, takeover)).toBe(false);
+                // Simulate a stale local clock to reach the Git compare-and-swap. The old controller
+                // still thinks it can renew, but its commit is a sibling of the new remote head.
+                expect(() => first.renew()).toThrow('authority unavailable or changed');
+                expect(fleetLeaseAllowsWorker(a, first.holder, clock)).toBe(false);
+
+                const returnedAt = takeover + FLEET_LEASE_TTL_MS;
+                const returned = acquireFleetLease(a, 'local', () => returnedAt);
+                expect(returned.holder).not.toBe(first.holder);
+                expect(fleetLeaseAllowsWorker(a, first.holder, returnedAt)).toBe(false);
+            } finally {
+                if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+            }
+        },
+    },
+    {
+        id: 'late-record',
+        name: 'a record that lands after the ref was checked is taken up at the next renewal, not read as a takeover',
+        fn: () => {
+            const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
+            try {
+                const remote = join(base, 'origin.git'), a = join(base, 'a');
+                git(base, 'init', '--bare', remote);
+                mkdirSync(a); git(a, 'init'); git(a, 'remote', 'add', 'origin', remote);
+                disableLeaseMaintenance(remote, a);
+                let clock = Date.now(), hold: string | undefined, holding = false;
+                // The push is held back: the caller hears a failure and the ref check still reads the old head.
+                const window: typeof fleetGitWindow = (root, authority, budget) => {
+                    const run = fleetGitWindow(root, authority, budget);
+                    return (args, input) => {
+                        if (holding && args.includes('push')) { hold = args.at(-1)!; holding = false; throw Error('fleet controller lease authority unavailable or changed'); }
+                        return run(args, input);
+                    };
+                };
+                const lease = acquireFleetLease(a, 'local', () => clock, window);
+                const ref = 'refs/heads/fleet-lease/local', first = git(remote, 'rev-parse', ref);
+                clock += FLEET_LEASE_RENEW_MS; holding = true;
+                expect(() => lease.renew()).toThrow('did not land');
+                expect(git(remote, 'rev-parse', ref)).toBe(first);
+                // The remote applies the held push now.
+                git(a, 'push', '--quiet', 'origin', hold!);
+                const late = git(remote, 'rev-parse', ref);
+                expect(late).not.toBe(first);
+                // The retry is a sibling of that record and is rejected; the controller sees its own record on the ref.
+                clock += 20_000;
+                expect(() => lease.renew()).toThrow('did not land');
+                expect(lease.allows()).toBe(true);
+                expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(true);
+                clock += 20_000;
+                lease.renew();
+                expect(git(remote, 'rev-parse', ref + '^')).toBe(late);
+            } finally {
+                if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+            }
+        },
+    },
+    {
+        id: 'renewal-offline',
+        name: 'a renewal that does not land leaves the lease standing until its deadline, and the next one lands',
+        fn: () => {
+            const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
+            try {
+                const remote = join(base, 'origin.git'), off = join(base, 'origin.off'), a = join(base, 'a');
+                git(base, 'init', '--bare', remote);
+                mkdirSync(a); git(a, 'init'); git(a, 'remote', 'add', 'origin', remote);
+                disableLeaseMaintenance(remote, a);
+                let clock = Date.now();
+                const lease = acquireFleetLease(a, 'local', () => clock);
+                const head = () => git(remote, 'rev-parse', 'refs/heads/fleet-lease/local');
+                const first = head();
+
+                // The remote cannot be reached: nothing landed and nobody else can hold the lease yet.
+                clock += FLEET_LEASE_RENEW_MS;
+                renameSync(remote, off);
+                expect(() => lease.renew()).toThrow('did not land');
+                expect(lease.allows()).toBe(true);
+                expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(true);
+                renameSync(off, remote);
+                expect(head()).toBe(first);
+
+                // The remote is back: the retry lands as a child of the same head.
+                clock += 20_000;
+                lease.renew();
+                expect(head()).not.toBe(first);
+                expect(git(remote, 'rev-parse', 'refs/heads/fleet-lease/local^')).toBe(first);
+                expect(lease.allows()).toBe(true);
+
+                // Past the deadline with no confirmed record the lease is gone, and the workers are fenced.
+                renameSync(remote, off);
+                clock += FLEET_LEASE_TTL_MS;
+                expect(() => lease.renew()).toThrow('expired');
+                expect(lease.allows()).toBe(false);
+                expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(false);
+            } finally {
+                if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+            }
+        },
+    },
+    {
+        id: 'renewal-lost-reply',
+        name: 'a renewal whose push landed but whose answer was lost is taken as landed',
+        fn: () => {
+            const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
+            try {
+                const remote = join(base, 'origin.git'), a = join(base, 'a');
+                git(base, 'init', '--bare', remote);
+                mkdirSync(a); git(a, 'init'); git(a, 'remote', 'add', 'origin', remote);
+                disableLeaseMaintenance(remote, a);
+                let clock = Date.now(), drop = false;
+                // The push runs, then its caller hears a failure, as when the answer times out.
+                const window: typeof fleetGitWindow = (root, authority, budget) => {
+                    const run = fleetGitWindow(root, authority, budget);
+                    return (args, input) => { const out = run(args, input); if (drop && args.includes('push')) { drop = false; throw Error('fleet controller lease authority unavailable or changed'); } return out; };
+                };
+                const lease = acquireFleetLease(a, 'local', () => clock, window);
+                const head = () => git(remote, 'rev-parse', 'refs/heads/fleet-lease/local');
+                const first = head();
+                clock += FLEET_LEASE_RENEW_MS; drop = true;
+                lease.renew();
+                const second = head();
+                expect(second).not.toBe(first);
+                expect(lease.allows()).toBe(true);
+                expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(true);
+                // The controller holds the new head: its next record is a child of it, not a rejected sibling.
+                clock += FLEET_LEASE_RENEW_MS;
+                lease.renew();
+                expect(git(remote, 'rev-parse', 'refs/heads/fleet-lease/local^')).toBe(second);
+            } finally {
+                if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+            }
+        },
+    },
+    ...([true, false] as const).map(landed => ({
+        id: `initial-push-${landed}`,
+        name: `an uncertain initial lease push requires exact remote confirmation: landed=${landed}`,
+        fn: () => {
+            const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
+            try {
+                const remote = join(base, 'origin.git'), root = join(base, 'checkout');
+                git(base, 'init', '--bare', remote);
+                mkdirSync(root); git(root, 'init'); git(root, 'remote', 'add', 'origin', remote);
+                disableLeaseMaintenance(remote, root);
+                let clock = Date.now(), drop = true;
+                const window: typeof fleetGitWindow = (directory, authority, budget) => {
+                    const run = fleetGitWindow(directory, authority, budget);
+                    return (args, input) => {
+                        if (drop && args.includes('push')) {
+                            drop = false;
+                            if (landed) run(args, input);
+                            throw Error('initial lease push reply lost');
+                        }
+                        return run(args, input);
+                    };
+                };
+                if (!landed) {
+                    expect(() => acquireFleetLease(root, 'local', () => clock, window)).toThrow('initial lease push reply lost');
+                    expect(existsSync(join(root, '.practice/fleet-controller-fence.json'))).toBe(false);
+                    expect(acquireFleetLease(root, 'local', () => clock).allows()).toBe(true);
+                } else {
+                    const lease = acquireFleetLease(root, 'local', () => clock, window);
+                    const ref = 'refs/heads/fleet-lease/local', first = git(remote, 'rev-parse', ref);
+                    expect(lease.allows()).toBe(true);
+                    expect(fleetLeaseAllowsWorker(root, lease.holder, clock)).toBe(true);
+                    clock += FLEET_LEASE_RENEW_MS;
+                    lease.renew();
+                    expect(git(remote, 'rev-parse', ref + '^')).toBe(first);
+                }
+            } finally {
+                if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+            }
+        },
+    })),
+    {
+        id: 'replacement-adopt',
+        name: 'a replacement in the same checkout can adopt workers after the previous controller exits',
+        fn: async () => {
+            const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
+            try {
+                const remote = join(base, 'origin.git');
+                git(base, 'init', '--bare', remote);
+                git(base, 'init');
+                git(base, 'remote', 'add', 'origin', remote);
+                disableLeaseMaintenance(remote, base);
+                const modulePath = JSON.stringify(resolve(import.meta.dir, '../src/fleet-lease.ts'));
+                const child = Bun.spawn([process.execPath, '-e',
+                    `import { acquireFleetLease } from ${modulePath}; console.log(acquireFleetLease(process.cwd(), 'local').holder)`],
+                { cwd: base, stdout: 'pipe', stderr: 'pipe', timeout: 15_000, windowsHide: true });
+                const [exit, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+                expect(exit).toBe(0);
+                const oldHolder = output.trim();
+                const replacement = acquireFleetLease(base, 'local');
+                expect(replacement.holder).toBe(oldHolder);
+                expect(fleetLeaseAllowsWorker(base, oldHolder)).toBe(true);
+            } finally {
+                if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+            }
+        },
+    },
+    {
+        id: 'unreadable-authority',
+        name: 'an unreadable authority fails closed',
+        fn: () => {
+            const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
+            try {
+                git(base, 'init');
+                appendFileSync(join(base, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+                expect(() => acquireFleetLease(base, 'local')).toThrow('authority');
+                expect(fleetLeaseAllowsWorker(base, 'unconfirmed')).toBe(false);
+            } finally {
+                if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+            }
+        },
+    },
+];
+
+if (leaseChildCase) {
+    const entry = LEASE_GIT_CASES.find(c => c.id === leaseChildCase);
+    if (!entry) throw new Error(`Unknown FLEET_LEASE_CASE=${leaseChildCase}`);
+    test(entry.name, entry.fn, 30_000);
+} else if (process.platform === 'win32') {
+    let active = 0;
+    const waiting: Array<() => void> = [];
+    const runBounded = async (id: string) => {
+        if (active >= 4) await new Promise<void>(r => waiting.push(r));
+        active++;
+        const child = Bun.spawn([process.execPath, 'test', '--timeout', '30000', import.meta.path], {
+            cwd: resolve(import.meta.dir, '../../..'),
+            env: { ...process.env, FLEET_LEASE_CASE: id },
+            stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+        });
+        const timer = setTimeout(() => child.kill(), 30_000);
+        try {
+            const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+            const combined = out + err;
+            expect({ code, output: code ? combined : '' }).toEqual({ code: 0, output: '' });
+            expect(combined).toMatch(/\b1 pass\b/);
+            expect(combined).toMatch(/\b0 fail\b/);
+        } finally {
+            clearTimeout(timer);
+            active--;
+            waiting.shift()?.();
         }
-    } finally {
-        if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
-    }
-}, 30_000);
+    };
+    for (const entry of LEASE_GIT_CASES) test.concurrent(entry.name, () => runBounded(entry.id), 60_000);
+} else {
+    for (const entry of LEASE_GIT_CASES) test(entry.name, entry.fn, 30_000);
+}
 
-test('a record that lands after the ref was checked is taken up at the next renewal, not read as a takeover', () => {
-    const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
-    try {
-        const remote = join(base, 'origin.git'), a = join(base, 'a');
-        git(base, 'init', '--bare', remote);
-        mkdirSync(a); git(a, 'init'); git(a, 'remote', 'add', 'origin', remote);
-        let clock = Date.now(), hold: string | undefined, holding = false;
-        // The push is held back: the caller hears a failure and the ref check still reads the old head.
-        const window: typeof fleetGitWindow = (root, authority, budget) => {
-            const run = fleetGitWindow(root, authority, budget);
-            return (args, input) => {
-                if (holding && args.includes('push')) { hold = args.at(-1)!; holding = false; throw Error('fleet controller lease authority unavailable or changed'); }
-                return run(args, input);
-            };
-        };
-        const lease = acquireFleetLease(a, 'local', () => clock, window);
-        const ref = 'refs/heads/fleet-lease/local', first = git(remote, 'rev-parse', ref);
-        clock += FLEET_LEASE_RENEW_MS; holding = true;
-        expect(() => lease.renew()).toThrow('did not land');
-        expect(git(remote, 'rev-parse', ref)).toBe(first);
-        // The remote applies the held push now.
-        git(a, 'push', '--quiet', 'origin', hold!);
-        const late = git(remote, 'rev-parse', ref);
-        expect(late).not.toBe(first);
-        // The retry is a sibling of that record and is rejected; the controller sees its own record on the ref.
-        clock += 20_000;
-        expect(() => lease.renew()).toThrow('did not land');
-        expect(lease.allows()).toBe(true);
-        expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(true);
-        clock += 20_000;
-        lease.renew();
-        expect(git(remote, 'rev-parse', ref + '^')).toBe(late);
-    } finally {
-        if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
-    }
-}, 30_000);
-
+if (!leaseChildCase) {
 test('a caller may try again after a timeout or a network fault, never after a rejected push', () => {
     for (const text of ['fleet swarm claim authority unavailable or changed: spawnSync git ETIMEDOUT', 'fleet swarm claim authority timed out',
         'fleet swarm claim authority unavailable or changed: fatal: unable to access: Could not resolve host: github.com'])
@@ -448,3 +524,4 @@ test.skipIf(process.platform !== 'win32')('a fresh Git deadline works in a long-
     expect(first).toMatch(/^[a-f0-9]{40,64}$/);
     expect(second).toBe(first);
 }, 25_000);
+}
