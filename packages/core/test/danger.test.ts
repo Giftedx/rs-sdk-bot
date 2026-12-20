@@ -388,7 +388,6 @@ test('guardWalk keeps non-Wilderness Edgeville walks out of Level 1 Wilderness w
 });
 
 import { closedOf } from '../src/danger';
-import { markStaticDangerTiles } from '../src/danger/tiles';
 import { withDoorPolicy } from '../src/door-policy';
 import { resolveDirectCollisionGrid } from '../src/wasm-grid';
 
@@ -415,7 +414,7 @@ test('withDanger, withOpened, closedOf and withDoorPolicy direct-WASM paths matc
         { x: 3226, z: 3218, level: 0 }, // allocated walkable (extra keep for keepLen > 2)
         { x: 3584, z: 3520, level: 0 }, // unallocated void zone
     ];
-    const staticPacked = markStaticDangerTiles(Int32Array.from(sampleTiles.map(t => pack(t.level, t.x, t.z))).sort());
+    const sortedPacked = Int32Array.from(sampleTiles.map(t => pack(t.level, t.x, t.z))).sort();
     const readMasks = (tiles: { x: number; z: number; level: number }[]) => tiles.map(t => {
         if (!grid.isZoneAllocated(t.x, t.z, t.level)) return -1;
         const m = direct!.mem();
@@ -441,16 +440,34 @@ test('withDanger, withOpened, closedOf and withDoorPolicy direct-WASM paths matc
             return { outerSnap, innerSnap, afterInnerMasks: readMasks(sampleTiles) };
         }, 'probe');
 
-    // Test both keepLen <= 2 and keepLen > 2, and static compiled vs unsorted non-static Int32Array.
+    // Test both keepLen <= 2 and keepLen > 2 on a sorted Int32Array and on a Tile list.
     for (const keep of [[sampleTiles[1]!], [sampleTiles[1]!, sampleTiles[3]!, sampleTiles[4]!]]) {
-        const directRes1 = runDangerProbe(grid, keep, staticPacked);
-        const directRes2 = runDangerProbe(grid, keep, staticPacked); // hits compiled word cache
-        const fallbackRes = runDangerProbe(fallbackGrid, keep, staticPacked);
-        expect(directRes1).toEqual(fallbackRes);
-        expect(directRes2).toEqual(fallbackRes);
-        expect(readMasks(sampleTiles)).toEqual(beforeMasks);
-        expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+        for (const tilesArg of [sortedPacked, sampleTiles]) {
+            const directRes = runDangerProbe(grid, keep, tilesArg);
+            const fallbackRes = runDangerProbe(fallbackGrid, keep, tilesArg);
+            expect(directRes).toEqual(fallbackRes);
+            expect(readMasks(sampleTiles)).toEqual(beforeMasks);
+            expect(grid.isZoneAllocated(3584, 3520, 0)).toBe(false);
+        }
     }
+    // guardRoute's cached route tiles take the compiled static path on the WASM grid; the wrapper takes the per-tile path.
+    const weak = { skills: { hitpoints: 10 }, varps: {}, items: [] } as any;
+    const routeKeep = [{ x: 3222, z: 3218, level: 0 }, { x: 3210, z: 3424, level: 0 }];
+    const routeProbe = (g: any) => guardRoute(g, weak, routeKeep, () => {
+        const s = activeDanger()!;
+        const head = Array.from(s.closed.subarray(0, 256), unpack);
+        return {
+            key: s.key, kept: [...s.kept].sort(), n: s.closed.length,
+            hash: Bun.hash(new Uint8Array(s.closed.buffer, s.closed.byteOffset, s.closed.byteLength)).toString(),
+            head, headMasks: readMasks(head), lookup: Array.from(closedOf(head.slice(0, 8))),
+        };
+    });
+    const routeFirst = routeProbe(grid), routeSecond = routeProbe(grid), routeFallback = routeProbe(fallbackGrid);
+    expect(routeFirst.n).toBeGreaterThan(1000);
+    expect(routeFirst).toEqual(routeFallback);
+    expect(routeSecond).toEqual(routeFallback);
+    expect(routeFirst.head.every(t => !grid.isFlagged(t.x, t.z, t.level, FLOOR))).toBe(true);
+    expect(activeDanger()).toBeNull();
     // Unsorted scope fallback in closedOf + throw restoration in direct withDanger.
     const unsorted = Int32Array.from([pack(0, 3224, 3218), pack(0, 3222, 3218)]);
     expect(() => withDanger(grid, unsorted, [], () => {

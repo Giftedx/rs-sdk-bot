@@ -1,6 +1,6 @@
 // Packed tile encoding and synchronous floor-grid danger scope management.
 import type { Tile } from '../world-types';
-import { resolveDirectCollisionGrid } from '../wasm-grid';
+import { resolveDirectCollisionGrid, type DirectCollisionGrid } from '../wasm-grid';
 
 // A tile packed into one number (level in bits 28-29, x in 14-27, z in 0-13). The whole-world danger set holds
 // about 390,000 tiles for a weak account; as {x,z,level} objects with string keys it cost 320 MB per process.
@@ -75,8 +75,9 @@ export const activeDanger = () => active;
 // Scopes whose `closed` Int32Array is strictly ascending: closedOf binary-searches them with zero Set allocation.
 const sortedClosedScopes = new WeakSet<DangerScope>();
 // Immutable cached danger Int32Arrays (e.g., guardRoute's routeTiles) whose WASM word indices can be compiled once.
+// The compiled words belong to one WASM grid instance (resolveDirectCollisionGrid returns one object per instance).
 const staticDangerTiles = new WeakSet<Int32Array>();
-const compiledDangerWords = new WeakMap<Int32Array, { baseWord: number; words: Int32Array; sorted: boolean }>();
+const compiledDangerWords = new WeakMap<Int32Array, { direct: DirectCollisionGrid; words: Int32Array; sorted: boolean }>();
 export function markStaticDangerTiles(tiles: Int32Array): Int32Array {
     staticDangerTiles.add(tiles);
     return tiles;
@@ -111,7 +112,7 @@ export function withDanger<T>(grid: FloorGrid, tiles: readonly Tile[] | Int32Arr
         const baseWord = direct.baseWord;
         const isStatic = tiles instanceof Int32Array && staticDangerTiles.has(tiles);
         let compiled = isStatic ? compiledDangerWords.get(packed) : undefined;
-        if (isStatic && (!compiled || compiled.baseWord !== baseWord)) {
+        if (isStatic && (!compiled || compiled.direct !== direct)) {
             const words = new Int32Array(len);
             let lastZone = -1, lastZpWord = 0, cSorted = true, cPrev = -2147483649;
             for (let i = 0; i < len; i++) {
@@ -125,7 +126,7 @@ export function withDanger<T>(grid: FloorGrid, tiles: readonly Tile[] | Int32Arr
                 if (zk !== lastZone) { lastZone = zk; lastZpWord = mem[baseWord + zk]! >>> 2; }
                 if (lastZpWord !== 0) words[i] = lastZpWord + ((x & 7) | ((z & 7) << 3));
             }
-            compiled = { baseWord, words, sorted: cSorted };
+            compiled = { direct, words, sorted: cSorted };
             compiledDangerWords.set(packed, compiled);
         }
         try {
