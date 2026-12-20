@@ -22,6 +22,9 @@ export interface PathDeps {
     runState?(): { enabled: boolean; energy: number } | null;
     locs(): PathLoc[];
     messages?(): readonly { text: string; tick: number; observationId?: number }[];
+    // UNSET_MAP_FLAG packets this client received (the SDK's opFeedback.mapFlagUnsetCount); null when unknown.
+    mapFlagUnsets?(): number | null;
+    playerDelayed?(): boolean;
     blockDoor?(level: number, loc: PathTile): boolean;
     doorBlocked?(level: number, loc: PathTile): boolean;
     // Path corners from `from` to `to`, without `from` (the rs-sdk findLongPath format). `avoid` tiles are closed
@@ -434,13 +437,14 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         // practice login in the Clock Tower) leaves the door shut, which is not evidence that the door stays closed.
         // A paid crossing (`fare`) also keeps the dialogue it showed (`talk`), the tile the bot stood on when the dialogue
         // opened (`pre`) and the path index of the door tile (`i`): a bot moved off `pre` to `i` or past it has crossed.
-        type DoorTry = { loc: PathLoc; sentAt: number; messages: Set<string>; acked: boolean; i: number;
+        type DoorTry = { loc: PathLoc; sentAt: number; messages: Set<string>; acked: boolean; i: number; flags?: number;
             fare?: NonNullable<ReturnType<NonNullable<PathDeps['fare']>>>; talk: string[]; pre?: PathTile };
         type AltarTry = { loc: PathLoc; sentAt: number; prePoints: number; dist: number };
         let door: DoorTry | null = null;
         let altarTry: AltarTry | null = null;
         const triedAltars = new Set<string>();
         const doorAttempts = new Map<string, number>();
+        const doorRefusals = new Map<string, number>();
         let last = { x: start.x, z: start.z };
         let still = 0;
         let ticks = 0;
@@ -627,7 +631,8 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     // Short of the fare, the guard only says so (border_gate.rs2 "I don't actually seem to have enough money").
                     if (fare && held !== null && held < fare.coins && !fare.waived) { failedDoor(shut, `fare ${fare.coins} coins, the pack holds ${held}`, p); return true; }
                     const baseline = new Set((deps.messages?.() ?? []).map(messageKey));
-                    const entry: DoorTry = { loc: shut, sentAt: ticks, messages: baseline, acked: false, i: ahead.i, ...(fare ? { fare } : {}), talk: [] };
+                    const flags = deps.mapFlagUnsets?.();
+                    const entry: DoorTry = { loc: shut, sentAt: ticks, messages: baseline, acked: false, i: ahead.i, ...(typeof flags === 'number' ? { flags } : {}), ...(fare ? { fare } : {}), talk: [] };
                     if (send(`open ${shut.x},${shut.z} id${shut.id}`, () => deps.interactLoc(shut, op), () => { if (!entry.acked) { entry.acked = true; entry.sentAt = ticks; } })) {
                         door = entry;
                         doorAttempts.set(doorKey(shut), (doorAttempts.get(doorKey(shut)) ?? 0) + 1);
@@ -667,6 +672,24 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     }
                     const refusal = deps.messages?.().find(m => !d.messages.has(messageKey(m)) && /\b(?:door|gate).{0,32}\blocked\b|\b(?:cannot|can't) open\b/i.test(m.text));
                     if (refusal) return failedDoor(d.loc, refusal.text, p);
+                    // The server drops an open that it refuses (OpLocHandler: a tile outside originX/originZ +/- 52, the
+                    // build area that it last sent, no loc of that id, or a delayed player) and sends UNSET_MAP_FLAG. It
+                    // still takes the move packet sent with the open, so the bot walks to the door and stands there. A walk
+                    // that ends unsets the flag too, beside the door. An unset with the bot more than a tile from the door
+                    // signals a refusal. Retry at most twice outside the count of three normal opens.
+                    const flags = d.flags === undefined ? undefined : deps.mapFlagUnsets?.();
+                    const key = doorKey(d.loc);
+                    if (d.acked && d.flags !== undefined && typeof flags === 'number' && flags > d.flags && d8(p, d.loc) > 1 && (doorRefusals.get(key) ?? 0) < 2) {
+                        // The engine drops loc ops during p_delay. Keep the refusal until input is accepted.
+                        if (deps.playerDelayed?.()) return;
+                        const again = shutDoorAt(idx, idx + look);
+                        if (again && doorKey(again.l) === key) {
+                            doorRefusals.set(key, (doorRefusals.get(key) ?? 0) + 1);
+                            doorAttempts.set(key, Math.max(0, (doorAttempts.get(key) ?? 1) - 1));
+                            door = null; log('door open refused, open again');
+                            openDoorNow(again); return;
+                        }
+                    }
                     // "I can't reach that!" answers an open that the client sent with no route (ActionExecutor "unrouted -
                     // ap-range attempt"), the tick after a door the bot just passed: the witch's back door (2862) shuts its
                     // tile for 3 ticks, and the walk's open of the front door (2861) waited 6 ticks for no effect (route
