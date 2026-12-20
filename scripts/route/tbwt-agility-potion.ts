@@ -14,6 +14,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -41,6 +42,8 @@ export const AGILITY_POT_2 = 3036;
 const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 } as const;
+export const SHILO_BANK = { x: 2852, z: 2955, level: 0 } as const;
+export const BRIMHAVEN_SHIP_FARE = 30;
 const ARDY_PORT = { x: 2683, z: 3275, level: 0 } as const;
 const BRIMHAVEN_PORT = { x: 2772, z: 3234, level: 0 } as const;
 const GNOME_GATE_SOUTH = { x: 2461, z: 3381, level: 0 } as const;
@@ -234,10 +237,38 @@ async function charterShip(s: Session, npcRe: RegExp, fromPort: { x: number; z: 
     if (!destCheck()) throw Error('ship crossing did not reach destination');
 }
 
+export function onKaramjaIsland(p: { worldX: number; worldZ: number; level: number }): boolean {
+    // Karamja/Brimhaven sits at x=2700..2965 (Lumbridge Swamp shed is at x=3201,z=3169 — never confuse them).
+    return p.worldX >= 2700 && p.worldX <= 2965 && p.worldZ >= 2880 && p.worldZ <= 3260 && p.level === 0;
+}
+
+export function hasShiloBankAccess(client: unknown): boolean {
+    return (client as { membersAccount?: number } | null)?.membersAccount === 1 &&
+        questFlags(client)?.some(q => q.name === 'Shilo Village' && q.state === 'complete') === true;
+}
+
+export function chooseTbwtInitialBank(
+    p: { worldX: number; worldZ: number; level: number },
+    coins: number,
+    shiloUnlocked: boolean,
+): { bank: { x: number; z: number; level: number }; sailToMainlandFirst: boolean } {
+    if (onKaramjaIsland(p)) {
+        if (coins >= BRIMHAVEN_SHIP_FARE) {
+            return { bank: ARDY_NORTH_BANK, sailToMainlandFirst: true };
+        }
+        if (shiloUnlocked) {
+            return { bank: SHILO_BANK, sailToMainlandFirst: false };
+        }
+        throw Error(`cannot leave Karamja for initial bank: need ${BRIMHAVEN_SHIP_FARE} coins (have ${coins}) or Shilo Village access`);
+    }
+    const bank = [DRAYNOR_BANK, FALADOR_WEST_BANK, ARDY_NORTH_BANK]
+        .sort((a, b) => (Math.abs(a.x - p.worldX) + Math.abs(a.z - p.worldZ)) - (Math.abs(b.x - p.worldX) + Math.abs(b.z - p.worldZ)))[0]!;
+    return { bank, sailToMainlandFirst: false };
+}
+
 async function ensureMainland(s: Session) {
     const p = s.sdk.getState()!.player!;
-    // Karamja/Brimhaven sits at x=2700..2965 (Lumbridge Swamp shed is at x=3201,z=3169 — never confuse them).
-    if (p.worldX >= 2700 && p.worldX <= 2965 && p.worldZ >= 2880 && p.worldZ <= 3260 && p.level === 0) {
+    if (onKaramjaIsland(p)) {
         await charterShip(
             s,
             /^customs officer$/i,
@@ -887,10 +918,10 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
 
     await dropUnbankables(s);
     await leaveArdyDruidTower(s);
-    await ensureMainland(s);
     const p0 = s.sdk.getState()!.player!;
-    const initBank = [DRAYNOR_BANK, FALADOR_WEST_BANK, ARDY_NORTH_BANK]
-        .sort((a, b) => (Math.abs(a.x - p0.worldX) + Math.abs(a.z - p0.worldZ)) - (Math.abs(b.x - p0.worldX) + Math.abs(b.z - p0.worldZ)))[0]!;
+    const startPlan = chooseTbwtInitialBank(p0, held(s, COINS), hasShiloBankAccess(s.client));
+    if (startPlan.sailToMainlandFirst) await ensureMainland(s);
+    const initBank = startPlan.bank;
     await walkToTile(s, initBank, 'initial bank', 3);
     const opened0 = await ensureBankOpen(s as any, { targetBank: initBank, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop });
     if (!opened0.ok) throw Error(`failed to open bank: ${opened0.message ?? 'unknown'}`);
@@ -907,6 +938,14 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     let bankVials = banked(s, VIAL_WATER);
     console.log(`[TBWT_POT] initBank=${initBank.x},${initBank.z} vials=${owned(s, VIAL_WATER)}/${wantVials} unf=${totalUnf} pot3=${total3}`);
 
+    const takeUpTo = async (id: number, count: number) => {
+        if (count <= 0) return;
+        const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id);
+        if (!row) return;
+        await s.bot.withdrawItem(row, Math.min(count, row.count));
+        await waitUntil(s, () => held(s, id) >= Math.min(count, row.count), { timeoutTicks: 5 });
+    };
+
     const useArdyTower = (s.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= 46;
     // An owned empty vial fills at the nearest sink or fountain (USE_SOURCES 227): no druid trip for it.
     if (!useArdyTower && owned(s, VIAL_WATER) + owned(s, VIAL_EMPTY) < wantVials) {
@@ -917,8 +956,12 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
         if (wep) await s.bot.withdrawItem(wep, 1);
         const foodRow = FOODS.map(id => bankItems.find(i => i.id === id)).find(Boolean);
         if (foodRow) await s.bot.withdrawItem(foodRow, Math.min(4, foodRow.count));
+        if (onKaramjaIsland(s.sdk.getState()!.player!) && held(s, COINS) < BRIMHAVEN_SHIP_FARE) {
+            await takeUpTo(COINS, BRIMHAVEN_SHIP_FARE);
+        }
         await s.bot.closeBank();
         if (wep) await wieldWeapon(s, wep.id);
+        await ensureMainland(s);
 
         for (let trip = 0; trip < 3 && bankVials + held(s, VIAL_WATER) < wantVials && !stop(); trip++) {
             const tripBankVials = bankVials;
@@ -964,13 +1007,6 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     const bankItems = s.sdk.getState()?.bank?.items ?? [];
     const wornWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
     const wep = wornWep ? undefined : bankWeapon(s, bankItems);
-    const takeUpTo = async (id: number, count: number) => {
-        if (count <= 0) return;
-        const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id);
-        if (!row) return;
-        await s.bot.withdrawItem(row, Math.min(count, row.count));
-        await waitUntil(s, () => held(s, id) >= Math.min(count, row.count), { timeoutTicks: 5 });
-    };
     const coinRow = bankItems.find(i => i.id === COINS);
     if (coinRow) await takeUpTo(COINS, Math.min(600, coinRow.count));
     if (held(s, COINS) < 260) throw Error(`need >= 260 coins for Brimhaven + boat, have ${held(s, COINS)}`);
