@@ -179,8 +179,8 @@ p_pausebutton;
     expect(toll.holds['2882:1']?.delay).toBeUndefined();
 });
 
-test('a last game message and then p_delay(n) is a message hold of n; a text that ends a path with no delay gets none', () => {
-    // quest_zombiequeen.rs2:436-446: the dig prints four messages, each with a p_delay; the last one holds 1 tick.
+test('a game message and then p_delay(n) is a message hold of n; a text that ends a path with no delay gets none', () => {
+    // quest_zombiequeen.rs2:436-446: the dig prints four messages, each with a p_delay; each delayed message holds 1 tick.
     const text = `
 [oplocu,mound]
 mes("You start digging...");
@@ -200,10 +200,58 @@ mes("It heals some health.");
 `;
     const s = scripts(text);
     const r = readTrigger(s, s.get('oplocu,mound')!, scriptEffects(s, MES_ANCHOR.re), MES_ANCHOR);
-    expect(r.holds).toEqual([{ delay: 1, src: 'scripts/test.rs2:6', dialog: false, at: 'You might just be able to crawl through it...' }]);
+    expect(r.holds).toEqual([
+        { delay: 1, src: 'scripts/test.rs2:4', dialog: false, at: 'You start digging...' },
+        { delay: 1, src: 'scripts/test.rs2:6', dialog: false, at: 'You might just be able to crawl through it...' },
+    ]);
     const m = buildMessageHolds(s).messages;
-    expect(Object.keys(m).sort()).toEqual(['You might just be able to crawl through it...']);
+    expect(Object.keys(m).sort()).toEqual([
+        'You eat the bread loaf.',
+        'You might just be able to crawl through it...',
+        'You start digging...',
+    ]);
     expect(m['You might just be able to crawl through it...']!.delay).toBe(1);
+    expect(m['You start digging...']!.delay).toBe(1);
+    expect(m['You eat the bread loaf.']!.delay).toBe(0);
+});
+
+test('intermediate mes->p_delay->mes holds are recorded with min delay across paths, while consecutive or non-op messages stay free', () => {
+    // Run 50670547089 s7 Biohazard: [opheld1,pigeons] prints "The pigeons fly towards the watch tower", runs p_delay(4),
+    // then prints "The mourners frantically try to scare them away" (5 refused MoveClick|delayed).
+    const s = scripts(`
+[opheld1,pigeons]
+mes("The pigeons fly towards the watch tower");
+p_delay(4);
+mes("The mourners frantically try to scare them away");
+[oploc1,dig_short]
+mes("You start digging...");
+p_delay(1);
+mes("Nothing found.");
+[oploc1,dig_long]
+mes("You start digging...");
+p_delay(5);
+mes("Treasure found.");
+[oploc1,double_mes]
+mes("You board the small row boat.");
+mes("You arrive at the dock.");
+[oploc1,boat_delayed]
+mes("You board the small row boat.");
+p_delay(2);
+[if_button,spell:cast]
+mes("A non-op button message.");
+[oploc1,op_same_nonop]
+mes("A non-op button message.");
+p_delay(2);
+`);
+    const m = buildMessageHolds(s).messages;
+    expect(m['The pigeons fly towards the watch tower']?.delay).toBe(4);
+    expect(m['The mourners frantically try to scare them away']).toBeUndefined();
+    // Guaranteed minimum across paths (1 vs 5 -> 1) prevents 4-tick over-holds on the shorter path.
+    expect(m['You start digging...']?.delay).toBe(1);
+    // Consecutive mes with no p_delay between them marks the first message free.
+    expect(m['You board the small row boat.']).toBeUndefined();
+    // A message also printed by a non-op script (e.g. if_button) is excluded.
+    expect(m['A non-op button message.']).toBeUndefined();
 });
 
 test('buildLandingHolds reads strings with nested tag quotes and emits opnpc holds', () => {

@@ -129,12 +129,12 @@ export function withoutQuietLoops(s: Script, effects: Map<string, Effects>, anch
 type Call = Extract<Expr, { k: 'call' }>;
 // The event a hold counts from. `at` names the anchor of a call, or null for any other call. `must`: a proc that can
 // make the anchor is called to make it (a move), so its paths with no anchor go on only when none has one.
-export interface Anchor { re: RegExp; must: boolean; at(e: Call, s: Script): string | null }
+export interface Anchor { re: RegExp; must: boolean; all?: boolean; at(e: Call, s: Script): string | null }
 export const MOVE_ANCHOR: Anchor = { re: MOVE_RE, must: true, at: (e, s) => (MOVES.has(e.n) ? `${s.file}:${e.line}` : null) };
 // A game message (mes) with a text that the bot can match. A mes with a computed text is an anchor with no key.
 export const UNKEYED = '';
 export const MES_ANCHOR: Anchor = {
-    re: /\bmes\s*\(/, must: false,
+    re: /\bmes\s*\(/, must: false, all: true,
     at: e => (e.n !== 'mes' ? null : e.args.length === 1 && e.args[0]!.k === 'str' ? e.args[0]!.v : UNKEYED),
 };
 // A hold chain: `<n><SEP><dialog 0|1><SEP><delay src><SEP><anchor>`. A message text can hold any printable character.
@@ -153,18 +153,28 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
         const v = `${p.m} -> ${at}`;
         if (!out.freeSrc.includes(v) && out.freeSrc.length < 8) out.freeSrc.push(v);
     };
-    const paused = (p: St, at: string): St => { freed(p, at); return { m: null, mp: false, d: true, h: p.m === null ? p.h : null, c: false, n: p.n }; };
     const seen = new Set<string>();
+    const recordHold = (h: string | null) => {
+        if (h === null || seen.has(h)) return;
+        seen.add(h);
+        const [n, mp, src, at] = h.split(SEP);
+        out.holds.push({ delay: Number(n), src: src!, dialog: mp === '1', at: at! });
+    };
+    const paused = (p: St, at: string): St => {
+        freed(p, at);
+        if (anchor.all && p.m === null) {
+            recordHold(p.h);
+            return { m: null, mp: false, d: true, h: null, c: false, n: p.n };
+        }
+        return { m: null, mp: false, d: true, h: p.m === null ? p.h : null, c: false, n: p.n };
+    };
     let steps = 0;
     const stop = (why: string): never => { out.unread ??= why; throw new Stop(why); };
     const step = () => { if (++steps > MAX_STEPS) stop(`more than ${MAX_STEPS} steps`); };
     const ast = (s: Script): Stmt[] => { try { return astOf(ctx, withoutQuietLoops(s, effects, anchor.re)); } catch (e) { return stop(`${s.type},${s.name}: ${String((e as Error).message ?? e)}`); } };
     const endScript: K = p => {
         if (p.m !== null) return freed(p, 'end');
-        if (p.h === null || seen.has(p.h)) return;
-        seen.add(p.h);
-        const [n, mp, src, at] = p.h.split(SEP);
-        out.holds.push({ delay: Number(n), src: src!, dialog: mp === '1', at: at! });
+        recordHold(p.h);
     };
     // The number arguments of the procs and labels on the path, by parameter name: agility_exactmove runs
     // p_delay($movement_delay) with the delay its caller passes.
@@ -183,7 +193,13 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
         const next: K = once(q => calls(list, i + 1, q, s, depth, k, stack, env));
         if (!e.proc) {
             const at = anchor.at(e, s);
-            if (at !== null) return next({ m: at, mp: p.d, d: p.d, h: null, c: false, n: p.n + 1 });
+            if (at !== null) {
+                if (anchor.all) {
+                    if (p.m !== null) freed(p, at || `${s.file}:${e.line}`);
+                    else recordHold(p.h);
+                }
+                return next({ m: at, mp: p.d, d: p.d, h: null, c: false, n: p.n + 1 });
+            }
             if (e.n === 'p_delay' && p.m !== null) {
                 const v = numOf(e.args[0], env);
                 if (v === undefined) return stop(`p_delay(${e.args[0]?.k}) at ${s.file}:${e.line}`);
@@ -286,6 +302,13 @@ const MIN_MESSAGE_CHARS = 12;
 export function buildMessageHolds(scripts: Map<string, Script>): { triggers: number; messages: Record<string, MessageHold> } {
     const effects = scriptEffects(scripts, MES_ANCHOR.re);
     const best = new Map<string, MessageHold>(), free = new Set<string>();
+    for (const [, s] of scripts) {
+        if (OP_TRIGGER.test(s.type) || s.type === 'proc' || s.type === 'label') continue;
+        if (s.file.startsWith('_test/') || s.file.includes('/_test/')) continue;
+        for (const line of s.body) {
+            for (const m of line.text.matchAll(/\bmes\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)/g)) free.add(m[1]!);
+        }
+    }
     let triggers = 0;
     for (const [k, s] of scripts) {
         if (!OP_TRIGGER.test(s.type)) continue;
@@ -298,7 +321,7 @@ export function buildMessageHolds(scripts: Map<string, Script>): { triggers: num
         for (const t of r.freeAt) free.add(t);
         for (const h of r.holds) {
             const old = best.get(h.at);
-            if (!old || h.delay > old.delay) best.set(h.at, { delay: h.delay, src: `${s.file}:${s.line}`, delaySrc: h.src });
+            if (!old || h.delay < old.delay) best.set(h.at, { delay: h.delay, src: `${s.file}:${s.line}`, delaySrc: h.src });
         }
     }
     const messages: Record<string, MessageHold> = {};
