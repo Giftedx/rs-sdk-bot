@@ -196,6 +196,8 @@ describe('Monkey Madness pure helpers', () => {
         expect(minderInSight(call, { x: 2603, z: 3275 })).toBe(false);
         expect(minderInSight(call, { x: 2604, z: 3275 })).toBe(false);
         expect(minderInSight(call, { x: 2606, z: 3276 })).toBe(false);
+        expect(minderInSight(call, { x: 2604, z: 3274 })).toBe(false);
+        expect(minderInSight(call, { x: 2606, z: 3275 })).toBe(false);
         expect(minderInSight(call, { x: 2596, z: 3277 })).toBe(false);
         // Another tile: no rule, any minder.
         expect(minderInSight({ x: 2604, z: 3281 }, { x: 2606, z: 3276 })).toBe(true);

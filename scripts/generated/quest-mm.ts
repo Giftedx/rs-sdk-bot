@@ -29,6 +29,7 @@ import {
     jailStagingWalkReady,
     minderRetryTile,
     minderInSight,
+    MINDER_CALL_TILE,
     opClickDropped,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
@@ -1155,7 +1156,11 @@ try {
             const find = (): any => typeof re === "function" ? re() : q.npc(re);
             let n = find();
             if (!n && home) { await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 3 }]); n = find(); }
-            if (!n) { await q.waitTicks(2); continue; }
+            if (!n && (label !== 'minder out' || !q.dialogOpen())) {
+                if (label === 'minder out') await q.waitUntil(() => !!find() || ok() || q.dialogOpen(), 6);
+                else await q.waitTicks(2);
+                continue;
+            }
             if (!q.dialogOpen()) {
                 await q.talkTo(n);
                 await q.waitUntil(() => q.dialogOpen() || ok(), 5);
@@ -1168,7 +1173,9 @@ try {
                         const tile = p && minderRetryTile(p.worldX, p.worldZ);
                         if (tile) await walk('minder south gate', [tile]);
                     }
-                    if (!q.dialogOpen() && !ok()) await q.talkTo(find() ?? n);
+                    const retry = find();
+                    if (!retry && label === 'minder out') continue;
+                    if (!q.dialogOpen() && !ok()) await q.talkTo(retry ?? n);
                     await q.waitUntil(() => q.dialogOpen() || ok(), 15);
                 }
             }
@@ -2277,8 +2284,8 @@ try {
         await talk1('zoo monkey', zooMonkey, [], () => q.has(ITEM.backpackMonkey) && !q.dialogOpen(), 60);
         await unwearGreegree();
         // Stand beside the south gate (near minder spawn 2602,3274) and target the nearest minder within apnpc1 range 5.
-        if (inCage() && !q.near(2602, 3276, 1)) {
-            await walk('to minder gate', [{ x: 2602, z: 3276, tol: 1 }]);
+        if (inCage() && !q.near(MINDER_CALL_TILE.x, MINDER_CALL_TILE.z, 0)) {
+            await walk('to minder gate', [{ ...MINDER_CALL_TILE, tol: 0 }]);
         }
         // mm_monkey_minder.rs2:13-25: 3 'R' -> fade_out p_delay(3) -> p_telejump -> fade_in p_delay(4) -> L23 chatplayer;
         // wait for L23 to open (confirming p_delay(4) finished) then walk out immediately to skip L23-24.
@@ -2295,7 +2302,7 @@ try {
             await q.waitUntil(() => !!seenMinder() || !inCage() || q.dialogOpen(), 60);
             console.log(`NOTE minder sight wait ${q.T() - w0} t seen=${!!seenMinder()}`);
         }
-        await talk1('minder out', () => seenMinder() ?? minder(), [], () => !inCage(), 40, undefined, 20, true, 6, { postWait: 10 });
+        await talk1('minder out', seenMinder, [], () => !inCage(), 40, undefined, 20, true, 6, { postWait: 10 });
         await q.waitUntil(() => q.dialogOpen(), 6);
         q.milestone('zoo');
         if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => q.cnt(id), q.cnt(ITEM.banana),

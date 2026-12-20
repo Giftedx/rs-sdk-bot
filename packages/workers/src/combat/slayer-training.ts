@@ -30,7 +30,8 @@ export const SLAYER_CAMPS = {
     monkeys: camp(2920, 3027, [132]),
     spiders: camp(3167, 3247, [59, 61]),
     dwarves: camp(3016, 3448, [118, 206]),
-    bats: camp(3353, 3494, [412]),
+    // small_bat has a dedicated ai_spawn that skips the generic combat XP multiplier.
+    bats: camp(2586, 3475, [78]),
     bears: camp(2966, 3474, [106]),
     ghosts: camp(2465, 3220, [491]),
     kalphite: camp(3493, 9510, [1153], 2),
@@ -106,7 +107,8 @@ export function slayerTarget(s: Session, site: Camp): NearbyNpc | undefined {
     return st.nearbyNpcs.filter(n => site.ids.includes(n.id) && n.hp !== 0 && findAttackOp(n) !== undefined &&
         !isNpcTargetingOtherPlayer(st, n) && (!n.inCombat || isNpcTargetingMe(st, n)) &&
         Math.max(Math.abs((n.tileX ?? n.x) - site.x), Math.abs((n.tileZ ?? n.z) - site.z)) <= 15)
-        .sort((a,b) => Number(isNpcTargetingMe(st,b)) - Number(isNpcTargetingMe(st,a)) || a.distance - b.distance)[0];
+        .sort((a,b) => Number(isNpcTargetingMe(st,b)) - Number(isNpcTargetingMe(st,a)) ||
+            Number(a.reachable === false) - Number(b.reachable === false) || a.distance - b.distance)[0];
 }
 
 const near = (s: Session, goal: Point, radius: number) => {
@@ -138,7 +140,8 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         if (stop()) throw Error('Slayer travel stopped');
         if (near(s, dest, radius)) return;
         const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 120, signal: ac.signal });
-        if (stop() || (!step.ok && !near(s, dest, radius))) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z);
+        if (stop()) throw Error('Slayer travel stopped');
+        if (!step.ok && !near(s, dest, radius)) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
     } finally { off(); }
 }
 
@@ -158,7 +161,16 @@ async function passage(s: Session, walk: Walk, here: Point, there: Point, id: nu
 
 async function leaveCamp(s: Session, walk: Walk) {
     if (near(s, CAVE_EXIT, 50)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
-    if (near(s, BURROW_EXIT, 35)) await passage(s, walk, BURROW_EXIT, BURROW, 3829);
+    if (near(s, BURROW_EXIT, 35)) {
+        await passage(s, walk, BURROW_EXIT, BURROW, 3829);
+        // shantay_pass.rs2 oploc1 returns north free. The paid guard transport is southbound only.
+        await walk({ x: 3304, z: 3115, level: 0 }, 1);
+        const gate = s.sdk.getState()?.nearbyLocs.find(l => l.id === 4031);
+        if (!gate || !(await s.sdk.sendInteractLoc(gate.x, gate.z, gate.id, 1)).success ||
+            !await waitUntil(s, () => (s.sdk.getState()?.player?.worldZ ?? 0) >= 3118, { timeoutTicks: 10 })) {
+            throw Error('Slayer Shantay exit not confirmed');
+        }
+    }
 }
 
 async function assignment(s: Session, walk: Walk, stop: () => boolean, resume: boolean): Promise<Task> {
@@ -186,29 +198,32 @@ export function slayerGoal(skill: {baseLevel: number; experience: number} | null
     return skill.baseLevel >= target && skill.experience >= xpForLevel(target);
 }
 
-// The two jungle supplies share one stop. Buy on demand and keep enough coins for the boat out.
+const PASS = 1854;
+// The paid Shantay crossing requires a pass even if the rope is already in the pack.
 export async function slayerSupplies(s: Session, name: Task['name'], walk: Walk, stop: () => boolean) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const fromMaster = name === 'banshees' && !s.sdk.getEquipment().some(i => i.id === EARMUFFS) && !held(EARMUFFS);
     const antidote = name === 'cave crawlers' && !near(s, CAVE_EXIT, 50) && !s.sdk.getInventory().some(i => /^superantipoison/i.test(i.name));
-    const rope = name === 'kalphite' && !near(s, BURROW_EXIT, 35) && !held(ROPE);
-    const orders = fromMaster ? [[EARMUFFS, 1] as const] :
-        rope || (antidote && held(ANTIDOTE) < 2) ? [[ROPE, 1], [ANTIDOTE, 2]] as const : [];
-    if (!orders.length) return;
-    await walk(fromMaster ? TURAEL : { x: 2767, z: 3122, level: 0 }, 3);
-    if (stop() || !(await s.bot.openShop(fromMaster ? /^Turael$/i : /^Jiminua$/i)).success) throw Error('Slayer supply shop unavailable');
-    try {
-        for (const [id, total] of orders) {
-            const amount = total - held(id);
-            if (amount <= 0) continue;
+    const buy = async (shop: RegExp, where: Point, id: number, total: number) => {
+        const amount = total - held(id);
+        if (amount <= 0) return;
+        await walk(where, 3);
+        if (stop() || !(await s.bot.openShop(shop)).success) throw Error('Slayer supply shop unavailable ' + shop.source);
+        try {
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = held(995);
             if (stop() || !item || item.count < amount || item.buyPrice <= 0 || item.buyPrice * amount > cash - 60 ||
                 s.sdk.getInventory().length + amount > 28) throw Error('Slayer stock, cash or pack space short for ' + id);
             await s.bot.buyFromShop(item, amount);
             if (!await waitUntil(s, () => held(id) >= total && held(995) < cash, { timeoutTicks: 8 })) throw Error('Slayer purchase unobserved ' + id);
-        }
-    } finally { await s.bot.closeShop(); }
+        } finally { await s.bot.closeShop(); }
+    };
+    if (fromMaster) await buy(/^Turael$/i, TURAEL, EARMUFFS, 1);
+    if (antidote) await buy(/^Jiminua$/i, { x: 2767, z: 3122, level: 0 }, ANTIDOTE, 2);
+    if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
+        await buy(/^Arhein$/i, { x: 2803, z: 3430, level: 0 }, ROPE, 1);
+        await buy(/^Shantay$/i, { x: 3304, z: 3123, level: 0 }, PASS, 1);
+    }
 }
 
 async function antipoison(s: Session): Promise<number> {
@@ -283,7 +298,11 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
 }
 
 type Stock = readonly {id: number; count: number}[];
-export function slayerWithdrawals(pack: Stock, bank: Stock) {
+export function slayerTrainSkill(level: (skill: string) => number) {
+    return ['Attack', 'Strength', 'Defence'].sort((a, b) => level(a) - level(b))[0]!;
+}
+
+export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1) {
     const requests: {id: number; amount: number}[] = [];
     const take = (id: number, amount: number) => {
         const n = Math.min(amount, countById(bank, id));
@@ -291,7 +310,19 @@ export function slayerWithdrawals(pack: Stock, bank: Stock) {
         return Math.max(n, 0);
     };
     take(995, 15_000 - countById(pack, 995));
-    for (const id of [GEM, ROPE, EARMUFFS, ANTIDOTE]) take(id, (id === ANTIDOTE ? 2 : 1) - countById(pack, id));
+    for (const id of [GEM, ROPE, PASS, EARMUFFS, ANTIDOTE]) take(id, (id === ANTIDOTE ? 2 : 1) - countById(pack, id));
+    // Carry at most one out-and-back pair. Leave spell selection to goTo and avoid a partial kit.
+    const have = (id: number) => countById(pack, id);
+    const owned = (id: number) => have(id) + countById(bank, id);
+    const casts = Math.min(2, owned(563), Math.floor(owned(556) / 3));
+    if (magic >= 25 && casts && (owned(554) || (magic >= 31 && owned(557)) ||
+        (magic >= 37 && owned(555)) || (magic >= 45 && owned(556) >= 5))) {
+        take(563, casts - have(563));
+        take(556, casts * (magic >= 45 ? 5 : 3) - have(556));
+        take(554, casts - have(554));
+        if (magic >= 31) take(557, casts - have(557));
+        if (magic >= 37) take(555, casts - have(555));
+    }
     let need = 6 - countById(pack, PLAIN_FOOD);
     for (const id of [385, 373, 379, 365, 361, 329, ...PLAIN_FOOD.filter(n => ![385, 373, 379, 365, 361, 329].includes(n))]) {
         if (need <= 0) break;
@@ -315,11 +346,12 @@ async function provision(s: Session, walk: Walk, stop: () => boolean) {
     if (!s.sdk.getState()?.bank.isOpen) await walk(bank.coord, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, ROPE, ANTIDOTE].includes(i.id));
-        await reconcileCombatLoadout(s, { style: 'melee', trainSkill: 'all-melee', bankOpen: true,
+        await depositPack(s, i => [995, GEM, EARMUFFS, ROPE, PASS, ANTIDOTE].includes(i.id));
+        const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
+        await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
         if (!armed(s) || stop()) throw Error('Slayer melee kit unavailable');
-        const requests = slayerWithdrawals(inv(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? []);
+        const requests = slayerWithdrawals(inv(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], s.sdk.getSkill('Magic')?.level);
         if (requests.length && !(await withdrawFastOrBot(s, requests)).ok) throw Error('Slayer bank withdrawal failed');
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     if (countById(inv(), 995) < 500) throw Error('Slayer bank lacks fare and supply reserve');
