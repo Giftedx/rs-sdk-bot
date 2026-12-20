@@ -191,8 +191,11 @@ test('ci.yml: bench and route jobs guard walk-length and segment-cache saves aga
         expect(save?.[2]?.trim()).toBe('${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}');
     }
     // Segment cache saves only when at least one new segment variant was written.
-    const chain = /\n  route-chain:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
-    expect(chain).toMatch(/- name: Restore the segment cache\s+uses: actions\/cache\/restore@/);
+    const chain = /\n  route-chain:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0]?.replaceAll('\r\n', '\n') ?? '';
+    expect(chain).toContain("USE_SEGMENT_CACHE: ${{ !(startsWith(inputs.route_args, '--no-cache ') && !contains(inputs.route_args, '--from')) }}");
+    expect(chain).toMatch(/- name: Restore the segment cache\s+if: env\.USE_SEGMENT_CACHE == 'true'\s+uses: actions\/cache\/restore@/);
+    expect(chain).toContain("Stamp the restored segment cache\n        if: env.USE_SEGMENT_CACHE == 'true'");
+    expect(chain).toContain("id: seg-changed\n        if: ${{ !cancelled() && env.USE_SEGMENT_CACHE == 'true' }}");
     expect(chain).toContain('cache-stamp.ts .practice/route-chain/cache --save .practice/route-chain-stamp.txt');
     expect(chain).toMatch(/- name: Save the segment cache\s+if: \$\{\{ !cancelled\(\) && steps\.seg-changed\.outputs\.changed == 'true' \}\}[\s\S]*?uses: actions\/cache\/save@/);
 });

@@ -1,7 +1,8 @@
 name: CI
 # The title of a route chain run names its route, seeds and arguments: tools/route-impact.ts reuses a base run only
 # when the title matches (routeRunTitle), so a run with --from or --set is never taken as a plain base run.
-run-name: ${{ (github.event_name == 'workflow_dispatch' && inputs.route_chain != '') && format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref) || 'CI' }}
+# A custom order cannot supply a default-order baseline or automatic hydration. Explicit run IDs still work.
+run-name: ${{ (inputs.public_plan != '' || inputs.plan_account != '') && 'Rehearsal ' || '' }}${{ (github.event_name == 'workflow_dispatch' && inputs.route_chain != '') && format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref) || 'CI' }}
 # Hosted CI runs on pull requests and workflow_dispatch using standard GitHub runners (no minutes cost on a public
 # repository). Dispatch manually through the Actions tab or `gh workflow run CI --ref <branch>`.
 # `tools/ci-gate.ts` extracts the single-line checks from the `linux` job for bounded or sharded execution.
@@ -619,6 +620,8 @@ jobs:
     env:
       IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
       IRONMAN_PUBLIC_PLAN: ${{ inputs.public_plan }}
+      # --from can read the preceding save even on a no-cache replay.
+      USE_SEGMENT_CACHE: ${{ !(startsWith(inputs.route_args, '--no-cache ') && !contains(inputs.route_args, '--from')) }}
     timeout-minutes: 180
     permissions:
       contents: read
@@ -649,6 +652,7 @@ jobs:
           git -C vendor/rs-sdk apply --check "$GITHUB_WORKSPACE/patches/rs-sdk-working.patch" && git -C vendor/rs-sdk apply "$GITHUB_WORKSPACE/patches/rs-sdk-working.patch" || true
           bun install --frozen-lockfile
       - name: Restore the segment cache
+        if: env.USE_SEGMENT_CACHE == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/route-chain/cache
@@ -656,6 +660,7 @@ jobs:
           restore-keys: |
             route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-
       - name: Stamp the restored segment cache
+        if: env.USE_SEGMENT_CACHE == 'true'
         run: bun tools/cache-stamp.ts .practice/route-chain/cache --save .practice/route-chain-stamp.txt
       - name: Download the guessed results
         if: needs.route-chain-plan.outputs.has_slices == 'true'
@@ -714,7 +719,7 @@ jobs:
       # restore-keys take the newest entry of this route and seed. A fixed key would keep only the first save.
       - name: Check whether segment cache changed
         id: seg-changed
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.USE_SEGMENT_CACHE == 'true' }}
         run: bun tools/cache-stamp.ts .practice/route-chain/cache --compare .practice/route-chain-stamp.txt
       - name: Save the segment cache
         if: ${{ !cancelled() && steps.seg-changed.outputs.changed == 'true' }}

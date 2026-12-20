@@ -164,6 +164,7 @@ test('pickBaseRun reuses only a plain passing or running run of the same route a
   // A run started with route arguments (--from, --set), with a bench_ref, or before ci.yml named its runs is never a base.
   expect(pick([run(6, 'completed', 'success', 'CI route=strict seeds=7,8,9 args=--from cook ref=')])).toBeUndefined();
   expect(pick([run(6, 'completed', 'success', 'CI route=strict seeds=7,8,9 args= ref=claude/other')])).toBeUndefined();
+  expect(pick([run(6, 'completed', 'success', 'Rehearsal CI route=strict seeds=7,8,9 args= ref=')])).toBeUndefined();
   expect(pick([run(6, 'completed', 'success', 'CI route=strict seeds=7,8,9 args=')])).toBeUndefined();
   expect(pick([run(6, 'completed', 'success', 'CI')])).toBeUndefined();
   // A finished run whose artifact for a seed expired, or holds another route's, gives no base: the next one is used.
@@ -173,6 +174,7 @@ test('pickBaseRun reuses only a plain passing or running run of the same route a
 test('ci.yml route run titles name the bench_ref, as routeRunTitle expects', () => {
   const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
   const runName = /^run-name: (.*)$/m.exec(yml)?.[1] ?? '';
+  expect(runName).toStartWith("${{ (inputs.public_plan != '' || inputs.plan_account != '') && 'Rehearsal ' || '' }}");
   expect(runName).toContain("format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref)");
   expect(routeRunTitle('strict', '7,8,9')).toBe('CI route=strict seeds=7,8,9 args= ref=');
 });
