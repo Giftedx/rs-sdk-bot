@@ -11,6 +11,8 @@
 // RQ_FROM=<stage>: it skips each step whose stage is reached. A resume from 20 to 51 takes Cyreg's boat and crosses the
 // bridge again; from 52 to 96 it walks through Mort Myre to the door. Benches: extra:sweep-routequest-resume-*.
 import { openQuest } from './quest-lib';
+import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/danger';
+import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
 
 const VANSTROM = { x: 3503, z: 3477 };
@@ -161,24 +163,31 @@ try {
             // 5. The tree up to the rope bridge; the three broken rungs repaired (1 plank, 10 nails, a hammer each,
             // routequest_hollow.rs2:126-185); the tree down at the north end (52, routequest_hollow.rs2:48-97).
             await q.walk('to tree', [{ x: TREE_S.x, z: TREE_S.z - 1, tol: 1 }]);
-            await q.climb('tree up', () => q.locAt(TREE_S.x, TREE_S.z) ?? TREE_S, /climb up/i, () => z() >= 3427, 4);
-            // A rung that is fixed (%bridgerung1-3, routequest_hollow.rs2:99-124) is crossed with op1: Repair on it only says
-            // "You have already fixed this part of the bridge." All three are fixed from 52.
-            const fixedMsg = () => q.msgCount(/already fixed this part of the bridge/i);
-            let cross = false;
-            for (let i = 0; i < 12 && z() < 3430; i++) {
-                await q.guard('rungs');
-                const z0 = z(), f0 = fixedMsg();
-                const r = q.findLoc(l => l.x === 3502 && l.z === z0 + 1 && (l.id === 5002 || l.id === 5003));
-                if (!r && i === 0) console.log(`WARN rung locs: ${q.locs().filter((l: any) => l.distance <= 3).map((l: any) => `${l.id}@${l.x},${l.z} ${(l.optionsWithIndex ?? []).map((o: any) => o.text).join('/')}`).join('; ')}`);
-                // swamp_bridge1 Repair is op5; the broken rung (5003) has Repair as op1.
-                await q.opLoc(r ?? { id: 5002, x: 3502, z: z0 + 1 }, r ? (cross ? 1 : q.opIndex(r, /repair/i)) : (i % 2 === 0 ? 5 : 1));
-                await q.waitUntil(() => z() > z0 || fixedMsg() > f0, 8);
-                await chat([], () => !q.dialogOpen(), 4);
-                cross = z() === z0 && fixedMsg() > f0;
+            // A revealed ghast can strike during a rung repair, when the forced move delays prayer inputs.
+            const cover = guardProtectsMelee(q.st()) ? protectSessionPrayer(q.s.sdk, PROTECT.melee, 'steady') : null;
+            try {
+                if (cover && !await q.waitUntil(() => protectedFromMelee(q.st()), 4)) await q.fail('melee protection unconfirmed before the bridge');
+                await q.climb('tree up', () => q.locAt(TREE_S.x, TREE_S.z) ?? TREE_S, /climb up/i, () => z() >= 3427, 4);
+                // A rung that is fixed (%bridgerung1-3, routequest_hollow.rs2:99-124) is crossed with op1: Repair on it only says
+                // "You have already fixed this part of the bridge." All three are fixed from 52.
+                const fixedMsg = () => q.msgCount(/already fixed this part of the bridge/i);
+                let cross = false;
+                for (let i = 0; i < 12 && z() < 3430; i++) {
+                    await q.guard('rungs');
+                    const z0 = z(), f0 = fixedMsg();
+                    const r = q.findLoc(l => l.x === 3502 && l.z === z0 + 1 && (l.id === 5002 || l.id === 5003));
+                    if (!r && i === 0) console.log(`WARN rung locs: ${q.locs().filter((l: any) => l.distance <= 3).map((l: any) => `${l.id}@${l.x},${l.z} ${(l.optionsWithIndex ?? []).map((o: any) => o.text).join('/')}`).join('; ')}`);
+                    // swamp_bridge1 Repair is op5; the broken rung (5003) has Repair as op1.
+                    await q.opLoc(r ?? { id: 5002, x: 3502, z: z0 + 1 }, r ? (cross ? 1 : q.opIndex(r, /repair/i)) : (i % 2 === 0 ? 5 : 1));
+                    await q.waitUntil(() => z() > z0 || fixedMsg() > f0, 8);
+                    await chat([], () => !q.dialogOpen(), 4);
+                    cross = z() === z0 && fixedMsg() > f0;
+                }
+                if (z() < 3430) await q.fail('rungs');
+                await q.climb('tree down', () => q.locAt(TREE_N.x, TREE_N.z) ?? TREE_N, /climb down/i, () => z() >= 3432, 4);
+            } finally {
+                cover?.release();
             }
-            if (z() < 3430) await q.fail('rungs');
-            await q.climb('tree down', () => q.locAt(TREE_N.x, TREE_N.z) ?? TREE_N, /climb down/i, () => z() >= 3432, 4);
             q.milestone(52);
         } else {
             await q.walk('to curpile', [{ x: CURPILE.x, z: CURPILE.z, tol: 1 }]);
