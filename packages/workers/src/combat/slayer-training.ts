@@ -43,8 +43,8 @@ export const SLAYER_CAMPS = {
     'crawling hands': camp(3417, 3570, [1648, 1653, 1654]),
     banshees: camp(3433, 3552, [1612]),
     werewolves: camp(3485, 3489, [1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035]),
-    // Six giant rats and five small rats share the Rimmington field and Slayer category.
-    rats: camp(2931, 3249, [87, 47]),
+    // The Druidic Ritual gathering route reaches the Port Sarim giant rats outside the fenced pen.
+    rats: camp(2999, 3194, [87, 47]),
     cows: camp(3029, 3305, [81]),
     birds: camp(3018, 3294, [41]),
     scorpions: camp(3292, 3297, [107]),

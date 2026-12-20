@@ -74,18 +74,16 @@ test('a silent approach can reacquire Turael once without repeating any dialogue
     expect(calls).toEqual([6, 45, 1]);
 });
 
-test('extra:slayer-rimmington-rats has both task variants on the surface and a path from Turael', () => {
+test('extra:slayer-port-sarim-rats targets the two giant rat spawns on the Druidic Ritual route', () => {
     const site = SLAYER_CAMPS.rats;
     expect(site.ids).toEqual([87, 47]);
     const path = findLongPath(0, 2934, 3535, site.x, site.z, 650)!;
     expect(path?.at(-1)).toMatchObject({ x: site.x, z: site.z });
-    const map = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m45_50.jm2'), 'utf8');
+    const map = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m46_49.jm2'), 'utf8');
     const section = map.split('==== NPC ====')[1]!.split('==== OBJ ====')[0]!;
-    for (const id of site.ids) {
-        const close = [...section.matchAll(/^0 (\d+) (\d+): (\d+)\r?$/gm)].filter(m => Number(m[3]) === id &&
-            Math.max(Math.abs(45 * 64 + Number(m[1]) - site.x), Math.abs(50 * 64 + Number(m[2]) - site.z)) <= 10);
-        expect(close.length).toBeGreaterThanOrEqual(5);
-    }
+    const close = [...section.matchAll(/^0 (\d+) (\d+): 87\r?$/gm)].filter(m =>
+        Math.max(Math.abs(46 * 64 + Number(m[1]) - site.x), Math.abs(49 * 64 + Number(m[2]) - site.z)) <= 4);
+    expect(close).toHaveLength(2);
 });
 
 test('early skeleton assignments use the Taverley ladder cluster outside the Crandor quest gate', () => {

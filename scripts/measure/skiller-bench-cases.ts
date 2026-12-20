@@ -1428,7 +1428,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: arrow, count: 600 }, { id: 1590, count: 1 }, { id: 385, count: 4 }] },
     })),
     // Resume at the last observed tile of the master's rat assignment. Require actual server XP.
-    { key: 'extra:slayer-rimmington-rats', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+    { key: 'extra:slayer-port-sarim-rats', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['2', 'CAP=800'], timeoutMs: 60_000,
       pass: (s: string) => ok(s) && /MILESTONE slayer task=rats credited=[1-9]\d* xp=[1-9]\d*/.test(s) && /"level":2\b/.test(s),
       output: /Slayer .*"ticks":(\d+)/,
