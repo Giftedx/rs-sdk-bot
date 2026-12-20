@@ -10,6 +10,7 @@
 // The gate text is the first `if` of the trigger, so it can be a gate for another branch of the dialogue; the quest is
 // then the quest of the whole file, and the account must have completed it.
 import type { ConfigBlock } from './config';
+import { questFolder } from './quests';
 
 export interface NpcGate { text: string; src: string; quest?: string }
 export interface NpcSource { npc: string; item: string; id: number; cost: number; gate?: NpcGate; src: string; at?: { x: number; z: number; level: number }[] }
@@ -27,9 +28,10 @@ export interface QuestNames { folderToName: ReadonlyMap<string, string>; varpToN
 /** The quest name of a quest folder or varp: the quest list name, or the folder when the list has none. */
 export function questNames(quests: readonly { varp: string; folder: string | null }[], listNames: ReadonlyMap<string, string>): QuestNames {
     const folderToName = new Map<string, string>(), varpToName = new Map<string, string>();
+    const journal = new Map([...listNames].map(([key, name]) => [questFolder(key), name]));
     for (const q of quests) {
         const folder = q.folder ?? '';
-        const name = listNames.get(q.varp) ?? listNames.get(folder.replace(/^quest_/, '')) ?? folder;
+        const name = listNames.get(q.varp) ?? journal.get(folder) ?? folder;
         if (folder) folderToName.set(folder, name);
         varpToName.set(q.varp, name);
     }
