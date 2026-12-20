@@ -9,6 +9,8 @@ import {
     VIKING_RESERVED_FOOD,
     VIKING_SPOTS,
     shouldAttackDraugen,
+    isKoscheiProtectForm,
+    vikingMeleePrayerOps,
     locateRepeats,
     vikingTrials,
     vikingChainBackFrom,
@@ -100,4 +102,21 @@ test('the swaps back start at the newest chain item held', () => {
     expect(vikingChainBackFrom(holding(3704))).toBe(5);
     expect(VIKING_CHAIN_BACK[6]).toBe(3703);
     expect(vikingChainBackFrom(holding(3698))).toBe(VIKING_CHAIN_BACK.length - 1);
+});
+
+test('Koschei prayer flick covers Forms 1-3 only, releases on Form 4, and keeps <=4 toggles/tick with PFM on', () => {
+    expect(isKoscheiProtectForm(1290)).toBe(true);
+    expect(isKoscheiProtectForm(1291)).toBe(true);
+    expect(isKoscheiProtectForm(1292)).toBe(true);
+    expect(isKoscheiProtectForm(1293)).toBe(false);
+    expect(vikingMeleePrayerOps({ protectOn: false, activeOffence: [], offence: [10, 11], points: 40, needFlick: true }))
+        .toEqual({ toggles: [14], flicked: false });
+    expect(vikingMeleePrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 40, needFlick: true }))
+        .toEqual({ toggles: [14, 14, 10, 11], flicked: true });
+    expect(vikingMeleePrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 40, needFlick: true }))
+        .toEqual({ toggles: [10, 11, 14, 14], flicked: true });
+    expect(vikingMeleePrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 4, needFlick: false }))
+        .toEqual({ toggles: [10, 11], flicked: false });
+    expect(vikingMeleePrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 0, needFlick: true }))
+        .toEqual({ toggles: [], flicked: false });
 });
