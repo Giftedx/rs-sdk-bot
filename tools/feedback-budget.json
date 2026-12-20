@@ -48,13 +48,13 @@
     "typecheck": {
       "command_match": "bun run typecheck",
       "linux": 45,
-      "floor_sec": 3.0
+      "floor_sec": 3
     },
     "test-shards": {
       "command_match": "tools/test-shards.ts",
       "linux": 75,
       "windows": 125,
-      "floor_sec": 4.0
+      "floor_sec": 4
     },
     "test-budget": {
       "command_match": "tools/test-budget.ts",
@@ -66,22 +66,22 @@
       "command_match": "bun test ./packages/dashboard",
       "linux": 10,
       "windows": 15,
-      "floor_sec": 1.0
+      "floor_sec": 1
     },
     "ci-gate-windows": {
       "command_match": "tools/ci-gate.ts",
       "windows": 135,
-      "floor_sec": 6.0
+      "floor_sec": 6
     },
     "route-key-parity": {
       "command_match": "scripts/measure/route-key-parity.ts",
       "linux": 135,
-      "floor_sec": 4.0
+      "floor_sec": 4
     },
     "pvp-sweep": {
       "command_match": "scripts/measure/pvp-sweep.ts",
       "linux": 2400,
-      "floor_sec": 15.0
+      "floor_sec": 15
     },
     "aio-bench": {
       "command_match": "bun run bench",
@@ -96,12 +96,12 @@
     "quest-sweep-proof": {
       "command_match": "packages/practice/src/quest-sweep-proof.ts",
       "linux": 1400,
-      "floor_sec": 5.0
+      "floor_sec": 5
     },
     "fleet-trade-capacity-proof": {
       "command_match": "packages/practice/src/fleet-trade-capacity-proof.ts",
       "linux": 60,
-      "floor_sec": 1.0
+      "floor_sec": 1
     },
     "coin-courier-proof": {
       "command_match": "packages/practice/src/coin-courier-proof.ts",
@@ -118,7 +118,7 @@
       "command_match": "tools/checkout-sdk.ts",
       "linux": 15,
       "windows": 30,
-      "floor_sec": 3.0
+      "floor_sec": 3
     },
     "route-chain-plan": {
       "command_match": "tools/route-chain-plan.ts",
@@ -130,57 +130,57 @@
     "changes": {
       "wall_cap_sec": 20,
       "boot_cap_sec": 10,
-      "floor_sec": 2.0
+      "floor_sec": 2
     },
     "doc-checks": {
       "wall_cap_sec": 35,
       "boot_cap_sec": 25,
-      "floor_sec": 5.0
+      "floor_sec": 5
     },
     "linux": {
       "wall_cap_sec": 120,
       "boot_cap_sec": 35,
-      "floor_sec": 11.0
+      "floor_sec": 11
     },
     "linux (1)": {
       "wall_cap_sec": 60,
-      "boot_cap_sec": 35,
-      "floor_sec": 11.0
+      "boot_cap_sec": 14,
+      "floor_sec": 11
     },
     "linux (2..4)": {
-      "wall_cap_sec": 115,
-      "boot_cap_sec": 35,
-      "floor_sec": 12.0
+      "wall_cap_sec": 76,
+      "boot_cap_sec": 14,
+      "floor_sec": 12
     },
     "linux (5, checks)": {
-      "wall_cap_sec": 65,
-      "boot_cap_sec": 30,
-      "floor_sec": 11.0
+      "wall_cap_sec": 41,
+      "boot_cap_sec": 11,
+      "floor_sec": 11
     },
     "windows": {
       "wall_cap_sec": 195,
       "boot_cap_sec": 65,
-      "floor_sec": 22.0
+      "floor_sec": 22
     },
     "windows (1)": {
-      "wall_cap_sec": 100,
-      "boot_cap_sec": 60,
-      "floor_sec": 19.0
+      "wall_cap_sec": 79,
+      "boot_cap_sec": 40,
+      "floor_sec": 19
     },
     "windows (2..7)": {
-      "wall_cap_sec": 195,
-      "boot_cap_sec": 65,
-      "floor_sec": 22.0
+      "wall_cap_sec": 95,
+      "boot_cap_sec": 27,
+      "floor_sec": 22
     },
     "route-key-parity": {
       "wall_cap_sec": 150,
       "boot_cap_sec": 30,
-      "floor_sec": 12.0
+      "floor_sec": 12
     },
     "bench-plan": {
       "wall_cap_sec": 30,
       "boot_cap_sec": 20,
-      "floor_sec": 0.0
+      "floor_sec": 0
     },
     "bench-cases": {
       "wall_cap_sec": 180,
@@ -190,12 +190,12 @@
     "route-probe": {
       "wall_cap_sec": 59,
       "boot_cap_sec": 40,
-      "floor_sec": 10.0
+      "floor_sec": 10
     },
     "route-chain-plan": {
       "wall_cap_sec": 45,
       "boot_cap_sec": 30,
-      "floor_sec": 6.0
+      "floor_sec": 6
     },
     "route-chain-guess": {
       "wall_cap_sec": 480,
@@ -245,7 +245,7 @@
     "route-chain:ironman-duke-start": {
       "wall_cap_sec": 190,
       "boot_cap_sec": 60,
-      "floor_sec": 11.0
+      "floor_sec": 11
     },
     "route-chain:ironman-ghost-fresh": {
       "wall_cap_sec": 170,
@@ -255,32 +255,32 @@
     "pvp-practice": {
       "wall_cap_sec": 2400,
       "boot_cap_sec": 60,
-      "floor_sec": 25.0
+      "floor_sec": 25
     },
     "preparation-practice": {
       "wall_cap_sec": 360,
       "boot_cap_sec": 55,
-      "floor_sec": 13.0
+      "floor_sec": 13
     },
     "native-practice": {
       "wall_cap_sec": 1500,
       "boot_cap_sec": 55,
-      "floor_sec": 12.0
+      "floor_sec": 12
     },
     "measure": {
       "wall_cap_sec": 360,
       "boot_cap_sec": 45,
-      "floor_sec": 15.0
+      "floor_sec": 15
     },
     "feedback-telemetry": {
       "wall_cap_sec": 45,
       "boot_cap_sec": 20,
-      "floor_sec": 8.0
+      "floor_sec": 8
     },
     "ci-ok": {
-      "wall_cap_sec": 20,
-      "boot_cap_sec": 10,
-      "floor_sec": 2.0
+      "wall_cap_sec": 12,
+      "boot_cap_sec": 5,
+      "floor_sec": 2
     }
   }
 }
