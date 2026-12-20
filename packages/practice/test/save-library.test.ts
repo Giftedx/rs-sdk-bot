@@ -4,7 +4,25 @@ import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {createSaveData} from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
-import {advanceWhileOffline, frameReceiptsEnabled, handleSaveRequest, observePracticeFrames, observeQuestPoints, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
+import {advanceWhileOffline, frameReceiptsEnabled, handleSaveRequest, observePracticeFrames, observeQuestPoints, observeWorldPhases, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
+
+test('practice timing preserves engine order, isolates warm cases and tolerates a closed sink', () => {
+    let time = 0;
+    const lines: string[] = [];
+    const w = {
+        n: 0, simTrace() { time += 1; }, processNpcs() { time += 2; },
+        processInfo() { time += 3; }, processCleanup() { time += 4; },
+        cycle() { this.simTrace(); this.processNpcs(); this.processInfo(); this.processCleanup(); return ++this.n; }
+    };
+    const reset = observeWorldPhases(w, line => { lines.push(line); throw Error('closed'); }, () => time)!;
+    expect(w.cycle()).toBe(1);
+    reset();
+    for (let i = 0; i < 99; i++) w.cycle();
+    expect(lines).toEqual([]);
+    expect(w.cycle()).toBe(101);
+    expect(lines).toEqual(['SIM_PHASE_US 100000 200000 300000 400000 1000000\n']);
+    expect(observeWorldPhases({}, () => {})).toBeUndefined();
+});
 import {addEntry, endpointBase, entryBytes, findEntry, loadSnapshot, readLibrary, replaceCheckpoint, summarize} from '../src/save-library';
 
 test('server receipts require an instrumented lockstep action trace', () => {

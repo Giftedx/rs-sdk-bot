@@ -7,8 +7,36 @@
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {isMainThread} from 'node:worker_threads';
+import {appendFileSync} from 'node:fs';
 
 export const SAVE_PORT_ENV = 'PRACTICE_SAVE_PORT';
+
+// Count synchronous engine time separately from time waiting for the client's
+// acknowledgement. Emit complete windows only, never combine two warm cases.
+const PHASES = ['simTrace', 'processNpcs', 'processInfo', 'processCleanup', 'cycle'] as const;
+export function observeWorldPhases(world: object, emit: (line: string) => void, now = () => performance.now()) {
+    const target = world as Record<string, () => void>;
+    if (PHASES.some(k => typeof target[k] !== 'function')) return;
+    const elapsed = new Float64Array(PHASES.length);
+    let ticks = 0;
+    const reset = () => { ticks = 0; elapsed.fill(0); };
+    for (const [i, key] of PHASES.entries()) {
+        const run = target[key]!;
+        target[key] = function(this: unknown) {
+            const start = now();
+            try { return run.call(this); }
+            finally {
+                elapsed[i] = elapsed[i]! + (now() - start);
+                if (key === 'cycle' && ++ticks === 100) {
+                    const line = 'SIM_PHASE_US ' + Array.from(elapsed, ms => Math.round(ms * 1000)).join(' ') + '\n';
+                    reset();
+                    try { emit(line); } catch { /* Profiling must never interrupt a world tick. */ }
+                }
+            }
+        };
+    }
+    return reset;
+}
 
 interface FrameReader {
     username: string;
@@ -320,7 +348,12 @@ async function installFromEngine(engineRoot: string, port: number) {
     await load('tools/pack/PackAll.ts');
     const World = (await load('src/engine/World.ts')).default as SaveWorld;
     let resetFrames: (() => void) | undefined;
+    let resetPhases: (() => void) | undefined;
     if (process.env.SIM_LOCKSTEP === '1') {
+        const stat = process.env.SIM_STAT_FILE;
+        if (stat && process.env.SIM_ACTION_FILE) {
+            resetPhases = observeWorldPhases(World, line => appendFileSync(stat, line));
+        }
         const Player = (await load('src/engine/entity/Player.ts')).default;
         const VarPlayerType = (await load('src/cache/config/VarPlayerType.ts')).default;
         observeQuestPoints(Player.prototype, () => VarPlayerType.getId('qp'));
@@ -351,6 +384,7 @@ async function installFromEngine(engineRoot: string, port: number) {
         },
         resetSharedState: target => {
             resetFrames?.();
+            resetPhases?.();
             if (target.invs) {
                 target.invs.clear();
                 for (let id = 0; id < InvType.count; id++) {

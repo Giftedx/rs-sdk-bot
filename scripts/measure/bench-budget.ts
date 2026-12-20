@@ -67,7 +67,16 @@ export function parseSimStat(text: string) {
         const ms = Number(m[1]) * 25; windows++;
         if (Number(m[3]) > 0 || Number(m[4]) > 0) startupMs += ms; else { gameMs += ms; gameTicks += 25; }
     }
-    return {windows, startupMs: Math.round(startupMs), gameMs: Math.round(gameMs), gameMsPerTick: gameTicks ? +(gameMs / gameTicks).toFixed(1) : 0};
+    // cycle includes the four named phases. Client waits are outside cycle.
+    const sums = [0, 0, 0, 0, 0];
+    let phaseTicks = 0;
+    for (const m of text.matchAll(/^SIM_PHASE_US (\d+) (\d+) (\d+) (\d+) (\d+)$/gm)) {
+        for (let i = 0; i < sums.length; i++) sums[i] = sums[i]! + Number(m[i + 1]);
+        phaseTicks += 100;
+    }
+    const [trace, npcs, info, cleanup, cycle] = sums.map(n => Math.round(n / Math.max(1, phaseTicks)));
+    return {windows, startupMs: Math.round(startupMs), gameMs: Math.round(gameMs), gameMsPerTick: gameTicks ? +(gameMs / gameTicks).toFixed(1) : 0,
+        ...(phaseTicks > 0 && { phaseTicks, usPerTick: { trace, npcs, info, cleanup, cycle } })};
 }
 // The text appended to a file since `from` bytes.
 export function readSince(file: string, from: number): string {
