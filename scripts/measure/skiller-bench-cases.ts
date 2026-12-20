@@ -1428,13 +1428,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: arrow, count: 600 }, { id: 1590, count: 1 }, { id: 385, count: 4 }] },
     })),
     // Begin without a rope or pass. Completion includes leaving the burrow and crossing back north.
-    ...([['bats', 8], ['kalphite', 53]] as const).map(([name, target]): BenchCase => ({
-      key: 'extra:slayer-crossing-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['2', 'CAP=2500'], timeoutMs: 80_000,
+    ...([['bats', 8], ['kalphite', 53], ['skeletons', 11], ['cave crawlers', 37]] as const).map(([name, target]): BenchCase => ({
+      key: 'extra:slayer-crossing-' + name.replace(' ', '-'), script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [target === 37 ? '11' : '2', 'CAP=2500'], timeoutMs: 80_000,
       pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + name + ' credited=1 ') && /"level":(?:[2-9]|\d{2})\b/.test(s),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 75, Strength: 75, Defence: 70, Hitpoints: 75, Prayer: 60 },
-        varps: { 394: 12, 395: target }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 6 }] },
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 75, Strength: 75, Defence: 70, Hitpoints: 75, Prayer: 60, Slayer: target === 37 ? 10 : 1 },
+        varps: { 394: 12, 395: target }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 6 },
+          ...(target === 37 ? [{ id: 175, count: 2 }] : [])] },
     })),
     // Priest in Peril unlocks these tasks. All three start west of the Salve.
     ...([['hands', 39, 5], ['banshees', 38, 15], ['werewolves', 33, 1]] as const).map(([key, target, level]): BenchCase => ({

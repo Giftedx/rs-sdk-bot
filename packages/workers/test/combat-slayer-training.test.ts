@@ -56,6 +56,12 @@ test('first assignment and repeat assignment both use observed text and send a s
     }
 });
 
+test('early skeleton assignments use the Taverley ladder cluster outside the Crandor quest gate', () => {
+    const site = SLAYER_CAMPS.skeletons;
+    expect(Math.max(Math.abs(site.x - 2884), Math.abs(site.z - 9797))).toBeLessThanOrEqual(26);
+    expect(site.ids).toContain(90);
+});
+
 test('all Turael camps avoid the Wilderness and have distinct task IDs', () => {
     const rows = Object.values(SLAYER_CAMPS);
     expect(rows).toHaveLength(20);
