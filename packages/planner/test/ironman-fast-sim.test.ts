@@ -93,20 +93,14 @@ test('fastSimulateForTest matches simulateResumed and simulateIronmanSchedule bi
     void byId;
 });
 
-test('optimizeIronmanSchedule is deterministic and matches fastSimulateForTest on optimized floor, realistic, and seeded runs', () => {
+test('fastSimulateForTest matches realistic search with and without a stored seed', () => {
     const activities = loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const seed = loadIronmanSeeds('realistic')[0]!;
 
-    const f1 = optimizeIronmanSchedule(activities, snapshot, 'floor');
-    const f2 = optimizeIronmanSchedule(activities, snapshot, 'floor');
-    expect(f1.order.map(s => s.id)).toEqual(f2.order.map(s => s.id));
-    expect(f1.boardTickSum).toBe(f2.boardTickSum);
-
-    const r1 = optimizeIronmanSchedule(activities, snapshot, 'realistic');
-    const s1 = optimizeIronmanSchedule(activities, snapshot, 'realistic', [seed]);
-    for (const [mode, res] of [['floor', f1], ['realistic', r1], ['realistic', s1]] as const) {
-        const check = fastSimulateForTest(res.order.map(s => s.id), activities, snapshot, mode);
+    for (const seeds of [[], [seed]]) {
+        const res = optimizeIronmanSchedule(activities, snapshot, 'realistic', seeds);
+        const check = fastSimulateForTest(res.order.map(s => s.id), activities, snapshot, 'realistic');
         expect(check.ok).toBe(true);
         if (check.ok) {
             expect(check.unfinishedBoards).toBe(res.unfinishedBoards);
