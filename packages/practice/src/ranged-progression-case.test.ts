@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {xpForLevel} from '../../planner/src/curve';
 import fixture from './ranged-progression-entry.json';
+import {SKILL_NAMES} from '../../../vendor/rs-sdk/server/webclient/src/bot/types';
 import {parseRangedEntry,rangedComparisonPreset,rangedComparisonChecks,rangedEntryProofChecks,rangedSupportedMethods,RANGED_COMPARISON_PRESET,pointRangedComparisonBot} from './ranged-progression-case';
 import * as rangedCase from './ranged-progression-case';
 import type {RangedComparisonEntry} from './ranged-progression-case';
@@ -55,7 +56,16 @@ test('an override freezes its own exact bytes and presets and checks its observe
 test('the tracked default keeps its exact entry SHA and preset',()=>{
  const raw=readFileSync(join(import.meta.dir,'ranged-progression-entry.json')),loaded=parseRangedEntry(raw);
  expect(loaded.sha256).toBe(createHash('sha256').update(raw).digest('hex'));
+ expect(loaded.entry.skills.map(s=>s.name)).toEqual(SKILL_NAMES);
  expect(rangedComparisonPreset(loaded.entry)).toEqual(RANGED_COMPARISON_PRESET);
+});
+
+test('an unused legacy skill slot cannot stand for progress in a newly named skill',()=>{
+ const input=fresh(),slot=input.skills[18]!;
+ slot.xp=42;
+ if(SKILL_NAMES[18]!==slot.name)expect(()=>parseRangedEntry(bytes(input))).toThrow('invalid Ranged entry skill identity');
+ slot.name=SKILL_NAMES[18]!;
+ expect(parseRangedEntry(bytes(input)).entry.skills[18]).toMatchObject({name:slot.name,xp:42});
 });
 
 test('the outer benchmark checks the captured start tile after reading an override',()=>{

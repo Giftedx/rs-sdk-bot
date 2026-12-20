@@ -1716,7 +1716,8 @@ export function slimStateCollectorSource(src: string): string {
     return replaceOrKeep(src, [
         [
             'export class BotStateCollector implements ScanProvider {',
-            `type CachedLocMeta = { name: string; rockName: string; optionsWithIndex: LocOption[]; options: string[] };
+            `import VarBitType from '#/config/VarBitType.js';
+type CachedLocMeta = { name: string; rockName: string; optionsWithIndex: LocOption[]; options: string[] };
 type CachedObjMeta = { name: string; optionsWithIndex: InventoryItemOption[] };
 type CachedNpcMeta = { optionsWithIndex: NpcOption[]; options: string[] };
 const LOC_META_CACHE = new WeakMap<object, CachedLocMeta | null>();
@@ -1789,6 +1790,7 @@ export class BotStateCollector implements ScanProvider {`,
             `    private reachabilityEnabled = true;
     private _locCacheWorld: unknown = null;
     private _locCacheWorldVer = -1;
+    private _locCacheVarVer: number | null = null;
     private _locCacheBaseX = 0;
     private _locCacheBaseZ = 0;
     private _locCacheLevel = -1;
@@ -2373,6 +2375,7 @@ export class BotStateCollector implements ScanProvider {`,
             && this._locCache !== null
             && this._locCacheWorld === world
             && this._locCacheWorldVer === world.version
+            && (this._locCacheVarVer === null || this._locCacheVarVer === c.varVersion)
             && this._locCacheBaseX === baseX
             && this._locCacheBaseZ === baseZ
             && this._locCacheLevel === currentLevel
@@ -2384,6 +2387,22 @@ export class BotStateCollector implements ScanProvider {`,
             return this._locCache.slice();
         }
         if (typeof world.rawAt === 'function') {
+            // The scene ID is the target of OpLoc. Only the name and menu use the
+            // child selected by opcode 77 (varbit or, on newer caches, whole varp).
+            let hasMultiLoc = false;
+            const visibleMeta = (id: number): CachedLocMeta | null => {
+                const loc = LocType.list(id);
+                if (!loc.multiloc) return getLocMeta(loc, id);
+                hasMultiLoc = true;
+                let index = c.var?.[loc.multivarp];
+                if (loc.multivarbit !== -1) {
+                    const bit = VarBitType.list[loc.multivarbit];
+                    if (!bit || c.var?.[bit.basevar] === undefined) return null;
+                    index = (c.var[bit.basevar] >>> bit.startbit) & (2 ** (bit.endbit - bit.startbit + 1) - 1);
+                }
+                const child = loc.multiloc[index];
+                return child >= 0 ? getLocMeta(LocType.list(child), child) : null;
+            };
             const useBuckets = scanRadius <= 32;
             const buckets: NearbyLoc[][] | null = useBuckets ? Array.from({ length: scanRadius + 1 }, () => []) : null;
             const probe: any = this.reachProbe;
@@ -2498,7 +2517,7 @@ export class BotStateCollector implements ScanProvider {`,
                                 if (val <= 0) continue;
                                 const locId = val >>> 7;
                                 try {
-                                    const meta = getLocMeta(LocType.list(locId), locId);
+                                    const meta = visibleMeta(locId);
                                     if (!meta) continue;
                                     pushLazyLoc(dst, locId, layer === 2 ? meta.rockName : meta.name, wx, wz, tileX, tileZ, distance, meta.optionsWithIndex, meta.options, (val >>> 2) & 0x1f, val & 0x3);
                                 } catch { /* ignore errors */ }
@@ -2519,7 +2538,7 @@ export class BotStateCollector implements ScanProvider {`,
                             if (val <= 0) continue;
                             const locId = val >>> 7;
                             try {
-                                const meta = getLocMeta(LocType.list(locId), locId);
+                                const meta = visibleMeta(locId);
                                 if (!meta) continue;
                                 pushLazyLoc(dst, locId, layer === 2 ? meta.rockName : meta.name, baseX + tileX, baseZ + tileZ, tileX, tileZ, distance, meta.optionsWithIndex, meta.options, (val >>> 2) & 0x1f, val & 0x3);
                             } catch { /* ignore errors */ }
@@ -2535,9 +2554,10 @@ export class BotStateCollector implements ScanProvider {`,
             } else {
                 locs.sort((a, b) => a.distance - b.distance);
             }
-            if (canMemo) {
+            if (canMemo && (!hasMultiLoc || typeof c.varVersion === 'number')) {
                 this._locCacheWorld = world;
                 this._locCacheWorldVer = world.version;
+                this._locCacheVarVer = hasMultiLoc ? c.varVersion : null;
                 this._locCacheBaseX = baseX;
                 this._locCacheBaseZ = baseZ;
                 this._locCacheLevel = currentLevel;

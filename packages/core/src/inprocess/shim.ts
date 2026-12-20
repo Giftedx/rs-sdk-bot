@@ -1,6 +1,7 @@
 import type { BotSDK } from '../../../../vendor/rs-sdk/sdk/index';
 import { isPlayerChat } from '../../../../vendor/rs-sdk/sdk/types';
 import { ServerProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ServerProt';
+import { SKILL_NAMES as STANDARD_SKILL_NAMES } from '../../../../vendor/rs-sdk/server/webclient/src/bot/types';
 import { assertActionScope } from '../action-scope';
 import { setEquipmentObserved } from '../container-observation';
 import type { TickRecorder } from '../tick-record';
@@ -11,13 +12,6 @@ import { opcodeTap, type OpcodeTap, type PacketCounts } from './packet-counts';
 import type { BankObservation, ClientLike, Shim } from './types';
 
 type Queued = { actionId: string; action: { type: string; ticks?: number } };
-
-const STANDARD_SKILL_NAMES = [
-    'Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic',
-    'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting',
-    'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Stat18', 'Stat19',
-    'Runecraft',
-] as const;
 
 const STANDARD_SKILLS_PROTO: object = (() => {
     const proto = Object.create(Array.prototype);
