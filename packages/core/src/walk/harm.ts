@@ -110,7 +110,7 @@ export function foodToTake(stock: BankStock, needHeal: number, freeSlots: number
 // Takes food at the nearest bank that a walk reaches, then walks to `to`. `go` is goTo (walk/goto.ts); both walks run
 // with noFoodStage, so a walk to the bank that is itself refused ends the stage.
 export async function stageFood(s: Walker, world: World, to: Tile, acct: Account, stock: BankStock, needHeal: number, opts: WalkOptions, go: (s: Walker, world: World, to: Tile, acct: Account, opts: WalkOptions) => Promise<Outcome>): Promise<Outcome | null> {
-    const [{ foodHealOf }, { knownBanks, takeItems }] = await Promise.all([import('../danger'), import('../trip')]);
+    const [{ foodHealOf }, { DEFAULT_BANK_STOP_TICKS, knownBanks, takeItems }] = await Promise.all([import('../danger'), import('../trip')]);
     const inv = s.sdk.getState()?.inventory, p = s.sdk.getState()?.player;
     if (!Array.isArray(inv) || !p) return null;
     const want = foodToTake(stock, needHeal, 28 - inv.filter((i: { count?: number }) => (i.count ?? 0) > 0).length, foodHealOf);
@@ -123,7 +123,7 @@ export async function stageFood(s: Walker, world: World, to: Tile, acct: Account
         const there = await go(s, world, bank, acct, inner);
         if (!there.ok) { if (there.reason === 'aborted') return there; continue; }
         const banker = s as unknown as Parameters<typeof takeItems>[0];
-        const took = await takeItems(banker, 0, want, n => waitTicks(s, n), { stop: () => opts.signal?.aborted === true, deadline: performance.now() + 30_000 });
+        const took = await takeItems(banker, 0, want, n => waitTicks(s, n), { stop: () => opts.signal?.aborted === true, deadline: performance.now() + 30_000, timeoutTicks: DEFAULT_BANK_STOP_TICKS });
         if (!took.ok) return { ok: false, reason: 'precondition', detail: `walk danger: food stage at ${bank.x},${bank.z}: ${took.detail}`, ticks: 0 };
         return go(s, world, to, accountForSdk(s.sdk), inner);
     }

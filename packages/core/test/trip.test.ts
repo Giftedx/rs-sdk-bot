@@ -540,3 +540,94 @@ test('settledTake needs the exact pack gain, and the bank debit while the bank r
     expect(settledTake(obs, 5, 1, 1, () => false)).toBe(false);
     expect(settledTake(obs, 6, 1, 1, () => true)).toBe(false);
 });
+
+test('takeItems decomposes <=5-packet fare amounts (20 coins) through withdrawBatchFast without bot.withdrawItem', async () => {
+    let tick = 0, held = 0, generation = 1;
+    const row = { slot: 133, id: 995, count: 581 };
+    const directCalls: any[] = [];
+    let botWithdrawCalls = 0;
+    const inbox: any[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: () => () => {},
+        bankObservation: () => ({ generation, items: [{ id: 995, count: row.count }] }),
+        sdk: { getState: () => ({ tick, inventory: held ? [{ id: 995, count: held }] : [], bank: { isOpen: true, noteMode: false, items: [row] } }) },
+        direct: async (a: any) => { directCalls.push(a); inbox.push(a); return { success: true }; },
+        bot: {
+            openBank: async () => ({ success: true }),
+            withdrawItem: async (_row: unknown, n: number) => { botWithdrawCalls++; row.count -= n; held += n; generation++; return { success: true }; },
+            closeBank: async () => {},
+        },
+    };
+    const wait = async (n: number) => {
+        for (let k = 0; k < n; k++) {
+            tick++;
+            for (const a of inbox.splice(0, 5)) {
+                if (a.type === 'bankWithdraw') { row.count -= a.amount; held += a.amount; generation++; }
+            }
+        }
+    };
+    expect(await takeItems(s as any, 20, {}, wait, { keepOpen: true })).toEqual({ ok: true, detail: 'took 995x20' });
+    expect(botWithdrawCalls).toBe(0);
+    expect(directCalls.map(a => ({ type: a.type, amount: a.amount }))).toEqual([
+        { type: 'bankWithdraw', amount: 10 },
+        { type: 'bankWithdraw', amount: 10 },
+    ]);
+    expect(tick).toBe(1);
+});
+
+test('takeItems enforces a tick-bounded deadline in fast lockstep even while wall-clock deadline has not expired', async () => {
+    let tick = 0, closeCalls = 0;
+    const listeners = new Set<() => void>();
+    const row = { slot: 0, id: 995, count: 5000 };
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bankObservation: () => ({ generation: 1, items: [row] }),
+        sdk: { getState: () => ({ tick, inventory: [], bank: { isOpen: true, items: [row] } }) },
+        bot: {
+            openBank: async () => ({ success: true }),
+            // Simulates a stalled Withdraw-X count dialog that never resolves on its own.
+            withdrawItem: () => new Promise<never>(() => {}),
+            closeBank: async () => { closeCalls++; },
+        },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }, 2);
+    try {
+        const raced = await Promise.race([
+            takeItems(s as any, 400, {}, async () => {}, { deadline: performance.now() + 60_000, timeoutTicks: 6 }),
+            new Promise<'hung'>(r => setTimeout(() => r('hung'), 400)),
+        ]);
+        expect(raced).toEqual({ ok: false, detail: 'bank stop deadline', unknown: true });
+        expect(tick).toBeLessThanOrEqual(12);
+        expect(closeCalls).toBe(0);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('a bank stop in the tick the walk left the bank decomposes 20 coins into two instant 10-coin packets', async () => {
+    let tick = 411, serverOpen = true, held = 0;
+    const row = { slot: 133, id: 995, count: 581 };
+    const log: string[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: () => () => {},
+        bankObservation: () => serverOpen ? { generation: 10, items: [row] } : null,
+        sdk: { getState: () => ({ tick, inventory: held ? [{ id: 995, count: held }] : [], bank: { isOpen: serverOpen, noteMode: false, items: [row] } }) },
+        direct: async (a: { type: string; amount?: number }) => {
+            log.push(`${a.type}:${a.amount ?? ''}@${tick}`);
+            if (a.type === 'bankWithdraw' && a.amount) { held += a.amount; row.count -= a.amount; }
+            return { success: true };
+        },
+        bot: { openBank: async () => { log.push(`open@${tick}`); return { success: true }; }, withdrawItem: async () => ({ success: true }), closeBank: async () => {} },
+    };
+    await leaveBank(s);
+    const wait = async () => { tick++; serverOpen = false; };
+    expect(await takeItems(s as any, 20, {}, wait)).toEqual({ ok: true, detail: 'took 995x20' });
+    expect(log).toEqual(['closeModal:@411', 'bankWithdraw:10@411', 'bankWithdraw:10@411']);
+    expect(tick).toBe(412);
+});

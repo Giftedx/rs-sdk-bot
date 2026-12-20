@@ -24,17 +24,32 @@ const waitingSessions = new Set<() => boolean>();
 // The executors that wait for the server to open a count dialog (a withdraw or deposit of X): the dialog comes in
 // the next tick, so a lockstep session in this wait waits for a tick, as a waitTicks does. Without this the running
 // action held each such tick for SIM_BUSY_MS (ActionExecutor.ts waitForCountDialogAndSubmit polls the wall clock).
-// The prototype of the client's executor (vendor/rs-sdk/server/webclient/src/bot/ActionExecutor.ts) is wrapped once,
-// from the first executor a lockstep check sees.
+// On a fast lockstep engine, ActionExecutor's 5,000 ms wall-clock wait also burns 1,000–2,000+ game ticks whenever a
+// count dialog never opens (run 50663502335 / 50665055672 s7/s8), so lockstep sessions bind a per-executor tick-clock
+// waiter with the same 5,000 ms / SIM_WAIT_TICK_MS (9-tick) bound as waitForObservation.
+const COUNT_DIALOG_TIMEOUT_MS = 5000;
 const dialogWaits = new WeakSet<object>(), wrapped = new WeakSet<object>();
-function dialogWaiting(executor: object | undefined): boolean {
-    if (!executor) return false;
+const dialogWaiters = new WeakMap<object, (amount: number, successMsg: string) => Promise<{ success: boolean; message: string }>>();
+function wrapDialogProto(executor: object): void {
     const proto = Object.getPrototypeOf(executor) as { waitForCountDialogAndSubmit?: (this: object, ...args: unknown[]) => Promise<unknown> } | null;
     if (proto && !wrapped.has(proto) && typeof proto.waitForCountDialogAndSubmit === 'function') {
         wrapped.add(proto);
         const wait = proto.waitForCountDialogAndSubmit;
-        proto.waitForCountDialogAndSubmit = async function (...args: unknown[]) { dialogWaits.add(this); try { return await wait.apply(this, args); } finally { dialogWaits.delete(this); } };
+        proto.waitForCountDialogAndSubmit = async function (...args: unknown[]) {
+            dialogWaits.add(this);
+            try {
+                const tickWait = dialogWaiters.get(this);
+                if (tickWait) return await tickWait(args[0] as number, args[1] as string);
+                return await wait.apply(this, args);
+            } finally {
+                dialogWaits.delete(this);
+            }
+        };
     }
+}
+function dialogWaiting(executor: object | undefined): boolean {
+    if (!executor) return false;
+    wrapDialogProto(executor);
     return dialogWaits.has(executor);
 }
 
@@ -90,10 +105,57 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     // wait, and each later single wait held its tick to SIM_BUSY_MS. Bench --profile, extra:firemaking-stock-low: 18
     // held ticks, each with sdk=waitForObservation,waitForCondition and state=1/1.
     let sdkWaits = 0;
+    const waitTickMs = Math.max(1, Number(process.env.SIM_WAIT_TICK_MS ?? LIVE_TICK_MS));
+    const countDialogTicks = Math.max(1, Math.ceil(COUNT_DIALOG_TIMEOUT_MS / waitTickMs));
+    const dialogStopWaiters = new Set<() => void>();
+    let boundExecutor: object | null = null;
+    const bindDialogExecutor = () => {
+        if (!lockstep) return;
+        const exec = (client as { executor?: object | null }).executor;
+        if (!exec || exec === boundExecutor) return;
+        wrapDialogProto(exec);
+        const c = client as { isChatBackInputOpen?: () => boolean; submitCountDialog?: (v: number) => boolean };
+        if (typeof c.isChatBackInputOpen !== 'function' || typeof c.submitCountDialog !== 'function') return;
+        boundExecutor = exec;
+        dialogWaiters.set(exec, (amount: number, successMsg: string) => {
+            if (state.isStopped()) return Promise.resolve({ success: false, message: 'Timeout waiting for count dialog' });
+            if (c.isChatBackInputOpen!()) {
+                const ok = c.submitCountDialog!(amount);
+                return Promise.resolve(ok
+                    ? { success: true, message: successMsg }
+                    : { success: false, message: 'Failed to submit count dialog' });
+            }
+            return new Promise<{ success: boolean; message: string }>(resolve => {
+                let left = countDialogTicks;
+                let done = false;
+                const finish = (res: { success: boolean; message: string }) => {
+                    if (done) return;
+                    done = true;
+                    listeners.delete(onTick);
+                    dialogStopWaiters.delete(onStop);
+                    resolve(res);
+                };
+                const onTick = () => {
+                    if (state.isStopped()) { finish({ success: false, message: 'Timeout waiting for count dialog' }); return; }
+                    if (c.isChatBackInputOpen!()) {
+                        const ok = c.submitCountDialog!(amount);
+                        finish(ok
+                            ? { success: true, message: successMsg }
+                            : { success: false, message: 'Failed to submit count dialog' });
+                        return;
+                    }
+                    if (--left <= 0) finish({ success: false, message: 'Timeout waiting for count dialog' });
+                };
+                const onStop = () => finish({ success: false, message: 'Timeout waiting for count dialog' });
+                listeners.add(onTick);
+                dialogStopWaiters.add(onStop);
+            });
+        });
+    };
     const serverWaiting = () => actionPending && !(client as { isChatBackInputOpen?(): boolean }).isChatBackInputOpen?.();
     // This session waits for a tick: a pending wait action, an SDK wait, an action that waits for the server, or an SDK
     // state waiter above the lowest listener count seen.
-    const inDialogWait = () => dialogWaiting((client as { executor?: object }).executor);
+    const inDialogWait = () => { bindDialogExecutor(); return dialogWaiting((client as { executor?: object }).executor); };
     const selfWaiting = () => state.getWaitLeft() > 0 || sdkWaits > 0 || serverWaiting() || stateWaiters > stateWaitersLow || inDialogWait();
     const defer = () => {};
     // The lite session timer can fire even after the final write. Suppress its heartbeat before
@@ -204,9 +266,8 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // wall time a wait that never comes true held the engine for its whole timeout (a bank call of a gang
             // account: 40 s), and the ticks it cost hung on the speed of the machine.
             if (lockstep && typeof s.waitForObservation === 'function') {
-                const tickMs = Math.max(1, Number(process.env.SIM_WAIT_TICK_MS ?? LIVE_TICK_MS));
                 s.waitForObservation = (predicate: (state: unknown) => boolean, timeout: number, message: string) => executionWait<unknown>((resolve, reject) => {
-                    let left = Math.max(1, Math.ceil(timeout / tickMs));
+                    let left = Math.max(1, Math.ceil(timeout / waitTickMs));
                     const countdown = () => { if (--left <= 0) reject(new Error(message)); };
                     listeners.add(countdown);
                     const off = s.onStateUpdate((st: unknown) => { try { if (predicate(st)) resolve(st); } catch (error) { reject(error); } });
@@ -251,6 +312,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             if (lockstep) waitingSessions.add(selfWaiting);
         },
         installTickClock() {
+            bindDialogExecutor();
             if (animTick && liteCycle) {
                 // The session loop's pass no longer ages; the speed is the one of a SIM_TICK_MS server (LiteClient ageEntityAnim).
                 (client as { tickCycle?: () => void }).tickCycle = () => {};
@@ -266,6 +328,8 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
         },
         stop() {
             waitingSessions.delete(selfWaiting);
+            for (const fn of [...dialogStopWaiters]) fn();
+            if (boundExecutor) { dialogWaiters.delete(boundExecutor); boundExecutor = null; }
             if (lockstep && ackFile) appendFileSync(ackFile, `ACK_STAT ${JSON.stringify({ ...ackStat, listenersLow, bot: (client as { loginUser?: string }).loginUser ?? '?' })}\n`);
             releaseFlush();
         },
@@ -275,6 +339,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
         restoreTickClock() {
             restoreTrace?.();
             restoreTrace = undefined;
+            if (boundExecutor) { dialogWaiters.delete(boundExecutor); boundExecutor = null; }
             if (animTick && liteCycle) { delete (client as { tickCycle?: unknown }).tickCycle; Object.defineProperty(client, 'tickSpeedMultiplier', { configurable: true, writable: true, value: wallSpeed ?? 1 }); }
         },
         beforePacketPump() {
@@ -287,6 +352,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             if (animTick) owedCycles += cyclesPerTick;
         },
         onTickDispatched(listenersBefore: number, stateMs: number, scriptElapsedMs: number) {
+            bindDialogExecutor();
             listenersLow = Math.min(listenersLow, listeners.size);
             scriptTick = lockstep && listenersBefore > listenersLow;
             ackStat.stateMs += stateMs; ackStat.scriptMs += scriptElapsedMs;

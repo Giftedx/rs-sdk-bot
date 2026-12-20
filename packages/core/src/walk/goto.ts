@@ -267,7 +267,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     const name = (s as { name?: string }).name, banker = s as unknown as Parameters<typeof import('../trip').takeItems>[0];
     if (opts.noJewelry) acct = withoutJewelry(acct);
     const hasBank = canBankStop(s);
-    const [{ bankStock, planTripOutcome, planTrip, takeItems }, routePlanMod] = await Promise.all([
+    const [{ bankStock, DEFAULT_BANK_STOP_TICKS, planTripOutcome, planTrip, takeItems }, routePlanMod] = await Promise.all([
         import('../trip'),
         world.offThread ? import('../route-plan') : Promise.resolve(null),
     ]);
@@ -601,7 +601,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     first = await replanCast(first, r.legs, r.bank?.at ?? to, 'route');
     if (!first.ok || !r.bank) return first;
     const took = await takeItems(banker, r.bank.coins, r.bank.items, n => waitTicks(s, n),
-        { stop: () => opts.signal?.aborted === true, deadline: performance.now() + 30_000 });
+        { stop: () => opts.signal?.aborted === true, deadline: performance.now() + 30_000, timeoutTicks: DEFAULT_BANK_STOP_TICKS });
     if (!took.ok) {
         const failed: Outcome = { ok: false, reason: 'precondition', detail: `bank stop at ${r.bank.at.x},${r.bank.at.z}: ${took.detail}`, ticks: s.tick() - started };
         if (opts.signal?.aborted) return failed;
