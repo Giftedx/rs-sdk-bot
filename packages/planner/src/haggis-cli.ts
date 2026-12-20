@@ -12,7 +12,9 @@ const activities = haggisActivities();
 const travel = args.includes('--no-travel') ? undefined : haggisTravel();
 const schedule = (b: Board[], a: Activity[], o: ScheduleOptions) => rawSchedule(b, a, { travel, ...o });
 const bestSet = (b: Board[], a: Activity[], o: ScheduleOptions) => rawBestSet(b, a, { travel, ...o });
-const fmt = (n: number | null) => (n === null ? '-' : n.toLocaleString('en-US'));
+const fmt = (n: number | null) => (n === null || !Number.isFinite(n) ? '-' : n.toLocaleString('en-US'));
+const overallRule = boards.find(b => b.id === 'overall')?.rule;
+const missingSkills = overallRule?.kind === 'clock' ? overallRule.missingSkills : undefined;
 const sl = (r: BoardResult) => (r.slack === null ? (r.status === 'NO-CLOCK' ? 'no clock' : r.status === 'WIN' ? 'points' : '-') : (r.slack > 0 ? '+' : '') + r.slack.toLocaleString('en-US'));
 
 for (const sc of SCENARIOS) {
@@ -42,7 +44,7 @@ for (const sc of SCENARIOS) {
         const qpReal = scheduleQpSpecialist(boards, activities, { mode: 'realistic', tricks, travel });
         const qpF = qpFloor.boards.find(b => b.id === 'questpoints')!;
         const qpR = qpReal.boards.find(b => b.id === 'questpoints')!;
-        console.log(`Dedicated Quest Points specialist (145 QP, quest gates only): floor ${fmt(qpF.finish)} (${sl(qpF)} ${qpF.status}; travel ${fmt(qpFloor.travel)}), realistic ${fmt(qpR.finish)} (${sl(qpR)} ${qpR.status}; travel ${fmt(qpReal.travel)})`);
+        console.log(`Dedicated Quest Points specialist (${qpReal.qp} QP, quest gates only): floor ${fmt(qpF.finish)} (${sl(qpF)} ${qpF.status}; travel ${fmt(qpFloor.travel)}), realistic ${fmt(qpR.finish)} (${sl(qpR)} ${qpR.status}; travel ${fmt(qpReal.travel)})`);
     }
     if (args.includes('--order')) {
         console.log('\n| # | Activity | Start | End | XP lands | Ticks | EDF deadline |');
@@ -94,7 +96,9 @@ for (const b of boards) {
 }
 
 // Gap-closer levers (research/gap-closers.md): Overall finish with each lever alone, and with all of them.
-if (args.includes('--levers')) {
+if (args.includes('--levers') && missingSkills?.length) {
+    console.log(`Overall lever comparison unavailable until these skills are priced: ${missingSkills.join(', ')}`);
+} else if (args.includes('--levers')) {
     const table = leverTable(boards, activities, travel);
     console.log('\n## Levers: Overall finish (scenario a order, EDF)\n');
     console.log('| Lever | Class | Floor finish | Saved alone (floor) | Saved last (floor) | Realistic finish | Saved alone (realistic) | Saved last (realistic) |');

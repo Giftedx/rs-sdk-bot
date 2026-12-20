@@ -1,6 +1,8 @@
 import { test, expect } from 'bun:test';
 import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, leverTable, loadSnapshot, overallRequirementsFor, RELOG_PENALTY_TICKS, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
 import { scheduleSpecialist } from '../src/haggis/schedule';
+import { boardsFromSnapshot } from '../src/haggis/boards';
+import { SKILLS } from '../src/haggis/model';
 import { leg, place, resolve, RUN_TICKS_PER_TILE, START_TICKS, TRAVEL_FILE, type TravelModel } from '../src/travel';
 import { bestHaggisLeg } from '../src/haggis/travel';
 import { join } from 'node:path';
@@ -60,6 +62,27 @@ const job = (id: string, skill: Activity['serves'][number], ticks: number, extra
 });
 const opts = { mode: 'floor' as const, tricks: new Set<never>() };
 const finish = (r: ReturnType<typeof schedule>, id: string) => r.boards.find(b => b.id === id)!;
+
+test('the historical 19 skills and 145 QP cannot win public Overall or Quest Points', () => {
+    const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 500 }] });
+    const acts = SKILLS.map(s => job(s, s, 1, s === 'attack' ? { qp: 145 } : {}));
+    const run = (...boards: ReturnType<typeof row>[]) =>
+        schedule(boardsFromSnapshot({ takenAt: '', boards }), acts, opts);
+    const historical = run(row('Overall', 1881), row('Quest Points', 145));
+    expect(finish(historical, 'overall').status).toBe('WIN');
+    expect(finish(historical, 'questpoints').status).toBe('WIN');
+    const current = run(row('Overall', 1980), row('Quest Points', 147), row('Slayer', 99));
+    expect(current.overallFinish).toBeNull();
+    expect(current.lastSkill).toBeNull();
+    expect(current.partialSkillFinish).toBe(historical.overallFinish!);
+    expect(overallRequirementsFor(acts, opts, current)).toEqual(overallRequirementsFor(acts, opts, historical));
+    for (const id of ['overall', 'questpoints', 'slayer'])
+        expect(finish(current, id)).toMatchObject({ finish: null, slack: null, status: 'NEVER' });
+    expect(run(row('Overall', 1980)).overallFinish).toBeNull();
+    expect(run(row('Overall', 1881), row('Slayer', 1)).overallFinish).toBeNull();
+    expect(run(row('Overall', 1881), row('Quest Points', 147)).overallFinish).toBeNull();
+    expect(finish(schedule([{ id: 'questpoints', label: 'QP', rule: { kind: 'qp', leaderPoints: 147, leaderTicks: 500, maxPoints: 145 } }], acts, opts), 'questpoints').status).toBe('NEVER');
+});
 
 test('schedules by earliest deadline, not by input order', () => {
     const boards = [clock('mining', 100), clock('cooking', 20)];
@@ -127,6 +150,16 @@ test('an unmet level requirement with no way to meet it is reported as blocked',
     const r = schedule([clock('attack', 100)], [job('q', 'attack', 5, { minLevel: { agility: 25 } })], opts);
     expect(r.blocked).toEqual(['q']);
     expect(finish(r, 'attack').status).toBe('NEVER');
+});
+
+test('best set keeps achievable wins when a public skill has no model', () => {
+    const boards = [clock('mining', 60), clock('cooking', 120), clock('slayer', 1000), clock('overall', 2000)];
+    const acts = [job('cook', 'cooking', 50), job('mine', 'mining', 50)];
+    const { result, sacrificed } = bestSet(boards, acts, opts);
+    expect(sacrificed).toEqual(['slayer']);
+    expect(finish(result, 'slayer').status).toBe('NEVER');
+    expect(finish(result, 'mining')).toMatchObject({ finish: 50, status: 'WIN' });
+    expect(finish(result, 'cooking')).toMatchObject({ finish: 100, status: 'WIN' });
 });
 
 test('best set moves the longest early job to the end (Moore-Hodgson)', () => {

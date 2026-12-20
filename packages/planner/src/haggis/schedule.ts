@@ -20,7 +20,7 @@ interface SkillXpEvent { start: number; end: number; lump: boolean; amount: numb
 // Route score, smaller is better: when Overall is sacrificed (specialist schedules or bestSet without Overall),
 // minimize the active unsacrificed clock boards first; otherwise Overall finish first, then minus slack sum, then raw ticks.
 function routeScore(r: ScheduleResult, boardById: ReadonlyMap<BoardId, Board>, raw: number, sacrificed?: ReadonlySet<BoardId>): number[] {
-    const overall = r.overallFinish ?? Infinity;
+    const overall = r.overallFinish ?? r.partialSkillFinish ?? Infinity;
     const isClock = (id: BoardId) => boardById.get(id)?.rule.kind === 'clock';
     if (sacrificed?.has('overall')) {
         const active = r.boards.filter(b => !sacrificed.has(b.id) && b.id !== 'overall' && isClock(b.id));
@@ -205,7 +205,7 @@ export function scheduleOverall(boards: Board[], activities: Activity[], opts: S
     const baseline = schedule(boards, activities, opts, cache);
     if (opts.sacrificed !== undefined) return baseline;
     const relaxed = schedule(boards, activities, { ...opts, sacrificed: OVERALL_RELAXED_DEADLINES }, cache);
-    const finish = (plan: ScheduleResult) => plan.overallFinish ?? Infinity;
+    const finish = (plan: ScheduleResult) => plan.overallFinish ?? plan.partialSkillFinish ?? Infinity;
     const useRelaxed = finish(relaxed) < finish(baseline);
     let best = useRelaxed ? relaxed : baseline;
     if (!opts.travel) return best;
@@ -1021,6 +1021,12 @@ function scheduleRoute(
         if (v === null) { overallFinish = null; break; }
         if (v >= overallFinish!) { overallFinish = v; lastSkill = SKILLS[s]!; }
     }
+    // Keep optimizing the priced skills for provisional supply estimates, without awarding a public finish.
+    let partialSkillFinish: number | undefined;
+    if (overall?.rule.kind === 'clock' && overall.rule.missingSkills?.length && overallFinish !== null) {
+        partialSkillFinish = overallFinish;
+        overallFinish = null;
+    }
     if (overallFinish === null) lastSkill = null;
 
     let sortedQp: { at: number; qp: number }[] | undefined;
@@ -1035,7 +1041,7 @@ function scheduleRoute(
         }
         if (b.rule.kind === 'qp') {
             const { leaderPoints, leaderTicks } = b.rule;
-            const maxPoints = b.rule.maxPoints ?? MAX_QP;
+            const maxPoints = Math.max(leaderPoints, b.rule.maxPoints ?? MAX_QP);
             sortedQp ??= [...qpEvents].sort((x, y) => x.at - y.at);
             const reach = (pt: number) => { let s = 0; for (const x of sortedQp!) { s += x.qp; if (s >= pt) return x.at; } return null; };
             // Secure: every point the content has, before the leader's playtime. A tie at maxPoints goes to the earlier stamp.
@@ -1064,7 +1070,8 @@ function scheduleRoute(
         chosenIds[i] = a.id;
         if (a.variant) route[a.variant.group] = a.variant.option;
     }
-    return { order, boards: results, blocked, idle, endTick, qp, chosen: chosenIds, travel: travelTotal, route, overallFinish, lastSkill, relogs: relogTotal };
+    return { order, boards: results, blocked, idle, endTick, qp, chosen: chosenIds, travel: travelTotal, route, overallFinish,
+        ...(partialSkillFinish === undefined ? {} : { partialSkillFinish }), lastSkill, relogs: relogTotal };
 }
 
 // Largest set of clock boards that can all be won (generalised Moore-Hodgson): schedule EDF; at the first late
@@ -1072,6 +1079,10 @@ function scheduleRoute(
 // Moved boards still get done (Overall needs every 99), but after the boards that can still win.
 export function bestSet(boards: Board[], activities: Activity[], opts: ScheduleOptions): { result: ScheduleResult; sacrificed: BoardId[] } {
     const sacrificed = new Set<BoardId>(opts.sacrificed ?? []);
+    // No ordering can finish a skill absent from the activity model. Keep its row visible without displacing priced wins.
+    for (const b of boards) {
+        if (b.rule.kind === 'clock' && b.id !== 'overall' && !SKILL_INDEX.has(b.id as Skill)) sacrificed.add(b.id);
+    }
     const cache = legCacheFor(opts.travel);
     const boardById = new Map(boards.map(b => [b.id, b]));
     const leverApplied = applyLevers(activities, opts);

@@ -6,6 +6,7 @@ import {gzipSync} from 'node:zlib';
 import {resolve} from 'node:path';
 import {capabilityRevision, workerEntries} from '../../core/src/worker-release';
 import {missionSignature} from '../../core/src/session-admission';
+import {RELOG_SAVE_BYTES, RELOG_SAVE_TAG, withIronmanBlock} from '../../core/src/player-save';
 import {xpForLevel} from '../../planner/src/curve';
 import {checkExpect, checkSpecialistSegment, ISOLATED_ENGINE_ENV, isolatedStackOptions, rehearsalChildEnv, rehearseLockstep, resolveSegmentSuppliers, stopHelperProcs, SUPPLIER_ONLINE_TIMEOUT_MS, TickWindow, waitForSuppliersOnline, type HelperProcHandle, type Segment} from '../src/rehearse';
 import {computeSuppliersDigest, confirmLivingSession, observedSupplies, parseAckEvidence, scoredClock, SPECIALIST_TICK_MS, successfulWorkerLog} from '../src/specialist-rehearsal';
@@ -32,6 +33,28 @@ test('takes the final board and whole clocks from a current-rate level 99 engine
     expect(() => scoredClock(engineSave(305, 306), 'Ranged')).toThrow(/clock/);
     const corrupt = engineSave(); corrupt[24] ^= 1;
     expect(() => scoredClock(corrupt, 'Ranged')).toThrow(/CRC/);
+});
+
+function taggedSave(relogs: number, boardRelogs: number, tickMs = 400) {
+    const iron = Buffer.from(withIronmanBlock(engineSave(305, 300, tickMs)));
+    const at = iron.length - 4;
+    const bytes = Buffer.alloc(iron.length + RELOG_SAVE_BYTES);
+    iron.copy(bytes, 0, 0, at);
+    bytes.writeUInt32BE(RELOG_SAVE_TAG, at);
+    bytes.writeInt32BE(relogs, at + 4);
+    bytes.writeInt32BE(boardRelogs, at + 8 + 4 * 4);
+    bytes.writeUInt32BE(Bun.hash.crc32(bytes.subarray(0, -4)) >>> 0, bytes.length - 4);
+    return bytes;
+}
+
+test('reads v10 clocks before optional Iron Man and relog blocks and charges only relogs before each stamp', () => {
+    expect(scoredClock(withIronmanBlock(engineSave()), 'Ranged')).toEqual({endPlaytime: 305, boardTick: 300});
+    expect(scoredClock(taggedSave(0, 0), 'Ranged')).toEqual({endPlaytime: 305, boardTick: 300});
+    expect(scoredClock(taggedSave(3, 2), 'Ranged')).toEqual({endPlaytime: 323, boardTick: 312});
+    expect(scoredClock(taggedSave(1, 0), 'Ranged')).toEqual({endPlaytime: 311, boardTick: 300});
+    expect(() => scoredClock(taggedSave(3, 2, 150), 'Ranged')).toThrow(/400 ms/);
+    expect(() => scoredClock(taggedSave(1, 2), 'Ranged')).toThrow(/relog/);
+    expect(() => scoredClock(taggedSave(1, -1), 'Ranged')).toThrow(/relog/);
 });
 
 test('reads gross incoming trade stock by exact item ID from both orientations', () => {

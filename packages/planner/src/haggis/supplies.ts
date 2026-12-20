@@ -11,8 +11,8 @@ export function suppliesFor(activities: Activity[], opts: ScheduleOptions, board
 
 // Stage the rows that begin before the last 99, including a row that still runs at that tick,
 // skipping 0-tick no-op rows (e.g. a train row already satisfied by quest/side XP).
-export function overallRequirementsFor(activities: Activity[], opts: ScheduleOptions, plan: Pick<ScheduleResult, 'overallFinish' | 'order' | 'route'>) {
-    const finish = plan.overallFinish;
+export function overallRequirementsFor(activities: Activity[], opts: ScheduleOptions, plan: Pick<ScheduleResult, 'overallFinish' | 'partialSkillFinish' | 'order' | 'route'>) {
+    const finish = plan.overallFinish ?? plan.partialSkillFinish ?? null;
     if (finish === null || !Number.isFinite(finish) || finish < 0) throw Error('Overall has no modeled finish');
     const started = new Set(
         plan.order

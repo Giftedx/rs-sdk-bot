@@ -3,7 +3,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { xpForLevel } from '../curve';
 import { planSkill, type Method } from '../plan';
-import { BOARDS_FILE, SKILLS, type Activity, type Board, type BoardId, type Skill, type Supply } from './model';
+import { BOARDS_FILE, MAX_QP, SKILLS, type Activity, type Board, type BoardId, type Skill, type Supply } from './model';
+import publicHiscores from '../public-hiscores.json';
 
 const REPO_ROOT = resolve(import.meta.dir, '..', '..', '..', '..');
 export const LIVE_HISCORES_FILE = join(REPO_ROOT, '.practice', 'live', 'specialist-launch', 'hiscores.json');
@@ -31,6 +32,7 @@ export function defaultHiscoresPath(opts: { warn?: (msg: string) => void } = {})
 const SNAPSHOT_NAMES: ReadonlyMap<string, BoardId> = new Map([
     ...SKILLS.map(s => [`${s[0]!.toUpperCase()}${s.slice(1)}`, s] as const),
     ['Overall', 'overall'],
+    ['Slayer', 'slayer'],
     ['Quest Points', 'questpoints'],
 ]);
 
@@ -38,11 +40,23 @@ interface Snapshot { takenAt: string; boards: { board: string; rows: { name: str
 
 export function boardsFromSnapshot(snap: Snapshot): Board[] {
     const out: Board[] = [];
+    // A partially fetched snapshot can lack a Slayer leader. The other records can still prove an expanded target.
+    const unpriced = publicHiscores.categoriesAfterOverall.filter((name): name is string =>
+        name !== null && !(SKILLS as readonly string[]).includes(name.toLowerCase()));
+    const expanded = snap.boards.some(b => unpriced.includes(b.board)
+        || (b.board === 'Overall' && (b.rows[0]?.level ?? 0) > SKILLS.length * 99)
+        || (b.board === 'Quest Points' && (b.rows[0]?.level ?? 0) > MAX_QP));
     for (const b of snap.boards) {
         const id = SNAPSHOT_NAMES.get(b.board);
         const top = b.rows[0];
         if (!id || !top) continue;
-        if (id === 'questpoints') out.push({ id, label: `${b.board} (#1 ${top.name}, ${top.level} QP)`, rule: { kind: 'qp', leaderPoints: top.level, leaderTicks: top.ticks } });
+        if (id === 'questpoints') out.push({ id, label: `${b.board} (#1 ${top.name}, ${top.level} QP)`, rule: {
+            kind: 'qp', leaderPoints: top.level, leaderTicks: top.ticks, ...(expanded ? { maxPoints: publicHiscores.maxQuestPoints } : {}),
+        } });
+        else if (id === 'overall' && expanded && unpriced.length) out.push({
+            id, label: `${b.board} (#1 ${top.name}, unpriced ${unpriced.join(', ')})`,
+            rule: { kind: 'clock', deadline: top.ticks, missingSkills: unpriced },
+        });
         else out.push({ id, label: `${b.board} (#1 ${top.name})`, rule: { kind: 'clock', deadline: top.ticks } });
     }
     out.push({ id: 'equipment', label: 'Equipment (worn value)', rule: { kind: 'value', note: 'hiscore_outfit.value desc (hiscores.ts:620); #1 value not in the snapshot' } });
