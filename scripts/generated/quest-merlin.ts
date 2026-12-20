@@ -25,6 +25,7 @@ const ARTHUR = { x: 2764, z: 3515 };
 const GAWAIN = { x: 2763, z: 3506 };
 const LANCELOT = { x: 2759, z: 3515 };                    // level 1 (maps/m43_54.jm2 1 7 59)
 const CATHERBY_CRATE = { x: 2801, z: 3442 };
+const CATHERBY_CRATE_MID = { x: 2776, z: 3471 };
 const KEEP_CRATE = { x: 2779, z: 3401 };                  // level 1
 const MORDRED = { x: 2769, z: 3403 };                     // level 2
 const CANDLE_MAKER = { x: 2800, z: 3439 };
@@ -32,6 +33,7 @@ const LADY = { x: 2924, z: 3405 };
 const JEWELLER_DOOR = { x: 3016, z: 3246 };
 const ALTAR = { x: 3239, z: 3608 };
 const SYMBOL = { x: 2780, z: 3515 };
+const KHAZARD_SYMBOL_MID = { x: 2681, z: 3418 };
 /** Within this many tiles of the symbol the bot walks there instead of the spirit-tree legs. */
 const SYMBOL_WALK_RADIUS = 60;
 const CRYSTAL = { x: 2767, z: 3493 };                     // level 2
@@ -122,8 +124,10 @@ try {
     }
 
     // 4. The Catherby crate into Keep Le Faye; Sir Mordred (38 HP, max hit 4) on level 2; Morgan Le Faye.
+    // Walk the short Camelot -> Catherby road via a midpoint so q.walk stays on the corridor instead of burning a
+    // reserved quest law rune on a 31-tile Camelot teleport (which starves block 8's return from Varrock Chaos Altar).
     if (FROM < 4) {
-        await q.walk('to catherby crate', [{ x: CATHERBY_CRATE.x, z: CATHERBY_CRATE.z - 1, tol: 1 }]);
+        await q.walk('to catherby crate', [{ x: CATHERBY_CRATE_MID.x, z: CATHERBY_CRATE_MID.z, tol: 4 }, { x: CATHERBY_CRATE.x, z: CATHERBY_CRATE.z - 1, tol: 1 }]);
         await crate('catherby crate', 63, CATHERBY_CRATE, () => q.near(2778, 3401, 3) && q.lvl() === 0);
         await setPfm(true);
         // Double doors 1516/1519 at 2776,3400-3401, west side (maps/m43_53.jm2 0 24 8-9), between the jetty and the keep.
@@ -211,6 +215,7 @@ try {
 
     // 8. Camelot teleport or GE spirit tree via the village to Khazard. Drop the bones on the symbol.
     if (FROM < 8) {
+        let fromKhazard = false;
         if (q.canCast('magic:camelot_teleport')) {
             await tele('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
         } else {
@@ -234,9 +239,12 @@ try {
                     await q.converse([/where can i go/i, /battlefield of khazard/i], () => atKhazard() && !q.dialogOpen(), 20);
                 }
             }
-            if (!atKhazard()) await q.travel('to symbol travel', { x: SYMBOL.x, z: SYMBOL.z, level: 0, tol: 1 });
+            fromKhazard = atKhazard();
+            if (!fromKhazard) await q.travel('to symbol travel', { x: SYMBOL.x, z: SYMBOL.z, level: 0, tol: 1 });
         }
-        await q.walk('to symbol', [{ x: SYMBOL.x, z: SYMBOL.z, tol: 0 }]);
+        await q.walk('to symbol', fromKhazard
+            ? [{ x: KHAZARD_SYMBOL_MID.x, z: KHAZARD_SYMBOL_MID.z, tol: 4 }, { x: SYMBOL.x, z: SYMBOL.z, tol: 0 }]
+            : [{ x: SYMBOL.x, z: SYMBOL.z, tol: 0 }]);
         await q.step('drop bat bones', () => q.s.sdk.sendDropItem(q.slot(ITEM.bones)!), () => q.dialogOpen() || !q.has(ITEM.bones), 6, 3);
         await q.converse([/^snarthon candtrick termanto$/i], () => q.sawText(/the deed is done/i) && !q.dialogOpen(), 60);
         if (!q.sawText(/the deed is done/i)) await q.fail('thrantax');

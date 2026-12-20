@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { sweepPlanShortcut } from '../../packages/workers/src/quest/sweep-travel';
 
 test('block 8 takes the spirit-tree legs only when the bot is far from the Thrantax symbol', () => {
     const source = readFileSync('scripts/generated/quest-merlin.ts', 'utf8');
@@ -23,5 +24,63 @@ test('the no-rune return from the village lands on the walkable side of the Stro
     const waypoints = pf.findLongPath(landing.level, landing.x, landing.z, 2780, 3515, 500);
     expect(waypoints.at(-1)).toMatchObject({ x: 2780, z: 3515 });
     expect(source).toContain('const atKhazard = () => q.near(' + landing.x + ', ' + landing.z + ', 2);');
-    expect(source).toContain('if (!atKhazard()) await q.travel(\'to symbol travel\'');
+    expect(source).toContain('if (!fromKhazard) await q.travel(\'to symbol travel\'');
+    const khazardMid = pf.findLongPath(landing.level, landing.x, landing.z, 2681, 3418, 500);
+    expect(khazardMid.at(-1)).toMatchObject({ x: 2681, z: 3418 });
+    const midToSymbol = pf.findLongPath(0, 2681, 3418, 2780, 3515, 500);
+    expect(midToSymbol.at(-1)).toMatchObject({ x: 2780, z: 3515 });
+});
+
+test('block 4 walks to the Catherby crate via a walkable midpoint so it does not spend a quest law rune', async () => {
+    const source = readFileSync('scripts/generated/quest-merlin.ts', 'utf8');
+    expect(source).toContain('const CATHERBY_CRATE_MID = { x: 2776, z: 3471 };');
+    expect(source).toContain("await q.walk('to catherby crate', [{ x: CATHERBY_CRATE_MID.x, z: CATHERBY_CRATE_MID.z, tol: 4 }, { x: CATHERBY_CRATE.x, z: CATHERBY_CRATE.z - 1, tol: 1 }]);");
+    const pf = await import('../../vendor/rs-sdk/sdk/pathfinding');
+    pf.initPathfinding();
+    expect(pf.findLongPath(0, 2750, 3509, 2776, 3471, 200).at(-1)).toMatchObject({ x: 2776, z: 3471 });
+    expect(pf.findLongPath(0, 2776, 3471, 2801, 3441, 200).at(-1)).toMatchObject({ x: 2801, z: 3441 });
+});
+
+test('sweepPlanShortcut skips short spell teleports whose plan cost does not beat straight ground distance', () => {
+    const spellLeg = {
+        kind: 'travel' as const,
+        at: { x: 2807, z: 3451, level: 0 },
+        to: { x: 2757, z: 3478, level: 0 },
+        travel: { id: 'spell:camelot', kind: 'spell', name: 'Camelot teleport', run: { how: 'spell' as const } } as any,
+    };
+    const locLeg = {
+        kind: 'travel' as const,
+        at: { x: 2763, z: 3440, level: 0 },
+        to: { x: 2752, z: 3409, level: 0 },
+        travel: { id: 'loc:stile', kind: 'loc', name: 'fullstyle op1', run: { how: 'loc' as const } } as any,
+    };
+    // Catherby -> Beehive (45 tiles straight): Camelot Teleport (cost 47 >= 45) must not burn a quest Law rune.
+    expect(sweepPlanShortcut(
+        { cost: 47, legs: [spellLeg] },
+        { x: 2807, z: 3451, level: 0 },
+        { x: 2762, z: 3440, level: 0 },
+        [],
+    )).toBe(false);
+    // Giant Bat -> King Arthur (109 tiles straight): Camelot Teleport (cost 40 < 109) still fires.
+    expect(sweepPlanShortcut(
+        { cost: 40, legs: [spellLeg] },
+        { x: 2755, z: 3404, level: 0 },
+        { x: 2763, z: 3513, level: 0 },
+        [],
+    )).toBe(true);
+    // Non-spell travel edges (stiles/boats/trees) are never suppressed even when cost >= straight distance.
+    expect(sweepPlanShortcut(
+        { cost: 35, legs: [locLeg] },
+        { x: 2763, z: 3440, level: 0 },
+        { x: 2752, z: 3409, level: 0 },
+        [],
+    )).toBe(true);
+    // Multi-hop legs still take spell teleports.
+    expect(sweepPlanShortcut(
+        { cost: 47, legs: [spellLeg] },
+        { x: 2807, z: 3451, level: 0 },
+        { x: 2762, z: 3440, level: 0 },
+        [{ x: 2780, z: 3450, level: 0 }],
+    )).toBe(true);
+    expect(sweepPlanShortcut(null, { x: 2807, z: 3451, level: 0 }, { x: 2762, z: 3440, level: 0 }, [])).toBe(false);
 });
