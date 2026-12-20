@@ -21,7 +21,7 @@
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { FIRE_SPELLS, FIRE_STAVES } from '../../packages/workers/src/quest/fire-spells';
-import { HERO_BLACKARM, HERO_JOURNAL_TITLE, heroBlackArmPlan, heroBlackArmStage } from '../../packages/workers/src/quest/hero-resume';
+import { HERO_BLACKARM, HERO_JOURNAL_TITLE, heroBlackArmPlan, heroBlackArmStage, heroQuestCap } from '../../packages/workers/src/quest/hero-resume';
 import { PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -175,7 +175,7 @@ const MAIN = process.argv[2]!;
 // arrow slit, logged out. The live runner runs it while the main account is offline or stages away (plan-stages.ts altPrep).
 const PREPARE = process.argv[3] === PREPARE_HELPER_FLAG;
 const HELPER = PREPARE ? MAIN : process.argv[3] ?? `${MAIN}p`;
-const CAP = Number(process.env.HERO_CAP ?? 7000);
+const CAP = heroQuestCap(process.env.HERO_CAP);
 
 const ITEM = {
     gloves: 1580, feather: 1583, eel: 2149, rawEel: 2148, armband: 1579, candle: 1577, miscKey: 1586, gripKeys: 1588, papers: 1584,

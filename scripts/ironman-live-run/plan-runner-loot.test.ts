@@ -1045,11 +1045,21 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
 
     test('each practice stage uses the same gameplay profile as the live runner', () => {
         for (const stage of planStages()) {
-            const practice = stageGameplay(!!stage.needsAlt, { RANDOM_EVENTS: '0', FLEE_GUARD: '0' });
+            const practice = stageGameplay(!!stage.needsAlt, { RANDOM_EVENTS: '0', FLEE_GUARD: '0' }, stage.args?.[1]);
             expect(liveStageEnv(stage, {}, 'test')).toMatchObject(practice);
             expect(practice.IRONMAN_LIVE_STAGE).toBe('1');
-            expect(practice.STALL_TICKS).toBe(stage.needsAlt ? undefined : '1200');
+            expect(practice.STALL_TICKS).toBe(stage.args?.[1] === 'heroes-quest' ? '7000' : stage.needsAlt ? undefined : '1200');
         }
+    });
+
+    test('Heroes declares the worker cap before opening either account and keeps it out of other rows', () => {
+        const base = { STALL_TICKS: '1800', HERO_CAP: '6500' };
+        for (const [row, expected] of [['heroes-quest', '6500'], ['qp-free-early', undefined], ['thieve-knights', '1800']] as const) {
+            const stage = planStageForRow(row)!;
+            expect(stageProfile(stage, base).STALL_TICKS).toBe(expected);
+            expect(liveStageEnv(stage, base, 'test').STALL_TICKS).toBe(expected);
+        }
+        expect(() => stageProfile(planStageForRow('heroes-quest')!, { HERO_CAP: '0' })).toThrow('HERO_CAP');
     });
 
     test('liveStageEnv defaults FLEE_GUARD=1 unless explicitly 0 and leaves STALL_TICKS unset on needsAlt stages', () => {
