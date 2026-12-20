@@ -43,7 +43,8 @@ export const SLAYER_CAMPS = {
     'crawling hands': camp(3417, 3570, [1648, 1653, 1654]),
     banshees: camp(3433, 3552, [1612]),
     werewolves: camp(3485, 3489, [1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035]),
-    rats: camp(3176, 3478, [47]),
+    // The Druidic Ritual gathering route reaches the Port Sarim giant rats outside the fenced pen.
+    rats: camp(2999, 3194, [87, 47]),
     cows: camp(3029, 3305, [81]),
     birds: camp(3018, 3294, [41]),
     scorpions: camp(3292, 3297, [107]),
@@ -76,13 +77,18 @@ const dialogueCursor = (s: Session) => Math.max(0, ...(s.sdk.getState()?.recentD
 export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => boolean, cursor: number): Promise<Task | 'unassigned'> {
     let result: Task | 'unassigned' | undefined;
     let sent: string | undefined;
+    let canRetryApproach = !gem;
     const start = s.tick();
     while (!stop() && s.tick() - start < 65) {
         for (const entry of s.sdk.getState()?.recentDialogs ?? []) {
-            if ((entry.observationId ?? 0) > cursor) result ??= readSlayerTask(entry.text.join(' '));
+            if ((entry.observationId ?? 0) > cursor) {
+                canRetryApproach = false;
+                result ??= readSlayerTask(entry.text.join(' '));
+            }
         }
         const d = s.sdk.getDialog();
         if (d?.isOpen) {
+            canRetryApproach = false;
             const text = [d.text, ...(d.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' ');
             result ??= readSlayerTask(text);
             const page = d.pageId ?? JSON.stringify([text, d.options]);
@@ -97,6 +103,12 @@ export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => b
             }
         } else if (result) {
             return result;
+        } else if (canRetryApproach && s.tick() - start >= 6) {
+            // A moving Turael can keep the approach active without opening a page.
+            // Reacquire once, only before the first page, inside the original deadline.
+            const npc = s.sdk.getState()?.nearbyNpcs.find(n => n.id === 70 && n.name === 'Turael');
+            if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error('Turael approach lost');
+            canRetryApproach = false;
         }
         await waitTicks(s, 1);
     }
