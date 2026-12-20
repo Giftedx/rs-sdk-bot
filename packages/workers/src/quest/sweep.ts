@@ -42,6 +42,7 @@ import {
     jungleFare,
     BUILD_MEALS,
     armMeleeKills,
+    canWearGatherWeaponEarly,
     bareAfterGathers,
     COINS,
     fireMeleeWeapon,
@@ -1839,7 +1840,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();
-            const keep = (id: number) => need.has(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable) || keepsFightMeal(fight, id);
+            const keep = (id: number) => need.has(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins) || keepsFightMeal(fight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
             const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));
@@ -1966,6 +1967,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_FOOD_TRIM ${JSON.stringify({ quest, left: foodRows })}`);
                 capacity = await reserve();
             }
+            // The weapon is already planned for the kill. Wear it before the first purchase
+            // rather than spending an inventory slot needed for the shop's coin stack.
+            let earlyWeapon: number | undefined;
+            if (capacity?.startsWith('input capacity short') && killWeapon !== undefined && !need.has(killWeapon)
+                && countItems(p.withdraw, killWeapon) === 1 && inputSlots(s, p.withdraw) <= 28 - pack().length
+                && inputSlots(s, inputRows()) === 29 - pack().length
+                && canWearGatherWeaponEarly(killWeapon, s.sdk.getEquipment())) {
+                earlyWeapon = killWeapon;
+                capacity = null;
+            }
             const spare = capacity?.startsWith('input capacity short') ? spareStacks(pack(), keptStack) : [];
             if (spare.length) {
                 console.log(`QUEST_SWEEP_STACK_TRIM ${JSON.stringify({ quest, deposit: spare })}`);
@@ -2027,6 +2038,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // Each step after the bank pass walks or talks first (the server closes the bank for both at once); the kit
             // equip below waits for the close when no step ran.
             await leaveBank(s);
+            if (earlyWeapon !== undefined) {
+                await bankShut(s);
+                const error = await wearQuestKit(s, [{ id: earlyWeapon, required: true }]);
+                if (error) return fail(error);
+            }
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
             // A quest whose first talk is on the prep route takes it now, and the prep ends where the script goes next.
             const opener = openerFirst(quest, entryJournal ?? 'unknown', { buys: shop.buys.length, gathers: gather.gathers.length });

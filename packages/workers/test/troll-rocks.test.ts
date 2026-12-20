@@ -1,6 +1,23 @@
 import { expect, test } from 'bun:test';
 import { trollAttackDelay } from '../src/quest/helpers';
-import { trollLocationStep } from '../src/quest/troll-rocks';
+import { trollLocationStep, unlockTrollCell } from '../src/quest/troll-rocks';
+
+test('Godric unlock cannot finish Eadgar while the second key is still in the pack', async () => {
+    const keys = new Set([3136, 3137]);
+    const q = { has: (key: number) => keys.has(key), st: () => ({ gameMessages: [{ type: 0, tick: 710, text: 'You unlock the cell door.' }] }) };
+    const clicked: number[] = [];
+    const op: ReturnType<typeof trollLocationStep> = async (_, door, done) => {
+        if (done()) return;
+        clicked.push(door.id);
+        keys.delete(door.id === 3767 ? 3136 : 3137);
+        expect(done()).toBe(true);
+    };
+    const eadgar = { id: 3765, x: 2832, z: 10082 };
+    await unlockTrollCell(op, q, 'godric cell', { id: 3767, x: 2832, z: 10078 }, 3136);
+    await unlockTrollCell(op, q, 'eadgar cell', eadgar, 3137);
+    expect(clicked).toEqual([3767, 3765]);
+    await expect(unlockTrollCell(op, q, 'eadgar cell', eadgar, 3137)).rejects.toThrow('Missing key');
+});
 
 test('attack on the first free tick after Dad throws the player without doubling a guard attack', () => {
     const combat = { inCombat: true, targetType: 'npc', targetIndex: 12 };

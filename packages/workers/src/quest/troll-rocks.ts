@@ -1,4 +1,11 @@
 type Loc = { id: number; x: number; z: number };
+
+// Both doors send the same message. Only the matching key is consumed when
+// quest_troll.rs2 sets the prisoner's flag. The guard cannot give a second copy.
+export async function unlockTrollCell(op: ReturnType<typeof trollLocationStep>, q: { has(id: number): boolean }, label: string, door: Loc, key: number) {
+    if (!q.has(key)) throw new Error(`Missing key ${key} for ${label}`);
+    await op(label, door, () => !q.has(key));
+}
 type Quest = {
     T(): number;
     step(label: string, send: () => unknown, done: () => boolean, ticks: number, tries: number): Promise<void>;
