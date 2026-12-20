@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER } from './waterfall';
+import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 
@@ -204,4 +204,54 @@ test('the crossing restores prayer at the altar at both door checks, and a stage
     expect(entry).toContain('waterfallLedgeMissing');
     expect(entry.indexOf("rechargeAtAltar('resume')")).toBeLessThan(entry.indexOf('await enterFalls()'));
     expect(src).toContain("const fromLedge = !inFalls() && (s as { questFrom?: number }).questFrom === 5;");
+});
+
+// Hosted run 50663362398 s7: Almera stepped into the (2520,3498) alcove behind Chair (2520,3497) on the tick OpNpc
+// landed, stranding naive pathing diagonally at (2521,3497) until talkTo timed out with "Dialog did not open".
+test('talkToAlmera retries transient dialog misses and reapproaches when Almera is unreachable', async () => {
+    let talkCalls = 0, reapproachCalls = 0, open = false;
+    const retryOk = await talkToAlmera({
+        guard: async () => {},
+        dialogOpen: () => open,
+        findAlmera: () => ({ reachable: true }),
+        reapproach: async () => { reapproachCalls++; },
+        talkTo: async () => {
+            talkCalls++;
+            if (talkCalls === 1) return { success: false, message: 'Dialog did not open' };
+            open = true;
+            return { success: true, message: 'Talking to Almera' };
+        },
+        attempts: 4,
+    });
+    expect(retryOk).toEqual({ ok: true, attempts: 2 });
+    expect(talkCalls).toBe(2);
+    expect(reapproachCalls).toBe(0);
+
+    // Closed door / wandered out of reach triggers reapproach before retrying.
+    let reachCalls = 0, reachApproaches = 0, reachable = false;
+    const doorOk = await talkToAlmera({
+        guard: async () => {},
+        dialogOpen: () => false,
+        findAlmera: () => ({ reachable }),
+        reapproach: async () => { reachApproaches++; reachable = true; },
+        talkTo: async () => {
+            reachCalls++;
+            if (reachCalls === 1) return { success: false, message: 'Almera is not reachable from here' };
+            return { success: true, message: 'Talking to Almera' };
+        },
+        attempts: 4,
+    });
+    expect(doorOk).toEqual({ ok: true, attempts: 2 });
+    expect(reachApproaches).toBe(1);
+
+    // Exhausted attempts report the last failure message.
+    const exhausted = await talkToAlmera({
+        guard: async () => {},
+        dialogOpen: () => false,
+        findAlmera: () => ({ reachable: true }),
+        reapproach: async () => {},
+        talkTo: async () => ({ success: false, message: 'Dialog did not open' }),
+        attempts: 3,
+    });
+    expect(exhausted).toEqual({ ok: false, attempts: 3, message: 'Dialog did not open' });
 });

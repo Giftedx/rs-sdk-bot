@@ -63,6 +63,36 @@ export function needsAlmeraTravel(p: { worldX: number; worldZ: number; level: nu
     return !p || p.level !== 0 || Math.max(Math.abs(p.worldX - 2522), Math.abs(p.worldZ - 3494)) > 8;
 }
 
+// Almera wanders into the (2520,3498) alcove behind Chair (2520,3497) in her house (maps/m39_54.jm2). If she steps
+// west on the tick OpNpc lands, naive server pathing stalls diagonally at (2521,3497) until talkTo times out with
+// "Dialog did not open" (hosted run 50663362398 s7). A fresh talkTo runs client BFS around the chair to (2521,3498),
+// and reapproach re-opens a shut house door (loc 1533 at 2525,3495) if Almera is unreachable.
+export async function talkToAlmera(io: {
+    guard: () => Promise<void>;
+    dialogOpen: () => boolean;
+    findAlmera: () => { reachable?: boolean } | null | undefined;
+    reapproach: () => Promise<void>;
+    talkTo: () => Promise<{ success: boolean; message?: string }>;
+    onRetry?: (attempt: number, message: string) => void;
+    attempts?: number;
+}): Promise<{ ok: true; attempts: number } | { ok: false; attempts: number; message: string }> {
+    const maxAttempts = Math.max(1, io.attempts ?? 4);
+    let lastMessage = 'Dialog did not open';
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        await io.guard();
+        if (io.dialogOpen()) return { ok: true, attempts: attempt - 1 };
+        const talk = await io.talkTo();
+        if (talk.success || io.dialogOpen()) return { ok: true, attempts: attempt };
+        lastMessage = talk.message ?? 'Dialog did not open';
+        io.onRetry?.(attempt, lastMessage);
+        if (attempt < maxAttempts) {
+            const npc = io.findAlmera();
+            if (!npc || npc.reachable === false) await io.reapproach();
+        }
+    }
+    return { ok: false, attempts: maxAttempts, message: lastMessage };
+}
+
 const WATERFALL_PRE_RAFT_REQS: readonly { id: number; label: string; count: number }[] = [
     { id: ITEM.rope, label: 'rope(954)x1', count: 1 },
     { id: ITEM.air, label: 'air(556)x6', count: 6 },
@@ -714,8 +744,15 @@ try {
                 const there = await goTo(s, await getWorld(), { x: 2522, z: 3494, level: 0 }, accountOf(s));
                 if (!there.ok) await fail(`walk Ardougne to Almera: ${there.detail}`);
             }
-            const talk = await s.bot.talkTo(/^almera$/i);
-            if (!talk.success) await fail(`talk Almera: ${talk.message}`);
+            const talk = await talkToAlmera({
+                guard: () => guard('talk Almera'),
+                dialogOpen,
+                findAlmera: () => s.sdk.findNearbyNpc(/^almera$/i),
+                reapproach: () => walk('Almera retry', [[2522, 3494, 2]]),
+                talkTo: () => s.bot.talkTo(/^almera$/i),
+                onRetry: (attempt, message) => console.log(`WARN talk Almera attempt=${attempt}: ${message}`),
+            });
+            if (!talk.ok) await fail(`talk Almera: ${talk.message}`);
             const almera = await waterfallDialogue(s, { proof: /you are kind|small raft out back|you can't be too careful these days|tourist centre south/i,
                 choices: [/how can i help/i], maxTicks: 60, stop: () => died || T() > CAP });
             console.log(`WATERFALL_DIALOG Almera ${JSON.stringify(almera)}`);
