@@ -4,7 +4,7 @@ Current user instructions win. Read [GLOSSARY.md](GLOSSARY.md) for domain terms,
 
 Goals (owner, detailed in [the plan](docs/plans/joined-plan.md)): the multi-hiscore Ironman speedrun of MoreHaggis, HaggisIron and IronKilt (below); Haggis rank 1 Overall under the record; specialist rank 1 on each winnable skill board by a priced margin (not all 24 at once); every quest; useful items and best-in-slot gear; a maxed-tribrid PK army holding the Wilderness. Gold and helper levels count only when they supply a route, unlock, kit, or specialist win.
 
-**The Ironman goal: a multi-hiscore speedrun.** Three strict solo Ironman runs race all 21 hiscore boards at once: Overall, the 19 skills and Quest Points. All three play by the official Iron Man rules (the guards in `packages/core/src/ironman-ground.ts` and `ironman-ground-gate.ts`).
+**The Ironman goal is a multi-hiscore speedrun.** Three strict solo runs race all 22 public boards. These include Overall, 20 skills and Quest Points. Each run follows the official Iron Man rules in `packages/core/src/ironman-ground.ts` and `ironman-ground-gate.ts`.
 
 - MoreHaggis is the official Iron Man run and priority 1. The server gives it Iron Man status, so it appears on the Iron Man hiscores. It plays only the stages of its order that are ready: each finished stage of the unofficial runs is reviewed for ticks, actions and packets, its fixes are merged, deployed and proved on practice, and every stage before it in MoreHaggis's order is ready. It waits logged out at the first stage that is not ready.
 - HaggisIron and IronKilt are the unofficial runs. They appear only on the all-players boards: HaggisIron lost its Iron Man status (server reason `ground_pickup`), and the server marks IronKilt legacy because it started before Iron Man status existed. Both must finish. A failure, stall or waste that they show on a row is a lesson: fix it in shared code before MoreHaggis gets there.
@@ -15,8 +15,9 @@ Each run is scored on its own. Each board has its own finish time on one shared 
 - Logged-out time does not count. Fix, plan and wait while the account is offline, never while it stands online.
 - Each relog adds 6 ticks to every board that is not complete (`RELOG_PENALTY_TICKS` in `vendor/rs-sdk/server/engine/src/util/Playtime.ts`). A relog is a login after the first. A takeover (a login while the old session is still in the world) and a reconnect are not relogs. Log out for a wait only when the wait is longer than 6 ticks plus the login.
 - Prefer a method whose ticks move two or more open boards. XP in a skill that is already 99 moves no board.
-- The score of a plan is the sum of the 21 board times. It equals the count of open boards added up over every logged-in tick, plus 6 for each open board at each relog. Rank is not the objective: a board's rank can stay the same while its time grows.
-- The order comes from the 21-board planner (`bun packages/planner/src/ironman-cli.ts --mode=realistic --order`), which minimizes that sum. The board times of the finished runs IronHaggis and IrnBru are the times to beat ([Ironman Master Guide](docs/plans/rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md)).
+- The plan score sums the 22 board times. Each open board costs one point per logged-in tick and six per relog. A slower finish can keep the same rank.
+- The 21-board planner models the practice pack without Slayer or Creature of Fenkenstrain. Use `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` for that baseline only. Compare matching boards with IronHaggis and IrnBru in the [Ironman Master Guide](docs/plans/rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md).
+- Keep the runs offline until all stages pass practice with the live settings. Apply the [SDK and qualification rules](README.md#game-revision-and-sdk-updates).
 - Report a stage by the open boards it moved and the logged-in ticks it took, not by its own finish alone.
 
 ## Complete authorized work

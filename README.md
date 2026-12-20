@@ -11,6 +11,14 @@ Open the [Fleet System Map](docs/fleet-system-map.html) in a browser for the con
 Revision 289 is the compatibility target for the server, client and game content. Max operates the live server.
 Our local server changes affect practice only.
 
+The [public hiscore schema](packages/planner/src/public-hiscores.json) tracks Max's deployed content. Revision 289 alone does not identify the cache format or the enabled skills.
+Slayer occupies skill slot 18 and hiscore category 19. Runecraft remains category 21. The SDK defaults to 10× XP for Slayer and 25× for other skills.
+Creature of Fenkenstrain adds two quest points. A complete run needs 20 skill finishes, Overall level 1,980 and 147 points from 69 quests.
+
+Keep Ironman runs offline until the complete route passes practice with the live settings.
+Use `bun tools/ironman-receipts.ts <artifact-parent> <commit> 7,8,9 --qualify` to check the source, saves and clocks.
+Check the action and packet traces separately. Qualification never starts a live run.
+
 [MaxBittker/rs-sdk](https://github.com/MaxBittker/rs-sdk) is upstream.
 [Giftedx/rs-sdk](https://github.com/Giftedx/rs-sdk) is our fork.
 Merge upstream changes into the fork. Keep our optimizations and customizations on top.
