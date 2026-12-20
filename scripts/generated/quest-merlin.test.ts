@@ -23,5 +23,19 @@ test('the no-rune return from the village lands on the walkable side of the Stro
     const waypoints = pf.findLongPath(landing.level, landing.x, landing.z, 2780, 3515, 500);
     expect(waypoints.at(-1)).toMatchObject({ x: 2780, z: 3515 });
     expect(source).toContain('const atKhazard = () => q.near(' + landing.x + ', ' + landing.z + ', 2);');
-    expect(source).toContain('if (!atKhazard()) await q.travel(\'to symbol travel\'');
+    expect(source).toContain('if (!fromKhazard) await q.travel(\'to symbol travel\'');
+    const khazardMid = pf.findLongPath(landing.level, landing.x, landing.z, 2681, 3418, 500);
+    expect(khazardMid.at(-1)).toMatchObject({ x: 2681, z: 3418 });
+    const midToSymbol = pf.findLongPath(0, 2681, 3418, 2780, 3515, 500);
+    expect(midToSymbol.at(-1)).toMatchObject({ x: 2780, z: 3515 });
+});
+
+test('block 4 walks to the Catherby crate via a walkable midpoint so it does not spend a quest law rune', async () => {
+    const source = readFileSync('scripts/generated/quest-merlin.ts', 'utf8');
+    expect(source).toContain('const CATHERBY_CRATE_MID = { x: 2776, z: 3471 };');
+    expect(source).toContain("await q.walk('to catherby crate', [{ x: CATHERBY_CRATE_MID.x, z: CATHERBY_CRATE_MID.z, tol: 4 }, { x: CATHERBY_CRATE.x, z: CATHERBY_CRATE.z - 1, tol: 1 }]);");
+    const pf = await import('../../vendor/rs-sdk/sdk/pathfinding');
+    pf.initPathfinding();
+    expect(pf.findLongPath(0, 2750, 3509, 2776, 3471, 200).at(-1)).toMatchObject({ x: 2776, z: 3471 });
+    expect(pf.findLongPath(0, 2776, 3471, 2801, 3441, 200).at(-1)).toMatchObject({ x: 2801, z: 3441 });
 });
