@@ -312,7 +312,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     ok(planReceiptPassed(log, ids[0]!, ids, { staged: true, eligible: !!process.env.IRONMAN_PUBLIC_PLAN }), name + ' guards, worker profiles, logout or receipts');
     deepStrictEqual(records('IRONMAN_CLOCK'), [{ BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick }]);
     const partners = segment.companions?.map(c => c.preset);
-    const env = { ...stageGameplay(!!group[0]!.needsAlt, {}), ...(partners?.length ? {
+    const env = { ...stageGameplay(!!group[0]!.needsAlt, {}, group[0]!.args?.[1]), ...(partners?.length ? {
       ARRAV_HELPER_READY: partners.includes('quest_arrav_staged') ? '1' : '0',
       HERO_HELPER_ASSIST: partners.includes('quest_hero_assist') ? '1' : '0',
     } : {}) };

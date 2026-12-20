@@ -717,7 +717,7 @@ if (import.meta.main) {
                     throw Error('Invalid staged practice partner');
                 }
                 const gameplay = {
-                    ...stageGameplay(!!stage.needsAlt, process.env),
+                    ...stageGameplay(!!stage.needsAlt, process.env, stage.args?.[1]),
                     ...(helpers.length ? {
                         ARRAV_HELPER_READY: helpers.includes('quest_arrav_staged') ? '1' : '0',
                         HERO_HELPER_ASSIST: helpers.includes('quest_hero_assist') ? '1' : '0',

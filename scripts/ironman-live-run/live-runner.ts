@@ -55,7 +55,7 @@ class StageFailure extends Error {
 }
 
 export function liveStageEnv(
-    stage: Pick<StageDef, 'needsAlt' | 'extraEnv'>,
+    stage: Pick<StageDef, 'needsAlt' | 'extraEnv' | 'args'>,
     baseEnv: Readonly<Record<string, string | undefined>>,
     release: string,
     discrepanciesPath: string = DISCREPANCIES_PATH,
@@ -65,7 +65,7 @@ export function liveStageEnv(
         DEMO_OK: '1',
         FLEET_SIDE: 'local',
         WORKER_RELEASE: release,
-        ...stageGameplay(!!stage.needsAlt, baseEnv),
+        ...stageGameplay(!!stage.needsAlt, baseEnv, stage.args?.[1]),
         FLEE_GUARD: baseEnv.FLEE_GUARD === '0' ? '0' : STAGE_GUARDS.FLEE_GUARD,
         SHOP_MEMORY_FILE: baseEnv.SHOP_MEMORY_FILE ?? SHOP_MEMORY_PATH,
         DISCREPANCIES_FILE: discrepanciesPath,

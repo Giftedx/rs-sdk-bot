@@ -10,6 +10,7 @@
 // runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
 // past 99.
 import type { PracticeSave } from '../../packages/core/src/player-save';
+import { heroQuestCap } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
@@ -1141,12 +1142,13 @@ export function assertStageGuards(env: Readonly<Record<string, string | undefine
     }
 }
 
-export function stageGameplay(needsAlt: boolean, env: Readonly<Record<string, string | undefined>>) {
+export function stageGameplay(needsAlt: boolean, env: Readonly<Record<string, string | undefined>>, row?: string) {
     return {
         ...STAGE_GUARDS,
         ROUTE_SERVICE: env.ROUTE_SERVICE === '0' ? '0' : '1',
         Q_BURST: '1', LOOT_WATCH: '0', VALUE_GUARD: '0', SHOP: '1',
-        STALL_TICKS: needsAlt ? undefined : (env.STALL_TICKS ?? '1200'),
+        STALL_TICKS: row === 'heroes-quest' ? String(heroQuestCap(env.HERO_CAP))
+            : needsAlt ? undefined : (env.STALL_TICKS ?? '1200'),
         IRONMAN_LIVE_STAGE: '1',
     };
 }
@@ -1158,7 +1160,7 @@ type GameplayEnv = Readonly<Record<string, string | undefined>>;
 export function stageProfile(stage: Pick<StageDef, 'needsAlt' | 'args'>, env: GameplayEnv) {
     const row = stage.args?.[1];
     return {
-        ...stageGameplay(!!stage.needsAlt, env),
+        ...stageGameplay(!!stage.needsAlt, env, row),
         IRONMAN_ELIGIBLE: env.IRONMAN_ELIGIBLE,
         ARRAV_HELPER_READY: row === 'qp-free-early' ? env.ARRAV_HELPER_READY : undefined,
         HERO_HELPER_ASSIST: row === 'heroes-quest' ? env.HERO_HELPER_ASSIST : undefined,

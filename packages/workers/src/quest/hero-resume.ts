@@ -3,6 +3,13 @@
 // from the server: quests/quest_hero/scripts/hero_journal.rs2 and configs/quest_hero.constant (%heroquest).
 import { journalText } from '../../../core/src/quest-journal';
 
+// The partner can wait longer than the default stall limit during the Grip rendezvous.
+export function heroQuestCap(raw: string | undefined): number {
+    const cap = Number(raw ?? 7000);
+    if (!Number.isSafeInteger(cap) || cap <= 0) throw Error('HERO_CAP must be a positive integer');
+    return cap;
+}
+
 const ITEM = {
     gloves: 1580, feather: 1583, rawEel: 2148, eel: 2149, armband: 1579, candle: 1577, gripKeys: 1588, oil: 1582,
     oilyRod: 1585, rod: 307, bait: 313, harraUnf: 97, logs: 1511, tinderbox: 590, helm: 1165, body: 1125, legs: 1077,

@@ -30,7 +30,9 @@ test('each carried stage proves worker settings and isolates partner overrides',
         expect(pass(hero.replace(`"${key}":"1"`, `"${key}":"0"`))).toBe(false);
     }
     expect(pass(hero.replace('"profile":{', '"profile":{"ARRAV_HELPER_READY":"1",'))).toBe(false);
-    expect(pass(hero.replace('"profile":{', '"profile":{"STALL_TICKS":"1200",'))).toBe(false);
+    expect(hero).toContain('"STALL_TICKS":"7000"');
+    expect(pass(hero.replace('"STALL_TICKS":"7000"', '"STALL_TICKS":"1200"'))).toBe(false);
+    expect(pass(hero.replace('"STALL_TICKS":"7000",', ''))).toBe(false);
 });
 
 test('session rehearsal preserves the order, names a partner for each partner row and requires every receipt', () => {
