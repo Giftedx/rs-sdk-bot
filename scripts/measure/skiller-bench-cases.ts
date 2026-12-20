@@ -1427,6 +1427,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: arrow, count: 600 }, { id: 1590, count: 1 }, { id: 385, count: 4 }] },
     })),
+    // Same Turael bat assignment, stats, sword and total runes after two Camelot casts.
+    // Isolate the cost of leaving the next cast in the bank.
+    ...(['carried', 'banked'] as const).map((stock): BenchCase => {
+      const runes = [{ id: 563, count: 13 }, { id: 556, count: 65 }];
+      return { key: 'extra:slayer-bats-' + stock, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+        scriptArgs: ['2', 'CAP=950'], timeoutMs: 60_000,
+        pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=bats credited=1 xp=320'),
+        output: /Slayer .*"ticks":(\d+)/,
+        presetConfig: { position: { x: 2931, z: 3536, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Prayer: 47, Magic: 62, Slayer: 1 },
+          varps: { 394: 12, 395: 8 }, equipment: [{ id: 1329, count: 1, slot: 3 }],
+          inventory: [{ id: 4155, count: 1 }, { id: 995, count: 15000 }, { id: 329, count: 1 }, ...(stock === 'carried' ? runes : [])],
+          bank: stock === 'banked' ? [{ id: 556, count: 73 }, { id: 563, count: 13 }] : [{ id: 556, count: 8 }] } };
+    }),
     // Resume at the last observed tile of the master's rat assignment. Require actual server XP.
     { key: 'extra:slayer-port-sarim-rats', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['2', 'CAP=800'], timeoutMs: 60_000,

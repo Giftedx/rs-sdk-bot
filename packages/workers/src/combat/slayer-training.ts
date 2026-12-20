@@ -463,10 +463,12 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1) {
     take(995, 15_000 - countById(pack, 995));
     for (const id of [GEM, ROPE, PASS, EARMUFFS]) take(id, 1 - countById(pack, id));
     requests.push(...antidoteWithdrawals(pack, bank, 2 * bottle));
-    // Carry at most one out-and-back pair. Leave spell selection to goTo and avoid a partial kit.
+    // Camelot and Falador share the same law and air stacks. Load up to the
+    // cook-catherby stock in one visit so later tasks need no bank stop per pair.
     const have = (id: number) => countById(pack, id);
     const owned = (id: number) => have(id) + countById(bank, id);
-    const casts = Math.min(2, owned(563), Math.floor(owned(556) / 3));
+    const pair = Math.min(2, owned(563), Math.floor(owned(556) / 3));
+    const casts = magic >= 45 ? Math.max(pair, Math.min(15, owned(563), Math.floor(owned(556) / 5))) : pair;
     if (magic >= 25 && casts && (owned(554) || (magic >= 31 && owned(557)) ||
         (magic >= 37 && owned(555)) || (magic >= 45 && owned(556) >= 5))) {
         take(563, casts - have(563));

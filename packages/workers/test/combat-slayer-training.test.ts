@@ -243,6 +243,19 @@ test('Slayer takes only castable travel supplies and tops up a held stack', () =
     expect(slayerWithdrawals([], [{ id: 1854, count: 2 }])).toEqual([{ id: 1854, amount: 1 }]);
 });
 
+test('extra:slayer-bats-carried and extra:slayer-bats-banked compare the third teleport after two Camelot casts', () => {
+    const bank = [{ id: 563, count: 15 }, { id: 556, count: 83 }, { id: 554, count: 8 },
+        { id: 557, count: 9 }, { id: 555, count: 9 }];
+    const kit = slayerWithdrawals([], bank, 62);
+    expect(kit).toEqual([{ id: 563, amount: 15 }, { id: 556, amount: 75 }, { id: 554, amount: 8 },
+        { id: 557, amount: 9 }, { id: 555, amount: 9 }]);
+    expect(slayerWithdrawals([{ id: 563, count: 2 }, { id: 556, count: 9 }], bank, 45).slice(0, 2))
+        .toEqual([{ id: 563, amount: 13 }, { id: 556, amount: 66 }]);
+    expect(slayerWithdrawals([], [bank[0]!, { id: 556, count: 25 }], 45))
+        .toEqual([{ id: 563, amount: 5 }, { id: 556, amount: 25 }]);
+    expect(slayerWithdrawals([], bank, 44)[0]).toEqual({ id: 563, amount: 2 });
+});
+
 test('bank supplies preserve the gem, spend high-heal stock first and batch shortages only', () => {
     expect(slayerWithdrawals([{ id: 4155, count: 1 }, { id: 995, count: 14000 }], [
         { id: 995, count: 2000 }, { id: 4155, count: 1 }, { id: 175, count: 3 }, { id: 329, count: 7 }, { id: 385, count: 3 },
