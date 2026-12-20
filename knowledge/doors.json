@@ -489,7 +489,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/general_use/scripts/gates.rs2:85",
-  "src": "maps/m37_53.jm2:4745"
+  "src": "maps/m37_53.jm2:4744"
  },
  {
   "id": 1551,
@@ -499,7 +499,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/general_use/scripts/gates.rs2:84",
-  "src": "maps/m37_53.jm2:4767"
+  "src": "maps/m37_53.jm2:4766"
  },
  {
   "id": 1551,
@@ -509,7 +509,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/general_use/scripts/gates.rs2:84",
-  "src": "maps/m37_53.jm2:4844"
+  "src": "maps/m37_53.jm2:4843"
  },
  {
   "id": 1553,
@@ -519,7 +519,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/general_use/scripts/gates.rs2:85",
-  "src": "maps/m37_53.jm2:4845"
+  "src": "maps/m37_53.jm2:4844"
  },
  {
   "id": 2394,
@@ -844,7 +844,7 @@
   "need": {
    "item": "golrie_key_waterfall_quest"
   },
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:331",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:332",
   "src": "maps/m39_149.jm2:4720"
  },
  {
@@ -867,7 +867,7 @@
   "z": 9900,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:380",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
   "src": "maps/m39_154.jm2:6713"
  },
  {
@@ -877,7 +877,7 @@
   "z": 9892,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:380",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
   "src": "maps/m39_154.jm2:6732"
  },
  {
@@ -2112,7 +2112,7 @@
   "z": 9901,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:380",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
   "src": "maps/m40_154.jm2:4845"
  },
  {
@@ -2122,7 +2122,7 @@
   "z": 9893,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:380",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
   "src": "maps/m40_154.jm2:4921"
  },
  {
@@ -2132,7 +2132,7 @@
   "z": 9861,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:287",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:288",
   "src": "maps/m40_154.jm2:5279"
  },
  {
@@ -2202,7 +2202,7 @@
   "z": 9900,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:380",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
   "src": "maps/m40_154.jm2:7046"
  },
  {
@@ -2212,7 +2212,7 @@
   "z": 9892,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:380",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
   "src": "maps/m40_154.jm2:7133"
  },
  {
@@ -4830,7 +4830,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m42_52.jm2:6277"
+  "src": "maps/m42_52.jm2:6278"
  },
  {
   "id": 2391,
@@ -4847,7 +4847,7 @@
    "whenAxis": true
   },
   "trigger": "scripts/quests/quest_legends/scripts/legends_gate.rs2:1",
-  "src": "maps/m42_52.jm2:6368"
+  "src": "maps/m42_52.jm2:6369"
  },
  {
   "id": 2896,
@@ -4861,7 +4861,7 @@
    "minimum": 50
   },
   "trigger": "scripts/quests/quest_legends/scripts/legends_door.rs2:1",
-  "src": "maps/m42_52.jm2:6370"
+  "src": "maps/m42_52.jm2:6371"
  },
  {
   "id": 2392,
@@ -4878,7 +4878,7 @@
    "whenAxis": true
   },
   "trigger": "scripts/quests/quest_legends/scripts/legends_gate.rs2:2",
-  "src": "maps/m42_52.jm2:6393"
+  "src": "maps/m42_52.jm2:6394"
  },
  {
   "id": 2897,
@@ -4892,7 +4892,7 @@
    "minimum": 50
   },
   "trigger": "scripts/quests/quest_legends/scripts/legends_door.rs2:2",
-  "src": "maps/m42_52.jm2:6396"
+  "src": "maps/m42_52.jm2:6397"
  },
  {
   "id": 1530,
@@ -5503,7 +5503,7 @@
   "level": 2,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m43_51.jm2:5951"
+  "src": "maps/m43_51.jm2:5950"
  },
  {
   "id": 72,
@@ -6082,7 +6082,7 @@
   "level": 0,
   "kind": "unknown",
   "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:31",
-  "src": "maps/m44_46.jm2:7897"
+  "src": "maps/m44_46.jm2:7898"
  },
  {
   "id": 2260,
@@ -6092,7 +6092,7 @@
   "level": 0,
   "kind": "unknown",
   "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:31",
-  "src": "maps/m44_46.jm2:7898"
+  "src": "maps/m44_46.jm2:7899"
  },
  {
   "id": 1596,
@@ -6831,7 +6831,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m45_51.jm2:4875"
+  "src": "maps/m45_51.jm2:4876"
  },
  {
   "id": 1553,
@@ -6841,7 +6841,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/general_use/scripts/gates.rs2:85",
-  "src": "maps/m45_51.jm2:4884"
+  "src": "maps/m45_51.jm2:4885"
  },
  {
   "id": 1551,
@@ -6851,7 +6851,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/general_use/scripts/gates.rs2:84",
-  "src": "maps/m45_51.jm2:4894"
+  "src": "maps/m45_51.jm2:4895"
  },
  {
   "id": 2647,
@@ -6869,7 +6869,7 @@
    "whenAxis": true
   },
   "trigger": "scripts/skill_crafting/scripts/crafting_guild/crafting_guild.rs2:1",
-  "src": "maps/m45_51.jm2:5224"
+  "src": "maps/m45_51.jm2:5225"
  },
  {
   "id": 1597,
@@ -6879,7 +6879,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:33",
-  "src": "maps/m45_51.jm2:5238"
+  "src": "maps/m45_51.jm2:5239"
  },
  {
   "id": 1596,
@@ -6889,7 +6889,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:26",
-  "src": "maps/m45_51.jm2:5272"
+  "src": "maps/m45_51.jm2:5273"
  },
  {
   "id": 1530,
@@ -7300,7 +7300,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m45_55.jm2:6870"
+  "src": "maps/m45_55.jm2:6871"
  },
  {
   "id": 3747,
@@ -7310,7 +7310,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/quests/quest_death/scripts/quest_death.rs2:9",
-  "src": "maps/m45_55.jm2:7307"
+  "src": "maps/m45_55.jm2:7308"
  },
  {
   "id": 1533,
@@ -7320,7 +7320,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m45_55.jm2:7383"
+  "src": "maps/m45_55.jm2:7384"
  },
  {
   "id": 1533,
@@ -7330,7 +7330,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m45_55.jm2:7433"
+  "src": "maps/m45_55.jm2:7434"
  },
  {
   "id": 3782,
@@ -22636,7 +22636,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:6809"
+  "src": "maps/m46_52.jm2:6810"
  },
  {
   "id": 1516,
@@ -22646,7 +22646,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:1",
-  "src": "maps/m46_52.jm2:7480"
+  "src": "maps/m46_52.jm2:7481"
  },
  {
   "id": 1519,
@@ -22656,7 +22656,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:4",
-  "src": "maps/m46_52.jm2:7481"
+  "src": "maps/m46_52.jm2:7482"
  },
  {
   "id": 1519,
@@ -22666,7 +22666,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:4",
-  "src": "maps/m46_52.jm2:7667"
+  "src": "maps/m46_52.jm2:7668"
  },
  {
   "id": 1516,
@@ -22676,7 +22676,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:1",
-  "src": "maps/m46_52.jm2:7707"
+  "src": "maps/m46_52.jm2:7708"
  },
  {
   "id": 1530,
@@ -22686,7 +22686,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:7799"
+  "src": "maps/m46_52.jm2:7800"
  },
  {
   "id": 1530,
@@ -22696,7 +22696,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:7994"
+  "src": "maps/m46_52.jm2:7995"
  },
  {
   "id": 1519,
@@ -22706,7 +22706,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:4",
-  "src": "maps/m46_52.jm2:8140"
+  "src": "maps/m46_52.jm2:8141"
  },
  {
   "id": 1516,
@@ -22716,7 +22716,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:1",
-  "src": "maps/m46_52.jm2:8142"
+  "src": "maps/m46_52.jm2:8143"
  },
  {
   "id": 1530,
@@ -22726,7 +22726,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:8206"
+  "src": "maps/m46_52.jm2:8207"
  },
  {
   "id": 1530,
@@ -22736,7 +22736,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:8228"
+  "src": "maps/m46_52.jm2:8229"
  },
  {
   "id": 1530,
@@ -22746,7 +22746,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:8306"
+  "src": "maps/m46_52.jm2:8307"
  },
  {
   "id": 1512,
@@ -22756,7 +22756,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:8502"
+  "src": "maps/m46_52.jm2:8503"
  },
  {
   "id": 1530,
@@ -22766,7 +22766,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:8562"
+  "src": "maps/m46_52.jm2:8563"
  },
  {
   "id": 1530,
@@ -22776,7 +22776,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:9474"
+  "src": "maps/m46_52.jm2:9475"
  },
  {
   "id": 1530,
@@ -22786,7 +22786,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:9514"
+  "src": "maps/m46_52.jm2:9515"
  },
  {
   "id": 1530,
@@ -22796,7 +22796,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:9664"
+  "src": "maps/m46_52.jm2:9665"
  },
  {
   "id": 1530,
@@ -22806,7 +22806,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:9756"
+  "src": "maps/m46_52.jm2:9757"
  },
  {
   "id": 1530,
@@ -22816,7 +22816,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:9956"
+  "src": "maps/m46_52.jm2:9957"
  },
  {
   "id": 1530,
@@ -22826,7 +22826,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:10184"
+  "src": "maps/m46_52.jm2:10185"
  },
  {
   "id": 1530,
@@ -22836,7 +22836,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:10334"
+  "src": "maps/m46_52.jm2:10335"
  },
  {
   "id": 1530,
@@ -22846,7 +22846,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:10364"
+  "src": "maps/m46_52.jm2:10365"
  },
  {
   "id": 1530,
@@ -22856,7 +22856,7 @@
   "level": 1,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:10391"
+  "src": "maps/m46_52.jm2:10392"
  },
  {
   "id": 1516,
@@ -22866,7 +22866,7 @@
   "level": 2,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:1",
-  "src": "maps/m46_52.jm2:10747"
+  "src": "maps/m46_52.jm2:10748"
  },
  {
   "id": 1519,
@@ -22876,7 +22876,7 @@
   "level": 2,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:4",
-  "src": "maps/m46_52.jm2:10775"
+  "src": "maps/m46_52.jm2:10776"
  },
  {
   "id": 1519,
@@ -22886,7 +22886,7 @@
   "level": 2,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:4",
-  "src": "maps/m46_52.jm2:10780"
+  "src": "maps/m46_52.jm2:10781"
  },
  {
   "id": 1516,
@@ -22896,7 +22896,7 @@
   "level": 2,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doubledoors.rs2:1",
-  "src": "maps/m46_52.jm2:10803"
+  "src": "maps/m46_52.jm2:10804"
  },
  {
   "id": 1530,
@@ -22906,7 +22906,7 @@
   "level": 2,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:11309"
+  "src": "maps/m46_52.jm2:11310"
  },
  {
   "id": 1530,
@@ -22916,7 +22916,7 @@
   "level": 2,
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
-  "src": "maps/m46_52.jm2:11346"
+  "src": "maps/m46_52.jm2:11347"
  },
  {
   "id": 1530,
@@ -25635,7 +25635,7 @@
    "side": "refuses when player z < door z"
   },
   "trigger": "scripts/areas/area_lostcity/scripts/doorman.rs2:26",
-  "src": "maps/m50_149.jm2:5998"
+  "src": "maps/m50_149.jm2:5999"
  },
  {
   "id": 2411,
@@ -25648,7 +25648,7 @@
    "side": "refuses when player z < door z"
   },
   "trigger": "scripts/areas/area_lostcity/scripts/doorman.rs2:26",
-  "src": "maps/m50_149.jm2:6193"
+  "src": "maps/m50_149.jm2:6194"
  },
  {
   "id": 1530,
@@ -27485,7 +27485,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:2",
-  "src": "maps/m53_54.jm2:5089"
+  "src": "maps/m53_54.jm2:5056"
  },
  {
   "id": 3506,
@@ -27495,7 +27495,7 @@
   "level": 0,
   "kind": "open",
   "trigger": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:1",
-  "src": "maps/m53_54.jm2:5096"
+  "src": "maps/m53_54.jm2:5062"
  },
  {
   "id": 3463,
@@ -27505,7 +27505,7 @@
   "level": 2,
   "kind": "key",
   "trigger": "scripts/quests/quest_priestperil/scripts/trapped_drezel.rs2:32",
-  "src": "maps/m53_54.jm2:5526"
+  "src": "maps/m53_54.jm2:5479"
  },
  {
   "id": 4487,
@@ -27513,9 +27513,9 @@
   "x": 3428,
   "z": 3535,
   "level": 0,
-  "kind": "unknown",
-  "trigger": "",
-  "src": "maps/m53_55.jm2:14408"
+  "kind": "open",
+  "trigger": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:2",
+  "src": "maps/m53_55.jm2:14433"
  },
  {
   "id": 4490,
@@ -27523,9 +27523,29 @@
   "x": 3429,
   "z": 3535,
   "level": 0,
-  "kind": "unknown",
-  "trigger": "",
-  "src": "maps/m53_55.jm2:14441"
+  "kind": "open",
+  "trigger": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:6",
+  "src": "maps/m53_55.jm2:14467"
+ },
+ {
+  "id": 5126,
+  "loc": "loc_5126",
+  "x": 3426,
+  "z": 3555,
+  "level": 1,
+  "kind": "open",
+  "trigger": "scripts/doors/scripts/doors.rs2:1",
+  "src": "maps/m53_55.jm2:15772"
+ },
+ {
+  "id": 5126,
+  "loc": "loc_5126",
+  "x": 3445,
+  "z": 3554,
+  "level": 2,
+  "kind": "open",
+  "trigger": "scripts/doors/scripts/doors.rs2:1",
+  "src": "maps/m53_55.jm2:17726"
  },
  {
   "id": 4109,
@@ -27788,6 +27808,19 @@
   "src": "maps/m54_151.jm2:5970"
  },
  {
+  "id": 5170,
+  "loc": "fenk_mausoleum_door",
+  "x": 3510,
+  "z": 9957,
+  "level": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest"
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:159",
+  "src": "maps/m54_155.jm2:6987"
+ },
+ {
   "id": 1530,
   "loc": "loc_1530",
   "x": 3484,
@@ -27817,5 +27850,261 @@
   "kind": "open",
   "trigger": "scripts/doors/scripts/doors.rs2:1",
   "src": "maps/m54_51.jm2:5279"
+ },
+ {
+  "id": 5244,
+  "loc": "ahoy_harbour_door",
+  "x": 3461,
+  "z": 3555,
+  "level": 0,
+  "kind": "unknown",
+  "trigger": "",
+  "src": "maps/m54_55.jm2:4427"
+ },
+ {
+  "id": 1530,
+  "loc": "loc_1530",
+  "x": 3540,
+  "z": 3555,
+  "level": 0,
+  "kind": "open",
+  "trigger": "scripts/doors/scripts/doors.rs2:1",
+  "src": "maps/m55_55.jm2:5527"
+ },
+ {
+  "id": 1530,
+  "loc": "loc_1530",
+  "x": 3545,
+  "z": 3555,
+  "level": 0,
+  "kind": "open",
+  "trigger": "scripts/doors/scripts/doors.rs2:1",
+  "src": "maps/m55_55.jm2:5708"
+ },
+ {
+  "id": 5183,
+  "loc": "fenk_door",
+  "x": 3548,
+  "z": 3535,
+  "level": 0,
+  "angle": 1,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:77",
+  "src": "maps/m55_55.jm2:5845"
+ },
+ {
+  "id": 5183,
+  "loc": "fenk_door",
+  "x": 3548,
+  "z": 3543,
+  "level": 0,
+  "angle": 1,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:77",
+  "src": "maps/m55_55.jm2:5849"
+ },
+ {
+  "id": 5183,
+  "loc": "fenk_door",
+  "x": 3548,
+  "z": 3551,
+  "level": 0,
+  "angle": 1,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:77",
+  "src": "maps/m55_55.jm2:5858"
+ },
+ {
+  "id": 5186,
+  "loc": "fenk_door_mirror",
+  "x": 3548,
+  "z": 3558,
+  "level": 0,
+  "angle": 3,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:86",
+  "src": "maps/m55_55.jm2:5862"
+ },
+ {
+  "id": 5174,
+  "loc": "fenk_shed_door",
+  "x": 3548,
+  "z": 3565,
+  "level": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_unlocked_shed"
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:52",
+  "src": "maps/m55_55.jm2:5869"
+ },
+ {
+  "id": 5186,
+  "loc": "fenk_door_mirror",
+  "x": 3549,
+  "z": 3535,
+  "level": 0,
+  "angle": 1,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:86",
+  "src": "maps/m55_55.jm2:5887"
+ },
+ {
+  "id": 5186,
+  "loc": "fenk_door_mirror",
+  "x": 3549,
+  "z": 3543,
+  "level": 0,
+  "angle": 1,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:86",
+  "src": "maps/m55_55.jm2:5892"
+ },
+ {
+  "id": 5186,
+  "loc": "fenk_door_mirror",
+  "x": 3549,
+  "z": 3551,
+  "level": 0,
+  "angle": 1,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:86",
+  "src": "maps/m55_55.jm2:5901"
+ },
+ {
+  "id": 5183,
+  "loc": "fenk_door",
+  "x": 3549,
+  "z": 3558,
+  "level": 0,
+  "angle": 3,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:77",
+  "src": "maps/m55_55.jm2:5906"
+ },
+ {
+  "id": 1530,
+  "loc": "loc_1530",
+  "x": 3552,
+  "z": 3555,
+  "level": 0,
+  "kind": "open",
+  "trigger": "scripts/doors/scripts/doors.rs2:1",
+  "src": "maps/m55_55.jm2:6046"
+ },
+ {
+  "id": 1530,
+  "loc": "loc_1530",
+  "x": 3557,
+  "z": 3555,
+  "level": 0,
+  "kind": "open",
+  "trigger": "scripts/doors/scripts/doors.rs2:1",
+  "src": "maps/m55_55.jm2:6236"
+ },
+ {
+  "id": 1530,
+  "loc": "loc_1530",
+  "x": 3539,
+  "z": 3554,
+  "level": 1,
+  "kind": "open",
+  "trigger": "scripts/doors/scripts/doors.rs2:1",
+  "src": "maps/m55_55.jm2:6664"
+ },
+ {
+  "id": 5186,
+  "loc": "fenk_door_mirror",
+  "x": 3548,
+  "z": 3543,
+  "level": 1,
+  "angle": 3,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:86",
+  "src": "maps/m55_55.jm2:6890"
+ },
+ {
+  "id": 5172,
+  "loc": "fenk_tower_door",
+  "x": 3548,
+  "z": 3551,
+  "level": 1,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_unlocked_tower"
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:64",
+  "src": "maps/m55_55.jm2:6894"
+ },
+ {
+  "id": 5183,
+  "loc": "fenk_door",
+  "x": 3549,
+  "z": 3543,
+  "level": 1,
+  "angle": 3,
+  "shape": 0,
+  "kind": "quest",
+  "need": {
+   "varp": "fenk_quest",
+   "whenAxis": true
+  },
+  "trigger": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:77",
+  "src": "maps/m55_55.jm2:6910"
+ },
+ {
+  "id": 1530,
+  "loc": "loc_1530",
+  "x": 3558,
+  "z": 3554,
+  "level": 1,
+  "kind": "open",
+  "trigger": "scripts/doors/scripts/doors.rs2:1",
+  "src": "maps/m55_55.jm2:7142"
  }
 ]

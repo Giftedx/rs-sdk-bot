@@ -21277,7 +21277,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1000,
-  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:328"
+  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:329"
  },
  {
   "id": 3841,
@@ -21306,7 +21306,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:362"
+  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:363"
  },
  {
   "id": 3842,
@@ -21335,7 +21335,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:389"
+  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:391"
  },
  {
   "id": 3843,
@@ -21364,7 +21364,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:423"
+  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:425"
  },
  {
   "id": 3844,
@@ -21393,7 +21393,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:450"
+  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:453"
  },
  {
   "id": 3850,
@@ -22568,5 +22568,1128 @@
   "tradeable": true,
   "cost": 270000,
   "src": "scripts/skill_combat/configs/melee/platelegs.obj:194"
+ },
+ {
+  "id": 4089,
+  "debugname": "mystic_hat",
+  "name": "Mystic hat",
+  "slot": "hat",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 4,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 4,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:90"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 15000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:1"
+ },
+ {
+  "id": 4091,
+  "debugname": "mystic_robe_top",
+  "name": "Mystic robe top",
+  "slot": "torso",
+  "covers": [
+   "arms"
+  ],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 20,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 20,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:93"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 120000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:25"
+ },
+ {
+  "id": 4093,
+  "debugname": "mystic_robe_bottom",
+  "name": "Mystic robe bottom",
+  "slot": "legs",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 15,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 15,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:96"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 80000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:49"
+ },
+ {
+  "id": 4095,
+  "debugname": "mystic_gloves",
+  "name": "Mystic gloves",
+  "slot": "hands",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 3,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 3,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:99"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 10000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:72"
+ },
+ {
+  "id": 4097,
+  "debugname": "mystic_boots",
+  "name": "Mystic boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 3,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 3,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:102"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 10000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:93"
+ },
+ {
+  "id": 4099,
+  "debugname": "mystic_hat_dark",
+  "name": "Mystic hat",
+  "slot": "hat",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 4,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 4,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:91"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 15000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:115"
+ },
+ {
+  "id": 4101,
+  "debugname": "mystic_robe_top_dark",
+  "name": "Mystic robe top",
+  "slot": "torso",
+  "covers": [
+   "arms"
+  ],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 20,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 20,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:94"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 120000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:149"
+ },
+ {
+  "id": 4103,
+  "debugname": "mystic_robe_bottom_dark",
+  "name": "Mystic robe bottom",
+  "slot": "legs",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 15,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 15,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:97"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 80000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:179"
+ },
+ {
+  "id": 4105,
+  "debugname": "mystic_gloves_dark",
+  "name": "Mystic gloves",
+  "slot": "hands",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 3,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 3,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:100"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 10000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:212"
+ },
+ {
+  "id": 4107,
+  "debugname": "mystic_boots_dark",
+  "name": "Mystic boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 3,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 3,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:103"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 10000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:237"
+ },
+ {
+  "id": 4109,
+  "debugname": "mystic_hat_light",
+  "name": "Mystic hat",
+  "slot": "hat",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 4,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 4,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:92"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 15000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:261"
+ },
+ {
+  "id": 4111,
+  "debugname": "mystic_robe_top_light",
+  "name": "Mystic robe top",
+  "slot": "torso",
+  "covers": [
+   "arms"
+  ],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 20,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 20,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:95"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 120000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:295"
+ },
+ {
+  "id": 4113,
+  "debugname": "mystic_robe_bottom_light",
+  "name": "Mystic robe bottom",
+  "slot": "legs",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 15,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 15,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:98"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 80000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:325"
+ },
+ {
+  "id": 4115,
+  "debugname": "mystic_gloves_light",
+  "name": "Mystic gloves",
+  "slot": "hands",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 3,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 3,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:101"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 10000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:358"
+ },
+ {
+  "id": 4117,
+  "debugname": "mystic_boots_light",
+  "name": "Mystic boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 3,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 3,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "magic": 40,
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:104"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 10000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:383"
+ },
+ {
+  "id": 4119,
+  "debugname": "bronze_armoured_boots",
+  "name": "Bronze boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": -3,
+   "rangeAttack": -1,
+   "stabDefence": 1,
+   "slashDefence": 2,
+   "crushDefence": 3,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 24,
+  "src": "scripts/skill_slayer/configs/slayer.obj:407"
+ },
+ {
+  "id": 4121,
+  "debugname": "iron_armoured_boots",
+  "name": "Iron boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": -3,
+   "rangeAttack": -1,
+   "stabDefence": 2,
+   "slashDefence": 3,
+   "crushDefence": 4,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 84,
+  "src": "scripts/skill_slayer/configs/slayer.obj:435"
+ },
+ {
+  "id": 4123,
+  "debugname": "steel_armoured_boots",
+  "name": "Steel boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": -3,
+   "rangeAttack": -1,
+   "stabDefence": 5,
+   "slashDefence": 6,
+   "crushDefence": 7,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "defence": 5
+   },
+   "src": "scripts/levelrequire/scripts/tier5.rs2:40"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 300,
+  "src": "scripts/skill_slayer/configs/slayer.obj:463"
+ },
+ {
+  "id": 4125,
+  "debugname": "black_armoured_boots",
+  "name": "Black boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": -3,
+   "rangeAttack": -1,
+   "stabDefence": 7,
+   "slashDefence": 8,
+   "crushDefence": 9,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "defence": 10
+   },
+   "src": "scripts/levelrequire/scripts/tier10.rs2:43"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 576,
+  "src": "scripts/skill_slayer/configs/slayer.obj:489"
+ },
+ {
+  "id": 4127,
+  "debugname": "mithril_armoured_boots",
+  "name": "Mithril boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": -3,
+   "rangeAttack": -1,
+   "stabDefence": 8,
+   "slashDefence": 9,
+   "crushDefence": 10,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "defence": 20
+   },
+   "src": "scripts/levelrequire/scripts/tier20.rs2:47"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 780,
+  "src": "scripts/skill_slayer/configs/slayer.obj:517"
+ },
+ {
+  "id": 4129,
+  "debugname": "adamant_armoured_boots",
+  "name": "Adamant boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": -3,
+   "rangeAttack": -1,
+   "stabDefence": 10,
+   "slashDefence": 11,
+   "crushDefence": 12,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 1,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "defence": 30
+   },
+   "src": "scripts/levelrequire/scripts/tier30.rs2:81"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 1920,
+  "src": "scripts/skill_slayer/configs/slayer.obj:545"
+ },
+ {
+  "id": 4131,
+  "debugname": "rune_armoured_boots",
+  "name": "Rune boots",
+  "slot": "feet",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": -3,
+   "rangeAttack": -1,
+   "stabDefence": 12,
+   "slashDefence": 13,
+   "crushDefence": 14,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 2,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {
+    "defence": 40
+   },
+   "src": "scripts/levelrequire/scripts/tier40.rs2:106"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 12500,
+  "src": "scripts/skill_slayer/configs/slayer.obj:574"
+ },
+ {
+  "id": 4151,
+  "debugname": "abyssal_whip",
+  "name": "Abyssal whip",
+  "slot": "righthand",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 82,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 82,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "attackRate": 4,
+  "special": {
+   "energy": 500,
+   "pvp": true
+  },
+  "requires": {
+   "skills": {
+    "attack": 70
+   },
+   "src": "scripts/levelrequire/scripts/tier70.rs2:10"
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 100000,
+  "slashes": true,
+  "src": "scripts/skill_slayer/configs/slayer.obj:751"
+ },
+ {
+  "id": 4153,
+  "debugname": "granite_maul",
+  "name": "Granite maul",
+  "slot": "righthand",
+  "covers": [
+   "lefthand"
+  ],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 81,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 79,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "attackRate": 7,
+  "special": {
+   "energy": 500,
+   "pvp": false
+  },
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 50000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:787"
+ },
+ {
+  "id": 4156,
+  "debugname": "slayer_mirror_shield",
+  "name": "Mirror shield",
+  "slot": "lefthand",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 10,
+   "slashDefence": 15,
+   "crushDefence": 5,
+   "magicDefence": 5,
+   "rangeDefence": 10,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 1000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:851"
+ },
+ {
+  "id": 4158,
+  "debugname": "slayer_leafbladed_spear",
+  "name": "Leaf-bladed spear",
+  "slot": "righthand",
+  "covers": [
+   "lefthand"
+  ],
+  "bonuses": {
+   "stabAttack": 47,
+   "slashAttack": 42,
+   "crushAttack": 36,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 1,
+   "slashDefence": 1,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 50,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "attackRate": 5,
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 31000,
+  "slashes": true,
+  "src": "scripts/skill_slayer/configs/slayer.obj:877"
+ },
+ {
+  "id": 4160,
+  "debugname": "slayer_broad_arrows",
+  "name": "Broad arrows",
+  "slot": "quiver",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 28,
+   "prayer": 0
+  },
+  "tier": 50,
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 120,
+  "src": "scripts/skill_slayer/configs/slayer.obj:914"
+ },
+ {
+  "id": 4162,
+  "debugname": "slayer_rock_hammer",
+  "name": "Rock hammer",
+  "slot": "righthand",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "attackRate": 4,
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 500,
+  "src": "scripts/skill_slayer/configs/slayer.obj:958"
+ },
+ {
+  "id": 4164,
+  "debugname": "slayer_facemask",
+  "name": "Facemask",
+  "slot": "hat",
+  "covers": [
+   "jaw"
+  ],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 200,
+  "src": "scripts/skill_slayer/configs/slayer.obj:978"
+ },
+ {
+  "id": 4166,
+  "debugname": "slayer_earmuffs",
+  "name": "Earmuffs",
+  "slot": "hat",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 200,
+  "src": "scripts/skill_slayer/configs/slayer.obj:1006"
+ },
+ {
+  "id": 4168,
+  "debugname": "slayer_nosepeg",
+  "name": "Nose peg",
+  "slot": "hat",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 200,
+  "src": "scripts/skill_slayer/configs/slayer.obj:1034"
+ },
+ {
+  "id": 4170,
+  "debugname": "slayer_staff",
+  "name": "Slayer's staff",
+  "slot": "righthand",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 7,
+   "slashAttack": -1,
+   "crushAttack": 25,
+   "magicAttack": 12,
+   "rangeAttack": 0,
+   "stabDefence": 2,
+   "slashDefence": 3,
+   "crushDefence": 1,
+   "magicDefence": 10,
+   "rangeDefence": 0,
+   "strength": 35,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "attackRate": 4,
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": true,
+  "cost": 21000,
+  "src": "scripts/skill_slayer/configs/slayer.obj:1058"
+ },
+ {
+  "id": 4181,
+  "debugname": "werewolf_slide_hold",
+  "name": "Mouth grip",
+  "slot": "righthand",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "attackRate": 4,
+  "requires": {
+   "skills": {}
+  },
+  "members": false,
+  "tradeable": true,
+  "cost": 1,
+  "src": "scripts/skill_agility/configs/werewolf_course.obj:35"
+ },
+ {
+  "id": 4193,
+  "debugname": "fenk_brush3",
+  "name": "Extended brush",
+  "slot": "righthand",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "attackRate": 4,
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": false,
+  "cost": 1,
+  "src": "scripts/quests/quest_fenk/configs/quest_fenk.obj:132"
+ },
+ {
+  "id": 4202,
+  "debugname": "ring_of_charos",
+  "name": "Ring of charos",
+  "slot": "ring",
+  "covers": [],
+  "bonuses": {
+   "stabAttack": 0,
+   "slashAttack": 0,
+   "crushAttack": 0,
+   "magicAttack": 0,
+   "rangeAttack": 0,
+   "stabDefence": 0,
+   "slashDefence": 0,
+   "crushDefence": 0,
+   "magicDefence": 0,
+   "rangeDefence": 0,
+   "strength": 0,
+   "rangeStrength": 0,
+   "prayer": 0
+  },
+  "requires": {
+   "skills": {}
+  },
+  "members": true,
+  "tradeable": false,
+  "cost": 1,
+  "src": "scripts/quests/quest_fenk/configs/quest_fenk.obj:248"
  }
 ]

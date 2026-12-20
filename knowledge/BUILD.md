@@ -5,18 +5,18 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 
 ## Counts
 
-- items: 2756
-- gear: 708
-- certsExcluded: 1333
-- npcs: 1597
-- npcSpawns: 8142
-- shops: 126
-- shopStockLines: 1116
+- items: 2872
+- gear: 743
+- certsExcluded: 1367
+- npcs: 1680
+- npcSpawns: 8368
+- shops: 128
+- shopStockLines: 1131
 - banks: 24
 - transportHandlers: 88
-- transportEdges: 982
-- transportPhysicalEdges: 980
-- transportInteractionGeometry: 980
+- transportEdges: 990
+- transportPhysicalEdges: 988
+- transportInteractionGeometry: 988
 - transportInteractionUnknown: 0
 - transportDynamic: 1
 - transportSuperseded: 2
@@ -24,25 +24,25 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 - transportMenuCovered: 2
 - transportNoMovement: 3
 - unmatchedAngles: 0
-- dbTables: 29
-- skillActions: 426
-- quests: 68
-- questPoints: 145
+- dbTables: 31
+- skillActions: 427
+- quests: 69
+- questPoints: 147
 - questLinesSkipped: 0
-- dropTables: 258
+- dropTables: 289
 - gearSourceNpc: 13
-- gearSourceQuest: 114
+- gearSourceQuest: 116
 - gearSourceClue: 107
-- gearShopNpcs: 127
+- gearShopNpcs: 133
 - pickablePlants: 2080
-- doors: 2718
-- doors_open: 984
+- doors: 2740
+- doors_open: 994
 - doors_key: 43
 - doors_locked: 1530
-- doors_quest: 77
+- doors_quest: 90
 - doors_team: 4
 - doors_one_way: 31
-- doors_unknown: 34
+- doors_unknown: 33
 - doors_skill: 12
 - doors_conditional: 3
 
@@ -56,7 +56,7 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 - `doors.json`: wall-layer locs with an Open option, classified from their trigger. About 1459 of the `locked` doors are `macro_maze_wallhigh` walls in the sealed random-event maze (random events are off on this server). `unknown` means the trigger shape was not understood; the router treats those as blocked.
 
 - `skills.json`: one row per skill action from the skill dbtables; `xp` is whole XP (content stores tenths). Firemaking rows come from the log objects, herblore rows from `brew_potion.struct`, smelting rows from `smelting.struct`; an anvil row takes `bar_amount` x `xpperbar` of its bar struct. `xp` is `null` where the content holds none (a herblore unfinished potion).
-- `quests.json`: varp, complete value, quest points, and XP only from blocks that set the quest complete across all 68 quests. `takes`: the item ids that the quest folder's scripts delete from the pack (`inv_del(inv, <item>, ...)`, coins left out). `giveSlots`: the pack slots that the folder's gives (`inv_add(inv, <item>, <count>)`, coins left out) can fill: one for a stackable item, the largest count for any other, 28 for a count that is not a literal; capped at 28.
+- `quests.json`: varp, complete value, quest points, and XP only from blocks that set the quest complete across all 69 quests. `takes`: the item ids that the quest folder's scripts delete from the pack (`inv_del(inv, <item>, ...)`, coins left out). `giveSlots`: the pack slots that the folder's gives (`inv_add(inv, <item>, <count>)`, coins left out) can fill: one for a stackable item, the largest count for any other, 28 for a count that is not a literal; capped at 28.
 - `drops.json`: ai_queue3 tables and shared `label:` tables. Chances are per kill out of the roll die. Tables with two rolls are known to sum over 1.
 - `gear-sources.json`: where a wearable item comes from outside a shop stock line. `npc` rows are `inv_add` calls in a script file with an NPC trigger (a coin check above the call is the price; `gate` is the first `if` of the trigger, with its quest when the file is in a quest folder or the text holds a quest varp). A row whose gate names no quest, a free row with no gate, and a call after the loss of another item (an exchange) are left out. `quest` rows are the same calls in a quest folder without a price, or in a `*complete*` queue. `clue` rows are the clue reward procs. `shopNpcs` maps each `owned_shop` NPC to its spawn tiles.
 

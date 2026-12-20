@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, relative, resolve } from 'node:path';
 import { loadRev289Baseline, type Rev289Baseline } from './rev289-baseline';
+import publicBoards from '../packages/planner/src/public-hiscores.json';
 
 export { loadRev289Baseline, type Rev289Baseline };
 
@@ -246,12 +247,12 @@ export function checkKnowledgeParity(repoRoot: string, baseline: Rev289Baseline)
     issues.push(...checkSkillsList([...new Set(rates.map(r => r.skill))], baseline, 'knowledge/rates.json', 'knowledge'));
 
     const quests = readJson('quests.json') as { varp: string; questPoints?: number; xp?: { skill: string }[] }[];
-    if (quests.length !== 68) {
-        issues.push({ scope: 'knowledge', file: 'knowledge/quests.json', detail: `expected 68 rev-289 quests, found ${quests.length}` });
+    if (quests.length !== publicBoards.questCount) {
+        issues.push({ scope: 'knowledge', file: 'knowledge/quests.json', detail: `expected ${publicBoards.questCount} rev-289 quests, found ${quests.length}` });
     }
     const totalQp = quests.reduce((sum, q) => sum + (q.questPoints ?? 0), 0);
-    if (totalQp !== 145) {
-        issues.push({ scope: 'knowledge', file: 'knowledge/quests.json', detail: `expected 145 rev-289 quest points, found ${totalQp}` });
+    if (totalQp !== publicBoards.maxQuestPoints) {
+        issues.push({ scope: 'knowledge', file: 'knowledge/quests.json', detail: `expected ${publicBoards.maxQuestPoints} rev-289 quest points, found ${totalQp}` });
     }
     issues.push(...checkSkillsList([...new Set(quests.flatMap(q => (q.xp ?? []).map(x => x.skill)))], baseline, 'knowledge/quests.json', 'knowledge'));
 
@@ -444,7 +445,7 @@ export function checkDashboardAssetsParity(repoRoot: string, baseline: Rev289Bas
 export function findScriptParityIssues(
     relPath: string,
     text: string,
-    baseline: Pick<Rev289Baseline, 'maxObjId'> & Partial<Pick<Rev289Baseline, 'maxNpcId' | 'maxLocId'>>,
+    baseline: Pick<Rev289Baseline, 'maxObjId'> & Partial<Pick<Rev289Baseline, 'maxNpcId' | 'maxLocId' | 'skills' | 'objNameById' | 'objNames'>>,
     scope: ParityIssue['scope'] = 'scripts',
 ): ParityIssue[] {
     const hasPow7 = /Math\.pow\s*\(|2\s*\*\*/.test(text);
@@ -528,6 +529,7 @@ export function findScriptParityIssues(
             }
             if (!isNegativeComment && !COORD_OR_PORT_RE.test(line)) {
                 for (const { id, label, re } of BANNED_ITEM_ID_MATCHERS) {
+                    if (baseline.objNameById?.get(id)?.toLowerCase() === label.toLowerCase()) continue;
                     if (!caughtIdsOnLine.has(id) && re.test(line)) {
                         issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `non-rev-289 item ID ${id} (${label})` });
                     }
@@ -539,6 +541,7 @@ export function findScriptParityIssues(
         if (!isNegativeComment) {
             if (hasBannedSkill && BANNED_SKILLS_COMBINED_RE.test(line)) {
                 for (const { sk, re } of BANNED_SKILL_MATCHERS) {
+                    if (baseline.skills?.has(sk)) continue;
                     if (re.test(line) || (sk === 'slayer' && /\bslayer\/drop\b/i.test(line))) {
                         issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `post-rev-289 skill "${sk}" in ${trimmed.slice(0, 80)}` });
                     }
@@ -546,6 +549,7 @@ export function findScriptParityIssues(
             }
             if (hasBannedPhrase && BANNED_ITEM_PHRASES_COMBINED_RE.test(line)) {
                 for (const { phrase, re } of BANNED_ITEM_PHRASE_MATCHERS) {
+                    if (baseline.objNames?.has(phrase)) continue;
                     if (re.test(line)) {
                         issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `post-rev-289 item phrase "${phrase}" in ${trimmed.slice(0, 80)}` });
                     }
@@ -690,6 +694,7 @@ export function checkPlannerRouterPracticeParity(repoRoot: string, baseline: Rev
                     for (const [k, val] of Object.entries(o)) scanJson(val, jsonPath ? `${jsonPath}.${k}` : k);
                 } else if (typeof v === 'string' && BANNED_ITEM_PHRASES_COMBINED_RE.test(v)) {
                     for (const { phrase, re } of BANNED_ITEM_PHRASE_MATCHERS) {
+                        if (baseline.objNames.has(phrase)) continue;
                         if (re.test(v)) {
                             issues.push({ scope, file: `${rel}:${jsonPath}`, detail: `post-rev-289 item phrase "${phrase}"` });
                         }

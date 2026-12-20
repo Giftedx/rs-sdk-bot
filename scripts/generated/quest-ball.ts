@@ -36,7 +36,7 @@ const SHED = { id: 2863, x: 2934, z: 3463 };              // witchsheddoor, west
 const WITCH_X0 = 2904, WITCH_X1 = 2930;
 const COVER_S = new Set([2903, 2907, 2908, 2909, 2915, 2916, 2917, 2923, 2924, 2925, 2929, 2930, 2931].map(x => `${x},3461`));
 const COVER_N = new Set([2902, 2903, 2904, 2905, 2906, 2907, 2908, 2909, 2911, 2912, 2913, 2914, 2919, 2920, 2921, 2926, 2927, 2928, 2932].map(x => `${x},3465`));
-const ITEM = { key: 2409, magnet: 2410, shedKey: 2411, ball: 2407, cheese: 1985, food: 379, gloves: 1059 };
+const ITEM = { key: 2409, magnet: 2410, witchesShedkey: 2411, ball: 2407, cheese: 1985, food: 379, gloves: 1059 };
 const PFM = 14;
 type Tile = [number, number];
 const ROW = 3463;                                          // the witch's patrol row (witches_house.npc patrol1-6)
@@ -295,9 +295,9 @@ try {
         for (let w = 0; w < 8 && witch() && backTileWatched(wLast, wDir, q.T() - wSeen); w++) { waited++; await q.waitTicks(1); }
         await q.step('back door', () => q.opLoc(BACK, 1), () => z() <= 3465, 8, 4);
         await shut();
-        if (FROM < 6 && !q.has(ITEM.shedKey)) {
+        if (FROM < 6 && !q.has(ITEM.witchesShedkey)) {
             await sneak('to fountain', join(line(2901, 3465, 2901, 3460), line(2901, 3460, 2933, 3460), line(2933, 3460, 2933, 3466), line(2933, 3466, 2912, 3466), [[2912, 3467]]));
-            await q.step('fountain', () => q.opLoc(FOUNTAIN, 2), () => q.has(ITEM.shedKey), 12, 4);
+            await q.step('fountain', () => q.opLoc(FOUNTAIN, 2), () => q.has(ITEM.witchesShedkey), 12, 4);
             await shut();
             q.milestone('shedkey');
             await q.dash('fountain back', 2912, 3467, 0, 20);
@@ -308,7 +308,7 @@ try {
         }
         if (FROM < 6) {
             if (wantPfm) await setPfm(true);
-            await q.step('shed door', () => q.useOnLoc(ITEM.shedKey, SHED), () => x() >= SHED.x, 8, 4);
+            await q.step('shed door', () => q.useOnLoc(ITEM.witchesShedkey, SHED), () => x() >= SHED.x, 8, 4);
         } else {
             await q.step('shed door', () => q.opLoc(SHED, 1), () => x() >= SHED.x, 8, 4);
         }

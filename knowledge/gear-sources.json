@@ -514,6 +514,18 @@
    "src": "scripts/quests/quest_elena/scripts/cupboard.rs2:7"
   },
   {
+   "quest": "Creature of Fenkenstrain",
+   "item": "ring_of_charos",
+   "id": 4202,
+   "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:36"
+  },
+  {
+   "quest": "Creature of Fenkenstrain",
+   "item": "ring_of_charos",
+   "id": 4202,
+   "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:48"
+  },
+  {
    "quest": "Haunted Mine",
    "item": "crystalshard_necklace",
    "id": 4081,
@@ -919,7 +931,7 @@
    "quest": "Waterfall Quest",
    "item": "glarials_amulet_waterfall_quest",
    "id": 295,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:150"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:151"
   },
   {
    "quest": "Lost City",
@@ -2531,6 +2543,17 @@
    ]
   },
   {
+   "shop": "magicguildshop2",
+   "npc": "magic_store_owner2",
+   "spawns": [
+    {
+     "x": 2595,
+     "z": 3088,
+     "level": 1
+    }
+   ]
+  },
+  {
    "shop": "magicshop",
    "npc": "betty",
    "spawns": [
@@ -2824,6 +2847,61 @@
      "x": 3316,
      "z": 3164,
      "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "slayershop",
+   "npc": "slayer_master_1",
+   "spawns": [
+    {
+     "x": 2931,
+     "z": 3536,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "slayershop",
+   "npc": "slayer_master_2",
+   "spawns": [
+    {
+     "x": 3511,
+     "z": 3509,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "slayershop",
+   "npc": "slayer_master_3",
+   "spawns": [
+    {
+     "x": 3147,
+     "z": 9914,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "slayershop",
+   "npc": "slayer_master_4",
+   "spawns": [
+    {
+     "x": 3212,
+     "z": 9551,
+     "level": 0
+    }
+   ]
+  },
+  {
+   "shop": "slayershop",
+   "npc": "slayer_master_5",
+   "spawns": [
+    {
+     "x": 2869,
+     "z": 2982,
+     "level": 1
     }
    ]
   },

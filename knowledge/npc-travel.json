@@ -646,12 +646,12 @@
     "debugname": "captain_shanks",
     "name": "Captain Shanks",
     "id": 518,
-    "src": "scripts/_unpack/225/all.npc:5237"
+    "src": "scripts/_unpack/225/all.npc:5292"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/_unpack/225/all.npc:5243",
+    "src": "scripts/_unpack/225/all.npc:5298",
     "trigger": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:1"
    },
    "options": [
@@ -728,12 +728,12 @@
     "debugname": "captain_shanks",
     "name": "Captain Shanks",
     "id": 518,
-    "src": "scripts/_unpack/225/all.npc:5237"
+    "src": "scripts/_unpack/225/all.npc:5292"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/_unpack/225/all.npc:5243",
+    "src": "scripts/_unpack/225/all.npc:5298",
     "trigger": "scripts/areas/area_karamja/scripts/captain_shanks.rs2:1"
    },
    "options": [
@@ -810,12 +810,12 @@
     "debugname": "cabin_boy_jenkins",
     "name": "Cabin Boy Jenkins",
     "id": 754,
-    "src": "scripts/quests/quest_dragon/configs/quest_dragon.npc:256"
+    "src": "scripts/quests/quest_dragon/configs/quest_dragon.npc:261"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/quests/quest_dragon/configs/quest_dragon.npc:262",
+    "src": "scripts/quests/quest_dragon/configs/quest_dragon.npc:267",
     "trigger": "scripts/areas/area_port_sarim/scripts/cabin_boy_jenkins.rs2:1"
    },
    "options": [
@@ -958,7 +958,7 @@
      "x": 2782,
      "z": 3276,
      "level": 0,
-     "src": "maps/m43_51.jm2:6343"
+     "src": "maps/m43_51.jm2:6342"
     }
    ],
    "to": {
@@ -1020,7 +1020,7 @@
      "x": 2799,
      "z": 3320,
      "level": 0,
-     "src": "maps/m43_51.jm2:6360"
+     "src": "maps/m43_51.jm2:6359"
     }
    ],
    "to": {
@@ -1359,7 +1359,7 @@
      "x": 2834,
      "z": 2954,
      "level": 0,
-     "src": "maps/m44_46.jm2:9679"
+     "src": "maps/m44_46.jm2:9681"
     }
    ],
    "to": {
@@ -1625,7 +1625,7 @@
      "x": 2857,
      "z": 2963,
      "level": 0,
-     "src": "maps/m44_46.jm2:9686"
+     "src": "maps/m44_46.jm2:9688"
     }
    ],
    "to": {
@@ -1734,12 +1734,12 @@
     "debugname": "gnomepilot",
     "name": "Gnome pilot",
     "id": 170,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:590"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:593"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:596",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
     "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
    },
    "options": [
@@ -1811,12 +1811,12 @@
     "debugname": "gnomepilot",
     "name": "Gnome pilot",
     "id": 170,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:590"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:593"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:596",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
     "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
    },
    "options": [
@@ -1888,12 +1888,12 @@
     "debugname": "gnomepilot",
     "name": "Gnome pilot",
     "id": 170,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:590"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:593"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:596",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
     "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
    },
    "options": [
@@ -1965,12 +1965,12 @@
     "debugname": "gnomepilot",
     "name": "Gnome pilot",
     "id": 170,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:590"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:593"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:596",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
     "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
    },
    "options": [
@@ -2042,12 +2042,12 @@
     "debugname": "gnomepilot",
     "name": "Gnome pilot",
     "id": 170,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:590"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:593"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:596",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
     "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
    },
    "options": [
@@ -2117,12 +2117,12 @@
     "debugname": "gnomepilot",
     "name": "Gnome pilot",
     "id": 170,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:590"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:593"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:596",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
     "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
    },
    "options": [
@@ -2192,12 +2192,12 @@
     "debugname": "gnomepilot",
     "name": "Gnome pilot",
     "id": 170,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:590"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:593"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:596",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
     "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
    },
    "options": [
@@ -2267,12 +2267,12 @@
     "debugname": "gnomepilot",
     "name": "Gnome pilot",
     "id": 170,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:590"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:593"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:596",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:599",
     "trigger": "scripts/areas/area_gnome/scripts/gnome_glider.rs2:56"
    },
    "options": [
@@ -3287,12 +3287,12 @@
     "debugname": "guild_wizard",
     "name": "Wizard Distentor",
     "id": 462,
-    "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.npc:68"
+    "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.npc:95"
    },
    "op": {
     "index": 3,
     "label": "Teleport",
-    "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.npc:75",
+    "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.npc:102",
     "trigger": "scripts/areas/area_yanille/scripts/wizard_distentor.rs2:15"
    },
    "options": [],
@@ -3485,12 +3485,12 @@
     "debugname": "gnome_brimstail",
     "name": "Brimstail",
     "id": 171,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:605"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:608"
    },
    "op": {
     "index": 3,
     "label": "Teleport",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:612",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:615",
     "trigger": "scripts/areas/area_gnome/scripts/brimstail.rs2:20"
    },
    "options": [],
@@ -3918,12 +3918,12 @@
     "debugname": "elkoy",
     "name": "Elkoy",
     "id": 473,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:819"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:822"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:825",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:828",
     "trigger": "scripts/areas/area_gnome/scripts/elkoy.rs2:1"
    },
    "options": [
@@ -3985,12 +3985,12 @@
     "debugname": "elkoy_village",
     "name": "Elkoy",
     "id": 474,
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:838"
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:841"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_gnome/configs/gnome.npc:844",
+    "src": "scripts/areas/area_gnome/configs/gnome.npc:847",
     "trigger": "scripts/areas/area_gnome/scripts/elkoy.rs2:11"
    },
    "options": [
@@ -4189,12 +4189,12 @@
     "debugname": "enclave_guard",
     "name": "Enclave guard",
     "id": 870,
-    "src": "scripts/areas/area_yanille/configs/ogre.npc:464"
+    "src": "scripts/areas/area_yanille/configs/ogre.npc:469"
    },
    "op": {
     "index": 1,
     "label": "Talk-to",
-    "src": "scripts/areas/area_yanille/configs/ogre.npc:470",
+    "src": "scripts/areas/area_yanille/configs/ogre.npc:475",
     "trigger": "scripts/quests/quest_itwatchtower/scripts/enclave_guard.rs2:1"
    },
    "options": [

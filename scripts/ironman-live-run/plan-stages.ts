@@ -130,7 +130,7 @@ const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 13
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
  * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
  */
-export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99']);
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'slayer-99', 'qp-fenkenstrain']);
 /**
  * Fire Bolts from Magic 66 to 99 on the Ardougne cows: 897,683 XP at the measured 767.8 XP a cast (ironman-candidates.json
  * magic-firebolt-shop-99, hosted run 47428632535) is 1,170 casts. With a worn staff of fire a cast costs 1 chaos and 3 air.
@@ -365,7 +365,7 @@ export const MITHRIL_SCIMITAR = 1329;
 /** Melee weapons that fireMeleeWeapon ranks at or above the mithril scimitar (held equal by a test). */
 export const FIRE_MELEE_WEAPON_IDS: readonly number[] = [
     MITHRIL_SCIMITAR, 1213, 1215, 1229, 1231, 1249, 1263, 1287, 1289, 1303, 1305, 1319, 1331, 1333, 1347, 1373, 1377, 1432, 1434,
-    3100, 3101, 3176, 3202, 3204, 3757,
+    3100, 3101, 3176, 3202, 3204, 3757, 4151, 4153, 4158,
 ];
 export const FIRE_MELEE_WEAPON_STEP: RowStep = {
     text: 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500',
@@ -843,6 +843,19 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:watchtower-strict-after-dragon via watchtower-prep and quest-itwatchtower',
     },
     'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
+    'slayer-99': {
+        steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
+        evidence: 'extra:slayer-training-goblins checks resumed assignment credit. Full progression needs a measured route.',
+    },
+    'qp-fenkenstrain': {
+        steps: [
+            { text: 'scripts/route/bronze-wire.ts 3', quest: 'Creature of Fenkenstrain', skipIfOwnedIds: [1794], skipIfOwnedMin: 3 },
+            { text: 'scripts/route/morytania-prep.ts fenk-bar', quest: 'Creature of Fenkenstrain', skipIfOwnedIds: [2355] },
+            { ...threadOrder(5), quest: 'Creature of Fenkenstrain' },
+            sweep('fenk', 'Creature of Fenkenstrain'),
+        ],
+        evidence: 'extra:sweep-fenk checks the journal and Ring of Charos. Route supplies must also pass from the preceding save.',
+    },
     'qp-morytania-chain': {
         steps: [
             { text: 'scripts/route/morytania-prep.ts' },

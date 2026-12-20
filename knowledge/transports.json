@@ -155,7 +155,7 @@
    "width": 2,
    "height": 3,
    "blockAccessFlags": 11,
-   "src": "maps/m46_52.jm2:10204",
+   "src": "maps/m46_52.jm2:10205",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:1"
   }
  },
@@ -715,7 +715,7 @@
    "width": 2,
    "height": 3,
    "blockAccessFlags": 11,
-   "src": "maps/m46_52.jm2:7725",
+   "src": "maps/m46_52.jm2:7726",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:1"
   }
  },
@@ -743,7 +743,7 @@
    "width": 2,
    "height": 3,
    "blockAccessFlags": 11,
-   "src": "maps/m46_52.jm2:7213",
+   "src": "maps/m46_52.jm2:7214",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:1"
   }
  },
@@ -1183,7 +1183,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 14,
-   "src": "maps/m46_52.jm2:11364",
+   "src": "maps/m46_52.jm2:11365",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:12"
   }
  },
@@ -1771,7 +1771,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 14,
-   "src": "maps/m46_52.jm2:9809",
+   "src": "maps/m46_52.jm2:9810",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:12"
   }
  },
@@ -1799,7 +1799,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 14,
-   "src": "maps/m46_52.jm2:9495",
+   "src": "maps/m46_52.jm2:9496",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:12"
   }
  },
@@ -2126,7 +2126,7 @@
     "width": 2,
     "height": 2,
     "blockAccessFlags": 14,
-    "src": "maps/m45_55.jm2:7147",
+    "src": "maps/m45_55.jm2:7148",
     "configSrc": "scripts/minigames/game_gamesroom/general/configs/boardgames.loc:85"
    }
   }
@@ -2155,7 +2155,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 14,
-   "src": "maps/m45_55.jm2:7456",
+   "src": "maps/m45_55.jm2:7457",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:12"
   }
  },
@@ -2883,7 +2883,7 @@
    "width": 1,
    "height": 2,
    "blockAccessFlags": 7,
-   "src": "maps/m46_52.jm2:9711",
+   "src": "maps/m46_52.jm2:9712",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:63"
   }
  },
@@ -3079,7 +3079,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 14,
-   "src": "maps/m46_52.jm2:7669",
+   "src": "maps/m46_52.jm2:7670",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:73"
   }
  },
@@ -3527,7 +3527,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:6999",
+   "src": "maps/m46_52.jm2:7000",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
   }
  },
@@ -3555,7 +3555,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:9512",
+   "src": "maps/m46_52.jm2:9513",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
   }
  },
@@ -3583,7 +3583,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:10699",
+   "src": "maps/m46_52.jm2:10700",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
   }
  },
@@ -4003,7 +4003,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:7820",
+   "src": "maps/m46_52.jm2:7821",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
   }
  },
@@ -4227,7 +4227,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m45_51.jm2:5137",
+   "src": "maps/m45_51.jm2:5138",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
   }
  },
@@ -4479,7 +4479,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m53_54.jm2:4657",
+   "src": "maps/m53_54.jm2:4649",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
   }
  },
@@ -4507,7 +4507,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m53_54.jm2:4650",
+   "src": "maps/m53_54.jm2:4642",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
   }
  },
@@ -4563,7 +4563,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m54_54.jm2:5995",
+   "src": "maps/m54_54.jm2:5997",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:82"
   }
  },
@@ -5515,7 +5515,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m46_52.jm2:11592",
+   "src": "maps/m46_52.jm2:11593",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:102"
   }
  },
@@ -5543,7 +5543,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m46_52.jm2:10778",
+   "src": "maps/m46_52.jm2:10779",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:102"
   }
  },
@@ -5571,7 +5571,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m46_52.jm2:9343",
+   "src": "maps/m46_52.jm2:9344",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:102"
   }
  },
@@ -5991,7 +5991,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m46_52.jm2:9877",
+   "src": "maps/m46_52.jm2:9878",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:102"
   }
  },
@@ -6243,7 +6243,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m45_51.jm2:5872",
+   "src": "maps/m45_51.jm2:5873",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:102"
   }
  },
@@ -6495,7 +6495,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m53_54.jm2:5363",
+   "src": "maps/m53_54.jm2:5316",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:102"
   }
  },
@@ -6523,7 +6523,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m53_54.jm2:5358",
+   "src": "maps/m53_54.jm2:5311",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:102"
   }
  },
@@ -6579,7 +6579,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m54_54.jm2:6747",
+   "src": "maps/m54_54.jm2:6773",
    "configSrc": "scripts/ladders+stairs/configs/stairs.loc:102"
   }
  },
@@ -6971,7 +6971,7 @@
    "width": 2,
    "height": 3,
    "blockAccessFlags": 11,
-   "src": "maps/m42_52.jm2:6560",
+   "src": "maps/m42_52.jm2:6561",
    "configSrc": "scripts/_unpack/225/all.loc:9667"
   }
  },
@@ -7223,7 +7223,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 14,
-   "src": "maps/m42_52.jm2:7305",
+   "src": "maps/m42_52.jm2:7306",
    "configSrc": "scripts/_unpack/225/all.loc:9678"
   }
  },
@@ -7566,7 +7566,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 14,
-   "src": "maps/m45_55.jm2:7147",
+   "src": "maps/m45_55.jm2:7148",
    "configSrc": "scripts/minigames/game_gamesroom/general/configs/boardgames.loc:85"
   }
  },
@@ -9028,7 +9028,7 @@
    "level": 1
   },
   "exact": true,
-  "src": "maps/m37_53.jm2:5256",
+  "src": "maps/m37_53.jm2:5255",
   "toSrc": "scripts/ladders+stairs/scripts/stairs.rs2:348",
   "handler": "scripts/ladders+stairs/scripts/stairs.rs2:343",
   "interaction": {
@@ -9038,7 +9038,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m37_53.jm2:5256",
+   "src": "maps/m37_53.jm2:5255",
    "configSrc": "scripts/_unpack/225/all.loc:9745"
   }
  },
@@ -9056,7 +9056,7 @@
    "level": 0
   },
   "exact": true,
-  "src": "maps/m37_53.jm2:5456",
+  "src": "maps/m37_53.jm2:5455",
   "toSrc": "scripts/areas/area_gnome/scripts/brimstail_cave.rs2:2",
   "handler": "scripts/areas/area_gnome/scripts/brimstail_cave.rs2:1",
   "interaction": {
@@ -9066,7 +9066,7 @@
    "width": 4,
    "height": 4,
    "blockAccessFlags": 7,
-   "src": "maps/m37_53.jm2:5456",
+   "src": "maps/m37_53.jm2:5455",
    "configSrc": "scripts/areas/area_gnome/configs/brimstail_cave.loc:1"
   }
  },
@@ -9084,7 +9084,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m37_53.jm2:5464",
+  "src": "maps/m37_53.jm2:5463",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -9094,7 +9094,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m37_53.jm2:5464",
+   "src": "maps/m37_53.jm2:5463",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -9112,7 +9112,7 @@
    "level": 1
   },
   "exact": true,
-  "src": "maps/m37_53.jm2:5776",
+  "src": "maps/m37_53.jm2:5775",
   "toSrc": "scripts/ladders+stairs/scripts/stairs.rs2:348",
   "handler": "scripts/ladders+stairs/scripts/stairs.rs2:343",
   "interaction": {
@@ -9122,7 +9122,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m37_53.jm2:5776",
+   "src": "maps/m37_53.jm2:5775",
    "configSrc": "scripts/_unpack/225/all.loc:9745"
   }
  },
@@ -9140,7 +9140,7 @@
    "level": 1
   },
   "exact": true,
-  "src": "maps/m37_53.jm2:5832",
+  "src": "maps/m37_53.jm2:5831",
   "toSrc": "scripts/ladders+stairs/scripts/stairs.rs2:347",
   "handler": "scripts/ladders+stairs/scripts/stairs.rs2:343",
   "interaction": {
@@ -9150,7 +9150,7 @@
    "width": 2,
    "height": 2,
    "blockAccessFlags": 0,
-   "src": "maps/m37_53.jm2:5832",
+   "src": "maps/m37_53.jm2:5831",
    "configSrc": "scripts/_unpack/225/all.loc:9745"
   }
  },
@@ -9168,7 +9168,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m37_53.jm2:6017",
+  "src": "maps/m37_53.jm2:6016",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -9178,7 +9178,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m37_53.jm2:6017",
+   "src": "maps/m37_53.jm2:6016",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -9196,7 +9196,7 @@
    "level": 0
   },
   "exact": true,
-  "src": "maps/m37_53.jm2:6445",
+  "src": "maps/m37_53.jm2:6444",
   "toSrc": "scripts/ladders+stairs/scripts/stairs.rs2:358",
   "handler": "scripts/ladders+stairs/scripts/stairs.rs2:353",
   "interaction": {
@@ -9206,7 +9206,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m37_53.jm2:6445",
+   "src": "maps/m37_53.jm2:6444",
    "configSrc": "scripts/_unpack/225/all.loc:9769"
   }
  },
@@ -9224,7 +9224,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m37_53.jm2:6466",
+  "src": "maps/m37_53.jm2:6465",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -9234,7 +9234,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m37_53.jm2:6466",
+   "src": "maps/m37_53.jm2:6465",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -9252,7 +9252,7 @@
    "level": 0
   },
   "exact": true,
-  "src": "maps/m37_53.jm2:6565",
+  "src": "maps/m37_53.jm2:6564",
   "toSrc": "scripts/ladders+stairs/scripts/stairs.rs2:358",
   "handler": "scripts/ladders+stairs/scripts/stairs.rs2:353",
   "interaction": {
@@ -9262,7 +9262,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m37_53.jm2:6565",
+   "src": "maps/m37_53.jm2:6564",
    "configSrc": "scripts/_unpack/225/all.loc:9769"
   }
  },
@@ -9280,7 +9280,7 @@
    "level": 0
   },
   "exact": true,
-  "src": "maps/m37_53.jm2:6585",
+  "src": "maps/m37_53.jm2:6584",
   "toSrc": "scripts/ladders+stairs/scripts/stairs.rs2:357",
   "handler": "scripts/ladders+stairs/scripts/stairs.rs2:353",
   "interaction": {
@@ -9290,7 +9290,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 13,
-   "src": "maps/m37_53.jm2:6585",
+   "src": "maps/m37_53.jm2:6584",
    "configSrc": "scripts/_unpack/225/all.loc:9769"
   }
  },
@@ -9308,7 +9308,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m37_53.jm2:6629",
+  "src": "maps/m37_53.jm2:6628",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -9318,7 +9318,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m37_53.jm2:6629",
+   "src": "maps/m37_53.jm2:6628",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -9336,7 +9336,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m37_53.jm2:6649",
+  "src": "maps/m37_53.jm2:6648",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -9346,7 +9346,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m37_53.jm2:6649",
+   "src": "maps/m37_53.jm2:6648",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -9364,7 +9364,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m37_53.jm2:6789",
+  "src": "maps/m37_53.jm2:6788",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -9374,7 +9374,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m37_53.jm2:6789",
+   "src": "maps/m37_53.jm2:6788",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -12585,8 +12585,8 @@
   },
   "exact": true,
   "src": "maps/m40_154.jm2:5279",
-  "toSrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:289",
-  "handler": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:287",
+  "toSrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:290",
+  "handler": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:288",
   "interaction": {
    "id": 2000,
    "shape": 0,
@@ -15976,7 +15976,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m42_52.jm2:7219",
+  "src": "maps/m42_52.jm2:7220",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -15986,7 +15986,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m42_52.jm2:7219",
+   "src": "maps/m42_52.jm2:7220",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -16004,7 +16004,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m42_52.jm2:7303",
+  "src": "maps/m42_52.jm2:7304",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -16014,7 +16014,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m42_52.jm2:7303",
+   "src": "maps/m42_52.jm2:7304",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -16032,7 +16032,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m42_52.jm2:7396",
+  "src": "maps/m42_52.jm2:7397",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -16042,7 +16042,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m42_52.jm2:7396",
+   "src": "maps/m42_52.jm2:7397",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -16060,7 +16060,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m42_52.jm2:7498",
+  "src": "maps/m42_52.jm2:7499",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -16070,7 +16070,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m42_52.jm2:7498",
+   "src": "maps/m42_52.jm2:7499",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -17096,7 +17096,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m43_51.jm2:6218",
+  "src": "maps/m43_51.jm2:6217",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -17106,7 +17106,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m43_51.jm2:6218",
+   "src": "maps/m43_51.jm2:6217",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -18076,7 +18076,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m44_46.jm2:7740",
+  "src": "maps/m44_46.jm2:7741",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -18086,7 +18086,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m44_46.jm2:7740",
+   "src": "maps/m44_46.jm2:7741",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -18104,7 +18104,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m44_46.jm2:8176",
+  "src": "maps/m44_46.jm2:8177",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -18114,7 +18114,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m44_46.jm2:8176",
+   "src": "maps/m44_46.jm2:8177",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -18132,7 +18132,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m44_46.jm2:8295",
+  "src": "maps/m44_46.jm2:8296",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -18142,7 +18142,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m44_46.jm2:8295",
+   "src": "maps/m44_46.jm2:8296",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -18160,7 +18160,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m44_46.jm2:8409",
+  "src": "maps/m44_46.jm2:8410",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -18170,7 +18170,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m44_46.jm2:8409",
+   "src": "maps/m44_46.jm2:8410",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -18188,7 +18188,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m44_46.jm2:8699",
+  "src": "maps/m44_46.jm2:8700",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -18198,7 +18198,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m44_46.jm2:8699",
+   "src": "maps/m44_46.jm2:8700",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -18216,7 +18216,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m44_46.jm2:8744",
+  "src": "maps/m44_46.jm2:8745",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -18226,7 +18226,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m44_46.jm2:8744",
+   "src": "maps/m44_46.jm2:8745",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -18244,7 +18244,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m44_46.jm2:8875",
+  "src": "maps/m44_46.jm2:8877",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -18254,7 +18254,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m44_46.jm2:8875",
+   "src": "maps/m44_46.jm2:8877",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -20036,7 +20036,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m45_51.jm2:5703",
+  "src": "maps/m45_51.jm2:5704",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -20046,7 +20046,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m45_51.jm2:5703",
+   "src": "maps/m45_51.jm2:5704",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -20568,7 +20568,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m45_55.jm2:7052",
+  "src": "maps/m45_55.jm2:7053",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -20578,7 +20578,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m45_55.jm2:7052",
+   "src": "maps/m45_55.jm2:7053",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -20596,7 +20596,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m45_55.jm2:7057",
+  "src": "maps/m45_55.jm2:7058",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -20606,7 +20606,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m45_55.jm2:7057",
+   "src": "maps/m45_55.jm2:7058",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -20624,7 +20624,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m45_55.jm2:7313",
+  "src": "maps/m45_55.jm2:7314",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -20634,7 +20634,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m45_55.jm2:7313",
+   "src": "maps/m45_55.jm2:7314",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -20652,7 +20652,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m45_55.jm2:7316",
+  "src": "maps/m45_55.jm2:7317",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -20662,7 +20662,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m45_55.jm2:7316",
+   "src": "maps/m45_55.jm2:7317",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -20680,7 +20680,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m45_55.jm2:7695",
+  "src": "maps/m45_55.jm2:7696",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:73",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:68",
   "interaction": {
@@ -20690,7 +20690,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 14,
-   "src": "maps/m45_55.jm2:7695",
+   "src": "maps/m45_55.jm2:7696",
    "configSrc": "scripts/_unpack/225/all.loc:9816"
   }
  },
@@ -21268,7 +21268,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:6760",
+  "src": "maps/m46_52.jm2:6761",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:81",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:79",
   "interaction": {
@@ -21278,7 +21278,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 14,
-   "src": "maps/m46_52.jm2:6760",
+   "src": "maps/m46_52.jm2:6761",
    "configSrc": "scripts/_unpack/225/all.loc:9825"
   }
  },
@@ -21296,7 +21296,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:6767",
+  "src": "maps/m46_52.jm2:6768",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -21306,7 +21306,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:6767",
+   "src": "maps/m46_52.jm2:6768",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -21324,7 +21324,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:7025",
+  "src": "maps/m46_52.jm2:7026",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -21334,7 +21334,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:7025",
+   "src": "maps/m46_52.jm2:7026",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -21352,7 +21352,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:8229",
+  "src": "maps/m46_52.jm2:8230",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -21362,7 +21362,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:8229",
+   "src": "maps/m46_52.jm2:8230",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -21380,7 +21380,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:8658",
+  "src": "maps/m46_52.jm2:8659",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -21390,7 +21390,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:8658",
+   "src": "maps/m46_52.jm2:8659",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -21408,7 +21408,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:9142",
+  "src": "maps/m46_52.jm2:9143",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:73",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:68",
   "interaction": {
@@ -21418,7 +21418,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 14,
-   "src": "maps/m46_52.jm2:9142",
+   "src": "maps/m46_52.jm2:9143",
    "configSrc": "scripts/_unpack/225/all.loc:9816"
   }
  },
@@ -21436,7 +21436,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:9155",
+  "src": "maps/m46_52.jm2:9156",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -21446,7 +21446,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:9155",
+   "src": "maps/m46_52.jm2:9156",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -21464,7 +21464,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:9336",
+  "src": "maps/m46_52.jm2:9337",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -21474,7 +21474,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:9336",
+   "src": "maps/m46_52.jm2:9337",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -21492,7 +21492,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:9337",
+  "src": "maps/m46_52.jm2:9338",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:81",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:79",
   "interaction": {
@@ -21502,7 +21502,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 14,
-   "src": "maps/m46_52.jm2:9337",
+   "src": "maps/m46_52.jm2:9338",
    "configSrc": "scripts/_unpack/225/all.loc:9825"
   }
  },
@@ -21520,7 +21520,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:10185",
+  "src": "maps/m46_52.jm2:10186",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -21530,7 +21530,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:10185",
+   "src": "maps/m46_52.jm2:10186",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -21548,7 +21548,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:10186",
+  "src": "maps/m46_52.jm2:10187",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -21558,7 +21558,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:10186",
+   "src": "maps/m46_52.jm2:10187",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -21576,7 +21576,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:10428",
+  "src": "maps/m46_52.jm2:10429",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -21586,7 +21586,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:10428",
+   "src": "maps/m46_52.jm2:10429",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -21604,7 +21604,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:10462",
+  "src": "maps/m46_52.jm2:10463",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -21614,7 +21614,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:10462",
+   "src": "maps/m46_52.jm2:10463",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -21632,7 +21632,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:10654",
+  "src": "maps/m46_52.jm2:10655",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:73",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:68",
   "interaction": {
@@ -21642,7 +21642,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 14,
-   "src": "maps/m46_52.jm2:10654",
+   "src": "maps/m46_52.jm2:10655",
    "configSrc": "scripts/_unpack/225/all.loc:9816"
   }
  },
@@ -21660,7 +21660,7 @@
    "level": 3
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:11347",
+  "src": "maps/m46_52.jm2:11348",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -21670,7 +21670,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:11347",
+   "src": "maps/m46_52.jm2:11348",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -21688,7 +21688,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:11348",
+  "src": "maps/m46_52.jm2:11349",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -21698,7 +21698,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:11348",
+   "src": "maps/m46_52.jm2:11349",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -21716,7 +21716,7 @@
    "level": 3
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:11499",
+  "src": "maps/m46_52.jm2:11500",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -21726,7 +21726,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:11499",
+   "src": "maps/m46_52.jm2:11500",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -21744,7 +21744,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:11518",
+  "src": "maps/m46_52.jm2:11519",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -21754,7 +21754,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:11518",
+   "src": "maps/m46_52.jm2:11519",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -21772,7 +21772,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:11839",
+  "src": "maps/m46_52.jm2:11840",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -21782,7 +21782,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:11839",
+   "src": "maps/m46_52.jm2:11840",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -21800,7 +21800,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m46_52.jm2:11925",
+  "src": "maps/m46_52.jm2:11926",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -21810,7 +21810,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m46_52.jm2:11925",
+   "src": "maps/m46_52.jm2:11926",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  },
@@ -25952,7 +25952,7 @@
    "level": 0
   },
   "exact": true,
-  "src": "maps/m50_149.jm2:5569",
+  "src": "maps/m50_149.jm2:5570",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:91",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:87",
   "interaction": {
@@ -25962,7 +25962,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m50_149.jm2:5569",
+   "src": "maps/m50_149.jm2:5570",
    "configSrc": "scripts/_unpack/225/all.loc:9862"
   }
  },
@@ -25980,7 +25980,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m50_149.jm2:8368",
+  "src": "maps/m50_149.jm2:8369",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -25990,7 +25990,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m50_149.jm2:8368",
+   "src": "maps/m50_149.jm2:8369",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -26008,7 +26008,7 @@
    "level": 3
   },
   "exact": false,
-  "src": "maps/m50_149.jm2:8860",
+  "src": "maps/m50_149.jm2:8861",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -26018,7 +26018,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m50_149.jm2:8860",
+   "src": "maps/m50_149.jm2:8861",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -27604,7 +27604,7 @@
    "level": 2
   },
   "exact": false,
-  "src": "maps/m53_54.jm2:5275",
+  "src": "maps/m53_54.jm2:5228",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
   "interaction": {
@@ -27614,7 +27614,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m53_54.jm2:5275",
+   "src": "maps/m53_54.jm2:5228",
    "configSrc": "scripts/_unpack/225/all.loc:9798"
   }
  },
@@ -27632,7 +27632,7 @@
    "level": 1
   },
   "exact": false,
-  "src": "maps/m53_54.jm2:5468",
+  "src": "maps/m53_54.jm2:5421",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -27642,8 +27642,36 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m53_54.jm2:5468",
+   "src": "maps/m53_54.jm2:5421",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
+  }
+ },
+ {
+  "locName": "ladder_from_cellar_directional",
+  "option": "op1",
+  "from": {
+   "x": 3504,
+   "z": 9970,
+   "level": 0
+  },
+  "to": {
+   "x": 3504,
+   "z": 3570,
+   "level": 0
+  },
+  "exact": false,
+  "src": "maps/m54_155.jm2:6646",
+  "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:98",
+  "handler": "scripts/ladders+stairs/scripts/ladders.rs2:96",
+  "interaction": {
+   "id": 1757,
+   "shape": 10,
+   "angle": 2,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 14,
+   "src": "maps/m54_155.jm2:6646",
+   "configSrc": "scripts/_unpack/225/all.loc:9879"
   }
  },
  {
@@ -27688,7 +27716,7 @@
    "level": 0
   },
   "exact": false,
-  "src": "maps/m54_54.jm2:6464",
+  "src": "maps/m54_54.jm2:6490",
   "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
   "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
   "interaction": {
@@ -27698,7 +27726,203 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "maps/m54_54.jm2:6464",
+   "src": "maps/m54_54.jm2:6490",
+   "configSrc": "scripts/_unpack/225/all.loc:9790"
+  }
+ },
+ {
+  "locName": "ladder_from_cellar_directional",
+  "option": "op1",
+  "from": {
+   "x": 3578,
+   "z": 9927,
+   "level": 0
+  },
+  "to": {
+   "x": 3578,
+   "z": 3527,
+   "level": 0
+  },
+  "exact": false,
+  "src": "maps/m55_155.jm2:7497",
+  "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:98",
+  "handler": "scripts/ladders+stairs/scripts/ladders.rs2:96",
+  "interaction": {
+   "id": 1757,
+   "shape": 10,
+   "angle": 3,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 14,
+   "src": "maps/m55_155.jm2:7497",
+   "configSrc": "scripts/_unpack/225/all.loc:9879"
+  }
+ },
+ {
+  "locName": "ladder",
+  "option": "op1",
+  "from": {
+   "x": 3539,
+   "z": 3543,
+   "level": 0
+  },
+  "to": {
+   "x": 3539,
+   "z": 3543,
+   "level": 1
+  },
+  "exact": false,
+  "src": "maps/m55_55.jm2:5471",
+  "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
+  "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
+  "interaction": {
+   "id": 1747,
+   "shape": 10,
+   "angle": 3,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 0,
+   "src": "maps/m55_55.jm2:5471",
+   "configSrc": "scripts/_unpack/225/all.loc:9798"
+  }
+ },
+ {
+  "locName": "laddertop",
+  "option": "op1",
+  "from": {
+   "x": 3539,
+   "z": 3543,
+   "level": 1
+  },
+  "to": {
+   "x": 3539,
+   "z": 3543,
+   "level": 0
+  },
+  "exact": false,
+  "src": "maps/m55_55.jm2:6650",
+  "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
+  "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
+  "interaction": {
+   "id": 1746,
+   "shape": 10,
+   "angle": 3,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 0,
+   "src": "maps/m55_55.jm2:6650",
+   "configSrc": "scripts/_unpack/225/all.loc:9790"
+  }
+ },
+ {
+  "locName": "ladder",
+  "option": "op1",
+  "from": {
+   "x": 3548,
+   "z": 3539,
+   "level": 1
+  },
+  "to": {
+   "x": 3548,
+   "z": 3539,
+   "level": 2
+  },
+  "exact": false,
+  "src": "maps/m55_55.jm2:6887",
+  "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
+  "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
+  "interaction": {
+   "id": 1747,
+   "shape": 10,
+   "angle": 0,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 0,
+   "src": "maps/m55_55.jm2:6887",
+   "configSrc": "scripts/_unpack/225/all.loc:9798"
+  }
+ },
+ {
+  "locName": "ladder",
+  "option": "op1",
+  "from": {
+   "x": 3548,
+   "z": 3554,
+   "level": 1
+  },
+  "to": {
+   "x": 3548,
+   "z": 3554,
+   "level": 2
+  },
+  "exact": false,
+  "src": "maps/m55_55.jm2:6896",
+  "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:53",
+  "handler": "scripts/ladders+stairs/scripts/ladders.rs2:49",
+  "interaction": {
+   "id": 1747,
+   "shape": 10,
+   "angle": 2,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 0,
+   "src": "maps/m55_55.jm2:6896",
+   "configSrc": "scripts/_unpack/225/all.loc:9798"
+  }
+ },
+ {
+  "locName": "laddertop",
+  "option": "op1",
+  "from": {
+   "x": 3548,
+   "z": 3539,
+   "level": 2
+  },
+  "to": {
+   "x": 3548,
+   "z": 3539,
+   "level": 1
+  },
+  "exact": false,
+  "src": "maps/m55_55.jm2:7381",
+  "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
+  "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
+  "interaction": {
+   "id": 1746,
+   "shape": 10,
+   "angle": 0,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 0,
+   "src": "maps/m55_55.jm2:7381",
+   "configSrc": "scripts/_unpack/225/all.loc:9790"
+  }
+ },
+ {
+  "locName": "laddertop",
+  "option": "op1",
+  "from": {
+   "x": 3548,
+   "z": 3554,
+   "level": 2
+  },
+  "to": {
+   "x": 3548,
+   "z": 3554,
+   "level": 1
+  },
+  "exact": false,
+  "src": "maps/m55_55.jm2:7389",
+  "toSrc": "scripts/ladders+stairs/scripts/ladders.rs2:46",
+  "handler": "scripts/ladders+stairs/scripts/ladders.rs2:42",
+  "interaction": {
+   "id": 1746,
+   "shape": 10,
+   "angle": 2,
+   "width": 1,
+   "height": 1,
+   "blockAccessFlags": 0,
+   "src": "maps/m55_55.jm2:7389",
    "configSrc": "scripts/_unpack/225/all.loc:9790"
   }
  }
