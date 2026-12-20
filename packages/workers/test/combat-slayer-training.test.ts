@@ -5,7 +5,7 @@ import type { Session } from '../../core/src/inprocess';
 import { inWilderness } from '../../core/src/danger';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
-import { parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerGoal, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals } from '../src/combat/slayer-training';
+import { parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -93,6 +93,16 @@ test('target by config and attack op, never by display name or foreign engagemen
     ];
     const session = { sdk: { getState: () => ({ player: { level: 0 }, nearbyNpcs }) } } as unknown as Session;
     expect(Object.is(slayerTarget(session, SLAYER_CAMPS.goblins), goblin)).toBe(true);
+});
+
+test('a wolf hit at the deadline gets its queued credit without extending stale, unrelated or endless attempts', () => {
+    const hit = { tick: 34218, type: 'damage_dealt', damage: 13, sourceType: 'player', sourceIndex: -1, targetType: 'npc', targetIndex: 2201 } as const;
+    expect(slayerCreditStalled(34222, 34137, 2201, [hit])).toBe(false);
+    expect(slayerCreditStalled(34222, 34137, 2201, [])).toBe(true);
+    expect(slayerCreditStalled(34222, 34137, 2201, [{ ...hit, damage: 0 }])).toBe(true);
+    expect(slayerCreditStalled(34222, 34137, 2202, [hit])).toBe(true);
+    expect(slayerCreditStalled(34231, 34137, 2201, [hit])).toBe(true);
+    expect(slayerCreditStalled(34262, 34137, 2201, [{ ...hit, tick: 34261 }])).toBe(true);
 });
 
 test('a gem resume spends one attack on the assigned mob and exits on confirmed Slayer XP', async () => {
