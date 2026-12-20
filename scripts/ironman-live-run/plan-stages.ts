@@ -177,15 +177,15 @@ export const LUNDAIL_FLOAT_STEP: RowStep = {
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 45 },
 };
 // The runes of the goutweed trips of herb-druids (goutweed.ts goutweedTripRunes): Trollheim Teleport (2 law, 2 fire)
-// to the stronghold and Falador Teleport (1 law, 3 air, 1 water) to Sanfew. Herblore 87 to 99 is 543,511 XP; one
-// ~randomherb (shared_droptables.rs2 weights) brews for about 1,580 XP (BREW_XP_25X), so about 344 herbs. A pack holds
-// 24-25 goutweed beside the runes and the food (extra:goutweed-trip, hosted run 50375250671): 15 trips, and
-// GOUTWEED_TRIPS keeps 5 spare. The step buys laws only when the account owns fewer than the XP left uses, with
-// GOUTWEED_SPARE_LAWS (2 trips) spare: live HaggisIron walked the Wilderness to Lundail to buy 8 laws beside 52.
-export const GOUTWEED_TRIPS = 20;
+// to the stronghold and Falador Teleport (1 law, 3 air, 1 water) to Sanfew. Measured Qual #6 (hosted run 50690109447
+// s7/s8, Herblore 92 -> 98): 17 trips yielded 401-403 herbs / 135 brewed / 344k-348k XP (~854 XP/herb, ~20.2k XP/trip),
+// plus ~9 laws for secondary/shop teleports (teleportRunesForLeg / Varrock shop), exhausting 60 laws 1 trip shy of 99.
+// GOUTWEED_TRIPS = 25 (75 laws) covers ~18-19 goutweed trips + secondary teleports + 3-4 spare trips; GOUTWEED_HERB_XP
+// = 800 and GOUTWEED_SPARE_LAWS = 12 keep skipIfOwnedPerXp conservative so partial law stocks top up cleanly.
+export const GOUTWEED_TRIPS = 25;
 export const GOUTWEED_TRIP_HERBS = 24;
-export const GOUTWEED_HERB_XP = 1580;
-export const GOUTWEED_SPARE_LAWS = 6;
+export const GOUTWEED_HERB_XP = 800;
+export const GOUTWEED_SPARE_LAWS = 12;
 export const GOUTWEED_RUNES_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${3 * GOUTWEED_TRIPS} RUNES_HELD=556:${3 * GOUTWEED_TRIPS},554:${2 * GOUTWEED_TRIPS},555:${GOUTWEED_TRIPS}`,
     skipIfOwnedIds: [LAW_RUNE], skipAtLevel: { skill: 'Herblore', level: 99 },
