@@ -269,7 +269,7 @@ export async function walkWaypoints(
     maxTicks: number,
     stop: StopFn,
     label: string,
-    opts: { ignoreMeleeHunters?: boolean; ignoreLiveHunters?: boolean; skipGuardWalk?: boolean; onTickExtra?: () => void; look?: number } = {},
+    opts: { ignoreMeleeHunters?: boolean; ignoreLiveHunters?: boolean; skipGuardWalk?: boolean; onTickExtra?: () => void; look?: number; log?: (msg: string) => void } = {},
 ): Promise<void> {
     const walker = await sessionWalker(s);
     if (opts.ignoreMeleeHunters || opts.ignoreLiveHunters || opts.skipGuardWalk) {
@@ -295,15 +295,41 @@ export async function walkWaypoints(
         };
     }
     const offDialog = s.onTick(() => {
-        if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
+        if (activeContinueDialog(s)) void s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' });
         opts.onTickExtra?.();
     });
     try {
-        const r = await walkPath(walker, pts, { maxTicks, stop, look: opts.look ?? 20 });
+        const r = await walkPath(walker, pts, { maxTicks, stop, look: opts.look ?? 20, log: opts.log });
         if (!r.ok) throw Error(`walk failed (${label}): ${r.detail ?? JSON.stringify(r)}`);
     } finally {
         offDialog();
     }
+}
+
+// m38_48: the double doors at 2445,3089/3090 lead to a two-tile bridge.
+// walkPath clicks ahead across intermediate points. End the first click sequence
+// on the east bank so a re-plan cannot cut north inside the castle.
+export async function walkCastleWarsNorth(
+    s: Session, goal: Point, maxTicks: number, stop: StopFn, label: string,
+    onTickExtra: () => void, walk = walkWaypoints,
+): Promise<void> {
+    const deadline = s.tick() + maxTicks;
+    const opts = { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true };
+    // Inventory actions (especially burying bones) interrupt the door interaction.
+    // Give walkPath exclusive control until the crossing, then overlap on the long leg.
+    const trace: string[] = [];
+    try {
+        await walk(s, [{ x: 2453, z: 3090, tol: 0 }], maxTicks, stop, label + ' bridge', {
+            ...opts, log: msg => { if (trace.length < 18) trace.push(msg); },
+        });
+    } catch (error) {
+        if (trace.length) console.log('CASTLE_WARS_BRIDGE', trace.join(' | '));
+        throw error;
+    }
+    const remaining = deadline - s.tick();
+    if (stop()) throw Error(`walk failed (${label}): stopped`);
+    if (remaining <= 0) throw Error(`walk failed (${label}): budget exhausted`);
+    await walk(s, [{ x: 2454, z: 3110, tol: 1 }, goal], remaining, stop, label, { ...opts, onTickExtra });
 }
 
 export async function mazeWalkWaypoints(
@@ -1606,7 +1632,10 @@ export async function runSpecialistWaterfall(
     } else {
         // Teleport out of Golrie's room straight to Castle Wars, toggling PFM during walk via skipGuardWalk.
         await rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop);
-        await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'cw to tomb', tombPfm);
+        await walkCastleWarsNorth(s, { x: 2557, z: 3444, tol: 2 }, 300, stop, 'cw to tomb', () => {
+            opts.onEnergy?.();
+            tombPfm();
+        });
         await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
     }
     const phCw = markPhase();
@@ -1805,31 +1834,25 @@ export async function runMeleePvpSpecialist(
     await equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power');
     await rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, opts.stop);
     let lastBoneBuryTick = -10;
-    await walkWaypoints(
+    await walkCastleWarsNorth(
         s,
-        [{ x: 2522, z: 3494, tol: 1 }],
+        { x: 2522, z: 3494, tol: 1 },
         340,
         opts.stop,
         'castle wars to almera',
-        {
-            ignoreMeleeHunters: true,
-            ignoreLiveHunters: true,
-            skipGuardWalk: true,
-            onTickExtra: () => {
-                ensureRunAndEnergy();
-                const p = posOf(s);
-                if (p && p.worldZ <= 3265) {
-                    if (s.tick() - lastBoneBuryTick >= 2) {
-                        const bone = s.sdk.getInventory().find(i => i.id === 536);
-                        if (bone) {
-                            lastBoneBuryTick = s.tick();
-                            void s.sdk.sendUseItem(bone.slot, 1);
-                        }
-                    }
-                } else {
-                    syncCwPfm(true);
+        () => {
+            ensureRunAndEnergy();
+            const p = posOf(s);
+            if (p && p.worldZ <= 3265) {
+                if (s.tick() - lastBoneBuryTick < 2) return;
+                const bone = s.sdk.getInventory().find(i => i.id === 536);
+                if (bone) {
+                    lastBoneBuryTick = s.tick();
+                    void s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' });
                 }
-            },
+            } else {
+                syncCwPfm(true);
+            }
         },
     );
     if (countById(s.sdk.getInventory(), 536) > 0 || skillInfo(s, 'Prayer').baseLevel < 43) {

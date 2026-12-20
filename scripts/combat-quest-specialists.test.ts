@@ -24,6 +24,7 @@ import {
     rankKeepRelogTanks,
     rubRingOfDueling,
     runSpecialistWaterfall,
+    walkCastleWarsNorth,
 } from './combat-quest-specialists';
 import { runQuestBall } from './generated/quest-ball';
 import { runQuestGrandTree } from './generated/quest-grandtree';
@@ -78,6 +79,59 @@ function rev289XpForLevel(level: number): number {
 }
 
 describe('Combat-quest specialists: targets, kits, and saves', () => {
+    test('Castle Wars north exit crosses the east bridge before the long walk without adding route tiles', async () => {
+        const { findLongPath } = await import('../vendor/rs-sdk/sdk/pathfinding');
+        const { expandPath } = await import('../packages/core/src/walk');
+        const starts = [
+            { x: 2438, z: 3091 }, { x: 2439, z: 3089 }, { x: 2441, z: 3088 },
+            { x: 2439, z: 3090 }, { x: 2442, z: 3090 }, { x: 2439, z: 3091 },
+        ];
+        for (const goal of [{ x: 2522, z: 3494, tol: 1 }, { x: 2557, z: 3444, tol: 2 }]) {
+            for (const start of starts) {
+                let at = start, elapsed = 0, calls = 0;
+                const session = { tick: () => elapsed } as Parameters<typeof walkCastleWarsNorth>[0];
+                const extra = () => {};
+                const tiles: typeof starts = [];
+                await walkCastleWarsNorth(session, goal, 300, () => false, 'waterfall', extra,
+                    async (_, points, budget, _stop, _label, opts) => {
+                        expect(opts?.onTickExtra).toBe(calls === 0 ? undefined : extra);
+                        expect(budget).toBe(300 - elapsed);
+                        if (calls++ === 0) {
+                            expect(points).toEqual([{ x: 2453, z: 3090, tol: 0 }]);
+                        } else {
+                            expect(at).toMatchObject({ x: 2453, z: 3090 });
+                            expect(points[0]).toMatchObject({ x: 2454, z: 3110 });
+                        }
+                        for (const p of points) {
+                            const leg = expandPath(at, findLongPath(0, at.x, at.z, p.x, p.z));
+                            expect(leg.length).toBeGreaterThan(0);
+                            tiles.push(...leg);
+                            at = leg.at(-1)!;
+                        }
+                        elapsed = Math.ceil(tiles.length / 2);
+                    });
+                expect(calls).toBe(2);
+                expect(Math.max(Math.abs(at.x - goal.x), Math.abs(at.z - goal.z))).toBeLessThanOrEqual(goal.tol);
+                expect(tiles).toContainEqual({ x: 2453, z: 3090 });
+                expect(tiles).not.toContainEqual({ x: 2434, z: 3117 });
+                expect(tiles.length).toBe(expandPath(start, findLongPath(0, start.x, start.z, goal.x, goal.z)).length);
+            }
+        }
+    });
+
+    test('Castle Wars bridge failure, stop or exhausted budget prevents the onward click', async () => {
+        for (const reason of ['refused', 'stopped', 'budget exhausted']) {
+            let calls = 0;
+            const session = { tick: () => reason === 'budget exhausted' ? calls * 30 : 0 } as Parameters<typeof walkCastleWarsNorth>[0];
+            await expect(walkCastleWarsNorth(session, { x: 2522, z: 3494 }, 30, () => reason === 'stopped' && calls > 0,
+                'waterfall', () => {}, async () => {
+                    calls++;
+                    if (reason === 'refused') throw Error(reason);
+                })).rejects.toThrow(reason);
+            expect(calls).toBe(1);
+        }
+    });
+
     test('board targets enforce >=2% margin under live #1 records', () => {
         expect(SPECIALIST_TARGETS.attack).toEqual({
             board: 'attack',
