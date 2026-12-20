@@ -185,10 +185,11 @@ async function travelLocLeg(
     // accepting it on exit lets the next movement cancel the pending squeeze before it crosses.
     // A landing next to the start (gnomevillage_fence.rs2 squeezes 1 tile, from 2515,3160 onto the railing tile
     // 2515,3161) counts only on it: within 1 tile of it the player still stands on the start.
-    const reach = t.from ? Math.max(0, Math.min(1, cheb(t.to, { worldX: t.from.x, worldZ: t.from.z }) - 1)) : 1;
-    // The loc's own tile is not a landing unless the edge ends there: a stile (shortcuts.rs2 [oploc1,fullstyle])
-    // teleports the player onto it, one tile from the landing, and holds them there for the climb. A loc click sent
-    // then is dropped (OpLocHandler: cannot interact while delayed). The McGrubor railing keeps its own rule below.
+    // shortcuts.rs2 [oploc1,fullstyle] holds the climber on the loc or its east/north neighbour.
+    // Only the final teleport to $walk_coord permits movement again.
+    const reach = run.loc === 'fullstyle' ? 0
+        : t.from ? Math.max(0, Math.min(1, cheb(t.to, { worldX: t.from.x, worldZ: t.from.z }) - 1)) : 1;
+    // The loc's own tile is not a landing unless the edge ends there. The McGrubor railing keeps its own rule below.
     const onLoc = (p: { x: number; z: number }) => !railing && p.x === loc.x && p.z === loc.z && (t.to.x !== loc.x || t.to.z !== loc.z);
     const landed = () => {
         const p = here();
