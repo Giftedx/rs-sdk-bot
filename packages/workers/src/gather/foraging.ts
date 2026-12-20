@@ -970,14 +970,26 @@ export const chickenTakenByOther = (n: FeatherChickenNpc, others: ReadonlySet<nu
     (n.targetIndex ?? -1) >= 32768 && others.has(n.targetIndex! - 32768);
 
 /**
- * Finish a chicken attacking us before looking for the nearest free one. Other players at the pen race for the same chickens, so a
- * chicken that another player stands nearer to is taken only when no other chicken is free.
+ * True when a chicken is actively targeting our own player slot (32768 + selfSlot).
+ * In single-way combat (player_combat.rs2:108), attacking any other NPC while it hits us
+ * is refused with "I'm already under attack!".
+ */
+export const chickenTargetingSelf = (n: FeatherChickenNpc, selfSlot: number | undefined): boolean =>
+    selfSlot !== undefined && Number.isInteger(selfSlot) && selfSlot >= 0 && n.targetIndex === 32768 + selfSlot;
+
+/**
+ * Finish the nearest living chicken attacking us before looking for the nearest free one in the pen.
+ * Other players at the pen race for the same chickens, so a chicken that another player stands nearer
+ * to is taken only when no other chicken is free.
  */
 export function selectFeatherChicken<T extends FeatherChickenNpc>(
-    npcs: readonly T[], pen: { x: number; z: number }, rivals: readonly { index?: number; x: number; z: number }[] = [],
+    npcs: readonly T[],
+    pen: { x: number; z: number },
+    rivals: readonly { index?: number; x: number; z: number }[] = [],
     selfSlot?: number,
 ): T | undefined {
     const others = new Set(rivals.flatMap(r => r.index === undefined ? [] : [r.index]));
+    let attacker: T | undefined;
     let best: T | undefined, bestContested = true;
     for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i]!;
@@ -986,18 +998,23 @@ export function selectFeatherChicken<T extends FeatherChickenNpc>(
             || n.reachable === false
             || chickenTakenByOther(n, others)
             || (n.hp ?? 1) <= 0
+        ) continue;
+        if (chickenTargetingSelf(n, selfSlot)) {
+            if (!attacker || n.distance < attacker.distance) attacker = n;
+            continue;
+        }
+        if (
+            n.inCombat
             || Math.abs(n.x - pen.x) > 10
             || Math.abs(n.z - pen.z) > 10
         ) continue;
-        if (selfSlot !== undefined && selfSlot >= 0 && n.targetIndex === 32768 + selfSlot) return n;
-        if (n.inCombat) continue;
         const contested = rivals.some(r => Math.max(Math.abs(r.x - n.x), Math.abs(r.z - n.z)) < n.distance);
         if (!best || (bestContested && !contested) || (contested === bestContested && n.distance < best.distance)) {
             best = n;
             bestContested = contested;
         }
     }
-    return best;
+    return attacker ?? best;
 }
 
 let cachedChickenSpawns: { x: number; z: number; level: number }[] | undefined;
@@ -1172,12 +1189,21 @@ export async function runFeathers(
             if (tickNow >= until) deadUntil.delete(id);
         }
         piles.sort((a, b) => a.distance - b.distance);
+        const readSelfSlot = (): number | undefined => {
+            const clientSlot = (s as { client?: { selfSlot?: unknown } }).client?.selfSlot;
+            if (typeof clientSlot === 'number' && Number.isInteger(clientSlot) && clientSlot >= 0) return clientSlot;
+            const pIdx = st()?.player?.index;
+            return typeof pIdx === 'number' && Number.isInteger(pIdx) && pIdx >= 0 ? pIdx : undefined;
+        };
+        const selfSlot = readSelfSlot();
         const npcs: FeatherChickenNpc[] = (st()?.nearbyNpcs ?? []).filter(
-            (n: FeatherChickenNpc) => n.index === undefined || (deadUntil.get(n.index) ?? 0) <= tickNow,
+            (n: FeatherChickenNpc) =>
+                n.index === undefined
+                || (deadUntil.get(n.index) ?? 0) <= tickNow
+                || (chickenTargetingSelf(n, selfSlot) && (n.hp ?? 1) > 0),
         );
         const rivals = (st()?.nearbyPlayers ?? []).filter((q: any) => q.distance <= 15).map((q: any) => ({ index: q.index, x: q.x, z: q.z }));
-        const slot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
-        const c = selectFeatherChicken(npcs, PEN, rivals, slot !== undefined && slot >= 0 ? slot : st()?.player?.index);
+        const c = selectFeatherChicken(npcs, PEN, rivals, selfSlot);
         const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
         const enoughGround = countItems(s, FEATHER) + groundFeathers >= TARGET;
         if (piles.length === 0) sweepingBatch = false;
@@ -1219,33 +1245,66 @@ export async function runFeathers(
         let hitTick = attackTick;
         let lastXp = s.sdk.getSkillXp?.('Hitpoints') ?? 0;
         let lost = false;
+        let underAttack = false;
+        const beforeMsgs: any[] = st()?.gameMessages ?? [];
+        const msgRev = Math.max(0, ...beforeMsgs.map((m: any) => m?.observationId ?? 0));
+        const msgLen = beforeMsgs.length;
         await s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: op, reason: 'SDK' });
         if (
             await waitUntil(
                 s,
                 x => {
-                    // At 25x, a single point of damage can give 33 Hitpoints XP a tick before the health bar changes.
+                    // At 25x, a single point of damage gives 33 Hitpoints XP while the 2-HP chicken survives and
+                    // retaliates. Wait for actual NPC death (hp <= 0 or despawned) and track hitTick on each hit.
                     const curXp = s.sdk.getSkillXp?.('Hitpoints') ?? lastXp;
-                    if (curXp > lastXp) hitTick = s.tick();
-                    lastXp = curXp;
+                    if (curXp > lastXp) {
+                        lastXp = curXp;
+                        hitTick = s.tick();
+                    }
                     const now = (x?.nearbyNpcs ?? []).find((n: any) => n.index === c.index);
+                    if (!now || (now.hp !== null && now.hp !== undefined && now.hp <= 0)) {
+                        deadUntil.set(c.index!, s.tick() + 4);
+                        return true;
+                    }
+                    const msgs: any[] = x?.gameMessages ?? [];
+                    for (let i = msgs.length - 1; i >= 0; i--) {
+                        const m = msgs[i];
+                        if (!m) continue;
+                        const isNew = m.observationId !== undefined
+                            ? m.observationId > msgRev
+                            : ((m.tick ?? -1) > attackTick || ((m.tick ?? -1) === attackTick && i >= msgLen));
+                        if (!isNew) break;
+                        if (/already under attack/i.test(m.text)) {
+                            underAttack = true;
+                            return true;
+                        }
+                        if (/someone else is fighting/i.test(m.text)) {
+                            lost = true;
+                            lostRaces++;
+                            deadUntil.set(c.index!, s.tick() + 6);
+                            return true;
+                        }
+                    }
                     // Another player won the race for this chicken: pick the next one now, not after the timeout.
-                    if (now && x.nearbyPlayers?.length && chickenTakenByOther(now, new Set(x.nearbyPlayers.map((q: any) => q.index)))) {
+                    if (hitTick === attackTick && x?.nearbyPlayers?.length && chickenTakenByOther(now, new Set(x.nearbyPlayers.map((q: any) => q.index)))) {
                         lost = true;
                         lostRaces++;
                         deadUntil.set(c.index!, s.tick() + 6);
                         return true;
                     }
-                    if (!now || now.hp === 0) {
-                        deadUntil.set(c.index!, s.tick() + 4);
-                        return true;
-                    }
                     return false;
                 },
-                { timeoutTicks: 16 },
+                { timeoutTicks: 24 },
             )
         ) {
             if (lost) continue;
+            if (underAttack) {
+                const stillHasChickenAttacker = (st()?.nearbyNpcs ?? []).some(
+                    (n: FeatherChickenNpc) => CHICKEN_NAME_RE.test(n.name) && chickenTargetingSelf(n, readSelfSlot()) && (n.hp ?? 1) > 0,
+                );
+                if (!stillHasChickenAttacker) await waitTicks(s, 2);
+                continue;
+            }
             nextAttackTick = Math.max(s.tick() + 1, hitTick + atkTicks);
             if (++kills % 25 === 0) {
                 console.log(`FEATHERS kills=${kills} feathers=${countItems(s, FEATHER)} idle=${idle} lostRaces=${lostRaces} t=${s.tick() - start}`);
