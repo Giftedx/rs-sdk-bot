@@ -11,8 +11,8 @@ import { blockedDoorsNear, doorBlock, doorBlocks, getKnownDoorFacts } from './fi
 import { npcBlockTiles, withNpcBlocks } from './npc-blocks';
 import { HINT_MOD, NO_CHANGES, WAYPOINT_LIMIT, changeBuilder, legKey, tileTable, windowKey, withHint, type ChangeTable } from './leg-key';
 import { cheb, tileKey, worldRepoRoot, type DoorBlock, type PathLength, type Tile } from './model';
-import { canTravelDirect, DIRECT_COLLISION_MASKS, resolveDirectCollisionGrid } from '../wasm-grid';
-import { buildLandmarks, LUMBRIDGE, MAINLAND_BOX, type Landmarks } from './landmarks';
+import { DIRECT_COLLISION_MASKS, resolveDirectCollisionGrid } from '../wasm-grid';
+import { buildLandmarksDirect, LUMBRIDGE, MAINLAND_BOX, type Landmarks } from './landmarks';
 import { unwrapGuarded } from '../worker-execution';
 
 let rsPath: { findLongPath: Function; getDoorAt: Function } | null = null;
@@ -1343,8 +1343,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         initPathfindingGuarded(getPf() as any, 'rsPathLength.landmarks');
         const direct = resolveDirectCollisionGrid(getGrid());
         if (!direct) return landmarkTable = null;
-        const level = MAINLAND_BOX.level;
-        return landmarkTable = buildLandmarks((x, z, dx, dz) => canTravelDirect(direct, level, x, z, dx, dz), MAINLAND_BOX, LUMBRIDGE);
+        return landmarkTable = buildLandmarksDirect(direct, MAINLAND_BOX, LUMBRIDGE);
     };
     return measure;
 }

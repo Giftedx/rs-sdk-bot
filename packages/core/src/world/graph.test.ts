@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
+import { canTravelDirect, DIRECT_COLLISION_MASKS, type DirectCollisionGrid } from '../wasm-grid';
 import type { Tile } from '../world-types';
 // A test beside the world submodules may import one of them; other files use the facade (world-structure.test.ts).
 import { attachLandmarks, buildLowerBoundGraph, solveLowerBounds, type LowerBoundFilter } from './graph';
-import { buildLandmarks, landmarkBound, landmarkRange } from './landmarks';
+import { buildLandmarks, buildLandmarksDirect, landmarkBound, landmarkRange } from './landmarks';
 import { GOAL_TOL, PORTAL_TOL, TRANSPORT_COST, tileKey } from './model';
 import { createWorld } from './search';
 import { planTripOutcome } from '../trip';
@@ -173,4 +174,53 @@ test('account-filtered lowerBounds prune far banks blocked by unavailable travel
     const teleRes = teleWorld.route(start, goal, acct);
     expect(teleRes.ok).toBe(true);
     if (teleRes.ok) expect(teleRes.cost).toBe(22); // 12 (tele) + 10 (walk 340->350)
+});
+
+test('buildLandmarksDirect matches buildLandmarks bit-for-bit on walls, diagonal clips, ties, and box escapes', () => {
+    // Build a synthetic WASM CollisionFlagMap layout (zone table at baseWord + 64-word zones after it).
+    const baseWord = 0;
+    const zoneTableWords = 32 * 2048; // covers level 0 z = 0..255 (max slot <= 32767)
+    const mem = new Uint32Array(zoneTableWords + 64 * 64);
+    let nextZoneWord = zoneTableWords;
+    const setFlag = (level: number, x: number, z: number, flag: number) => {
+        const slot = baseWord + ((level << 22) | ((z >> 3) << 11) | (x >> 3));
+        let zp = mem[slot]!;
+        if (!zp) {
+            zp = nextZoneWord << 2;
+            mem[slot] = zp;
+            nextZoneWord += 64;
+        }
+        mem[(zp >>> 2) + ((x & 7) | ((z & 7) << 3))] = flag >>> 0;
+    };
+    // Open 16x16 room at (64..79, 64..79) surrounded by unallocated zones (flags = -1), with an interior wall
+    // at x = 71 leaving a 1-tile doorway at z = 72 and a diagonal corner block at (70, 71).
+    for (let x = 64; x < 80; x++) {
+        for (let z = 64; z < 80; z++) {
+            const blocked = (x === 71 && z !== 72) || (x === 70 && z === 71);
+            setFlag(0, x, z, blocked ? DIRECT_COLLISION_MASKS.WALK_BLOCKED : 0);
+        }
+    }
+    const direct: DirectCollisionGrid = { baseWord, mem: () => mem };
+    const box = { level: 0, x0: 62, z0: 62, sx: 20, sz: 20 };
+    const seed: Tile = { x: 66, z: 66, level: 0 };
+    const expected = buildLandmarks((x, z, dx, dz) => canTravelDirect(direct, 0, x, z, dx, dz), box, seed, 6);
+    const got = buildLandmarksDirect(direct, box, seed, 6);
+    expect(got).not.toBeNull();
+    expect({ level: got!.level, x0: got!.x0, z0: got!.z0, sx: got!.sx, sz: got!.sz, count: got!.dists.length }).toEqual({
+        level: expected!.level, x0: expected!.x0, z0: expected!.z0, sx: expected!.sx, sz: expected!.sz, count: expected!.dists.length,
+    });
+    for (let k = 0; k < expected!.dists.length; k++) {
+        expect(Array.from(got!.dists[k]!)).toEqual(Array.from(expected!.dists[k]!));
+    }
+
+    // Box escape returns null (shrink box so open tiles touch x = 79 and step onto x = 80 when open).
+    setFlag(0, 80, 72, 0);
+    const tightBox = { level: 0, x0: 64, z0: 64, sx: 16, sz: 16 };
+    expect(buildLandmarksDirect(direct, tightBox, seed, 4)).toBeNull();
+    expect(buildLandmarks((x, z, dx, dz) => canTravelDirect(direct, 0, x, z, dx, dz), tightBox, seed, 4)).toBeNull();
+
+    // Out-of-box or isolated seed returns null.
+    expect(buildLandmarksDirect(direct, box, { x: 50, z: 50, level: 0 }, 4)).toBeNull();
+    setFlag(0, 120, 120, 0);
+    expect(buildLandmarksDirect(direct, { level: 0, x0: 118, z0: 118, sx: 5, sz: 5 }, { x: 120, z: 120, level: 0 }, 4)).toBeNull();
 });
