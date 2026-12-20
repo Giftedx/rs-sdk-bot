@@ -108,6 +108,9 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (door) {
             await q.walk(`to ${name} door`, [{ x: door.x + 1, z: door.z, tol: 0 }]);
             await q.openDoor(`${name} door`, door.x, door.z);
+        } else if (name !== 'blurberry' && q.lvl() !== 0) {
+            // A corridor walk stays on its floor. The world route can climb from Blurberry to a transport.
+            await q.travel(`to ${name}`, { ...b.at, level: 0, tol: 4 });
         } else if (!q.near(b.at.x, b.at.z, 6)) await q.walk(`to ${name}`, [{ x: b.at.x, z: b.at.z, tol: 4 }]);
         // The drink is paid before the p_delays and the signature (e.g. bartender.rs2 deadman_barcrawl): a talk that
         // waits for the signature alone re-opens the bartender's menu, now without the Barcrawl option (test run t2).
@@ -219,6 +222,8 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
     }
 
     // The guard with all ten signatures.
+    // A resumed card can finish upstairs at Blurberry.
+    if (q.lvl() !== 0) await q.travel('to guard', { ...GUARD, level: 0, tol: 4 });
     await q.talk('guard end', /^barbarian guard$/i, [], () => q.sawText(/you can come in now/i), GUARD, 40);
     await q.converse([], () => !q.dialogOpen(), 10);
     const done = q.sawText(/you can come in now/i) && !q.has(CARD);
