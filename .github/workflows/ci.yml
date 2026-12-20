@@ -423,8 +423,8 @@ jobs:
         run: |
           test "$ROUTE" = ironman-plan-stages && test "$MODE" != parallel-checkpoints || exit 1
           bun -e '
-            const { parseProbeArgs } = await import("./tools/hosted-route.ts");
-            const { run, id, sets } = parseProbeArgs(process.env.ROUTE_ARGS);
+            const { parseHostedProbe } = await import("./scripts/measure/route-probe.ts");
+            const { run, id, sets } = parseHostedProbe(process.env.ROUTE_ARGS);
             console.log("run=" + run);
             console.log("stage=" + id);
             console.log("sets=" + sets.map(s => "--set " + s).join(" "));
