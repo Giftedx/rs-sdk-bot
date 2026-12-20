@@ -13,11 +13,12 @@ test('engine web/index.ts disables perMessageDeflate under SIM_LOCKSTEP=1 to avo
 test('engine World.ts uses eviction-based processInfo, dirty-list processCleanup, flat active NPC loops, and skips clean world shops', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('if (!inv.needsRestock)');
-    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(worldSrc.match(/\bnpcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
     expect(worldSrc).toContain('this.syncPlayerInfoBox(');
     expect(worldSrc).toContain('rsbuf.evictNpcZone(');
     expect(worldSrc).toContain('this.dirtyCleanupNpcsA');
     expect(worldSrc).toContain('clearNpcDirtyLists(): void');
+    expect(worldSrc).toContain('hasPlayerNear(');
 
     const invSrc = engineSrc('engine/Inventory.ts');
     expect(invSrc).toContain('needsRestock = true;');
@@ -152,12 +153,13 @@ test('GameMap.ts caches warm maps-server.zip entries behind PRACTICE_SAVE_PORT a
     expect(gm).toContain('rsmod.collisionFlags.freezeBaseline();');
 });
 
-test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5 fast-paths', () => {
+test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5/6 fast-paths', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('const observed = rsbuf.getObservedNpcIds();');
     expect(worldSrc).toContain('this.syncPlayerInfoBox(');
     expect(worldSrc).toContain('rsbuf.evictNpcZone(');
     expect(worldSrc).toContain('this.dirtyCleanupNpcsA');
+    expect(worldSrc).toContain('hasPlayerNear(');
 
     const infoSrc = engineSrc('network/rsbuf/info.ts');
     expect(infoSrc).toContain('decNpcObservers');
@@ -172,6 +174,14 @@ test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps W
     expect(npcSrc).toContain('(this.huntMode === -1 || huntIsPlayer)');
     expect(npcSrc).toContain('this.targetOp === NpcMode.WANDER || this.targetOp === NpcMode.NONE');
     expect(npcSrc).toContain('NPC_MODE_TRIGGER');
+    expect(npcSrc).toContain('stepFastWalk');
+
+    const scriptRunnerSrc = engineSrc('engine/script/ScriptRunner.ts');
+    expect(scriptRunnerSrc).toContain('STATE_POOL');
+    expect(scriptRunnerSrc).toContain('static release(');
+
+    const iterSrc = engineSrc('engine/script/ScriptIterators.ts');
+    expect(iterSrc).toContain('ZoneNpcScanIterator');
 });
 
 test('rsbuf OBSERVED_NPCS tracks multi-observer refcounts in ascending nid order and clears on remove', async () => {
