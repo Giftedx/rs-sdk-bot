@@ -40,8 +40,8 @@ export const SLAYER_CAMPS = {
     goblins: camp(2954, 3500, [298, 299]),
     // Six wolves on the same side of the battlefield, away from White Wolf Mountain's switchbacks.
     wolves: camp(2470, 3274, [95]),
-    // Taverley ladder works before Dragon Slayer opens the Crandor secret wall.
-    skeletons: camp(2885, 9822, [90, 92]),
+    // Six short-roaming skeletons south of the Edgeville Wilderness gate respawn in 70 ticks.
+    skeletons: camp(3096, 9900, [91]),
     'crawling hands': camp(3417, 3570, [1648, 1653, 1654]),
     banshees: camp(3433, 3552, [1612]),
     werewolves: camp(3485, 3489, [1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035]),
