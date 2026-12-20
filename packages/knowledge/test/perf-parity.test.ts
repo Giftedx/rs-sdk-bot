@@ -64,6 +64,44 @@ test('parseJm2 skips MAP sections, preserves comment line numbers, and filters L
     expect(realFiltered.npcs).toEqual([]);
     expect(realFiltered.locs).toEqual(realFull.locs.filter(l => l.id === 2783));
     expect(realFiltered.objs).toEqual(realFull.objs.filter(o => o.id === 526));
+
+    // Edge cases: leading/trailing whitespace, single-digit IDs, comments on headers/rows/EOF, malformed rows, unknown sections.
+    const edgeFixture = [
+        '  ==== MAP ==== // trailing comment',
+        '0 0 0: h1 // ==== LOC ====',
+        '  ==== NPC ====  ',
+        '  0 0 0: 5   // single-digit id with leading/trailing spaces',
+        '0 1 2: 50 1 2 // extra optional columns on NPC',
+        '0 1 2: 50 junk',
+        '0  1 2: 50',
+        '==== OTHER ====',
+        '0 1 2: 99',
+        '==== LOC ====',
+        '  0 3 4: 7 10 2 // inline comment',
+        '0 3 5: 7 10 junk',
+        '0 3 6: 8',
+        '==== OBJ ====',
+        '0 4 5: 9 // single-digit obj with EOF comment below',
+        '// trailing comment at EOF',
+    ].join('\n');
+    expect(parseJm2('m10_20.jm2', edgeFixture)).toEqual({
+        npcs: [
+            { id: 5, x: 640, z: 1280, level: 0, src: 'maps/m10_20.jm2:4' },
+            { id: 50, x: 641, z: 1282, level: 0, src: 'maps/m10_20.jm2:5' },
+        ],
+        locs: [
+            { id: 7, x: 643, z: 1284, level: 0, src: 'maps/m10_20.jm2:11', shape: 10, angle: 2 },
+            { id: 8, x: 643, z: 1286, level: 0, src: 'maps/m10_20.jm2:13', shape: 10, angle: 0 },
+        ],
+        objs: [
+            { id: 9, x: 644, z: 1285, level: 0, src: 'maps/m10_20.jm2:15', count: 1 },
+        ],
+    });
+    expect(parseJm2('m10_20.jm2', edgeFixture, { npcs: false, locIds: new Set([7]), objIds: new Set([9]) })).toEqual({
+        npcs: [],
+        locs: [{ id: 7, x: 643, z: 1284, level: 0, src: 'maps/m10_20.jm2:11', shape: 10, angle: 2 }],
+        objs: [{ id: 9, x: 644, z: 1285, level: 0, src: 'maps/m10_20.jm2:15', count: 1 }],
+    });
 });
 
 test('cachedValue invalidates on tag change and respects KNOWLEDGE_CACHE=0', () => {
