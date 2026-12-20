@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -122,14 +122,6 @@ test('a replacement in the same checkout can adopt workers after the previous co
         if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
     }
 }, 30_000);
-
-test.skipIf(process.platform !== 'win32')('a fresh Git deadline works in a long-running process', async () => {
-    const args = ['hash-object', '--stdin'];
-    const input = 'lease payload';
-    const expected = fleetGitWindow(process.cwd())(args, input);
-    await Bun.sleep(12_500);
-    expect(fleetGitWindow(process.cwd())(args, input)).toBe(expected);
-}, 25_000);
 
 test('a renewal that does not land leaves the lease standing until its deadline, and the next one lands', () => {
     const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
@@ -423,3 +415,36 @@ test('fleetLeaseAllowsWorker caches parsed fence by stat metadata and invalidate
         if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
     }
 });
+
+// The Bun process must sit idle for longer than the Git deadline. Isolate
+// that wait so the other lease fixtures can run during the full gap.
+function startIdleGitProbe() {
+    const modulePath = JSON.stringify(resolve(import.meta.dir, '../src/fleet-lease.ts'));
+    return Bun.spawn([process.execPath, '-e', `
+        import { fleetGitWindow } from ${modulePath};
+        const hash = () => fleetGitWindow(process.cwd())(['hash-object', '--stdin'], 'lease payload');
+        const first = hash();
+        await Bun.sleep(12_500);
+        console.log(JSON.stringify([first, hash()]));
+    `], { stdout: 'pipe', stderr: 'inherit', timeout: 25_000, windowsHide: true });
+}
+
+let probe: ReturnType<typeof startIdleGitProbe> | undefined;
+beforeAll(() => {
+    if (process.platform === 'win32') probe = startIdleGitProbe();
+});
+afterAll(async () => {
+    if (probe && probe.exitCode === null) {
+        probe.kill();
+        await probe.exited;
+    }
+});
+
+test.skipIf(process.platform !== 'win32')('a fresh Git deadline works in a long-running process', async () => {
+    if (!probe) throw new Error('missing idle Git probe');
+    const [exit, output] = await Promise.all([probe.exited, new Response(probe.stdout).text()]);
+    expect(exit).toBe(0);
+    const [first, second] = JSON.parse(output);
+    expect(first).toMatch(/^[a-f0-9]{40,64}$/);
+    expect(second).toBe(first);
+}, 25_000);
