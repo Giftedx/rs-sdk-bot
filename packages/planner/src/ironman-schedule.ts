@@ -7,20 +7,32 @@ import {
 } from './haggis/model';
 import publicHiscores from './public-hiscores.json';
 
-export type IronmanSkill = typeof SKILLS[number] | 'slayer';
+const publicTraining = { slayer: 'slayer-99' } as const;
+export type IronmanSkill = typeof SKILLS[number] | keyof typeof publicTraining;
 export type IronmanBoardId = IronmanSkill | 'overall' | 'questpoints';
 type Skill = IronmanSkill;
 type BoardId = IronmanBoardId;
 export const IRONMAN_BOARDS_FILE = join(import.meta.dir, 'ironman-boards.json');
 export const CLOCKED_BOARDS: readonly BoardId[] = [...SKILLS, 'overall', 'questpoints'];
-const publicSkills: readonly Skill[] = [...SKILLS, 'slayer'];
+const publicSkills = publicHiscores.categoriesAfterOverall.flatMap(name => {
+    if (name === null) return [];
+    const id = name.toLowerCase();
+    if (!(SKILLS as readonly string[]).includes(id) && !Object.hasOwn(publicTraining, id))
+        throw new Error(`Public skill ${name} has no Ironman training row`);
+    return [id as Skill];
+});
+function publicSkillFor(row: string): keyof typeof publicTraining {
+    for (const id of publicSkills) if (Object.hasOwn(publicTraining, id) && publicTraining[id as keyof typeof publicTraining] === row)
+        return id as keyof typeof publicTraining;
+    throw new Error(`Public hiscores have no skill for ${row}`);
+}
 const publicBoards: readonly BoardId[] = [...publicSkills, 'overall', 'questpoints'];
 const historical = { skills: SKILLS, boards: CLOCKED_BOARDS, maxQp: MAX_QP };
 const expanded = { skills: publicSkills, boards: publicBoards, maxQp: publicHiscores.maxQuestPoints };
 
 // A snapshot changes rank projections only. The rows decide which clocks actually run.
 export function ironmanTarget(byId: ReadonlyMap<string, IronmanActivity>) {
-    return byId.has('slayer-99') ? expanded : historical;
+    return byId.has(publicTraining.slayer) ? expanded : historical;
 }
 
 // Travel between two places: the world planner's walked tiles between the place hubs (ironman-travel.json, written by
@@ -671,10 +683,10 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         }
     }
     const { maxQp } = ironmanTarget(byId);
-    if (ids.has('slayer-99') !== ids.has('qp-fenkenstrain')) throw new Error('Public Ironman requires both Slayer and Creature of Fenkenstrain');
-    if (ids.has('slayer-99')) {
-        const train = byId.get('slayer-99')!.train;
-        if (train?.skill !== 'slayer' || train.toLevel !== 99 || byId.get('qp-fenkenstrain')!.qp !== 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
+    if (ids.has(publicTraining.slayer) !== ids.has('qp-fenkenstrain')) throw new Error('Public Ironman requires both Slayer and Creature of Fenkenstrain');
+    if (ids.has(publicTraining.slayer)) {
+        const train = byId.get(publicTraining.slayer)!.train;
+        if (train?.skill !== publicSkillFor(publicTraining.slayer) || train.toLevel !== 99 || byId.get('qp-fenkenstrain')!.qp !== 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
     }
     if (totalQp !== maxQp) {
         throw new Error(`Ironman quest QP sum ${totalQp} does not equal ${maxQp}`);
@@ -737,10 +749,10 @@ export function withPublicIronmanActivities(base: readonly IronmanActivity[], me
             qp: 2, xp: { thieving: 25_000 }, lump: true, ticks: fenkenstrain.ticks, ...measured(fenkenstrain),
         },
         {
-            id: 'slayer-99', label: 'Slayer to 99', kind: 'skill', guideOrder: 58, place: 'falador',
+            id: publicTraining.slayer, label: 'Slayer to 99', kind: 'skill', guideOrder: 58, place: 'falador',
             endPlace: slayer.endPlace === 'falador' ? undefined : slayer.endPlace,
             requires: ['monkey-madness'], minCombat: 70, minLevel: { attack: 60, strength: 60, prayer: 43 },
-            train: { skill: 'slayer', toLevel: 99, xpPerTick: slayer.xpPerTick, side: slayer.side }, ...measured(slayer),
+            train: { skill: publicSkillFor(publicTraining.slayer), toLevel: 99, xpPerTick: slayer.xpPerTick, side: slayer.side }, ...measured(slayer),
         },
     ];
     validateIronmanActivities(list);
