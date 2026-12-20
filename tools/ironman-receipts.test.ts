@@ -18,7 +18,7 @@ import { RELOG_PENALTY_TICKS } from '../vendor/rs-sdk/server/engine/src/util/Pla
 import { auditFrames } from './ironman-frames';
 import {
   boardClocks, checkBenchIdentity, checkPracticeManifest, checkPublicRoute, checkQualificationSkills,
-  checkReceiptPartners, hostedSdkBytes, proofSettings, resolvePlanRoute, scoreBoards, takeAccountArg,
+  checkReceiptPartners, hostedSdkBytes, proofSettings, resolvePlanRoute, scoreBoards, sdkCheckoutReader, takeAccountArg,
   takeWorkflowShaArg, traceLength, verifyPractice, type Target,
 } from './ironman-receipts';
 
@@ -141,6 +141,27 @@ test('hosted hash matches only Git-confirmed CRLF conversion and preserves byte 
   expect(harnessDigest(files, hosted)).toBe(expected);
   expect(harnessDigest(files, hostedSdkBytes(eol, () => Buffer.from([0xfe, 13, 10])))).not.toBe(expected);
   expect(harnessDigest(files, hostedSdkBytes('', () => bytes))).not.toBe(expected);
+});
+
+test('receipt hashes defer unused SDK roots and still check later engine and content dependencies', () => {
+  const calls: string[][] = [];
+  const read = sdkCheckoutReader(paths => {
+    calls.push([...paths]);
+    return paths.map(p => 'i/lf w/crlf attr/\t' + p + '/file').join('\0');
+  }, () => Buffer.from('a\r\n'));
+  expect(read('local.ts').toString()).toBe('a\r\n');
+  expect(calls).toHaveLength(0);
+  for (const root of ['sdk', 'server/webclient/src', 'server/vendor']) {
+    expect(read('vendor/rs-sdk/' + root + '/file').toString()).toBe('a\n');
+  }
+  expect(calls).toEqual([['sdk', 'server/webclient/src', 'server/vendor']]);
+  for (const root of ['server/engine/src', 'server/content/pack', 'server/content/scripts', 'server/content/maps']) {
+    expect(read('vendor/rs-sdk/' + root + '/file').toString()).toBe('a\n');
+  }
+  expect(calls).toHaveLength(2);
+  expect(read('vendor/rs-sdk/sdk-other/file').toString()).toBe('a\r\n');
+  const fail = sdkCheckoutReader(() => { throw Error('missing Git identity'); }, () => Buffer.from('a\r\n'));
+  expect(() => fail('vendor/rs-sdk/server/content/maps/file')).toThrow('missing Git identity');
 });
 
 test('qualification binds profile, staged helper, seed, checkout, case, patch and saved row identities', () => {

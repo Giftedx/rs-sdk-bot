@@ -101,6 +101,27 @@ export function hostedSdkBytes(eol: string, read: (file: string) => Buffer) {
   };
 }
 
+// Git reads both the index and worktree bytes for --eol. Batch the harness roots
+// together and query engine and content only if the closure actually reads them.
+export function sdkCheckoutReader(list: (paths: readonly string[]) => string, read: (file: string) => Buffer) {
+  const groups = [
+    ['sdk', 'server/webclient/src', 'server/vendor'],
+    ['server/engine/src', 'server/content/pack', 'server/content/scripts', 'server/content/maps'],
+  ].map(paths => {
+    let reader: ReturnType<typeof hostedSdkBytes> | undefined;
+    return {
+      prefixes: paths.map(path => 'vendor/rs-sdk/' + path + '/'),
+      bytes: (file: string) => (reader ??= hostedSdkBytes(list(paths), read))(file),
+    };
+  });
+  return (file: string) => {
+    if (file.startsWith('vendor/rs-sdk/')) {
+      for (const group of groups) if (group.prefixes.some(prefix => file.startsWith(prefix))) return group.bytes(file);
+    }
+    return read(file);
+  };
+}
+
 // Resolve expected inputs independently of the downloaded files. Load the bench only
 // for qualification so historical replay needs neither a matching checkout nor an engine.
 async function qualification(sha: string, workflowSha: string = sha): Promise<(seed: number) => Target> {
@@ -136,11 +157,11 @@ async function qualification(sha: string, workflowSha: string = sha): Promise<(s
   const vendorTreeDigest = vendorWorkingTreeDigest();
   ok(/^[a-f0-9]{64}$/.test(vendorTreeDigest), 'unreadable SDK tree');
   const harnessFiles = benchHarnessFiles(), sdkPatchFiles = sdkAndPatchesFiles().map(p => relative(ROOT, p).replaceAll('\\', '/'));
-  const eol = Bun.spawnSync(['git', '-C', sdk, 'ls-files', '--eol', '-z', '--', 'sdk', 'server/engine/src',
-    'server/webclient/src', 'server/vendor', 'server/content/pack', 'server/content/scripts', 'server/content/maps'],
-    { windowsHide: true });
-  eq(eol.exitCode, 0, 'SDK file identity unavailable');
-  const bytes = hostedSdkBytes(eol.stdout.toString(), file => readFileSync(join(ROOT, file)));
+  const bytes = sdkCheckoutReader(paths => {
+    const eol = Bun.spawnSync(['git', '-C', sdk, 'ls-files', '--eol', '-z', '--', ...paths], { windowsHide: true });
+    eq(eol.exitCode, 0, 'SDK file identity unavailable');
+    return eol.stdout.toString();
+  }, file => readFileSync(join(ROOT, file)));
   const harness = harnessDigest(harnessFiles, bytes), sdkDigest = sdkAndPatchesDigest();
   const vendorHashes = new Map<string, string>();
   const digestOf = (path: string) => {
