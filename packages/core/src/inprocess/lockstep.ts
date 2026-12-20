@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { executionWait } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
-import { pendingRouteWork } from '../route-plan';
+import { onRouteWorkDone, pendingRouteWork } from '../route-plan';
 import { tickWaits } from '../tick-stream';
 import { fineTimers } from '../timer-resolution';
 import { transportParts } from './transport';
@@ -184,10 +184,15 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
         return false;
     };
 
+    let cancelAckWait: (() => void) | null = null;
     const acknowledgeTick = () => {
+        cancelAckWait?.();
+        cancelAckWait = null;
         const generation = ++ackGeneration, since = performance.now();
         let turns = 0;
         const check = () => {
+            cancelAckWait?.();
+            cancelAckWait = null;
             if (state.isStopped() || generation !== ackGeneration) return;
             stateWaitersLow = Math.min(stateWaitersLow, stateWaiters);
             // Any session of the process that waits counts, as `tickWaits` counts for the whole process: a session
@@ -217,7 +222,23 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // hetty: two end states in 6 runs at 406 ticks without it, one state in 8 runs at 396 ticks with it).
             const busy = routeBusy || (state.isRunning() && waitLeft === 0 && !serverWait && !(inDialogWait() && !dialogOpen)) || (inDialogWait() && dialogOpen) || !waiting;
             // A script that ended after its last tick wait leaves no wait: SIM_SCRIPT_MS (500) bounds that hold.
-            if (busy && performance.now() - since < (routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs)) { if (turns++ < 20) setImmediate(check); else setTimeout(check, 1); return; }
+            const limitMs = routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs;
+            const elapsed = performance.now() - since;
+            if (busy && elapsed < limitMs) {
+                if (turns++ < 20) {
+                    setImmediate(check);
+                } else if (routeBusy) {
+                    // Wake immediately when off-thread route work finishes instead of spinning 1 ms timers, with a
+                    // bounded fallback timer so hung routes or non-route state changes still honor limitMs.
+                    const wake = () => { cancelAckWait?.(); cancelAckWait = null; setImmediate(check); };
+                    const off = onRouteWorkDone(wake);
+                    const timer = setTimeout(wake, Math.max(1, Math.min(25, limitMs - elapsed)));
+                    cancelAckWait = () => { off(); clearTimeout(timer); };
+                } else {
+                    setTimeout(check, 1);
+                }
+                return;
+            }
             const held = performance.now() - since;
             ackStat.ticks++; if (scriptTick) ackStat.scriptTicks++;
             if (busy) { ackStat.capped++; ackStat.cappedMs += held; }
@@ -327,6 +348,8 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             }
         },
         stop() {
+            cancelAckWait?.();
+            cancelAckWait = null;
             waitingSessions.delete(selfWaiting);
             for (const fn of [...dialogStopWaiters]) fn();
             if (boundExecutor) { dialogWaiters.delete(boundExecutor); boundExecutor = null; }

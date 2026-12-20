@@ -90,8 +90,24 @@ export const offThreadRouteWanted = (
 
 export const SERVICE_RETRY_MS = 4_000;
 const SERVICE_START_WAIT_MS = 5_000, QUERY_TIMEOUT_MS = 15_000, POOL_NO_WASM_LOG_COOLDOWN_MS = 30_000;
+const DISCOVERY_MEMO_MS = 1_000;
 let serviceDownUntil = 0, lastLaunch = -Infinity, failedService = '', remoteSeq = 0, lastPoolNoWasmLog = 0;
+let cachedService: { info: ServiceInfo; at: number } | null = null;
 const remoteInFlight = new Map<number, number>();
+const routeWorkDoneListeners = new Set<() => void>();
+
+function notifyRouteWorkDone(): void {
+    if (workerPending.size === 0 && remoteInFlight.size === 0 && routeWorkDoneListeners.size > 0) {
+        for (const fn of [...routeWorkDoneListeners]) {
+            try { fn(); } catch { /* listener error must not break route completion */ }
+        }
+    }
+}
+
+export function onRouteWorkDone(listener: () => void): () => void {
+    routeWorkDoneListeners.add(listener);
+    return () => { routeWorkDoneListeners.delete(listener); };
+}
 
 // A live update stops route-service when the route worker revision changes: the old service sees the change at its
 // next 30 s revision poll (route-service.ts REV_POLL_MS), and a bot then starts the new one. A hosted pool cannot plan
@@ -160,6 +176,7 @@ export function resetRouteServiceState(): void {
     serviceDownUntil = 0;
     lastLaunch = -Infinity;
     failedService = '';
+    cachedService = null;
 }
 
 // Bun workers have ref/unref: an idle worker does not keep the process alive.
@@ -207,12 +224,14 @@ function startWorker(): BunWorker {
         else if (p.withMeta) p.resolve({ plan: e.data.plan ?? null, ...(e.data.reason ? { reason: e.data.reason } : {}), ...(e.data.timing ? { timing: e.data.timing } : {}) });
         else p.resolve(e.data.plan ?? null);
         if (!workerPending.size) { w.unref(); workerIdle = setTimeout(() => { if (!workerPending.size) stopWorker(w); }, routeWorkerIdleMs()); (workerIdle as { unref?(): void }).unref?.(); }
+        notifyRouteWorkDone();
     };
     const failAll = (reason: string) => {
         if (worker !== w) return;
         for (const p of workerPending.values()) p.reject(Error(reason));
         workerPending.clear();
         stopWorker(w);
+        notifyRouteWorkDone();
     };
     w.onerror = (e: ErrorEvent) => failAll(`route worker failed: ${e.message}`);
     w.onmessageerror = () => failAll('route worker message unreadable');
@@ -232,6 +251,7 @@ export function postToRouteWorker<T>(buildMsg: (id: number, sharedAreas: unknown
             cleanup();
             reject(error);
             if (!workerPending.size) stopWorker(w);
+            notifyRouteWorkDone();
         };
         const abort = () => fail(signal?.reason);
         workerPending.set(id, {
@@ -256,12 +276,16 @@ export const serviceId = (i: ServiceInfo) => `${i.pid}:${i.port}:${i.started}`;
 export function markRouteServiceFailed(info: ServiceInfo): void {
     serviceDownUntil = performance.now() + SERVICE_RETRY_MS;
     failedService = serviceId(info);
+    cachedService = null;
 }
 
 export function trackRemoteRouteWork<T>(fn: () => Promise<T>): Promise<T> {
     const id = ++remoteSeq;
     remoteInFlight.set(id, performance.now());
-    return fn().finally(() => { remoteInFlight.delete(id); });
+    return fn().finally(() => {
+        remoteInFlight.delete(id);
+        notifyRouteWorkDone();
+    });
 }
 
 export function pendingRemoteRouteWork(youngerThanMs = Infinity): number {
@@ -273,8 +297,12 @@ export function pendingRemoteRouteWork(youngerThanMs = Infinity): number {
 }
 
 export async function discoverRouteService(opts: { launch?: boolean } = {}): Promise<ServiceInfo | null> {
-    const cooling = performance.now() < serviceDownUntil;
+    const now = performance.now();
+    const cooling = now < serviceDownUntil;
     if (cooling && !failedService) return null;
+    if (!cooling && cachedService && now - cachedService.at < DISCOVERY_MEMO_MS && serviceId(cachedService.info) !== failedService) {
+        return cachedService.info;
+    }
     const [svc, { pathfindingDataKey }] = await Promise.all([import('./route-service-client'), import('./pathcache')]);
     if (cooling) {
         // The cooldown holds only the failed service: a record of a new live service (a restart) is tried at once.
@@ -291,7 +319,8 @@ export async function discoverRouteService(opts: { launch?: boolean } = {}): Pro
         return i && serviceId(i) !== failedService ? i : null;
     };
     let info = find();
-    if (info || !rev) return info;
+    if (info) { cachedService = { info, at: performance.now() }; return info; }
+    if (!rev) return null;
     // A live service of another route-worker revision or dataKey may exist after live-update: refresh our memo once
     // before assuming incompatibility so long-lived host pools adopt compatible services immediately.
     const other = svc.readServiceInfo();
@@ -299,7 +328,7 @@ export async function discoverRouteService(opts: { launch?: boolean } = {}): Pro
         svc.clearCheckoutRevMemo?.();
         rev = await readRev(true);
         info = find();
-        if (info) return info;
+        if (info) { cachedService = { info, at: performance.now() }; return info; }
     }
     // A live service of another revision or dataKey after the refresh above is older than this checkout's files: a
     // client reads both from disk. Start the new service now (a hand-over): the old one sees the new record at its next
@@ -318,7 +347,8 @@ export async function discoverRouteService(opts: { launch?: boolean } = {}): Pro
         await Bun.sleep(100);
         info = find();
     }
-    if (!info) serviceDownUntil = performance.now() + SERVICE_RETRY_MS;
+    if (info) cachedService = { info, at: performance.now() };
+    else serviceDownUntil = performance.now() + SERVICE_RETRY_MS;
     return info;
 }
 

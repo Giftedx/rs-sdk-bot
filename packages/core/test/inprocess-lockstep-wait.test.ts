@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {BotSDK} from '../../../vendor/rs-sdk/sdk/index';
 import {ClientProt} from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import {createShim} from '../src/inprocess';
+import {trackRemoteRouteWork} from '../src/route-query';
 
 // A client whose game ticks the test fires by hand.
 function tickClient(){
@@ -306,5 +307,62 @@ test('lockstep bounds ActionExecutor.waitForCountDialogAndSubmit by game ticks i
         if (saved.lockstep === undefined) delete process.env.SIM_LOCKSTEP; else process.env.SIM_LOCKSTEP = saved.lockstep;
         if (saved.busy === undefined) delete process.env.SIM_BUSY_MS; else process.env.SIM_BUSY_MS = saved.busy;
         if (saved.waitMs === undefined) delete process.env.SIM_WAIT_TICK_MS; else process.env.SIM_WAIT_TICK_MS = saved.waitMs;
+    }
+});
+
+test('lockstep wakes immediately on route completion without 1 ms timer spinning and cleans up on stop', async () => {
+    const saved = { lockstep: process.env.SIM_LOCKSTEP, busy: process.env.SIM_BUSY_MS, route: process.env.SIM_ROUTE_MS };
+    process.env.SIM_LOCKSTEP = '1'; process.env.SIM_BUSY_MS = '500'; process.env.SIM_ROUTE_MS = '5000';
+    const origSetTimeout = globalThis.setTimeout;
+    let routePollTimers = 0;
+    try {
+        const { client, sdk } = tickClient();
+        const acks: number[] = [];
+        const c: any = {
+            ...client,
+            conn: { out: { pos: 0 } },
+            writeOpcode() { c.conn.out.pos++; },
+            flush() { if (c.conn.out.pos > 0) { acks.push(performance.now()); c.conn.out.pos = 0; } },
+        };
+        const shim = createShim(c, sdk);
+        shim.start();
+        const after = sdk.waitForCondition(st => st.tick >= 99, 5000).catch(() => {});
+        // Hold tick while off-thread route work is pending for 80 ms.
+        let finishRoute!: () => void;
+        const pending = trackRemoteRouteWork(() => new Promise<void>(r => { finishRoute = r; }));
+        const wrappedSetTimeout = ((fn: any, ms?: number, ...args: any[]) => {
+            if (ms !== undefined && ms <= 25) routePollTimers++;
+            return origSetTimeout(fn, ms, ...args);
+        }) as typeof setTimeout;
+        globalThis.setTimeout = wrappedSetTimeout;
+        c.fire();
+        await new Promise(r => origSetTimeout(r, 80));
+        expect(acks).toHaveLength(0);
+        const releasedAt = performance.now();
+        finishRoute();
+        await pending;
+        // Ack must fire promptly via onRouteWorkDone without waiting for a full 25 ms timer.
+        const waitDeadline = performance.now() + 200;
+        while (acks.length === 0 && performance.now() < waitDeadline) await new Promise(r => origSetTimeout(r, 1));
+        globalThis.setTimeout = origSetTimeout;
+        expect(acks).toHaveLength(1);
+        expect(acks[0]! - releasedAt).toBeLessThan(50);
+        // 80 ms hold with 25 ms bounded fallback must schedule at most a handful of timers (not ~60-80 1 ms polls).
+        expect(routePollTimers).toBeLessThanOrEqual(8);
+        // Stopping mid-route-hold cleans up listeners/timers without stray acks.
+        let finishSecond!: () => void;
+        const pending2 = trackRemoteRouteWork(() => new Promise<void>(r => { finishSecond = r; }));
+        c.fire();
+        await new Promise(r => origSetTimeout(r, 5));
+        shim.stop('done'); void after;
+        finishSecond();
+        await pending2;
+        await new Promise(r => origSetTimeout(r, 15));
+        expect(acks).toHaveLength(1);
+    } finally {
+        globalThis.setTimeout = origSetTimeout;
+        if (saved.lockstep === undefined) delete process.env.SIM_LOCKSTEP; else process.env.SIM_LOCKSTEP = saved.lockstep;
+        if (saved.busy === undefined) delete process.env.SIM_BUSY_MS; else process.env.SIM_BUSY_MS = saved.busy;
+        if (saved.route === undefined) delete process.env.SIM_ROUTE_MS; else process.env.SIM_ROUTE_MS = saved.route;
     }
 });

@@ -4,8 +4,10 @@ import {
     hasLiveUsableRouteService,
     markRouteServiceFailed,
     offThreadRouteWanted,
+    onRouteWorkDone,
     resetRouteServiceState,
     serviceWanted,
+    trackRemoteRouteWork,
 } from '../src/route-query';
 import type { ServiceInfo } from '../src/route-service-client';
 
@@ -235,4 +237,76 @@ test('a hosted pool whose route-service stays down still throws after the wait w
     expect(r.wait?.ok).toBe(false);
     expect(r.wait!.waitedMs).toBeGreaterThanOrEqual(1_400);
     expect(r.ms).toBeLessThan(4_000);
+});
+
+test('onRouteWorkDone fires only when all tracked route work completes and unsubscribes cleanly', async () => {
+    let calls = 0;
+    const off = onRouteWorkDone(() => { calls++; });
+    let resolveA!: () => void, resolveB!: () => void;
+    const a = trackRemoteRouteWork(() => new Promise<void>(r => { resolveA = r; }));
+    const b = trackRemoteRouteWork(() => new Promise<void>(r => { resolveB = r; }));
+    resolveA();
+    await a;
+    expect(calls).toBe(0);
+    resolveB();
+    await b;
+    expect(calls).toBe(1);
+    // Rejecting route work still notifies listeners.
+    await expect(trackRemoteRouteWork(async () => { throw new Error('boom'); })).rejects.toThrow('boom');
+    expect(calls).toBe(2);
+    off();
+    await trackRemoteRouteWork(async () => {});
+    expect(calls).toBe(2);
+});
+
+test('discoverRouteService memoizes a healthy service within TTL and invalidates on markRouteServiceFailed/resetRouteServiceState', async () => {
+    const probe = `
+        import assert from 'node:assert/strict';
+        import { mock } from 'bun:test';
+        import { resolve } from 'node:path';
+        let reads = 0;
+        let port = 50001;
+        mock.module(resolve('packages/core/src/route-service-client.ts'), () => ({
+            checkoutRev: () => 'rev-memo',
+            routeServiceRevAsync: async () => 'rev-memo',
+            readServiceInfo: () => { reads++; return { pid: process.pid, port, rev: 'rev-memo', dataKey: 'key-memo', workers: 1, started: port }; },
+            usableService: (i, rev, key) => (i && i.rev === rev && i.dataKey === key ? i : null),
+            pidAlive: () => true,
+            launchService: () => { throw Error('must not launch'); },
+        }));
+        mock.module(resolve('packages/core/src/pathcache.ts'), () => ({ pathfindingDataKey: () => 'key-memo' }));
+        const { discoverRouteService, markRouteServiceFailed, resetRouteServiceState } = await import('./packages/core/src/route-query');
+        const first = await discoverRouteService({ launch: false });
+        const second = await discoverRouteService({ launch: false });
+        const third = await discoverRouteService({ launch: false });
+        assert.equal(first?.port, 50001);
+        assert.equal(second?.port, 50001);
+        assert.equal(third?.port, 50001);
+        assert.equal(reads, 1);
+        // markRouteServiceFailed clears memo immediately and adopts restarted port.
+        port = 50002;
+        markRouteServiceFailed(first);
+        const fourth = await discoverRouteService({ launch: false });
+        assert.equal(fourth?.port, 50002);
+        assert.ok(reads >= 2);
+        // resetRouteServiceState clears memo immediately.
+        const readsBeforeReset = reads;
+        port = 50003;
+        resetRouteServiceState();
+        const fifth = await discoverRouteService({ launch: false });
+        assert.equal(fifth?.port, 50003);
+        assert.ok(reads > readsBeforeReset);
+        process.exit(0);
+    `;
+    const env: Record<string, string | undefined> = { ...process.env, ROUTE_SERVICE: '1' };
+    delete env.NODE_ENV;
+    delete env.BUN_ENV;
+    const child = Bun.spawn([process.execPath, '-e', probe], { cwd: resolve(import.meta.dir, '../../..'), env, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const deadline = setTimeout(() => child.kill(), 10_000);
+    try {
+        const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+        expect({ code, stdout, stderr }).toEqual({ code: 0, stdout: '', stderr: '' });
+    } finally {
+        clearTimeout(deadline);
+    }
 });
