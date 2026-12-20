@@ -20,7 +20,8 @@ import { kitItems } from '../../core/src/pk-kits/kits';
 import { liveRoot, practiceRoot, repoRoot, resolveFleetDataDir, resolveSpecialistHiscoresRel, statusReadDirs } from '../../core/src/practice-paths';
 import { QP_FALLBACK, VARP_FOLDER, questJournalNames } from '../../core/src/quest-status';
 import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
-import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, scheduleOverall, TRICKS } from '../../planner/src/haggis';
+import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, scheduleOverall, SKILLS, TRICKS } from '../../planner/src/haggis';
+import { boardMax, OVERALL_CATEGORY } from '../../planner/src/ironman-hiscores';
 import publicBoards from '../../planner/src/public-hiscores.json';
 import { supplyBill, type BillRow } from '../../planner/src/supply-bill';
 
@@ -106,16 +107,20 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     const ranks = observedGoalRanks(rows, [{ source: mainSource, value: mainSnapshot }, { source: specialistSource, value: specialistSnapshot }], owned, now);
     const mainRank = ranks.find(r => r.account === 'haggis' && boardKey(r.board) === 'overall');
     let modelTicks: number | null = null, demands: Demand[] = [];
-    const mainRecord = record(mainSnapshot, 'Overall'), recordTicks: number | null = mainRecord?.ticks ?? null;
+    const mainRecord = record(mainSnapshot, 'Overall');
+    const recordTicks: number | null = mainRecord?.level === boardMax(OVERALL_CATEGORY) ? mainRecord.ticks : null;
+    if (mainRecord && recordTicks === null) mainEvidence.push(ev(mainSource, snapshotTime(mainSnapshot), 'Overall leader has not reached the public level cap'));
     try {
         if (!compatibleSnapshot(mainSnapshot) || !mainRecord) throw Error('Overall record unavailable');
         const path = join(root, 'packages/planner/src/haggis-boards.json'), activities = haggisActivities(path);
         const travel = haggisTravel(path, join(root, 'packages/planner/src/haggis-travel.json'));
         const opts = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel };
         const plan = scheduleOverall(boardsFromSnapshot(mainSnapshot), activities, opts);
-        modelTicks = plan.overallFinish;
+        // Keep the supply estimate, but never compare a partial skill schedule to a public finish.
+        if (SKILLS.length === publicSkills.length && SKILLS.every(id => publicSkills.includes(id))) modelTicks = plan.overallFinish;
+        else mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, 'Overall model lacks public skills. Supplies are provisional.'));
         demands = mainRank?.rank === 1 ? [] : overallRequirementsFor(activities, opts, plan).supplies.map(s => ({ ...s, consumer: 'main Overall' }));
-        const unmeasured = plan.order.filter(p => p.start < (modelTicks ?? 0)).filter(p => {
+        const unmeasured = plan.order.filter(p => p.start < (plan.overallFinish ?? 0)).filter(p => {
             const a = activities.find(a => a.id === p.id);
             return !a || /"evidence":"(?:ESTIMATE|CODE-READ)"/.test(JSON.stringify(a));
         }).length;

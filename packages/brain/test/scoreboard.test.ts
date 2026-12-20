@@ -46,6 +46,17 @@ test('owner goals count completed quests, the declared army and fresh ranks from
     expect(g.remaining[0]).toBe('Overall rank 1 unknown; model gap unknown');
 });
 
+test('an old Overall finish cannot set the public launch margin', () => {
+    for (const level of [1881, 1980]) {
+        write(join(root, 'research', 'hiscores-live.json'), { base: 'https://' + SERVER, tickMs: 400, takenAt: new Date(NOW).toISOString(),
+            boards: [{ board: 'Overall', rows: [{ rank: 1, name: 'Leader', level, ticks: 26889 }] }] });
+        const { main } = buildOwnerGoals({ root, now: NOW, statuses: [], questNames: [] });
+        expect(main.recordTicks).toBe(level === 1980 ? 26889 : null);
+        expect(main.gapTicks).toBeNull();
+        expect(main.launchTargetTicks).toBe(level === 1980 ? 26351 : null);
+    }
+});
+
 test('the public scoreboard tracks Slayer and cannot finish on the 68-quest practice journal', () => {
     const names = questTargetNames(join(import.meta.dir, '../../..'));
     expect(names).toHaveLength(69);
