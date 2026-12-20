@@ -182,6 +182,29 @@ test('live bin probe requires a new empty message or an observed flour item',asy
  m.s.sdk.sendInteractLoc=async()=>{m.state.inventory=[{id:1933,count:1}];return{success:true};};
  await probeQuestFlourBin(m.s,observe);expect(m.listeners.size).toBe(0);
 });
+test('Hetty after Troll Romance targets the Draynor booth directly and refuses a failed descent',async()=>{
+ const start={level:1,worldX:2827,worldZ:10065,hp:87};
+ const state={inventory:[{id:563,count:2}],player:{...start}};
+ const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state},tick:()=>0,
+  onTick:()=>()=>{},ended:new Promise(()=>{}),bot:{openBank:async()=>({success:false})}};
+ const account=spyOn(sessionOwner,'accountOf').mockReturnValue({skills:{hitpoints:99},coins:0,unlocks:['complete:troll_quest']} as any);
+ const world=spyOn(sessionOwner,'getWorld').mockResolvedValue({} as any);
+ const go=spyOn(walking,'goTo').mockImplementation(async(_s,_world,to)=>{
+  Object.assign(state.player,{worldX:to.x,worldZ:to.z,level:to.level});
+  return {ok:true,ticks:1} as any;
+ });
+ const plan=spyOn(routePlan,'planTripOffThread').mockResolvedValue(null);
+ try{
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('bank refused');
+  expect(go.mock.calls.map(c=>c[2])).toEqual([{x:3092,z:3245,level:0}]);
+  state.player={...start};
+  go.mockResolvedValue({ok:false,detail:'no funded HP-safe route',ticks:1} as any);
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('no funded HP-safe route');
+  expect(go).toHaveBeenCalledTimes(2);
+  expect(plan).not.toHaveBeenCalled();
+ }finally{account.mockRestore();world.mockRestore();go.mockRestore();plan.mockRestore();}
+});
+
 test('funded HP10 western entry takes the two bounded fares before its first bank',async()=>{
  const state:any={inventory:[{id:995,count:80},{id:1933,count:3}],player:{level:0,worldX:2863,worldZ:3428,hp:10}};
  const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state},tick:()=>0,
