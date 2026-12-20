@@ -76,6 +76,7 @@ test('ci.yml wires route-chain-plan -> conditional dynamic route-chain-guess -> 
   expect(yml).toContain('ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}');
   expect(yml).toContain('route_mode:');
   const probe = yml.split('\n  route-probe:')[1]!.split('\n  route-chain-plan:')[0]!;
+  expect(probe).toContain('IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}');
   expect(probe).toContain('run-id: ${{ steps.source.outputs.run }}');
   expect(probe).toContain('route-chain-ironman-plan-stages-s${{ matrix.seed }}-${{ steps.source.outputs.sha }}');
   expect(probe).toContain('route-chain.ts ironman-plan-stages --probe "$STAGE"');
