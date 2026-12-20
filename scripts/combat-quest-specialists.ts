@@ -14,6 +14,7 @@ import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { startStatus } from '../packages/core/src/status';
 import { createTickRecorder } from '../packages/core/src/tick-record';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { WATERFALL_ISLAND_TRAVEL } from '../packages/core/src/travel';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
 import { escortGate } from '../packages/workers/src/pvp/escort';
 import { weaveCooldownTick } from '../packages/workers/src/combat';
@@ -1402,6 +1403,32 @@ export interface WaterfallPhases {
     exit: number;
 }
 
+export function specialistWaterfallSteps(s: Session, stop: StopFn, opts: SpecialistWaterfallOptions = {}) {
+    const stepAct = async (label: string, act: () => Promise<unknown>, donePred: () => boolean, maxTries = 12, period = 4) => {
+        for (let i = 0; i < maxTries && !stop(); i++) {
+            if (donePred()) return;
+            await act();
+            if (await waitUntil(s, () => { opts.onEnergy?.(); return donePred() || stop(); }, { timeoutTicks: period })) return;
+        }
+        if (!donePred()) throw Error(`fast waterfall stalled at ${label}`);
+    };
+    const rideBarrel = async (label: string) => {
+        const edge = WATERFALL_ISLAND_TRAVEL.find(t => t.run.how === 'loc' && t.run.loc === 'barrel_waterfall_quest');
+        if (!edge || edge.run.how !== 'loc' || !edge.run.at || edge.run.id === undefined) throw Error('missing Waterfall barrel passage');
+        const { at, id, op } = edge.run;
+        const landed = () => {
+            const p = posOf(s);
+            return p?.level === edge.to.level && p.worldX === edge.to.x && p.worldZ === edge.to.z;
+        };
+        // quest_waterfall.rs2: two p_delay(1) calls before the teleport.
+        // Await the landing, not the SDK action queue. A three-tick retry interrupts the ride.
+        await stepAct(label, () => s.direct({
+            type: 'interactLoc', x: at.x, z: at.z, locId: id, optionIndex: op, reason: 'SDK',
+        }), landed, 10, 6);
+    };
+    return { stepAct, rideBarrel };
+}
+
 export async function runSpecialistWaterfall(
     s: Session,
     stop: StopFn,
@@ -1420,7 +1447,6 @@ export async function runSpecialistWaterfall(
         rock: { id: 1996, x: 2512, z: 3468 },
         ledgeDoor: { id: 2010, x: 2511, z: 3464 },
         tree: { id: 2020, x: 2512, z: 3465 },
-        barrel: { id: 2022, x: 2512, z: 3463 },
         baxCrate: { id: 1999, x: 2589, z: 9888 },
         giantDoor: { id: 2002, x: 2568, z: 9893 },
         puzzleDoor: { id: 2002, x: 2566, z: 9901 },
@@ -1475,14 +1501,7 @@ export async function runSpecialistWaterfall(
         }
         return donePred();
     };
-    const stepAct = async (label: string, act: () => Promise<unknown>, donePred: () => boolean, maxTries = 12, period = 4) => {
-        for (let i = 0; i < maxTries && !stop(); i++) {
-            if (donePred()) return;
-            await act();
-            if (await waitUntil(s, () => { opts.onEnergy?.(); return donePred() || stop(); }, { timeoutTicks: period })) return;
-        }
-        if (!donePred()) throw Error(`fast waterfall stalled at ${label}`);
-    };
+    const { stepAct, rideBarrel } = specialistWaterfallSteps(s, stop, opts);
     const opLoc = async (loc: { id: number; x: number; z: number }, re?: RegExp) => {
         const live = findLoc(l => l.id === loc.id && l.x === loc.x && l.z === loc.z) ?? findLoc(l => l.id === loc.id);
         const target = live ?? loc;
@@ -1567,7 +1586,7 @@ export async function runSpecialistWaterfall(
     };
 
     await crossToLedge(true);
-    await stepAct('barrel', () => opLoc(LOC.barrel), () => near(2527, 3413, 4), 10, 3);
+    await rideBarrel('barrel');
 
     await walkFast([{ x: 2517, z: 3427, tol: 2 }], 40, 'to hadley');
     await climb('hadley up', 2517, 3428, /climb-up/i, () => posOf(s)?.level === 1);
@@ -1778,7 +1797,7 @@ export async function runSpecialistWaterfall(
     await walkFast([{ x: 2564, z: 9880, tol: 1 }, { x: 2584, z: 9876, tol: 2 }, { x: 2575, z: 9863, tol: 1 }], 60, 'return ledge exit', () => syncWaterfallPfm(true));
     await stepAct('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511, 3463, 3), 10, 4);
     await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
-    await stepAct('return barrel', () => opLoc(LOC.barrel), () => near(2527, 3413, 4), 10, 6);
+    await rideBarrel('return barrel');
     const phExit = markPhase();
 
     return {
