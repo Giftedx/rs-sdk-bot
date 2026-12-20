@@ -1024,7 +1024,13 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return finish(all(), passed, message);
     };
 
-    const opLoc = (l: Loc, op = 1) => s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' });
+    let locSentAt = -1;
+    const opLoc = async (l: Loc, op = 1) => {
+        const at = s.tick();
+        const result = await s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' });
+        if ((result as { success?: boolean } | null)?.success === true) locSentAt = at;
+        return result;
+    };
     const locs = (): any[] => st()?.nearbyLocs ?? [];
     const findLoc = (pred: (l: any) => boolean): any => locs().filter(pred).sort((a: any, b: any) => a.distance - b.distance)[0];
     const locAt = (x: number, z: number, re?: RegExp): any => findLoc(l => l.x === x && l.z === z && (!re || re.test(l.name)));
@@ -1105,6 +1111,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             // after "You find a key hidden under the flower pot." (quest_ball.rs2:7-8). The step clicks it when it
             // opens; the trace showed the click 10 ticks late, at the end of the try, then a second send.
             const message = () => {
+                // OpLoc clears the previous conversation. Until the next state, the SDK can still
+                // show its last continue page (Hetty's door and cauldron). A refused send leaves it usable.
+                if (locSentAt === s.tick()) return false;
                 const d: any = s.sdk.getDialog();
                 return !!d?.isOpen && !d.isWaiting && isContinueOnlyOptions(d.options ?? []);
             };

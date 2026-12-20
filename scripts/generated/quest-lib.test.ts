@@ -1395,13 +1395,16 @@ test('a quest walk passes unarmed single-way attackers and leaves for weapons, m
  expect(wildyRetreatReason([threat()], { ...me, hp: 38 }, known)).toBeNull();
 });
 
-test('a step clicks a message page when it opens, so a give behind ~mesbox needs one send and no retry', async () => {
+test.each(['fresh', 'stale', 'refused'])('a step clicks only an actionable message page with one send and no retry (%s)', async mode => {
  const { openQuest } = await import('./quest-lib');
  // The Witch's House pot (quest_ball.rs2:7-8): the message opens the tick after the click, the key comes the tick
  // after the message is clicked. Route run 50062386793 clicked it 10 ticks late and sent the pot a second time.
- let tick = 0, sends = 0, clicks = 0, openAt = Infinity, keyAt = Infinity;
+ let tick = 0, sends = 0, openAt = Infinity, keyAt = Infinity;
+ const clicks: number[] = [];
  const callbacks = new Set<() => void>();
- const page = () => tick >= openAt && keyAt === Infinity;
+ // Hetty leaves a continue page on screen until the next state. A dispatched loc replaces it,
+ // a locally refused loc leaves it actionable. A fresh page can appear on the very next tick.
+ const page = () => (mode !== 'fresh' || tick >= openAt) && keyAt === Infinity;
  const session: any = {
   name: 'PotBot',
   tick: () => tick,
@@ -1422,17 +1425,25 @@ test('a step clicks a message page when it opens, so a give behind ~mesbox needs
     : { isOpen: false, isWaiting: false, options: [] }),
    getSkill: () => ({ level: 50, baseLevel: 50 }),
    getSkillXp: () => 0,
-   sendClickDialog: async () => { if (page()) { clicks++; keyAt = tick + 1; } return { success: true }; },
+   sendClickDialog: async () => {
+    clicks.push(tick);
+    if (page() && tick >= openAt) keyAt = tick + 1;
+    return { success: true };
+   },
   },
-  direct: async () => ({ success: true }),
+  direct: async () => ({ success: mode !== 'refused' }),
  };
  const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
  try {
   const q = await openQuest({ session, burst: false });
   const start = tick;
-  await q.step('pot', () => { sends++; openAt = tick + 1; }, () => tick >= keyAt, 10, 4);
+  await q.step('pot', () => {
+   sends++;
+   openAt = mode === 'refused' ? tick : tick + 1;
+   if (mode !== 'fresh') return q.opLoc({ id: 2024, x: 2967, z: 3205 });
+  }, () => tick >= keyAt, 10, 4);
   expect(sends).toBe(1);
-  expect(clicks).toBe(1);
+  expect(clicks).toEqual([openAt]);
   expect(tick - start).toBeLessThan(8);
   await q.dispose();
  } finally {
