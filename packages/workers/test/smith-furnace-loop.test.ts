@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ironOreTopUp, planSmithFurnaceLoop, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { ironOreTopUp, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
@@ -172,4 +172,18 @@ test('a short nature shelf Superheats the bars it pays for and leaves the rest t
     expect(superheatBarsFor(800, 535)).toBe(535);
     expect(superheatBarsFor(250, 535)).toBe(250);
     expect(superheatBarsFor(0, 535)).toBe(0);
+    // When stray drops leave 1..19 natures (< LUNDAIL_TOPUP_MIN) and Zaff was skipped, fall back to furnace smelting.
+    expect(superheatBarsFor(3, 470, { hasFireStaff: false, magicLevel: 74 })).toBe(0);
+    expect(superheatBarsFor(250, 470, { hasFireStaff: false, magicLevel: 74 })).toBe(0);
+    expect(superheatBarsFor(250, 470, { hasFireStaff: true, magicLevel: 42 })).toBe(0);
+    expect(superheatBarsFor(250, 470, { hasFireStaff: true, magicLevel: 43 })).toBe(250);
+});
+
+test('selectSuperheatFireStaff finds any FIRE_STAVES variant across equipment, inventory, and bank', () => {
+    expect(selectSuperheatFireStaff([], [], [])).toEqual({ worn: false });
+    expect(selectSuperheatFireStaff([1387], [], [])).toEqual({ worn: true, id: 1387 });
+    expect(selectSuperheatFireStaff([1393], [], [])).toEqual({ worn: true, id: 1393 });
+    expect(selectSuperheatFireStaff([], [{ id: 1401, count: 1 }], [{ id: 1387, count: 1 }])).toEqual({ worn: false, id: 1401 });
+    expect(selectSuperheatFireStaff([], [], [{ id: 1387, count: 1 }, { id: 1393, count: 1 }])).toEqual({ worn: false, id: 1387 });
+    expect(selectSuperheatFireStaff([], [], [{ id: 1393, count: 1 }])).toEqual({ worn: false, id: 1393 });
 });
