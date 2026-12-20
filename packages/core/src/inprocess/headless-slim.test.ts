@@ -1357,3 +1357,98 @@ test('collisionDirty door-open invalidates groundItems/nearbyLocs caches before 
         LocType.list = origLocList; ObjType.list = origObjList; IfType.list = origIfList;
     }
 });
+
+test('incremental buildCollision patch matches full buildCollisionInto bit-for-bit across walls, multi-tile locs, LinkBelow bridges, outer-ring bounds, and SceneLite.colVersions', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const LocType = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as any;
+    const { MapFlag } = await import(vendor('server/webclient/src/dash3d/MapFlag.ts'));
+    const { buildCollision } = await import(`${vendor('server/webclient/src/lite/world/CollisionBuilder.ts')}?slimw10=1`);
+    const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimw10=1`);
+
+    const origLocList = LocType.list;
+    try {
+        LocType.list = (id: number) => {
+            if (id === 101) return { id, name: 'Door', blockwalk: true, blockrange: true, width: 1, length: 1, active: true };
+            if (id === 102) return { id, name: 'BigTree', blockwalk: true, blockrange: true, width: 3, length: 2, active: true };
+            if (id === 103) return { id, name: 'DecorBlock', blockwalk: true, blockrange: false, width: 1, length: 1, active: true };
+            if (id === 104) return { id, name: 'Flower', blockwalk: true, blockrange: false, width: 1, length: 1, active: false };
+            if (id === 105) return { id, name: 'BridgeWall', blockwalk: true, blockrange: true, width: 1, length: 1, active: true };
+            return { id, name: 'Other', blockwalk: true, blockrange: true, width: 1, length: 1, active: true };
+        };
+
+        const baseX = 3200, baseZ = 3200;
+        const ovKey = (layer: number, level: number, wx: number, wz: number) =>
+            ((layer & 0x3) * 0x40000000) + ((level & 0x3) * 0x10000000) + ((wx & 0x3fff) * 0x4000) + (wz & 0x3fff);
+        const packVal = (id: number, shape: number, angle: number) => (id << 7) | ((shape & 0x1f) << 2) | (angle & 0x3);
+
+        // Build a synthetic LocIndex with overlapping walls, rotated 3x2 centrepiece, active/inactive ground decor,
+        // a wall at sx=1 (adjacent to _BOUNDS outer ring sx=0), and a LinkBelow bridge tile at (3220, 3220).
+        const staticLocs = new Map<number, number>([
+            [ovKey(0, 0, baseX + 1, baseZ + 10), packVal(101, 0, 0)],   // wall on sx=1 facing west into outer ring sx=0
+            [ovKey(0, 0, baseX + 10, baseZ + 10), packVal(101, 0, 1)],  // door at (10,10) north
+            [ovKey(0, 0, baseX + 10, baseZ + 11), packVal(101, 2, 2)],  // overlapping L-wall at (10,11)
+            [ovKey(2, 0, baseX + 9, baseZ + 10), packVal(102, 10, 1)],  // rotated 3x2 (becomes 2x3) overlapping (10,10..12)
+            [ovKey(3, 0, baseX + 10, baseZ + 10), packVal(103, 22, 0)], // active ground decor under door
+            [ovKey(3, 0, baseX + 15, baseZ + 15), packVal(104, 22, 0)], // inactive ground decor (never blocks)
+            [ovKey(0, 1, baseX + 20, baseZ + 20), packVal(105, 0, 2)],  // LinkBelow level-1 wall pushing to level 0
+            [ovKey(2, 1, baseX + 20, baseZ + 20), packVal(102, 10, 0)], // LinkBelow level-1 3x2 loc pushing to level 0
+        ]);
+        const flags = new Map<string, number>([
+            [`0,${baseX + 10},${baseZ + 10}`, MapFlag.Block],            // floor blocked under door
+            [`1,${baseX + 20},${baseZ + 20}`, MapFlag.LinkBelow | MapFlag.Block], // bridge LinkBelow + floor block
+        ]);
+        const fakeIndex: any = {
+            mapFlags: (lvl: number, wx: number, wz: number) => flags.get(`${lvl},${wx},${wz}`) ?? 0,
+            lookup: (layer: number, lvl: number, wx: number, wz: number) => staticLocs.get(ovKey(layer, lvl, wx, wz)) ?? 0,
+        };
+
+        // Helper: force full buildCollisionInto reference by padding overlay with 33 out-of-bounds keys (>32 threshold).
+        const assertExactParity = (ov: Map<number, number>) => {
+            const patched: any[] = [null, null, null, null];
+            const reference: any[] = [null, null, null, null];
+            buildCollision(fakeIndex, baseX, baseZ, patched, ov);
+            const padded = new Map(ov);
+            for (let k = 0; k < 35; k++) padded.set(ovKey(0, 0, 100 + k, 100), -1);
+            buildCollision(fakeIndex, baseX, baseZ, reference, padded);
+            for (let l = 0; l < 4; l++) {
+                expect(Buffer.compare(Buffer.from(patched[l].flags.buffer), Buffer.from(reference[l].flags.buffer))).toBe(0);
+            }
+            return patched;
+        };
+
+        // 1. Delete wall at sx=1 (must preserve _BOUNDS outer ring at sx=0) + delete door at (10,10) (must preserve floor, decor, 3x2, L-wall).
+        const m1 = assertExactParity(new Map([
+            [ovKey(0, 0, baseX + 1, baseZ + 10), -1],
+            [ovKey(0, 0, baseX + 10, baseZ + 10), -1],
+        ]));
+        expect(m1[0].flags[0 * 104 + 10]).toBe(new CollisionMap().flags[0 * 104 + 10]);
+
+        // 2. Delete LinkBelow level-1 wall & replace level-1 3x2 loc with 1x1 wall -> level 0 must update bit-identically.
+        assertExactParity(new Map([
+            [ovKey(0, 1, baseX + 20, baseZ + 20), -1],
+            [ovKey(2, 1, baseX + 20, baseZ + 20), packVal(101, 10, 0)],
+        ]));
+
+        // 3. Pure additive overlay on empty tiles + replace inactive decor with active decor.
+        assertExactParity(new Map([
+            [ovKey(2, 0, baseX + 40, baseZ + 40), packVal(102, 10, 3)],
+            [ovKey(3, 0, baseX + 15, baseZ + 15), packVal(103, 22, 0)],
+        ]));
+
+        // 4. Verify SceneLite.colVersions bumps ONLY touched columns on addLoc/delLoc/clearZoneOverlay.
+        const scene = new SceneLite(fakeIndex);
+        scene.setBase(baseX, baseZ);
+        const vCol10 = scene.colVersions[10];
+        const vCol25 = scene.colVersions[25];
+        scene.addLoc(0, baseX + 10, baseZ + 10, 101, 0, 2);
+        expect(scene.colVersions[10]).toBe(vCol10 + 1);
+        expect(scene.colVersions[25]).toBe(vCol25);
+        scene.clearZoneOverlay(0, baseX + 8, baseZ + 8);
+        expect(scene.colVersions[10]).toBe(vCol10 + 2);
+        expect(scene.colVersions[25]).toBe(vCol25);
+    } finally {
+        LocType.list = origLocList;
+    }
+});

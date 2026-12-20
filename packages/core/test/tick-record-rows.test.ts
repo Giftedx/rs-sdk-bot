@@ -2,9 +2,10 @@
 // each tick (`n`), the plan row marks (`m`, meta.row), and the trace folder of a traced route-chain stage. The shim
 // side of the `n` lines is in packages/core/src/inprocess/opcode-tap.test.ts.
 import { expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { constants as zlibConstants, createGunzip } from 'node:zlib';
 import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { createTickRecorder, markRecords, readRecord, stateDelta, tagStateCache, tagStateFastJson, tickRecorder } from '../src/tick-record';
 
@@ -168,6 +169,37 @@ test('tickRecorder tagStateFastJson and batched createTickRecorder flush match s
         expect(sRows[0].d.payload).toBe(`${pad}-1`);
         expect(sRows[44].d.payload).toBe(`${pad}-45`);
         expect(rows[rows.length - 1]).toMatchObject({ k: 'end', t: 45, ticks: 45 });
+
+        // Verify multi-member async gzip (>600 KiB across multiple 256 KiB members) decodes identically
+        // under both gunzipSync (readRecord) and streaming createGunzip({ finishFlush: Z_SYNC_FLUSH }),
+        // and enforces exact UTF-8 byte budgets for multi-byte chars near maxBytes.
+        const bigRec = createTickRecorder({ ...meta, startedAt: 99 }, { root, env: { TICK_RECORD: '1' } })!;
+        const bigPad = 'y'.repeat(16_000);
+        for (let t = 1; t <= 42; t++) {
+            bigRec.publish(t, { tick: t, payload: `${bigPad}-${t}` }, 's');
+        }
+        bigRec.end(42, 'done');
+        await bigRec.flushed;
+        const bigRows = readRecord(bigRec.file);
+        const bigSRows = bigRows.filter(r => r.k === 's');
+        expect(bigSRows).toHaveLength(42);
+        expect(bigSRows.map(r => r.t)).toEqual(Array.from({ length: 42 }, (_, i) => i + 1));
+        let streamed = '';
+        for await (const chunk of createReadStream(bigRec.file).pipe(createGunzip({ finishFlush: zlibConstants.Z_SYNC_FLUSH }))) {
+            streamed += chunk.toString('utf8');
+        }
+        expect(streamed.split('\n').filter(Boolean).map(l => JSON.parse(l))).toEqual(bigRows);
+
+        // Multi-byte UTF-8 ('€' = 3 bytes/char) near maxBytes must still enforce exact Buffer.byteLength cap.
+        const utfRec = createTickRecorder({ ...meta, startedAt: 100 }, {
+            root,
+            maxBytes: 1024,
+            env: { TICK_RECORD_DIR: join(root, 'utf'), BENCH_TRACE: root },
+        })!;
+        utfRec.publish(1, { tick: 1, text: '€'.repeat(350) }, 's');
+        utfRec.end(1, 'done');
+        await utfRec.flushed;
+        expect(utfRec.stats().cut).toBe(true);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
