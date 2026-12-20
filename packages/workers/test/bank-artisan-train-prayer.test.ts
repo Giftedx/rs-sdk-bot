@@ -3,6 +3,7 @@ import {runPrayer,planPrayer,prayerOptions,prayerBank,prayerTravelBank,BONE_XP,l
 import {statusBankBones} from '../src/bank-artisan/prayer';
 import {buryRunner} from '../src/wait-filler';
 import type {Session} from '../../core/src/inprocess';
+import { startPrayerGuard } from '../../core/src/prayer-guard';
 
 function fixture(options:{position?:{worldX:number;worldZ:number;level:number};bones?:number;rawXp?:number;rate?:number;missingOption?:boolean;stalled?:boolean;stopAfter?:number;offFails?:boolean;queuedStopLateUi?:boolean;queuedStopAt?:number}={}){
     let tick=0,rawXp=options.rawXp??0,generation=0,open=false,active=false,burials=0,requests=0,toggles=0,stopRequested=false,inFlight=false,lateUi=false,uiAt=Infinity,applyAt=Infinity,applyPending:(()=>void)|undefined,uiDismissals=0,blockedBankAttempts=0;
@@ -76,6 +77,28 @@ test('stop request cleans up raw bones without touching notes, food, cash or equ
 });
 test('missing observed Bury option and unchanged input each stop without repeated blind dispatch',async()=>{
     for(const missingOption of [true,false]){const f=fixture({missingOption,stalled:!missingOption});try{const r=await runPrayer(f.s,options);expect(r.ok).toBe(false);expect(r.buried).toBe(0);expect(r.attempts).toBe(missingOption?0:1);expect(r.boneBank).toBe(222);expect(r.preserved).toBe(true);}finally{f.dispose();}}
+});
+test('verification scope returns prayer choice to the session even if OFF fails', async () => {
+    for (const offFails of [false, true]) {
+        const f = fixture({ rawXp: 196875, offFails });
+        // Observe just the worker inputs, with no independent combat or flicks during the bank check.
+        const guard = startPrayerGuard({ sdk: f.s.sdk, tick: f.s.tick, onTick: () => () => {}, direct: async () => {} });
+        try {
+            const result = await runPrayer({ ...f.s, direct: action => {
+                guard.note(action);
+                return f.s.direct(action);
+            } }, options);
+            expect(result).toMatchObject({ ok: !offFails, toggledOn: true, toggledOff: !offFails });
+            expect(f.toggles()).toBe(2);
+            expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+            // A later independent script can still take manual control after the verification scope closes.
+            guard.note({ type: 'togglePrayer', prayerIndex: 12 });
+            expect(guard.stats().manual).toBe(true);
+        } finally {
+            guard.stop();
+            f.dispose();
+        }
+    }
 });
 test('failure to observe protection OFF cannot report goal fulfilled',async()=>{
     const f=fixture({rawXp:196875,offFails:true});try{const r=await runPrayer(f.s,options);expect(r.ok).toBe(false);expect(r.toggledOn).toBe(true);expect(r.toggledOff).toBe(false);expect(r.failure).toContain('OFF unobserved');}finally{f.dispose();}

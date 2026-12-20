@@ -12,6 +12,7 @@ import { walkCloseBank } from './magic';
 import { combatDescend } from '../combat/melee-gather';
 import { countById } from '../../../core/src/inventory-count';
 import { readStatusRow } from '../../../core/src/practice-paths';
+import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 
 const BONE = 526;
 const PRAYER = 14;
@@ -175,6 +176,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     let phase = 0;
     let toggledOn = false;
     let toggledOff = false;
+    let verification: ReturnType<typeof holdSessionPrayer> | undefined;
     let prayerPointsOn = 0;
     let bankObservedAt: number | undefined;
     let snapshot: { id: number; count: number }[] | undefined;
@@ -364,6 +366,8 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
             if (state()?.bank?.isOpen) await close();
             await s.bot.dismissBlockingUI();
             if (prayerOn() === undefined) throw new Error('no prayer progress: protection state unknown');
+            // Unscoped toggles put the guard in manual mode for every later worker in this login.
+            verification = holdSessionPrayer(s.sdk);
             if (!prayerOn()) await s.direct({ type: 'togglePrayer', prayerIndex: PRAYER, reason: 'verify Protect from Melee' });
             if (!await waitUntil(s, () => (prayerOn() === true && (state()?.prayers.prayerPoints ?? 0) > 0) || over(), { timeoutTicks: 8 }) || prayerOn() !== true || (state()?.prayers.prayerPoints ?? 0) <= 0) {
                 throw new Error('no prayer progress: Protect from Melee ON/points unobserved');
@@ -374,16 +378,21 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     } catch (e) {
         failure = e instanceof Error ? e.message : String(e);
     } finally {
-        if (!ended && !died) {
-            try {
+        try {
+            if (!ended && !died) {
                 if (prayerOn() === true) {
+                    verification ??= holdSessionPrayer(s.sdk);
                     await s.direct({ type: 'togglePrayer', prayerIndex: PRAYER, reason: 'finish prayer verification OFF' });
                     if (!await waitUntil(s, () => prayerOn() === false, { timeoutTicks: 8 })) throw new Error('Protect from Melee OFF unobserved');
                 }
                 toggledOff = prayerOn() === false;
-            } catch (e) {
-                failure ||= `no prayer progress: ${String(e)}`;
             }
+        } catch (e) {
+            failure ||= `no prayer progress: ${String(e)}`;
+        } finally {
+            verification?.release();
+        }
+        if (!ended && !died) {
             try {
                 if (initial && !inPlace && nearBank()) {
                     await open();
