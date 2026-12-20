@@ -331,3 +331,62 @@ mes("You have been poisoned!");
     // Delay-free timer also prints "You have been poisoned!", so it stays excluded.
     expect(out.messages['You have been poisoned!']).toBeUndefined();
 });
+
+test('jump(label) and multi2..5 label-param trampolines propagate message holds, min NPC dialogDelay, ~.procs, and freeMessages exclusions', () => {
+    const s = scripts(`
+[label,multi2_header](string $s1, label $l1, string $s2, label $l2, string $hdr)
+def_int $choice = ~p_choice2($s1, 1, $s2, 2);
+if ($choice = 1) jump($l1);
+jump($l2);
+[proc,p_choice2](string $a, int $i, string $b, int $j)(int)
+p_pausebutton;
+return (1);
+[oploc1,broken_multicannon]
+@multi2_header("Pipe", fix_cannon_pipe, "Cancel", cannon_cancel, "Which part?");
+[label,fix_cannon_pipe]
+@attempt_repair("pipe");
+[label,cannon_cancel]
+return;
+[label,attempt_repair](string $part_name)
+mes("You use your tool kit and attempt to fix the <$part_name>...");
+p_delay(2);
+mes("After some tinkering you manage to fix it.");
+p_delay(2);
+[opnpc1,mm_daero]
+@multi2_header("Hangar", daero_hangar, "Train", daero_train, "Choose");
+[label,daero_hangar]
+p_teleport(0_37_154_25_36);
+p_delay(4);
+[label,daero_train]
+p_teleport(1_38_54_50_25);
+p_delay(18);
+[opnpc1,mm_lumo]
+jump(mm_lumo_talk);
+[label,mm_lumo_talk]
+~.sound_area(explosion, 0, coord, 5);
+mes("You hear a loud bang from outside. It echoes through the drain.");
+p_delay(0);
+[proc,.sound_area](int $a, int $b, coord $c, int $d)
+return;
+[opheld1,poison_karambwan]
+mes("You eat the Karambwan.");
+p_delay(2);
+`);
+    const cfg = (name: string) => [name, { name, props: {}, propLines: {}, file: 'x.cfg' } as unknown as ConfigBlock] as const;
+    const out = buildLandingHolds(
+        s,
+        new Map([cfg('broken_multicannon')]),
+        new Map([[6, 'broken_multicannon']]),
+        new Map([cfg('mm_daero'), cfg('mm_lumo')]),
+        new Map([[1407, 'mm_daero'], [1419, 'mm_lumo']]),
+        undefined,
+        ['You eat the Karambwan.'],
+    );
+    expect(out.messages['You use your tool kit and attempt to fix the <$part_name>...']).toMatchObject({ delay: 2 });
+    expect(out.messages['After some tinkering you manage to fix it.']).toMatchObject({ delay: 2 });
+    expect(out.messages['You hear a loud bang from outside. It echoes through the drain.']).toMatchObject({ delay: 0 });
+    // Shared dbrow consumption message stays excluded even when a custom item effect delays after it.
+    expect(out.messages['You eat the Karambwan.']).toBeUndefined();
+    // NPC dialogue teleports keep guaranteed minimum delay across branches (4, not 18) to avoid over-holding repeated trips.
+    expect(out.holds['npc:1407:1']).toMatchObject({ loc: 'mm_daero', dialogDelay: 4 });
+});
