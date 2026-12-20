@@ -2817,7 +2817,7 @@ export async function runRangedCamp(
     let leftover = false;
     let failure = '';
     let targetIndex: number | undefined;
-    const engagedIndices = new Set<number>();
+    const damagedIndices = new Set<number>();
     let death: { x: number; z: number } | undefined;
     void s.ended.then(() => {
         ended = true;
@@ -2851,7 +2851,6 @@ export async function runRangedCamp(
     const xpHistory: number[] = [xp()];
     const aim = (n: NearbyNpc) => {
         targetIndex = n.index;
-        engagedIndices.add(n.index);
         tracked = campDamageBaseline(n, p, o.claims, xpHistory[0] ?? xp());
         excessTicks = 0;
     };
@@ -2862,7 +2861,10 @@ export async function runRangedCamp(
         injured ||= !witness && unsafe();
         if (xp() > claimXp) {
             claimXp = xp();
-            if (targetIndex !== undefined) o.claims?.add(targetIndex);
+            if (targetIndex !== undefined) {
+                o.claims?.add(targetIndex);
+                damagedIndices.add(targetIndex);
+            }
         }
         if (!o.shareCamp) foreign ||= otherPlayers();
         const npcs = st()?.nearbyNpcs ?? [];
@@ -2893,12 +2895,18 @@ export async function runRangedCamp(
                 }
             }
         }
-        // If we switched targetIndex mid-fight while a previously aimed dragon still held combat and died
+        // If we switched targetIndex mid-fight while a previously damaged dragon still held combat and died
         // (e.g. finished by an in-flight arrow or guard re-attack), witness and loot its death instead of orphaning it.
-        if (!witness && engagedIndices.size > 1) {
+        // Only track NPCs we actually dealt Ranged XP to, and never bypass ownership checks while other players are present.
+        if (!witness && damagedIndices.size > 0) {
+            const shared = Boolean(o.shareCamp) && otherPlayers();
             for (const n of npcs) {
-                if (n.id !== p.npc || !engagedIndices.has(n.index) || n.index === targetIndex) continue;
-                if ((n.hp === 0 || n.animId === p.deathAnim) && (!campOwnershipConflict(n, own!) || n.targetIndex === -1)) {
+                if (n.id !== p.npc || !damagedIndices.has(n.index) || n.index === targetIndex) continue;
+                if (n.hp !== 0 && n.animId !== p.deathAnim) continue;
+                const safeOwnership = shared
+                    ? !campOwnershipConflict(n, own!) && n.targetIndex === 32768 + own!
+                    : !campOwnershipConflict(n, own!) || n.targetIndex === -1;
+                if (safeOwnership) {
                     witness = true;
                     death = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
                     break;

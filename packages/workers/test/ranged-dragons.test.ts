@@ -1257,4 +1257,126 @@ describe('dragon off-safespot loot melee protection', () => {
             clearInterval(timer);
         }
     });
+
+    test('runRangedCamp does not hijack witness when an aimed-but-undamaged target dies under another player in shareCamp', async () => {
+        let tick = 0;
+        const callbacks = new Set<() => void>();
+        let rangedXp = 1000;
+        const player = { name: 'Ranger', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
+        const dA: any = {
+            id: 55, index: 1418, name: 'Blue dragon', x: 2895, z: 9796, tileX: 2895, tileZ: 9796,
+            distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        const dB: any = {
+            id: 55, index: 1422, name: 'Blue dragon', x: 2896, z: 9796, tileX: 2896, tileZ: 9796,
+            distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        const inv: any[] = [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }];
+        const eq: any[] = [
+            { id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 },
+            { id: 884, name: 'Iron arrow', count: 200, slot: 13 },
+        ];
+        const ground: any[] = [];
+        const messages: any[] = [];
+        let allowA = true;
+        let bKillTick = -1;
+        const s: any = {
+            name: 'Ranger',
+            client: { selfSlot: 1, var: { 300: 0, 301: 0 }, objType: (id: number) => ({ cost: id === 536 ? 500 : 1000, stackable: false }) },
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                if (a.type === 'useInventoryItem') {
+                    const row = inv.find(i => i.slot === a.slot);
+                    if (row?.id === ANTIDRAGON_SHIELD_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const bow = eq.find(e => e.slot === 3);
+                        if (bow) {
+                            eq.splice(eq.indexOf(bow), 1);
+                            inv.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 2, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                        }
+                        eq.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 5 });
+                    }
+                }
+                return { success: true };
+            },
+            bot: {},
+            sdk: {
+                getState: () => ({
+                    tick, player,
+                    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }, { name: 'Ranged', level: 99, baseLevel: 99 }, { name: 'Prayer', level: 76, baseLevel: 76 }],
+                    inventory: inv.map(i => ({ ...i })),
+                    equipment: eq.map(i => ({ ...i })),
+                    nearbyNpcs: [dA, dB],
+                    nearbyPlayers: [{ name: 'OtherPlayer', worldX: 2890, worldZ: 9796 }],
+                    groundItems: ground.map(g => ({ ...g })),
+                    gameMessages: messages.map(m => ({ ...m })),
+                    combatEvents: [],
+                    combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
+                    autoRetaliateEnabled: false, modalOpen: false, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
+                    prayers: { activePrayers: Array(20).fill(false), prayerPoints: 76, prayerLevel: 76 },
+                    dialog: { isOpen: false, options: [], isWaiting: false },
+                }),
+                getInventory: () => inv,
+                getEquipment: () => eq,
+                getGroundItems: () => ground,
+                getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
+                getSkillXp: (name: string) => name === 'Ranged' ? rangedXp : 0,
+                sendSetCombatStyle: async () => ({ success: true }),
+                sendInteractNpc: async (npcIndex: number) => {
+                    if (npcIndex === 1418) {
+                        // Refused with 0 XP dealt (single-combat refusal); switch to dB while another player fights dA.
+                        messages.push({ tick, type: 0, text: "I'm already under attack!", observationId: tick + 1 });
+                        allowA = false;
+                    } else if (npcIndex === 1422) {
+                        // While fighting dB, another player kills dA (targetIndex clears to -1 on death tick).
+                        dA.hp = 0;
+                        dA.animId = BLUE_DRAGON.deathAnim;
+                        dA.targetIndex = -1;
+                        rangedXp += BLUE_DRAGON.hp * 4 * XP_RATE;
+                        dB.hp = 40;
+                        dB.targetIndex = 32769;
+                        bKillTick = tick + 3;
+                    }
+                    return { success: true };
+                },
+                sendPickup: async (x: number, z: number, id: number) => {
+                    // Must only loot dB's tile (2896,9796), never dA's tile (2895,9796).
+                    expect(x).toBe(dB.tileX);
+                    expect(z).toBe(dB.tileZ);
+                    const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
+                    if (idx >= 0) {
+                        const g = ground.splice(idx, 1)[0]!;
+                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 1 });
+                    }
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                sendCloseModal: async () => ({ success: true }),
+            },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            if (bKillTick >= 0 && tick === bKillTick) {
+                dB.hp = 0;
+                dB.animId = BLUE_DRAGON.deathAnim;
+                ground.push({ id: 536, name: 'Dragon bones', x: dB.tileX, z: dB.tileZ, count: 1, distance: 4, reachable: true });
+            }
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        try {
+            const res = await runRangedCamp(s, BLUE_DRAGON, {
+                cap: 40, returnSafe: false, keepRetaliateOff: true, shareCamp: true, skipLootIds: [1751],
+                shootable: n => (n.index === 1418 ? allowA : true),
+            });
+            expect(res.ok).toBe(true);
+            expect(res.witness).toBe(true);
+            expect(inv.filter(i => i.id === 536).length).toBe(1);
+        } finally {
+            clearInterval(timer);
+        }
+    });
 });
