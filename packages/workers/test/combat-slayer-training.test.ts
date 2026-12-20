@@ -212,7 +212,9 @@ test('Slayer counts partial antidotes and ignores noted bottles and empty vials'
     expect(slayerWithdrawals([], bank.slice(0, 2))).toEqual([]);
 });
 
-test('crawler shopping covers the assignment after counting real carried doses', async () => {
+test('extra:slayer-crawlers-full needs 50 credits and buys only the uncovered doses', async () => {
+    expect(slayerGoal({ baseLevel: 58, experience: 46_534 + 49 * 220 }, 58)).toBe(false);
+    expect(slayerGoal({ baseLevel: 58, experience: 46_534 + 50 * 220 }, 58)).toBe(true);
     const supplies = async (left: number, ids: number[], stock = 10) => {
         const cash = { id: 995, count: 15_000 };
         const inventory = [cash, ...ids.map(id => ({ id, count: 1 }))];
