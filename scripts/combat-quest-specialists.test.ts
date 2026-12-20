@@ -94,7 +94,7 @@ describe('Combat-quest specialists: targets, kits, and saves', () => {
                 const tiles: typeof starts = [];
                 await walkCastleWarsNorth(session, goal, 300, () => false, 'waterfall', extra,
                     async (_, points, budget, _stop, _label, opts) => {
-                        expect(opts?.onTickExtra).toBe(extra);
+                        expect(opts?.onTickExtra).toBe(calls === 0 ? undefined : extra);
                         expect(budget).toBe(300 - elapsed);
                         if (calls++ === 0) {
                             expect(points).toEqual([{ x: 2453, z: 3090, tol: 0 }]);

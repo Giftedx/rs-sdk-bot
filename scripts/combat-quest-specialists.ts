@@ -269,7 +269,7 @@ export async function walkWaypoints(
     maxTicks: number,
     stop: StopFn,
     label: string,
-    opts: { ignoreMeleeHunters?: boolean; ignoreLiveHunters?: boolean; skipGuardWalk?: boolean; onTickExtra?: () => void; look?: number } = {},
+    opts: { ignoreMeleeHunters?: boolean; ignoreLiveHunters?: boolean; skipGuardWalk?: boolean; onTickExtra?: () => void; look?: number; log?: (msg: string) => void } = {},
 ): Promise<void> {
     const walker = await sessionWalker(s);
     if (opts.ignoreMeleeHunters || opts.ignoreLiveHunters || opts.skipGuardWalk) {
@@ -299,7 +299,7 @@ export async function walkWaypoints(
         opts.onTickExtra?.();
     });
     try {
-        const r = await walkPath(walker, pts, { maxTicks, stop, look: opts.look ?? 20 });
+        const r = await walkPath(walker, pts, { maxTicks, stop, look: opts.look ?? 20, log: opts.log });
         if (!r.ok) throw Error(`walk failed (${label}): ${r.detail ?? JSON.stringify(r)}`);
     } finally {
         offDialog();
@@ -314,12 +314,22 @@ export async function walkCastleWarsNorth(
     onTickExtra: () => void, walk = walkWaypoints,
 ): Promise<void> {
     const deadline = s.tick() + maxTicks;
-    const opts = { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true, onTickExtra };
-    await walk(s, [{ x: 2453, z: 3090, tol: 0 }], maxTicks, stop, label + ' bridge', opts);
+    const opts = { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true };
+    // Inventory actions (especially burying bones) interrupt the door interaction.
+    // Give walkPath exclusive control until the crossing, then overlap on the long leg.
+    const trace: string[] = [];
+    try {
+        await walk(s, [{ x: 2453, z: 3090, tol: 0 }], maxTicks, stop, label + ' bridge', {
+            ...opts, log: msg => { if (trace.length < 18) trace.push(msg); },
+        });
+    } catch (error) {
+        if (trace.length) console.log('CASTLE_WARS_BRIDGE', trace.join(' | '));
+        throw error;
+    }
     const remaining = deadline - s.tick();
     if (stop()) throw Error(`walk failed (${label}): stopped`);
     if (remaining <= 0) throw Error(`walk failed (${label}): budget exhausted`);
-    await walk(s, [{ x: 2454, z: 3110, tol: 1 }, goal], remaining, stop, label, opts);
+    await walk(s, [{ x: 2454, z: 3110, tol: 1 }, goal], remaining, stop, label, { ...opts, onTickExtra });
 }
 
 export async function mazeWalkWaypoints(
