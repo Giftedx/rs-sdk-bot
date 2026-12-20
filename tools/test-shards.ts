@@ -54,39 +54,47 @@ export function parsePart(text: string | undefined): Part {
     if (!m || count < 1 || index < 1 || index > count) throw new Error(`--part needs i/n with 1 <= i <= n, not ${text}`);
     return { index, count };
 }
-// These two Git pools need the whole runner. Once the pool exits, use that runner's
-// spare time for compiler and Git checks that hit startup timeouts in parallel shards.
+// These two Git worker pools need the whole Windows runner alone (no trailing checks on the critical path).
 const CLAIM_POOLS = [
-    ['packages/core/test/fleet-trade-claim.test.ts', 'tools/typecheck-narrow-daemon.test.ts', 'packages/core/test/fleet-swarm-claim-refusal.test.ts'],
-    ['packages/core/test/fleet-trade-claim-2.test.ts', 'tools/fast-tsc.test.ts', 'tools/typecheck-narrow.test.ts'],
+    ['packages/core/test/fleet-trade-claim.test.ts'],
+    ['packages/core/test/fleet-trade-claim-2.test.ts'],
+];
+// Compiler and nested-Git checks that hit startup timeouts beside heavy shards get their own dedicated
+// concurrent Windows runner so they neither delay the claim pools nor contend with general shards.
+const WINDOWS_DEDICATED_CHECKS = [
+    'tools/typecheck-narrow-daemon.test.ts',
+    'packages/core/test/fleet-swarm-claim-refusal.test.ts',
+    'tools/fast-tsc.test.ts',
+    'tools/typecheck-narrow.test.ts',
 ];
 export function windowsPoolPart(files: readonly string[]): boolean {
     return CLAIM_POOLS.some(pool => files[0] === pool[0] && files.every(f => pool.includes(f)));
 }
-/** Runs a Windows Git claim-pool head alone on all runner slots, then runs its tail checks concurrently. */
+/** Runs a Windows Git claim-pool head alone on all runner slots, then runs any tail checks concurrently. */
 export async function runWindowsPoolPart<T>(
     files: readonly string[],
     run: (shardFiles: string[]) => Promise<T>,
     shards: number,
+    seconds: Readonly<Record<string, number>> = {},
 ): Promise<T[]> {
     if (!files.length) return [];
     const head = await run([files[0]!]);
     if (files.length === 1) return [head];
-    const tail = shard(files.slice(1), Math.max(1, Math.min(shards, files.length - 1)));
+    const tail = shard(files.slice(1), Math.max(1, Math.min(shards, files.length - 1)), seconds);
     return [head, ...(await Promise.all(tail.map(run)))];
 }
 export function testParts(files: readonly string[], count: number, seconds: Readonly<Record<string, number>>, platform: string): string[][] {
     const solo = platform === 'win32' && count > CLAIM_POOLS.length ? CLAIM_POOLS.filter(pool => files.includes(pool[0]!)) : [];
     if (!solo.length || files.length <= count) return shard(files, count, seconds);
     // Small selections must leave at least one file for each remaining part.
-    let spare = files.length - count;
-    const serial = solo.map(pool => {
-        const tail = pool.slice(1).filter(f => files.includes(f)).slice(0, spare);
-        spare -= tail.length;
-        return [pool[0]!, ...tail];
-    });
-    const assigned = new Set(serial.flat());
-    return [...serial, ...groupWindowsBatch(shard(files.filter(f => !assigned.has(f)), count - serial.length, seconds))];
+    const serial = solo.map(pool => [pool[0]!]);
+    const dedicated = WINDOWS_DEDICATED_CHECKS.filter(f => files.includes(f));
+    const reserved: string[][] = [...serial];
+    if (dedicated.length && count > reserved.length + 1 && files.length - serial.length - dedicated.length >= count - reserved.length - 1) {
+        reserved.push(dedicated);
+    }
+    const assigned = new Set(reserved.flat());
+    return [...reserved, ...groupWindowsBatch(shard(files.filter(f => !assigned.has(f)), count - reserved.length, seconds))];
 }
 
 export function partFiles(files: readonly string[], part: Part, seconds: Readonly<Record<string, number>> = {}, platform: string = process.platform): string[] {
@@ -596,7 +604,7 @@ if (import.meta.main) {
     // The pool head owns every admitted slot alone; once it exits, its small tail runs concurrently within `shards`.
     const work = serial ? [] : shard(files, shards, seconds);
     const order = part && process.platform === 'win32' ? groupWindowsBatch(staggerWindowsStarts(work, seconds)) : work;
-    const results = !files.length ? [] : serial ? await runWindowsPoolPart(files, runShard, shards) : await Promise.all(order.map(runShard));
+    const results = !files.length ? [] : serial ? await runWindowsPoolPart(files, runShard, shards, seconds) : await Promise.all(order.map(runShard));
     for (const r of results) process.stdout.write(r.output);
     const again = [...new Set(results.filter(r => r.code !== 0).flatMap(r => [...failedFiles(r.output), ...r.unknownFailedFiles]))];
     const unknown = results.some(r => r.unknownFailure && !r.unknownFailedFiles.length);

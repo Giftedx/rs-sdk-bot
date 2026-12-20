@@ -8,9 +8,11 @@ import { join, resolve } from 'node:path';
 import { readGitlinkSha } from './check-pin';
 import { windowsDirectGitEnv } from './test-shards';
 
-// Pure binary client media directories never read by unit tests, typecheck, rev289 parity, doc-links, or route-key-parity.
-// Pack builds (`setup-practice` with `bench=true`) perform a full checkout so `tools/pack/Build.ts` can read them on miss.
+// Pure binary client media and offline wiki directories never read by unit tests, typecheck, rev289 parity,
+// doc-links, or route-key-parity. Pack builds (`setup-practice` with `bench=true`) perform a full checkout so
+// `tools/pack/Build.ts` can read media assets on miss.
 export const SPARSE_MEDIA_EXCLUDES = [
+  'wiki',
   'server/content/models',
   'server/content/synth',
   'server/content/songs',
@@ -145,7 +147,7 @@ export async function checkoutSdk(opts: {
     // Check jobs import client source directly. Bundling and linting belong to the SDK build.
     const runtimeInstall = ['bun', 'install', '--frozen-lockfile', '--production'];
     const installSdk = needsSdkRuntime(JSON.parse(readFileSync(join(vendorDir, 'package.json'), 'utf8')),
-      process.env.WINDOWS_HEADLESS_TESTS === 'true');
+      process.env.WINDOWS_HEADLESS_TESTS === 'true' || process.env.CI_HEADLESS_TESTS === 'true');
     console.log(`checkout-sdk: runtime=${installSdk ? 'full' : 'headless'}`);
     await Promise.all([
       rootInstall,

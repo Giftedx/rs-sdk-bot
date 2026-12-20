@@ -21,9 +21,10 @@ test('parseSubmoduleUrl extracts vendor/rs-sdk URL from .gitmodules', () => {
   expect(parseSubmoduleUrl(raw, 'vendor/other')).toBeNull();
 });
 
-test('sparsePatterns keeps everything except pure binary client media folders and never excludes maps/scripts/pack/sdk', () => {
+test('sparsePatterns keeps everything except pure binary client media and wiki folders and never excludes maps/scripts/pack/sdk', () => {
   const rules = sparsePatterns();
   expect(rules[0]).toBe('/*');
+  expect(rules).toContain('!/wiki/');
   expect(rules).toContain('!/server/content/models/');
   expect(rules).toContain('!/server/content/songs/');
   for (const keep of ['maps', 'scripts', 'pack', 'engine', 'webclient', 'sdk']) {
@@ -42,6 +43,7 @@ test('resolveSuperGitDir uses .git directory directly and checkoutSdk sparse che
     const upstream = join(dir, 'upstream');
     const superRepo = join(dir, 'super');
     mkdirSync(join(upstream, 'server', 'content', 'models'), { recursive: true });
+    mkdirSync(join(upstream, 'wiki', 'quests'), { recursive: true });
     mkdirSync(join(upstream, 'sdk'), { recursive: true });
     mkdirSync(join(superRepo, '.git'), { recursive: true });
     expect(resolveSuperGitDir(superRepo)).toBe(join(superRepo, '.git'));
@@ -51,6 +53,7 @@ test('resolveSuperGitDir uses .git directory directly and checkoutSdk sparse che
     git(upstream, ['config', 'user.name', 'Test']);
     writeFileSync(join(upstream, 'sdk', 'pathfinding.ts'), 'export const ok = 1;\n');
     writeFileSync(join(upstream, 'server', 'content', 'models', 'mesh.dat'), 'binary');
+    writeFileSync(join(upstream, 'wiki', 'quests', 'example.md'), '# Quest\n');
     git(upstream, ['add', '.']);
     git(upstream, ['commit', '-q', '-m', 'init']);
     const sha = git(upstream, ['rev-parse', 'HEAD']);
@@ -58,6 +61,7 @@ test('resolveSuperGitDir uses .git directory directly and checkoutSdk sparse che
     await checkoutSdk({ repoRoot: superRepo, sparse: true, url: upstream, sha });
     expect(existsSync(join(superRepo, 'vendor', 'rs-sdk', 'sdk', 'pathfinding.ts'))).toBe(true);
     expect(existsSync(join(superRepo, 'vendor', 'rs-sdk', 'server', 'content', 'models', 'mesh.dat'))).toBe(false);
+    expect(existsSync(join(superRepo, 'vendor', 'rs-sdk', 'wiki', 'quests', 'example.md'))).toBe(false);
     expect(readFileSync(join(superRepo, 'vendor', 'rs-sdk', '.git'), 'utf8')).toContain('modules/vendor/rs-sdk');
   } finally {
     rmSync(dir, { recursive: true, force: true });

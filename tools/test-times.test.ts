@@ -26,10 +26,10 @@ test('single-run mode stays distinct from five independent Windows samples', () 
   expect(() => timingRuns(['--run', '--write'])).toThrow('run ID');
 });
 
-test('Windows timing runs require all sixteen populated, disjoint parts', () => {
-  const parts = Array.from({ length: 16 }, (_, i) => ({ [`case-${i}`]: i }));
-  expect(Object.keys(windowsParts(parts))).toHaveLength(16);
-  expect(() => windowsParts(parts.slice(1))).toThrow('16');
+test('Windows timing runs require all twenty populated, disjoint parts', () => {
+  const parts = Array.from({ length: 20 }, (_, i) => ({ [`case-${i}`]: i }));
+  expect(Object.keys(windowsParts(parts))).toHaveLength(20);
+  expect(() => windowsParts(parts.slice(1))).toThrow('20');
   expect(() => windowsParts([{}, ...parts.slice(1)])).toThrow('empty');
   expect(() => windowsParts([parts[1]!, ...parts.slice(1)])).toThrow('case-1');
 });

@@ -59,16 +59,17 @@ test('Windows isolates each Git worker pool without losing or duplicating ordina
     expect(parts(files, 12, 'linux')).toEqual(shard(files, 12));
 });
 
-test('Windows runs the compiler and nested Git checks serially after the claim pools', () => {
+test('Windows runs each claim pool alone and gives compiler and nested Git checks their own concurrent part', () => {
     const pools = ['packages/core/test/fleet-trade-claim.test.ts', 'packages/core/test/fleet-trade-claim-2.test.ts'];
     const checks = ['tools/typecheck-narrow-daemon.test.ts', 'tools/typecheck-narrow.test.ts',
         'tools/fast-tsc.test.ts', 'packages/core/test/fleet-swarm-claim-refusal.test.ts'];
     const files = [...checks, ...pools, ...Array.from({ length: 56 }, (_, i) => `case-${i}.test.ts`)];
     const parts = testParts(files, 12, {}, 'win32');
     expect(parts.flat().sort()).toEqual([...files].sort());
-    expect(parts.slice(0, 2).map(p => p[0])).toEqual(pools);
-    expect(parts.slice(0, 2).flatMap(p => p.slice(1)).sort()).toEqual([...checks].sort());
+    expect(parts.slice(0, 2)).toEqual(pools.map(p => [p]));
+    expect([...parts[2]!].sort()).toEqual([...checks].sort());
     expect(parts.filter(windowsPoolPart)).toEqual(parts.slice(0, 2));
+    expect(windowsPoolPart(parts[2]!)).toBe(false);
     expect(windowsPoolPart([pools[0]!, 'unrelated.test.ts'])).toBe(false);
     expect(testParts([...files].reverse(), 12, {}, 'win32')).toEqual(parts);
     expect(testParts(files, 12, {}, 'linux')).toEqual(shard(files, 12));
