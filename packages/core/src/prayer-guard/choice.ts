@@ -122,7 +122,7 @@ export const shouldDropOwned = (prayer: number, actionType: string, threatNow: b
     prayer < 12 && prayer !== PROTECT_ITEM ? true : actionType !== 'walkTo' && !threatNow;
 
 /**
- * An NPC too weak to need a prayer: its combat level is at most a tenth of the player's. Live IronKilt (combat 100+)
+ * An NPC too weak to need offensive prayers: its combat level is at most a tenth of the player's. Live IronKilt (combat 100+)
  * flicked Protect from Melee and Strength and Attack prayers on Lumbridge chickens (level 1) for feathers.
  */
 export function weakNpc(npc: any, st: any): boolean {
@@ -138,7 +138,10 @@ export function weakNpc(npc: any, st: any): boolean {
 export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false): number[] {
     const wanted: number[] = [];
     let hasProtect = false;
-    if (threat.threatNow && (forced || !(threat.npc && !threat.rival && weakNpc(threat.npc, st)))) {
+    // A low combat level still permits damage, even when offensive prayers would waste inputs.
+    const { npc, rival } = threat;
+    if (threat.threatNow && (forced || !npc || rival || !weakNpc(npc, st)
+        || (attackableNpc(npc) && (o.npcThreats?.get(npc.id)?.maxHit ?? 0) > 0))) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]
             : o.protect ? o.protect(threat.npc, st) : PROTECT.melee;
