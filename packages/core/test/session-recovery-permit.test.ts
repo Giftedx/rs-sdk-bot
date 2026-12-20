@@ -428,6 +428,7 @@ test('native qualification needs per-check observed cases and unchanged raw evid
  const missing=proof();missing.checks.cooldown.cases=['absent'];expect(()=>verifyNativeRecoveryProof(missing,dir,expected)).toThrow('cooldown case');
  const failed=proof();failed.cases[0].ok=false;expect(()=>verifyNativeRecoveryProof(failed,dir,expected)).toThrow('case unit');
  const escape=proof();escape.checks.stop.evidence=[{path:'../report.json',sha256:'0'.repeat(64)}];expect(()=>verifyNativeRecoveryProof(escape,dir,expected)).toThrow('evidence reference');
+ const tampered=proof();tampered.checks.stock.evidence=[{path:'cases/raw.log',sha256:'0'.repeat(64)}];expect(()=>verifyNativeRecoveryProof(tampered,dir,expected)).toThrow('evidence changed');
  expect(()=>verifyNativeRecoveryProof(proof(),dir,{...expected,runnerSha256:runner})).toThrow('report');
  writeFileSync(join(dir,'cases/raw.log'),'changed');expect(()=>verifyNativeRecoveryProof(proof(),dir,expected)).toThrow('evidence changed');
 });

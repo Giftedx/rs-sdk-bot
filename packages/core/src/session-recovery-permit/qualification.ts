@@ -3,11 +3,17 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { FLEET_HEARTBEAT_MAX_MS, RECOVERY_SCRIPT, same, sha, type EvidenceRef } from './request';
 
-export function evidence(ref: EvidenceRef, base: string) {
+export function evidenceResolved(ref: EvidenceRef, base: string, allowedRoot?: string): { data: any; path: string; allowed: string } {
     if (!ref || typeof ref.path !== 'string' || !/^[a-f0-9]{64}$/.test(ref.sha256)) throw Error('recovery qualification missing');
-    const path = realpathSync(resolve(base, ref.path)), allowed = realpathSync(resolve(base, '.practice/deliveries')) + sep;
+    const path = realpathSync(resolve(base, ref.path));
+    const allowed = allowedRoot ?? realpathSync(resolve(base, '.practice/deliveries')) + sep;
     if (!path.startsWith(allowed)) throw Error('recovery qualification outside delivery');
-    const bytes = readFileSync(path); if (sha(bytes) !== ref.sha256) throw Error('recovery qualification changed'); return JSON.parse(bytes.toString('utf8'));
+    const bytes = readFileSync(path); if (sha(bytes) !== ref.sha256) throw Error('recovery qualification changed');
+    return { data: JSON.parse(bytes.toString('utf8')), path, allowed };
+}
+
+export function evidence(ref: EvidenceRef, base: string) {
+    return evidenceResolved(ref, base).data;
 }
 
 export const NATIVE_RECOVERY_CHECKS = ['offline', 'orphan', 'modal', 'authFailure', 'cooldown', 'partial', 'timeout', 'lateCallback', 'ownership', 'stop', 'singleUse', 'stock', 'completed'] as const;
@@ -18,12 +24,18 @@ export function verifyNativeRecoveryProof(proof: any, proofDirectory: string, ex
     const fail = (why: string) => { throw Error('recovery lacks current controller-native qualification: ' + why); };
     if (proof?.ok !== true || proof.level !== 'native-controller-recovery' || proof.runtimeRevision !== expected.runtimeRevision || proof.runnerSha256 !== expected.runnerSha256) fail('report');
     if (!Array.isArray(proof.cases)) fail('cases');
-    const root = realpathSync(proofDirectory) + sep, cases = new Map<string, any>();
+    const root = realpathSync(proofDirectory) + sep, cases = new Map<string, any>(), verified = new Map<string, string>();
     for (const c of proof.cases) { if (typeof c?.id !== 'string' || cases.has(c.id)) fail('case identity'); cases.set(c.id, c); }
     const file = (e: any) => {
         if (typeof e?.path !== 'string' || !/^[a-f0-9]{64}$/.test(e.sha256 ?? '') || /^[\\/]|^[A-Za-z]:|(^|[\\/])\.\.([\\/]|$)/.test(e.path)) fail('evidence reference');
-        let path = ''; try { path = realpathSync(resolve(proofDirectory, e.path)); } catch { fail('evidence missing'); }
-        if (!path.startsWith(root)) fail('evidence outside proof'); if (sha(readFileSync(path)) !== e.sha256) fail('evidence changed');
+        let actual = verified.get(e.path);
+        if (actual === undefined) {
+            let path = ''; try { path = realpathSync(resolve(proofDirectory, e.path)); } catch { fail('evidence missing'); }
+            if (!path.startsWith(root)) fail('evidence outside proof');
+            actual = sha(readFileSync(path));
+            verified.set(e.path, actual);
+        }
+        if (actual !== e.sha256) fail('evidence changed');
     };
     for (const key of NATIVE_RECOVERY_CHECKS) {
         const check = proof.checks?.[key];
