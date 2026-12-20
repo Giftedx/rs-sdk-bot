@@ -41,6 +41,7 @@ import {
     planTempleEscape,
     ropeExitMove,
     childTalkTicks,
+    backpackMonkeyPage,
     narnodeOpeningPage,
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
@@ -1162,6 +1163,8 @@ try {
         }
         return ok();
     };
+    const backpackChat = () => q.dialogOpen() && backpackMonkeyPage(q.s.sdk.getDialog());
+    const finishBackpackChat = () => converse1([], () => !q.dialogOpen() || !backpackMonkeyPage(q.s.sdk.getDialog(), true), 8);
     // Talk with optional verified burst plan on try 0 (with postWait for p_delay/fade exits), falling back to converse1.
     const talk1 = async (
         label: string,
@@ -1190,6 +1193,13 @@ try {
                 if (!planOpts?.approach) await q.waitTicks(2);
                 continue;
             }
+            // A stationary player can get a backpack page before Talk-to. Save the NPC plan for the NPC.
+            if (backpackChat()) {
+                if (!await finishBackpackChat()) continue;
+                if (ok()) return;
+                n = find();
+                if (!n) continue;
+            }
             if (!q.dialogOpen()) {
                 await q.talkTo(n);
                 await q.waitUntil(() => q.dialogOpen() || ok(), 5);
@@ -1204,6 +1214,10 @@ try {
                 }
             }
             if (ok()) return;
+            if (backpackChat()) {
+                await finishBackpackChat();
+                continue;
+            }
             if (i === 0 && q.dialogOpen()) {
                 const planned = planOpts?.plan === null ? undefined : (planOpts?.plan ?? q.planFor(label));
                 if (planned?.length) {
@@ -1681,9 +1695,8 @@ try {
         }
         await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
         await q.waitTicks(5);   // mm_daero.rs2:237-238: fade_in p_delay(4) before if_openoverlay(null)
-        // The fade overlay reads as an open dialog for a tick, so talk1 sent no Talk-to and waited for it to stay shut:
-        // route chain 50373523891 seed 7 stood 14 t at 2649,4516 (t23929-23943), seed 9 6 t.
-        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen(), 3);
+        // Wait out the fade overlay. A backpack page needs a continue click from talk1.
+        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen() || backpackChat(), 3);
         await talk1('waydar back', /^waydar$/i, [/^yes/i], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40, undefined, 4, true, 6, { postWait: 8 });
         await crashClear();
         await talk1('lumdo back', /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 6, { postWait: 8 });
