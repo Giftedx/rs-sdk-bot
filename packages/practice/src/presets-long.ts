@@ -280,8 +280,9 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
     // %eadgar_quest 110, runes for one Falador teleport (1 law, 3 air, 1 water) and one Trollheim teleport (2 law,
     // 2 fire), 3 sharks; sharks and the runes of the next trips in the bank.
     goutweed_store: {
-        ...eadgar({ x: 2865, z: 10088 }, { 335: 110, 336: EA_BITS | 4 }, [[563, 3], [556, 3], [555, 1], [554, 2], 385, 385, 385]),
-        bank: [{ id: 385, count: 30 }, { id: 563, count: 9 }, { id: 556, count: 9 }, { id: 555, count: 3 }, { id: 554, count: 6 }],
+        ...eadgar({ x: 2865, z: 10088 }, { 335: 110, 336: EA_BITS | 4 }, [[563, 3], [556, 3], [555, 1], [554, 2]]),
+        // The live HaggisIron food: salmon and trout, no sharks.
+        bank: [{ id: 329, count: 60 }, { id: 333, count: 100 }, { id: 563, count: 9 }, { id: 556, count: 9 }, { id: 555, count: 3 }, { id: 554, count: 6 }],
     },
 
     // Beside Ug, level 1 of the Troll Stronghold (spawn 2827,10064,1, maps/m44_157.jm2).

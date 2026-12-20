@@ -7,8 +7,8 @@ import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { isShopItemDrained } from '../../../core/src/shop-memory';
 import { siteToken, type ResourceSite } from '../../../core/src/site-census';
-import { POTION_INPUT_DELAY, recordOpHeldInputDelay } from '../../../core/src/sustain';
-import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
+import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
 
 import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline';
 import { classifyDruidRefusal, druidRefusalStep, messageCursor } from '../bank-artisan/druid-loop-steps';
@@ -500,6 +500,28 @@ export function lundailCoinTake(bankCoins: number, lines: readonly { id: number;
     if (price <= 0) return 0;
     return Math.min(Math.ceil(price * LUNDAIL_COIN_MARGIN) + LUNDAIL_COIN_SPARE, bankCoins);
 }
+/** The HP that a Lundail trip tops up to before the Ardougne lever: one shark short of the maximum. */
+export const LUNDAIL_WILD_HP_GAP = 20;
+/**
+ * The extra food a Lundail trip takes to eat before the lever, beyond the 4 it carries into the Wilderness: the HP from
+ * `hp` to `maxHp` - LUNDAIL_WILD_HP_GAP, best heal first. Live HaggisIron (plan-69 restart) walked the Wilderness to
+ * Mage Arena at HP 28.
+ */
+export function lundailTopUpFood(hp: number, maxHp: number, bank: Readonly<Record<number, number>>, carried: readonly { id: number; amount: number }[]): { id: number; amount: number }[] {
+    let missing = maxHp - LUNDAIL_WILD_HP_GAP + 1 - hp;
+    const out: { id: number; amount: number }[] = [];
+    for (const id of LEGENDS_FOOD_PRIORITY) {
+        if (missing <= 0) break;
+        const heal = foodTotalHeal(id) ?? 0;
+        const left = (bank[id] ?? 0) - (carried.find(c => c.id === id)?.amount ?? 0);
+        if (heal <= 0 || left <= 0) continue;
+        const n = Math.min(left, Math.ceil(missing / heal));
+        out.push({ id, amount: n });
+        missing -= n * heal;
+    }
+    return out;
+}
+
 export async function acquireCosmicRunes(
     q: QuestPrepHandle,
     bank: Readonly<Record<number, number>>,
@@ -524,6 +546,8 @@ export async function acquireCosmicRunes(
             remFood -= take;
         }
     }
+    const maxHp = q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? q.hp();
+    const topUp = lundailTopUpFood(q.hp(), maxHp, bank, wantFood);
     const travelLaws = lundailTravelLaws(bank);
     const useArdyTele = travelLaws > 0;
     // The lines of the buy below: max(needCosmic, 4) cosmics, needLaw laws plus the travel laws they replace, the extras.
@@ -535,10 +559,13 @@ export async function acquireCosmicRunes(
     await withdrawIdsChecked(q, [
         { id: LEGENDS_ITEMS.coins, amount: coinTake },
         ...(slash!.worn ? [] : [{ id: slashId, amount: 1 }]),
-        ...wantFood,
+        ...[...wantFood, ...topUp].reduce((acc, f) => { const a = acc.find(x => x.id === f.id); if (a) a.amount += f.amount; else acc.push({ ...f }); return acc; }, [] as { id: number; amount: number }[]),
         ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),
     ]);
     await closeBankChecked(q);
+    // Eat to the top-up line before the lever: the Wilderness (level 56 at Mage Arena) starts at full HP less one shark.
+    const hpLine = maxHp - LUNDAIL_WILD_HP_GAP;
+    if (q.hp() <= hpLine && !(await eatBeforeWalk(q.s as any, hpLine))) await q.fail(`acquireCosmicRunes: hp ${q.hp()} of ${maxHp} with no food to reach ${hpLine + 1} before the Wilderness`);
     const lawsCarried = q.cnt(LEGENDS_ITEMS.law);
     if (slashId !== 946) await equipFirstOwned(q, [slashId]);
 

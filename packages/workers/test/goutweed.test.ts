@@ -6,7 +6,8 @@ import {
     type CanStep, type Tile,
 } from '../src/bank-artisan/goutweed-guards';
 import {
-    GOUTWEED_ID, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked, goutweedTripRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
+    GOUTWEED_ID, GOUTWEED_NO_PLAN_TICKS, KNOCKOUT_MAX_HIT, MIN_TAKE_HP, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked,
+    goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedTripRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
     type GoutweedTripDeps,
 } from '../src/bank-artisan/goutweed';
 import { parseHerbloreDruidsOptions } from '../src/bank-artisan/herblore-druids';
@@ -89,11 +90,19 @@ describe('timed crate walk', () => {
         expect(worst).toBeLessThanOrEqual(25);
     });
 
-    test('a shut door closes its tile both ways', () => {
+    test('a shut door is a wall on the east edge of its tile: the door tile walks on west', () => {
         const shut = withDoorShut(open, true);
-        expect(shut(STOREROOM_DOOR.x + 1, STOREROOM_DOOR.z, -1, 0)).toBe(false);
-        expect(shut(STOREROOM_DOOR.x, STOREROOM_DOOR.z, -1, 0)).toBe(false);
-        expect(shut(STOREROOM_DOOR.x + 2, STOREROOM_DOOR.z, -1, 0)).toBe(true);
+        const { x, z } = STOREROOM_DOOR;
+        // Across the wall, both ways and on the diagonals into or out of the door row.
+        expect(shut(x + 1, z, -1, 0)).toBe(false);
+        expect(shut(x, z, 1, 0)).toBe(false);
+        expect(shut(x + 1, z - 1, -1, 1)).toBe(false);
+        expect(shut(x, z, 1, -1)).toBe(false);
+        // Live HaggisIron stood 287 ticks on the door tile after the door shut: its steps west and south stay open.
+        expect(shut(x, z, -1, 0)).toBe(true);
+        expect(shut(x, z, 0, -1)).toBe(true);
+        expect(shut(x, z, -1, -1)).toBe(true);
+        expect(shut(x + 2, z, -1, 0)).toBe(true);
         expect(withDoorShut(open, false)(STOREROOM_DOOR.x + 1, STOREROOM_DOOR.z, -1, 0)).toBe(true);
     });
 });
@@ -102,14 +111,19 @@ describe('timed crate walk', () => {
  * A storeroom that follows the server rules on the real map: input, then each guard's check (the player where the last
  * state showed it) and its step, then the player's queues, crate op and move (2 tiles running).
  */
-function storeroom(seed: number) {
+function storeroom(seed: number, o: { hp?: number; food?: { id: number; count: number }[]; start?: Tile; doorShut?: boolean } = {}) {
     const loops = Object.entries(GUARD_PATROLS).map(([id, pts], g) => {
         const loop = patrolLoop(pts, realStep);
         return { id: Number(id), index: 100 + g, pts, loop, k: (seed * (g + 5) * 11) % loop.length };
     });
-    let tick = 0, player: Tile = { ...KNOCKOUT_TILE }, goutweed = 0, dialog = false;
+    let tick = 0, player: Tile = { ...(o.start ?? KNOCKOUT_TILE) }, goutweed = 0, dialog = false;
     let target: { t: Tile; run: boolean } | null = null, op = false, teleportAt = -1, immuneUntil = -1;
     let hits = 0, energy = 10000;
+    // HP: each take's knock-out does random(7) damage (a seeded stream); an eat heals the food's amount up to 99.
+    let hp = o.hp ?? 99, hpMin = hp, rng = seed * 7919 + 17, eatReadyAt = 0;
+    const food = (o.food ?? []).flatMap(f => Array.from({ length: f.count }, () => f.id));
+    const roll = () => { rng = (rng * 1103515245 + 12345) % 2147483648; return Math.floor((rng / 2147483648) * 7); };
+    const heals: Record<number, number> = { 385: 20, 329: 9, 333: 7 };
     // The server move check: the collision map plus the tile of the sleeping guard (npc 1150, vislevel=hide).
     const serverStep = withBlocked(realStep, new Set([SLEEPING_GUARD.x * 65536 + SLEEPING_GUARD.z]));
     const listeners = new Set<() => void>();
@@ -134,17 +148,24 @@ function storeroom(seed: number) {
         ended: new Promise(() => {}),
         sdk: {
             getState: () => ({
-                player: { worldX: player.x, worldZ: player.z, level: 0, runEnergy: Math.floor(energy / 100), hp: 99 },
+                player: { worldX: player.x, worldZ: player.z, level: 0, runEnergy: Math.floor(energy / 100), hp, maxHp: 99 },
                 nearbyNpcs: loops.map(l => ({ id: l.id, index: l.index, x: l.loop[l.k]!.x, z: l.loop[l.k]!.z, tileX: l.loop[l.k]!.x, tileZ: l.loop[l.k]!.z })),
-                nearbyLocs: [],
+                nearbyLocs: o.doorShut ? [{ id: 3776, x: STOREROOM_DOOR.x, z: STOREROOM_DOOR.z, options: ['Open'], optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }] : [],
                 dialog: { isOpen: dialog, options: [] },
             }),
-            getInventory: () => goutweed ? [{ id: GOUTWEED_ID, count: goutweed, slot: 0 }] : [],
+            getInventory: () => [
+                ...(goutweed ? [{ id: GOUTWEED_ID, count: goutweed, slot: 0 }] : []),
+                ...food.map((id, i) => ({ id, count: 1, slot: 1 + i })),
+            ],
             sendInteractLoc: async () => { op = true; return { success: true }; },
         },
         direct: async (a: any) => {
             if (a.type === 'walkTo') target = { t: { x: a.x, z: a.z }, run: a.running !== false };
             if (a.type === 'clickDialogOption') dialog = false;
+            if (a.type === 'useInventoryItem' && tick >= eatReadyAt) {
+                const id = food.splice(a.slot - 1, 1)[0];
+                if (id !== undefined) { hp = Math.min(99, hp + heals[id]!); eatReadyAt = tick + 3; }
+            }
             return { success: true };
         },
     };
@@ -159,6 +180,8 @@ function storeroom(seed: number) {
         if (teleportAt === tick) { player = { ...KNOCKOUT_TILE }; target = null; teleportAt = -1; }
         if (op && player.x === CRATE_TILE.x && player.z === CRATE_TILE.z && tick > immuneUntil) {
             goutweed++; dialog = true; immuneUntil = tick + 5; teleportAt = tick + 4; target = null;
+            hp -= roll();
+            hpMin = Math.min(hpMin, hp);
         }
         op = false;
         if (target && !dialog) {
@@ -171,7 +194,7 @@ function storeroom(seed: number) {
         } else energy = Math.min(10000, energy + 24);
         for (const cb of [...listeners]) cb();
     };
-    return { s, step, hits: () => hits, goutweed: () => goutweed };
+    return { s, step, hits: () => hits, goutweed: () => goutweed, hpMin: () => hpMin, hp: () => hp, food: () => food.length };
 }
 
 test('runGoutweedCrate fills the pack in a storeroom that follows the server rules, with no patrol knock-out', async () => {
@@ -221,9 +244,10 @@ describe('goutweed trip', () => {
         expect(() => parseHerbloreDruidsOptions(['99', 'HERB_SOURCE=farm'], {})).toThrow(/HERB_SOURCE/);
     });
 
-    const fake = (o: { at: Tile & { level: number }; inv: { id: number; count: number }[]; bank: { id: number; count: number }[] }) => {
+    const fake = (o: { at: Tile & { level: number }; inv: { id: number; count: number }[]; bank: { id: number; count: number }[]; hp?: number }) => {
         let tick = 0;
         let at = { ...o.at };
+        const hp = o.hp ?? 99;
         const inv = o.inv.map((i, slot) => ({ ...i, slot }));
         let dialog: { isOpen: boolean; isWaiting: boolean; options: { index: number; text: string }[] } | null = null;
         const calls: string[] = [];
@@ -233,7 +257,7 @@ describe('goutweed trip', () => {
             onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
             ended: new Promise(() => {}),
             sdk: {
-                getState: () => ({ player: { worldX: at.x, worldZ: at.z, level: at.level, hp: 99, runEnergy: 100 }, nearbyNpcs: [], nearbyLocs: [] }),
+                getState: () => ({ player: { worldX: at.x, worldZ: at.z, level: at.level, hp, maxHp: 99, runEnergy: 100 }, nearbyNpcs: [], nearbyLocs: [] }),
                 getInventory: () => inv.filter(i => i.count > 0),
                 getEquipment: () => [],
                 getBankItems: () => o.bank.map((b, slot) => ({ ...b, slot })),
@@ -277,6 +301,39 @@ describe('goutweed trip', () => {
         } finally { f.done(); }
     });
 
+    test('the bank trip takes the food of the HP budget, and refuses with too little', async () => {
+        const runes = [{ id: 563, count: 9 }, { id: 554, count: 50 }, { id: 556, count: 50 }, { id: 555, count: 50 }];
+        const bank = { x: 2946, z: 3368, level: 0 };
+        const low = fake({ at: { x: 2946, z: 3368, level: 0 }, hp: 25, inv: [], bank: [...runes, { id: 333, count: 2 }] });
+        try {
+            await expect(runGoutweedTrip(low.s, low.deps, { bank, stop: () => false, log: () => {} })).rejects.toThrow(/bank food first/);
+            expect(low.calls).toEqual(['bank', 'close']);
+        } finally { low.done(); }
+        const fed = fake({ at: { x: 2946, z: 3368, level: 0 }, hp: 31, inv: [], bank: [...runes, { id: 329, count: 50 }] });
+        try {
+            await runGoutweedTrip(fed.s, fed.deps, { bank, stop: () => true, log: () => {} }).catch(() => {});
+            // 28 slots less 4 rune slots: 24 takes need goutweedHealNeed(31, 24) = 80 HP, 9 salmon.
+            expect(fed.calls[1]).toBe(`withdraw 563x3,554x2,556x3,555x1,329x${Math.ceil(goutweedHealNeed(31, 24) / 9)}`);
+        } finally { fed.done(); }
+    });
+
+    test('goutweed in the bank rides with the next trip to Sanfew', async () => {
+        // Live HaggisIron: the Lundail step banked 19 goutweed of a stopped trip (DEPOSIT_RECEIPT itemId 3261).
+        const runes = [{ id: 563, count: 9 }, { id: 554, count: 50 }, { id: 556, count: 50 }, { id: 555, count: 50 }];
+        const f = fake({ at: { x: 2946, z: 3368, level: 0 }, hp: 99, inv: [], bank: [...runes, { id: 329, count: 50 }, { id: GOUTWEED_ID, count: 19 }] });
+        try {
+            await runGoutweedTrip(f.s, f.deps, { bank: { x: 2946, z: 3368, level: 0 }, stop: () => true, log: () => {} }).catch(() => {});
+            // 24 slots: 19 banked goutweed and 5 takes, which need no food from HP 99.
+            expect(f.calls[1]).toBe(`withdraw 563x3,554x2,556x3,555x1,${GOUTWEED_ID}x19`);
+        } finally { f.done(); }
+        // At HP 25 with no food the banked goutweed still goes.
+        const low = fake({ at: { x: 2946, z: 3368, level: 0 }, hp: 25, inv: [], bank: [...runes, { id: GOUTWEED_ID, count: 19 }] });
+        try {
+            await runGoutweedTrip(low.s, low.deps, { bank: { x: 2946, z: 3368, level: 0 }, stop: () => true, log: () => {} }).catch(() => {});
+            expect(low.calls[1]).toBe(`withdraw 563x3,554x2,556x3,555x1,${GOUTWEED_ID}x19`);
+        } finally { low.done(); }
+    });
+
     test('goutweed in the pack goes to Sanfew: Falador teleport, the walk, the goutweed choice', async () => {
         const f = fake({ at: { x: 2865, z: 3800, level: 0 }, inv: [{ id: GOUTWEED_ID, count: 5 }], bank: [] });
         try {
@@ -301,4 +358,83 @@ test('a run plan never takes a 2-tile move whose middle tile could be the sleepi
             expect(two && near(a) && near(b)).toBe(false);
         }
     }
+});
+
+describe('goutweed HP budget', () => {
+    test('the heal need covers the mean knock-outs, two deviations and MIN_TAKE_HP left', () => {
+        expect(MIN_TAKE_HP).toBe(19);
+        // Live HaggisIron trip 1: 23 takes from HP 99 (it lost 71).
+        expect(goutweedHealNeed(99, 23)).toBe(9);
+        // Live trip 2 started at HP 31 with no heal.
+        expect(goutweedHealNeed(31, 23)).toBe(77);
+        expect(goutweedHealNeed(99, 5)).toBe(0);
+    });
+
+    test('the food withdraw takes the best heal first and keeps to its slots', () => {
+        const bank = [{ id: 333, count: 100 }, { id: 385, count: 2 }, { id: 329, count: 3 }];
+        expect(goutweedFoodWithdraw(77, bank, 12)).toEqual([{ id: 385, amount: 2 }, { id: 329, amount: 3 }, { id: 333, amount: 2 }]);
+        expect(goutweedFoodWithdraw(77, [{ id: 333, count: 100 }], 5)).toEqual([{ id: 333, amount: 5 }]);
+        expect(goutweedFoodWithdraw(0, bank, 12)).toEqual([]);
+    });
+
+    test('a food is eaten when its whole heal fits, or below MIN_TAKE_HP', () => {
+        const pack = [{ id: GOUTWEED_ID, slot: 0 }, { id: 385, slot: 1 }, { id: 333, slot: 2 }];
+        expect(goutweedEatChoice(79, 99, pack)?.id).toBe(385);
+        expect(goutweedEatChoice(90, 99, pack)?.id).toBe(333);
+        expect(goutweedEatChoice(95, 99, pack)).toBeUndefined();
+        expect(goutweedEatChoice(15, 20, [{ id: 385, slot: 1 }])?.id).toBe(385);
+        expect(goutweedEatChoice(50, 99, [{ id: GOUTWEED_ID, slot: 0 }])).toBeUndefined();
+    });
+
+    test('from HP 31 with the food of the budget, the crate loop keeps HP at or above 13 and eats on the walk', async () => {
+        for (const seed of [1, 2, 3]) {
+            const food = goutweedFoodWithdraw(goutweedHealNeed(31, 12), [{ id: 385, count: 2 }, { id: 333, count: 50 }], 6);
+            const w = storeroom(seed, { hp: 31, food: food.map(f => ({ id: f.id, count: f.amount })) });
+            const timer = setInterval(w.step, 0);
+            try {
+                const r = await runGoutweedCrate(w.s, { want: 12, canStep: realStep, maxTicks: 700, log: () => {} });
+                expect(r.end).toBe('want');
+                expect(w.hpMin()).toBeGreaterThanOrEqual(MIN_TAKE_HP - KNOCKOUT_MAX_HIT);
+                expect(r.eats).toBeGreaterThan(0);
+            } finally { clearInterval(timer); }
+        }
+    });
+
+    test('with no food, the crate loop stops taking below MIN_TAKE_HP', async () => {
+        const w = storeroom(4, { hp: 30 });
+        const timer = setInterval(w.step, 0);
+        try {
+            const r = await runGoutweedCrate(w.s, { want: 20, canStep: realStep, maxTicks: 700, log: () => {} });
+            expect(r.end).toBe('hp');
+            expect(w.hp()).toBeLessThan(MIN_TAKE_HP);
+            expect(w.hpMin()).toBeGreaterThanOrEqual(MIN_TAKE_HP - KNOCKOUT_MAX_HIT);
+        } finally { clearInterval(timer); }
+    });
+});
+
+test('on the door tile with the door shut, the crate loop walks on to the crate (live HaggisIron stood 287 ticks)', async () => {
+    for (const seed of [1, 2, 3]) {
+        const w = storeroom(seed, { start: { ...STOREROOM_DOOR }, doorShut: true });
+        const lines: string[] = [];
+        const timer = setInterval(w.step, 0);
+        try {
+            const r = await runGoutweedCrate(w.s, { want: 1, canStep: realStep, maxTicks: 200, log: l => lines.push(l) });
+            expect(r.end).toBe('want');
+            expect(w.goutweed()).toBe(1);
+            expect(lines.some(l => /"reason":"(no-plan|stuck)"/.test(l))).toBe(false);
+        } finally { clearInterval(timer); }
+    }
+});
+
+test('with no walk to the crate or the door, the crate loop prints its wait and ends stuck for Sanfew', async () => {
+    const w = storeroom(1);
+    const lines: string[] = [];
+    const timer = setInterval(w.step, 0);
+    try {
+        const r = await runGoutweedCrate(w.s, { want: 5, canStep: () => false, maxTicks: 200, log: l => lines.push(l) });
+        expect(r.end).toBe('stuck');
+        expect(r.ticks).toBeLessThanOrEqual(GOUTWEED_NO_PLAN_TICKS + 2);
+        expect(lines.some(l => l.startsWith('GOUTWEED_WAIT') && l.includes('"reason":"no-plan"'))).toBe(true);
+        expect(lines.some(l => l.startsWith('GOUTWEED_WAIT') && l.includes('"reason":"stuck"'))).toBe(true);
+    } finally { clearInterval(timer); }
 });

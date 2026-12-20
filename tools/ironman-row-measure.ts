@@ -428,13 +428,26 @@ export const SIGIL_TICKS = 10;
 export const SIGIL_RULE = 'mm_demon.rs2:4 settimer(teleport_mm_sigil, 10) before the sigil takes the player to the battle';
 const MINDER_NAME = 'Monkey Minder';
 export const MINDER_RULE = 'Player.ts:1334 the zoo minder answers a Talk-to from the cage only with line of sight (mm-helpers minderInSight)';
+// Big Chompy Bird Hunting: a placed bloated toad rolls random(5) = 1 every 25 ticks for a chompy, 4 rolls at most
+// (bloated_toad.rs2:89-117 ai_queue4, npc_queue(4, ..., 25)). Before the player has Rantz's bow, the chompy queues Rantz
+// 15-24 ticks after it lands (chompy_bird.rs2:12 npc_queue(11, 0, add(15, random(10)))); his shot takes 2 + 3 more ticks
+// and ends with "Rantz keeps missing the chompy bird..." (:221-253), the message the quest waits for.
+const TOAD_NAME = 'Bloated Toad';
+const CHOMPY_NAME = 'Chompy bird';
+/** A toad farther than this from the player is not the bait the player waits on. */
+const CHOMPY_TOAD_NEAR = 10;
+/** The most ticks from a chompy's landing to Rantz's miss message: 15 + 9 + 2 + 3, and one tick to show it. */
+export const CHOMPY_SHOT_TICKS = 30;
+const RANTZ_MISS = /Rantz keeps missing the chompy bird/;
 
 /** The npcs whose tiles a quest rule checks. */
-const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME, AUNT_NAME, CHILD_NAME, MINDER_NAME, ...JAIL_GUARDS]);
+const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME, AUNT_NAME, CHILD_NAME, MINDER_NAME, ...JAIL_GUARDS, TOAD_NAME, CHOMPY_NAME]);
 export const VYVIN_RULE = 'quest_squire.rs2:212 Sir Vyvin within 1 tile of both cupboard stands';
 export const WITCH_RULE = 'witch.rs2:1-8 the witch catches a player who leaves cover sooner';
 export const AUNT_RULE = "mm_monkeys_aunt.rs2:5-29 the Monkey's Aunt within 5 tiles of each tile beside the Monkey Child";
 export const JAIL_RULE = 'mm_jail.rs2:181-259 the jail patrol: no way out of the cell before the active guard leaves the lane';
+export const CHOMPY_ROLL_RULE = 'bloated_toad.rs2:89-117 a placed toad rolls 1 in 5 for a chompy every 25 ticks';
+export const CHOMPY_SHOT_RULE = 'chompy_bird.rs2:12,221-253 Rantz shoots 20-29 ticks after the chompy lands';
 
 /** The tiles of a step from `a` to `b` (at most 2 apart, the run of one tick): the tile between them, if any, and `b`. */
 export function stepsBetween(a: { x: number; z: number }, b: { x: number; z: number }): { x: number; z: number }[] {
@@ -513,6 +526,22 @@ export function ruleWaits(ticks: Tick[], commands: readonly Command[], states: R
         const c = npc(k.t, CHILD_NAME), a = npc(k.t, AUNT_NAME);
         if (k.idle !== 'botWait' || k.level !== 0 || !c || !a || states.get(k.t)?.greegree || cheb(k, c) > 10) continue;
         if (besideChild(c).every(t => auntCatches(t, a))) Object.assign(k, { idle: 'rule' as IdleKind, rule: AUNT_RULE });
+    }
+    // Big Chompy Bird Hunting: the waits beside a placed toad with no chompy in view are its rolls; the waits from a
+    // chompy's landing to Rantz's miss message are his shot.
+    for (const k of ticks) {
+        if (k.idle !== 'botWait' || k.level !== 0 || npc(k.t, CHOMPY_NAME)) continue;
+        if ((states.get(k.t)?.ruleNpcs ?? []).some(n => n.name === TOAD_NAME && cheb(k, n) <= CHOMPY_TOAD_NEAR)) Object.assign(k, { idle: 'rule' as IdleKind, rule: CHOMPY_ROLL_RULE });
+    }
+    for (let j = 0; j < ticks.length; j++) {
+        if (!npc(ticks[j]!.t, CHOMPY_NAME) || npc(ticks[j - 1]?.t ?? -1, CHOMPY_NAME)) continue;
+        const landed = ticks[j]!.t;
+        const miss = ticks.slice(j).find(k => k.t - landed <= CHOMPY_SHOT_TICKS && k.messages.some(m => RANTZ_MISS.test(m)));
+        if (!miss) continue;
+        for (const k of ticks.slice(j)) {
+            if (k.t > miss.t) break;
+            if (k.idle === 'botWait') Object.assign(k, { idle: 'rule' as IdleKind, rule: CHOMPY_SHOT_RULE });
+        }
     }
     const guards = new Map<string, PatrolGuardState>();
     let windowOpen = false, lastCell = -2;

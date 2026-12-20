@@ -814,6 +814,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1275, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
     }), key: 'extra:mining-zoo-knife-49' },
+    // The same runs on the 9-rock zoo site (mining-rotation.ts ardougne-zoo-iron-9): the six zoo rocks and the three west.
+    { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '1041', '4500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron-9', 'MINING_KNIFE=1'], {
+      output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 64, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1275, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+    }), key: 'extra:mining-zoo9-knife-99', timeoutMs: 600_000 },
+    { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron-9', 'MINING_KNIFE=1'], {
+      output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1275, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+    }), key: 'extra:mining-zoo9-knife-49' },
     // Shilo gem rocks: 7 rocks, rock_respawnrate 200 (mine.dbrow gem_rock), so 3 rounds of the site.
     ...([['extra:mining-shilo-gem-99', 99], ['extra:mining-shilo-gem-70', 70]] as const).map(([key, mining]) => ({
       ...skiller('mining', 'at-site', 'fresh_lumbridge', ['gem_rock', '21', '2500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=shilo-gem'], {
@@ -1102,10 +1111,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99, Thieving: 99 },
         equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1201, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
         inventory: [{ id: 385, count: 1 }, { id: 385, count: 1 }, { id: 385, count: 1 }] } },
-    // Strict Herblore supply after Eadgar's Ruse: the production goutweed trip of herb-druids HERB_SOURCE=goutweed (the
-    // timed storeroom walk to the crate, Falador teleport, Sanfew's swap, Falador west bank), then a second trip from the
-    // bank (Trollheim teleport, the stronghold to the storeroom door, one take, Sanfew).
-    { key: 'extra:goutweed-trip', script: 'scripts/measure/goutweed-trip.ts', preset: 'goutweed_store', scriptArgs: [], pass: s => ok(s) && /herbs=[1-9]/.test(s),
+    // Strict Herblore supply after Eadgar's Ruse: 3 full production goutweed trips of herb-druids HERB_SOURCE=goutweed in
+    // a row (the timed storeroom walk to the crate, Falador teleport, Sanfew's swap, Falador west bank, food for the HP
+    // budget, Trollheim teleport). Only the worker eats, so the knock-out drain across trips shows (GOUTWEED_HP lines).
+    { key: 'extra:goutweed-trip', script: 'scripts/measure/goutweed-trip.ts', preset: 'goutweed_store', scriptArgs: [], pass: s => ok(s) && /trips=3 herbs=\d+/.test(s),
       output: /herbs=(\d+)/, timeoutMs: 600_000 },
     // Strict Herblore mixing from unidentified herbs at full inventories: identify, unfinished potion, then the eye of
     // newt (brew_potion.rs2 has no delay). The brew worker ends when the herbs run out.

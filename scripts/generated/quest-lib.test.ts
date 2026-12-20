@@ -1519,7 +1519,12 @@ test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a r
   const src = readFileSync(join(import.meta.dir, file), 'utf8');
   const loop = src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
   expect(loop).toContain('const refused = q.refusal();');
-  expect(loop).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);');
+  const retry = file === 'quest-mm.ts' ? ' || lapsed()' : '';
+  expect(loop).toContain(`await q.waitUntil(() => q.dialogOpen() || ok() || refused()${retry}, 20);`);
+  if (file === 'quest-mm.ts') {
+   expect(loop).toContain('q.T() - stillAt >= 3');
+   expect(loop).toContain('!player?.delayed');
+  }
   expect(loop.indexOf('const refused = q.refusal();')).toBeLessThan(loop.indexOf('await q.talkTo('));
  }
 });
@@ -1538,10 +1543,16 @@ test('spareSlots drops the copies of a kept item past its cap, and every item no
     expect(spareSlots([...inv].reverse(), keep, { 670: 1 })).toEqual([3, 4]);
 });
 
-test('the Dig Site drop caps the brush, gloves and ropes a workman gives', () => {
+test('the Dig Site drop caps the brush, gloves and ropes a workman gives, and the boots a dig finds', () => {
     const { readFileSync } = require('node:fs') as typeof import('node:fs');
     const src = readFileSync(resolve(import.meta.dir, 'quest-dig.ts'), 'utf8');
-    expect(src).toContain('const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.rope]: 2 };');
+    expect(src).toContain('const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.boots]: 1, [ITEM.rope]: 2 };');
+    // Route chain 50379890971 seed 7, DIGS 120: the pack at 28 items, 15 of them leather boots (1061).
+    const ids = [954, 954, 590, 556, 676, 1061, 1755, 995, 703, 233, 677, 669, 1061, 1061, 1061, 1061, 973, 1061, 1061, 1061, 670, 1061, 1061, 1061, 1061, 1061, 1061, 1061];
+    const inv = ids.map((id, slot) => ({ id, slot }));
+    const keep = new Set([954, 590, 556, 676, 1061, 1755, 995, 703, 233, 677, 669, 973, 670]);
+    expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 954: 2 })).toEqual([]);
+    expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 1061: 1, 954: 2 }).length).toBe(14);
     expect(src).toContain('for (const slot of spareSlots(q.inv(), KEEP, KEEP_MAX))');
 });
 
