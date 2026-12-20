@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseConfigs } from '../../knowledge/src/config';
+import { questFolder } from '../../knowledge/src/quests';
+export { questFolder };
 
 export type QuestFlag = { id:number; name:string; state:'not started'|'started'|'complete'|'unknown' };
 export const QUEST_SOURCE='vendor/rs-sdk/server/content/scripts/player/interfaces/questlist.if';
@@ -51,13 +53,6 @@ export const VARP_FOLDER: Record<string, string> = {
 };
 
 const defaultQuestRoot = resolve(import.meta.dir, '../../..');
-
-// Most questlist component keys match the content folder suffix. These two use display names.
-export function questFolder(key: string): string {
-    if (key === 'fortress') return 'quest_blackknight';
-    if (key === 'creatureoffenkenstrain') return 'quest_fenk';
-    return `quest_${key}`;
-}
 
 // Journal labels are the names emitted by questFlags, not varps or script names.
 export function questJournalNames(root = defaultQuestRoot): Map<string, string> {

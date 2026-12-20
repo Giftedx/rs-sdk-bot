@@ -1,5 +1,12 @@
 import { cleanLines } from './text';
 
+// The journal and gear sources must resolve the same quest, even when a component uses a display name.
+export function questFolder(key: string): string {
+    if (key === 'fortress') return 'quest_blackknight';
+    if (key === 'creatureoffenkenstrain') return 'quest_fenk';
+    return `quest_${key}`;
+}
+
 // Quest facts for the planner: progress varp, its complete value, quest points, and the XP rewards.
 // Sources: general/scripts/quests.rs2 [proc,count_questpoints], general/configs/quest.constant,
 // quests/<folder>/configs/*.varp and quests/<folder>/scripts/*.rs2.
