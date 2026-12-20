@@ -411,6 +411,23 @@ export function chompyWolfWeaponId(has: (id: number) => boolean, attackLevel = 9
     return CHOMPY_MELEE_WEAPONS.find(([id, req]) => attackLevel >= req && has(id))?.[0];
 }
 
+/**
+ * Picks the active wolf target for Big Chompy Bird Hunting: strictly prefers a wolf already targeting or engaged
+ * with the player over idle wolves so re-clicking after prayer toggles never hits `"I'm already under attack!"`.
+ */
+export function pickChompyWolf<W extends { index: number; inCombat?: boolean; targetIndex?: number }>(
+    wolves: readonly W[],
+    opts: { selfIndex?: number; lockedIndex?: number; engaged?: (w: W) => boolean; dist: (w: W) => number },
+): W | undefined {
+    const rank = (w: W): number => {
+        if (opts.selfIndex !== undefined && opts.selfIndex >= 0 && w.targetIndex === opts.selfIndex) return 0;
+        if (opts.engaged?.(w)) return 1;
+        if (opts.lockedIndex !== undefined && w.index === opts.lockedIndex) return 2;
+        return w.inCombat ? 4 : 3;
+    };
+    return [...wolves].sort((a, b) => rank(a) - rank(b) || opts.dist(a) - opts.dist(b))[0];
+}
+
 export interface ChompyWolfPrayerInput {
     protectOn: boolean;
     activeOffence: readonly number[];

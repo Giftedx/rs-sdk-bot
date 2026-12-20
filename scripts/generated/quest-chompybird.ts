@@ -19,7 +19,7 @@
 import { openQuest } from './quest-lib';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
-import { chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId } from '../../packages/workers/src/quest/prep-utils';
+import { chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../../packages/workers/src/quest/prep-utils';
 
 const ITEM = {
     knife: 946, chisel: 1755, log: 2862, bones: 2859, feather: 314, shaft: 2864, headless: 2865, tips: 2861, arrow: 2866,
@@ -164,6 +164,7 @@ try {
             let lastFlick = q.T() - 3;
             let lastHitTick: number | undefined;
             let prevXp = meleeXp();
+            let lockedWolfIndex: number | undefined;
             const releaseWolfPrayer = () => {
                 if (!wolfHold) return;
                 const active = q.st()?.prayers?.activePrayers;
@@ -182,6 +183,7 @@ try {
                     await closeDlg();
                     const drop = ground(ITEM.bones);
                     if (drop) {
+                        lockedWolfIndex = undefined;
                         releaseWolfPrayer();
                         await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
                         await q.waitUntil(() => q.has(ITEM.bones), 6);
@@ -191,15 +193,23 @@ try {
                         }
                         continue;
                     }
-                    const wolf = npcs(/^wolf$/i)
-                        .filter(n => optOf(n, /attack/i) !== undefined)
-                        .sort((a, b) => Number(!!a.inCombat) - Number(!!b.inCombat) || q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
+                    const wolf = pickChompyWolf(
+                        npcs(/^wolf$/i).filter(n => optOf(n, /attack/i) !== undefined),
+                        {
+                            selfIndex: q.pos()?.index,
+                            lockedIndex: lockedWolfIndex,
+                            engaged: (n) => q.engaged(n),
+                            dist: (n) => q.cheb(n.x, n.z),
+                        },
+                    );
                     if (!wolf) {
+                        lockedWolfIndex = undefined;
                         releaseWolfPrayer();
                         await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]);
                         await q.waitTicks(2);
                         continue;
                     }
+                    lockedWolfIndex = wolf.index;
                     const curXp = meleeXp();
                     if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
                     let toggled = false;

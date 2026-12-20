@@ -5,7 +5,7 @@ import { questEntry, resumeStart, scorpionJournalStage, QUEST_RESUME, SCORPION_C
 import { COINS, catalogItem, needs, presetFor, scorpionAntipoisonNeeds, scorpionBarcrawlNeeds, shopPlan, upcomingQuestNeeds } from '../src/quest/sweep-plan';
 import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
-import { chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId } from '../src/quest/prep-utils';
+import { chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../src/quest/prep-utils';
 
 // Live HaggisIron after plan-37: bars 1-8 signed, the Dragon Inn and the Foresters Arms left, 9 coins in the pack.
 const HAGGIS_SIGNED = new Set<BarcrawlBar>(['blurberry', 'jollyboar', 'bluemoon', 'risingsun', 'rustyanchor', 'zambo', 'deadman', 'flyinghorse']);
@@ -151,4 +151,9 @@ test('Big Chompy Bird Hunting crafts 12 arrows when feathers allow, picks Attack
         .toEqual({ toggles: [10, 11, 14, 14], flicked: true });
     expect(chompyWolfPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 4, needFlick: false }))
         .toEqual({ toggles: [10, 11], flicked: false });
+    const idleWolf = { index: 1, inCombat: false, targetIndex: -1 };
+    const attackerWolf = { index: 2, inCombat: true, targetIndex: 77 };
+    expect(pickChompyWolf([idleWolf, attackerWolf], { selfIndex: 77, dist: (w) => (w.index === 1 ? 1 : 5) })?.index).toBe(2);
+    expect(pickChompyWolf([idleWolf, { index: 3, inCombat: true, targetIndex: 99 }], { selfIndex: 77, lockedIndex: 3, dist: () => 2 })?.index).toBe(3);
+    expect(pickChompyWolf([idleWolf, { index: 3, inCombat: true, targetIndex: 99 }], { selfIndex: 77, dist: () => 2 })?.index).toBe(1);
 });
