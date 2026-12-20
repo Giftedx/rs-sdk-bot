@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, spyOn, test } from 'bun:test';
-import { settle } from '../../core/src/bot';
+import { RELOG_LOGOUT, RELOG_REOPEN, setRelogHook, settle } from '../../core/src/bot';
 import { installIronmanLossGate, SHOP_SHELF_INV } from '../../core/src/ironman-loss-gate';
 import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { setEquipmentObserved } from '../../core/src/container-observation';
@@ -3051,4 +3051,166 @@ test('the knight shop trip marks the baker locked when he refuses to trade', () 
     expect(trip).toContain('if (bakerRefusedTrade(o.message) && !stole) {');
     expect(trip).toContain('stole = true;');
     expect(trip).toContain('writeSteal();');
+});
+
+test('runGoldfarmKnights avoids OpNpc|delayed on diagonal steps and post-relog late pickpocket attempts', async () => {
+    // Harness that models Rev 289 pickpocket timing: cardinal step + p_delay(0) means an attempt arriving at
+    // sentSessionTick + 2 is delayed during sentSessionTick + 2 and pays out coins on sentSessionTick + 3.
+    const makeStepSession = (opts: {
+        knightX: number;
+        knightZ: number;
+        startTick?: number;
+        script: (pickNum: number, sendTick: number, player: { worldX: number; worldZ: number }, msgs: any[], addCoins: () => void, state: { delayedUntil: number; obs: number }) => (t: number) => void;
+    }) => {
+        let tick = opts.startTick ?? 1;
+        let ended = false;
+        let resolveEnd!: (v: { reason: string }) => void;
+        const endedPromise = new Promise<{ reason: string }>(r => { resolveEnd = r; });
+        const listeners = new Set<() => void>();
+        const player = { worldX: 2653, worldZ: 3302, level: 0, isDead: false, animId: -1, spotanimId: -1, combat: { targetType: 'none' } };
+        const inv: any[] = [
+            { id: 995, name: 'Coins', count: 100, slot: 0, optionsWithIndex: [] },
+            { id: 385, name: 'Shark', count: 1, slot: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+            { id: 385, name: 'Shark', count: 1, slot: 2, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+        ];
+        const msgs: { observationId: number; tick: number; text: string }[] = [];
+        const simState = { delayedUntil: -1, obs: 0 };
+        let refusedWhileDelayed = 0;
+        let pickNum = 0;
+        const pendingHandlers: ((t: number) => void)[] = [];
+        const addCoins = () => { inv[0].count += 50; };
+        const tickDriver = () => {
+            if (ended) return;
+            tick++;
+            for (let i = pendingHandlers.length - 1; i >= 0; i--) pendingHandlers[i]!(tick);
+            for (const fn of [...listeners]) fn();
+            if (!ended) setImmediate(tickDriver);
+        };
+        setImmediate(tickDriver);
+        const s: any = {
+            name: 'knight_step_test',
+            tick: () => tick,
+            ended: endedPromise,
+            onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+            close: async () => { ended = true; resolveEnd({ reason: 'closed' }); },
+            direct: async (a: any) => {
+                if (a.type === 'interactNpc') {
+                    if (tick <= simState.delayedUntil) {
+                        refusedWhileDelayed++;
+                        return { success: true };
+                    }
+                    pickNum++;
+                    pendingHandlers.push(opts.script(pickNum, tick, player, msgs, addCoins, simState));
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    tick,
+                    inGame: true,
+                    player,
+                    inventory: inv,
+                    nearbyNpcs: [{
+                        index: 12,
+                        id: 23,
+                        name: 'Knight of Ardougne',
+                        x: opts.knightX,
+                        z: opts.knightZ,
+                        distance: Math.max(Math.abs(opts.knightX - player.worldX), Math.abs(opts.knightZ - player.worldZ)),
+                        reachable: true,
+                        optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }],
+                    }],
+                    nearbyLocs: [],
+                    nearbyPlayers: [],
+                    gameMessages: msgs,
+                    dialog: { isOpen: false },
+                }),
+                getInventory: () => inv,
+                getEquipment: () => [],
+                getSkill: (name: string) =>
+                    name === 'Hitpoints'
+                        ? { level: 99, baseLevel: 99, experience: 13_034_431 }
+                        : { level: 98, baseLevel: 98, experience: 12_500_000 },
+                getSkillXp: () => 12_500_000,
+                findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+            },
+            bot: { walkTo: async () => ({ success: true }), openBank: async () => ({ success: true }), closeBank: async () => ({ success: true }) },
+        };
+        return { s, stop: () => { ended = true; resolveEnd({ reason: 'stop' }); }, refused: () => refusedWhileDelayed };
+    };
+
+    // Case 1: Diagonally adjacent knight (gap=1, manhattan=2) steps away 1 tile so player steps on sendTick+1 and
+    // sendTick+2 (no attempt message yet at sendTick+2), p_delay(0) runs on sendTick+3, coins arrive at sendTick+4.
+    const diag = makeStepSession({
+        knightX: 2654,
+        knightZ: 3303,
+        script: (_n, sendTick, player, msgs, addCoins, st) => {
+            st.delayedUntil = sendTick + 3;
+            return t => {
+                if (t === sendTick + 1) player.worldX = 2654; // stepped cardinal
+                if (t === sendTick + 2) player.worldZ = 3303; // knight wandered, stepped again
+                if (t === sendTick + 3) msgs.push({ observationId: ++st.obs, tick: t, text: "You attempt to pick the knight's pocket." });
+                if (t === sendTick + 4) {
+                    addCoins();
+                    msgs.push({ observationId: ++st.obs, tick: t, text: "You pick the knight's pocket." });
+                }
+            };
+        },
+    });
+    try {
+        const out = await runGoldfarmKnights(
+            diag.s,
+            normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '100', TARGET_COINS: '50', STUN_RELOG: '0' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(true);
+        expect(diag.refused()).toBe(0);
+        expect(out.detail).toContain('noops=0 ');
+    } finally {
+        diag.stop();
+    }
+
+    // Case 2: Post-relog late pickpocket (tickBase > 0, new session s.tick() starts at 1, knight steps so
+    // player moves and "You attempt to pick..." arrives at m.tick = sendTick + 2 while clock() >> m.tick).
+    const s2 = makeStepSession({
+        knightX: 2654,
+        knightZ: 3302, // cardinally adjacent
+        startTick: 1,
+        script: (_n, sendTick, player, msgs, addCoins, st) => {
+            st.delayedUntil = sendTick + 2;
+            return t => {
+                if (t === sendTick + 2) {
+                    player.worldZ = 3303;
+                    msgs.push({ observationId: ++st.obs, tick: t, text: "You attempt to pick the knight's pocket." });
+                }
+                if (t === sendTick + 3) {
+                    addCoins();
+                    msgs.push({ observationId: ++st.obs, tick: t, text: "You pick the knight's pocket." });
+                }
+            };
+        },
+    });
+    const s1 = makeStepSession({
+        knightX: 2654,
+        knightZ: 3302,
+        startTick: 10,
+        script: (_n, sendTick, _player, msgs, _addCoins, st) => t => {
+            if (t === sendTick + 2) msgs.push({ observationId: ++st.obs, tick: t, text: "You fail to pick the knight's pocket." });
+        },
+    });
+    setRelogHook(s1.s, RELOG_LOGOUT, async () => { s1.stop(); });
+    setRelogHook(s1.s, RELOG_REOPEN, async () => s2.s);
+    try {
+        const out = await runGoldfarmKnights(
+            s1.s,
+            normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '100', TARGET_COINS: '50', STUN_RELOG: 'always' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(true);
+        expect(s2.refused()).toBe(0);
+        expect(out.detail).toContain('noops=0 ');
+    } finally {
+        s1.stop();
+        s2.stop();
+    }
 });
