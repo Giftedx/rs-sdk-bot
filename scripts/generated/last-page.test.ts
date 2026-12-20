@@ -121,3 +121,59 @@ test('converse without the early close waits a tick for the closed state', async
     expect(ok).toBe(true);
     expect(tick).toBe(1);
 });
+
+test('a page in one branch of an if-else or one case of a switch is last when the other branches hold pages', () => {
+    // quest_murder.rs2 [oploc2,quest_murder_beehive], trimmed: one mesbox in each branch, then return.
+    const beehive = parseBlocks(`
+[oploc2,beehive]
+if (%quest >= 2) {
+    if (%sus = 1) {
+        ~mesbox("The beehive buzzes with activity.|These bees definitely don't seem poisoned at all.");
+    } else if (%sus = 2) {
+        ~mesbox("The hive is quiet today, with only a few bees.");
+    } else {
+        ~mesbox("The hive is empty. There are a few dead bees.");
+    }
+    return;
+}
+mes("It's a beehive.");
+
+[opnpc1,general]
+switch_int (%quest) {
+    case 2 : ~chatnpc("Bring us orange armour then, little human.");
+    case 3 :
+        ~chatnpc("Blue might be better, go and get us some blue armour.");
+    default : ~chatnpc("Go away, little human, we are busy arguing.");
+}
+
+[opnpc1,sage]
+if (%quest = 1) {
+    ~chatnpc("Come back when the stars are right, traveller.");
+} else {
+    ~chatnpc("The stars are right tonight, traveller.");
+}
+~chatplayer("I will wait for the night sky then.");
+`);
+    const last = lastPages(beehive);
+    expect(last.get("The beehive buzzes with activity.|These bees definitely don't seem poisoned at all.")).toBe(true);
+    expect(last.get('The hive is quiet today, with only a few bees.')).toBe(true);
+    expect(last.get('The hive is empty. There are a few dead bees.')).toBe(true);
+    expect(last.get('Bring us orange armour then, little human.')).toBe(true);
+    expect(last.get('Blue might be better, go and get us some blue armour.')).toBe(true);
+    expect(last.get('Go away, little human, we are busy arguing.')).toBe(true);
+    // A page after the whole chain still runs after each branch.
+    expect(last.get('Come back when the stars are right, traveller.')).toBe(false);
+    expect(last.get('The stars are right tonight, traveller.')).toBe(false);
+    expect(last.get('I will wait for the night sky then.')).toBe(true);
+});
+
+test('a skipped sibling never hides a pause after the closing brace or an incomplete branch', () => {
+    const branch = ['if (%quest = 1) {', '~mesbox("A long enough page.");', '} else {'];
+    expect(endsBlock([...branch, '} p_delay(2);'], 1)).toBe(false);
+    expect(endsBlock([...branch, '} if (~check()) {', 'return;', '}'], 1)).toBe(false);
+    expect(endsBlock([...branch, '~mesbox("An incomplete block.");'], 1)).toBe(false);
+    expect(endsBlock([...branch, '~mesbox("The opening brace { is literal.");', '}', '~chatnpc("More to say.");'], 1)).toBe(false);
+    expect(endsBlock([...branch, '}', '~chatnpc("More to say.");'], 1)).toBe(false);
+    expect(endsBlock(['switch_int (%quest) {', 'case 1: ~mesbox("First branch.");', 'case 2: ~mesbox("Second branch.");', '} p_delay(1);'], 1)).toBe(false);
+    expect(endsBlock(['~mesbox("Before the switch."); switch_int (%quest) {', 'case 1: ~mesbox("More to say.");', '}'], 0)).toBe(false);
+});

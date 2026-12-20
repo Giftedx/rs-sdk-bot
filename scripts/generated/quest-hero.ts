@@ -112,6 +112,18 @@ export function heroHelperAssists(forced: boolean, heroState: string | undefined
     return forced || heroState === 'started' || heroState === 'complete';
 }
 
+/** Where the drinks cabinet sends Grip: npc_walk(0_43_49_25_62) (brimhaven_scarface_mansion.rs2 summon_grip). */
+const GRIP_LURE_TILE = { x: 2777, z: 3198 } as const;
+
+function inGripCastLane(grip: { x: number; z: number }): boolean {
+    return grip.z === GRIP_LURE_TILE.z && grip.x >= 2774 && grip.x <= 2779;
+}
+
+// summon_grip holds Grip during p_delay(6). Reopen only after he leaves both the lure and the helper's line of fire.
+export function gripLureLapsed(reached: boolean, grip: { x: number; z: number; hp?: number } | undefined, delayed = false): boolean {
+    return reached && !delayed && !!grip && grip.hp !== 0 && !inGripCastLane(grip);
+}
+
 // The side room behind pete_sidedoor: the arrow slit tile 2780,3198 is the one line of fire at Grip.
 export function inHeroSideRoom(pos: { worldX: number; worldZ: number; level?: number } | undefined): boolean {
     return !!pos && (pos.level ?? 0) === 0 && pos.worldZ >= 3197 && pos.worldZ <= 3200 && pos.worldX >= 2780 && pos.worldX <= 2782;
@@ -704,7 +716,7 @@ async function phoenix(q: Q, done: () => boolean): Promise<void> {
         await q.guard('grip');
         if (!at(q, { x: 2780, z: 3198 })) await q.dash('arrow slit', 2780, 3198, 0, 6);
         const g = npcsOf(q, [NPC.grip])[0];
-        if (g && g.z === 3198 && g.x >= 2774 && g.x <= 2779 && q.T() - last >= 3) {
+        if (g && inGripCastLane(g) && q.T() - last >= 3) {
             last = q.T();
             await q.s.direct({ type: 'spellOnNpc', npcIndex: g.index, spellComponent: BLAST, reason: 'SDK' });
         }
@@ -833,7 +845,7 @@ async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
         await q.guard('assist grip');
         if (!at(q, { x: 2780, z: 3198 })) await q.dash('assist arrow slit', 2780, 3198, 0, 6);
         const g = npcsOf(q, [NPC.grip])[0];
-        if (g && g.z === 3198 && g.x >= 2774 && g.x <= 2779 && q.T() - last >= 3) {
+        if (g && inGripCastLane(g) && q.T() - last >= 3) {
             last = q.T();
             await q.s.direct({ type: 'spellOnNpc', npcIndex: g.index, spellComponent: spellCompId, reason: 'SDK' });
         }
@@ -967,7 +979,15 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
             await q.waitUntil(() => q.dialogOpen(), 12);
             if (q.dialogOpen()) await q.converse([/won't notice me/i], () => !q.dialogOpen(), 20);
             set('b-cabinet');
-            await q.waitUntil(() => flags.has('grip-dead') || !!ground(q, ITEM.gripKeys), 40);
+            let reached = false;
+            await q.waitUntil(() => {
+                if (flags.has('grip-dead') || ground(q, ITEM.gripKeys)) return true;
+                const grip = npcsOf(q, [NPC.grip])[0];
+                if (grip && grip.x === GRIP_LURE_TILE.x && grip.z === GRIP_LURE_TILE.z) reached = true;
+                if (!gripLureLapsed(reached, grip, q.st()?.player?.delayed)) return false;
+                console.log('NOTE grip lure lapsed at ' + q.T());
+                return true;
+            }, 40);
             if (ground(q, ITEM.gripKeys)) set('grip-dead');
         }
         if (!flags.has('grip-dead')) await q.fail('grip not killed');
