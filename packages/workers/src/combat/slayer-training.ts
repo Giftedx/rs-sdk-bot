@@ -38,7 +38,8 @@ export const SLAYER_CAMPS = {
     dogs: camp(2659, 3478, [99]),
     goblins: camp(2954, 3500, [298, 299]),
     wolves: camp(2839, 3506, [97, 141, 142]),
-    skeletons: camp(2850, 3249, [92]),
+    // Taverley ladder works before Dragon Slayer opens the Crandor secret wall.
+    skeletons: camp(2885, 9822, [90, 92]),
     'crawling hands': camp(3417, 3570, [1648, 1653, 1654]),
     banshees: camp(3433, 3552, [1612]),
     werewolves: camp(3485, 3489, [1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035]),
@@ -239,12 +240,17 @@ async function antipoison(s: Session): Promise<number> {
     const potion = s.sdk.getInventory().find(i => /^(super)?antipoison\s*\([1-4]\)$/i.test(i.name));
     const drink = potion?.optionsWithIndex.find(o => /^drink$/i.test(o.text));
     if (!potion || !drink) throw Error('Slayer needs antipoison');
+    const sent = s.tick();
     if (!(await s.sdk.sendUseItem(potion.slot, drink.opIndex)).success ||
         !await waitUntil(s, () => s.sdk.getInventory().some(i => i.slot === potion.slot && i.id !== potion.id), { timeoutTicks: 6 })) {
         throw Error('Slayer antipoison dose unconfirmed');
     }
     // anti_poison.rs2 grants five or twenty poison timers. One timer can already be running.
-    return s.tick() + (/^super/i.test(potion.name) ? 19 : 4) * 30 - 6;
+    const expires = s.tick() + (/^super/i.test(potion.name) ? 19 : 4) * 30 - 6;
+    // consume_effects.rs2 delays through the dose message. The slot changes before inputs resume.
+    const delay = sent + 3 - s.tick();
+    if (delay > 0) await waitTicks(s, delay);
+    return expires;
 }
 
 async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boolean, walk: Walk): Promise<number> {
@@ -260,6 +266,7 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
     if (cave && !near(s, CAVE_EXIT, 50)) {
         await walk(CAVE, 2);
         safeUntil = await antipoison(s);
+        if (stop()) return 0;
         await passage(s, walk, CAVE, CAVE_EXIT, 4499);
     } else if (cave) safeUntil = await antipoison(s);
     if (burrow && !near(s, BURROW_EXIT, 35)) await passage(s, walk, BURROW, BURROW_EXIT, 3828);
