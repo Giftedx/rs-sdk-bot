@@ -436,6 +436,12 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     return { run: true, why: 'outputs not met' };
 }
 
+/** Skips trailing ALCH_ALLOW_EMPTY=1 alch-train steps after cellar self-fund alching already spent all natures. */
+export function shouldSkipPostSelfFundAlch(step: Pick<RowStep, 'text'>, selfFundCompleted: boolean, view: AccountView | null): boolean {
+    if (!selfFundCompleted || !view?.bankObserved) return false;
+    return /\balch-train\b/.test(step.text) && /\bALCH_ALLOW_EMPTY=1\b/.test(step.text) && (view.ownedCounts?.get(NATURE_RUNE) ?? 0) === 0;
+}
+
 /** The owned count of a step's skipIfOwnedIds that skips it: skipIfOwnedPerXp from the XP left, else skipIfOwnedMin (default 1). */
 export function ownedMinToSkip(step: RowStep, view: AccountView): number {
     const per = step.skipIfOwnedPerXp;
@@ -1579,6 +1585,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     let activeSession: Session | null = opts.session ?? null;
     let activeEnded = false;
     let usedQuest = false;
+    let selfFundAlchCompleted = false;
     const watchSessionEnd = (s: Session) => {
         void s.ended?.then(() => {
             if (activeSession === s) activeEnded = true;
@@ -1689,6 +1696,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     // the quest banks the map and loops on Radimus's progress dialogue.
                     if (scope && step.script.endsWith('/quest-legends.ts') && /^MILESTONE gate\b/.test(line)) scope.unsafe = true;
                     if (scope && /^(?:HP_FLOOR (?:escape|dead|stop)|EVENT flee_guard flee|WARN logout)/.test(line)) scope.unsafe = true;
+                    if (step.script.endsWith('/lundail-laws.ts') && /^LUNDAIL_SELF_FUND_ALCH\b/.test(line)) selfFundAlchCompleted = true;
                     emit(line);
                 },
             });
@@ -1794,7 +1802,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     /** Whether the loop runs step i, with the step and the view it decides on: the same rules before the coin farm
      *  (rowIdle) and in the loop, so the two cannot disagree. */
     const decideStep = (i: number) => {
-        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' ? observedView() : view();
+        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
         const step = superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
@@ -1805,6 +1813,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
         const d = stepDecision(step, stepView);
         if (!d.run) return skip(d.why);
+        if (shouldSkipPostSelfFundAlch(step, selfFundAlchCompleted, stepView)) return skip('self-fund alch spent all natures');
         const provisioning = isProvisionStep(step);
         if (provisioning) {
             const p = provisionHeld(provision.steps[step.text], id => stepView?.ownedCounts?.get(id) ?? 0);

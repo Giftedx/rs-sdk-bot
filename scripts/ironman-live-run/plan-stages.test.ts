@@ -1026,6 +1026,24 @@ describe('the row runner rules', () => {
         expect(purchaseCost('magic-alch-lundail', fixed, selfView)).toBe(FIRE_STAFF_PRICE + sf.seedCoins);
         selfView.ownedCounts!.set(1387, 1);
         expect(purchaseCost('magic-alch-lundail', fixed, selfView)).toBe(sf.seedCoins);
+        // After cellar self-fund spends all 250 natures, ALCH_ALLOW_EMPTY=1 willow_longbow step skips cleanly once
+        // the bank observation confirms 0 natures remain (avoids 74t empty-supply bank trip), while running with natures or no self-fund.
+        const { shouldSkipPostSelfFundAlch } = await import('./plan-row-live');
+        const alchSteps = (PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.slice(2, 4);
+        expect(shouldSkipPostSelfFundAlch(alchSteps[1]!, true, selfView)).toBe(true);
+        expect(shouldSkipPostSelfFundAlch(alchSteps[1]!, false, selfView)).toBe(false);
+        const withNatures = parseStatusView({
+            name: 'Solo',
+            skills: [{ name: 'Magic', xp: xpForLevel(56) }],
+            bank: [{ id: 847, name: 'Willow longbow', count: 145 }, { id: 561, name: 'Nature rune', count: 50 }],
+        }, 'Solo')!;
+        expect(shouldSkipPostSelfFundAlch(alchSteps[1]!, true, withNatures)).toBe(false);
+        const noBankRead = parseStatusView({
+            name: 'Solo',
+            skills: [{ name: 'Magic', xp: xpForLevel(56) }],
+            inventory: [{ id: 847, name: 'Willow longbow', count: 145 }],
+        }, 'Solo')!;
+        expect(shouldSkipPostSelfFundAlch(alchSteps[1]!, true, noBankRead)).toBe(false);
     });
 
     // plan-39-heroes-quest stopped in Scarface Pete's mansion (status: Hero's Quest started, 161 coins, Grip's keys, the

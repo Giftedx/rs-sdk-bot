@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailSuperheatShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { GUNDAI_BANK_TILE, LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, lundailCoinTake, lundailTopUpFood, LUNDAIL_WILD_HP_GAP, lundailSlashSource, openGundaiBank } from '../../packages/workers/src/quest/legends-prep';
 import { LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailMaxAffordableNatures, lundailNatureCostRange, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -173,6 +173,19 @@ test('lundailSelfFundPlan self-funds 250 natures + laws/presets from banked iron
     expect(lundailSelfFundPlan({ magicXp: xpForLevel(56), toLevel: 99, bank: { 1387: 1, 847: 10 }, otherRunesCost }).eligible).toBe(false);
     expect(lundailMaxAffordableNatures(lundailNatureCostRange(0, 20), 250, 250)).toBe(20);
     expect(lundailMaxAffordableNatures(lundailNatureCostRange(0, 20) - 1, 250, 250)).toBe(19);
+});
+
+test('lundailTripLawShort buys full law shortfall when cellar self-fund pays despite seed-only bank coins', () => {
+    // Probe 50691161825 s7/s8 regression: bank had 666 gp (seed coins only) and 42 laws (want=51 -> rawShort=9).
+    // lundailLawTrip gates on (9+2)*100 = 1100 gp and returns 0, while self-fund alching earns >34k gp in the cellar.
+    const bank = { 946: 1, 995: 666, 563: 42, 555: 16 };
+    expect(lundailLawTrip(bank, 51)).toBe(0);
+    expect(lundailRawLawShort(bank, 51)).toBe(9);
+    expect(lundailTripLawShort(bank, 51, false)).toBe(0);
+    expect(lundailTripLawShort(bank, 51, true)).toBe(9);
+    // Without a slash item or when already at target, still returns 0.
+    expect(lundailTripLawShort({ 995: 666, 563: 42 }, 51, true)).toBe(0);
+    expect(lundailTripLawShort({ 946: 1, 995: 666, 563: 51 }, 51, true)).toBe(0);
 });
 
 test('openGundaiBank talks to Gundai, waits across ticks for gundai.rs2 continues/choice2/isWaiting, and returns bank counts', async () => {

@@ -12,7 +12,7 @@ import {
     unequipAll,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { canSlashLundail, acquireCosmicRunes } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
@@ -26,6 +26,17 @@ const LAW = 563;
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 
 export { LUNDAIL_FOR_PRESETS, LUNDAIL_TOPUP_MIN };
+
+/** Law shortfall ignoring pre-trip bank coins (used when cellar self-fund High Alch pays for the buy). */
+export function lundailRawLawShort(bank: Readonly<Record<number, number>>, want: number): number {
+    if (!canSlashLundail(bank)) return 0;
+    return Math.max(0, want - (bank[LAW] ?? 0));
+}
+
+/** Law runes to buy on a Lundail trip: full shortfall when cellar self-fund pays, else coin-gated lundailLawTrip. */
+export function lundailTripLawShort(bank: Readonly<Record<number, number>>, want: number, selfFundEligible: boolean): number {
+    return selfFundEligible ? lundailRawLawShort(bank, want) : lundailLawTrip(bank, want);
+}
 
 /** The runes other than laws that the presets need beyond the bank, each a Lundail stock line; none without a slash item. */
 export function lundailRunesShort(
@@ -158,25 +169,26 @@ if (import.meta.main) {
             await depositAllExcept(handle, new Set());
             bank = bankCounts(q.s);
         }
-        const short = lundailLawTrip(bank, parsed.want);
+        const rawLawShort = lundailRawLawShort(bank, parsed.want);
         // A Superheat top-up names its whole buy: no preset runes of later rows.
         const runes = topUp
             ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
             : lundailTripRunes(bank, PRESETS as any, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo, held);
-        if (short > 0 || runes.length > 0) {
-            const magicXp = q.s.sdk.getSkillXp('Magic') ?? 0;
-            const travelLaws = (bank[LAW] ?? 0) >= 2 && (bank[555] ?? 0) >= 2 ? 2 : 0;
-            const otherRunesCost = (short > 0 ? lundailShelfCost(LAW, short + travelLaws) : 0)
-                + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);
-            const selfFund = !topUp && naturesTo !== undefined
-                ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank, otherRunesCost })
-                : undefined;
+        const magicXp = q.s.sdk.getSkillXp('Magic') ?? 0;
+        const travelLaws = lundailTravelLaws(bank);
+        const selfFundOtherCost = (rawLawShort > 0 ? lundailShelfCost(LAW, rawLawShort + travelLaws) : 0)
+            + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);
+        const selfFund = !topUp && naturesTo !== undefined
+            ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank, otherRunesCost: selfFundOtherCost })
+            : undefined;
+        const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
+        if (lawShort > 0 || runes.length > 0) {
             let gundaiBank: Record<number, number> | undefined;
             await acquireCosmicRunes(
                 handle,
                 bank,
                 0,
-                short,
+                lawShort,
                 runes,
                 selfFund?.eligible
                     ? {
@@ -201,7 +213,7 @@ if (import.meta.main) {
                 bank = bankCounts(q.s);
             }
         }
-        console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: short, laws: bank[LAW] ?? 0, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
+        console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: lawShort, laws: bank[LAW] ?? 0, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
         await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}`);
     } catch (e) { await q.fail(String(e)); }
 }
