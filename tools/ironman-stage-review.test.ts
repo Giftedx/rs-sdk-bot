@@ -227,6 +227,8 @@ describe('streamed record spans', () => {
             writeFileSync(file, cut);
             expect(readRecordLines(cut).complete).toBe(false);
             await expect(recordSpansByRow(file, 'a', 'Mem', null)).rejects.toThrow('cut at tick 2');
+            await expect(recordRowSpans(file, 'small', 'a', 'Mem', false)).rejects.toThrow('cut at tick 2');
+            expect(await recordRowSpans(file, 'unrelated', 'a', 'Mem', false)).toEqual([]);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

@@ -548,12 +548,12 @@ export async function recordSpansByRow(file: string, source: string, account: st
             if (l.k === 's' || l.k === 'p') first = Math.min(first, l.t);
         }
     });
-    if (cutAt !== undefined) throw Error(`Incomplete tick record ${file} cut at tick ${cutAt}`);
     // rowSpans reads only these: the meta, the end, the marks, the first state tick and the last tick of any line.
     const spans = rowSpans([meta, ...(end ? [end] : []), ...marks, ...(Number.isFinite(first) ? [{ k: 's', t: first }] : []), { k: 'last', t: last }]);
     const marked = spans.some(s => s.row !== null);
     const wanted = spans.map(s => ({ s, row: s.row ?? (marked ? null : wholeRow) })).filter((w): w is { s: typeof w.s; row: string } => !!w.row && (only === undefined || w.row === only));
     const out = new Map<string, Span[]>();
+    if (cutAt !== undefined && (all || wanted.length)) throw Error(`Incomplete tick record ${file} cut at tick ${cutAt}`);
     if (!wanted.length) return out;
     const inSpan = (t: number) => wanted.some(w => t >= w.s.from && t <= w.s.to);
     const sent = new Set<number>();
