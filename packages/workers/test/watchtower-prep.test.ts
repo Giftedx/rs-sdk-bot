@@ -6,6 +6,8 @@ import {
     missingWatchtowerSupplies,
     watchtowerAemadShopItems,
     watchtowerArdyTeleportRunes,
+    watchtowerCanRunEastGold,
+    watchtowerCanRunEastGuam,
     watchtowerFastLocalOnly,
     watchtowerJatixWithdraw,
     watchtowerPackRequest,
@@ -209,5 +211,16 @@ describe('watchtower-prep planners', () => {
             { id: 2372, amount: 1 }, { id: 2376, amount: 1 },
         ];
         expect(watchtowerShopFitsStagingPack(crowdedPack, missOneRope)).toBe(false);
+    });
+
+    test('East gold mining and Chaos Druids defer until pickaxe / food prerequisites exist in bank', () => {
+        expect(watchtowerCanRunEastGold({})).toBe(false);
+        expect(watchtowerCanRunEastGold({ 1265: 1 })).toBe(true);
+        expect(watchtowerCanRunEastGold({ 1265: 1, [WATCHTOWER_PREP_ITEMS.goldBar]: 1 })).toBe(false);
+
+        expect(watchtowerCanRunEastGuam({})).toBe(false);
+        expect(watchtowerCanRunEastGuam({ 329: 9 })).toBe(false);
+        expect(watchtowerCanRunEastGuam({ 329: 10 })).toBe(true);
+        expect(watchtowerCanRunEastGuam({ 329: 10, [WATCHTOWER_PREP_ITEMS.guam]: 1 })).toBe(false);
     });
 });

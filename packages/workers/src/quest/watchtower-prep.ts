@@ -127,6 +127,17 @@ export function watchtowerFastLocalOnly(miss: WatchtowerMissingSupplies): boolea
         && !miss.needDeathRune && !(miss.hasBatBones && miss.needPestle);
 }
 
+/** Whether Al Kharid gold mining can run in the East phase (requires a banked pickaxe; otherwise buy at Aemad first). */
+export function watchtowerCanRunEastGold(bank: Readonly<Record<number, number>>): boolean {
+    return (bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0 && PICK_TIERS.some((id) => (bank[id] ?? 0) > 0);
+}
+
+/** Whether Taverley Chaos Druids can run in the East phase (requires >= 10 banked food; otherwise buy cakes at Baker first). */
+export function watchtowerCanRunEastGuam(bank: Readonly<Record<number, number>>): boolean {
+    return (bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0
+        && FOOD_TIERS.reduce((sum, id) => sum + (bank[id] ?? 0), 0) >= 10;
+}
+
 /** Coins (and banked bat bones, if any) to withdraw before visiting Jatix in Taverley for a pestle and mortar. */
 export function watchtowerJatixWithdraw(bank: Readonly<Record<number, number>>): Array<{ id: number; amount: number }> {
     const out: Array<{ id: number; amount: number }> = [];
@@ -274,6 +285,89 @@ async function killAndLootUntil(
         }
     }
     return q.cnt(dropId) >= wantTotal;
+}
+
+async function mineAlKharidGoldBar(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<Record<number, number>> {
+    const mining = q.s.sdk.getSkill?.('Mining')?.baseLevel ?? 1;
+    const stock = Object.entries(bank).map(([id, count]) => ({ id: Number(id), count }));
+    const pickId = bestMiningPickaxe(stock, { mining }).current?.item.id ?? PICK_TIERS.find((id) => (bank[id] ?? 0) > 0) ?? 1265;
+    await withdrawIdsChecked(q, [{ id: pickId, amount: 1 }]);
+    await fromBank(q, () => q.travel('to al kharid gold wt', { x: 3294, z: 3287, tol: 3 }));
+    const goldDeadline = q.s.tick() + GOLD_ORE_TICKS;
+    const pickHeld = () => PICK_TIERS.some((id) => q.has(id) || (q.st()?.equipment ?? []).some((e: any) => e?.id === id));
+    while (!q.has(WATCHTOWER_PREP_ITEMS.goldOre)) {
+        const stop = goldOreStop({ tick: q.s.tick(), deadline: goldDeadline, mining: q.s.sdk.getSkill?.('Mining')?.baseLevel ?? 1, pick: pickHeld() });
+        if (stop) await q.fail(stop);
+        const rock = q.findLoc((l: any) => (l.id === 2098 || l.id === 2099) && l.reachable !== false);
+        if (rock) await q.opLoc(rock, 1);
+        await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.goldOre), 12);
+    }
+    await q.walk('to al kharid furnace wt', [{ x: 3274, z: 3186, tol: 2 }]);
+    const fur = q.findLoc((l: any) => /furnace/i.test(l.name ?? '')) ?? { id: 11666, x: 3276, z: 3186 };
+    await q.useOnLoc(WATCHTOWER_PREP_ITEMS.goldOre, fur);
+    await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.goldBar), 10);
+    await openBankChecked(q, 'post wt gold bar bank');
+    await depositAllExcept(q, new Set());
+    return bankCounts(q.s);
+}
+
+async function acquireGuamFromDruids(q: QuestPrepHandle, initialBank: Record<number, number>): Promise<Record<number, number>> {
+    let bank = initialBank;
+    const deadline = q.s.tick() + 2200;
+    while ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0 && ((bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0 || q.s.tick() < deadline)) {
+        if ((bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0) {
+            await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 }]);
+            await closeBankChecked(q);
+            const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
+            if (gSlot !== undefined) {
+                await q.s.direct({ type: 'useInventoryItem', slot: gSlot, optionIndex: 1, reason: 'clean guam' });
+                await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+            }
+            bank = await openBankChecked(q, 'post guam clean bank');
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
+            break;
+        }
+        await closeBankChecked(q);
+        await runGenericCombatSession(q.s as any, {
+            target: 'druid',
+            cap: Math.max(400, deadline - q.s.tick()),
+            maximum: 200,
+            env: { RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
+            stop: () =>
+                q.has(WATCHTOWER_PREP_ITEMS.guam)
+                || q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)
+                || (q.st()?.bank?.items ?? []).some((b: any) =>
+                    (b.id === WATCHTOWER_PREP_ITEMS.guam || b.id === WATCHTOWER_PREP_ITEMS.grimyGuam) && b.count > 0),
+        });
+        await closeBankChecked(q);
+        if ((q.pos()?.worldZ ?? 0) >= 6400) {
+            const exitWps = (q.pos()?.worldX ?? 0) >= 2905
+                ? [...TAVERLEY_ROUTE.GATE_CORRIDOR].reverse().map((wp) => ({ x: wp.x, z: wp.z, tol: 4 }))
+                : [];
+            await q.walk('taverley ladder exit', [...exitWps, { x: TAVERLEY_ROUTE.LADDER_UP.x, z: TAVERLEY_ROUTE.LADDER_UP.z, tol: 2 }]);
+            for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) >= 6400; i++) {
+                const ladder = q.findLoc((l: any) => l.id === TAVERLEY_ROUTE.LADDER_UP.id && /ladder/i.test(l.name ?? ''));
+                if (ladder) await q.opLoc(ladder, q.opIndex(ladder, /climb-up/i));
+                await q.waitUntil(() => (q.pos()?.worldZ ?? 0) < 6400, 10);
+            }
+        }
+        if (q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)) {
+            const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
+            if (gSlot !== undefined) {
+                await q.s.direct({ type: 'useInventoryItem', slot: gSlot, optionIndex: 1, reason: 'clean guam' });
+                await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+            }
+        }
+        bank = await openBankChecked(q, 'post guam bank');
+        await unequipAll(q);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    }
+    if ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0) {
+        await q.fail('watchtower-prep failed to acquire clean guam');
+    }
+    return bank;
 }
 
 async function tryTeleportToArdougne(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<boolean> {
@@ -441,29 +535,10 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             bank = bankCounts(q.s);
         }
 
-        // Phase 2: East / Falador / Taverley supplies before crossing to Ardougne.
-        if ((bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0) {
-            const mining = q.s.sdk.getSkill?.('Mining')?.baseLevel ?? 1;
-            const stock = Object.entries(bank).map(([id, count]) => ({ id: Number(id), count }));
-            const pickId = bestMiningPickaxe(stock, { mining }).current?.item.id ?? PICK_TIERS.find((id) => (bank[id] ?? 0) > 0) ?? 1265;
-            await withdrawIdsChecked(q, [{ id: pickId, amount: 1 }]);
-            await fromBank(q, () => q.travel('to al kharid gold wt', { x: 3294, z: 3287, tol: 3 }));
-            const goldDeadline = q.s.tick() + GOLD_ORE_TICKS;
-            const pickHeld = () => PICK_TIERS.some((id) => q.has(id) || (q.st()?.equipment ?? []).some((e: any) => e?.id === id));
-            while (!q.has(WATCHTOWER_PREP_ITEMS.goldOre)) {
-                const stop = goldOreStop({ tick: q.s.tick(), deadline: goldDeadline, mining: q.s.sdk.getSkill?.('Mining')?.baseLevel ?? 1, pick: pickHeld() });
-                if (stop) await q.fail(stop);
-                const rock = q.findLoc((l: any) => (l.id === 2098 || l.id === 2099) && l.reachable !== false);
-                if (rock) await q.opLoc(rock, 1);
-                await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.goldOre), 12);
-            }
-            await q.walk('to al kharid furnace wt', [{ x: 3274, z: 3186, tol: 2 }]);
-            const fur = q.findLoc((l: any) => /furnace/i.test(l.name ?? '')) ?? { id: 11666, x: 3276, z: 3186 };
-            await q.useOnLoc(WATCHTOWER_PREP_ITEMS.goldOre, fur);
-            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.goldBar), 10);
-            bank = await openBankChecked(q, 'post wt gold bar bank');
-            await depositAllExcept(q, new Set());
-            bank = bankCounts(q.s);
+        // Phase 2: East / Falador / Taverley supplies before crossing to Ardougne (deferring gold/guam if pickaxe/food
+        // must be purchased at Ardougne shops first).
+        if (watchtowerCanRunEastGold(bank)) {
+            bank = await mineAlKharidGoldBar(q, bank);
         }
 
         if ((bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0 && (bank[WATCHTOWER_PREP_ITEMS.pestle] ?? 0) === 0) {
@@ -486,61 +561,8 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             bank = bankCounts(q.s);
         }
 
-        if ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0) {
-            const deadline = q.s.tick() + 2200;
-            while ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0 && ((bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0 || q.s.tick() < deadline)) {
-                if ((bank[WATCHTOWER_PREP_ITEMS.grimyGuam] ?? 0) > 0) {
-                    await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 }]);
-                    await closeBankChecked(q);
-                    const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
-                    if (gSlot !== undefined) {
-                        await q.s.direct({ type: 'useInventoryItem', slot: gSlot, optionIndex: 1, reason: 'clean guam' });
-                        await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
-                    }
-                    bank = await openBankChecked(q, 'post guam clean bank');
-                    await depositAllExcept(q, new Set());
-                    bank = bankCounts(q.s);
-                    break;
-                }
-                await closeBankChecked(q);
-                await runGenericCombatSession(q.s as any, {
-                    target: 'druid',
-                    cap: Math.max(400, deadline - q.s.tick()),
-                    maximum: 200,
-                    env: { RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
-                    stop: () =>
-                        q.has(WATCHTOWER_PREP_ITEMS.guam)
-                        || q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)
-                        || (q.st()?.bank?.items ?? []).some((b: any) =>
-                            (b.id === WATCHTOWER_PREP_ITEMS.guam || b.id === WATCHTOWER_PREP_ITEMS.grimyGuam) && b.count > 0),
-                });
-                await closeBankChecked(q);
-                if ((q.pos()?.worldZ ?? 0) >= 6400) {
-                    const exitWps = (q.pos()?.worldX ?? 0) >= 2905
-                        ? [...TAVERLEY_ROUTE.GATE_CORRIDOR].reverse().map((wp) => ({ x: wp.x, z: wp.z, tol: 4 }))
-                        : [];
-                    await q.walk('taverley ladder exit', [...exitWps, { x: TAVERLEY_ROUTE.LADDER_UP.x, z: TAVERLEY_ROUTE.LADDER_UP.z, tol: 2 }]);
-                    for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) >= 6400; i++) {
-                        const ladder = q.findLoc((l: any) => l.id === TAVERLEY_ROUTE.LADDER_UP.id && /ladder/i.test(l.name ?? ''));
-                        if (ladder) await q.opLoc(ladder, q.opIndex(ladder, /climb-up/i));
-                        await q.waitUntil(() => (q.pos()?.worldZ ?? 0) < 6400, 10);
-                    }
-                }
-                if (q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)) {
-                    const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
-                    if (gSlot !== undefined) {
-                        await q.s.direct({ type: 'useInventoryItem', slot: gSlot, optionIndex: 1, reason: 'clean guam' });
-                        await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
-                    }
-                }
-                bank = await openBankChecked(q, 'post guam bank');
-                await unequipAll(q);
-                await depositAllExcept(q, new Set());
-                bank = bankCounts(q.s);
-            }
-            if ((bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0) {
-                await q.fail('watchtower-prep failed to acquire clean guam');
-            }
+        if (watchtowerCanRunEastGuam(bank)) {
+            bank = await acquireGuamFromDruids(q, bank);
         }
 
         // Phase 3: single crossing to Ardougne South Bank (casting Ardougne Teleport when legal and above law reserve).
@@ -549,6 +571,37 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             bank = await openBankChecked(q, 'watchtower ardy bank', ARDY_SOUTH_BANK);
             await depositAllExcept(q, new Set());
             bank = bankCounts(q.s);
+        }
+
+        // Fallback when gold mining or Taverley druids was deferred until a Bronze pickaxe / cakes were bought in Ardougne.
+        const deferredGold = (bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0;
+        const deferredGuam = (bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0;
+        if (deferredGold || deferredGuam) {
+            const needPickForGold = deferredGold && !PICK_TIERS.some((id) => (bank[id] ?? 0) > 0);
+            const needFoodForGuam = deferredGuam && FOOD_TIERS.reduce((sum, id) => sum + (bank[id] ?? 0), 0) < 10;
+            if (needPickForGold || needFoodForGuam) {
+                await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
+                if (needPickForGold) {
+                    await fromBank(q, () => q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 }));
+                    await buyFromNpcShop(q, /^(aemad|kortan)$/i, [{ id: 1265, pattern: /bronze pickaxe/i, wantTotal: 1 }]);
+                }
+                if (needFoodForGuam) {
+                    await fromBank(q, () => q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 }));
+                    await buyFromNpcShop(q, /^baker$/i, [{ id: 1891, pattern: /^cake$/i, wantTotal: 8 }]);
+                }
+                await closeBankChecked(q);
+                bank = await openBankChecked(q, 'post ardy prereq bank', ARDY_SOUTH_BANK);
+                await depositAllExcept(q, new Set());
+                bank = bankCounts(q.s);
+            }
+            if (deferredGold) bank = await mineAlKharidGoldBar(q, bank);
+            if (deferredGuam) bank = await acquireGuamFromDruids(q, bank);
+            if (q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z) > 12) {
+                await tryTeleportToArdougne(q, bank);
+                bank = await openBankChecked(q, 'watchtower ardy bank', ARDY_SOUTH_BANK);
+                await depositAllExcept(q, new Set());
+                bank = bankCounts(q.s);
+            }
         }
 
         // Phase 4: West / Ardougne field fetches (only if still missing in refreshed bank).
