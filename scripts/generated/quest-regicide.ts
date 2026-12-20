@@ -27,6 +27,7 @@ import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/sr
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { BRIDGE_SHOT_TICKS } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
@@ -336,7 +337,7 @@ try {
         await q.step(`light arrow ${n}`, () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
         await wield(`lit arrow ${n}`, ITEM.lit);
         await q.walk(`to shot ${n}`, [{ x: 2447, z: 9722, tol: 0 }]);
-        await q.step(`shoot rope ${n}`, () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, 20, 3);
+        await q.step(`shoot rope ${n}`, () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, BRIDGE_SHOT_TICKS, 3);
         // An account that brings RANGED_ARROWS arrows keeps a bow for the fights of the quest, in the style that trains
         // only Ranged (quest-upass.ts has the same rule).
         const arrows = FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS);
