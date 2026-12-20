@@ -22,6 +22,15 @@ const snapshot: FullHiscoreSnapshot = {
 const legacy = loadIronmanActivities();
 const rows = withPublicIronmanActivities(legacy, fixture);
 
+test('public arrow purchases cannot unlock willow longbows with unearned Fletching XP', () => {
+    const arrows = (list: typeof rows) => list.find(a => a.id === 'arrows-own')!;
+    expect(arrows(legacy).xp?.fletching).toBe(157_800);
+    expect(arrows(rows).xp?.fletching ?? 0).toBe(0);
+    expect(arrows(rows).minLevel).toEqual(arrows(legacy).minLevel);
+    expect(arrows(rows).requires).toEqual(arrows(legacy).requires);
+    expect(rows.find(a => a.id === 'fletch-banked-willows')!.minLevel?.fletching).toBe(40);
+});
+
 test('public High Alchemy requires strung willow longbows after the iron platebodies run out', () => {
     const alch = (list: typeof rows) => list.find(a => a.id === 'magic-alch-lundail')!;
     expect(alch(legacy).requires).toEqual(['smith-iron-furnace']);
