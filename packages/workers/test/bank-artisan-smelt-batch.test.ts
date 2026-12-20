@@ -83,6 +83,23 @@ test('Shilo uncertain payment, terminal page, mixed stock or exit never repeats 
 test('Shilo missing public completion and invalid entry funding refuse before payment',async()=>{expect(()=>validateSmeltRoute({...shiloRoute,access:undefined})).toThrow();expect(()=>validateSmeltRoute({...shiloRoute,maxEntries:0})).toThrow();for(const bad of ['prereq','stock']){const g=shiloFake(bad);if(bad==='stock')g.bank.find(i=>i.id===995)!.count=76;try{const run=runSmeltBatch(g.s,{bar:'silver',maximum:1,reserve:1,mode:'exact',cap:500,route:shiloRoute},{walk:g.walk});if(bad==='prereq')await expect(run).rejects.toThrow('completed Shilo');else expect((await run).ok).toBe(false);expect(g.choices()).toBe(0);}finally{g.stop();}}});
 test('Shilo payment owner replacement sends no terminal continuation, exit, bank or smelt',async()=>{const g=shiloFake(),direct=g.s.direct;let later=0;g.s.direct=async(a:any)=>{if(g.choices())later++;const r=await direct(a);if(g.choices())g.s.client.executeBotAction=()=>{throw Error('foreign');};return r;};Object.defineProperty(g.s.client,'varps',{get(){throw Error('private access state');}});try{const r=await runSmeltBatch(g.s,{bar:'silver',maximum:1,reserve:1,mode:'exact',cap:500,route:shiloRoute},{walk:g.walk});expect(r).toMatchObject({ok:false,deferred:true});expect([g.choices(),g.exits(),g.smelts(),later]).toEqual([1,0,0,0]);}finally{g.stop();}});
 test('Shilo finite entry budget returns a known partial result without a further payment',async()=>{const g=shiloFake();try{const r=await runSmeltBatch(g.s,{bar:'silver',maximum:28,reserve:1,mode:'exact',cap:500,route:{...shiloRoute,maxEntries:1}},{walk:g.walk});expect(r).toMatchObject({ok:false,made:26,banked:26,coinsSpent:20,deferred:false,conserved:true});expect([g.choices(),g.exits()]).toEqual([1,1]);}finally{g.stop();}});
+test('Shilo fares count pack and bank coins together without double-counting carried coins against reserve',async()=>{
+ for(const [packCoins,bankCoins,wantOk] of [[77,0,true],[76,0,false],[50,27,true],[10,67,true]] as const){
+  const g=shiloFake('','silver',[{id:442,count:29},...(bankCoins>0?[{id:995,count:bankCoins}]:[])]);
+  const baseWithdraw=g.s.bot.withdrawItem;
+  g.s.bot.withdrawItem=async(row:any,n:number)=>{if(row.id!==995)return baseWithdraw(row,n);g.bank.find(r=>r.id===995)!.count-=n;const existing=g.held().find(i=>i.id===995);if(existing)existing.count+=n;else g.held().push({id:995,name:'Coins',count:n,slot:g.held().length});return{success:true};};
+  if(packCoins>0)g.held().push({id:995,name:'Coins',count:packCoins,slot:g.held().length});
+  try{
+   const r=await runSmeltBatch(g.s,{bar:'silver',maximum:28,reserve:1,mode:'exact',cap:500,route:shiloRoute},{walk:g.walk});
+   if(wantOk){
+    expect(r).toMatchObject({ok:true,made:28,banked:28,coinsSpent:40,finalCoins:37,conserved:true,reserveMet:true,shiloEntries:2,deferred:false});
+    expect([g.choices(),g.exits()]).toEqual([2,2]);
+   }else{
+    expect(r.ok).toBe(false);expect(r.failure).toContain('Shilo owned fare budget/reserve unavailable');expect(g.choices()).toBe(0);
+   }
+  }finally{g.stop();}
+ }
+});
 test('Shilo Native source binds paid terminal page then inside landing and a free exit',async()=>{const{readFileSync}=await import('node:fs'),source=readFileSync('vendor/rs-sdk/server/content/scripts/areas/area_shilo/scripts/yohnus.rs2','utf8');expect(source.indexOf('inv_del(inv, coins, 20)')).toBeLessThan(source.indexOf('Thanks Bwana! Enjoy the facilities!'));expect(source.indexOf('Thanks Bwana! Enjoy the facilities!')).toBeLessThan(source.indexOf('~forcemove(0_44_46_40_19)'));expect(source).toContain('p_teleport(movecoord(coord, 0, 0, 1))');expect(source.slice(source.indexOf('[oploc1,shilofurnacedoor]'))).toContain('if($entering = false)');expect(source.slice(source.indexOf('[oploc1,shilofurnacedoor]'))).not.toContain('inv_del');});
 function localFake(bar='silver',stock=[{id:442,count:29}]){const g=fake(bar,stock),read=g.s.sdk.getState;Object.assign(read().player,{worldX:localRoute.bank.x,worldZ:localRoute.bank.z});g.s.sdk.getState=()=>({...read(),nearbyLocs:[{...localRoute.furnace,name:'Furnace',reachable:true,optionsWithIndex:[{text:'Smelt',opIndex:2}]}]});g.s.sdk.getStateAge=()=>0;return g;}
 test('nearest observed ordinary furnace derives exact Native stand and existing indexed bank',async()=>{const g=localFake();Object.assign(g.s.sdk.getState().player,{worldX:2974,worldZ:3369});try{const r=await deriveNearestSmeltRoute(g.s,100,()=>false,{walker:async()=>({plan:(_level,_from,to)=>[{...to}]})});expect(r).toEqual({...localRoute,bank:{x:2947,z:3368,level:0}});expect(g.bank.find(i=>i.id===442)?.count).toBe(29);}finally{g.stop();}});

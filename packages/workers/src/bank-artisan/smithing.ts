@@ -1036,7 +1036,12 @@ export async function runSmeltBatch(
         const bonusReadyForTurnaround = !bonus
             || (bonus.kind === 'goldsmith' && wear().some(i => i.slot === 9 && i.id === 776))
             || (bonus.kind === 'forging' && ringsUsed > 0 && wear().some(i => i.slot === 12 && i.id === 2568));
-        const shiloCoinsReady = !shilo || (!io && held(995) >= 20 + (kit.get(995) ?? 0));
+        const shiloCoinsReady = !shilo || (
+            !io &&
+            shiloEntries < route!.maxEntries! &&
+            held(995) >= 20 &&
+            (totals().get(995) ?? 0) >= 20 * (route!.maxEntries! - shiloEntries) + route!.coinReserve!
+        );
         if (refill && hasDirectChannel(s) && shiloCoinsReady && !toDeposit.has(995) && toolsReadyForTurnaround && bonusReadyForTurnaround) {
             const freedSlots = inv().filter(i => toDeposit.has(i.id)).length;
             const freeAfterDeposit = Math.max(0, 28 - inv().length + freedSlots);
@@ -1131,11 +1136,11 @@ export async function runSmeltBatch(
                 return 0;
             }
             const remainingFees = 20 * (route!.maxEntries! - shiloEntries);
-            if ((totals().get(995) ?? 0) < remainingFees + Math.max(route!.coinReserve!, kit.get(995) ?? 0)) {
+            if ((totals().get(995) ?? 0) < remainingFees + route!.coinReserve!) {
                 throw Error('Shilo owned fare budget/reserve unavailable');
             }
             const wantCoins = !io && hasDirectChannel(s) ? remainingFees : 20;
-            const amount = Math.max(0, wantCoins + (kit.get(995) ?? 0) - held(995));
+            const amount = Math.max(0, wantCoins - held(995));
             if (amount) {
                 const row = state()?.bank.items.find(i => i.id === 995);
                 const before = held(995);
@@ -3185,8 +3190,8 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             targetOres: target,
             cap: left(),
             stop: over,
-            keep: heat ? [NATURE_RUNE] : tollCoins > 0 ? [995] : [],
-            coinReserve: heat ? 0 : tollCoins,
+            keep: heat ? [NATURE_RUNE] : [],
+            coinReserve: 0,
             ...(heat ? { toBank: superheatToBank, bankedId: IRON_BAR } : {}),
         });
         addMineLegs(mineRes);
@@ -3253,9 +3258,9 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     }
     if (needFurnace) leg('walk-furnace', 0);
 
-    // Withdraw toll coins only if needed and missing from pack.
-    if (needFurnace && tollCoins > 0 && held(995) < tollCoins && !over()) {
-        await openNearestOrTargetBank(useShiloSmelt ? SHILO_BANK : AL_KHARID_BANK);
+    // Withdraw toll coins only for Al Kharid when needed and missing from pack.
+    if (needFurnace && !useShiloSmelt && tollCoins > 0 && held(995) < tollCoins && !over()) {
+        await openNearestOrTargetBank(AL_KHARID_BANK);
         const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === 995);
         if (coinRow && coinRow.count >= tollCoins - held(995)) {
             await s.bot.withdrawItem(coinRow, tollCoins - held(995));
