@@ -273,6 +273,22 @@ export function clearCountFlag(client: unknown): void {
     if (c && c.dialogInputOpen === true) c.dialogInputOpen = false;
 }
 
+/** Non-stackable recipe inputs held above the batch's per-trip count must be banked so partner inputs fit. */
+export function excessInventoryInputDeposits(
+    inputs: readonly { id: number; units: number }[],
+    feasible: number,
+    heldCount: (id: number) => number,
+    stackable: (id: number) => boolean = isItemStackable,
+): Array<{ id: number; amount: number }> {
+    const out: Array<{ id: number; amount: number }> = [];
+    for (const inp of inputs) {
+        if (stackable(inp.id)) continue;
+        const excess = heldCount(inp.id) - inp.units * feasible;
+        if (excess > 0) out.push({ id: inp.id, amount: excess });
+    }
+    return out;
+}
+
 export async function runInventoryBank(
     s: Session,
     r: InventoryRecipe,
@@ -617,6 +633,14 @@ export async function runInventoryBank(
                         if (bankStockCount(id) - 1 < (reserves[id] ?? 0)) {
                             throw Error(`production inputs unavailable: missing tool/retained item ${id} (bank=${bankStockCount(id)}, reserve=${reserves[id] ?? 0})`);
                         }
+                    }
+                    const excessDeposits = excessInventoryInputDeposits(r.inputs, feasible, count, isItemStackable);
+                    if (excessDeposits.length) {
+                        const depRes = await depositItemsBatchFast(s, excessDeposits, { stop: over, timeoutTicks: 8 });
+                        if (!depRes.ok) {
+                            throw Error('production inputs unavailable: excess input deposit failed');
+                        }
+                        trace('deposited-excess', JSON.stringify(excessDeposits));
                     }
                     const optionalSet = new Set(r.optionalInputs ?? []);
                     const remFreeForInput = Math.max(0, 28 - inv().length - missingRetained.length);

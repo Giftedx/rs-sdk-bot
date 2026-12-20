@@ -114,4 +114,5 @@ test('fletch-willow drops surplus unstrung bows after strings are covered, close
     const fletchBlock = source.slice(source.indexOf('const fletchPack = async'), source.indexOf('let cur: any = null'));
     expect(fletchBlock).toContain('shouldBankFletchedLongbows(');
     expect(fletchBlock).toContain('const moreWork =');
+    expect(source).toContain('(!carryFullPacks && /pickaxe$/i.test(i.name))');
 });

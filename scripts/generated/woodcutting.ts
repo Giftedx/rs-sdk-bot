@@ -362,7 +362,8 @@ try {
         const wornBest = ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3 && new RegExp(`^${best} axe$`, 'i').test(e.name ?? ''));
         return !wornBest && new RegExp(`^${best} axe$`, 'i').test(name);
     };
-    const KIT = (i: { id: number; name: string }) => keepBestAxeInPack(i.name) || /pickaxe$|^knife$|^logs$/i.test(i.name) || (BURN_TARGET > 0 && fmlvl() < BURN_TARGET && TINDERBOX.test(i.name)) || (BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BONE_IDS.includes(i.id));
+    const carryFullPacks = BANK_LOGS > 0 || BURN_TARGET > 0 || FLETCH_BANK;
+    const KIT = (i: { id: number; name: string }) => keepBestAxeInPack(i.name) || /^knife$|^logs$/i.test(i.name) || (!carryFullPacks && /pickaxe$/i.test(i.name)) || (BURN_TARGET > 0 && fmlvl() < BURN_TARGET && TINDERBOX.test(i.name)) || (BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BONE_IDS.includes(i.id));
     const clutter = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => !KIT(i)).length;
     const bankClutter = async () => {
         const n0 = clutter();
