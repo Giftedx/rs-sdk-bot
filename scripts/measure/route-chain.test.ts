@@ -6,7 +6,18 @@ import { join } from 'node:path';
 import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+
+test('a checkpoint probe can carry adjacent rows but cannot reset at another login', () => {
+  const base = ROUTES['ironman-plan-stages']!;
+  const span = { from: 'tourist-trap', to: 'dig-site' };
+  const r = chainRoute(base, span, { IRONMAN_SESSION_CHAIN: '1' });
+  expect(() => assertProbeSpan(r, span.from, span.to)).not.toThrow();
+  expect(() => assertProbeSpan(r, 'missing', span.to)).toThrow();
+  expect(() => assertProbeSpan(r, 'start', span.to)).toThrow();
+  expect(() => assertProbeSpan(r, span.from, span.from)).toThrow();
+  expect(() => assertProbeSpan(chainRoute(base, span, { IRONMAN_AUDIT_SAVES: '1' }), span.from, span.to)).toThrow();
+});
 
 test('a failed session exposes only its ordered receipt and clock prefix, never a route score', () => {
   const rows = ['cook-catherby', 'slayer-99'];

@@ -3,7 +3,7 @@
 //
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
 //          [--fast-sim] [--run <id>] [--no-wait]
-//   --args "--probe cooks-assistant --hydrate-run <id>" runs only that stage from a traced Ironman session.
+//   --args "--probe <stage> --hydrate-run <id>" replays one stage. Use <first>..<last> for consecutive stages in one login.
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
@@ -106,7 +106,7 @@ export function isRouteRun(jobNames: string[], route: string, seeds?: readonly n
 
 // A probe may add case settings (`--set IRONMAN_ELIGIBLE=1`). The pattern keeps each one a single shell word.
 export function parseProbeArgs(args: string) {
-  const match = /^--probe ([a-z0-9-]+) --hydrate-run ([1-9]\d{0,11})((?: --set [A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]+)*)$/.exec(args.trim());
+  const match = /^--probe ([a-z0-9-]+(?:\.\.[a-z0-9-]+)?) --hydrate-run ([1-9]\d{0,11})((?: --set [A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]+)*)$/.exec(args.trim());
   if (!match) throw Error('expected --probe <stage> --hydrate-run <traced run id> [--set KEY=value ...]');
   return { id: match[1]!, run: match[2]!, sets: match[3]!.split(' --set ').filter(Boolean) };
 }
@@ -115,10 +115,15 @@ export function parseProbeArgs(args: string) {
 export function probeResults(log: string, seed: number) {
   const entries = (tag: string) => [...log.matchAll(new RegExp(tag + ' (\\{.+\\})\\s*$', 'gm'))].map(m => JSON.parse(m[1]!));
   const rows = entries('AUDIT_STAGE'), reports = entries('AUDIT_RESULT');
-  const row = rows[0] as Segment | undefined;
+  const row = rows[0] as (Segment & { rows?: { row: string; ticks: number }[] }) | undefined;
+  const span = row?.id?.includes('..');
+  const stages = span && Array.isArray(row?.rows) ? row.rows : [];
   if (rows.length !== 1 || !row || row.seed !== seed || row.ok !== true || row.cached !== false || !row.id ||
       !Number.isSafeInteger(row.ticks) || row.ticks! < 0 || reports.length !== 1 || reports[0].seed !== seed ||
-      reports[0].stages !== 1 || !Array.isArray(reports[0].failed) || reports[0].failed.length)
+      reports[0].stages !== (span ? stages.length : 1) || !Array.isArray(reports[0].failed) || reports[0].failed.length ||
+      (span && (stages.length < 2 || stages[0]?.row + '..' + stages.at(-1)?.row !== row.id ||
+        stages.some(s => !s?.row || !Number.isSafeInteger(s.ticks) || s.ticks < 0) ||
+        new Set(stages.map(s => s.row)).size !== stages.length || stages.reduce((sum, s) => sum + s.ticks, 0) !== row.ticks)))
     throw Error('missing or failed stage probe for seed ' + seed);
   return row;
 }
@@ -136,7 +141,10 @@ export function routeArgsError(route: string, args: string, routes: Readonly<Rec
   const tokens = args.trim().split(/\s+/).filter(Boolean);
   if (args.includes('--probe')) {
     const { id } = parseProbeArgs(args);
-    if (route !== 'ironman-plan-stages' || !ids.includes(id)) return 'unknown Ironman stage ' + id;
+    const [first, last] = id.split('..');
+    const rows = r.segments.flatMap(s => (s as { rows?: string[] }).rows ?? [s.id]);
+    if (route !== 'ironman-plan-stages' || !rows.includes(first!) ||
+        (last && rows.indexOf(last) <= rows.indexOf(first!))) return 'unknown or reversed Ironman stage ' + id;
   }
   for (const t of tokens) if (/^--(from|to)=/.test(t)) return `${t}: route-chain.ts reads ${t.split('=')[0]} <id>, with a space`;
   for (const flag of ['--from', '--to']) {
@@ -359,7 +367,7 @@ if (import.meta.main) {
     }));
     if (!runArg && (rows.some(r => r.id !== parseProbeArgs(args).id) ||
         rows.map(r => r.seed).sort().join() !== seeds.split(',').sort().join())) throw Error('probe stage or seeds differ');
-    console.log('HOSTED_PROBE ' + JSON.stringify({ run, scope: 'independent stage only', rows }));
+    console.log('HOSTED_PROBE ' + JSON.stringify({ run, scope: 'independent practice only', rows }));
     process.exit(0);
   }
   const jobs = allJobs

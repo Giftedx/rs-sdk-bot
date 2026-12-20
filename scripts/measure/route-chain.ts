@@ -884,7 +884,16 @@ export function auditStart(dir: string, route: Route, seed: number, i: number): 
   return file;
 }
 
-// A probe replays just one stage, even from an interrupted rehearsal. It never contributes a chain row.
+// A range reuses the live session grouping and its intermediate save checks.
+// It must fit one login. Never seed the next login with the same checkpoint.
+export function assertProbeSpan(route: Route, from: string, to: string) {
+  const first = segmentOfRow(route, from, true);
+  const rows = route.segments[first]?.rows;
+  if (route.name !== 'ironman-plan-stages' || !rows || rows.length < 2 || rows.at(-1) !== to)
+    throw Error('Probe range must cover consecutive rows within one Ironman session');
+}
+
+// A probe starts from one verified save, even from an interrupted rehearsal. It never contributes a chain row.
 export function probeStart(dir: string, seed: number, id: string): string {
   const base = ROUTES['ironman-plan-stages']!;
   const stages = chainRoute(base, {}, { IRONMAN_AUDIT_SAVES: '1' }).segments.map(s => s.id);
@@ -931,9 +940,11 @@ export async function joinProbeHash<T>(child: Promise<T>, hash: () => string) {
 }
 
 async function runChain(route: Route, seed: number, opts: ChainOpts) {
-  const audit = opts.sets.includes('IRONMAN_AUDIT_SAVES=1');
+  const spanProbe = !!opts.probeFile && opts.from !== opts.to;
+  if (spanProbe) assertProbeSpan(route, opts.from!, opts.to!);
+  const audit = spanProbe || opts.sets.includes('IRONMAN_AUDIT_SAVES=1');
   if (audit && (opts.cache || !opts.trace || !opts.hydrateFrom || route.name !== 'ironman-plan-stages' ||
-      opts.sets.includes('IRONMAN_SESSION_CHAIN=1') || !opts.sets.includes('ROUTE_SERVICE=1'))) throw Error('Independent audit requires a traced uncached stage run and matching practice saves');
+      opts.sets.includes('IRONMAN_SESSION_CHAIN=1') !== spanProbe || !opts.sets.includes('ROUTE_SERVICE=1'))) throw Error('Independent audit requires a traced uncached stage run and matching practice saves');
   const tools = await chainTools(seed, opts.sets);
   const cases = tools.cases;
   if (opts.cache) pruneRouteCache();
@@ -1013,6 +1024,14 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         };
         const rowTicks = ok && row.endPlaytime !== null ? sessionRowTicks(text, seg.rows ?? [seg.id], from.playtime, row.endPlaytime) : null;
         if (rowTicks) row.rows = rowTicks;
+        if (spanProbe) {
+          row.id = opts.from + '..' + opts.to;
+          if (ok && (!rowTicks || rowTicks.some(r => !Number.isSafeInteger(r.ticks) || r.ticks < 0) ||
+              rowTicks.reduce((n, r) => n + r.ticks, 0) !== row.ticks)) {
+            row.ok = false;
+            row.result = 'Missing or inconsistent probe checkpoint ticks';
+          }
+        }
         // Read before the store: a rerun with the same file digests replaces this very variant.
         const before = opts.verify && ok && entry ? JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow : null;
         if (ok && opts.cache && entryDir !== null) {
@@ -1046,7 +1065,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
       }
       rows.push(row);
       console.log(`${audit ? 'AUDIT_STAGE' : 'ROUTE_CHAIN_SEGMENT'} ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
-      for (const r of row.ok ? row.rows ?? [] : []) console.log(`ROUTE_CHAIN_ROW ${JSON.stringify({ seed, segment: name, cached: row.cached, ...r })}`);
+      for (const r of row.ok ? row.rows ?? [] : []) console.log(`${spanProbe ? 'AUDIT_ROW' : 'ROUTE_CHAIN_ROW'} ${JSON.stringify({ seed, segment: name, cached: row.cached, ...r })}`);
       if (!row.ok && !audit) break;
       start = endSave;
     }
@@ -1057,7 +1076,8 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
   if (audit) {
     const summary = {route: route.name, seed, ok: done, independent: true, ticks: null, failed: rows.find(r => !r.ok)?.key ?? null};
     writeFileSync(join(dir, 'audit.json'), JSON.stringify({ ...summary, rows }, null, 1));
-    console.log(`AUDIT_RESULT ${JSON.stringify({seed, stages: rows.length, failed: rows.filter(r => !r.ok).map(r => r.id), ...(opts.probeFile && {dir})})}`);
+    const stages = spanProbe ? rows[0]?.rows?.length ?? 0 : rows.length;
+    console.log(`AUDIT_RESULT ${JSON.stringify({seed, stages, failed: rows.filter(r => !r.ok).map(r => r.id), ...(opts.probeFile && {dir})})}`);
     return { summary, rows };
   }
   const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);
@@ -1121,6 +1141,7 @@ if (import.meta.main) {
   const trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate'), parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim');
   const requestedProbe = argv.includes('--probe');
   const probe = value('--probe');
+  const [probeFrom, probeTo] = probe?.split('..') ?? [];
   const deadline = probe ? probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS) : undefined;
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
@@ -1128,7 +1149,13 @@ if (import.meta.main) {
     if (!probe || !hydrateFrom || seeds || from || to || !probeSetsOk(sets) || verify || guessSlice || parallelCheckpoints || fastSim ||
         process.env.IRONMAN_SESSION_CHAIN === '1') throw Error('Use --probe <stage> --hydrate-from <seed directory> --seed <n> [--set IRONMAN_ELIGIBLE=1] [--set ROUTE_PLAN_DELAY_MS=<n>] alone');
     process.env.BENCH_SKIP_PLANNERS = '1';
-    sets.push('IRONMAN_AUDIT_SAVES=1', 'ROUTE_SERVICE=1', ...['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS'].map(k => k + '=' + LIVE_TICK_MS));
+    if (!/^[a-z0-9-]+(?:\.\.[a-z0-9-]+)?$/.test(probe) || probeFrom === probeTo || process.env.IRONMAN_AUDIT_SAVES === '1' && probeTo)
+      throw Error('Expected --probe <stage> or --probe <first>..<last>');
+    sets.push(probeTo ? 'IRONMAN_SESSION_CHAIN=1' : 'IRONMAN_AUDIT_SAVES=1', 'ROUTE_SERVICE=1', ...['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS'].map(k => k + '=' + LIVE_TICK_MS));
+    if (probeTo) {
+      if (!sets.includes('IRONMAN_ELIGIBLE=1')) sets.push('IRONMAN_ELIGIBLE=1');
+      sets.push('BENCH_PACKET_COUNTS=1', 'RANDOM_EVENTS=0');
+    }
   }
   if (parallelCheckpoints && noCache) throw new Error(PARALLEL_CHECKPOINTS_NO_CACHE);
   if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');
@@ -1138,13 +1165,15 @@ if (import.meta.main) {
   if (!base) throw new Error(`unknown route ${name}; routes: ${Object.keys(ROUTES).join(', ')}`);
   const carry = sets.includes('IRONMAN_SESSION_CHAIN=1');
   pinIronmanClock(sets);
-  if (carry && (!trace || !noCache || !sets.includes('ROUTE_SERVICE=1'))) throw Error('Ironman sessions need --trace --no-cache --set ROUTE_SERVICE=1');
+  if (carry && ((!probeTo && (!trace || !noCache)) || !sets.includes('ROUTE_SERVICE=1'))) throw Error('Ironman sessions need --trace --no-cache --set ROUTE_SERVICE=1');
   // The bench children build the same span route (route-cases.ts routeCases): a --to row in a live session group ends
   // that session there, as live-runner.ts --to does, and a --from row starts a new login.
-  if (from) process.env.ROUTE_CHAIN_FROM = from;
-  if (to) process.env.ROUTE_CHAIN_TO = to;
+  const span = probeTo ? { from: probeFrom, to: probeTo } : { from, to };
+  if (span.from) process.env.ROUTE_CHAIN_FROM = span.from;
+  if (span.to) process.env.ROUTE_CHAIN_TO = span.to;
   const setEnv = Object.fromEntries(sets.map(kv => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]));
-  const route = chainRoute(base, { from, to }, { ...process.env, ...setEnv });
+  const route = chainRoute(base, span, { ...process.env, ...setEnv });
+  if (probeTo) assertProbeSpan(route, probeFrom!, probeTo);
   if (seeds) {
     // One child per seed; children that run at once take separate engine slots (ports and market database).
     const list = seeds.split(',').map(Number);
@@ -1171,7 +1200,7 @@ if (import.meta.main) {
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
   const opts: ChainOpts = probe
-    ? { from: probe, to: probe, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, probeFile: probeStart(hydrateFrom!, seed, probe) }
+    ? { from: probeFrom, to: probeTo ?? probeFrom, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, probeFile: probeStart(hydrateFrom!, seed, probeFrom!) }
     : { from, to, cache: !noCache, verify, trace, sets, hydrateFrom, parallelCheckpoints };
   const guesses = opts.cache && !verify && !from && !trace && !noSpeculate;
   if (parallelCheckpoints && !guessSlice) {
