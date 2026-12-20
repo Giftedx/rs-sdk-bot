@@ -613,13 +613,18 @@ export function travelAllowed(t: Travel, a: Account): boolean {
     for (const n of t.needs) {
         if ('varp' in n) {
             const v = a.questStages?.[n.varp] ?? a.varps[n.varp];
-            const publicGlider = v === undefined && n.varp === 'grandtree' && n.op === '=' && n.value === 160
+            const grandTreeComplete = v === undefined && n.varp === 'grandtree' && n.op === '=' && n.value === 160
+                && a.unlocks?.includes('grandtree-glider') === true;
+            const publicGlider = grandTreeComplete
                 && t.kind === 'glider' && t.id.startsWith('npc:gnomepilot:') && t.run.how === 'npc' && t.run.npc === 'Gnome pilot'
-                && /^glidermap:com_2[1-5]$/.test(t.run.button?.component ?? '') && a.unlocks?.includes('grandtree-glider') === true;
+                && /^glidermap:com_2[1-5]$/.test(t.run.button?.component ?? '');
+            // spirit_tree.rs2:2,65 checks only %grandtree = ^grandtree_complete and map_members = ^true, identical to grandtree-glider.
+            const publicSpiritTree = grandTreeComplete
+                && t.kind === 'spirit_tree' && t.id.startsWith('spirit_tree:ent:') && t.run.how === 'loc' && t.run.loc === 'ent';
             // A finished quest whose stage is unknown meets =/>=/> requirements satisfied by its completion value.
             const completeVal = v === undefined && a.unlocks?.includes(`complete:${n.varp}`) === true ? questCompleteValue(n.varp) : undefined;
             const completed = completeVal !== undefined && (n.op === '=' || n.op === '>=' || n.op === '>') && compare(completeVal, n.op, n.value);
-            if (!publicGlider && !completed && (v === undefined || !compare(v, n.op, n.value))) return false;
+            if (!publicGlider && !publicSpiritTree && !completed && (v === undefined || !compare(v, n.op, n.value))) return false;
         }
         else if ('skill' in n) { if ((a.skills[n.skill] ?? 1) < n.level) return false; }
         else if ('held' in n) {
