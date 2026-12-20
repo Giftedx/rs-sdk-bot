@@ -40,6 +40,24 @@ if (import.meta.main) {
 }
 const groups = sessionGroups(planStages());
 const segments = planRouteSegments({ staged: true });
+
+/** Only session spans pass --alt to runStageModule. A single-row bench lets the quest infer <account>p. */
+export function checkReceiptPartners(
+  group: readonly { id: string; needsAlt?: boolean }[],
+  companions: readonly { suffix: string }[],
+  receipts: readonly { alt: string | null }[],
+  account: string,
+) {
+  eq(receipts.length, group.length, 'partner receipt count');
+  let next = 0;
+  for (const [i, stage] of group.entries()) {
+    const partner = stage.needsAlt ? companions[next++] : undefined;
+    if (stage.needsAlt) ok(partner, stage.id + ' missing partner');
+    const expected = group.length > 1 && partner ? account.toLowerCase() + partner.suffix : null;
+    eq(receipts[i]!.alt === null ? null : receipts[i]!.alt?.toLowerCase(), expected, stage.id + ' partner identity');
+  }
+  eq(next, companions.length, 'extra partners');
+}
 const profile = {
   BENCH_PACKET_COUNTS: '1', IRONMAN_SESSION_CHAIN: '1', ROUTE_SERVICE: '1',
   ...(process.env.IRONMAN_PUBLIC_PLAN ? { IRONMAN_ELIGIBLE: '1' } : {}),
@@ -291,12 +309,12 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     const log = readFileSync(join(root, name + '.log'), 'utf8');
     const records = (tag: string) => Array.from(log.matchAll(new RegExp('^' + tag + ' (.+)$', 'gm')), m => JSON.parse(m[1]!));
     const ids = group.map(stage => stage.id);
-    ok(planReceiptPassed(log, ids[0]!, ids), name + ' guards, logout or receipts');
+    ok(planReceiptPassed(log, ids[0]!, ids, { staged: true, eligible: !!process.env.IRONMAN_PUBLIC_PLAN }), name + ' guards, worker profiles, logout or receipts');
     deepStrictEqual(records('IRONMAN_CLOCK'), [{ BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick }]);
-    const partner = segment.companions?.[0]?.preset;
-    const env = { ...stageGameplay(!!group[0]!.needsAlt, {}), ...(partner ? {
-      ARRAV_HELPER_READY: partner === 'quest_arrav_staged' ? '1' : '0',
-      HERO_HELPER_ASSIST: partner === 'quest_hero_assist' ? '1' : '0',
+    const partners = segment.companions?.map(c => c.preset);
+    const env = { ...stageGameplay(!!group[0]!.needsAlt, {}), ...(partners?.length ? {
+      ARRAV_HELPER_READY: partners.includes('quest_arrav_staged') ? '1' : '0',
+      HERO_HELPER_ASSIST: partners.includes('quest_hero_assist') ? '1' : '0',
     } : {}) };
     deepStrictEqual(records('IRONMAN_GAMEPLAY'), [JSON.parse(JSON.stringify(env))]);
     if (target) {
@@ -309,11 +327,12 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     deepStrictEqual(records('PLAN_ROW_START').map(s => s.stage), ids);
     const account = states[0].account.toLowerCase();
     ok(account.length > 0);
-    for (const [j, receipt] of records('STAGE_RECEIPT').entries()) {
+    const stageReceipts = records('STAGE_RECEIPT');
+    if (target) checkReceiptPartners(group, segment.companions ?? [], stageReceipts, account);
+    for (const [j, receipt] of stageReceipts.entries()) {
       eq(receipt.source.sha, sha, name + ' source');
       if (target) {
         deepStrictEqual(receipt.source.dirty, patched, name + ' source changes');
-        eq(receipt.alt, null, name + ' unstaged partner');
         deepStrictEqual(receipt.state.skills, states[j].skills, name + ' receipt XP');
         eq(receipt.state.qp, states[j].qp, name + ' receipt QP');
       }

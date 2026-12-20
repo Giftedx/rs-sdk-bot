@@ -4,8 +4,21 @@ import { xpForLevel } from '../packages/core/src/xp-curve';
 import { buildRouteManifest } from '../scripts/measure/route-manifest';
 import type { SegmentRow } from '../scripts/measure/route-chain';
 import { harnessDigest } from '../scripts/measure/bench-exec';
-import { boardClocks, checkBenchIdentity, checkPracticeManifest, checkQualificationSkills, hostedSdkBytes, scoreBoards, takeAccountArg, traceLength, verifyPractice } from './ironman-receipts';
+import { boardClocks, checkBenchIdentity, checkPracticeManifest, checkQualificationSkills, checkReceiptPartners, hostedSdkBytes, scoreBoards, takeAccountArg, traceLength, verifyPractice } from './ironman-receipts';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
+
+test('only carried partner rows name the matching staged helper', () => {
+  const arrav = { id: 'qp-free-early', needsAlt: true };
+  const group = [arrav, { id: 'sweep' }, { id: 'heroes-quest', needsAlt: true }];
+  const companions = [{ suffix: 'p' }, { suffix: 'q' }];
+  const check = (...alts: (string | null)[]) => checkReceiptPartners(group, companions, alts.map(alt => ({ alt })), 'aiob');
+  check('aiobp', null, 'aiobq');
+  checkReceiptPartners([arrav], companions.slice(0, 1), [{ alt: null }], 'aiob');
+  expect(() => check('aiobq', null, 'aiobp')).toThrow('partner identity');
+  expect(() => check(null, null, null)).toThrow('partner identity');
+  expect(() => check('aiobp', 'aiobp', 'aiobq')).toThrow('partner identity');
+  expect(() => checkReceiptPartners([arrav], [], [{ alt: null }], 'aiob')).toThrow('missing partner');
+});
 
 test('trace numbering starts at one for each login, with a terminal newline', () => {
   const first = '[1,"idle","3094,3106","login",false,null,null]\n';

@@ -9,6 +9,7 @@ import type { OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ironmanGroundRules } from '../../packages/core/src/ironman-ground';
 import { hasIronmanGroundGate, onGroundOp } from '../../packages/core/src/ironman-ground-gate';
+import { hasIronmanLossGate } from '../../packages/core/src/ironman-loss-gate';
 import { startIronmanSentinel, type IronmanSentinel } from '../../packages/core/src/ironman-sentinel';
 import { accountServer, fetchIronmanStatus, ironmanStatusUrl, markLegacyIronman, type IronmanStatus } from '../../packages/core/src/ironman-status';
 import { attachIronmanRetaliateGuard } from '../../packages/core/src/ironman-pvp';
@@ -18,7 +19,7 @@ import { advancePracticeShops, practiceShopSnapshot, restorePracticeShops, write
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
-import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, planStages, assertStageGuards } from './plan-stages';
+import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, stageProfile, planStages, assertStageGuards } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageDef, type StageReceipt, type StageState } from './stage-receipt';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
@@ -117,6 +118,7 @@ function heldItems(session: Session): Record<string, number> {
 
 export interface RunStageModuleOptions {
     args: readonly string[];
+    profile?: ReturnType<typeof stageProfile>;
     session?: Session | null;
     keepSessionOpen?: boolean;
     beforeSettle?: (session: Session) => Promise<void>;
@@ -292,15 +294,19 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         if (process.env.OWN_KILL_LOOT_GUARD !== '0' || ironmanGroundRules()) {
             attachOwnKillLootGuard(s, { log: emit });
         }
-        if (ironmanGroundRules() && s.name === account) {
+        if (ironmanGroundRules() && s.name.toLowerCase() === account.toLowerCase()) {
             attachIronmanShopGuard(s, { account, log: emit });
             const offRetaliate = attachIronmanRetaliateGuard(s, emit);
             void s.ended?.then(offRetaliate, offRetaliate);
+            // Check the login's packet gates again on every carried main session. Practice never queries live status.
+            const eligible = process.env.IRONMAN_ELIGIBLE === '1';
+            if ((!positionalAccount || eligible) && !hasIronmanGroundGate(s.client)) {
+                void startAnomalyAbort(`IRONMAN_NO_GROUND_GATE: Iron Man session ${account} has no ground gate`, true);
+            }
+            if (eligible && !hasIronmanLossGate(s.client)) {
+                void startAnomalyAbort(`IRONMAN_NO_LOSS_GATE: Iron Man session ${account} has no loss gate`, true);
+            }
             if (!positionalAccount) {
-                // The login installs the ground gate (inprocess/connect.ts). A live Iron Man session without it stops.
-                if (!hasIronmanGroundGate(s.client)) {
-                    void startAnomalyAbort(`IRONMAN_NO_GROUND_GATE: live Iron Man session ${account} has no ground gate`, true);
-                }
                 if (ironServer && !sentinel) {
                     const url = ironmanStatusUrl(ironServer, account);
                     sentinel = startIronmanSentinel({
@@ -514,7 +520,8 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     };
 
     try {
-        const runPromise = Promise.resolve().then(() => runFn(ctx, { row: rowArg, session: opts.session, onLine: emit, needSession: !!opts.beforeSettle, statusRoot: opts.statusRoot }));
+        if (activeAbort()) throw Error('LIVE_ANOMALY_ABORT: carried session failed its guards');
+        const runPromise = Promise.resolve().then(() => runFn(ctx, { row: rowArg, profile: opts.profile, session: opts.session, onLine: emit, needSession: !!opts.beforeSettle, statusRoot: opts.statusRoot }));
         // A run that loses to runAbandoned can still reject later; that rejection has no reader.
         runPromise.catch(() => {});
         const rawOut = await Promise.race([runPromise, runAbandoned]);
@@ -574,7 +581,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
  * live-runner invocation over those rows plays them: the same stage edges (session-plan.ts carriesSessionInto and
  * keepsSessionAfter) keep one login across rows, and the last row logs out.
  */
-async function practiceSession(account: string, start: string, end: string, partners: ReadonlyMap<string, string> = new Map()): Promise<void> {
+async function practiceSession(account: string, start: string, end: string, partners: ReadonlyMap<string, string>, base: Readonly<Record<string, string | undefined>>): Promise<void> {
     const { simStatusDir } = await import('../../packages/core/src/practice-paths');
     const port = Number(process.env.BENCH_SNAPSHOT_PORT);
     if (process.env.SIM_LOCKSTEP !== '1' ||
@@ -591,7 +598,6 @@ async function practiceSession(account: string, start: string, end: string, part
     // Each partner row names its partner (ironman-plan-route.ts PARTNER_SUFFIXES), as the live runner passes --alt.
     if (!sessionBoundariesValid(group, partners)) throw Error('Invalid session boundaries');
     // The live runner sets each stage's gameplay env (live-runner.ts liveStageEnv): a partner stage has its own stall limit.
-    const base = { ...process.env };
     const active = new Set<Session>();
     installLiveStepArgvGetter();
     installSafeProcessHooks(() => [...active]);
@@ -620,14 +626,15 @@ async function practiceSession(account: string, start: string, end: string, part
         const carried = !!session;
         if (!carried) logins++;
         console.log(`[run-module] ${inProcessStartLine(stage.id, carried, keepOpen)}`);
-        for (const [k, v] of Object.entries(stageGameplay(!!stage.needsAlt, base))) {
+        const profile = stageProfile(stage, base);
+        for (const [k, v] of Object.entries(profile)) {
             if (v === undefined) delete process.env[k];
             else process.env[k] = v;
         }
         const partner = partners.get(stage.args![1]!);
         const result: RunStageModuleResult = await runStageModule({
             args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!, ...(partner ? ['--alt', account + partner] : [])],
-            session, keepSessionOpen: keepOpen,
+            session, keepSessionOpen: keepOpen, profile,
             skipProcessHooks: true, onSession: s => { active.add(s); bindGrid(s); },
             beforeSettle: async s => {
                 const response = await fetch(`http://127.0.0.1:${port}/save/${account}`, { signal: AbortSignal.timeout(5000) });
@@ -698,6 +705,8 @@ function finishPracticeShops() {
 if (import.meta.main) {
     try {
         const args = process.argv.slice(2);
+        let base: Record<string, string | undefined> | undefined;
+        let profile: ReturnType<typeof stageProfile> | undefined;
         if (flagValue(args, '--script') === PLAN_ROW_SCRIPT) {
             if (args[0] && !args[0].startsWith('--')) {
                 const stage = planStages().find(s => s.args?.[1] === flagValue(args, '--row'));
@@ -714,7 +723,9 @@ if (import.meta.main) {
                         HERO_HELPER_ASSIST: helpers.includes('quest_hero_assist') ? '1' : '0',
                     } : {}),
                 };
-                for (const [k, v] of Object.entries(gameplay)) {
+                base = { ...process.env, ARRAV_HELPER_READY: gameplay.ARRAV_HELPER_READY, HERO_HELPER_ASSIST: gameplay.HERO_HELPER_ASSIST };
+                profile = stageProfile(stage, base);
+                for (const [k, v] of Object.entries(profile)) {
                     if (v === undefined) delete process.env[k];
                     else process.env[k] = v;
                 }
@@ -740,11 +751,12 @@ if (import.meta.main) {
         }
         const end = flagValue(args, '--session-end');
         if (end) {
-            await practiceSession(args[0]!, flagValue(args, '--row')!, end, partnerSuffixes(flagValue(args, '--partners')));
+            if (!base) throw Error('Session rehearsal requires practice gameplay settings');
+            await practiceSession(args[0]!, flagValue(args, '--row')!, end, partnerSuffixes(flagValue(args, '--partners')), base);
             finishPracticeShops();
             process.exit(0);
         }
-        const res = await runStageModule({ args });
+        const res = await runStageModule({ args, profile });
         const offlineResult = offlineResultLine(res, flagValue(args, '--script'));
         if (offlineResult) console.log(offlineResult);
         if (res.ok) finishPracticeShops();

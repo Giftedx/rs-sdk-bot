@@ -1129,7 +1129,7 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
 const RUN = 'scripts/ironman-live-run';
 export const PLAN_ROW_SCRIPT = `${RUN}/plan-row-live.ts`;
 
-// Practice runs each row in its own process. Use the same combat controls as a carried live session.
+// A carried session needs these controls on every row, including partner rows.
 export const STAGE_GUARDS = {
     RANDOM_EVENTS: '1', PRAYER_GUARD: '1', EAT_GUARD: '1', DEATH_RECOVERY: '1',
     FLEE_GUARD: '1', SESSION_HP_FLOOR: '1',
@@ -1151,6 +1151,25 @@ export function stageGameplay(needsAlt: boolean, env: Readonly<Record<string, st
     };
 }
 export const stageIdFor = (index: number, row: string) => `plan-${String(index).padStart(2, '0')}-${row}`;
+
+type GameplayEnv = Readonly<Record<string, string | undefined>>;
+
+/** Only these gameplay controls may be logged. Never copy the worker environment into a receipt. */
+export function stageProfile(stage: Pick<StageDef, 'needsAlt' | 'args'>, env: GameplayEnv) {
+    const row = stage.args?.[1];
+    return {
+        ...stageGameplay(!!stage.needsAlt, env),
+        IRONMAN_ELIGIBLE: env.IRONMAN_ELIGIBLE,
+        ARRAV_HELPER_READY: row === 'qp-free-early' ? env.ARRAV_HELPER_READY : undefined,
+        HERO_HELPER_ASSIST: row === 'heroes-quest' ? env.HERO_HELPER_ASSIST : undefined,
+    };
+}
+
+export function assertStageProfile(expected: ReturnType<typeof stageProfile>, actual: GameplayEnv, label: string) {
+    for (const [key, value] of Object.entries(expected)) {
+        if (actual[key] !== value) throw Error(`Ironman gameplay mismatch for ${label}: expected ${key}=${value ?? 'unset'}`);
+    }
+}
 
 export interface PlanRowInfo {
     index: number;

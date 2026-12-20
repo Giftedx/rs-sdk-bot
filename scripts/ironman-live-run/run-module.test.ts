@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openHooks } from '../../packages/core/src/bot';
+import { installIronmanGroundGate } from '../../packages/core/src/ironman-ground-gate';
 import type { Session } from '../../packages/core/src/inprocess';
 import { markRelogEnded } from '../../packages/core/src/relog-chain';
 import { mkdirSync } from 'node:fs';
@@ -17,6 +18,29 @@ import { XP_99, evaluateStage } from './stage-receipt';
 const SKILLS = SDK_SKILLS.filter(name => !/^Stat\d+$/.test(name));
 
 describe('runStageModule', () => {
+    test('eligible practice stops before a carried worker when either packet gate is missing', async () => {
+        const before = process.env.IRONMAN_ELIGIBLE;
+        const account = 'aioBGuard';
+        try {
+            process.env.IRONMAN_ELIGIBLE = '1';
+            for (const ground of [false, true]) {
+                const client = {};
+                if (ground) installIronmanGroundGate(client, { account });
+                const session = { name: account.toLowerCase(), client, onTick: () => () => {}, direct: async () => {}, sdk: { getState: () => null } } as unknown as Session;
+                const reasons: string[] = [];
+                await expect(runStageModule({
+                    args: [account, '--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'missing-row'],
+                    session, skipProcessHooks: true, onLine: () => {},
+                    settleSessions: async (_, _ok, reason) => { reasons.push(reason); return true; },
+                })).rejects.toThrow('carried session failed');
+                expect(reasons).toHaveLength(1);
+                expect(reasons[0]).toContain(ground ? 'IRONMAN_NO_LOSS_GATE' : 'IRONMAN_NO_GROUND_GATE');
+            }
+        } finally {
+            if (before === undefined) delete process.env.IRONMAN_ELIGIBLE;
+            else process.env.IRONMAN_ELIGIBLE = before;
+        }
+    });
     test('reports a session it opens to onSession before the stage returns', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'run-module-'));
         const account = `RunModTest${Date.now().toString(36)}`;
@@ -345,7 +369,9 @@ describe('a practice session that carries the main through partner rows', () => 
         const src = readFileSync(join(import.meta.dir, 'run-module.ts'), 'utf8');
         const body = src.slice(src.indexOf('async function practiceSession('), src.indexOf('export function sessionSpan('));
         expect(body).toContain("if (!sessionBoundariesValid(group, partners)) throw Error('Invalid session boundaries');");
-        expect(body).toContain('for (const [k, v] of Object.entries(stageGameplay(!!stage.needsAlt, base)))');
+        expect(body).toContain('const profile = stageProfile(stage, base);');
+        expect(body).toContain('for (const [k, v] of Object.entries(profile))');
+        expect(body).toContain('session, keepSessionOpen: keepOpen, profile,');
         expect(body).toContain("...(partner ? ['--alt', account + partner] : [])");
     });
 });

@@ -1,12 +1,37 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { planStages, STAGE_GUARDS } from '../ironman-live-run/plan-stages';
+import { planStages, stageProfile, STAGE_GUARDS } from '../ironman-live-run/plan-stages';
 import {
     carriesSessionInto, keepsSessionAfter, OPENING_PILOT_END, runsInProcess, sessionGroups, sessionQuestAfter, stageUsesQuest,
 } from '../ironman-live-run/session-plan';
 import type { StageDef } from '../ironman-live-run/stage-receipt';
-import { PARTNER_SUFFIXES, PLAN_ROW_COMPANIONS, planRouteSegments } from './ironman-plan-route';
+import { PARTNER_SUFFIXES, PLAN_ROW_COMPANIONS, planReceiptPassed, planRouteSegments } from './ironman-plan-route';
+
+const proof = (s: StageDef) => [
+    'PLAN_ROW_DONE ' + JSON.stringify({ stage: s.id, ran: 1, workers: 1, profile: stageProfile(s, {
+        ARRAV_HELPER_READY: '1', HERO_HELPER_ASSIST: '1', IRONMAN_ELIGIBLE: '1',
+    }) }),
+    'STAGE_RECEIPT ' + JSON.stringify({ stage: s.id, pass: true, evaluation: { pass: true } }),
+].join('\n');
+
+test('each carried stage proves worker settings and isolates partner overrides', () => {
+    const group = ['qp-free-early', 'heroes-quest', 'thieve-knights'].map(row => planStages().find(s => s.args?.[1] === row)!);
+    const ids = group.map(s => s.id);
+    const pass = (middle: string) => planReceiptPassed([
+        'IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS),
+        proof(group[0]!), middle, proof(group[2]!), 'LOGOUT logged-out',
+    ].join('\n'), ids[0]!, ids, { staged: true, eligible: true });
+    const hero = proof(group[1]!);
+    expect(pass(hero)).toBe(true);
+    expect(pass(hero.split('\n')[1]!)).toBe(false);
+    expect(pass(hero.replace('"workers":1', '"workers":0'))).toBe(false);
+    for (const key of ['HERO_HELPER_ASSIST', 'IRONMAN_ELIGIBLE', 'ROUTE_SERVICE', ...Object.keys(STAGE_GUARDS)]) {
+        expect(pass(hero.replace(`"${key}":"1"`, `"${key}":"0"`))).toBe(false);
+    }
+    expect(pass(hero.replace('"profile":{', '"profile":{"ARRAV_HELPER_READY":"1",'))).toBe(false);
+    expect(pass(hero.replace('"profile":{', '"profile":{"STALL_TICKS":"1200",'))).toBe(false);
+});
 
 test('session rehearsal preserves the order, names a partner for each partner row and requires every receipt', () => {
     const groups = sessionGroups(planStages());
@@ -30,7 +55,7 @@ test('session rehearsal preserves the order, names a partner for each partner ro
             expect(seg.args).toContain(partners.map((row, j) => `${row}=${PARTNER_SUFFIXES[j]}`).join(','));
             expect(seg.args.slice(-2)).toEqual(['--staged-helper', presets.join(',')]);
         }
-        const receipts = group.map(s => 'STAGE_RECEIPT ' + JSON.stringify({ stage: s.id, pass: true, evaluation: { pass: true } }));
+        const receipts = group.map(proof);
         const log = (lines: string[]) => ['IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS), ...lines, 'LOGOUT logged-out'].join('\n');
         expect(seg.pass(log(receipts))).toBe(true);
         expect(seg.pass(log(receipts.slice(1)))).toBe(false);
