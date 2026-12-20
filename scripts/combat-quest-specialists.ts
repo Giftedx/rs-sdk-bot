@@ -795,6 +795,10 @@ export async function pullArdougneLeverToWildy(s: Session, stop: StopFn): Promis
                 const opts: any[] = d.options ?? [];
                 const pick = opts.find(o => /yes please/i.test(o.text ?? '')) ?? opts.find(o => /brave/i.test(o.text ?? ''));
                 await s.sdk.sendClickDialog(pick ? pick.index : 0);
+                if (pick) {
+                    await waitUntil(s, () => (posOf(s)?.worldZ ?? 0) >= 3900 || stop(), { timeoutTicks: 8 });
+                    continue;
+                }
             }
             await waitTicks(s, 1);
             continue;
