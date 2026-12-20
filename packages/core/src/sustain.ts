@@ -431,7 +431,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   const state=s.sdk.getState();
   const player=state?.player;
   if(player&&(player.isDead||(player.respawnCount??0)>respawns||(lifeId!==undefined&&player.lifeId!==lifeId))){fail('account life changed');return;}
-  const curHp=findHitpointsSkill(state)?.hp;
+  const vitals=findHitpointsSkill(state);
+  const curHp=vitals?.hp;
   if(curHp!==undefined){
    if(prevHp!==undefined&&curHp<prevHp)damagedAt=s.tick();
    prevHp=curHp;
@@ -475,9 +476,18 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
     }
    }
   }
-  const serviceWindow=isServiceWindowOpen(state);
-  const inDanger=!!(player?.combat?.inCombat||s.tick()-damagedAt<=10);
-  if(serviceWindow&&!inDanger)return;
+  if(isServiceWindowOpen(state)&&s.tick()-damagedAt>10){
+   const combat=player?.combat;
+   if(!combat?.inCombat)return;
+   // The client keeps inCombat set while the hit bar is visible, even without a target.
+   // An ordinary meal closes the bank between a food withdrawal and the next Withdraw-X.
+   // Keep urgent eats (the eat guard's half threshold) and uncertain or recent combat.
+   const last=combat.lastDamageTick;
+   if(vitals&&combat.targetType==='none'&&combat.targetIndex===-1&&Number.isSafeInteger(last)&&last>=0&&s.tick()-last>10){
+    const level=typeof options.eatAt==='function'?options.eatAt(vitals.max):options.eatAt;
+    if(vitals.hp>Math.floor(level/2))return;
+   }
+  }
   const reserved=typeof options.reserved==='function'?options.reserved():options.reserved;
   if(curePoison&&poisoned&&!pending&&s.tick()-lastCureTick>=10){
    const inv:FoodItem[]=state?.inventory??[];
