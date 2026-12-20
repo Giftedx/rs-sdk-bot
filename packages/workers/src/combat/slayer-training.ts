@@ -32,12 +32,14 @@ export const SLAYER_CAMPS = {
     dwarves: camp(3016, 3448, [118, 206]),
     // small_bat has a dedicated ai_spawn that skips the generic combat XP multiplier.
     bats: camp(2586, 3475, [78]),
-    bears: camp(2966, 3474, [106]),
+    // Nine brown bears east of Ardougne, with a four-tile wander range.
+    bears: camp(2703, 3337, [105]),
     ghosts: camp(2465, 3220, [491]),
     kalphite: camp(3493, 9510, [1153], 2),
     dogs: camp(2659, 3478, [99]),
     goblins: camp(2954, 3500, [298, 299]),
-    wolves: camp(2839, 3506, [97, 141, 142]),
+    // Six wolves on the same side of the battlefield, away from White Wolf Mountain's switchbacks.
+    wolves: camp(2470, 3274, [95]),
     // Taverley ladder works before Dragon Slayer opens the Crandor secret wall.
     skeletons: camp(2885, 9822, [90, 92]),
     'crawling hands': camp(3417, 3570, [1648, 1653, 1654]),
