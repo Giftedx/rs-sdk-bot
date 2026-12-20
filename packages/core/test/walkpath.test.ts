@@ -435,6 +435,27 @@ test('a shut door on the bot\'s own tile that blocks the next path tile is opene
     expect(g.pos.x).toBe(2990);
 });
 
+// Route chain 50675122048 seed 8, Underground Pass witch door (cavewitch_door 3270 on the west edge of 2158,4566):
+// walking from 2157,4568 onto 2158,4566 reaches the goal tile without crossing the west wall; opening 3270 during the
+// walk teleported into 2157,4566 mid-delay so the quest's own cross() clicked 3270 again from inside and exited.
+test('a shut door on the reachable goal tile is not opened, while approaching it from the blocked side still opens it', async () => {
+    const gOpen = gateTile(true);
+    gOpen.pos.x = 3004;
+    const rOpen = await walkFromGate(gOpen, 3000);
+    expect(gOpen.inputs.filter(i => i.startsWith('open'))).toEqual([]);
+    expect(rOpen.ok).toBe(true);
+    expect(rOpen.doors).toBe(0);
+    expect(gOpen.pos.x).toBe(3000);
+
+    const gBlocked = gateTile(false);
+    gBlocked.pos.x = 2996;
+    const rBlocked = await walkFromGate(gBlocked, 3000);
+    expect(gBlocked.inputs.filter(i => i.startsWith('open'))).toHaveLength(1);
+    expect(rBlocked.ok).toBe(true);
+    expect(rBlocked.doors).toBe(1);
+    expect(gBlocked.pos.x).toBe(3000);
+});
+
 // An open field (or a one-tile road) with a monster standing on the straight line to the goal. The fake client
 // walks each click in a straight line, 2 tiles per tick; plan() is a breadth-first search round `avoid`.
 function field(opts: { hunter: { x: number; z: number; r: number }; road?: boolean; open?: (x: number, z: number) => boolean; axisFirst?: boolean }) {

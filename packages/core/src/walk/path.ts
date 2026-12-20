@@ -206,7 +206,8 @@ function findShutDoorAt(
         if (t.x > maxX) maxX = t.x;
         if (t.z < minZ) minZ = t.z;
         if (t.z > maxZ) maxZ = t.z;
-        ahead.set(tileKey(t.x, t.z), i);
+        const tk = tileKey(t.x, t.z);
+        if (!ahead.has(tk)) ahead.set(tk, i);
     }
     // A shut door on the tile the bot stands on blocks it as well, and the path's tiles leave that tile out. Live:
     // Doric's Quest ends on his doorway (door 1530 at 2952,3453), and every walk click out was refused.
@@ -236,6 +237,7 @@ function findShutDoorAt(
         }
         return hereBlocks;
     };
+    const lastIdx = tiles.length - 1;
     let best: { l: PathLoc; i: number } | null = null;
     const locs = deps.locs();
     for (let k = 0; k < locs.length; k++) {
@@ -243,7 +245,13 @@ function findShutDoorAt(
         if (l.x < minX || l.x > maxX || l.z < minZ || l.z > maxZ) continue;
         const lk = tileKey(l.x, l.z);
         const i = ahead.get(lk);
-        if (i !== undefined && (!best || i < best.i) && openOp(l) && !blockedDoor(l) && (lk !== hereKey || blocksHere())) best = { l, i };
+        if (i === undefined || (best && i >= best.i) || !openOp(l) || blockedDoor(l)) continue;
+        if (lk === hereKey && !blocksHere()) continue;
+        // A shut door on the final goal tile sits on one wall edge of that tile: when the goal tile is already
+        // reachable without crossing that edge, walking onto it must not open the door (an open_and_close_door such as
+        // cavewitch_door 3270 at 2158,4566 would teleport past the goal tile and arm a landing hold).
+        if (lk !== hereKey && i === lastIdx && deps.reach?.({ x: l.x, z: l.z, level }) === true) continue;
+        best = { l, i };
     }
     return best;
 }
