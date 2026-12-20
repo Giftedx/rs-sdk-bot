@@ -5,7 +5,7 @@ import type { Session } from '../../core/src/inprocess';
 import { inWilderness } from '../../core/src/danger';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
-import { parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerGoal, slayerSupplies, slayerTarget, slayerWithdrawals } from '../src/combat/slayer-training';
+import { parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerGoal, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -89,7 +89,7 @@ test('target by config and attack op, never by display name or foreign engagemen
     const nearbyNpcs = [
         { ...goblin, distance: 1, id: 745 }, { ...goblin, distance: 1, hp: 0 },
         { ...goblin, distance: 1, inCombat: true }, { ...goblin, distance: 1, optionsWithIndex: [] },
-        { ...goblin, distance: 1, x: 3000 }, goblin,
+        { ...goblin, distance: 1, x: 3000 }, { ...goblin, distance: 1, reachable: false }, goblin,
     ];
     const session = { sdk: { getState: () => ({ player: { level: 0 }, nearbyNpcs }) } } as unknown as Session;
     expect(Object.is(slayerTarget(session, SLAYER_CAMPS.goblins), goblin)).toBe(true);
@@ -134,6 +134,23 @@ test('a gem resume spends one attack on the assigned mob and exits on confirmed 
         expect(clicks).toEqual(['How am I doing so far?', 0, "That's all thanks."]);
         expect(attacks).toBe(1);
     } finally { guard.stop(); }
+});
+
+test('Slayer keeps the open melee skill trainable and avoids zero-XP small bats', () => {
+    expect(slayerTrainSkill(k => k === 'Defence' ? 91 : 99)).toBe('Defence');
+    expect(slayerTrainSkill(k => k === 'Strength' ? 71 : 99)).toBe('Strength');
+    expect(slayerTrainSkill(() => 99)).toBe('Attack');
+    expect(SLAYER_CAMPS.bats.ids).toEqual([78]);
+});
+
+test('Slayer takes only castable travel supplies and tops up a held stack', () => {
+    const bank = [563, 556, 555, 557].map(id => ({ id, count: 30 }));
+    expect(slayerWithdrawals([], bank, 30)).toEqual([]);
+    expect(slayerWithdrawals([], bank.slice(1), 99)).toEqual([]);
+    expect(slayerWithdrawals([{ id: 556, count: 3 }], bank, 31)).toEqual([
+        { id: 563, amount: 2 }, { id: 556, amount: 3 }, { id: 557, amount: 2 },
+    ]);
+    expect(slayerWithdrawals([], [{ id: 1854, count: 2 }])).toEqual([{ id: 1854, amount: 1 }]);
 });
 
 test('bank supplies preserve the gem, spend high-heal stock first and batch shortages only', () => {
