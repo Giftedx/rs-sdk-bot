@@ -178,19 +178,23 @@ async function travelLocLeg(
         ?? (run.unlisted && at && run.id !== undefined ? { id: run.id, x: at.x, z: at.z } : undefined);
     if (!loc) return fail('precondition', `no ${run.loc} in sight`);
     if (run.open && at && run.id !== undefined) {
+        if (stop()) return fail('aborted', 'stopped before location travel');
         const openId = run.id;
         for (let attempt = 0; attempt < 6 && !arrived() && !stop(); attempt++) {
             const opened = findAt(openId);
             if (opened) {
                 await b.direct({ type: 'interactLoc', x: opened.x, z: opened.z, locId: opened.id, optionIndex: run.op, reason: 'SDK' });
+                if (stop()) break;
                 await answerTravelDialog(s, b, choices, () => arrived() || stop(), stop, 12);
                 continue;
             }
             const closed = findAt(run.open.id);
             if (!closed) break;
             await b.direct({ type: 'interactLoc', x: closed.x, z: closed.z, locId: closed.id, optionIndex: run.open.op, reason: 'SDK' });
+            if (stop()) break;
             await waitUntil(s, () => arrived() || !!findAt(openId) || stop(), { timeoutTicks: 12 });
         }
+        if (stop()) return fail('aborted', 'stopped during location travel');
         return arrived() ? { ok: true, ticks: s.tick() - start } : fail('timeout', `not at ${t.to.x},${t.to.z},${t.to.level} (at ${JSON.stringify(here())})`);
     }
     // A short passage on one floor (the Grand Tree door moves the player two tiles) ends on its landing: within 8

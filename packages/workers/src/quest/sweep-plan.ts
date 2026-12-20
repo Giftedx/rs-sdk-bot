@@ -1269,7 +1269,7 @@ export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[
         ? { ...here, level: 0 } : here;
     const landings = actor ? (edges ?? loadTravel()).filter((t) => t.from === null && t.to.level === a.level && travelAllowed(t, actor)) : [];
     const score = (bank: Tile) => Math.min(cheb(a, bank), ...landings.map((t) => t.cost + cheb(t.to, bank)));
-    const pool = isMorytaniaSurfaceTile(here) ? knownBankRecordsFor(here) : BANKS;
+    const pool = isMorytaniaSurfaceTile(at) ? knownBankRecordsFor(at) : BANKS;
     return pool.filter((b) => b.level === a.level).sort((x, y) => score(x) - score(y));
 }
 

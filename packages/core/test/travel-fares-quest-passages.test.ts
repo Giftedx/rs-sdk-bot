@@ -48,6 +48,7 @@ test('the lumber yard fence is a walker edge, and quest-kind trap rows stay out'
     for (const trap of SKIP_SHORTCUT_TRAPS) {
         expect(shortcutTravel(cutRows.filter(e => e.locName === trap))).toEqual([]);
     }
+    expect(shortcutTravel(cutRows.filter(e => e.locName === 'overhanging_tree1_waterfall_quest'))).toEqual([]);
     expect(shortcutTravel([{ ...free, damage: ['20'] }])).toEqual([]);
 });
 

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { knownBankRecords, knownBankRecordsFor, planTripOutcome } from '../../core/src/trip';
 import { createWorld, rsPathLength } from '../../core/src/world';
 import { BANK_FLOOR_TILES, UNDERGROUND_Z, bankRetryTarget, nearestBankRecord, openableBankRecords } from '../src/quest/prep-utils';
+import { nearestBanks } from '../src/quest/sweep-plan';
 
 const banks = () => knownBankRecords().filter(b => !/duel-arena|chest|mage-bank/i.test(b.site ?? ''));
 
@@ -59,6 +60,9 @@ test('on the Morytania surface, Fenkenstrain castle banks at Canifis and plans t
     expect(pick?.site).toBe('bank:canifis-bank:0');
     // Outside Morytania, Canifis bank stays excluded.
     expect(knownBankRecordsFor({ x: 3254, z: 3420, level: 0 }).some(b => b.site === 'bank:canifis-bank:0')).toBe(false);
+    // Underground Paterdomus cellar (z >= 6400) is not on the Morytania surface: nearestBanks must not pick Canifis.
+    expect((nearestBanks({ x: 3425, z: 9895, level: 0 }) as Array<{ site?: string }>).some(b => b.site === 'bank:canifis-bank:0')).toBe(false);
+    expect((nearestBanks(fenk)[0] as { site?: string } | undefined)?.site).toBe('bank:canifis-bank:0');
     // Standing at Canifis bank with teleport runes banked, planTripOutcome withdraws runes at Canifis instead of walking out.
     const world = createWorld({ pathLength: await rsPathLength() });
     const acct = { skills: { attack: 80, defence: 99, hitpoints: 95, magic: 70, agility: 70 }, varps: {}, items: [], counts: {}, coins: 0, unlocks: ['complete:priestperil'] };

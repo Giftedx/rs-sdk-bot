@@ -410,9 +410,11 @@ export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
         const failureAllowed = !!rolled || e.kind === 'shortcut';
         const quest = e.kind === 'quest' && (UNGATED_QUEST_PASSAGES.has(e.locName) || rolled || isFreeQuestEdge(e));
         if ((e.kind !== 'shortcut' && e.kind !== 'passage' && !quest) || e.via || (e.failure && !failureAllowed) || e.requires?.useItem) continue;
-        // RIVER_LOG_TRAVEL owns zq_logbalance; KARAMJA_STONES_TRAVEL owns the 3-stone chain zqrockjump1..3.
+        // RIVER_LOG_TRAVEL owns zq_logbalance; KARAMJA_STONES_TRAVEL owns the 3-stone chain zqrockjump1..3;
+        // WATERFALL_ISLAND_TRAVEL owns overhanging_tree1_waterfall_quest with its fixed 8-damage slipDamage guard.
         if (e.locName === 'zq_logbalance' && e.failure) continue;
         if (e.locName === 'zqrockjump1' || e.locName === 'zqrockjump2' || e.locName === 'zqrockjump3') continue;
+        if (e.locName === 'overhanging_tree1_waterfall_quest') continue;
         const itemNeeds = parseShortcutItems(e.locName, e.requires?.items, e.conditions);
         if (!itemNeeds) continue;
         const fall = e.failure;
@@ -498,7 +500,7 @@ export const fareCrossingAt = (level: number, at: { x: number; z: number }, list
 
 // The stamps cover the data files only: bump TRAVEL_CACHE_VERSION when a builder above changes its output.
 const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v8.json');
-const TRAVEL_CACHE_VERSION = 2;
+const TRAVEL_CACHE_VERSION = 3;
 type TravelCache = { v: number; stamps: [string, string][]; staffs: { rune: string; staffs: string[] }[]; travel: Travel[] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
