@@ -5,11 +5,43 @@ import { join } from 'node:path';
 import { readFileSync as read } from 'node:fs';
 import { parsePack } from '../../knowledge/src/pack';
 import { contentRoot } from '../../knowledge/src/paths';
-import { attackStyleOfAnim, attackStyleOfSeq, holdProtect, KitSwapper, protectLevels, protectOf, readSighting, retreatOf, ThreatWatch, threatOptions } from '../src/pvp/pk-threat';
+import { attackStyleOfAnim, attackStyleOfSeq, contentAttackStyles, holdProtect, KitSwapper, protectLevels, protectOf, readSighting, retreatOf, ThreatWatch, threatOptions } from '../src/pvp/pk-threat';
 
 const idOf = (pack: string, name: string) => { for (const [id, n] of parsePack(read(join(contentRoot(), `pack/${pack}.pack`), 'utf8'))) if (n === name) return id; throw new Error(`${name} not in ${pack}`); };
 const STAFF = idOf('obj', 'staff_of_air'), BOW = idOf('obj', 'shortbow'), SCIM = idOf('obj', 'rune_scimitar');
 const CAST = idOf('seq', 'human_caststrike'), SHOOT = idOf('seq', 'human_bow');
+
+import { isCombatAttackAnim } from '../src/pvp/never-skull';
+import { isValuableGearItem, isWeaponItem } from '../src/pvp/zero-risk';
+import { isPvpWeapon } from '../../core/src/loot-policy';
+
+test('Slayer threat and provocation use actual player attacks, never projectile or defence effects', () => {
+    const source = contentAttackStyles(contentRoot());
+    const names = parsePack(read(join(contentRoot(), 'pack/seq.pack'), 'utf8'));
+    for (const [id, style] of [[1576, 'magic'], [1658, 'melee'], [1665, 'melee'], [1667, 'melee']] as const) {
+        const name = names.get(id)!;
+        expect(source.get(name)).toBe(style);
+        expect(attackStyleOfSeq(name)).toBe(style);
+        expect(attackStyleOfAnim(id)).toBe(style);
+        expect(isCombatAttackAnim(id)).toBe(true);
+    }
+    for (const id of [1577, 1659, 1660, 1661, 1662, 1663, 1664, 1666, 1668, 1669]) {
+        expect(isCombatAttackAnim(id)).toBe(false);
+        expect(attackStyleOfAnim(id)).toBeNull();
+    }
+});
+
+test('Slayer weapon loot and armour protection agree on the revision equipment', () => {
+    for (const id of [4151, 4153]) {
+        expect(isPvpWeapon({ id })).toBe(true);
+        expect(isWeaponItem(id)).toBe(true);
+    }
+    for (const id of [4131, 4089, 4095, 4105, 4117]) {
+        expect(isValuableGearItem(id, 0)).toBe(true);
+        expect(isPvpWeapon({ id })).toBe(false);
+    }
+    expect(isValuableGearItem(4090, 0)).toBe(false);
+});
 
 test('the animations of the dragon dagger swings and of every special attack have a style from the content', () => {
     const style = (name: string) => attackStyleOfAnim(idOf('seq', name));

@@ -54,7 +54,10 @@ export function nativeSwapWeapon(id:number): NativeWeaponMeta {
  const tab=[...swapStylesText.matchAll(/case ([\w, ]+) : ~weapon_category_tab_attack\((combat_\w+):preview/g)].find(m=>m[1]!.split(/,\s*/).includes(category??''))?.[2];
  const self=item.debugname==='dragon_battleaxe'||item.debugname==='excalibur';
  swapHandlersText ??= readFileSync(resolve(REPO_ROOT,'vendor/rs-sdk/server/content/scripts/skill_combat/scripts/player/player_special_attack.rs2'),'utf8');
- const handler=[...swapHandlersText.matchAll(/case ([\w, ]+) : @(pvm_\w+)_sa;/g)].find(m=>m[1]!.split(/,\s*/).includes(item.debugname)),supported=self||!!handler;
+ // Before the ordinary action-delay switch the server dispatches the maul on the next tick.
+ const handlers=[...swapHandlersText.matchAll(/case ([\w, ]+) : @(pvm_\w+)_sa;/g),
+     ...swapHandlersText.matchAll(/^if \(\$weapon = (\w+)\) \{\s*@(pvm_\w+)_sa;\s*\}/gm)];
+ const handler=handlers.find(m=>m[1]!.split(/,\s*/).includes(item.debugname)),supported=self||!!handler;
  const script=handler?readFileSync(resolve(REPO_ROOT,'vendor/rs-sdk/server/content/scripts/skill_combat/scripts/player/specs/scripts',handler[2]+'.rs2'),'utf8'):'';
  const delays=[...script.matchAll(/\bp_delay\((\d+)\)/g)];if((script.match(/\bp_delay\(/g)?.length??0)!==delays.length)throw Error('native special suspension needs a literal bound');
  const suspensionTicks=delays.reduce((n,m)=>n+Number(m[1])+1,0);if(suspensionTicks>1)throw Error('native special suspension exceeds declared cancellation reserve');

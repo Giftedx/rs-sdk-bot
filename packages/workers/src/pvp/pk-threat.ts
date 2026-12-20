@@ -12,6 +12,7 @@ import { classifyThreat, DEFAULT_ODDS, decideAdapt, threatLine, ThreatBook, type
 import { parsePack } from '../../../knowledge/src/pack';
 import { contentRoot } from '../../../knowledge/src/paths';
 import { PRAYER } from './fight';
+import { slayerAttackStyles } from './never-skull';
 import { nearestSingleWay, planCounterSwap, restoreFor, wearIds } from './pk-threat-kit';
 import { canAttack, isMulti, outclasses, wildLevel, type Radar } from './wild-rules';
 
@@ -19,6 +20,7 @@ import { canAttack, isMulti, outclasses, wildLevel, type Radar } from './wild-ru
 // a stab, slash, crush or punch is melee. Defends, walks and idles are not attacks.
 let seqNames: Map<number, string> | undefined;
 export function attackStyleOfSeq(name: string | undefined): CombatStyle | null {
+    if (name?.startsWith('slayer_')) return slayerAttackStyles.get(name) ?? null;
     if (!name || !name.startsWith('human_')) return null;
     if (/(block|def|walk|run|ready|stand|idle|turn|death|heal|trap|emote)/.test(name)) return null;
     if (/^human_cast/.test(name)) return 'magic';
@@ -32,6 +34,7 @@ export function attackStyleOfSeq(name: string | undefined): CombatStyle | null {
 // weapon: a bow or a thrown weapon is ranged, any other is melee. The name rules of attackStyleOfSeq do not see these names.
 // Precomputed from scripts/skill_combat/configs/**/*.obj (`stab|slash|crushattack_anim`) and pvp/specs/scripts/pvp_*.rs2 (`anim(...)`).
 const PRECOMPUTED_CONTENT_ATTACK_STYLES: ReadonlyMap<string, CombatStyle> = new Map<string, CombatStyle>([
+    ...slayerAttackStyles,
     ['human_staff_pummel', 'melee'],
     ['human_stafforb_pummel', 'melee'],
     ['human_dhsword_slash', 'melee'],
@@ -67,11 +70,15 @@ let contentStyles: ReadonlyMap<string, CombatStyle> | undefined;
 export function contentAttackStyles(root?: string): Map<string, CombatStyle> {
     if (!root) return new Map(PRECOMPUTED_CONTENT_ATTACK_STYLES);
     const map = new Map<string, CombatStyle>();
-    const configs = join(root, 'scripts/skill_combat/configs');
-    for (const file of readdirSync(configs, { recursive: true }) as string[]) {
-        if (!file.endsWith('.obj')) continue;
-        for (const m of readFileSync(join(configs, file), 'utf8').matchAll(/^param=(?:stab|slash|crush)attack_anim,(\w+)/gm)) map.set(m[1]!, 'melee');
+    for (const skill of ['skill_combat', 'skill_slayer']) {
+        const configs = join(root, 'scripts', skill, 'configs');
+        for (const file of readdirSync(configs, { recursive: true }) as string[]) {
+            if (!file.endsWith('.obj')) continue;
+            for (const m of readFileSync(join(configs, file), 'utf8').matchAll(/^param=(?:stab|slash|crush)attack_anim,(\w+)/gm)) map.set(m[1]!, 'melee');
+        }
     }
+    const spells = readFileSync(join(root, 'scripts/skill_combat/configs/magic/magic_combat_spells.dbrow'), 'utf8');
+    for (const m of spells.matchAll(/^data=anim,(slayer_\w+_cast)\s*$/gm)) map.set(m[1]!, 'magic');
     const dir = join(root, 'scripts/skill_combat/scripts/pvp/specs/scripts');
     for (const file of readdirSync(dir)) {
         const weapon = file.match(/^pvp_(.+)\.rs2$/)?.[1];

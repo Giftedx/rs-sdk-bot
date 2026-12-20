@@ -14,6 +14,7 @@ export const ENEMY_WEAPON_LIST: readonly number[] = [
     3204, // Dragon halberd (250k)
     1377, // Dragon battleaxe (200k)
     1305, // Dragon longsword (100k)
+    4151, // Abyssal whip (100k)
     2415, // Staff of saradomin (80k)
     2416, // Staff of guthix (80k)
     2417, // Staff of zamorak (80k)
@@ -22,6 +23,7 @@ export const ENEMY_WEAPON_LIST: readonly number[] = [
     1263, // Dragon spear(p) (62.4k)
     3176, // Dragon spear(kp)
     1434, // Dragon mace (50k)
+    4153, // Granite maul (50k)
     1401, // Mystic fire staff (42.5k)
     1403, // Mystic water staff (42.5k)
     1405, // Mystic air staff (42.5k)
@@ -49,6 +51,13 @@ export const ENEMY_WEAPON_LIST: readonly number[] = [
 
 export const ENEMY_WEAPON_IDS: ReadonlySet<number> = new Set(ENEMY_WEAPON_LIST);
 
+const SLAYER_ARMOUR = [
+    4131, // Rune boots
+    4089, 4091, 4093, 4095, 4097, // Mystic
+    4099, 4101, 4103, 4105, 4107, // Dark mystic
+    4109, 4111, 4113, 4115, 4117, // Light mystic
+];
+
 /**
  * High-value enemy PvP armour, jewelry, ammo, runes, and supplies in strict priority order.
  * Enemy weapons come FIRST so every weapon is vacuumed before armour or consumables.
@@ -58,6 +67,7 @@ export const HIGH_VALUE_ARMOUR_AND_GEAR_LIST: readonly number[] = [
     4087, // Dragon platelegs (270k)
     3140, // Dragon chainbody (250k)
     1149, // Dragon med helm (100k)
+    ...SLAYER_ARMOUR,
     1127, // Rune platebody (65k)
     1079, // Rune platelegs (64k)
     1093, // Rune plateskirt (64k)
@@ -106,7 +116,7 @@ export function isWeaponItem(id: number, name?: string): boolean {
     if (!name) return false;
     const normalized = name.replace(/_/g, ' ');
     if (CONSUMABLE_NAME_RE.test(normalized)) return false;
-    return WEAPON_NAME_RE.test(normalized);
+    return WEAPON_NAME_RE.test(normalized) || /^(abyssal whip|granite maul)$/i.test(normalized);
 }
 
 export function isConsumableItem(id: number, name?: string): boolean {
@@ -122,6 +132,7 @@ export function isValuableGearItem(
     threshold = DEFAULT_VALUABLE_GEAR_COST,
 ): boolean {
     if (isWeaponItem(id, name)) return true;
+    if (SLAYER_ARMOUR.includes(id)) return true;
     if (isConsumableItem(id, name)) return false;
     return cost >= threshold;
 }

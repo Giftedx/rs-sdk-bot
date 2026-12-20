@@ -22,6 +22,8 @@ function actor(id=1377,opts:{stop?:boolean;full?:boolean;unknown?:boolean;lostEq
  return{s,read:()=>({tick,clicks,attacks,cancels,cancelAt,gear,pack,state}),stop:()=>!!opts.stop};
 }
 test('native special metadata uses actual server costs and two-handed slots',()=>{
+ expect(nativeSwapWeapon(4153)).toMatchObject({energy:500,bar:'combat_blunt:specbar',twoHanded:true,suspensionTicks:0});
+ expect(nativeSwapWeapon(4151)).toMatchObject({energy:500,bar:'combat_whip:specbar',twoHanded:false});
  expect(nativeSwapWeapon(1377)).toMatchObject({energy:1000,self:true,twoHanded:false});
  expect(nativeSwapWeapon(861)).toMatchObject({energy:350,self:false,twoHanded:true});
  expect(nativeSwapWeapon(3204)).toMatchObject({energy:300,twoHanded:true});
