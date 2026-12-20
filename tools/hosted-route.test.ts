@@ -5,6 +5,13 @@ import { ROUTES } from '../scripts/measure/route-cases';
 test('a hosted probe requires a stage and a prior run, with no chain modifiers', () => {
   const args = '--probe cooks-assistant --hydrate-run 12345678901';
   expect(parseProbeArgs(args)).toEqual({ id: 'cooks-assistant', run: '12345678901', sets: [] });
+  const range = args.replace('cooks-assistant', 'tourist-trap..dig-site');
+  expect(parseProbeArgs(range).id).toBe('tourist-trap..dig-site');
+  const routes = { 'ironman-plan-stages': { segments: [{ id: 'tourist-trap' }, { id: 'dig-site' }] } };
+  expect(routeArgsError('ironman-plan-stages', range, routes)).toBeNull();
+  for (const id of ['dig-site..tourist-trap', 'dig-site..dig-site', 'tourist-trap..missing'])
+    expect(routeArgsError('ironman-plan-stages', range.replace('tourist-trap..dig-site', id), routes)).toBeTruthy();
+  for (const bad of ['x..', '..y', 'x...y', 'x..y..z']) expect(() => parseProbeArgs(args.replace('cooks-assistant', bad))).toThrow();
   expect(parseProbeArgs(args + ' --set IRONMAN_ELIGIBLE=1 --set BENCH_TICK_MS=400').sets).toEqual(['IRONMAN_ELIGIBLE=1', 'BENCH_TICK_MS=400']);
   for (const invalid of [args + ' --no-cache', '--probe a', args.replace('cooks-assistant', '../x'), args.replace('12345678901', '0'),
     args + ' --set X=$(id)', args + ' --set X=a;b', args + ' --set lower=1', args + ' --set X=*'])
