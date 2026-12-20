@@ -111,11 +111,12 @@ export function observePracticeFrames(proto: FrameReader, repo: FrameRepository,
     return () => { counts.clear(); sessions = new WeakMap(); };
 }
 
-export interface QuestClock { before: number; qp: number; playtime: number; playtimeMs: number }
+export interface QuestClock { before: number; qp: number; playtime: number; playtimeMs: number; relogs?: number }
 interface QuestPlayer {
     vars: Int32Array;
     playtime: number;
     playtimeMs: number;
+    relogs?: number;
     setVar(id: number, value: number | string): void;
 }
 
@@ -131,7 +132,15 @@ export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number) 
         const before = this.vars[id]!;
         setVar.call(this, id, value);
         const qp = this.vars[id]!;
-        if (qp !== before) questClocks.set(this, { before, qp, playtime: this.playtime, playtimeMs: this.playtimeMs });
+        if (qp !== before) {
+            questClocks.set(this, {
+                before,
+                qp,
+                playtime: this.playtime,
+                playtimeMs: this.playtimeMs,
+                ...(typeof this.relogs === 'number' ? { relogs: this.relogs } : {}),
+            });
+        }
     };
 }
 

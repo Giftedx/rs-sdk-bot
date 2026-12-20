@@ -87,11 +87,12 @@ test('frame receipts count complete reads per connection, preserve dispatch and 
     ]);
 });
 
-test('practice snapshots carry the QP transition clock only for the player who changed QP', async () => {
+test('practice snapshots carry the QP transition clock and relogs only for the player who changed QP', async () => {
     class Player {
         vars = new Int32Array(102);
         playtime = 11;
         playtimeMs = 4400;
+        relogs: number | undefined = 2;
         setVar(id: number, value: number | string) {
             if (typeof value === 'number') this.vars[id] = value;
         }
@@ -111,12 +112,18 @@ test('practice snapshots carry the QP transition clock only for the player who c
     player.setVar(101, 145);
     player.playtime += 3;
     player.playtimeMs += 1200;
+    player.relogs = 5;
     player.setVar(101, 145);
     player.setVar(101, 'ignored');
     player.setVar(100, 145);
     const response = get(player);
     expect(await response.bytes()).toEqual(new Uint8Array([23]));
-    expect(JSON.parse(response.headers.get('x-quest-clock')!)).toEqual({ before: 144, qp: 145, playtime: 11, playtimeMs: 4400 });
+    expect(JSON.parse(response.headers.get('x-quest-clock')!)).toEqual({ before: 144, qp: 145, playtime: 11, playtimeMs: 4400, relogs: 2 });
+    const legacyPlayer = new Player();
+    legacyPlayer.relogs = undefined;
+    legacyPlayer.vars[101] = 144;
+    legacyPlayer.setVar(101, 145);
+    expect(JSON.parse(get(legacyPlayer).headers.get('x-quest-clock')!)).toEqual({ before: 144, qp: 145, playtime: 11, playtimeMs: 4400 });
     expect(get(new Player()).headers.get('x-quest-clock')).toBeNull();
 });
 

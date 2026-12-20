@@ -2,17 +2,18 @@
 // bun tools/ironman-receipts.ts <artifact parent directory> <tested commit> [7,8,9]
 // Append --qualify to check the full three-seed rehearsal against this clean, patched checkout.
 // Add --account <name> to audit a run of that live account's order (ironman-seeds.json accounts; IRONMAN_PLAN_ACCOUNT).
+// Add --workflow-sha <40-hex> when workflow artifact names use github.sha distinct from the checked-out bench_ref SHA.
 import { deepStrictEqual, ok, strictEqual as eq } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { ironmanOfSave, parsePracticeSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
+import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import type { TickKind } from '../packages/core/src/ledger';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock } from '../packages/practice/src/save-endpoint';
-import { PLAN_ACCOUNT_ENV, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
+import { PLAN_ACCOUNT_ENV, planGaps, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
 import { planRouteSegments, planReceiptPassed } from '../scripts/measure/ironman-plan-route';
@@ -20,27 +21,35 @@ import type { SegmentRow } from '../scripts/measure/route-chain';
 import { buildRouteManifest, manifestMatches, ROUTE_MANIFEST_FILE, segmentSignature,
   type ManifestCheckTarget, type RouteManifest } from '../scripts/measure/route-manifest';
 import { fileDigest, segmentDeps } from '../scripts/measure/dep-cache';
+import { chargedPlaytime, RELOG_PENALTY_TICKS } from '../vendor/rs-sdk/server/engine/src/util/Playtime';
 import { checkPin } from './check-pin';
+import { auditSegmentFrames, takeAccountArg } from './ironman-frames';
 import { ROOT, SKILLS } from './route-runs';
 
 const route = 'ironman-plan-stages';
 const tick = String(LIVE_TICK_MS);
+const SHA40 = /^[a-f0-9]{40}$/;
+
 // The account order is chosen before the stage groups: their ids (plan-NN-row) come from it.
-export function takeAccountArg(argv: string[]): string | undefined {
-  const i = argv.indexOf('--account');
+export { takeAccountArg };
+
+export function takeWorkflowShaArg(argv: string[]): string | undefined {
+  const i = argv.indexOf('--workflow-sha');
   if (i < 0) return undefined;
-  const name = argv[i + 1];
-  ok(name && name.trim() && !name.startsWith('--') && /^[A-Za-z0-9_ -]{1,12}$/.test(name), 'expected an account name after --account');
+  const sha = argv[i + 1];
+  ok(sha && SHA40.test(sha), 'expected a 40-char commit SHA after --workflow-sha');
   argv.splice(i, 2);
-  return name;
+  return sha;
 }
-if (import.meta.main) {
-  const account = takeAccountArg(process.argv);
-  if (account) usePlanAccount(account);
+
+export function resolvePlanRoute() {
+  const stages = planStages();
+  const order = planOrder();
+  const gaps = planGaps();
+  const groups = sessionGroups(stages);
+  const segments = planRouteSegments({ staged: true });
+  return { stages, order, gaps, groups, segments };
 }
-const stages = planStages();
-const groups = sessionGroups(stages);
-const segments = planRouteSegments({ staged: true });
 
 export function checkPublicRoute(order: readonly string[], sessions: readonly string[], receipts: readonly string[]) {
   ok(order.length === 79 && new Set(order).size === order.length && !order.includes(START_ROW)
@@ -68,6 +77,7 @@ export function checkReceiptPartners(
   }
   eq(next, companions.length, 'extra partners');
 }
+
 export function proofSettings(publicPlan: string) {
   const profile = {
     BENCH_PACKET_COUNTS: '1', IRONMAN_SESSION_CHAIN: '1', ROUTE_SERVICE: '1', IRONMAN_ELIGIBLE: '1',
@@ -92,11 +102,16 @@ export function hostedSdkBytes(eol: string, read: (file: string) => Buffer) {
 
 // Resolve expected inputs independently of the downloaded files. Load the bench only
 // for qualification so historical replay needs neither a matching checkout nor an engine.
-async function qualification(sha: string): Promise<(seed: number) => Target> {
+async function qualification(sha: string, workflowSha: string = sha): Promise<(seed: number) => Target> {
+  ok(SHA40.test(sha) && SHA40.test(workflowSha), 'invalid tested or workflow commit SHA');
   const plan = process.env.IRONMAN_PUBLIC_PLAN;
   ok(plan && plan !== 'trial', 'qualification needs a measured public plan');
+  const { stages, order, gaps, groups, segments } = resolvePlanRoute();
+  eq(gaps.length, 0, 'public route has unimplemented gaps');
   const { sets, caseEnvironment } = proofSettings(plan);
-  checkPublicRoute(planOrder(), groups.flat().map(s => s.id), stages.map(s => s.id));
+  checkPublicRoute(order, groups.flat().map(s => s.id), stages.map(s => s.id));
+  eq(segments.length, groups.length, 'partial chain: segment count differs from sessionGroups');
+  deepStrictEqual(segments.flatMap(s => s.rows ?? [s.id]), stages.map(s => s.args![1]!), 'route segments differ from planStages');
   deepStrictEqual(sourceRevision(ROOT), { sha, dirty: patched }, 'expected tested checkout with only the SDK patch');
   const sdk = join(ROOT, patched[0]!);
   // Worker revisions cover gameplay only. A local workflow or verifier edit also invalidates the audit.
@@ -107,7 +122,7 @@ async function qualification(sha: string): Promise<(seed: number) => Target> {
     eq(status.stdout.toString().trimEnd(), expected, 'audit checkout must contain only the SDK observer patch');
   }
   const pin = checkPin(sdk, join(ROOT, 'rs-sdk.pin'), ROOT);
-  ok(pin.ok && /^[a-f0-9]{40}$/.test(pin.actual), 'SDK HEAD, gitlink, pin or observer patch mismatch');
+  ok(pin.ok && SHA40.test(pin.actual), 'SDK HEAD, gitlink, pin or observer patch mismatch');
   eq(Bun.spawnSync(['git', '-C', sdk, 'apply', '--reverse', '--check', join(ROOT, 'patches/rs-sdk-working.patch')],
     { windowsHide: true }).exitCode, 0, 'SDK patch not applied');
   const { benchHarnessFiles, caseClosureFiles, caseHashPrefix, entryClosureFiles, harnessDigest, resolveCaseEntries,
@@ -134,6 +149,7 @@ async function qualification(sha: string): Promise<(seed: number) => Target> {
     return vendorHashes.get(path)!;
   };
   const modules = (i: number, recorded: string[]) => {
+    ok(Array.isArray(recorded) && recorded.every(x => typeof x === 'string'), 'invalid recorded modules list');
     const s = segments[i]!;
     const c = { script: s.script, scriptArgs: s.args };
     ok(recorded.includes(s.script), s.id + ' missing loaded script');
@@ -141,7 +157,7 @@ async function qualification(sha: string): Promise<(seed: number) => Target> {
       () => entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']), entryClosureFiles);
   };
   return (seed: number) => ({
-    sdk: pin.actual, route, seed, sets, env: Object.entries(caseEnvironment), segmentSignatures, harnessFiles,
+    sdk: pin.actual, workflowSha, route, seed, sets, env: Object.entries(caseEnvironment), segmentSignatures, harnessFiles,
     sdkPatchFiles, vendorTreeDigest, digestOf, modules,
     caseHashes: segments.map((s, i) => caseHashPrefix({
       key: segmentSignatures[i]!.key, script: s.script, scriptArgs: s.args, preset: 'fresh_lumbridge',
@@ -151,8 +167,9 @@ async function qualification(sha: string): Promise<(seed: number) => Target> {
   });
 }
 
-type Target = ManifestCheckTarget & {
+export type Target = ManifestCheckTarget & {
   sdk: string;
+  workflowSha?: string;
   caseHashes: string[];
   modules: (i: number, recorded: string[]) => ReturnType<typeof segmentDeps>;
 };
@@ -186,6 +203,7 @@ export function checkBenchIdentity(text: string, row: SegmentRow, seed: number) 
   deepStrictEqual([r.case, r.ok, r.passes, r.runs, r.savedTicks, r.endPlaytime, r.endFingerprint, r.endSettled],
     [row.key, true, 1, 1, row.ticks, row.endPlaytime, row.endFingerprint, true], row.key + ' settled result');
 }
+
 const kinds = new Set(Object.keys({
   xp: true, inventory: true, move: true, anim: true, dialog: true, stun: true, idle: true,
 } satisfies Record<TickKind, boolean>));
@@ -213,20 +231,97 @@ export function checkQualificationSkills(names: readonly string[]) {
     'practice SDK skills do not match the public boards');
 }
 
-export function boardClocks(levels: number[], millis: bigint[], clock: number, names: readonly (string | null)[] = legacy) {
+export interface RelogStampInput {
+  /** Authoritative save relog counter (relogsOfSave.relogs; excludes first login, reconnects and takeovers). */
+  relogs: number;
+  /** Per-skill relog count stamped on base-level increase (Player.levelRelogs, 21 slots). */
+  levelRelogs: readonly number[];
+  /** Legacy pre-counting DB offset (LoginServer account_relogs; 0 for fresh/practice accounts). */
+  legacyOffset?: number;
+}
+
+export interface BoardRelogClocks {
+  total: number;
+  legacyOffset: number;
+  chargeableTotal: number;
+  skills: Record<string, number>;
+  overall: number;
+  afterOverall: number;
+}
+
+export interface BoardClocksResult {
+  skills: Record<string, number>;
+  overall: number;
+  afterOverall: number;
+  relogs?: BoardRelogClocks;
+  chargedSkills?: Record<string, number>;
+  chargedOverall?: number;
+}
+
+export function boardClocks(
+  levels: number[],
+  millis: bigint[],
+  clock: number,
+  names: readonly (string | null)[] = legacy,
+  relogData?: RelogStampInput,
+): BoardClocksResult {
   const skills: Record<string, number> = {};
+  const skillRelogs: Record<string, number> = {};
+  const chargedSkills: Record<string, number> = {};
+  const legacyOffset = relogData?.legacyOffset ?? 0;
+  if (relogData !== undefined) {
+    ok(Number.isSafeInteger(relogData.relogs) && relogData.relogs >= 0, 'invalid account relogs');
+    ok(Number.isSafeInteger(legacyOffset) && legacyOffset >= 0, 'invalid legacy relog offset');
+    ok(relogData.levelRelogs.length >= names.length, 'missing levelRelogs slots');
+  }
   for (const [i, name] of names.entries()) {
     if (!name) continue;
     const at = levels[i]!;
     ok(Number.isSafeInteger(at) && at > 0 && at <= clock, name + ' finish outside account time');
     eq(millis[i], BigInt(at) * BigInt(LIVE_TICK_MS), name + ' clock mismatch');
     skills[name] = at;
+    if (relogData !== undefined) {
+      const r = relogData.levelRelogs[i]!;
+      ok(Number.isSafeInteger(r) && r >= 0 && r <= relogData.relogs, name + ' relog stamp outside account relogs');
+      skillRelogs[name] = r;
+      chargedSkills[name] = chargedPlaytime({ playtime: at, relogs: r + legacyOffset });
+    }
   }
+  const skillNames = Object.keys(skills);
   const overall = Math.max(...Object.values(skills));
-  return { skills, overall, afterOverall: clock - overall };
+  const base: BoardClocksResult = { skills, overall, afterOverall: clock - overall };
+  if (relogData === undefined) return base;
+  // Both playtime and relogs are monotonic in time, so an earlier level-up cannot have a higher relog stamp,
+  // and two skills reaching 99 on the same tick cannot have different relog counts (World.ts:495-534, 797).
+  for (const a of skillNames) {
+    for (const b of skillNames) {
+      if (skills[a]! < skills[b]!) {
+        ok(skillRelogs[a]! <= skillRelogs[b]!, `non-monotonic levelRelogs between ${a} and ${b}`);
+      } else if (skills[a]! === skills[b]!) {
+        eq(skillRelogs[a]!, skillRelogs[b]!, `same-tick levelRelogs mismatch between ${a} and ${b}`);
+      }
+    }
+  }
+  // Matches LoginServer.ts:128-141: Overall takes max(levelPlaytime[i]) and max(levelRelogs[i]) across enabled skills.
+  const overallRelogs = Math.max(...Object.values(skillRelogs));
+  const atOverall = skillNames.filter(name => skills[name] === overall);
+  ok(atOverall.some(name => skillRelogs[name] === overallRelogs), 'Overall relog stamp inconsistent with last skill finish');
+  return {
+    ...base,
+    relogs: {
+      total: relogData.relogs,
+      legacyOffset,
+      chargeableTotal: relogData.relogs + legacyOffset,
+      skills: skillRelogs,
+      overall: overallRelogs,
+      afterOverall: relogData.relogs - overallRelogs,
+    },
+    chargedSkills,
+    chargedOverall: chargedPlaytime({ playtime: overall, relogs: overallRelogs + legacyOffset }),
+  };
 }
 
-interface StageEnd {
+export interface StageEnd {
   stage: string;
   end: number;
   checkpoint: number;
@@ -234,27 +329,108 @@ interface StageEnd {
   qp: number;
   completedQuests: number;
   questClock?: QuestClock | null;
+  /** Minimum cumulative server relogs at the start of this stage (prevSegRelogs + 1 on stage 0 of segments > 0). */
+  startRelogs?: number;
+  /** Cumulative server relogs from relogsOfSave at the end of this stage's span. */
+  relogs?: number;
+  /** Cumulative server relogs at this stage's checkpoint snapshot (<= relogs). */
+  checkpointRelogs?: number;
+  /** Exact first-logout save playtime publishing maxQp (only when no later relog occurred in the segment). */
+  publishPlaytime?: number;
+  /** Tight [min, max] playtime bracket for first save publication when later relogs occur in the same segment. */
+  publishPlaytimeRange?: [number, number];
+  /** First logout save relog count publishing maxQp (must equal transition relogs; LoginServer.ts:315 ignores later saves). */
+  publishRelogs?: number;
+}
+
+export interface RelogEventCost {
+  relog: number;
+  openBoards: number;
+  routeTicks: number;
+  boardTicks: number;
+}
+
+export interface QuestClockRecord {
+  playtime: number;
+  relogs: number;
+  chargeableRelogs: number;
+  charged: number;
+}
+
+export interface QuestPublicationRecord {
+  playtime: number | null;
+  playtimeRange: [number, number];
+  relogs: number;
+  chargeableRelogs: number;
+  charged: number | null;
+  chargedRange: [number, number];
+}
+
+export interface RelogAccounting {
+  penaltyPerRelog: typeof RELOG_PENALTY_TICKS;
+  totalRelogs: number;
+  legacyOffset: number;
+  boardRelogs: Record<string, number> | null;
+  chargedBoards: Record<string, number> | null;
+  runPenaltyBoardTicks: number | null;
+  legacyPenaltyBoardTicks: number;
+  totalPenaltyBoardTicks: number | null;
+  rawScore: number | null;
+  chargedScore: number | null;
+  questTransition: QuestClockRecord | null;
+  questRelogRange: [number, number] | null;
+  questPublication: QuestPublicationRecord;
+  events: RelogEventCost[] | null;
+  stages: { stage: string; relogs: number; boardTicks: number | null }[];
 }
 
 // A QP transition is gameplay completion. LoginServer publishes a hiscore separately on save.
 // An old trace without the observer only brackets the transition between stage checkpoints.
-export function scoreBoards(boards: ReturnType<typeof boardClocks>, ends: StageEnd[]) {
+// Raw board clocks and relog penalties are reconciled separately and never double-added.
+export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
   const modern = Object.hasOwn(boards.skills, 'Slayer');
   const maxQp = modern ? publicBoards.maxQuestPoints : 145;
   const questCount = modern ? publicBoards.questCount : 68;
   const closes = { ...boards.skills, Overall: boards.overall };
   const base = Object.values(closes).reduce((a, b) => a + b, 0);
-  let start = 0, qp = 0;
+  const hasRelogs = boards.relogs !== undefined;
+  const legacyOffset = boards.relogs?.legacyOffset ?? 0;
+  let start = 0, qp = 0, prevRelogs = 0;
   let questPoints: number | null = null;
+  let questRelogs: number | null = null;
+  let questRelogRange: [number, number] | null = null;
+  let questPublication: QuestPublicationRecord | undefined;
   let range: [number, number] | undefined;
   const stages = [];
+  const stageRelogSpans: { stage: string; prev: number; end: number }[] = [];
+  const doneSkills = new Set<string>();
   for (const row of ends) {
     const { stage, end, checkpoint, questClock } = row;
     ok(Number.isSafeInteger(checkpoint) && Number.isSafeInteger(end) &&
       start <= checkpoint && checkpoint <= end, stage + ' clock outside session');
+    let minR = prevRelogs;
+    let endR = prevRelogs;
+    let cpR = prevRelogs;
+    if (hasRelogs) {
+      minR = row.startRelogs ?? prevRelogs;
+      endR = row.relogs ?? prevRelogs;
+      cpR = row.checkpointRelogs ?? endR;
+      ok(Number.isSafeInteger(minR) && Number.isSafeInteger(cpR) && Number.isSafeInteger(endR) &&
+        prevRelogs <= minR && minR <= cpR && cpR <= endR && endR <= boards.relogs!.total, stage + ' relogs outside session');
+    }
     for (const [skill, at] of Object.entries(boards.skills)) {
       ok(Number.isFinite(row.skills[skill]), stage + ' missing ' + skill);
-      eq(row.skills[skill]! >= xpForLevel(99), at <= checkpoint, stage + ' finish mismatch for ' + skill);
+      const done = row.skills[skill]! >= xpForLevel(99);
+      eq(done, at <= checkpoint, stage + ' finish mismatch for ' + skill);
+      if (hasRelogs && done) {
+        const stamped = boards.relogs!.skills[skill]!;
+        if (!doneSkills.has(skill)) {
+          ok(minR <= stamped && stamped <= cpR, stage + ' relog stamp mismatch for ' + skill);
+          doneSkills.add(skill);
+        } else {
+          ok(stamped <= cpR, stage + ' relog stamp mismatch for ' + skill);
+        }
+      }
     }
     ok(Number.isInteger(row.qp) && qp <= row.qp && row.qp <= maxQp, stage + ' invalid QP');
     ok(Number.isInteger(row.completedQuests) && row.completedQuests >= 0 && row.completedQuests <= questCount, stage + ' invalid quest count');
@@ -271,38 +447,217 @@ export function scoreBoards(boards: ReturnType<typeof boardClocks>, ends: StageE
         ok(Number.isSafeInteger(at) && at > start && at <= checkpoint &&
           questClock.playtimeMs === at * LIVE_TICK_MS, stage + ' invalid QP clock');
         questPoints = at;
+        if (hasRelogs) {
+          if (questClock.relogs !== undefined) {
+            ok(Number.isSafeInteger(questClock.relogs) && minR <= questClock.relogs && questClock.relogs <= cpR,
+              stage + ' invalid QP relog stamp');
+            questRelogs = questClock.relogs;
+          } else {
+            // observeQuestPoints WeakMap retains an entry only on the same Player instance (no relog before checkpoint).
+            questRelogs = cpR;
+          }
+          questRelogRange = [questRelogs, questRelogs];
+        }
+      } else if (hasRelogs) {
+        questRelogRange = [minR, cpR];
+      }
+      if (hasRelogs) {
+        // Under World.ts:528,1324 + LoginServer.ts:308-325, the first logout/autosave after reaching max QP publishes
+        // the hiscore BEFORE any subsequent login increments player.relogs, and later saves return early on existing.level === qp.
+        const pubRelogs: number = row.publishRelogs ?? (questRelogs !== null ? questRelogs : cpR);
+        if (questRelogs !== null) {
+          eq(pubRelogs, questRelogs, stage + ' QP publication relogs must match transition relogs');
+        } else {
+          ok(Number.isSafeInteger(pubRelogs) && minR <= pubRelogs && pubRelogs <= cpR,
+            stage + ' invalid QP publication relogs');
+        }
+        const totalClock = boards.overall + boards.afterOverall;
+        let pubPlaytime: number | null;
+        let pubRange: [number, number];
+        if (row.publishPlaytimeRange !== undefined) {
+          const [lo, hi] = row.publishPlaytimeRange;
+          ok(Number.isSafeInteger(lo) && Number.isSafeInteger(hi) && lo <= hi && hi <= totalClock &&
+            (questPoints === null || questPoints <= lo), stage + ' invalid QP publication range');
+          pubRange = [lo, hi];
+          if (row.publishPlaytime !== undefined) {
+            ok(Number.isSafeInteger(row.publishPlaytime) && lo <= row.publishPlaytime && row.publishPlaytime <= hi,
+              stage + ' invalid QP publication clock');
+            pubPlaytime = row.publishPlaytime;
+          } else {
+            pubPlaytime = lo === hi ? lo : null;
+          }
+        } else if (row.publishPlaytime !== undefined) {
+          ok(Number.isSafeInteger(row.publishPlaytime) &&
+            (questPoints === null || questPoints <= row.publishPlaytime) && row.publishPlaytime <= totalClock,
+            stage + ' invalid QP publication clock');
+          pubPlaytime = row.publishPlaytime;
+          pubRange = [row.publishPlaytime, row.publishPlaytime];
+        } else if (questRelogs !== null && endR > questRelogs) {
+          // A relog occurred before stage end, so publication happened at an earlier logout in [questPoints, end].
+          const lo = questPoints ?? checkpoint;
+          pubPlaytime = null;
+          pubRange = [lo, end];
+        } else {
+          pubPlaytime = end;
+          pubRange = [end, end];
+        }
+        const chargeableRelogs = pubRelogs + legacyOffset;
+        questPublication = {
+          playtime: pubPlaytime,
+          playtimeRange: pubRange,
+          relogs: pubRelogs,
+          chargeableRelogs,
+          charged: pubPlaytime !== null ? chargedPlaytime({ playtime: pubPlaytime, relogs: chargeableRelogs }) : null,
+          chargedRange: [
+            chargedPlaytime({ playtime: pubRange[0], relogs: chargeableRelogs }),
+            chargedPlaytime({ playtime: pubRange[1], relogs: chargeableRelogs }),
+          ],
+        };
       }
       range = questPoints === null ? [start + 1, checkpoint] : [questPoints, questPoints];
       finishes.push('Quest Points');
       questTicks = questPoints === null ? null : questPoints - start;
     }
     stages.push({ stage, ticks: end - start, finishes, boardTicks: questTicks === null ? null : skillTicks + questTicks });
+    if (hasRelogs) stageRelogSpans.push({ stage, prev: prevRelogs, end: endR });
     start = end;
     qp = row.qp;
+    prevRelogs = endR;
   }
   ok(range && start === boards.overall + boards.afterOverall, 'incomplete route clock');
   const score = questPoints === null ? null : base + questPoints;
   if (score !== null) eq(stages.reduce((sum, s) => sum + s.boardTicks!, 0), score, 'board ticks mismatch');
-  return { ...boards, questPoints, questRange: range, score, scoreRange: [base + range[0], base + range[1]], stages };
+
+  let relogAccounting: RelogAccounting | undefined;
+  if (hasRelogs) {
+    eq(prevRelogs, boards.relogs!.total, 'incomplete route relogs');
+    ok(questPublication, 'missing QP save publication');
+    const boardCount = Object.keys(closes).length + 1;
+    const legacyPenaltyBoardTicks = boardCount * legacyOffset * RELOG_PENALTY_TICKS;
+    if (questPoints !== null && questRelogs !== null) {
+      const boardRelogs: Record<string, number> = {
+        ...boards.relogs!.skills,
+        Overall: boards.relogs!.overall,
+        'Quest Points': questRelogs,
+      };
+      const runPenaltyBoardTicks = Object.values(boardRelogs).reduce((sum, r) => sum + r * RELOG_PENALTY_TICKS, 0);
+      const totalPenaltyBoardTicks = runPenaltyBoardTicks + legacyPenaltyBoardTicks;
+      const events: RelogEventCost[] = [];
+      for (let r = 1; r <= boards.relogs!.total; r++) {
+        const openBoards = Object.values(boardRelogs).filter(c => c >= r).length;
+        events.push({
+          relog: r,
+          openBoards,
+          routeTicks: openBoards > 0 ? RELOG_PENALTY_TICKS : 0,
+          boardTicks: openBoards * RELOG_PENALTY_TICKS,
+        });
+      }
+      eq(events.reduce((sum, e) => sum + e.boardTicks, 0), runPenaltyBoardTicks, 'open-board relog penalty mismatch');
+      const stagePenalties = stageRelogSpans.map(span => ({
+        stage: span.stage,
+        relogs: span.end - span.prev,
+        boardTicks: Object.values(boardRelogs).reduce(
+          (sum, c) => sum + Math.max(0, Math.min(c, span.end) - span.prev) * RELOG_PENALTY_TICKS,
+          0,
+        ),
+      }));
+      eq(stagePenalties.reduce((sum, s) => sum + s.boardTicks, 0), runPenaltyBoardTicks, 'stage relog penalty mismatch');
+      const questTransition: QuestClockRecord = {
+        playtime: questPoints,
+        relogs: questRelogs,
+        chargeableRelogs: questRelogs + legacyOffset,
+        charged: chargedPlaytime({ playtime: questPoints, relogs: questRelogs + legacyOffset }),
+      };
+      const chargedBoards: Record<string, number> = {
+        ...boards.chargedSkills!,
+        Overall: boards.chargedOverall!,
+        'Quest Points': questTransition.charged,
+      };
+      const chargedScore = score! + totalPenaltyBoardTicks;
+      eq(Object.values(chargedBoards).reduce((a, b) => a + b, 0), chargedScore, 'charged board score mismatch');
+      relogAccounting = {
+        penaltyPerRelog: RELOG_PENALTY_TICKS,
+        totalRelogs: boards.relogs!.total,
+        legacyOffset,
+        boardRelogs,
+        chargedBoards,
+        runPenaltyBoardTicks,
+        legacyPenaltyBoardTicks,
+        totalPenaltyBoardTicks,
+        rawScore: score,
+        chargedScore,
+        questTransition,
+        questRelogRange,
+        questPublication,
+        events,
+        stages: stagePenalties,
+      };
+    } else {
+      relogAccounting = {
+        penaltyPerRelog: RELOG_PENALTY_TICKS,
+        totalRelogs: boards.relogs!.total,
+        legacyOffset,
+        boardRelogs: null,
+        chargedBoards: null,
+        runPenaltyBoardTicks: null,
+        legacyPenaltyBoardTicks,
+        totalPenaltyBoardTicks: null,
+        rawScore: score,
+        chargedScore: null,
+        questTransition: null,
+        questRelogRange,
+        questPublication,
+        events: null,
+        stages: stageRelogSpans.map(span => ({ stage: span.stage, relogs: span.end - span.prev, boardTicks: null })),
+      };
+    }
+  }
+  return {
+    ...boards,
+    questPoints,
+    questRange: range,
+    score,
+    scoreRange: [base + range[0], base + range[1]],
+    stages,
+    ...(relogAccounting ? { relogAccounting } : {}),
+  };
 }
 
-export function verifyPractice(folder: string, sha: string, seed: number, target?: Target) {
-  return verifyPracticeSeed(join(folder, `route-chain-${route}-s${seed}-${sha}`, 'seed-' + seed), sha, seed, target);
+export function verifyPractice(folder: string, sha: string, seed: number, target?: Target, workflowSha: string = sha) {
+  ok(SHA40.test(sha) && SHA40.test(workflowSha) && Number.isSafeInteger(seed) && seed >= 0, 'invalid commit or seed');
+  if (target?.workflowSha !== undefined) eq(workflowSha, target.workflowSha, 'workflow SHA mismatch');
+  return verifyPracticeSeed(join(folder, `route-chain-${route}-s${seed}-${workflowSha}`, 'seed-' + seed), sha, seed, target);
 }
 
 export function verifyPracticeSeed(root: string, sha: string, seed: number, target?: Target) {
-  ok(/^[a-f0-9]{40}$/.test(sha) && Number.isSafeInteger(seed) && seed >= 0, 'invalid commit or seed');
+  ok(SHA40.test(sha) && Number.isSafeInteger(seed) && seed >= 0, 'invalid commit or seed');
+  const { stages, order, gaps, groups, segments } = resolvePlanRoute();
+  const stageIds = stages.map(s => s.id);
+  const groupedIds = groups.flat().map(s => s.id);
+  ok(stageIds[0] === 'plan-00-start', 'route missing plan-00-start');
+  deepStrictEqual(groupedIds, stageIds, 'sessionGroups differ from planStages');
+  eq(segments.length, groups.length, 'partial chain: segment count differs from sessionGroups');
+  deepStrictEqual(segments.flatMap(s => s.rows ?? [s.id]), stages.map(s => s.args![1]!), 'route segments differ from planStages');
+  if (target) {
+    eq(gaps.length, 0, 'public route has unimplemented gaps');
+    checkPublicRoute(order, groupedIds, stageIds);
+  }
+
   const report = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8'));
   eq(report.route, route);
   eq(report.seed, seed);
   eq(report.ok, true, 'incomplete practice');
-  eq(report.rows.length, groups.length);
-  eq(segments.length, groups.length);
+  eq(report.rows.length, groups.length, 'partial chain: report rows length mismatch');
+  if (report.segments !== undefined) eq(report.segments, groups.length, 'partial chain: report.segments mismatch');
+  if (report.of !== undefined) eq(report.of, groups.length, 'partial chain: report.of mismatch');
+  deepStrictEqual(report.rows.map((r: SegmentRow) => r.id), segments.map(s => s.id), 'report segment order mismatch');
   if (target) {
     checkQualificationSkills(SKILLS);
     eq(target.seed, seed);
     deepStrictEqual([report.cached, report.segments, report.of, report.failed, report.partialTicks],
       [0, groups.length, groups.length, null, report.ticks], 'incomplete or cached report');
+    const expectedTraceDirs = segments.map((s, i) => String(i).padStart(2, '0') + '-' + s.id).sort();
+    deepStrictEqual(readdirSync(join(root, 'trace')).sort(), expectedTraceDirs, 'trace directory segments mismatch');
     const manifest: RouteManifest = JSON.parse(readFileSync(join(root, ROUTE_MANIFEST_FILE), 'utf8'));
     checkPracticeManifest(manifest, target, report.rows);
     for (const [i, s] of manifest.segments.entries()) {
@@ -313,11 +668,16 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     }
   }
   let clock = 0, fingerprint = 'new-account', logins = 0;
+  let prevSegRelogs = 0;
+  let prevQp = 0;
+  let sawRelogs: boolean | null = null;
+  let finalRelogs: ReturnType<typeof relogsOfSave> = null;
+  const frozen99 = new Map<number, { playtime: number; relogs: number | null }>();
   const receiptIds: string[] = [];
   const timings = [];
   const ends: StageEnd[] = [];
   let names: readonly (string | null)[] | undefined = target ? current : undefined;
-  let boards;
+  let boards: BoardClocksResult | undefined;
   for (const [i, group] of groups.entries()) {
     const segment = segments[i]!;
     const name = String(i).padStart(2, '0') + '-' + segment.id;
@@ -331,7 +691,8 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     const log = readFileSync(join(root, name + '.log'), 'utf8');
     const records = (tag: string) => Array.from(log.matchAll(new RegExp('^' + tag + ' (.+)$', 'gm')), m => JSON.parse(m[1]!));
     const ids = group.map(stage => stage.id);
-    ok(planReceiptPassed(log, ids[0]!, ids, { staged: true, eligible: !!process.env.IRONMAN_PUBLIC_PLAN }), name + ' guards, worker profiles, logout or receipts');
+    ok(planReceiptPassed(log, ids[0]!, ids, { staged: true, eligible: Boolean(target || process.env.IRONMAN_PUBLIC_PLAN) }),
+      name + ' guards, worker profiles, logout or receipts');
     deepStrictEqual(records('IRONMAN_CLOCK'), [{ BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick }]);
     const partners = segment.companions?.map(c => c.preset);
     const env = { ...stageGameplay(!!group[0]!.needsAlt, {}, group[0]!.args?.[1]), ...(partners?.length ? stagedHelperEnv(partners) : {}) };
@@ -344,9 +705,11 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     const states = records('STAGE_STATE');
     deepStrictEqual(states.map(s => s.stage), ids);
     deepStrictEqual(records('PLAN_ROW_START').map(s => s.stage), ids);
+    deepStrictEqual(records('PLAN_ROW_DONE').map(s => s.stage), ids);
     const account = states[0].account.toLowerCase();
     ok(account.length > 0);
     const stageReceipts = records('STAGE_RECEIPT');
+    deepStrictEqual(stageReceipts.map(r => r.stage), ids, name + ' STAGE_RECEIPT stages');
     if (target) checkReceiptPartners(group, segment.companions ?? [], stageReceipts, account);
     for (const [j, receipt] of stageReceipts.entries()) {
       eq(receipt.source.sha, sha, name + ' source');
@@ -357,6 +720,8 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
         eq(receipt.state.completedQuests, states[j].completedQuests, name + ' receipt quest count');
       }
       eq(receipt.exitCode, 0);
+      eq(receipt.pass, true, name + ' receipt pass');
+      eq(receipt.evaluation?.pass, true, name + ' receipt evaluation pass');
       eq(receipt.account.toLowerCase(), account);
       eq(states[j].account.toLowerCase(), account);
       receiptIds.push(receipt.stage);
@@ -367,41 +732,135 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     if (target) {
       const traces = entries.filter(f => f.endsWith('.ticks'));
       const actors = new Set(traces.map(f => f.split('-')[0]!.toLowerCase()));
-      deepStrictEqual(actors, new Set([account, ...(segment.companions ?? []).map(c => account + c.suffix)]), name + ' trace identities');
+      deepStrictEqual(actors, new Set([account, ...(segment.companions ?? []).map(c => account + c.suffix.toLowerCase())]), name + ' trace identities');
       for (const f of traces) if (!files.includes(f)) traceLength(readFileSync(join(dir, f), 'utf8'));
-      eq(entries.filter(f => /^packets-.+\.jsonl$/.test(f)).length, files.length, name + ' packet captures');
+      const frameAudit = auditSegmentFrames(dir, log, segment, name);
+      for (const s of frameAudit.sessions) {
+        ok(s.complete, `${name} incomplete packet evidence for ${s.actor}/${s.session}`);
+      }
     }
     ok(files.length, name + ' missing trace');
     for (const f of files) clock += traceLength(readFileSync(join(dir, f), 'utf8'));
     logins += files.length;
     eq(row.ticks, clock - row.startPlaytime, name + ' trace length');
     eq(row.endPlaytime, clock);
+    if (row.rows) {
+      deepStrictEqual(row.rows.map(r => r.row), segment.rows, name + ' report row list');
+      eq(row.rows.reduce((sum, r) => sum + r.ticks, 0), row.ticks, name + ' report row ticks');
+    }
     const raw = readFileSync(join(root, name + '.sav'));
     const save = parsePracticeSave(raw);
     const saved = saveClock(raw);
     const meta = saveMetaOf(save)!;
+    const segRelogs = relogsOfSave(raw);
+    if (target) ok(segRelogs !== null, name + ' missing server relog block');
+    if (sawRelogs === null) sawRelogs = segRelogs !== null;
+    else eq(segRelogs !== null, sawRelogs, name + ' inconsistent relog block presence');
+    if (segRelogs !== null) {
+      const delta = segRelogs.relogs - prevSegRelogs;
+      const minDelta = i === 0 ? 0 : 1;
+      const maxDelta = i === 0 ? files.length - 1 : files.length;
+      ok(Number.isSafeInteger(segRelogs.relogs) && delta >= minDelta && delta <= maxDelta,
+        `${name} relog delta ${delta} outside [${minDelta}, ${maxDelta}] for ${files.length} logins`);
+    }
     const checkpoints = records('SESSION_CHECKPOINT');
     if (ids.length > 1 || checkpoints.length) deepStrictEqual(checkpoints.map(c => c.stage), ids);
+    // For segments after segment 0, entering the segment logs into a save with playtime > 0, so relogs >= prevSegRelogs + 1 before stage 0 runs.
+    let prevCpRelogs = i === 0 ? 0 : prevSegRelogs + 1;
+    const segEnds: StageEnd[] = [];
     for (const [j, stage] of ids.entries()) {
       const state = states[j], point = checkpoints[j];
       const last = j === ids.length - 1;
       const snapshot = last ? raw : readFileSync(join(dir, stage + '.sav'));
-      if (target) eq(ironmanOfSave(snapshot)?.eligible, true, stage + ' missing or lost server Iron Man status');
+      if (target) {
+        const im = ironmanOfSave(snapshot);
+        eq(im?.eligible, true, stage + ' missing or lost server Iron Man status');
+        eq(im?.reason, 'none', stage + ' unexpected Iron Man disqualification reason');
+      }
       if (!last) {
+        ok(typeof point.sha256 === 'string' && /^[a-f0-9]{64}$/.test(point.sha256), stage + ' missing checkpoint sha256');
         eq(createHash('sha256').update(snapshot).digest('hex'), point.sha256, stage + ' checkpoint digest');
         eq(saveClock(snapshot).playtime, point.playtime, stage + ' checkpoint clock');
       }
       const audit = last ? save : parsePracticeSave(snapshot);
+      const auditMeta = last ? meta : saveMetaOf(audit)!;
+      const cpRelogs = last ? segRelogs : relogsOfSave(snapshot);
+      if (target) ok(cpRelogs !== null, stage + ' missing checkpoint relog block');
+      const stageStartRelogs = prevCpRelogs;
+      if (segRelogs !== null) {
+        ok(cpRelogs !== null, stage + ' missing checkpoint relog block');
+        ok(stageStartRelogs <= cpRelogs.relogs && cpRelogs.relogs <= segRelogs.relogs, stage + ' checkpoint relogs out of order');
+        prevCpRelogs = cpRelogs.relogs;
+      }
       eq(audit.vars[101] ?? 0, state.qp, stage + ' saved QP');
       names ??= Object.hasOwn(state.skills, 'Slayer') ? current : legacy;
       eq(Object.hasOwn(state.skills, 'Slayer'), names === current, stage + ' skill schema changed');
+      const maxQpForRun = names === current ? publicBoards.maxQuestPoints : 145;
+      if (target && prevQp < maxQpForRun && state.qp === maxQpForRun) {
+        ok(typeof point?.questClock?.relogs === 'number', stage + ' missing questClock.relogs on QP transition');
+      }
+      prevQp = state.qp;
       for (const [index, skill] of names.entries()) {
         if (!skill) continue;
-        eq(audit.skills[index]!.xp >= xpForLevel(99), state.skills[skill] >= xpForLevel(99), stage + ' saved ' + skill);
+        const done99 = state.skills[skill] >= xpForLevel(99);
+        eq(audit.skills[index]!.xp >= xpForLevel(99), done99, stage + ' saved ' + skill);
+        // Once a skill reaches 99, its levelPlaytime and levelRelogs stamps must never change (Player.ts:2056).
+        if (done99 && auditMeta.levelPlaytime) {
+          const curPt = auditMeta.levelPlaytime[index]!;
+          const curRl = cpRelogs ? cpRelogs.levelRelogs[index]! : null;
+          const prev = frozen99.get(index);
+          if (prev) {
+            eq(curPt, prev.playtime, stage + ' levelPlaytime restamped after 99 for ' + skill);
+            if (curRl !== null && prev.relogs !== null) {
+              eq(curRl, prev.relogs, stage + ' levelRelogs restamped after 99 for ' + skill);
+            }
+          } else {
+            frozen99.set(index, { playtime: curPt, relogs: curRl });
+          }
+        }
       }
-      ends.push({ stage, end: last ? clock : point.playtime, checkpoint: point?.playtime ?? clock,
-        skills: state.skills, qp: state.qp, completedQuests: state.completedQuests, questClock: point?.questClock });
+      segEnds.push({
+        stage,
+        end: last ? clock : point.playtime,
+        checkpoint: point?.playtime ?? clock,
+        skills: state.skills,
+        qp: state.qp,
+        completedQuests: state.completedQuests,
+        questClock: point?.questClock,
+        ...(segRelogs !== null ? {
+          startRelogs: stageStartRelogs,
+          relogs: last ? segRelogs.relogs : cpRelogs!.relogs,
+          checkpointRelogs: cpRelogs!.relogs,
+        } : {}),
+      });
     }
+    if (segRelogs !== null) {
+      // Populate QP save publication bounds using all checkpoints of this segment:
+      // if no later relog occurred in the segment (segRelogs.relogs === transR), publication is at segment-end clock;
+      // if later relogs occurred, the first logout save happened before the next relog incremented (publishRelogs === transR).
+      for (let j = 0; j < segEnds.length; j++) {
+        const entry = segEnds[j]!;
+        const transR = entry.questClock?.relogs ?? entry.checkpointRelogs!;
+        entry.publishRelogs = transR;
+        if (segRelogs.relogs === transR) {
+          entry.publishPlaytime = clock;
+          entry.publishPlaytimeRange = [clock, clock];
+        } else {
+          let lastSame = j;
+          while (lastSame + 1 < segEnds.length && segEnds[lastSame + 1]!.checkpointRelogs === transR) {
+            lastSame++;
+          }
+          const firstHigher = segEnds.findIndex((e, idx) => idx >= j && e.checkpointRelogs! > transR);
+          const lo = transR === entry.checkpointRelogs
+            ? Math.max(entry.questClock?.playtime ?? entry.checkpoint, segEnds[lastSame]!.checkpoint)
+            : (entry.questClock?.playtime ?? entry.checkpoint);
+          const hi = firstHigher >= 0 ? segEnds[firstHigher]!.checkpoint : clock;
+          entry.publishPlaytimeRange = [lo, hi];
+        }
+      }
+    }
+    ends.push(...segEnds);
+    if (segRelogs !== null) prevSegRelogs = segRelogs.relogs;
     eq(saved.playtime, clock, name + ' saved clock');
     eq(meta.playtimeMs, BigInt(clock) * BigInt(LIVE_TICK_MS), name + ' saved milliseconds');
     fingerprint = saveFingerprint(save, saved.energy);
@@ -412,22 +871,52 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       ok(names);
       eq(final.qp, names === current ? publicBoards.maxQuestPoints : 145);
       eq(final.completedQuests, names === current ? publicBoards.questCount : 68);
-      boards = boardClocks(meta.levelPlaytime!, meta.levelPlaytimeMs!, clock, names);
+      finalRelogs = segRelogs;
+      boards = boardClocks(
+        meta.levelPlaytime!,
+        meta.levelPlaytimeMs!,
+        clock,
+        names,
+        finalRelogs ? { relogs: finalRelogs.relogs, levelRelogs: finalRelogs.levelRelogs } : undefined,
+      );
     }
   }
   ok(boards);
+  deepStrictEqual(receiptIds, stageIds, 'emitted STAGE_RECEIPT stages differ from planStages');
   eq(clock, report.ticks);
   const scored = scoreBoards(boards, ends);
   if (target) {
-    checkPublicRoute(planOrder(), groups.flat().map(s => s.id), receiptIds);
+    checkPublicRoute(order, groupedIds, receiptIds);
     ok(scored.score !== null, 'missing exact quest finish');
+    ok(scored.relogAccounting !== undefined && scored.relogAccounting.questTransition !== null,
+      'missing exact server relog accounting');
   }
-  return { seed, clock, logins, receipts: receiptIds.length, boards: scored, timings };
+  const relogs = finalRelogs ? finalRelogs.relogs : null;
+  const reconnectOrTakeoverLogins = relogs === null ? null : (logins - 1) - relogs;
+  if (reconnectOrTakeoverLogins !== null) {
+    ok(reconnectOrTakeoverLogins >= 0, 'server relogs exceed logins - 1');
+  }
+  return {
+    seed,
+    sha,
+    stages: stageIds,
+    clock,
+    logins,
+    relogs,
+    reconnectOrTakeoverLogins,
+    receipts: receiptIds.length,
+    packetAudit: target ? 'verified' as const : 'not evaluated' as const,
+    boards: scored,
+    timings,
+  };
 }
 
 if (import.meta.main) {
   const start = performance.now();
   const args = process.argv.slice(2);
+  const account = takeAccountArg(args);
+  if (account) usePlanAccount(account);
+  const workflowSha = takeWorkflowShaArg(args);
   const strict = args.at(-1) === '--qualify';
   if (strict && process.env.IRONMAN_PUBLIC_PLAN === 'trial') throw Error('Unpriced trial orders cannot qualify');
   if (strict) args.pop();
@@ -437,12 +926,24 @@ if (import.meta.main) {
   const seeds = list.split(',').map(Number);
   eq(seeds.length, new Set(seeds).size, 'duplicate seed');
   if (strict) deepStrictEqual(seeds, [7, 8, 9], 'qualification needs seeds 7,8,9');
-  const target = strict ? await qualification(sha) : undefined;
+  const effectiveWorkflowSha = workflowSha ?? sha;
+  const target = strict ? await qualification(sha, effectiveWorkflowSha) : undefined;
   const targets = seeds.map(seed => target?.(seed));
-  const runs = seeds.map((seed, i) => verifyPractice(folder, sha, seed, targets[i]));
-  console.log(JSON.stringify({ proof: strict ? 'uncached practice identity and clocks' : 'saved practice only',
-    sha, account: process.env[PLAN_ACCOUNT_ENV] || null, orderSource: process.env.IRONMAN_PUBLIC_PLAN ? 'public practice' : 'stored',
-    accountReadiness: 'not evaluated', stages: stages.map(st => st.id), sdk: targets[0]?.sdk, vendorTreeDigest: targets[0]?.vendorTreeDigest, profile: targets[0]?.sets,
-    packetAudit: 'not evaluated', liveAuthorized: false,
-    runs, elapsedMs: Math.round(performance.now() - start) }));
+  const runs = seeds.map((seed, i) => verifyPractice(folder, sha, seed, targets[i], effectiveWorkflowSha));
+  console.log(JSON.stringify({
+    proof: strict ? 'uncached practice identity, clocks, relogs and packet frames' : 'saved practice only',
+    sha,
+    workflowSha: effectiveWorkflowSha,
+    account: process.env[PLAN_ACCOUNT_ENV] || null,
+    orderSource: process.env.IRONMAN_PUBLIC_PLAN ? 'public practice' : 'stored',
+    accountReadiness: 'not evaluated',
+    stages: planStages().map(st => st.id),
+    sdk: targets[0]?.sdk,
+    vendorTreeDigest: targets[0]?.vendorTreeDigest,
+    profile: targets[0]?.sets,
+    packetAudit: strict ? 'verified' : 'not evaluated',
+    liveAuthorized: false,
+    runs,
+    elapsedMs: Math.round(performance.now() - start),
+  }));
 }
