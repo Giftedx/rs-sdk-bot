@@ -5,6 +5,7 @@ import { questEntry, resumeStart, scorpionJournalStage, QUEST_RESUME, SCORPION_C
 import { COINS, catalogItem, needs, presetFor, scorpionAntipoisonNeeds, scorpionBarcrawlNeeds, shopPlan, upcomingQuestNeeds } from '../src/quest/sweep-plan';
 import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
+import { chompyNeedArrows, chompyWolfWeaponId } from '../src/quest/prep-utils';
 
 // Live HaggisIron after plan-37: bars 1-8 signed, the Dragon Inn and the Foresters Arms left, 9 coins in the pack.
 const HAGGIS_SIGNED = new Set<BarcrawlBar>(['blurberry', 'jollyboar', 'bluemoon', 'risingsun', 'rustyanchor', 'zambo', 'deadman', 'flyinghorse']);
@@ -130,4 +131,15 @@ test('Barcrawl walks Outpost->Stronghold gate and Rising Sun->Rusty Anchor via w
     ]);
     expect(barcrawlWalkPoints('rustyanchor', { worldX: 3045, worldZ: 3257 })).toEqual([{ x: 3045, z: 3257, tol: 4 }]);
     expect(barcrawlWalkPoints('dragoninn', { worldX: 2575, worldZ: 3320 })).toEqual([{ x: 2556, z: 3078, tol: 4 }]);
+});
+
+test('Big Chompy Bird Hunting crafts 12 arrows when feathers allow and picks best melee weapon over Bronze axe', () => {
+    expect(chompyNeedArrows(50, 100, 0, 0)).toBe(6);
+    expect(chompyNeedArrows(0, 69, 0, 0)).toBe(12);
+    expect(chompyNeedArrows(0, 36, 0, 0)).toBe(9);
+    expect(chompyNeedArrows(0, 44, 0, 0)).toBe(11);
+    expect(chompyWolfWeaponId((id) => id === 1351 || id === 1329)).toBe(1329);
+    expect(chompyWolfWeaponId((id) => id === 1351 || id === 35)).toBe(35);
+    expect(chompyWolfWeaponId((id) => id === 1351)).toBe(1351);
+    expect(chompyWolfWeaponId(() => false)).toBeUndefined();
 });

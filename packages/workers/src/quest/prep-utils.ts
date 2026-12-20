@@ -386,3 +386,20 @@ export function prepHandle(q: QuestRunner): QuestPrepHandle {
         waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
     };
 }
+
+export const CHOMPY_MELEE_WEAPONS = [4587, 1333, 1331, 1329, 35, 1351] as const;
+
+/**
+ * Target ogre arrow batch for Big Chompy Bird Hunting: Rantz takes 6 arrows, so making 12 (when feathers allow)
+ * leaves 6 hunt arrows instead of 3 and avoids a ~250t mid-hunt wolf/arrow refill.
+ */
+export function chompyNeedArrows(equippedArrows: number, feathers: number, headless: number, packArrows: number): number {
+    if (equippedArrows >= 6) return 6;
+    const craftable = Math.floor(Math.max(0, feathers) / 4) + Math.max(0, headless) + Math.max(0, packArrows);
+    return Math.max(9, Math.min(12, craftable));
+}
+
+/** Best melee weapon in the pack for Big Chompy Bird Hunting wolf kills (prefers scimitars/Excalibur over Bronze axe). */
+export function chompyWolfWeaponId(has: (id: number) => boolean): number | undefined {
+    return CHOMPY_MELEE_WEAPONS.find(has);
+}
