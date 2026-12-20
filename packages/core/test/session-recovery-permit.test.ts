@@ -101,8 +101,10 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
    const markerPath=join(f.base,'.practice/fleet-account-pending',interrupted!.nonce+'.json'),markerRaw=readFileSync(markerPath),marker=JSON.parse(markerRaw.toString());
    const retry=()=>acquireFleetSwarmClaim(f.base,target,{recover:true,admission,now:()=>clock,ownerAlive:()=>{throw Error('remote PID is not local death proof');}});
    const unrelated=commitFleetGitRecord(authority,undefined,tree,'Unrelated witness\n\n'+JSON.stringify(claim));
+   // Only the local marker varies. Check the real remote after every refusal against the same interrupted claim.
+   const unchanged=body();
    for(const changed of [{...marker,inherited:{...marker.inherited,nonce:randomUUID()}},{...marker,claim:'{}'},{...marker,inheritedHead:'0'.repeat(40)},{...marker,inheritedHead:unrelated}]){
-    writeFileSync(markerPath,JSON.stringify(changed));const unchanged=body();expect(retry).toThrow();expect(body()).toBe(unchanged);writeFileSync(markerPath,markerRaw);
+    writeFileSync(markerPath,JSON.stringify(changed));expect(retry).toThrow();expect(body()).toBe(unchanged);writeFileSync(markerPath,markerRaw);
    }
    const intent=beginSessionAttempt({account:'Rod',server:claim.server,secret:'unit-fixture'},{root:join(f.base,'.practice/session-lifecycle'),owner:{...lifecycleOwner(),pid:childPid,sharedClaimNonce:interrupted!.nonce},now:()=>clock});
    writeFileSync(pointer,latest);expect(retry).toThrow();rmSync(join(dirname(pointer),'attempts',intent.attemptId+'.json'));expect(readFileSync(pointer)).toEqual(latest);
@@ -119,7 +121,9 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
   const body=remoteBody;
   const pointer=join(accountDir('Rod',claim.server,join(f.base,'.practice/session-lifecycle')),'latest.json');
   const originalPointer=readFileSync(pointer);
-  const deny=(action:()=>unknown)=>{const heldBody=body(claimRef),latest=readFileSync(pointer);expect(action).toThrow();expect(body(claimRef)).toBe(heldBody);expect(readFileSync(pointer)).toEqual(latest);};
+  // Identity and provenance cases replace the claim between refusals. Admission and lease cases must preserve the initial claim.
+  const initialClaim=mode==='admission'||mode==='lease'?body(claimRef):undefined;
+  const deny=(action:()=>unknown)=>{const heldBody=initialClaim??body(claimRef),latest=readFileSync(pointer);expect(action).toThrow();expect(body(claimRef)).toBe(heldBody);expect(readFileSync(pointer)).toEqual(latest);};
   if(mode==='admission'){
   deny(()=>acquireFleetSwarmClaim(f.base,target,{recover:true,now:()=>clock,ownerAlive:()=>false}));
   deny(()=>acquireFleetSwarmClaim(f.base,target,{...recovery,admission:{nonce:admission.nonce}}));
