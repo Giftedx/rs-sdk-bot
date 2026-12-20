@@ -1,15 +1,15 @@
 {
  "packages/core/test/fleet-lease.test.ts": {
-  "windows": 35
+  "windows": 25
  },
  "packages/core/test/fleet-trade-claim-2.test.ts": {
   "windows": 26
  },
  "packages/core/test/fleet-trade-claim-async.test.ts": {
-  "windows": 35
+  "windows": 31
  },
  "packages/core/test/fleet-trade-claim.test.ts": {
-  "windows": 34
+  "windows": 32
  },
  "packages/core/test/pocket-exits.test.ts": {
   "linux": 124,
@@ -17,13 +17,13 @@
  },
  "packages/core/test/route-scope-labels.test.ts": {
   "linux": 24,
-  "windows": 27
+  "windows": 23
  },
  "packages/core/test/session-lifecycle.test.ts": {
-  "windows": 19
+  "windows": 18
  },
  "packages/core/test/session-recovery-permit.test.ts": {
-  "windows": 52
+  "windows": 43
  },
  "packages/core/test/world-golden.test.ts": {
   "linux": 140,
@@ -40,36 +40,22 @@
   "windows": 13
  },
  "packages/practice/test/agility-order-proof.test.ts": {
-  "linux": 14,
   "windows": 25
  },
  "packages/practice/test/proc.test.ts": {
   "windows": 15
  },
  "packages/practice/test/shark-supply-order-proof.test.ts": {
-  "windows": 19
- },
- "packages/practice/test/swarm-recovery-chain.test.ts": {
-  "windows": 14
- },
- "packages/workers/test/combat-melee.test.ts": {
-  "linux": 13,
-  "windows": 13
- },
- "packages/workers/test/runecraft.test.ts": {
-  "windows": 21
+  "windows": 16
  },
  "scripts/fleet-owner-claim.test.ts": {
   "windows": 21
  },
  "scripts/fleet-sync.test.ts": {
-  "windows": 33
+  "windows": 30
  },
  "scripts/handoff-inputs.test.ts": {
   "linux": 13,
   "windows": 15
- },
- "tools/check-rev289-names.test.ts": {
-  "linux": 15
  }
 }

@@ -13,6 +13,8 @@
 //          swings with the runner and the caches. A cap never goes up, and a file inside the default loses its entry
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { cpuCapacity, floorGB, freeGB } from './heavy-admission';
+import { shardCount, windowsDirectGitEnv, windowsPoolPart } from './test-shards';
 import { readTimes } from './test-times';
 
 export const DEFAULT_S = 12;
@@ -44,10 +46,35 @@ export function confirmOver(over: readonly Over[], rerun: (file: string) => numb
   return over.map(o => { const s = rerun(o.file); return s === null ? o : { ...o, s: Math.min(o.s, s) }; }).filter(o => o.s > o.cap);
 }
 
+// Windows claim pools run with all admitted runner slots and direct mingw64 git during test-shards.ts; give
+// alone-reruns the same env so confirmOver does not halve concurrency to floor(cpus/2) and false-fail on noisy runners.
+export function rerunAloneEnv(
+  file: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  platform: string = process.platform,
+  slots?: number,
+  gitLauncher: string | null = platform === 'win32' && process.arch === 'x64' ? Bun.which('git') : null,
+  installed?: (path: string) => boolean,
+): NodeJS.ProcessEnv {
+  let env = platform === 'win32' && gitLauncher ? windowsDirectGitEnv(baseEnv, gitLauncher, installed) : baseEnv;
+  if (platform === 'win32' && windowsPoolPart([file]) && !env.FLEET_CLAIM_SLOTS) {
+    const admitted = slots ?? shardCount(12, freeGB(), floorGB(resolve(import.meta.dir, '..')), cpuCapacity());
+    env = { ...env, FLEET_CLAIM_SLOTS: String(admitted) };
+  }
+  return env;
+}
+
 // One `bun test` process for the file alone: its whole wall time, as tools/test-times.ts counts a Windows file.
 function rerunAlone(file: string): number | null {
   const t0 = performance.now();
-  const r = Bun.spawnSync(['bun', 'test', '--timeout', '20000', `./${file}`], { cwd: resolve(import.meta.dir, '..'), stdout: 'ignore', stderr: 'ignore', windowsHide: true });
+  const runtime = process.env.WINDOWS_HEADLESS_TESTS === 'true' ? ['--no-install'] : [];
+  const r = Bun.spawnSync(['bun', ...runtime, 'test', '--timeout', '20000', `./${file}`], {
+    cwd: resolve(import.meta.dir, '..'),
+    env: rerunAloneEnv(file),
+    stdout: 'ignore',
+    stderr: 'ignore',
+    windowsHide: true,
+  });
   return r.exitCode === 0 ? (performance.now() - t0) / 1000 : null;
 }
 
