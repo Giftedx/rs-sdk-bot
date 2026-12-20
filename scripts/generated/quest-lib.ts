@@ -1433,11 +1433,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         await waitUntil(s, () => !shutAt(d.x, d.z) || dialogOpen() || stats.died, { timeoutTicks: 3 });
     };
     const planFor = (label: string): readonly PlanToken[] | undefined => process.env.TALK_PLANS === 'off' ? undefined : getTalkPlans()[questId()]?.[label];
-    const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[], startedMessage?: RegExp): Promise<void> => {
-        await talkTurns(label, re, pats, ok, home, maxTicks, stopOpen, plan, startedMessage);
+    const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[], startedMessage?: RegExp, holdOpen?: () => boolean): Promise<void> => {
+        await talkTurns(label, re, pats, ok, home, maxTicks, stopOpen, plan, startedMessage, holdOpen);
         await takeOverflow(label);
     };
-    const talkTurns = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks: number, stopOpen: boolean, plan?: readonly PlanToken[], startedMessage?: RegExp): Promise<void> => {
+    const talkTurns = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks: number, stopOpen: boolean, plan?: readonly PlanToken[], startedMessage?: RegExp, holdOpen?: () => boolean): Promise<void> => {
         const done = (): boolean => ok() && (stopOpen || !dialogOpen());
         for (let i = 0; i < 3; i++) {
             await guard(label);
@@ -1542,14 +1542,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             if (done()) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
             const started = !!startedMessage && msgCount(startedMessage) > messagesAtStart;
-            if ((freshDialog && (dialogOpen() || started)) || talkDelayActive() || ok()) {
+            if ((freshDialog && (dialogOpen() || started)) || talkDelayActive() || !!holdOpen?.() || ok()) {
                 let shut = 0;
                 try {
                     await converse(pats, () => {
                         shut = (dialogOpen() || talkDelayActive()) ? 0 : shut + 1;
-                        // A fresh acknowledgement can also arrive between pages. The server owns
-                        // the intervening delay. Restart only an unconfirmed talk or a timed-out one.
-                        return done() || (shut >= 3 && (!startedMessage || msgCount(startedMessage) === messagesAtStart));
+                        // A fresh acknowledgement or mid-dialogue cutscene (if_close + p_delay, e.g. Harold's drinks
+                        // or Winelda's teleport) owns the intervening delay. Restart only when the shut budget expires.
+                        return done() || talkShutExhausted(shut, !!holdOpen?.(), !!startedMessage && msgCount(startedMessage) > messagesAtStart);
                     }, maxTicks, !stopOpen);
                 } finally {
                     activePlanTail = undefined;
@@ -1850,6 +1850,13 @@ export async function waitNpcContact(d: { at(): string; reached(): boolean; tick
 }
 
 // The router reserve of a walk: for each item, the larger of the quest keep (keepForQuest) and the call's own reserve.
+export const TALK_SHUT_TICKS = 3;
+export const TALK_HOLD_OPEN_SHUT_TICKS = 14;
+/** Whether `talk()` should treat a closed chatbox as an ended dialogue and re-click the NPC. */
+export function talkShutExhausted(shut: number, holdOpen: boolean, started: boolean): boolean {
+    return shut >= (holdOpen ? TALK_HOLD_OPEN_SHUT_TICKS : TALK_SHUT_TICKS) && !started;
+}
+
 export function mergeKeep(...keeps: ReadonlyArray<ReadonlyMap<number, number> | undefined>): ReadonlyMap<number, number> | undefined {
     const out = new Map<number, number>();
     for (const keep of keeps) for (const [id, n] of keep ?? []) if (n > 0) out.set(id, Math.max(out.get(id) ?? 0, n));
