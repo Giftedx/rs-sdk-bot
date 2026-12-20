@@ -19,9 +19,6 @@
   "linux": 13,
   "windows": 15
  },
- "packages/core/test/pathcache.test.ts": {
-  "windows": 14
- },
  "packages/core/test/pocket-exits.test.ts": {
   "linux": 124,
   "windows": 96
