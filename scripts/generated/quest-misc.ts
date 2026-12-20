@@ -17,11 +17,15 @@
 // extra:sweep-misc-resume-*.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { MISC_SUPPORTED, miscJournalStage } from '../../packages/workers/src/quest/resume';
+import { bankShut, ensureBankOpen, leaveBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
+import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
+import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 
-const ITEM = { flowers: 2472, bow: 841, ring: 1635, bar: 2351, logs: 1511, anthemBad: 3894, anthemGood: 3895, treaty: 3896, nib: 3897, pen: 3898 };
+const ITEM = { coins: 995, flowers: 2472, bow: 841, ring: 1635, bar: 2351, logs: 1511, anthemBad: 3894, anthemGood: 3895, treaty: 3896, nib: 3897, pen: 3898 };
 const KING = { x: 2501, z: 3859 };                          // level 1
 const ASTRID = { x: 2502, z: 3868 };                        // level 1
 const BRAND = { x: 2502, z: 3852 };                         // level 1
@@ -38,17 +42,76 @@ const HERBS = [4677, 4678, 4679];                           // misc_heather_ligh
 const EMOTE = { dance: 'controls:com_18', kiss: 'controls:com_45' };
 const NEED = 64;                                            // approval 32 -> 96
 
+export const MISC_APPROVAL_VARP = 361;                      // misc_varbit_1 (transmit=yes, quest_misc.varp)
+export const MISC_APPROVAL_SHIFT = 18;                      // misc_approval bits 18..24 (quest_misc.varbit)
+export const MISC_APPROVAL_MASK = 0x7f;
+export const MISC_APPROVAL_TARGET = 96;                     // ^MISC_APPROVAL_75_PERCENT (quest_misc.constant)
+export const MISC_BANK = { x: 2622, z: 3895, level: 0 } as const; // misc_banker (1360) on Etceteria
+export const FLOWER_GIRL = { x: 2514, z: 3866 } as const;   // misc_flowergirl (1378), 10 tiles SE of STAIRS_N
+export const FLOWER_COST_GP = 15;                           // flower_girl.rs2:24-29 (50% +1 approval, 0 p_delay)
+export const FLOWER_MIN_COINS = 2250;                       // 150 purchases (~97% coverage for +64 approval)
+export const FLOWER_TARGET_COINS = 3300;                    // 220 purchases (>6σ coverage for +64 approval)
+export const FLOWER_FALLBACK_PURCHASES = 148;
+/** Tick-A 5-packet burst across flower_girl.rs2 pages 1..5 -> pauses on page 6 ("Thank you! Here you go."). */
+export const FLOWER_PURCHASE_PLAN: readonly ('R' | number)[] = ['R', 'R', 'R', 2461, 'R'];
+
+/** Read live %misc_approval (0..127) from transmitted varp 361 (misc_varbit_1), or undefined if unavailable. */
+export function readMiscApproval(
+    client: { varServ?: Record<number, number>; var?: Record<number, number> } | undefined | null,
+): number | undefined {
+    const raw = client?.varServ?.[MISC_APPROVAL_VARP] ?? client?.var?.[MISC_APPROVAL_VARP];
+    return typeof raw === 'number' ? (raw >>> MISC_APPROVAL_SHIFT) & MISC_APPROVAL_MASK : undefined;
+}
+
+/** Enable Flower Girl burst approval on live route runs or when enough coins are carried (never on coinless presets). */
+export function shouldUseFlowerApproval(
+    carriedCoins: number,
+    env: Record<string, string | undefined> = process.env,
+): boolean {
+    if (env.MISC_FLOWER_APPROVAL === '0') return false;
+    if (carriedCoins >= FLOWER_MIN_COINS) return true;
+    return env.IRONMAN_LIVE_STAGE === '1' || env.MISC_FLOWER_APPROVAL === '1';
+}
+
+/** Coin budget to guarantee reaching 75% approval (96/127) via Flower Girl (p=0.5 per 15gp purchase). */
+export function flowerApprovalCoinsTarget(approval?: number): number {
+    if (approval !== undefined && approval >= MISC_APPROVAL_TARGET) return 0;
+    const remaining = approval !== undefined ? Math.max(1, MISC_APPROVAL_TARGET - approval) : NEED;
+    const purchases = Math.min(220, remaining * 2 + Math.max(40, Math.ceil(remaining * 1.45)));
+    return purchases * FLOWER_COST_GP;
+}
+
+/** Minimum coin stock worth preferring Flower Girl over herb weeding for the remaining approval. */
+export function flowerApprovalCoinsMin(approval?: number): number {
+    if (approval !== undefined && approval >= MISC_APPROVAL_TARGET) return 0;
+    if (approval === undefined) return FLOWER_MIN_COINS;
+    const remaining = Math.max(1, MISC_APPROVAL_TARGET - approval);
+    return Math.min(FLOWER_MIN_COINS, Math.max(FLOWER_COST_GP * 12, remaining * FLOWER_COST_GP * 2));
+}
+
+/** Exact coin amount to withdraw at Etceteria bank (0 if already funded, complete, or bank lacks minimum). */
+export function flowerApprovalCoinsToWithdraw(
+    carriedCoins: number,
+    bankCoins: number,
+    approval?: number,
+): number {
+    const target = flowerApprovalCoinsTarget(approval);
+    if (target <= 0 || carriedCoins >= target) return 0;
+    if (carriedCoins + bankCoins < flowerApprovalCoinsMin(approval)) return 0;
+    return Math.min(bankCoins, target - carriedCoins);
+}
+
 const STAGES = ['start', 'weed', 'peace', 'pen'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
-
-
+export async function runQuestMisc(): Promise<void> {
 const q = await openQuest({ cap: 4000, burst: true });
 // The resume stage: %misc_quest plus the Astrid and approval flags (resume.ts miscJournalStage); 0 on a fresh start.
 const RESUME = q.stageFrom('MI_STAGE');
 const QV = RESUME - (RESUME % 10);
 const supported = (RESUME % 10 & MISC_SUPPORTED) !== 0;
 const FROM = process.env.MI_FROM ?? (QV === 0 ? 'start' : QV < 20 ? 'weed' : QV < 70 ? 'peace' : 'pen');
+const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+const useFlower = shouldUseFlowerApproval(q.cnt(ITEM.coins), process.env);
 try {
     let questDone = false;
     const seen = new Set<string>();
@@ -234,12 +297,121 @@ try {
         if (!enough() && !full()) await q.fail('weeding');
         q.milestone('approval');
     };
-    if (RESUME === 0 || process.env.MI_FROM ? from('weed') : QV === 90 && !supported) await weed(RESUME > 0);
+    const approvalNow = (): number | undefined => readMiscApproval((q.s as any).client);
+    let bankChecked = false;
+    let approvalDone = false;
+    const ensureFlowerCoins = async (): Promise<boolean> => {
+        const cur = approvalNow();
+        if (cur !== undefined && cur >= MISC_APPROVAL_TARGET) return true;
+        const target = flowerApprovalCoinsTarget(cur);
+        if (q.cnt(ITEM.coins) >= target) return true;
+        if (bankChecked) return q.cnt(ITEM.coins) >= flowerApprovalCoinsMin(cur);
+        bankChecked = true;
+        await down();
+        await q.walk('to misc bank', [{ x: MISC_BANK.x, z: MISC_BANK.z, tol: 1 }]);
+        const opened = await ensureBankOpen(q.s, { targetBank: MISC_BANK, timeoutTicks: 10 });
+        if (!opened.ok) return q.cnt(ITEM.coins) >= flowerApprovalCoinsMin(cur);
+        const bankCoins = countById(q.st()?.bank?.items, ITEM.coins);
+        const need = flowerApprovalCoinsToWithdraw(q.cnt(ITEM.coins), bankCoins, cur);
+        if (need > 0) {
+            await withdrawBatchFast(q.s, [{ id: ITEM.coins, amount: need }]);
+        }
+        await leaveBank(q.s);
+        await bankShut(q.s);
+        console.log(`MISC_BANK coins=${q.cnt(ITEM.coins)} bankCoins=${bankCoins} withdrew=${need} approval=${cur ?? 'unknown'}`);
+        return q.cnt(ITEM.coins) >= flowerApprovalCoinsMin(cur);
+    };
+    // Flower Girl approval (flower_girl.rs2:1-30): 0 p_delay, 15gp per purchase, 50% +1 approval, 2.0 ticks/purchase
+    // by bursting pages 1..5 on Tick A and chaining RESUME + OPNPC1 on Tick B; stops at exact varp 361 approval >= 96.
+    const buyFlowerApproval = async (check: boolean): Promise<boolean> => {
+        const c: any = (q.s as any).client;
+        if (typeof c?.writeOpcode !== 'function' || !c.out) return false;
+        const startApproval = approvalNow();
+        if (startApproval !== undefined && startApproval >= MISC_APPROVAL_TARGET) {
+            approvalDone = true;
+            q.milestone('approval');
+            return true;
+        }
+        if (q.cnt(ITEM.coins) < flowerApprovalCoinsMin(startApproval) && !bankChecked) {
+            await ensureFlowerCoins();
+        }
+        if (q.cnt(ITEM.coins) < FLOWER_COST_GP) return false;
+        await down();
+        await q.walk('to flower girl', [{ ...FLOWER_GIRL, tol: 2 }]);
+        const t1 = q.T();
+        let bought = 0, checked = 0, stalls = 0, support = false;
+        const enough = (): boolean => {
+            const cur = approvalNow();
+            if (cur !== undefined) return cur >= MISC_APPROVAL_TARGET;
+            return check ? support : bought >= FLOWER_FALLBACK_PURCHASES;
+        };
+        const girlNpc = () => q.npc(/flower girl/i);
+        const openGirl = async (): Promise<boolean> => {
+            const n = girlNpc();
+            if (!n) { await q.walk('to flower girl', [{ ...FLOWER_GIRL, tol: 2 }]); return false; }
+            await q.talkTo(n);
+            return q.waitUntil(() => q.dialogOpen(), 8);
+        };
+        while (!enough() && q.cnt(ITEM.coins) >= FLOWER_COST_GP && q.T() - t1 < 900 && stalls < 10) {
+            await q.guard('flower girl');
+            if (approvalNow() === undefined && check && bought - checked >= 12) {
+                checked = bought;
+                await closeDlg();
+                const stage = await readQuestJournalStage(q as never, 'misc', /Throne of Miscellania/i, miscJournalStage);
+                support = stage === 100 || (stage !== undefined && (stage % 10 & MISC_SUPPORTED) !== 0);
+                if (support) break;
+            }
+            if (!q.dialogOpen()) {
+                if (!(await openGirl())) { stalls++; continue; }
+            }
+            for (const tok of FLOWER_PURCHASE_PLAN) {
+                if (tok === 'R') { c.writeOpcode(ClientProt.RESUME_PAUSEBUTTON); c.out.p2(c.chatModalId !== -1 ? c.chatModalId : 0); }
+                else { c.writeOpcode(ClientProt.IF_BUTTON); c.out.p2(tok); }
+            }
+            c.flush?.();
+            await q.waitTicks(1);
+            if (!q.dialogOpen()) { stalls++; continue; }
+            const coinsBefore = q.cnt(ITEM.coins);
+            const curBefore = approvalNow();
+            const chainNext = coinsBefore >= FLOWER_COST_GP * 2
+                && (curBefore !== undefined ? curBefore < MISC_APPROVAL_TARGET - 1 : (!check && bought + 1 < FLOWER_FALLBACK_PURCHASES));
+            const n = girlNpc();
+            const adj = !!n && Math.abs(n.x - x()) + Math.abs(n.z - z()) === 1;
+            c.writeOpcode(ClientProt.RESUME_PAUSEBUTTON);
+            c.out.p2(c.chatModalId !== -1 ? c.chatModalId : 0);
+            if (chainNext && n && adj) {
+                c.writeOpcode(ClientProt.OPNPC1);
+                c.out.p2(n.index);
+                c.flush?.();
+            } else {
+                c.flush?.();
+                if (chainNext && n) await q.talkTo(n);
+            }
+            await q.waitTicks(1);
+            if (q.cnt(ITEM.coins) < coinsBefore) { bought++; stalls = 0; }
+            else { stalls++; await closeDlg(); }
+        }
+        await closeDlg();
+        // Overflow flowers drop on the player's tile (InvOps.ts); release them so takeOverflow never picks them up.
+        q.overflow.release(new Set([ITEM.flowers]));
+        const endApproval = approvalNow();
+        console.log(`FLOWERS bought=${bought} ticks=${q.T() - t1} approval=${startApproval ?? '?'}->${endApproval ?? '?'} coinsLeft=${q.cnt(ITEM.coins)} stalls=${stalls}`);
+        if (!enough()) return false;
+        approvalDone = true;
+        q.milestone('approval');
+        return true;
+    };
+    const wantApproval = RESUME === 0 || process.env.MI_FROM ? from('weed') : QV === 90 && !supported;
+    if (wantApproval && !useFlower) {
+        await weed(RESUME > 0);
+        approvalDone = true;
+    }
     if (from('peace')) {
         // 4. The peace: Sigrid (20), the King (30), Sigrid (40), Brand's anthem (50), Ghrim's (60), Sigrid's treaty (70).
         if (QV < 20) {
             await sigrid('sigrid 1', [], () => q.sawText(/officially recognise etceteria/i));
             q.milestone(20);
+            if (useFlower && wantApproval && !approvalDone) await ensureFlowerCoins();
         }
         if (QV < 30) {
             await king('king 2', [], () => q.sawText(/better anthems/i));
@@ -304,11 +476,19 @@ try {
             await q.step('pen', async () => { await closeDlg(); return q.useOnItem(ITEM.nib, ITEM.logs); }, () => q.has(ITEM.pen), 6, 4);
             q.milestone('pen');
         }
+        if (useFlower && wantApproval && !approvalDone) {
+            const okFlowers = await buyFlowerApproval(RESUME > 0);
+            if (!okFlowers) {
+                await weed(RESUME > 0);
+                approvalDone = true;
+            }
+        }
         // Below 75 % approval the King refuses (king_vargas.rs2:148-151): a resume that skipped the weeding weeds now.
         const refused = () => q.sawText(/not yet very supportive/i);
         await king('king 4', [], () => questDone || refused());
         if (!questDone && refused()) {
-            await weed(true);
+            const okFlowers = useFlower && q.cnt(ITEM.coins) >= FLOWER_COST_GP * 12 ? await buyFlowerApproval(true) : false;
+            if (!okFlowers) await weed(true);
             await king('king 4 again', [], () => questDone);
         }
         await q.waitUntil(() => questDone, 10);
@@ -320,6 +500,11 @@ try {
         // The next gather starts on the mainland. Leave the two shut throne-room doors
         // through the quest's verified stairs before asking the walker for the pier.
         await down();
+        const flowerSlots = q.inv().filter((it: any) => it.id === ITEM.flowers).map((it: any) => it.slot as number);
+        if (flowerSlots.length > 0) {
+            await dropSlotsBurst(a => q.s.direct(a), flowerSlots, { step: () => q.waitTicks(1) });
+            q.overflow.release(new Set([ITEM.flowers]));
+        }
         const boat = loadTravel().find(t => t.id === 'npc:misc_sailor:rellekka@2581,3847');
         if (!boat?.from || boat.coins !== 0) throw Error('Miscellania return crossing unavailable');
         await q.walk('return to Sailor Fjord', [{ x: boat.from.x, z: boat.from.z, tol: 2 }]);
@@ -329,4 +514,9 @@ try {
     await q.end(true, 'qp=1');
 } catch (e) {
     await q.fail(`error ${(e as Error).message}`);
+}
+}
+
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {
+    await runQuestMisc();
 }

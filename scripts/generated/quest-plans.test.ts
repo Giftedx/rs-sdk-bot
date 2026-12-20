@@ -409,4 +409,76 @@ describe('talk-plans.json integrity', () => {
         expect(mmSource).not.toContain('did our glider survive|of course');
         expect(mmSource).toContain("q.sawText(/did our glider survive/i)");
     });
+
+    test('quest-viking holds verified Rev 289 burst plans for all deterministic Fremennik Trials talks', () => {
+        const vk = plans['quest-viking'];
+        expect(vk).toBeDefined();
+        const expectedLengths: Record<string, number> = {
+            'brundt start': 19,
+            'manni start': 13,
+            'sigli start': 23,
+            'swensen start': 15,
+            'thorvald start': 23,
+            'olaf start': 11,
+            'lalli 1': 11,
+            'askeladden rock': 14,
+            'sigmund start': 18,
+            'm sailor': 10,
+            'm olaf': 10,
+            'm yrsa': 8,
+            'm brundt': 12,
+            'm sigli': 11,
+            'm skulgrimen': 13,
+            'm fisherman': 9,
+            'm swensen': 13,
+            'm peer': 9,
+            'm thorvald': 13,
+            'm manni': 13,
+            'm thora': 20,
+            'm askeladden': 10,
+            'm thora cocktail': 6,
+            'm manni token': 8,
+            'm thorvald note': 7,
+            'm peer forecast': 6,
+            'm swensen map': 8,
+            'm fisherman fish': 3,
+            'm skulgrimen string': 4,
+            'm sigli map': 4,
+            'm brundt note': 4,
+            'm yrsa boots': 4,
+            'm olaf song': 5,
+            'm sailor flower': 3,
+            'sigmund vote': 3,
+            'lalli fleece': 6,
+            'salesman keg': 36,
+            'sigli vote': 2,
+            'peer start': 34,
+            'brundt end': 4,
+        };
+        expect(Object.keys(vk!).length).toBe(Object.keys(expectedLengths).length);
+        for (const [label, len] of Object.entries(expectedLengths)) {
+            expect(vk![label]).toHaveLength(len);
+        }
+        // manni contest has multi-tick p_delay sequences and stays unbursted.
+        expect(vk!['manni contest']).toBeUndefined();
+        // Verify choice indices for multi-option dialogs against quest_viking RS2 scripts.
+        expect(vk!['brundt start']![1]).toBe(2484);
+        expect(vk!['brundt start']![5]).toBe(2461);
+        expect(vk!['brundt start']![15]).toBe(2461);
+        expect(vk!['lalli 1']![7]).toBe(2471);
+        // Brundt and Swensen open with a greeting page before the merchant p_choice2.
+        expect(vk!['m brundt']!.slice(0, 2)).toEqual(['R', 2461]);
+        expect(vk!['m brundt note']!.slice(0, 2)).toEqual(['R', 2461]);
+        expect(vk!['m swensen']!.slice(0, 2)).toEqual(['R', 2461]);
+        expect(vk!['m swensen map']!.slice(0, 2)).toEqual(['R', 2461]);
+        // Peer has p_choice3 while both thorvald and sigmund are active, then p_choice2 at peer start.
+        expect(vk!['m peer']![0]).toBe(2471);
+        expect(vk!['m peer forecast']![0]).toBe(2471);
+        expect(vk!['peer start']![0]).toBe(2461);
+        expect(vk!['peer start']![17]).toBe(2461);
+        expect(vk!['peer start']![31]).toBe(2461);
+        // Poison salesman opens with p_choice2("Murder Mystery", "Fremennik Trials") -> 2462, then "Yes" -> 2461.
+        expect(vk!['salesman keg']![0]).toBe(2462);
+        expect(vk!['salesman keg']![34]).toBe(2461);
+    });
 });
