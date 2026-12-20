@@ -6,7 +6,7 @@
 // file lists on either side, besides the ones this machine proved itself (tradeguard.ts tradePartners).
 // Cross-side transfers are orders in fleet/orders (scripts/fleet-trade.ts), synced through git (scripts/fleet-sync.ts);
 // scripts/fleet-agent.ts syncs and runs this machine's side of each order.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isFleetAccountName } from './account-name';
@@ -26,28 +26,52 @@ export function mySide(): Side {
     return side;
 }
 
-export function loadOwners(file = join(FLEET_DIR(), 'owners.json')): Map<string, Owner> {
-    if (!existsSync(file)) return new Map();
+let ownersCache: { file: string; mtimeMs: number; ctimeMs: number; size: number; map: Map<string, Owner> } | null = null;
+
+function loadOwnersCached(file: string): Map<string, Owner> {
+    let mtimeMs: number, ctimeMs: number, size: number;
+    try {
+        const st = statSync(file);
+        mtimeMs = st.mtimeMs;
+        ctimeMs = st.ctimeMs;
+        size = st.size;
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return new Map();
+        throw e;
+    }
+    if (ownersCache && ownersCache.file === file && ownersCache.mtimeMs === mtimeMs && ownersCache.ctimeMs === ctimeMs && ownersCache.size === size) {
+        return ownersCache.map;
+    }
     const raw = JSON.parse(readFileSync(file, 'utf8')) as { accounts?: Record<string, Owner> };
     const out = new Map<string, Owner>();
     for (const [name, o] of Object.entries(raw.accounts ?? {})) {
         if (!isFleetAccountName(name) || typeof o?.side !== 'string' || !SIDE_NAME.test(o.side) || typeof o.server !== 'string') throw Error(`fleet owners: bad entry ${name}`);
         out.set(name.toLowerCase(), { side: o.side, server: o.server.toLowerCase() });
     }
+    ownersCache = { file, mtimeMs, ctimeMs, size, map: out };
     return out;
 }
 
-export const sideOf = (name: string, owners = loadOwners()): Side => owners.get(name.toLowerCase())?.side ?? 'local';
+export function loadOwners(file = join(FLEET_DIR(), 'owners.json')): Map<string, Owner> {
+    return new Map(loadOwnersCached(file));
+}
+
+export const sideOf = (name: string, owners?: Map<string, Owner>): Side =>
+    (owners ?? loadOwnersCached(join(FLEET_DIR(), 'owners.json'))).get(name.toLowerCase())?.side ?? 'local';
 
 // Refuses a login on an account the other side owns.
-export function assertSideOwns(name: string, side = mySide(), owners = loadOwners()): void {
+export function assertSideOwns(name: string, side = mySide(), owners?: Map<string, Owner>): void {
     const owner = sideOf(name, owners);
     if (owner !== side) throw Error(`fleet: ${name} belongs to the ${owner} side; this controller is ${side}`);
 }
 
 // Accounts on `server` that the owners file lists, on either side.
-export function listedAccounts(server: string, owners = loadOwners()): Set<string> {
-    return new Set([...owners].filter(([, o]) => o.server === server.toLowerCase()).map(([n]) => n));
+export function listedAccounts(server: string, owners?: Map<string, Owner>): Set<string> {
+    const target = server.toLowerCase();
+    const map = owners ?? loadOwnersCached(join(FLEET_DIR(), 'owners.json'));
+    const out = new Set<string>();
+    for (const [n, o] of map) if (o.server === target) out.add(n);
+    return out;
 }
 
 // Legacy controller heartbeat mirror. Fleet sync maintains it for older readers. New controllers

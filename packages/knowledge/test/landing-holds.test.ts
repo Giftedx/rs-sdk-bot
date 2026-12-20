@@ -311,3 +311,23 @@ if_close;
     expect(modals['3281']).toMatchObject({ modal: 'ship_journey' });
     expect(modals['11092']).toMatchObject({ modal: 'misc_shipjourney' });
 });
+
+test('buildMessageHolds captures [queue,*] and [ai_queue*,*] cutscene p_delay holds with queue=true and excludes delay-free messages', () => {
+    const s = scripts(`
+[ai_queue3,san_tojalon]
+mes("San Tojalon: Arrghhhhh");
+p_delay(1);
+mes("San Tojalan: till this beast is slain.");
+p_delay(2);
+[queue,aa_archer_knockout]
+mes("You have been poisoned!");
+p_delay(1);
+[timer,poison]
+mes("You have been poisoned!");
+`);
+    const out = buildMessageHolds(s);
+    expect(out.messages['San Tojalon: Arrghhhhh']).toMatchObject({ delay: 1, queue: true });
+    expect(out.messages['San Tojalan: till this beast is slain.']).toMatchObject({ delay: 2, queue: true });
+    // Delay-free timer also prints "You have been poisoned!", so it stays excluded.
+    expect(out.messages['You have been poisoned!']).toBeUndefined();
+});

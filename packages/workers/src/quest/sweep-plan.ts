@@ -3,7 +3,7 @@ import { PASS_ORBS } from './upass-bow';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
-import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, killTourOrder, tourCost, type Gather } from '../../../core/src/gather';
+import { ARROWS, BOWS, BUCKET, BURN_SOURCES, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, killTourOrder, tourCost, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
@@ -1876,6 +1876,31 @@ export function stageTour(
     return { steps, split, joint };
 }
 
+// stageTour returns the split tour [{ buys }, { gathers }] when joint saves under STAGE_TOUR_MIN_GAIN tiles.
+// A winning joint tour still has 2 steps when every gather precedes every buy ([{ gathers }, { buys }]):
+// e.g. Dragon Slayer (-618 tiles) and Jungle Potion (-148 tiles, skipping an extra Karamja boat crossing).
+export function shouldUseStageTour(tour: { steps: readonly StageStep[]; split: number; joint: number } | null | undefined): boolean {
+    if (!tour || tour.split - tour.joint < STAGE_TOUR_MIN_GAIN || tour.steps.length < 2) return false;
+    return tour.steps.length > 2 || 'gathers' in tour.steps[0]!;
+}
+
+// Every item consumed by a gather step (tools, nested recipe inputs, and top-level items referenced by a gather's
+// recipe) must be bought before the gathers run.
+export function stageTourInputs(gathers: readonly Gather[], base: ReadonlySet<number>): Set<number> {
+    const out = new Set(base);
+    for (const g of gathers) {
+        if (g.how === 'use') for (const u of USE_SOURCES[g.id]?.uses ?? []) out.add(u);
+        else if (g.how === 'combine') for (const u of COMBINE_SOURCES[g.id] ?? []) out.add(u);
+        else if (g.how === 'identify' && IDENTIFY_SOURCES[g.id]) out.add(IDENTIFY_SOURCES[g.id]!.from);
+        else if (g.how === 'npc') for (const n of NPC_SOURCES[g.id]?.needs ?? []) out.add(n.id);
+        else if (g.how === 'burn' && BURN_SOURCES[g.id]) {
+            out.add(BURN_SOURCES[g.id]!.logs);
+            if (BURN_SOURCES[g.id]!.uses !== undefined) out.add(BURN_SOURCES[g.id]!.uses!);
+        }
+    }
+    return out;
+}
+
 // The buys less the counts another buy pass bought. A gather replan buys every short item, the late buys among them,
 // and `buyFromShops` buys `count` more than the pack holds, so the late pass buys only what the replan left.
 export function lessBought(buys: readonly Buy[], bought: readonly { id: number; count: number }[]): Buy[] {
@@ -2203,19 +2228,43 @@ export function withOwnedWeapon(
 }
 
 // Top-level quest shortages already subtract inventory. A nested spawn request is a recipe quantity
-// instead. Retain its inputs through banking and spend each packed ingredient at most once.
-export function creditSpawnInputs(gathers: readonly Gather[], need: ReadonlyMap<number, number>, pack: readonly Item[]) {
-    const left = new Map<number, number>();
+// instead. Retain its packed inputs through banking, withdraw any remaining count already held in an
+// open bank (beyond questWithdraw), and spend each owned copy at most once.
+export function creditSpawnInputs(
+    gathers: readonly Gather[],
+    need: ReadonlyMap<number, number>,
+    pack: readonly Item[],
+    bank: readonly Item[] = [],
+    questWithdraw: readonly Item[] = [],
+) {
+    const packLeft = new Map<number, number>();
+    const bankLeft = new Map<number, number>();
     const keep = new Set<number>();
+    const withdraw: Item[] = [];
     const remaining = gathers.flatMap(g => {
         if (g.how !== 'spawn' || need.has(g.id)) return [g];
-        const held = left.get(g.id) ?? countItems(pack, g.id);
-        if (!held) return [g];
-        keep.add(g.id);
-        left.set(g.id, Math.max(0, held - g.count));
-        return held >= g.count ? [] : [{ ...g, count: g.count - held }];
+        const pAvail = packLeft.get(g.id) ?? countItems(pack, g.id);
+        const fromPack = Math.min(g.count, pAvail);
+        if (fromPack > 0) {
+            keep.add(g.id);
+            packLeft.set(g.id, pAvail - fromPack);
+        }
+        let short = g.count - fromPack;
+        if (short > 0 && bank.length) {
+            const bAvail = bankLeft.get(g.id) ?? Math.max(0, countItems(bank, g.id) - countItems(questWithdraw, g.id));
+            const fromBank = Math.min(short, bAvail);
+            if (fromBank > 0) {
+                keep.add(g.id);
+                bankLeft.set(g.id, bAvail - fromBank);
+                withdraw.push({ id: g.id, count: fromBank });
+                short -= fromBank;
+            }
+        }
+        if (short <= 0) return [];
+        if (short === g.count) return [g];
+        return [{ ...g, count: short, ...(g.spare !== undefined ? { spare: Math.min(g.spare, short) } : {}) }];
     });
-    return { remaining, keep };
+    return { remaining, keep, withdraw: coalesceItems(withdraw) };
 }
 
 type GatherArgs = Parameters<typeof gatherPlan>;

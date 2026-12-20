@@ -159,8 +159,9 @@ export function createFishingSync() {
         if (msgs?.length) {
             for (let i = 0; i < msgs.length; i++) {
                 const m = msgs[i], t = m.tick ?? -1;
-                if (isFishing && !cast && t > fishSeen && isGameText(m) && FISH_START.test(m.text ?? '')) cast = true;
-                if (t > fishSeen) fishSeen = t;
+                if (t <= fishSeen) continue;
+                if (isFishing && !cast && isGameText(m) && FISH_START.test(m.text ?? '')) cast = true;
+                fishSeen = t;
             }
         }
         if (cast && isFishing) {

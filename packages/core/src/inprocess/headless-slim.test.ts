@@ -8,8 +8,10 @@ import {
     installHeadlessClientSlim,
     releaseSessionClient,
     slimCacheSource,
+    slimClientEntitySource,
     slimClientStreamSource,
     slimCollisionBuilderSource,
+    slimEntitiesSource,
     slimIfTypeSource,
     slimIncomingSource,
     slimInterfacesSource,
@@ -18,6 +20,7 @@ import {
     slimLoad,
     slimLruCacheSource,
     slimModelSource,
+    slimPacketSource,
     slimPix3dSource,
     slimReachSource,
     slimSceneLiteSource,
@@ -40,6 +43,8 @@ const readVendor = (rel: string) => readFileSync(vendor(rel), 'utf8').replace(/\
 test('every headless-slim transform matches its pinned vendor source and falls back cleanly on unknown source', () => {
     const cases: [string, (s: string) => string][] = [
         ['server/webclient/src/io/ClientStream.ts', slimClientStreamSource],
+        ['server/webclient/src/io/Packet.ts', slimPacketSource],
+        ['server/webclient/src/dash3d/ClientEntity.ts', slimClientEntitySource],
         ['server/webclient/src/datastruct/LruCache.ts', slimLruCacheSource],
         ['server/webclient/src/dash3d/Model.ts', slimModelSource],
         ['server/webclient/src/dash3d/Pix3D.ts', slimPix3dSource],
@@ -54,6 +59,7 @@ test('every headless-slim transform matches its pinned vendor source and falls b
         ['server/webclient/src/lite/world/LocIndex.ts', slimLocIndexSource],
         ['server/webclient/src/lite/world/SceneLite.ts', slimSceneLiteSource],
         ['server/webclient/src/lite/protocol/zone.ts', slimZoneSource],
+        ['server/webclient/src/lite/protocol/entities.ts', slimEntitiesSource],
         ['server/webclient/src/lite/protocol/incoming.ts', slimIncomingSource],
         ['server/webclient/src/lite/world/CollisionBuilder.ts', slimCollisionBuilderSource],
     ];
@@ -1355,5 +1361,260 @@ test('collisionDirty door-open invalidates groundItems/nearbyLocs caches before 
         expect(collector._locTok).toBe(locTokAfterClose);
     } finally {
         LocType.list = origLocList; ObjType.list = origObjList; IfType.list = origIfList;
+    }
+});
+
+test('incremental buildCollision patch matches full buildCollisionInto bit-for-bit across walls, multi-tile locs, LinkBelow bridges, outer-ring bounds, and SceneLite.colVersions', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const LocType = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as any;
+    const { MapFlag } = await import(vendor('server/webclient/src/dash3d/MapFlag.ts'));
+    const { buildCollision } = await import(`${vendor('server/webclient/src/lite/world/CollisionBuilder.ts')}?slimw10=1`);
+    const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimw10=1`);
+
+    const origLocList = LocType.list;
+    try {
+        LocType.list = (id: number) => {
+            if (id === 101) return { id, name: 'Door', blockwalk: true, blockrange: true, width: 1, length: 1, active: true };
+            if (id === 102) return { id, name: 'BigTree', blockwalk: true, blockrange: true, width: 3, length: 2, active: true };
+            if (id === 103) return { id, name: 'DecorBlock', blockwalk: true, blockrange: false, width: 1, length: 1, active: true };
+            if (id === 104) return { id, name: 'Flower', blockwalk: true, blockrange: false, width: 1, length: 1, active: false };
+            if (id === 105) return { id, name: 'BridgeWall', blockwalk: true, blockrange: true, width: 1, length: 1, active: true };
+            return { id, name: 'Other', blockwalk: true, blockrange: true, width: 1, length: 1, active: true };
+        };
+
+        const baseX = 3200, baseZ = 3200;
+        const ovKey = (layer: number, level: number, wx: number, wz: number) =>
+            ((layer & 0x3) * 0x40000000) + ((level & 0x3) * 0x10000000) + ((wx & 0x3fff) * 0x4000) + (wz & 0x3fff);
+        const packVal = (id: number, shape: number, angle: number) => (id << 7) | ((shape & 0x1f) << 2) | (angle & 0x3);
+
+        // Build a synthetic LocIndex with overlapping walls, rotated 3x2 centrepiece, active/inactive ground decor,
+        // a wall at sx=1 (adjacent to _BOUNDS outer ring sx=0), and a LinkBelow bridge tile at (3220, 3220).
+        const staticLocs = new Map<number, number>([
+            [ovKey(0, 0, baseX + 1, baseZ + 10), packVal(101, 0, 0)],   // wall on sx=1 facing west into outer ring sx=0
+            [ovKey(0, 0, baseX + 10, baseZ + 10), packVal(101, 0, 1)],  // door at (10,10) north
+            [ovKey(0, 0, baseX + 10, baseZ + 11), packVal(101, 2, 2)],  // overlapping L-wall at (10,11)
+            [ovKey(2, 0, baseX + 9, baseZ + 10), packVal(102, 10, 1)],  // rotated 3x2 (becomes 2x3) overlapping (10,10..12)
+            [ovKey(3, 0, baseX + 10, baseZ + 10), packVal(103, 22, 0)], // active ground decor under door
+            [ovKey(3, 0, baseX + 15, baseZ + 15), packVal(104, 22, 0)], // inactive ground decor (never blocks)
+            [ovKey(0, 1, baseX + 20, baseZ + 20), packVal(105, 0, 2)],  // LinkBelow level-1 wall pushing to level 0
+            [ovKey(2, 1, baseX + 20, baseZ + 20), packVal(102, 10, 0)], // LinkBelow level-1 3x2 loc pushing to level 0
+        ]);
+        const flags = new Map<string, number>([
+            [`0,${baseX + 10},${baseZ + 10}`, MapFlag.Block],            // floor blocked under door
+            [`1,${baseX + 20},${baseZ + 20}`, MapFlag.LinkBelow | MapFlag.Block], // bridge LinkBelow + floor block
+        ]);
+        const fakeIndex: any = {
+            mapFlags: (lvl: number, wx: number, wz: number) => flags.get(`${lvl},${wx},${wz}`) ?? 0,
+            lookup: (layer: number, lvl: number, wx: number, wz: number) => staticLocs.get(ovKey(layer, lvl, wx, wz)) ?? 0,
+        };
+
+        // Helper: force full buildCollisionInto reference by padding overlay with 33 out-of-bounds keys (>32 threshold).
+        const assertExactParity = (ov: Map<number, number>) => {
+            const patched: any[] = [null, null, null, null];
+            const reference: any[] = [null, null, null, null];
+            buildCollision(fakeIndex, baseX, baseZ, patched, ov);
+            const padded = new Map(ov);
+            for (let k = 0; k < 35; k++) padded.set(ovKey(0, 0, 100 + k, 100), -1);
+            buildCollision(fakeIndex, baseX, baseZ, reference, padded);
+            for (let l = 0; l < 4; l++) {
+                expect(Buffer.compare(Buffer.from(patched[l].flags.buffer), Buffer.from(reference[l].flags.buffer))).toBe(0);
+            }
+            return patched;
+        };
+
+        // 1. Delete wall at sx=1 (must preserve _BOUNDS outer ring at sx=0) + delete door at (10,10) (must preserve floor, decor, 3x2, L-wall).
+        const m1 = assertExactParity(new Map([
+            [ovKey(0, 0, baseX + 1, baseZ + 10), -1],
+            [ovKey(0, 0, baseX + 10, baseZ + 10), -1],
+        ]));
+        expect(m1[0].flags[0 * 104 + 10]).toBe(new CollisionMap().flags[0 * 104 + 10]);
+
+        // 2. Delete LinkBelow level-1 wall & replace level-1 3x2 loc with 1x1 wall -> level 0 must update bit-identically.
+        assertExactParity(new Map([
+            [ovKey(0, 1, baseX + 20, baseZ + 20), -1],
+            [ovKey(2, 1, baseX + 20, baseZ + 20), packVal(101, 10, 0)],
+        ]));
+
+        // 3. Pure additive overlay on empty tiles + replace inactive decor with active decor.
+        assertExactParity(new Map([
+            [ovKey(2, 0, baseX + 40, baseZ + 40), packVal(102, 10, 3)],
+            [ovKey(3, 0, baseX + 15, baseZ + 15), packVal(103, 22, 0)],
+        ]));
+
+        // 4. Verify SceneLite.colVersions bumps ONLY touched columns on addLoc/delLoc/clearZoneOverlay.
+        const scene = new SceneLite(fakeIndex);
+        scene.setBase(baseX, baseZ);
+        const vCol10 = scene.colVersions[10];
+        const vCol25 = scene.colVersions[25];
+        scene.addLoc(0, baseX + 10, baseZ + 10, 101, 0, 2);
+        expect(scene.colVersions[10]).toBe(vCol10 + 1);
+        expect(scene.colVersions[25]).toBe(vCol25);
+        scene.clearZoneOverlay(0, baseX + 8, baseZ + 8);
+        expect(scene.colVersions[10]).toBe(vCol10 + 2);
+        expect(scene.colVersions[25]).toBe(vCol25);
+    } finally {
+        LocType.list = origLocList;
+    }
+});
+
+test('slimmed Packet, ClientStream, ClientEntity, drainPacketsSync, and tickCycles match reference decoding bit-for-bit', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const Packet = (await import(vendor('server/webclient/src/io/Packet.ts'))).default as any;
+    const ClientStream = (await import(vendor('server/webclient/src/io/ClientStream.ts'))).default as any;
+    const ClientNpc = (await import(vendor('server/webclient/src/dash3d/ClientNpc.ts'))).default as any;
+    const ClientPlayer = (await import(vendor('server/webclient/src/dash3d/ClientPlayer.ts'))).default as any;
+    const Isaac = (await import(vendor('server/webclient/src/io/Isaac.ts'))).default as any;
+    const SeqType = (await import(vendor('server/webclient/src/config/SeqType.ts'))).default as any;
+    const { ServerProtSizes } = await import(vendor('server/webclient/src/io/ServerProt.ts'));
+    const { LiteClient } = await import(vendor('server/webclient/src/lite/LiteClient.ts'));
+
+    // 1. Packet direct Uint8Array decoding matches DataView bit-for-bit across signed/unsigned/smart/bits/gjstr.
+    const raw = new Uint8Array([
+        0x80, 0x7f, 0xff, 0x00,
+        0x80, 0x01, 0x7f, 0xff,
+        0x12, 0x34, 0x56,
+        0xde, 0xad, 0xbe, 0xef,
+        0x3f, 0x80, 0x81,
+        0x3f, 0x80, 0x81,
+        0x48, 0x69, 0x0a,
+        0xaa, 0x55, 0xf0, 0x0f, 0x99,
+    ]);
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const pkt = new Packet(raw.slice());
+    expect(pkt.g1()).toBe(dv.getUint8(0));
+    expect(pkt.g1b()).toBe(dv.getInt8(1));
+    expect(pkt.g1b()).toBe(dv.getInt8(2));
+    expect(pkt.g1b()).toBe(dv.getInt8(3));
+    expect(pkt.g2()).toBe(dv.getUint16(4));
+    expect(pkt.g2b()).toBe(dv.getInt16(6));
+    expect(pkt.g3()).toBe((dv.getUint8(8) << 16) | dv.getUint16(9));
+    expect(pkt.g4()).toBe(dv.getInt32(11));
+    expect(pkt.gsmart()).toBe(0x3f);
+    expect(pkt.gsmart()).toBe(0x8081 - 0x8000);
+    expect(pkt.gsmarts()).toBe(0x3f - 0x40);
+    expect(pkt.gsmarts()).toBe(0x8081 - 0xc000);
+    expect(pkt.gjstr()).toBe('Hi');
+    pkt.gBitStart();
+    const widths = [1, 2, 3, 5, 8, 11, 1, 9];
+    const bitStart = 24 * 8;
+    let refBit = bitStart;
+    for (const w of widths) {
+        let expected = 0;
+        for (let b = 0; b < w; b++) {
+            const p = refBit++;
+            expected = (expected << 1) | ((raw[p >>> 3]! >>> (7 - (p & 7))) & 1);
+        }
+        expect(pkt.gBit(w)).toBe(expected);
+    }
+    pkt.gBitEnd();
+    expect(pkt.pos).toBe(29);
+    // gjstr without trailing newline stops before reading past buffer end.
+    const noNl = new Packet(new Uint8Array([65, 66, 67]));
+    expect(noNl.gjstr()).toBe('AB');
+    expect(noNl.pos).toBe(3);
+
+    // 2. ClientStream readByteSync / readU16Sync / readBytesSync handle cross-frame splits & >64B copies identically.
+    const fakeWs: any = { readyState: 1, bufferedAmount: 0, binaryType: 'arraybuffer', onmessage: null, onclose: null, onerror: null, send() {}, close() {} };
+    const stream = new ClientStream(fakeWs);
+    const payload = new Uint8Array(100);
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 37 + 11) & 0xff;
+    // Deliver across 1B + 1B + 5B + 93B split frames to exercise multi-event readU16Sync and >64B readBytesSync.
+    fakeWs.onmessage({ data: payload.slice(0, 1).buffer });
+    fakeWs.onmessage({ data: payload.slice(1, 2).buffer });
+    fakeWs.onmessage({ data: payload.slice(2, 7).buffer });
+    fakeWs.onmessage({ data: payload.slice(7).buffer });
+    expect(stream.available).toBe(100);
+    expect(stream.readByteSync()).toBe(payload[0]);
+    expect(stream.readU16Sync()).toBe((payload[1]! << 8) | payload[2]!);
+    const outSmall = new Uint8Array(4);
+    expect(stream.readBytesSync(outSmall, 0, 4)).toBe(true);
+    expect(outSmall).toEqual(payload.slice(3, 7));
+    const outLarge = new Uint8Array(93);
+    expect(stream.readBytesSync(outLarge, 0, 93)).toBe(true);
+    expect(outLarge).toEqual(payload.slice(7));
+    expect(stream.available).toBe(0);
+    expect(stream.readByteSync()).toBe(-1);
+    // Next frame on idle reader exercises reusableEvent fast path.
+    fakeWs.onmessage({ data: new Uint8Array([0x12, 0x34, 0x56]).buffer });
+    expect(stream.readU16Sync()).toBe(0x1234);
+    expect(stream.readByteSync()).toBe(0x56);
+
+    // 3. ClientEntity.moveCode matches all 8 directions & out-of-range without shifting unused route history.
+    const npc = new ClientNpc();
+    npc.teleport(true, 50, 50);
+    const dirs: [number, number, number][] = [
+        [0, -1, 1], [1, 0, 1], [2, 1, 1], [3, -1, 0], [4, 1, 0], [5, -1, -1], [6, 0, -1], [7, 1, -1], [8, 0, 0],
+    ];
+    for (const [d, dx, dz] of dirs) {
+        const x0 = npc.routeX[0], z0 = npc.routeZ[0];
+        npc.moveCode(d % 2 === 1, d);
+        expect(npc.routeX[0]).toBe(x0 + dx);
+        expect(npc.routeZ[0]).toBe(z0 + dz);
+    }
+
+    // 4. LiteClient.pumpPackets (drainPacketsSync) + tickCycles(30) match per-cycle tickCycle() & chunk splits.
+    const origSeq = SeqType.list;
+    try {
+        SeqType.list = [];
+        SeqType.list[881] = { numFrames: 3, loops: -1, maxloops: 99, priority: 5, duplicatebehaviour: 1, getDelay: () => 5 };
+        const makeClient = () => {
+            const ws: any = { readyState: 1, bufferedAmount: 0, binaryType: 'arraybuffer', onmessage: null, onclose: null, onerror: null, send() {}, close() {} };
+            const cs = new ClientStream(ws);
+            const c: any = Object.create(LiteClient.prototype);
+            Object.assign(c, {
+                conn: { stream: cs, in: new Packet(new Uint8Array(4096)), out: new Packet(new Uint8Array(256)), randomIn: new Isaac(new Int32Array([9, 8, 7, 6])), isClosed: false, close() {} },
+                loggedOut: false, ingame: true, ptype: -1, psize: 0, ptype0: -1, ptype1: -1, ptype2: -1,
+                packetsReceived: 0, cycle: { value: 0 }, tickSpeedMultiplier: 1.4, lastTickTime: 0, measuredTickInterval: 300,
+                _fixedTickSpeed: true, onGameTickCallback: null,
+                localPlayer: new ClientPlayer(), players: [], playerAppearanceBuffer: [], playerIds: new Int32Array(16), playerCount: 0,
+                npc: [], npcIds: new Int32Array(16), npcCount: 0,
+                entityUpdateIds: new Int32Array(16), entityRemovalIds: new Int32Array(16), entityUpdateCount: 0, entityRemovalCount: 0,
+                statEffectiveLevel: new Int32Array(24), statBaseLevel: new Int32Array(24), statXP: new Int32Array(24),
+                var: new Int32Array(2048), varServ: new Int32Array(2048),
+                minusedlevel: 0, mapBuildBaseX: 2600, mapBuildBaseZ: 3250, zoneUpdateX: 0, zoneUpdateZ: 0, groundObj: [[], [], [], []],
+                interfaces: { activate() {} }, activate() {}, ifMutable() { return undefined; }, addChat() {},
+                recordDispatchError(_op: number, err: unknown) { throw err; },
+            });
+            c.localPlayer.teleport(true, 40, 40);
+            c.players[2047] = c.localPlayer;
+            return { c, ws };
+        };
+        const { c: fast, ws: wsFast } = makeClient();
+        const { c: ref, ws: wsRef } = makeClient();
+        const enc = new Isaac(new Int32Array([9, 8, 7, 6]));
+        const frame = new Uint8Array([
+            (ServerProt.VARP_SMALL + enc.nextInt) & 0xff, 0x00, 0x65, 0x2a,
+            (ServerProt.UPDATE_STAT + enc.nextInt) & 0xff, 17, 0x00, 0x01, 0x86, 0xa0, 55,
+        ]);
+        expect(ServerProtSizes[ServerProt.VARP_SMALL]).toBe(3);
+        expect(ServerProtSizes[ServerProt.UPDATE_STAT]).toBe(6);
+        // Feed fast in 1-byte trickles to verify partial-packet state machine parity.
+        for (let i = 0; i < frame.length; i++) {
+            wsFast.onmessage({ data: frame.slice(i, i + 1).buffer });
+            await fast.pumpPackets();
+        }
+        wsRef.onmessage({ data: frame.buffer });
+        await ref.pumpPackets();
+        expect(fast.var[101]).toBe(42);
+        expect(fast.var[101]).toBe(ref.var[101]);
+        expect(fast.statXP[17]).toBe(100000);
+        expect(fast.statXP[17]).toBe(ref.statXP[17]);
+        expect(fast.packetsReceived).toBe(2);
+
+        // Compare tickCycles(30) vs 30x tickCycle() with active animation retiring mid-batch.
+        fast.localPlayer.primaryAnim = 881;
+        ref.localPlayer.primaryAnim = 881;
+        fast.tickCycles(30);
+        for (let k = 0; k < 30; k++) ref.tickCycle();
+        expect(fast.cycle.value).toBe(ref.cycle.value);
+        expect(fast.localPlayer.primaryAnim).toBe(ref.localPlayer.primaryAnim);
+        expect(fast.localPlayer.primaryAnimFrame).toBe(ref.localPlayer.primaryAnimFrame);
+        expect(fast.localPlayer.primaryAnimCycle).toBe(ref.localPlayer.primaryAnimCycle);
+        expect(fast.localPlayer.primaryAnimDelay).toBe(ref.localPlayer.primaryAnimDelay);
+    } finally {
+        SeqType.list = origSeq;
     }
 });

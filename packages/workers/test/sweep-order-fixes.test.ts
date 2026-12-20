@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Session } from '../../core/src/inprocess';
 import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
 import { castSwapAt, countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { castShelfEmpty, castSwaps, HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, resolveHorrorCastRunes, swapNeed } from '../src/quest/sweep';
+import { castShelfEmpty, castSwaps, HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
 import { seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
@@ -192,4 +193,147 @@ test('a seller seen short of the buy keeps its place when a swap rune is on its 
     // Not short of the buy itself.
     expect(seenShortForBuy(b, 461, short)).toBe(false);
     expect(seenShortForBuy({ id: 562, count: 75 }, 553, short)).toBe(true);
+});
+
+// Hosted route chain 50686301666 seed 8 plan-37-qp-mid-skilling (sweep zanaris): poison ticked 16 -> 13 at Draynor Bank,
+// startQuestSustain ate the held salmon (329: 1 -> 0) and closed the bank modal mid-withdraw, dropping 1351:1..329:9.
+test('runSweepWithdrawBatch flags bankClosed=true when a mid-withdraw eat closes the bank, and retry is bounded', async () => {
+    expect(shouldRetryClosedBankPass(false, 0)).toBe(true);
+    expect(shouldRetryClosedBankPass(false, MAX_BANK_CLOSE_RETRIES - 1)).toBe(true);
+    expect(shouldRetryClosedBankPass(false, MAX_BANK_CLOSE_RETRIES)).toBe(false);
+    // An open bank whose withdrawal truly went unobserved must never be retried as a bank-close race.
+    expect(shouldRetryClosedBankPass(true, 0)).toBe(false);
+
+    let tick = 8220;
+    const listeners = new Set<() => void>();
+    const state = {
+        player: { hp: 13 },
+        inventory: [{ slot: 0, id: 329, count: 1, name: 'Salmon', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }],
+        bank: {
+            isOpen: true,
+            noteMode: false,
+            items: [
+                { slot: 0, id: 1351, count: 1 },
+                { slot: 1, id: 946, count: 2 },
+                { slot: 2, id: 563, count: 109 },
+                { slot: 3, id: 556, count: 145 },
+                { slot: 4, id: 557, count: 7 },
+                { slot: 5, id: 329, count: 194 },
+            ],
+        },
+    };
+    const fakeSession = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => listeners.delete(cb);
+        },
+        sdk: { getState: () => state },
+        direct: async () => {
+            // Simulate sustain eating the held salmon on the same tick, closing the bank modal before withdrawals apply.
+            state.inventory = [];
+            state.player.hp = 22;
+            state.bank.isOpen = false;
+            return { success: true };
+        },
+        bot: { withdrawItem: async () => ({ success: false }) },
+    } as unknown as Session;
+    const waitBank = async (pred: () => boolean, timeoutTicks: number) => {
+        for (let k = 0; k < timeoutTicks; k++) {
+            tick++;
+            for (const cb of [...listeners]) cb();
+            if (pred()) return true;
+        }
+        return pred();
+    };
+    const logs: string[] = [];
+    const closedRes = await runSweepWithdrawBatch(
+        fakeSession,
+        [{ id: 1351, count: 1 }, { id: 946, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 2 }, { id: 557, count: 1 }, { id: 329, count: 9 }],
+        waitBank,
+        () => state.inventory.map((i) => ({ id: i.id, count: i.count })),
+        () => state.bank.items.map((i) => ({ id: i.id, count: i.count })),
+        (line) => logs.push(line),
+    );
+    expect(closedRes).toEqual({ ok: false, reason: 'withdraw credit unobserved 1351:1', bankClosed: true });
+    expect(logs.some((l) => l.includes('"id":1351') && l.includes('"bankAfter":null'))).toBe(true);
+
+    // When the bank is ALREADY closed before withdraw starts, it immediately signals bankClosed=true without waiting.
+    const preClosedRes = await runSweepWithdrawBatch(
+        fakeSession,
+        [{ id: 1351, count: 1 }],
+        waitBank,
+        () => [],
+        () => state.bank.items.map((i) => ({ id: i.id, count: i.count })),
+        () => {},
+    );
+    expect(preClosedRes).toEqual({ ok: false, reason: 'bank closed before withdraw', bankClosed: true });
+
+    // If the bank stays open and an item still fails to credit, bankClosed is false so the failure surfaces.
+    state.bank.isOpen = true;
+    (fakeSession as any).direct = async () => ({ success: true });
+    const openFailRes = await runSweepWithdrawBatch(
+        fakeSession,
+        [{ id: 1351, count: 1 }],
+        waitBank,
+        () => [],
+        () => state.bank.items.map((i) => ({ id: i.id, count: i.count })),
+        () => {},
+    );
+    expect(openFailRes).toEqual({ ok: false, reason: 'withdraw credit unobserved 1351:1', bankClosed: false });
+});
+
+test('settleClosedBankSustain skips immediately with no unreserved food and waits only while sustain eats', async () => {
+    let tick = 100;
+    const listeners = new Set<() => void>();
+    const state: { player: { hp: number }; skills: { name: string; level: number; baseLevel: number }[]; inventory: any[] } = {
+        player: { hp: 22 },
+        skills: [{ name: 'Hitpoints', level: 22, baseLevel: 99 }],
+        inventory: [],
+    };
+    const fakeSession = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => listeners.delete(cb);
+        },
+        sdk: { getState: () => state },
+    };
+    // Empty pack (like s8 after eating its 1 salmon): 0 ticks waited.
+    expect(await settleClosedBankSustain(fakeSession, 49, [329], {})).toBe(0);
+
+    // Pack holds 2 salmon and sustain eats on tick +1 and tick +4 (22 -> 31 -> 40, then stops because pack empties).
+    state.inventory = [
+        { slot: 0, id: 329, count: 1, name: 'Salmon', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+        { slot: 1, id: 329, count: 1, name: 'Salmon', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+    ];
+    let step = 0;
+    const timer = setInterval(() => {
+        tick++;
+        step++;
+        if (step === 1 || step === 4) {
+            state.inventory.pop();
+            state.player.hp += 9;
+            state.skills[0]!.level = state.player.hp;
+        }
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    try {
+        const waited = await settleClosedBankSustain(fakeSession, 49, [329], {}, 12, 4);
+        expect(waited).toBe(4);
+        expect(state.player.hp).toBe(40);
+        expect(state.inventory.length).toBe(0);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('sweep bankPass wires retryClosedBank across bare, deposit, capacity, and withdraw failures', () => {
+    const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
+    expect(src).toContain('if (await retryClosedBank(first)) continue bankPass;');
+    expect(src).toContain('if (await retryClosedBank(roomErr)) continue bankPass;');
+    expect(src).toContain('if (await retryClosedBank(second)) continue bankPass;');
+    expect(src).toContain("if (await retryClosedBank('sweep deposit unobserved')) continue bankPass;");
+    expect(src).toContain('if (await retryClosedBank(capacity)) continue bankPass;');
+    expect(src).toContain('if (withdrawRes.bankClosed && (await retryClosedBank(withdrawRes.reason))) continue bankPass;');
 });

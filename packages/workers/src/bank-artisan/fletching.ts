@@ -33,6 +33,49 @@ import { countById, countWhere } from '../../../core/src/inventory-count';
 export const WILLOW_LONGBOW_CUT_XP = 1037.5;
 export const WILLOW_LONGBOW_STRING_XP = 1037.5;
 
+// cut_logs.dbrow longbow XP at 25x (productexp tenths * 25 / 10).
+export const FLETCH_LOG_XP: Readonly<Record<string, number>> = {
+    tree: 250,
+    oak: 625,
+    willow: WILLOW_LONGBOW_CUT_XP,
+    maple: 1457.5,
+    yew: 1875,
+    magic: 2287.5,
+};
+
+export interface FletchLongbowPlan {
+    treeKind: string;
+    logRe: RegExp;
+    menu: 'skill_multi2' | 'skill_multi3';
+    slot: 'a' | 'b' | 'c';
+    xpPerLog: number;
+    keepLogs: number;
+}
+
+/** Choose the best cut recipe for WC_FLETCH=longbow (supporting oak/low-level unlock falls back down to level 1). */
+export function fletchLongbowPlan(onlyTree: string, fletchLevel: number): FletchLongbowPlan {
+    if (onlyTree === 'oak') {
+        if (fletchLevel >= 25) return { treeKind: 'oak', logRe: /^oak logs$/i, menu: 'skill_multi2', slot: 'b', xpPerLog: 625, keepLogs: 0 };
+        if (fletchLevel >= 20) return { treeKind: 'oak', logRe: /^oak logs$/i, menu: 'skill_multi2', slot: 'a', xpPerLog: 412.5, keepLogs: 0 };
+        if (fletchLevel >= 10) return { treeKind: 'tree', logRe: /^logs$/i, menu: 'skill_multi3', slot: 'c', xpPerLog: 250, keepLogs: 1 };
+        return { treeKind: 'tree', logRe: /^logs$/i, menu: 'skill_multi3', slot: 'a', xpPerLog: 187.5, keepLogs: 1 };
+    }
+    return {
+        treeKind: onlyTree || '',
+        logRe: /^(oak|willow|maple|yew|magic) logs$/i,
+        menu: 'skill_multi2',
+        slot: 'b',
+        xpPerLog: FLETCH_LOG_XP[onlyTree] ?? WILLOW_LONGBOW_CUT_XP,
+        keepLogs: 0,
+    };
+}
+
+/** Logs still needed to reach `targetXp` from `fxpNow` at `xpPerLog` per cut log. */
+export function longbowLogsNeeded(fxpNow: number, targetXp: number, xpPerLog: number): number {
+    if (xpPerLog <= 0) return Infinity;
+    return Math.max(0, Math.ceil((targetXp - fxpNow) / xpPerLog));
+}
+
 // cut_logs.rs2 gives 5 tenths per shaft, 15 shafts per normal log at 25x XP.
 export function shaftLogsNeeded(xp: number, target: number, measuredXp = 0): number {
     return Math.max(0, Math.ceil((target - xp) / (measuredXp > 0 ? measuredXp : 187.5)));

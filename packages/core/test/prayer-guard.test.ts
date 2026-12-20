@@ -2128,3 +2128,28 @@ test('pendingResend unlocking on a flick tick emits interactNpc after togglePray
     expect(cSent.filter(a => a.tick === t4 + 4 && a.type === 'interactNpc')).toHaveLength(1);
     g3.stop();
 });
+
+test('QuietHunters generation tracking resets on movement, absence, and handles non-dense indices', async () => {
+    const { QuietHunters, QUIET_MARGIN } = await import('../src/prayer-guard');
+    const qh = new QuietHunters();
+    const map = new Map<number, Hunter>([[82, { range: 4, wander: 2, level: 20, tooStrong: false, rate: 2 }]]);
+    const p = { worldX: 3200, worldZ: 3200, level: 0 };
+    const denseNpc = { index: 12, id: 82, tileX: 3202, tileZ: 3200, targetIndex: -1 };
+    const overflowNpc = { index: 99999, id: 82, tileX: 3203, tileZ: 3200, targetIndex: null as any };
+    // Quiet threshold = rate (2) + QUIET_MARGIN (3) = 5 ticks
+    for (let t = 1; t <= 5; t++) {
+        qh.update({ nearbyNpcs: [denseNpc, overflowNpc] }, p, map, t);
+        expect(qh.quiet(denseNpc, map)).toBe(false);
+        expect(qh.quiet(overflowNpc, map)).toBe(false);
+    }
+    qh.update({ nearbyNpcs: [denseNpc, overflowNpc] }, p, map, 1 + 2 + QUIET_MARGIN);
+    expect(qh.quiet(denseNpc, map)).toBe(true);
+    expect(qh.quiet(overflowNpc, map)).toBe(true);
+    // Absence for one tick clears quiet state via generation mismatch
+    qh.update({ nearbyNpcs: [overflowNpc] }, p, map, 10);
+    expect(qh.quiet(denseNpc, map)).toBe(false);
+    expect(qh.quiet(overflowNpc, map)).toBe(true);
+    // Player movement resets quiet timer
+    qh.update({ nearbyNpcs: [overflowNpc] }, { ...p, worldX: 3201 }, map, 11);
+    expect(qh.quiet(overflowNpc, map)).toBe(false);
+});

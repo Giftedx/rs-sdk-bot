@@ -182,3 +182,37 @@ test('a dumped plan cache loads into a new cache with its near starts, TTL and l
     expect(small.get({ ...req, to: from })).toEqual({ plan: null, reason: 'no_route' });
     expect(createPlanCache({ graph, now: () => t }).load([{ ...saved[1], value: { plan: null, reason: 'budget' } }])).toBe(0);
 });
+
+test('planCacheKey canonicalizes bank/held coins by trip.ts tiers and ignores non-route worn items', async () => {
+    const { canonicalBankCoins, canonicalHeldCoins } = await import('../src/plan-cache');
+    const { fareFloatTake, TRIP_COINS } = await import('../src/trip');
+    // Verify canonicalBankCoins yields identical take & bankCoins across all fares and held coin values.
+    const sampleBank = [0, 5, 500, 999, 1000, 1500, 2999, 3000, 5000, 9999, 10000, 25000, 250000];
+    for (const bankCoins of sampleBank) {
+        const canon = canonicalBankCoins(bankCoins);
+        for (const held of [0, 10, 300, 999, 1000, 5000]) {
+            const takeRaw = Math.min(bankCoins, Math.max(0, TRIP_COINS - held));
+            const takeCanon = Math.min(canon, Math.max(0, TRIP_COINS - held));
+            expect(takeCanon).toBe(takeRaw);
+            for (const fares of [0, 10, 30, 200, 600]) {
+                const bcRaw = Math.min(takeRaw, fares > 0 ? fareFloatTake(held, bankCoins, fares) : 0);
+                const bcCanon = Math.min(takeCanon, fares > 0 ? fareFloatTake(held, canon, fares) : 0);
+                expect(bcCanon).toBe(bcRaw);
+            }
+        }
+    }
+    // Bank coin tiers collapse within [1000..2999], [3000..9999], and [10000..inf) while keeping tier boundaries distinct.
+    expect(key(acct, { coins: 1200 })).toBe(key(acct, { coins: 2500 }));
+    expect(key(acct, { coins: 3000 })).toBe(key(acct, { coins: 9999 }));
+    expect(key(acct, { coins: 10000 })).toBe(key(acct, { coins: 250000 }));
+    expect(key(acct, { coins: 2999 })).not.toBe(key(acct, { coins: 3000 }));
+    expect(key(acct, { coins: 9999 })).not.toBe(key(acct, { coins: 10000 }));
+    // Held coins collapse above max(TRIP_COINS, fareSum) while keeping low coins distinct.
+    expect(canonicalHeldCoins(graph, 5000)).toBe(canonicalHeldCoins(graph, 200000));
+    expect(key({ ...acct, coins: 2000 })).toBe(key({ ...acct, coins: 200000 }));
+    expect(key({ ...acct, coins: 99 })).not.toBe(key({ ...acct, coins: 100 }));
+    // Non-route worn gear (e.g. scimitar/boots) keeps the key while route items (staffs) still differentiate it.
+    expect(key({ ...acct, worn: ['rune_scimitar', 'leather_boots'] })).toBe(key(acct));
+    expect(key({ ...acct, worn: ['staff_of_air', 'rune_scimitar'] })).toBe(key({ ...acct, worn: ['staff_of_air'] }));
+    expect(key({ ...acct, worn: ['staff_of_air'] })).not.toBe(key(acct));
+});

@@ -474,3 +474,39 @@ test('confirmed logged-out prunes superseded attempts down to ATTEMPT_KEEP_CONFI
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('lockstep local practice receipts match logout proof, prune cleanly, and recreate removed attempt dirs', () => {
+    const prev = process.env.SIM_LOCKSTEP;
+    const root = mkdtempSync(join(tmpdir(), 'lifecycle-lockstep-'));
+    process.env.SIM_LOCKSTEP = '1';
+    try {
+        let clock = 1_760_000_000_000;
+        let lastId = '';
+        for (let i = 0; i < ATTEMPT_KEEP_CONFIRMED + 3; i++) {
+            clock += 500;
+            const a = beginSessionAttempt({ account: 'LockBot', server: 'localhost:8888' }, { root, now: () => clock });
+            expect(a.record('connected')).toBe(true);
+            expect(a.record('ready', '2655 3283 0')).toBe(true);
+            expect(a.record('ended', 'logged-out')).toBe(true);
+            expect(a.record('closed')).toBe(true);
+            lastId = a.attemptId;
+        }
+        expect(listAttempts('LockBot', 'localhost:8888', { root }).length).toBe(ATTEMPT_KEEP_CONFIRMED);
+        const proof = readLogoutProof('LockBot', 'localhost:8888', { root });
+        expect(proof.state).toBe('confirmed');
+        if (proof.state === 'confirmed') expect(proof.attemptId).toBe(lastId);
+
+        // Removing the attempts directory externally still recovers cleanly on the next attempt.
+        rmSync(join(accountDir('LockBot', 'localhost:8888', root), 'attempts'), { recursive: true, force: true });
+        clock += 500;
+        const recovered = beginSessionAttempt({ account: 'LockBot', server: 'localhost:8888' }, { root, now: () => clock });
+        expect(recovered.record('ended', 'logged-out')).toBe(true);
+        const proof2 = readLogoutProof('LockBot', 'localhost:8888', { root });
+        expect(proof2.state).toBe('confirmed');
+        if (proof2.state === 'confirmed') expect(proof2.attemptId).toBe(recovered.attemptId);
+    } finally {
+        if (prev === undefined) delete process.env.SIM_LOCKSTEP;
+        else process.env.SIM_LOCKSTEP = prev;
+        rmSync(root, { recursive: true, force: true });
+    }
+});

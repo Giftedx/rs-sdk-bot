@@ -22,12 +22,12 @@
 // swarm logs, an earlier plan of the same account had the exact start for 16 and a start at most 4 tiles away for 33.
 // An empty answer is kept for its own start only: a start a few tiles off can be past the wall that closed the route.
 import { routeDangerAccountKey } from './danger';
-import { BANK_ITEM_CAP, TRIP_COINS, type BankStock, type TripPlan } from './trip';
+import { BANK_ITEM_CAP, FARE_FLOAT_AFFORD, FARE_FLOAT_RICH_AFFORD, TRIP_COINS, type BankStock, type TripPlan } from './trip';
 import type { Travel } from './travel';
 import { getKnownDoorFacts, loadNavigationGraph, routeRightsKey, type RouteRightsGraph } from './world';
 import type { Account, Tile } from './world-types';
 
-export const PLAN_CACHE_LIMIT = 256;
+export const PLAN_CACHE_LIMIT = 1024;
 export const PLAN_CACHE_TTL_MS = 60 * 60_000;
 export const PLAN_CACHE_NEAR_TILES = 4;
 
@@ -60,6 +60,32 @@ export function planCacheKey(graph: RouteRightsGraph, items: ReadonlySet<string>
     return JSON.stringify(planKeyParts(graph, items, req));
 }
 
+const fareSums = new WeakMap<readonly Travel[], number>();
+function fareSumOf(graph: RouteRightsGraph): number {
+    const travel = graph.travel as readonly Travel[];
+    let sum = fareSums.get(travel);
+    if (sum === undefined) {
+        sum = 0;
+        for (let i = 0; i < travel.length; i++) sum += Math.max(0, travel[i]!.coins);
+        fareSums.set(travel, sum);
+    }
+    return sum;
+}
+
+// trip.ts only reads bank coins through take <= TRIP_COINS (1000) and fareFloatTake thresholds
+// (FARE_FLOAT_AFFORD = 3000, FARE_FLOAT_RICH_AFFORD = 10000); values inside each tier yield identical plans.
+export function canonicalBankCoins(coins: number): number {
+    const c = Math.max(0, coins);
+    if (c >= FARE_FLOAT_RICH_AFFORD) return FARE_FLOAT_RICH_AFFORD;
+    if (c >= FARE_FLOAT_AFFORD) return FARE_FLOAT_AFFORD;
+    return Math.min(c, TRIP_COINS);
+}
+
+// world/route-cache.ts caps coins at fareSum, and trip.ts caps bank coin withdrawal at TRIP_COINS.
+export function canonicalHeldCoins(graph: RouteRightsGraph, coins: number): number {
+    return Math.min(Math.max(0, coins), Math.max(TRIP_COINS, fareSumOf(graph)));
+}
+
 // Only the first field differs for nearby starts. Compute the account and bank rights once per lookup or insert.
 function planKeyParts(graph: RouteRightsGraph, items: ReadonlySet<string>, req: PlanCacheRequest): unknown[] {
     const { from, to, acct, stock } = req;
@@ -74,11 +100,11 @@ function planKeyParts(graph: RouteRightsGraph, items: ReadonlySet<string>, req: 
     const richer: Account = { ...acct, coins: held + take, counts, items: [...new Set([...acct.items, ...banked.map(([i]) => i)])] };
     return [
         from, to,
-        stock ? [stock.coins ?? 0, banked.length > 0, bankedRoute] : null,
-        acct.coins ?? 0,
+        stock ? [canonicalBankCoins(stock.coins ?? 0), banked.length > 0, bankedRoute] : null,
+        canonicalHeldCoins(graph, acct.coins ?? 0),
         // The free pack slots bound a bank stop's items (trip.ts bankStopSlotsNeeded); with no bank there is no stop.
         stock ? acct.packSlots ?? acct.items.length : null,
-        [...(acct.worn ?? [])].sort(),
+        (acct.worn ?? []).filter(routeItem).sort(),
         acct.items.filter(routeItem).sort(),
         sortedEntries(acct.counts, routeItem),
         routeRightsKey(graph, acct, routeDangerAccountKey(acct)),

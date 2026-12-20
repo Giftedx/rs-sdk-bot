@@ -29,17 +29,33 @@ export function poisonSplat(client: unknown): number {
     return end;
 }
 
+const EMPTY_SPLATS: OwnSplat[] = Object.freeze([]) as unknown as OwnSplat[];
+const EMPTY_FRESH: { splats: OwnSplat[]; poisonOnly: boolean } = Object.freeze({ splats: EMPTY_SPLATS, poisonOnly: false });
+
 // Splats that a reader has not seen yet. `fresh` gives the splats with an end cycle after the last read and whether all
 // of them are poison splats, so that a damage event of the same tick is poison damage and no attacker's hit.
 export function splatReader() {
     let seen = 0;
     return {
         fresh(client: unknown): { splats: OwnSplat[]; poisonOnly: boolean } | null {
-            const all = ownSplats(client);
-            if (!all) return null;
-            const splats = all.filter(s => s.end > seen);
-            for (const s of splats) seen = Math.max(seen, s.end);
-            return { splats, poisonOnly: splats.length > 0 && splats.every(s => s.type === POISON_HITMARK) };
+            const c = client as SplatClient | undefined;
+            const p = c?.localPlayer;
+            const types = p?.damageTypes, cycles = p?.damageCycles;
+            if (!types || !cycles || typeof c?.getClientCycle !== 'function') return null;
+            const cycle = c.getClientCycle();
+            const floor = cycle > seen ? cycle : seen;
+            let splats: OwnSplat[] | null = null;
+            let poisonOnly = true;
+            for (let i = 0; i < 4; i++) {
+                const end = cycles[i] ?? 0;
+                if (end <= floor) continue;
+                const type = types[i] ?? 0;
+                if (splats === null) splats = [];
+                splats.push({ type, end });
+                if (type !== POISON_HITMARK) poisonOnly = false;
+                if (end > seen) seen = end;
+            }
+            return splats === null ? EMPTY_FRESH : { splats, poisonOnly };
         },
     };
 }

@@ -19,9 +19,9 @@ import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { sellersByDistance } from '../../../core/src/shop-index';
-import { holdSessionEater, questFoodDefinitions, startQuestSustain } from '../../../core/src/sustain';
+import { holdSessionEater, questFoodDefinitions, selectQuestFood, startQuestSustain } from '../../../core/src/sustain';
 import { USER_EVENT_CAP } from '../../../core/src/tick-burst';
-import { waitUntil } from '../../../core/src/ticks';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
 import { loadTransports, type Tile, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -115,7 +115,9 @@ import {
     carryGathers,
     behindKharidToll,
     buysAtStart,
+    shouldUseStageTour,
     stageTour,
+    stageTourInputs,
     lessBought,
     jailerBowKit,
     keepsItem,
@@ -246,6 +248,123 @@ export function stageOnCastleSide(
 ) {
     return quest === 'fenk' && !!p && onMorytaniaSurface(p) && p.worldZ >= 3458
         && !missingHeld && !plan(need, pack, []).missing.length && !foodShort(food, pack, need);
+}
+
+export const MAX_BANK_CLOSE_RETRIES = 3;
+
+/** Retry a sweep bank pass only when an external action (e.g. urgent poison eat) closed the bank modal mid-pass. */
+export function shouldRetryClosedBankPass(
+    bankOpen: boolean,
+    retries: number,
+    maxRetries = MAX_BANK_CLOSE_RETRIES,
+): boolean {
+    return !bankOpen && retries < maxRetries;
+}
+
+/** Let sustain finish eating held unreserved food while the bank is already closed so it does not re-close on reopen. */
+export async function settleClosedBankSustain(
+    s: { sdk: { getState(): any }; tick(): number; onTick(cb: () => void): () => void },
+    eatAt: number,
+    food: readonly number[],
+    reserved: Readonly<Record<number, number>>,
+    maxWaitTicks = 12,
+    quietTicks = 4,
+): Promise<number> {
+    const start = s.tick();
+    const countFood = (inv: readonly Item[] | undefined) => {
+        if (!inv?.length) return 0;
+        let total = 0;
+        for (const id of food) total += countItems(inv, id);
+        return total;
+    };
+    let quiet = 0;
+    let lastHp = s.sdk.getState()?.player?.hp;
+    let lastFood = countFood(s.sdk.getState()?.inventory);
+    while (s.tick() - start < maxWaitTicks) {
+        const cur = s.sdk.getState();
+        const hp = cur?.player?.hp;
+        if (typeof hp !== 'number' || hp > eatAt) break;
+        if (!selectQuestFood(cur, { food, eatAt, reserved })) break;
+        await waitTicks(s, 1);
+        const next = s.sdk.getState();
+        const nextHp = next?.player?.hp;
+        const nextFood = countFood(next?.inventory);
+        if (nextHp !== lastHp || nextFood !== lastFood) {
+            lastHp = nextHp;
+            lastFood = nextFood;
+            quiet = 0;
+        } else if (++quiet >= quietTicks) {
+            break;
+        }
+    }
+    return s.tick() - start;
+}
+
+export type SweepWithdrawResult = { ok: true } | { ok: false; reason: string; bankClosed: boolean };
+
+export async function runSweepWithdrawBatch(
+    s: Session,
+    withdraw: readonly Item[],
+    waitBank: (pred: () => boolean, timeoutTicks: number) => Promise<boolean>,
+    pack: () => Item[],
+    rows: () => Item[],
+    log: (line: string) => void = console.log,
+): Promise<SweepWithdrawResult> {
+    const st = () => s.sdk.getState();
+    const items = coalesceItems(withdraw);
+    if (!items.length) return { ok: true };
+    if (!st()?.bank?.isOpen) return { ok: false, reason: 'bank closed before withdraw', bankClosed: true };
+    if (hasFastBankDirect(s)) {
+        const expectedById = new Map<number, number>();
+        const beforeById = new Map<number, number>();
+        const bankBeforeById = new Map<number, number>();
+        for (const w of items) {
+            if (!(st()?.bank?.items ?? []).some((i: any) => i.id === w.id)) {
+                return { ok: false, reason: `bank row ${w.id} vanished`, bankClosed: !st()?.bank?.isOpen };
+            }
+            if (!beforeById.has(w.id)) {
+                beforeById.set(w.id, countItems(pack(), w.id));
+                bankBeforeById.set(w.id, countItems(rows(), w.id));
+            }
+            expectedById.set(w.id, (expectedById.get(w.id) ?? 0) + w.count);
+        }
+        const packFree = 28 - pack().length;
+        const reqs = items.map((w) => {
+            const bankBefore = bankBeforeById.get(w.id)!;
+            const useAll = w.count === bankBefore && w.count > 1 && (STACKS.has(w.id) || (w.count > 10 && packFree >= w.count));
+            return { id: w.id, amount: useAll ? -1 : w.count };
+        });
+        const res = await withdrawBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
+        let missingCredit: string | undefined, missingDebit: string | undefined;
+        const bankOpen = !!st()?.bank?.isOpen;
+        for (const [id, want] of expectedById) {
+            const before = beforeById.get(id)!;
+            const bankBefore = bankBeforeById.get(id)!;
+            const after = countItems(pack(), id), bankAfter = bankOpen ? countItems(rows(), id) : null;
+            const observed = after === before + want && bankAfter === bankBefore - want;
+            log(`QUEST_SWEEP_WITHDRAW ${JSON.stringify({ id, count: want, before, after, bankBefore, bankAfter, observed })}`);
+            if (after !== before + want) missingCredit ??= `${id}:${want}`;
+            if (bankAfter !== bankBefore - want) missingDebit ??= `${id}:${want}`;
+        }
+        if (missingCredit) return { ok: false, reason: `withdraw credit unobserved ${missingCredit}`, bankClosed: !bankOpen };
+        if (missingDebit) return { ok: false, reason: `withdraw debit unobserved ${missingDebit}`, bankClosed: !bankOpen };
+        if (!res.ok) return { ok: false, reason: 'withdraw batch unsettled', bankClosed: !bankOpen };
+        return { ok: true };
+    }
+    for (const w of items) {
+        const row = (st()?.bank?.items ?? []).find((i: any) => i.id === w.id);
+        const before = countItems(pack(), w.id);
+        const bankBefore = countItems(rows(), w.id);
+        if (!row) return { ok: false, reason: `bank row ${w.id} vanished`, bankClosed: !st()?.bank?.isOpen };
+        await s.bot.withdrawItem(row, w.count);
+        const observed = await waitUntil(s, () => countItems(pack(), w.id) === before + w.count && countItems(rows(), w.id) === bankBefore - w.count, {
+            timeoutTicks: 10,
+        });
+        const bankOpen = !!st()?.bank?.isOpen;
+        log(`QUEST_SWEEP_WITHDRAW ${JSON.stringify({ id: w.id, count: w.count, before, after: countItems(pack(), w.id), bankBefore, bankAfter: bankOpen ? countItems(rows(), w.id) : null, observed })}`);
+        if (!observed) return { ok: false, reason: `withdraw debit unobserved ${w.id}:${w.count}`, bankClosed: !bankOpen };
+    }
+    return { ok: true };
 }
 
 // Adds bank-backed travel teleport runes without spending quest need/food reserves or overdrawing duplicate withdraw rows.
@@ -1320,6 +1439,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             };
             if (viewRows) console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: true, rows: viewRows.length, missing: plan(need, pack(), viewRows).missing, at: here() })}`);
             const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+            const sustainFoodIds = [...questFoodDefinitions().keys()];
+            let bankCloseRetries = 0;
+            const retryClosedBank = async (reason: string): Promise<boolean> => {
+                if (!shouldRetryClosedBankPass(!!st()?.bank?.isOpen, bankCloseRetries)) return false;
+                bankCloseRetries++;
+                const waited = await settleClosedBankSustain(s, eatAtFor(maxHp()), sustainFoodIds, reservedEdible(need));
+                console.log(`QUEST_SWEEP_BANK_REOPEN ${JSON.stringify({ quest, reason, hp: st()?.player?.hp, waited, retry: bankCloseRetries })}`);
+                dropView(`bank closed: ${reason}`);
+                return true;
+            };
             // The body of this loop keeps the indent of the pass it wraps: a second pass runs only after dropView.
             bankPass: for (;;) {
             if (!viewRows) {
@@ -1414,7 +1543,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return null;
                 };
                 const first = await bankRows();
-                if (first) return fail(first);
+                if (first) {
+                    if (await retryClosedBank(first)) continue bankPass;
+                    return fail(first);
+                }
                 // A required worn-kit item stays on: banked, it came back into the pack to be worn again, and a resumed
                 // Temple of Ikov with the pendant of Lucien needed one slot more than the pack has.
                 const keepOn = new Set((WORN_KIT[quest] ?? []).filter((k) => k.required).map((k) => k.id));
@@ -1426,7 +1558,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const roomIds = bareRoomDeposits(pack(), worn.length);
                     if (roomIds.length) {
                         const roomErr = await depositIds(roomIds, 'bare room deposit');
-                        if (roomErr) return fail(roomErr);
+                        if (roomErr) {
+                            if (await retryClosedBank(roomErr)) continue bankPass;
+                            return fail(roomErr);
+                        }
                     }
                     const freeSlots = 28 - pack().length;
                     if (freeSlots < 1) return fail(`bare unequip has no free pack slot for worn item ${worn[0]!.id}`);
@@ -1455,7 +1590,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         return fail('bank did not reopen for the worn items');
                     }
                     const second = await bankRows(bareWornDeposits(quest, removedIds, need));
-                    if (second) return fail(second);
+                    if (second) {
+                        if (await retryClosedBank(second)) continue bankPass;
+                        return fail(second);
+                    }
                 }
                 console.log(`QUEST_SWEEP_BARE ${JSON.stringify({ worn: removedIds, left: s.sdk.getEquipment().length, pack: pack().map((i) => i.id) })}`);
             } else {
@@ -1727,8 +1865,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const shopNeeds = [...rawStill.filter((m) => pMissingIds.has(m.id)), ...stillPlan.missing];
             gather.gathers = leaveToManorTrip(gather.gathers, manorFood, manorPoison);
             const toolIds = new Set([...gather.tools, ...subStill].map((t) => t.id));
-            const inputs = creditSpawnInputs(gather.gathers, need, pack());
+            const inputs = creditSpawnInputs(gather.gathers, need, pack(), viewRows ? [] : rows(), p.withdraw);
             gather.gathers = inputs.remaining;
+            p.withdraw.push(...inputs.withdraw);
             for (const id of inputs.keep) toolIds.add(id);
             const combinedShopNeeds = mergeShopAndToolMissing(shopNeeds, tools.missing, pMissingIds);
             let shop = shops(combinedShopNeeds);
@@ -1949,7 +2088,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 for (const d of planDeposits) {
                     console.log(`QUEST_SWEEP_DEPOSIT ${JSON.stringify({ id: d.id, count: d.count, success: res.ok, deposited: res.deposited[d.id] ?? 0, free: 28 - (st()?.inventory?.length ?? 0) })}`);
                 }
-                if (!res.ok) return fail('sweep deposit unobserved');
+                if (!res.ok) {
+                    if (await retryClosedBank('sweep deposit unobserved')) continue bankPass;
+                    return fail('sweep deposit unobserved');
+                }
             } else {
                 for (const d of planDeposits) {
                     const item = (st()?.inventory ?? []).find((i: any) => i.id === d.id);
@@ -2036,56 +2178,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             if (capacity) {
+                if (await retryClosedBank(capacity)) continue bankPass;
                 await s.bot.closeBank();
                 return fail(capacity);
             }
             p.withdraw = coalesceItems(p.withdraw);
-            if (p.withdraw.length && hasFastBankDirect(s)) {
-                const expectedById = new Map<number, number>();
-                const beforeById = new Map<number, number>();
-                const bankBeforeById = new Map<number, number>();
-                for (const w of p.withdraw) {
-                    if (!(st()?.bank?.items ?? []).some((i: any) => i.id === w.id)) return fail(`bank row ${w.id} vanished`);
-                    if (!beforeById.has(w.id)) {
-                        beforeById.set(w.id, countItems(pack(), w.id));
-                        bankBeforeById.set(w.id, countItems(rows(), w.id));
-                    }
-                    expectedById.set(w.id, (expectedById.get(w.id) ?? 0) + w.count);
-                }
-                const packFree = 28 - pack().length;
-                const reqs = p.withdraw.map((w) => {
-                    const bankBefore = bankBeforeById.get(w.id)!;
-                    const useAll = w.count === bankBefore && w.count > 1 && (STACKS.has(w.id) || (w.count > 10 && packFree >= w.count));
-                    return { id: w.id, amount: useAll ? -1 : w.count };
-                });
-                const res = await withdrawBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
-                let missingCredit: string | undefined, missingDebit: string | undefined;
-                const bankOpen = !!st()?.bank?.isOpen;
-                for (const [id, want] of expectedById) {
-                    const before = beforeById.get(id)!;
-                    const bankBefore = bankBeforeById.get(id)!;
-                    const after = countItems(pack(), id), bankAfter = bankOpen ? countItems(rows(), id) : null;
-                    const observed = after === before + want && bankAfter === bankBefore - want;
-                    console.log(`QUEST_SWEEP_WITHDRAW ${JSON.stringify({ id, count: want, before, after, bankBefore, bankAfter, observed })}`);
-                    if (after !== before + want) missingCredit ??= `${id}:${want}`;
-                    if (bankAfter !== bankBefore - want) missingDebit ??= `${id}:${want}`;
-                }
-                if (missingCredit) return fail(`withdraw credit unobserved ${missingCredit}`);
-                if (missingDebit) return fail(`withdraw debit unobserved ${missingDebit}`);
-                if (!res.ok) return fail('withdraw batch unsettled');
-            } else {
-                for (const w of p.withdraw) {
-                    const row = (st()?.bank?.items ?? []).find((i: any) => i.id === w.id);
-                    const before = countItems(pack(), w.id);
-                    const bankBefore = countItems(rows(), w.id);
-                    if (!row) return fail(`bank row ${w.id} vanished`);
-                    await s.bot.withdrawItem(row, w.count);
-                    const observed = await waitUntil(s, () => countItems(pack(), w.id) === before + w.count && countItems(rows(), w.id) === bankBefore - w.count, {
-                        timeoutTicks: 10,
-                    });
-                    console.log(`QUEST_SWEEP_WITHDRAW ${JSON.stringify({ id: w.id, count: w.count, before, after: countItems(pack(), w.id), bankBefore, bankAfter: countItems(rows(), w.id), observed })}`);
-                    if (!observed) return fail(`withdraw debit unobserved ${w.id}:${w.count}`);
-                }
+            const withdrawRes = await runSweepWithdrawBatch(s, p.withdraw, waitBank, pack, rows);
+            if (!withdrawRes.ok) {
+                if (withdrawRes.bankClosed && (await retryClosedBank(withdrawRes.reason))) continue bankPass;
+                return fail(withdrawRes.reason);
             }
             if (quest === 'fenk' && !viewRows && st()?.bank?.isOpen) fenkBank.set(s, rows());
             // Each step after the bank pass walks or talks first (the server closes the bank for both at once); the kit
@@ -2109,7 +2210,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 (s as { questFrom?: number }).questFrom = opener.opener!.stage;
                 prepEnd = opener.start!(opener.opener!.stage, () => 0) as Tile;
             }
-            const buyOrder = buysAtStart(shop.buys, prepEnd, toolIds, gather.gathers.length);
+            const buyOrder = buysAtStart(shop.buys, prepEnd, stageTourInputs(gather.gathers, toolIds), gather.gathers.length);
             if (quest === 'merlin' && !shop.buys.length && !knownEmpty(2309)) {
                 const loaf = merlinBaker(quest, here(), gather.gathers, shops([{ id: 2309, count: 1 }]).buys[0], countItems(pack(), COINS));
                 if (loaf) {
@@ -2122,9 +2223,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // The early buys and the gathers as one tour (stageTour), when no quest-specific fetch runs between them.
             const tourStart = here();
             const tour = buyOrder.early.length && gather.gathers.length && !heckelDust && !manorFood && !manorPoison && quest !== 'scorpion'
-                ? stageTour(buyOrder.early, gather.gathers, tourStart, prepEnd, gather.gathers.map((g) => gatherTourTiles(g, [tourStart, prepEnd], skill)), toolIds)
+                ? stageTour(buyOrder.early, gather.gathers, tourStart, prepEnd, gather.gathers.map((g) => gatherTourTiles(g, [tourStart, prepEnd], skill)), stageTourInputs(gather.gathers, toolIds))
                 : null;
-            const joint = tour && tour.steps.length > 2 ? tour : null;
+            const joint = shouldUseStageTour(tour) ? tour : null;
             if (tour) console.log(`QUEST_SWEEP_STAGE_TOUR ${JSON.stringify({ split: tour.split, joint: tour.joint, used: !!joint, steps: tour.steps.map((x) => ('buys' in x ? { buys: x.buys.map((b) => b.id) } : { gathers: x.gathers.map((g) => g.id) })) })}`);
             if (buyOrder.early.length && !joint) {
                 const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);

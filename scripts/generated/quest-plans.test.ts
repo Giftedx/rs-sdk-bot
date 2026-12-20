@@ -201,6 +201,14 @@ describe('talk-plans.json integrity', () => {
         expect(sprint).toMatch(/\} finally \{\s+locOpPending = false;\s+\}/);
     });
 
+    test('the Myreque bridge confirms steady melee cover before climbing and releases it after descent', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-routequest.ts'), 'utf8');
+        const bridge = src.slice(src.indexOf("await q.walk('to tree'"), src.indexOf('q.milestone(52)'));
+        expect(bridge).toMatch(/guardProtectsMelee\(q\.st\(\)\)\s*\? protectSessionPrayer\(q\.s\.sdk, PROTECT\.melee, 'steady'\)\s*: null;/);
+        expect(bridge).toMatch(/try \{\s*if \(cover && !await q\.waitUntil\(\(\) => protectedFromMelee\(q\.st\(\)\), 4\)\) await q\.fail\([^\n]+\);\s*await q\.climb\('tree up'/);
+        expect(bridge).toMatch(/await q\.guard\('rungs'\)[\s\S]*await q\.climb\('tree down'.*\);\s*\} finally \{\s*cover\?\.release\(\);\s*\}/);
+    });
+
     test('both Lumdo crossings confirm steady melee protection before the delayed teleport through Waydar', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
         const cover = src.slice(src.indexOf('const withCrashIslandCover ='), src.indexOf('const returnWithWaydar ='));

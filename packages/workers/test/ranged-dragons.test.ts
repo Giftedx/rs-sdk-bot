@@ -3,6 +3,7 @@ import { XP_RATE } from '../../core/src/content-facts';
 import { attachOwnKillLootGuard, createOwnKillLootGuard } from '../../core/src/loot';
 import { PROTECT, startPrayerGuard } from '../../core/src/prayer-guard';
 import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
+import { runVisibleGroundLoot } from '../src/combat/survivability';
 import { blueTripResumes, combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
@@ -83,8 +84,8 @@ describe('ranged-dragons helpers', () => {
         expect(stagingFoodPlan([{ id: 329, count: 149 }], 45, 70, 2)).toEqual([{ id: 329, n: 2 }]);
     });
 
-    test('blueTripFoodLimit: every trip carries 10 food unless SHARKS or KEEP_HIDES set it', () => {
-        expect(blueTripFoodLimit({ sharks: 2 })).toBe(10);
+    test('blueTripFoodLimit: every trip carries 8 food unless SHARKS or KEEP_HIDES set it', () => {
+        expect(blueTripFoodLimit({ sharks: 2 })).toBe(8);
         expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true })).toBe(2);
         expect(blueTripFoodLimit({ sharks: 6, keepAllHides: true })).toBe(6);
     });
@@ -900,5 +901,482 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(foreign.recoveredArrows).toBe(0);
         expect(foreign.arrowPickups).toEqual([]);
         expect(foreign.blockedLogs).toEqual([]);
+    });
+
+    test('runRangedCamp lowers ground0 when an old pile despawns before the fresh kill drop lands', async () => {
+        let tick = 0;
+        const callbacks = new Set<() => void>();
+        let rangedXp = 1000;
+        const player = { name: 'Ranger', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
+        const dragon: any = {
+            id: 55, index: 1418, name: 'Blue dragon', x: 2895, z: 9796, tileX: 2895, tileZ: 9796,
+            distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        const inv: any[] = [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }];
+        const eq: any[] = [
+            { id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 },
+            { id: 884, name: 'Iron arrow', count: 200, slot: 13 },
+        ];
+        // Pre-existing unlooted dragon bones on the exact death tile at kill start (enters ground0 as count=1).
+        const ground: any[] = [
+            { id: 536, name: 'Dragon bones', x: 2895, z: 9796, count: 1, distance: 4, reachable: true },
+        ];
+        let attackCount = 0;
+        let killTick = -1;
+        const s: any = {
+            name: 'Ranger',
+            client: { selfSlot: 1, var: { 300: 0, 301: 0 }, objType: (id: number) => ({ cost: id === 536 ? 500 : 1000, stackable: false }) },
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                if (a.type === 'useInventoryItem') {
+                    const row = inv.find(i => i.slot === a.slot);
+                    if (row?.id === ANTIDRAGON_SHIELD_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const bow = eq.find(e => e.slot === 3);
+                        if (bow) {
+                            eq.splice(eq.indexOf(bow), 1);
+                            inv.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 2, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                        }
+                        eq.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 5 });
+                    }
+                }
+                return { success: true };
+            },
+            bot: {},
+            sdk: {
+                getState: () => ({
+                    tick, player,
+                    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }, { name: 'Ranged', level: 99, baseLevel: 99 }, { name: 'Prayer', level: 76, baseLevel: 76 }],
+                    inventory: inv.map(i => ({ ...i })),
+                    equipment: eq.map(i => ({ ...i })),
+                    nearbyNpcs: dragon.hp === 0 && tick >= killTick + 3 ? [] : [dragon],
+                    nearbyPlayers: [],
+                    groundItems: ground.map(g => ({ ...g })),
+                    gameMessages: [], combatEvents: [],
+                    combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
+                    autoRetaliateEnabled: false, modalOpen: false, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
+                    prayers: { activePrayers: Array(20).fill(false), prayerPoints: 76, prayerLevel: 76 },
+                    dialog: { isOpen: false, options: [], isWaiting: false },
+                }),
+                getInventory: () => inv,
+                getEquipment: () => eq,
+                getGroundItems: () => ground,
+                getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
+                getSkillXp: (name: string) => name === 'Ranged' ? rangedXp : 0,
+                sendSetCombatStyle: async () => ({ success: true }),
+                sendInteractNpc: async () => {
+                    attackCount++;
+                    rangedXp += BLUE_DRAGON.hp * 4;
+                    dragon.hp = 0;
+                    dragon.animId = BLUE_DRAGON.deathAnim;
+                    killTick = tick;
+                    return { success: true };
+                },
+                sendPickup: async (x: number, z: number, id: number) => {
+                    const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
+                    if (idx >= 0) {
+                        const g = ground.splice(idx, 1)[0]!;
+                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 1 });
+                    }
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                sendCloseModal: async () => ({ success: true }),
+            },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            // Reproduces s7 ticks 5336->5337->5339: old bones despawn 1t after hp=0, fresh drop lands 3t after hp=0.
+            if (killTick >= 0 && tick === killTick + 1) ground.length = 0;
+            if (killTick >= 0 && tick === killTick + 3) {
+                ground.push({ id: 536, name: 'Dragon bones', x: 2895, z: 9796, count: 1, distance: 4, reachable: true });
+            }
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        try {
+            const res = await runRangedCamp(s, BLUE_DRAGON, {
+                cap: 100, returnSafe: false, keepRetaliateOff: true, skipLootIds: [1751], shootable: () => true,
+            });
+            expect(attackCount).toBeGreaterThanOrEqual(1);
+            expect(res.ok).toBe(true);
+            expect(res.loot[0]).toBe(1);
+            expect(inv.filter(i => i.id === 536).length).toBe(1);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('runRangedCamp witnesses and loots an earlier aimed target that dies after switching to an alternate target', async () => {
+        let tick = 0;
+        const callbacks = new Set<() => void>();
+        let rangedXp = 1000;
+        const player = { name: 'Ranger', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
+        const d1418: any = {
+            id: 55, index: 1418, name: 'Blue dragon', x: 2895, z: 9796, tileX: 2895, tileZ: 9796,
+            distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        const d1422: any = {
+            id: 55, index: 1422, name: 'Blue dragon', x: 2896, z: 9796, tileX: 2896, tileZ: 9796,
+            distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        const inv: any[] = [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }];
+        const eq: any[] = [
+            { id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 },
+            { id: 884, name: 'Iron arrow', count: 200, slot: 13 },
+        ];
+        const ground: any[] = [];
+        let allow1418 = true;
+        let switchedTo1422 = false;
+        const s: any = {
+            name: 'Ranger',
+            client: { selfSlot: 1, var: { 300: 0, 301: 0 }, objType: (id: number) => ({ cost: id === 536 ? 500 : 1000, stackable: false }) },
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                if (a.type === 'useInventoryItem') {
+                    const row = inv.find(i => i.slot === a.slot);
+                    if (row?.id === ANTIDRAGON_SHIELD_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const bow = eq.find(e => e.slot === 3);
+                        if (bow) {
+                            eq.splice(eq.indexOf(bow), 1);
+                            inv.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 2, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                        }
+                        eq.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 5 });
+                    }
+                }
+                return { success: true };
+            },
+            bot: {},
+            sdk: {
+                getState: () => ({
+                    tick, player,
+                    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }, { name: 'Ranged', level: 99, baseLevel: 99 }, { name: 'Prayer', level: 76, baseLevel: 76 }],
+                    inventory: inv.map(i => ({ ...i })),
+                    equipment: eq.map(i => ({ ...i })),
+                    nearbyNpcs: [d1418, d1422],
+                    nearbyPlayers: [],
+                    groundItems: ground.map(g => ({ ...g })),
+                    gameMessages: [], combatEvents: [],
+                    combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
+                    autoRetaliateEnabled: false, modalOpen: false, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
+                    prayers: { activePrayers: Array(20).fill(false), prayerPoints: 76, prayerLevel: 76 },
+                    dialog: { isOpen: false, options: [], isWaiting: false },
+                }),
+                getInventory: () => inv,
+                getEquipment: () => eq,
+                getGroundItems: () => ground,
+                getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
+                getSkillXp: (name: string) => name === 'Ranged' ? rangedXp : 0,
+                sendSetCombatStyle: async () => ({ success: true }),
+                sendInteractNpc: async (npcIndex: number) => {
+                    if (npcIndex === 1418) {
+                        rangedXp += BLUE_DRAGON.hp * 4;
+                        d1418.hp = 20;
+                        d1418.targetIndex = 32769;
+                        // Next tick d1418 becomes unreachable so runRangedCamp switches targetIndex to 1422.
+                        allow1418 = false;
+                    } else if (npcIndex === 1422) {
+                        switchedTo1422 = true;
+                        // Reproduces s7 ticks 5111..5138: 1418 dies while targetIndex was switched to 1422.
+                        d1418.hp = 0;
+                        d1418.animId = BLUE_DRAGON.deathAnim;
+                        ground.push({ id: 536, name: 'Dragon bones', x: d1418.tileX, z: d1418.tileZ, count: 1, distance: 4, reachable: true });
+                    }
+                    return { success: true };
+                },
+                sendPickup: async (x: number, z: number, id: number) => {
+                    const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
+                    if (idx >= 0) {
+                        const g = ground.splice(idx, 1)[0]!;
+                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 1 });
+                    }
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                sendCloseModal: async () => ({ success: true }),
+            },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        try {
+            const res = await runRangedCamp(s, BLUE_DRAGON, {
+                cap: 40, returnSafe: false, keepRetaliateOff: true, skipLootIds: [1751],
+                shootable: n => (n.index === 1418 ? allow1418 : true),
+            });
+            expect(switchedTo1422).toBe(true);
+            expect(res.ok).toBe(true);
+            expect(res.witness).toBe(true);
+            expect(inv.filter(i => i.id === 536).length).toBe(1);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('runVisibleGroundLoot survives natural +1 HP regeneration and still aborts on real HP loss', async () => {
+        let tick = 0;
+        let hp = 62;
+        const inv: any[] = [];
+        const ground: any[] = [{ id: 536, name: 'Dragon bones', count: 1, x: 2904, z: 9803, distance: 5, reachable: true }];
+        const makeDeps = (onPickup: () => void) => ({
+            state: () => ({
+                player: { worldX: 2904, worldZ: 9808, level: 0, lifeId: 1, isDead: false },
+                skills: [{ name: 'Hitpoints', level: hp, baseLevel: 99 }],
+                inventory: inv.map(i => ({ ...i })),
+                equipment: [],
+                nearbyPlayers: [],
+                groundItems: ground.map(g => ({ ...g })),
+                dialog: { isOpen: false },
+                interface: { isOpen: false },
+            } as any),
+            tick: () => tick,
+            stop: () => false,
+            definition: () => ({ cost: 500, stackable: false }),
+            pickup: async () => {
+                onPickup();
+                return true;
+            },
+            wait: async (pred: () => boolean, timeout: number) => {
+                for (let i = 0; i < timeout; i++) {
+                    tick++;
+                    if (pred()) return true;
+                }
+                return false;
+            },
+            step: async () => { tick++; },
+        });
+        const policy = { mode: 'list' as const, ids: [536], names: [], minimumValue: 0, maximumValue: 1e9, radius: 12, maximumUnits: 1, cap: 20, idleTicks: 10 };
+
+        // Case 1: +1 natural HP regeneration during pickup walk (62 -> 63) succeeds.
+        const regenRes = await runVisibleGroundLoot(
+            makeDeps(() => {
+                hp = 63;
+                ground.length = 0;
+                inv.push({ id: 536, name: 'Dragon bones', count: 1, slot: 0 });
+            }),
+            policy,
+        );
+        expect(regenRes.acquired[536]).toBe(1);
+
+        // Case 2: real HP loss after regening (63 -> 62) still aborts.
+        inv.length = 0;
+        ground.push({ id: 536, name: 'Dragon bones', count: 1, x: 2904, z: 9803, distance: 5, reachable: true });
+        await expect(
+            runVisibleGroundLoot(
+                makeDeps(() => { hp = 62; }),
+                policy,
+            ),
+        ).rejects.toThrow('ground-loot health, life or area changed');
+    });
+
+    test('recoverDroppedDragonLoot collects multiple dropped bone piles when only bones are wanted', async () => {
+        const safe = { x: 2904, z: 9808 };
+        let tick = 0;
+        const callbacks = new Set<() => void>();
+        const player = { name: 'Ranger', worldX: safe.x, worldZ: safe.z, level: 0, lifeId: 1, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
+        const inv: any[] = [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }];
+        const eq: any[] = [
+            { id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 },
+            { id: 884, name: 'Iron arrow', count: 200, slot: 13 },
+        ];
+        const ground: any[] = [
+            { id: 536, name: 'Dragon bones', x: 2904, z: 9803, count: 1, distance: 5, reachable: true },
+            { id: 536, name: 'Dragon bones', x: 2899, z: 9804, count: 1, distance: 5, reachable: true },
+        ];
+        const s: any = {
+            name: 'Ranger',
+            client: { selfSlot: 1 },
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                if (a.type === 'useInventoryItem') {
+                    const row = inv.find(i => i.slot === a.slot);
+                    if (row?.id === ANTIDRAGON_SHIELD_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const bow = eq.find(e => e.slot === 3);
+                        if (bow) {
+                            eq.splice(eq.indexOf(bow), 1);
+                            inv.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 2, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                        }
+                        eq.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 5 });
+                    } else if (row?.id === MAGIC_SHORTBOW_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const sh = eq.find(e => e.slot === 5);
+                        if (sh) {
+                            eq.splice(eq.indexOf(sh), 1);
+                            inv.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                        }
+                        eq.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 });
+                    }
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    tick, player,
+                    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }, { name: 'Prayer', level: 76, baseLevel: 76 }],
+                    inventory: inv.map(i => ({ ...i })),
+                    equipment: eq.map(i => ({ ...i })),
+                    groundItems: ground.map(g => ({ ...g })),
+                    prayers: { activePrayers: Array(20).fill(false), prayerPoints: 76, prayerLevel: 76 },
+                }),
+                getInventory: () => inv,
+                getEquipment: () => eq,
+                getGroundItems: () => ground,
+                getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
+                sendPickup: async (x: number, z: number, id: number) => {
+                    const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
+                    if (idx >= 0) {
+                        const g = ground.splice(idx, 1)[0]!;
+                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 1 });
+                    }
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+            },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        try {
+            const recovered = await recoverDroppedDragonLoot(s, safe, 884, [536], () => false);
+            expect(recovered).toBe(true);
+            expect(inv.filter(i => i.id === 536).length).toBe(2);
+            expect(ground.length).toBe(0);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('runRangedCamp does not hijack witness when an aimed-but-undamaged target dies under another player in shareCamp', async () => {
+        let tick = 0;
+        const callbacks = new Set<() => void>();
+        let rangedXp = 1000;
+        const player = { name: 'Ranger', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
+        const dA: any = {
+            id: 55, index: 1418, name: 'Blue dragon', x: 2895, z: 9796, tileX: 2895, tileZ: 9796,
+            distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        const dB: any = {
+            id: 55, index: 1422, name: 'Blue dragon', x: 2896, z: 9796, tileX: 2896, tileZ: 9796,
+            distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        const inv: any[] = [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }];
+        const eq: any[] = [
+            { id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 },
+            { id: 884, name: 'Iron arrow', count: 200, slot: 13 },
+        ];
+        const ground: any[] = [];
+        const messages: any[] = [];
+        let allowA = true;
+        let bKillTick = -1;
+        const s: any = {
+            name: 'Ranger',
+            client: { selfSlot: 1, var: { 300: 0, 301: 0 }, objType: (id: number) => ({ cost: id === 536 ? 500 : 1000, stackable: false }) },
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                if (a.type === 'useInventoryItem') {
+                    const row = inv.find(i => i.slot === a.slot);
+                    if (row?.id === ANTIDRAGON_SHIELD_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const bow = eq.find(e => e.slot === 3);
+                        if (bow) {
+                            eq.splice(eq.indexOf(bow), 1);
+                            inv.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 2, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                        }
+                        eq.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 5 });
+                    }
+                }
+                return { success: true };
+            },
+            bot: {},
+            sdk: {
+                getState: () => ({
+                    tick, player,
+                    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }, { name: 'Ranged', level: 99, baseLevel: 99 }, { name: 'Prayer', level: 76, baseLevel: 76 }],
+                    inventory: inv.map(i => ({ ...i })),
+                    equipment: eq.map(i => ({ ...i })),
+                    nearbyNpcs: [dA, dB],
+                    nearbyPlayers: [{ name: 'OtherPlayer', worldX: 2890, worldZ: 9796 }],
+                    groundItems: ground.map(g => ({ ...g })),
+                    gameMessages: messages.map(m => ({ ...m })),
+                    combatEvents: [],
+                    combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
+                    autoRetaliateEnabled: false, modalOpen: false, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
+                    prayers: { activePrayers: Array(20).fill(false), prayerPoints: 76, prayerLevel: 76 },
+                    dialog: { isOpen: false, options: [], isWaiting: false },
+                }),
+                getInventory: () => inv,
+                getEquipment: () => eq,
+                getGroundItems: () => ground,
+                getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
+                getSkillXp: (name: string) => name === 'Ranged' ? rangedXp : 0,
+                sendSetCombatStyle: async () => ({ success: true }),
+                sendInteractNpc: async (npcIndex: number) => {
+                    if (npcIndex === 1418) {
+                        // Refused with 0 XP dealt (single-combat refusal); switch to dB while another player fights dA.
+                        messages.push({ tick, type: 0, text: "I'm already under attack!", observationId: tick + 1 });
+                        allowA = false;
+                    } else if (npcIndex === 1422) {
+                        // While fighting dB, another player kills dA (targetIndex clears to -1 on death tick).
+                        dA.hp = 0;
+                        dA.animId = BLUE_DRAGON.deathAnim;
+                        dA.targetIndex = -1;
+                        rangedXp += BLUE_DRAGON.hp * 4 * XP_RATE;
+                        dB.hp = 40;
+                        dB.targetIndex = 32769;
+                        bKillTick = tick + 3;
+                    }
+                    return { success: true };
+                },
+                sendPickup: async (x: number, z: number, id: number) => {
+                    // Must only loot dB's tile (2896,9796), never dA's tile (2895,9796).
+                    expect(x).toBe(dB.tileX);
+                    expect(z).toBe(dB.tileZ);
+                    const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
+                    if (idx >= 0) {
+                        const g = ground.splice(idx, 1)[0]!;
+                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 1 });
+                    }
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                sendCloseModal: async () => ({ success: true }),
+            },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            if (bKillTick >= 0 && tick === bKillTick) {
+                dB.hp = 0;
+                dB.animId = BLUE_DRAGON.deathAnim;
+                ground.push({ id: 536, name: 'Dragon bones', x: dB.tileX, z: dB.tileZ, count: 1, distance: 4, reachable: true });
+            }
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        try {
+            const res = await runRangedCamp(s, BLUE_DRAGON, {
+                cap: 40, returnSafe: false, keepRetaliateOff: true, shareCamp: true, skipLootIds: [1751],
+                shootable: n => (n.index === 1418 ? allowA : true),
+            });
+            expect(res.ok).toBe(true);
+            expect(res.witness).toBe(true);
+            expect(inv.filter(i => i.id === 536).length).toBe(1);
+        } finally {
+            clearInterval(timer);
+        }
     });
 });
