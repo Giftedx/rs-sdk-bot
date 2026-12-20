@@ -1,7 +1,7 @@
 import {existsSync, readFileSync, mkdirSync, writeFileSync, renameSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {acquireExclusiveLease, ownerAlive} from '../packages/core/src/exclusive-lease';
-import {createHandoff, reconcileOrder, type OrderSnapshot} from '../packages/workers/src/logistics';
+import {createHandoff, reconcileOrder, type OrderSnapshot} from '../packages/workers/src/logistics/handoff';
 import { sumCounts } from '../packages/core/src/inventory-count';
 
 export {acquireExclusiveLease, ownerAlive} from '../packages/core/src/exclusive-lease';
