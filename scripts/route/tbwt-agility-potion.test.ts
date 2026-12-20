@@ -61,7 +61,7 @@ describe('settleBrimhavenTrapLanding', () => {
         expect(waitCalled).toBe(false);
     });
 
-    test('waits up to BRIMHAVEN_TRAP_SETTLE_TICKS (2) until trap Agility XP arrives', async () => {
+    test('waits up to BRIMHAVEN_TRAP_SETTLE_TICKS (3) until trap Agility XP arrives', async () => {
         let xp = 1000;
         let seenTimeout = 0;
         let polls = 0;
@@ -70,7 +70,7 @@ describe('settleBrimhavenTrapLanding', () => {
             seenTimeout = opts?.timeoutTicks ?? 0;
             for (let t = 1; t <= seenTimeout; t++) {
                 polls++;
-                if (t === 2) xp = 1240; // spikes/pressurepad/sawblades award XP 2 ticks after exactMove landing
+                if (t === 3) xp = 1240; // spikes/pressurepad/sawblades award XP at end of T+2 (free on T+3)
                 if (pred()) return true;
             }
             return false;
@@ -78,6 +78,6 @@ describe('settleBrimhavenTrapLanding', () => {
         const ok = await settleBrimhavenTrapLanding(s, 1000, fakeWait);
         expect(ok).toBe(true);
         expect(seenTimeout).toBe(BRIMHAVEN_TRAP_SETTLE_TICKS);
-        expect(polls).toBe(2);
+        expect(polls).toBe(3);
     });
 });

@@ -45,9 +45,11 @@ const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 } as const;
 export const SHILO_BANK = { x: 2852, z: 2955, level: 0 } as const;
 export const BRIMHAVEN_SHIP_FARE = 30;
 // agilityarena_zones.rs2:135-146 (spikes), :175-186 (pressurepad), :225-236 (sawblades) run
-// ~agility_exactmove(..., delay=0) followed by p_delay(0) before stat_advance(agility, ...), leaving
-// player.delayed=true for 2 ticks after landing on the destination tile (1 tick for poisondarts :283-285).
-export const BRIMHAVEN_TRAP_SETTLE_TICKS = 2;
+// ~agility_exactmove(..., delay=0) followed by p_delay(0) before stat_advance(agility, ...).
+// Because client input runs before script resumption each tick, landing on tick T keeps player.delayed=true
+// through ticks T, T+1, and T+2; stat_advance arrives at the end of T+2 so the bot is free on tick T+3
+// (T+2 for poisondarts :283-285).
+export const BRIMHAVEN_TRAP_SETTLE_TICKS = 3;
 
 export function brimhavenTrapSettled(xpBefore: number, xpNow: number, level: number): boolean {
     return xpNow > xpBefore || level < 3;
