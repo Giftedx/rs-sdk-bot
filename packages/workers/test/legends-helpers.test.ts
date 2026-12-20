@@ -24,7 +24,7 @@ import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LA
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
-import { exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
+import { acquireUnpoweredOrb, exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
 import { CAMP_CONTEST_FAST_REFUSALS, CAMP_CONTEST_SAMPLE_TICKS, CAMP_IDLE_LEAVE_TICKS, campLeaveReason, legendsDruidSiteOrder } from '../src/quest/legends-helpers';
 import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/druid-loop-steps';
 import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
@@ -1054,5 +1054,161 @@ describe('Legends journal', () => {
         expect(legendsJournalEntry(30)).toEqual({ from: 'D', env: 'LEG_D2' });
         expect(legendsJournalEntry(45)).toEqual({ from: 'E' });
         for (const stage of [0, 3, 8, 13, 19, 32, 35, 50]) expect(legendsJournalEntry(stage)).toBeUndefined();
+    });
+});
+
+describe('acquireUnpoweredOrb Entrana contraband check', () => {
+    test('unequips and banks worn goldsmith gauntlets before leaving the bank for Entrana', async () => {
+        // Qualification 50678483750 s7 & s9 failed plan-59-legends-quest at 3044,3236: acquireGoldBars left
+        // goldsmith gauntlets (776, armour_hands) equipped, post-gold bank skipped unequipAll, and
+        // acquireUnpoweredOrb called unequipAll AFTER closeBankChecked — carrying 776 into inv so the
+        // Monk of Entrana rejected both sail attempts (monk_of_entrana.rs2:27).
+        let tick = 0;
+        const bankItems: Array<{ id: number; name: string; count: number; slot: number }> = [
+            { id: LEGENDS_ITEMS.glassPipe, name: 'Glassblowing pipe', count: 1, slot: 0 },
+            { id: LEGENDS_ITEMS.bucket, name: 'Bucket', count: 12, slot: 1 },
+            { id: LEGENDS_ITEMS.coins, name: 'Coins', count: 32895, slot: 2 },
+        ];
+        const state: any = {
+            player: { worldX: 3269, worldZ: 3167, level: 0 },
+            inventory: [] as Array<{ id: number; name: string; count: number; slot: number }>,
+            equipment: [{ id: LEGENDS_ITEMS.goldsmithGauntlets, name: 'Goldsmith gauntlets', slot: 9 }],
+            bank: { isOpen: true, items: bankItems },
+            nearbyLocs: [
+                { id: 2213, name: 'Bank booth', x: 3269, z: 3166, distance: 1, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
+            ],
+            groundItems: [],
+            gameMessages: [],
+            modalInterface: -1,
+        };
+        const reindex = () => {
+            state.inventory = state.inventory.map((it: any, i: number) => ({ ...it, slot: i }));
+            state.bank.items = bankItems.filter((b) => b.count > 0);
+        };
+        const addInv = (id: number, count: number, name = `Item ${id}`) => {
+            const ex = state.inventory.find((i: any) => i.id === id);
+            if (ex && id === 995) ex.count += count;
+            else for (let k = 0; k < count; k++) state.inventory.push({ id, name, count: 1, slot: state.inventory.length });
+            reindex();
+        };
+        const rmInv = (id: number, count: number) => {
+            let rem = count;
+            state.inventory = state.inventory.filter((it: any) => {
+                if (it.id !== id || rem <= 0) return true;
+                rem--;
+                return false;
+            });
+            reindex();
+        };
+        const addBank = (id: number, count: number, name = `Item ${id}`) => {
+            const ex = bankItems.find((b) => b.id === id);
+            if (ex) ex.count += count;
+            else bankItems.push({ id, name, count, slot: bankItems.length });
+            reindex();
+        };
+        let sailCheckInv: number[] = [];
+        let sailCheckWorn: number[] = [];
+        const listeners = new Set<() => void>();
+        let pumping = false;
+        const pump = () => {
+            if (pumping || listeners.size === 0) return;
+            pumping = true;
+            queueMicrotask(() => {
+                pumping = false;
+                if (listeners.size === 0) return;
+                tick++;
+                for (const cb of [...listeners]) cb();
+                if (listeners.size > 0) pump();
+            });
+        };
+        const q: any = {
+            s: {
+                tick: () => tick,
+                onTick: (cb: () => void) => { listeners.add(cb); pump(); return () => listeners.delete(cb); },
+                ended: new Promise(() => {}),
+                bankObservation: () => (state.bank.isOpen ? { items: state.bank.items, generation: tick } : undefined),
+                sdk: {
+                    getState: () => state,
+                    getInventory: () => state.inventory,
+                    getEquipment: () => state.equipment,
+                    getDialog: () => ({ isOpen: false, options: [] }),
+                    sendClickDialog: async () => ({ success: true }),
+                    findNearbyLoc: () => undefined,
+                    sendUseEquipmentItem: async (slot: number) => {
+                        const eq = state.equipment.find((e: any) => e.slot === slot);
+                        if (eq) {
+                            state.equipment = state.equipment.filter((e: any) => e.slot !== slot);
+                            addInv(eq.id, 1, eq.name);
+                        }
+                        return { success: true };
+                    },
+                },
+                bot: {
+                    openBank: async () => { state.bank.isOpen = true; return { success: true }; },
+                    depositItem: async (item: any) => {
+                        const cnt = state.inventory.filter((i: any) => i.id === item.id).length;
+                        rmInv(item.id, cnt);
+                        addBank(item.id, cnt, item.name);
+                        return { success: true };
+                    },
+                    talkTo: async (npc: RegExp) => {
+                        if (/monk of entrana/i.test(npc.source)) {
+                            sailCheckInv = state.inventory.map((i: any) => i.id);
+                            sailCheckWorn = state.equipment.map((e: any) => e.id);
+                            const contraband = sailCheckInv.includes(LEGENDS_ITEMS.goldsmithGauntlets)
+                                || sailCheckWorn.includes(LEGENDS_ITEMS.goldsmithGauntlets);
+                            if (!contraband) {
+                                // Clean check: abort right after verifying contraband-free boarding state.
+                                throw new Error('SAIL_CLEAN_REACHED');
+                            }
+                            return { success: true };
+                        }
+                        return { success: true };
+                    },
+                    interactLoc: async () => ({ success: true }),
+                },
+                direct: async (cmd: any) => {
+                    if (cmd.type === 'closeModal') state.bank.isOpen = false;
+                    else if (cmd.type === 'bankWithdraw') {
+                        const b = bankItems.find((x: any) => x.slot === cmd.slot);
+                        if (b) {
+                            const take = cmd.amount === -1 ? b.count : Math.min(b.count, cmd.amount);
+                            b.count -= take;
+                            addInv(b.id, take, b.name);
+                        }
+                    } else if (cmd.type === 'bankDeposit') {
+                        const c = state.inventory.find((x: any) => x.slot === cmd.slot);
+                        if (c) {
+                            rmInv(c.id, c.count);
+                            addBank(c.id, c.count, c.name);
+                        }
+                    }
+                    return { success: true };
+                },
+            },
+            st: () => state,
+            pos: () => state.player,
+            inv: () => state.inventory,
+            cnt: (id: number) => state.inventory.filter((i: any) => i.id === id).length,
+            has: (id: number) => state.inventory.some((i: any) => i.id === id),
+            slot: (id: number) => state.inventory.find((i: any) => i.id === id)?.slot,
+            dialogOpen: () => false,
+            guard: async () => undefined,
+            travel: async (_l: string, to: { x: number; z: number }) => { state.player.worldX = to.x; state.player.worldZ = to.z; },
+            walk: async (_l: string, pts: Array<{ x: number; z: number }>) => { const to = pts.at(-1)!; state.player.worldX = to.x; state.player.worldZ = to.z; },
+            findLoc: (pred: (l: any) => boolean) => state.nearbyLocs.find(pred),
+            waitTicks: async (n = 1) => { tick += n; },
+            waitUntil: async (pred: () => boolean) => { tick++; return pred(); },
+            fail: async (msg: string) => { throw new Error(msg); },
+        };
+        const bank = { [LEGENDS_ITEMS.glassPipe]: 1, [LEGENDS_ITEMS.bucket]: 12, [LEGENDS_ITEMS.coins]: 32895 };
+        try {
+            await expect(acquireUnpoweredOrb(q, bank)).rejects.toThrow('SAIL_CLEAN_REACHED');
+            expect(sailCheckWorn).toEqual([]);
+            expect(sailCheckInv).not.toContain(LEGENDS_ITEMS.goldsmithGauntlets);
+            expect(bankItems.find((b) => b.id === LEGENDS_ITEMS.goldsmithGauntlets)?.count).toBe(1);
+        } finally {
+            listeners.clear();
+        }
     });
 });
