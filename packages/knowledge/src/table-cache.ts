@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
 // A table that is read from thousands of content files takes about a second to build. Each worker process needs it
@@ -26,11 +26,25 @@ function contentVersion(): string | null {
     return version;
 }
 
+const STALE_SUFFIX_RE = /^\d+-[0-9a-f]+\.json$/;
+
+/** Removes superseded `<name>-<schema>-<hex>.json` cache copies without touching sibling table names. */
+export function pruneStaleTableFiles(dir: string, tableName: string, keepName: string): void {
+    const prefix = `${tableName}-`;
+    try {
+        for (const name of readdirSync(dir)) {
+            if (name !== keepName && name.startsWith(prefix) && STALE_SUFFIX_RE.test(name.slice(prefix.length))) {
+                try { unlinkSync(join(dir, name)); } catch { /* raced with another worker */ }
+            }
+        }
+    } catch { /* pruning stale copies is best-effort */ }
+}
+
 // `build` makes the table; `rows` are its JSON rows. `schema` changes when the row format changes.
 export function cachedRows<Row>(name: string, schema: number, build: () => Row[]): Row[] {
     const key = process.env.KNOWLEDGE_CACHE === '0' ? null : contentVersion();
     if (key === null) return build();
-    const dir = join(repoRoot, '.practice', 'cache', 'knowledge'), file = join(dir, `${name}-${schema}-${key}.json`);
+    const dir = join(repoRoot, '.practice', 'cache', 'knowledge'), baseName = `${name}-${schema}-${key}.json`, file = join(dir, baseName);
     try { if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')) as Row[]; } catch { /* a damaged file: build again */ }
     const rows = build();
     try {
@@ -39,6 +53,7 @@ export function cachedRows<Row>(name: string, schema: number, build: () => Row[]
         const part = `${file}.${process.pid}.part`;
         writeFileSync(part, JSON.stringify(rows));
         renameSync(part, file);
+        pruneStaleTableFiles(dir, name, baseName);
     } catch { /* the cache is an optimization */ }
     return rows;
 }
@@ -47,7 +62,7 @@ export function cachedRows<Row>(name: string, schema: number, build: () => Row[]
 export function cachedValue<T>(name: string, schema: number, tag: string, build: () => T): T {
     const key = process.env.KNOWLEDGE_CACHE === '0' ? null : contentVersion();
     if (key === null) return build();
-    const dir = join(repoRoot, '.practice', 'cache', 'knowledge'), file = join(dir, `${name}-${schema}-${key}.json`);
+    const dir = join(repoRoot, '.practice', 'cache', 'knowledge'), baseName = `${name}-${schema}-${key}.json`, file = join(dir, baseName);
     try {
         if (existsSync(file)) {
             const parsed = JSON.parse(readFileSync(file, 'utf8')) as { tag?: string; value?: T };
@@ -60,6 +75,7 @@ export function cachedValue<T>(name: string, schema: number, tag: string, build:
         const part = `${file}.${process.pid}.part`;
         writeFileSync(part, JSON.stringify({ tag, value }));
         renameSync(part, file);
+        pruneStaleTableFiles(dir, name, baseName);
     } catch { /* the cache is an optimization */ }
     return value;
 }

@@ -1322,7 +1322,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1335,6 +1335,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           bun tools/feedback-budget.ts --audit-run "${{ github.run_id }}" --warn-cache --summary "$GITHUB_STEP_SUMMARY" --json ".practice/telemetry/run-${{ github.run_id }}.json"
+      - name: Prune superseded rolling CI caches
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun tools/cache-stamp.ts --prune-superseded --repo "${{ github.repository }}" --keep 2 --min-age-min 15 --max-deletes 100
       - name: Retain commit latency telemetry
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
