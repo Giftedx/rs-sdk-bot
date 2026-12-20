@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
+import { createJuniorCutsceneGate, juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {
     const junior = { id: 1347, hp: 0, lastCombatTick: 9439 };
@@ -30,4 +30,30 @@ test('kite from the true centre and retain double-shot protection even at all fo
             }
         }
     }
+});
+
+test('junior spawn cutscene holds attacks across jr1-jr3 and 3 ticks after jr4 appears, then attacks immediately', () => {
+    // Run 50675551064 s7/s9 (horror_lighthousekeeper.rs2:274-301): jr1 (1344) -> jr2 (1345) -> jr3 (1346) -> jr4 (1347)
+    // across p_delay(1) steps, then p_delay(1), npc_tele, p_delay(0), npc_setmode(opplayer2).
+    // Attacking during the cutscene sent 17 refused OpNpc/MoveClick packets in s7 (11 in s9).
+    const gate = createJuniorCutsceneGate();
+    // Fresh spawn observed from jr1 (t=2636) through jr3 (t=2641): never ready.
+    expect(gate.ready({ id: 1344 }, 2636)).toBe(false);
+    expect(gate.ready({ id: 1344 }, 2637)).toBe(false);
+    expect(gate.ready({ id: 1345 }, 2638)).toBe(false);
+    expect(gate.ready({ id: 1345 }, 2639)).toBe(false);
+    expect(gate.ready({ id: 1346 }, 2640)).toBe(false);
+    expect(gate.ready({ id: 1346 }, 2641)).toBe(false);
+    // jr4 (1347) appears at t=2642: delayed through p_delay(1) (2642, 2643) and npc_tele + p_delay(0) (2644).
+    expect(gate.ready({ id: 1347 }, 2642)).toBe(false);
+    expect(gate.ready({ id: 1347 }, 2643)).toBe(false);
+    expect(gate.ready({ id: 1347 }, 2644)).toBe(false);
+    // t=2645 (jr4At + 3): first tick accepted by engine (t=2646 delayed=false).
+    expect(gate.ready({ id: 1347 }, 2645)).toBe(true);
+    expect(gate.ready({ id: 1347 }, 2646)).toBe(true);
+    expect(gate.ready(undefined, 2647)).toBe(false);
+
+    // Re-entry when jr4 is already active (lines 260-264 return with no p_delay): ready on first tick.
+    const alreadyActive = createJuniorCutsceneGate();
+    expect(alreadyActive.ready({ id: 1347 }, 500)).toBe(true);
 });

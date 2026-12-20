@@ -11,7 +11,7 @@
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
-import { juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
+import { createJuniorCutsceneGate, juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
 
 const ITEM = { plank: 960, nails: 1539, key: 3848, tar: 1939, glass: 1775, tinder: 590, dagger: 1205, arrow: 882, fire: 554, water: 555, air: 556, earth: 557 };
 const LARRISSA = { x: 2508, z: 3635 };
@@ -266,13 +266,15 @@ try {
                     if (magicLvl >= 35 && q.cnt(562) > 25 && q.castsWith(JR_BOLT)) return { comp: 'magic:fire_bolt', runes: JR_BOLT };
                     return undefined;
                 };
+                const jrCutscene = createJuniorCutsceneGate();
                 let jrAtkAt = -10;
                 for (let k = 0; k < 360 && npcId(JR_IDS); k++) {
                     await q.guard('junior');
                     const n = npcId(JR_IDS);
+                    const jrReady = jrCutscene.ready(n, q.T());
                     if (juniorDefeated(n, q.st())) {
                         setMotherProt(13, true);
-                    } else if (n && !q.dialogOpen()) {
+                    } else if (n && jrReady && !q.dialogOpen()) {
                         const spell = jrSpell();
                         const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
                         if (spell && q.T() - jrAtkAt >= 5) {
