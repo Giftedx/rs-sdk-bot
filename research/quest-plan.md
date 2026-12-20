@@ -855,6 +855,10 @@ sweep packs no blood runes and no prayer potion at Strength 83 (`FIRE_MELEE_STRE
   trapdoors drop to a cave whose cracks lead back up, and crack 4734 leads to a walled room of the hangar.
 - Thieving: the jail lock is a Thieving roll (`mm_jail.rs2:4`, `stat_random` 95-295). At Thieving 1 the lock held the
   bot past 240 tries in 4 of 12 runs; the row asks Thieving 57 (Fight Arena).
+- Zoo exit: `extra:ironman-mm-zoo` starts at Awowogei (stage 115) and ends outside the cage with the monkey in
+  the backpack. Use the nearest reachable tile with sight of a minder within five tiles. Hosted run 50617493883
+  passes seeds 7, 8 and 9 in 206, 189 and 168 ledger ticks. Seed 7 retries the exit once. The full quest and
+  the route chain need separate checks.
 - The whole quest at the lowest state the row's gates allow (Attack 99, Strength 83, Prayer 47, Hitpoints 37, Magic 61,
   Agility 82, Thieving 57, no runes, potions, food or antipoison): `extra:ironman-mm-direct`, hosted runs 47460062804
   and 47460704619, 9 of 12 pass, 3,985-4,413 ticks. The sweep from the Ardougne south bank (`extra:ironman-mm-melee`,
