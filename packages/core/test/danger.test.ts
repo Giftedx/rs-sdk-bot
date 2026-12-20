@@ -552,3 +552,76 @@ test('dangerSet default spatial index and walkDangerAccount match linear scan bi
         }
     }
 });
+
+test('escapeTiles, closedOf, and withOpened caches preserve exact results across scopes, mutations, and distinct open lists', async () => {
+    const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
+    const grid: any = await import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    pf.initPathfinding();
+    const weak = { skills: { hitpoints: 18, prayer: 1 }, varps: {}, items: [] };
+    const wolfTile = { x: 2847, z: 3498, level: 0 };
+    const safeTile = { x: 3222, z: 3218, level: 0 };
+
+    // Repeated default-list escapeTiles returns the same frozen cached reference.
+    const e1 = escapeTiles(weak, wolfTile);
+    const e2 = escapeTiles(weak, wolfTile);
+    expect(e1.length).toBeGreaterThan(0);
+    expect(e2).toBe(e1);
+    expect(Object.isFrozen(e1)).toBe(true);
+    expect(escapeTiles(weak, safeTile)).toEqual([]);
+
+    // Un-owned mutable Tile[] arrays are never falsely memoized in closedOf across in-place mutations.
+    const mockClosed = new Set<string>();
+    const mockGrid = {
+        isFlagged: () => false,
+        changeFloor: (x: number, z: number, level: number, add: boolean) => {
+            const k = `${level},${x},${z}`;
+            if (add) mockClosed.add(k); else mockClosed.delete(k);
+        },
+    };
+    const tA = { x: 2847, z: 3498, level: 0 }, tB = { x: 2848, z: 3498, level: 0 };
+    withDanger(mockGrid, [tA, tB], [], () => {
+        const mutable = [tA];
+        expect(Array.from(closedOf(mutable))).toEqual([pack(0, 2847, 3498)]);
+        mutable.push(tB);
+        expect(Array.from(closedOf(mutable)).sort((a, b) => a - b)).toEqual([pack(0, 2847, 3498), pack(0, 2848, 3498)]);
+        // Static escapeTiles list memoizes within the scope and reflects the active scope only.
+        const c1 = closedOf(e1);
+        const c2 = closedOf(e1);
+        expect(c2).toBe(c1);
+        expect(Array.from(c1).sort((a, b) => a - b)).toEqual([pack(0, 2847, 3498), pack(0, 2848, 3498)]);
+    }, 'scope-a');
+
+    // Distinct scope with tA kept open must compute a fresh closedOf without reusing scope-a.
+    withDanger(mockGrid, [tA, tB], [tA], () => {
+        expect(Array.from(closedOf(e1))).toEqual([pack(0, 2848, 3498)]);
+    }, 'scope-b');
+
+    // Direct-WASM withOpened caches words for identical (outer, tag, open) and still handles distinct open lists on the same tag.
+    if (grid) {
+        const FLOOR = 2097152;
+        guardRoute(grid, weak, [{ x: 2946, z: 3368, level: 0 }, { x: 2612, z: 3092, level: 0 }], () => {
+            const open1 = closedOf(e1);
+            expect(open1.length).toBeGreaterThan(10);
+            expect(closedOf(e1)).toBe(open1);
+            const sample = unpack(open1[0]!);
+            const other = unpack(open1[open1.length - 1]!);
+            const openSubset = new Int32Array([open1[0]!]);
+            expect(grid.isFlagged(sample.x, sample.z, sample.level, FLOOR)).toBe(true);
+            withOpened(grid, open1, 'wolf-tag', () => {
+                expect(grid.isFlagged(sample.x, sample.z, sample.level, FLOOR)).toBe(false);
+                expect(grid.isFlagged(other.x, other.z, other.level, FLOOR)).toBe(false);
+            });
+            // Repeat call hits cached words and leaves tiles restored.
+            withOpened(grid, open1, 'wolf-tag', () => {
+                expect(grid.isFlagged(sample.x, sample.z, sample.level, FLOOR)).toBe(false);
+            });
+            expect(grid.isFlagged(sample.x, sample.z, sample.level, FLOOR)).toBe(true);
+            // Distinct open Int32Array under same tag must only open openSubset, not other.
+            withOpened(grid, openSubset, 'wolf-tag', () => {
+                expect(grid.isFlagged(sample.x, sample.z, sample.level, FLOOR)).toBe(false);
+                expect(grid.isFlagged(other.x, other.z, other.level, FLOOR)).toBe(true);
+            });
+            expect(grid.isFlagged(sample.x, sample.z, sample.level, FLOOR)).toBe(true);
+        });
+    }
+});

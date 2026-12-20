@@ -4,7 +4,7 @@ import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { accountCombatLevel, inWilderness, loadHunters, type Hunter } from './catalog';
 import { harmThreats, npcReachMask, routeHarmKeep, routeHarmSet, type NpcReachMask, type WalkThreat } from './exposure';
 import { hasProtectMelee, isDeadlyWithCombat, meleeOnly } from './threat';
-import { activeDanger, markStaticDangerTiles, pack, PackedTileSet, unpack, withDanger, type FloorGrid } from './tiles';
+import { activeDanger, markStaticDangerTiles, markStaticTileList, pack, PackedTileSet, unpack, withDanger, type FloorGrid } from './tiles';
 
 // A square at least this wide (reach + 1) closes only the tiles its monster can walk to or hit (exposure.ts npcReach):
 // the King black dragon (wanderrange 30, huntrange 20) at 2716,9817 has a square of 51 tiles each way, which covers the
@@ -146,8 +146,10 @@ export const dangerTiles = (acct: Account, level: number, box: { minX: number; m
 const DANGER_KEY_CACHE_LIMIT = 128;
 let defaultHuntersRef: readonly Hunter[] | null = null;
 const dangerKeyMemo = new Map<string, string>();
-type LevelDeadlySpawns = { xs: Int32Array; zs: Int32Array; rs: Uint16Array; hitRanges: Uint8Array; hunters: (Hunter | null)[]; maxR: number };
+type LevelDeadlySpawns = { xs: Int32Array; zs: Int32Array; rs: Uint16Array; hitRanges: Uint8Array; hunters: (Hunter | null)[]; maxR: number; escapeCache: Map<number, Tile[]> };
 const DEADLY_SPAWN_CACHE_LIMIT = 16;
+const ESCAPE_TILE_CACHE_LIMIT = 2048;
+const EMPTY_ESCAPE_TILES: Tile[] = markStaticTileList(Object.freeze([]) as unknown as Tile[]);
 const deadlySpawnsByKey = new Map<string, (LevelDeadlySpawns | null)[]>();
 
 function dangerKey(acct: Account, list?: readonly Hunter[]): string {
@@ -212,7 +214,7 @@ function deadlySpawnsForDefault(acct: Account): (LevelDeadlySpawns | null)[] {
             xs[i] = e.x; zs[i] = e.z; rs[i] = e.r; hitRanges[i] = e.hitRange; hunters[i] = e.hunter;
             if (e.r > maxR) maxR = e.r;
         }
-        return { xs, zs, rs, hitRanges, hunters, maxR };
+        return { xs, zs, rs, hitRanges, hunters, maxR, escapeCache: new Map() };
     });
     if (deadlySpawnsByKey.size >= DEADLY_SPAWN_CACHE_LIMIT) deadlySpawnsByKey.delete(deadlySpawnsByKey.keys().next().value!);
     deadlySpawnsByKey.set(key, levels);
@@ -232,7 +234,13 @@ export function escapeTiles(acct: Account, at: Tile, list?: readonly Hunter[]): 
     const defaultList = loadHunters();
     if ((list === undefined || list === defaultList) && at.level >= 0 && at.level < 4) {
         const lvl = deadlySpawnsForDefault(acct)[at.level];
-        if (!lvl) return [];
+        if (!lvl) return EMPTY_ESCAPE_TILES;
+        const canCache = at.x >= 0 && at.x <= 0x3fff && at.z >= 0 && at.z <= 0x3fff;
+        const pk = canCache ? pack(at.level, at.x, at.z) : -1;
+        if (canCache) {
+            const cached = lvl.escapeCache.get(pk);
+            if (cached !== undefined) return cached;
+        }
         const { xs, zs, rs, maxR } = lvl;
         const minX = at.x - maxR, maxX = at.x + maxR;
         let lo = 0, hi = xs.length;
@@ -255,7 +263,15 @@ export function escapeTiles(acct: Account, at: Tile, list?: readonly Hunter[]): 
                 if (!out.has(k)) out.set(k, { x, z, level: at.level });
             }
         }
-        return out ? [...out.values()] : [];
+        const result = out ? markStaticTileList(Object.freeze([...out.values()]) as unknown as Tile[]) : EMPTY_ESCAPE_TILES;
+        if (canCache) {
+            if (lvl.escapeCache.size >= ESCAPE_TILE_CACHE_LIMIT) {
+                const oldest = lvl.escapeCache.keys().next().value;
+                if (oldest !== undefined) lvl.escapeCache.delete(oldest);
+            }
+            lvl.escapeCache.set(pk, result);
+        }
+        return result;
     }
     const activeList = list ?? defaultList;
     const styles = npcAttackStyles(), out = new Map<number, Tile>();
