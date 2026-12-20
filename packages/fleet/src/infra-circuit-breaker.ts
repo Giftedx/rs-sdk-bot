@@ -74,6 +74,7 @@ const SERVER_DRAIN_PATTERNS: readonly RegExp[] = [
     /world\s+(?:is\s+)?(?:full|offline|updating|draining|restarting)/i,
     /too many login attempts/i,
     /login server(?:\s+is)?\s+(?:offline|busy|unavailable)/i,
+    /login rejected\s*\(-1\)/i,
     /\b503 Service Unavailable\b/i,
     /error connecting to (?:game\s+)?server/i,
     /connecting to update server/i,

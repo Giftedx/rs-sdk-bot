@@ -346,3 +346,52 @@ test('extra:slayer-crawlers-full needs 50 credits and buys only the uncovered do
     expect(await supplies(1, [179])).toEqual([]);
     await expect(supplies(50, [176], 4)).rejects.toThrow('stock');
 });
+
+test('a level-up modal during an active Slayer fight re-engages the target directly instead of clicking dialog', async () => {
+    let tick = 0, xp = 0, attacks = 0, dialogClicks = 0, levelUpOpen = false;
+    const pages = [
+        { text: '', options: [{ index: 4, text: 'How am I doing so far?' }, { index: 7, text: 'Who are you?' }] },
+        { options: [{ index: 0, text: 'Continue' }] },
+        { text: '', options: [{ index: 6, text: "That's all thanks." }] },
+    ];
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        direct: async (a: { type: string; npcIndex?: number }) => {
+            if (a.type === 'interactNpc' && a.npcIndex === 17) {
+                attacks++;
+                if (levelUpOpen) { levelUpOpen = false; xp = 120; }
+                else levelUpOpen = true;
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: { combatLevel: 88, hp: 72, worldX: 2954, worldZ: 3500, level: 0, combat: { targetType: 'npc', targetIndex: 17 } },
+                dialog: levelUpOpen
+                    ? { isOpen: true, text: 'Congratulations, you just advanced an Attack level.', options: [{ index: 0, text: 'Click here to continue' }] }
+                    : { isOpen: false },
+                recentDialogs: [
+                    ...(tick >= 2 ? [{ observationId: 22, text: ["You're currently assigned to kill", "goblins; only 15 more to go."] }] : []),
+                    { observationId: 18, text: ['Your new task is to kill 41 Dwarves.'] },
+                ],
+                nearbyNpcs: [goblin],
+                prayers: { prayerPoints: 20 },
+            }),
+            getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 70 },
+            getEquipment: () => [{ slot: 3, id: 1333 }],
+            getInventory: () => [{ slot: 1, id: 4155 }, { slot: 0, id: 385 }, { slot: 2, id: 995, count: 1100 }],
+            sendUseItem: async (slot: number, op: number) => ({ success: slot === 1 && op === 1 }),
+            getDialog: () => pages[tick] ? { ...pages[tick], isOpen: true, pageId: String(tick) } : null,
+            clickDialogByText: async () => ({ success: true }),
+            sendClickDialog: async () => { if (tick >= 3) dialogClicks++; return { success: true }; },
+        },
+        bot: { attack: async () => ({ success: true }) },
+    } as unknown as Session;
+    const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
+    try {
+        expect(await runSlayerTraining(session, 2, 20, () => false)).toMatchObject({ level: 2, kills: 1, xp: 120 });
+        expect(attacks).toBe(2);
+        expect(dialogClicks).toBe(0);
+    } finally { guard.stop(); }
+});

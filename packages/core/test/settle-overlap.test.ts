@@ -173,3 +173,34 @@ test('a session closed outside the settlement prints its ledger to the session l
     await closeWithin([s], 1000);
     expect(lines).toHaveLength(1);
 });
+
+test('settle stops hpFloor before logout when the session is out of combat', async () => {
+    const events: string[] = [];
+    const s = {
+        name: 'plannedLowSettleBot',
+        [Symbol.for('rs-sdk.hpFloor')]: {
+            stop: () => events.push('hpFloor.stop'),
+        },
+        sdk: {
+            getState: () => ({
+                tick: 10,
+                player: { index: 1, worldX: 2653, worldZ: 3302, level: 0, combat: { inCombat: false, lastDamageTick: -1 } },
+                nearbyNpcs: [],
+                nearbyPlayers: [],
+            }),
+        },
+        ended: Promise.resolve({ reason: 'logged-out' }),
+        close: async () => {},
+    } as unknown as Session;
+
+    expect(await settle([s], true, 'done', {
+        log: () => {},
+        logout: async () => {
+            events.push('logout');
+            return 'logged-out';
+        },
+    })).toBe(true);
+    expect(events[0]).toBe('hpFloor.stop');
+    expect(events).toContain('logout');
+    expect(events.indexOf('hpFloor.stop')).toBeLessThan(events.indexOf('logout'));
+});

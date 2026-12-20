@@ -216,6 +216,7 @@ export {
     bloodZone,
     calcEatAt,
     canFreeEatBeforePick,
+    hasLatePickAttempt,
     chestOptions,
     classifyPickpocketTick,
     courierCheckDue,
