@@ -21,11 +21,60 @@ export const KNIFE = 946;
 // Bronze to rune (axes.obj); the best one held is the one the server uses (woodcut.rs2 woodcutting_axe_checker).
 export const AXES = [1351, 1349, 1353, 1361, 1355, 1357, 1359];
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 };
-// The two normal trees west of the Draynor bank (3083,3242 and 3086,3243, maps/m48_50.jm2 loc 1278). The trees east of
-// x 3095 are in reach of the jail guard that spawns at 3109,3237 (scripts/generated/woodcutting.ts site notes).
+// The two normal trees west of the Draynor bank (3083,3242 and 3086,3243, maps/m48_50.jm2 loc 1278). East of Draynor,
+// jail guards spawn at 3109,3237 / 3120,3238 / 3121,3249 / 3127,3248 (draynor.npc wanderrange=2, huntrange=5).
 export const TREE_STAND = { x: 3085, z: 3244, level: 0 };
-const TREE_MAX_X = 3095;
+// Dense agro-free normal-tree cluster directly on the Lumbridge -> Draynor road (9 trees in 3180..3196, 3230..3242,
+// outside bear 3176,3223 wander+hunt z<=3228 and giant spider 3200,3238 x>=3199).
+export const LUMBRIDGE_WEST_TREES = { x: 3192, z: 3234, level: 0 };
+// East end of DRAYNOR_SITE row 0 (firemaking.ts BURN_ROWS: z=3248, sx=3098 -> ex=3072); burning 8 logs ends at 3090,3248,
+// 5 tiles north of Draynor Bank for the next row.
+export const DRAYNOR_BURN_START = { x: 3098, z: 3248, level: 0 };
+const DRAYNOR_TREE_MAX_X = 3106;
 const ROUNDS = 3;
+
+export interface ChopZone {
+    name: 'lumbridge-west' | 'draynor';
+    stand: { x: number; z: number; level: number };
+    allowsTree: (t: { x: number; z: number }) => boolean;
+    primaryTree: (t: { x: number; z: number }) => boolean;
+    scoreTree: (t: { x: number; z: number; distance: number }, player?: { worldX: number; worldZ: number } | null) => number;
+}
+
+const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) =>
+    Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+// When starting east of Draynor (e.g. Lumbridge graveyard after The Restless Ghost), chop on the direct road west
+// instead of walking past Draynor Bank and wandering north of Draynor for 8 sparse trees.
+export function selectChopZone(p?: { worldX: number; worldZ: number; level: number } | null): ChopZone {
+    if (p && p.level === 0 && p.worldX >= 3130 && p.worldZ >= 3180 && p.worldZ <= 3270) {
+        return {
+            name: 'lumbridge-west',
+            stand: LUMBRIDGE_WEST_TREES,
+            primaryTree: t => t.x >= 3180 && t.x <= 3196 && t.z >= 3230 && t.z <= 3242,
+            allowsTree: t => t.x >= 3180 && t.x <= 3198 && t.z >= 3229 && t.z <= 3249,
+            scoreTree: (t, cur) => t.distance + (cur ? Math.max(0, t.x - cur.worldX) * 0.35 : 0),
+        };
+    }
+    return {
+        name: 'draynor',
+        stand: TREE_STAND,
+        primaryTree: t => t.x <= DRAYNOR_TREE_MAX_X && !(t.x >= 3102 && t.z <= 3244) && t.z <= 3258,
+        allowsTree: t => t.x <= DRAYNOR_TREE_MAX_X && !(t.x >= 3102 && t.z <= 3244),
+        scoreTree: t => t.distance + 0.5 * cheb(t, DRAYNOR_BURN_START),
+    };
+}
+
+export function pickChopTree<T extends { name: string; x: number; z: number; distance: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] }>(
+    locs: readonly T[],
+    zone: ChopZone,
+    player?: { worldX: number; worldZ: number } | null,
+): T | undefined {
+    const valid = locs.filter(l => /^tree$/i.test(l.name) && zone.allowsTree(l) && l.reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)));
+    const primary = valid.filter(l => zone.primaryTree(l));
+    const pool = primary.length ? primary : valid;
+    return pool.sort((a, b) => zone.scoreTree(a, player) - zone.scoreTree(b, player))[0];
+}
 
 // The normal logs that lift the Firemaking XP held to the level.
 export const logsFor = (xp: number, level = 30) => Math.max(0, Math.ceil((xpForLevel(level) - xp) / NORMAL_LOG_XP));
@@ -84,17 +133,19 @@ async function prepare(s: Session, want: number) {
 // tick it opens and clicks the tree again (bot.chopTree waits 30 s for a log that the open dialog stops).
 export async function chop(s: Session, want: number) {
     if (held(s, LOGS.normal.id) >= want) return;
-    await walk(s, TREE_STAND, 'Draynor trees');
-    const trees = () => (s.sdk.getState()?.nearbyLocs ?? [])
-        .filter(l => /^tree$/i.test(l.name) && l.x <= TREE_MAX_X && (l as any).reachable !== false && l.optionsWithIndex.some(o => /chop/i.test(o.text)))
-        .sort((a, b) => a.distance - b.distance);
+    const zone = selectChopZone(s.sdk.getState()?.player);
+    const p0 = s.sdk.getState()?.player;
+    if (!p0 || p0.level !== zone.stand.level || cheb({ x: p0.worldX, z: p0.worldZ }, zone.stand) > 10) {
+        await walk(s, zone.stand, zone.name === 'lumbridge-west' ? 'Lumbridge west trees' : 'Draynor trees');
+    }
+    const nextTree = () => pickChopTree(s.sdk.getState()?.nearbyLocs ?? [], zone, s.sdk.getState()?.player);
     let misses = 0;
     while (held(s, LOGS.normal.id) < want) {
         if (s.sdk.getInventory().length >= 28) throw Error(`pack full at ${held(s, LOGS.normal.id)} of ${want} logs`);
         if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
-        const tree = trees()[0];
+        const tree = nextTree();
         if (!tree) {
-            if (!await waitUntil(s, () => trees().length > 0, { timeoutTicks: 60 })) throw Error('no normal tree west of the Draynor bank grew back in 60 ticks');
+            if (!await waitUntil(s, () => !!nextTree(), { timeoutTicks: 60 })) throw Error(`no normal tree in ${zone.name} grew back in 60 ticks`);
             continue;
         }
         const op = tree.optionsWithIndex.find(o => /chop/i.test(o.text))!.opIndex;
@@ -125,6 +176,10 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000) {
         const want = logsFor(fmXp(s), level);
         await prepare(s, want);
         await chop(s, want);
+        const p = s.sdk.getState()?.player;
+        if (p && (p.level !== DRAYNOR_BURN_START.level || cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) > 16)) {
+            await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
+        }
         const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: String(cap) });
         const r = await runFiremaking(s, o, DRAYNOR_SITE);
         burnt += r.logsBurnt ?? 0;
