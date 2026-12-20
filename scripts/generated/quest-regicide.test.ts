@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { buildSpikeGridReplayTiles, crossSpikeGrid, gridRunTargets, gridTrials, passGrid, practiceGrid, spikeGridBandZ, spikeGridColumnTiles } from '../../packages/workers/src/quest/upass-grid';
 import { handOver } from '../../packages/workers/src/quest/sweep-travel';
 import { borrowSession } from '../ironman-live-run/plan-row-live';
+import { BRIDGE_SHOT_TICKS, ORB_FURNACE_DONE_RE, orbFurnaceDone } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, ambushBusy, crossingRecoveryTicks, regicideBankWithdrawals, keepForRegicide, returnMeals } from './quest-regicide';
@@ -53,6 +54,15 @@ test('Idris movement stays blocked through the escape delay after closing the fi
     expect(ambushBusy([{ id: 1187 }, { id: 1188 }], true)).toBe(true);
     expect(ambushBusy([{ id: 1188 }], true)).toBe(true);
     expect(ambushBusy([{ id: 1192 }], true)).toBe(false);
+});
+
+test('Underground Pass bridge shot and orb furnace waits cover full server cutscenes', () => {
+    expect(BRIDGE_SHOT_TICKS).toBeGreaterThanOrEqual(30);
+    expect(ORB_FURNACE_DONE_RE.test('You feel a cold shudder run down your spine.')).toBe(true);
+    expect(orbFurnaceDone(true, 0, 0)).toBe(false);
+    // inv_del runs before p_delay(2); do not advance until the post-delay cold shudder message arrives.
+    expect(orbFurnaceDone(false, 0, 0)).toBe(false);
+    expect(orbFurnaceDone(false, 1, 0)).toBe(true);
 });
 
 describe('Regicide cooked rabbit', () => {

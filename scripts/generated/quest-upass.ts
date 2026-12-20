@@ -13,7 +13,15 @@ import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/sr
 import { openBoardFocus } from '../../packages/core/src/open-board-style';
 import { componentId } from '../../packages/core/src/logout';
 import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
-import { bridgeBow, ibanCollapse, PASS_ORBS, templeSpace } from '../../packages/workers/src/quest/upass-bow';
+import {
+    BRIDGE_SHOT_TICKS,
+    ORB_FURNACE_DONE_RE,
+    PASS_ORBS,
+    bridgeBow,
+    ibanCollapse,
+    orbFurnaceDone,
+    templeSpace,
+} from '../../packages/workers/src/quest/upass-bow';
 import { TEMPLE_JUNK, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
@@ -272,7 +280,7 @@ try {
         await wield('bow', bow);
         await wield('lit arrow', ITEM.lit);
         await q.walk('to shot', [{ x: 2447, z: 9722, tol: 0 }]);
-        await q.step('shoot rope', () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, 20, 3);
+        await q.step('shoot rope', () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, BRIDGE_SHOT_TICKS, 3);
         // An account that brings RANGED_ARROWS arrows fights the whole quest with the bow, in the style that trains only
         // Ranged: a build with an Attack or Defence level to keep (research/pvp-fight-loop.md, "Quest routes of the
         // builds"). Any other account takes the scimitar and drops the bow.
@@ -354,7 +362,14 @@ try {
         await q.walk('to furnace', [{ x: 2454, z: 9683, tol: 2 }]);
         const FURNACE = { id: 3294, x: 2454, z: 9682 };
         for (const o of PASS_ORBS) {
-            await q.step(`furnace ${o}`, () => q.useOnLoc(o, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => !q.has(o), 10, 3);
+            const shudders0 = q.msgCount(ORB_FURNACE_DONE_RE);
+            await q.step(
+                `furnace ${o}`,
+                () => q.useOnLoc(o, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE),
+                () => orbFurnaceDone(q.has(o), q.msgCount(ORB_FURNACE_DONE_RE), shudders0),
+                12,
+                3,
+            );
         }
         await crossPassTraps(q.walk, 'west');
         await q.step('well', () => q.opLoc(q.findLoc((l: any) => l.id === 3264) ?? { id: 3264, x: 2416, z: 9674 }, 1), () => z() < 9665, 12, 3);
