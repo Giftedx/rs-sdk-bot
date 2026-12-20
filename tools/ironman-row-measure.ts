@@ -132,17 +132,20 @@ export function commandTarget(a: any): Target | undefined {
 
 const inView = (s: Snap, t: Target) => (t.npc !== undefined && s.npcs.has(t.npc)) || (t.loc !== undefined && s.locs.has(t.loc)) || (t.item !== undefined && s.items.has(t.item));
 
-function snapOf(s: any, prev: Snap | null): Snap {
+function snapOf(s: any, prev: Snap | null, prior: Record<string, unknown> | null): Snap {
     const p = s.player ?? {};
     const px = Number(p.worldX ?? prev?.x ?? 0), pz = Number(p.worldZ ?? prev?.z ?? 0);
     const locs = ((s.nearbyLocs ?? []) as any[]);
-    const xp = new Map<string, number>();
-    for (const k of (s.skills ?? []) as any[]) if (k?.name) xp.set(k.name, Number(k.experience ?? k.xp ?? 0));
+    // Delta lines replace entire collections. Share the derived indexes while their source is unchanged.
+    const xp = prev && s.skills === prior?.skills ? prev.xp : new Map<string, number>();
+    if (xp !== prev?.xp) {
+        for (const k of (s.skills ?? []) as any[]) if (k?.name) xp.set(k.name, Number(k.experience ?? k.xp ?? 0));
+    }
     const msgs = (s.gameMessages ?? []) as any[];
     return {
         x: Number(p.worldX ?? prev?.x ?? 0), z: Number(p.worldZ ?? prev?.z ?? 0), level: Number(p.level ?? prev?.level ?? 0),
         anim: Number(p.animId ?? -1), run: Number(p.runEnergy ?? 100), players: Array.isArray(s.nearbyPlayers) ? s.nearbyPlayers.length : 0,
-        xp, inv: JSON.stringify(((s.inventory ?? []) as any[]).map(i => [i.slot, i.id, i.count])),
+        xp, inv: prev && s.inventory === prior?.inventory ? prev.inv : JSON.stringify(((s.inventory ?? []) as any[]).map(i => [i.slot, i.id, i.count])),
         bank: !!s.bank?.isOpen, shop: !!s.shop?.isOpen,
         dialog: s.dialog?.isOpen ? JSON.stringify([s.dialog.text ?? '', (s.dialog.options ?? []).map((o: any) => o?.text ?? o)]) : null,
         // A ~mesbox page (chat.rs2 mesbox_page) shows its lines in components: the dialog text is empty and the option
@@ -153,12 +156,12 @@ function snapOf(s: any, prev: Snap | null): Snap {
             : null,
         combat: !!p.combat?.inCombat,
         // Server messages only: a message with a sender is another player's chat.
-        messages: msgs.filter(m => !m?.sender).map(m => `${m?.tick ?? ''}:${String(m?.text ?? '')}`),
-        near: locs.filter(l => Math.max(Math.abs(l.x - px), Math.abs(l.z - pz)) <= LOC_NEAR).map(l => objKey(l.id, l.x, l.z)).sort().join(' '),
-        locs: new Set(locs.map(l => objKey(l.id, l.x, l.z))),
-        npcs: new Map(((s.nearbyNpcs ?? []) as any[]).filter(n => typeof n?.index === 'number').map(n => [n.index as number, { x: Number(n.x), z: Number(n.z) }])),
-        items: new Set(((s.groundItems ?? []) as any[]).map(i => objKey(i.id, i.x, i.z))),
-        ruleNpcs: ((s.nearbyNpcs ?? []) as any[]).filter(n => RULE_NPCS.has(n?.name)).map(n => ({ name: String(n.name), x: Number(n.x), z: Number(n.z), tileX: Number(n.tileX ?? n.x), tileZ: Number(n.tileZ ?? n.z) })),
+        messages: prev && s.gameMessages === prior?.gameMessages ? prev.messages : msgs.filter(m => !m?.sender).map(m => `${m?.tick ?? ''}:${String(m?.text ?? '')}`),
+        near: prev && s.nearbyLocs === prior?.nearbyLocs && px === prev.x && pz === prev.z ? prev.near : locs.filter(l => Math.max(Math.abs(l.x - px), Math.abs(l.z - pz)) <= LOC_NEAR).map(l => objKey(l.id, l.x, l.z)).sort().join(' '),
+        locs: prev && s.nearbyLocs === prior?.nearbyLocs ? prev.locs : new Set(locs.map(l => objKey(l.id, l.x, l.z))),
+        npcs: prev && s.nearbyNpcs === prior?.nearbyNpcs ? prev.npcs : new Map(((s.nearbyNpcs ?? []) as any[]).filter(n => typeof n?.index === 'number').map(n => [n.index as number, { x: Number(n.x), z: Number(n.z) }])),
+        items: prev && s.groundItems === prior?.groundItems ? prev.items : new Set(((s.groundItems ?? []) as any[]).map(i => objKey(i.id, i.x, i.z))),
+        ruleNpcs: prev && s.nearbyNpcs === prior?.nearbyNpcs ? prev.ruleNpcs : ((s.nearbyNpcs ?? []) as any[]).filter(n => RULE_NPCS.has(n?.name)).map(n => ({ name: String(n.name), x: Number(n.x), z: Number(n.z), tileX: Number(n.tileX ?? n.x), tileZ: Number(n.tileZ ?? n.z) })),
         greegree: ((s.equipment ?? []) as any[]).some(e => GREEGREES.has(e?.id)),
         questTimer: s.dialog?.isOpen ? questTimerOf([s.dialog.text ?? '', ...((s.dialog.allComponents ?? []) as any[]).map(c => c?.text ?? '')]) : -1,
         ...(typeof p.delayed === 'boolean' ? { delayed: p.delayed } : {}),
@@ -172,6 +175,7 @@ function snapOf(s: any, prev: Snap | null): Snap {
 export function stateFolder(keep: (t: number) => boolean = () => true): { add(line: any): void; states: Map<number, Snap> } {
     const states = new Map<number, Snap>();
     let state: Record<string, unknown> = {};
+    let prior: Record<string, unknown> | null = null;
     let last: Snap | null = null;
     return {
         states,
@@ -179,7 +183,11 @@ export function stateFolder(keep: (t: number) => boolean = () => true): { add(li
             if (l.k !== 's' && l.k !== 'p') return;
             state = { ...state, ...(l.d ?? {}) };
             for (const k of l.x ?? []) delete state[k];
-            if (l.k === 's' && typeof l.t === 'number' && keep(l.t)) { last = snapOf(state, last); states.set(l.t, last); }
+            if (l.k === 's' && typeof l.t === 'number' && keep(l.t)) {
+                last = snapOf(state, last, prior);
+                prior = state;
+                states.set(l.t, last);
+            }
         },
     };
 }

@@ -1,7 +1,30 @@
 import { expect, test } from 'bun:test';
-import { bestSeen, codeCheck, commandTarget, earliestArrival, measureReport, measureSpan, MINDER_RULE, phaseStats, phaseWaste, readyCheckLine, rowSpans, sharedReport, SIGIL_RULE, stepsBetween, walkFloor, type Attempt, type Phase, type PhaseStat } from './ironman-row-measure';
+import { bestSeen, codeCheck, commandTarget, earliestArrival, measureReport, measureSpan, MINDER_RULE, phaseStats, phaseWaste, readyCheckLine, rowSpans, sharedReport, SIGIL_RULE, stateFolder, stepsBetween, walkFloor, type Attempt, type Phase, type PhaseStat } from './ironman-row-measure';
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
+
+test('a replay shares unchanged indexes but updates proximity, partial deltas and removals across skipped ticks', () => {
+    const f = stateFolder(t => t !== 3);
+    f.add({ k: 's', t: 1, d: {
+        player: { worldX: 1, worldZ: 3 }, nearbyLocs: [{ id: 8, x: 2, z: 3 }],
+        skills: [{ name: 'Magic', experience: 17 }], nearbyNpcs: [{ index: 1, x: 5, z: 5 }],
+        inventory: [{ slot: 0, id: 2, count: 8 }], groundItems: [{ id: 3, x: 1, z: 3 }],
+    } });
+    f.add({ k: 's', t: 2, d: { player: { worldX: 20, worldZ: 3 } } });
+    f.add({ k: 'p', t: 2, d: { skills: [{ name: 'Magic', experience: 18 }], inventory: [] } });
+    f.add({ k: 's', t: 3, x: ['groundItems', 'nearbyNpcs', 'nearbyLocs'] });
+    f.add({ k: 's', t: 4 });
+    const a = f.states.get(1)!, b = f.states.get(2)!, c = f.states.get(4)!;
+    expect(b.xp).toBe(a.xp);
+    expect(b.locs).toBe(a.locs);
+    expect(b.npcs).toBe(a.npcs);
+    expect(b.items).toBe(a.items);
+    expect([a.near, b.near]).toEqual(['8@2,3', '']);
+    expect([b.xp.get('Magic'), c.xp.get('Magic')]).toEqual([17, 18]);
+    expect([b.inv, c.inv]).toEqual(['[[0,2,8]]', '[]']);
+    expect([c.items.size, c.npcs.size, c.locs.size]).toEqual([0, 0, 0]);
+    expect(f.states.has(3)).toBe(false);
+});
 
 type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; comps?: string[]; pageId?: string; waiting?: boolean; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[]; named?: [string, number, number][]; delayed?: boolean; greegree?: boolean };
 /** Record lines with a full state on each tick (a delta line may hold every key). */
