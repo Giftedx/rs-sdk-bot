@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BONE_BURY_INPUT_DELAY, recordOpHeldInputDelay, schedulePostDelayAction } from '../src/sustain';
+import { BONE_BURY_INPUT_DELAY, consumeInputDelayMap, isInputDelayed, KARAMBWAN_INPUT_DELAY, opHeldActionInputDelay, POTION_INPUT_DELAY, recordOpHeldInputDelay, schedulePostDelayAction } from '../src/sustain';
 import { npcAttackStyles } from '../../knowledge/src/npc-attack-styles';
 import { npcHunters } from '../../knowledge/src/npc-hunters';
 import { afterToggle, holdSessionPrayer, protectByStyle, protectSessionPrayer, startPrayerGuard, wildernessLevel, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
@@ -1979,4 +1979,99 @@ test('a poison splat is no hit: the guard turns Protect from Melee on for a hit,
         expect(w.active[PROTECT.melee]).toBe(type !== 2);
         guard.stop();
     }
+});
+
+test('same-tick clickDialogOption(0) on a level-up modal is suppressed after a prayer toggle sends if_close', async () => {
+    const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
+    const raw: any[] = [];
+    const orig = client.executeBotAction;
+    Object.assign(client, {
+        resumedPauseButton: false,
+        executeBotAction(a: any) { raw.push({ tick: s.tick(), type: a.type, optionIndex: a.optionIndex }); return orig.call(client, a); },
+    });
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    advance(1);
+    // Open a level-up modal on the next tick when the guard flicks.
+    w.dialog = { isOpen: true, pageId: 4267, options: [{ index: 0, text: 'Click here to continue' }] };
+    w.said = [{ tick: s.tick() + 1, text: ['Congratulations, you just advanced an Attack level.'] }];
+    advance(1); // tick 2: guard flicks (sending if_close via prayer IfButton)
+    const flickTick = s.tick();
+    expect(raw.filter(r => r.tick === flickTick && r.type === 'togglePrayer').length).toBe(2);
+    const res = await s.direct({ type: 'clickDialogOption', optionIndex: 0 });
+    expect(res).toMatchObject({ success: true });
+    expect((client as any).resumedPauseButton).toBe(true);
+    expect(raw.filter(r => r.tick === flickTick && r.type === 'clickDialogOption')).toHaveLength(0);
+    // A normal NPC dialog is never suppressed (nor does the guard flick on it).
+    w.dialog = { isOpen: true, pageId: 4882, options: [{ index: 0, text: 'Click here to continue' }] };
+    w.said = [{ tick: s.tick() + 1, text: ['Hello adventurer!'] }];
+    advance(1);
+    const npcTick = s.tick();
+    await s.direct({ type: 'clickDialogOption', optionIndex: 0 });
+    expect(raw.filter(r => r.tick === npcTick && r.type === 'clickDialogOption')).toHaveLength(1);
+    guard.stop();
+});
+
+test('drinking a potion auto-records OpHeld p_delay(1) with 5-input carryover and defers guard resend to unlock', async () => {
+    // Direct drink (carry=0): sent on tick T -> delayed on T+1, T+2; guard flicks on T+2 without OpNpc, resends on T+3.
+    const { w, s, advance } = world({ prayers: [PROTECT.melee, 10] });
+    w.npcs.push(cow(32768 + 7));
+    w.pack.push({ id: 2446, slot: 0, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] } as any);
+    const sent: { tick: number; type: string }[] = [];
+    const origDirect = s.direct;
+    s.direct = async a => { sent.push({ tick: s.tick(), type: a.type }); return origDirect(a); };
+    const guard = startPrayerGuard(s, { protect: false, every: 3 });
+    const attack = { type: 'interactNpc', npcIndex: 3, optionIndex: 2 };
+    await s.direct(attack);
+    advance(4); // tick 3 flicked (flickAt = 3); tick 4 has 0 prior inputs
+    const drinkTick = s.tick();
+    await s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    expect(isInputDelayed(s, drinkTick + 2)).toBe(true);
+    expect(isInputDelayed(s, drinkTick + 3)).toBe(false);
+    advance(3); // tick 6 = drinkTick+2 (flicks, defers resend), tick 7 = drinkTick+3 (unlocks, resends)
+    expect(sent.filter(a => a.tick === drinkTick + 2 && a.type === 'togglePrayer')).toHaveLength(4);
+    expect(sent.filter(a => a.tick === drinkTick + 2 && a.type === 'interactNpc')).toHaveLength(0);
+    expect(sent.filter(a => a.tick === drinkTick + 3 && a.type === 'interactNpc')).toHaveLength(1);
+    guard.stop();
+
+    // 6th-input carryover: 5 packets already sent on tick T (4 prayer toggles + 1 attack), then potion on tick T
+    // executes on server tick T+1, so unlock is T+4 and tick T+3 stays delayed.
+    const c = world({ prayers: [PROTECT.melee, 10] });
+    c.w.npcs.push(cow(32768 + 7));
+    c.w.pack.push({ id: 2446, slot: 0, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] } as any);
+    const cSent: { tick: number; type: string }[] = [];
+    const cOrig = c.s.direct;
+    c.s.direct = async a => { cSent.push({ tick: c.s.tick(), type: a.type }); return cOrig(a); };
+    const g2 = startPrayerGuard(c.s, { protect: false, every: 2 });
+    await c.s.direct(attack);
+    c.advance(2); // flicks (4 toggles) + resend (1 attack) = 5 inputs in this tick
+    const carryTick = c.s.tick();
+    expect(cSent.filter(a => a.tick === carryTick)).toHaveLength(5);
+    await c.s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    expect(isInputDelayed(c.s, carryTick + 3)).toBe(true);
+    expect(isInputDelayed(c.s, carryTick + 4)).toBe(false);
+    g2.stop();
+});
+
+test('opHeldActionInputDelay maps server consume_messages.dbrow delays and skips plain food/wine/equip', () => {
+    const map = consumeInputDelayMap();
+    expect(map.get(2446)).toBe(POTION_INPUT_DELAY); // 4doseantipoison -> p_delay(1) -> 3
+    expect(map.get(2434)).toBe(POTION_INPUT_DELAY); // 4doseprayerrestore -> p_delay(1) -> 3
+    expect(map.get(3144)).toBe(KARAMBWAN_INPUT_DELAY); // cooked karambwan -> p_delay(2) -> 4
+    expect(map.get(385)).toBeUndefined(); // shark -> no p_delay
+    expect(map.get(1993)).toBeUndefined(); // jug of wine -> no p_delay
+    const st = {
+        inventory: [
+            { id: 2446, slot: 0, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }, { text: 'Empty', opIndex: 4 }] },
+            { id: 526, slot: 1, optionsWithIndex: [{ text: 'Bury', opIndex: 1 }] },
+            { id: 3144, slot: 2, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+            { id: 385, slot: 3, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] },
+            { id: 1333, slot: 4, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+        ],
+    };
+    expect(opHeldActionInputDelay({ type: 'useInventoryItem', slot: 0, optionIndex: 1 }, st)).toBe(POTION_INPUT_DELAY);
+    expect(opHeldActionInputDelay({ type: 'useInventoryItem', slot: 0, optionIndex: 4 }, st)).toBe(0);
+    expect(opHeldActionInputDelay({ type: 'useInventoryItem', slot: 1, optionIndex: 1 }, st)).toBe(BONE_BURY_INPUT_DELAY);
+    expect(opHeldActionInputDelay({ type: 'useInventoryItem', slot: 2, optionIndex: 1 }, st)).toBe(KARAMBWAN_INPUT_DELAY);
+    expect(opHeldActionInputDelay({ type: 'useInventoryItem', slot: 3, optionIndex: 1 }, st)).toBe(0);
+    expect(opHeldActionInputDelay({ type: 'useInventoryItem', slot: 4, optionIndex: 2 }, st)).toBe(0);
 });
