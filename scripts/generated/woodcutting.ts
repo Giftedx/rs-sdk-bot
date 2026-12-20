@@ -394,16 +394,28 @@ try {
             && !!p
             && cheb(site.bank, p) > 100
             && magicLevel >= 31
-            && ((st()?.nearbyLocs ?? []).some((l: any) => /bank/i.test(l.name ?? '') && (l.distance ?? 99) <= 10)
-                || (st()?.nearbyNpcs ?? []).some((n: any) => /banker/i.test(n.name ?? '') && (n.distance ?? 99) <= 10));
-        const step0Bank = nearLocalBank ? { x: p!.worldX, z: p!.worldZ } : site.bank;
+            && ((st()?.nearbyLocs ?? []).some((l: any) => l.reachable !== false && /bank/i.test(l.name ?? '') && (l.distance ?? 99) <= 10)
+                || (st()?.nearbyNpcs ?? []).some((n: any) => n.reachable !== false && /banker/i.test(n.name ?? '') && (n.distance ?? 99) <= 10));
+        let usedLocalBank = nearLocalBank;
+        let step0Bank = nearLocalBank ? { x: p!.worldX, z: p!.worldZ } : site.bank;
         if (!nearLocalBank && (!p || cheb(site.bank, p) > 14)) await walk(site.bank.x, site.bank.z, 3);
-        const opened = await openBankBoothDirect(s, {
+        let opened = await openBankBoothDirect(s, {
             bankTile: step0Bank,
             maxDist: nearLocalBank ? 10 : 14,
             timeoutTicks: 18,
             stop: () => died || left() <= 0,
         });
+        if (!opened && nearLocalBank && !died && left() > 0) {
+            usedLocalBank = false;
+            step0Bank = site.bank;
+            if (!pos() || cheb(site.bank, pos()!) > 14) await walk(site.bank.x, site.bank.z, 3);
+            opened = await openBankBoothDirect(s, {
+                bankTile: site.bank,
+                maxDist: 14,
+                timeoutTicks: 18,
+                stop: () => died || left() <= 0,
+            });
+        }
         if (opened) {
             // The bank is already open: deposit any non-kit clutter (>=1 item when carrying logs, so coins/amulets do
             // not occupy pack slots across 20+ burn passes and bank trips) before withdrawing tools/exact 200 coins.
@@ -441,7 +453,7 @@ try {
             const bankNow = items();
             const invNow = (s.sdk.getInventory() ?? []) as any[];
             const wornIds = ((s.sdk.getEquipment?.() ?? []) as any[]).filter(Boolean).map(e => e.id as number);
-            const telePlan = nearLocalBank
+            const telePlan = usedLocalBank
                 ? draynorLumbridgeTeleportRunes({
                     siteName,
                     distToSiteBank: cheb(site.bank, p!),
@@ -462,6 +474,7 @@ try {
                     reserve: envReserveCounts(),
                 })
                 : null;
+            const teleRuneIds = new Set((telePlan ?? []).map(tr => tr.id));
             for (const tr of telePlan ?? []) {
                 const bItem = bankNow.find(i => i.id === tr.id && i.count >= tr.amount);
                 if (bItem) reqs.push({ id: tr.id, amount: tr.amount, item: bItem });
@@ -474,7 +487,7 @@ try {
                     })).ok;
                 if (!fastOk) {
                     for (const r of reqs) {
-                        if (r.id !== 995 && r.amount === 1 && has(new RegExp(`^${r.item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))) continue;
+                        if (r.id !== 995 && !teleRuneIds.has(r.id) && r.amount === 1 && has(new RegExp(`^${r.item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))) continue;
                         const w = await s.bot.withdrawItem(r.item, r.amount, { asNote: false });
                         if (!w.success) lastFail = `withdraw ${r.item.name}: ${w.message}`;
                     }
@@ -492,6 +505,8 @@ try {
                     const reopened = await openBankBoothDirect(s, { bankTile: step0Bank, maxDist: 10, timeoutTicks: 12, stop: () => died || left() <= 0 });
                     if (reopened) await bankClutter();
                 }
+            } else if (telePlan?.length && !died) {
+                await bankClutter();
             }
             // Walk-closed bank: the next walk or OPLOC clears the bank modal on tick 1 without a separate closeBank tick.
         } else lastFail = 'openBank failed';
