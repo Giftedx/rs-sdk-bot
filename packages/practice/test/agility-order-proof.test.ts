@@ -20,18 +20,33 @@ import {verifyGnome,verifyGnomeFood,verifyArdougneEntry,verifyGnomeConsumer,veri
  GNOME_CONSUMER_CONFIGURATION,GNOME_CONSUMER_PLAN,GNOME_FOOD_RESTART_CONFIGURATION,DRAYNOR_START} from '../src/agility-order-proof';
 import {PRESETS} from '../src/presets';
 
+const MAX_PROOF_CLI=4;
+let activeProofCli=0;
+const proofCliWaiters:Array<()=>void>=[];
 async function proofCli(mode:string,dir:string,timeout=10000){
- const child=Bun.spawn([process.execPath,'packages/practice/src/agility-order-proof.ts',mode],
-  {cwd:resolve(import.meta.dir,'../../..'),env:{...process.env,DELIVERY_DIR:dir},stdout:'pipe',stderr:'pipe',windowsHide:true,timeout});
- const [status,stdout,stderr]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);
- return{status,stdout,stderr};
+ if(activeProofCli>=MAX_PROOF_CLI)await new Promise<void>(r=>proofCliWaiters.push(r));
+ else activeProofCli++;
+ try{
+  const child=Bun.spawn([process.execPath,'packages/practice/src/agility-order-proof.ts',mode],
+   {cwd:resolve(import.meta.dir,'../../..'),env:{...process.env,DELIVERY_DIR:dir},stdout:'pipe',stderr:'pipe',windowsHide:true,timeout});
+  const [status,stdout,stderr]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);
+  return{status,stdout,stderr};
+ }finally{
+  const next=proofCliWaiters.shift();
+  if(next)next();
+  else activeProofCli--;
+ }
 }
 import {COURSES} from '../../workers/src/agility';
 
 // Synthetic unit evidence only. These bytes cannot be a native delivery receipt.
 let recoveryTestSource:ReturnType<typeof sources>|undefined;
-function recoveryUnitBundle(){
- const C=FOOD_RECOVERY_CONFIGURATION,dir=mkdtempSync(join(tmpdir(),'agility-food-unit-')),name='unitagi10';
+type RecoveryTemplate={dir:string;name:string;source:ReturnType<typeof sources>;child:{code:number;timedOut:boolean;interrupted:boolean};
+ before:Save;after:Save;events:any[];log:string;meta:any;ibefore:Save;iafter:Save;ievents:any[];ilog:string;iname:string;imeta:any};
+let recoveryTemplate:RecoveryTemplate|undefined;
+afterAll(()=>{if(recoveryTemplate)rmSync(recoveryTemplate.dir,{recursive:true,force:true});});
+function buildRecoveryTemplate():RecoveryTemplate{
+ const C=FOOD_RECOVERY_CONFIGURATION,dir=mkdtempSync(join(tmpdir(),'agility-food-tpl-')),name='unitagi10';
  const source=recoveryTestSource??=sources(),child={code:0,timedOut:false,interrupted:false};
  const crc=(b:Buffer)=>{b.writeUInt32BE(Bun.hash.crc32(b.subarray(0,-4))>>>0,b.length-4);return b;};
  const raw=Buffer.from(createSaveData(agilityFixturePreset({position:C.position,skills:{Hitpoints:70},
@@ -130,14 +145,31 @@ function recoveryUnitBundle(){
   const checks=verifyFoodRecovery(dir,source,false);
   writeFileSync(join(dir,'consumer.json'),JSON.stringify({ok:true,name,source,configuration:C,binding:meta.binding,checks}));
  };
- rebind();return{dir,name,source,child,before,after,events,log,meta,rebind,ibefore,iafter,ievents,ilog,iname,imeta};
+ rebind();return{dir,name,source,child,before,after,events,log,meta,ibefore,iafter,ievents,ilog,iname,imeta};
+}
+function recoveryUnitBundle(){
+ const t=recoveryTemplate??=buildRecoveryTemplate(),C=FOOD_RECOVERY_CONFIGURATION;
+ const dir=mkdtempSync(join(tmpdir(),'agility-food-unit-'));
+ cpSync(t.dir,dir,{recursive:true});
+ const meta=structuredClone(t.meta),imeta=structuredClone(t.imeta);
+ const hashes=()=>({before:digest(readFileSync(join(dir,'food-before.sav'))),after:digest(readFileSync(join(dir,'food-after.sav'))),log:digest(readFileSync(join(dir,'food.log')))});
+ const ihashes=()=>({before:digest(readFileSync(join(dir,'inflight-1-before.sav'))),after:digest(readFileSync(join(dir,'inflight-1-after.sav'))),log:digest(readFileSync(join(dir,'inflight-1.log')))});
+ const rebind=()=>{
+  if(imeta.samples[0])imeta.samples[0].sha256=ihashes();writeFileSync(join(dir,'inflight.json'),JSON.stringify(imeta));
+  meta.binding.sha256=hashes();writeFileSync(join(dir,'food-recovery.json'),JSON.stringify(meta));
+  const checks=verifyFoodRecovery(dir,t.source,false);
+  writeFileSync(join(dir,'consumer.json'),JSON.stringify({ok:true,name:t.name,source:t.source,configuration:C,binding:meta.binding,checks}));
+ };
+ return{dir,name:t.name,source:t.source,child:structuredClone(t.child),before:structuredClone(t.before),after:structuredClone(t.after),
+  events:structuredClone(t.events),log:t.log,meta,rebind,ibefore:structuredClone(t.ibefore),iafter:structuredClone(t.iafter),
+  ievents:structuredClone(t.ievents),ilog:t.ilog,iname:t.iname,imeta};
 }
 
 test('consecutive heal proof independently reconciles three debits, heals, cooldowns and later XP',()=>{
  const f=recoveryUnitBundle();try{
   expect(Object.entries(foodRecoveryChecks(f.before,f.after,f.log,f.child,f.name)).filter(([,v])=>!v)).toEqual([]);
   expect(Object.entries(JSON.parse(readFileSync(join(f.dir,'initial-10.json'),'utf8')).checks).filter(([,v])=>!v)).toEqual([]);
-  expect(Object.entries(verifyFoodRecovery(f.dir)).filter(([,v])=>!v)).toEqual([]);
+  expect(Object.entries(verifyFoodRecovery(f.dir,f.source)).filter(([,v])=>!v)).toEqual([]);
   // Raw synthetic unit evidence is never added to a product delivery folder.
  }finally{rmSync(f.dir,{recursive:true,force:true});}
 });
@@ -758,12 +790,13 @@ test('read-only verification accepts the bound sample list and rejects omitted, 
 // exercise the final CLI offline. The rejected delivery and its report never change.
 const recordedNativeBundle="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";
 
-function recordedCopy(){
- const dir=mkdtempSync(join(tmpdir(),'agility-recorded-'));
+let recordedTemplate:{dir:string;meta:any}|undefined;
+afterAll(()=>{if(recordedTemplate)rmSync(recordedTemplate.dir,{recursive:true,force:true});});
+function buildRecordedTemplate(){
+ const dir=mkdtempSync(join(tmpdir(),'agility-recorded-tpl-'));
  const bundle=JSON.parse(unpack(recordedNativeBundle).toString());
  for(const [name,b64] of Object.entries(bundle))writeFileSync(join(dir,name),Buffer.from(b64 as string,'base64'));
  const meta=JSON.parse(readFileSync(join(dir,'native.json'),'utf8'));
- const root=resolve(import.meta.dir,'../../..');
  // Source bytes are stable for this test process. The production verifier still
  // recomputes them on every call; avoid hashing the whole runtime twice per attack.
  meta.source=recoveryTestSource??=sources();
@@ -777,6 +810,11 @@ function recordedCopy(){
   s.initialization=init.binding;writeFileSync(p,JSON.stringify(init));
  }
  writeFileSync(join(dir,'native.json'),JSON.stringify(meta));return{dir,meta};
+}
+function recordedCopy(){
+ const t=recordedTemplate??=buildRecordedTemplate(),dir=mkdtempSync(join(tmpdir(),'agility-recorded-'));
+ cpSync(t.dir,dir,{recursive:true});
+ return{dir,meta:structuredClone(t.meta)};
 }
 function rebindCopy(dir:string,meta:any){
  const s=meta.fall.samples[0],p=join(dir,'initial-5.json'),init=JSON.parse(readFileSync(p,'utf8'));
@@ -795,26 +833,6 @@ function evidenceTree(dir:string):Record<string,string>{
   else result[name]=digest(readFileSync(join(dir,name)));
  }};walk('');return result;
 }
-test('actual --verify CLI leaves all evidence names and bytes unchanged on success and failure',async()=>{
- const {dir}=recordedCopy(),food=recoveryUnitBundle();
- try{
-  cpSync(food.dir,join(dir,'food-recovery'),{recursive:true});
-  const generated=verificationReport(dir);
-  expect(Object.entries(generated.checks).filter(([,v])=>!v)).toEqual([]);
-  writeFileSync(join(dir,'consumer.json'),JSON.stringify(generated));
-  const cli=()=>proofCli('--verify',dir);
-  let tree=evidenceTree(dir),child=await cli();
-  expect(child.status).toBe(0);expect(JSON.parse(child.stdout.trim()).ok).toBe(true);
-  expect(evidenceTree(dir)).toEqual(tree);
-  // Imported functions have the same read-only contract.
-  expect(verify(dir).ok).toBe(true);expect(evidenceTree(dir)).toEqual(tree);
-  writeFileSync(join(dir,'food-recovery','inflight-1.log'),food.ilog.replace('"anim":741','"anim":-1'));
-  tree=evidenceTree(dir);child=await cli();expect(child.status).toBe(1);expect(JSON.parse(child.stdout.trim()).ok).toBe(false);
-  expect(evidenceTree(dir)).toEqual(tree);expect(verify(dir).ok).toBe(false);expect(evidenceTree(dir)).toEqual(tree);
-  unlinkSync(join(dir,'consumer.json'));tree=evidenceTree(dir);child=await cli();expect(child.status).toBe(1);
-  expect(evidenceTree(dir)).toEqual(tree);
- }finally{rmSync(dir,{recursive:true,force:true});rmSync(food.dir,{recursive:true,force:true});}
-},30000);
 function mutateSave(path:string,edit:(bytes:Buffer)=>void,crc=true){
  const b=Buffer.from(readFileSync(path));edit(b);
  if(crc)b.writeUInt32BE(Bun.hash.crc32(b.subarray(0,-4))>>>0,b.length-4);
@@ -861,23 +879,6 @@ const rawMutations:{name:string;edit:(b:Buffer)=>void}[]=[
  {name:'unsupported varp',edit:b=>{const at=savedFields(b).vars.get(300)!;b[at]=b[at]!^1;}},
 ];
 
-test('recorded initialization is CRC-read but final --verify rejects old food-free bundles',async()=>{
- const {dir}=recordedCopy();
- try{
-  const read=readFallSamples(dir).read('fall-1')!;
-  expect(read.initialFiles!.sha256.after).toBe(read.sha256.before);
-  expect(Object.values(read.initial.checks).every(Boolean)).toBe(true);
-  const child=await proofCli('--verify',dir);
-  expect(child.status).toBe(1);
-  const result=JSON.parse(child.stdout.trim());expect(result.ok).toBe(false);expect(result.checks['fall-1.initialized']).toBe(true);
-  expect(result.checks['food.files']).toBe(false);
-  // The final CLI must also reject the historical readable-only flags.
-  const p=join(dir,'initial-5.json'),init=JSON.parse(readFileSync(p,'utf8'));init.checks={readable:true};writeFileSync(p,JSON.stringify(init));
-  const rejected=await proofCli('--verify',dir);
-  expect(rejected.status).toBe(1);expect(JSON.parse(rejected.stdout.trim()).checks['fall-1.initialized']).toBe(false);
- }finally{rmSync(dir,{recursive:true,force:true});}
-},30000);
-
 test('final verifier rejects every missing initialization file, CRC failure, substitution and incomplete binding',()=>{
  const attacks:{name:string;edit:(dir:string,meta:any)=>void}[]=[
   ...['-before.sav','-after.sav','.log'].map(suffix=>({name:'missing '+suffix,edit:(dir:string)=>unlinkSync(join(dir,'initial-5'+suffix))})),
@@ -923,9 +924,10 @@ test('final verifier independently rejects CRC-valid raw mutations even with ref
 },30000);
 
 test('baseline binding rejects mutation of raw fields outside the decoded projection',()=>{
+ const currentSource=recoveryTestSource??=sources();
  const {dir,meta}=recordedCopy();try{
   mutateSave(join(dir,'fall-1-before.sav'),b=>b[9]=b[9]!^1);rebindCopy(dir,meta);
-  expect(verify(dir).checks['fall-1.initialBaseline']).toBe(false);
+  expect(verify(dir,currentSource).checks['fall-1.initialBaseline']).toBe(false);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -1157,64 +1159,6 @@ function gnomeHandle(root:string,keep:string,dirs:Record<string,string>,metas:Re
 const failed=(checks:Record<string,boolean>)=>Object.entries(checks).filter(([,v])=>!v).map(([k])=>k);
 const gnomeCli=(dir:string)=>proofCli('--verify-gnome',dir,20000);
 
-test('bound restart rejects substituted entry, missing artifacts and rehashed checkpoint mutations through Gnome verification',async()=>{
- const rebind=(g:ReturnType<typeof gnomeCopy>)=>{
-  const d=g.dirs['gnome-consumer']!,r=g.metas['gnome-consumer'].cases.find((c:any)=>c.label==='restart');
-  const j=JSON.parse(readFileSync(join(d,'interruption.json'),'utf8'));
-  for(const p of Object.keys(j.restartBinding.sha256))j.restartBinding.sha256[p]=digest(readFileSync(join(d,p)));
-  r.restartBinding=j.restartBinding;
-  writeFileSync(join(d,'interruption.json'),JSON.stringify(j));r.interruptionSha256=digest(readFileSync(join(d,'interruption.json')));
- };
- const attacks:{name:string;edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>void}[]=[
-  ...['interruption.json','interrupted-at-kill.sav','interrupted.sav','restart-prelaunch.sav','interrupted.log','interrupted-engine.log']
-   .flatMap(p=>[
-    {name:'missing '+p,edit:(_g:any,d:string)=>unlinkSync(join(d,p))},
-    {name:'altered '+p,edit:(_g:any,d:string)=>writeFileSync(join(d,p),Buffer.concat([readFileSync(join(d,p)),Buffer.from('\n')]))},
-   ]),
-  {name:'higher XP initial substitution',edit:(_g,d)=>{
-   const p=join(d,'restart.log'),log=readFileSync(p,'utf8'),i=JSON.parse(log.split('\n')[0]!.slice('AGILITY_INITIAL '.length));
-   i.state.skills[16].experience+=500;i.state.skills[16].baseLevel=trainedLevel(i.state.skills[16].experience);
-   writeFileSync(p,'AGILITY_INITIAL '+JSON.stringify(i)+'\n'+log.split('\n').slice(1).join('\n'));
-  }},
-  {name:'missing initial observation',edit:(_g,d)=>{const p=join(d,'restart.log');writeFileSync(p,readFileSync(p,'utf8').split('\n').slice(1).join('\n'));}},
-  ...['position','inventory','equipment','skills','name','course','target'].map(k=>({name:'initial '+k+' substitution',edit:(_g:any,d:string)=>{
-   const p=join(d,'restart.log'),lines=readFileSync(p,'utf8').split('\n'),i=JSON.parse(lines[0]!.slice('AGILITY_INITIAL '.length));
-   if(['name','course','target'].includes(k))i[k]='foreign';else i.state[k]=null;
-   lines[0]='AGILITY_INITIAL '+JSON.stringify(i);writeFileSync(p,lines.join('\n'));
-  }})),
-  {name:'initial observation after action',edit:(_g,d)=>{const p=join(d,'restart.log'),l=readFileSync(p,'utf8').split('\n');[l[0],l[1]]=[l[1]!,l[0]!];writeFileSync(p,l.join('\n'));}},
-  ...['name','source','configuration','termination'].map(k=>({name:'wrong bound '+k,edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{
-   const r=g.metas['gnome-consumer'].cases.find((c:any)=>c.label==='restart'),j=JSON.parse(readFileSync(join(d,'interruption.json'),'utf8'));
-   j.restartBinding[k]='foreign';r.restartBinding=j.restartBinding;writeFileSync(join(d,'interruption.json'),JSON.stringify(j));r.interruptionSha256=digest(readFileSync(join(d,'interruption.json')));
-  }})),
-  {name:'changed prelaunch with refreshed binding',edit:(g,d)=>{mutateSave(join(d,'restart-prelaunch.sav'),b=>b[32]!--);rebind(g);}},
-  ...['interrupted-at-kill.sav','interrupted.sav'].flatMap(p=>[
-   {name:p+' raw skill mutation',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{mutateSave(join(d,p),b=>b.writeInt32BE(b.readInt32BE(28)+1,28));rebind(g);}},
-   {name:p+' current level mutation',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{mutateSave(join(d,p),b=>b[32]!--);rebind(g);}},
-   {name:p+' unsupported position',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{mutateSave(join(d,p),b=>b.writeUInt16BE(3000,4));rebind(g);}},
-   {name:p+' impossible raw Agility XP',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{mutateSave(join(d,p),b=>{
-    b.writeInt32BE(2000,108);b[112]=trainedLevel(200);b.writeUInt16BE(2474,4);b.writeUInt16BE(3429,6);b[8]=0;
-   });rebind(g);}},
-   {name:p+' asset deletion',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{
-    const path=join(d,p);writeFileSync(path,gcrc(setSlot(readFileSync(path),93,3,null)));rebind(g);}},
-  ]),
- ];
- const g=gnomeCopy();try{
- const reset=gnomeReset(g);
- for(const attack of attacks){
-  attack.edit(g,g.dirs['gnome-consumer']!);g.rehash('gnome-consumer');g.write('gnome-consumer');
-  const tree=evidenceTree(g.root),r=verifyGnome(g.root,g.source);
-  expect(r.ok,attack.name).toBe(false);expect(evidenceTree(g.root),attack.name).toEqual(tree);
-  if(attack.name==='higher XP initial substitution'){
-   expect(r.checks['consumer.restart.initial']).toBe(false);
-   const cli=await gnomeCli(g.root);expect(cli.status).toBe(1);expect(evidenceTree(g.root)).toEqual(tree);
-  }
-  reset(tree);
- }
- expect(verifyGnome(g.root,g.source).ok).toBe(true);
- }finally{g.cleanup();}
-},60000);
-
 test('Gnome content binding is required even when metadata agrees with an obsolete or changed source',()=>{
  const path='vendor/rs-sdk/server/content/scripts/skill_agility/scripts/gnome_course.rs2';
  expect(sources().files[path]).toBe(digest(readFileSync(resolve(import.meta.dir,'../../..',path))));
@@ -1241,24 +1185,6 @@ test('Gnome step list matches the installed worker course and isolates other cou
  for(const c of [GNOME_FOOD_CONFIGURATION,ARDOUGNE_CONFIGURATION])expect(JSON.stringify(c)).not.toMatch(/wilderness|barbarian/);
  expect(GNOME_CONSUMER_PLAN.filter(p=>p.course!=='gnome').map(p=>[p.label,p.reason])).toEqual([['wilderness-entry','wilderness requires entry level 52']]);
 });
-
-test('read-only Gnome verifier accepts the complete synthetic delivery through functions and the actual CLI',async()=>{
- const g=gnomeCopy();try{
-  const tree=evidenceTree(g.root);
-  const r=verifyGnome(g.root,g.source);
-  expect(failed(r.checks)).toEqual([]);expect(r.ok).toBe(true);expect(r.scope).toBe(GNOME_SCOPE);
-  expect(evidenceTree(g.root)).toEqual(tree);
-  const child=await gnomeCli(g.root);
-  expect(child.status,child.stdout+child.stderr).toBe(0);expect(JSON.parse(child.stdout.trim()).ok).toBe(true);
-  expect(evidenceTree(g.root)).toEqual(tree);
-  // A failing delivery keeps its exact names and bytes too; the rejected report stays untouched.
-  rmSync(g.dirs.ardougne!,{recursive:true,force:true});
-  const rejected=evidenceTree(g.root),bad=await gnomeCli(g.root);
-  expect(bad.status).toBe(1);const out=JSON.parse(bad.stdout.trim());expect(out.ok).toBe(false);expect(out.checks['ardougne.files']).toBe(false);
-  expect(evidenceTree(g.root)).toEqual(rejected);
-  expect(verifyGnome(g.root,g.source).ok).toBe(false);expect(evidenceTree(g.root)).toEqual(rejected);
- }finally{g.cleanup();}
-},60000);
 
 test('Gnome food proof recomputes owned-food heals, debit, settlement and later XP for both fixtures',()=>{
  const g=gnomeCopy();try{
@@ -1375,7 +1301,134 @@ test('Gnome verifier rejects omitted, substituted, stale, CRC-invalid, metadata-
  }finally{g.cleanup();}
 },120000);
 
-test('proof CLI rejects an unknown mode before any practice work',async()=>{
+// Independent async CLI and isolated temp-dir tests run concurrently under bounded proofCli concurrency.
+test.concurrent('actual --verify CLI leaves all evidence names and bytes unchanged on success and failure',async()=>{
+ const currentSource=recoveryTestSource??=sources();
+ const {dir}=recordedCopy(),food=recoveryUnitBundle();
+ const badLogDir=mkdtempSync(join(tmpdir(),'agility-cli-log-')),noConsumerDir=mkdtempSync(join(tmpdir(),'agility-cli-rep-'));
+ try{
+  cpSync(food.dir,join(dir,'food-recovery'),{recursive:true});
+  const generated=verificationReport(dir,currentSource);
+  expect(Object.entries(generated.checks).filter(([,v])=>!v)).toEqual([]);
+  writeFileSync(join(dir,'consumer.json'),JSON.stringify(generated));
+  cpSync(dir,badLogDir,{recursive:true});
+  writeFileSync(join(badLogDir,'food-recovery','inflight-1.log'),food.ilog.replace('"anim":741','"anim":-1'));
+  cpSync(badLogDir,noConsumerDir,{recursive:true});
+  unlinkSync(join(noConsumerDir,'consumer.json'));
+  const okTree=evidenceTree(dir),badLogTree=evidenceTree(badLogDir),noConsumerTree=evidenceTree(noConsumerDir);
+  const [okChild,badLogChild,noConsumerChild]=await Promise.all([
+   proofCli('--verify',dir),
+   proofCli('--verify',badLogDir),
+   proofCli('--verify',noConsumerDir),
+  ]);
+  expect(okChild.status).toBe(0);expect(JSON.parse(okChild.stdout.trim()).ok).toBe(true);
+  expect(evidenceTree(dir)).toEqual(okTree);
+  // Imported functions have the same read-only contract.
+  expect(verify(dir,currentSource).ok).toBe(true);expect(evidenceTree(dir)).toEqual(okTree);
+  expect(badLogChild.status).toBe(1);expect(JSON.parse(badLogChild.stdout.trim()).ok).toBe(false);
+  expect(evidenceTree(badLogDir)).toEqual(badLogTree);expect(verify(badLogDir,currentSource).ok).toBe(false);expect(evidenceTree(badLogDir)).toEqual(badLogTree);
+  expect(noConsumerChild.status).toBe(1);
+  expect(evidenceTree(noConsumerDir)).toEqual(noConsumerTree);
+ }finally{
+  rmSync(dir,{recursive:true,force:true});rmSync(food.dir,{recursive:true,force:true});
+  rmSync(badLogDir,{recursive:true,force:true});rmSync(noConsumerDir,{recursive:true,force:true});
+ }
+},30000);
+
+test.concurrent('recorded initialization is CRC-read but final --verify rejects old food-free bundles',async()=>{
+ const {dir}=recordedCopy(),badInitDir=mkdtempSync(join(tmpdir(),'agility-rec-init-'));
+ try{
+  const read=readFallSamples(dir).read('fall-1')!;
+  expect(read.initialFiles!.sha256.after).toBe(read.sha256.before);
+  expect(Object.values(read.initial.checks).every(Boolean)).toBe(true);
+  cpSync(dir,badInitDir,{recursive:true});
+  // The final CLI must also reject the historical readable-only flags.
+  const p=join(badInitDir,'initial-5.json'),init=JSON.parse(readFileSync(p,'utf8'));init.checks={readable:true};writeFileSync(p,JSON.stringify(init));
+  const [child,rejected]=await Promise.all([proofCli('--verify',dir),proofCli('--verify',badInitDir)]);
+  expect(child.status).toBe(1);
+  const result=JSON.parse(child.stdout.trim());expect(result.ok).toBe(false);expect(result.checks['fall-1.initialized']).toBe(true);
+  expect(result.checks['food.files']).toBe(false);
+  expect(rejected.status).toBe(1);expect(JSON.parse(rejected.stdout.trim()).checks['fall-1.initialized']).toBe(false);
+ }finally{rmSync(dir,{recursive:true,force:true});rmSync(badInitDir,{recursive:true,force:true});}
+},30000);
+
+test.concurrent('read-only Gnome verifier accepts the complete synthetic delivery through functions and the actual CLI',async()=>{
+ const g=gnomeCopy(),bad=gnomeCopy();try{
+  const tree=evidenceTree(g.root);
+  const r=verifyGnome(g.root,g.source);
+  expect(failed(r.checks)).toEqual([]);expect(r.ok).toBe(true);expect(r.scope).toBe(GNOME_SCOPE);
+  expect(evidenceTree(g.root)).toEqual(tree);
+  // A failing delivery keeps its exact names and bytes too; the rejected report stays untouched.
+  rmSync(bad.dirs.ardougne!,{recursive:true,force:true});
+  const rejected=evidenceTree(bad.root);
+  const [child,badCli]=await Promise.all([gnomeCli(g.root),gnomeCli(bad.root)]);
+  expect(child.status,child.stdout+child.stderr).toBe(0);expect(JSON.parse(child.stdout.trim()).ok).toBe(true);
+  expect(evidenceTree(g.root)).toEqual(tree);
+  expect(badCli.status).toBe(1);const out=JSON.parse(badCli.stdout.trim());expect(out.ok).toBe(false);expect(out.checks['ardougne.files']).toBe(false);
+  expect(evidenceTree(bad.root)).toEqual(rejected);
+  expect(verifyGnome(bad.root,bad.source).ok).toBe(false);expect(evidenceTree(bad.root)).toEqual(rejected);
+ }finally{g.cleanup();bad.cleanup();}
+},60000);
+
+test.concurrent('proof CLI rejects an unknown mode before any practice work',async()=>{
  const child=await proofCli('--gnome-wilderness',tmpdir());
  expect(child.status).toBe(1);expect(child.stderr).toContain('unknown agility proof mode');
 });
+
+test.concurrent('bound restart rejects substituted entry, missing artifacts and rehashed checkpoint mutations through Gnome verification',async()=>{
+ const rebind=(g:ReturnType<typeof gnomeCopy>)=>{
+  const d=g.dirs['gnome-consumer']!,r=g.metas['gnome-consumer'].cases.find((c:any)=>c.label==='restart');
+  const j=JSON.parse(readFileSync(join(d,'interruption.json'),'utf8'));
+  for(const p of Object.keys(j.restartBinding.sha256))j.restartBinding.sha256[p]=digest(readFileSync(join(d,p)));
+  r.restartBinding=j.restartBinding;
+  writeFileSync(join(d,'interruption.json'),JSON.stringify(j));r.interruptionSha256=digest(readFileSync(join(d,'interruption.json')));
+ };
+ const attacks:{name:string;edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>void}[]=[
+  ...['interruption.json','interrupted-at-kill.sav','interrupted.sav','restart-prelaunch.sav','interrupted.log','interrupted-engine.log']
+   .flatMap(p=>[
+    {name:'missing '+p,edit:(_g:any,d:string)=>unlinkSync(join(d,p))},
+    {name:'altered '+p,edit:(_g:any,d:string)=>writeFileSync(join(d,p),Buffer.concat([readFileSync(join(d,p)),Buffer.from('\n')]))},
+   ]),
+  {name:'higher XP initial substitution',edit:(_g,d)=>{
+   const p=join(d,'restart.log'),log=readFileSync(p,'utf8'),i=JSON.parse(log.split('\n')[0]!.slice('AGILITY_INITIAL '.length));
+   i.state.skills[16].experience+=500;i.state.skills[16].baseLevel=trainedLevel(i.state.skills[16].experience);
+   writeFileSync(p,'AGILITY_INITIAL '+JSON.stringify(i)+'\n'+log.split('\n').slice(1).join('\n'));
+  }},
+  {name:'missing initial observation',edit:(_g,d)=>{const p=join(d,'restart.log');writeFileSync(p,readFileSync(p,'utf8').split('\n').slice(1).join('\n'));}},
+  ...['position','inventory','equipment','skills','name','course','target'].map(k=>({name:'initial '+k+' substitution',edit:(_g:any,d:string)=>{
+   const p=join(d,'restart.log'),lines=readFileSync(p,'utf8').split('\n'),i=JSON.parse(lines[0]!.slice('AGILITY_INITIAL '.length));
+   if(['name','course','target'].includes(k))i[k]='foreign';else i.state[k]=null;
+   lines[0]='AGILITY_INITIAL '+JSON.stringify(i);writeFileSync(p,lines.join('\n'));
+  }})),
+  {name:'initial observation after action',edit:(_g,d)=>{const p=join(d,'restart.log'),l=readFileSync(p,'utf8').split('\n');[l[0],l[1]]=[l[1]!,l[0]!];writeFileSync(p,l.join('\n'));}},
+  ...['name','source','configuration','termination'].map(k=>({name:'wrong bound '+k,edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{
+   const r=g.metas['gnome-consumer'].cases.find((c:any)=>c.label==='restart'),j=JSON.parse(readFileSync(join(d,'interruption.json'),'utf8'));
+   j.restartBinding[k]='foreign';r.restartBinding=j.restartBinding;writeFileSync(join(d,'interruption.json'),JSON.stringify(j));r.interruptionSha256=digest(readFileSync(join(d,'interruption.json')));
+  }})),
+  {name:'changed prelaunch with refreshed binding',edit:(g,d)=>{mutateSave(join(d,'restart-prelaunch.sav'),b=>b[32]!--);rebind(g);}},
+  ...['interrupted-at-kill.sav','interrupted.sav'].flatMap(p=>[
+   {name:p+' raw skill mutation',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{mutateSave(join(d,p),b=>b.writeInt32BE(b.readInt32BE(28)+1,28));rebind(g);}},
+   {name:p+' current level mutation',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{mutateSave(join(d,p),b=>b[32]!--);rebind(g);}},
+   {name:p+' unsupported position',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{mutateSave(join(d,p),b=>b.writeUInt16BE(3000,4));rebind(g);}},
+   {name:p+' impossible raw Agility XP',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{mutateSave(join(d,p),b=>{
+    b.writeInt32BE(2000,108);b[112]=trainedLevel(200);b.writeUInt16BE(2474,4);b.writeUInt16BE(3429,6);b[8]=0;
+   });rebind(g);}},
+   {name:p+' asset deletion',edit:(g:ReturnType<typeof gnomeCopy>,d:string)=>{
+    const path=join(d,p);writeFileSync(path,gcrc(setSlot(readFileSync(path),93,3,null)));rebind(g);}},
+  ]),
+ ];
+ const g=gnomeCopy();try{
+ const reset=gnomeReset(g);
+ for(const attack of attacks){
+  attack.edit(g,g.dirs['gnome-consumer']!);g.rehash('gnome-consumer');g.write('gnome-consumer');
+  const tree=evidenceTree(g.root),r=verifyGnome(g.root,g.source);
+  expect(r.ok,attack.name).toBe(false);expect(evidenceTree(g.root),attack.name).toEqual(tree);
+  if(attack.name==='higher XP initial substitution'){
+   expect(r.checks['consumer.restart.initial']).toBe(false);
+   const cli=await gnomeCli(g.root);expect(cli.status).toBe(1);expect(evidenceTree(g.root)).toEqual(tree);
+  }
+  reset(tree);
+ }
+ expect(verifyGnome(g.root,g.source).ok).toBe(true);
+ }finally{g.cleanup();}
+},60000);
