@@ -2,10 +2,33 @@ import { expect, test } from 'bun:test';
 import { OVERWORLD_BANKS, findNearestBank } from '../../packages/core/src/bank-trip';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { MINE_SOURCES } from '../../packages/core/src/gather';
-import { MITHRIL_AXE, MITHRIL_ORE, nailsSpent, pickInitialBank, steelBarsFor, tripDone, wantsMithrilAxe } from './steel-nails';
+import {
+    DWARVEN_MINE_IRON,
+    MITHRIL_AXE,
+    MITHRIL_BAR,
+    MITHRIL_ORE,
+    STEEL_BAR,
+    STEEL_NAILS,
+    guildApproach,
+    makeSteelSpace,
+    nailsSpent,
+    pickInitialBank,
+    smithAxe,
+    smithNails,
+    steelBarsFor,
+    steelMineTarget,
+    steelPackSpace,
+    tripDone,
+    wantsMithrilAxe,
+} from './steel-nails';
+import {
+    SMITHING_INTERFACE,
+    SMITH_ITEM_CYCLE_TICKS,
+    SMITH_POST_DELAY_TICKS,
+    smithBatchTimeoutTicks,
+} from '../../packages/workers/src/bank-artisan/smithing';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { FALADOR_WEST_BANK } from './smith-unlock';
-import { DWARVEN_MINE_IRON, guildApproach, makeSteelSpace, steelMineTarget, steelPackSpace } from './steel-nails';
 
 test('Dragon Slayer keeps both sapphires and frees one slot for the final mithril ore', async () => {
     const pack = [2347, 1265, 946, 1511, ...Array(6).fill(440), ...Array(7).fill(453), 1623, ...Array(9).fill(453), 1623]
@@ -107,4 +130,117 @@ test('the gather planner knows the mithril rocks beside the nail trip iron rock,
     expect(rock.tiles).toContainEqual({ x: 3035, z: 9771, level: 0 });
     expect(rock.tiles).toContainEqual({ x: 3037, z: 9773, level: 0 });
     expect(rock.tiles.some(t => t.x >= 3046 && t.x <= 3053 && t.z >= 9733 && t.z <= 9739)).toBe(false);
+});
+
+function createAnvilSession(initialItems: { id: number; count: number }[]) {
+    let tick = 0;
+    let delayedUntil = -1;
+    let ifaceOpen = false;
+    const listeners = new Set<() => void>();
+    const inv = initialItems.map((it, slot) => ({ ...it, slot }));
+    const refusedUses: number[] = [];
+    const clicks: number[] = [];
+    let pending: { barId: number; productId: number; amount: number; left: number; nextDelTick: number } | null = null;
+
+    const advance = () => {
+        tick++;
+        if (pending && tick === pending.nextDelTick) {
+            const idx = inv.findIndex(i => i.id === pending!.barId);
+            if (idx >= 0) inv.splice(idx, 1);
+            const existing = pending.productId === STEEL_NAILS ? inv.find(i => i.id === STEEL_NAILS) : undefined;
+            if (existing) existing.count += pending.amount;
+            else inv.push({ id: pending.productId, count: pending.amount, slot: inv.length });
+            // smithing.rs2:286 p_delay(2) holds ticks T+1, T+2, T+3 -> client free on T+4 (after T+3 finishes).
+            delayedUntil = tick + SMITH_POST_DELAY_TICKS;
+            pending.left--;
+            if (pending.left > 0) pending.nextDelTick = tick + SMITH_ITEM_CYCLE_TICKS;
+            else pending = null;
+        }
+        for (const cb of [...listeners]) cb();
+    };
+
+    const session = {
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => { listeners.delete(cb); };
+        },
+        sdk: {
+            getInventory: () => inv,
+            getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+            getState: () => ({
+                inventory: inv,
+                interface: { isOpen: ifaceOpen, interfaceId: ifaceOpen ? SMITHING_INTERFACE : -1 },
+            }),
+            findNearbyLoc: () => ({ id: 2782, x: 2950, z: 3451 }),
+            sendUseItemOnLoc: async () => {
+                // Client packet sent after tick `tick` executes on `tick + 1`.
+                if (tick < delayedUntil) {
+                    refusedUses.push(tick + 1);
+                    return { success: true };
+                }
+                ifaceOpen = true;
+                return { success: true };
+            },
+            sendClickComponentWithOption: async (_comp: number, option: number) => {
+                clicks.push(option);
+                ifaceOpen = false;
+                const count = option === 3 ? 10 : option === 2 ? 5 : 1;
+                const isAxe = inv.some(i => i.id === MITHRIL_BAR) && !inv.some(i => i.id === STEEL_BAR);
+                // smithing.rs2:272 p_delay(1) fires inv_del/inv_add 2 ticks after click tick (tick+1)+2 = tick+3.
+                pending = {
+                    barId: isAxe ? MITHRIL_BAR : STEEL_BAR,
+                    productId: isAxe ? MITHRIL_AXE : STEEL_NAILS,
+                    amount: isAxe ? 1 : 2,
+                    left: count,
+                    nextDelTick: tick + 3,
+                };
+                delayedUntil = tick + 3;
+                return { success: true };
+            },
+        },
+    } as unknown as Parameters<typeof smithNails>[0];
+
+    const drive = async <T>(p: Promise<T>): Promise<T> => {
+        let settled = false;
+        let out!: T;
+        let err: unknown;
+        let hasErr = false;
+        p.then(v => { settled = true; out = v; }, e => { settled = true; err = e; hasErr = true; });
+        for (let step = 0; step < 200 && !settled; step++) {
+            await Promise.resolve();
+            await Promise.resolve();
+            if (settled) break;
+            advance();
+        }
+        if (!settled) throw Error('anvil test stalled');
+        if (hasErr) throw err;
+        return out;
+    };
+
+    return { session, drive, refusedUses, clicks, tick: () => tick, delayedUntil: () => delayedUntil };
+}
+
+test('smithBatchTimeoutTicks covers full 5-tick smithing_anvil cycles for Make 5 and Make 10', () => {
+    expect(SMITH_ITEM_CYCLE_TICKS).toBe(5);
+    expect(SMITH_POST_DELAY_TICKS).toBe(3);
+    expect(smithBatchTimeoutTicks(5)).toBeGreaterThanOrEqual(4 * SMITH_ITEM_CYCLE_TICKS + 4);
+    expect(smithBatchTimeoutTicks(10)).toBeGreaterThanOrEqual(9 * SMITH_ITEM_CYCLE_TICKS + 4);
+});
+
+test('smithNails finishes Make 5 + Make 1 without timing out early into p_delay(2)', async () => {
+    const sim = createAnvilSession(Array.from({ length: 6 }, () => ({ id: STEEL_BAR, count: 1 })));
+    const made = await sim.drive(smithNails(sim.session, 6));
+    expect(made).toBe(12);
+    expect(sim.clicks).toEqual([2, 1]);
+    expect(sim.refusedUses).toEqual([]);
+    expect(sim.tick()).toBeGreaterThanOrEqual(sim.delayedUntil());
+});
+
+test('smithAxe waits out trailing p_delay(2) before returning so follow-up walks are not refused', async () => {
+    const sim = createAnvilSession([{ id: MITHRIL_BAR, count: 1 }]);
+    await sim.drive(smithAxe(sim.session));
+    expect(sim.clicks).toEqual([1]);
+    expect(sim.refusedUses).toEqual([]);
+    expect(sim.tick()).toBeGreaterThanOrEqual(sim.delayedUntil());
 });

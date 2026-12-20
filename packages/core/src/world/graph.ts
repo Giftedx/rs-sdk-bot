@@ -65,14 +65,23 @@ export type LevelBlocks = {
     maxZ: Int32Array;
 };
 
+export type LowerBoundFilter = {
+    edgeAllowed: Uint8Array;
+    key: string;
+    extraSeeds?: ReadonlyArray<{ nodeIdx: number; cost: number }>;
+};
+
 export type LowerBoundGraph = {
     nodeCount: number;
+    transportCount: number;
     xs: Int32Array;
     zs: Int32Array;
     levels: Int8Array;
     radii: Float32Array;
     incomingOffsets: Int32Array;
     incomingNodes: Int32Array;
+    incomingEdgeIds: Int32Array;
+    incomingCosts: Float32Array;
     levelNodes: Int32Array[];
     levelXs: Int32Array[];
     levelZs: Int32Array[];
@@ -172,6 +181,7 @@ export function buildLowerBoundGraph(
     const edgeCount = transports.length + fixedTravel.length;
     const edgeFrom = new Int32Array(edgeCount);
     const edgeTo = new Int32Array(edgeCount);
+    const edgeCost = new Float32Array(edgeCount);
     const counts = new Int32Array(n);
     let e = 0;
     for (let i = 0; i < transports.length; i++) {
@@ -181,6 +191,7 @@ export function buildLowerBoundGraph(
         const to = backward ? eIdx : tIdx;
         edgeFrom[e] = from;
         edgeTo[e] = to;
+        edgeCost[e] = TRANSPORT_COST;
         counts[to] = counts[to]! + 1;
         e++;
         if (!backward) radii[from] = Math.max(radii[from]!, t.interaction?.width ?? 1, t.interaction?.height ?? 1);
@@ -192,17 +203,23 @@ export function buildLowerBoundGraph(
         const to = backward ? fIdx : tIdx;
         edgeFrom[e] = from;
         edgeTo[e] = to;
+        edgeCost[e] = t.cost > 0 ? t.cost : 0;
         counts[to] = counts[to]! + 1;
         e++;
     }
     const incomingOffsets = new Int32Array(n + 1);
     for (let i = 0; i < n; i++) incomingOffsets[i + 1] = incomingOffsets[i]! + counts[i]!;
     const incomingNodes = new Int32Array(edgeCount);
+    const incomingEdgeIds = new Int32Array(edgeCount);
+    const incomingCosts = new Float32Array(edgeCount);
     const cursor = incomingOffsets.slice(0, n);
     for (let i = 0; i < edgeCount; i++) {
         const to = edgeTo[i]!;
-        incomingNodes[cursor[to]!] = edgeFrom[i]!;
-        cursor[to] = cursor[to]! + 1;
+        const pos = cursor[to]!;
+        incomingNodes[pos] = edgeFrom[i]!;
+        incomingEdgeIds[pos] = i;
+        incomingCosts[pos] = edgeCost[i]!;
+        cursor[to] = pos + 1;
     }
     const levelNodes = byLvl.map(l => {
         l.sort((a, b) => xs[a]! - xs[b]! || zs[a]! - zs[b]!);
@@ -220,12 +237,15 @@ export function buildLowerBoundGraph(
     });
     return {
         nodeCount: n,
+        transportCount: transports.length,
         xs,
         zs,
         levels,
         radii,
         incomingOffsets,
         incomingNodes,
+        incomingEdgeIds,
+        incomingCosts,
         levelNodes,
         levelXs,
         levelZs,
@@ -237,7 +257,13 @@ export function buildLowerBoundGraph(
 // jump toward the goal. Settle a relaxed portal graph by accumulated cost
 // (OlZe PathfinderDijkstra). Collision-free walk costs only underestimate the
 // real walks, retaining lazy path measurements without pruning cheap detours.
-export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, goalTile: Tile, relaxedRadius: number): Float32Array {
+export function solveLowerBounds(
+    graph: LowerBoundGraph,
+    goalBoundIdx: number,
+    goalTile: Tile,
+    relaxedRadius: number,
+    filter?: LowerBoundFilter,
+): Float32Array {
     const baseN = graph.nodeCount;
     if (graph.cachedRadius !== relaxedRadius) {
         graph.cachedRadius = relaxedRadius;
@@ -245,11 +271,12 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
     }
     const cache = graph.cachedByGoal!;
     const goalKey = tileKey(goalTile);
-    const hit = cache.get(goalKey);
+    const cacheKey = filter ? `${filter.key}|${goalKey}` : goalKey;
+    const hit = cache.get(cacheKey);
     if (hit) {
         // Refresh LRU position.
-        cache.delete(goalKey);
-        cache.set(goalKey, hit);
+        cache.delete(cacheKey);
+        cache.set(cacheKey, hit);
         if (goalBoundIdx < baseN || hit.length > baseN) return hit;
         const extended = new Float32Array(baseN + 1);
         extended.set(hit);
@@ -290,7 +317,19 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
         heapPos[node] = pos;
     };
 
-    const { xs, zs, levels, radii, incomingOffsets, incomingNodes, levelNodes, levelXs, levelZs } = graph;
+    const { xs, zs, levels, radii, incomingOffsets, incomingNodes, incomingEdgeIds, incomingCosts, levelNodes, levelXs, levelZs } = graph;
+    const edgeAllowed = filter?.edgeAllowed;
+    if (filter?.extraSeeds) {
+        for (let i = 0; i < filter.extraSeeds.length; i++) {
+            const s = filter.extraSeeds[i]!;
+            const c = s.cost > 0 ? s.cost : 0;
+            if (s.nodeIdx < totalN && c < best[s.nodeIdx]!) {
+                best[s.nodeIdx] = c;
+                improvedByEdge[s.nodeIdx] = 1;
+                pushOrDecrease(s.nodeIdx, c);
+            }
+        }
+    }
     const blocksByLevel = graph.levelBlocks ?? (graph.levelBlocks = buildLevelBlocks(levelXs, levelZs));
     // Valid upper bound on max_{unsettled i in block b} best[i]: initialized to Infinity, tightened on every block scan.
     // Because best[i] only decreases and settled[i] only flips 0->1, an upper bound never goes stale.
@@ -432,8 +471,9 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
         }
         if (u < baseN) {
             const start = incomingOffsets[u]!, end = incomingOffsets[u + 1]!;
-            const nextCost = uCost + TRANSPORT_COST;
             for (let k = start; k < end; k++) {
+                if (edgeAllowed && edgeAllowed[incomingEdgeIds[k]!] === 0) continue;
+                const nextCost = uCost + incomingCosts[k]!;
                 const idx = incomingNodes[k]!;
                 if (nextCost < best[idx]!) {
                     best[idx] = nextCost;
@@ -444,7 +484,7 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
         }
     }
     if (cache.size >= LOWER_BOUND_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-    cache.set(goalKey, best);
+    cache.set(cacheKey, best);
     return best;
 }
 
@@ -480,6 +520,7 @@ export interface WorldGraph {
     transports: Transport[];
     doors: Door[];
     travel: Travel[];
+    fixedTravel: Travel[];
     anywhere: Travel[];
     waypoints: Tile[];
     waypointIndex: Map<string, number>;
@@ -758,6 +799,7 @@ export function buildWorldGraph(opts: WorldOptions): WorldGraph {
         transports,
         doors,
         travel,
+        fixedTravel: fixed,
         anywhere,
         waypoints,
         waypointIndex,

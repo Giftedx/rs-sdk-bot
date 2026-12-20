@@ -8,7 +8,13 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
-import { HAMMER, SMITHING_INTERFACE, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
+import {
+    HAMMER,
+    SMITHING_INTERFACE,
+    SMITH_POST_DELAY_TICKS,
+    smithBatchClickOption,
+    smithBatchTimeoutTicks,
+} from '../../packages/workers/src/bank-artisan/smithing';
 import { BRONZE_BAR, COPPER_ORE, FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, KNIFE, NORMAL_LOG, PICKAXES, TIN_ORE, mine, smelt, walk } from './smith-unlock';
 import { DORIC_ANVIL, DORIC_ANVIL_STAND } from './steel-nails';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -25,7 +31,6 @@ export function wireSite(p?: {worldX:number; worldZ:number; level:number} | null
 
 export const BRONZE_WIRE = 1794;
 const WIRE = smithRecipe(BRONZE_WIRE);
-const SMITH_ITEM_TICKS = 3;
 
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const banked = (s: Session, id: number) => countById((s.sdk.getState()?.bank?.items ?? []), id);
@@ -70,8 +75,12 @@ async function smithWire(s: Session, want: number): Promise<number> {
         await s.sdk.sendClickComponentWithOption(WIRE.component, click.option, WIRE.slot);
         const used = await waitUntil(s, () => held(s, BRONZE_BAR) < before, { timeoutTicks: 8 });
         if (used) {
-            await waitUntil(s, () => held(s, BRONZE_BAR) <= goal || held(s, BRONZE_WIRE) - start >= want, { timeoutTicks: SMITH_ITEM_TICKS * click.count + 4 });
-            if (held(s, BRONZE_WIRE) - start < want) await waitTicks(s, SMITH_ITEM_TICKS);
+            await waitUntil(
+                s,
+                () => held(s, BRONZE_BAR) <= goal || held(s, BRONZE_WIRE) - start >= want || !!s.sdk.getDialog()?.isOpen,
+                { timeoutTicks: smithBatchTimeoutTicks(click.count) },
+            );
+            if (!s.sdk.getDialog()?.isOpen) await waitTicks(s, SMITH_POST_DELAY_TICKS);
         }
         idle = used ? 0 : idle + 1;
         if (idle >= 3) throw Error('3 wire clicks used no bar');

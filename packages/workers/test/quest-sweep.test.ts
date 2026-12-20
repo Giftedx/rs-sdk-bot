@@ -4089,6 +4089,29 @@ test('the staging tour puts each buy where the gather tour passes it, keeps gath
  expect(nearestBanks(t(2815,3440))[0]).toMatchObject({x:2809,z:3441,level:0});
 });
 
+test('sameSideSpawnsFirst gathers start-side spawns before crossing White Wolf Mountain to west shops and quest start',async()=>{
+ const {sameSideSpawnsFirst,HECKEL_DUST}=await import('../src/quest/sweep');
+ const {gatherTourTiles}=await import('../../../packages/core/src/gather');
+ const t=(x:number,z:number,level=0)=>({x,z,level});
+ // Plague City from Falador East Bank: Heckel Funch (upstairs 2493,3488,1 + ground) and Edmond (2568,3333) are west.
+ // Snape grass (231) spawns only on Hobgoblin Peninsula (east), so it runs first; water buckets (use) and spade (west spawn) stay after.
+ const start=t(3013,3355),end=t(2568,3333),heckel=[t(2493,3488,1),HECKEL_DUST.ground];
+ const gathers=[
+  {id:1929,count:4,how:'use' as const},
+  {id:952,count:1,how:'spawn' as const},
+  {id:231,count:1,how:'spawn' as const},
+ ];
+ const sets=gathers.map((g)=>gatherTourTiles(g,[end,start]));
+ const split=sameSideSpawnsFirst(gathers,start,heckel,end,sets);
+ expect(split.before.map((g)=>g.id)).toEqual([231]);
+ expect(split.after.map((g)=>g.id)).toEqual([1929,952]);
+ // When an early shop sits on the start side (Varrock/Falador), or start and end are on the same side, nothing moves before buys.
+ expect(sameSideSpawnsFirst(gathers,start,[...heckel,t(3212,3424)],end,sets).before).toEqual([]);
+ expect(sameSideSpawnsFirst(gathers,t(2615,3332),heckel,end,sets).before).toEqual([]);
+ expect(sameSideSpawnsFirst(gathers,start,[],end,sets).before).toEqual([]);
+ expect(sameSideSpawnsFirst(gathers,t(3013,3355,1),heckel,end,sets).before).toEqual([]);
+});
+
 test('withGatherAxe substitutes the best usable owned axe for BRONZE_AXE so higher-tier-only accounts never buy a bronze axe',async()=>{
  const {withGatherAxe,toolPlan}=await import('../src/quest/sweep-plan');
  const tools=[{id:1351,count:1}];

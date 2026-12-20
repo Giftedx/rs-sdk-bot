@@ -7,13 +7,21 @@ export interface Point2D {
     tol?: number;
 }
 
-// Only the opening greeting in mm_narnode.rs2 leads through all sixteen pages to choice 2461.
-// Use current components only. A previous conversation in recentDialogs cannot authorize a burst.
-export function narnodeOpeningPage(page: {
+type MonkeyDialogue = {
     isOpen: boolean; isWaiting: boolean; text?: string;
     allComponents?: readonly { text?: string }[];
     options: readonly { text: string }[];
-}): boolean {
+};
+
+// mm_zoo_monkey.rs2 monkey_backpack_timer has one page or a dream with a player reply between two monkey pages.
+export function backpackMonkeyPage(page: MonkeyDialogue | null, inChat = false): boolean {
+    if (!page?.isOpen || page.options.some(o => !/^click here to continue$/i.test(o.text))) return false;
+    return !!page.allComponents?.some(c => c.text === 'The monkey in your backpack...' || (inChat && c.text === 'The what?'));
+}
+
+// Only the opening greeting in mm_narnode.rs2 leads through all sixteen pages to choice 2461.
+// Use current components only. A previous conversation in recentDialogs cannot authorize a burst.
+export function narnodeOpeningPage(page: MonkeyDialogue): boolean {
     if (!page.isOpen || page.isWaiting || page.options.some(o => !/click here to continue/i.test(o.text))) return false;
     const text = [page.text, ...(page.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' ');
     return /Adventurer!\s+It is good to see you again\./i.test(text);

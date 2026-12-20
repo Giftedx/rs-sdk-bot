@@ -2,7 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { liveIronmanJob, serveRoutes } from '../src/route-service';
+import { liveIronmanJob, serveRoutes, workerPool } from '../src/route-service';
 import { releaseFiles } from '../src/worker-release';
 
 class FakeWorker {
@@ -141,5 +141,89 @@ test('serveRoutes caches successful /query responses when queryCache is enabled 
         s.stop('test');
         log.mockRestore();
         rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('tryIdleQuery routes around warming plan slots and reuses them after warmed ack', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-service-warmq-'));
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    FakeWorker.made = [];
+    const s = serveRoutes({
+        workers: 2,
+        warmWorkers: 1,
+        file: join(dir, 'route-service.json'),
+        makeWorker: make,
+        queryCache: false,
+    });
+    try {
+        const base = `http://127.0.0.1:${s.info.port}`;
+        expect(FakeWorker.made.length).toBe(1);
+        const planW = FakeWorker.made[0]!;
+        expect(planW.requests).toEqual([{ kind: 'warm' }]);
+
+        // While slot 0 is warming, POST /query must NOT queue behind warmWorld() on slot 0; it routes to queryPool.
+        const q = { kind: 'walk-plan' as const, level: 0, from: { x: 3222, z: 3218 }, to: { x: 3230, z: 3218 }, blocks: [], acct: { skills: {}, varps: {}, items: [] }, profile: { combat: 3, hp: 10 } };
+        const p1 = fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(q) }).then(r => r.json());
+        while (FakeWorker.made.length < 2 || !FakeWorker.made[1]!.requests.length) await Bun.sleep(5);
+        expect(planW.requests.length).toBe(1);
+        const queryW = FakeWorker.made[1]!;
+        queryW.reply(queryW.requests[0].id, { result: [{ x: 3230, z: 3218 }] });
+        expect(await p1).toEqual({ result: [{ x: 3230, z: 3218 }] });
+
+        // Once slot 0 acknowledges `{ kind: 'warmed' }`, steady-state /query reuses idle slot 0 without touching queryPool.
+        planW.onmessage!({ data: { kind: 'warmed' } });
+        const p2 = fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(q) }).then(r => r.json());
+        while (planW.requests.length < 2) await Bun.sleep(5);
+        expect(queryW.requests.length).toBe(1);
+        planW.reply(planW.requests[1].id, { result: [{ x: 3230, z: 3218 }] });
+        expect(await p2).toEqual({ result: [{ x: 3230, z: 3218 }] });
+    } finally {
+        s.stop('test');
+        log.mockRestore();
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('workerPool transfers sharedAreas once on warm and prefers already-warmed idle slots over warming slots', async () => {
+    FakeWorker.made = [];
+    let rss = 100;
+    const fakeAreas = { magic: 1 } as any;
+    const pool = workerPool(2, make, {
+        warmWorkers: 1,
+        overflowDelayMs: 0,
+        recycleRssBytes: 200,
+        recycleMinRequests: 1,
+        recycleCooldownMs: 0,
+        rssBytes: () => rss,
+        sharedAreas: () => fakeAreas,
+    });
+    try {
+        pool.warm();
+        const w0 = FakeWorker.made[0]!;
+        expect(w0.requests).toEqual([{ kind: 'warm', sharedAreas: fakeAreas }]);
+        w0.onmessage!({ data: { kind: 'warmed' } });
+        // Run 2 concurrent plans: w0 must NOT resend sharedAreas; w1 receives sharedAreas on its first plan.
+        const a = pool.plan(trip);
+        const b = pool.plan(trip);
+        expect(w0.requests[1].sharedAreas).toBeUndefined();
+        const w1 = FakeWorker.made[1]!;
+        expect(w1.requests[0].sharedAreas).toBe(fakeAreas);
+        w1.reply(w1.requests[0].id, { plan });
+        await b;
+        // Raise RSS so slot 0 recycles when plan `a` finishes, reopening slot 0 in `warming: true` state.
+        rss = 300;
+        w0.reply(w0.requests[1].id, { plan });
+        await a;
+        expect(FakeWorker.made.length).toBe(3);
+        const w0New = FakeWorker.made[2]!;
+        expect(w0New.requests).toEqual([{ kind: 'warm', sharedAreas: fakeAreas }]);
+        // Next live plan must go to already-warmed idle slot 1 (w1), NOT warming slot 0 (w0New).
+        const c = pool.plan(trip);
+        expect(w0New.requests.length).toBe(1);
+        expect(w1.requests.length).toBe(2);
+        w1.reply(w1.requests[1].id, { plan });
+        expect(await c).toEqual({ plan });
+    } finally {
+        pool.stop();
     }
 });

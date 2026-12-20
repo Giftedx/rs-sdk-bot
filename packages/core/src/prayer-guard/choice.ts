@@ -85,13 +85,15 @@ export const backFirst = (prayer: number) => prayer >= 12 ? 0 : [0, 3, 9].includ
 // The state shows a prayer input at most this many ticks after the guard saw it.
 export const STATE_LAG = 2;
 
+const EMPTY_PRAYERS: number[] = [];
+
 // The active prayers: the state, with each prayer input of the last STATE_LAG ticks applied.
 export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now: number): number[] {
-    const active: readonly boolean[] = st?.prayers?.activePrayers ?? [];
+    const active: readonly boolean[] = st?.prayers?.activePrayers ?? EMPTY_PRAYERS;
     if (intents.size === 0) {
-        const out: number[] = [];
-        for (let i = 0; i < active.length; i++) if (active[i]) out.push(i);
-        return out;
+        let out: number[] | null = null;
+        for (let i = 0; i < active.length; i++) if (active[i]) (out ??= []).push(i);
+        return out ?? EMPTY_PRAYERS;
     }
     const raw: number[] = [];
     const len = active.length;

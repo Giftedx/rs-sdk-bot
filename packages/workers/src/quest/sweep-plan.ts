@@ -1904,6 +1904,39 @@ export function stageTourInputs(gathers: readonly Gather[], base: ReadonlySet<nu
     return out;
 }
 
+// Ground spawns strictly on `start`'s side of White Wolf Mountain when every pre-gather stop (`preTiles`: early shop
+// buys and Heckel Funch) and the quest start (`end`) sit across the mountain. Gathering them before crossing avoids
+// crossing west for shops, returning east for one spawn, and crossing west again (Plague City from Falador East Bank:
+// Hobgoblin Peninsula Snape grass 231 before Heckel Funch and Ardougne).
+export function sameSideSpawnsFirst<G extends Gather>(
+    gathers: readonly G[],
+    start: Tile,
+    preTiles: readonly Tile[],
+    end: Tile,
+    sets: readonly (readonly Tile[] | null)[],
+): { before: G[]; after: G[] } {
+    if (!gathers.length || !preTiles.length) return { before: [], after: [...gathers] };
+    const groundOf = (t: Tile): Tile => ({ x: t.x, z: t.z >= UNDERGROUND ? t.z - UNDERGROUND : t.z, level: 0 });
+    const startG = groundOf(start), endG = groundOf(end);
+    if (start.level !== 0 || start.z >= UNDERGROUND || !crossesWhiteWolfMountain(startG, endG)) {
+        return { before: [], after: [...gathers] };
+    }
+    if (!preTiles.every((t) => crossesWhiteWolfMountain(startG, groundOf(t)))) {
+        return { before: [], after: [...gathers] };
+    }
+    const before: G[] = [], after: G[] = [];
+    for (let i = 0; i < gathers.length; i++) {
+        const g = gathers[i]!;
+        const tiles = sets[i];
+        const onStartSide = g.how === 'spawn'
+            && !!tiles
+            && tiles.length > 0
+            && tiles.every((t) => t.level === 0 && t.z < UNDERGROUND && !crossesWhiteWolfMountain(startG, t) && crossesWhiteWolfMountain(t, endG));
+        (onStartSide ? before : after).push(g);
+    }
+    return { before, after };
+}
+
 // The buys less the counts another buy pass bought. A gather replan buys every short item, the late buys among them,
 // and `buyFromShops` buys `count` more than the pack holds, so the late pass buys only what the replan left.
 export function lessBought(buys: readonly Buy[], bought: readonly { id: number; count: number }[]): Buy[] {

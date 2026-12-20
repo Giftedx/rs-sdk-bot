@@ -35,7 +35,7 @@ import { onEntrana, wildernessLevel } from './danger';
 import { hasPlainFood, PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
 import { logout, LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
-import { splatReader } from './own-hitsplats';
+import { clientHasNpcMatch, hasLazyOwnGetter, splatReader } from './own-hitsplats';
 import { meleeGap, PROTECT, protectSessionPrayer } from './prayer-guard';
 import { allFoodIds, selectQuestFood } from './sustain';
 
@@ -305,6 +305,14 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
 
     const hpScratch = { hp: 0, max: 0 };
     const hpOf = (st: any): { hp: number; max: number } | null => {
+        if (hasLazyOwnGetter(st, 'skills') && st?.player) {
+            const pHp = st.player.hp, pMax = st.player.maxHp;
+            if (Number.isFinite(pHp) && Number.isFinite(pMax) && pMax > 0) {
+                hpScratch.hp = pHp;
+                hpScratch.max = pMax;
+                return hpScratch;
+            }
+        }
         const skills = st?.skills;
         let skill = hpIdx >= 0 && skills?.[hpIdx]?.name === 'Hitpoints' ? skills[hpIdx] : undefined;
         if (!skill && skills) for (let i = 0; i < skills.length; i++) if (skills[i]?.name === 'Hitpoints') { hpIdx = i; skill = skills[i]; break; }
@@ -314,9 +322,15 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         hpScratch.max = max;
         return hpScratch;
     };
+    let lastEdibleInvVer = -1;
+    let lastEdibleCount = 0;
     const edibleCount = (st: any): number => {
+        const invVer = typeof (client as { invVersion?: unknown } | undefined)?.invVersion === 'number'
+            ? (client as { invVersion: number }).invVersion
+            : -1;
+        if (invVer >= 0 && invVer === lastEdibleInvVer) return lastEdibleCount;
         const inv = st?.inventory;
-        if (!inv) return 0;
+        if (!inv) { lastEdibleInvVer = -1; return 0; }
         let n = 0;
         for (let i = 0; i < inv.length; i++) {
             const item = inv[i];
@@ -324,6 +338,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const id = item.id;
             if ((id >= 0 && id < 8192) ? edibleBits[id] === 1 : edible.has(id)) n += item.count ?? 1;
         }
+        if (invVer >= 0) { lastEdibleInvVer = invVer; lastEdibleCount = n; }
         return n;
     };
     const countOf = (st: any, id: number): number => {
@@ -344,7 +359,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         attPlayersScratch.length = 0;
         const clientSlot = client?.selfSlot;
         const selfSlot = typeof clientSlot === 'number' && clientSlot >= 0 ? clientSlot : st?.player?.index;
-        const npcs = st?.nearbyNpcs;
+        const resolvedSelf = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : -1;
+        const npcs = clientHasNpcMatch(client, st, resolvedSelf) ? st?.nearbyNpcs : undefined;
         if (npcs && npcs.length > 0) {
             for (let i = 0; i < npcs.length; i++) {
                 const n = npcs[i];

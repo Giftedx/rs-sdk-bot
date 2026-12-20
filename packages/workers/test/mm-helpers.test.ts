@@ -5,6 +5,7 @@ import * as grid from '../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
 import { guardianLoadedSight } from '../src/quest/clue-guardian-travel';
 import {
     dungeonStops,
+    backpackMonkeyPage,
     narnodeOpeningPage,
     childTalkTicks,
     sigilEntryHp,
@@ -45,6 +46,21 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('the backpack timer can interrupt Waydar and Lumdo before their first page', () => {
+        const page = { isOpen: true, isWaiting: false, options: [{ text: 'Click here to continue' }] };
+        const title = { text: 'The monkey in your backpack...' };
+        for (const text of ['In the jungle, the mighty jungle...', 'Are we nearly there yet?', "*snore* ... Ook? Argh!! It's the Shaihakan!"]) {
+            expect(backpackMonkeyPage({ ...page, allComponents: [title, { text }] })).toBe(true);
+        }
+        const reply = { ...page, allComponents: [{ text: 'The what?' }] };
+        expect(backpackMonkeyPage(reply)).toBe(false);
+        expect(backpackMonkeyPage(reply, true)).toBe(true);
+        expect(backpackMonkeyPage({ ...page, allComponents: [{ text: 'Waydar' }, { text: 'Shall we return to Crash Island?' }] }, true)).toBe(false);
+        expect(backpackMonkeyPage({ ...page, allComponents: [title], options: [{ text: 'Yes' }, { text: 'No' }] })).toBe(false);
+        expect(backpackMonkeyPage({ ...page, allComponents: [title], isOpen: false })).toBe(false);
+        expect(backpackMonkeyPage(null)).toBe(false);
+    });
+
     test('extra:mm-narnode-handoff waits for the King after three queued Grand Tree rewards', () => {
         const page = { isOpen: true, isWaiting: false, options: [{ text: 'Click here to continue' }] };
         const greeting = { ...page, allComponents: [{ text: 'Adventurer! It is good to' }, { text: 'see you again.' }] };

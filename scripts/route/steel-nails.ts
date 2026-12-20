@@ -13,7 +13,13 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { incidentalMiningGems, ORE_AREAS } from '../../packages/workers/src/gather/mining';
-import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
+import {
+    HAMMER,
+    SMITHING_INTERFACE,
+    SMITH_POST_DELAY_TICKS,
+    smithBatchClickOption,
+    smithBatchTimeoutTicks,
+} from '../../packages/workers/src/bank-artisan/smithing';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveLighthouse, leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
@@ -139,13 +145,10 @@ async function withdraw(s: Session, id: number, what: string) {
     await waitUntil(s, () => held(s, id) > 0, { timeoutTicks: 4 });
 }
 
-// The anvil smiths an item every 3 ticks inside one Make 5 or Make 10 click (smithing.rs2 smithing_anvil: p_delay(1),
-// the bar goes, p_delay(2)), and the player stays delayed for those 3 ticks after the last bar. A use-on-anvil sent
-// inside that delay is dropped: one bar a click lost a 12-tick window wait on every second bar (route run
-// 47649465693, 13-dragon-slayer-nails idle 13 ticks in every 16). So the worker sends one batch click
-// (smithBatchClickOption) and waits out the delay before it opens the anvil again.
-const SMITH_ITEM_TICKS = 3;
-async function smithNails(s: Session, bars: number): Promise<number> {
+// smithing.rs2 [proc,smithing_anvil] takes 5 ticks per item inside Make 5 / Make 10 (p_delay(1) = 2t, inv_del/inv_add,
+// p_delay(2) = 3t), and leaves the player delayed for SMITH_POST_DELAY_TICKS (3t) after the last bar leaves the pack.
+// A use-on-anvil or walk sent inside that delay is refused: wait out the full 5t/item batch and the 3t trailing delay.
+export async function smithNails(s: Session, bars: number): Promise<number> {
     const start = held(s, STEEL_NAILS);
     const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
     let idle = 0;
@@ -167,8 +170,8 @@ async function smithNails(s: Session, bars: number): Promise<number> {
         const goal = before - click.count;
         const used = await waitUntil(s, () => held(s, STEEL_BAR) < before, { timeoutTicks: 8 });
         if (used) {
-            await waitUntil(s, () => held(s, STEEL_BAR) <= goal, { timeoutTicks: SMITH_ITEM_TICKS * click.count + 4 });
-            await waitTicks(s, SMITH_ITEM_TICKS);
+            await waitUntil(s, () => held(s, STEEL_BAR) <= goal || !!s.sdk.getDialog()?.isOpen, { timeoutTicks: smithBatchTimeoutTicks(click.count) });
+            if (!s.sdk.getDialog()?.isOpen) await waitTicks(s, SMITH_POST_DELAY_TICKS);
         }
         idle = used ? 0 : idle + 1;
         console.log(`STEEL_NAILS_SMITH ${JSON.stringify({ tries, option: click.option, used, bars: held(s, STEEL_BAR), nails: held(s, STEEL_NAILS) })}`);
@@ -190,7 +193,7 @@ async function questSpent(s: Session, key: string): Promise<readonly number[] | 
     return spent;
 }
 
-async function smithAxe(s: Session): Promise<void> {
+export async function smithAxe(s: Session): Promise<void> {
     const r = smithRecipe(MITHRIL_AXE);
     const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
     for (let tries = 0; tries < 3 && held(s, MITHRIL_AXE) === 0 && held(s, MITHRIL_BAR) > 0; tries++) {
@@ -202,7 +205,8 @@ async function smithAxe(s: Session): Promise<void> {
             if (!(await waitUntil(s, open, { timeoutTicks: 12 }))) continue;
         }
         await s.sdk.sendClickComponentWithOption(r.component, 1, r.slot);
-        await waitUntil(s, () => held(s, MITHRIL_AXE) > 0, { timeoutTicks: 8 });
+        const made = await waitUntil(s, () => held(s, MITHRIL_AXE) > 0, { timeoutTicks: 8 });
+        if (made && !s.sdk.getDialog()?.isOpen) await waitTicks(s, SMITH_POST_DELAY_TICKS);
     }
     console.log(`STEEL_NAILS_AXE ${JSON.stringify({ axe: held(s, MITHRIL_AXE), bars: held(s, MITHRIL_BAR) })}`);
     if (held(s, MITHRIL_AXE) === 0) throw Error('the mithril axe was not smithed');

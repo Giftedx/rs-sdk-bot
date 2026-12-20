@@ -9,6 +9,8 @@ import {
  BUTTON_OK,
  CHOICE_ROOTS,
  CONTINUE_ROOTS,
+ TALK_HOLD_OPEN_SHUT_TICKS,
+ TALK_SHUT_TICKS,
  advancePlanTail,
  clickDialoguePage,
  killSettled,
@@ -21,6 +23,7 @@ import {
  liveDialoguePage,
  mergeKeep,
  safeContinueRunLength,
+ talkShutExhausted,
  type DialoguePage,
 } from './quest-lib';
 
@@ -2121,6 +2124,121 @@ test('talk does not mistake an unrelated mesbox for a fresh dialog after rejecte
   expect(talkClicks).toBe(2);
   expect(wrongPlan).toBe(0);
   expect(rightPlan).toBe(2);
+  expect(q.stats.retries).toBe(0);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
+test('talkShutExhausted extends shut budget during mid-dialogue if_close + p_delay cutscenes without unbounded hangs', () => {
+ expect(TALK_SHUT_TICKS).toBe(3);
+ expect(TALK_HOLD_OPEN_SHUT_TICKS).toBe(14);
+ expect(talkShutExhausted(2, false, false)).toBe(false);
+ expect(talkShutExhausted(3, false, false)).toBe(true);
+ expect(talkShutExhausted(3, true, false)).toBe(false);
+ expect(talkShutExhausted(10, true, false)).toBe(false);
+ expect(talkShutExhausted(13, true, false)).toBe(false);
+ expect(talkShutExhausted(14, true, false)).toBe(true);
+ expect(talkShutExhausted(14, true, true)).toBe(false);
+});
+
+test('q.talk with holdOpen rides out a 10-tick mid-dialogue if_close + p_delay cutscene without re-clicking the NPC', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 0;
+ const callbacks = new Set<() => void>();
+ let talkClicks = 0;
+ let phase: 'none' | 'objbox' | 'drinking' | 'after' | 'done' = 'none';
+ let drinkEndTick = -1;
+ const recentDialogs: Array<{ text: string[] }> = [];
+ const client: any = {
+  chatModalId: -1,
+  resumedPauseButton: false,
+  dialogInputOpen: false,
+  getDialogOptions: () => phase === 'objbox' || phase === 'after'
+   ? [{ text: 'Click here to continue', buttonType: BUTTON_CONTINUE, index: 0, componentId: 1 }]
+   : [],
+ };
+ const page = () => {
+  if (phase === 'objbox') {
+   return { isOpen: true, isWaiting: false, text: 'You give Harold a Blurberry Special.', allComponents: [], options: [{ text: 'Click here to continue', index: 0, componentId: 1, buttonType: BUTTON_CONTINUE }] };
+  }
+  if (phase === 'after') {
+   return { isOpen: true, isWaiting: false, text: 'Now THAT hit the spot!', allComponents: [], options: [{ text: 'Click here to continue', index: 0, componentId: 1, buttonType: BUTTON_CONTINUE }] };
+  }
+  return { isOpen: false, isWaiting: false, text: '', allComponents: [], options: [] };
+ };
+ const session: any = {
+  name: 'HaroldCutsceneBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client,
+  sdk: {
+   getState: () => ({
+    player: { lifeId: 1, respawnCount: 0, worldX: 2905, worldZ: 3540, level: 1, combatLevel: 99 },
+    inventory: [],
+    equipment: [],
+    nearbyNpcs: [{ name: 'Harold', index: 12, x: 2905, z: 3539, distance: 1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
+    nearbyLocs: [],
+    recentDialogs,
+    gameMessages: [],
+    opFeedback: { opRejectedCount: 0 },
+   }),
+   getInventory: () => [],
+   getDialog: page,
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => {
+    if (phase === 'objbox') {
+     // death_guard_equiproom.rs2:289-297: if_close + p_delay(0) + 3x p_delay(2) = 10 shut ticks.
+     phase = 'drinking';
+     client.chatModalId = -1;
+     drinkEndTick = tick + 10;
+    } else if (phase === 'after') {
+     phase = 'done';
+     client.chatModalId = -1;
+    }
+    return { success: true };
+   },
+  },
+  direct: async (a: any) => {
+   if (a?.type === 'interactNpc') {
+    talkClicks++;
+    if (phase === 'none') {
+     phase = 'objbox';
+     client.chatModalId = 356;
+     recentDialogs.push({ text: ['You give Harold a Blurberry Special.'] });
+    }
+   }
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (phase === 'drinking' && tick >= drinkEndTick) {
+   phase = 'after';
+   client.chatModalId = 4882;
+   recentDialogs.push({ text: ['Now THAT hit the spot!'] });
+  }
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+  await q.talk(
+   'harold ale',
+   /^harold$/i,
+   [],
+   () => q.sawText(/now that hit the spot/i),
+   { x: 2905, z: 3539 },
+   40,
+   false,
+   undefined,
+   undefined,
+   () => q.sawText(/you give harold a blurberry special/i) && !q.sawText(/now that hit the spot/i),
+  );
+  expect(talkClicks).toBe(1);
+  expect(phase as string).toBe('done');
   expect(q.stats.retries).toBe(0);
   await q.dispose();
  } finally {

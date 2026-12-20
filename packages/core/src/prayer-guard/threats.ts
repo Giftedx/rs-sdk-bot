@@ -131,11 +131,12 @@ export class QuietHunters {
     private gen = 0;
     private now = 0;
 
-    update(st: any, p: any, hunters: ReadonlyMap<number, Hunter> | undefined, now: number): void {
+    update(st: any, p: any, hunters: ReadonlyMap<number, Hunter> | undefined, now: number, skipNpcScan = false): void {
         this.now = now;
         const prevGen = this.gen;
         const nextGen = prevGen + 1;
         this.gen = nextGen;
+        if (skipNpcScan) return;
         const npcs = hunters && p ? st?.nearbyNpcs : undefined;
         if (!npcs || npcs.length === 0) return;
         const hTable = hunterTableOf(hunters!);
@@ -301,10 +302,11 @@ export function autoAttackOf(n: any, st: any, selfSlot: unknown): Action | null 
         : null;
 }
 
-export function assessThreat(st: any, p: any, self: unknown, o: ThreatOptions & Pick<PrayerGuardOptions, 'players'>, hit: boolean, ignoreNpcIndex?: number | null): ThreatAssessment {
+export function assessThreat(st: any, p: any, self: unknown, o: ThreatOptions & Pick<PrayerGuardOptions, 'players'>, hit: boolean, ignoreNpcIndex?: number | null, skipNpcScan = false): ThreatAssessment {
     if (o.protect === false) return { threatNow: false, rival: null, npc: null };
-    const me = Number.isSafeInteger(self) ? 32768 + (self as number) : undefined;
     const rival = rivalPlayer(st, p, self, o.players);
+    if (skipNpcScan) return { threatNow: Boolean(rival || hit), rival, npc: null };
+    const me = Number.isSafeInteger(self) ? 32768 + (self as number) : undefined;
     const attacker = findAttackerNpc(st, me, ignoreNpcIndex, o.protect);
     // An adjacent heavy melee hunter beats a distant ranged attacker so Monkey Guards do not hit through Protect from Missiles,
     // even when a weak spider/snake is closer in nearestHunter.

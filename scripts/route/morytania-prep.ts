@@ -18,7 +18,13 @@ import { installDoorPolicy } from '../../packages/core/src/world';
 import { catchSharks, sharkSpot } from '../../packages/workers/src/gather/fishing';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
-import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
+import {
+    HAMMER,
+    SMITHING_INTERFACE,
+    SMITH_POST_DELAY_TICKS,
+    smithBatchClickOption,
+    smithBatchTimeoutTicks,
+} from '../../packages/workers/src/bank-artisan/smithing';
 import { inMorytania, leaveMorytania, onMorytaniaSurface, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, MEALS, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
@@ -345,8 +351,8 @@ async function smithAllNails(s: Session, bars: number): Promise<number> {
         const goal = before - click.count;
         const used = await waitUntil(s, () => held(s, STEEL_BAR) < before, { timeoutTicks: 8 });
         if (used) {
-            await waitUntil(s, () => held(s, STEEL_BAR) <= goal, { timeoutTicks: 3 * click.count + 4 });
-            await waitTicks(s, 3);
+            await waitUntil(s, () => held(s, STEEL_BAR) <= goal || !!s.sdk.getDialog()?.isOpen, { timeoutTicks: smithBatchTimeoutTicks(click.count) });
+            if (!s.sdk.getDialog()?.isOpen) await waitTicks(s, SMITH_POST_DELAY_TICKS);
         }
         idle = used ? 0 : idle + 1;
         console.log(`STEEL_NAILS_SMITH ${JSON.stringify({ tries, option: click.option, used, bars: held(s, STEEL_BAR), nails: held(s, STEEL_NAILS) })}`);
@@ -367,7 +373,8 @@ async function smithOneWarhammer(s: Session): Promise<void> {
             if (!(await waitUntil(s, open, { timeoutTicks: 12 }))) continue;
         }
         await s.sdk.sendClickComponentWithOption(WARHAMMER_RECIPE.component, 1, WARHAMMER_RECIPE.slot);
-        await waitUntil(s, () => held(s, STEEL_WARHAMMER) > 0, { timeoutTicks: 8 });
+        const made = await waitUntil(s, () => held(s, STEEL_WARHAMMER) > 0, { timeoutTicks: 8 });
+        if (made && !s.sdk.getDialog()?.isOpen) await waitTicks(s, SMITH_POST_DELAY_TICKS);
     }
     if (held(s, STEEL_WARHAMMER) === 0) throw Error('failed to smith steel warhammer at Doric anvil');
 }

@@ -343,6 +343,12 @@ export async function resetWarmEngine(
 export const shouldUseWarmSegments = (traceDir: string | null, env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
   !traceDir && env.ROUTE_CHAIN_WARM_REUSE !== '0';
 
+export function pinProbeSettings(sets: string[], span: boolean): void {
+  sets.push(span ? 'IRONMAN_SESSION_CHAIN=1' : 'IRONMAN_AUDIT_SAVES=1', 'ROUTE_SERVICE=1', ...['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS'].map(k => k + '=' + LIVE_TICK_MS));
+  if (span && !sets.includes('IRONMAN_ELIGIBLE=1')) sets.push('IRONMAN_ELIGIBLE=1');
+  sets.push('BENCH_PACKET_COUNTS=1', 'RANDOM_EVENTS=0');
+}
+
 // Bound the whole independent replay. The case's own (possibly shorter) timer still applies.
 export function probeDeadline(start: number, limit = '90000'): number {
   const ms = Number(limit);
@@ -1158,11 +1164,7 @@ if (import.meta.main) {
     process.env.BENCH_SKIP_PLANNERS = '1';
     if (!/^[a-z0-9-]+(?:\.\.[a-z0-9-]+)?$/.test(probe) || probeFrom === probeTo || process.env.IRONMAN_AUDIT_SAVES === '1' && probeTo)
       throw Error('Expected --probe <stage> or --probe <first>..<last>');
-    sets.push(probeTo ? 'IRONMAN_SESSION_CHAIN=1' : 'IRONMAN_AUDIT_SAVES=1', 'ROUTE_SERVICE=1', ...['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS'].map(k => k + '=' + LIVE_TICK_MS));
-    if (probeTo) {
-      if (!sets.includes('IRONMAN_ELIGIBLE=1')) sets.push('IRONMAN_ELIGIBLE=1');
-      sets.push('BENCH_PACKET_COUNTS=1', 'RANDOM_EVENTS=0');
-    }
+    pinProbeSettings(sets, !!probeTo);
   }
   if (parallelCheckpoints && noCache) throw new Error(PARALLEL_CHECKPOINTS_NO_CACHE);
   if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');

@@ -11,6 +11,13 @@ export const ibanCollapse: QuestInputLock = ({ player, gameMessages }, tick) =>
 // job of the bought shortbow (841).
 export const SHOP_BOW = 841;
 export const PASS_ORBS = [1481, 1482, 1483, 1484] as const;
+// upass_bridge.rs2:33-95: p_delay(0) + 5 forcewalk legs + p_delay(0) + p_delay(3) + bridge crossing (~25-28t).
+export const BRIDGE_SHOT_TICKS = 35;
+// quest_upass.rs2:111-118 [label,destroy_orboflight]: inv_del runs before p_delay(2); "cold shudder" prints after it.
+export const ORB_FURNACE_DONE_RE = /cold shudder/i;
+export function orbFurnaceDone(hasOrb: boolean, shuddersAfter: number, shuddersBefore: number): boolean {
+    return !hasOrb && shuddersAfter > shuddersBefore;
+}
 
 // The two robes stay worn. The doll becomes the staff and the altar adds two rune stacks.
 export function templeSpace(pack: readonly { id: number }[], equipped: number): number {

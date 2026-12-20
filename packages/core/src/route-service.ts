@@ -183,7 +183,7 @@ function launchDetached(): void {
 // cached: the service answered from its plan cache (plan-cache.ts).
 // legsMeasured, measureMs, labelBuilds, labelMs, labelLoads: the pathfinder work of the search (route-worker.ts workOf).
 export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean; joined?: boolean; cpuMs?: number; faults?: number } & Partial<PlanWork>;
-type WorkerReply = { id: number; plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; sqliteBusyErrors?: number; timing?: PlanTiming };
+type WorkerReply = { id?: number; kind?: 'warmed'; plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; sqliteBusyErrors?: number; timing?: PlanTiming };
 type PoolReply = { plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; timing?: PlanTiming };
 type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; queuedAt?: number; resolve(m: PoolReply): void };
 type Slot = {
@@ -194,6 +194,9 @@ type Slot = {
     idleTimer: ReturnType<typeof setTimeout> | null;
     // A request or a warm message went to the worker, so it builds or holds its world.
     warmed: boolean;
+    // True while a background `{ kind: 'warm' }` world build is in flight on this worker; tryIdleQuery skips warming
+    // slots so single-plane /query calls never stall behind a ~1s world build.
+    warming: boolean;
 };
 
 export type WorkerPoolOptions = {
@@ -311,6 +314,18 @@ export function workerPool(
     // pathfinding started with that plan (service.log ROUTE_PLAN_SLOW legsMeasured 1, labelMs 0); 10 short slow plans
     // of that kind in service.log took 107.6 s. When a request goes to a worker and no idle worker holds a world, the
     // first idle cold worker gets a warm message. Each warmed worker is one that the next concurrent plan would build.
+    const postWarm = (slot: Slot) => {
+        const sharedAreas = !slot.sentAreas ? getSharedAreas?.() ?? undefined : undefined;
+        slot.warmed = true;
+        slot.warming = true;
+        try {
+            slot.w.postMessage(sharedAreas ? { kind: 'warm', sharedAreas } : { kind: 'warm' });
+            if (sharedAreas) slot.sentAreas = true;
+        } catch {
+            slot.warming = false;
+            /* the next plan builds the world */
+        }
+    };
     const warmSpare = () => {
         if (warmWorkers <= 0 || stopping) return;
         let spare = -1;
@@ -321,9 +336,7 @@ export function workerPool(
             if (spare < 0) spare = i;
         }
         if (spare < 0) return;
-        const slot = slots[spare]!;
-        slot.warmed = true;
-        try { slot.w.postMessage({ kind: 'warm' }); } catch { /* the next plan builds the world */ }
+        postWarm(slots[spare]!);
     };
     const armOverflowTimer = () => {
         if (overflowTimer || overflowDelayMs <= 0 || normalQueue.length === 0) return;
@@ -338,8 +351,12 @@ export function workerPool(
     const pickSlotForNormal = (allowOverflowOpen: boolean): number => {
         // Keep at most one in-flight request per worker so live ('normal') requests in normalQueue always preempt
         // low-priority work and never sit hidden in a worker's internal message queue.
-        // Prefer an idle/cold slot 0, then an open idle overflow slot, then opening a closed overflow slot when
-        // allowed (or immediately when slot 0 is occupied by background 'low' work).
+        // Prefer an already-warmed idle slot over a warming slot, then an idle/cold slot 0, then an open idle
+        // overflow slot, then opening a closed overflow slot when allowed (or when slot 0 runs background 'low' work).
+        for (let i = 0; i < size; i++) {
+            const s = slots[i];
+            if (s && s.pending.size === 0 && s.warmed && !s.warming) return i;
+        }
         if (slots[0] === null || slots[0].pending.size === 0) return 0;
         for (let i = 1; i < size; i++) if (slots[i] && slots[i]!.pending.size === 0) return i;
         const lowOnPrimary = size > 1 && slotHasPriority(slots[0], 'low');
@@ -376,7 +393,7 @@ export function workerPool(
         }
     };
     const open = (i: number): Slot => {
-        const slot: Slot = { w: make(), pending: new Map(), sentAreas: false, served: 0, idleTimer: null, warmed: false };
+        const slot: Slot = { w: make(), pending: new Map(), sentAreas: false, served: 0, idleTimer: null, warmed: false, warming: false };
         const fail = (reason: string) => {
             if (slots[i] !== slot) return;
             clearIdle(slot);
@@ -388,9 +405,15 @@ export function workerPool(
             if (normalQueue.length > 0 || lowQueue.length > 0) drain(overflowDelayMs === 0);
         };
         slot.w.onmessage = (e: MessageEvent<WorkerReply>) => {
-            const p = slot.pending.get(e.data.id);
+            if (e.data.kind === 'warmed') {
+                slot.warming = false;
+                if (normalQueue.length > 0 || lowQueue.length > 0) drain(overflowDelayMs === 0);
+                return;
+            }
+            slot.warming = false;
+            const p = e.data.id !== undefined ? slot.pending.get(e.data.id) : undefined;
             if (!p) return;
-            slot.pending.delete(e.data.id);
+            slot.pending.delete(e.data.id!);
             slot.served++;
             if (e.data.sqliteBusyErrors && e.data.sqliteBusyErrors > 0) opts.onBusyErrors?.(e.data.sqliteBusyErrors);
             if (e.data.error) p.resolve({ error: e.data.error });
@@ -417,10 +440,7 @@ export function workerPool(
         slot.w.onerror = (e: ErrorEvent) => fail(`route worker failed: ${e.message}`);
         slot.w.onmessageerror = () => fail('route worker message unreadable');
         // Slot 0 of a warm pool builds its world now, not at the first live plan (route-worker.ts warmWorld).
-        if (i === 0 && warmWorkers > 0) {
-            slot.warmed = true;
-            try { slot.w.postMessage({ kind: 'warm' }); } catch { /* the first plan builds the world */ }
-        }
+        if (i === 0 && warmWorkers > 0) postWarm(slot);
         return slots[i] = slot;
     };
     const dispatch = (msg: object, attachAreas: boolean, priority: PlanPriority = 'normal'): Promise<PoolReply> => {
@@ -453,18 +473,21 @@ export function workerPool(
         query(req: ServiceQuery): Promise<{ result?: unknown; error?: string }> {
             return dispatch(req, false, 'normal');
         },
-        // Runs a query on an already-open idle slot (or opens slot 0 when cold if `openIfCold` is true) without
-        // queuing behind busy slots. Returns null when every open slot is busy so the caller routes to queryPool.
+        // Runs a query on an already-open idle (and non-warming) slot (or opens slot 0 when cold if `openIfCold` is
+        // true and slot 0 is not immediately warming) without queuing behind busy or warming slots. Returns null when
+        // every open slot is busy or warming so the caller routes immediately to queryPool.
         tryIdleQuery(req: ServiceQuery, openIfCold = false): Promise<{ result?: unknown; error?: string }> | null {
             if (normalQueue.length > 0) return null;
             for (let i = 0; i < size; i++) {
                 const slot = slots[i];
-                if (slot && slot.pending.size === 0) {
+                if (slot && slot.pending.size === 0 && !slot.warming) {
                     return new Promise(resolve => { sendToSlot(i, slot, { msg: req, attachAreas: false, priority: 'normal', resolve }); });
                 }
             }
             if (openIfCold && slots[0] === null) {
-                return new Promise(resolve => { sendToSlot(0, open(0), { msg: req, attachAreas: false, priority: 'normal', resolve }); });
+                const slot = open(0);
+                if (slot.warming) return null;
+                return new Promise(resolve => { sendToSlot(0, slot, { msg: req, attachAreas: false, priority: 'normal', resolve }); });
             }
             return null;
         },
