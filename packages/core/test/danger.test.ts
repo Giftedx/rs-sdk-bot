@@ -522,3 +522,33 @@ test('escapeTiles default spatial index matches linear scan across accounts and 
         }
     }
 });
+
+test('dangerSet default spatial index and walkDangerAccount match linear scan bit-for-bit', async () => {
+    const { walkDangerAccount } = await import('../src/danger');
+    const allHunters = loadHunters();
+    const copy = [...allHunters];
+    const richAccts: any[] = [
+        { skills: { hitpoints: 10, prayer: 1, thieving: 55 }, varps: { foo: 1 }, items: ['coins'], coins: 9999, visibleLocs: [{ id: 1, x: 1, z: 1, level: 0 }] },
+        { skills: { hitpoints: 40, attack: 50, strength: 50, defence: 40, prayer: 43, cooking: 70 }, baseSkills: { hitpoints: 40, attack: 50, strength: 50, defence: 40, prayer: 43 }, varps: { bar: 2 }, items: ['shark'], coins: 500 },
+        { combatLevel: 95, skills: { hitpoints: 99, attack: 80, strength: 80, defence: 70, prayer: 45, ranged: 70, magic: 60, mining: 85 }, varps: {}, items: ['rune_pickaxe'] },
+    ];
+    const boxes = [
+        { level: 0, box: { minX: 3180, maxX: 3260, minZ: 3200, maxZ: 3420 } },
+        { level: 0, box: { minX: 2800, maxX: 2900, minZ: 3460, maxZ: 3530 } },
+        { level: 0, box: { minX: 2670, maxX: 2760, minZ: 9780, maxZ: 9860 } },
+        { level: 2, box: { minX: 3080, maxX: 3140, minZ: 3130, maxZ: 3190 } },
+    ];
+    const sortSet = (arr: Int32Array) => Array.from(arr).sort((a, b) => a - b);
+    for (const a of richAccts) {
+        const projected = walkDangerAccount(a);
+        expect(projected.items).toEqual([]);
+        expect(projected.varps).toEqual({});
+        expect((projected as any).visibleLocs).toBeUndefined();
+        expect((projected as any).coins).toBeUndefined();
+        for (const b of boxes) {
+            const ref = sortSet(dangerSet(a, b.level, b.box, copy));
+            expect(sortSet(dangerSet(a, b.level, b.box))).toEqual(ref);
+            expect(sortSet(dangerSet(projected, b.level, b.box))).toEqual(ref);
+        }
+    }
+});
