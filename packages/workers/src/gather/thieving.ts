@@ -1893,6 +1893,20 @@ export function classifyPickpocketTick(params: {
     return sawFail ? 'failed' : 'none';
 }
 
+/** True when a pickpocket attempt message arrived at least 2 ticks after dispatch (fail may follow at sentTick + 3). */
+export function hasLatePickAttempt(
+    messages: readonly { tick?: number; observationId?: number; text?: string }[],
+    afterCursor: number,
+    sentTick: number,
+): boolean {
+    for (const m of messages) {
+        const cursor = m.observationId ?? m.tick ?? -1;
+        if (cursor <= afterCursor || typeof m.text !== 'string') continue;
+        if ((m.tick ?? 0) >= sentTick + 2 && /^you attempt to pick /i.test(m.text)) return true;
+    }
+    return false;
+}
+
 /** True when same-tick OpHeld eat before OpNpc executes with zero %action_delay penalty. */
 export function canFreeEatBeforePick(params: {
     hp: number;
@@ -1902,11 +1916,13 @@ export function canFreeEatBeforePick(params: {
     tick: number;
     actionDelayEnd: number;
     lastEatTick: number;
+    maxOverheal?: number;
 }): boolean {
     if (!Number.isFinite(params.healAmount) || params.healAmount <= 0) return false;
+    const effectiveHeal = Math.max(1, params.healAmount - Math.max(0, params.maxOverheal ?? 0));
     const freeThreshold =
-        params.maxHp > params.healAmount + params.minSafetyHp
-            ? params.maxHp - params.healAmount
+        params.maxHp > effectiveHeal + params.minSafetyHp
+            ? params.maxHp - effectiveHeal
             : Math.max(params.minSafetyHp, params.maxHp - DMG);
     return params.hp <= freeThreshold && params.actionDelayEnd + 2 <= params.tick && params.tick >= params.lastEatTick + 3;
 }
@@ -3195,16 +3211,18 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         let freeEatBefore = 0;
         let freeEatGen = 0;
         let freeEatSentTick = 0;
+        const freeBiteHeal = freeCandidate ? (foodBiteHeal(freeCandidate) ?? Infinity) : Infinity;
         if (
             freeCandidate &&
             canFreeEatBeforePick({
                 hp: hp(),
                 maxHp: maxHp(),
-                healAmount: foodBiteHeal(freeCandidate) ?? Infinity,
+                healAmount: freeBiteHeal,
                 minSafetyHp: DMG + 1,
                 tick: clock(),
                 actionDelayEnd: tracker.actionDelay(),
                 lastEatTick: tracker.lastEatTick(),
+                maxOverheal: Number.isFinite(freeBiteHeal) && freeBiteHeal >= 12 ? 3 : 0,
             })
         ) {
             const eatOp = freeCandidate.optionsWithIndex?.find((o: any) => /^(eat|drink)$/i.test(o.text))?.opIndex;
@@ -3220,6 +3238,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         const c0 = coins();
         const preCursor = tracker.cursor();
         const gap = away(npc);
+        const sentTick = clock();
         if (guardFloor() !== undefined && !knightPickSafe(hp0, guardFloor())) noSupply();
         await s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: op, reason: 'SDK' } as any);
         const readOutcome = () =>
@@ -3237,8 +3256,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             });
         } else {
             await waitTicks(s, PICK_TICKS);
-            if (readOutcome() === 'none' && ((pos()?.spotanimId ?? -1) > 0 || (pos()?.animId ?? -1) > 0)) {
-                await waitUntil(s, () => died || stop() || readOutcome() !== 'none', { timeoutTicks: 1 });
+            const lateAttempt = hasLatePickAttempt(st()?.gameMessages ?? [], preCursor, sentTick);
+            if (readOutcome() === 'none' && (lateAttempt || (pos()?.spotanimId ?? -1) > 0 || (pos()?.animId ?? -1) > 0)) {
+                await waitUntil(s, () => died || stop() || readOutcome() !== 'none', { timeoutTicks: lateAttempt ? 2 : 1 });
             }
         }
         let outcome = readOutcome();
@@ -3928,16 +3948,18 @@ export async function runGoldfarmStableSession(
         let freeEatBefore = 0;
         let freeEatGen = 0;
         let freeEatSentTick = 0;
+        const freeBiteHeal = freeCandidate ? (foodBiteHeal(freeCandidate) ?? Infinity) : Infinity;
         if (
             freeCandidate &&
             canFreeEatBeforePick({
                 hp: hp(),
                 maxHp: maxHp(),
-                healAmount: foodBiteHeal(freeCandidate) ?? Infinity,
+                healAmount: freeBiteHeal,
                 minSafetyHp: DMG + 1,
                 tick: s.tick(),
                 actionDelayEnd: tracker.actionDelay(),
                 lastEatTick: tracker.lastEatTick(),
+                maxOverheal: Number.isFinite(freeBiteHeal) && freeBiteHeal >= 12 ? 3 : 0,
             })
         ) {
             const eatOp = freeCandidate.optionsWithIndex?.find((o: any) => /^(eat|drink)$/i.test(o.text))?.opIndex;
@@ -3958,6 +3980,7 @@ export async function runGoldfarmStableSession(
         trace('pick-dispatch');
         let stunnedTrace = false;
         try {
+            const sentTick = s.tick();
             await s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: op, reason: 'SDK' } as any);
             const readOutcome = () =>
                 classifyPickpocketTick({
@@ -3974,8 +3997,9 @@ export async function runGoldfarmStableSession(
                 });
             } else {
                 await waitTicks(s, 2);
-                if (readOutcome() === 'none' && ((pos()?.spotanimId ?? -1) > 0 || (pos()?.animId ?? -1) > 0)) {
-                    await waitUntil(s, () => stoppingPicks || died || stop() || readOutcome() !== 'none', { timeoutTicks: 1 });
+                const lateAttempt = hasLatePickAttempt(st()?.gameMessages ?? [], preCursor, sentTick);
+                if (readOutcome() === 'none' && (lateAttempt || (pos()?.spotanimId ?? -1) > 0 || (pos()?.animId ?? -1) > 0)) {
+                    await waitUntil(s, () => stoppingPicks || died || stop() || readOutcome() !== 'none', { timeoutTicks: lateAttempt ? 2 : 1 });
                 }
             }
             let outcome = readOutcome();

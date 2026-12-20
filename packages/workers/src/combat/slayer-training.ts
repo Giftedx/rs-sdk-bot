@@ -431,7 +431,14 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
             }
             const active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
             if (isLevelUpDialog(state)) {
-                await s.sdk.sendClickDialog(0);
+                if (active) {
+                    // Attacking closes the level-up box via clearPendingAction() and re-engages the target in one tick.
+                    const sentAt = s.tick();
+                    await attackNpcNonBlocking(s, active, { xp, stop });
+                    if (s.tick() !== sentAt) continue;
+                } else {
+                    await s.sdk.sendClickDialog(0);
+                }
             } else if (!active || player.combat?.targetType !== 'npc' || player.combat.targetIndex !== victim) {
                 // A dying NPC loses its target before the server queues Slayer credit. Do not pull the next
                 // spawn across the last kill of a task.

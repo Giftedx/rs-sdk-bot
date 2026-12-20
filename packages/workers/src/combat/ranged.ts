@@ -23,7 +23,7 @@ import { orderPaths } from '../market/ge-common';
 import { runOwnedItem } from '../market/ge-buy';
 import type { ItemRequest } from '../market/types';
 import { ARROWS, BOWS, LOWE_ARROWS, MIN_TRIP_ARROWS, THROWN_WEAPONS, bestBow, chooseArrow, gearById, usableArrows } from './gear';
-import { TROOPER_SITE, runGiants } from './melee-gather';
+import { TROOPER_SITE, levelUpHoldsFight, runGiants } from './melee-gather';
 import {
     combatAlchPolicy,
     combatPotionPolicy,
@@ -528,6 +528,10 @@ export async function runRanged(
                     if (s.tick() - attackStarted > 180) throw Error('Ranged engagement exceeds admitted regen budget');
                     if (rangedCredit(gone, xp() - beforeXp, delta(BONES), delta(CHICKEN), s.tick() - attackStarted)) break;
                     if (s.tick() - lastProgress > 120) throw Error('ranged combat/credit stalled');
+                    if (!over() && current && !gone && atkRef && levelUpHoldsFight(s, st()) && rangedBudget.consume(1)) {
+                        // Attacking closes the level-up box via clearPendingAction() and keeps shooting the target.
+                        await s.direct({ type: 'interactNpc', ...atkRef, reason: 'SDK' });
+                    }
                     if (current && !gone) {
                         await prayerFlicker.tick(true, atkRef, rangedBudget);
                         await weaveCooldownTick(s, {
@@ -1370,6 +1374,10 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                             && current.targetIndex !== 32768 + selfSlot
                         ) {
                             break;
+                        }
+                        if (!over() && current && !gone && atkRef && levelUpHoldsFight(s, st()) && trainBudget.consume(1)) {
+                            // Attacking closes the level-up box via clearPendingAction() and keeps shooting the target.
+                            await s.direct({ type: 'interactNpc', ...atkRef, reason: 'SDK' });
                         }
                         if (gone && s.tick() - goneAt >= LOOT_WINDOW) {
                             const appeared = [...stacks()]

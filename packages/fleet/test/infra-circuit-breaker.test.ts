@@ -24,6 +24,9 @@ describe('classifyInfraFault', () => {
         expect(classifyInfraFault(new Error('HTTP 407 Proxy Authentication Required'))).toBe('proxy');
         expect(classifyInfraFault('server is draining before reboot')).toBe('server_drain');
         expect(classifyInfraFault('503 Service Unavailable during login')).toBe('server_drain');
+        expect(classifyInfraFault('LoginError: Login rejected (-1)')).toBe('server_drain');
+        expect(classifyInfraFault('LoginError: Login rejected (3)')).toBeNull();
+        expect(classifyInfraFault('Account disabled')).toBeNull();
         expect(classifyInfraFault('fleet controller lease unavailable: push failed')).toBe('remote_git_claim');
         expect(classifyInfraFault('cannot lock ref refs/heads/fleet-trade-claim')).toBe('remote_git_claim');
         expect(classifyInfraFault('unable to access https://github.com/org/repo.git/: Could not resolve host')).toBe('remote_git_claim');

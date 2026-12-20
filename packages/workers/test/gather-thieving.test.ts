@@ -49,6 +49,7 @@ import {
     bloodZone,
     calcEatAt,
     canFreeEatBeforePick,
+    hasLatePickAttempt,
     chestOptions,
     classifyPickpocketTick,
     courierCheckDue,
@@ -2523,6 +2524,20 @@ test('classifyPickpocketTick and canFreeEatBeforePick model rev-289 fail/stun ti
     expect(
         canFreeEatBeforePick({ hp: 43, maxHp: 50, healAmount: 7, minSafetyHp: 4, tick: 25, actionDelayEnd: 20, lastEatTick: 0 }),
     ).toBe(true);
+    // Large fish with maxOverheal allow free-tick eats up to maxOverheal HP shy of full heal.
+    expect(
+        canFreeEatBeforePick({ hp: 41, maxHp: 50, healAmount: 12, minSafetyHp: 4, tick: 25, actionDelayEnd: 20, lastEatTick: 0 }),
+    ).toBe(false);
+    expect(
+        canFreeEatBeforePick({ hp: 41, maxHp: 50, healAmount: 12, minSafetyHp: 4, tick: 25, actionDelayEnd: 20, lastEatTick: 0, maxOverheal: 3 }),
+    ).toBe(true);
+    expect(
+        canFreeEatBeforePick({ hp: 42, maxHp: 50, healAmount: 12, minSafetyHp: 4, tick: 25, actionDelayEnd: 20, lastEatTick: 0, maxOverheal: 3 }),
+    ).toBe(false);
+    // Late-start pickpocket attempts land on sentTick + 2 or later.
+    expect(hasLatePickAttempt([{ observationId: 11, tick: 21, text: "You attempt to pick the knight's pocket." }], 10, 20)).toBe(false);
+    expect(hasLatePickAttempt([{ observationId: 11, tick: 22, text: "You attempt to pick the knight's pocket." }], 10, 20)).toBe(true);
+    expect(hasLatePickAttempt([{ observationId: 10, tick: 22, text: "You attempt to pick the knight's pocket." }], 10, 20)).toBe(false);
 });
 
 test('createPickpocketTickTracker tracks stuns, multi-bite cake eats without double-counting, and combat threats', () => {
