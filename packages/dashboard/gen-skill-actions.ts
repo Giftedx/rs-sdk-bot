@@ -215,6 +215,30 @@ export function withEssence(r: SkillRow): SkillRow {
     return r.skill === 'runecraft' && !(r.inputs?.length) ? { ...r, inputs: ['blankrune'], counts: [1] } : r;
 }
 
+// Slayer XP is 1 XP per hitpoint of the assigned monster (times XP_RATE, per slayer_task.rs2:99).
+// Levels come from slayer_req.enum and monster HP from slayer_monsters.npc.
+export function slayerRows(monstersText: string, reqEnumText: string): SkillRow[] {
+    const reqs = new Map<string, number>();
+    for (const m of reqEnumText.matchAll(/^val=\^(slayer_[a-z0-9_]+),(\d+)\s*$/gm)) {
+        reqs.set(m[1]!, Number(m[2]));
+    }
+    const rows: SkillRow[] = [];
+    const seen = new Set<string>();
+    for (const block of monstersText.split(/^\[/m).slice(1)) {
+        const name = block.match(/^name=(.+)$/m)?.[1]?.trim();
+        const hp = Number(block.match(/^hitpoints=(\d+)\s*$/m)?.[1]);
+        const cat = block.match(/^param=slayer_category,\^(slayer_[a-z0-9_]+)\s*$/m)?.[1];
+        if (!name || !cat || !Number.isFinite(hp) || hp <= 0) continue;
+        const level = reqs.get(cat);
+        if (level == null) continue;
+        const key = `${name}\0${level}\0${hp}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        rows.push({ skill: 'slayer', row: name, level, xp: hp, inputs: [], outputs: [] });
+    }
+    return rows;
+}
+
 if (import.meta.main) {
     const root = join(import.meta.dir, '..', '..');
     const items: { debugname?: string; name?: string; tradeable?: boolean }[] = JSON.parse(readFileSync(join(root, 'knowledge', 'items.json'), 'utf8'));
@@ -237,7 +261,8 @@ if (import.meta.main) {
             smithingRows: read('skill_smithing/configs/smithing/smithing.dbrow'), brewing: read('skill_herblore/configs/brewing/brew_potion.struct'), herbs: read('skill_herblore/configs/herbs.obj'),
             identify: read('skill_herblore/scripts/identifying/identify.rs2'), params: files(scripts, '.param').join('\n'),
         }),
-        ...fishingRows(files(join(scripts, 'skill_fishing', 'scripts', 'fishing_spots'), '.rs2'), read('skill_fishing/configs/fishing.obj'), read('skill_fishing/configs/fishing.struct'))], names, XP_RATE, ids);
+        ...fishingRows(files(join(scripts, 'skill_fishing', 'scripts', 'fishing_spots'), '.rs2'), read('skill_fishing/configs/fishing.obj'), read('skill_fishing/configs/fishing.struct')),
+        ...slayerRows(read('skill_slayer/configs/slayer_monsters.npc'), read('skill_slayer/configs/slayer_req.enum'))], names, XP_RATE, ids);
     writeFileSync(join(import.meta.dir, 'client-assets', 'skill-actions.json'), JSON.stringify(actions));
     console.log(`skill-actions.json: ${Object.values(actions).reduce((n, l) => n + l.length, 0)} actions in ${Object.keys(actions).length} skills`);
 }

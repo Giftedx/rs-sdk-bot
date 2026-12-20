@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { contentRows, fishingRows, inputCounts, objParamRows, procCatches, skillActions, withEssence } from './gen-skill-actions';
+import { contentRows, fishingRows, inputCounts, objParamRows, procCatches, skillActions, slayerRows, withEssence } from './gen-skill-actions';
 
 test('skill actions give the XP of one action on this server: base XP times the XP rate', () => {
     const names = new Map([['logs', 'Logs'], ['oak_logs', 'Oak logs']]);
@@ -109,4 +109,31 @@ test('the written asset names herblore and smelting rows by item, with one row f
     expect(new Set(asset.herblore!.map(r => r[0])).size).toBe(asset.herblore!.length);
     // An anvil row lists every bar that it takes: the XP row of skills.json holds one bar.
     expect(asset.smithing!.find(r => r[0] === 'Bronze platebody')![3]).toEqual(Array(5).fill('Bronze bar'));
+    // Slayer actions include Crawling Hand (5) through Abyssal demon (85) at 25x hitpoints XP.
+    expect(asset.slayer!.length).toBeGreaterThanOrEqual(17);
+    expect(asset.slayer!.find(r => r[0] === 'Abyssal demon')).toEqual(['Abyssal demon', 85, 3750, [], [], []]);
+});
+
+test('slayerRows parses monster HP and slayer_req.enum levels at 25x XP', () => {
+    const monsters = [
+        '[slayer_crawling_hand_1]',
+        'name=Crawling Hand',
+        'hitpoints=15',
+        'param=slayer_category,^slayer_crawlinghand',
+        '[slayer_abyssal]',
+        'name=Abyssal demon',
+        'hitpoints=150',
+        'param=slayer_category,^slayer_abyssaldemon',
+        '[slayer_gargoyle_dead]',
+        'name=Gargoyle',
+        'hitpoints=0',
+        'param=slayer_category,^slayer_gargoyle',
+    ].join('\n');
+    const reqEnum = 'val=^slayer_crawlinghand,5\nval=^slayer_abyssaldemon,85\nval=^slayer_gargoyle,75\n';
+    expect(skillActions(slayerRows(monsters, reqEnum), new Map(), 25)).toEqual({
+        slayer: [
+            ['Crawling Hand', 5, 375, [], [], []],
+            ['Abyssal demon', 85, 3750, [], [], []],
+        ],
+    });
 });

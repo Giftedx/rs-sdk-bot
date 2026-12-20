@@ -82,6 +82,23 @@ for (const r of tailJsonl<RankRec>(FILES.ranks, 5000)) {
     l.push({ at: r.at, rank: r.rank, level: r.level });
     if (l.length > 200) l.shift();
 }
+type IronmanInfo = { ironman: boolean; reason: string; pvpXp?: number; shopAdvantageGp?: number };
+const ironmanByAccount = new Map<string, IronmanInfo>();
+const ironmanFetchedAt = new Map<string, number>();
+async function fetchIronman(name: string): Promise<IronmanInfo | null> {
+    try {
+        const r = await fetch(gameDialAddress(`${DEMO}/api/ironman/${encodeURIComponent(name.toLowerCase())}?profile=main`), { signal: AbortSignal.timeout(5_000) });
+        if (!r.ok) return null;
+        const d = await r.json() as any;
+        if (!d || typeof d.ironman !== 'boolean') return null;
+        return {
+            ironman: d.ironman,
+            reason: typeof d.reason === 'string' ? d.reason : '',
+            ...(Number.isFinite(d.pvpXp) ? { pvpXp: d.pvpXp } : {}),
+            ...(Number.isFinite(d.shopAdvantageGp) ? { shopAdvantageGp: d.shopAdvantageGp } : {}),
+        };
+    } catch { return null; }
+}
 let ranksRefreshing = false;
 // When an account's ranks last moved: a quiet account is read every 30 minutes, an active one every 5.
 const rankChangedAt = new Map<string, number>();
@@ -90,6 +107,13 @@ async function refreshRanks() {
     ranksRefreshing = true;
     try {
     for (const name of [...new Set([...liveAccounts(), ...remoteNames()])]) {
+        const key = name.toLowerCase();
+        const imAt = ironmanFetchedAt.get(key) ?? 0;
+        if (Date.now() - imAt > 1_800_000) {
+            const im = await fetchIronman(name);
+            ironmanFetchedAt.set(key, Date.now());
+            if (im) ironmanByAccount.set(key, im);
+        }
         const r = ranks.get(name);
         if (r && Date.now() - r.at < (Date.now() - (rankChangedAt.get(name) ?? 0) > 2 * 3600_000 ? 1_800_000 : 300_000)) continue;
         try {
@@ -186,7 +210,7 @@ function topOf(board: string): { name: string; level: number; ticks: number; at:
 // Player lookups (World plugin): any player's hiscore page, one request every 1.2 s, each kept 30 minutes. They are served
 // only on demand, through /api/player; the state does not carry them. The hosted page cannot reach the hiscores
 // itself (no CORS), so it shows no lookup detail.
-type Lookup = { name: string; at: number; rows: HiscoreRow[]; worn: { slot: string; id:number; name: string }[] | null; wornAt: number | null };
+type Lookup = { name: string; at: number; rows: HiscoreRow[]; worn: { slot: string; id:number; name: string }[] | null; wornAt: number | null; ironman?: IronmanInfo | null };
 const lookups = new Map<string, Lookup>();
 // Worn items of an online player (appearance.ts readWorn); lookups run one at a time, so this holds one feed slot.
 const recapCache = new Map<string, { at: number; recap: DeathRecap | null }>();
@@ -209,8 +233,8 @@ function lookupPlayer(name: string): Promise<Lookup | null> {
             const r = await fetch(gameDialAddress(`${DEMO}/hiscores/player/${encodeURIComponent(key)}?profile=main`), { signal: AbortSignal.timeout(15_000) });
             if (!r.ok && r.status !== 404) return null;
             const rows = r.ok ? hiscoreRows(await r.text(), SKILL_BOARDS) : [], seen = roster.get(key), online = !!seen && Date.now() - seen.seen < ONLINE_MS;
-            const worn = online ? await wornOf(name, seen) : null;
-            const entry: Lookup = { name, at: Date.now(), rows, worn, wornAt: worn ? Date.now() : null };
+            const [worn, ironman] = await Promise.all([online ? wornOf(name, seen) : Promise.resolve(null), fetchIronman(key)]);
+            const entry: Lookup = { name, at: Date.now(), rows, worn, wornAt: worn ? Date.now() : null, ironman };
             lookups.delete(key); lookups.set(key, entry);
             if (lookups.size > 400) lookups.delete(lookups.keys().next().value!);
             return entry;
@@ -306,6 +330,7 @@ export {
     firstSeen,
     fmtTicks,
     inferRole,
+    ironmanByAccount,
     liveTop,
     lookupPlayer,
     NO_ROLE,

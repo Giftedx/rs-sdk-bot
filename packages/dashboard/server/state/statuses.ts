@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { normalizeLegacySkills } from '../../fleet-view';
 import { trackFlow } from '../../flow';
 import { folderScan } from '../../folder-scan';
 import { isLocalServer } from '../../../core/src/localserver';
@@ -40,7 +41,9 @@ function readStatuses(): Map<string, Status> {
                 // Stale practice bots are excluded from readStatuses(); keep only name/server/at for practiceNames().
                 const stored: Status = isLocalServer(doc.server) && nowWall - doc.at > 30 * 60_000
                     ? { name: doc.name, server: doc.server, at: doc.at }
-                    : doc;
+                    : Array.isArray(doc.skills)
+                        ? { ...doc, skills: normalizeLegacySkills(doc.skills) }
+                        : doc;
                 statusCache.set(p, { mtime: st.mtimeMs, size, doc: stored });
                 statusCacheVersion++;
             } catch { if (existsSync(p)) scan.retry(f); /* being written */ else if (statusCache.delete(p)) statusCacheVersion++; }

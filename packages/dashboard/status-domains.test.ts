@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {isLocalServer} from '../core/src/localserver';
 import {LEGACY_STATUS_MAX_AGE_MS,resolveFleetDataDir,simStatusDir,statusReadDirs} from '../core/src/practice-paths';
+import { normalizeLegacySkills } from './fleet-view';
 import {priceItemKey} from './item-prices';
 import {createVaultItems} from './vault-items';
 
@@ -27,7 +28,7 @@ function buildReadStatuses(entries:{dir:string;file:string;doc:any;mtime?:number
   dir,
   scan:Object.assign(()=>({check:list.map(x=>x.file),gone:[]}),{retry(){}}),
  }));
- return new Function('isLocalServer','statusScans','byPath','track',`const statusCache=new Map(),trackedVersions=new Map(),existsSync=p=>byPath.has(p),join=(a,b)=>a+'/'+b,statSync=p=>({mtimeMs:byPath.get(p).mtime}),readFileSync=p=>JSON.stringify(byPath.get(p).doc);${code};return readStatuses;`)(isLocalServer,statusScans,byPath,trackFn) as ()=>Map<string,any>;
+ return new Function('isLocalServer','normalizeLegacySkills','statusScans','byPath','track',`const statusCache=new Map(),trackedVersions=new Map(),existsSync=p=>byPath.has(p),join=(a,b)=>a+'/'+b,statSync=p=>({mtimeMs:byPath.get(p).mtime}),readFileSync=p=>JSON.stringify(byPath.get(p).doc);${code};return readStatuses;`)(isLocalServer,normalizeLegacySkills,statusScans,byPath,trackFn) as ()=>Map<string,any>;
 }
 
 test('expired practice status is excluded for every supported loopback address',()=>{

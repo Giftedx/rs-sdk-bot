@@ -98,10 +98,22 @@ export function healthObservation(bot:any,now:number):{hp:{now:number;max:number
  return hp&&Number.isSafeInteger(hp.now)&&hp.now>=0&&Number.isSafeInteger(hp.max)&&hp.max>0
   ?{hp:{now:hp.now,max:hp.max},hpAt:at}:unknown;
 }
+export function normalizeLegacySkills<T extends { name: string; level?: number; currentLevel?: number; xp?: number | null }>(skills: T[]): T[] {
+ if(skills.some(k=>k?.name==='Slayer'))return skills;
+ let changed=false;
+ const next=skills.map(k=>{
+  if(k?.name==='Stat18'&&(k.level==null||k.level===1)&&(k.currentLevel==null||k.currentLevel===1)&&(k.xp==null||k.xp===0)){
+   changed=true;
+   return {...k,name:'Slayer'};
+  }
+  return k;
+ });
+ return changed?next:skills;
+}
 function snapshotObservation(a:any,snapshotAt:any,now:number){
  const at=dated(a.at,now)?a.at:null,observedAt=(value:any)=>at!==null&&dated(value,now)&&value<=at?value:null;
  return{name:String(a.name??''),server:String(a.server??''),at,snapshotAt:dated(snapshotAt,now)?snapshotAt:null,...healthObservation(a,now),
-  skills:Array.isArray(a.skills)?a.skills.map((k:any)=>({name:String(k.name),level:Number(k.level)||1,xp:Number.isFinite(k.xp)&&k.xp>=0?k.xp:null,...(Number.isSafeInteger(k.currentLevel)&&k.currentLevel>=0?{currentLevel:k.currentLevel}:{})})):[],
+  skills:Array.isArray(a.skills)?normalizeLegacySkills(a.skills.map((k:any)=>({name:String(k.name),level:Number(k.level)||1,xp:Number.isFinite(k.xp)&&k.xp>=0?k.xp:null,...(Number.isSafeInteger(k.currentLevel)&&k.currentLevel>=0?{currentLevel:k.currentLevel}:{})}))) :[],
   inventory:Array.isArray(a.inventory)?a.inventory:null,equipment:Array.isArray(a.equipment)?a.equipment:null,bank:Array.isArray(a.bank)?a.bank:null,bankAt:Array.isArray(a.bank)?observedAt(a.bankAt):null,
   equipmentObserved:Array.isArray(a.equipment)&&a.equipmentObserved===true,
   quests:Array.isArray(a.questJournal)?a.questJournal:null,questsAt:observedAt(a.questsAt),guildFacts:a.guildFacts??null,
