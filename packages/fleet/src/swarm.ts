@@ -15,7 +15,7 @@ import { defaultActivityCatalog, createRateStore, OutcomeClassifier, type Accoun
 import { warmStaticBotTables } from '../../core/src/bot';
 import { DEFAULT_MARKET_COOLDOWN_MS, isClaimHeldResult, shopRestockCooldownMs, shopStockWaitText } from '../../brain/src/outcome-classifier';
 import { fencedInAt, isStrandedPosition } from '../../brain/src/snapshot';
-import { noOpRunsFile, NoOpRunGuard, statusFingerprint, type RunFingerprint } from '../../core/src/noop-runs';
+import { bankAllReceipt, noOpRunsFile, NoOpRunGuard, statusFingerprint, type RunFingerprint } from '../../core/src/noop-runs';
 import { accountClassLevels, defectBlocksAccount } from '../../brain/src/planner';
 import { COOKED_FOOD_BASE_IDS, COOKED_FOOD_IDS, payoutWaiting, type DemandNear } from '../../core/src/bank-demand';
 import { cargoAccountServer } from '../../core/src/cargo';
@@ -2393,8 +2393,10 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                                     }
                                 });
                             }
+                            const job = run.label ?? run.revision.slice(0, 120);
                             const held = noOpGuard.note({
-                                account, signature: run.revision, job: run.label ?? run.revision.slice(0, 120), ok: successfulEnd(own),
+                                account, signature: run.revision, job, ok: successfulEnd(own),
+                                bankAllComplete: bankAllReceipt(account, job, run.started, endStatus, lastResultLine),
                                 before: run.fingerprint, after: statusFingerprint(endStatus), now: Date.now(),
                             });
                             if (held) console.log(`SWARM no-op hold ${account} after ${held.runs} ok runs with no change at ${held.fingerprint.pos}: ${held.job}`);

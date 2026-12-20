@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NOOP_RUN_LIMIT, NoOpRunGuard, noOpLines, readNoOpRuns, statusFingerprint } from '../src/noop-runs';
+import { bankAllReceipt, NOOP_RUN_LIMIT, NoOpRunGuard, noOpLines, readNoOpRuns, statusFingerprint } from '../src/noop-runs';
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -51,6 +51,40 @@ test('a job held after two ok runs with no change in a row, until the account st
     expect(guard.hold('Woodpecker', SIG, moved)).toBeUndefined();
     expect(guard.hold('Woodpecker', SIG, fp)).toBeUndefined();
     expect(readNoOpRuns(file)).toEqual([]);
+});
+
+test('one proven bank-all ends repeat visits to this target across restarts, even after a useful first trip', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bank-receipt-')); dirs.push(dir);
+    const file = join(dir, 'noop-runs.json');
+    const job = 'logistics:bank-all', signature = 'west';
+    const result = 'RESULT ok bank-all at=3185,3436 walked=true packIds=1 worn=0 bankIds=1';
+    const read = status({ started: 11, bankAt: 20, at: 21, inventory: [], equipmentObserved: true, equipment: [], bank: [{ id: 1269, count: 1 }], result: result.slice(7) });
+    const bankAllComplete = bankAllReceipt('woodpecker', job, 10, read, result);
+    expect(bankAllComplete).toBe(true);
+    expect(bankAllReceipt('woodpecker', 'scripts/aio-logistics.ts bank-all 3185 3436 0', 10, read, result)).toBe(true);
+    const before = statusFingerprint(status()), after = statusFingerprint(read);
+    const run = { account: 'Woodpecker', signature, job, ok: true, before, after, bankAllComplete, now: 22 };
+    const guard = new NoOpRunGuard(file);
+    guard.note({ ...run, ok: false });
+    expect(guard.hold(run.account, signature, after)).toBeUndefined();
+    guard.note(run);
+    expect(noOpLines(guard.list())).toEqual([]);
+    const next = new NoOpRunGuard(file);
+    expect(next.hold(run.account, 'east', after)).toBeUndefined();
+    expect(next.hold(run.account, signature, undefined)).toBeUndefined();
+    expect(next.hold(run.account, signature, after)).toContain('bank-all completed');
+    expect(next.hold(run.account, signature, before)).toBeUndefined();
+    expect(next.hold(run.account, signature, after)).toBeUndefined();
+    for (const changed of [{ bankAt: 21 }, { equipmentObserved: false }, { inventory: [{}] }, { bank: [{id: 1269, count: 2}] }]) {
+        next.note(run);
+        expect(next.hold(run.account, signature, statusFingerprint({ ...read, ...changed }))).toBeUndefined();
+    }
+    for (const change of [{ name: 'other' }, { started: 9 }, { result: 'ok other' }, { bankAt: 11 }, { bankAt: 22 }, { bank: [] }, { inventory: [{}] },
+        { equipment: [{}] }, { equipmentObserved: false }]) {
+        expect(bankAllReceipt(run.account, job, 10, { ...read, ...change }, result)).toBe(false);
+    }
+    expect(bankAllReceipt(run.account, job, 10, read, 'RESULT fail bank-all')).toBe(false);
+    expect(bankAllReceipt(run.account, 'logistics:ge-clear', 10, read, result)).toBe(false);
 });
 
 test('a failed run, a run with a change or a run of another job resets the count', () => {

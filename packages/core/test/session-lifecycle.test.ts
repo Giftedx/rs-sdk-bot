@@ -179,6 +179,22 @@ test('first and non-first partial connections before START supersede older proof
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a local stop following a logout timeout keeps the timeout visible and never confirms logout', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'lifecycle-stop-'));
+    try {
+        const server = 'localhost:8888', account = 'Worker';
+        const attempt = beginSessionAttempt({ account, server }, { root });
+        attempt.record('connected');
+        attempt.record('ready');
+        attempt.record('logout', 'timeout');
+        attempt.record('ended', 'stopped');
+        attempt.record('closed');
+        const expected = { state: 'held', attemptId: attempt.attemptId, reason: 'ended stopped after logout timeout' };
+        expect(readLogoutProof(account, server, { root })).toMatchObject(expected);
+        expect(await readLogoutProofAsync(account, server, { root })).toMatchObject(expected);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('logout after failed work is confirmed; disconnected cleanup stays held and fails settle', async () => {
     const root = mkdtempSync(join(tmpdir(), 'lifecycle-cleanup-')), lines: string[] = [];
     try {

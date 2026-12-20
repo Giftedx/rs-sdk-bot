@@ -16,6 +16,8 @@ export interface RunFingerprint {
     readonly items: string;
     readonly pos: string;
     readonly quests: string;
+    // Only a complete bank-all observation can suppress another visit. A timestamp alone is not ordinary game progress.
+    readonly bankReadAt?: number;
 }
 
 export interface NoOpRecord {
@@ -25,6 +27,7 @@ export interface NoOpRecord {
     // A short name of the job for the log and the report lines.
     readonly job: string;
     readonly runs: number;
+    readonly completed?: 'bank-all';
     readonly fingerprint: RunFingerprint;
     readonly at: number;
 }
@@ -60,7 +63,8 @@ export function statusFingerprint(status: unknown): RunFingerprint | undefined {
     const items = [containerText(status.inventory), containerText(status.equipment ?? status.worn), containerText(status.bank)].join('|');
     const facts = isRecord(status.guildFacts) ? status.guildFacts : {};
     const quests = [sortedEntries(facts.questStages), sortedEntries(facts.varps), sortedEntries(status.quests)].join('|');
-    return { xp, items, pos: `${p.x},${p.z},${p.level}`, quests };
+    const bankReadAt = emptyPackBankRead(status);
+    return { xp, items, pos: `${p.x},${p.z},${p.level}`, quests, ...(bankReadAt ? { bankReadAt } : {}) };
 }
 
 export function sameFingerprint(a: RunFingerprint, b: RunFingerprint): boolean {
@@ -84,7 +88,25 @@ export function readNoOpRuns(file: string): NoOpRecord[] {
     }
 }
 
-// One record per account: the last job that ended and its run of no-op ends.
+function emptyPackBankRead(status: Record<string, any>): number | undefined {
+    return [status.started, status.bankAt, status.at].every(Number.isFinite)
+        && status.started > 0 && status.started < status.bankAt && status.bankAt <= status.at
+        && Array.isArray(status.bank) && Array.isArray(status.inventory) && status.inventory.length === 0
+        && status.equipmentObserved === true && Array.isArray(status.equipment) && status.equipment.length === 0
+        ? status.bankAt : undefined;
+}
+
+// A bank-all job is complete on the first successful read, even if the trip or deposit changed the fingerprint.
+// Do not use the bank carried over from a previous session as proof of this job.
+export function bankAllReceipt(account: string, job: string, started: number, status: unknown, result?: string): boolean {
+    if (job !== 'logistics:bank-all' && !/^scripts\/aio-logistics\.ts bank-all(?: |$)/.test(job)) return false;
+    const match = /^RESULT ok bank-all at=-?\d+,-?\d+ walked=(?:true|false) packIds=\d+ worn=\d+ bankIds=(\d+)\s*$/.exec(result ?? '');
+    return !!match && isRecord(status) && typeof status.name === 'string' && status.name.toLowerCase() === account.toLowerCase()
+        && Number.isFinite(started) && started <= status.started && emptyPackBankRead(status) !== undefined
+        && status.bank.length === Number(match[1]) && status.result === result?.slice(7).trimEnd();
+}
+
+// One record per account: a completed bank read or the last job and its run of no-op ends.
 export class NoOpRunGuard {
     private readonly records = new Map<string, NoOpRecord>();
 
@@ -99,11 +121,18 @@ export class NoOpRunGuard {
         readonly signature: string;
         readonly job: string;
         readonly ok: boolean;
+        readonly bankAllComplete?: boolean;
         readonly before?: RunFingerprint;
         readonly after?: RunFingerprint;
         readonly now: number;
     }): NoOpRecord | undefined {
         const key = run.account.toLowerCase();
+        if (run.ok && run.bankAllComplete && run.after?.bankReadAt) {
+            this.records.set(key, { account: run.account, signature: run.signature, job: run.job, runs: 0,
+                completed: 'bank-all', fingerprint: run.after, at: run.now });
+            this.save();
+            return undefined;
+        }
         const noOp = run.ok && !!run.before && !!run.after && sameFingerprint(run.before, run.after);
         if (!noOp) {
             if (this.records.delete(key)) this.save();
@@ -121,13 +150,15 @@ export class NoOpRunGuard {
     hold(account: string, signature: string, current: RunFingerprint | undefined): string | undefined {
         const key = account.toLowerCase();
         const rec = this.records.get(key);
-        if (!rec || rec.runs < this.limit || rec.signature !== signature) return undefined;
-        if (current && !sameFingerprint(rec.fingerprint, current)) {
+        if (!rec || (rec.runs < this.limit && rec.completed !== 'bank-all') || rec.signature !== signature) return undefined;
+        if (rec.completed && !current) return undefined;
+        if (current && (!sameFingerprint(rec.fingerprint, current)
+            || (rec.completed && (!current.bankReadAt || rec.fingerprint.bankReadAt !== current.bankReadAt)))) {
             this.records.delete(key);
             this.save();
             return undefined;
         }
-        return noOpHoldReason(rec);
+        return rec.completed === 'bank-all' ? 'ended: bank-all completed with a fresh bank read and empty pack and gear' : noOpHoldReason(rec);
     }
 
     list(): NoOpRecord[] {
@@ -145,7 +176,7 @@ export function noOpHoldReason(rec: NoOpRecord): string {
 }
 
 // The report lines of the accounts with repeated no-op runs, most runs first.
-export function noOpLines(records: readonly NoOpRecord[], limit = 5, min = NOOP_RUN_LIMIT): string[] {
+export function noOpLines(records: readonly NoOpRecord[], limit = records.length, min = NOOP_RUN_LIMIT): string[] {
     return records.filter(r => r.runs >= min).sort((a, b) => b.runs - a.runs || b.at - a.at).slice(0, limit)
         .map(r => `${r.account} ${r.runs}x ok with no change at ${r.fingerprint.pos}: ${r.job}`);
 }

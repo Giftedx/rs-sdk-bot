@@ -9,7 +9,11 @@ export async function inspectFleetState(
     const log = opts.log ?? console.log, afterLoginAt = opts.afterLoginAt ?? Date.now();
     const generation = opts.requireBank ? s.bankObservation?.()?.generation ?? 0 : 0;
     const checkStopped = () => { if (opts.requireBank && opts.stopped?.()) throw Error('bank observation stopped'); };
-    await waitTicks(s, 5);
+    const bankVisible = (st: ReturnType<typeof s.sdk.getState>) => !!st?.player && (
+        st.nearbyNpcs.some(n => /banker/i.test(n.name)) || st.nearbyLocs.some(l => /bank booth|bank chest/i.test(l.name)));
+    // A strict read needs a visible bank and a fresh payload. The general survey also collects surrounding objects.
+    if (opts.requireBank) await waitUntil(s, st => !!opts.stopped?.() || bankVisible(st), { timeoutTicks: 5 });
+    else await waitTicks(s, 5);
     checkStopped();
     const st = s.sdk.getState()!;
     log(`INSPECT ${JSON.stringify({
@@ -22,7 +26,7 @@ export async function inspectFleetState(
             .filter(l => /bank|tree|flax|furnace|range|fireplace|stair|ladder/i.test(l.name))
             .map(l => ({ name: l.name, id: l.id, x: l.x, z: l.z, level: l.level, options: l.optionsWithIndex })),
     })}`);
-    const bankNear = st.nearbyNpcs.some(n => /banker/i.test(n.name)) || st.nearbyLocs.some(l => /bank booth|bank chest/i.test(l.name));
+    const bankNear = bankVisible(st);
     if (opts.requireBank && !bankNear) throw Error('bank observation required: no nearby bank');
     if (bankNear) {
         if (opts.requireBank && st.bank?.isOpen) {

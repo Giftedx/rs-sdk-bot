@@ -28,7 +28,7 @@ if (import.meta.main) {
     const cross = crossAccountFaults(rows, now);
     console.log(cross.length ? `cross-account faults in 24 h (${cross.length}):` : 'no cross-account faults in 24 h');
     for (const line of crossAccountLines(cross, 20)) console.log(`  ${line}`);
-    const noops = noOpLines(readNoOpRuns(noOpRunsFile(join(main, '.practice', 'live'))), 50);
+    const noops = noOpLines(readNoOpRuns(noOpRunsFile(join(main, '.practice', 'live'))));
     console.log(noops.length ? `no-op holds (${noops.length}): ok runs with no XP, item, position or quest change` : 'no no-op holds');
     for (const line of noops) console.log(`  ${line}`);
 }

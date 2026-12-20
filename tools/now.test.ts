@@ -200,6 +200,10 @@ test('the noops line lists the accounts held after repeated ok runs with no chan
     expect(lines.slice(at,at+2)).toEqual(['noops   1 accounts held after 2 or more ok runs with no change (.practice/live/noop-runs.json):',
         '  noop  Woodpecker 2x ok with no change at 3185,3436,0: scripts/aio-logistics.ts walk-to 3185 3436 0']);
     expect(nowLines(state(),local({noops:[]}),NOW).some(l=>l.startsWith('noops'))).toBe(false);
+    const seven=Array.from({length:7},(_,i)=>({...noops[0]!,account:'Helper'+i}));
+    const report=nowLines(state(),local({noops:seven}),NOW);
+    expect(report.find(l=>l.startsWith('noops'))).toContain('7 accounts held');
+    expect(report.filter(l=>l.startsWith('  noop  '))).toHaveLength(7);
 });
 
 test('the logins line names each status row that refuses live logins, says none, or is left out when not read', () => {
