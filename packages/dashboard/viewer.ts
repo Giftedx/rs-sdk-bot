@@ -1,5 +1,9 @@
 // Adapter for the reviewed rs-world build. The build runs as it is: the page talks to it by URL and message.
-export const VIEWER_MANIFEST_SHA256='11A2C030BCE161AAF5060B25EB243E7E3054AEDC2FDC4E695E124F0E7856AB02';
+export const VIEWER_MANIFEST_SHA256='D7246D8505A2800ACBFCCF1585770843BA88DE48C81001076F5D5AC0595550AF';
+// Keep the reviewed local installation usable until its owner replaces it. Exports require the current build.
+export function reviewedLocalViewer(hash: string): boolean {
+    return hash === VIEWER_MANIFEST_SHA256 || hash === '11A2C030BCE161AAF5060B25EB243E7E3054AEDC2FDC4E695E124F0E7856AB02';
+}
 
 export function viewerAssetRoute(pathname:string):{root:'static'|'caches';relative:string}|'bad'|null {
     let decoded:string;try{decoded=decodeURIComponent(pathname);}catch{return 'bad';}
@@ -19,6 +23,8 @@ export const once = (text: string, from: string | RegExp, to: string, what: stri
 // What the dashboard needs from the rs-world build, each as a text that the viewer source leaves in the main bundle
 // (branch fleet-v2). The page drives these; a build without one stops the export.
 export const VIEWER_FEATURES: [what: string, text: string][] = [
+    ['transformed NPCs', '.visibleType'],
+    ['game cache revalidation', 'caches.json",{cache:"no-cache"}'],
     ['floor limit in the shader', 'float(modelInfo.plane) > u_maxPlane'],   // a floor change reloads no square
     ['first floor limit', '.get("ml")'],                                    // ?ml=<floor>
     ['floor limit message', 'setFloorLimit('],                              // {maxLevel}
@@ -53,6 +59,7 @@ export const VIEWER_FEATURES: [what: string, text: string][] = [
 ];
 export function checkViewerBundle(text: string) {
     for (const [what, feature] of VIEWER_FEATURES) if (!text.includes(feature)) throw Error(`${what}: the rs-world build lacks ${feature}`);
+    if ((text.match(/\.renderPainted\(/g) ?? []).length < 2) throw Error('Missing painted bodies in single or multi-view');
     return text;
 }
 // The build's own names for its entry files: asset-manifest.json is the one place that holds them.

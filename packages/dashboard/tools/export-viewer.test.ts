@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
-import { VIEWER_FEATURES, VIEWER_MANIFEST_SHA256, checkViewerBundle, viewerEntry } from '../viewer';
+import { VIEWER_FEATURES, VIEWER_MANIFEST_SHA256, checkViewerBundle, reviewedLocalViewer, viewerEntry } from '../viewer';
 import { dropSourceMaps, earlyCacheScript, hostedIndex, hostedScript, hostedStyle } from './export-viewer';
 
 test('the hosted viewer keeps no source map beside a script or a style', () => {
@@ -114,9 +114,15 @@ test('the early cache script follows the bridge, fetches only files the browser 
     }
 });
 // A main bundle in one short text: its two root paths and every feature the page drives.
-const BUNDLE = 'x,n.p="/",y;const de="/caches/";' + VIEWER_FEATURES.map(f => f[1]).join(';');
+const BUNDLE = 'x,n.p="/",y;const de="/caches/";a.renderPainted();b.renderPainted();' + VIEWER_FEATURES.map(f => f[1]).join(';');
+test('only the two reviewed manifest hashes can serve a local viewer', () => {
+    expect(reviewedLocalViewer(VIEWER_MANIFEST_SHA256)).toBe(true);
+    expect(reviewedLocalViewer('11A2C030BCE161AAF5060B25EB243E7E3054AEDC2FDC4E695E124F0E7856AB02')).toBe(true);
+    expect(reviewedLocalViewer('0'.repeat(64))).toBe(false);
+});
 test('a build without a feature the page drives stops the export, and the check names the feature', () => {
     expect(checkViewerBundle(BUNDLE)).toBe(BUNDLE);
+    expect(() => hostedScript(true, BUNDLE.replace('b.renderPainted();', ''))).toThrow('painted bodies');
     for (const [what, text] of VIEWER_FEATURES) expect(() => checkViewerBundle(BUNDLE.replace(text, ''))).toThrow(what);
     expect(() => hostedScript(true, BUNDLE.replace('u_maxPlane', 'u_other'))).toThrow('floor limit in the shader');
     expect(() => hostedScript(true, BUNDLE.replace('setWarmTiles(', ''))).toThrow('prewarm message');
@@ -129,9 +135,11 @@ test('the entry names come from the build manifest', () => {
 // RS_WORLD_DIR names another rs-world checkout; the default is the one the dashboard serves.
 test('the reviewed build holds every feature, takes the hosted paths and still parses', () => {
     const build = join(process.env.RS_WORLD_DIR ?? join(import.meta.dir, '..', '..', '..', 'vendor', 'rs-world'), 'build');
-    if (!existsSync(join(build, 'asset-manifest.json'))) return; // the build is only on the PC
+    if (!process.env.RS_WORLD_DIR && !existsSync(join(build, 'asset-manifest.json'))) return;
     const manifest = readFileSync(join(build, 'asset-manifest.json'), 'utf8');
-    if (createHash('sha256').update(manifest).digest('hex').toUpperCase() !== VIEWER_MANIFEST_SHA256) return; // another build: the server refuses it
+    const hash = createHash('sha256').update(manifest).digest('hex').toUpperCase();
+    if (!process.env.RS_WORLD_DIR && hash !== VIEWER_MANIFEST_SHA256) return;
+    expect(hash).toBe(VIEWER_MANIFEST_SHA256);
     const main = hostedScript(true, readFileSync(join(build, viewerEntry(manifest).main.slice(1)), 'utf8'));
     expect(() => new Function(main)).not.toThrow();
     expect(main).not.toMatch(/="\/caches\/"|\.p="\/"/);
