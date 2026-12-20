@@ -18,8 +18,17 @@ test('magic NPCs', () => {
     expect(of('saradomin_mage')).toEqual(['magic']);
 });
 
+test('aberrant spectres roll magic only, without inheriting every branch of the shared hit roll', () => {
+    for (let variant = 1; variant <= 4; variant++) {
+        const name = 'slayer_abberant_spectre_' + variant;
+        expect(ids.get(name)).toBe(1603 + variant);
+        expect(of(name)).toEqual(['magic']);
+    }
+});
+
 test('an NPC with melee and another style lists both', () => {
     expect(of('black_dragon')).toEqual(['melee', 'magic']);
+    expect(of('melzar_the_mad')).toEqual(['melee', 'magic']);
 });
 
 test('an NPC with the default attack script is not in the table', () => {
@@ -39,7 +48,7 @@ test('the kept table is the built table', () => {
 });
 
 test('a spell that binds and drains puts magic first: chaos druid; a dragon keeps melee first', () => {
-    expect(of('chaos_druid')![0]).toBe('magic');
+    expect(of('chaos_druid')).toEqual(['magic', 'melee']);
     expect(of('black_dragon')).toEqual(['melee', 'magic']);
     expect(of('king_dragon')![0]).toBe('melee');
     const first = [...buildNpcAttackStyles()].filter(([, styles]) => styles.length > 1 && styles[0] === 'magic').map(([id]) => id);
