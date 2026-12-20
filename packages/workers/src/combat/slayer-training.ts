@@ -294,19 +294,6 @@ const inGlarialTomb = (p: Pos) => inBox(p, 2520, 9795, 2560, 9850);
 const inAsgarnianIce = (p: Pos) => inBox(p, 2985, 9535, 3075, 9600);
 const inKaramjaVolcano = (p: Pos) => inBox(p, 2815, 9540, 2875, 9615);
 const isEdgeDest = (dest: Point) => EDGE_POINTS.some(e => e.x === dest.x && e.z === dest.z && e.level === dest.level);
-
-// Edgeville Bank (3094,3492) <-> Dwarves/Goblins/Burthorpe (2920..3055, 3440..3545) takes a straight north
-// path across Level 1 Wilderness (3056..3072, 3520+). Route those pairs through EDGE_EXIT (3096,3467).
-export function safeEdgevilleWaypoint(from: Pos, to: Point): Point | undefined {
-    if (!from || from.level !== 0 || to.level !== 0 || from.worldZ >= 4000 || to.z >= 4000) return undefined;
-    const northEdge = (x: number, z: number) => x >= 3055 && x <= 3125 && z >= 3475 && z < 3520;
-    const westHigh = (x: number, z: number) => x >= 2920 && x <= 3055 && z >= 3440 && z <= 3545;
-    if ((northEdge(from.worldX, from.worldZ) && westHigh(to.x, to.z)) ||
-        (westHigh(from.worldX, from.worldZ) && northEdge(to.x, to.z))) {
-        return EDGE_EXIT;
-    }
-    return undefined;
-}
 type Walk = (p: Point, tolerance: number) => Promise<void>;
 
 async function walkLocal(s: Session, dest: Point, radius: number, stop: () => boolean, maxTicks = 220) {
@@ -383,12 +370,6 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
                 if (!await edge.walk(s, 'giant', dest, ground, stop, radius)) throw Error('Slayer Edgeville crossing failed');
                 return;
             } finally { edge.close(); }
-        }
-        const detour = safeEdgevilleWaypoint(s.sdk.getState()?.player, dest);
-        if (detour) {
-            const leg = await goTo(s, world, detour, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
-            if (stop()) throw Error('Slayer travel stopped');
-            if (!leg.ok && !near(s, detour, 4)) throw Error('Slayer Edgeville detour failed: ' + leg.reason + ' ' + (leg.detail ?? ''));
         }
         const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
         if (stop()) throw Error('Slayer travel stopped');
