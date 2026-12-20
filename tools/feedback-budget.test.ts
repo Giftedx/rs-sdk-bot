@@ -282,7 +282,11 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
     expect(classifyJobLoop('linux (1)')).toBe('linux (1)');
     expect(classifyJobLoop('linux (1, typecheck)')).toBe('linux (1)');
     expect(classifyJobLoop('linux (5, checks)')).toBe('linux (5, checks)');
+    expect(classifyJobLoop('linux (8, checks)')).toBe('linux (5, checks)');
     expect(classifyJobLoop('linux (3, 2/3)')).toBe('linux (2..4)');
+    expect(classifyJobLoop('linux (5, 4/6)')).toBe('linux (2..4)');
+    expect(classifyJobLoop('linux (5, tests, 4/6)')).toBe('linux (2..4)');
+    expect(classifyJobLoop('linux (7, tests, 6/6)')).toBe('linux (2..4)');
     expect(classifyJobLoop('windows (1, --checks --skip typecheck)')).toBe('windows (1)');
     expect(classifyJobLoop('windows (5, --no-checks --part 4/6)')).toBe('windows (2..7)');
     expect(classifyJobLoop('windows (9, --no-checks --part 8/8)')).toBe('windows (2..7)');
