@@ -7,7 +7,7 @@
 import { NPC_SOURCES } from '../../../core/src/gather';
 import { sellersByDistance } from '../../../core/src/shop-index';
 import type { Tile } from '../../../core/src/world';
-import { staffMetRunes, staffWieldable } from './cast-staff';
+import { physicalStaffRuneCount, staffMetRunes, staffWieldable } from './cast-staff';
 import { QUEST_RESUME } from './resume';
 import {
     ANTIPOISONS,
@@ -185,10 +185,11 @@ export function questSweepStaffRunes(need: QuestSweepNeeds, owned: (id: number) 
     return staffMetRunes(need.quest, runes, owned, level ? (id) => staffWieldable(id, level) : undefined);
 }
 
-// The account needs none of the row: it holds `forCount` of the preset item `for` that the row serves, or an owned staff
-// stands in for the rune (questSweepStaffRunes).
-export const questSweepRowMet = (row: QuestSweepItem, owned: (id: number) => number, staffRunes: ReadonlySet<number> = new Set()): boolean =>
-    (row.for !== row.id && owned(row.for) >= row.forCount) || (row.for === row.id && staffRunes.has(row.id));
+// Keep the total before subtracting stock, so two quests cannot spend the same physical rune.
+export function questSweepRowCount(quest: string, row: QuestSweepItem, owned: (id: number) => number, staffRunes: ReadonlySet<number>): number {
+    if (row.for !== row.id) return owned(row.for) >= row.forCount ? 0 : row.count;
+    return staffRunes.has(row.id) ? physicalStaffRuneCount(quest, row.id) : row.count;
+}
 
 // The coins that the sweep takes from the bank (sweep.ts, the shop.coins sum): the preset's coins, the shop plan's price
 // (shopPlan) of the shop items that the account lacks, the fees of the lacking items, and the boat fares (fares,
@@ -204,8 +205,7 @@ export function questSweepCoins(
     const level = skills ? (skill: string) => skills[skill.toLowerCase()] ?? 1 : undefined;
     const staff = questSweepStaffRunes(need, owned, level);
     for (const s of need.shop) {
-        if (questSweepRowMet(s, owned, staff)) continue;
-        const lack = s.count - owned(s.id);
+        const lack = questSweepRowCount(need.quest, s, owned, staff) - owned(s.id);
         if (lack > 0) lacking.push({ id: s.id, count: lack });
     }
     const acct = skills ? { skills: { ...skills } } : undefined;

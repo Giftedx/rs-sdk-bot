@@ -3,12 +3,12 @@
 // least. The needs are the quest sweep's own (packages/workers/src/quest/bank-needs.ts questSweepNeeds, and the
 // preset food of sweep-needs.ts needs()); a shelf that the shop memory (packages/core/src/shop-memory.ts) marks
 // drained at every seller is named, because the sweep then waits logged out for it. A rune that an owned elemental
-// staff stands in for counts as held (questSweepStaffRunes): the sweep packs the staff in its place.
+// staff supplies for casting still counts when the quest consumes it as a physical item.
 import { shopSellers } from '../../packages/core/src/shop-index';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
 import { levelForXp } from '../../packages/core/src/xp-curve';
 import type { Tile } from '../../packages/core/src/world';
-import { questSweepCoins, questSweepNeeds, questSweepRowMet, questSweepStaffRunes } from '../../packages/workers/src/quest/bank-needs';
+import { questSweepCoins, questSweepNeeds, questSweepRowCount, questSweepStaffRunes } from '../../packages/workers/src/quest/bank-needs';
 import {
     ANTIPOISONS, AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, scorpionBarcrawlNeeds, withOwnedAxe, withOwnedPickaxe,
 } from '../../packages/workers/src/quest/sweep-plan';
@@ -70,8 +70,8 @@ export function stageSupply(
         const staff = questSweepStaffRunes(n, owned, level);
         for (const [rows, isSold] of [[n.bank, false], [n.shop, true]] as const) {
             for (const r of rows) {
-                if (questSweepRowMet(r, owned, staff)) continue;
-                if (SCARCE_SUPPLY_IDS.includes(r.id)) add(r.id, r.count, isSold);
+                const count = questSweepRowCount(quest, r, owned, staff);
+                if (count && SCARCE_SUPPLY_IDS.includes(r.id)) add(r.id, count, isSold);
             }
         }
         let food: Map<number, number>;
@@ -93,8 +93,8 @@ export function stageSupply(
         const actual = withOwnedAxe(picks, tools, level('Woodcutting'), quest);
         for (const r of shop) {
             if (!actual.has(r.id)) continue;
-            if (questSweepRowMet(r, owned, staff)) continue;
-            shopNeed.set(r.id, (shopNeed.get(r.id) ?? 0) + r.count);
+            const count = questSweepRowCount(quest, r, owned, staff);
+            if (count) shopNeed.set(r.id, (shopNeed.get(r.id) ?? 0) + count);
         }
     }
     for (const [id, n] of shopNeed) floor += Math.max(0, n - owned(id)) * Math.max(1, catalogItem(id)?.cost ?? 1);

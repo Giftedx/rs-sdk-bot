@@ -34,16 +34,22 @@ describe('castStaffFor and withCastStaff', () => {
         expect(castStaffFor(need, counts({ [FIRE_BATTLESTAFF]: 1 }), (id) => staffWieldable(id, () => 99))).toBe(FIRE_BATTLESTAFF);
     });
 
-    test('every staff in server data drops each rune it stands in for from a staff-cast quest pack', () => {
+    test('every staff replaces spell runes but keeps physical offerings for the Horror wall', () => {
         const base = new Map([[FIRE, 100], [WATER, 100], [AIR, 200], [EARTH, 100], [565, 40]]);
         for (const [staff, runes] of elementalStaffRunes()) {
             const banked = withCastStaff('horror', base, counts({ [staff]: 1 }), () => false);
             expect(banked.staff).toBe(staff);
-            for (const r of [FIRE, WATER, AIR, EARTH]) expect(banked.need.has(r)).toBe(!runes.includes(r));
+            const equipped = withCastStaff('horror', base, counts({ [staff]: 1 }), () => true);
+            for (const r of [FIRE, WATER, AIR, EARTH]) {
+                const expected = runes.includes(r) ? 1 : base.get(r);
+                expect(banked.need.get(r)).toBe(expected);
+                expect(equipped.need.get(r)).toBe(expected);
+            }
             expect(banked.need.get(staff)).toBe(1);
             expect(banked.need.get(565)).toBe(40);
             const worn = withCastStaff('crest', base, counts({ [staff]: 1 }), (id) => id === staff);
             expect(worn.need.has(staff)).toBe(false);
+            for (const r of runes) expect(worn.need.has(r)).toBe(false);
         }
     });
 
@@ -72,12 +78,14 @@ describe('supply counts with an owned staff', () => {
     // HaggisIron plan-45 logged STAGE_SUPPLY Fire rune need 170, owned 4, short 166 for Horror (100) and Family Crest
     // (70) while it wore a Staff of fire.
     const quests = ['horror', 'viking', 'misc', 'ikov', 'crest'];
-    test('the stage supply counts the fire runes of the staff-cast quests as held', () => {
+    test('the stage supply reserves the physical fire rune even with a fire staff', () => {
         const without = stageSupply(quests, maxed, counts({ [FIRE]: 4 }), 0, () => false);
         const fireWithout = without.items.find((i) => i.id === FIRE)!;
         expect(fireWithout).toMatchObject({ need: 170, owned: 4, short: 166 });
         const withStaff = stageSupply(quests, maxed, counts({ [FIRE]: 4, [STAFF_OF_FIRE]: 1 }), 0, () => false);
-        expect(withStaff.items.find((i) => i.id === FIRE)).toBeUndefined();
+        expect(withStaff.items.find((i) => i.id === FIRE)).toMatchObject({ need: 1, owned: 4, short: 0 });
+        const empty = stageSupply(quests, maxed, counts({ [STAFF_OF_FIRE]: 1 }), 0, () => false);
+        expect(empty.items.find((i) => i.id === FIRE)).toMatchObject({ need: 1, owned: 0, short: 1 });
         expect(withStaff.coins.floor).toBeLessThan(without.coins.floor);
     });
 
