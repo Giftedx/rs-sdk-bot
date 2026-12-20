@@ -1978,6 +1978,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_FOOD_TRIM ${JSON.stringify({ quest, left: foodRows })}`);
                 capacity = await reserve();
             }
+            const spare = capacity?.startsWith('input capacity short') ? spareStacks(pack(), keptStack) : [];
+            if (spare.length) {
+                console.log(`QUEST_SWEEP_STACK_TRIM ${JSON.stringify({ quest, deposit: spare })}`);
+                capacity = await reserve(true);
+            }
             // The weapon is already planned for the kill. Wear it before the first purchase
             // rather than spending an inventory slot needed for the shop's coin stack.
             // If a leftover non-quest weapon/shield (e.g. Staff of fire from a prior stage) occupies
@@ -2026,14 +2031,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                             else p.withdraw.splice(idx, 1);
                         }
                         console.log(`QUEST_SWEEP_EARLY_WEAPON_SWAP ${JSON.stringify({ quest, killWeapon, banked: depIds })}`);
-                        capacity = await reserve();
+                        capacity = await reserve(true);
                     }
                 }
-            }
-            const spare = capacity?.startsWith('input capacity short') ? spareStacks(pack(), keptStack) : [];
-            if (spare.length) {
-                console.log(`QUEST_SWEEP_STACK_TRIM ${JSON.stringify({ quest, deposit: spare })}`);
-                capacity = await reserve(true);
             }
             if (capacity) {
                 await s.bot.closeBank();
