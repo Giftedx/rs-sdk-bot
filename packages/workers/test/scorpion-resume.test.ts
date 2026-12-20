@@ -5,7 +5,7 @@ import { questEntry, resumeStart, scorpionJournalStage, QUEST_RESUME, SCORPION_C
 import { COINS, catalogItem, needs, presetFor, scorpionAntipoisonNeeds, scorpionBarcrawlNeeds, shopPlan, upcomingQuestNeeds } from '../src/quest/sweep-plan';
 import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
-import { chompyNeedArrows, chompyWolfWeaponId } from '../src/quest/prep-utils';
+import { chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId } from '../src/quest/prep-utils';
 
 // Live HaggisIron after plan-37: bars 1-8 signed, the Dragon Inn and the Foresters Arms left, 9 coins in the pack.
 const HAGGIS_SIGNED = new Set<BarcrawlBar>(['blurberry', 'jollyboar', 'bluemoon', 'risingsun', 'rustyanchor', 'zambo', 'deadman', 'flyinghorse']);
@@ -133,13 +133,22 @@ test('Barcrawl walks Outpost->Stronghold gate and Rising Sun->Rusty Anchor via w
     expect(barcrawlWalkPoints('dragoninn', { worldX: 2575, worldZ: 3320 })).toEqual([{ x: 2556, z: 3078, tol: 4 }]);
 });
 
-test('Big Chompy Bird Hunting crafts 12 arrows when feathers allow and picks best melee weapon over Bronze axe', () => {
+test('Big Chompy Bird Hunting crafts 12 arrows when feathers allow, picks Attack-gated melee weapon, and flicks 0-drain wolf prayers', () => {
     expect(chompyNeedArrows(50, 100, 0, 0)).toBe(6);
     expect(chompyNeedArrows(0, 69, 0, 0)).toBe(12);
     expect(chompyNeedArrows(0, 36, 0, 0)).toBe(9);
     expect(chompyNeedArrows(0, 44, 0, 0)).toBe(11);
-    expect(chompyWolfWeaponId((id) => id === 1351 || id === 1329)).toBe(1329);
-    expect(chompyWolfWeaponId((id) => id === 1351 || id === 35)).toBe(35);
-    expect(chompyWolfWeaponId((id) => id === 1351)).toBe(1351);
-    expect(chompyWolfWeaponId(() => false)).toBeUndefined();
+    expect(chompyWolfWeaponId((id) => id === 1351 || id === 1329, 99)).toBe(1329);
+    expect(chompyWolfWeaponId((id) => id === 1351 || id === 1329, 10)).toBe(1351);
+    expect(chompyWolfWeaponId((id) => id === 1351 || id === 35, 20)).toBe(35);
+    expect(chompyWolfWeaponId((id) => id === 1351, 1)).toBe(1351);
+    expect(chompyWolfWeaponId(() => false, 99)).toBeUndefined();
+    expect(chompyWolfPrayerOps({ protectOn: false, activeOffence: [], offence: [10, 11], points: 40, needFlick: true }))
+        .toEqual({ toggles: [14], flicked: false });
+    expect(chompyWolfPrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 40, needFlick: true }))
+        .toEqual({ toggles: [14, 14, 10, 11], flicked: true });
+    expect(chompyWolfPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 40, needFlick: true }))
+        .toEqual({ toggles: [10, 11, 14, 14], flicked: true });
+    expect(chompyWolfPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 4, needFlick: false }))
+        .toEqual({ toggles: [10, 11], flicked: false });
 });

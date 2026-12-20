@@ -17,8 +17,9 @@
 // skips the done steps: the arrows before 10, Rantz's toad talk before 15, the toad shown at 25, Rantz's miss at 40,
 // the hunt when a raw chompy is held, the seasonings and the roast at 60. Benches: extra:sweep-chompybird-resume-*.
 import { openQuest } from './quest-lib';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
-import { chompyNeedArrows, chompyWolfWeaponId } from '../../packages/workers/src/quest/prep-utils';
+import { chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId } from '../../packages/workers/src/quest/prep-utils';
 
 const ITEM = {
     knife: 946, chisel: 1755, log: 2862, bones: 2859, feather: 314, shaft: 2864, headless: 2865, tips: 2861, arrow: 2866,
@@ -142,38 +143,46 @@ try {
                 }
             }
             const rhand = () => (q.st()?.equipment ?? []).find((e: any) => e?.slot === 3);
-            const wolfWep = chompyWolfWeaponId(id => q.has(id));
-            if (!rhand() && wolfWep !== undefined) {
+            const atkLevel = q.st()?.skills?.find((k: any) => k.name === 'Attack')?.baseLevel ?? 1;
+            const wolfWep = chompyWolfWeaponId(id => q.has(id), atkLevel);
+            if ((!rhand() || (rhand()?.id === 1351 && wolfWep !== 1351)) && wolfWep !== undefined) {
                 const wepSlot = q.slot(wolfWep);
                 if (wepSlot !== undefined) {
                     await q.s.direct({ type: 'useInventoryItem', slot: wepSlot, optionIndex: 2, reason: 'SDK' });
-                    await q.waitUntil(() => !!rhand(), 4);
+                    await q.waitUntil(() => rhand()?.id === wolfWep, 4);
                 }
             }
             await q.strengthStyle('wolves');
+            const PFM = 14;
             const prayLevel = q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.baseLevel ?? 1;
-            const wolfOffence = demonOffencePrayers(prayLevel);
+            const wolfOffence = prayLevel >= 43 ? demonOffencePrayers(prayLevel) : [];
             const prayPts = () => q.st()?.prayers?.prayerPoints ?? 0;
-            const prayActive = (idx: number) => !!q.st()?.prayers?.activePrayers?.[idx];
-            const toggledOffence: number[] = [];
-            if (wolfOffence.length > 0 && prayPts() > 25) {
+            const meleeXp = () => (q.st()?.skills ?? [])
+                .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+                .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
+            let wolfHold: { release(): void } | undefined;
+            let lastFlick = q.T() - 3;
+            let lastHitTick: number | undefined;
+            let prevXp = meleeXp();
+            const releaseWolfPrayer = () => {
+                if (!wolfHold) return;
+                const active = q.st()?.prayers?.activePrayers;
                 for (const idx of wolfOffence) {
-                    if (!prayActive(idx)) {
-                        void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
-                        toggledOffence.push(idx);
-                    }
+                    if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
                 }
-            }
+                if (!q.prayerGuardOn() && active?.[PFM]) {
+                    void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+                }
+                wolfHold.release();
+                wolfHold = undefined;
+            };
             try {
-                for (let t = 0; t < 240 && q.cnt(ITEM.tips) < targetTips && !q.stats.died; t++) {
+                for (let t = 0; t < 900 && q.cnt(ITEM.tips) < targetTips && !q.stats.died; t++) {
                     await q.guard('wolves');
                     await closeDlg();
-                    if (toggledOffence.length > 0 && prayPts() <= 20) {
-                        for (const idx of toggledOffence) if (prayActive(idx)) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
-                        toggledOffence.length = 0;
-                    }
                     const drop = ground(ITEM.bones);
                     if (drop) {
+                        releaseWolfPrayer();
                         await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
                         await q.waitUntil(() => q.has(ITEM.bones), 6);
                         if (q.has(ITEM.bones)) {
@@ -185,14 +194,44 @@ try {
                     const wolf = npcs(/^wolf$/i)
                         .filter(n => optOf(n, /attack/i) !== undefined)
                         .sort((a, b) => Number(!!a.inCombat) - Number(!!b.inCombat) || q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
-                    if (!wolf) { await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]); await q.waitTicks(2); continue; }
-                    if (!q.engaged(wolf)) await q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
-                    await q.waitUntil(() => !!ground(ITEM.bones) || !npcs(/^wolf$/i).some(n => n.index === wolf.index), 4);
+                    if (!wolf) {
+                        releaseWolfPrayer();
+                        await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]);
+                        await q.waitTicks(2);
+                        continue;
+                    }
+                    const curXp = meleeXp();
+                    if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
+                    let toggled = false;
+                    if (wolfOffence.length > 0 && (wolfHold || prayPts() > 4)) {
+                        if (!wolfHold) {
+                            wolfHold = holdSessionPrayer(q.s.sdk);
+                            lastFlick = q.T() - 3;
+                        }
+                        const active = q.st()?.prayers?.activePrayers;
+                        const activeOffence = wolfOffence.filter(p => !!active?.[p]);
+                        const sinceFlick = q.T() - lastFlick;
+                        const onSwing = lastHitTick !== undefined && (q.T() - lastHitTick) % 4 === 0;
+                        const ops = chompyWolfPrayerOps({
+                            protectOn: !!active?.[PFM],
+                            activeOffence,
+                            offence: wolfOffence,
+                            points: prayPts(),
+                            needFlick: !q.dialogOpen() && (sinceFlick >= 4 || (sinceFlick >= 3 && !onSwing)),
+                        });
+                        if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
+                            for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                            if (ops.flicked) lastFlick = q.T();
+                            toggled = true;
+                        }
+                    }
+                    if (!q.dialogOpen() && (toggled || (t % 4 === 0 && !q.engaged(wolf)))) {
+                        void q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
+                    }
+                    await q.waitTicks(1);
                 }
             } finally {
-                for (const idx of toggledOffence) {
-                    if (prayActive(idx)) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
-                }
+                releaseWolfPrayer();
             }
             if (q.cnt(ITEM.tips) < targetTips && !q.has(ITEM.tips)) await q.fail('wolf bones');
         };

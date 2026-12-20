@@ -387,7 +387,14 @@ export function prepHandle(q: QuestRunner): QuestPrepHandle {
     };
 }
 
-export const CHOMPY_MELEE_WEAPONS = [4587, 1333, 1331, 1329, 35, 1351] as const;
+export const CHOMPY_MELEE_WEAPONS: readonly [number, number][] = [
+    [4587, 60],
+    [1333, 40],
+    [1331, 30],
+    [1329, 20],
+    [35, 20],
+    [1351, 1],
+];
 
 /**
  * Target ogre arrow batch for Big Chompy Bird Hunting: Rantz takes 6 arrows, so making 12 (when feathers allow)
@@ -399,7 +406,34 @@ export function chompyNeedArrows(equippedArrows: number, feathers: number, headl
     return Math.max(9, Math.min(12, craftable));
 }
 
-/** Best melee weapon in the pack for Big Chompy Bird Hunting wolf kills (prefers scimitars/Excalibur over Bronze axe). */
-export function chompyWolfWeaponId(has: (id: number) => boolean): number | undefined {
-    return CHOMPY_MELEE_WEAPONS.find(has);
+/** Best wieldable melee weapon in the pack for Big Chompy Bird Hunting wolf kills (Attack-gated, prefers scimitars/Excalibur over Bronze axe). */
+export function chompyWolfWeaponId(has: (id: number) => boolean, attackLevel = 99): number | undefined {
+    return CHOMPY_MELEE_WEAPONS.find(([id, req]) => attackLevel >= req && has(id))?.[0];
+}
+
+export interface ChompyWolfPrayerInput {
+    protectOn: boolean;
+    activeOffence: readonly number[];
+    offence: readonly number[];
+    points: number;
+    needFlick: boolean;
+}
+
+/** Tick-exact zero-drain 3-prayer melee toggles for Chompy wolf combat (<= 4 toggles/tick, PFM 14 always on at tick end). */
+export function chompyWolfPrayerOps(i: ChompyWolfPrayerInput): { toggles: number[]; flicked: boolean } {
+    const PFM = 14;
+    if (i.points <= 0) return { toggles: [], flicked: false };
+    if (!i.protectOn) return { toggles: [PFM], flicked: false };
+    const canOffence = i.points > 4 && i.offence.length > 0;
+    if (i.needFlick) {
+        if (i.activeOffence.length === 0) {
+            const add = canOffence ? i.offence : [];
+            return { toggles: [PFM, PFM, ...add], flicked: true };
+        }
+        return { toggles: [...i.activeOffence, PFM, PFM], flicked: true };
+    }
+    if (!canOffence) {
+        return i.activeOffence.length > 0 ? { toggles: [...i.activeOffence], flicked: false } : { toggles: [], flicked: false };
+    }
+    return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
 }
