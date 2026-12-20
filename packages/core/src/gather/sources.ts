@@ -107,6 +107,29 @@ export const MINE_SOURCES: Record<number, { name: string; locs: number[]; level:
 export const AXES = [1351, 1349, 1353, 1361, 1355, 1357, 1359];
 export const BRONZE_AXE = 1351;
 export const CHOP_SOURCES: Record<number, { name: string; locs: number[]; level: number; tiles: Tile[] }> = {
+    // High-density mainland normal tree groves (locs 1276 tree, 1278 tree2 from knowledge/ubermouse/world.json, >= 5 trees
+    // within 10 tiles, walkable adjacent tiles) so multi-log gathers chop on the route instead of detouring to sparse spawns.
+    1511: {
+        name: 'tree',
+        locs: [1276, 1278],
+        level: 1,
+        tiles: [
+            { x: 2530, z: 3198, level: 0 }, // Tree Gnome Village north
+            { x: 2594, z: 3224, level: 0 }, // Ardougne Monastery / Khazard
+            { x: 2621, z: 3102, level: 0 }, // Yanille east
+            { x: 2629, z: 3257, level: 0 }, // Ardougne south / Zoo
+            { x: 2731, z: 3495, level: 0 }, // Seers' Village
+            { x: 2799, z: 3443, level: 0 }, // Catherby west
+            { x: 2924, z: 3439, level: 0 }, // Taverley
+            { x: 2931, z: 3365, level: 0 }, // Falador west
+            { x: 2947, z: 3223, level: 0 }, // Rimmington
+            { x: 3099, z: 3247, level: 0 }, // Draynor Village
+            { x: 3112, z: 3505, level: 0 }, // Edgeville
+            { x: 3171, z: 3444, level: 0 }, // Varrock west
+            { x: 3217, z: 3231, level: 0 }, // Lumbridge
+            { x: 3276, z: 3440, level: 0 }, // Varrock east
+        ],
+    },
     1517: {
         name: 'maple tree',
         locs: [1307],

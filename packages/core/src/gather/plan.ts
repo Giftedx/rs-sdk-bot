@@ -55,10 +55,14 @@ export function gatherPlan(
     // With no seller, the nearest animal that drops the item every kill bounds the spawns worth waiting on.
     const killReach = (id: number, sold: number) => sold === Infinity && KILL_SOURCES[id]?.chance === 1 && canKill(id, attack, ranged, magic, strength)
         ? Math.min(...open(kills(id)).filter(t => t.level === at.level).map(d)) : sold;
+    // Multi-log gathers chop a nearer tree grove rather than detouring to sparse log spawns and relogging for respawns
+    // (Tree Gnome Village's 6 logs vs 3 spawns at 2464,3191); a single log keeps the spawn so tight packs carry no axe.
+    const chopReach = (id: number, count: number, sold: number) => sold === Infinity && count > 1 && CHOP_SOURCES[id] && skill('Woodcutting') >= CHOP_SOURCES[id]!.level
+        ? Math.min(...open(CHOP_SOURCES[id]!.tiles).filter(t => t.level === at.level).map(d)) : sold;
     // A recipe input carries the spares of its product plus those of a use that can fail, never more than its count.
     const withSpare = (id: number, count: number, spare: number): Item => (spare > 0 ? { id, count, spare: Math.min(spare, count) } : { id, count });
     const place = (m: Item, depth: number): void => {
-        const sold = seller(m.id), spots = open(spawns(m.id, at)), spot = spots[0], reach = killReach(m.id, sold);
+        const sold = seller(m.id), spots = open(spawns(m.id, at)), spot = spots[0], reach = Math.min(killReach(m.id, sold), chopReach(m.id, m.count, sold));
         const pick = PICK_SOURCES[m.id] ? open(picks(PICK_SOURCES[m.id]!.loc, at))[0] : undefined;
         const useTiles = USE_SOURCES[m.id] ? nearest(open(USE_SOURCES[m.id]!.tiles), at) : [];
         // Milk comes from the nearest cow when it is nearer than the spawn and the seller: the milk spawn and seller are both
