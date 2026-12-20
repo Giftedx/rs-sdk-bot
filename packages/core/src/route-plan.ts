@@ -6,14 +6,14 @@ import type { Account, Tile } from './world-types';
 import { routeRequestKey } from './route-request-key';
 import {
     WORKER_IDLE_MS, discoverRouteService, isHostedPool, isServiceUnavailableError, isTimeoutError,
-    markRouteServiceFailed, noteHostedPoolNoLocalWasm, offThreadRouteWanted, pendingLocalRouteWork,
+    markRouteServiceFailed, noteHostedPoolNoLocalWasm, offThreadRouteWanted, onRouteWorkDone, pendingLocalRouteWork,
     pendingRemoteRouteWork, postToRouteWorker, queryRouteOffThread, queryRouteService, retryUnavailableInHostedPool,
     serviceWanted, trackRemoteRouteWork,
 } from './route-query';
 import type { ServiceInfo } from './route-service-client';
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 
-export { WORKER_IDLE_MS, offThreadRouteWanted, queryRouteOffThread, queryRouteService, serviceWanted };
+export { WORKER_IDLE_MS, offThreadRouteWanted, onRouteWorkDone, queryRouteOffThread, queryRouteService, serviceWanted };
 
 export const DEFAULT_PLAN_BUDGET_MS = 45_000;
 export const PLAN_TIMEOUT_OVERHEAD_MS = 10_000;
