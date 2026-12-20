@@ -115,7 +115,6 @@ import {
     carryGathers,
     behindKharidToll,
     buysAtStart,
-    shouldUseStageTour,
     stageTour,
     stageTourInputs,
     lessBought,
@@ -2225,7 +2224,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const tour = buyOrder.early.length && gather.gathers.length && !heckelDust && !manorFood && !manorPoison && quest !== 'scorpion'
                 ? stageTour(buyOrder.early, gather.gathers, tourStart, prepEnd, gather.gathers.map((g) => gatherTourTiles(g, [tourStart, prepEnd], skill)), stageTourInputs(gather.gathers, toolIds))
                 : null;
-            const joint = shouldUseStageTour(tour) ? tour : null;
+            const joint = tour && tour.steps.length > 2 ? tour : null;
             if (tour) console.log(`QUEST_SWEEP_STAGE_TOUR ${JSON.stringify({ split: tour.split, joint: tour.joint, used: !!joint, steps: tour.steps.map((x) => ('buys' in x ? { buys: x.buys.map((b) => b.id) } : { gathers: x.gathers.map((g) => g.id) })) })}`);
             if (buyOrder.early.length && !joint) {
                 const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);
