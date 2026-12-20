@@ -67,12 +67,23 @@ export const landingHoldTable = (): LandingHoldTable => loadTables().holds;
 export const messageHoldTable = (): MessageHoldTable => loadTables().messages;
 export const delayedModalTable = (): ReadonlySet<number> => loadTables().modals;
 
+const messagePatternRe = (text: string): RegExp =>
+    new RegExp(`^${text.split(/<[^>]*>/).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*?')}$`);
+
+// Split message table into O(1) exact literal lookups and `<...>` template regexes so high-frequency game messages
+// avoid scanning hundreds of regexes per tick.
+function splitMessageMatchers(table: MessageHoldTable): { exact: Map<string, number>; patterns: { re: RegExp; delay: number }[] } {
+    const exact = new Map<string, number>();
+    const patterns: { re: RegExp; delay: number }[] = [];
+    for (const [text, h] of Object.entries(table)) {
+        if (/<[^>]*>/.test(text)) patterns.push({ re: messagePatternRe(text), delay: h.delay });
+        else exact.set(text, h.delay);
+    }
+    return { exact, patterns };
+}
 // Each table text as a matcher of the client's message: `<...>` is a computed part of the script's text.
 export function messageMatchers(table: MessageHoldTable): { re: RegExp; delay: number }[] {
-    return Object.entries(table).map(([text, h]) => ({
-        re: new RegExp(`^${text.split(/<[^>]*>/).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*?')}$`),
-        delay: h.delay,
-    }));
+    return Object.entries(table).map(([text, h]) => ({ re: messagePatternRe(text), delay: h.delay }));
 }
 
 type Action = { type?: string; locId?: unknown; npcId?: unknown; componentId?: unknown; optionIndex?: unknown; [k: string]: unknown } | null | undefined;
@@ -118,7 +129,8 @@ export function createLandingHold(
     let telegrab: { at: number; xp: number } | null = null;
     let modalHeld = false;
     let until = -Infinity, opAt = -Infinity;
-    let matchers: { re: RegExp; delay: number }[] | null = null;
+    let exactMessages: Map<string, number> | null = null;
+    let patternMatchers: { re: RegExp; delay: number }[] | null = null;
     return {
         sent(action, tick, npcId, magicXp) {
             if (action?.type && HELD_WHILE_DELAYED.has(action.type)) opAt = tick;
@@ -142,8 +154,16 @@ export function createLandingHold(
         tick(tick, teleported, moved, dialog = false, texts = [], magicXp, mainModalId) {
             modalHeld = typeof mainModalId === 'number' && modals.has(mainModalId);
             if (texts.length && tick - opAt <= LANDING_ARM_TICKS) {
-                matchers ??= messageMatchers(messages);
-                for (const t of texts) for (const m of matchers) if (m.re.test(t)) until = Math.max(until, tick + 1 + m.delay);
+                if (!exactMessages || !patternMatchers) {
+                    const split = splitMessageMatchers(messages);
+                    exactMessages = split.exact;
+                    patternMatchers = split.patterns;
+                }
+                for (const t of texts) {
+                    const ex = exactMessages.get(t);
+                    if (ex !== undefined) until = Math.max(until, tick + 1 + ex);
+                    for (const m of patternMatchers) if (m.re.test(t)) until = Math.max(until, tick + 1 + m.delay);
+                }
             }
             if (telegrab) {
                 if (tick - telegrab.at > LANDING_ARM_TICKS) {

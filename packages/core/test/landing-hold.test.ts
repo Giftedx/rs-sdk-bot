@@ -210,8 +210,22 @@ test('a click after a listed last game message waits to the message tick + 1 + t
     late.tick(100, false, false, false, [crawl]);
     expect(late.readyAt(candle, 100)).toBe(100);
     expect(messageMatchers(MESSAGES)[0]!.re.test(`${crawl} extra`)).toBe(false);
-    // The built table holds the Shilo fissure message.
-    expect(messageHoldTable()[crawl]?.delay).toBe(1);
+    // The built table holds the Shilo fissure message, intermediate Biohazard pigeons/rope-ladder holds,
+    // and pickpocket attempt/fail template holds.
+    const built = messageHoldTable();
+    expect(built[crawl]?.delay).toBe(1);
+    expect(built['The pigeons fly towards the watch tower']?.delay).toBe(4);
+    expect(built['You climb up the rope ladder...']?.delay).toBe(3);
+    expect(built['You start digging...']?.delay).toBe(1);
+    expect(built['You attempt to pick the <$pocket>.']?.delay).toBe(0);
+    // Exact-map and template-regex paths both hold through createLandingHold.
+    const live = createLandingHold({}, built);
+    live.sent({ type: 'useInventoryItem', slot: 0 }, 100);
+    live.tick(101, false, false, false, ['The pigeons fly towards the watch tower']);
+    expect(live.readyAt({ type: 'walkTo' }, 101)).toBe(106);
+    live.sent({ type: 'interactNpc', npcIndex: 5, optionIndex: 3 }, 110);
+    live.tick(111, false, false, false, ["You attempt to pick the knight's pocket."]);
+    expect(live.readyAt({ type: 'walkTo' }, 111)).toBe(112);
 });
 
 test('consecutive forcemove landings extend a held direct or queued walk until the final step clears', async () => {

@@ -6,7 +6,7 @@
   "free": 87,
   "unread": 57,
   "messageTriggers": 2836,
-  "messages": 221,
+  "messages": 545,
   "modals": 3
  },
  "holds": {
@@ -2183,10 +2183,20 @@
   }
  },
  "messages": {
+  "... A mystical force seems to blast you out of the well!": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:120",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:135"
+  },
   "... There must be some positive force nearby.": {
    "delay": 1,
    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:120",
    "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:137"
+  },
+  "... You place the cat by the door.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/kardia.rs2:16",
+   "delaySrc": "scripts/quests/quest_upass/scripts/kardia.rs2:72"
   },
   "... and some food!": {
    "delay": 3,
@@ -2198,15 +2208,45 @@
    "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:630"
   },
-  "...You lose your footing and fall into the lava.": {
+  "... you slip and fall.": {
    "delay": 1,
-   "src": "scripts/areas/area_karamja/scripts/karam_dungeon.rs2:168",
-   "delaySrc": "scripts/areas/area_karamja/scripts/karam_dungeon.rs2:187"
+   "src": "scripts/quests/quest_regicide/scripts/quest_regicide.rs2:237",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "...And plough through it!": {
+   "delay": 5,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:731"
+  },
+  "...The temple walls begin to collapse in...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:650",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:691"
+  },
+  "...You lose your footing and fall into the lava.": {
+   "delay": 0,
+   "src": "scripts/areas/area_karamja/scripts/karam_dungeon.rs2:246",
+   "delaySrc": "scripts/areas/area_karamja/scripts/karam_dungeon.rs2:270"
+  },
+  "...You lose your footing and fall into the water.": {
+   "delay": 0,
+   "src": "scripts/skill_agility/scripts/barbarian_course.rs2:33",
+   "delaySrc": "scripts/skill_agility/scripts/barbarian_course.rs2:46"
+  },
+  "...You place them on the chest and it opens.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:525",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:537"
   },
   "...and fall off it.": {
    "delay": 4,
    "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:296",
    "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:320"
+  },
+  "...and find it's a filled in tunnel!": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:211",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:217"
   },
   "...and squeeze in through the window.": {
    "delay": 0,
@@ -2218,10 +2258,30 @@
    "src": "scripts/quests/quest_troll/scripts/quest_troll.rs2:1",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
   },
+  "...and you lose concentration but for a split second.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1581",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1602"
+  },
+  "<nc_name(alrena)> crushes the berries into a smooth paste.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_elena/scripts/alrena.rs2:1",
+   "delaySrc": "scripts/quests/quest_elena/scripts/alrena.rs2:20"
+  },
   "<nc_name(upassdwarf1)> gives you some food...": {
    "delay": 2,
    "src": "scripts/quests/quest_upass/scripts/nilhoof.rs2:1",
    "delaySrc": "scripts/quests/quest_upass/scripts/nilhoof.rs2:18"
+  },
+  "A bright, holy light streams out from the page.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2013",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2026"
+  },
+  "A guard comes over and takes the barrel off you.": {
+   "delay": 11,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:504"
   },
   "A guard notices you and approaches...": {
    "delay": 4,
@@ -2248,18 +2308,68 @@
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:358"
   },
+  "All that's in the chest is a message...": {
+   "delay": 7,
+   "src": "scripts/quests/quest_hunt/scripts/pirate_message.rs2:5",
+   "delaySrc": "scripts/quests/quest_hunt/scripts/pirate_message.rs2:17"
+  },
+  "Amongst Ibans remains you find his staff and some runes.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:650",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:681"
+  },
   "Ana spots Irena and waves...": {
-   "delay": 3,
+   "delay": 2,
    "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:1",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:11"
+  },
+  "Ana: Hey, watch it with the hands buster.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:103"
+  },
+  "Ana: How rude! Why I ought to teach you a lesson.": {
+   "delay": 7,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:512"
+  },
+  "Ana: I could have told you that we wouldn't get away with it! Now look at": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:96"
   },
   "Ana: These are the up market slaves clothes doncha know!": {
    "delay": 2,
    "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:105"
   },
+  "Ana: the mess you've caused.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:99"
+  },
+  "And after a long time of careful work.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:619"
+  },
+  "And although fear stabs at your heart.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1581",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1610"
+  },
+  "And equiped only with a mining pick.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:50"
+  },
+  "And see that there is a small fissure...": {
+   "delay": 1,
+   "src": "scripts/general_use/scripts/spade.rs2:1",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:442"
+  },
   "And sent her back to the mines...": {
-   "delay": 8,
+   "delay": 2,
    "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:1",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:29"
   },
@@ -2268,20 +2378,115 @@
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:347"
   },
+  "As you climb the stairs you hear a click...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_totem/scripts/quest_totem.rs2:98",
+   "delaySrc": "scripts/quests/quest_totem/scripts/quest_totem.rs2:113"
+  },
+  "Blood has been smeared onto the doll.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:635",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:641"
+  },
   "Blurberry signs your card.": {
    "delay": 2,
    "src": "scripts/areas/area_gnome/scripts/blurberry.rs2:1",
    "delaySrc": "scripts/areas/area_gnome/scripts/blurberry.rs2:66"
+  },
+  "Burnt ash has been smeared onto the doll.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:635",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:645"
+  },
+  "But a terrible fear grips you...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1581",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1623"
+  },
+  "But it refuses to open.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:432",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:437"
+  },
+  "But you scrape yourself very badly as you force your way out.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:345"
+  },
+  "Crushed bones have been spread onto the doll.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:635",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:643"
+  },
+  "Dark liquid has been smeared onto the doll.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:635",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:647"
+  },
+  "Each slave is chained to a rock where they seemingly mine all day long.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:52"
   },
   "Elena gives you three vials and a sample in a tin container.": {
    "delay": 2,
    "src": "scripts/areas/area_ardougne_east/scripts/elena.rs2:1",
    "delaySrc": "scripts/areas/area_ardougne_east/scripts/elena.rs2:96"
   },
+  "Eventually you manage to break free.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:343"
+  },
+  "Fear stabs at your heart....": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1581",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1600"
+  },
+  "Guard: Blimey - it's a jail break! Guards! Guards! Apprehend them!": {
+   "delay": 3,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:93"
+  },
+  "Guard: Hey! Where d'ya think you're going with that barrel?": {
+   "delay": 3,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:79"
+  },
+  "Guard: Hey, they're interesting clothes!": {
+   "delay": 3,
+   "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/camp_guard.rs2:56"
+  },
+  "Guard: I'd better check this out.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:85"
+  },
   "Guard: What are you doing in here?": {
    "delay": 3,
    "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:1",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/camp_guard.rs2:62"
+  },
+  "Guard: You should know that they go out on the cart!": {
+   "delay": 3,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:82"
+  },
+  "Guard: You're no slave.": {
+   "delay": 3,
+   "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/camp_guard.rs2:59"
+  },
+  "Guards patrol the area extensively.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:54"
+  },
+  "He climbs onto the fishing net.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:96",
+   "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:110"
   },
   "He gives you the vial of liquid honey.": {
    "delay": 2,
@@ -2323,15 +2528,100 @@
    "src": "scripts/areas/area_ardougne_west/scripts/omart.rs2:1",
    "delaySrc": "scripts/areas/area_ardougne_west/scripts/omart.rs2:18"
   },
+  "Here lies Glarial, wife of Baxtorian,": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:31",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:37"
+  },
+  "Iban falls to his knees clutching his throat...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:650",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:665"
+  },
+  "Iban slumps motionless to the floor...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:650",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:670"
+  },
+  "Iban: ...Home to the only true child of Zamorak.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:572",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:616"
+  },
+  "Iban: An imposter dares desecrate this sacred place!": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:572",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:613"
+  },
+  "Iban: What's happening? It's dark here...so dark!": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:650",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:661"
+  },
+  "Inside the compound you can see that there are lots of slaves mining away.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:46"
+  },
+  "Inside you find an urn full of ashes.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:126",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:136"
+  },
+  "Inside you see a dwarf child, tied up!": {
+   "delay": 0,
+   "src": "scripts/quests/quest_mcannon/scripts/locs/mcannon_crate.rs2:2",
+   "delaySrc": "scripts/quests/quest_mcannon/scripts/locs/mcannon_crate.rs2:10"
+  },
+  "It bursts into flames.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:447",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:481"
+  },
+  "It fits perfectly.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:103",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:112"
+  },
+  "It grows at a remarkable rate...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1165",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1176"
+  },
   "It looks as if this Yommi tree needs to be watered.": {
    "delay": 1,
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1120",
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1158"
   },
+  "It starts to grow at a remarkable rate.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1120",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1155"
+  },
   "It takes you a while to get back out again.": {
    "delay": 0,
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:91",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "It tastes horrific and burns your throat.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/kamen.rs2:1",
+   "delaySrc": "scripts/quests/quest_upass/scripts/kamen.rs2:20"
+  },
+  "Kennith comes out through the broken panel.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:96",
+   "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:108"
+  },
+  "Kent reaches behind your neck.": {
+   "delay": 1,
+   "src": "scripts/areas/area_fishing_platform/scripts/kent.rs2:1",
+   "delaySrc": "scripts/areas/area_fishing_platform/scripts/kent.rs2:22"
+  },
+  "Koftik leads you back up through the winding caverns...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/koftik.rs2:131",
+   "delaySrc": "scripts/quests/quest_upass/scripts/koftik.rs2:142"
   },
   "Kruk escorts you to Awowogei.": {
    "delay": 4,
@@ -2353,20 +2643,80 @@
    "src": "scripts/quests/quest_hunt/scripts/luthas.rs2:1",
    "delaySrc": "scripts/quests/quest_hunt/scripts/luthas.rs2:26"
   },
+  "May she now rest knowing": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:31",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:41"
+  },
   "Mixed with the junk on the floor you find Glarial's pebble.": {
    "delay": 2,
    "src": "scripts/quests/quest_waterfall/scripts/golrie.rs2:1",
    "delaySrc": "scripts/quests/quest_waterfall/scripts/golrie.rs2:12"
   },
-  "Nezikchened: Your faith will help you little here.": {
+  "More guards come to arrest you.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:170"
+  },
+  "Nezikchened: And now you try to defile my sanctuary...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:117"
+  },
+  "Nezikchened: I will teach thee!": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:120"
+  },
+  "Nezikchened: I'll kill you myself!": {
    "delay": 1,
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:149"
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:142"
+  },
+  "Nezikchened: Protectors of source, alive in death,": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:126"
+  },
+  "Nezikchened: Raarrrrghhhh!": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:139"
+  },
+  "Nezikchened: do not rest while this Vacu draws breath!": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:129"
   },
   "Not helping her.": {
    "delay": 2,
    "src": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:91",
    "delaySrc": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:126"
+  },
+  "Oddenstein starts up the machine.": {
+   "delay": 2,
+   "src": "scripts/areas/area_draynor/scripts/professor_oddenstein.rs2:1",
+   "delaySrc": "scripts/areas/area_draynor/scripts/professor_oddenstein.rs2:68"
+  },
+  "Oh, here's Ana, the guards must have discovered her.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/ana.rs2:27"
+  },
+  "Ok, I think I've washed the key down to the sewer.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_demon/scripts/demon_slayer.rs2:23",
+   "delaySrc": "scripts/quests/quest_demon/scripts/demon_slayer.rs2:35"
+  },
+  "Omart calls to his associate.": {
+   "delay": 5,
+   "src": "scripts/areas/area_ardougne_west/scripts/omart.rs2:1",
+   "delaySrc": "scripts/areas/area_ardougne_west/scripts/omart.rs2:14"
+  },
+  "One of your bloated toads manages to escape.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:24",
+   "delaySrc": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:58"
   },
   "One railing is broken and needs to be replaced.": {
    "delay": 2,
@@ -2379,8 +2729,8 @@
    "delaySrc": "scripts/areas/area_varrock/scripts/sir_prysin.rs2:74"
   },
   "Rashiliyia appears!": {
-   "delay": 4,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:206",
+   "delay": 0,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:209",
    "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:316"
   },
   "She then smears the paste over a strange mask.": {
@@ -2388,8 +2738,13 @@
    "src": "scripts/quests/quest_elena/scripts/alrena.rs2:1",
    "delaySrc": "scripts/quests/quest_elena/scripts/alrena.rs2:22"
   },
-  "Something in the water bites you!": {
+  "Some of the writing is in common tongue, it reads:": {
    "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:31",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:35"
+  },
+  "Something in the water bites you!": {
+   "delay": 1,
    "src": "scripts/skill_agility/scripts/barbarian_course.rs2:33",
    "delaySrc": "scripts/skill_agility/scripts/barbarian_course.rs2:52"
   },
@@ -2398,25 +2753,90 @@
    "src": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:48",
    "delaySrc": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:65"
   },
+  "Sometime later you wake up in the desert.": {
+   "delay": 0,
+   "src": "scripts/areas/area_mage_arena/scripts/god_gear.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:96"
+  },
   "Soon the cart moves out of sight and then it returns.": {
    "delay": 2,
    "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:837",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:846"
+  },
+  "Soon the tree stops growing.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1165",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1179"
   },
   "Suddenly a ray shoots out of the machine at the chicken.": {
    "delay": 1,
    "src": "scripts/areas/area_draynor/scripts/professor_oddenstein.rs2:1",
    "delaySrc": "scripts/areas/area_draynor/scripts/professor_oddenstein.rs2:72"
   },
+  "Suddenly the corridor floods...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:265",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:277"
+  },
+  "The <oc_name(struct_param($struct, product))> hardens in the oven.": {
+   "delay": 2,
+   "src": "scripts/skill_crafting/scripts/pottery/pottery.rs2:22",
+   "delaySrc": "scripts/skill_crafting/scripts/pottery/pottery.rs2:173"
+  },
   "The Dwarf Commander pops into the shed to take a closer look.": {
    "delay": 1,
    "src": "scripts/quests/quest_mcannon/scripts/npcs/lawgof2.rs2:1",
    "delaySrc": "scripts/quests/quest_mcannon/scripts/npcs/lawgof2.rs2:150"
   },
+  "The Fremennik drinks his tankard first. He staggers a little bit.": {
+   "delay": 4,
+   "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:37",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:173"
+  },
+  "The Shaman seems to get stronger!": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/ungadulu.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/ungadulu.rs2:27"
+  },
+  "The Shaman starts an incantation...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/ungadulu.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/ungadulu.rs2:21"
+  },
+  "The barmaid giggles.": {
+   "delay": 3,
+   "src": "scripts/areas/area_falador/scripts/barmaid.rs2:1",
+   "delaySrc": "scripts/areas/area_falador/scripts/barmaid.rs2:39"
+  },
   "The barrel falls of the ledge.": {
    "delay": 1,
    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:292",
    "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:297"
+  },
+  "The bartender gives you a glass of Liverbane Ale.": {
+   "delay": 2,
+   "src": "scripts/areas/area_seers/scripts/bartender.rs2:9",
+   "delaySrc": "scripts/areas/area_seers/scripts/bartender.rs2:59"
+  },
+  "The bartender hands you a shot of Heart Stopper.": {
+   "delay": 2,
+   "src": "scripts/areas/area_ardougne_east/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_ardougne_east/scripts/bartender.rs2:43"
+  },
+  "The bartender hands you a small glass and sets light to the contents.": {
+   "delay": 2,
+   "src": "scripts/areas/area_yanille/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_yanille/scripts/bartender.rs2:56"
+  },
+  "The bartender serves you a glass of strange thick dark liquid.": {
+   "delay": 2,
+   "src": "scripts/areas/area_brimhaven/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_brimhaven/scripts/bartender.rs2:50"
+  },
+  "The cabbage lands in the cauldron below.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:91",
+   "delaySrc": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:105"
   },
   "The captain looks up from his work as you address him.": {
    "delay": 2,
@@ -2438,15 +2858,40 @@
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
    "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:131"
   },
+  "The demon screams in rage...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:136"
+  },
+  "The demon starts chanting...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:123"
+  },
+  "The door begins to open.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:265",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:267"
+  },
+  "The door refuses to open...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:572",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:589"
+  },
   "The door seems to be locked!": {
    "delay": 5,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:206",
    "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:236"
   },
+  "The doors creak open revealing bright daylight.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:212",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:222"
+  },
   "The doors open with some effort!": {
-   "delay": 2,
+   "delay": 0,
    "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:402",
-   "delaySrc": "scripts/doors/scripts/open_and_close_double_doors.rs2:156"
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:430"
   },
   "The dwarf child runs off into the caverns.": {
    "delay": 4,
@@ -2468,15 +2913,45 @@
    "src": "scripts/skill_magic/scripts/spells/charge_orb.rs2:1",
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1550"
   },
+  "The gates slowly begin to open...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:31",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:53"
+  },
+  "The grave is covered in elven script.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:31",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:33"
+  },
   "The guard searches you.": {
    "delay": 3,
    "src": "scripts/areas/area_varrock/scripts/east_gate.rs2:4",
    "delaySrc": "scripts/areas/area_varrock/scripts/east_gate.rs2:18"
   },
+  "The guard shouts for help.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_desertrescue/scripts/camp_guard.rs2:3",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/camp_guard.rs2:33"
+  },
   "The guards drag Ana off and then throw you into a cell.": {
    "delay": 2,
    "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:522"
+  },
+  "The guards drag Ana off into the distance.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:179"
+  },
+  "The guards kick the barrel open!": {
+   "delay": 8,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:516"
+  },
+  "The guards prise the lid off the barrel...": {
+   "delay": 3,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:87"
   },
   "The guards rough you up a bit and then drag you to a cell.": {
    "delay": 0,
@@ -2484,12 +2959,32 @@
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/camp_guard.rs2:37"
   },
   "The guards search you!": {
-   "delay": 2,
+   "delay": 1,
    "src": "scripts/areas/area_mage_arena/scripts/god_gear.rs2:1",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:552"
   },
+  "The infamous Iban has finally gone to rest.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:650",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:673"
+  },
+  "The journal is old and covered in dust...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/history_of_iban.rs2:1",
+   "delaySrc": "scripts/quests/quest_upass/scripts/history_of_iban.rs2:5"
+  },
+  "The journal is old and worn.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/old_journal.rs2:1",
+   "delaySrc": "scripts/quests/quest_upass/scripts/old_journal.rs2:3"
+  },
+  "The key fits the gate": {
+   "delay": 3,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:332",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:363"
+  },
   "The key fits the gate.": {
-   "delay": 5,
+   "delay": 3,
    "src": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:118",
    "delaySrc": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:143"
   },
@@ -2497,6 +2992,16 @@
    "delay": 2,
    "src": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:102",
    "delaySrc": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:111"
+  },
+  "The lift descends further into the mines...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_hauntedmine/scripts/hauntedmine_lift.rs2:1",
+   "delaySrc": "scripts/quests/quest_hauntedmine/scripts/hauntedmine_lift.rs2:24"
+  },
+  "The machine hums and shakes.": {
+   "delay": 2,
+   "src": "scripts/areas/area_draynor/scripts/professor_oddenstein.rs2:1",
+   "delaySrc": "scripts/areas/area_draynor/scripts/professor_oddenstein.rs2:70"
   },
   "The magic forcefield activates.": {
    "delay": 3,
@@ -2508,15 +3013,60 @@
    "src": "scripts/quests/quest_upass/scripts/upass_slave.rs2:1",
    "delaySrc": "scripts/quests/quest_upass/scripts/upass_slave.rs2:3"
   },
+  "The mixture in the cauldron starts to froth and bubble.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:91",
+   "delaySrc": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:107"
+  },
+  "The mourner is sick.": {
+   "delay": 3,
+   "src": "scripts/areas/area_ardougne_west/scripts/mourner.rs2:36",
+   "delaySrc": "scripts/areas/area_ardougne_west/scripts/mourner.rs2:65"
+  },
   "The ogre dissolves into spirit form.": {
    "delay": 1,
    "src": "scripts/quests/quest_itwatchtower/scripts/ogre_shaman.rs2:15",
    "delaySrc": "scripts/quests/quest_itwatchtower/scripts/ogre_shaman.rs2:32"
   },
+  "The pigeons fly towards the watch tower": {
+   "delay": 4,
+   "src": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:63",
+   "delaySrc": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:72"
+  },
+  "The piranhas start eating the food...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:81",
+   "delaySrc": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:91"
+  },
+  "The raft is pulled down stream by strong currents.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:155",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:166"
+  },
   "The raft soons breaks up.": {
-   "delay": 3,
+   "delay": 1,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "The ref throws the ball into the air.": {
+   "delay": 0,
+   "src": "scripts/minigames/game_gnomeball/scripts/gnomeball_referee.rs2:12",
+   "delaySrc": "scripts/minigames/game_gnomeball/scripts/gnomeball_referee.rs2:60"
+  },
+  "The room seems to be swaying.": {
+   "delay": 2,
+   "src": "scripts/areas/area_seers/scripts/bartender.rs2:9",
+   "delaySrc": "scripts/areas/area_seers/scripts/bartender.rs2:68"
+  },
+  "The rope gets tangled in some stalagmites.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:81",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:127"
+  },
+  "The rune burns red hot in your hand!": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:660",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:729"
   },
   "The shaman casts a spell!": {
    "delay": 1,
@@ -2527,6 +3077,26 @@
    "delay": 11,
    "src": "scripts/quests/quest_dragon/scripts/dragonslayer_ned.rs2:1",
    "delaySrc": "scripts/quests/quest_dragon/scripts/dragonslayer_ned.rs2:25"
+  },
+  "The stone slab slides back revealing a ladder down.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:103",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:119"
+  },
+  "The swamp seems to cling to your legs.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:33",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:37"
+  },
+  "The temple is in ruins...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:572",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:595"
+  },
+  "The three amulets glow red in your backpack...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:525",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:532"
   },
   "The unholy symbol throbs with power.": {
    "delay": 5,
@@ -2543,8 +3113,13 @@
    "src": "scripts/quests/quest_itwatchtower/scripts/watchtower_wizard.rs2:1",
    "delaySrc": "scripts/quests/quest_itwatchtower/scripts/watchtower_wizard.rs2:411"
   },
+  "The wood is rotten and crumbles away...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:81",
+   "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:88"
+  },
   "The world starts to shimmer...": {
-   "delay": 4,
+   "delay": 1,
    "src": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:89",
    "delaySrc": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:98"
   },
@@ -2552,6 +3127,11 @@
    "delay": 3,
    "src": "scripts/quests/quest_hunt/scripts/food_store.rs2:25",
    "delaySrc": "scripts/quests/quest_hunt/scripts/food_store.rs2:27"
+  },
+  "There is a sign on the winch.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:583",
+   "delaySrc": "scripts/quests/quest_itexam/scripts/digsite_workman.rs2:142"
   },
   "There is no reply.": {
    "delay": 2,
@@ -2563,10 +3143,25 @@
    "src": "scripts/quests/quest_legends/scripts/strange_barrel.rs2:1",
    "delaySrc": "scripts/quests/quest_legends/scripts/strange_barrel.rs2:129"
   },
+  "They all seem to be dressed in dirty disgusting desert rags.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:48"
+  },
   "They manhandle you into a cell.": {
    "delay": 2,
    "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:184"
+  },
+  "This is the wrong sort of cabbage!": {
+   "delay": 2,
+   "src": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:91",
+   "delaySrc": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:122"
+  },
+  "This totem pole looks very heavy...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1254",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1265"
   },
   "Tiadeche attempts to use the Karambwan vessel.": {
    "delay": 10,
@@ -2603,55 +3198,185 @@
    "src": "scripts/areas/area_draynor/scripts/traiborn.rs2:1",
    "delaySrc": "scripts/areas/area_draynor/scripts/traiborn.rs2:210"
   },
+  "Water floods into the cavern.": {
+   "delay": 10,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:442",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:452"
+  },
   "You accidentally burn the chompy.": {
    "delay": 3,
    "src": "scripts/quests/quest_chompybird/scripts/raw_chompy.rs2:14",
    "delaySrc": "scripts/quests/quest_chompybird/scripts/raw_chompy.rs2:215"
+  },
+  "You add the other ingredients and cook the food.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_chompybird/scripts/raw_chompy.rs2:14",
+   "delaySrc": "scripts/quests/quest_chompybird/scripts/raw_chompy.rs2:201"
+  },
+  "You adroitely squeeze serpent like into the crevice.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:353"
+  },
+  "You appear in a small walled cavern.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:618",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:740"
   },
   "You approach a nearby guard...": {
    "delay": 1,
    "src": "scripts/quests/quest_legends/scripts/legends_guard.rs2:1",
    "delaySrc": "scripts/quests/quest_legends/scripts/legends_guard.rs2:14"
   },
+  "You are meant to be hindering the witch.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:91",
+   "delaySrc": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:124"
+  },
   "You are roughed up by the guards and manhandled into a cell.": {
-   "delay": 4,
+   "delay": 3,
    "src": "scripts/areas/area_mage_arena/scripts/god_gear.rs2:1",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:568"
+  },
+  "You attempt to balance on the stepping stone.": {
+   "delay": 2,
+   "src": "scripts/skill_agility/scripts/shortcuts.rs2:228",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "You attempt to climb up the ladder.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:65",
+   "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:70"
+  },
+  "You attempt to pick the <$pocket>.": {
+   "delay": 0,
+   "src": "scripts/skill_thieving/scripts/pickpocketing/pickpocket.rs2:1",
+   "delaySrc": "scripts/skill_thieving/scripts/thieving.rs2:5"
+  },
+  "You attempt to pick the guard's pocket.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_troll/scripts/troll_stronghold_camp_guard.rs2:35",
+   "delaySrc": "scripts/quests/quest_troll/scripts/troll_stronghold_camp_guard.rs2:51"
   },
   "You attempt to pick the workman's pocket...": {
    "delay": 2,
    "src": "scripts/quests/quest_itexam/scripts/digsite_workman.rs2:45",
    "delaySrc": "scripts/quests/quest_itexam/scripts/digsite_workman.rs2:59"
   },
+  "You attempt to walk across the slippery log.": {
+   "delay": 0,
+   "src": "scripts/skill_agility/scripts/shortcuts.rs2:49",
+   "delaySrc": "scripts/skill_agility/scripts/shortcuts.rs2:64"
+  },
+  "You attempt to walk over the remaining bridge...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:369",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:374"
+  },
+  "You begin experimenting in forging the weapon...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:613"
+  },
   "You bind the temple's power into <db_getfield($data, runecraft_table:name, 0)> Runes.": {
    "delay": 3,
    "src": "scripts/skill_runecraft/scripts/runecraft.rs2:11",
    "delaySrc": "scripts/skill_runecraft/scripts/runecraft.rs2:99"
+  },
+  "You blow out the flame and drink it.": {
+   "delay": 3,
+   "src": "scripts/areas/area_yanille/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_yanille/scripts/bartender.rs2:58"
   },
   "You board the longship...": {
    "delay": 6,
    "src": "scripts/areas/area_miscellania/scripts/misc_sailor.rs2:1",
    "delaySrc": "scripts/areas/area_miscellania/scripts/misc_sailor.rs2:31"
   },
+  "You board the raft!": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:692"
+  },
   "You board the row boat.": {
    "delay": 2,
    "src": "scripts/areas/area_ardougne_east/scripts/holgart_ardougne.rs2:1",
    "delaySrc": "scripts/areas/area_fishing_platform/scripts/holgart_platform.rs2:38"
   },
-  "You board the small row boat.": {
+  "You board the small raft": {
    "delay": 2,
-   "src": "scripts/areas/area_ardougne_east/scripts/holgart_ardougne.rs2:1",
-   "delaySrc": "scripts/areas/area_ardougne_east/scripts/holgart_ardougne.rs2:104"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:155",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:161"
+  },
+  "You bravely cling on to the death slide by your teeth ...": {
+   "delay": 1,
+   "src": "scripts/skill_agility/scripts/werewolf_course.rs2:288",
+   "delaySrc": "scripts/skill_agility/scripts/werewolf_course.rs2:315"
+  },
+  "You buy a Black Skull Ale.": {
+   "delay": 2,
+   "src": "scripts/areas/area_port_sarim/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_port_sarim/scripts/bartender.rs2:56"
+  },
+  "You buy a Fire Toad Blast.": {
+   "delay": 2,
+   "src": "scripts/areas/area_gnome/scripts/blurberry.rs2:1",
+   "delaySrc": "scripts/areas/area_gnome/scripts/blurberry.rs2:61"
+  },
+  "You buy a Hand of Death cocktail.": {
+   "delay": 2,
+   "src": "scripts/areas/area_falador/scripts/barmaid.rs2:1",
+   "delaySrc": "scripts/areas/area_falador/scripts/barmaid.rs2:27"
+  },
+  "You buy a pint of Olde Suspiciouse.": {
+   "delay": 2,
+   "src": "scripts/areas/area_varrock/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_varrock/scripts/bartender.rs2:49"
+  },
+  "You buy some Ape Bite Liqueur.": {
+   "delay": 2,
+   "src": "scripts/areas/area_karamja/scripts/zambo.rs2:1",
+   "delaySrc": "scripts/areas/area_karamja/scripts/zambo.rs2:31"
+  },
+  "You buy some Uncle Humphrey's Gutrot.": {
+   "delay": 2,
+   "src": "scripts/areas/area_varrock/scripts/bartender.rs2:65",
+   "delaySrc": "scripts/areas/area_varrock/scripts/bartender.rs2:126"
   },
   "You can't carry any more grain.": {
    "delay": 0,
    "src": "scripts/general_use/scripts/pickables.rs2:14",
    "delaySrc": "scripts/general_use/scripts/pickables.rs2:19"
   },
+  "You carefully place Ana in the barrel into the mine cart.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:837",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:844"
+  },
   "You carefully place the bloated toad bait.": {
-   "delay": 4,
+   "delay": 0,
    "src": "scripts/quests/quest_chompybird/scripts/bloated_toad.rs2:34",
    "delaySrc": "scripts/quests/quest_chompybird/scripts/bloated_toad.rs2:78"
+  },
+  "You carefully place the chompy bird on the spit-roast.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_chompybird/scripts/raw_chompy.rs2:14",
+   "delaySrc": "scripts/quests/quest_chompybird/scripts/raw_chompy.rs2:190"
+  },
+  "You carefully pour the ashes into the chalice": {
+   "delay": 0,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:461",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:473"
+  },
+  "You carefully search the doll...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:635",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:639"
+  },
+  "You carefully start crossing the stepping stones...": {
+   "delay": 5,
+   "src": "scripts/areas/area_karamja/scripts/karam_dungeon.rs2:168",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
   },
   "You cast the spell in the swamp.": {
    "delay": 1,
@@ -2683,18 +3408,38 @@
    "src": "scripts/quests/quest_routequest/scripts/routequest_hollow.rs2:72",
    "delaySrc": "scripts/quests/quest_routequest/scripts/routequest_hollow.rs2:82"
   },
+  "You climb down the tree...": {
+   "delay": 0,
+   "src": "scripts/skill_agility/scripts/gnome_course.rs2:37",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:5"
+  },
+  "You climb in the barrel and start rocking.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:292",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:294"
+  },
   "You climb into the well..": {
    "delay": 0,
    "src": "scripts/quests/quest_regicide/scripts/quest_regicide.rs2:10",
    "delaySrc": "scripts/quests/quest_regicide/scripts/quest_regicide.rs2:16"
+  },
+  "You climb into the well...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:120",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:124"
   },
   "You climb over the low wall.": {
    "delay": 2,
    "src": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:319",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
   },
+  "You climb the ladder out into the outside.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_routequest/scripts/routequest_myreque.rs2:100",
+   "delaySrc": "scripts/quests/quest_routequest/scripts/routequest_myreque.rs2:109"
+  },
   "You climb the low wall...": {
-   "delay": 4,
+   "delay": 3,
    "src": "scripts/skill_agility/scripts/barbarian_course.rs2:107",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:138"
   },
@@ -2703,25 +3448,80 @@
    "src": "scripts/skill_agility/scripts/barbarian_course.rs2:68",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:5"
   },
+  "You climb the rock pile...": {
+   "delay": 3,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:99",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:102"
+  },
   "You climb the tree.": {
    "delay": 0,
    "src": "scripts/quests/quest_routequest/scripts/routequest_hollow.rs2:48",
    "delaySrc": "scripts/quests/quest_routequest/scripts/routequest_hollow.rs2:57"
+  },
+  "You climb the tree..": {
+   "delay": 0,
+   "src": "scripts/skill_agility/scripts/gnome_course.rs2:21",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:5"
   },
   "You climb through the sewer pipe.": {
    "delay": 5,
    "src": "scripts/quests/quest_elena/scripts/sewerpipe.rs2:1",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
   },
+  "You climb up in to the pipe...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:150",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:153"
+  },
+  "You climb up the hanging rope...": {
+   "delay": 2,
+   "src": "scripts/areas/area_karamja/scripts/misc_locs.rs2:9",
+   "delaySrc": "scripts/areas/area_karamja/scripts/misc_locs.rs2:12"
+  },
+  "You climb up the ladder...": {
+   "delay": 0,
+   "src": "scripts/ladders+stairs/scripts/ladders.rs2:49",
+   "delaySrc": "scripts/quests/quest_mcannon/scripts/locs/mcannon_ladders.rs2:4"
+  },
+  "You climb up the pile of mud...": {
+   "delay": 3,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:50",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:52"
+  },
+  "You climb up the rope ladder...": {
+   "delay": 3,
+   "src": "scripts/areas/area_ardougne_west/scripts/kilron.rs2:1",
+   "delaySrc": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:91"
+  },
   "You climb your way out of the cavern into the heat of the Jungle.": {
-   "delay": 1,
+   "delay": 0,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
-   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:41"
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1046"
   },
   "You climb your way out of the cavern into the heat of the jungle.": {
-   "delay": 1,
+   "delay": 0,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
-   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:41"
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1054"
+  },
+  "You clutch your chest.": {
+   "delay": 2,
+   "src": "scripts/areas/area_ardougne_east/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_ardougne_east/scripts/bartender.rs2:47"
+  },
+  "You come to a huge waterfall...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:725"
+  },
+  "You consider pouring the brew over the grave...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:447",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:457"
+  },
+  "You contort your body to fit the crevice.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:335"
   },
   "You craft an unstrung lyre out of the branch.": {
    "delay": 0,
@@ -2739,24 +3539,49 @@
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:370"
   },
   "You crawl through the pipe.": {
-   "delay": 5,
-   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:331",
-   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:358"
+   "delay": 3,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:61",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "You crumble the dove's skeleton into dust...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:548",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:553"
   },
   "You cut a branch from the Dramen tree.": {
    "delay": 1,
    "src": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:28",
    "delaySrc": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:68"
   },
+  "You dig a hole for the remains.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:950",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:961"
+  },
   "You dig a hole in the ground...": {
-   "delay": 4,
+   "delay": 0,
+   "src": "scripts/skill_prayer/scripts/bury_bone.rs2:1",
+   "delaySrc": "scripts/skill_prayer/scripts/bury_bone.rs2:10"
+  },
+  "You dig a small hole and almost immediately hit granite.": {
+   "delay": 1,
    "src": "scripts/general_use/scripts/spade.rs2:1",
-   "delaySrc": "scripts/quests/quest_hunt/scripts/dig.rs2:15"
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:438"
+  },
+  "You dig through the compost heap.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:16",
+   "delaySrc": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:23"
   },
   "You dig through the earth...": {
    "delay": 6,
    "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:124",
    "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:201"
+  },
+  "You disable the trap.": {
+   "delay": 1,
+   "src": "scripts/skill_thieving/scripts/chest/trapped_chest.rs2:19",
+   "delaySrc": "scripts/macro events/scripts/thieving/macro_event_poisonous_gas.rs2:9"
   },
   "You don't have room for this cabbage.": {
    "delay": 0,
@@ -2773,6 +3598,11 @@
    "src": "scripts/general_use/scripts/pickables.rs2:2",
    "delaySrc": "scripts/general_use/scripts/pickables.rs2:7"
   },
+  "You drag your quivering body away from the gates.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:31",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:61"
+  },
   "You drink from your keg. You don't feel at all drunk.": {
    "delay": 4,
    "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:37",
@@ -2783,15 +3613,40 @@
    "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:37",
    "delaySrc": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:188"
   },
+  "You drink the Uncle Humphrey's Gutrot.": {
+   "delay": 2,
+   "src": "scripts/areas/area_varrock/scripts/bartender.rs2:65",
+   "delaySrc": "scripts/areas/area_varrock/scripts/bartender.rs2:128"
+  },
+  "You drink the cocktail.": {
+   "delay": 2,
+   "src": "scripts/areas/area_falador/scripts/barmaid.rs2:1",
+   "delaySrc": "scripts/areas/area_falador/scripts/barmaid.rs2:33"
+  },
+  "You drink your Black Skull Ale...": {
+   "delay": 2,
+   "src": "scripts/areas/area_port_sarim/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_port_sarim/scripts/bartender.rs2:58"
+  },
   "You drop 'Ana in a barrel' before you teleport.": {
    "delay": 2,
-   "src": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:89",
+   "src": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:3",
    "delaySrc": "scripts/skill_magic/scripts/spells/teleport.rs2:61"
+  },
+  "You drop a cabbage down the hole.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:91",
+   "delaySrc": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:103"
   },
   "You easily climb over the rocks.": {
    "delay": 1,
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1743",
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1747"
+  },
+  "You empty the lava in the furnace.": {
+   "delay": 4,
+   "src": "scripts/quests/quest_elemental_workshop/scripts/quest_elemental_workshop.rs2:208",
+   "delaySrc": "scripts/quests/quest_elemental_workshop/scripts/quest_elemental_workshop.rs2:214"
   },
   "You enter the crack in the wall.": {
    "delay": 8,
@@ -2808,6 +3663,26 @@
    "src": "scripts/areas/area_miscellania/scripts/miner_magnus.rs2:20",
    "delaySrc": "scripts/skill_mining/scripts/prospect.rs2:9"
   },
+  "You excavate the hole a bit more...": {
+   "delay": 1,
+   "src": "scripts/general_use/scripts/spade.rs2:1",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:440"
+  },
+  "You fail to jump the wall properly and clip the wall with your leg.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:586",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "You fail to pick the <$pocket>.": {
+   "delay": 1,
+   "src": "scripts/skill_thieving/scripts/pickpocketing/pickpocket.rs2:1",
+   "delaySrc": "scripts/skill_thieving/scripts/thieving.rs2:34"
+  },
+  "You fail to pick the workman's pocket.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_itexam/scripts/digsite_workman.rs2:45",
+   "delaySrc": "scripts/quests/quest_itexam/scripts/digsite_workman.rs2:71"
+  },
   "You fall in to the rat pit.": {
    "delay": 1,
    "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:246",
@@ -2818,20 +3693,55 @@
    "src": "scripts/quests/quest_regicide/scripts/quest_regicide.rs2:237",
    "delaySrc": "scripts/quests/quest_regicide/scripts/quest_regicide.rs2:313"
   },
+  "You feel a great sense of loss...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:146"
+  },
+  "You feel a little nervous from your near fall...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1634",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
   "You feel a powerful force take hold of you...": {
    "delay": 1,
    "src": "scripts/skill_runecraft/scripts/runecraft.rs2:19",
    "delaySrc": "scripts/skill_runecraft/scripts/runecraft.rs2:44"
+  },
+  "You feel a strange power coming over you...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/ungadulu.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/ungadulu.rs2:23"
   },
   "You feel an unearthly compunction to bury this corpse!": {
    "delay": 1,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:950",
    "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:955"
   },
+  "You feel like you're drowning...": {
+   "delay": 1,
+   "src": "scripts/skill_agility/scripts/shortcuts.rs2:49",
+   "delaySrc": "scripts/skill_agility/scripts/shortcuts.rs2:84"
+  },
+  "You feel the grip of icy hands all around you...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:120",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:126"
+  },
+  "You feel very weak...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/ungadulu.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/ungadulu.rs2:25"
+  },
   "You feel yourself being pulled through the portal.": {
    "delay": 1,
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:955",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "You feel yourself being slowly dragged below...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:33",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:41"
   },
   "You fill the <$container_name> from the <$source_name>.": {
    "delay": 0,
@@ -2844,9 +3754,29 @@
    "delaySrc": "scripts/minigames/game_trawler/scripts/trawler_bailing_bucket.rs2:17"
   },
   "You finally come to shore.": {
-   "delay": 2,
+   "delay": 1,
    "src": "scripts/skill_agility/scripts/shortcuts.rs2:49",
    "delaySrc": "scripts/skill_agility/scripts/shortcuts.rs2:87"
+  },
+  "You finally manage to forge a sharp, pointed...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:627"
+  },
+  "You find a small narrow tunnel that goes for some distance.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:356"
+  },
+  "You find a trap on the chest,": {
+   "delay": 1,
+   "src": "scripts/skill_thieving/scripts/chest/trapped_chest.rs2:19",
+   "delaySrc": "scripts/macro events/scripts/thieving/macro_event_poisonous_gas.rs2:6"
+  },
+  "You find a trap on the chest, ": {
+   "delay": 1,
+   "src": "scripts/skill_thieving/scripts/chest/trapped_chest.rs2:19",
+   "delaySrc": "scripts/skill_thieving/scripts/thieving.rs2:144"
   },
   "You find treasure inside!": {
    "delay": 2,
@@ -2857,6 +3787,36 @@
    "delay": 1,
    "src": "scripts/quests/quest_hunt/scripts/food_store.rs2:25",
    "delaySrc": "scripts/quests/quest_hunt/scripts/food_store.rs2:37"
+  },
+  "You find yourself on the top of a tall ledge...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1581",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1615"
+  },
+  "You follow the plans carefully.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:616"
+  },
+  "You get cramped in the tiny space and start to suffocate.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:339"
+  },
+  "You get in the lift. Now powered, the lift descends further into the mines...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_hauntedmine/scripts/hauntedmine_lift.rs2:1",
+   "delaySrc": "scripts/quests/quest_hauntedmine/scripts/hauntedmine_lift.rs2:24"
+  },
+  "You get some rock.": {
+   "delay": 5,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:511",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:550"
+  },
+  "You get stuck as you try to squeeze into the crevice.": {
+   "delay": 5,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:91",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:102"
   },
   "You give Fred a ball of wool.": {
    "delay": 1,
@@ -2873,10 +3833,35 @@
    "src": "scripts/areas/area_draynor/scripts/traiborn.rs2:1",
    "delaySrc": "scripts/areas/area_draynor/scripts/traiborn.rs2:27"
   },
+  "You give all three keys to Sir Prysin.": {
+   "delay": 2,
+   "src": "scripts/areas/area_varrock/scripts/sir_prysin.rs2:1",
+   "delaySrc": "scripts/areas/area_varrock/scripts/sir_prysin.rs2:72"
+  },
+  "You give the bamboo tree a good shake.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2043",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2046"
+  },
   "You give the mage 200,000 coins and the staff.": {
    "delay": 2,
    "src": "scripts/areas/area_ardougne_west/scripts/darkmage.rs2:1",
    "delaySrc": "scripts/areas/area_ardougne_west/scripts/darkmage.rs2:28"
+  },
+  "You go through the gate and try to edge over the ridge...": {
+   "delay": 0,
+   "src": "scripts/skill_agility/scripts/wilderness_course.rs2:1",
+   "delaySrc": "scripts/skill_agility/scripts/wilderness_course.rs2:8"
+  },
+  "You grimace and drink it.": {
+   "delay": 3,
+   "src": "scripts/areas/area_ardougne_east/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_ardougne_east/scripts/bartender.rs2:45"
+  },
+  "You gulp it down.": {
+   "delay": 2,
+   "src": "scripts/areas/area_varrock/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_varrock/scripts/bartender.rs2:51"
   },
   "You hack your way through the vines.": {
    "delay": 0,
@@ -2898,25 +3883,80 @@
    "src": "scripts/quests/quest_totem/scripts/quest_totem.rs2:98",
    "delaySrc": "scripts/quests/quest_totem/scripts/quest_totem.rs2:117"
   },
+  "You have to wrench yourself free to get out.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:618",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:636"
+  },
+  "You hear a loud creak.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:103",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:117"
+  },
+  "You hear a loud rumble from beneath...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:412",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:421"
+  },
+  "You hear a noise from below.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:432",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:439"
+  },
+  "You hear the gushing of water.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:442",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:448"
+  },
   "You hear the witch groan in dismay.": {
    "delay": 2,
    "src": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:91",
    "delaySrc": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:109"
   },
-  "You hit the dummy.": {
-   "delay": 4,
-   "src": "scripts/areas/area_varrock/scripts/attack_dummy.rs2:1",
-   "delaySrc": "scripts/areas/area_varrock/scripts/attack_dummy.rs2:15"
+  "You hit Viyeldi squarely with the dagger.": {
+   "delay": 8,
+   "src": "scripts/quests/quest_legends/scripts/viyeldi.rs2:25",
+   "delaySrc": "scripts/quests/quest_legends/scripts/viyeldi.rs2:41"
   },
-  "You inspect the multi cannon.": {
+  "You hit the barrel at the wrong angle.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_legends/scripts/strange_barrel.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/strange_barrel.rs2:11"
+  },
+  "You hit the dummy.": {
    "delay": 2,
-   "src": "scripts/quests/quest_mcannon/scripts/locs/mcannon_broken_cannon.rs2:1",
-   "delaySrc": "scripts/quests/quest_mcannon/scripts/locs/mcannon_broken_cannon.rs2:9"
+   "src": "scripts/areas/area_combat_training/scripts/combat_training_camp.rs2:45",
+   "delaySrc": "scripts/areas/area_combat_training/scripts/combat_training_camp.rs2:59"
+  },
+  "You hold the glass to the sun above the damp sticks.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:29",
+   "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:37"
+  },
+  "You hold the staff above the well...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:349",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:378"
   },
   "You jump up and catch it.": {
    "delay": 0,
    "src": "scripts/minigames/game_gnomeball/scripts/gnomeball_referee.rs2:12",
    "delaySrc": "scripts/minigames/game_gnomeball/scripts/gnomeball_referee.rs2:63"
+  },
+  "You kick the loose panel.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:81",
+   "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:86"
+  },
+  "You knock on the door...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/kardia.rs2:16",
+   "delaySrc": "scripts/quests/quest_upass/scripts/kardia.rs2:18"
+  },
+  "You knock the door and hide around the corner.": {
+   "delay": 5,
+   "src": "scripts/quests/quest_upass/scripts/kardia.rs2:16",
+   "delaySrc": "scripts/quests/quest_upass/scripts/kardia.rs2:76"
   },
   "You land battered and bruised at the base.": {
    "delay": 0,
@@ -2928,10 +3968,30 @@
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:950",
    "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:964"
   },
+  "You look amongst the junk on the floor.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/golrie.rs2:1",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/golrie.rs2:9"
+  },
+  "You lose your footing and fall into the water.": {
+   "delay": 1,
+   "src": "scripts/skill_agility/scripts/shortcuts.rs2:49",
+   "delaySrc": "scripts/skill_agility/scripts/shortcuts.rs2:71"
+  },
   "You lose your footing and fall into the wolf pit.": {
    "delay": 0,
    "src": "scripts/skill_agility/scripts/wilderness_course.rs2:1",
    "delaySrc": "scripts/skill_agility/scripts/wilderness_course.rs2:166"
+  },
+  "You lower the Karambwan vessel.": {
+   "delay": 5,
+   "src": "scripts/quests/quest_tbwt/scripts/quest_tbwt.rs2:112",
+   "delaySrc": "scripts/skill_fishing/scripts/fishing_spots/tbwt.rs2:123"
+  },
+  "You lower yourself into the shaft.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:583",
+   "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:625"
   },
   "You make an Elemental Shield.": {
    "delay": 3,
@@ -2943,10 +4003,35 @@
    "src": "scripts/skill_agility/scripts/shortcuts.rs2:49",
    "delaySrc": "scripts/skill_agility/scripts/shortcuts.rs2:96"
   },
-  "You manage to climb back out again!": {
+  "You manage to bend the bar and climb out of the window.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:188",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:225"
+  },
+  "You manage to bend the bar!": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:188",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:219"
+  },
+  "You manage to catch the toad and inflate it with the swamp gas.": {
    "delay": 3,
+   "src": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:24",
+   "delaySrc": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:64"
+  },
+  "You manage to climb back out again!": {
+   "delay": 1,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1318",
-   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:41"
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1336"
+  },
+  "You manage to get yourself stuck.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:618",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:634"
+  },
+  "You manage to pull yourself out, but are hurt in the process.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:618",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:640"
   },
   "You might just be able to crawl through it...": {
    "delay": 1,
@@ -2954,44 +4039,159 @@
    "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:445"
   },
   "You missed a hand hold!": {
-   "delay": 2,
-   "src": "scripts/minigames/game_agilityarena/scripts/agilityarena.rs2:330",
-   "delaySrc": "scripts/minigames/game_agilityarena/scripts/agilityarena.rs2:366"
+   "delay": 0,
+   "src": "scripts/minigames/game_agilityarena/scripts/agilityarena.rs2:222",
+   "delaySrc": "scripts/minigames/game_agilityarena/scripts/agilityarena.rs2:281"
+  },
+  "You mix the clay and water.": {
+   "delay": 1,
+   "src": "scripts/general_use/scripts/water_sources.rs2:1",
+   "delaySrc": "scripts/skill_crafting/scripts/pottery/pottery.rs2:56"
   },
   "You move deeper into the jungle.": {
    "delay": 0,
    "src": "scripts/quests/quest_legends/scripts/jungle_tree.rs2:1",
    "delaySrc": "scripts/quests/quest_legends/scripts/jungle_tree.rs2:162"
   },
+  "You nimbly jump from one side of the cart...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:4",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:8"
+  },
   "You open the coffin.": {
    "delay": 0,
    "src": "scripts/quests/quest_priest/scripts/quest_priest.rs2:6",
    "delaySrc": "scripts/quests/quest_priest/scripts/quest_priest.rs2:12"
   },
-  "You pay the guard.": {
+  "You open the door...": {
    "delay": 3,
+   "src": "scripts/quests/quest_upass/scripts/kardia.rs2:1",
+   "delaySrc": "scripts/quests/quest_upass/scripts/kardia.rs2:5"
+  },
+  "You open the grating.": {
+   "delay": 3,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:61",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "You pay the guard.": {
+   "delay": 2,
    "src": "scripts/areas/area_alkharid/scripts/border_gate.rs2:3",
-   "delaySrc": "scripts/areas/area_alkharid/scripts/border_gate.rs2:75"
+   "delaySrc": "scripts/areas/area_alkharid/scripts/border_gate.rs2:79"
+  },
+  "You place it carefully on the water!": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:690"
+  },
+  "You place the elemental ore and four heaps of coal into the furnace.": {
+   "delay": 3,
+   "src": "scripts/quests/quest_elemental_workshop/scripts/quest_elemental_workshop.rs2:208",
+   "delaySrc": "scripts/quests/quest_elemental_workshop/scripts/quest_elemental_workshop.rs2:239"
   },
   "You place the kitten on the floor.": {
    "delay": 6,
    "src": "scripts/quests/quest_fluffs/scripts/quest_fluffs.rs2:298",
    "delaySrc": "scripts/quests/quest_fluffs/scripts/quest_fluffs.rs2:305"
   },
+  "You place the orb in the well...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:140",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:144"
+  },
+  "You place the plank across the flat rock...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_mm/scripts/ape_atoll_dungeon.rs2:18",
+   "delaySrc": "scripts/quests/quest_mm/scripts/ape_atoll_dungeon.rs2:23"
+  },
+  "You place the rotten apple in the pot...": {
+   "delay": 3,
+   "src": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:95",
+   "delaySrc": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:99"
+  },
+  "You place the rune on the stand.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_waterfall/scripts/waterfall_pillars.rs2:1",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/waterfall_pillars.rs2:17"
+  },
+  "You plant the Yommi tree seed in the soil.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1120",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1152"
+  },
+  "You pour the poisoned fish food into the fountain.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:81",
+   "delaySrc": "scripts/quests/quest_haunted/scripts/quest_haunted.rs2:89"
+  },
+  "You pour the strange liquid over the doll...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:548",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:560"
+  },
+  "You prepare to chop the Yommi tree.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1187",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1199"
+  },
+  "You prepare to climb down the rope.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1581",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1595"
+  },
+  "You prepare to exit the Druid's grotto.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:108",
+   "delaySrc": "scripts/quests/quest_druidspirit/scripts/quest_druidspirit.rs2:113"
+  },
+  "You professionally wield your axe...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1210",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1222"
+  },
   "You pull on the winch.": {
    "delay": 3,
    "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:883",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:885"
+  },
+  "You pull open the large doors.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:572",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:626"
+  },
+  "You pull the lever...": {
+   "delay": 0,
+   "src": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:3",
+   "delaySrc": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:26"
+  },
+  "You pull the old lever...": {
+   "delay": 6,
+   "src": "scripts/quests/quest_upass/scripts/upass_bridge.rs2:89",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_bridge.rs2:96"
+  },
+  "You push off!": {
+   "delay": 9,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:694"
+  },
+  "You push the door.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:402",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:423"
   },
   "You push your way through the tunnel.": {
    "delay": 0,
    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:211",
    "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:221"
   },
-  "You put your foot on the ledge and try to edge across...": {
-   "delay": 6,
-   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:246",
-   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:41"
+  "You put the <oc_name(struct_param($struct, product))> in the oven.": {
+   "delay": 2,
+   "src": "scripts/skill_crafting/scripts/pottery/pottery.rs2:22",
+   "delaySrc": "scripts/skill_crafting/scripts/pottery/pottery.rs2:169"
+  },
+  "You put the remains into the furnace.": {
+   "delay": 3,
+   "src": "scripts/quests/quest_sheepherder/scripts/locs/sheepherder_furnace.rs2:1",
+   "delaySrc": "scripts/quests/quest_sheepherder/scripts/locs/sheepherder_furnace.rs2:21"
   },
   "You replace the railing with no problems.": {
    "delay": 2,
@@ -2999,9 +4199,14 @@
    "delaySrc": "scripts/quests/quest_mcannon/scripts/locs/railings.rs2:80"
   },
   "You rotate the crane around.": {
-   "delay": 4,
+   "delay": 0,
    "src": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:96",
-   "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:117"
+   "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:106"
+  },
+  "You rotate the crane back around...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:96",
+   "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:112"
   },
   "You rub the necklace...": {
    "delay": 1,
@@ -3023,30 +4228,75 @@
    "src": "scripts/quests/quest_itwatchtower/scripts/enclave_guard.rs2:1",
    "delaySrc": "scripts/quests/quest_itwatchtower/scripts/enclave_guard.rs2:41"
   },
+  "You scrape the tray along the bottom": {
+   "delay": 2,
+   "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:5",
+   "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:22"
+  },
+  "You search the barrel.": {
+   "delay": 4,
+   "src": "scripts/quests/quest_fluffs/scripts/quest_fluffs.rs2:281",
+   "delaySrc": "scripts/quests/quest_fluffs/scripts/quest_fluffs.rs2:283"
+  },
+  "You search the bars...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:243",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:245"
+  },
+  "You search the bookcase...": {
+   "delay": 1,
+   "src": "scripts/general_use/scripts/bookcases.rs2:1",
+   "delaySrc": "scripts/general_use/scripts/bookcases.rs2:18"
+  },
+  "You search the books...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:301",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:303"
+  },
   "You search the boxes...": {
    "delay": 2,
    "src": "scripts/general_use/scripts/crates.rs2:33",
    "delaySrc": "scripts/general_use/scripts/crates.rs2:43"
+  },
+  "You search the cage remains...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:301",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:304"
+  },
+  "You search the cage...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:291",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:293"
   },
   "You search the chest...": {
    "delay": 2,
    "src": "scripts/general_use/scripts/chests.rs2:36",
    "delaySrc": "scripts/general_use/scripts/chests.rs2:50"
   },
+  "You search the coffin": {
+   "delay": 1,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:126",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:128"
+  },
   "You search the contents of the tray...": {
    "delay": 1,
    "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:34",
    "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:37"
   },
+  "You search the crate": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:316",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:319"
+  },
   "You search the crate.": {
-   "delay": 4,
-   "src": "scripts/quests/quest_fluffs/scripts/quest_fluffs.rs2:271",
-   "delaySrc": "scripts/quests/quest_fluffs/scripts/quest_fluffs.rs2:273"
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:55",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:57"
   },
   "You search the crate...": {
-   "delay": 2,
-   "src": "scripts/general_use/scripts/crates.rs2:1",
-   "delaySrc": "scripts/general_use/scripts/crates.rs2:11"
+   "delay": 0,
+   "src": "scripts/quests/quest_mcannon/scripts/locs/mcannon_crate.rs2:2",
+   "delaySrc": "scripts/quests/quest_mcannon/scripts/locs/mcannon_crate.rs2:8"
   },
   "You search the crates...": {
    "delay": 2,
@@ -3054,14 +4304,19 @@
    "delaySrc": "scripts/general_use/scripts/crates.rs2:27"
   },
   "You search the drawers...": {
-   "delay": 2,
-   "src": "scripts/general_use/scripts/drawers.rs2:43",
-   "delaySrc": "scripts/general_use/scripts/drawers.rs2:53"
+   "delay": 0,
+   "src": "scripts/quests/quest_eadgar/scripts/quest_eadgar.rs2:473",
+   "delaySrc": "scripts/quests/quest_eadgar/scripts/quest_eadgar.rs2:476"
   },
   "You search the gallows...": {
    "delay": 2,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:927",
    "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:933"
+  },
+  "You search the gate.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:44"
   },
   "You search the hay bale...": {
    "delay": 2,
@@ -3078,10 +4333,15 @@
    "src": "scripts/general_use/scripts/haybales.rs2:9",
    "delaySrc": "scripts/general_use/scripts/haybales.rs2:19"
   },
-  "You search the sacks...": {
+  "You search the railing...": {
    "delay": 2,
-   "src": "scripts/general_use/scripts/sacks.rs2:1",
-   "delaySrc": "scripts/general_use/scripts/sacks.rs2:8"
+   "src": "scripts/quests/quest_mcannon/scripts/locs/railings.rs2:13",
+   "delaySrc": "scripts/quests/quest_mcannon/scripts/locs/railings.rs2:53"
+  },
+  "You search the stone structure...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:330",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:332"
   },
   "You search the wardrobe...": {
    "delay": 2,
@@ -3092,6 +4352,31 @@
    "delay": 0,
    "src": "scripts/general_use/scripts/bookcases.rs2:1",
    "delaySrc": "scripts/quests/quest_itexam/scripts/area_exam_centre.rs2:39"
+  },
+  "You see a flash as something travels from Viyeldi into the dagger.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/viyeldi.rs2:25",
+   "delaySrc": "scripts/quests/quest_legends/scripts/viyeldi.rs2:47"
+  },
+  "You see no way to use that....": {
+   "delay": 0,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:618",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:625"
+  },
+  "You see nothing special about this...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1556",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1563"
+  },
+  "You see that there are some damaged components.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_mcannon/scripts/locs/mcannon_broken_cannon.rs2:1",
+   "delaySrc": "scripts/quests/quest_mcannon/scripts/locs/mcannon_broken_cannon.rs2:21"
+  },
+  "You shimmy down the rope and into the darkness.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1581",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1613"
   },
   "You sift through the earth in the tray.": {
    "delay": 3,
@@ -3107,6 +4392,36 @@
    "delay": 2,
    "src": "scripts/skill_agility/scripts/barbarian_course.rs2:76",
    "delaySrc": "scripts/skill_agility/scripts/barbarian_course.rs2:88"
+  },
+  "You slip and fall!": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1743",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "You slip and fall...": {
+   "delay": 9,
+   "src": "scripts/skill_agility/scripts/shortcuts.rs2:228",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "You slip and tumble over the water fall.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:245",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:251"
+  },
+  "You slip off the rope and fall...": {
+   "delay": 3,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1581",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1604"
+  },
+  "You slip on the slimy causeway.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_horror/scripts/basalt_rocks.rs2:1",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
+  "You smelt the copper and tin together in the furnace.": {
+   "delay": 3,
+   "src": "scripts/tutorial/scripts/skills/tut_smelting.rs2:1",
+   "delaySrc": "scripts/tutorial/scripts/skills/tut_smelting.rs2:38"
   },
   "You snag the trip wire as you step over it.": {
    "delay": 3,
@@ -3133,18 +4448,63 @@
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:120",
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:126"
   },
+  "You stagger backwards.": {
+   "delay": 2,
+   "src": "scripts/areas/area_brimhaven/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_brimhaven/scripts/bartender.rs2:59"
+  },
+  "You start carefully edging along the slippery path...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:998"
+  },
+  "You start digging...": {
+   "delay": 1,
+   "src": "scripts/general_use/scripts/spade.rs2:1",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:436"
+  },
   "You start plucking the chompy bird.": {
    "delay": 1,
    "src": "scripts/quests/quest_chompybird/scripts/chompy_bird.rs2:77",
    "delaySrc": "scripts/quests/quest_chompybird/scripts/chompy_bird.rs2:80"
+  },
+  "You start to climb the precarious rocks.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1671",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1686"
+  },
+  "You start to contort your body...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:334",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:402"
+  },
+  "You start to cook the chompy... it takes some time.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_chompybird/scripts/raw_chompy.rs2:14",
+   "delaySrc": "scripts/quests/quest_chompybird/scripts/raw_chompy.rs2:76"
+  },
+  "You start to prepare to climb over the rocks.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1743",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1760"
+  },
+  "You start to syphon some of the water up the tube...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:987",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1046"
   },
   "You stash the garlic in the pipe.": {
    "delay": 2,
    "src": "scripts/quests/quest_fishingcompo/scripts/quest_fishingcompo.rs2:75",
    "delaySrc": "scripts/quests/quest_fishingcompo/scripts/quest_fishingcompo.rs2:87"
   },
+  "You step forward carefully onto the pathway.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1634",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1651"
+  },
   "You step into the pool.": {
-   "delay": 4,
+   "delay": 1,
    "src": "scripts/areas/area_mage_arena/scripts/mage_arena.rs2:15",
    "delaySrc": "scripts/areas/area_mage_arena/scripts/mage_arena.rs2:57"
   },
@@ -3153,18 +4513,33 @@
    "src": "scripts/minigames/game_agilityarena/scripts/agilityarena.rs2:473",
    "delaySrc": "scripts/minigames/game_agilityarena/scripts/agilityarena.rs2:495"
   },
-  "You stumbled!": {
+  "You strain to lift the huge rock off the chest...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_chompybird/scripts/ogre_chest.rs2:1",
+   "delaySrc": "scripts/quests/quest_chompybird/scripts/ogre_chest.rs2:14"
+  },
+  "You stroke your pet rock.": {
+   "delay": 4,
+   "src": "scripts/quests/quest_viking/scripts/viking_askelapen.rs2:137",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_askelapen.rs2:141"
+  },
+  "You stumble around the room.": {
    "delay": 3,
+   "src": "scripts/areas/area_falador/scripts/barmaid.rs2:1",
+   "delaySrc": "scripts/areas/area_falador/scripts/barmaid.rs2:37"
+  },
+  "You stumbled!": {
+   "delay": 2,
    "src": "scripts/minigames/game_agilityarena/scripts/agilityarena.rs2:299",
    "delaySrc": "scripts/minigames/game_agilityarena/scripts/agilityarena.rs2:322"
   },
   "You successfully enchant the <lowercase(oc_name($initial_obj))>.": {
-   "delay": 5,
+   "delay": 1,
    "src": "scripts/skill_magic/scripts/spells/enchant.rs2:1",
    "delaySrc": "scripts/skill_magic/scripts/spells/enchant.rs2:53"
   },
   "You successfully enchant the dragonstone amulet.": {
-   "delay": 5,
+   "delay": 1,
    "src": "scripts/skill_magic/scripts/spells/enchant.rs2:1",
    "delaySrc": "scripts/skill_magic/scripts/spells/enchant.rs2:53"
   },
@@ -3178,15 +4553,75 @@
    "src": "scripts/quests/quest_regicide/scripts/quest_regicide.rs2:136",
    "delaySrc": "scripts/quests/quest_regicide/scripts/quest_regicide.rs2:169"
   },
+  "You swing your pick at the rock...": {
+   "delay": 3,
+   "src": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:470",
+   "delaySrc": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:496"
+  },
   "You swirl away the excess water": {
    "delay": 1,
    "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:5",
    "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:24"
   },
+  "You swirl it around and swallow it.": {
+   "delay": 2,
+   "src": "scripts/areas/area_karamja/scripts/zambo.rs2:1",
+   "delaySrc": "scripts/areas/area_karamja/scripts/zambo.rs2:33"
+  },
+  "You take a good run up and sail majestically over the wall.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:586",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
+  },
   "You think better of clambering over the cart, you might get dirty.": {
    "delay": 2,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:4",
    "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:27"
+  },
+  "You throw a hand full of seeds onto the watch tower": {
+   "delay": 2,
+   "src": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:32",
+   "delaySrc": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:37"
+  },
+  "You throw the coat of arms into the flames...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:349",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:360"
+  },
+  "You throw the doll of Iban into the pit...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:650",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:658"
+  },
+  "You throw the unicorn horn into the flames...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:349",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:354"
+  },
+  "You thrust the Dark Dagger at Viyeldi...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/viyeldi.rs2:25",
+   "delaySrc": "scripts/quests/quest_legends/scripts/viyeldi.rs2:39"
+  },
+  "You thrust the Holy Force spell in front of the spirit.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2013",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2024"
+  },
+  "You tie the rope to the rock...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:81",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:107"
+  },
+  "You tie the rope to the tree": {
+   "delay": 1,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:255",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:261"
+  },
+  "You tie the rope to the tree...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:289",
+   "delaySrc": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:300"
   },
   "You tip the water out of the bucket.": {
    "delay": 0,
@@ -3198,15 +4633,75 @@
    "src": "scripts/minigames/game_trawler/scripts/trawler_bailing_bucket.rs2:24",
    "delaySrc": "scripts/minigames/game_trawler/scripts/trawler_bailing_bucket.rs2:43"
   },
+  "You try and feed the rock.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_viking/scripts/viking_askelapen.rs2:131",
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_askelapen.rs2:134"
+  },
+  "You try and open the door...": {
+   "delay": 1,
+   "src": "scripts/general_use/scripts/locked_doors.rs2:1",
+   "delaySrc": "scripts/general_use/scripts/locked_doors.rs2:4"
+  },
+  "You try the bone key with the lock.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:173",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:176"
+  },
+  "You try to crawl through...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:333"
+  },
+  "You try to cross the swamp...": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:33",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:35"
+  },
+  "You try to disarm the trap...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:150",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:161"
+  },
+  "You try to open the lid of the tomb.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:432",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:435"
+  },
+  "You try to swing but fall in to the darkness.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:81",
+   "delaySrc": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:117"
+  },
+  "You try your best to decode the writing,": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:15",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:18"
+  },
+  "You tumble over the waterfall...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:265",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:282"
+  },
+  "You unlock the chest with your key.": {
+   "delay": 0,
+   "src": "scripts/areas/area_taverly/scripts/crystal_chest.rs2:6",
+   "delaySrc": "scripts/areas/area_taverly/scripts/crystal_chest.rs2:17"
+  },
   "You unlock the chest.": {
    "delay": 0,
    "src": "scripts/quests/quest_hazeelcult/scripts/quest_hazeelcult.rs2:129",
    "delaySrc": "scripts/general_use/scripts/chests.rs2:67"
   },
+  "You unlock the door with the key.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:212",
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:220"
+  },
   "You unlock the door with your key.": {
-   "delay": 2,
+   "delay": 0,
    "src": "scripts/quests/quest_viking/scripts/viking_peer.rs2:1035",
-   "delaySrc": "scripts/doors/scripts/open_and_close_doors.rs2:55"
+   "delaySrc": "scripts/quests/quest_viking/scripts/viking_peer.rs2:1050"
   },
   "You untie the child.": {
    "delay": 0,
@@ -3218,10 +4713,35 @@
    "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:780",
    "delaySrc": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:785"
   },
+  "You use the metal key to unlock the gates.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:121"
+  },
   "You use your Shade key to unlock the door.": {
    "delay": 1,
    "src": "scripts/minigames/game_mortton/scripts/mortton_catacombs.rs2:1",
    "delaySrc": "scripts/minigames/game_mortton/scripts/mortton_catacombs.rs2:10"
+  },
+  "You use your spade with the vine.": {
+   "delay": 0,
+   "src": "scripts/areas/area_seers/scripts/mcgrubors_wood.rs2:25",
+   "delaySrc": "scripts/areas/area_seers/scripts/mcgrubors_wood.rs2:41"
+  },
+  "You walk carefully through the magical barrier and": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1991",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1998"
+  },
+  "You walk into the dark of the cavern...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:486"
+  },
+  "You walk into the darkness of the cavern...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:528"
   },
   "You walk out of the tent.": {
    "delay": 3,
@@ -3233,10 +4753,50 @@
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:212",
    "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:224"
   },
+  "You water the Yommi tree from the Golden Bowl...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1165",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1174"
+  },
+  "You wince and drink it.": {
+   "delay": 3,
+   "src": "scripts/areas/area_brimhaven/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_brimhaven/scripts/bartender.rs2:52"
+  },
+  "You wriggle and wriggle but you cannot get out...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:341"
+  },
+  "You're being washed down the river.": {
+   "delay": 3,
+   "src": "scripts/skill_agility/scripts/shortcuts.rs2:49",
+   "delaySrc": "scripts/skill_agility/scripts/shortcuts.rs2:79"
+  },
+  "You're bundled into the back of a cart and blindfolded... ": {
+   "delay": 3,
+   "src": "scripts/areas/area_mage_arena/scripts/god_gear.rs2:1",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/mercenary.rs2:89"
+  },
+  "You're heavily jarred from the vibrations of the blow.": {
+   "delay": 0,
+   "src": "scripts/quests/quest_legends/scripts/strange_barrel.rs2:1",
+   "delaySrc": "scripts/quests/quest_legends/scripts/strange_barrel.rs2:13"
+  },
+  "You're outnumbered by all the guards.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
+   "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:182"
+  },
   "You're pumelled as the thrashing water throws you against the rocks.": {
-   "delay": 4,
+   "delay": 0,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
-   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:41"
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1017"
+  },
+  "You're spun around mid air and hit the floor heavily.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:586",
+   "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:611"
   },
   "You've found a secret door!": {
    "delay": 0,
@@ -3248,6 +4808,21 @@
    "src": "scripts/areas/area_mage_arena/scripts/mage_arena.rs2:15",
    "delaySrc": "scripts/areas/area_mage_arena/scripts/mage_arena.rs2:65"
   },
+  "Your head is spinning.": {
+   "delay": 2,
+   "src": "scripts/areas/area_varrock/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_varrock/scripts/bartender.rs2:58"
+  },
+  "Your insides feel terrible.": {
+   "delay": 2,
+   "src": "scripts/areas/area_varrock/scripts/bartender.rs2:65",
+   "delaySrc": "scripts/areas/area_varrock/scripts/bartender.rs2:134"
+  },
+  "Your mouth and throat burn as you gulp it down.": {
+   "delay": 2,
+   "src": "scripts/areas/area_gnome/scripts/blurberry.rs2:1",
+   "delaySrc": "scripts/areas/area_gnome/scripts/blurberry.rs2:63"
+  },
   "Your torch goes out on the crossing.": {
    "delay": 2,
    "src": "scripts/areas/area_ardougne_east/scripts/holgart_ardougne.rs2:1",
@@ -3258,10 +4833,45 @@
    "src": "scripts/areas/area_ardougne_east/scripts/holgart_ardougne.rs2:1",
    "delaySrc": "scripts/areas/area_ardougne_east/scripts/holgart_ardougne.rs2:104"
   },
+  "Your vision blurs and you stagger slightly.": {
+   "delay": 2,
+   "src": "scripts/areas/area_yanille/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_yanille/scripts/bartender.rs2:62"
+  },
+  "Your vision blurs.": {
+   "delay": 2,
+   "src": "scripts/areas/area_port_sarim/scripts/bartender.rs2:1",
+   "delaySrc": "scripts/areas/area_port_sarim/scripts/bartender.rs2:60"
+  },
   "Zambo signs your card.": {
    "delay": 2,
    "src": "scripts/areas/area_karamja/scripts/zambo.rs2:1",
    "delaySrc": "scripts/areas/area_karamja/scripts/zambo.rs2:35"
+  },
+  "and a can of oil to the professor.": {
+   "delay": 1,
+   "src": "scripts/areas/area_draynor/scripts/professor_oddenstein.rs2:1",
+   "delaySrc": "scripts/areas/area_draynor/scripts/professor_oddenstein.rs2:66"
+  },
+  "and it quickly dissolves into the stew.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:95",
+   "delaySrc": "scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:103"
+  },
+  "and you push off down stream.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:155",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:163"
+  },
+  "as the ground begins to shake...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:650",
+   "delaySrc": "scripts/quests/quest_upass/scripts/quest_upass.rs2:687"
+  },
+  "as you remove the Treasure of Baxtorian.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:461",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:475"
   },
   "but it's empty.": {
    "delay": 0,
@@ -3283,10 +4893,20 @@
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:511",
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:577"
   },
+  "true friend of nature in life and death.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:31",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:39"
+  },
   "you against the rocks.": {
-   "delay": 4,
+   "delay": 0,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982",
-   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:41"
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1035"
+  },
+  "you unlock the chest with your key...": {
+   "delay": 3,
+   "src": "scripts/areas/area_yanille/scripts/agility_dungeon.rs2:101",
+   "delaySrc": "scripts/areas/area_yanille/scripts/agility_dungeon.rs2:105"
   }
  },
  "modals": {
