@@ -107,7 +107,7 @@ test('the committed table matches the holds seen in the live tick records', () =
     expect(t['1747:1']).toBeUndefined(); // ladder: p_delay(0) comes before p_telejump (ladders.rs2 climb_ladder)
 });
 
-function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dialogOpen?: () => boolean }) {
+function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dialogOpen?: () => boolean; statXP?: number[] }) {
     let pos = { worldX: 2816, worldZ: 2936, level: 0 };
     let onTick: (() => void) | null = null;
     const sent: [number, string][] = [];
@@ -116,6 +116,7 @@ function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dial
     const client: any = {
         localPlayer,
         npc: opts?.npc ?? {},
+        ...(opts?.statXP ? { statXP: opts.statXP } : {}),
         flush() {},
         writeOpcode() { acks.push(shim.tick()); },
         collectBotState: (tick: number) => ({
@@ -283,5 +284,50 @@ test('npc ops arm landing holds via client npc type id and disarm on non-run int
         f.tick(); // tick 3: delay cleared
         await walk;
         expect(f.sent).toEqual([[0, 'interactNpc'], [3, 'walkTo']]);
+    } finally { f.shim.stop('fixture-ended'); }
+});
+
+test('telegrab holds delayed actions for p_delay(1) (2 ticks) once Magic XP arrives', async () => {
+    // Run 50670547089 s7 plan-38-craft-flax: telegrab.rs2:70-77 runs p_delay(2), ~give_spell_xp + obj_takeitem, then
+    // p_delay(1). Walking on the XP/item tick sent 2 refused MoveClick|delayed per cast (108/seed on Entrana seaweed).
+    const cast: any = { type: 'spellOnGroundItem', x: 2805, z: 3382, itemId: 401, spellComponent: 1168, reason: 'test' };
+    const h = createLandingHold({});
+    h.sent(cast, 56407, undefined, 100_000);
+    for (let t = 56408; t <= 56410; t++) {
+        h.tick(t, false, false, false, [], 100_000);
+        expect(h.readyAt({ type: 'walkTo' }, t)).toBe(t);
+    }
+    // Tick 56411: p_delay(2) finishes -> ~give_spell_xp + obj_takeitem + p_delay(1) -> locked on 56411 & 56412, ready at 56413.
+    h.tick(56411, false, false, false, [], 101_075);
+    expect(h.readyAt({ type: 'walkTo' }, 56411)).toBe(56413);
+    expect(h.readyAt({ type: 'walkTo' }, 56412)).toBe(56413);
+    expect(h.readyAt({ type: 'walkTo' }, 56413)).toBe(56413);
+    expect(h.readyAt({ type: 'togglePrayer' }, 56411)).toBe(56411);
+    // Disarmed on another held action (e.g. walkTo cancels telegrab); no false hold if a later XP gain happens.
+    const cancelled = createLandingHold({});
+    cancelled.sent(cast, 10, undefined, 100_000);
+    cancelled.sent({ type: 'walkTo', x: 2805, z: 3381 }, 11, undefined, 100_000);
+    cancelled.tick(12, false, false, false, [], 101_075);
+    expect(cancelled.readyAt({ type: 'walkTo' }, 12)).toBe(12);
+    // End-to-end through createShim: queued sendSpellOnGroundItem + statXP[6] bump holds direct walkTo 2 ticks.
+    const statXP = new Array(21).fill(0);
+    statXP[6] = 100_000;
+    const f = fixture({ statXP });
+    try {
+        await f.sdk.sendSpellOnGroundItem(2805, 3382, 401, 1168);
+        f.tick(); // tick 1
+        f.tick(); // tick 2
+        f.tick(); // tick 3
+        statXP[6] = 101_075;
+        f.tick(); // tick 4: ~give_spell_xp + p_delay(1) -> until = 6
+        const walk = f.shim.direct({ type: 'walkTo', x: 2809, z: 3387, running: true, reason: 'test' } as any);
+        await Promise.resolve();
+        expect(f.sent).toEqual([[0, 'spellOnGroundItem']]);
+        f.tick(); // tick 5: still delayed
+        await Promise.resolve();
+        expect(f.sent).toEqual([[0, 'spellOnGroundItem']]);
+        f.tick(); // tick 6: p_delay(1) cleared -> walkTo leaves now
+        await walk;
+        expect(f.sent).toEqual([[0, 'spellOnGroundItem'], [6, 'walkTo']]);
     } finally { f.shim.stop('fixture-ended'); }
 });

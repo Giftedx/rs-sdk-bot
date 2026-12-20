@@ -37,6 +37,11 @@ export const HELD_WHILE_DELAYED: ReadonlySet<string> = new Set([
 // the player. A repeat of the same op arms it again.
 export const LANDING_ARM_TICKS = 30;
 
+// Telekinetic Grab (telegrab.rs2:70-77, the sole OpObjT/ApObjT handler in rev 289) executes p_delay(2),
+// ~give_spell_xp + obj_takeitem, then p_delay(1). Holding delayed actions until tick + 1 + 1 once Magic XP rises
+// avoids 2 refused MoveClick/op packets per cast (e.g. 108/seed on Entrana seaweed glassblowing).
+export const TELEGRAB_POST_XP_DELAY = 1;
+
 let loaded: { holds: LandingHoldTable; messages: MessageHoldTable } | null = null;
 function loadTables(): { holds: LandingHoldTable; messages: MessageHoldTable } {
     if (loaded) return loaded;
@@ -84,22 +89,29 @@ export function npcOpKey(action: Action, npcId?: number): string | null {
 }
 
 export interface LandingHold {
-    /** Notes an action that goes to the server in `tick` (with optional resolved NPC type ID for NPC ops). */
-    sent(action: Action, tick: number, npcId?: number): void;
+    /** Notes an action that goes to the server in `tick` (with optional resolved NPC type ID and current Magic XP). */
+    sent(action: Action, tick: number, npcId?: number, magicXp?: number): void;
     /** Notes a published tick: `teleported` when the server placed the local player by teleport, `moved` when its tile
-     * changed, `dialog` when a dialogue is open, `messages` the game messages that are new in it. */
-    tick(tick: number, teleported: boolean, moved: boolean, dialog?: boolean, messages?: readonly string[]): void;
+     * changed, `dialog` when a dialogue is open, `messages` the game messages that are new in it, `magicXp` current Magic XP. */
+    tick(tick: number, teleported: boolean, moved: boolean, dialog?: boolean, messages?: readonly string[], magicXp?: number): void;
     /** The first tick `action` may go out: `tick` itself unless the server would drop it. */
     readyAt(action: Action, tick: number): number;
 }
 
 export function createLandingHold(table: LandingHoldTable = landingHoldTable(), messages: MessageHoldTable = messageHoldTable()): LandingHold {
     let armed: { key: string; entry: LandingHoldEntry; at: number; dialog: boolean } | null = null;
+    let telegrab: { at: number; xp: number } | null = null;
     let until = -Infinity, opAt = -Infinity;
     let matchers: { re: RegExp; delay: number }[] | null = null;
     return {
-        sent(action, tick, npcId) {
+        sent(action, tick, npcId, magicXp) {
             if (action?.type && HELD_WHILE_DELAYED.has(action.type)) opAt = tick;
+            if (action?.type === 'spellOnGroundItem') {
+                telegrab = typeof magicXp === 'number' && Number.isFinite(magicXp) ? { at: tick, xp: magicXp } : null;
+            } else if (action?.type && (HELD_WHILE_DELAYED.has(action.type)
+                || (action.type === 'clickComponent' && action.componentId !== 152 && action.componentId !== 153))) {
+                telegrab = null;
+            }
             const key = locOpKey(action) ?? npcOpKey(action, npcId);
             if (key) {
                 const e = table[key];
@@ -111,10 +123,18 @@ export function createLandingHold(table: LandingHoldTable = landingHoldTable(), 
                 armed = null;
             }
         },
-        tick(tick, teleported, moved, dialog = false, texts = []) {
+        tick(tick, teleported, moved, dialog = false, texts = [], magicXp) {
             if (texts.length && tick - opAt <= LANDING_ARM_TICKS) {
                 matchers ??= messageMatchers(messages);
                 for (const t of texts) for (const m of matchers) if (m.re.test(t)) until = Math.max(until, tick + 1 + m.delay);
+            }
+            if (telegrab) {
+                if (tick - telegrab.at > LANDING_ARM_TICKS) {
+                    telegrab = null;
+                } else if (typeof magicXp === 'number' && Number.isFinite(magicXp) && magicXp > telegrab.xp) {
+                    until = Math.max(until, tick + 1 + TELEGRAB_POST_XP_DELAY);
+                    telegrab = null;
+                }
             }
             if (armed && tick - armed.at > LANDING_ARM_TICKS) armed = null;
             if (!armed) return;

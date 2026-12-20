@@ -140,6 +140,11 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         const id = npcs?.[a.npcIndex]?.type?.id;
         return typeof id === 'number' ? id : undefined;
     };
+    const MAGIC_SKILL_INDEX = 6; // SKILL_NAMES[6] === 'Magic' (webclient/src/bot/types.ts:7)
+    const magicXp = (): number | undefined => {
+        const xp = (client as { statXP?: ArrayLike<number> }).statXP?.[MAGIC_SKILL_INDEX];
+        return typeof xp === 'number' && Number.isFinite(xp) ? xp : undefined;
+    };
     const holdWaits = new Set<() => void>();
     let teleported = false, lastTile: string | null = null, hookedPlayer: object | null = null, lastMessageObs = -1;
     // The server places the local player by teleport with player-info op 3, which the client applies through
@@ -377,7 +382,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 if (m.type === 0 && typeof m.text === 'string') texts.push(m.text);
             }
             lastMessageObs = seenObs;
-            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile, !!state?.dialog?.isOpen, texts);
+            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile, !!state?.dialog?.isOpen, texts, magicXp());
             teleported = false;
             if (tile !== null) lastTile = tile;
             hookTeleport();
@@ -450,7 +455,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                     if (stopped) return;
                     ready = hold.readyAt(next.action, tick);
                 }
-                hold.sent(next.action, tick, npcTypeId(next.action));
+                hold.sent(next.action, tick, npcTypeId(next.action), magicXp());
                 sentAt = tick;
                 const pending = execute(next.action);
                 if (pending && typeof (pending as { then?: unknown }).then === 'function') {
@@ -542,7 +547,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 if (stopped) return { success: false, message: 'session stopped' };
                 ready = hold.readyAt(action, tick);
             }
-            hold.sent(action, tick, npcTypeId(action));
+            hold.sent(action, tick, npcTypeId(action), magicXp());
             const sentAt = tick;
             if (!recorder) { const result = await execute(action); if (!stopped) answered(sentAt, action, result); return result; }
             const index = commands++, own = recorder;
