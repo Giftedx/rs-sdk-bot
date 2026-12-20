@@ -8,22 +8,26 @@ export async function runRestartProbe(killMs: number | null, gapMs: number | nul
     const probe = `
         import { mock } from 'bun:test';
         import { resolve } from 'node:path';
-        const a = Bun.spawn([process.execPath, '-e', "const s = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async () => { console.log('GOT'); await new Promise(() => {}); } }); console.log('PORT ' + s.port);"],
-            { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
-        const lines = [];
-        const reader = (async () => {
-            const dec = new TextDecoder();
-            let buf = '';
-            for await (const chunk of a.stdout) {
-                buf += dec.decode(chunk);
-                let i;
-                while ((i = buf.indexOf('\\n')) >= 0) { lines.push(buf.slice(0, i).trim()); buf = buf.slice(i + 1); }
-            }
-        })();
-        while (!lines.some(l => l.startsWith('PORT '))) await Bun.sleep(10);
-        const aPort = Number(lines.find(l => l.startsWith('PORT ')).slice(5));
-        const b = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => Response.json({ plan: { cost: 41, legs: [] } }) });
         const killMs = ${JSON.stringify(killMs)}, gapMs = ${JSON.stringify(gapMs)};
+        const lines = [];
+        let a = null;
+        let aPort = 0;
+        if (killMs !== null) {
+            a = Bun.spawn([process.execPath, '-e', "const s = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async () => { console.log('GOT'); await new Promise(() => {}); } }); console.log('PORT ' + s.port);"],
+                { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
+            (async () => {
+                const dec = new TextDecoder();
+                let buf = '';
+                for await (const chunk of a.stdout) {
+                    buf += dec.decode(chunk);
+                    let i;
+                    while ((i = buf.indexOf('\\n')) >= 0) { lines.push(buf.slice(0, i).trim()); buf = buf.slice(i + 1); }
+                }
+            })();
+            while (!lines.some(l => l.startsWith('PORT '))) await Bun.sleep(10);
+            aPort = Number(lines.find(l => l.startsWith('PORT ')).slice(5));
+        }
+        const b = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => Response.json({ plan: { cost: 41, legs: [] } }) });
         let record = killMs === null ? null : { pid: a.pid, port: aPort, rev: 'rev', dataKey: 'k', workers: 1, started: 1 };
         let killedAt = 0;
         const nameB = () => { if (gapMs !== null) setTimeout(() => { record = { pid: process.pid, port: b.port, rev: 'rev', dataKey: 'k', workers: 1, started: 2 }; }, gapMs); };
@@ -53,7 +57,7 @@ export async function runRestartProbe(killMs: number | null, gapMs: number | nul
         const out = await planTripOffThreadOutcome({ x: 3200, z: 3200, level: 0 }, { x: 3210, z: 3200, level: 0 }, { skills: {} });
         const ms = Math.round(performance.now() - start);
         console.log = log;
-        a.kill();
+        a?.kill();
         b.stop(true);
         log(JSON.stringify({ out, ms, killedMs: Math.round(killedAt - start), logs: logs.filter(l => /^(WALK_PLAN_|ROUTE_SERVICE_SKIP)/.test(l)).map(l => l.split(' ')[0]) }));
         process.exit(0);
