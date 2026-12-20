@@ -122,3 +122,52 @@ test('split and coalesced batches stay ambiguous, failed sends and partial tails
         expect(records[524]).toMatchObject({ kind: 'end', encoded: 1, socketErrors: 1, first: 521, writes: [[520, false]] });
     } finally { capture.stop(523); cleanup(); }
 });
+
+test('direct JSONL formatting is byte-for-byte identical to JSON.stringify across all drain/end shapes', async () => {
+    const { client, out, socket, name, dir, env, cleanup } = await fixture();
+    const capture = practicePacketCounts(client, 'localhost', name, env)!;
+    try {
+        // 1. Empty drain (no opcodes, no writes)
+        client.packetsReceived += 2;
+        capture.drain(0, 1);
+        // 2. Single-opcode single-write fast path
+        out.p1Enc(ClientProt.NO_TIMEOUT);
+        socket.send('x');
+        client.packetsReceived += 3;
+        capture.drain(1, 1);
+        // 3. Multi-opcode multi-write path
+        out.p1Enc(ClientProt.MOVE_GAMECLICK);
+        socket.send('x');
+        out.p1Enc(ClientProt.NO_TIMEOUT);
+        socket.send('x');
+        client.packetsReceived += 1;
+        capture.drain(2, 1);
+        // 4. Split batch (published=0) followed by coalesced batch (published=2)
+        client.packetsReceived += 1;
+        capture.drain(3, 0);
+        client.packetsReceived += 4;
+        capture.drain(3, 2);
+        // 5. Interrupted drain with non-monotonic packetsReceived -> received: null
+        client.packetsReceived = 0;
+        capture.drain(5, 1, true);
+        // 6. Throwing write + pending opcode on end
+        socket.readyState = 3;
+        expect(() => socket.send('private-marker')).toThrow('private-marker');
+        out.p1Enc(ClientProt.MOVE_OPCLICK);
+        capture.stop(6);
+
+        const files = readdirSync(dir);
+        expect(files).toHaveLength(1);
+        const lines = readFileSync(join(dir, files[0]!), 'utf8').trim().split('\n');
+        const expectedRows = [
+            { kind: 'drain', outputTick: 0, encoded: 0, keepalives: 0, socketReturns: 0, socketErrors: 0, published: 1, inputTick: 1, received: 2, ambiguous: false },
+            { kind: 'drain', outputTick: 1, encoded: 1, keepalives: 1, socketReturns: 1, socketErrors: 0, first: 1, opcodes: [ClientProt.NO_TIMEOUT], writes: [[1, true]], published: 1, inputTick: 2, received: 3, ambiguous: false },
+            { kind: 'drain', outputTick: 2, encoded: 2, keepalives: 1, socketReturns: 2, socketErrors: 0, first: 2, opcodes: [ClientProt.MOVE_GAMECLICK, ClientProt.NO_TIMEOUT], writes: [[2, true], [3, true]], published: 1, inputTick: 3, received: 1, ambiguous: false },
+            { kind: 'drain', outputTick: 3, encoded: 0, keepalives: 0, socketReturns: 0, socketErrors: 0, published: 0, inputTick: null, received: 1, ambiguous: true },
+            { kind: 'drain', outputTick: 3, encoded: 0, keepalives: 0, socketReturns: 0, socketErrors: 0, published: 2, inputTick: null, received: 4, ambiguous: true },
+            { kind: 'drain', outputTick: 5, encoded: 0, keepalives: 0, socketReturns: 0, socketErrors: 0, published: 1, inputTick: null, received: null, ambiguous: true },
+            { kind: 'end', outputTick: 6, encoded: 1, keepalives: 0, socketReturns: 0, socketErrors: 1, first: 4, opcodes: [ClientProt.MOVE_OPCLICK], writes: [[3, false]], published: 0, inputTick: null, received: 0, ambiguous: true },
+        ];
+        expect(lines.slice(1)).toEqual(expectedRows.map(r => JSON.stringify(r)));
+    } finally { capture.stop(6); cleanup(); }
+});

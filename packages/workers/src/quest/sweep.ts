@@ -115,7 +115,9 @@ import {
     carryGathers,
     behindKharidToll,
     buysAtStart,
+    shouldUseStageTour,
     stageTour,
+    stageTourInputs,
     lessBought,
     jailerBowKit,
     keepsItem,
@@ -1863,8 +1865,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const shopNeeds = [...rawStill.filter((m) => pMissingIds.has(m.id)), ...stillPlan.missing];
             gather.gathers = leaveToManorTrip(gather.gathers, manorFood, manorPoison);
             const toolIds = new Set([...gather.tools, ...subStill].map((t) => t.id));
-            const inputs = creditSpawnInputs(gather.gathers, need, pack());
+            const inputs = creditSpawnInputs(gather.gathers, need, pack(), viewRows ? [] : rows(), p.withdraw);
             gather.gathers = inputs.remaining;
+            p.withdraw.push(...inputs.withdraw);
             for (const id of inputs.keep) toolIds.add(id);
             const combinedShopNeeds = mergeShopAndToolMissing(shopNeeds, tools.missing, pMissingIds);
             let shop = shops(combinedShopNeeds);
@@ -2207,7 +2210,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 (s as { questFrom?: number }).questFrom = opener.opener!.stage;
                 prepEnd = opener.start!(opener.opener!.stage, () => 0) as Tile;
             }
-            const buyOrder = buysAtStart(shop.buys, prepEnd, toolIds, gather.gathers.length);
+            const buyOrder = buysAtStart(shop.buys, prepEnd, stageTourInputs(gather.gathers, toolIds), gather.gathers.length);
             if (quest === 'merlin' && !shop.buys.length && !knownEmpty(2309)) {
                 const loaf = merlinBaker(quest, here(), gather.gathers, shops([{ id: 2309, count: 1 }]).buys[0], countItems(pack(), COINS));
                 if (loaf) {
@@ -2220,9 +2223,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // The early buys and the gathers as one tour (stageTour), when no quest-specific fetch runs between them.
             const tourStart = here();
             const tour = buyOrder.early.length && gather.gathers.length && !heckelDust && !manorFood && !manorPoison && quest !== 'scorpion'
-                ? stageTour(buyOrder.early, gather.gathers, tourStart, prepEnd, gather.gathers.map((g) => gatherTourTiles(g, [tourStart, prepEnd], skill)), toolIds)
+                ? stageTour(buyOrder.early, gather.gathers, tourStart, prepEnd, gather.gathers.map((g) => gatherTourTiles(g, [tourStart, prepEnd], skill)), stageTourInputs(gather.gathers, toolIds))
                 : null;
-            const joint = tour && tour.steps.length > 2 ? tour : null;
+            const joint = shouldUseStageTour(tour) ? tour : null;
             if (tour) console.log(`QUEST_SWEEP_STAGE_TOUR ${JSON.stringify({ split: tour.split, joint: tour.joint, used: !!joint, steps: tour.steps.map((x) => ('buys' in x ? { buys: x.buys.map((b) => b.id) } : { gathers: x.gathers.map((g) => g.id) })) })}`);
             if (buyOrder.early.length && !joint) {
                 const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);

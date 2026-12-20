@@ -55,6 +55,35 @@ export function observeClientTransport(client: unknown, write: (row: object) => 
     return { restore() { if (socket.send === original) return; if (own) socket.send = original; else delete socket.send; } };
 }
 
+// Lightweight socket.send write counter for lockstep packet-counts (packet-counts.ts): avoids allocating a full
+// transport row object or reading bufferedAmount/clock on every game tick while keeping transport untouched.
+export function observeClientWrites(client: unknown, onWrite: (returned: boolean, readyState: number | null) => void) {
+    const { socket } = transportParts(client);
+    const original = socket?.send;
+    if (!socket || typeof original !== 'function') return { restore() {} };
+    const own = Object.prototype.hasOwnProperty.call(socket, 'send');
+    const wrapped = function (this: unknown, data?: unknown) {
+        let returned = false;
+        try {
+            const result = arguments.length === 1
+                ? original.call(this, data)
+                : Reflect.apply(original, this, arguments);
+            returned = true;
+            return result;
+        } finally {
+            try { onWrite(returned, safeInt(socket.readyState)); } catch { /* Observation cannot change transport. */ }
+        }
+    };
+    socket.send = wrapped;
+    return {
+        restore() {
+            if (socket.send !== wrapped) return;
+            if (own) socket.send = original;
+            else delete socket.send;
+        },
+    };
+}
+
 export function inProcessRuntimePaths() {
     const real = (p: string) => { try { return realpathSync(p); } catch { return null; } };
     const session = vendor('server/webclient/src/lite/session.ts'), stream = vendor('server/webclient/src/io/ClientStream.ts');

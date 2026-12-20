@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { fletchLongbowPlan, longbowLogsNeeded } from '../../packages/workers/src/bank-artisan/fletching';
 
 // The script logs in at import, so these checks read its source.
 const source = readFileSync('scripts/generated/woodcutting.ts', 'utf8');
@@ -115,4 +116,24 @@ test('fletch-willow drops surplus unstrung bows after strings are covered, close
     expect(fletchBlock).toContain('shouldBankFletchedLongbows(');
     expect(fletchBlock).toContain('const moreWork =');
     expect(source).toContain('(!carryFullPacks && /pickaxe$/i.test(i.name))');
+});
+
+test('seers oak longbow plan scales across Fletching 1..39 and stops at exact remaining oak logs', () => {
+    expect(fletchLongbowPlan('oak', 34)).toEqual({
+        treeKind: 'oak',
+        logRe: /^oak logs$/i,
+        menu: 'skill_multi2',
+        slot: 'b',
+        xpPerLog: 625,
+        keepLogs: 0,
+    });
+    expect(fletchLongbowPlan('oak', 22)).toMatchObject({ treeKind: 'oak', menu: 'skill_multi2', slot: 'a', xpPerLog: 412.5 });
+    expect(fletchLongbowPlan('oak', 12)).toMatchObject({ treeKind: 'tree', menu: 'skill_multi3', slot: 'c', xpPerLog: 250, keepLogs: 1 });
+    expect(fletchLongbowPlan('oak', 5)).toMatchObject({ treeKind: 'tree', menu: 'skill_multi3', slot: 'a', xpPerLog: 187.5, keepLogs: 1 });
+    // Fletching 34 (10,552 XP) -> 40 (15,802 XP) needs exactly 9 oak longbows (5,250 / 625 = 8.4 -> 9).
+    expect(longbowLogsNeeded(10552, 15802, 625)).toBe(9);
+    expect(longbowLogsNeeded(15802, 15802, 625)).toBe(0);
+    expect(source).toContain("seers: { anchor: { x: 2730, z: 3489 }");
+    expect(source).toContain('onEntrana({ x: start.worldX, z: start.worldZ, level: start.level })');
+    expect(source).toContain('fletchLogMenuOption(menu, slot, want, count() - keep)');
 });

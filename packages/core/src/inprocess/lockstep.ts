@@ -21,6 +21,73 @@ export const routeHold = (routeMs: number): number => Math.min(routeMs, ROUTE_HO
 // The wait checks of every lockstep session of this process (selfWaiting in createLockstepClock).
 const waitingSessions = new Set<() => boolean>();
 
+// Pure synchronous BotSDK.prototype methods: leaving them unwrapped on the shared ack-trace prototype keeps
+// hot read paths (sdk.getState(), sdk.getInventory(), sdk.findNearbyNpc(), ...) monomorphic and zero-overhead
+// while still tracing every async action/wait method and any non-BotSDK or Promise-returning method.
+const SYNC_BOTSDK_METHODS = new Set([
+    'isConnected', 'isAuthenticated', 'getConnectionState', 'getReconnectAttempt',
+    'onConnectionStateChange', 'getConnectionMode', 'shouldLaunchBrowser',
+    'getGEState', 'getStatusUrl', 'buildClientUrl',
+    'getState', 'getStateReceivedAt', 'getStateAge',
+    'getChat', 'getNewChat', 'getChatFrom',
+    'getSkill', 'getSkillXp', 'getSkills',
+    'getInventoryItem', 'findInventoryItem', 'getInventory', 'countInventoryItems',
+    'getEquipmentItem', 'findEquipmentItem', 'getEquipment',
+    'getBankItem', 'findBankItem', 'getBankItems', 'isBankOpen',
+    'getNearbyNpc', 'findNearbyNpc', 'getNearbyNpcs',
+    'findNearbyPlayer', 'getNearbyPlayers',
+    'getNearbyLoc', 'findNearbyLoc', 'getNearbyLocs',
+    'findGroundItem', 'getGroundItems', 'getDialog',
+    'onStateUpdate', 'describeInventoryBlocker', 'getTradeState',
+    'getPrayerState', 'isPrayerActive', 'getActivePrayers',
+    'findPath', 'blockDoorTemporarily', 'isDoorTemporarilyBlocked',
+    'setConnectionState', 'send', 'handleMessage',
+]);
+
+// One shared trace prototype per SDK base prototype keeps JSC inline caches monomorphic across sessions;
+// per-session in-flight counts live in `sdkInFlight`.
+const traceProtoCache = new WeakMap<object, object>();
+const sdkInFlight = new WeakMap<object, Map<string, number>>();
+
+function getTraceProto(base: object): object {
+    const cached = traceProtoCache.get(base);
+    if (cached) return cached;
+    const trace = Object.create(base);
+    for (let proto: object | null = base; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+        const isBotSdkProto = proto.constructor?.name === 'BotSDK';
+        for (const name of Object.getOwnPropertyNames(proto)) {
+            const fn = Object.getOwnPropertyDescriptor(proto, name)?.value;
+            if (name === 'constructor' || typeof fn !== 'function' || Object.hasOwn(trace, name)) continue;
+            const isAsync = fn.constructor?.name === 'AsyncFunction';
+            if (isBotSdkProto && !isAsync && SYNC_BOTSDK_METHODS.has(name)) continue;
+            trace[name] = isAsync
+                ? function (this: object, ...args: unknown[]) {
+                    const out = (fn as (...a: unknown[]) => Promise<unknown>).apply(this, args);
+                    const map = sdkInFlight.get(this);
+                    if (!map) return out;
+                    map.set(name, (map.get(name) ?? 0) + 1);
+                    return out.finally(() => {
+                        const n = (map.get(name) ?? 1) - 1;
+                        if (n) map.set(name, n); else map.delete(name);
+                    });
+                }
+                : function (this: object, ...args: unknown[]) {
+                    const out = (fn as (...a: unknown[]) => unknown).apply(this, args);
+                    if (!out || typeof (out as { then?: unknown }).then !== 'function') return out;
+                    const map = sdkInFlight.get(this);
+                    if (!map) return out;
+                    map.set(name, (map.get(name) ?? 0) + 1);
+                    return Promise.resolve(out).finally(() => {
+                        const n = (map.get(name) ?? 1) - 1;
+                        if (n) map.set(name, n); else map.delete(name);
+                    });
+                };
+        }
+    }
+    traceProtoCache.set(base, trace);
+    return trace;
+}
+
 // The executors that wait for the server to open a count dialog (a withdraw or deposit of X): the dialog comes in
 // the next tick, so a lockstep session in this wait waits for a tick, as a waitTicks does. Without this the running
 // action held each such tick for SIM_BUSY_MS (ActionExecutor.ts waitForCountDialogAndSubmit polls the wall clock).
@@ -85,6 +152,19 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     const ackFile = process.env.SIM_ACK_FILE;
     // A route-chain --set SIM_ACK_FILE names a path in a folder that no step makes.
     if (ackFile) mkdirSync(dirname(ackFile), { recursive: true });
+    let ackBuf = '';
+    const flushAck = () => {
+        if (!ackFile || !ackBuf) return;
+        const out = ackBuf;
+        ackBuf = '';
+        appendFileSync(ackFile, out);
+    };
+    const writeAck = (line: string, final = false) => {
+        if (!ackFile) return;
+        ackBuf += line;
+        if (final || ackBuf.length >= 16384) flushAck();
+    };
+    if (lockstep && ackFile) process.once('exit', flushAck);
     // pumpMs: the packet reads of the client; stateMs: the state of a tick; scriptMs: the tick listeners (the script).
     const ackStat = { ticks: 0, held: 0, heldMs: 0, capped: 0, cappedMs: 0, pumpMs: 0, stateMs: 0, scriptMs: 0, scriptTicks: 0, listenersLow: 0 };
     const flush = client.flush, write = client.writeOpcode;
@@ -203,24 +283,26 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // acknowledgement and not, as the machine's speed decides, with the next.
             // A pending action waits for the server until its count dialog is open; then the executor submits within
             // its 50 ms poll and the tick waits for that, as before, so the submit stays in the same tick.
-            const dialogOpen = (actionPending || state.isRunning() || inDialogWait())
+            const dialogWait = inDialogWait();
+            const dialogOpen = (actionPending || state.isRunning() || dialogWait)
                 ? !!(client as { isChatBackInputOpen?(): boolean }).isChatBackInputOpen?.()
                 : false;
             const serverWait = actionPending && !dialogOpen;
             const waitLeft = state.getWaitLeft();
-            const waiting = scriptTick ? listeners.size > listenersLow || selfWaiting()
-                : tickWaits.active > 0 || selfWaiting() || anySessionWaiting();
+            const selfWait = waitLeft > 0 || sdkWaits > 0 || serverWait || stateWaiters > stateWaitersLow || dialogWait;
+            const waiting = scriptTick ? listeners.size > listenersLow || selfWait
+                : tickWaits.active > 0 || selfWait || anySessionWaiting();
             // The count-dialog wait counts as a wait only until the dialog is open; then the tick holds for the submit,
             // so the submit lands in the same tick on every run, whatever the executor's 50 ms poll meets.
             const routes = pendingRouteWork(routeMs);
             // Persistent state listeners do not make an off-tick route a game-input wait.
             // Actual tick/actions/dialog waits still advance; SIM_ROUTE_MS bounds this hold.
-            const routeBusy = routes > 0 && waitLeft === 0 && !serverWait && !inDialogWait();
+            const routeBusy = routes > 0 && waitLeft === 0 && !serverWait && !dialogWait;
             // An open dialog during the executor's count-dialog wait holds the tick whether or not the executor reports a
             // running action. bot.withdrawItem's amount-X wait runs with isRunning() false; without this term the tick goes
             // out at 0 ms and the submit lands one tick or the next as the 50 ms poll falls (route-chain ironman-strict
             // hetty: two end states in 6 runs at 406 ticks without it, one state in 8 runs at 396 ticks with it).
-            const busy = routeBusy || (state.isRunning() && waitLeft === 0 && !serverWait && !(inDialogWait() && !dialogOpen)) || (inDialogWait() && dialogOpen) || !waiting;
+            const busy = routeBusy || (state.isRunning() && waitLeft === 0 && !serverWait && !(dialogWait && !dialogOpen)) || (dialogWait && dialogOpen) || !waiting;
             // A script that ended after its last tick wait leaves no wait: SIM_SCRIPT_MS (500) bounds that hold.
             const limitMs = routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs;
             const elapsed = performance.now() - since;
@@ -243,8 +325,15 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             ackStat.ticks++; if (scriptTick) ackStat.scriptTicks++;
             if (busy) { ackStat.capped++; ackStat.cappedMs += held; }
             if (held > 2) { ackStat.held++; ackStat.heldMs += held; }
-            if (ackFile && held > 2) appendFileSync(ackFile, `ACK tick=${state.getTick()} bot=${(client as { loginUser?: string }).loginUser ?? "?"} waits=${tickWaits.active} state=${stateWaiters}/${stateWaitersLow} running=${state.isRunning()} pending=${actionPending} serverWait=${serverWait} routes=${routes} sdk=${[...inFlight].map(([k, n]) => `${k}${n > 1 ? `x${n}` : ''}`).join(',') || '-'} held=${held.toFixed(0)}ms${busy ? ' CAPPED' : ''}\n`);
-            const pos = transportParts(client).conn?.out?.pos;
+            if (ackFile && held > 2) {
+                let sdkLabel = '-';
+                if (inFlight.size > 0) {
+                    sdkLabel = '';
+                    for (const [k, n] of inFlight) sdkLabel += (sdkLabel ? ',' : '') + (n > 1 ? `${k}x${n}` : k);
+                }
+                writeAck(`ACK tick=${state.getTick()} bot=${(client as { loginUser?: string }).loginUser ?? "?"} waits=${tickWaits.active} state=${stateWaiters}/${stateWaitersLow} running=${state.isRunning()} pending=${actionPending} serverWait=${serverWait} routes=${routes} sdk=${sdkLabel} held=${held.toFixed(0)}ms${busy ? ' CAPPED' : ''}\n`);
+            }
+            const pos = (client as { conn?: { out?: { pos?: unknown } } }).conn?.out?.pos;
             if (!(typeof pos === 'number' && pos > 0)) write?.call(client, ClientProt.NO_TIMEOUT);
             sendNow?.();
         };
@@ -306,25 +395,19 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
                 };
             }
             if (lockstep && ackFile) {
-                const sdk = s as unknown as Record<string, unknown>;
+                const sdk = s as unknown as object;
                 // Workers distinguish custom action overrides from inherited SDK methods. Preserve that
                 // distinction while tracing promises, without changing the prototype of other clients.
-                const base = Object.getPrototypeOf(sdk);
-                const trace = Object.create(base);
-                for (let proto = base; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
-                    for (const name of Object.getOwnPropertyNames(proto)) {
-                        const fn = Object.getOwnPropertyDescriptor(proto, name)?.value;
-                        if (name === 'constructor' || typeof fn !== 'function' || Object.hasOwn(sdk, name) || Object.hasOwn(trace, name)) continue;
-                        trace[name] = function (this: unknown, ...args: unknown[]) {
-                            const out = (fn as (...a: unknown[]) => unknown).apply(this, args);
-                            if (!out || typeof (out as { then?: unknown }).then !== 'function') return out;
-                            inFlight.set(name, (inFlight.get(name) ?? 0) + 1);
-                            return Promise.resolve(out).finally(() => { const n = (inFlight.get(name) ?? 1) - 1; if (n) inFlight.set(name, n); else inFlight.delete(name); });
-                        };
-                    }
+                const base = Object.getPrototypeOf(sdk) as object | null;
+                if (base) {
+                    const trace = getTraceProto(base);
+                    sdkInFlight.set(sdk, inFlight);
+                    Object.setPrototypeOf(sdk, trace);
+                    restoreTrace = () => {
+                        sdkInFlight.delete(sdk);
+                        if (Object.getPrototypeOf(sdk) === trace) Object.setPrototypeOf(sdk, base);
+                    };
                 }
-                Object.setPrototypeOf(sdk, trace);
-                restoreTrace = () => { if (Object.getPrototypeOf(sdk) === trace) Object.setPrototypeOf(sdk, base); };
             }
             if (lockstep && typeof s.onStateUpdate === 'function') {
                 const subscribe = s.onStateUpdate.bind(s);
@@ -337,6 +420,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             if (animTick && liteCycle) {
                 // The session loop's pass no longer ages; the speed is the one of a SIM_TICK_MS server (LiteClient ageEntityAnim).
                 (client as { tickCycle?: () => void }).tickCycle = () => {};
+                (client as { _fixedTickSpeed?: boolean })._fixedTickSpeed = true;
                 wallSpeed = (client as { tickSpeedMultiplier?: number }).tickSpeedMultiplier;
                 Object.defineProperty(client, 'tickSpeedMultiplier', { configurable: true, get: () => Math.max(1, 420 / animTickMs), set: () => {} });
             }
@@ -353,7 +437,10 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             waitingSessions.delete(selfWaiting);
             for (const fn of [...dialogStopWaiters]) fn();
             if (boundExecutor) { dialogWaiters.delete(boundExecutor); boundExecutor = null; }
-            if (lockstep && ackFile) appendFileSync(ackFile, `ACK_STAT ${JSON.stringify({ ...ackStat, listenersLow, bot: (client as { loginUser?: string }).loginUser ?? '?' })}\n`);
+            if (lockstep && ackFile) {
+                process.off('exit', flushAck);
+                writeAck(`ACK_STAT ${JSON.stringify({ ...ackStat, listenersLow, bot: (client as { loginUser?: string }).loginUser ?? '?' })}\n`, true);
+            }
             releaseFlush();
         },
         stopEagerRead() {
@@ -363,7 +450,11 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             restoreTrace?.();
             restoreTrace = undefined;
             if (boundExecutor) { dialogWaiters.delete(boundExecutor); boundExecutor = null; }
-            if (animTick && liteCycle) { delete (client as { tickCycle?: unknown }).tickCycle; Object.defineProperty(client, 'tickSpeedMultiplier', { configurable: true, writable: true, value: wallSpeed ?? 1 }); }
+            if (animTick && liteCycle) {
+                delete (client as { tickCycle?: unknown }).tickCycle;
+                delete (client as { _fixedTickSpeed?: unknown })._fixedTickSpeed;
+                Object.defineProperty(client, 'tickSpeedMultiplier', { configurable: true, writable: true, value: wallSpeed ?? 1 });
+            }
         },
         beforePacketPump() {
             if (animTick) ageOwed();

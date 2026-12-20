@@ -26,18 +26,35 @@ function npcInMeleeRange(npc: any, st?: any): boolean {
 // another style uses melee while it stands next to the player. `magic` first in the list: a spell of the NPC binds or
 // drains, and magic protection comes first at each distance — except dragons when wearing Anti-dragon shield (1540),
 // because server dragon.rs2/metal_dragon.rs2 give zero Protect from Magic reduction while shielded.
-export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]>) => (npc: any | null, st?: any): number => {
-    const styles = npc ? table.get(npc.id) : undefined;
-    if (!styles) return PROTECT.melee;
-    const inMeleeRange = npcInMeleeRange(npc, st);
-    const hasDfs = (st?.equipment ?? []).some((e: any) => e?.id === ANTI_DRAGON_SHIELD_ID);
-    const isDragon = styles.includes('melee')
-        && styles.includes('magic')
-        && (/\bdragon\b/i.test(String(npc.name ?? '')) || CHROMATIC_OR_METAL_DRAGON_IDS.has(npc.id));
-    if (isDragon && (npc.id !== 50 ? (hasDfs || meleeGap(npc, st) <= 6) : (hasDfs && inMeleeRange))) return PROTECT.melee;
-    if (styles[0] === 'magic') return PROTECT.magic;
-    if (styles.includes('melee') && inMeleeRange) return PROTECT.melee;
-    return styles.includes('magic') ? PROTECT.magic : styles.includes('ranged') ? PROTECT.missiles : PROTECT.melee;
+export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]>) => {
+    let maxId = -1;
+    for (const id of table.keys()) if (Number.isInteger(id) && id >= 0 && id <= 8191 && id > maxId) maxId = id;
+    const dense: (readonly AttackStyle[] | undefined)[] = maxId >= 0 ? new Array(maxId + 1) : [];
+    for (const [id, styles] of table) if (Number.isInteger(id) && id >= 0 && id <= maxId) dense[id] = styles;
+    const builtSize = table.size;
+    return (npc: any | null, st?: any): number => {
+        if (!npc) return PROTECT.melee;
+        const id = npc.id;
+        const styles = table.size === builtSize && typeof id === 'number' && id >= 0 && id <= maxId ? dense[id] : table.get(id);
+        if (!styles || styles.length === 0) return PROTECT.melee;
+        if (styles.length === 1) return PROTECT_FROM[styles[0]!];
+        let hasMelee = false, hasMagic = false, hasRanged = false;
+        for (let i = 0; i < styles.length; i++) {
+            const s = styles[i];
+            if (s === 'melee') hasMelee = true;
+            else if (s === 'magic') hasMagic = true;
+            else if (s === 'ranged') hasRanged = true;
+        }
+        if (hasMelee && hasMagic && (CHROMATIC_OR_METAL_DRAGON_IDS.has(id) || /\bdragon\b/i.test(String(npc.name ?? '')))) {
+            let hasDfs = false;
+            const eq = st?.equipment;
+            if (eq) for (let i = 0; i < eq.length; i++) if (eq[i]?.id === ANTI_DRAGON_SHIELD_ID) { hasDfs = true; break; }
+            if (id !== 50 ? (hasDfs || meleeGap(npc, st) <= 6) : (hasDfs && npcInMeleeRange(npc, st))) return PROTECT.melee;
+        }
+        if (styles[0] === 'magic') return PROTECT.magic;
+        if (hasMelee && npcInMeleeRange(npc, st)) return PROTECT.melee;
+        return hasMagic ? PROTECT.magic : hasRanged ? PROTECT.missiles : PROTECT.melee;
+    };
 };
 
 // Ticks the Strength and Attack prayers stay on after the last tick with an attack pending.
@@ -113,7 +130,7 @@ export function intendToggle(intents: Map<number, PrayerIntent>, before: readonl
 }
 
 export const activeProtectionIndex = (activePrayers: readonly boolean[]): number =>
-    activePrayers.findIndex((on, i) => on && i >= PROTECT.magic && i <= PROTECT.melee);
+    activePrayers[12] ? 12 : activePrayers[13] ? 13 : activePrayers[14] ? 14 : -1;
 
 export const prayerKeepExpiry = (prayer: number, now: number, calmTicks: number): number =>
     now + (prayer >= 12 || prayer === PROTECT_ITEM ? calmTicks : OFFENCE_GRACE);

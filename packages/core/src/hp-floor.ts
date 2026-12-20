@@ -238,6 +238,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     let edible: ReadonlySet<number>;
     try { edible = new Set([...PLAIN_FOOD, ...allFoodIds()]); } catch { edible = new Set(PLAIN_FOOD); }
     const foodList = [...edible];
+    const edibleBits = new Uint8Array(8192);
+    for (const id of edible) if (id >= 0 && id < 8192) edibleBits[id] = 1;
     let attackStylesCache: ReadonlyMap<number, readonly AttackStyle[]> | null | undefined;
     let npcThreatsCache: ReadonlyMap<number, NpcThreat> | null | undefined;
     const getAttackStyles = () => {
@@ -268,6 +270,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     let floorMealAt = -Infinity;
     let refusedStreak = 0;
     const trail: (Tile & { tick: number })[] = [];
+    let trailHead = 0;
     let curFloor = 0, curMaxHit = 0;
     let escapeCover: { release(): void } | undefined;
 
@@ -300,33 +303,78 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     } : undefined;
     if (client && blocker) client.executeBotAction = blocker;
 
+    const hpScratch = { hp: 0, max: 0 };
     const hpOf = (st: any): { hp: number; max: number } | null => {
         const skills = st?.skills;
         let skill = hpIdx >= 0 && skills?.[hpIdx]?.name === 'Hitpoints' ? skills[hpIdx] : undefined;
         if (!skill && skills) for (let i = 0; i < skills.length; i++) if (skills[i]?.name === 'Hitpoints') { hpIdx = i; skill = skills[i]; break; }
         const hp = skill?.level ?? st?.player?.hp, max = skill?.baseLevel ?? st?.player?.maxHp;
-        return Number.isFinite(hp) && Number.isFinite(max) && max > 0 ? { hp, max } : null;
+        if (!Number.isFinite(hp) || !Number.isFinite(max) || max <= 0) return null;
+        hpScratch.hp = hp;
+        hpScratch.max = max;
+        return hpScratch;
     };
     const edibleCount = (st: any): number => {
+        const inv = st?.inventory;
+        if (!inv) return 0;
         let n = 0;
-        for (const i of st?.inventory ?? []) if (i && edible.has(i.id)) n += i.count ?? 1;
+        for (let i = 0; i < inv.length; i++) {
+            const item = inv[i];
+            if (!item) continue;
+            const id = item.id;
+            if ((id >= 0 && id < 8192) ? edibleBits[id] === 1 : edible.has(id)) n += item.count ?? 1;
+        }
         return n;
     };
     const countOf = (st: any, id: number): number => {
+        const inv = st?.inventory;
+        if (!inv) return 0;
         let n = 0;
-        for (const i of st?.inventory ?? []) if (i?.id === id) n += i.count ?? 1;
+        for (let i = 0; i < inv.length; i++) {
+            const item = inv[i];
+            if (item?.id === id) n += item.count ?? 1;
+        }
         return n;
     };
+    const attNpcsScratch: any[] = [];
+    const attPlayersScratch: any[] = [];
+    const attScratch = { npcs: attNpcsScratch, players: attPlayersScratch };
     const attackersOf = (st: any) => {
+        attNpcsScratch.length = 0;
+        attPlayersScratch.length = 0;
         const clientSlot = client?.selfSlot;
         const selfSlot = typeof clientSlot === 'number' && clientSlot >= 0 ? clientSlot : st?.player?.index;
-        const npcs = (st?.nearbyNpcs ?? []).filter((n: any) => n && targetsMe(st, n, selfSlot)
-            && (!Array.isArray(n.optionsWithIndex) || n.optionsWithIndex.some((op: any) => /^Attack$/i.test(op.text))));
-        const others = st?.nearbyPlayers ?? [];
-        const players = others.filter((q: any) => q && q.combatTargetType === 'player' && typeof q.combatTargetIndex === 'number'
-            && q.combatTargetIndex >= 0
-            && (typeof selfSlot === 'number' && selfSlot >= 0 ? q.combatTargetIndex === selfSlot : !others.some((o: any) => o?.index === q.combatTargetIndex)));
-        return { npcs, players };
+        const npcs = st?.nearbyNpcs;
+        if (npcs && npcs.length > 0) {
+            for (let i = 0; i < npcs.length; i++) {
+                const n = npcs[i];
+                if (!n || typeof n.targetIndex !== 'number' || n.targetIndex < 32768 || !targetsMe(st, n, selfSlot)) continue;
+                const ops = n.optionsWithIndex;
+                if (Array.isArray(ops)) {
+                    let canAtk = false;
+                    for (let k = 0; k < ops.length; k++) { const txt = ops[k].text; if (txt === 'Attack' || /^Attack$/i.test(txt)) { canAtk = true; break; } }
+                    if (!canAtk) continue;
+                }
+                attNpcsScratch.push(n);
+            }
+        }
+        const others = st?.nearbyPlayers;
+        if (others && others.length > 0) {
+            const hasSelf = typeof selfSlot === 'number' && selfSlot >= 0;
+            for (let i = 0; i < others.length; i++) {
+                const q = others[i];
+                if (!q || q.combatTargetType !== 'player' || typeof q.combatTargetIndex !== 'number' || q.combatTargetIndex < 0) continue;
+                if (hasSelf) {
+                    if (q.combatTargetIndex !== selfSlot) continue;
+                } else {
+                    let targetsOther = false;
+                    for (let k = 0; k < others.length; k++) if (others[k]?.index === q.combatTargetIndex) { targetsOther = true; break; }
+                    if (targetsOther) continue;
+                }
+                attPlayersScratch.push(q);
+            }
+        }
+        return attScratch;
     };
     const describe = (att: ReturnType<typeof attackersOf>) => {
         const names = [...att.npcs.map((n: any) => `${String(n.name ?? 'npc').replace(/\s+/g, '_')}#${n.id}`), ...att.players.map((q: any) => `player:${q.name ?? q.index}`)];
@@ -349,7 +397,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const here = cheb(me, danger);
         // The newest trail tile far enough from the danger: the shortest walk back the way the player came.
         let best: Tile | null = null, bestFar: Tile | null = null, bestFarD = here + 2;
-        for (let i = trail.length - 1; i >= 0; i--) {
+        for (let i = trail.length - 1; i >= trailHead; i--) {
             const t = trail[i]!;
             if (t.level !== me.level || refused.has(key(t)) || cheb(t, me) > TRAIL_REACH || cheb(t, me) <= 1) continue;
             const d = cheb(t, danger);
@@ -422,6 +470,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (s.ended) void logout({ sdk: { sendClickComponent: id => ownSend({ type: 'clickComponent', componentId: id, reason: 'hp-floor' }) }, ended: s.ended as Promise<{ reason: string }> }, 15_000).catch(() => {});
     };
 
+    const meScratch: Tile = { x: 0, z: 0, level: 0 };
     const onTick = () => {
         if (stopped) return;
         const st = s.sdk.getState(), p = st?.player, now = s.tick();
@@ -432,14 +481,17 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             escapeCover?.release();
             escapeCover = undefined;
             if (escape) log(`HP_FLOOR dead hp=${lastHp ?? '?'} floor=${curFloor} escapeTicks=${now - escape.at}${s.name ? ` bot=${s.name}` : ''}`);
-            escape = null; pendingEat = null; floorMealAt = -Infinity; refusedStreak = 0; lastHp = undefined; drops.length = 0; lastDropTick = -Infinity; lastPoisonTick = -Infinity; trail.length = 0;
+            escape = null; pendingEat = null; floorMealAt = -Infinity; refusedStreak = 0; lastHp = undefined; drops.length = 0; lastDropTick = -Infinity; lastPoisonTick = -Infinity; trail.length = 0; trailHead = 0;
             if (!p.isDead) lastLife = life;
             return;
         }
         if (life !== undefined) lastLife = life;
         const h = hpOf(st);
         if (!h || h.hp <= 0) return;
-        const me: Tile = { x: p.worldX, z: p.worldZ, level: p.level ?? 0 };
+        meScratch.x = p.worldX;
+        meScratch.z = p.worldZ;
+        meScratch.level = p.level ?? 0;
+        const me = meScratch;
 
         const poisonOnly = splats.fresh(s.client)?.poisonOnly === true;
         if (lastHp !== undefined && h.hp < lastHp) {
@@ -451,12 +503,14 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const food = edibleCount(st);
         if (food < foodCount) consumedAt = now;
         foodCount = food;
-        const last = trail[trail.length - 1];
+        const last = trail.length > trailHead ? trail[trail.length - 1] : undefined;
         // A jump across a locked door (or a teleport) breaks the walkable trail.
-        if (last && (last.level !== me.level || cheb(last, me) > 2 * (now - last.tick))) trail.length = 0;
-        if (!last || last.x !== me.x || last.z !== me.z || last.level !== me.level) trail.push({ ...me, tick: now });
-        else last.tick = now;
-        while (trail.length && now - trail[0]!.tick > TRAIL_TICKS) trail.shift();
+        if (last && (last.level !== me.level || cheb(last, me) > 2 * (now - last.tick))) { trail.length = 0; trailHead = 0; }
+        const curLast = trail.length > trailHead ? trail[trail.length - 1] : undefined;
+        if (!curLast || curLast.x !== me.x || curLast.z !== me.z || curLast.level !== me.level) trail.push({ x: me.x, z: me.z, level: me.level, tick: now });
+        else curLast.tick = now;
+        while (trailHead < trail.length && now - trail[trailHead]!.tick > TRAIL_TICKS) trailHead++;
+        if (trailHead >= 64) { trail.splice(0, trailHead); trailHead = 0; }
 
         const att = attackersOf(st);
         let biggest = 0;
@@ -529,7 +583,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (!escape && hitLanded && (lairRetreat || (h.hp <= curFloor && !(holdsFood(st) && refusedStreak < REFUSED_EATS)))) {
             stats.escapes++;
             escape = {
-                at: now, from: me, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity,
+                at: now, from: { x: me.x, z: me.z, level: me.level }, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity,
                 took: false, stopSent: false, how: 'none', by: describe(att), lastMoveAt: now, lastPos: key(me), hp: h.hp, max: h.max,
             };
             log(`HP_FLOOR escape hp=${h.hp}/${h.max} floor=${curFloor} maxHit=${curMaxHit} food=${food} refusedEats=${refusedStreak} by=${escape.by} at=${me.x},${me.z},${me.level} wild=${wildernessLevel(me.x, me.z)}${s.name ? ` bot=${s.name}` : ''}`);

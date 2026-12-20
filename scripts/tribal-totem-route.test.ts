@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {TOTEM_BUTTONS,TOTEM_REPLY_TICKS,totemStartsAtKangai,totemTravel,onKaramja,TOTEM_FARE,surplusForSlots,TOTEM_PACK_SLOTS} from './tribal-totem-route';
+import {TOTEM_BUTTONS,TOTEM_REPLY_TICKS,crompertyTalkPlan,totemStartsAtKangai,totemTravel,onKaramja,TOTEM_FARE,surplusForSlots,TOTEM_PACK_SLOTS} from './tribal-totem-route';
 
 test('Tribal Totem submits the shortest KURT sequence once and covers the server queue', () => {
     const dials = [0, 0, 0, 0];
@@ -71,4 +71,11 @@ test('the pack keeps room for the 5 swordfish reward as well as the label and to
     expect(surplusForSlots(s8,TOTEM_PACK_SLOTS,keep)).toEqual([{id:1200,count:1},{id:1201,count:1}]);
     // Seed 9 held 23 of 28 slots: 5 free, so nothing is banked.
     expect(surplusForSlots(s8.slice(0,23),TOTEM_PACK_SLOTS,keep)).toEqual([]);
+});
+
+test('Wizard Cromperty talk plan selects multi3:com_2 (2472) after Rune Mysteries Quest and multi2:com_2 (2462) before', () => {
+    expect(crompertyTalkPlan('complete')).toEqual(['R', 2472, 'R', 'R', 'R', 2472, 'R', 'R', 2461, 'R', 'R']);
+    expect(crompertyTalkPlan('not started')).toEqual(['R', 2462, 'R', 'R', 'R', 2472, 'R', 'R', 2461, 'R', 'R']);
+    expect(crompertyTalkPlan('started')).toEqual(['R', 2462, 'R', 'R', 'R', 2472, 'R', 'R', 2461, 'R', 'R']);
+    expect(crompertyTalkPlan('unknown')).toEqual([]);
 });

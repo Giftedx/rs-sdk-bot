@@ -91,19 +91,34 @@ test('kill order: other gathers keep their places, a series and a lone kill keep
     expect(killTourOrder([DRUID_MEATS[3]!, DRUID_MEATS[0]!], t(0, 0), t(20, 0), [[t(15, 0)], [t(5, 0)]])).toEqual([1, 0]);
 });
 
-// Observatory Quest's spawns from the Seers' bank: planks, sand and seaweed in plan order, then the soda ash and the glass.
-// The spawns take no input, so they go by the shortest tour (sand, seaweed, planks); the use steps keep their places.
-test('a run of ground spawns goes by the shortest tour: Observatory Quest from the Seers bank', () => {
+// Observatory Quest and Horror from the Deep: spawns + soda ash (range) + molten glass (furnace) optimize over all
+// dependency-respecting topological orders and use Kandarin cooking ranges (East Ardougne, Seers, Catherby, Yanille).
+test('dependency-respecting topological tour uses Kandarin ranges and places independent planks near the destination', () => {
     const SEERS_BANK = t(2727, 3493), OBSERVATORY = t(2439, 3187);
     const list: Gather[] = [
         { id: 960, count: 3, how: 'spawn' }, { id: 1783, count: 1, how: 'spawn' }, { id: 401, count: 1, how: 'spawn' },
         { id: 1781, count: 1, how: 'use' }, { id: 1775, count: 1, how: 'use' },
     ];
-    const sets = list.map(g => gatherTourTiles(g, [SEERS_BANK, OBSERVATORY]));
-    const order = killTourOrder(list, SEERS_BANK, OBSERVATORY, sets);
-    expect(order.map(k => list[k]!.id)).toEqual([1783, 401, 960, 1781, 1775]);
-    expect(tourCost(SEERS_BANK, [0, 1, 2, 3, 4].map(k => sets[k]!), OBSERVATORY)).toBe(1606);
-    expect(tourCost(SEERS_BANK, order.map(k => sets[k]!), OBSERVATORY)).toBe(1374);
+    const obsSets = list.map(g => gatherTourTiles(g, [SEERS_BANK, OBSERVATORY]));
+    const obsOrder = killTourOrder(list, SEERS_BANK, OBSERVATORY, obsSets);
+    const obsIds = obsOrder.map(k => list[k]!.id);
+    // Recipe constraints: seaweed (401) before soda ash (1781); sand (1783) and soda ash (1781) before glass (1775).
+    expect(obsIds.indexOf(401)).toBeLessThan(obsIds.indexOf(1781));
+    expect(obsIds.indexOf(1783)).toBeLessThan(obsIds.indexOf(1775));
+    expect(obsIds.indexOf(1781)).toBeLessThan(obsIds.indexOf(1775));
+    expect(obsIds).toEqual([960, 401, 1781, 1783, 1775]);
+    expect(tourCost(SEERS_BANK, obsOrder.map(k => obsSets[k]!), OBSERVATORY)).toBeLessThan(1000);
+
+    // Horror from the Deep (Magic Guild -> Lighthouse): independent Barbarian Outpost planks (960) move last, right
+    // before the Lighthouse, and seaweed (401) immediately precedes soda ash (1781) so seaweedForRange fires.
+    const MAGIC_GUILD = t(2595, 3088), LIGHTHOUSE = t(2508, 3634);
+    const horSets = list.map(g => gatherTourTiles(g, [MAGIC_GUILD, LIGHTHOUSE]));
+    const horOrder = killTourOrder(list, MAGIC_GUILD, LIGHTHOUSE, horSets);
+    const horIds = horOrder.map(k => list[k]!.id);
+    expect(horIds).toEqual([401, 1781, 1783, 1775, 960]);
+    expect(tourCost(MAGIC_GUILD, horOrder.map(k => horSets[k]!), LIGHTHOUSE)).toBeLessThan(950);
+    // Kandarin ranges are included for soda ash (1781).
+    expect(horSets[3]!.some(p => p.x === 2648 && p.z === 3297)).toBe(true);
 });
 
 test('gatherItems walks the druid meats in tour order, the rats at 2999,3194 and not in the pen', async () => {

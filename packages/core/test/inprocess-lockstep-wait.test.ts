@@ -105,6 +105,16 @@ test('ack tracing keeps inherited SDK actions distinct from explicit overrides',
   for(const method of ['sendBankDeposit','sendUseEquipmentItem','sendUseItem','sendPickup']){
    expect(Object.prototype.hasOwnProperty.call(sdk,method)).toBe(false);
   }
+  // Pure synchronous read getters stay unwrapped on the shared trace prototype.
+  expect(sdk.getState).toBe(BotSDK.prototype.getState);
+  expect(sdk.getInventory).toBe(BotSDK.prototype.getInventory);
+  const {client:c2,sdk:sdk2}=tickClient();
+  const shim2=createShim(c2,sdk2);
+  try{
+   shim2.start();
+   expect(Object.getPrototypeOf(sdk2)).toBe(Object.getPrototypeOf(sdk));
+  }finally{shim2.stop('fixture-ended');}
+  expect(Object.getPrototypeOf(sdk2)).toBe(base);
  }finally{
   shim.stop('fixture-ended');
   if(previous===undefined)delete process.env.SIM_ACK_FILE;else process.env.SIM_ACK_FILE=previous;
@@ -112,6 +122,42 @@ test('ack tracing keeps inherited SDK actions distinct from explicit overrides',
  }
  expect(Object.getPrototypeOf(sdk)).toBe(base);
  expect(sdk.sendBankDeposit).toBe(original);
+});
+
+test('buffered ack tracing flushes both held ACK lines and ACK_STAT on stop with in-flight async SDK labels',async()=>{
+ const { readFileSync } = await import('node:fs');
+ const previous=process.env.SIM_ACK_FILE;
+ const prevBusy=process.env.SIM_BUSY_MS;
+ process.env.SIM_LOCKSTEP='1';
+ process.env.SIM_BUSY_MS='50';
+ const dir=mkdtempSync(join(tmpdir(),'ack-buf-'));
+ const file=join(dir,'buffered.ack');
+ process.env.SIM_ACK_FILE=file;
+ const {client,sdk}=tickClient();
+ const shim=createShim(client,sdk);
+ try{
+  shim.start();
+  client.fire();
+  const pending=sdk.waitForCondition(()=>false,5000).catch(()=>{});
+  // Let the tick acknowledge, then hold one tick with a short route work delay > 2 ms while waitForCondition is in flight.
+  await new Promise(r=>setTimeout(r,20));
+  await trackRemoteRouteWork(async()=>{
+   client.fire();
+   await new Promise(r=>setTimeout(r,15));
+  });
+  await new Promise(r=>setTimeout(r,20));
+  shim.stop('fixture-ended');
+  void pending;
+  const content=readFileSync(file,'utf8');
+  expect(content).toContain('ACK tick=2');
+  expect(content).toContain('sdk=waitForCondition');
+  expect(content).toContain('ACK_STAT ');
+ }finally{
+  shim.stop('fixture-ended');
+  if(previous===undefined)delete process.env.SIM_ACK_FILE;else process.env.SIM_ACK_FILE=previous;
+  if(prevBusy===undefined)delete process.env.SIM_BUSY_MS;else process.env.SIM_BUSY_MS=prevBusy;
+  rmSync(dir,{recursive:true,force:true});
+ }
 });
 
 test('on a lockstep engine an SDK wait times out in game ticks, not in wall time',async()=>{

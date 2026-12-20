@@ -161,8 +161,9 @@ export function selectBlueArrow(
 }
 
 // Every trip carries food: with none, one run of dragon hits off the safespot ends the stage at the flee guard (live
-// plan-46: 99 -> 26 HP with 0 food). Four pieces cost four pack slots and no ticks (one batch withdraw).
-export const BLUE_TRIP_FOOD = 10;
+// plan-46: 99 -> 26 HP with 0 food). Eight pieces (160 HP in sharks, 0 eats across s7/s8/s9) leave 18 loot slots/trip
+// (53 kills + 1 hide across 3 trips), eliminating the 2-kill 4th Falador round trip (~550t).
+export const BLUE_TRIP_FOOD = 8;
 // A blue dragon hits up to 31 off the safespot (HP_FLOOR maxHit=31): a walk off it needs one max hit plus a margin, and
 // the camp eats back above it between kills (live: a loot walk at 49 HP took two hits to 20 and ended the stage).
 export const CAMP_WALK_MIN_HP = 60;

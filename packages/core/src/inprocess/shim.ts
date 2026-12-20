@@ -13,6 +13,59 @@ import type { BankObservation, ClientLike, Shim } from './types';
 
 type Queued = { actionId: string; action: { type: string; ticks?: number } };
 
+const EMPTY_TEXTS: readonly string[] = Object.freeze([]);
+const RESOLVED_VOID: Promise<void> = Promise.resolve();
+const LOOKUP_GETTER = (Object.prototype as { __lookupGetter__?: (this: object, prop: string) => (() => unknown) | undefined }).__lookupGetter__;
+
+function ownGetter(obj: object, key: string): (() => unknown) | undefined {
+    if (LOOKUP_GETTER) return Object.hasOwn(obj, key) ? LOOKUP_GETTER.call(obj, key) : undefined;
+    return Object.getOwnPropertyDescriptor(obj, key)?.get;
+}
+
+function patchNearbyPlayers(arr: any) {
+    if (arr && arr.length > 0) {
+        for (let i = 0; i < arr.length; i++) {
+            const p = arr[i];
+            if (p && p.worldX === undefined) { p.worldX = p.x; p.worldZ = p.z; }
+        }
+    }
+    return arr;
+}
+
+function patchTrade(tr: any) {
+    if (!tr) return tr;
+    const myOffer = tr.myOffer;
+    if (myOffer && myOffer.length > 0) {
+        for (let i = 0; i < myOffer.length; i++) {
+            const item = myOffer[i];
+            if (item && item.amount === undefined) item.amount = item.count;
+        }
+    }
+    const theirOffer = tr.theirOffer;
+    if (theirOffer && theirOffer.length > 0) {
+        for (let i = 0; i < theirOffer.length; i++) {
+            const item = theirOffer[i];
+            if (item && item.amount === undefined) item.amount = item.count;
+        }
+    }
+    return tr;
+}
+
+function wrapLazyProp(st: any, key: string, origGet: () => unknown, transform: (val: any) => any): void {
+    Object.defineProperty(st, key, {
+        enumerable: true,
+        configurable: true,
+        get() {
+            const val = transform(origGet.call(st));
+            Object.defineProperty(st, key, { value: val, enumerable: true, writable: true, configurable: true });
+            return val;
+        },
+        set(v) {
+            Object.defineProperty(st, key, { value: v, enumerable: true, writable: true, configurable: true });
+        },
+    });
+}
+
 const STANDARD_SKILLS_PROTO: object = (() => {
     const proto = Object.create(Array.prototype);
     for (let i = 0; i < STANDARD_SKILL_NAMES.length; i++) {
@@ -47,6 +100,23 @@ function isPlaceholderSkillName(name: string): boolean {
         if (c < 48 || c > 57) return false;
     }
     return true;
+}
+
+function attachSkillsProto(skillsArr: any) {
+    if (!skillsArr) return skillsArr;
+    if (Object.getPrototypeOf(skillsArr) === STANDARD_SKILLS_PROTO) return skillsArr;
+    if (isStandardSkillArray(skillsArr)) {
+        Object.setPrototypeOf(skillsArr, STANDARD_SKILLS_PROTO);
+    } else {
+        for (let i = 0; i < skillsArr.length; i++) {
+            const skill = skillsArr[i];
+            const name = skill?.name;
+            if (name && !isPlaceholderSkillName(name)) {
+                Object.defineProperty(skillsArr, name, { value: skill, enumerable: false, writable: true, configurable: true });
+            }
+        }
+    }
+    return skillsArr;
 }
 
 function createInventoryTracker(client: ClientLike, isStopped: () => boolean, getTick: () => number) {
@@ -146,7 +216,9 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         return typeof xp === 'number' && Number.isFinite(xp) ? xp : undefined;
     };
     const holdWaits = new Set<() => void>();
-    let teleported = false, lastTile: string | null = null, hookedPlayer: object | null = null, lastMessageObs = -1;
+    let teleported = false, hasLastTile = false, lastX: unknown = undefined, lastZ: unknown = undefined, lastLevel: unknown = undefined;
+    let hookedPlayer: object | null = null, lastMessageObs = -1;
+    let lastPubMsgs: unknown = null, lastPubMsgLen = -1, lastPubMsgHead: unknown = null, lastPubMsgTail: unknown = null;
     // The server places the local player by teleport with player-info op 3, which the client applies through
     // ClientEntity.teleport (lite/protocol/entities.ts:105-109). Walk and run steps are ops 1 and 2.
     const hookTeleport = () => {
@@ -179,10 +251,61 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
     let lastChatLen = -1;
     let lastChatHead: unknown = null;
     let lastChatTail: unknown = null;
-    const deliver = (msg: { type: string; state?: any; stateReceivedAt?: number; actionId?: string; result?: unknown; maxMessageLength?: number }) => {
-        if (msg.type === 'sdk_state' && msg.state?.player && msg.state.player.index === undefined) {
+    const deliverState = (st: any, stateReceivedAt: number) => {
+        if (st?.player && st.player.index === undefined) {
             const slot = (client as { selfSlot?: unknown }).selfSlot;
-            if (typeof slot === 'number' && slot >= 0) msg.state.player.index = slot;
+            if (typeof slot === 'number' && slot >= 0) st.player.index = slot;
+        }
+        if (!canDeliverDirect) {
+            s.handleMessage(JSON.stringify({ type: 'sdk_state', state: st, stateReceivedAt }));
+            return;
+        }
+        if (!st) return;
+        const msgs = st.gameMessages;
+        if (msgs) {
+            if (s.config.showChat === false) {
+                let hasChat = false;
+                for (let i = 0; i < msgs.length; i++) {
+                    if (isPlayerChat(msgs[i].type)) { hasChat = true; break; }
+                }
+                if (hasChat) st.gameMessages = msgs.filter((m: { type: number }) => !isPlayerChat(m.type));
+            }
+            const filtered = st.gameMessages;
+            const len = filtered.length;
+            const head = len > 0 ? filtered[0] : null;
+            const tail = len > 0 ? filtered[len - 1] : null;
+            if (len !== lastChatLen || head !== lastChatHead || tail !== lastChatTail) {
+                lastChatLen = len;
+                lastChatHead = head;
+                lastChatTail = tail;
+                s.chatHistory.record(filtered);
+            }
+        }
+        const npGet = ownGetter(st, 'nearbyPlayers');
+        if (npGet) wrapLazyProp(st, 'nearbyPlayers', npGet, patchNearbyPlayers);
+        else patchNearbyPlayers(st.nearbyPlayers);
+
+        const trGet = ownGetter(st, 'trade');
+        if (trGet) wrapLazyProp(st, 'trade', trGet, patchTrade);
+        else if (st.trade) patchTrade(st.trade);
+
+        const skGet = ownGetter(st, 'skills');
+        if (skGet) wrapLazyProp(st, 'skills', skGet, attachSkillsProto);
+        else if (st.skills) attachSkillsProto(st.skills);
+
+        s.state = st;
+        s.stateReceivedAt = stateReceivedAt || Date.now();
+        const stateListeners = s.stateListeners as Set<(state: unknown) => void>;
+        if (stateListeners.size > 0) {
+            for (const listener of stateListeners) {
+                try { listener(st); } catch (e) { console.error('State listener error:', e); }
+            }
+        }
+    };
+    const deliver = (msg: { type: string; state?: any; stateReceivedAt?: number; actionId?: string; result?: unknown; maxMessageLength?: number }) => {
+        if (msg.type === 'sdk_state') {
+            deliverState(msg.state, msg.stateReceivedAt ?? Date.now());
+            return;
         }
         if (!canDeliverDirect) {
             s.handleMessage(JSON.stringify(msg));
@@ -190,130 +313,6 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         }
         if (msg.type === 'sdk_info' && typeof msg.maxMessageLength === 'number' && msg.maxMessageLength > 0) {
             s.serverMaxMessageLength = msg.maxMessageLength;
-            return;
-        }
-        if (msg.type === 'sdk_state' && msg.state) {
-            const st = msg.state;
-            if (s.config.showChat === false && st.gameMessages) {
-                let hasChat = false;
-                for (let i = 0; i < st.gameMessages.length; i++) {
-                    if (isPlayerChat(st.gameMessages[i].type)) { hasChat = true; break; }
-                }
-                if (hasChat) st.gameMessages = st.gameMessages.filter((m: { type: number }) => !isPlayerChat(m.type));
-            }
-            if (st.gameMessages) {
-                const msgs = st.gameMessages;
-                const len = msgs.length;
-                const head = len > 0 ? msgs[0] : null;
-                const tail = len > 0 ? msgs[len - 1] : null;
-                if (len !== lastChatLen || head !== lastChatHead || tail !== lastChatTail) {
-                    lastChatLen = len;
-                    lastChatHead = head;
-                    lastChatTail = tail;
-                    s.chatHistory.record(msgs);
-                }
-            }
-            const npDesc = Object.getOwnPropertyDescriptor(st, 'nearbyPlayers');
-            if (npDesc?.get) {
-                const origGet = npDesc.get;
-                Object.defineProperty(st, 'nearbyPlayers', {
-                    enumerable: true,
-                    configurable: true,
-                    get() {
-                        const arr = origGet.call(st);
-                        if (arr && arr.length > 0) {
-                            for (let i = 0; i < arr.length; i++) {
-                                const p = arr[i];
-                                if (p && p.worldX === undefined) { p.worldX = p.x; p.worldZ = p.z; }
-                            }
-                        }
-                        Object.defineProperty(st, 'nearbyPlayers', { value: arr, enumerable: true, writable: true, configurable: true });
-                        return arr;
-                    },
-                    set(v) {
-                        Object.defineProperty(st, 'nearbyPlayers', { value: v, enumerable: true, writable: true, configurable: true });
-                    },
-                });
-            } else if (st.nearbyPlayers && st.nearbyPlayers.length > 0) {
-                for (let i = 0; i < st.nearbyPlayers.length; i++) {
-                    const p = st.nearbyPlayers[i];
-                    if (p && p.worldX === undefined) { p.worldX = p.x; p.worldZ = p.z; }
-                }
-            }
-            const patchTrade = (tr: any) => {
-                if (!tr) return tr;
-                const myOffer = tr.myOffer;
-                if (myOffer && myOffer.length > 0) {
-                    for (let i = 0; i < myOffer.length; i++) {
-                        const item = myOffer[i];
-                        if (item && item.amount === undefined) item.amount = item.count;
-                    }
-                }
-                const theirOffer = tr.theirOffer;
-                if (theirOffer && theirOffer.length > 0) {
-                    for (let i = 0; i < theirOffer.length; i++) {
-                        const item = theirOffer[i];
-                        if (item && item.amount === undefined) item.amount = item.count;
-                    }
-                }
-                return tr;
-            };
-            const trDesc = Object.getOwnPropertyDescriptor(st, 'trade');
-            if (trDesc?.get) {
-                const origGet = trDesc.get;
-                Object.defineProperty(st, 'trade', {
-                    enumerable: true,
-                    configurable: true,
-                    get() {
-                        const tr = patchTrade(origGet.call(st));
-                        Object.defineProperty(st, 'trade', { value: tr, enumerable: true, writable: true, configurable: true });
-                        return tr;
-                    },
-                    set(v) {
-                        Object.defineProperty(st, 'trade', { value: v, enumerable: true, writable: true, configurable: true });
-                    },
-                });
-            } else if (st.trade) {
-                patchTrade(st.trade);
-            }
-            const attachSkillsProto = (skillsArr: any) => {
-                if (!skillsArr) return skillsArr;
-                if (isStandardSkillArray(skillsArr)) {
-                    Object.setPrototypeOf(skillsArr, STANDARD_SKILLS_PROTO);
-                } else {
-                    for (let i = 0; i < skillsArr.length; i++) {
-                        const skill = skillsArr[i];
-                        const name = skill?.name;
-                        if (name && !isPlaceholderSkillName(name)) {
-                            Object.defineProperty(skillsArr, name, { value: skill, enumerable: false, writable: true, configurable: true });
-                        }
-                    }
-                }
-                return skillsArr;
-            };
-            const skDesc = Object.getOwnPropertyDescriptor(st, 'skills');
-            if (skDesc?.get) {
-                const origGet = skDesc.get;
-                Object.defineProperty(st, 'skills', {
-                    enumerable: true,
-                    configurable: true,
-                    get() {
-                        const sk = attachSkillsProto(origGet.call(st));
-                        Object.defineProperty(st, 'skills', { value: sk, enumerable: true, writable: true, configurable: true });
-                        return sk;
-                    },
-                    set(v) {
-                        Object.defineProperty(st, 'skills', { value: v, enumerable: true, writable: true, configurable: true });
-                    },
-                });
-            } else if (st.skills) {
-                attachSkillsProto(st.skills);
-            }
-            s.state = st;
-            s.stateReceivedAt = msg.stateReceivedAt || Date.now();
-            for (const listener of s.stateListeners as Set<(state: unknown) => void>) {
-                try { listener(st); } catch (e) { console.error('State listener error:', e); }
-            }
             return;
         }
         if (msg.type === 'sdk_action_result' && msg.actionId) {
@@ -331,7 +330,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
     const pushState = (kind: 's' | 'p' = 'p') => {
         const state = client.collectBotState(tick);
         recorder?.publish(tick, state, kind);
-        deliver({ type: 'sdk_state', state, stateReceivedAt: Date.now() });
+        deliverState(state, Date.now());
         return state;
     };
     const execute = (action: unknown) => {
@@ -372,22 +371,43 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             const state = pushState('s') as { player?: { worldX?: number; worldZ?: number; level?: number }; dialog?: { isOpen?: boolean };
                 gameMessages?: { type?: number; text?: string; observationId?: number }[] } | null;
             const p = state?.player;
-            const tile = p ? `${p.worldX},${p.worldZ},${p.level}` : null;
-            // The game messages that this tick shows for the first time (a script's mes is type 0).
-            const texts: string[] = [];
-            let seenObs = lastMessageObs;
-            for (const m of state?.gameMessages ?? []) {
-                if (typeof m.observationId !== 'number' || m.observationId <= lastMessageObs) continue;
-                seenObs = Math.max(seenObs, m.observationId);
-                if (m.type === 0 && typeof m.text === 'string') texts.push(m.text);
+            let moved = false;
+            if (p) {
+                const x = p.worldX, z = p.worldZ, lvl = p.level;
+                if (hasLastTile) {
+                    moved = (x !== lastX && (x === x || lastX === lastX))
+                        || (z !== lastZ && (z === z || lastZ === lastZ))
+                        || (lvl !== lastLevel && (lvl === lvl || lastLevel === lastLevel));
+                }
+                lastX = x; lastZ = z; lastLevel = lvl; hasLastTile = true;
             }
-            lastMessageObs = seenObs;
+            // The game messages that this tick shows for the first time (a script's mes is type 0).
+            let texts: string[] | null = null;
+            const msgs = state?.gameMessages;
+            if (msgs && msgs.length > 0) {
+                const len = msgs.length;
+                const head = msgs[0];
+                const tail = msgs[len - 1];
+                if (msgs !== lastPubMsgs || len !== lastPubMsgLen || head !== lastPubMsgHead || tail !== lastPubMsgTail) {
+                    lastPubMsgs = msgs;
+                    lastPubMsgLen = len;
+                    lastPubMsgHead = head;
+                    lastPubMsgTail = tail;
+                    let seenObs = lastMessageObs;
+                    for (let i = 0; i < len; i++) {
+                        const m = msgs[i]!;
+                        if (typeof m.observationId !== 'number' || m.observationId <= lastMessageObs) continue;
+                        if (m.observationId > seenObs) seenObs = m.observationId;
+                        if (m.type === 0 && typeof m.text === 'string') (texts ??= []).push(m.text);
+                    }
+                    lastMessageObs = seenObs;
+                }
+            }
             const mainModalId = typeof (client as { mainModalId?: unknown }).mainModalId === 'number'
                 ? (client as { mainModalId: number }).mainModalId
                 : undefined;
-            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile, !!state?.dialog?.isOpen, texts, magicXp(), mainModalId);
+            hold.tick(tick, teleported, moved, !!state?.dialog?.isOpen, texts ?? EMPTY_TEXTS, magicXp(), mainModalId);
             teleported = false;
-            if (tile !== null) lastTile = tile;
             hookTeleport();
             const t1 = performance.now();
             if (waitLeft > 0 && --waitLeft === 0) waitDone?.();
@@ -418,21 +438,61 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             publishTick();
         }
     };
-    const drainOnce = originalPacketPump ? async () => {
-        pumpingPackets = true;
-        const t0 = performance.now();
-        lockstep.beforePacketPump();
-        try { await originalPacketPump.call(client); }
-        catch (error) { packets?.drain(tick, 0, true); pendingTicks = 0; throw error; }
-        finally { pumpingPackets = false; lockstep.recordPumpMs(performance.now() - t0); }
+    // One pump at a time: the session loop and the lockstep socket listener both ask for one.
+    let pumpTail: Promise<void> | null = null;
+    const finishDrain = (t0: number) => {
+        pumpingPackets = false;
+        lockstep.recordPumpMs(performance.now() - t0);
         const count = pendingTicks;
         pendingTicks = 0;
         packets?.drain(tick, count);
         for (let i = 0; i < count && !stopped; i++) publishTick();
+    };
+    const startDrain = (clearOwnTail: boolean): Promise<void> => {
+        pumpingPackets = true;
+        const t0 = performance.now();
+        lockstep.beforePacketPump();
+        let pumpResult: unknown;
+        try {
+            pumpResult = originalPacketPump!.call(client);
+        } catch (error) {
+            pumpingPackets = false;
+            lockstep.recordPumpMs(performance.now() - t0);
+            packets?.drain(tick, 0, true);
+            pendingTicks = 0;
+            return Promise.reject(error);
+        }
+        if (pumpResult && typeof (pumpResult as { then?: unknown }).then === 'function') {
+            const run: Promise<void> = (pumpResult as Promise<void>).then(
+                () => {
+                    finishDrain(t0);
+                    if (clearOwnTail && pumpTail === run) pumpTail = null;
+                },
+                (error) => {
+                    pumpingPackets = false;
+                    lockstep.recordPumpMs(performance.now() - t0);
+                    packets?.drain(tick, 0, true);
+                    pendingTicks = 0;
+                    if (clearOwnTail && pumpTail === run) pumpTail = null;
+                    throw error;
+                },
+            );
+            if (clearOwnTail) pumpTail = run;
+            return run;
+        }
+        finishDrain(t0);
+        return RESOLVED_VOID;
+    };
+    const runQueuedDrain = () => startDrain(false);
+    const drainPacketBatch = originalPacketPump ? () => {
+        if (pumpTail === null) return startDrain(true);
+        const run: Promise<void> = pumpTail.then(runQueuedDrain, runQueuedDrain).then(
+            () => { if (pumpTail === run) pumpTail = null; },
+            (error) => { if (pumpTail === run) pumpTail = null; throw error; },
+        );
+        pumpTail = run;
+        return run;
     } : undefined;
-    // One pump at a time: the session loop and the lockstep socket listener both ask for one.
-    let pumpTail: Promise<void> = Promise.resolve();
-    const drainPacketBatch = drainOnce ? () => { const run = pumpTail.then(drainOnce); pumpTail = run.catch(() => {}); return run; } : undefined;
 
     const pump = async () => {
         if (running || stopped) return;
