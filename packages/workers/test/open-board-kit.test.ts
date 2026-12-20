@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { openBoardCast } from '../src/combat/open-board-cast';
+import { fireCastKit, openBoardCast } from '../src/combat/open-board-cast';
 import { OPEN_RANGED_AMMO_CARRY, OPEN_RANGED_AMMO_MIN, openBoardLoadoutOptions, openBoardLoadoutStyle, openRangedKit, rangedAmmoLeft } from '../src/combat/open-board-kit';
 
 const SCIMITAR = 1333, SHORTBOW = 841, MAPLE_SHORTBOW = 853, IRON_ARROW = 884, RUNE_ARROW = 892;
@@ -47,6 +47,18 @@ test('openBoardCast: the strongest fire spell the pack casts, else a strike, els
     expect(openBoardCast(70, [{ id: 556, count: 300 }, { id: 562, count: 100 }], [1387])).toEqual({ component: 'magic:fire_bolt' });
     expect(openBoardCast(70, [{ id: 556, count: 100 }, { id: 558, count: 100 }], [])).toEqual({ component: 'magic:wind_strike' });
     expect(openBoardCast(70, [{ id: SCIMITAR, count: 1 }], [])).toBeUndefined();
+});
+
+test('Crash Island pests cannot spend a cast or wield a staff for blood runes at Magic 61', () => {
+    const pack = [{ id: 1387, count: 1 }, { id: 556, count: 1000 }, { id: 565, count: 200 }];
+    expect(fireCastKit(61, pack, [], true)).toBeUndefined();
+    expect(fireCastKit(61, pack, [1387], false)).toBeUndefined();
+    const withChaos = [...pack, { id: 562, count: 1 }];
+    expect(fireCastKit(61, withChaos, [], true)).toEqual({ component: 'magic:fire_bolt', staff: 1387 });
+    expect(fireCastKit(61, withChaos, [], false)).toBeUndefined();
+    expect(fireCastKit(61, withChaos, [1387], false)).toEqual({ component: 'magic:fire_bolt' });
+    expect(fireCastKit(75, pack, [1387], false)).toEqual({ component: 'magic:fire_wave' });
+    expect(fireCastKit(75, [{ id: 556, count: 4 }, { id: 565, count: 1 }], [1387], false)).toBeUndefined();
 });
 
 test('openBoardCast picks a fire spell only with the runes of one whole cast (Fire Bolt: 3 air, 4 fire, 1 chaos)', () => {
