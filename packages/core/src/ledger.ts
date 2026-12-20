@@ -346,9 +346,17 @@ export function startLedger(
     let pre = 0, post = 0, loggingOut = false;
     // Stream complete blocks separately from the bounded stall window.
     let block = '';
+    let lastWhyRaw: string | number | null | undefined, lastWhyJson = 'null';
+    let lastPhaseRaw: string | null | undefined, lastPhaseJson = 'null';
+    let lastActRaw: string | null = null, lastActJson = 'null';
+    const jsonOpt = (v: string | number | null | undefined): string =>
+        v == null ? 'null' : typeof v === 'number' ? (Number.isFinite(v) ? String(v) : 'null') : JSON.stringify(v);
     const trace = (row: TickRow, phase?: string | null) => {
-        block += JSON.stringify([row.tick, row.kind, row.at, row.why ?? row.dialogTicks ?? null,
-            loggingOut, phase ?? null, effectiveAction]) + '\n';
+        const whyVal = row.why ?? row.dialogTicks;
+        if (whyVal !== lastWhyRaw) { lastWhyRaw = whyVal; lastWhyJson = jsonOpt(whyVal); }
+        if (phase !== lastPhaseRaw) { lastPhaseRaw = phase; lastPhaseJson = jsonOpt(phase); }
+        if (effectiveAction !== lastActRaw) { lastActRaw = effectiveAction; lastActJson = jsonOpt(effectiveAction); }
+        block += `[${row.tick},"${row.kind}","${row.at}",${lastWhyJson},${loggingOut ? 'true' : 'false'},${lastPhaseJson},${lastActJson}]\n`;
         if (block.length >= 32768) { opts.trace!(block); block = ''; }
     };
     let effectiveAction: string | null = null;
@@ -391,14 +399,76 @@ export function startLedger(
         animId: number;
         dialogOpen: boolean;
         dialogWords: string;
-        hasInv: boolean;
-        inv: Map<number, number>;
+        invChanged: boolean;
         fight: boolean;
         swingReady: boolean;
         hurt: boolean;
         bank: boolean;
         shop: boolean;
         window: boolean;
+    };
+    // Flat previous-inventory snapshot; skips Map clear/refill/compare on unchanged ticks while
+    // materializing Map totals on any array change so slot swaps with identical counts stay unchanged.
+    let prevHasInv = false;
+    let prevInvLen = 0;
+    const prevInvId: number[] = [];
+    const prevInvCount: number[] = [];
+    let prevInvTotals = new Map<number, number>();
+    let curInvTotals = new Map<number, number>();
+    let prevTotalsValid = false;
+    const checkInventoryChanged = (inv: unknown): boolean => {
+        const hasInv = Array.isArray(inv);
+        if (hasInv && prevHasInv && inv.length === prevInvLen) {
+            let same = true;
+            for (let i = 0; i < prevInvLen; i++) {
+                const item = inv[i];
+                const pid = prevInvId[i]!;
+                if (pid >= 0) {
+                    if (!item || item.id !== pid || item.count !== prevInvCount[i]) { same = false; break; }
+                } else {
+                    if (item && Number.isInteger(item.id) && item.id >= 0 && Number.isFinite(item.count) && item.count > 0) { same = false; break; }
+                }
+            }
+            if (same) return false;
+        }
+        let changed = false;
+        if (hasInv && prevHasInv) {
+            if (!prevTotalsValid) {
+                prevInvTotals.clear();
+                for (let i = 0; i < prevInvLen; i++) {
+                    const id = prevInvId[i]!;
+                    if (id >= 0) prevInvTotals.set(id, (prevInvTotals.get(id) ?? 0) + prevInvCount[i]!);
+                }
+            }
+            fillInventoryTotals(inv, curInvTotals);
+            changed = !sameTotals(prevInvTotals, curInvTotals);
+            const swap = prevInvTotals; prevInvTotals = curInvTotals; curInvTotals = swap;
+            prevTotalsValid = true;
+        } else {
+            prevTotalsValid = false;
+        }
+        prevHasInv = hasInv;
+        if (hasInv) {
+            const len = inv.length;
+            prevInvLen = len;
+            prevInvId.length = len;
+            prevInvCount.length = len;
+            for (let i = 0; i < len; i++) {
+                const item = inv[i];
+                if (item && Number.isInteger(item.id) && item.id >= 0 && Number.isFinite(item.count) && item.count > 0) {
+                    prevInvId[i] = item.id;
+                    prevInvCount[i] = item.count;
+                } else {
+                    prevInvId[i] = -1;
+                    prevInvCount[i] = 0;
+                }
+            }
+        } else {
+            prevInvLen = 0;
+            prevInvId.length = 0;
+            prevInvCount.length = 0;
+        }
+        return changed;
     };
     // The tick of the player's last swing (a damage_dealt splat from the player, a miss included): the weapon is
     // ready again at that tick plus the weapon speed.
@@ -429,9 +499,7 @@ export function startLedger(
         const dlg = s.sdk.getDialog?.();
         into.dialogOpen = !!(dlg?.isOpen ?? st?.dialog?.isOpen);
         into.dialogWords = into.dialogOpen ? dialogWords(dlg ?? st?.dialog) : '';
-        into.hasInv = Array.isArray(st?.inventory);
-        if (into.hasInv) fillInventoryTotals(st.inventory, into.inv);
-        else into.inv.clear();
+        into.invChanged = checkInventoryChanged(st?.inventory);
         into.fight = dealt;
         if (dealt) {
             const weapon = (st?.equipment as any[] | undefined)?.find(i => i?.slot === 3);
@@ -444,8 +512,8 @@ export function startLedger(
         into.shop = !!st?.shop?.isOpen;
         into.window = !!st?.interface?.isOpen || !!st?.modalOpen;
     };
-    let last: SnapState = { xp: 0, hasPlayer: false, x: 0, z: 0, level: 0, animId: -1, dialogOpen: false, dialogWords: '', hasInv: false, inv: new Map(), fight: false, swingReady: false, hurt: false, bank: false, shop: false, window: false };
-    let cur: SnapState = { xp: 0, hasPlayer: false, x: 0, z: 0, level: 0, animId: -1, dialogOpen: false, dialogWords: '', hasInv: false, inv: new Map(), fight: false, swingReady: false, hurt: false, bank: false, shop: false, window: false };
+    let last: SnapState = { xp: 0, hasPlayer: false, x: 0, z: 0, level: 0, animId: -1, dialogOpen: false, dialogWords: '', invChanged: false, fight: false, swingReady: false, hurt: false, bank: false, shop: false, window: false };
+    let cur: SnapState = { xp: 0, hasPlayer: false, x: 0, z: 0, level: 0, animId: -1, dialogOpen: false, dialogWords: '', invChanged: false, fight: false, swingReady: false, hurt: false, bank: false, shop: false, window: false };
     readSnap(last);
     // Total XP over all skills at the start, so the summary can state the XP the run gained.
     const xpStart = last.xp;
@@ -502,7 +570,7 @@ export function startLedger(
             seenTick = maxTick;
         }
         const kind: TickKind = cur.xp > last.xp ? 'xp'
-            : cur.hasInv && last.hasInv && !sameTotals(last.inv, cur.inv) ? 'inventory'
+            : cur.invChanged ? 'inventory'
             : last.hasPlayer && cur.hasPlayer && (last.x !== cur.x || last.z !== cur.z || last.level !== cur.level) ? 'move'
             : cur.animId !== -1 ? 'anim'
             : cur.dialogOpen ? 'dialog'
@@ -517,14 +585,11 @@ export function startLedger(
             at = 'undefined,undefined';
         }
         if (loggingOut) post++;
-        const row: TickRow = {
-            tick,
-            kind,
-            at,
-            ...(kind === 'idle'
-                ? { why: loggingOut && !cur.fight && !cur.hurt ? 'logout' : idleWhy(cur, resolveLastAction(), fallbackPhase, explicitPhase) }
-                : kind === 'dialog' ? { dialogTicks: shownTicks } : {}),
-        };
+        const row: TickRow = kind === 'idle'
+            ? { tick, kind, at, why: loggingOut && !cur.fight && !cur.hurt ? 'logout' : idleWhy(cur, resolveLastAction(), fallbackPhase, explicitPhase) }
+            : kind === 'dialog'
+                ? { tick, kind, at, dialogTicks: shownTicks }
+                : { tick, kind, at };
         if (opts.trace) trace(row, explicitPhase ?? fallbackPhase);
         tally.add(row);
         rows.push(row);
