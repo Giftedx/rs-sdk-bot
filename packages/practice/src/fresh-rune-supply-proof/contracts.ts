@@ -3,7 +3,7 @@ import {existsSync,readdirSync,readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {workerSourceRevision} from '../../../core/src/worker-release';
 import type {readPracticeSave} from '../fleet-player-save';
-import type {startStack} from '../stack';
+import {PRACTICE_RANDOM_EVENTS,type startStack} from '../stack';
 import { countById } from '../../../core/src/inventory-count';
 
 export const repoRoot=resolve(import.meta.dir,'../../../..');
@@ -87,7 +87,7 @@ function freshRuneServerHash(tickMs=150){
  for(const path of ['vendor/rs-sdk/server/engine/package.json','vendor/rs-sdk/server/engine/bun.lock'])digest.update(path+'\0').update(readFileSync(join(repoRoot,path)));
  for(const path of ['vendor/rs-sdk/server/engine/data/config/world.json','vendor/rs-sdk/server/engine/.env'])
   digest.update(path+'\0').update(existsSync(join(repoRoot,path))?hash(join(repoRoot,path)):'absent');
- const environment={...process.env,NODE_TICKRATE:String(tickMs),NODE_XPRATE:'25',WEB_PORT:'8888',GATEWAY_HOSTNAME:'127.0.0.1',AGENT_PORT:'7780'};
+ const environment={...process.env,NODE_TICKRATE:String(tickMs),NODE_XPRATE:'25',NODE_RANDOM_EVENTS:PRACTICE_RANDOM_EVENTS,WEB_PORT:'8888',GATEWAY_HOSTNAME:'127.0.0.1',AGENT_PORT:'7780'};
  // Only a digest is published. Configuration secrets must never enter evidence.
  for(const key of Object.keys(environment).filter(k=>/^(NODE_|WEB_|ENGINE_|LOGIN_|FRIEND_|LOGGER_|CACHE_|GE_|GATEWAY_|AGENT_PORT$|EASY_STARTUP$|WEBSITE_REGISTRATION$)/.test(k)).sort())
   digest.update(key+'\0').update(environment[key as keyof typeof environment]??'').update('\0');

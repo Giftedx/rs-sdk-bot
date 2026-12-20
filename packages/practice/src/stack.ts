@@ -17,6 +17,9 @@ export interface Stack {
 // the same 46209 XP, so the bot loses ticks at that speed.
 export const PROOF_TICK_MS = 150;
 
+// The engine reads NODE_RANDOM_EVENTS. RANDOM_EVENTS controls only the worker watcher.
+export const PRACTICE_RANDOM_EVENTS = 'false';
+
 export interface StackOptions {
     tickMs?: number;
     xpRate?: number;
@@ -53,6 +56,7 @@ export function engineCommand(
     const env: Record<string, string> = {
         NODE_TICKRATE: String(opts.tickMs ?? PROOF_TICK_MS),
         NODE_XPRATE: String(opts.xpRate ?? 25),
+        NODE_RANDOM_EVENTS: PRACTICE_RANDOM_EVENTS,
         WEB_PORT: String(port),
         BUILD_LIVE_RELOAD: 'false',
         BUILD_STARTUP: 'false',
@@ -65,8 +69,10 @@ export function engineCommand(
         if (opts.lockstep.traceFile) env.SIM_TRACE_FILE = opts.lockstep.traceFile;
         if (opts.lockstep.actionFile) env.SIM_ACTION_FILE = opts.lockstep.actionFile;
     }
+    // Windows resolves child environment keys case-insensitively.
+    const pinned = (key: string) => (key in env || (platform === 'win32' && key.toUpperCase() in env)) && !OVERRIDABLE_DEFAULTS.has(key);
     for (const [key, value] of Object.entries(opts.engineEnv ?? {})) {
-        if (key in env && !OVERRIDABLE_DEFAULTS.has(key)) throw new Error(`engineEnv cannot replace ${key}`);
+        if (pinned(key)) throw new Error(`engineEnv cannot replace ${key}`);
         env[key] = value;
     }
     // On Windows lockstep, fine timers preload by default so 1 ms polls do not quantize to 15.6 ms;
@@ -75,7 +81,7 @@ export function engineCommand(
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };
     if (!isAbsolute(pre.module) || !existsSync(pre.module)) throw new Error(`engine preload not found: ${pre.module}`);
-    for (const key of Object.keys(pre.env)) if (key in env && !OVERRIDABLE_DEFAULTS.has(key)) throw new Error(`engine preload cannot replace ${key}`);
+    for (const key of Object.keys(pre.env)) if (pinned(key)) throw new Error(`engine preload cannot replace ${key}`);
     return { cmd: ['bun', ...timers, '--preload', pre.module, MARKERS.engine], env: { ...env, ...pre.env } };
 }
 const FINE_TIMERS = resolve(import.meta.dir, '..', '..', 'core', 'src', 'timer-resolution.ts');

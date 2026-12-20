@@ -10,7 +10,8 @@ beer) is in the inventory or bank of any of the 7 demo bots in `.practice/status
 `vendor/rs-sdk/fly.toml:25` sets `NODE_RANDOM_EVENTS = "false"`, but that file is not the live config (it sets
 tick 300; live runs 400 ms). The Woodpecker death was not a giant spider either: the river separates its tile
 from the spiders (section 6). Its cause is still unknown. The handler does nothing when no event spawns.
-Our local practice engine has events off: `NODE_RANDOM_EVENTS` is unset, so `map_random_events` is false.
+The practice stack and the recovery proof set `NODE_RANDOM_EVENTS=false` in the engine.
+The worker can still watch for events with `RANDOM_EVENTS=1`.
 The handler is safe either way: with no events it only reads state.
 
 ## 1. When an event fires

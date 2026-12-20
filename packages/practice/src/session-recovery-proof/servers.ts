@@ -5,6 +5,7 @@ import {generateKeyPairSync} from 'node:crypto';
 import {readLogoutProof} from '../../../core/src/session-lifecycle';
 import {killTree} from '../../../core/src/proc';
 import {readPracticeSave} from '../fleet-player-save';
+import {PRACTICE_RANDOM_EVENTS} from '../stack';
 import {authReplies,recoverySessionAuth} from './auth';
 import {engine,root} from './boundary';
 import {installAuthObserver,installButtonObserver,installLocObserver,waitWorldLogoutCleared} from './observers';
@@ -47,7 +48,7 @@ export async function startPrivateEnvironment(o:{
  writeFileSync(worldObserver,`import{appendFileSync,existsSync,writeFileSync}from'node:fs';const trace=${JSON.stringify(buttonTrace)};const timer=setInterval(async()=>{if(!existsSync(${JSON.stringify(attachRequest)}))return;clearInterval(timer);try{const[n,b,d,c,r,w,s]=await Promise.all([${['engine/entity/NetworkPlayer.ts','network/game/client/handler/IfButtonHandler.ts','network/game/client/handler/IdkSaveDesignHandler.ts','cache/config/Component.ts','network/game/client/ClientGameProtRepository.ts','engine/World.ts','server/ws/WSClientSocket.ts'].map(p=>'import('+engineModule(p)+')').join(',')}]);(${installButtonObserver.toString()})({NetworkPlayer:n.NetworkPlayer,IfButtonHandler:b.default,IdkSaveDesignHandler:d.default,Component:c.default,Repository:r.default,World:w.default,WSClientSocket:s.default},line=>appendFileSync(trace,line+'\\n'));writeFileSync(${JSON.stringify(attachAck)},'attached');}catch{writeFileSync(${JSON.stringify(attachAck)},'failed');}},50);timer.unref();`);
  const locTrace=join(directory,'loc-observations.log');
  appendFileSync(worldObserver,`\nconst locTimer=setInterval(async()=>{if(!existsSync(${JSON.stringify(attachAck)}))return;clearInterval(locTimer);try{const[h,l,w]=await Promise.all([import(${engineModule('network/game/client/handler/OpLocHandler.ts')}),import(${engineModule('cache/config/LocType.ts')}),import(${engineModule('engine/World.ts')})]);(${installLocObserver.toString()})({OpLocHandler:h.default,LocType:l.default,World:w.default},line=>appendFileSync(${JSON.stringify(locTrace)},line+'\\n'));appendFileSync(${JSON.stringify(locTrace)},'LOC_ATTACHED\\n');}catch{appendFileSync(${JSON.stringify(locTrace)},'LOC_ATTACH_FAILED\\n');}},50);locTimer.unref();`);
- const world=spawnServer([process.execPath,'--preload',worldObserver,join(engine,'src/app.ts')],'world');await waitLog(world,'world.out.log',/World ready|World is ready|World started|world is ready/i);
+ const world=spawnServer([process.execPath,'--preload',worldObserver,join(engine,'src/app.ts')],'world',{NODE_RANDOM_EVENTS:PRACTICE_RANDOM_EVENTS});await waitLog(world,'world.out.log',/World ready|World is ready|World started|world is ready/i);
  writeFileSync(attachRequest,'attach');
  for(const until=Date.now()+10000;!existsSync(attachAck)&&Date.now()<until;)await Bun.sleep(50);
  appendFileSync(buttonTrace,'BUTTON_ATTACH '+JSON.stringify({state:existsSync(attachAck)?readFileSync(attachAck,'utf8'):'timeout'})+'\n');
