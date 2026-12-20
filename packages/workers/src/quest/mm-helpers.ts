@@ -433,17 +433,33 @@ const outboundStep = (g: PatrolGuardState): boolean =>
     g.prevX !== undefined && g.prevZ !== undefined && g.x <= g.prevX && g.z <= g.prevZ && (g.x < g.prevX || g.z < g.prevZ);
 
 /**
+ * Safe in-cell staging tile before picking the jail door (2771,2795).
+ * A patrol guard knocks back a human standing on 2771,2795 only when its SW tile is within 1 tile
+ * (mm_jail.rs2:182: x in 2770..2772, z in 2794..2796). Standing directly on 2771,2795 while all guards
+ * are at z >= 2798 (or outside x 2770..2773) eliminates the 3-tick walk+reclick delay on lockpick.
+ */
+export function jailStagingTile(guards: readonly PatrolGuardState[]): Point2D {
+    return guards.some(g => g.x >= 2770 && g.x <= 2773 && g.z <= 2797)
+        ? { x: 2771, z: 2794 }
+        : { x: 2771, z: 2795 };
+}
+
+/**
  * When to pick the cell lock (2771,2795) against the jail patrol (mm_jail.rs2:181-259, quest_mm.enum
  * mm_jail_patrol_route). The active guard walks the lane (x 2772-2773, z 2796-2802) and the door tiles for all of its
  * route but the last legs, and a guard knocks a human back into the cell from 1 tile of its SW tile in line of sight
  * (huntall(npc_coord, 1, ^vis_lineofsight), timer=2). So the only way out is behind the active guard as it leaves:
  * the bot picks (p_delay(2), 3 ticks) while that guard steps west or south down the column (x 2770-2771, z 2798-2802,
- * route 10 -> 11) and the other guard rests. Then the bot is out of the door when the guard has passed 2770,2798, and
- * goes west before the handover sends the other guard down to 2768,2798 (route 0).
+ * route 10 -> 11) or just steps west off stop 11 (2769,2798 < 2770,2798) and the other guard rests. Then the bot is
+ * out of the door when the guard has passed 2770,2798, and goes west before the handover sends the other guard down
+ * to 2768,2798 (route 0).
  * 'fallback' after JAIL_FALLBACK_ITER loops: no guard within 4 tiles of the door.
  */
 export function jailPickBranch(guards: readonly PatrolGuardState[], iter: number): JailPickBranch {
-    const out = guards.find(g => inJailColumn(g) && outboundStep(g));
+    const leavingColumn = (g: PatrolGuardState): boolean =>
+        (inJailColumn(g) && outboundStep(g))
+        || (g.x === 2769 && g.z === 2798 && g.prevX === 2770);
+    const out = guards.find(leavingColumn);
     if (out && guards.every(g => g === out || inRestRoom(g))) return 'outbound';
     if (iter >= JAIL_FALLBACK_ITER && !guards.some(g => cheb(g, 2771, 2796) <= 4)) return 'fallback';
     return 'wait';
@@ -554,4 +570,75 @@ export function auntGardenExitTicks(x: number, z: number): number {
 // bot waited 74 ticks for a 28-tick window while the aunt was away for 24 more ticks.
 export function childTalkTicks(pages: number, burst: boolean): number {
     return burst ? 4 + Math.ceil(pages / 4) : 2 * pages;
+}
+
+const DEMON_STRENGTH_PRAYERS: readonly [number, number][] = [[10, 31], [4, 13], [1, 4]];
+const DEMON_ATTACK_PRAYERS: readonly [number, number][] = [[11, 34], [5, 16], [2, 7]];
+const DEMON_PFMAGIC = 12;
+
+/** Highest Strength + Attack prayer indices unlocked at `prayerLevel` (for 0-drain melee kiting). */
+export function demonOffencePrayers(prayerLevel: number): number[] {
+    const out: number[] = [];
+    const str = DEMON_STRENGTH_PRAYERS.find(([, lv]) => prayerLevel >= lv)?.[0];
+    const atk = DEMON_ATTACK_PRAYERS.find(([, lv]) => prayerLevel >= lv)?.[0];
+    if (str !== undefined) out.push(str);
+    if (atk !== undefined) out.push(atk);
+    return out;
+}
+
+export interface KitePrayerInput {
+    attackTick: boolean;
+    retreatTick: boolean;
+    keepOffence: boolean;
+    protectOn: boolean;
+    offenceOn: boolean;
+    points: number;
+    offence: readonly number[];
+    needFlick: boolean;
+}
+
+/**
+ * Tick-exact prayer toggles for melee kiting the Jungle Demon within the 5-input/tick cap:
+ * - On an attack tick (+1 attack input = <=5): flick Protect from Magic off->on (clearing prayer_drain
+ *   when no other prayer is active, prayer.rs2:30-44) and enable Strength+Attack prayers for the tick+1 hit.
+ * - On the retreat tick (+1 walkTo input = <=5): disable Strength+Attack prayers so Protect from Magic
+ *   is sole active prayer for the next clean zero-drain flick.
+ * - Never leaves Protect from Magic off at tick end; skips offensive prayers below 5 prayer points.
+ */
+export function kitePrayerOps(i: KitePrayerInput): { toggles: number[]; nextOffenceOn: boolean; flicked: boolean } {
+    if (i.points <= 0) return { toggles: [], nextOffenceOn: i.offenceOn, flicked: false };
+    if (!i.protectOn) {
+        return { toggles: [DEMON_PFMAGIC], nextOffenceOn: i.offenceOn, flicked: false };
+    }
+    const canOffence = i.points > 4 && i.offence.length > 0;
+    if (i.attackTick) {
+        if (!i.offenceOn) {
+            if (i.needFlick) {
+                const add = canOffence ? i.offence : [];
+                return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC, ...add], nextOffenceOn: add.length > 0, flicked: true };
+            }
+            if (canOffence) return { toggles: [...i.offence], nextOffenceOn: true, flicked: false };
+            return { toggles: [], nextOffenceOn: false, flicked: false };
+        }
+        return { toggles: [], nextOffenceOn: true, flicked: false };
+    }
+    if (i.retreatTick) {
+        if (i.offenceOn) {
+            if (i.needFlick && i.offence.length + 2 <= 4) {
+                return { toggles: [...i.offence, DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
+            }
+            return { toggles: [...i.offence], nextOffenceOn: false, flicked: false };
+        }
+        if (i.needFlick) return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
+        return { toggles: [], nextOffenceOn: false, flicked: false };
+    }
+    if (i.keepOffence) return { toggles: [], nextOffenceOn: i.offenceOn, flicked: false };
+    if (i.offenceOn) {
+        if (i.needFlick && i.offence.length + 2 <= 4) {
+            return { toggles: [...i.offence, DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
+        }
+        return { toggles: [...i.offence], nextOffenceOn: false, flicked: false };
+    }
+    if (i.needFlick) return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
+    return { toggles: [], nextOffenceOn: false, flicked: false };
 }
