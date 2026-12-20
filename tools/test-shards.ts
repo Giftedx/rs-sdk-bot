@@ -63,6 +63,18 @@ const CLAIM_POOLS = [
 export function windowsPoolPart(files: readonly string[]): boolean {
     return CLAIM_POOLS.some(pool => files[0] === pool[0] && files.every(f => pool.includes(f)));
 }
+/** Runs a Windows Git claim-pool head alone on all runner slots, then runs its tail checks concurrently. */
+export async function runWindowsPoolPart<T>(
+    files: readonly string[],
+    run: (shardFiles: string[]) => Promise<T>,
+    shards: number,
+): Promise<T[]> {
+    if (!files.length) return [];
+    const head = await run([files[0]!]);
+    if (files.length === 1) return [head];
+    const tail = shard(files.slice(1), Math.max(1, Math.min(shards, files.length - 1)));
+    return [head, ...(await Promise.all(tail.map(run)))];
+}
 export function testParts(files: readonly string[], count: number, seconds: Readonly<Record<string, number>>, platform: string): string[][] {
     const solo = platform === 'win32' && count > CLAIM_POOLS.length ? CLAIM_POOLS.filter(pool => files.includes(pool[0]!)) : [];
     if (!solo.length || files.length <= count) return shard(files, count, seconds);
@@ -581,10 +593,10 @@ if (import.meta.main) {
         process.env.FLEET_CLAIM_SLOTS = String(shards);
     }
     if (shards < count) console.log(`test-shards: ${shards} shards in place of ${count}: CPU capacity ${cpu}, memory allows ${memory} (${free.toFixed(1)} GiB free, ${floor} GiB floor; tools/heavy-admission.ts)`);
-    // runShard awaits each Windows child in order. The pool itself keeps every admitted slot.
-    const work = serial ? [files] : shard(files, shards, seconds);
+    // The pool head owns every admitted slot alone; once it exits, its small tail runs concurrently within `shards`.
+    const work = serial ? [] : shard(files, shards, seconds);
     const order = part && process.platform === 'win32' ? groupWindowsBatch(staggerWindowsStarts(work, seconds)) : work;
-    const results = files.length ? await Promise.all(order.map(runShard)) : [];
+    const results = !files.length ? [] : serial ? await runWindowsPoolPart(files, runShard, shards) : await Promise.all(order.map(runShard));
     for (const r of results) process.stdout.write(r.output);
     const again = [...new Set(results.filter(r => r.code !== 0).flatMap(r => [...failedFiles(r.output), ...r.unknownFailedFiles]))];
     const unknown = results.some(r => r.unknownFailure && !r.unknownFailedFiles.length);
@@ -594,6 +606,6 @@ if (import.meta.main) {
         process.stdout.write(`\n--- alone: ${file}\n${r.output}`);
         if (r.code !== 0) failed.push(file);
     }
-    console.log(`\ntest-shards: ${files.length} files in ${order.length} shards, ${again.length} run again alone, ${failed.length} failed, ${Math.round((Date.now() - start) / 1000)} s`);
+    console.log(`\ntest-shards: ${files.length} files in ${serial ? results.length : order.length} shards, ${again.length} run again alone, ${failed.length} failed, ${Math.round((Date.now() - start) / 1000)} s`);
     if (failed.length) { console.log(`failed: ${failed.join(', ')}`); process.exit(1); }
 }

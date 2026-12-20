@@ -20,7 +20,7 @@ import { WINDOWS_BATCH } from './windows-test-batch';
 const root = resolve(import.meta.dir, '..');
 const TIMES_FILE = join(import.meta.dir, 'test-shards.times.json');
 // Part 1 checks each platform (plus Linux part 8 for non-typecheck checks). The other parts run the tests.
-export const CI_PARTS = { linux: 6, windows: 12 } as const;
+export const CI_PARTS = { linux: 6, windows: 16 } as const;
 type Os = keyof typeof CI_PARTS;
 
 const norm = (p: string) => p.replaceAll('\\', '/').replace(/^\.\//, '');
