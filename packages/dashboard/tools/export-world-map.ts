@@ -1,6 +1,6 @@
 // Renders the dashboard's map region as the game's own minimap art, from the pinned rs-world viewer and its rev 289
 // cache: packages/dashboard/worldmap.png (2 px a tile, the whole region) and packages/dashboard/map-squares/<mx>_<mz>.png
-// (one map square each, 256 by 256 at 4 px a tile). The region is server.ts MAP: x 2368..3487, z 2880..3711.
+// (one map square each, 256 by 256 at 4 px a tile). The region is server.ts MAP: x 2368..3647, z 2880..3711.
 // Usage, from vendor/rs-world (its cache list is read from ./caches): bun ../../packages/dashboard/tools/export-world-map.ts
 // With --underground it writes only the squares north of that region (dungeons sit 6400 tiles north of the surface), one
 // file for each square that has map data, and no stitched image.
@@ -16,7 +16,7 @@ import { resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
-const MAP = { x0: 2368, z0: 2880, w: 560, h: 416, scale: 2 }; // tiles: w*scale by h*scale
+const MAP = { x0: 2368, z0: 2880, w: 640, h: 416, scale: 2 }; // tiles: w*scale by h*scale
 const TILES_X = MAP.w * MAP.scale, TILES_Z = MAP.h * MAP.scale;
 const PX = 4; // renderMinimapHd draws 4 px a tile
 const OUT_PX = 2; // the stitched image: 2 px a tile

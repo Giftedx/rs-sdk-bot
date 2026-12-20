@@ -67,7 +67,10 @@
  }
  function campaignsReadinessCard(c){
   const list=Array.isArray(c?.campaigns)?c.campaigns:[];
-  return '<div class="op-card"><div class="op-card-title"><strong>Specialist Campaigns Readiness</strong>'+badge(list.length?'running':'pending',list.length?list.length+' active':'None')+'</div>'+
+  const marginReady=list.filter(cp=>cp.marginMet===true).length;
+  const rehearsalBlocked=list.filter(cp=>cp.rehearsalVerified!==true).length;
+  const summary=list.length?marginReady+' margin-ready · '+rehearsalBlocked+' rehearsal-blocked':'None';
+  return '<div class="op-card"><div class="op-card-title"><strong>Specialist Campaigns Readiness</strong>'+badge(list.length?'running':'pending',summary)+'</div>'+
    (list.length?list.map(cp=>{
     const proof=cp.rehearsalVerified===true?'rehearsal OK':cp.rehearsalVerified===false?'rehearsal FAIL':'rehearsal pending';
     const margin=cp.marginMet===true?'margin OK'+(cp.marginTicks!=null?' (+'+cp.marginTicks+'t)':''):cp.marginMet===false?'margin SHORT'+(cp.marginTicks!=null?' ('+cp.marginTicks+'t)':''):'margin unchecked';

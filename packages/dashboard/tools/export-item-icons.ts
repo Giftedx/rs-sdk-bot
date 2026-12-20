@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 
 const {ItemViewer}=await import('../../../vendor/rs-sdk/server/webclient/src/viewer/ItemViewer');
 const {default:ObjType}=await import('../../../vendor/rs-sdk/server/webclient/src/config/ObjType');
-const pack=resolve(import.meta.dir,'../../../vendor/rs-sdk/server/engine/data/pack');
+const pack=resolve(process.argv[2]??resolve(import.meta.dir,'../../../vendor/rs-sdk/server/engine/data/pack'));
 const viewer=new ItemViewer();
 viewer.initFromData({config:readFileSync(pack+'/client/config'),textures:readFileSync(pack+'/client/textures'),versionlist:readFileSync(pack+'/client/versionlist'),ondemand:readFileSync(pack+'/ondemand.zip')},{lazyModels:true});
 const count=ObjType.numDefinitions,width=2048,height=Math.ceil(count/64)*32,stride=width*4+1,rows=Buffer.alloc(height*stride);
