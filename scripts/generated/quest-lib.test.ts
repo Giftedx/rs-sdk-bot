@@ -23,6 +23,18 @@ import {
  type DialoguePage,
 } from './quest-lib';
 
+// Each isolated child tests session ownership, routing or NPC timing. Defer scanning the content
+// scripts until an actual last-page lookup. The parent still exercises openQuest's eager warmup.
+function runQuestFixture(root: string, code: string) {
+ const pages = pathToFileURL(resolve(import.meta.dir, 'last-page.ts')).href;
+ const lazyPages = `import { spyOn } from 'bun:test';
+  import * as pages from ${JSON.stringify(pages)};
+  spyOn(pages, 'warmLastPages').mockImplementation(() => {});\n`;
+ return Bun.spawnSync(['bun', '-e', lazyPages + code], {
+  cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true,
+ });
+}
+
 test('quest attacks resume after a lost target or slot reuse, without repeating on every retained swing',()=>{
  const engaged=createQuestEngagement();
  const npc={id:742,index:7};
@@ -106,7 +118,7 @@ test('quest handoff belongs only to its matching named or explicit session',()=>
  const cases=[{options:{session:helper},selected:'Helper',acks:0,opened:[]},{options:{name:'Helper'},selected:'Helper',acks:0,opened:['Helper']},{options:{name:'main'},selected:'Main',acks:1,opened:[]},{options:{session:main},selected:'Main',acks:1,opened:[]},{options:{},selected:'Main',acks:1,opened:[]}];
  const timer=setInterval(()=>{tick++;for(const cb of callbacks)cb();},1);
  try{for(const c of cases){let acks=0;opened=[];globalThis.QUEST_SESSION=main;globalThis.QUEST_SESSION_TAKEN=()=>{acks++;delete globalThis.QUEST_SESSION;delete globalThis.QUEST_SESSION_TAKEN;};await assert.rejects(openQuest(c.options),new RegExp('first-owned-direct:'+c.selected));assert.equal(acks,c.acks);assert.deepEqual(opened,c.opened);if(!c.acks)assert.equal(globalThis.QUEST_SESSION,main);delete globalThis.QUEST_SESSION;delete globalThis.QUEST_SESSION_TAKEN;}opened=[];await assert.rejects(openQuest({name:'Helper'}),/first-owned-direct:Helper/);assert.deepEqual(opened,['Helper']);console.log('QUEST_HANDOFF_OWNER_SIX_CASES');}finally{clearInterval(timer);delete globalThis.QUEST_SESSION;delete globalThis.QUEST_SESSION_TAKEN;}`;
- const result=Bun.spawnSync(['bun','-e',code],{cwd:root,env:{...process.env,Q_BURST:'0'},stdout:'pipe',stderr:'pipe',timeout:30000,windowsHide:true});
+ const result = runQuestFixture(root, code);
  if(result.exitCode!==0)throw Error(result.stderr.toString()||result.stdout.toString());
  expect(result.exitCode).toBe(0);expect(result.stdout.toString()).toContain('QUEST_HANDOFF_OWNER_SIX_CASES');
 });
@@ -650,7 +662,7 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
  } finally {
   clearInterval(timer);
  }`;
- const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ const result = runQuestFixture(root, code);
  if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
  const out = result.stdout.toString();
  expect(out).toContain('QUEST_TELEPORT_WALK {"label":"lumbridge teleport","to":{"x":3246,"z":3193},"ok":true');
@@ -708,7 +720,7 @@ test('the quest keep reaches every router walk of travel and the teleport fallba
  } finally {
   clearInterval(timer);
  }`;
- const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ const result = runQuestFixture(root, code);
  if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
  const out = result.stdout.toString();
  expect(out).toContain('QUEST_KEEP {"563":2,"566":1}');
@@ -804,7 +816,7 @@ test('talk skips the 3-tick local NPC wait when far from home and keeps it when 
  } finally {
   clearInterval(bootTimer);
  }`;
- const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ const result = runQuestFixture(root, code);
  if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
  expect(result.stdout.toString()).toContain('TALK_WAIT_GUARD_VERIFIED');
 });
