@@ -21,6 +21,7 @@ import {
     jailDashBranch,
     jailPickBranch,
     jailStagingWalkReady,
+    battleWieldReady,
     inMonkeyCage,
     minderApproach,
     minderInSight,
@@ -428,6 +429,14 @@ describe('Monkey Madness pure helpers', () => {
         for (let t = arrival; t < arrival + 5; t++) expect(jailStagingWalkReady(arrival, t)).toBe(false);
         expect(jailStagingWalkReady(arrival, arrival + 5)).toBe(true);
         expect(jailStagingWalkReady(arrival, arrival + 7)).toBe(true);
+    });
+
+    test('the sigil camera and Garkor page block equips until the first actionable tick', () => {
+        expect(battleWieldReady(false, false, false)).toBe(false);
+        expect(battleWieldReady(true, true, false)).toBe(false);
+        expect(battleWieldReady(false, true, false)).toBe(true);
+        expect(battleWieldReady(false, false, true)).toBe(true);
+        expect(battleWieldReady(true, false, true)).toBe(false);
     });
 
     test('guard re-jails and starts inside the cell accept staging on the first tick', () => {

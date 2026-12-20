@@ -44,6 +44,7 @@ import {
     tutabTravelBudget,
     atollRestock,
     battleGuideApproach,
+    battleWieldReady,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
     tutabTravelOrder,
@@ -2521,8 +2522,7 @@ try {
             if (landing) battleLanding = { x: landing.worldX, z: landing.worldZ };
             const demon = () => q.npc(/^jungle demon$/i);
             // The staff, then the start weapon, go into the weapon slot here and not at Garkor (the greegree kept the bot
-            // a monkey beside the elder guards). OpHeld is refused while delayed (OpHeldHandler.ts), so each op repeats,
-            // one every 2 ticks, until the item leaves the pack; the amulet goes on after them.
+            // a monkey beside the elder guards). Start on the first actionable tick after the cutscene.
             const wield = [1387, weapon0].filter((id): id is number => id !== undefined && q.has(id));
             console.log(`NOTE battle wield ${wield.join(',') || 'none'} at ${q.T()}`);
             let lastWield = -9;
@@ -2537,8 +2537,10 @@ try {
             // Toggle Protect from Magic and swap amulet of magic (1727, +10 magic attack) in parallel once p_delay(15) clears.
             await q.converse([], () => {
                 if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
+                const visible = !!demon();
+                if (!battleWieldReady(!!q.s.sdk.getDialog()?.isOpen, q.sawText(/ready yourself, human/i), visible)) return false;
                 const worn = wieldNext();
-                return !!demon() && (q.prayerGuardOn() || pmOn()) && worn;
+                return visible && (q.prayerGuardOn() || pmOn()) && worn;
             }, 80);
             if (!demon()) await q.fail('no jungle demon');
             for (const id of wield) if (q.has(id)) await wear(id === 1387 ? 'staff' : 'weapon', id);
