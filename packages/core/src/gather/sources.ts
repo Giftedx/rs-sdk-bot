@@ -141,11 +141,13 @@ const WATER_SOURCES: Tile[] = [
 ];
 // The Rimmington well (2956,3212) is category well (water_sources.loc [well]).
 const VIAL_WATER_SOURCES: Tile[] = WATER_SOURCES.filter(t => !(t.x === 2956 && t.z === 3212));
-// A cooking range (loc range, 2728, on the maps): the two in the Varrock palace kitchen beside its pie dish spawn and
-// sink, one south of Varrock square, and the ones in Port Sarim, Rimmington and Falador.
+// A cooking range (loc range, 2728, on the maps): Varrock palace kitchen (beside its pie dish spawn and sink), south of
+// Varrock square, Port Sarim, Rimmington, Falador, plus open Kandarin ranges (East Ardougne market, Yanille, Catherby,
+// Seers' Village; all verified door-free or behind regular open doors in knowledge/doors.json).
 const RANGES: Tile[] = [
     { x: 3221, z: 3497, level: 0 }, { x: 3223, z: 3497, level: 0 }, { x: 3237, z: 3409, level: 0 },
     { x: 3019, z: 3237, level: 0 }, { x: 2970, z: 3209, level: 0 }, { x: 2988, z: 3365, level: 0 },
+    { x: 2648, z: 3297, level: 0 }, { x: 2566, z: 3104, level: 0 }, { x: 2817, z: 3444, level: 0 }, { x: 2715, z: 3476, level: 0 },
 ];
 // An unfired bowl is soft clay used on a potter's wheel, then the "Bowl" button of the pot / pie dish / bowl menu
 // (skill_crafting/scripts/pottery/pottery.rs2 craft_pottery_interface; Crafting 8, configs/pottery/pottery.struct). The
