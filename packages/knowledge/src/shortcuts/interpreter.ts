@@ -44,6 +44,48 @@ function dbRowLookup(ctx: Ctx, table: string, rowName: string): DbRow | undefine
     return rows.get(rowName);
 }
 
+const DB_FIND_INDEX = new WeakMap<Ctx, Map<string, Map<string, DbRow[]>>>();
+function dbFindLookup(ctx: Ctx, table: string, col: string, wantText: string, fieldValue: (raw: string) => string): DbRow[] {
+    let byTableCol = DB_FIND_INDEX.get(ctx);
+    if (!byTableCol) {
+        byTableCol = new Map();
+        DB_FIND_INDEX.set(ctx, byTableCol);
+    }
+    const key = `${table}:${col}`;
+    let byVal = byTableCol.get(key);
+    if (!byVal) {
+        byVal = new Map();
+        for (const r of ctx.db.get(table) ?? []) {
+            const vals = r.data[col];
+            if (!vals) continue;
+            let seen: Set<string> | undefined;
+            for (let i = 0; i < vals.length; i++) {
+                const fv = fieldValue(vals[i]![0]!);
+                if (vals.length > 1) {
+                    if (!seen) seen = new Set();
+                    if (seen.has(fv)) continue;
+                    seen.add(fv);
+                }
+                let list = byVal.get(fv);
+                if (!list) byVal.set(fv, list = []);
+                list.push(r);
+            }
+        }
+        byTableCol.set(key, byVal);
+    }
+    const hit = byVal.get(wantText);
+    return hit ? hit.slice() : [];
+}
+
+const IDENT_ZERO_ARG_CALLS = new Set(['coord', 'loc_coord', 'loc_angle', 'loc_shape', 'loc_type', 'map_clock', 'last_useitem', 'map_members']);
+const LOC_SHAPE_MAP = new Map<string, number>(LOC_SHAPES.map((s, i) => [s, i]));
+const FLIP_OP: Record<string, string> = { '<': '>', '>': '<', '<=': '>=', '>=': '<=' };
+const BOOL_TRUE: V = { t: 'bool', v: true };
+const BOOL_FALSE: V = { t: 'bool', v: false };
+const NAME_NULL: V = { t: 'name', v: 'null' };
+const STR_VAL: V = { t: 'str' };
+const TF_OPTIONS = ['T', 'F'];
+
 const CONST_CACHE = new WeakMap<Ctx, Map<string, V>>();
 function constCacheFor(ctx: Ctx): Map<string, V> {
     let map = CONST_CACHE.get(ctx);
@@ -80,6 +122,9 @@ class Run {
     frames: Map<string, V>[] = [];
     line = 0;
     files: string[] = [];
+    usedInitialPos = false;
+    private posReplaced = false;
+    private usedKeys = new Set<string>();
     constructor(private ctx: Ctx, private p: Placement, private assume: Map<string, string>, public used: Assumption[]) {
         // The player stands on p.start, a tile that reaches the loc; without one, near the loc tile.
         this.st = { pos: p.start ? { c: { ...p.start }, exact: true } : { c: { x: p.x, z: p.z, level: p.level }, exact: false }, moved: false, fee: 0, consumes: [], damage: [], changes: [], queued: [], steps: 0 };
@@ -88,24 +133,60 @@ class Run {
     src(line: number) { return `${this.file}:${line}`; }
 
     decide(sym: Sym, options: string[], details: string[]): string {
-        if (!sym.line) sym = { ...sym, line: this.line };
-        const key = sym.cls === 'random' || sym.cls === 'choice' || sym.cls === 'dynamic' ? `${sym.text}@${this.file}:${sym.line}` : sym.text;
+        const line = sym.line || this.line;
+        const file = this.file;
+        const key = sym.cls === 'random' || sym.cls === 'choice' || sym.cls === 'dynamic' ? `${sym.text}@${file}:${line}` : sym.text;
         const got = this.assume.get(key);
         if (got !== undefined) {
-            if (!this.used.some(u => u.key === key)) this.used.push({ key, value: got, sym, detail: details[options.indexOf(got)] ?? got, line: sym.line, file: this.file });
+            if (!this.usedKeys.has(key)) {
+                this.usedKeys.add(key);
+                const resolvedSym = sym.line ? sym : { ...sym, line };
+                this.used.push({ key, value: got, sym: resolvedSym, detail: details[options.indexOf(got)] ?? got, line, file });
+            }
             return got;
         }
-        throw new Fork(key, options, sym, details, sym.line, this.file);
+        const resolvedSym = sym.line ? sym : { ...sym, line };
+        throw new Fork(key, options, resolvedSym, details, line, file);
     }
     truth(v: V, line: number): boolean {
         if (v.t === 'bool') return v.v;
         if (v.t === 'int') return v.v !== 0;
         if (v.t === 'cond') {
-            const opT = v.op, opF = OP_NEG[v.op] ?? `not ${v.op}`;
-            const base = `${v.sym.text}`;
-            return this.decide({ ...v.sym, text: `${base} ${v.op} ${show(v.rhs)}` }, ['T', 'F'], [`${base} ${opT} ${show(v.rhs)}`, `${base} ${opF} ${show(v.rhs)}`]) === 'T';
+            const sym = v.sym;
+            const symLine = sym.line || this.line;
+            const file = this.file;
+            const rhsStr = show(v.rhs);
+            const text = `${sym.text} ${v.op} ${rhsStr}`;
+            const key = sym.cls === 'random' || sym.cls === 'choice' || sym.cls === 'dynamic' ? `${text}@${file}:${symLine}` : text;
+            const got = this.assume.get(key);
+            if (got !== undefined) {
+                if (!this.usedKeys.has(key)) {
+                    this.usedKeys.add(key);
+                    const detail = got === 'T' ? text : got === 'F' ? `${sym.text} ${OP_NEG[v.op] ?? `not ${v.op}`} ${rhsStr}` : got;
+                    this.used.push({ key, value: got, sym: { ...sym, text, line: symLine }, detail, line: symLine, file });
+                }
+                return got === 'T';
+            }
+            const opF = OP_NEG[v.op] ?? `not ${v.op}`;
+            throw new Fork(key, TF_OPTIONS, { ...sym, text, line: symLine }, [text, `${sym.text} ${opF} ${rhsStr}`], symLine, file);
         }
-        if (v.t === 'sym') return this.decide(v, ['T', 'F'], [`${v.text} = true`, `${v.text} = false`]) === 'T';
+        if (v.t === 'sym') {
+            const symLine = v.line || this.line;
+            const file = this.file;
+            const key = v.cls === 'random' || v.cls === 'choice' || v.cls === 'dynamic' ? `${v.text}@${file}:${symLine}` : v.text;
+            const got = this.assume.get(key);
+            if (got !== undefined) {
+                if (!this.usedKeys.has(key)) {
+                    this.usedKeys.add(key);
+                    const resolvedSym = v.line ? v : { ...v, line: symLine };
+                    const detail = got === 'T' ? `${v.text} = true` : got === 'F' ? `${v.text} = false` : got;
+                    this.used.push({ key, value: got, sym: resolvedSym, detail, line: symLine, file });
+                }
+                return got === 'T';
+            }
+            const resolvedSym = v.line ? v : { ...v, line: symLine };
+            throw new Fork(key, TF_OPTIONS, resolvedSym, [`${v.text} = true`, `${v.text} = false`], symLine, file);
+        }
         throw new Unsupported(`condition not understood at line ${line}: ${show(v)}`);
     }
 
@@ -143,7 +224,15 @@ class Run {
         return { t: 'name', v: val };
     }
     // A tuple-returning proc call as an argument fills several parameters.
-    argList(args: Expr[]): V[] { return args.flatMap(a => { const v = this.eval(a); return v.t === 'tuple' ? v.vs : [v]; }); }
+    argList(args: Expr[]): V[] {
+        const out: V[] = [];
+        for (let i = 0; i < args.length; i++) {
+            const v = this.eval(args[i]!);
+            if (v.t === 'tuple') for (let j = 0; j < v.vs.length; j++) out.push(v.vs[j]!);
+            else out.push(v);
+        }
+        return out;
+    }
     dbRows: DbRow[] | null = null;
     fieldValue(raw: string): string { const v = this.literal(raw.trim()); return v.t === 'int' ? String(v.v) : v.t === 'name' ? v.v : raw.trim(); }
     literal(s: string): V {
@@ -177,51 +266,54 @@ class Run {
     }
     ident(n: string): V {
         switch (n) {
-            case 'true': return { t: 'bool', v: true };
-            case 'false': return { t: 'bool', v: false };
-            case 'null': return { t: 'name', v: 'null' };
-            case 'coord': return this.st.pos ? { t: 'coord', c: this.st.pos.c, exact: this.st.pos.exact } : { t: 'unk', why: this.st.posWhy ?? 'player position unknown' };
+            case 'true': return BOOL_TRUE;
+            case 'false': return BOOL_FALSE;
+            case 'null': return NAME_NULL;
+            case 'coord':
+                if (!this.posReplaced) this.usedInitialPos = true;
+                return this.st.pos ? { t: 'coord', c: this.st.pos.c, exact: this.st.pos.exact } : { t: 'unk', why: this.st.posWhy ?? 'player position unknown' };
             case 'loc_coord': return { t: 'coord', c: { x: this.p.x, z: this.p.z, level: this.p.level }, exact: true };
             case 'loc_angle': return { t: 'int', v: this.p.angle };
             case 'loc_shape': return { t: 'int', v: this.p.shape };
             case 'loc_type': return { t: 'name', v: this.p.locName };
-            case 'map_members': return { t: 'bool', v: true };
+            case 'map_members': return BOOL_TRUE;
             case 'last_useitem': case 'last_slot': return { t: 'sym', cls: n === 'last_useitem' ? 'useitem' : 'dynamic', text: n, line: 0 };
             case 'last_int': return { t: 'sym', cls: 'choice', text: 'last_int', line: 0 };
             case 'map_clock': case 'uid': case 'npc_uid': return { t: 'sym', cls: 'dynamic', text: n, line: 0 };
             case 'inv': case 'worn': case 'bank': return { t: 'name', v: n };
         }
-        const shape = LOC_SHAPES.indexOf(n);
-        if (shape >= 0) return { t: 'int', v: shape };
+        const shape = LOC_SHAPE_MAP.get(n);
+        if (shape !== undefined) return { t: 'int', v: shape };
         if (n === 'db_findnext') return this.call({ k: 'call', n, args: [], proc: false, line: this.line });
         return { t: 'name', v: n };
     }
     binary(e: Extract<Expr, { k: 'bin' }>): V {
         const a = this.eval(e.a), b = this.eval(e.b);
-        if (e.op === '&' || e.op === '|') {
-            const and = e.op === '&';
-            const known = (v: V) => v.t === 'bool' ? v.v : v.t === 'int' ? v.v !== 0 : null;
-            const ka = known(a), kb = known(b);
-            if (and && (ka === false || kb === false)) return { t: 'bool', v: false };
-            if (!and && (ka === true || kb === true)) return { t: 'bool', v: true };
-            if (ka !== null && kb !== null) return { t: 'bool', v: and ? ka && kb : ka || kb };
+        const op = e.op;
+        if (op === '&' || op === '|') {
+            const and = op === '&';
+            const ka = a.t === 'bool' ? a.v : a.t === 'int' ? a.v !== 0 : null;
+            const kb = b.t === 'bool' ? b.v : b.t === 'int' ? b.v !== 0 : null;
+            if (and && (ka === false || kb === false)) return BOOL_FALSE;
+            if (!and && (ka === true || kb === true)) return BOOL_TRUE;
+            if (ka !== null && kb !== null) return (and ? ka && kb : ka || kb) ? BOOL_TRUE : BOOL_FALSE;
             if (ka !== null) return b; if (kb !== null) return a;
             const ta = this.truth(a, 0);
-            if (and && !ta) return { t: 'bool', v: false };
-            if (!and && ta) return { t: 'bool', v: true };
-            return { t: 'bool', v: this.truth(b, 0) };
+            if (and && !ta) return BOOL_FALSE;
+            if (!and && ta) return BOOL_TRUE;
+            return this.truth(b, 0) ? BOOL_TRUE : BOOL_FALSE;
         }
-        if (['+', '-', '*', '/'].includes(e.op)) {
+        if (op === '+' || op === '-' || op === '*' || op === '/') {
             const x = this.int(a), y = this.int(b);
-            if (x === null || y === null) return { t: 'unk', why: `arithmetic on ${show(a)} ${e.op} ${show(b)}` };
-            return { t: 'int', v: e.op === '+' ? x + y : e.op === '-' ? x - y : e.op === '*' ? x * y : y === 0 ? 0 : Math.trunc(x / y), ...approxOf(a, b) };
+            if (x === null || y === null) return { t: 'unk', why: `arithmetic on ${show(a)} ${op} ${show(b)}` };
+            return { t: 'int', v: op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : y === 0 ? 0 : Math.trunc(x / y), ...approxOf(a, b) };
         }
-        return this.compare(e.op, a, b, exprText(e));
+        return this.compare(op, a, b, exprText(e));
     }
     compare(op: string, a: V, b: V, text: string): V {
         const sa = a.t === 'sym' ? a : null, sb = b.t === 'sym' ? b : null;
         if (sa && !sb && b.t !== 'unk' && b.t !== 'cond') return { t: 'cond', sym: sa, op, rhs: b, text, line: 0 };
-        if (sb && !sa && a.t !== 'unk' && a.t !== 'cond') return { t: 'cond', sym: sb, op: ({ '<': '>', '>': '<', '<=': '>=', '>=': '<=' } as Record<string, string>)[op] ?? op, rhs: a, text, line: 0 };
+        if (sb && !sa && a.t !== 'unk' && a.t !== 'cond') return { t: 'cond', sym: sb, op: FLIP_OP[op] ?? op, rhs: a, text, line: 0 };
         if (sa && sb) return { t: 'sym', cls: sa.cls === 'side' || sb.cls === 'side' ? 'side' : 'dynamic', text, line: 0 };
         if (a.t === 'unk' || b.t === 'unk') {
             const why = a.t === 'unk' ? a.why : (b as { why: string }).why;
@@ -231,37 +323,45 @@ class Run {
         if (a.t === 'coord' && b.t === 'coord') {
             if (!a.exact || !b.exact) return { t: 'sym', cls: 'side', text, line: 0 };
             const eq = a.c.x === b.c.x && a.c.z === b.c.z && a.c.level === b.c.level;
-            if (op === '=') return { t: 'bool', v: eq }; if (op === '!') return { t: 'bool', v: !eq };
+            if (op === '=') return eq ? BOOL_TRUE : BOOL_FALSE;
+            if (op === '!') return eq ? BOOL_FALSE : BOOL_TRUE;
             throw new Unsupported(`coord compared with ${op}`);
         }
         if ((a.t === 'int' && a.approx) || (b.t === 'int' && b.approx)) return { t: 'sym', cls: 'side', text, line: 0 };
         const x = this.int(a), y = this.int(b);
         if (x !== null && y !== null) {
             const r = op === '=' ? x === y : op === '!' ? x !== y : op === '<' ? x < y : op === '>' ? x > y : op === '<=' ? x <= y : x >= y;
-            return { t: 'bool', v: r };
+            return r ? BOOL_TRUE : BOOL_FALSE;
         }
-        if (a.t === 'name' && b.t === 'name') { if (op === '=') return { t: 'bool', v: a.v === b.v }; if (op === '!') return { t: 'bool', v: a.v !== b.v }; }
+        if (a.t === 'name' && b.t === 'name') {
+            if (op === '=') return a.v === b.v ? BOOL_TRUE : BOOL_FALSE;
+            if (op === '!') return a.v !== b.v ? BOOL_TRUE : BOOL_FALSE;
+        }
         if (a.t === 'str' || b.t === 'str') return { t: 'sym', cls: 'dynamic', text, line: 0 };
         if (a.t === 'cond' || b.t === 'cond') {
             const c = (a.t === 'cond' ? a : b) as Extract<V, { t: 'cond' }>, o = a.t === 'cond' ? b : a;
             const k = this.int(o);
-            if (k !== null && (op === '=' || op === '!')) { const t = this.truth(c, 0); return { t: 'bool', v: op === '=' ? t === (k !== 0) : t !== (k !== 0) }; }
+            if (k !== null && (op === '=' || op === '!')) { const t = this.truth(c, 0); return (op === '=' ? t === (k !== 0) : t !== (k !== 0)) ? BOOL_TRUE : BOOL_FALSE; }
         }
         return { t: 'sym', cls: 'dynamic', text: `${text} [${show(a)} ${op} ${show(b)}]`, line: 0 };
     }
     call(e: Extract<Expr, { k: 'call' }>): V {
         const n = e.n, line = e.line;
         if (e.proc) return this.callProc(e);
-        const A = () => e.args.map(a => this.eval(a));
+        const A = () => {
+            const out: V[] = new Array(e.args.length);
+            for (let i = 0; i < e.args.length; i++) out[i] = this.eval(e.args[i]!);
+            return out;
+        };
         const posSym = (c: { c: Coord; exact: boolean } | null, axis: string): V => !c ? { t: 'unk', why: 'player position unknown' } : { t: 'int', v: axis === 'x' ? c.c.x : axis === 'z' ? c.c.z : c.c.level, ...(c.exact ? {} : { approx: true as const }) };
-        if (!e.args.length && ['coord', 'loc_coord', 'loc_angle', 'loc_shape', 'loc_type', 'map_clock', 'last_useitem', 'map_members'].includes(n)) return this.ident(n);
+        if (!e.args.length && IDENT_ZERO_ARG_CALLS.has(n)) return this.ident(n);
         switch (n) {
             case 'db_find': case 'db_find_with_count': {
                 const [table, col] = exprText(e.args[0]!).split(':');
                 const want = this.eval(e.args[1]!);
                 const wantText = want.t === 'int' ? String(want.v) : want.t === 'name' ? want.v : null;
                 if (wantText === null) { this.dbRows = null; return { t: 'unk', why: 'db_find on unresolved value' }; }
-                this.dbRows = (this.ctx.db.get(table!) ?? []).filter(r => r.data[col!]?.some(v => this.fieldValue(v[0]!) === wantText));
+                this.dbRows = dbFindLookup(this.ctx, table!, col!, wantText, raw => this.fieldValue(raw));
                 return { t: 'int', v: this.dbRows.length };
             }
             case 'db_findnext': {
@@ -316,7 +416,7 @@ class Run {
                 const inv = exprText(e.args[0]!), obj = exprText(e.args[1]!);
                 return { t: 'sym', cls: inv === 'worn' ? 'worn' : inv === 'inv' ? 'item' : 'dynamic', text: `inv_total(${inv}, ${obj})`, line, meta: { item: obj } };
             }
-            case 'tostring': case 'append': return { t: 'str' };
+            case 'tostring': case 'append': return STR_VAL;
         }
         return { t: 'sym', cls: 'dynamic', text: exprText(e), line };
     }
@@ -326,6 +426,7 @@ class Run {
         if (/^check_axis/.test(n)) {
             // doors/scripts/door_procs.rs2 compares the player tile with the loc's axis: from an exact tile it runs,
             // else it stays the player's side.
+            if (!this.posReplaced) this.usedInitialPos = true;
             const proc = this.st.pos?.exact && this.depth < 24 ? this.ctx.scripts.get(`proc,${n}`) : undefined;
             const v = proc ? this.enter(proc, this.argList(e.args), false) : undefined;
             return v?.t === 'bool' ? v : { t: 'sym', cls: 'side', text: exprText(e), line };
@@ -343,11 +444,12 @@ class Run {
     // `approach` walks (p_walk, forcewalk, forcewalk2) only bring the player to the start tile; they move the player but do not make an edge.
     moveTo(v: V, line: number, approach = false) {
         const c = this.coordOf(v);
+        this.posReplaced = true;
         if (!approach) { this.st.moved = true; this.st.moveSrc = this.src(line); }
         if (!c) { this.st.pos = null; this.st.posWhy = `destination not resolved at ${this.src(line)}: ${show(v)}`; return; }
         this.st.pos = { c: c.c, exact: c.exact };
     }
-    execList(list: Stmt[]): void { for (const s of list) this.exec(s); }
+    execList(list: Stmt[]): void { for (let i = 0; i < list.length; i++) this.exec(list[i]!); }
     exec(s: Stmt): void {
         if (++this.st.steps > MAX_STEPS) throw new Unsupported('step limit');
         this.line = s.line;
@@ -423,6 +525,7 @@ class Run {
             if (mp.damage !== undefined) this.st.damage.push(exprText(e.args[mp.damage]!));
             if (mp.dest !== undefined) { this.moveTo(a[mp.dest]!, line, /^forcewalk2?$/.test(e.n)); return; }
             const [dx, dz] = [this.int(a[mp.rel![0]]!), this.int(a[mp.rel![1]]!)];
+            if (!this.posReplaced) this.usedInitialPos = true;
             const pos = this.st.pos;
             if (!pos || dx === null || dz === null) { this.moveTo({ t: 'unk', why: `relative walk ${e.args.map(exprText).join(', ')}` }, line); return; }
             this.moveTo({ t: 'coord', c: { x: pos.c.x + dx, z: pos.c.z + dz, level: pos.c.level }, exact: pos.exact }, line); return;
@@ -434,19 +537,21 @@ class Run {
     depth = 0;
     enter(s: Script, args: V[], isLabel: boolean): V | undefined {
         const frame = new Map<string, V>();
-        s.params.forEach((p, i) => frame.set(p.name, args[i] ?? { t: 'unk', why: `missing arg ${p.name}` }));
+        for (let i = 0; i < s.params.length; i++) {
+            const p = s.params[i]!;
+            frame.set(p.name, args[i] ?? { t: 'unk', why: `missing arg ${p.name}` });
+        }
         let ast: Stmt[];
         try { ast = astOf(this.ctx, s); } catch (err) { if (err instanceof Unsupported) throw new Unsupported(`${s.file}:${s.line}: ${err.message}`); throw err; }
         this.frames.push(frame); this.files.push(s.file); this.depth++;
-        const leave = () => { this.frames.pop(); this.files.pop(); this.depth--; };
         try { this.execList(ast); }
         catch (err) {
-            leave();
+            this.frames.pop(); this.files.pop(); this.depth--;
             if (err instanceof ProcReturn && !isLabel) return err.value;
             if (err instanceof ProcReturn) throw END_PATH;
             throw err;
         }
-        leave();
+        this.frames.pop(); this.files.pop(); this.depth--;
         return undefined;
     }
     top(s: Script) {
@@ -459,28 +564,34 @@ class Run {
     }
 }
 
-export function runAll(ctx: Ctx, s: Script, p: Placement): { results: RunResult[]; gap?: string } {
+export function runAll(ctx: Ctx, s: Script, p: Placement): { results: RunResult[]; gap?: string; usedInitialPos: boolean } {
     const work: Map<string, string>[] = [new Map()];
     const results: RunResult[] = [];
     let runs = 0;
+    let usedInitialPos = false;
     while (work.length) {
-        if (++runs > MAX_RUNS) return { results, gap: `more than ${MAX_RUNS} condition branches` };
+        if (++runs > MAX_RUNS) return { results, gap: `more than ${MAX_RUNS} condition branches`, usedInitialPos };
         const assume = work.pop()!;
         const used: Assumption[] = [];
         const r = new Run(ctx, p, assume, used);
-        try { r.top(s); results.push({ assumptions: used, st: r.st }); }
+        try {
+            r.top(s);
+            if (r.usedInitialPos) usedInitialPos = true;
+            results.push({ assumptions: used, st: r.st });
+        }
         catch (err) {
+            if (r.usedInitialPos) usedInitialPos = true;
             if (err instanceof Fork) {
-                for (const o of err.options) {
+                for (let i = 0; i < err.options.length; i++) {
                     const next = new Map(assume);
-                    next.set(err.key, o);
+                    next.set(err.key, err.options[i]!);
                     work.push(next);
                 }
                 continue;
             }
-            if (err instanceof Unsupported) return { results, gap: err.message };
-            return { results, gap: `interpreter error: ${(err as Error).message}` };
+            if (err instanceof Unsupported) return { results, gap: err.message, usedInitialPos };
+            return { results, gap: `interpreter error: ${(err as Error).message}`, usedInitialPos };
         }
     }
-    return { results };
+    return { results, usedInitialPos };
 }

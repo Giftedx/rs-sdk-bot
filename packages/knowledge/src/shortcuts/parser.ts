@@ -105,9 +105,25 @@ export function parseScripts(files: { text: string; file: string }[]): Map<strin
     return out;
 }
 
+const COORD_CACHE = new Map<string, Coord>();
 export function parseCoord(s: string): Coord {
-    const [lv, mx, mz, lx, lz] = s.split('_').map(Number) as [number, number, number, number, number];
-    return { x: mx * 64 + lx, z: mz * 64 + lz, level: lv };
+    let c = COORD_CACHE.get(s);
+    if (c) return c;
+    let i = 0;
+    const len = s.length;
+    let lv = 0, mx = 0, mz = 0, lx = 0, lz = 0;
+    while (i < len && s.charCodeAt(i) !== 95) lv = lv * 10 + (s.charCodeAt(i++) - 48);
+    i++;
+    while (i < len && s.charCodeAt(i) !== 95) mx = mx * 10 + (s.charCodeAt(i++) - 48);
+    i++;
+    while (i < len && s.charCodeAt(i) !== 95) mz = mz * 10 + (s.charCodeAt(i++) - 48);
+    i++;
+    while (i < len && s.charCodeAt(i) !== 95) lx = lx * 10 + (s.charCodeAt(i++) - 48);
+    i++;
+    while (i < len) lz = lz * 10 + (s.charCodeAt(i++) - 48);
+    c = Object.freeze({ x: mx * 64 + lx, z: mz * 64 + lz, level: lv });
+    if (COORD_CACHE.size < 16384) COORD_CACHE.set(s, c);
+    return c;
 }
 
 const RE_QUEUE = /\.?((?:weak|strong|long)?queue)\*/y;
@@ -286,14 +302,25 @@ class Parser {
 
 export const show = (v: V): string => v.t === 'int' ? String(v.v) : v.t === 'bool' ? String(v.v) : v.t === 'name' ? v.v : v.t === 'coord' ? `${v.c.level}_${v.c.x >> 6}_${v.c.z >> 6}_${v.c.x & 63}_${v.c.z & 63}${v.exact ? '' : '~'}` : v.t === 'sym' ? v.text : v.t === 'cond' ? v.text : v.t === 'str' ? '"..."' : v.t === 'tuple' ? `(${v.vs.map(show).join(', ')})` : `?(${v.why})`;
 
+const EXPR_TEXT_CACHE = new WeakMap<Expr, string>();
 export const exprText = (e: Expr): string => {
+    const cached = EXPR_TEXT_CACHE.get(e);
+    if (cached !== undefined) return cached;
+    let out: string;
     switch (e.k) {
-        case 'num': return String(e.v); case 'coord': return e.v; case 'str': return '"..."';
-        case 'var': return '$' + e.n; case 'varp': return '%' + e.n; case 'const': return '^' + e.n; case 'id': return e.n;
-        case 'call': return `${e.proc ? '~' : ''}${e.n}(${e.args.map(exprText).join(', ')})`;
-        case 'bin': return `${exprText(e.a)} ${e.op} ${exprText(e.b)}`;
-        case 'neg': return '-' + exprText(e.a);
+        case 'num': out = String(e.v); break;
+        case 'coord': out = e.v; break;
+        case 'str': out = '"..."'; break;
+        case 'var': out = '$' + e.n; break;
+        case 'varp': out = '%' + e.n; break;
+        case 'const': out = '^' + e.n; break;
+        case 'id': out = e.n; break;
+        case 'call': out = `${e.proc ? '~' : ''}${e.n}(${e.args.map(exprText).join(', ')})`; break;
+        case 'bin': out = `${exprText(e.a)} ${e.op} ${exprText(e.b)}`; break;
+        case 'neg': out = '-' + exprText(e.a); break;
     }
+    EXPR_TEXT_CACHE.set(e, out);
+    return out;
 };
 
 export function astOf(ctx: Ctx, s: Script): Stmt[] {

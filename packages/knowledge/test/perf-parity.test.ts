@@ -293,3 +293,93 @@ test('method-model find and findAll reset stateful /g regexes across lines', () 
     expect(first).not.toBeNull();
     expect(first!.line).toBe(hits[0]!.line);
 });
+
+test('shortcuts buildShortcuts preserves start-dependent edges, merges start-independent starts, and isolates cached db_find rows', () => {
+    const scriptText = [
+        '[proc,check_axis](coord $loc, coord $pos, int $angle)(boolean)',
+        'if (coordx($pos) < coordx($loc)) { return(true); }',
+        'return(false);',
+        '',
+        '[oploc1,abs_portal]',
+        'p_telejump(0_50_50_10_10);',
+        'def_int $after = coordx(coord);',
+        '',
+        '[oploc1,coord_branch]',
+        'if (coordx(coord) < coordx(loc_coord)) { p_telejump(0_50_50_12_10); } else { p_telejump(0_50_50_8_10); }',
+        '',
+        '[oploc1,rel_walk]',
+        '~agility_walk(2, 0);',
+        '',
+        '[oploc1,axis_gate]',
+        'if (~check_axis(loc_coord, coord, loc_angle) = true) { p_telejump(0_50_50_10_11); }',
+        '',
+        '[oploc1,db_portal]',
+        'db_find(portals:tag, dest_a);',
+        'def_dbrow $r1 = db_findnext;',
+        'db_find(portals:tag, dest_a);',
+        'def_dbrow $r2 = db_findnext;',
+        'if ($r2 ! null) { p_telejump(db_getfield($r2, portals:target, 0)); }',
+    ].join('\n');
+    const locNames = ['abs_portal', 'coord_branch', 'rel_walk', 'axis_gate', 'db_portal'] as const;
+    const out = buildShortcuts({
+        scriptFiles: [{ text: scriptText, file: 'scripts/areas/test/pos.rs2' }],
+        constantFiles: [],
+        locConfigs: new Map(locNames.map((name, i) => [
+            name,
+            { name, props: { op1: ['Use'] }, propLines: { op1: [i * 2 + 2] }, file: 'test.loc', line: i * 2 + 1 },
+        ])),
+        locPack: new Map(locNames.map((name, i) => [200 + i, name])),
+        locs: locNames.map((_, i) => ({
+            id: 200 + i,
+            x: 3205 + i * 10,
+            z: 3205,
+            level: 0,
+            shape: 10,
+            angle: 0,
+            src: `maps/m50_50.jm2:${i + 1}`,
+        })),
+        questVarps: new Set(),
+        excludeLocNames: new Set(),
+        dbTables: [{
+            table: 'portals',
+            columns: [{ name: 'tag', types: ['string'] }, { name: 'target', types: ['coord'] }],
+            def: 'test.dbtable:1',
+            rows: [{
+                name: 'row_a',
+                data: { tag: [['dest_a']], target: [['0_50_50_20_20']] },
+                src: { tag: ['test.dbrow:2'], target: ['test.dbrow:3'] },
+                def: 'test.dbrow:1',
+            }],
+        }],
+        collision: { at: (x, z) => (z === 3205 && x >= 3205 && (x - 3205) % 10 === 0 ? 0x100 : 0), floor: () => true },
+    });
+
+    const absEdges = out.edges.filter(e => e.locName === 'abs_portal');
+    expect(absEdges).toHaveLength(1);
+    expect(absEdges[0]!.to).toEqual({ x: 3210, z: 3210, level: 0 });
+    expect(absEdges[0]!.starts).toHaveLength(4);
+
+    const coordEdges = out.edges.filter(e => e.locName === 'coord_branch');
+    expect(coordEdges).toHaveLength(2);
+    expect(coordEdges.find(e => e.to.x === 3212)?.starts).toEqual([{ x: 3214, z: 3205, level: 0 }]);
+    expect(coordEdges.find(e => e.to.x === 3208)?.starts).toHaveLength(3);
+
+    const relEdges = out.edges.filter(e => e.locName === 'rel_walk');
+    expect(relEdges).toHaveLength(4);
+    expect(relEdges.map(e => [e.starts![0]!.x, e.to.x])).toEqual([
+        [3224, 3226],
+        [3225, 3227],
+        [3225, 3227],
+        [3226, 3228],
+    ]);
+
+    const axisEdges = out.edges.filter(e => e.locName === 'axis_gate');
+    expect(axisEdges).toHaveLength(1);
+    expect(axisEdges[0]!.starts).toEqual([{ x: 3234, z: 3205, level: 0 }]);
+    expect(axisEdges[0]!.to).toEqual({ x: 3210, z: 3211, level: 0 });
+
+    const dbEdges = out.edges.filter(e => e.locName === 'db_portal');
+    expect(dbEdges).toHaveLength(1);
+    expect(dbEdges[0]!.to).toEqual({ x: 3220, z: 3220, level: 0 });
+    expect(dbEdges[0]!.starts).toHaveLength(4);
+});
