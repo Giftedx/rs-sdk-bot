@@ -4,14 +4,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveRoot } from '../packages/core/src/practice-paths';
-import { boardIdOf, ironmanAccounts, ironmanBoardLines, ironmanBoards, IRONMAN_HISCORES_FILE, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
+import { boardIdOf, LIVE_MAX_QP, OVERALL_CATEGORY, QP_CATEGORY, ironmanAccounts, ironmanBoardLines, ironmanBoards, IRONMAN_HISCORES_FILE, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
+import { MAX_QP } from '../packages/planner/src/haggis/model';
 
 export { ironmanAccounts, RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
 
 /** The planner's finish (logged-in ticks) of each hiscore category; null for a board the plan does not finish. */
-export function plannedFinishes(boards: readonly { id: string; finish: number | null }[]): Map<number, number | null> {
-    return new Map(ironmanBoards().map(b => [b.category, boards.find(p => p.id === boardIdOf(b.category))?.finish ?? null]));
+export function plannedFinishes(boards: readonly { id: string; finish: number | null }[], questPoints = MAX_QP): Map<number, number | null> {
+    const finishes = new Map(ironmanBoards().map(b => [b.category, boards.find(p => p.id === boardIdOf(b.category))?.finish ?? null] as const));
+    // A schedule for an earlier pack can still give individual skill times.
+    const skills = [...finishes].filter(([id]) => id !== OVERALL_CATEGORY && id !== QP_CATEGORY);
+    if (skills.some(([, time]) => time === null)) finishes.set(OVERALL_CATEGORY, null);
+    if (questPoints < LIVE_MAX_QP) finishes.set(QP_CATEGORY, null);
+    return finishes;
 }
 
 export function ironmanHiscoresPath(main: string): string {
