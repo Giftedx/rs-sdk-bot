@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { acquireFleetLease, fleetGitRetryable, fleetPushRetryable, fleetGitWindow, fleetGitWindowAsync, fleetLeaseAllowsWorker, gitErrorDetail, writeFence, FLEET_LEASE_RENEW_MS, FLEET_LEASE_TTL_MS } from '../src/fleet-lease';
@@ -12,6 +12,54 @@ const git = (cwd: string, ...args: string[]) => fleetGitWindow(cwd, 'fleet lease
 function disableLeaseMaintenance(bare: string, ...repos: string[]) {
     appendFileSync(join(bare, 'config'), '\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
     for (const repo of repos) appendFileSync(join(repo, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+}
+
+const LEASE_TEMPLATE_ENV = 'FLEET_LEASE_TEMPLATE';
+type LeaseTemplate = { root: string; bare: string; repo: string };
+let ownedLeaseTemplate: LeaseTemplate | undefined;
+
+function leaseTemplate(): LeaseTemplate {
+    const fromEnv = process.env[LEASE_TEMPLATE_ENV];
+    if (fromEnv) return JSON.parse(fromEnv) as LeaseTemplate;
+    if (!ownedLeaseTemplate) {
+        const root = mkdtempSync(join(tmpdir(), 'fleet-lease-tpl-'));
+        const bare = join(root, 'origin.git');
+        const repo = join(root, 'repo');
+        git(root, 'init', '--bare', bare);
+        mkdirSync(repo);
+        git(repo, 'init');
+        disableLeaseMaintenance(bare, repo);
+        ownedLeaseTemplate = { root, bare, repo };
+    }
+    return ownedLeaseTemplate;
+}
+
+function cleanupLeaseTemplate() {
+    if (!ownedLeaseTemplate) return;
+    const { root } = ownedLeaseTemplate;
+    ownedLeaseTemplate = undefined;
+    if (dirname(root) === tmpdir()) rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+}
+
+function seedLeaseCheckout(dest: string, remote?: string) {
+    const tpl = leaseTemplate();
+    if (existsSync(dest)) cpSync(join(tpl.repo, '.git'), join(dest, '.git'), { recursive: true });
+    else cpSync(tpl.repo, dest, { recursive: true });
+    if (remote) {
+        appendFileSync(
+            join(dest, '.git', 'config'),
+            `\n[remote "origin"]\n\turl = ${remote.replace(/\\/g, '/')}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`,
+        );
+    }
+}
+
+function seedLeaseWorkspace(base: string, checkouts: readonly string[], withRemote = true): { remote: string } {
+    const tpl = leaseTemplate();
+    const remote = join(base, 'origin.git');
+    if (withRemote) cpSync(tpl.bare, remote, { recursive: true });
+    if (checkouts.length === 0) seedLeaseCheckout(base, withRemote ? remote : undefined);
+    else for (const name of checkouts) seedLeaseCheckout(join(base, name), withRemote ? remote : undefined);
+    return { remote };
 }
 
 const leaseChildCase = process.env.FLEET_LEASE_CASE;
@@ -70,14 +118,8 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
         fn: () => {
             const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
             try {
-                const remote = join(base, 'origin.git'), a = join(base, 'a'), b = join(base, 'b');
-                git(base, 'init', '--bare', remote);
-                for (const root of [a, b]) {
-                    mkdirSync(root);
-                    git(root, 'init');
-                    git(root, 'remote', 'add', 'origin', remote);
-                }
-                disableLeaseMaintenance(remote, a, b);
+                const { remote } = seedLeaseWorkspace(base, ['a', 'b']);
+                const a = join(base, 'a'), b = join(base, 'b');
                 let clock = Date.now();
                 const now = () => clock;
                 const first = acquireFleetLease(a, 'local', now);
@@ -112,10 +154,8 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
         fn: () => {
             const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
             try {
-                const remote = join(base, 'origin.git'), a = join(base, 'a');
-                git(base, 'init', '--bare', remote);
-                mkdirSync(a); git(a, 'init'); git(a, 'remote', 'add', 'origin', remote);
-                disableLeaseMaintenance(remote, a);
+                const { remote } = seedLeaseWorkspace(base, ['a']);
+                const a = join(base, 'a');
                 let clock = Date.now(), hold: string | undefined, holding = false;
                 // The push is held back: the caller hears a failure and the ref check still reads the old head.
                 const window: typeof fleetGitWindow = (root, authority, budget) => {
@@ -153,10 +193,8 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
         fn: () => {
             const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
             try {
-                const remote = join(base, 'origin.git'), off = join(base, 'origin.off'), a = join(base, 'a');
-                git(base, 'init', '--bare', remote);
-                mkdirSync(a); git(a, 'init'); git(a, 'remote', 'add', 'origin', remote);
-                disableLeaseMaintenance(remote, a);
+                const { remote } = seedLeaseWorkspace(base, ['a']);
+                const off = join(base, 'origin.off'), a = join(base, 'a');
                 let clock = Date.now();
                 const lease = acquireFleetLease(a, 'local', () => clock);
                 const head = () => git(remote, 'rev-parse', 'refs/heads/fleet-lease/local');
@@ -195,10 +233,8 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
         fn: () => {
             const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
             try {
-                const remote = join(base, 'origin.git'), a = join(base, 'a');
-                git(base, 'init', '--bare', remote);
-                mkdirSync(a); git(a, 'init'); git(a, 'remote', 'add', 'origin', remote);
-                disableLeaseMaintenance(remote, a);
+                const { remote } = seedLeaseWorkspace(base, ['a']);
+                const a = join(base, 'a');
                 let clock = Date.now(), drop = false;
                 // The push runs, then its caller hears a failure, as when the answer times out.
                 const window: typeof fleetGitWindow = (root, authority, budget) => {
@@ -229,10 +265,8 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
         fn: () => {
             const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
             try {
-                const remote = join(base, 'origin.git'), root = join(base, 'checkout');
-                git(base, 'init', '--bare', remote);
-                mkdirSync(root); git(root, 'init'); git(root, 'remote', 'add', 'origin', remote);
-                disableLeaseMaintenance(remote, root);
+                const { remote } = seedLeaseWorkspace(base, ['checkout']);
+                const root = join(base, 'checkout');
                 let clock = Date.now(), drop = true;
                 const window: typeof fleetGitWindow = (directory, authority, budget) => {
                     const run = fleetGitWindow(directory, authority, budget);
@@ -269,11 +303,7 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
         fn: async () => {
             const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
             try {
-                const remote = join(base, 'origin.git');
-                git(base, 'init', '--bare', remote);
-                git(base, 'init');
-                git(base, 'remote', 'add', 'origin', remote);
-                disableLeaseMaintenance(remote, base);
+                seedLeaseWorkspace(base, []);
                 const modulePath = JSON.stringify(resolve(import.meta.dir, '../src/fleet-lease.ts'));
                 const child = Bun.spawn([process.execPath, '-e',
                     `import { acquireFleetLease } from ${modulePath}; console.log(acquireFleetLease(process.cwd(), 'local').holder)`],
@@ -295,8 +325,7 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
         fn: () => {
             const base = mkdtempSync(join(tmpdir(), 'fleet-lease-'));
             try {
-                git(base, 'init');
-                appendFileSync(join(base, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+                seedLeaseWorkspace(base, [], false);
                 expect(() => acquireFleetLease(base, 'local')).toThrow('authority');
                 expect(fleetLeaseAllowsWorker(base, 'unconfirmed')).toBe(false);
             } finally {
@@ -306,36 +335,75 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
     },
 ];
 
+const LEASE_CASE_LAUNCH_ORDER = [
+    'remote-lease',
+    'replacement-adopt',
+    'renewal-offline',
+    'late-record',
+    'initial-push-false',
+    'initial-push-true',
+    'renewal-lost-reply',
+    'unreadable-authority',
+] as const;
+
+type ChildRunResult = { code: number; combined: string };
+const winFiltered = process.argv.some(a => a === '-t' || a === '--test-name-pattern' || a.startsWith('-t=') || a.startsWith('--test-name-pattern='));
+let winStartLeaseChild: ((id: string) => Promise<ChildRunResult>) | undefined;
+const winActiveChildren = new Set<ReturnType<typeof Bun.spawn>>();
+
 if (leaseChildCase) {
     const entry = LEASE_GIT_CASES.find(c => c.id === leaseChildCase);
     if (!entry) throw new Error(`Unknown FLEET_LEASE_CASE=${leaseChildCase}`);
+    afterAll(() => { cleanupLeaseTemplate(); });
     test(entry.name, entry.fn, 30_000);
 } else if (process.platform === 'win32') {
     let active = 0;
     const waiting: Array<() => void> = [];
-    const runBounded = async (id: string) => {
-        if (active >= 4) await new Promise<void>(r => waiting.push(r));
+    const childRuns = new Map<string, Promise<ChildRunResult>>();
+    const runBounded = async (id: string): Promise<ChildRunResult> => {
+        while (active >= 4) await new Promise<void>(r => waiting.push(r));
         active++;
-        const child = Bun.spawn([process.execPath, 'test', '--timeout', '30000', import.meta.path], {
-            cwd: resolve(import.meta.dir, '../../..'),
-            env: { ...process.env, FLEET_LEASE_CASE: id },
-            stdout: 'pipe', stderr: 'pipe', windowsHide: true,
-        });
-        const timer = setTimeout(() => child.kill(), 30_000);
+        const tpl = leaseTemplate();
+        let child: ReturnType<typeof Bun.spawn> | undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-            const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-            const combined = out + err;
-            expect({ code, output: code ? combined : '' }).toEqual({ code: 0, output: '' });
-            expect(combined).toMatch(/\b1 pass\b/);
-            expect(combined).toMatch(/\b0 fail\b/);
+            const spawned = Bun.spawn([process.execPath, 'test', '--timeout', '30000', import.meta.path], {
+                cwd: resolve(import.meta.dir, '../../..'),
+                env: { ...process.env, FLEET_LEASE_CASE: id, [LEASE_TEMPLATE_ENV]: JSON.stringify(tpl) },
+                stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+            });
+            child = spawned;
+            winActiveChildren.add(spawned);
+            timer = setTimeout(() => spawned.kill(), 30_000);
+            const [code, out, err] = await Promise.all([spawned.exited, new Response(spawned.stdout).text(), new Response(spawned.stderr).text()]);
+            return { code, combined: out + err };
+        } catch (error) {
+            return { code: -1, combined: String(error) };
         } finally {
-            clearTimeout(timer);
+            if (timer) clearTimeout(timer);
+            if (child) winActiveChildren.delete(child);
             active--;
             waiting.shift()?.();
         }
     };
-    for (const entry of LEASE_GIT_CASES) test.concurrent(entry.name, () => runBounded(entry.id), 60_000);
+    winStartLeaseChild = (id: string) => {
+        let pending = childRuns.get(id);
+        if (!pending) {
+            pending = runBounded(id);
+            childRuns.set(id, pending);
+        }
+        return pending;
+    };
+    for (const entry of LEASE_GIT_CASES) {
+        test.concurrent(entry.name, async () => {
+            const { code, combined } = await winStartLeaseChild!(entry.id);
+            expect({ code, output: code ? combined : '' }).toEqual({ code: 0, output: '' });
+            expect(combined).toMatch(/\b1 pass\b/);
+            expect(combined).toMatch(/\b0 fail\b/);
+        }, 60_000);
+    }
 } else {
+    afterAll(() => { cleanupLeaseTemplate(); });
     for (const entry of LEASE_GIT_CASES) test(entry.name, entry.fn, 30_000);
 }
 
@@ -455,7 +523,7 @@ test('fleetGitWindowAsync executes real git commands concurrently while keeping 
 
     if (process.platform === 'win32') {
         const probe = Bun.spawn(
-            ['powershell', '-NoProfile', '-Command', `@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${tag}*' -and $_.ProcessId -ne $PID }).Count`],
+            ['powershell', '-NoProfile', '-NonInteractive', '-Command', `([wmisearcher]"SELECT ProcessId FROM Win32_Process WHERE ProcessId <> $PID AND CommandLine LIKE '%${tag}%'").Get().Count`],
             { stdout: 'pipe', stderr: 'pipe', windowsHide: true },
         );
         const [code, stdout] = await Promise.all([probe.exited, new Response(probe.stdout).text()]);
@@ -507,13 +575,26 @@ function startIdleGitProbe() {
 
 let probe: ReturnType<typeof startIdleGitProbe> | undefined;
 beforeAll(() => {
-    if (process.platform === 'win32') probe = startIdleGitProbe();
+    if (process.platform === 'win32') {
+        probe = startIdleGitProbe();
+        if (!winFiltered && winStartLeaseChild) {
+            leaseTemplate();
+            for (const id of LEASE_CASE_LAUNCH_ORDER) winStartLeaseChild(id);
+        }
+    }
 });
 afterAll(async () => {
+    const pending: Promise<unknown>[] = [];
     if (probe && probe.exitCode === null) {
         probe.kill();
-        await probe.exited;
+        pending.push(probe.exited);
     }
+    for (const child of winActiveChildren) {
+        if (child.exitCode === null) child.kill();
+        pending.push(child.exited);
+    }
+    if (pending.length) await Promise.all(pending);
+    cleanupLeaseTemplate();
 });
 
 test.skipIf(process.platform !== 'win32')('a fresh Git deadline works in a long-running process', async () => {
