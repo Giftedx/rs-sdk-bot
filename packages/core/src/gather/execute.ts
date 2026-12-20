@@ -377,6 +377,12 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
         while (s.tick() - start < 30 && held(g.id) <= before) {
             // A bonus gem can occupy the last slot without depleting the rock.
             if (curInv().length >= 28) return fullPack(ctx, full);
+            // When the server reports a delay, it will reject the whole reset batch.
+            // Re-read the pack and rock on the next tick. A missed roll stays on the three-tick cycle.
+            if (s.sdk.getState()?.player?.delayed === true) {
+                await waitTicks(s, 1);
+                continue;
+            }
             const liveRock = (st()?.nearbyLocs ?? []).find((l: any) =>
                 l.x === rock.x && l.z === rock.z && l.id === rock.id && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)),
             );
