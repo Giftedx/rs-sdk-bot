@@ -519,7 +519,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The strict Tourist Trap sweep from the Draynor bank at Fletching 13, as the live stage starts it: the hammer from
     // Shantay (gatherSeller), the dart's feathers by expected cost (rollQuestPack).
     { key: 'extra:sweep-desertrescue-strict', script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', timeoutMs: 1_200_000,
-      scriptArgs: ['sweep', 'desertrescue', ...STRICT_SWEEP_CASE_ENV, 'TOURIST_TRAP_PICKS=agility,smithing'],
+      scriptArgs: ['sweep', 'desertrescue', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1', 'TOURIST_TRAP_PICKS=agility,smithing'],
       presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3092, z: 3243, level: 0 }, skills: { ...PRESETS.quest_desertrescue!.skills, Fletching: 13 },
         equipment: (PRESETS.quest_desertrescue!.equipment ?? []).filter(i => ![1833, 1835, 1837].includes(i.id)), inventory: [],
         bank: [{ id: 995, count: 2000 }, { id: 2349, count: 5 }, { id: 385, count: 6 }] },

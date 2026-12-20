@@ -1025,7 +1025,7 @@ export const FEATHER_BUY_SEEN_TICKS = 4;
 
 export async function runFeathers(
     s: Session,
-    opts: { pen?: string; ticks?: number; target?: number; stop?: () => boolean; deps?: GatherExternalDeps } = {},
+    opts: { pen?: string; ticks?: number; target?: number; stop?: () => boolean; guard?: () => Promise<void>; deps?: GatherExternalDeps } = {},
 ) {
     const PEN = parsePen(opts.pen);
     const TICKS = opts.ticks ?? 3000;
@@ -1131,6 +1131,7 @@ export async function runFeathers(
     const weaponId = s.sdk.getEquipment?.().find((e: any) => e.slot === 3)?.id;
     const atkTicks = !weaponId || weaponId === 1333 || weaponId === 4587 || weaponId === 3097 || weaponId === 2952 ? 4 : 5;
     while (!over()) {
+        if (opts.guard) await opts.guard();
         if (randomEventsOf(s)?.busy()) {
             await waitTicks(s, 1);
             continue;

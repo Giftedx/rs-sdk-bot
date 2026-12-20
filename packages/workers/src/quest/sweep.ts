@@ -6,6 +6,9 @@ import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
+import { guardGatedSession } from '../../../core/src/loot';
+import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
+import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { bankShut, depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
@@ -126,6 +129,7 @@ import {
     needs,
     pickInstead,
     plan,
+    missingAfterGather,
     prayerCovers,
     presetFor,
     prestageBankHubItems,
@@ -912,6 +916,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     if (jungle) for (const [id, count] of jungle.kit) base.set(id, (base.get(id) ?? 0) + count);
     const food = jungle?.food ?? needs(preset, true, quest);
     const s: Session = existingSession ?? (await openBot(account));
+    // A standalone sweep gathers and buys before openQuest. The stage runner installs both guards itself.
+    if (guardGatedSession(s)) {
+        if (hasIronmanLossGate(s.client)) attachIronmanShopGuard(s, { account: s.name });
+        console.log(`OWN_KILL_LOOT_GUARD ${JSON.stringify({ account: s.name, attached: 'sweepPreset' })}`);
+    }
     // A quest session has no eat guard (packages/core/src/eat-guard.ts): the staged items can be food. The hold has no release.
     holdSessionEater(s.sdk);
     const sweepStart = s.tick();
@@ -1703,7 +1712,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (!gather.tools.some((t) => t.id === 1511)) gather.tools.push({ id: 1511, count: 1 });
                 }
             }
-            const tools = toolPlan(gather.tools, need, pack(), worn(), rows(), p.withdraw);
+            const tools = toolPlan(gather.tools, need, pack(), worn(), rows(), p.withdraw, killWeapon);
             p.withdraw.push(...tools.withdraw);
             const manorFood = manorFoodNeed(quest, p.missing);
             const manorPoison = manorPoisonNeed(quest, p.missing);
@@ -2122,7 +2131,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
                 // again. A shop buy in the replan is paid from the pack's coins only.
                 if (why) {
-                    const short = plan(need, pack(), []).missing;
+                    const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
                     const again = short.length ? gatherWith(1, short) : undefined;
                     if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
@@ -2144,7 +2153,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const why = await trainFishing(s, world, training.level);
                 if (why) return fail(why);
             }
-            const left = plan(need, pack(), []).missing;
+            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
             if (left.length) return fail('withdraw short ' + left.map((i) => `${i.id}:${i.count}`).join(','));
             const carry = sweepCarry().filter((c) => !need.has(c.id));
             if (carry.length) {

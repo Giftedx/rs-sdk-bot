@@ -349,6 +349,13 @@ export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], b
     return { withdraw, missing };
 }
 
+// A kill gather can equip a weapon the script needs worn. Credit only that exact kit item.
+export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number) {
+    const equipped = killWeapon !== undefined && kit.some(i => i.id === killWeapon)
+        ? worn.filter(i => i.id === killWeapon) : [];
+    return plan(need, [...pack, ...equipped], []).missing;
+}
+
 export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309];
 const MEAL_SET = new Set(MEALS);
 
@@ -435,7 +442,7 @@ export function foodShort(
     return (!mealsOptional && held < meals) || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
 }
 
-// A tool that a gather uses and keeps (a pickaxe, an axe, a knife, a hammer, a chisel or a tinderbox) and that the quest
+// A tool that a gather uses and keeps (including the melee weapon selected for a kill) and that the quest
 // also needs is one item for both: the plan wants the larger count. A consumed tool (runes, arrows, the bucket that milk
 // fills) adds to the quest's need.
 const REUSED_TOOL_IDS: ReadonlySet<number> = new Set([946, 2347, 1755, 590]);
@@ -447,8 +454,9 @@ export function toolPlan(
     worn: readonly Item[],
     bank: readonly Item[],
     questWithdraw: readonly Item[],
+    killWeapon?: number,
 ) {
-    const want = new Map(tools.map((t) => [t.id, reusedTool(t.id) ? Math.max(t.count, need.get(t.id) ?? 0) : t.count + (need.get(t.id) ?? 0)]));
+    const want = new Map(tools.map((t) => [t.id, t.id === killWeapon || reusedTool(t.id) ? Math.max(t.count, need.get(t.id) ?? 0) : t.count + (need.get(t.id) ?? 0)]));
     const taken = (id: number) => countItems(questWithdraw, id);
     return plan(
         want,
@@ -777,9 +785,12 @@ export const ROLL_PACK: Readonly<Record<string, readonly { id: number; each: num
     desertrescue: [{ id: 314, each: 10, skill: 'Fletching', low: 61, high: 254, unitTicks: 2.3, missTicks: 450 }],
 };
 export const ROLL_PACK_RISK = 1 / 50;
+export function refillTries(p: number): number {
+    return p >= 1 ? 1 : Math.ceil(Math.log(ROLL_PACK_RISK) / Math.log1p(-p));
+}
 export function rollTries(p: number, each: number, unitTicks: number, missTicks: number): number {
     if (p >= 1) return 1;
-    const most = Math.ceil(Math.log(ROLL_PACK_RISK) / Math.log(1 - p));
+    const most = refillTries(p);
     let best = most, bestCost = Infinity;
     for (let k = 1; k <= most; k++) {
         const cost = k * each * unitTicks + missTicks * (1 - p) ** k;
