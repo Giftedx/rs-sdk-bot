@@ -380,3 +380,20 @@ test('messageHoldDelay resolves mid-dialogue p_delay messages like Timfraku conc
     expect(messageHoldDelay('Timfraku appears to concentrate very deeply.')).toBe(4);
     expect(messageHoldDelay('Nothing interesting happens.')).toBeUndefined();
 });
+
+test('queue cutscene message holds arm even >LANDING_ARM_TICKS after the last op while op messages stay bounded', () => {
+    const built = messageHoldTable();
+    expect(built['San Tojalon: Arrghhhhh']).toMatchObject({ delay: 1, queue: true });
+    expect(built['Nezikchened: Haha hah ha ha ha ha....']).toMatchObject({ delay: 8, queue: true });
+    expect(built['You go through the gate.']).toMatchObject({ delay: 1, queue: true });
+    expect(built['You smear the doll of Iban in the poisoned blood...']).toMatchObject({ delay: 1, queue: true });
+    // After a 50-tick boss fight (> LANDING_ARM_TICKS=30), a queue cutscene still holds, while an op message does not.
+    const h = createLandingHold({}, built);
+    h.sent({ type: 'interactNpc', npcIndex: 5, optionIndex: 2 }, 10);
+    h.tick(100, false, false, false, ['San Tojalon: Arrghhhhh']);
+    expect(h.readyAt({ type: 'walkTo' }, 100)).toBe(102);
+    const opOnly = createLandingHold({}, built);
+    opOnly.sent({ type: 'interactLoc', locId: 1, optionIndex: 1 }, 10);
+    opOnly.tick(100, false, false, false, ['The pigeons fly towards the watch tower']);
+    expect(opOnly.readyAt({ type: 'walkTo' }, 100)).toBe(100);
+});

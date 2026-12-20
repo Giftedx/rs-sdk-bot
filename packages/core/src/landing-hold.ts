@@ -23,7 +23,7 @@ import { join, resolve } from 'node:path';
 
 export interface LandingHoldEntry { delay?: number; free?: true; dialogDelay?: number; dialogFree?: true }
 export type LandingHoldTable = Readonly<Record<string, LandingHoldEntry>>;
-export type MessageHoldTable = Readonly<Record<string, { delay: number }>>;
+export type MessageHoldTable = Readonly<Record<string, { delay: number; queue?: true }>>;
 
 // The client actions whose packets the server drops while the player is delayed: OpLoc*, OpNpc*, OpObj*, OpPlayer*,
 // OpHeld*, InvButton* (bank, shop and worn items) and MoveClick. Dialogue, interface buttons and prayers are not held.
@@ -70,14 +70,16 @@ export const delayedModalTable = (): ReadonlySet<number> => loadTables().modals;
 const messagePatternRe = (text: string): RegExp =>
     new RegExp(`^${text.split(/<[^>]*>/).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*?')}$`);
 
+type SplitMessageMatchers = { exact: Map<string, { delay: number; queue?: true }>; patterns: { re: RegExp; delay: number; queue?: true }[] };
 // Split message table into O(1) exact literal lookups and `<...>` template regexes so high-frequency game messages
 // avoid scanning hundreds of regexes per tick.
-function splitMessageMatchers(table: MessageHoldTable): { exact: Map<string, number>; patterns: { re: RegExp; delay: number }[] } {
-    const exact = new Map<string, number>();
-    const patterns: { re: RegExp; delay: number }[] = [];
+function splitMessageMatchers(table: MessageHoldTable): SplitMessageMatchers {
+    const exact = new Map<string, { delay: number; queue?: true }>();
+    const patterns: { re: RegExp; delay: number; queue?: true }[] = [];
     for (const [text, h] of Object.entries(table)) {
-        if (/<[^>]*>/.test(text)) patterns.push({ re: messagePatternRe(text), delay: h.delay });
-        else exact.set(text, h.delay);
+        const entry = h.queue ? { delay: h.delay, queue: true as const } : { delay: h.delay };
+        if (/<[^>]*>/.test(text)) patterns.push({ re: messagePatternRe(text), ...entry });
+        else exact.set(text, entry);
     }
     return { exact, patterns };
 }
@@ -85,11 +87,11 @@ function splitMessageMatchers(table: MessageHoldTable): { exact: Map<string, num
 export function messageMatchers(table: MessageHoldTable): { re: RegExp; delay: number }[] {
     return Object.entries(table).map(([text, h]) => ({ re: messagePatternRe(text), delay: h.delay }));
 }
-let defaultMessageMatchers: { exact: Map<string, number>; patterns: { re: RegExp; delay: number }[] } | null = null;
+let defaultMessageMatchers: SplitMessageMatchers | null = null;
 /** Server-derived p_delay (in ticks) for a game message that suspends the player, or undefined. */
 export function messageHoldDelay(text: string): number | undefined {
     if (!defaultMessageMatchers) defaultMessageMatchers = splitMessageMatchers(messageHoldTable());
-    let delay = defaultMessageMatchers.exact.get(text);
+    let delay = defaultMessageMatchers.exact.get(text)?.delay;
     for (const m of defaultMessageMatchers.patterns) {
         if (m.re.test(text) && (delay === undefined || m.delay > delay)) delay = m.delay;
     }
@@ -139,8 +141,8 @@ export function createLandingHold(
     let telegrab: { at: number; xp: number } | null = null;
     let modalHeld = false;
     let until = -Infinity, opAt = -Infinity;
-    let exactMessages: Map<string, number> | null = null;
-    let patternMatchers: { re: RegExp; delay: number }[] | null = null;
+    let exactMessages: Map<string, { delay: number; queue?: true }> | null = null;
+    let patternMatchers: { re: RegExp; delay: number; queue?: true }[] | null = null;
     return {
         sent(action, tick, npcId, magicXp) {
             if (action?.type && HELD_WHILE_DELAYED.has(action.type)) opAt = tick;
@@ -163,16 +165,17 @@ export function createLandingHold(
         },
         tick(tick, teleported, moved, dialog = false, texts = [], magicXp, mainModalId) {
             modalHeld = typeof mainModalId === 'number' && modals.has(mainModalId);
-            if (texts.length && tick - opAt <= LANDING_ARM_TICKS) {
+            if (texts.length) {
                 if (!exactMessages || !patternMatchers) {
                     const split = splitMessageMatchers(messages);
                     exactMessages = split.exact;
                     patternMatchers = split.patterns;
                 }
+                const opArmed = tick - opAt <= LANDING_ARM_TICKS;
                 for (const t of texts) {
                     const ex = exactMessages.get(t);
-                    if (ex !== undefined) until = Math.max(until, tick + 1 + ex);
-                    for (const m of patternMatchers) if (m.re.test(t)) until = Math.max(until, tick + 1 + m.delay);
+                    if (ex !== undefined && (opArmed || ex.queue)) until = Math.max(until, tick + 1 + ex.delay);
+                    for (const m of patternMatchers) if ((opArmed || m.queue) && m.re.test(t)) until = Math.max(until, tick + 1 + m.delay);
                 }
             }
             if (telegrab) {

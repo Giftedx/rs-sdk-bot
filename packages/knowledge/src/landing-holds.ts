@@ -273,6 +273,8 @@ export interface MessageHold {
     delay: number;
     src: string; // a trigger that ends with the message and its delay
     delaySrc: string;
+    /** True when a [queue,*] or [ai_queue*,*] cutscene trigger prints this message (may fire >30t after the player's last op). */
+    queue?: true;
 }
 
 export interface DelayedModalHold {
@@ -290,6 +292,8 @@ export interface LandingHoldsOutput {
 
 // The op triggers of locs, held items, ground objs and NPCs: the scripts that a bot's click starts.
 const OP_TRIGGER = /^op(loc|held|obj|npc)([1-5]|u|t)$/;
+// Queued player/NPC cutscene triggers (e.g. boss defeat queues, Shantay pass, Legends bullroarer) that run p_delay.
+const QUEUE_TRIGGER = /^(queue|ai_queue\d+)$/;
 // A text this short ("Ok.") can come from a script that the bot did not start.
 const MIN_MESSAGE_CHARS = 12;
 
@@ -303,7 +307,7 @@ export function buildMessageHolds(scripts: Map<string, Script>): { triggers: num
     const effects = scriptEffects(scripts, MES_ANCHOR.re);
     const best = new Map<string, MessageHold>(), free = new Set<string>();
     for (const [, s] of scripts) {
-        if (OP_TRIGGER.test(s.type) || s.type === 'proc' || s.type === 'label') continue;
+        if (OP_TRIGGER.test(s.type) || QUEUE_TRIGGER.test(s.type) || s.type === 'proc' || s.type === 'label') continue;
         if (s.file.startsWith('_test/') || s.file.includes('/_test/')) continue;
         for (const line of s.body) {
             for (const m of line.text.matchAll(/\bmes\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)/g)) free.add(m[1]!);
@@ -311,7 +315,10 @@ export function buildMessageHolds(scripts: Map<string, Script>): { triggers: num
     }
     let triggers = 0;
     for (const [k, s] of scripts) {
-        if (!OP_TRIGGER.test(s.type)) continue;
+        const isOp = OP_TRIGGER.test(s.type);
+        const isQueue = !isOp && QUEUE_TRIGGER.test(s.type);
+        if (!isOp && !isQueue) continue;
+        if (s.file.startsWith('_test/') || s.file.includes('/_test/')) continue;
         const fx = effects.get(k);
         // A trigger with a message and no delay is read too: its messages end with no hold.
         if (!fx?.move) continue;
@@ -321,7 +328,9 @@ export function buildMessageHolds(scripts: Map<string, Script>): { triggers: num
         for (const t of r.freeAt) free.add(t);
         for (const h of r.holds) {
             const old = best.get(h.at);
-            if (!old || h.delay < old.delay) best.set(h.at, { delay: h.delay, src: `${s.file}:${s.line}`, delaySrc: h.src });
+            const queueFlag = isQueue || old?.queue ? { queue: true as const } : {};
+            if (!old || h.delay < old.delay) best.set(h.at, { delay: h.delay, src: `${s.file}:${s.line}`, delaySrc: h.src, ...queueFlag });
+            else if (isQueue && !old.queue) best.set(h.at, { ...old, queue: true });
         }
     }
     const messages: Record<string, MessageHold> = {};
