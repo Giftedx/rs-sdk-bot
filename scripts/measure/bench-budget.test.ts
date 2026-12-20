@@ -88,7 +88,9 @@ for (let i = 1; i <= 300; i++) recordElapsed('shared-case', i, file);
 
 test('the profile parsers sum the client sessions and split the engine waits', () => {
     const ack = 'x\nACK_STAT {"ticks":400,"held":10,"heldMs":50,"capped":2,"pumpMs":30,"stateMs":20,"scriptMs":40}\nACK_STAT {"ticks":380,"held":0,"heldMs":0,"capped":0,"pumpMs":10,"stateMs":5,"scriptMs":1}\nACK_STAT {cut';
-    expect(parseAckStats(ack)).toEqual({ sessions: 2, ticks: 780, held: 10, heldMs: 50, capped: 2, pumpMs: 40, stateMs: 25, scriptMs: 41 });
+    expect(parseAckStats(ack)).toEqual({ sessions: 2, ticks: 780, held: 10, heldMs: 50, capped: 2, cappedMs: null, pumpMs: 40, stateMs: 25, scriptMs: 41 });
+    expect(parseAckStats('ACK_STAT {"capped":1,"cappedMs":500.25}\nACK_STAT {"capped":1,"cappedMs":2000.5}').cappedMs).toBe(2500.75);
+    expect(parseAckStats('ACK_STAT {"capped":0}').cappedMs).toBe(0);
     const sim = '[sim] tick 25: last 25 ticks waited 666.4 ms each (24 for an ack, 2 for login or logout, 1 with no client)\n'
         + '[sim] tick 50: last 25 ticks waited 4.8 ms each (25 for an ack, 0 for login or logout, 0 with no client)\n'
         + '[sim] tick 75: last 25 ticks waited 5.2 ms each (25 for an ack, 0 for login or logout, 0 with no client)\n';

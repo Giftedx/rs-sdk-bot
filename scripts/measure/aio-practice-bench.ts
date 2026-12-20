@@ -536,7 +536,7 @@ async function main() {
             const { row, phase } = await runCase(c, base, FRESH ? slotPort(slot) : 8888, profile ? ackFile : undefined, tracker, rivalTicks);
             if (profile) {
               const ack = parseAckStats(readSince(ackFile, 0)), sim = parseSimStat(readSince(statFile, statFrom));
-              console.log(`AIO_BENCH_PROFILE ${JSON.stringify({ case: c.key, wallMs: row.elapsedMs, engineStartMs, ...phase, engine: sim, client: ack, cappedCostMs: ack.capped * Number(process.env.SIM_BUSY_MS ?? 2000) })}`);
+              console.log(`AIO_BENCH_PROFILE ${JSON.stringify({ case: c.key, wallMs: row.elapsedMs, engineStartMs, ...phase, engine: sim, client: ack, cappedCostMs: ack.cappedMs })}`);
             }
             recordElapsed(c.key, Date.now() - engineAt);
             // One line for each case that ran: the time to start the engine, to write the account, to run the worker

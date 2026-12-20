@@ -45,9 +45,17 @@ export function budgetRefusal(estimate: ReturnType<typeof estimateRun>, budgetMi
 
 // The client side: one ACK_STAT line per bench session (inprocess.ts), summed over the sessions of the case.
 export function parseAckStats(text: string) {
-    const sum = {sessions: 0, ticks: 0, held: 0, heldMs: 0, capped: 0, pumpMs: 0, stateMs: 0, scriptMs: 0};
+    const sum = {sessions: 0, ticks: 0, held: 0, heldMs: 0, capped: 0, cappedMs: 0 as number | null, pumpMs: 0, stateMs: 0, scriptMs: 0};
     for (const m of text.matchAll(/^ACK_STAT (\{.*\})$/gm)) {
-        try { const j = JSON.parse(m[1]!); sum.sessions++; for (const k of ['ticks', 'held', 'heldMs', 'capped', 'pumpMs', 'stateMs', 'scriptMs'] as const) sum[k] += Number(j[k]) || 0; } catch { /* a cut line */ }
+        try {
+            const j = JSON.parse(m[1]!);
+            sum.sessions++;
+            for (const k of ['ticks', 'held', 'heldMs', 'capped', 'pumpMs', 'stateMs', 'scriptMs'] as const) sum[k] += Number(j[k]) || 0;
+            // A legacy capped session has no duration. Script, route and idle bounds differ.
+            if (j.capped > 0 && sum.cappedMs !== null) {
+                sum.cappedMs = Number.isFinite(j.cappedMs) && j.cappedMs >= 0 ? sum.cappedMs + j.cappedMs : null;
+            }
+        } catch { /* a cut line */ }
     }
     return sum;
 }
