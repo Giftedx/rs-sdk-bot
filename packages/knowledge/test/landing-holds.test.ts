@@ -205,3 +205,28 @@ mes("It heals some health.");
     expect(Object.keys(m).sort()).toEqual(['You might just be able to crawl through it...']);
     expect(m['You might just be able to crawl through it...']!.delay).toBe(1);
 });
+
+test('buildLandingHolds reads strings with nested tag quotes and emits opnpc holds', () => {
+    const s = scripts(`
+[oploc1,_shipyard_gate]
+~chatnpc("Please step inside, <text_gender("Sir", "madam")>.");
+p_teleport(0_46_47_1_33);
+p_delay(0);
+[opnpc1,borderguard1]
+~chatnpc("Pay 10 coins.");
+p_teleport(0_51_50_4_27);
+p_delay(0);
+[proc,chatnpc](string $text)
+p_pausebutton;
+`);
+    const cfg = (name: string, category?: string) => [name, { name, props: category ? { category: [category] } : {}, propLines: {}, file: 'x.cfg' } as unknown as ConfigBlock] as const;
+    const out = buildLandingHolds(
+        s,
+        new Map([cfg('grandtree_fencegate_l', 'shipyard_gate')]),
+        new Map([[2438, 'grandtree_fencegate_l']]),
+        new Map([cfg('borderguard1')]),
+        new Map([[925, 'borderguard1']]),
+    );
+    expect(out.holds['2438:1']).toMatchObject({ loc: 'grandtree_fencegate_l', dialogDelay: 0 });
+    expect(out.holds['npc:925:1']).toMatchObject({ loc: 'borderguard1', dialogDelay: 0 });
+});

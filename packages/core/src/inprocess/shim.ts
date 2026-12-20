@@ -129,8 +129,17 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         for (const cb of commandListeners) { try { cb(sentAt, action, result); } catch { /* a watch must not stop the queue */ } }
     };
     let listenersDirty = false;
-    // A click the server would drop after a loc op's teleport waits for the first tick it accepts (landing-hold.ts).
+    // A click the server would drop after a loc or NPC op's teleport waits for the first tick it accepts (landing-hold.ts).
     const hold = createLandingHold();
+    const npcTypeId = (action: unknown): number | undefined => {
+        if (!action || typeof action !== 'object') return undefined;
+        const a = action as { npcId?: unknown; npcIndex?: unknown };
+        if (typeof a.npcId === 'number') return a.npcId;
+        if (typeof a.npcIndex !== 'number') return undefined;
+        const npcs = (client as { npc?: Record<number, { type?: { id?: unknown } } | null> }).npc;
+        const id = npcs?.[a.npcIndex]?.type?.id;
+        return typeof id === 'number' ? id : undefined;
+    };
     const holdWaits = new Set<() => void>();
     let teleported = false, lastTile: string | null = null, hookedPlayer: object | null = null, lastMessageObs = -1;
     // The server places the local player by teleport with player-info op 3, which the client applies through
@@ -432,15 +441,16 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 waitDone = null;
                 result = { success: true, message: 'waited' };
             } else {
-                const ready = hold.readyAt(next.action, tick);
-                if (ready > tick) {
+                let ready = hold.readyAt(next.action, tick);
+                while (ready > tick) {
                     // The executor cannot run until the engine advances past this landing.
                     // Only this queued action grants a clock wait. A direct click can coexist with other work.
                     queuedLandingUntil = ready;
                     try { await untilTick(ready); } finally { queuedLandingUntil = 0; }
+                    if (stopped) return;
+                    ready = hold.readyAt(next.action, tick);
                 }
-                if (stopped) return;
-                hold.sent(next.action, tick);
+                hold.sent(next.action, tick, npcTypeId(next.action));
                 sentAt = tick;
                 const pending = execute(next.action);
                 if (pending && typeof (pending as { then?: unknown }).then === 'function') {
@@ -526,12 +536,13 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         },
         async direct(action) {
             if (stopped) return { success: false, message: 'session stopped' };
-            const ready = hold.readyAt(action, tick);
-            if (ready > tick) {
+            let ready = hold.readyAt(action, tick);
+            while (ready > tick) {
                 await untilTick(ready);
                 if (stopped) return { success: false, message: 'session stopped' };
+                ready = hold.readyAt(action, tick);
             }
-            hold.sent(action, tick);
+            hold.sent(action, tick, npcTypeId(action));
             const sentAt = tick;
             if (!recorder) { const result = await execute(action); if (!stopped) answered(sentAt, action, result); return result; }
             const index = commands++, own = recorder;
