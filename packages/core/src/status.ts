@@ -176,26 +176,51 @@ export function recordInputs(s: { tick(): number; onTick(cb: () => void): () => 
         return total;
     };
     let lastXp = xpNow();
-    let pending = '';
-    let strip = '';
+    let pendingEntry: { n: number; xp: number } | undefined;
+    let noneEntry: { n: number; xp: number } | undefined;
+    const stripBuf = new Uint8Array(300);
+    let stripPos = 0;
+    let stripLen = 0;
     const combos = new Map<string, { n: number; xp: number }>();
     const off = s.onTick(() => {
         const xp = xpNow();
-        if (pending) { const c = combos.get(pending)!; c.xp += Math.max(0, xp - lastXp); }
+        if (pendingEntry) {
+            const gain = xp - lastXp;
+            if (gain > 0) pendingEntry.xp += gain;
+        }
         lastXp = xp;
-        strip = (strip + String(Math.min(9, sent.length))).slice(-300);
+        const sentLen = sent.length;
+        stripBuf[stripPos] = 48 + (sentLen > 9 ? 9 : sentLen);
+        stripPos = stripPos === 299 ? 0 : stripPos + 1;
+        if (stripLen < 300) stripLen++;
         // The action set sent during the tick that just ended; its XP shows up on the next tick.
-        if (sent.length === 0) pending = 'none';
-        else if (sent.length === 1) pending = sent[0]!;
-        else if (sent.length === 2) pending = sent[0] === sent[1] ? sent[0]! : sent[0]! < sent[1]! ? `${sent[0]}+${sent[1]}` : `${sent[1]}+${sent[0]}`;
-        else pending = [...new Set(sent)].sort().join('+');
-        const c = combos.get(pending) ?? { n: 0, xp: 0 };
-        c.n++; combos.set(pending, c);
+        if (sentLen === 0) {
+            if (!noneEntry) {
+                noneEntry = combos.get('none');
+                if (!noneEntry) { noneEntry = { n: 0, xp: 0 }; combos.set('none', noneEntry); }
+            }
+            noneEntry.n++;
+            pendingEntry = noneEntry;
+            return;
+        }
+        let key: string;
+        if (sentLen === 1) key = sent[0]!;
+        else if (sentLen === 2) key = sent[0] === sent[1] ? sent[0]! : sent[0]! < sent[1]! ? `${sent[0]}+${sent[1]}` : `${sent[1]}+${sent[0]}`;
+        else key = [...new Set(sent)].sort().join('+');
+        let c = combos.get(key);
+        if (!c) { c = { n: 0, xp: 0 }; combos.set(key, c); }
+        c.n++;
+        pendingEntry = c;
         sent.length = 0;
     });
+    const formatStrip = (): string => {
+        if (stripLen === 0) return '';
+        if (stripLen < 300) return String.fromCharCode(...stripBuf.subarray(0, stripLen));
+        return String.fromCharCode(...stripBuf.subarray(stripPos), ...stripBuf.subarray(0, stripPos));
+    };
     return {
         summary: () => ({
-            strip,
+            strip: formatStrip(),
             combos: [...combos].sort((a, b) => b[1].n - a[1].n).slice(0, 10).map(([k, v]) => ({ k, n: v.n, xp: v.xp })),
         }),
         stop: () => {
@@ -219,9 +244,42 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     const started = Date.now();
     let quests: QuestFlag[] | null = null;
     let questsAt: number | null = null;
+    let questDefsCached: readonly { id: number; name: string }[] | undefined;
+    let lastQuestClient: unknown = null;
+    let lastQuestColours: (number | undefined)[] | null = null;
+    let lastQuestAnyKnown = false;
     const observeQuests = () => {
-        const observed = questFlags((s as any).client);
-        if (observed?.some(q => q.state !== 'unknown')) {
+        const client = (s as any).client;
+        if (client?.ingame !== true || typeof client.ifType !== 'function') return;
+        const defs = (questDefsCached ??= questDefinitions());
+        if (lastQuestClient === client && lastQuestColours !== null && lastQuestColours.length === defs.length) {
+            let same = true;
+            try {
+                for (let i = 0; i < defs.length; i++) {
+                    if (client.ifType(defs[i]!.id)?.colour !== lastQuestColours[i]) { same = false; break; }
+                }
+            } catch {
+                return;
+            }
+            if (same) {
+                if (lastQuestAnyKnown && quests) questsAt = Date.now();
+                return;
+            }
+        }
+        const observed = questFlags(client, defs);
+        if (!observed) return;
+        const colours = lastQuestColours ?? new Array<number | undefined>(defs.length);
+        try {
+            for (let i = 0; i < defs.length; i++) colours[i] = client.ifType(defs[i]!.id)?.colour;
+            lastQuestColours = colours;
+            lastQuestClient = client;
+        } catch {
+            lastQuestColours = null;
+            lastQuestClient = null;
+        }
+        const anyKnown = observed.some(q => q.state !== 'unknown');
+        lastQuestAnyKnown = anyKnown;
+        if (anyKnown) {
             quests = observed; questsAt = Date.now();
         }
     };
@@ -402,23 +460,34 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             catch { if (asyncWriter) asyncWriter.schedule(initial); }
         }
     } catch { /* the dashboard is optional */ }
+    let hpSkillIdx = -1;
+    const readHpLevel = (skills: readonly any[] | undefined): number | undefined => {
+        if (!skills) return undefined;
+        if (hpSkillIdx >= 0 && skills[hpSkillIdx]?.name === 'Hitpoints') return skills[hpSkillIdx].level as number | undefined;
+        for (let i = 0; i < skills.length; i++) {
+            if (skills[i]?.name === 'Hitpoints') { hpSkillIdx = i; return skills[i].level as number | undefined; }
+        }
+        return undefined;
+    };
     let n = 0;
     let lastWrittenPhase = lines.line;
     let lastWrittenResult = lines.result;
     let lastWrittenWait = lines.wait;
     let lastWrittenBankAt = bankAt;
-    let lastWrittenHp = (s.sdk.getState()?.skills ?? []).find((k: any) => k.name === 'Hitpoints')?.level as number | undefined;
+    let lastWrittenHp = readHpLevel(s.sdk.getState()?.skills);
     // A lockstep practice world runs ticks as fast as its bots answer, and no dashboard follows a bench account tick
-    // by tick: there the file is written every 100 ticks. Live sessions write every 12 ticks (or sooner on phase,
-    // result, bank, or HP drop) via the non-blocking coalesced async writer.
-    const every = process.env.SIM_LOCKSTEP === '1' ? 100 : localServer ? 5 : 12;
+    // by tick: bank changes, login, logout, and the wall-clock heartbeat still write immediately, while periodic tick
+    // writes run every 1,000 ticks (~2 s) instead of blocking on synchronous file renames every 100 ticks (~200 ms).
+    // Live sessions write every 12 ticks (or sooner on phase, result, bank, or HP drop) via the non-blocking async writer.
+    const every = process.env.SIM_LOCKSTEP === '1' ? 1000 : localServer ? 5 : 12;
     const questEvery = Math.min(every, 20);
     const off = s.onTick(() => {
         observeBank();
-        trackInGameEquipment(s.sdk.getState()?.equipment);
+        const st = s.sdk.getState();
+        trackInGameEquipment(st?.equipment);
         if (++n % questEvery === 0 || !quests) observeQuests();
-        const hpNow = (s.sdk.getState()?.skills ?? []).find((k: any) => k.name === 'Hitpoints')?.level as number | undefined;
         const bankChanged = bankAt !== lastWrittenBankAt;
+        const hpNow = localServer ? undefined : readHpLevel(st?.skills);
         const delta = bankChanged || (!localServer && (
             lines.line !== lastWrittenPhase
             || lines.result !== lastWrittenResult
@@ -430,7 +499,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             lastWrittenResult = lines.result;
             lastWrittenWait = lines.wait;
             lastWrittenBankAt = bankAt;
-            lastWrittenHp = hpNow;
+            if (!localServer) lastWrittenHp = hpNow;
             write(bankChanged);
         }
     });

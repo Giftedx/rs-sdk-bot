@@ -333,12 +333,21 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             }
         }
         const ageShops = replayShops && s.name === account;
+        // On lockstep practice runs, 2 game ticks pass in ~4 ms; bound the synchronous existsSync(abortFlag)
+        // syscall to at most once per 250 ms wall time (live sessions still check every 2 ticks = 1.2 s).
+        const abortTickMinMs = process.env.SIM_LOCKSTEP === '1' ? Math.min(opts.abortPollMs ?? 5_000, 250) : 0;
         let ticksSinceFlagCheck = 0;
+        let lastFlagCheckAt = -Infinity;
         const off = s.onTick(() => {
             if (ageShops) advancePracticeShops(LIVE_TICK_MS);
             ticksSinceFlagCheck++;
             if (ticksSinceFlagCheck < 2 || activeAbort()) return;
             ticksSinceFlagCheck = 0;
+            if (abortTickMinMs > 0) {
+                const nowMs = Date.now();
+                if (nowMs - lastFlagCheckAt < abortTickMinMs) return;
+                lastFlagCheckAt = nowMs;
+            }
             const reason = readAbortReason();
             if (reason) {
                 void startAnomalyAbort(reason, true);

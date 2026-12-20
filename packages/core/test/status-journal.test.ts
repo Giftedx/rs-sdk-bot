@@ -47,3 +47,17 @@ test('observe captures a completed quest before logout clears client.ingame',()=
   expect(read().quests.find((q:any)=>q.id===7333)).toEqual(flag);
  }finally{status.stop();rmSync(file,{force:true});}
 });
+test('unchanged quest colour cache avoids rebuilds while still picking up later colour transitions',()=>{
+ const {s,tick}=session();
+ let colour=0xf80000;
+ s.client.ingame=true;
+ s.client.ifType=(id:number)=>({colour:id===7333?colour:0xff0000});
+ const status=startStatus(s,server);
+ try{
+  for(let i=0;i<25;i++)tick();
+  expect(read().quests.find((q:any)=>q.id===7333).state).toBe('not started');
+  colour=0x00f800;
+  for(let i=0;i<20;i++)tick();
+  expect(read().quests.find((q:any)=>q.id===7333)).toEqual(flag);
+ }finally{status.stop();rmSync(file,{force:true});}
+});
