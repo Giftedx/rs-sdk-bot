@@ -1079,6 +1079,10 @@ function scheduleRoute(
 // Moved boards still get done (Overall needs every 99), but after the boards that can still win.
 export function bestSet(boards: Board[], activities: Activity[], opts: ScheduleOptions): { result: ScheduleResult; sacrificed: BoardId[] } {
     const sacrificed = new Set<BoardId>(opts.sacrificed ?? []);
+    // No ordering can finish a skill absent from the activity model. Keep its row visible without displacing priced wins.
+    for (const b of boards) {
+        if (b.rule.kind === 'clock' && b.id !== 'overall' && !SKILL_INDEX.has(b.id as Skill)) sacrificed.add(b.id);
+    }
     const cache = legCacheFor(opts.travel);
     const boardById = new Map(boards.map(b => [b.id, b]));
     const leverApplied = applyLevers(activities, opts);

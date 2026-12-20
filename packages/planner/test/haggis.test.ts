@@ -152,6 +152,16 @@ test('an unmet level requirement with no way to meet it is reported as blocked',
     expect(finish(r, 'attack').status).toBe('NEVER');
 });
 
+test('best set keeps achievable wins when a public skill has no model', () => {
+    const boards = [clock('mining', 60), clock('cooking', 120), clock('slayer', 1000), clock('overall', 2000)];
+    const acts = [job('cook', 'cooking', 50), job('mine', 'mining', 50)];
+    const { result, sacrificed } = bestSet(boards, acts, opts);
+    expect(sacrificed).toEqual(['slayer']);
+    expect(finish(result, 'slayer').status).toBe('NEVER');
+    expect(finish(result, 'mining')).toMatchObject({ finish: 50, status: 'WIN' });
+    expect(finish(result, 'cooking')).toMatchObject({ finish: 100, status: 'WIN' });
+});
+
 test('best set moves the longest early job to the end (Moore-Hodgson)', () => {
     // EDF: a(10) ok, b(+50 = 60 > 40) late. Dropping b (longest) lets c win too.
     const boards = [clock('cooking', 20), clock('fletching', 40), clock('crafting', 45)];
