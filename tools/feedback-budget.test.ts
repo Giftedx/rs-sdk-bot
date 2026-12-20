@@ -278,7 +278,15 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
   });
 
   test('summarizeRunJobs, classifyJobLoop, evaluateLoopBudgets, and summary markdown detect wall, boot, and cache breaches', () => {
-    const budget = readFeedbackBudget(budgetPath);
+    const baseBudget = readFeedbackBudget(budgetPath);
+    const budget: FeedbackBudgetConfig = {
+      ...baseBudget,
+      loops: {
+        ...baseBudget.loops,
+        'linux (1)': { ...baseBudget.loops['linux (1)']!, wall_cap_sec: 60, boot_cap_sec: 35, floor_sec: 10 },
+        'linux (2..4)': { ...baseBudget.loops['linux (2..4)']!, wall_cap_sec: 115, boot_cap_sec: 35, floor_sec: 10 },
+      },
+    };
     expect(classifyJobLoop('linux (1)')).toBe('linux (1)');
     expect(classifyJobLoop('linux (1, typecheck)')).toBe('linux (1)');
     expect(classifyJobLoop('linux (5, checks)')).toBe('linux (5, checks)');
@@ -361,7 +369,14 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
   });
 
   test('ratchetBudget lowers caps from >= 3 runs, respects floor_sec, and never raises a cap', () => {
-    const budget = readFeedbackBudget(budgetPath);
+    const baseBudget = readFeedbackBudget(budgetPath);
+    const budget: FeedbackBudgetConfig = {
+      ...baseBudget,
+      loops: {
+        ...baseBudget.loops,
+        'linux (1)': { ...baseBudget.loops['linux (1)']!, wall_cap_sec: 60, boot_cap_sec: 35, floor_sec: 10 },
+      },
+    };
     const makeJob = (runId: number, wall: number, boot: number): JobTelemetry => ({
       run_id: runId,
       sha: 'aaa',

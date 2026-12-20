@@ -1,23 +1,15 @@
 {
- "packages/core/test/controllers.test.ts": {
-  "linux": 28,
-  "windows": 28
- },
  "packages/core/test/fleet-lease.test.ts": {
-  "windows": 58
+  "windows": 35
  },
  "packages/core/test/fleet-trade-claim-2.test.ts": {
-  "windows": 60
+  "windows": 26
  },
  "packages/core/test/fleet-trade-claim-async.test.ts": {
   "windows": 35
  },
  "packages/core/test/fleet-trade-claim.test.ts": {
-  "windows": 60
- },
- "packages/core/test/loop-watchdog.test.ts": {
-  "linux": 13,
-  "windows": 15
+  "windows": 34
  },
  "packages/core/test/pocket-exits.test.ts": {
   "linux": 124,
@@ -31,7 +23,7 @@
   "windows": 19
  },
  "packages/core/test/session-recovery-permit.test.ts": {
-  "windows": 70
+  "windows": 52
  },
  "packages/core/test/world-golden.test.ts": {
   "linux": 140,
@@ -41,63 +33,43 @@
   "linux": 77,
   "windows": 13
  },
- "packages/dashboard/publish.test.ts": {
-  "windows": 21
- },
  "packages/fleet/test/live-update.test.ts": {
-  "windows": 19
- },
- "packages/knowledge/test/perf-parity.test.ts": {
-  "linux": 18,
-  "windows": 19
- },
- "packages/knowledge/test/shortcuts.test.ts": {
-  "linux": 22,
   "windows": 16
  },
  "packages/planner/test/ironman.test.ts": {
-  "linux": 78,
-  "windows": 82
+  "windows": 13
  },
  "packages/practice/test/agility-order-proof.test.ts": {
-  "linux": 19,
-  "windows": 39
+  "linux": 14,
+  "windows": 25
  },
  "packages/practice/test/proc.test.ts": {
   "windows": 15
  },
  "packages/practice/test/shark-supply-order-proof.test.ts": {
-  "linux": 16,
-  "windows": 29
+  "windows": 19
  },
  "packages/practice/test/swarm-recovery-chain.test.ts": {
   "windows": 14
  },
  "packages/workers/test/combat-melee.test.ts": {
-  "linux": 15,
-  "windows": 18
+  "linux": 13,
+  "windows": 13
  },
  "packages/workers/test/runecraft.test.ts": {
   "windows": 21
  },
  "scripts/fleet-owner-claim.test.ts": {
-  "windows": 34
+  "windows": 21
  },
  "scripts/fleet-sync.test.ts": {
-  "windows": 57
+  "windows": 33
  },
  "scripts/handoff-inputs.test.ts": {
-  "linux": 14,
+  "linux": 13,
   "windows": 15
- },
- "scripts/measure/aio-practice-bench.test.ts": {
-  "windows": 16
  },
  "tools/check-rev289-names.test.ts": {
-  "linux": 22,
-  "windows": 31
- },
- "tools/fast-tsc.test.ts": {
-  "windows": 15
+  "linux": 15
  }
 }
