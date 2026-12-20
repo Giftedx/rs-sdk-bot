@@ -36,6 +36,32 @@ test('a deposit of items that open no route keeps the key, and route items count
     expect(key(acct, { items: { grimy_guam: 1 } })).not.toBe(key(acct, { items: {} }));
 });
 
+test('exact and nearby keys share one rights scan per account view and refresh on the next request', () => {
+    let scans = 0;
+    const door = { ...from, id: 1, loc: 'gate', trigger: '', src: '', need: { team: 1 as const },
+        get kind() { scans++; return 'team'; } };
+    const routes = { ...graph, doors: [door] };
+    const cache = createPlanCache({ graph: routes });
+    const traveler: Account = { ...acct, castlewarsTeam: 1 };
+    const req = { from, to, acct: traveler, stock: { coins: 0, items: { lawrune: 3 } } };
+    const near = { ...req, from: { ...from, x: from.x + 1 } };
+    const plan = { cost: 50, legs: [{ kind: 'walk' as const, to }] };
+    expect(cache.get(req)).toBeUndefined();
+    expect(scans).toBe(2); // Held items and the bank, once each.
+    scans = 0;
+    cache.put(req, { plan });
+    expect(scans).toBe(2);
+    const [entry] = cache.dump();
+    expect(entry!.key).toBe(planCacheKey(routes, items, req));
+    expect(entry!.rest).toBe(planCacheKey(routes, items, { ...req, from: { x: -1, z: -1, level: -1 } }));
+    scans = 0;
+    expect(cache.get(near)?.plan?.cost).toBe(51);
+    expect(scans).toBe(2);
+    traveler.castlewarsTeam = 0;
+    expect(cache.get(near)).toBeUndefined();
+    expect(cache.get(req)).toBeUndefined();
+});
+
 test('a plan cache keeps a trip of a stage loop for a round of the loop', () => {
     let t = 0;
     const cache = createPlanCache({ graph, now: () => t });
