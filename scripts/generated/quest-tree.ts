@@ -269,9 +269,11 @@ try {
             }
         } finally {
             if (meleeHold) {
-                const active = prayers()?.activePrayers;
-                for (const idx of meleeOffence) {
-                    if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                if (!q.dialogOpen()) {
+                    const active = prayers()?.activePrayers;
+                    for (const idx of meleeOffence) {
+                        if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                    }
                 }
                 meleeHold.release();
             }

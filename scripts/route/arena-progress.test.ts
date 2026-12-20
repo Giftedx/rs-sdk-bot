@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { canUseMeleeProtectFlick, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
 import { arenaContactTick, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
-import { ARENA_RETRIGGER_TICKS, arenaPostKillDialog } from '../generated/quest-arena';
+import { ARENA_RETRIGGER_TICKS, arenaCanClearOffenceNow, arenaPostKillDialog } from '../generated/quest-arena';
 import { bfsNextPlatform } from './tbwt-agility-potion';
 
 test('arena release locks begin only at the observed cage exit, not on a resumed fight or stray target', () => {
@@ -97,4 +97,8 @@ test('arenaPostKillDialog ignores Hitpoints level-up dialogs and ARENA_RETRIGGER
     expect(arenaPostKillDialog(true, false)).toBe(true);
     expect(ARENA_RETRIGGER_TICKS).toBeGreaterThanOrEqual(10);
     expect(ARENA_RETRIGGER_TICKS).toBeLessThanOrEqual(15);
+    expect(arenaCanClearOffenceNow(false, false)).toBe(true);
+    expect(arenaCanClearOffenceNow(true, false)).toBe(false);
+    expect(arenaCanClearOffenceNow(false, true)).toBe(false);
+    expect(arenaCanClearOffenceNow(true, true)).toBe(false);
 });

@@ -49,6 +49,13 @@ export function arenaPostKillDialog(dialogOpen: boolean, isLevelUp: boolean): bo
 // waits before re-triggering via Jeremy (jeremy_servil.rs2:39-44).
 export const ARENA_RETRIGGER_TICKS = 12;
 
+// Toggling a prayer executes if_close on the server (skill_prayer/scripts/prayers/*.rs2),
+// which cancels Khazard's post-kill cutscene dialog if sent when a boss dies. Defer offence
+// cleanup until after the cutscene dialog completes when the target was seen or a dialog is open.
+export function arenaCanClearOffenceNow(dialogOpen: boolean, seenTarget: boolean): boolean {
+    return !dialogOpen && !seenTarget;
+}
+
 const SERVIL = { x: 2566, z: 3199 };
 const CHEST = { x: 2613, z: 3189 };                         // arena_guard_chest_shut (75), forceapproach north
 const DOOR_N = { x: 2617, z: 3171 };                        // fightarena_door1, north wall of the inside tile
@@ -71,6 +78,7 @@ const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.ca
 let offDone: (() => void) | undefined;
 let cover: { release(): void } | undefined;
 let entryCover: { release(): void } | undefined;
+let clearMeleeOffence: (() => void) | undefined;
 try {
     const FROM = q.stageFrom('ARENA_FROM');
     console.log(`ARENA_FROM ${FROM}`);
@@ -161,6 +169,22 @@ try {
         return foe ?? all.find(n => (n.tileX ?? n.x) <= 2605);
     };
     const meleeOffence = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
+    clearMeleeOffence = (): void => {
+        if (q.dialogOpen() || !meleeOffence.length) return;
+        const active = prayers()?.activePrayers;
+        const on = meleeOffence.filter(idx => !!active?.[idx]);
+        if (!on.length) return;
+        try {
+            const hold = holdSessionPrayer(q.s.sdk);
+            try {
+                for (const idx of on) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+            } finally {
+                hold.release();
+            }
+        } catch {
+            // Session already closed during teardown.
+        }
+    };
     const meleeXp = (): number => (q.st()?.skills ?? [])
         .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
         .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
@@ -206,7 +230,7 @@ try {
                     const d = q.s.sdk.getDialog();
                     if (d && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
                 }
-                if (meleeHold) {
+                if (meleeHold && (!seen || !prayers()?.activePrayers?.[PFM])) {
                     const active = prayers()?.activePrayers;
                     const activeOffence = meleeOffence.filter(p => !!active?.[p]);
                     const ops = meleeProtectPrayerOps({
@@ -214,7 +238,7 @@ try {
                         activeOffence,
                         offence: meleeOffence,
                         points: points(),
-                        needFlick: !q.dialogOpen() && meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T()),
+                        needFlick: !seen && !q.dialogOpen() && meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T()),
                     });
                     if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
                         for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
@@ -297,9 +321,11 @@ try {
         }
         } finally {
             if (meleeHold) {
-                const active = prayers()?.activePrayers;
-                for (const idx of meleeOffence) {
-                    if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                if (arenaCanClearOffenceNow(q.dialogOpen(), seen)) {
+                    const active = prayers()?.activePrayers;
+                    for (const idx of meleeOffence) {
+                        if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                    }
                 }
                 meleeHold.release();
             }
@@ -428,6 +454,7 @@ try {
         // Wait for the cell guard's final page (general_khazard.rs2:79) and close it so prayer toggle clears protect.
         await q.waitUntil(() => q.dialogOpen(), 15);
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10, true, ['R']);
+        clearMeleeOffence();
         q.milestone(9);
     }
 
@@ -466,6 +493,7 @@ try {
         // Khazard's 5 pages (general_khazard.rs2:87-91, 101-103) free the Servils (12) and start his attack.
         await q.waitUntil(() => q.dialogOpen() || q.sawText(/at least have the pleasure of killing you/i), 15);
         await q.converse([], () => q.sawText(/at least have the pleasure of killing you/i) && !q.dialogOpen(), 40, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R'] : undefined);
+        clearMeleeOffence();
         console.log(`NOTE arena fights ${q.T() - t0} ticks`);
         q.milestone(12);
     }
@@ -501,8 +529,8 @@ try {
     await q.end(questDone, detail);
     return { ok: questDone, detail };
 
-} catch (e) { if (opts.session) { await q.dispose(); throw e; } await q.fail(String(e)); return { ok: false, detail: String(e) }; }
-finally { entryCover?.release(); cover?.release(); offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
+} catch (e) { clearMeleeOffence?.(); if (opts.session) { await q.dispose(); throw e; } await q.fail(String(e)); return { ok: false, detail: String(e) }; }
+finally { clearMeleeOffence?.(); entryCover?.release(); cover?.release(); offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
 }
 
 if (import.meta.main || !!(globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION) await runQuestArena();
