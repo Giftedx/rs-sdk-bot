@@ -50,6 +50,7 @@ import {
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
 import { countById } from '../../packages/core/src/inventory-count';
+import { fireCastKit } from '../../packages/workers/src/combat/open-board-cast';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
 
@@ -736,18 +737,15 @@ try {
             (k: any) => re.test(k.name) && !/monkey guard/i.test(k.name) && dd0(k, p0.worldX, p0.worldZ) <= r,
         );
         if (!hasInitial) return;
-        if (opts.equipStaff && !(q.st()?.equipment ?? []).some((e: any) => e?.id === 1387) && q.has(1387)) {
-            const staff = q.inv().find((i: any) => i.id === 1387);
+        const cast = (allowEquip: boolean) => fireCastKit(q.s.sdk.getSkill('Magic')?.level ?? 1, q.inv(),
+            q.s.sdk.getEquipment().map((i: any) => i.id), allowEquip);
+        const staffId = cast(!!opts.equipStaff)?.staff;
+        if (staffId !== undefined) {
+            const staff = q.inv().find((i: any) => i.id === staffId);
             if (staff) {
                 await q.s.bot.equipItem(staff);
-                await q.waitUntil(() => (q.st()?.equipment ?? []).some((e: any) => e?.id === 1387), 5);
+                await q.waitUntil(() => (q.st()?.equipment ?? []).some((e: any) => e?.id === staffId), 5);
             }
-        }
-        const hasStaff = (q.st()?.equipment ?? []).some((e: any) => e?.id === 1387);
-        const canFire = q.cnt(556) >= 5 && (hasStaff || q.cnt(554) >= 5) && (q.has(565) || q.has(560) || q.has(562));
-        if (!canFire) {
-            if (opts.retreat) await walk(`${label} retreat`, [{ x: opts.retreat.x, z: opts.retreat.z, tol: 1 }]);
-            return;
         }
         let last = -99;
         for (let t = 0; t < 60 && !greegree(); t++) {
@@ -758,11 +756,16 @@ try {
                 .filter((k: any) => re.test(k.name) && !/monkey guard/i.test(k.name) && dd0(k, p.worldX, p.worldZ) <= r)
                 .sort((a: any, b: any) => dd0(a, p.worldX, p.worldZ) - dd0(b, p.worldX, p.worldZ))[0];
             if (!n) return;
-            if (q.dialogOpen()) void q.s.sdk.sendClickDialog(0);
             if (q.T() - last >= 5) {
+                const spell = cast(false);
+                if (!spell) {
+                    if (opts.retreat) await walk(`${label} retreat`, [{ x: opts.retreat.x, z: opts.retreat.z, tol: 1 }]);
+                    return;
+                }
+                if (q.dialogOpen()) void q.s.sdk.sendClickDialog(0);
                 last = q.T();
                 if (opts.count !== false) pestCasts++;
-                const comp = componentId(resolveFireSpell(q.s.sdk.getSkill('Magic')?.level ?? 1, id => q.has(id)));
+                const comp = componentId(spell.component);
                 await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: comp, reason: 'SDK' });
             }
             await q.waitTicks(1);
