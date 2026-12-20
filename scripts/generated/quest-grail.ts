@@ -23,8 +23,7 @@
 import { openQuest } from './quest-lib';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { clientReach } from '../../packages/core/src/reach';
-import { componentId } from '../../packages/core/src/logout';
-import { grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
+import { grailBellTile, grailTitanProgress, questSail } from '../../packages/workers/src/quest/helpers';
 import { STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
 
 const ARTHUR = { x: 2764, z: 3515 };
@@ -93,17 +92,7 @@ try {
         if (worn(id)) return;
         await q.step('wield', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }), () => worn(id), 3, 3);
     };
-    const gangplank = () => q.findLoc(l => /gangplank/i.test(l.name) && (l.optionsWithIndex ?? []).length > 0 && l.distance <= 8);
-    // A ship NPC: the dialog, the journey interface, then the deck (level 1) at `deck`; the gangplank down.
-    const sail = async (label: string, re: RegExp, pats: RegExp[], at: { x: number; z: number }, deck: { x: number; z: number }): Promise<void> => {
-        const journey = componentId('ship_journey');
-        const arrived = () => q.lvl() === 1 && q.near(deck.x, deck.z, 6);
-        const sailing = () => q.st()?.modalInterface === journey || q.st()?.interface?.interfaceId === journey;
-        await q.talk(label, re, pats, () => sailing() || arrived(), at, 60);
-        if (!await q.waitUntil(arrived, 20)) await q.fail(`${label} missed the ship deck`);
-        await q.converse([], () => !q.dialogOpen(), 6);
-        if (q.lvl() === 1) await q.climb(`${label} disembark`, gangplank, /cross|walk|disembark/i, levelIs(0), 4);
-    };
+    const sail = questSail(q);
     // The whistle (iop1 Blow): Karamja to the realm or back (quest_grail.rs2 opheld1 magic_whistle).
     const blow = async (label: string, arrived: () => boolean): Promise<void> => {
         await q.step(label, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.whistle)!, optionIndex: 1, reason: 'SDK' }), arrived, 6, 3);

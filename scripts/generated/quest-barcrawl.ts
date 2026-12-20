@@ -10,6 +10,7 @@
 // Port Sarim, the ship to Musa Point, Brimhaven, the ship to Ardougne, Yanille, Varrock Teleport, Camelot Teleport
 // (Foresters Arms), the walk back to the outpost.
 import { openQuest } from './quest-lib';
+import { questSail } from '../../packages/workers/src/quest/helpers';
 import { BARCRAWL_CARD, KARAMJA_BARS, barcrawlCost, readBarcrawlCard, type BarcrawlBar } from '../../packages/workers/src/quest/barcrawl';
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
@@ -94,12 +95,7 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
     if (coinRefusal) await q.fail(coinRefusal);
     let signed = signedAtStart.size;
     const levelIs = (l: number) => () => q.lvl() === l;
-    const gangplank = () => q.findLoc(l => /gangplank/i.test(l.name) && (l.optionsWithIndex ?? []).length > 0 && l.distance <= 8);
-    const sail = async (label: string, re: RegExp, pats: RegExp[], at: { x: number; z: number }, deck: { x: number; z: number }): Promise<void> => {
-        await q.talk(label, re, pats, () => q.near(deck.x, deck.z, 6), at, 60);
-        await q.converse([], () => !q.dialogOpen(), 6);
-        if (q.lvl() === 1) await q.climb(`${label} disembark`, gangplank, /cross|walk|disembark/i, levelIs(0), 4);
-    };
+    const sail = questSail(q);
     const bar = async (name: keyof typeof BAR): Promise<void> => {
         if (signedAtStart.has(name)) return;
         const b = BAR[name];
