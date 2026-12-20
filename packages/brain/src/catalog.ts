@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { repoRoot } from '../../core/src/practice-paths';
-import { questDefinitions } from '../../core/src/quest-status';
+import { questDefinitions, questFolder } from '../../core/src/quest-status';
 import { QUEST_SKILLS } from '../../workers/src/quest/chain';
 import { QUEST_PREREQUISITES } from '../../workers/src/quest/modes';
 import { questResumable } from '../../workers/src/quest/resume';
@@ -1553,7 +1553,7 @@ export function createActivityCatalog(opts: ActivityCatalogOptions = {}): Activi
     const questDefByFolder = new Map<string, { id: number; name: string; key: string }>();
     try {
         for (const qd of questDefinitions()) {
-            const folder = qd.key === 'fortress' ? 'quest_blackknight' : `quest_${qd.key}`;
+            const folder = questFolder(qd.key);
             questDefByFolder.set(folder, qd);
         }
     } catch { /* fallback if quest interface file absent in synthetic test root */ }
