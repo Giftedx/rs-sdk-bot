@@ -97,6 +97,29 @@ test('gemToDrop picks the cheapest gem that came during the run and that no gath
  expect(gemToDrop(pack(BRONZE_PICKAXE,453,CLAY),none,none)).toBeUndefined();
 });
 
+test('knife mining skips the blocked fourth tick only for a guaranteed normal ore roll', async () => {
+ for(const [level,ore,rock,gem,expected,swing=1] of [
+  [47,CLAY,2108,false,[0,3]], [48,CLAY,2108,false,[0]], [51,436,2090,false,[0]],
+  [51,438,2094,false,[0]], [51,440,2092,false,[0,3]], [51,436,2090,true,[0,3]],
+  [51,438,2094,false,[0,3],0],
+ ] as const){
+  const f=mineSession({}, {success:true});
+  const s:any=f.session;
+  const base=s.sdk.getState;
+  s.sdk.getSkill=()=>({level});
+  s.sdk.getState=()=>{
+   const state=base();
+   const ids=[BRONZE_PICKAXE,946,1511,...(gem && s.tick()>=3?[SAPPHIRE]:[]),...(s.tick()>=4?[ore]:[])];
+   const gameMessages=[{type:0,text:'You swing your pick at the rock.',tick:swing}];
+   return {...state,gameMessages,nearbyLocs:[{...state.nearbyLocs[0],id:rock,distance:1}],inventory:ids.map((id,slot)=>({id,slot,count:1}))};
+  };
+  const clicks:number[]=[];
+  s.direct=async(a:any)=>{if(a.type==='interactLoc')clicks.push(s.tick());return {success:true};};
+  expect(await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:ore,count:1,how:'mine'}],f.walk)).toBeNull();
+  expect(clicks).toEqual([...expected]);
+ }
+});
+
 test('a 3-tick mining series with no ore by its 30-tick bound clicks the rock again at once', async () => {
  const f=mineSession({}, {success:true});
  const ids:number[]=[BRONZE_PICKAXE,946,1511];
