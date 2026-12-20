@@ -974,6 +974,7 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
  let dialogIsOpen = false;
  let achieved = false;
  let acknowledgedAt = -1;
+ let calledAt = -1;
  let modalId = -1;
  const session: any = {
   name: 'TalkTightBot',
@@ -1001,14 +1002,20 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
     nearbyNpcs: [{ index: 1, name: 'Duke Horacio', x: 3211, z: 3221, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
     nearbyLocs: [],
     recentDialogs: [],
-    gameMessages: acknowledgedAt < 0 ? [] : [{type: 0, text: 'Looks up', tick: acknowledgedAt}],
+    gameMessages: calledAt >= 0 ? [{type: 0, text: 'Omart calls to his associate.', tick: calledAt}]
+     : acknowledgedAt < 0 ? [] : [{type: 0, text: 'Looks up', tick: acknowledgedAt}],
    }),
    getInventory: () => [],
    getEquipment: () => [],
    getDialog: () => ({ isOpen: dialogIsOpen, isWaiting: false, options: dialogIsOpen ? [{ text: 'Click here to continue', buttonType: BUTTON_CONTINUE }] : [] }),
    getSkill: () => ({ level: 10, baseLevel: 10 }),
    getSkillXp: () => 0,
-   sendClickDialog: async () => { achieved = true; dialogIsOpen = false; modalId = -1; return { success: true }; },
+   sendClickDialog: async () => {
+    if (interactTicks.length === 5 && calledAt < 0) calledAt = tick;
+    else achieved = true;
+    dialogIsOpen = false; modalId = -1;
+    return { success: true };
+   },
    clickDialogByText: async () => ({ success: true }),
   },
   direct: async (action: any) => {
@@ -1029,6 +1036,7 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
  const timer = setInterval(() => { tick++;
   if (acknowledgedAt >= 0 && tick === acknowledgedAt + 3) achieved = true;
+  if (calledAt >= 0 && tick === calledAt + 6) { dialogIsOpen = true; modalId = root; }
   for (const cb of callbacks) cb(); }, 1);
  try {
   await q.talk('duke', /^duke horacio$/i, [], () => achieved, { x: 3212, z: 3220 }, 15, false, ['R', 'R']);
@@ -1040,6 +1048,12 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
   await q.talk('duke', /^duke horacio$/i, [], () => achieved, { x: 3212, z: 3220 }, 15, false, undefined, /Looks up/);
   expect(achieved).toBe(true);
   expect(interactTicks).toHaveLength(4);
+  // Omart closes the dialogue for six ticks after the first page. Another Talk-to restarts it.
+  achieved = false;
+  await q.talk('omart', /^duke horacio$/i, [], () => achieved, { x: 3212, z: 3220 }, 15, false, undefined, /Omart calls/);
+  expect(achieved).toBe(true);
+  expect(interactTicks).toHaveLength(5);
+  expect(tick).toBeGreaterThanOrEqual(calledAt + 6);
   await q.dispose();
  } finally {
   clearInterval(timer);

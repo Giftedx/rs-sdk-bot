@@ -1409,6 +1409,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             await guard(label);
             if (done()) return;
             if (i > 0) noteRetry('talk', label, i);
+            const messagesAtStart = startedMessage ? msgCount(startedMessage) : 0;
             if (!npc(re) && npcMayShow([cheb(home.x, home.z)])) await waitUntil(s, () => !!npc(re) || done(), { timeoutTicks: 3 });
             if (done()) return;
             if (!npc(re)) {
@@ -1477,7 +1478,12 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             if (dialogOpen() || ok()) {
                 let shut = 0;
                 try {
-                    await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return done() || shut >= 3; }, maxTicks, !stopOpen);
+                    await converse(pats, () => {
+                        shut = dialogOpen() ? 0 : shut + 1;
+                        // A fresh acknowledgement can also arrive between pages. The server owns
+                        // the intervening delay. Restart only an unconfirmed talk or a timed-out one.
+                        return done() || (shut >= 3 && (!startedMessage || msgCount(startedMessage) === messagesAtStart));
+                    }, maxTicks, !stopOpen);
                 } finally {
                     activePlanTail = undefined;
                 }
