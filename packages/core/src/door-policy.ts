@@ -5,7 +5,7 @@ import {completedQuestUnlocks,guildActorFacts} from './guild-facts';
 import {equipmentObserved} from './container-observation';
 import {unwrapGuarded} from './worker-execution';
 import { countWhere } from './inventory-count';
-import { readCollisionFlagDirect, resolveDirectCollisionGrid } from './wasm-grid';
+import { resolveDirectCollisionGrid } from './wasm-grid';
 const clients=new WeakMap<object,unknown>();
 export function registerRouteActor(sdk:object,client:unknown):void {if(client&&typeof client==='object')clients.set(unwrapGuarded(sdk),client);}
 export function accountForSdk(sdk:any):Account {
@@ -84,7 +84,84 @@ export function directionalMasks(blocks:readonly DoorBlock[]):{x:number;z:number
         return [{x:b.x+(b.whenAxis?d[0]:0),z:b.z+(b.whenAxis?d[1]:0),level:b.level,mask:WALL[b.whenAxis?(angle+2)%4:angle]!}];
     });
 }
+let doorPolicyDepth = 0;
+let doorSavedWords = new Uint32Array(4096);
+let doorSavedMasks = new Uint32Array(4096);
+
 export function withDoorPolicy<T>(grid:FlagGrid,blocks:readonly DoorBlock[],query:()=>T):T {
+    const direct=resolveDirectCollisionGrid(grid);
+    if(direct){
+        const topLevel=doorPolicyDepth===0;
+        doorPolicyDepth++;
+        let words=topLevel?doorSavedWords:new Uint32Array(Math.max(64,blocks.length*4));
+        let masks=topLevel?doorSavedMasks:new Uint32Array(Math.max(64,blocks.length*4));
+        let count=0;
+        const baseWord=direct.baseWord;
+        let mem=direct.mem();
+        const wordOf=(x:number,z:number,level:number):number=>{
+            if(level<0||level>3||x<0||x>=16384||z<0||z>=16384)return -1;
+            const zp=mem[baseWord+((level<<22)|((z>>>3)<<11)|(x>>>3))]!;
+            return zp?((zp>>>2)+((x&7)|((z&7)<<3))):-1;
+        };
+        const record=(w:number)=>{
+            if(w<0)return;
+            if(count>=words.length){
+                const nextW=new Uint32Array(words.length*2),nextM=new Uint32Array(masks.length*2);
+                nextW.set(words);nextM.set(masks);
+                words=nextW;masks=nextM;
+                if(topLevel){doorSavedWords=words;doorSavedMasks=masks;}
+            }
+            words[count]=w;
+            masks[count++]=mem[w]!;
+        };
+        try {
+            const hasWall=typeof grid.changeWall==='function';
+            for(let i=0;i<blocks.length;i++){
+                const b=blocks[i]!;
+                if(hasWall&&b.whenAxis===undefined&&Number.isInteger(b.angle)&&Number.isInteger(b.shape)){
+                    const bx=b.x,bz=b.z,bl=b.level,w0=wordOf(bx,bz,bl);
+                    if(w0<0)continue;
+                    const a=b.angle!&3,sh=b.shape!;
+                    if(sh===0){
+                        const d=DELTA[a]!,w1=wordOf(bx+d[0],bz+d[1],bl);
+                        if(w1<0)continue;
+                        record(w0);record(w1);
+                    }else if(sh===1||sh===3){
+                        const d=DIAG[a]!,w1=wordOf(bx+d[0],bz+d[1],bl);
+                        if(w1<0)continue;
+                        record(w0);record(w1);
+                    }else if(sh===2){
+                        const d1=DELTA[a]!,d2=DELTA[(a+1)&3]!;
+                        const w1=wordOf(bx+d1[0],bz+d1[1],bl),w2=wordOf(bx+d2[0],bz+d2[1],bl);
+                        if(w1<0||w2<0)continue;
+                        record(w0);record(w1);record(w2);
+                    }else{
+                        for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)record(wordOf(bx+dx,bz+dz,bl));
+                    }
+                    grid.changeWall!(bx,bz,bl,b.angle!,sh,!!b.blockrange,false,true);
+                    mem=direct.mem();
+                }else if(b.whenAxis!==undefined&&Number.isInteger(b.angle)&&b.angle!>=0&&b.angle!<=3){
+                    const angle=b.angle!,d=DELTA[angle]!;
+                    const tx=b.x+(b.whenAxis?d[0]:0),tz=b.z+(b.whenAxis?d[1]:0);
+                    const w=wordOf(tx,tz,b.level);
+                    if(w<0)continue;
+                    const bit=WALL[b.whenAxis?(angle+2)%4:angle]!;
+                    const cur=mem[w]!;
+                    if((cur&bit)===0){
+                        record(w);
+                        mem[w]=cur|bit;
+                    }
+                }
+            }
+            const result=query();
+            if(result&&typeof(result as any).then==='function')throw Error('Door policy queries must be synchronous');
+            return result;
+        } finally {
+            const restoreMem=direct.mem();
+            for(let i=count-1;i>=0;i--)restoreMem[words[i]!]=masks[i]!;
+            doorPolicyDepth--;
+        }
+    }
     const saved=new Map<string,{x:number;z:number;level:number;mask:number}>();
     const hasAlloc=typeof grid.isZoneAllocated==='function';
     // rsmod.__set and changeWall allocate unallocated zones, turning impassable void into walkable ground on restore.
@@ -97,8 +174,7 @@ export function withDoorPolicy<T>(grid:FlagGrid,blocks:readonly DoorBlock[],quer
         if(b.shape===2){const d1=DELTA[a]!,d2=DELTA[(a+1)&3]!;return allocated(b.x+d1[0],b.z+d1[1],b.level)&&allocated(b.x+d2[0],b.z+d2[1],b.level);}
         return true;
     };
-    const direct=resolveDirectCollisionGrid(grid);
-    const read=(x:number,z:number,level:number)=>{if(direct){const raw=readCollisionFlagDirect(direct,level,x,z);if(raw!==-1)return raw;}let mask=0;for(let bit=0;bit<32;bit++)if(grid.isFlagged(x,z,level,1<<bit))mask|=1<<bit;return mask;};
+    const read=(x:number,z:number,level:number)=>{let mask=0;for(let bit=0;bit<32;bit++)if(grid.isFlagged(x,z,level,1<<bit))mask|=1<<bit;return mask;};
     const save=(x:number,z:number,level:number)=>{if(!allocated(x,z,level))return;const key=`${level},${x},${z}`;if(!saved.has(key))saved.set(key,{x,z,level,mask:read(x,z,level)});};
     try {
         for(const b of blocks)if(b.whenAxis===undefined&&Number.isInteger(b.angle)&&Number.isInteger(b.shape)&&grid.changeWall){

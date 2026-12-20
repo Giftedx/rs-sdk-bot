@@ -1,7 +1,7 @@
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { crossingTravel, KARAMJA_STONES_TRAVEL, loadCrossings, loadTravel, RIVER_LOG_TRAVEL, TOBAN_PLATEAU_TRAVEL, WATERFALL_ISLAND_TRAVEL, type Travel } from '../travel';
 import { normalizeTransports } from './filters';
-import { landmarkBound, landmarkRange, landmarkValue, type Landmarks } from './landmarks';
+import { landmarkRange, landmarkValue, NO_RANGE, type Landmarks } from './landmarks';
 import { entryOf, GOAL_TOL, loadKnowledgeJson, PORTAL_TOL, tileKey, TRANSPORT_COST, type Door, type Leg, type Tile, type Transport, type WorldOptions } from './model';
 
 export type LevelBuckets = {
@@ -55,6 +55,16 @@ export function upperBoundX(xs: Int32Array, target: number): number {
 
 export const LOWER_BOUND_CACHE_LIMIT = 64;
 
+export type LevelBlocks = {
+    count: number;
+    starts: Int32Array;
+    ends: Int32Array;
+    minX: Int32Array;
+    maxX: Int32Array;
+    minZ: Int32Array;
+    maxZ: Int32Array;
+};
+
 export type LowerBoundGraph = {
     nodeCount: number;
     xs: Int32Array;
@@ -66,11 +76,55 @@ export type LowerBoundGraph = {
     levelNodes: Int32Array[];
     levelXs: Int32Array[];
     levelZs: Int32Array[];
+    levelBlocks?: LevelBlocks[];
     cachedRadius?: number;
     cachedByGoal?: Map<string, Float32Array>;
     // Landmark walk distances at each node (attachLandmarks), for walk costs that see walls.
     landmarks?: NodeLandmarks;
 };
+
+// Partitions each level's x-sorted peer array into contiguous order-preserving bounding boxes (splitting across
+// surface/underground and wide z gaps). Preserving exact k order keeps Dijkstra heap tie-breaking bit-identical
+// while letting solveLowerBounds prune entire blocks via lazy per-block upper bounds.
+function buildLevelBlocks(levelXs: Int32Array[], levelZs: Int32Array[]): LevelBlocks[] {
+    const MAX_BLOCK = 32, MAX_Z_SPAN = 512, UNDERGROUND_Z = 6400;
+    const out: LevelBlocks[] = [];
+    for (let lvl = 0; lvl < 4; lvl++) {
+        const pXs = levelXs[lvl]!, pZs = levelZs[lvl]!, len = pXs.length;
+        const starts: number[] = [], ends: number[] = [];
+        const minX: number[] = [], maxX: number[] = [], minZ: number[] = [], maxZ: number[] = [];
+        let k = 0;
+        while (k < len) {
+            const s = k;
+            const z0 = pZs[k]!;
+            const under0 = z0 >= UNDERGROUND_Z;
+            let loX = pXs[k]!, hiX = loX, loZ = z0, hiZ = z0;
+            k++;
+            while (k < len && k - s < MAX_BLOCK) {
+                const x = pXs[k]!, z = pZs[k]!;
+                const nextLoZ = z < loZ ? z : loZ, nextHiZ = z > hiZ ? z : hiZ;
+                if ((z >= UNDERGROUND_Z) !== under0 || nextHiZ - nextLoZ > MAX_Z_SPAN) break;
+                if (x < loX) loX = x;
+                if (x > hiX) hiX = x;
+                loZ = nextLoZ;
+                hiZ = nextHiZ;
+                k++;
+            }
+            starts.push(s); ends.push(k);
+            minX.push(loX); maxX.push(hiX); minZ.push(loZ); maxZ.push(hiZ);
+        }
+        out.push({
+            count: starts.length,
+            starts: new Int32Array(starts),
+            ends: new Int32Array(ends),
+            minX: new Int32Array(minX),
+            maxX: new Int32Array(maxX),
+            minZ: new Int32Array(minZ),
+            maxZ: new Int32Array(maxZ),
+        });
+    }
+    return out;
+}
 
 export type NodeLandmarks = {
     lm: Landmarks;
@@ -175,6 +229,7 @@ export function buildLowerBoundGraph(
         levelNodes,
         levelXs,
         levelZs,
+        levelBlocks: buildLevelBlocks(levelXs, levelZs),
     };
 }
 
@@ -236,14 +291,29 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
     };
 
     const { xs, zs, levels, radii, incomingOffsets, incomingNodes, levelNodes, levelXs, levelZs } = graph;
+    const blocksByLevel = graph.levelBlocks ?? (graph.levelBlocks = buildLevelBlocks(levelXs, levelZs));
+    // Valid upper bound on max_{unsettled i in block b} best[i]: initialized to Infinity, tightened on every block scan.
+    // Because best[i] only decreases and settled[i] only flips 0->1, an upper bound never goes stale.
+    const blkUpper = [
+        new Float32Array(blocksByLevel[0]!.count).fill(Infinity),
+        new Float32Array(blocksByLevel[1]!.count).fill(Infinity),
+        new Float32Array(blocksByLevel[2]!.count).fill(Infinity),
+        new Float32Array(blocksByLevel[3]!.count).fill(Infinity),
+    ];
     const baseMinTol = Math.max(relaxedRadius, PORTAL_TOL);
     // Landmark walk costs, when the node ranges were taken with this radius. The goal's own range uses GOAL_TOL.
     const alt = graph.landmarks && graph.landmarks.radius === relaxedRadius ? graph.landmarks : undefined;
     let goalLo: Uint16Array | undefined, goalHi: Uint16Array | undefined;
-    if (alt && goalBoundIdx >= baseN) {
-        goalLo = new Uint16Array(alt.count);
-        goalHi = new Uint16Array(alt.count);
-        for (let k = 0; k < alt.count; k++) landmarkRange(alt.lm, k, goalTile, GOAL_TOL, goalLo, goalHi, k);
+    let uLmOff: Int32Array | undefined, uLmLo: Uint16Array | undefined, uLmHi: Uint16Array | undefined;
+    if (alt) {
+        uLmOff = new Int32Array(alt.count);
+        uLmLo = new Uint16Array(alt.count);
+        uLmHi = new Uint16Array(alt.count);
+        if (goalBoundIdx >= baseN) {
+            goalLo = new Uint16Array(alt.count);
+            goalHi = new Uint16Array(alt.count);
+            for (let k = 0; k < alt.count; k++) landmarkRange(alt.lm, k, goalTile, GOAL_TOL, goalLo, goalHi, k);
+        }
     }
     while (heapSize > 0) {
         const u = heapIdx[0]!;
@@ -276,45 +346,77 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
         const tLvl = u < baseN ? levels[u]! : goalTile.level;
         const tolerance = isGoal ? GOAL_TOL : Math.max(relaxedRadius, u < baseN ? radii[u]! : PORTAL_TOL);
         if (tLvl >= 0 && tLvl < 4 && (improvedByEdge[u] === 1 || tolerance > baseMinTol)) {
-            const peers = levelNodes[tLvl]!, pXs = levelXs[tLvl]!, pZs = levelZs[tLvl]!, len = peers.length;
-            let kStart = 0;
-            let kEnd = len;
-            // After goal has seeded same-level bounds, bound the x-sorted scan by max remaining cost delta on that plane.
-            if (!isGoal && tLvl === goalTile.level) {
-                let maxRem = -1;
-                for (let k = 0; k < len; k++) {
-                    const i = peers[k]!;
-                    if (!settled[i]) {
-                        const rem = best[i]! - uCost;
-                        if (rem > maxRem) maxRem = rem;
-                    }
-                }
-                if (maxRem <= 0) { kStart = len; }
-                else if (Number.isFinite(maxRem)) {
-                    const reach = maxRem + tolerance;
-                    kStart = lowerBoundX(pXs, tx - reach);
-                    kEnd = upperBoundX(pXs, tx + reach);
+            const peers = levelNodes[tLvl]!, pXs = levelXs[tLvl]!, pZs = levelZs[tLvl]!;
+            const blks = blocksByLevel[tLvl]!;
+            const bCount = blks.count;
+            const upper = blkUpper[tLvl]!;
+            const { starts, ends, minX, maxX, minZ, maxZ } = blks;
+            // The walk from a peer ends in the box around u: its landmark range is u's node range, or the goal's.
+            // Hoist active landmarks for u once across the plane scan and skip landmark lookups once Chebyshev or any
+            // landmark already proves the peer cannot improve best[i].
+            const rLo = alt ? (u < baseN ? alt.lo : goalLo) : undefined, rHi = alt ? (u < baseN ? alt.hi : goalHi) : undefined;
+            let lmCount = 0;
+            let pt: Uint16Array | undefined;
+            if (rLo) {
+                pt = alt!.point;
+                const rAt = u < baseN ? u : 0, rN = u < baseN ? baseN : 1, count = alt!.count;
+                for (let m = 0; m < count; m++) {
+                    const idx = m * rN + rAt;
+                    const l = rLo[idx]!;
+                    if (l === NO_RANGE) continue;
+                    uLmOff![lmCount] = m * baseN;
+                    uLmLo![lmCount] = l;
+                    uLmHi![lmCount] = rHi![idx]!;
+                    lmCount++;
                 }
             }
-            // The walk from a peer ends in the box around u: its landmark range is u's node range, or the goal's.
-            const rLo = alt ? (u < baseN ? alt.lo : goalLo) : undefined, rHi = alt ? (u < baseN ? alt.hi : goalHi) : undefined;
-            const rAt = u < baseN ? u : 0, rN = u < baseN ? baseN : 1;
-            for (let k = kStart; k < kEnd; k++) {
-                const i = peers[k]!;
-                if (settled[i] || best[i]! <= uCost) continue;
-                const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
-                const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
-                let d = (adx > adz ? adx : adz) - tolerance;
-                if (rLo) {
-                    const a = landmarkBound(alt!.point, i, baseN, rLo, rHi!, rAt, rN, alt!.count);
-                    if (a > d) d = a;
+            for (let b = 0; b < bCount; b++) {
+                const bUp = upper[b]!;
+                if (bUp <= uCost) continue;
+                const xLo = minX[b]!, xHi = maxX[b]!, zLo = minZ[b]!, zHi = maxZ[b]!;
+                const bdx = tx < xLo ? xLo - tx : tx > xHi ? tx - xHi : 0;
+                const bdz = tz < zLo ? zLo - tz : tz > zHi ? tz - zHi : 0;
+                let bd = (bdx > bdz ? bdx : bdz) - tolerance;
+                if (bd < 0) bd = 0;
+                if (uCost + bd >= bUp) continue;
+                let newUpper = -1;
+                const kEnd = ends[b]!;
+                for (let k = starts[b]!; k < kEnd; k++) {
+                    const i = peers[k]!;
+                    if (settled[i]) continue;
+                    let curBest = best[i]!;
+                    if (curBest > uCost) {
+                        const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
+                        const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
+                        let d = (adx > adz ? adx : adz) - tolerance;
+                        if (d < 0) d = 0;
+                        if (uCost + d < curBest) {
+                            let pruned = false;
+                            for (let m = 0; m < lmCount; m++) {
+                                const p = pt![uLmOff![m]! + i]!;
+                                if (p === 0) continue;
+                                const h = uLmHi![m]!;
+                                const l = uLmLo![m]!;
+                                const v = p > h ? p - h : l > p ? l - p : 0;
+                                if (v > d) {
+                                    d = v;
+                                    if (uCost + d >= curBest) { pruned = true; break; }
+                                }
+                            }
+                            if (!pruned) {
+                                const nc = uCost + d;
+                                if (nc < curBest) {
+                                    best[i] = nc;
+                                    curBest = best[i]!;
+                                    improvedByEdge[i] = 0;
+                                    pushOrDecrease(i, nc);
+                                }
+                            }
+                        }
+                    }
+                    if (curBest > newUpper) newUpper = curBest;
                 }
-                const nc = uCost + (d > 0 ? d : 0);
-                if (nc < best[i]!) {
-                    best[i] = nc;
-                    improvedByEdge[i] = 0;
-                    pushOrDecrease(i, nc);
-                }
+                upper[b] = newUpper;
             }
             if (goalBoundIdx >= baseN && goalTile.level === tLvl && !settled[goalBoundIdx]) {
                 const dx = goalTile.x - tx, dz = goalTile.z - tz;
