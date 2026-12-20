@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
-import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, selectCampTarget } from '../src/combat/ranged';
+import { PROTECT } from '../../core/src/prayer-guard';
+import { registerSessionPrayer, unregisterSessionPrayer } from '../../core/src/prayer-guard/hold';
+import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
 import { blueTripResumes, combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
@@ -29,6 +31,7 @@ import {
     isCampStagingError,
     eatSharkIfLow,
     collectCampArrows,
+    recoverDroppedDragonLoot,
     campResumeArrow,
 } from '../src/combat/ranged-dragons';
 
@@ -413,5 +416,286 @@ describe('ranged-dragons camp idle', () => {
         expect(blueTripResumes('blue', { resumeAtSafe: true, safe: BLUE_DRAGON_MULTI_SAFE }, at)).toBe(true);
         expect(blueTripResumes('blue', { safe: BLUE_DRAGON_MULTI_SAFE }, at)).toBe(false);
         expect(blueTripResumes('kbd', { resumeAtSafe: true, safe: BLUE_DRAGON_MULTI_SAFE }, at)).toBe(false);
+    });
+});
+
+describe('dragon off-safespot loot melee protection', () => {
+    test('collectCampArrows activates Protect from Melee before pickupItem leaves the safespot and releases it after returning', async () => {
+        const safe = { x: 2904, z: 9808 };
+        const IRON = 884;
+        let tick = 0;
+        let ground = [{ id: IRON, x: 2899, z: 9804, count: 20, reachable: true }];
+        const inventory: { id: number; count: number; slot: number }[] = [];
+        const callbacks = new Set<() => void>();
+        const pos = { worldX: safe.x, worldZ: safe.z };
+        const activePrayers: boolean[] = Array(20).fill(false);
+        let protectCount = 0;
+        let meleeActiveAtPickup = false;
+        let meleeHeldAtWalkBack = false;
+        const s = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            bot: {},
+            sdk: {
+                getState: () => ({
+                    tick,
+                    player: { ...pos, level: 0, isDead: false },
+                    groundItems: ground,
+                    prayers: { activePrayers, prayerPoints: 76 },
+                }),
+                getGroundItems: () => ground,
+                getInventory: () => inventory,
+                getEquipment: () => [{ slot: 5, id: ANTIDRAGON_SHIELD_ID, count: 1 }, { slot: 13, id: IRON, count: 100 }],
+                getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
+                sendPickup: async (x: number, z: number, id: number) => {
+                    meleeActiveAtPickup = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    pos.worldX = x;
+                    pos.worldZ = z;
+                    const pile = ground.find(g => g.x === x && g.z === z && g.id === id)!;
+                    ground = ground.filter(g => g !== pile);
+                    inventory.push({ id, count: pile.count, slot: 0 });
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => {
+                    meleeHeldAtWalkBack = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    pos.worldX = x;
+                    pos.worldZ = z;
+                    return { success: true };
+                },
+            },
+        } as any;
+        registerSessionPrayer(
+            s.sdk,
+            () => ({ release() {} }),
+            (idx) => {
+                if (idx === PROTECT.melee) protectCount++;
+                return {
+                    release() {
+                        if (idx === PROTECT.melee) {
+                            protectCount--;
+                            if (protectCount === 0) activePrayers[PROTECT.melee] = false;
+                        }
+                    },
+                };
+            },
+        );
+        const timer = setInterval(() => {
+            tick++;
+            if (protectCount > 0) activePrayers[PROTECT.melee] = true;
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        try {
+            const got = await collectCampArrows(s, safe, IRON, () => false, () => false);
+            expect(got).toBe(20);
+            expect(meleeActiveAtPickup).toBe(true);
+            expect(meleeHeldAtWalkBack).toBe(true);
+            expect(protectCount).toBe(0);
+        } finally {
+            clearInterval(timer);
+            unregisterSessionPrayer(s.sdk);
+        }
+    });
+
+    test('runRangedCamp activates Protect from Melee before pickupItem leaves the Blue Dragon safespot and releases it in cleanup', async () => {
+        let tick = 0;
+        const callbacks = new Set<() => void>();
+        const activePrayers: boolean[] = Array(20).fill(false);
+        let protectCount = 0;
+        let meleeActiveAtPickup = false;
+        let rangedXp = 1000;
+        const player = { name: 'Ranger', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
+        const dragon: any = {
+            id: 55, index: 10, name: 'Blue dragon', x: 2895, z: 9796, tileX: 2895, tileZ: 9796,
+            distance: 4, reachable: true, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, animId: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        const inv: any[] = [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }];
+        const eq: any[] = [
+            { id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 },
+            { id: 884, name: 'Iron arrow', count: 200, slot: 13 },
+        ];
+        const ground: any[] = [];
+        const s: any = {
+            name: 'Ranger',
+            client: { selfSlot: 1, var: { 300: 0, 301: 0 }, objType: (id: number) => ({ cost: id === 536 ? 500 : 1000, stackable: false }) },
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                if (a.type === 'useInventoryItem') {
+                    const row = inv.find(i => i.slot === a.slot);
+                    if (row?.id === ANTIDRAGON_SHIELD_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const bow = eq.find(e => e.slot === 3);
+                        if (bow) {
+                            eq.splice(eq.indexOf(bow), 1);
+                            inv.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 2, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                        }
+                        eq.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 5 });
+                    } else if (row?.id === MAGIC_SHORTBOW_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const sh = eq.find(e => e.slot === 5);
+                        if (sh) {
+                            eq.splice(eq.indexOf(sh), 1);
+                            inv.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                        }
+                        eq.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 });
+                    }
+                }
+                return { success: true };
+            },
+            bot: {},
+            sdk: {
+                getState: () => ({
+                    tick,
+                    player,
+                    skills: [
+                        { name: 'Hitpoints', level: 99, baseLevel: 99 },
+                        { name: 'Ranged', level: 99, baseLevel: 99 },
+                        { name: 'Prayer', level: 76, baseLevel: 76 },
+                    ],
+                    inventory: inv.map(i => ({ ...i })),
+                    equipment: eq.map(i => ({ ...i })),
+                    nearbyNpcs: [dragon],
+                    nearbyPlayers: [],
+                    groundItems: ground.map(g => ({ ...g })),
+                    gameMessages: [],
+                    combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
+                    autoRetaliateEnabled: false,
+                    modalOpen: false,
+                    prayers: { activePrayers, prayerPoints: 76 },
+                    dialog: { isOpen: false, options: [], isWaiting: false },
+                }),
+                getInventory: () => inv,
+                getEquipment: () => eq,
+                getGroundItems: () => ground,
+                getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
+                getSkillXp: (name: string) => name === 'Ranged' ? rangedXp : 0,
+                sendSetCombatStyle: async () => ({ success: true }),
+                sendInteractNpc: async () => {
+                    rangedXp += BLUE_DRAGON.hp * 4;
+                    dragon.hp = 0;
+                    dragon.animId = BLUE_DRAGON.deathAnim;
+                    ground.push(
+                        { id: 536, name: 'Dragon bones', x: dragon.tileX, z: dragon.tileZ, count: 1, distance: 4, reachable: true },
+                        { id: 1751, name: 'Blue dragonhide', x: dragon.tileX, z: dragon.tileZ, count: 1, distance: 4, reachable: true },
+                    );
+                    return { success: true };
+                },
+                sendPickup: async (x: number, z: number, id: number) => {
+                    if (id === 536) meleeActiveAtPickup = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
+                    if (idx >= 0) {
+                        const g = ground.splice(idx, 1)[0]!;
+                        inv.push({ id: g.id, name: g.name, count: g.count, slot: inv.length + 1 });
+                    }
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                sendCloseModal: async () => ({ success: true }),
+            },
+        };
+        registerSessionPrayer(
+            s.sdk,
+            () => ({ release() {} }),
+            (idx) => {
+                if (idx === PROTECT.melee) protectCount++;
+                return {
+                    release() {
+                        if (idx === PROTECT.melee) {
+                            protectCount--;
+                            if (protectCount === 0) activePrayers[PROTECT.melee] = false;
+                        }
+                    },
+                };
+            },
+        );
+        const timer = setInterval(() => {
+            tick++;
+            if (protectCount > 0) activePrayers[PROTECT.melee] = true;
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        try {
+            const res = await runRangedCamp(s, BLUE_DRAGON, { cap: 100, returnSafe: false, keepRetaliateOff: true, shootable: () => true });
+            expect(res.ok).toBe(true);
+            expect(meleeActiveAtPickup).toBe(true);
+            expect(protectCount).toBe(0);
+        } finally {
+            clearInterval(timer);
+            unregisterSessionPrayer(s.sdk);
+        }
+    });
+
+    test('recoverDroppedDragonLoot activates Protect from Melee before pickupItem leaves the safespot and releases it on return', async () => {
+        const safe = { x: 2904, z: 9808 };
+        let tick = 0;
+        let ground = [{ id: 536, name: 'Dragon bones', x: 2899, z: 9804, count: 1, reachable: true }];
+        const inventory: { id: number; count: number; slot: number }[] = [];
+        const callbacks = new Set<() => void>();
+        const pos = { worldX: safe.x, worldZ: safe.z };
+        const activePrayers: boolean[] = Array(20).fill(false);
+        let protectCount = 0;
+        let meleeActiveAtPickup = false;
+        let meleeHeldAtWalkBack = false;
+        const s = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            sdk: {
+                getState: () => ({
+                    tick,
+                    player: { ...pos, level: 0, isDead: false },
+                    groundItems: ground,
+                    prayers: { activePrayers, prayerPoints: 76 },
+                }),
+                getGroundItems: () => ground,
+                getInventory: () => inventory,
+                getEquipment: () => [{ slot: 5, id: ANTIDRAGON_SHIELD_ID, count: 1 }, { slot: 13, id: 884, count: 100 }],
+                getSkill: (name: string) => name === 'Prayer' ? { level: 76, baseLevel: 76 } : { level: 99, baseLevel: 99 },
+                sendPickup: async (x: number, z: number, id: number) => {
+                    meleeActiveAtPickup = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    pos.worldX = x;
+                    pos.worldZ = z;
+                    ground = ground.filter(g => !(g.x === x && g.z === z && g.id === id));
+                    inventory.push({ id, count: 1, slot: 0 });
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => {
+                    meleeHeldAtWalkBack = activePrayers[PROTECT.melee] === true && protectCount > 0;
+                    pos.worldX = x;
+                    pos.worldZ = z;
+                    return { success: true };
+                },
+            },
+        } as any;
+        registerSessionPrayer(
+            s.sdk,
+            () => ({ release() {} }),
+            (idx) => {
+                if (idx === PROTECT.melee) protectCount++;
+                return {
+                    release() {
+                        if (idx === PROTECT.melee) {
+                            protectCount--;
+                            if (protectCount === 0) activePrayers[PROTECT.melee] = false;
+                        }
+                    },
+                };
+            },
+        );
+        const timer = setInterval(() => {
+            tick++;
+            if (protectCount > 0) activePrayers[PROTECT.melee] = true;
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        try {
+            const recovered = await recoverDroppedDragonLoot(s, safe, 884, [536], () => false);
+            expect(recovered).toBe(true);
+            expect(meleeActiveAtPickup).toBe(true);
+            expect(meleeHeldAtWalkBack).toBe(true);
+            expect(protectCount).toBe(0);
+        } finally {
+            clearInterval(timer);
+            unregisterSessionPrayer(s.sdk);
+        }
     });
 });

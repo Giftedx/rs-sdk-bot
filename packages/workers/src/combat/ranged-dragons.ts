@@ -10,7 +10,7 @@ import { goTo } from '../../../core/src/walk';
 import { BIG_BONES, prayerBonesTarget } from '../../../core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { runDustyKey } from '../quest/helpers';
-import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from './ranged';
+import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget, startDragonLootProtect, waitDragonLootProtect } from './ranged';
 import { DRAGON_BONES_ID } from './survivability';
 import { equipBatchFastOrBot } from './tick-combat';
 import { BLACK_ARROWS, TRIP_HOMES, blueTripResumes, combatTrip, type CombatKit, type TripHome } from './trip-kit';
@@ -429,7 +429,7 @@ export function findRecoverableDragonLoot<T extends { id: number; x: number; z: 
 // guard), its dropped bones/hide stay on the tile and enter the next kill's ground0 snapshot. If that fight
 // exceeds the 200t drop despawn, the fresh drop matches ground0 and trips "camp guaranteed loot missing".
 // Shielded pickup clears the tile and restores the safespot + MSB before the next kill snapshots ground0.
-async function recoverDroppedDragonLoot(
+export async function recoverDroppedDragonLoot(
     s: CombatSession,
     safe: { x: number; z: number },
     arrowId: number,
@@ -443,13 +443,16 @@ async function recoverDroppedDragonLoot(
     const targets = findRecoverableDragonLoot(s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i)), safe, wantedIds);
     if (targets.length === 0) return false;
     const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
-    if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
-        const swap = await equipBatchFastOrBot(s, [ANTIDRAGON_SHIELD_ID], { timeoutTicks: 4, stop: danger }).catch(() => ({ ok: false }));
-        if (!swap.ok || !shieldWorn()) return false;
-    }
-    if (!shieldWorn()) return false;
+    if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) <= 0) return false;
+    const meleeProtect = startDragonLootProtect(s);
     let recovered = false;
     try {
+        if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
+            const swap = await equipBatchFastOrBot(s, [ANTIDRAGON_SHIELD_ID], { timeoutTicks: 4, stop: danger }).catch(() => ({ ok: false }));
+            if (!swap.ok || !shieldWorn()) return false;
+        }
+        if (!shieldWorn()) return false;
+        await waitDragonLootProtect(s, meleeProtect, danger);
         for (const target of targets.slice(0, wantedIds.length)) {
             if (danger() || s.sdk.getInventory().length >= 28) break;
             const beforeCount = heldCount(s, target.id);
@@ -463,21 +466,25 @@ async function recoverDroppedDragonLoot(
             if (heldCount(s, target.id) > beforeCount) recovered = true;
         }
     } finally {
-        const onSafe = () => {
-            const p = s.sdk.getState()?.player;
-            return !!p && p.worldX === safe.x && p.worldZ === safe.z;
-        };
-        const returnStop = () => stop() || !!s.sdk.getState()?.player?.isDead;
-        for (let i = 0; i < 10 && !onSafe() && !returnStop(); i++) {
-            await s.sdk.sendWalk(safe.x, safe.z);
-            await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
-        }
-        if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
-            const reEquip = [MAGIC_SHORTBOW_ID, ...(heldCount(s, arrowId) > 0 ? [arrowId] : [])];
-            const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
-            if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
-                await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3).catch(() => undefined);
+        try {
+            const onSafe = () => {
+                const p = s.sdk.getState()?.player;
+                return !!p && p.worldX === safe.x && p.worldZ === safe.z;
+            };
+            const returnStop = () => stop() || !!s.sdk.getState()?.player?.isDead;
+            for (let i = 0; i < 10 && !onSafe() && !returnStop(); i++) {
+                await s.sdk.sendWalk(safe.x, safe.z);
+                await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
             }
+            if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+                const reEquip = [MAGIC_SHORTBOW_ID, ...(heldCount(s, arrowId) > 0 ? [arrowId] : [])];
+                const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
+                if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+                    await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3).catch(() => undefined);
+                }
+            }
+        } finally {
+            meleeProtect?.release();
         }
     }
     return recovered;
@@ -546,12 +553,15 @@ export async function collectCampArrows(
     console.log('RANGED_DRAGONS_ARROW_PICK start ' + JSON.stringify({ piles: piles().length, before }));
     const danger = () => stop() || hp() < 40 || !!s.sdk.getState()?.player?.isDead;
     const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
-    if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
-        const swap = await equipBatchFastOrBot(s, [ANTIDRAGON_SHIELD_ID], { timeoutTicks: 4, stop: danger }).catch(() => ({ ok: false }));
-        if (!swap.ok) { console.log("RANGED_DRAGONS_ARROW_PICK swap-failed"); return 0; }
-    }
-    if (!shieldWorn()) { console.log("RANGED_DRAGONS_ARROW_PICK no-shield"); return 0; }
+    if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) <= 0) { console.log("RANGED_DRAGONS_ARROW_PICK no-shield"); return 0; }
+    const meleeProtect = startDragonLootProtect(s);
     try {
+        if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
+            const swap = await equipBatchFastOrBot(s, [ANTIDRAGON_SHIELD_ID], { timeoutTicks: 4, stop: danger }).catch(() => ({ ok: false }));
+            if (!swap.ok) { console.log("RANGED_DRAGONS_ARROW_PICK swap-failed"); return 0; }
+        }
+        if (!shieldWorn()) { console.log("RANGED_DRAGONS_ARROW_PICK no-shield"); return 0; }
+        await waitDragonLootProtect(s, meleeProtect, () => danger() || ready());
         for (let n = 0; n < 12 && !danger() && !ready() && freeSlot(); n++) {
             const pile = piles()[0];
             if (!pile) break;
@@ -565,19 +575,23 @@ export async function collectCampArrows(
             if (heldCount(s, arrowId) <= held0 && !ready()) { console.log("RANGED_DRAGONS_ARROW_PICK no-gain " + JSON.stringify({ pile, danger: danger(), inv: s.sdk.getInventory().length })); break; }
         }
     } finally {
-        const onSafe = () => {
-            const p = s.sdk.getState()?.player;
-            return !!p && p.worldX === safe.x && p.worldZ === safe.z;
-        };
-        const returnStop = () => stop() || !!s.sdk.getState()?.player?.isDead;
-        for (let i = 0; i < 10 && !onSafe() && !returnStop(); i++) {
-            await s.sdk.sendWalk(safe.x, safe.z);
-            await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
-        }
-        if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
-            const reEquip = [MAGIC_SHORTBOW_ID, ...(s.sdk.getInventory().some(i => i.id === arrowId) ? [arrowId] : [])];
-            const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
-            if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3).catch(() => undefined);
+        try {
+            const onSafe = () => {
+                const p = s.sdk.getState()?.player;
+                return !!p && p.worldX === safe.x && p.worldZ === safe.z;
+            };
+            const returnStop = () => stop() || !!s.sdk.getState()?.player?.isDead;
+            for (let i = 0; i < 10 && !onSafe() && !returnStop(); i++) {
+                await s.sdk.sendWalk(safe.x, safe.z);
+                await waitUntil(s, () => onSafe() || returnStop(), { timeoutTicks: 3 });
+            }
+            if (!s.sdk.getEquipment().some(i => i.slot === 3 && i.id === MAGIC_SHORTBOW_ID) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
+                const reEquip = [MAGIC_SHORTBOW_ID, ...(s.sdk.getInventory().some(i => i.id === arrowId) ? [arrowId] : [])];
+                const eq = await equipBatchFastOrBot(s, reEquip, { timeoutTicks: 4, stop: returnStop, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
+                if (!eq.ok && heldCount(s, MAGIC_SHORTBOW_ID) > 0) await equipItemFromPack(s, MAGIC_SHORTBOW_ID, 3).catch(() => undefined);
+            }
+        } finally {
+            meleeProtect?.release();
         }
     }
     const got = total() - before;

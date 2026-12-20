@@ -11,6 +11,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
+import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
 import { planTripOffThread } from '../../../core/src/route-plan';
@@ -2513,6 +2514,34 @@ export async function runRangedStarter(
     return ok && closed;
 }
 
+/**
+ * Hold Protect from Melee before stepping off a dragon safespot to loot or recover arrows.
+ * prayer-guard intentionally pauses toggles during an in-flight pickupItem walk
+ * (p_clearpendingaction cancels pickupItem), so Protect from Melee must be active BEFORE
+ * sendPickup leaves the safespot and held until the player returns to the safespot.
+ */
+export function startDragonLootProtect(s: CombatSession): { release(): void } | null {
+    if (!hasSessionPrayerGuard(s.sdk)) return null;
+    const prayer = s.sdk.getSkill?.('Prayer');
+    const prayerLevel = prayer?.baseLevel ?? prayer?.level ?? 0;
+    const points = s.sdk.getState()?.prayers?.prayerPoints ?? 0;
+    if (prayerLevel < 43 || points < 1) return null;
+    return protectSessionPrayer(s.sdk, PROTECT.melee);
+}
+
+export async function waitDragonLootProtect(
+    s: CombatSession,
+    handle: { release(): void } | null,
+    stop: () => boolean,
+): Promise<void> {
+    if (!handle) return;
+    await waitUntil(
+        s,
+        () => stop() || !!s.sdk.getState()?.prayers?.activePrayers?.[PROTECT.melee] || (s.sdk.getState()?.prayers?.prayerPoints ?? 0) < 1,
+        { timeoutTicks: 3 },
+    );
+}
+
 // Safespot Blue Dragon ranged camp
 export const BLUE_DRAGON = {
     name: 'blue-dragon',
@@ -2767,6 +2796,7 @@ export async function runRangedCamp(
     let witness = false;
     let injured = false;
     let swappedShield = false;
+    let meleeProtect: { release(): void } | null = null;
     let leftover = false;
     let failure = '';
     let targetIndex: number | undefined;
@@ -3049,14 +3079,24 @@ export async function runRangedCamp(
         const invLoot0 = new Map<number, number>(
             [...targetUnits.keys()].map(id => [id, held(id)]),
         );
+        const maxUnits = [...targetUnits.values()].reduce((n, c) => n + c, 0);
+        const willRecoverAmmo = !!o.recoverAmmo
+            && (ground0.get(`${activeAmmoId}:${death!.x}:${death!.z}`) ?? 0) === 0
+            && (inv().length < 28 || held(activeAmmoId) > 0)
+            && s.sdk.getGroundItems().some(i => i.x === death!.x && i.z === death!.z && i.id === activeAmmoId && i.reachable !== false);
+        // Hold Protect from Melee before the 1t Anti-dragon shield swap so Protect from Melee activates on the same
+        // tick and is confirmed on before sendPickup freezes prayer toggles during the off-safespot walk.
+        if (p.shield > 0 && (maxUnits > 0 || willRecoverAmmo)) {
+            meleeProtect = startDragonLootProtect(s);
+        }
         // When armed with 2H MSB, 1t swap Anti-dragon shield (1540) on before leaving safespot to loot.
         if (isMsb && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0) {
             const swap = await equipBatchFastOrBot(s, [p.shield], { timeoutTicks: 4, stop: over });
             if (!swap.ok || !eq().some(i => i.slot === 5 && i.id === p.shield)) throw Error('camp anti-dragon shield swap failed');
             swappedShield = true;
         }
+        if (meleeProtect) await waitDragonLootProtect(s, meleeProtect, over);
         const client = s.client as { objType: (id: number) => { cost: number; stackable: boolean } };
-        const maxUnits = [...targetUnits.values()].reduce((n, c) => n + c, 0);
         const picked = maxUnits > 0
             ? await runVisibleGroundLoot(
                 {
@@ -3115,27 +3155,31 @@ export async function runRangedCamp(
         failure = String(e);
     } finally {
         off();
-        if (!ended && player()?.lifeId === p0.lifeId && !player()?.isDead) {
-            try {
-                if (o.returnSafe !== false) {
-                    const result = await walkPath(await sessionWalker(s as Session), [{ ...p.safe, tol: 0 }], { maxTicks: 60, stop: () => ended || !!player()?.isDead });
-                    if (!result.ok || !near()) throw Error('safespot return failed');
+        try {
+            if (!ended && player()?.lifeId === p0.lifeId && !player()?.isDead) {
+                try {
+                    if (o.returnSafe !== false) {
+                        const result = await walkPath(await sessionWalker(s as Session), [{ ...p.safe, tol: 0 }], { maxTicks: 60, stop: () => ended || !!player()?.isDead });
+                        if (!result.ok || !near()) throw Error('safespot return failed');
+                    }
+                    if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
+                        const reEquip = [MSB_ID, ...(o.recoverAmmo && activeAmmoId > 0 && held(activeAmmoId) > 0 ? [activeAmmoId] : [])];
+                        await equipBatchFastOrBot(s, reEquip, {
+                            timeoutTicks: 4,
+                            stop: () => ended || !!player()?.isDead,
+                            ...(activeAmmoId > 0 ? { stackIds: new Set([activeAmmoId]) } : {}),
+                        });
+                    }
+                    if (!o.keepRetaliateOff && st()?.autoRetaliateEnabled !== initialRetaliate) {
+                        await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp auto-retaliate' });
+                        if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === initialRetaliate, { timeoutTicks: 8 }))) throw Error('retaliate restore missing');
+                    }
+                } catch (e) {
+                    failure += '; cleanup ' + String(e);
                 }
-                if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
-                    const reEquip = [MSB_ID, ...(o.recoverAmmo && activeAmmoId > 0 && held(activeAmmoId) > 0 ? [activeAmmoId] : [])];
-                    await equipBatchFastOrBot(s, reEquip, {
-                        timeoutTicks: 4,
-                        stop: () => ended || !!player()?.isDead,
-                        ...(activeAmmoId > 0 ? { stackIds: new Set([activeAmmoId]) } : {}),
-                    });
-                }
-                if (!o.keepRetaliateOff && st()?.autoRetaliateEnabled !== initialRetaliate) {
-                    await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp auto-retaliate' });
-                    if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === initialRetaliate, { timeoutTicks: 8 }))) throw Error('retaliate restore missing');
-                }
-            } catch (e) {
-                failure += '; cleanup ' + String(e);
             }
+        } finally {
+            meleeProtect?.release();
         }
     }
     const loot = requiredLoot.map((id, n) => held(id) - loot0[n]!);
