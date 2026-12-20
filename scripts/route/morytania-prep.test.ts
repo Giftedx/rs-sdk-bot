@@ -2,7 +2,19 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip, prepCheckBank } from './morytania-prep';
+import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip, prepCheckBank } from './morytania-prep';
+
+test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
+    const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
+    expect(silverTrip(stock(0, 0), true, true)).toEqual({ rows: [], smelts: 2, mine: 2 });
+    expect(silverTrip(stock(0, 1), true, true)).toEqual({ rows: [{ id: 442, amount: 1 }], smelts: 2, mine: 1 });
+    expect(silverTrip(stock(1, 1), true, true)).toEqual({ rows: [{ id: 2355, amount: 1 }, { id: 442, amount: 1 }], smelts: 1, mine: 0 });
+    expect(silverTrip(stock(2, 1), true, true)).toEqual({ rows: [{ id: 2355, amount: 1 }], smelts: 0, mine: 0 });
+    expect(silverTrip(stock(1, 0), false, true)).toEqual({ rows: [], smelts: 0, mine: 0 });
+    expect(silverTrip(stock(0, 2), false, true)).toEqual({ rows: [{ id: 442, amount: 1 }], smelts: 1, mine: 0 });
+    expect(silverTrip(stock(0, 0), true, false)).toEqual({ rows: [], smelts: 1, mine: 1 });
+    expect(silverTrip(stock(0, 0), false, false)).toEqual({ rows: [], smelts: 0, mine: 0 });
+});
 
 test('two gems in the second steel batch keep the 18-bar job at three trips without losing ore', () => {
     expect(steelOreBatch(18, 25, 0, 0)).toEqual({ ready: 0, bars: 8, ironNeeded: 8, coalNeeded: 16 });
