@@ -432,11 +432,10 @@ describe('Monkey Madness pure helpers', () => {
     });
 
     test('the sigil camera and Garkor page block equips until the first actionable tick', () => {
-        expect(battleWieldReady(false, false, false)).toBe(false);
-        expect(battleWieldReady(true, true, false)).toBe(false);
-        expect(battleWieldReady(false, true, false)).toBe(true);
-        expect(battleWieldReady(false, false, true)).toBe(true);
-        expect(battleWieldReady(true, false, true)).toBe(false);
+        expect(battleWieldReady(3548, undefined, false)).toBe(false);
+        expect(battleWieldReady(3549, 3549, false)).toBe(false);
+        expect(battleWieldReady(3550, 3549, false)).toBe(true);
+        expect(battleWieldReady(3550, undefined, true)).toBe(true);
     });
 
     test('guard re-jails and starts inside the cell accept staging on the first tick', () => {

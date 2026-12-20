@@ -2525,7 +2525,7 @@ try {
             // a monkey beside the elder guards). Start on the first actionable tick after the cutscene.
             const wield = [1387, weapon0].filter((id): id is number => id !== undefined && q.has(id));
             console.log(`NOTE battle wield ${wield.join(',') || 'none'} at ${q.T()}`);
-            let lastWield = -9;
+            let lastWield = -9, readyAt: number | undefined;
             const wieldNext = (): boolean => {
                 while (wield.length && !q.has(wield[0]!)) wield.shift();
                 const id = wield.length ? wield[0]! : (q.has(1727) ? 1727 : undefined);
@@ -2538,7 +2538,9 @@ try {
             await q.converse([], () => {
                 if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
                 const visible = !!demon();
-                if (!battleWieldReady(!!q.s.sdk.getDialog()?.isOpen, q.sawText(/ready yourself, human/i), visible)) return false;
+                // The client can still display Garkor one tick after Continue is accepted.
+                if (readyAt === undefined && q.sawText(/ready yourself, human/i)) readyAt = q.T();
+                if (!battleWieldReady(q.T(), readyAt, visible)) return false;
                 const worn = wieldNext();
                 return visible && (q.prayerGuardOn() || pmOn()) && worn;
             }, 80);
