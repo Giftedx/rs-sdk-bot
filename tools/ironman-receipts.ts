@@ -6,7 +6,7 @@ import { deepStrictEqual, ok, strictEqual as eq } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { parsePracticeSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
+import { ironmanOfSave, parsePracticeSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import type { TickKind } from '../packages/core/src/ledger';
 import { xpForLevel } from '../packages/core/src/xp-curve';
@@ -42,6 +42,7 @@ const groups = sessionGroups(planStages());
 const segments = planRouteSegments({ staged: true });
 const profile = {
   BENCH_PACKET_COUNTS: '1', IRONMAN_SESSION_CHAIN: '1', ROUTE_SERVICE: '1',
+  ...(process.env.IRONMAN_PUBLIC_PLAN ? { IRONMAN_ELIGIBLE: '1' } : {}),
   BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick,
 };
 const sets = Object.entries(profile).map(([k, v]) => k + '=' + v);
@@ -346,6 +347,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       const state = states[j], point = checkpoints[j];
       const last = j === ids.length - 1;
       const snapshot = last ? raw : readFileSync(join(dir, stage + '.sav'));
+      if (target) eq(ironmanOfSave(snapshot)?.eligible, true, stage + ' missing or lost server Iron Man status');
       if (!last) {
         eq(createHash('sha256').update(snapshot).digest('hex'), point.sha256, stage + ' checkpoint digest');
         eq(saveClock(snapshot).playtime, point.playtime, stage + ' checkpoint clock');

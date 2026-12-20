@@ -40,6 +40,11 @@ test('an uncached probe hashes during the run and drains the child even when has
 });
 
 test('Ironman sessions pin every simulated clock before creating engines or hashing cases', () => {
+  const trial = ['IRONMAN_SESSION_CHAIN=1'];
+  pinIronmanClock(trial, 'trial');
+  pinIronmanClock(trial, 'trial');
+  expect(trial.filter(key => key === 'IRONMAN_ELIGIBLE=1')).toHaveLength(1);
+  expect(() => pinIronmanClock(['IRONMAN_SESSION_CHAIN=1', 'IRONMAN_ELIGIBLE=0'], 'trial')).toThrow('IRONMAN_ELIGIBLE');
   const sets = ['IRONMAN_SESSION_CHAIN=1', 'SIM_TICK_MS=400'];
   pinIronmanClock(sets);
   pinIronmanClock(sets);

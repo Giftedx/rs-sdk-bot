@@ -12,7 +12,7 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
@@ -1036,6 +1036,12 @@ export function planOrderFor(account: string | undefined): string[] {
     if (measured) return measured.order;
     const own = account ? loadIronmanAccountOrder(account) : undefined;
     if (own) return rehearsalOrder(own);
+    if (process.env.IRONMAN_PUBLIC_PLAN === 'trial') {
+        // The fresh order banks salmon before Dragon Slayer. The held accounts keep their played prefixes.
+        const fresh = loadIronmanNextOrder();
+        if (!fresh) throw Error('Public rehearsal needs the fresh Ironman order');
+        return rehearsalOrder(fresh);
+    }
     const order = loadIronmanSeeds('realistic')[0];
     if (!order) throw new Error('packages/planner/src/ironman-seeds.json has no realistic order');
     return rehearsalOrder(order);

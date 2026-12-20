@@ -1052,8 +1052,12 @@ function table(rows: SegmentRow[]): string {
 }
 
 // Accelerate wall time only. The engine, lite client and SDK waits must agree on the duration of a game tick.
-export function pinIronmanClock(sets: string[]): void {
+export function pinIronmanClock(sets: string[], publicPlan = process.env.IRONMAN_PUBLIC_PLAN): void {
   if (!sets.includes('IRONMAN_SESSION_CHAIN=1')) return;
+  if (publicPlan) {
+    if (sets.some(s => s.startsWith('IRONMAN_ELIGIBLE=') && s !== 'IRONMAN_ELIGIBLE=1')) throw Error('Public rehearsal requires IRONMAN_ELIGIBLE=1');
+    if (!sets.includes('IRONMAN_ELIGIBLE=1')) sets.push('IRONMAN_ELIGIBLE=1');
+  }
   for (const key of ['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS']) {
     const expected = key + '=' + LIVE_TICK_MS;
     if (sets.some(s => s.startsWith(key + '=') && s !== expected)) throw Error('Ironman sessions require ' + expected);

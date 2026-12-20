@@ -109,12 +109,16 @@ describe('the optimized-order stage plan', () => {
 
     test('public practice connects both rows, prices only measured schedules and isolates the live seed', () => {
         const before = process.env.IRONMAN_PUBLIC_PLAN;
+        const account = process.env[PLAN_ACCOUNT_ENV];
         try {
+            delete process.env[PLAN_ACCOUNT_ENV];
             delete process.env.IRONMAN_PUBLIC_PLAN;
             const base = planOrder();
             process.env.IRONMAN_PUBLIC_PLAN = 'trial';
             const order = planOrder();
             expect(order.length).toBe(base.length + 2);
+            expect(order.filter(row => row !== 'slayer-99' && row !== 'qp-fenkenstrain')).toEqual(loadIronmanNextOrder()!);
+            expect(order.indexOf('cook-catherby')).toBeLessThan(order.indexOf('dragon-slayer'));
             expect(order[order.indexOf('cook-catherby') + 1]).toBe('slayer-99');
             expect(order.indexOf('slayer-99')).toBeGreaterThan(order.indexOf('monkey-madness'));
             expect(order[order.indexOf('qp-morytania-chain') + 1]).toBe('qp-fenkenstrain');
@@ -141,6 +145,7 @@ describe('the optimized-order stage plan', () => {
         } finally {
             if (before === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
             else process.env.IRONMAN_PUBLIC_PLAN = before;
+            if (account !== undefined) process.env[PLAN_ACCOUNT_ENV] = account;
         }
     });
 
