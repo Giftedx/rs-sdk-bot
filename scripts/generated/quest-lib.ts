@@ -1446,6 +1446,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
                 const beforeTalk = startedMessage ? msgCount(startedMessage) : 0;
+                const rej0 = Number(st()?.opFeedback?.opRejectedCount ?? 0);
                 const clickTick0 = s.tick();
                 const hadDialog0 = dialogOpen();
                 const seqBefore0 = textSeq;
@@ -1465,6 +1466,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 const posKey = () => `${pos()?.worldX},${pos()?.worldZ}`;
                 let at0 = posKey(), still = 0;
                 let sawClosed = !hadDialog;
+                const rejected = (): boolean => Number(st()?.opFeedback?.opRejectedCount ?? 0) > rej0;
                 const openedFresh = (): boolean => {
                     if (!dialogOpen()) { sawClosed = true; return false; }
                     if (hadDialog || waitedToSend) {
@@ -1475,10 +1477,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                     }
                     return true;
                 };
-                for (let w = 0; w < 25 && !openedFresh() && !delayedModalOpen() && !done() && !stats.died; w++) {
+                for (let w = 0; w < 25 && !openedFresh() && !rejected() && !delayedModalOpen() && !done() && !stats.died; w++) {
                     await waitTicks(s, 1);
                     await guard(label);
-                    if (openedFresh()) break;
+                    if (rejected() || openedFresh()) break;
                     if (msgCount(/can't reach that/i) > blocked0) break;
                     const at = posKey();
                     still = at === at0 ? still + 1 : 0;
@@ -1486,7 +1488,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                     // A fresh acknowledgement can precede the first page by p_delay(2).
                     if (still >= 2 && (still >= 4 || !startedMessage || msgCount(startedMessage) === beforeTalk)) break;
                 }
-                freshDialog = openedFresh();
+                freshDialog = !rejected() && openedFresh();
                 if (done()) { activePlanTail = undefined; recording = null; return; }
                 // On the live server a player can shut a door that is open on a fresh practice server.
                 // The client sends nothing for a target with no route, so no message comes back; the reachable flag says the same.
@@ -1520,7 +1522,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             }
             if (done()) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
-            if ((freshDialog && dialogOpen()) || delayedModalOpen() || ok()) {
+            const started = !!startedMessage && msgCount(startedMessage) > messagesAtStart;
+            if ((freshDialog && (dialogOpen() || started)) || delayedModalOpen() || ok()) {
                 let shut = 0;
                 try {
                     await converse(pats, () => {

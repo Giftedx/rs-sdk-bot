@@ -104,7 +104,10 @@ describe('quest-lib reactive dialogue and IF_SETTEXT hardening', () => {
                 findPath: () => ({ success: true, reachedDestination: true, waypoints: [] }),
             },
             bot: {},
-            direct: async () => ({ success: true }),
+            direct: async (a: any) => {
+                if (a?.type === 'interactNpc') dialogOpenFlag = true;
+                return { success: true };
+            },
         };
 
         const timer = setInterval(() => {
@@ -120,8 +123,8 @@ describe('quest-lib reactive dialogue and IF_SETTEXT hardening', () => {
         expect(q.T()).toBe(0);
         expect(tick).toBe(1);
 
-        // Simulate a talk plan sent so the sendPlan IF_SETTEXT window is active.
-        dialogOpenFlag = true;
+        // Simulate a talk plan sent after talkTo opens the NPC dialog so the sendPlan IF_SETTEXT window is active.
+        dialogOpenFlag = false;
         let finishedTalk = false;
         const talkPromise = q.talk(
             'test-plan',
@@ -134,8 +137,7 @@ describe('quest-lib reactive dialogue and IF_SETTEXT hardening', () => {
             ['R'],
         );
 
-        await Promise.resolve();
-        await Promise.resolve();
+        for (let i = 0; i < 5 && !planFlushed; i++) await Promise.resolve();
         expect(planFlushed).toBe(true);
 
         // While chatModalId stays valid, setting an IF_SETTEXT line records it and flags dialogOpen().
