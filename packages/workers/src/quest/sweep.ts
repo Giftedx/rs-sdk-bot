@@ -6,6 +6,7 @@ import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
+import { guardGatedSession } from '../../../core/src/loot';
 import { bankShut, depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
@@ -912,6 +913,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     if (jungle) for (const [id, count] of jungle.kit) base.set(id, (base.get(id) ?? 0) + count);
     const food = jungle?.food ?? needs(preset, true, quest);
     const s: Session = existingSession ?? (await openBot(account));
+    // A standalone sweep gathers drops before openQuest. Track ownership from the first kill.
+    if (guardGatedSession(s)) console.log(`OWN_KILL_LOOT_GUARD ${JSON.stringify({ account: s.name, attached: 'sweepPreset' })}`);
     // A quest session has no eat guard (packages/core/src/eat-guard.ts): the staged items can be food. The hold has no release.
     holdSessionEater(s.sdk);
     const sweepStart = s.tick();
