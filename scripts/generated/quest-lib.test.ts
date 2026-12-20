@@ -1,4 +1,5 @@
-import {test,expect} from 'bun:test';
+import {afterAll,expect,spyOn,test} from 'bun:test';
+import * as lastPage from './last-page';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {BotSDK} from '../../vendor/rs-sdk/sdk';
@@ -23,8 +24,10 @@ import {
  type DialoguePage,
 } from './quest-lib';
 
-// Each isolated child tests session ownership, routing or NPC timing. Defer scanning the content
-// scripts until an actual last-page lookup. The parent still exercises openQuest's eager warmup.
+// Session fixtures test ownership, routing and NPC timing. Leave real page lookups intact.
+// The content integration test exercises eager warmup once, outside the session fixtures.
+const warmup = spyOn(lastPage, 'warmLastPages').mockImplementation(() => {});
+afterAll(() => warmup.mockRestore());
 function runQuestFixture(root: string, code: string) {
  const pages = pathToFileURL(resolve(import.meta.dir, 'last-page.ts')).href;
  const lazyPages = `import { spyOn } from 'bun:test';
@@ -391,6 +394,7 @@ test('consecutive openQuest calls on one session route burst page text to the ac
  const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
  try {
   const q1 = await openQuest({ session, burst: true });
+  expect(warmup).toHaveBeenCalled();
   session.client.ifMutable(com.id).text = 'First quest line';
   expect(q1.sawText(/first quest line/i)).toBe(true);
   await q1.dispose();
@@ -729,12 +733,21 @@ test('the quest keep reaches every router walk of travel and the teleport fallba
 
 test('talk skips the 3-tick local NPC wait when far from home and keeps it when near home', () => {
  const root = resolve(import.meta.dir, '../..');
+ const bot = pathToFileURL(resolve(root, 'packages/core/src/bot.ts')).href;
+ const travel = pathToFileURL(resolve(root, 'packages/workers/src/quest/sweep-travel.ts')).href;
  const walk = pathToFileURL(resolve(root, 'packages/core/src/walk.ts')).href;
  const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
  const code = `import { mock } from 'bun:test';
  import assert from 'node:assert/strict';
  const walkUrl = ${JSON.stringify(walk)}, libraryUrl = ${JSON.stringify(library)};
  const actualWalk = await import(walkUrl);
+ // The far approach asks for a world plan before using the fake corridor. Supply a walking-only result
+ // without loading game maps or launching a route worker on the fixture's synthetic clock.
+ const botUrl = ${JSON.stringify(bot)}, travelUrl = ${JSON.stringify(travel)};
+ const [actualBot, actualTravel] = await Promise.all([import(botUrl), import(travelUrl)]);
+ let plans = 0;
+ mock.module(botUrl, () => ({ ...actualBot, getWorld: async () => ({}) }));
+ mock.module(travelUrl, () => ({ ...actualTravel, sweepPlan: async () => { plans++; return null; } }));
  let tick = 0;
  const callbacks = new Set();
  const step = () => { tick++; for (const cb of callbacks) cb(); };
@@ -791,6 +804,7 @@ test('talk skips the 3-tick local NPC wait when far from home and keeps it when 
   assert.equal(walkCalls, 1);
   assert.equal(walkStartTick, farStartTick);
   assert.equal(tick, farStartTick);
+  assert.equal(plans, 1);
 
   // Near home (<=15 tiles): waits for a delayed local NPC spawn instead of walking.
   player = { ...player, worldX: 3246, worldZ: 3193, level: 0 };
@@ -811,6 +825,7 @@ test('talk skips the 3-tick local NPC wait when far from home and keeps it when 
   }
   assert.equal(walkCalls, 0);
   assert.equal(tick, nearStartTick + 2);
+  assert.equal(plans, 1);
   await q.dispose();
   console.log('TALK_WAIT_GUARD_VERIFIED');
  } finally {

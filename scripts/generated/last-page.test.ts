@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { endsBlock, isLastPage, lastPages, literalPattern, parseBlocks } from './last-page';
+import { endsBlock, isLastPage, lastPages, literalPattern, parseBlocks, warmLastPages } from './last-page';
 import { converseDialogue } from './quest-lib';
 
 const CONTENT = `
@@ -85,6 +85,7 @@ test('a page literal matches its page with interpolations, line breaks and the c
 });
 
 test('the content holds the jungle potion herb page as a last page, and the crate ride pages as middle pages', () => {
+    warmLastPages();
     // quest_junglepotion.rs2 junglepotion_pick_herb ends on this objbox; quest_arthur.rs2's crate ride jumps after its page.
     expect(isLastPage('You find a herb. Click here to continue')).toBe(true);
     expect(isLastPage('You feel the crate being put down. Click here to continue')).toBe(false);
