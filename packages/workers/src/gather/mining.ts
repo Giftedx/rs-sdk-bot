@@ -1882,15 +1882,39 @@ export function essenceRockFootprintDist(
 export function essenceKnifeStand(
     rock: { x: number; z: number },
     p: { worldX: number; worldZ: number } | { x: number; z: number },
+    walkable?: (x: number, z: number) => boolean,
 ): { x: number; z: number } {
     const px = 'worldX' in p ? p.worldX : p.x;
     const pz = 'worldZ' in p ? p.worldZ : p.z;
     const clamp = (v: number, lo: number) => Math.min(lo + 4, Math.max(lo, v));
     const dx = px < rock.x ? rock.x - px : px > rock.x + 4 ? px - rock.x - 4 : 0;
     const dz = pz < rock.z ? rock.z - pz : pz > rock.z + 4 ? pz - rock.z - 4 : 0;
-    if (dx >= dz && dx > 0) return { x: px < rock.x ? rock.x - 1 : rock.x + 5, z: clamp(pz, rock.z) };
-    if (dz > 0) return { x: clamp(px, rock.x), z: pz < rock.z ? rock.z - 1 : rock.z + 5 };
-    return { x: rock.x - 1, z: clamp(pz, rock.z) };
+    const preferred =
+        dx >= dz && dx > 0 ? { x: px < rock.x ? rock.x - 1 : rock.x + 5, z: clamp(pz, rock.z) }
+        : dz > 0 ? { x: clamp(px, rock.x), z: pz < rock.z ? rock.z - 1 : rock.z + 5 }
+        : { x: rock.x - 1, z: clamp(pz, rock.z) };
+    if (!walkable || walkable(preferred.x, preferred.z)) return preferred;
+    let best: { x: number; z: number } | undefined;
+    let bestCheb = Infinity;
+    let bestManh = Infinity;
+    for (let i = 0; i < 5; i++) {
+        for (const cand of [
+            { x: rock.x + i, z: rock.z - 1 },
+            { x: rock.x + i, z: rock.z + 5 },
+            { x: rock.x - 1, z: rock.z + i },
+            { x: rock.x + 5, z: rock.z + i },
+        ]) {
+            if (!walkable(cand.x, cand.z)) continue;
+            const cheb = Math.max(Math.abs(cand.x - px), Math.abs(cand.z - pz));
+            const manh = Math.abs(cand.x - px) + Math.abs(cand.z - pz);
+            if (cheb < bestCheb || (cheb === bestCheb && manh < bestManh)) {
+                best = cand;
+                bestCheb = cheb;
+                bestManh = manh;
+            }
+        }
+    }
+    return best ?? preferred;
 }
 
 export function isEssenceKnifeSideTile(
@@ -1946,7 +1970,7 @@ export function essenceExitStep(
     const i = ESSENCE_ROCKS.findIndex(r => r.x === rock.x && r.z === rock.z);
     const portal = EXIT_PORTALS[i];
     if (!portal || !isEssenceKnifeSideTile(rock, p)) return;
-    const aim = essenceKnifeStand(rock, portal);
+    const aim = essenceKnifeStand(rock, portal, walkable);
     // The portal activates from an adjacent tile. Stop once moving farther
     // cannot reduce the number of two-tile runs remaining.
     const runs = (dx: number, dz: number) => Math.ceil(Math.min(
@@ -2993,7 +3017,7 @@ export async function runEssenceGatherer(
         if (useKnife && !preClicked) {
             const pNow = pos();
             if (pNow && !isEssenceKnifeSideTile(targetRock, pNow)) {
-                const stand = essenceKnifeStand(targetRock, pNow);
+                const stand = essenceKnifeStand(targetRock, pNow, essenceMineWalkable);
                 await walk(stand.x, stand.z, 0);
                 rockLoc ??= findRock();
             }

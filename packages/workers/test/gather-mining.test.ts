@@ -2996,6 +2996,39 @@ test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and 
     expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
 });
 
+test('essenceKnifeStand skips blocked perimeter tiles on all four essence rocks (50686301666 s7 val=17 2896,4809)', () => {
+    const SW = { x: 2893, z: 4812 };
+    const NW = { x: 2891, z: 4847 };
+    const NE = { x: 2925, z: 4848 };
+    const SE = { x: 2927, z: 4814 };
+    // Exact s7 failure: Aubury teleport val=17 lands at (2896,4809); preferred (2896,4811) is blocked.
+    const swStand = essenceKnifeStand(SW, { worldX: 2896, worldZ: 4809 }, essenceRingOpen);
+    expect(isEssenceKnifeSideTile(SW, swStand)).toBe(true);
+    expect(essenceRingOpen(swStand.x, swStand.z)).toBe(true);
+    expect(swStand).toEqual({ x: 2897, z: 4811 });
+    // NW east blocked tiles (2896,4848) & (2896,4849), NE south blocked tiles (2927,4847) & (2928,4847).
+    const nwStand = essenceKnifeStand(NW, { worldX: 2898, worldZ: 4848 }, essenceRingOpen);
+    expect(isEssenceKnifeSideTile(NW, nwStand)).toBe(true);
+    expect(essenceRingOpen(nwStand.x, nwStand.z)).toBe(true);
+    const neStand = essenceKnifeStand(NE, { worldX: 2927, worldZ: 4845 }, essenceRingOpen);
+    expect(isEssenceKnifeSideTile(NE, neStand)).toBe(true);
+    expect(essenceRingOpen(neStand.x, neStand.z)).toBe(true);
+    // Exhaustive check: every one of the 22 essence_mine_teleports.enum arrival tiles picks a walkable side tile.
+    const teleports = [
+        [32, 33], [35, 31], [33, 26], [30, 24], [26, 26], [28, 35], [25, 37], [32, 38],
+        [43, 46], [51, 42], [41, 56], [55, 46], [14, 39], [16, 45], [19, 58], [13, 26],
+        [19, 21], [16, 9], [41, 20], [45, 18], [41, 11], [54, 21],
+    ].map(([lx, lz]) => ({ worldX: 2880 + lx!, worldZ: 4800 + lz! }));
+    const rocks = [NW, SW, NE, SE];
+    for (const tp of teleports) {
+        for (const r of rocks) {
+            const stand = essenceKnifeStand(r, tp, essenceRingOpen);
+            expect(isEssenceKnifeSideTile(r, stand)).toBe(true);
+            expect(essenceRingOpen(stand.x, stand.z)).toBe(true);
+        }
+    }
+});
+
 test('direct essence startup reuses open Varrock bank from shop check into pickaxe check and closes via non-blocking closeModal', async () => {
     let tick = 0;
     let generation = 1;
