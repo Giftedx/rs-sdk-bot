@@ -815,7 +815,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const msgCount = tally.count;
 
     // Auto retaliate off (controls:com_3), so a hit never turns a walk or a loc click into a fight.
-    if (!opts.preserveAutoRetaliate) await s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
+    // If the handed-off session still has a bank modal open (e.g. after plan-row-live inspectFundingBank),
+    // wait for IfButton 151 to close it so the caller's openBankChecked does not observe a stale isOpen=true
+    // frame and fire InvButton (deposit/withdraw) into the server's closed modal (probe 50692463477 s7/s8).
+    if (!opts.preserveAutoRetaliate) {
+        const hadBank = Boolean(st()?.bank?.isOpen);
+        await s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
+        if (hadBank) await waitUntil(s, () => !st()?.bank?.isOpen, { timeoutTicks: 4 });
+    }
     const xp0: Record<string, number> = Object.fromEntries(SKILLS.map(k => [k, xp(k)]));
     const p0 = pos();
     const life0 = p0?.lifeId;

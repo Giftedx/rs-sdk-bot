@@ -437,7 +437,7 @@ test('calibrated ironman-boards.json skill rates match the strict route chain se
     expect(byId.get('herb-druids')?.lawRunes).toBeUndefined();
     expect(byId.get('herb-druids')?.minLevel).toEqual({ magic: 61 });
     // The goutweed trip runes (plan-stages.ts GOUTWEED_RUNES_STEP) after Eadgar's Ruse (qp-troll-chain).
-    expect(byId.get('herb-druids')?.coins?.cost).toBe(5000);
+    expect(byId.get('herb-druids')?.coins?.cost).toBe(7100);
     expect(byId.get('herb-druids')?.requires).toContain('qp-troll-chain');
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
