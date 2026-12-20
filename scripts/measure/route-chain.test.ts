@@ -6,7 +6,27 @@ import { join } from 'node:path';
 import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+
+test('single and span probes record client packets with live clocks and random events off', () => {
+  for (const span of [false, true]) {
+    const defaults: string[] = [];
+    pinProbeSettings(defaults, span);
+    expect(defaults.includes('IRONMAN_ELIGIBLE=1')).toBe(span);
+    expect(defaults).toContain('BENCH_PACKET_COUNTS=1');
+    expect(defaults).toContain('RANDOM_EVENTS=0');
+    const sets = ['IRONMAN_ELIGIBLE=1', 'ROUTE_PLAN_DELAY_MS=15'];
+    pinProbeSettings(sets, span);
+    expect(sets).toContain('BENCH_PACKET_COUNTS=1');
+    expect(sets).toContain('RANDOM_EVENTS=0');
+    expect(sets).toContain('ROUTE_SERVICE=1');
+    expect(sets).toContain('ROUTE_PLAN_DELAY_MS=15');
+    expect(sets.filter(s => s === 'IRONMAN_ELIGIBLE=1')).toHaveLength(1);
+    expect(sets.includes('IRONMAN_SESSION_CHAIN=1')).toBe(span);
+    expect(sets.includes('IRONMAN_AUDIT_SAVES=1')).toBe(!span);
+    for (const key of ['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS']) expect(sets).toContain(key + '=400');
+  }
+});
 
 test('a checkpoint probe can carry adjacent rows but cannot reset at another login', () => {
   const base = ROUTES['ironman-plan-stages']!;
