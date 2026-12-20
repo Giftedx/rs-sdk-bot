@@ -475,6 +475,19 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..'), prel
     // 9. Ratchet on duplicate function bodies (a fixture root with no baseline file skips it).
     if (existsSync(join(rootDir, DUP_BODY_BASELINE_FILE))) errors.push(...duplicateBodyErrors(rootDir, undefined, shared));
 
+    // 10. Every non-test tools/ironman-*.ts tool is named in .claude/skills/ironman-hill-climb/SKILL.md or reference.md
+    // so new Ironman measurement/audit/review tools cannot drift out of the hill-climb skill.
+    const skillPath = join(rootDir, '.claude', 'skills', 'ironman-hill-climb', 'SKILL.md');
+    if (existsSync(skillPath)) {
+        const refPath = join(rootDir, '.claude', 'skills', 'ironman-hill-climb', 'reference.md');
+        const skillText = readFileSync(skillPath, 'utf8') + (existsSync(refPath) ? `\n${readFileSync(refPath, 'utf8')}` : '');
+        for (const [rel] of toolEntries.filter(([r]) => /^tools\/ironman-[^/]+\.ts$/.test(r)).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+            if (!skillText.includes(rel)) {
+                errors.push(`${rel}: Ironman tool is not named in .claude/skills/ironman-hill-climb/SKILL.md or reference.md`);
+            }
+        }
+    }
+
     return errors;
 }
 

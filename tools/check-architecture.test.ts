@@ -175,3 +175,24 @@ test('check-architecture fails a new bank close that a walk follows outside scri
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('check-architecture fails a tools/ironman-*.ts file absent from the ironman-hill-climb skill', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'arch-ironman-skill-'));
+    try {
+        const skillDir = join(dir, '.claude', 'skills', 'ironman-hill-climb');
+        mkdirSync(skillDir, { recursive: true });
+        mkdirSync(join(dir, 'tools'), { recursive: true });
+        writeFileSync(join(dir, 'tools', 'ironman-named.ts'), 'export const a = 1;\n');
+        writeFileSync(join(dir, 'tools', 'ironman-missing.ts'), 'export const b = 2;\n');
+        writeFileSync(join(skillDir, 'SKILL.md'), 'Uses `tools/ironman-named.ts`.\n');
+        writeFileSync(join(skillDir, 'reference.md'), '# Reference\n');
+        const errors = checkArchitecture(dir).filter(e => e.includes('Ironman tool is not named'));
+        expect(errors).toEqual([
+            'tools/ironman-missing.ts: Ironman tool is not named in .claude/skills/ironman-hill-climb/SKILL.md or reference.md',
+        ]);
+        writeFileSync(join(skillDir, 'reference.md'), '# Reference\nSee `tools/ironman-missing.ts`.\n');
+        expect(checkArchitecture(dir).filter(e => e.includes('Ironman tool is not named'))).toEqual([]);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
