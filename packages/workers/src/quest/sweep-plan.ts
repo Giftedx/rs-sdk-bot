@@ -21,6 +21,7 @@ import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_FULL_COST, barcrawlCost, type BarcrawlBar } from './barcrawl';
 import { antipoisonRequired } from './scorpion-poison';
+import { conductorRunes } from './fenk';
 
 export { BUCKET, gatherPlan, LOC_SOURCES, MILK, SEA, type Gather, type Pt };
 
@@ -116,8 +117,9 @@ export function stageQuestTeleRunes(
     coinsOwned: number,
     base: Map<number, number>,
     food?: Map<number, number>,
+    stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number> },
 ): void {
-    if (spendableLaws <= 0 || coinsOwned < 500) return;
+    if (spendableLaws <= 0 || (quest !== 'fenk' && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {
             base.set(id, (base.get(id) ?? 0) + n);
@@ -128,6 +130,25 @@ export function stageQuestTeleRunes(
     };
     const haveLaws = base.get(563) ?? 0;
     const extraLaws = Math.max(0, spendableLaws - haveLaws);
+
+    if (quest === 'fenk') {
+        if (!stock || !base.has(2355)) return;
+        const { pack, bank, reserve } = stock;
+        const required = new Map(base);
+        for (const [id, n] of food ?? []) required.set(id, (required.get(id) ?? 0) + n);
+        const available = (id: number) => {
+            const owned = countItems(pack, id) + countItems(bank, id) - (reserve.get(id) ?? 0);
+            return (id === 563 ? Math.min(owned, spendableLaws) : owned) - (required.get(id) ?? 0);
+        };
+        const runes = conductorRunes(magicLevel, available, cost => {
+            const full = new Map(required);
+            for (const [id, n] of cost) full.set(id, (full.get(id) ?? 0) + n);
+            const gaps = [...full].map(([id, n]) => ({ id, count: n - countItems(pack, id) })).filter(i => i.count > 0);
+            return pack.length + slotsFor(gaps, pack) + QUEST_PICKUP_SLOTS <= 28;
+        });
+        add([...runes]);
+        return;
+    }
 
     if (quest === 'scorpion') {
         if (magicLevel >= 45 && extraLaws >= 3) add([[563, 3], [556, 11], [555, 2]]);

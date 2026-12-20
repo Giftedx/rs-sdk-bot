@@ -2,15 +2,21 @@
 // Spot IDs and coordinates come from fenk_castle.rs2, fenk_graves.rs2 and maps m54..56_54..55/155.
 import { componentId } from '../../packages/core/src/logout';
 import { getWorld } from '../../packages/core/src/bot';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { castleStairs, crossLibraries } from '../../packages/workers/src/quest/fenk';
+import { castleStairs, conductorRunes, crossLibraries, FENK_LUMBRIDGE, FENK_VARROCK, freeExperiment, mausoleumKeyAfter } from '../../packages/workers/src/quest/fenk';
+import { fenkPackHolds, fenkRuneHolds } from '../../packages/workers/src/quest/sweep';
 import { openQuest, type Loc } from './quest-lib';
 
 const q = await openQuest({ cap: 4500, food: [379, 385], burst: true });
 const vars = () => (q.s.client as { var?: ArrayLike<number> }).var;
 const stage = () => vars()?.[399];
 const flag = (bit: number) => !!((vars()?.[400] ?? 0) & (1 << bit));
+const magic = () => q.s.sdk.getSkill('Magic')?.level ?? 1;
+const holds = fenkPackHolds(q.s, fenkRuneHolds(q.s.sdk.getSkill('Magic')?.baseLevel ?? 1));
+const available = (id: number) => q.cnt(id) - (holds.get(id) ?? 0);
+const canTeleport = (spell: string) => q.canCast(spell) && conductorRunes(magic(), available, () => true, [spell]).size > 0;
 const x = () => q.pos()?.worldX ?? 0;
 const z = () => q.pos()?.worldZ ?? 0;
 const doc = /^Dr Fenkenstrain$/i;
@@ -64,15 +70,21 @@ async function getStar() {
 async function key() {
     if (flag(21) || q.has(4184)) return;
     await q.dash('experiment cavern', 3530, 9967, 3, 55);
-    const experiment = () => q.st()?.nearbyNpcs?.filter((n: any) => n.id === 1676 && n.reachable !== false)
-        .sort((a: any, b: any) => a.distance - b.distance)[0];
-    const target = experiment();
-    if (!target) return q.fail('no reachable level 51 experiment');
-    const drop = () => q.st()?.groundItems?.find((o: any) => o.id === 4184 && q.near(o.x, o.z, 2));
     await q.fightReady('experiment');
+    const experiment = () => {
+        const state = q.s.sdk.getState();
+        return state && freeExperiment(state.nearbyNpcs, state.nearbyPlayers ?? [], state.combatEvents ?? []);
+    };
+    const target = experiment();
+    if (!target) return q.fail('no uncontested level 51 experiment');
+    const findKey = mausoleumKeyAfter(q.s.sdk.getGroundItems());
+    const drop = () => findKey(q.s.sdk.getGroundItems(), o => q.near(o.x, o.z, 2) && canSessionLootGroundItem(q.s, o));
     const cover = q.protectPrayer(PROTECT.melee);
     try {
-        await q.step('attack experiment', () => q.attackNpc(target, { keepTarget: true }), () => q.engaged(target) || !!drop(), 14);
+        await q.step('attack experiment', () => {
+            const fresh = experiment();
+            if (fresh?.index === target.index) return q.attackNpc(fresh, { keepTarget: true });
+        }, () => q.engaged(target) || !!drop(), 14);
         if (!await q.waitUntil(() => !!drop(), 120)) await q.fail('no mausoleum key after experiment');
     } finally { cover.release(); }
     await q.step('take mausoleum key', () => {
@@ -170,16 +182,21 @@ async function conductor() {
             await closePage();
             await down();
         }
-        await front(false);
         const { leaveMorytania, reachStart } = await import('../../packages/workers/src/quest/sweep-travel');
-        const left = await leaveMorytania(q.s);
-        if (!left.ok) return q.fail(left.detail ?? 'Paterdomus outbound');
+        if (canTeleport(FENK_LUMBRIDGE)) {
+            await q.teleport('conductor furnace', FENK_LUMBRIDGE, 3221, 3218);
+        } else {
+            await front(false);
+            const left = await leaveMorytania(q.s);
+            if (!left.ok) return q.fail(left.detail ?? 'Paterdomus outbound');
+        }
         await q.travel('Lumbridge furnace', { x: 3226, z: 3254 });
         const furnace = loc(2781, 3226, 3255);
         await q.step('silver menu', () => q.useOnLoc(2355, furnace), q.dialogOpen);
         const button = q.has(2976) ? 'skill_multi4:make1_d' : 'skill_multi3:make1_c';
         await q.step('cast conductor', () => q.s.sdk.sendClickComponent(componentId(button)), () => q.has(4201), 9);
-        await reachStart(q.s, await getWorld(), { x: 3548, z: 3534, level: 0 }, 'fenk');
+        if (canTeleport(FENK_VARROCK)) await q.teleport('conductor return', FENK_VARROCK, 3212, 3424);
+        await reachStart(q.s, await getWorld(), { x: 3548, z: 3534, level: 0 }, 'fenk', undefined, undefined, undefined, holds);
         await front(true);
     }
     await castleStairs(stairIO, true, false, false);
@@ -212,6 +229,7 @@ try {
         journal() !== (initial === 8 ? 'complete' : initial === 0 ? 'not started' : 'started')) {
         throw Error('Fenkenstrain progress does not match the quest list');
     }
+    q.keepForQuest(new Map([...holds].map(([id, held]) => [id, Math.max(held, q.cnt(id))])));
     if (initial !== 8) await front(true);
     if (stage() === 0) {
         await q.talk('interview', doc, [/what job/i, /^yes/i, /braindead/i, /grave-digging/i], () => stage() === 1, lab, 45, true);

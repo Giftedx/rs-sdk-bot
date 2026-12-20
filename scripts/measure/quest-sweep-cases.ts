@@ -385,11 +385,22 @@ export function buildQuestSweepCases(): BenchCase[] {
         ...(points === 'low' ? { current: { Prayer: 6 } } : {}) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":5,.*"inPlace":true/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s)
         && (points === 'low') === /^WATERFALL_RECHARGE .*why=resume/m.test(s) } as BenchCase)),
-    { key: 'extra:sweep-fenk', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
+    // Both arms withdraw the same silver bar at Varrock East. Only the teleport arm has rune stock.
+    ...[false, true].map(tele => ({
+      key: tele ? 'extra:sweep-fenk-tele' : 'extra:sweep-fenk', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'fenk', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3253, z: 3420, level: 0 },
+        inventory: PRESETS.quest_fenk!.inventory!.filter(i => i.id !== 2355),
+        bank: [{ id: 2355, count: 1 }, ...(tele ? [{ id: 563, count: 2 }, { id: 556, count: 6 }, { id: 557, count: 1 }, { id: 554, count: 1 }] : [])] },
+      pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s)
+        && tele === /^QUEST_TELEPORT .*"comp":"magic:lumbridge_teleport"/m.test(s)
+        && tele === /^QUEST_TELEPORT .*"comp":"magic:varrock_teleport"/m.test(s),
+    } as BenchCase)),
+    { key: 'extra:sweep-fenk-castle', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
       timeoutMs: 600_000, scriptArgs: ['sweep', 'fenk', ...STRICT_SWEEP_CASE_ENV],
       pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s) },
-    // Direct worker checkpoints exercise later interactions without repeating the bank sweep. Only sweep-fenk
-    // covers the full quest. Bits 0..7 are the four parts, needle and five threads, 8 the coffin and 21/22 the locks.
+    // Direct worker checkpoints exercise later interactions without repeating the bank sweep.
+    // Bits 0..7 are the four parts, needle and five threads, 8 the coffin and 21/22 the locks.
     ...([
       ['graves', 1, 0, [4183]],
       ['garden', 3, 0xbf | (1 << 8) | (1 << 21), [1794, 1794, 1794, 2355]],

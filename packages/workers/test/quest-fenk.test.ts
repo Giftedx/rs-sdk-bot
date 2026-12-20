@@ -3,7 +3,56 @@ import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
 import { castleStairs, crossLibraries } from '../src/quest/fenk';
-import { stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
+import { fenkRuneHolds, stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
+import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
+import { freeExperiment, mausoleumKeyAfter } from '../src/quest/fenk';
+
+test('future quest exits and row reserves protect each conductor rune without double counting laws', () => {
+    const env = { QUEST_CHAIN_NEXT: 'zanaris,regicide', WALK_RESERVE_COUNTS: 'lawrune:2,airrune:1,firerune:4,earthrune:3' };
+    expect(Object.fromEntries(fenkRuneHolds(51, env))).toEqual({ 563: 8, 556: 7, 557: 4, 554: 4 });
+    expect(Object.fromEntries(fenkRuneHolds(31, env))).toEqual({ 563: 3, 556: 4, 557: 4, 554: 4 });
+});
+
+test('the same tile can hold an earned key after an old key disappears, subject to session ownership', () => {
+    const item = { id: 4184, x: 3530, z: 9966 };
+    const observe = mausoleumKeyAfter([item]);
+    expect(observe([item, { ...item }], () => true)).toBeUndefined();
+    expect(observe([], () => true)).toBeUndefined();
+    expect(observe([item], () => false)).toBeUndefined();
+    expect(observe([item], () => true)).toEqual(item);
+});
+
+test('conductor stages complete casts only from free stock, preserving pickups and the 50-coin brain', () => {
+    const kit = (magic: number, laws: number, reserve = new Map<number, number>(), occupied = 0) => {
+        const base = new Map([[2355, 1], [995, 50]]);
+        const bank = [{ id: 563, count: 2 }, { id: 556, count: 6 }, { id: 557, count: 1 }, { id: 554, count: 1 }];
+        stageQuestTeleRunes('fenk', magic, laws, 50, base, new Map([[379, 4]]),
+            { bank, reserve, pack: Array.from({length: occupied}, () => ({ id: 379, count: 1 })) });
+        return [...base].filter(([id]) => id !== 2355 && id !== 995).sort(([a], [b]) => a - b);
+    };
+    expect(kit(31, 2)).toEqual([[554, 1], [556, 6], [557, 1], [563, 2]]);
+    expect(kit(31, 1)).toEqual([[556, 3], [557, 1], [563, 1]]);
+    expect(kit(25, 2)).toEqual([[554, 1], [556, 3], [563, 1]]);
+    expect(kit(24, 2)).toEqual([]);
+    expect(kit(31, 0)).toEqual([]);
+    expect(kit(31, 2, new Map([[556, 4]]))).toEqual([]);
+    expect(kit(31, 2, new Map([[557, 1]]))).toEqual(kit(25, 2));
+    expect(kit(31, 2, new Map([[554, 1]]))).toEqual(kit(31, 1));
+    expect(kit(31, 2, new Map([[563, 1]]))).toEqual(kit(31, 1));
+    expect(kit(31, 2, new Map(), 16)).toEqual([]);
+});
+
+test('experiments reject disputed, damaged and unreachable targets and prefer observed full HP', () => {
+    const n = { id: 1676, index: 10, distance: 4, hp: 51, maxHp: 51, inCombat: false, targetIndex: -1, lastCombatTick: null };
+    const unknown = { ...n, index: 9, distance: 1, hp: null, maxHp: null };
+    expect(freeExperiment([unknown, n], [], [])).toBe(n);
+    expect(freeExperiment([unknown], [], [])).toBe(unknown);
+    for (const delta of [{ id: 1677 }, { reachable: false }, { inCombat: true }, { targetIndex: 32772 }, { hp: 47 }, { hp: 0 }, { lastCombatTick: 20 }]) {
+        expect(freeExperiment([{ ...n, ...delta }], [], [])).toBeUndefined();
+    }
+    expect(freeExperiment([n], [{ combatTargetType: 'npc', combatTargetIndex: 10 }], [])).toBeUndefined();
+    expect(freeExperiment([n], [], [{ sourceType: 'other_player', targetType: 'npc', targetIndex: 10 }])).toBeUndefined();
+});
 
 test('only a complete load on the castle side can skip the outbound Paterdomus trip', () => {
     const p = { worldX: 3548, worldZ: 3534, level: 0 };
