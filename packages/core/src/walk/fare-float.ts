@@ -2,7 +2,7 @@
 // pay (a toll gate, a boat, a cart), first takes coins from that bank. A bank stop there costs about 10 ticks; the
 // walk round the Al Kharid toll fence costs 180 more. goTo, walkTarget --ground and the quest sweep's ground walks
 // call it; a bank on the way is planTrip's job (trip.ts), and both leave FARE_FLOAT in the pack (fareFloatTake).
-import { FARE_FLOAT, fareFloatTake, type BankStock } from '../trip';
+import { DEFAULT_BANK_STOP_TICKS, FARE_FLOAT, fareFloatTake, type BankStock } from '../trip';
 import type { FareCrossing, Travel } from '../travel';
 import type { Tile } from '../world';
 import type { Walker } from '../walk-leg';
@@ -73,7 +73,7 @@ export async function topUpFareFloat(s: FloatSession, to: Tile, opts: { stop?: (
         allowed: (t, coins) => travelAllowed(t, { ...acct, coins, counts: { ...acct.counts, coins } }) });
     if (!need) return false;
     const banker = s as unknown as Parameters<typeof takeItems>[0];
-    const run = { stop: opts.stop, deadline: performance.now() + 30_000 };
+    const run = { stop: opts.stop, deadline: performance.now() + 30_000, timeoutTicks: DEFAULT_BANK_STOP_TICKS };
     const canRetryPartial = need.take > need.fare;
     let took = await takeItems(banker, need.take, {}, n => waitTicks(s, n), canRetryPartial ? { ...run, keepOpen: true } : run), taken = took.ok ? need.take : 0;
     // A bank seen only now: take what it holds when that still pays the fare, reusing the open bank interface.

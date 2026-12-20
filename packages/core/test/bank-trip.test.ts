@@ -277,3 +277,92 @@ test('walking from the bank sends the walk in the close tick and waits only when
  expect(sent).toEqual(['2:closeModal']);
  expect(tick).toBe(3);
 });
+
+test('ensureBankOpen dismisses queued continue dialogs after tryOpenBankerNpc and skips openBank once the queued banker opens the bank', async () => {
+ const {ensureBankOpen}=await import('../src/bank-trip');
+ // Run 50663502335 / 50665055672 s7/s8 at Ardougne South Bank (2655,3283): queued Fletching level-up dialogs
+ // popped right after tryOpenBankerNpc sent APNPC3, then cleared during bot.openBank() so the banker opened the bank
+ // right before openBank sent a redundant OPLOC2 booth click in the same tick as bankWithdraw.
+ let tick=0,bankOpen=false,queuedDialogs=7,queuedBanker=false,openBankCalls=0;
+ const directCalls:any[]=[];
+ const listeners=new Set<()=>void>();
+ const s={
+  tick:()=>tick,
+  onTick:(cb:()=>void)=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+  sdk:{
+   getState:()=>({
+    tick,
+    player:{worldX:2655,worldZ:3283,level:0},
+    bank:{isOpen:bankOpen,items:[]},
+    dialog:{
+     isOpen:queuedDialogs>0,
+     pageId:queuedDialogs>0?`lvl:${queuedDialogs}`:undefined,
+     options:queuedDialogs>0?[{index:1,text:'Click here to continue'}]:[],
+    },
+    nearbyNpcs:[{index:3572,name:'Banker',x:2657,z:3283,tileX:2657,tileZ:3283,distance:2,optionsWithIndex:[{text:'Talk-to',opIndex:1},{text:'Bank',opIndex:3}]}],
+   }),
+  },
+  direct:async(a:any)=>{
+   directCalls.push({tick,...a});
+   if(a.type==='interactNpc'&&a.npcIndex===3572){
+    queuedBanker=true;
+    // OpNpcHandler closes the current dialog, then processQueue pops the next queued level-up dialog.
+    queuedDialogs=Math.max(0,queuedDialogs-1);
+   }else if(a.type==='clickDialogOption'){
+    queuedDialogs=Math.max(0,queuedDialogs-1);
+   }
+   return {success:true};
+  },
+  bot:{
+   openBank:async()=>{openBankCalls++;bankOpen=true;return {success:true};},
+  },
+ };
+ const step=()=>{
+  tick++;
+  if(queuedBanker&&queuedDialogs===0&&!bankOpen){bankOpen=true;queuedBanker=false;}
+  for(const cb of [...listeners])cb();
+ };
+ let done=false;
+ const p=ensureBankOpen(s as any,{timeoutTicks:12}).finally(()=>{done=true;});
+ for(let k=0;k<16&&!done;k++){
+  for(let m=0;m<6;m++)await Promise.resolve();
+  if(!done)step();
+ }
+ expect(await p).toEqual({ok:true,opened:true});
+ expect(openBankCalls).toBe(0);
+ expect(directCalls.map(c=>c.type)).toEqual([
+  'interactNpc','clickDialogOption','clickDialogOption','clickDialogOption','clickDialogOption','clickDialogOption','clickDialogOption',
+ ]);
+});
+
+test('tryOpenBankerNpc does not treat a leaveBank tick stale bank.isOpen as already open', async () => {
+ const {leaveBank,tryOpenBankerNpc}=await import('../src/bank-trip');
+ let tick=10,bankOpen=true;
+ const listeners=new Set<()=>void>();
+ const s={
+  tick:()=>tick,
+  onTick:(cb:()=>void)=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+  sdk:{
+   getState:()=>({
+    tick,
+    player:{worldX:2655,worldZ:3283,level:0},
+    bank:{isOpen:bankOpen,items:[]},
+    interface:{isOpen:bankOpen},
+    nearbyNpcs:[{index:3572,name:'Banker',x:2657,z:3283,tileX:2657,tileZ:3283,distance:2,optionsWithIndex:[{text:'Bank',opIndex:3}]}],
+   }),
+  },
+  direct:async()=>({success:true}),
+ };
+ await leaveBank(s);
+ // Without a waitUntilFn, stale bank.isOpen on the leave tick must return false (not true).
+ expect(await tryOpenBankerNpc({ ...s, onTick: undefined as any } as any)).toBe(false);
+ // With onTick, tryOpenBankerNpc must wait past the leave tick rather than returning true immediately at tick 10.
+ let resolved:boolean|undefined;
+ const p=tryOpenBankerNpc(s as any,{timeoutTicks:2}).then(v=>{resolved=v;return v;});
+ await Promise.resolve();
+ await Promise.resolve();
+ expect(resolved).toBeUndefined();
+ tick=11;bankOpen=true;
+ for(const cb of [...listeners])cb();
+ expect(await p).toBe(true);
+});

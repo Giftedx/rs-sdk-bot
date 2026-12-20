@@ -253,3 +253,58 @@ test('a lockstep tick holds for the count-dialog submit while the dialog is open
         if (saved.busy === undefined) delete process.env.SIM_BUSY_MS; else process.env.SIM_BUSY_MS = saved.busy;
     }
 });
+
+test('lockstep bounds ActionExecutor.waitForCountDialogAndSubmit by game ticks instead of wall time', async () => {
+    const saved = { lockstep: process.env.SIM_LOCKSTEP, busy: process.env.SIM_BUSY_MS, waitMs: process.env.SIM_WAIT_TICK_MS };
+    process.env.SIM_LOCKSTEP = '1'; process.env.SIM_BUSY_MS = '400'; process.env.SIM_WAIT_TICK_MS = '600';
+    try {
+        let cb: (() => void) | null = null, open = false;
+        const submitted: number[] = [];
+        class CountDialogExecutor {
+            async waitForCountDialogAndSubmit(amount: number, successMsg: string) {
+                const deadline = Date.now() + 5000;
+                while (Date.now() < deadline) {
+                    if (open) { submitted.push(amount); open = false; return { success: true, message: successMsg }; }
+                    await new Promise(r => setTimeout(r, 50));
+                }
+                return { success: false, message: 'Timeout waiting for count dialog' };
+            }
+        }
+        const client: any = {
+            executor: new CountDialogExecutor(),
+            collectBotState: (tick: number) => ({ tick, inGame: true, player: { worldX: 2655, worldZ: 3283, level: 0 }, skills: [], inventory: [], gameMessages: [] }),
+            executeBotAction: () => ({ success: true, message: 'ok' }),
+            setOnGameTickCallback(c: () => void) { cb = c; }, getMaxMessageLength: () => 400,
+            isChatBackInputOpen: () => open,
+            submitCountDialog: (v: number) => { submitted.push(v); open = false; return true; },
+            flush() {}, writeOpcode() {},
+        };
+        const sdk = new BotSDK({ botUsername: 't', password: 'x', autoLaunchBrowser: false, autoReconnect: false } as any);
+        const shim = createShim(client, sdk);
+        shim.start();
+        // Part A: when no P_COUNTDIALOG arrives, lockstep times out in ceil(5000 / 600) = 9 game ticks, not 5000 ms.
+        const missing = client.executor.waitForCountDialogAndSubmit(20, 'Withdrawing 20');
+        let resolved: any = null;
+        void missing.then((r: any) => { resolved = r; });
+        for (let t = 0; t < 8; t++) { cb!(); await Promise.resolve(); }
+        expect(resolved).toBeNull();
+        cb!(); // tick 9 -> timeout
+        const resA = await Promise.race([missing, new Promise<'hung'>(r => setTimeout(() => r('hung'), 300))]);
+        expect(resA).toEqual({ success: false, message: 'Timeout waiting for count dialog' });
+        expect(submitted).toEqual([]);
+
+        // Part B: when P_COUNTDIALOG arrives on the next tick, lockstep submits immediately on that tick.
+        const active = client.executor.waitForCountDialogAndSubmit(400, 'Withdrawing 400');
+        open = true;
+        cb!();
+        const resB = await Promise.race([active, new Promise<'hung'>(r => setTimeout(() => r('hung'), 300))]);
+        expect(resB).toEqual({ success: true, message: 'Withdrawing 400' });
+        expect(submitted).toEqual([400]);
+        expect(open).toBe(false);
+        shim.stop('done');
+    } finally {
+        if (saved.lockstep === undefined) delete process.env.SIM_LOCKSTEP; else process.env.SIM_LOCKSTEP = saved.lockstep;
+        if (saved.busy === undefined) delete process.env.SIM_BUSY_MS; else process.env.SIM_BUSY_MS = saved.busy;
+        if (saved.waitMs === undefined) delete process.env.SIM_WAIT_TICK_MS; else process.env.SIM_WAIT_TICK_MS = saved.waitMs;
+    }
+});

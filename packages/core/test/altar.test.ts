@@ -294,7 +294,9 @@ test('pickBestAltar({ stock }) and rechargePrayerNearest handle bank plans, walk
                 const row = bankItems.find(b => b.slot === a.slot);
                 if (row && row.count >= a.amount) {
                     row.count -= a.amount;
-                    inv.push({ id: row.id, name: row.name, count: a.amount, slot: inv.length });
+                    const existing = inv.find(i => i.id === row.id);
+                    if (existing) existing.count += a.amount;
+                    else inv.push({ id: row.id, name: row.name, count: a.amount, slot: inv.length });
                     bankGen++;
                 }
             } else if (a.type === 'clickComponent') {

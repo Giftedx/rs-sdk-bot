@@ -5,15 +5,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { itemsByDebugname, itemsById } from '../../knowledge/src/catalog-items';
-import { bankLeftThisTick, bankOpenNow, ensureBankOpen, hasFastBankDirect, isInstantBankAmount, withdrawBatchFast } from './bank-trip';
+import { BANK_BATCH_MAX, bankLeftThisTick, bankOpenNow, decomposeBankPresets, ensureBankOpen, hasFastBankDirect, withdrawBatchFast } from './bank-trip';
 import { isLocalServer } from './localserver';
 import { practiceRoot, simStatusDir, statusReadDirs } from './practice-paths';
 import { findCoveringStaff, staffCovers, staffCoversAny } from './travel';
 import type { Account, Leg, RouteOptions, Tile, World } from './world';
-import { executionContext, withExecutionDeadline } from '../../../vendor/rs-sdk/sdk/execution-context';
+import { abortable, executionContext, throwIfExecutionAborted } from '../../../vendor/rs-sdk/sdk/execution-context';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export const BANK_STOP_COST = 10; // estimate in ticks: open the bank, withdraw, close
+export const DEFAULT_BANK_STOP_TICKS = 50; // 30,000 ms at LIVE_TICK_MS (600 ms/tick); keeps lockstep and live bounds aligned
 export const TRIP_COINS = 1000;   // the most coins a plan counts on taking for fares
 const DIRECT_GOOD_ENOUGH = 60;    // a direct route this cheap is not compared with bank stops when bank coins/items exist
 const TIE_EPSILON = 1e-6;         // route caps are exclusive (search.ts maxCost): a cap this far above a cost keeps that cost
@@ -332,7 +333,7 @@ export const itemName = (id: number) => itemsById().get(id)?.debugname;
 export const itemIdOf = (name: string) => itemsByDebugname().get(name)?.id;
 
 type BankObservation={generation:number;items:{id:number;count:number}[]};
-type BankSession = { tick(): number; sdk: { getState(): any }; bankObservation?():BankObservation|null; bot: { openBank(): Promise<{ success: boolean; message?: string }>; withdrawItem(row: unknown, count: number): Promise<unknown>; closeBank(): Promise<unknown> } };
+type BankSession = { tick(): number; onTick?(cb: () => void): () => void; sdk: { getState(): any }; bankObservation?():BankObservation|null; bot: { openBank(): Promise<{ success: boolean; message?: string }>; withdrawItem(row: unknown, count: number): Promise<unknown>; closeBank(): Promise<unknown> } };
 type BankTakeResult={ok:boolean;detail:string;shortfalls?:Record<number,number>;unknown?:boolean};
 function countRowsById(rows: readonly { id: number; count: number }[] | undefined, id: number): number {
     if (!rows) return 0;
@@ -342,6 +343,38 @@ function countRowsById(rows: readonly { id: number; count: number }[] | undefine
         if (row.id === id) total += row.count;
     }
     return total;
+}
+// Bounds a bank stop by both game ticks (for fast lockstep parity with live) and wall clock (for dead sockets).
+async function withBankStopDeadline<T>(
+    s: Pick<BankSession, 'tick' | 'onTick'>,
+    wallMs: number,
+    maxTicks: number,
+    work: () => Promise<T>,
+    onTimeout: () => T,
+): Promise<T> {
+    throwIfExecutionAborted();
+    const startTick = s.tick();
+    if (maxTicks <= 0) return onTimeout();
+    const parent = executionContext.getStore();
+    const controller = new AbortController();
+    const timedOut = new Error('Deadline exceeded');
+    const abortParent = () => controller.abort(parent?.signal.reason);
+    parent?.signal.addEventListener('abort', abortParent, { once: true });
+    const timer = setTimeout(() => controller.abort(timedOut), Math.max(0, wallMs));
+    const offTick = typeof s.onTick === 'function'
+        ? s.onTick(() => { if (s.tick() - startTick >= maxTicks) controller.abort(timedOut); })
+        : undefined;
+    try {
+        return await executionContext.run({ ...parent, signal: controller.signal }, () => abortable(work()));
+    } catch (error) {
+        if (error === timedOut) return onTimeout();
+        throw error;
+    } finally {
+        clearTimeout(timer);
+        offTick?.();
+        parent?.signal.removeEventListener('abort', abortParent);
+        if (!controller.signal.aborted) controller.abort(new Error('Action finished'));
+    }
 }
 // Takes the whole route supply only after a current bank observation funds every line. Each withdrawal needs paired
 // bank debit and pack credit in a newer bank generation; an unresolved action is never sent again here.
@@ -356,22 +389,27 @@ export function settledTake(after: BankObservation | null, beforeGeneration: num
     return !after || after.generation > beforeGeneration && debited();
 }
 
-export async function takeItems(s: BankSession, coins: number, want: Record<string, number>, waitTicks: (n: number) => Promise<unknown>, options:{stop?:()=>boolean;deadline?:number;keepOpen?:boolean}={}): Promise<BankTakeResult> {
+export async function takeItems(s: BankSession, coins: number, want: Record<string, number>, waitTicks: (n: number) => Promise<unknown>, options:{stop?:()=>boolean;deadline?:number;timeoutTicks?:number;keepOpen?:boolean}={}): Promise<BankTakeResult> {
     const held = (id: number) => countRowsById(s.sdk.getState()?.inventory, id);
     const list = [...(coins > 0 ? [[995, coins] as const] : []), ...Object.entries(want).map(([n, c]) => [itemIdOf(n), c] as const)];
     if (list.some(([id]) => id === undefined)) return { ok: false, detail: `unknown item in ${JSON.stringify(want)}` };
     if(!Number.isSafeInteger(coins)||coins<0||list.some(([,n])=>!Number.isSafeInteger(n)||n<1))return {ok:false,detail:'invalid bank route supply count'};
     const required=new Map<number,number>();for(const[id,n]of list as [number,number][])required.set(id,(required.get(id)??0)+n);
-    const stopped=()=>options.stop?.()||executionContext.getStore()?.signal.aborted||options.deadline!==undefined&&performance.now()>=options.deadline;
-    // In the tick that leaveBank closed the bank, the server still serves the withdrawals of that tick before it closes
-    // the bank: a withdrawal of 1, 5, 10 or all lands (route chain 03-thieve-knights, the elena walk: closeModal and
-    // bankWithdraw 1 at tick 38820, the law in the pack). A Withdraw-X needs an amount prompt that the close removes
-    // (bench extra:legends-wall-resume-laws: "Timeout waiting for count dialog"), so it waits for the next tick.
-    const allInstant=hasFastBankDirect(s)&&[...required.values()].every(isInstantBankAmount);
-    const inLeaveTick=allInstant&&bankLeftThisTick(s);
+    const startTick=s.tick(),maxTicks=options.timeoutTicks??DEFAULT_BANK_STOP_TICKS;
+    const stopped=()=>options.stop?.()||executionContext.getStore()?.signal.aborted||s.tick()-startTick>=maxTicks||options.deadline!==undefined&&performance.now()>=options.deadline;
+    // In the tick that leaveBank closed the bank, CLOSE_MODAL already used 1 of the 5 USER_EVENT packets
+    // (CloseModal.ts:5, NetworkPlayer.ts:70), so the server still serves up to BANK_BATCH_MAX - 1 instant preset
+    // withdrawals of that tick before it closes the bank (route chain 03-thieve-knights, the elena walk: closeModal and
+    // bankWithdraw 1 at tick 38820). Anything needing more packets or Withdraw-X waits for the next tick so the close
+    // does not drop a spilled packet or remove the count dialog (bench extra:legends-wall-resume-laws).
+    const canBatch=hasFastBankDirect(s);
+    const decomposed=canBatch?[...required.values()].map(n=>decomposeBankPresets(n,BANK_BATCH_MAX)):[];
+    const leaveBudget=BANK_BATCH_MAX-1-(s.sdk.getState()?.bank?.noteMode===true?1:0);
+    const leavePackets=canBatch&&decomposed.every((d):d is number[]=>d!==null)?decomposed.reduce((sum,d)=>sum+d.length,0):Infinity;
+    const inLeaveTick=canBatch&&leavePackets<=leaveBudget&&bankLeftThisTick(s);
     const current=()=>(inLeaveTick&&bankLeftThisTick(s)?!!s.sdk.getState()?.bank?.isOpen:bankOpenNow(s))?s.bankObservation?.()??null:null;
     const stored=(observation:BankObservation,id:number)=>countRowsById(observation.items,id);
-    return withExecutionDeadline(Math.max(0,(options.deadline??performance.now()+30_000)-performance.now()),async()=>{
+    return withBankStopDeadline(s,Math.max(0,(options.deadline??performance.now()+30_000)-performance.now()),maxTicks,async()=>{
         let opening=false,dispatched=false,result:BankTakeResult;
         const perform=async():Promise<BankTakeResult>=>{
             if(stopped())return {ok:false,detail:'bank stop stopped'};
@@ -380,8 +418,8 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
             const prior=s.bankObservation?.(),alreadyCurrent=current(),wasCurrent=!!alreadyCurrent,generation=prior?.generation??-1;
             opening=true;
             if(!wasCurrent){
-                if(hasFastBankDirect(s)){
-                    const opened=await ensureBankOpen(s as any);
+                if(canBatch){
+                    const opened=await ensureBankOpen(s as any,{stop:stopped});
                     if(!opened.ok)return {ok:false,detail:`bank did not open: ${opened.message??''}`};
                 }else{
                     const opened=await s.bot.openBank();
@@ -403,7 +441,7 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
             for(const id of required.keys())if(!bankRows.has(id))return {ok:false,detail:'bank withdrawal rows unavailable',unknown:true};
             const instantReqs:[number,number][]=[],customReqs:[number,number][]=[];
             for(const entry of required){
-                if(hasFastBankDirect(s)&&isInstantBankAmount(entry[1]))instantReqs.push(entry);
+                if(canBatch&&decomposeBankPresets(entry[1],BANK_BATCH_MAX)!==null)instantReqs.push(entry);
                 else customReqs.push(entry);
             }
             if(instantReqs.length){
@@ -456,8 +494,8 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
             }
             return {ok:true,detail:`took ${[...required].map(([id,n])=>`${id}x${n}`).join(',')}`};
         };
-        try{result=await perform();}catch(error){result={ok:false,detail:'bank stop '+String(error),unknown:dispatched||opening};}
-        if(opening&&!options.keepOpen)try{await s.bot.closeBank();}catch(error){result={...result,ok:false,detail:result.detail+'; bank close '+String(error),unknown:true};}
+        try{result=await perform();}catch(error){if(executionContext.getStore()?.signal.aborted)throw error;result={ok:false,detail:'bank stop '+String(error),unknown:dispatched||opening};}
+        if(opening&&!options.keepOpen&&!executionContext.getStore()?.signal.aborted)try{await s.bot.closeBank();}catch(error){result={...result,ok:false,detail:result.detail+'; bank close '+String(error),unknown:true};}
         return result;
     },()=>({ok:false,detail:'bank stop deadline',unknown:true}));
 }

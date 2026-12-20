@@ -243,6 +243,7 @@ export interface FastBankSession {
  sdk: {
   getState(): any;
   sendInteractNpc?(npcIndex: number, optionIndex: number): Promise<{ success: boolean; message?: string }>;
+  sendClickDialog?(index: number): Promise<unknown>;
  };
  onTick(cb: () => void): () => void;
  direct?(action: { type: string; [k: string]: unknown }): Promise<unknown>;
@@ -393,9 +394,9 @@ export async function tryOpenBankerNpc(
  const state = () => s.sdk.getState();
  const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
  const ready = (genBefore: number) =>
-  !!state()?.bank?.isOpen && (!requireObs || (s.bankObservation?.()?.generation ?? -1) > genBefore);
+  bankOpenNow(s) && (!requireObs || (s.bankObservation?.()?.generation ?? -1) > genBefore);
  const st0 = state();
- if (st0?.bank?.isOpen && (!requireObs || s.bankObservation?.())) return true;
+ if (bankOpenNow(s) && (!requireObs || s.bankObservation?.())) return true;
  const picked = pickNearestDirectBankerNpc(st0?.nearbyNpcs, options.targetBank, st0?.player, {
   boundsRadius: options.boundsRadius,
   maxDistance: options.maxDistance ?? 2,
@@ -418,12 +419,41 @@ export async function tryOpenBankerNpc(
  if (!sent) return false;
  if (ready(genBefore)) return true;
  const waitFn = options.waitUntilFn ?? (typeof s.onTick === 'function' ? fastBankWaitUntil(s) : undefined);
- if (!waitFn) return !!state()?.bank?.isOpen;
+ if (!waitFn) return bankOpenNow(s);
  const waitTicksCap = Math.max(1, Math.min(options.timeoutTicks ?? 3, 4));
  await waitFn(
   () => Boolean(options.stop?.()) || ready(genBefore) || Boolean(state()?.dialog?.isOpen),
   waitTicksCap,
  );
+ // If stacked single-option continue dialogs (e.g. queued level-up notices) popped right after APNPC3 was queued,
+ // clear them here so the server's already-pending banker interaction opens the bank without falling through to
+ // bot.openBank()'s booth OPLOC2 (which would close the already-open bank in the same tick as a bank withdrawal).
+ if (!options.stop?.() && !ready(genBefore) && state()?.dialog?.isOpen) {
+  const canDirect = typeof s.direct === 'function';
+  const canSend = typeof s.sdk.sendClickDialog === 'function';
+  if (canDirect || canSend) {
+   for (let i = 0; i < 12 && !options.stop?.() && !bankOpenNow(s); i++) {
+    const dlg = state()?.dialog;
+    if (!dlg?.isOpen || (dlg.options?.length ?? 0) > 1) break;
+    const opt = dlg.options?.[0]?.index ?? 0;
+    const prevPage = dlg.pageId;
+    const prevTick = s.tick();
+    if (canDirect) await s.direct!({ type: 'clickDialogOption', optionIndex: opt, reason: 'SDK' }).catch(() => undefined);
+    else await s.sdk.sendClickDialog!(opt).catch(() => undefined);
+    await waitFn(
+     () => Boolean(options.stop?.()) || bankOpenNow(s) || !state()?.dialog?.isOpen
+      || (prevPage !== undefined && state()?.dialog?.pageId !== prevPage)
+      || s.tick() > prevTick,
+     2,
+    );
+    const nextDlg = state()?.dialog;
+    if (nextDlg?.isOpen && nextDlg.pageId === prevPage && (nextDlg.options?.length ?? 0) === 0) break;
+   }
+  }
+  if (bankOpenNow(s) && requireObs && !ready(genBefore)) {
+   await waitFn(() => Boolean(options.stop?.()) || ready(genBefore), waitTicksCap);
+  }
+ }
  return !options.stop?.() && ready(genBefore);
 }
 
@@ -448,6 +478,7 @@ export async function ensureBankOpen(
   const okObs = await waitFn(() => Boolean(options.stop?.()) || (!!s.sdk.getState()?.bank?.isOpen && !!s.bankObservation?.()), timeoutTicks);
   if (okObs && !options.stop?.()) return { ok: true, opened: false };
  }
+ const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? -1) : -1;
  if (!options.stop?.() && await tryOpenBankerNpc(s, {
   targetBank: options.targetBank,
   boundsRadius: options.boundsRadius,
@@ -459,8 +490,13 @@ export async function ensureBankOpen(
   return { ok: true, opened: true };
  }
  if (options.stop?.()) return { ok: false, opened: false, message: 'stopped' };
+ if (bankOpenNow(s)) {
+  if (!requireObs || (s.bankObservation?.()?.generation ?? -1) > genBefore) return { ok: true, opened: true };
+  const okObs = await waitFn(() => Boolean(options.stop?.()) || (bankOpenNow(s) && (s.bankObservation?.()?.generation ?? -1) > genBefore), timeoutTicks);
+  if (okObs && !options.stop?.()) return { ok: true, opened: true };
+  return { ok: false, opened: true, message: 'bank observation unavailable' };
+ }
  if (typeof s.bot?.openBank !== 'function') return { ok: false, opened: false, message: 'openBank unavailable' };
- const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? -1) : -1;
  const r = await s.bot.openBank();
  if (r.success !== true) return { ok: false, opened: false, ...(r.message ? { message: r.message } : {}) };
  if (requireObs) {
