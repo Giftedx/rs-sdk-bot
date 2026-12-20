@@ -1589,7 +1589,7 @@ test('historical shared HP stays dated in the party and orb without becoming cur
  const skills=[{name:'Hitpoints',level:30}],baseOnly={name:'Worker',at:now,skills,...healthObservation({at:now,skills},now)};
  expect(render(baseOnly)).not.toContain('orb-hp');
  const skillStart=shell.indexOf("    if(selectedTab==='skills')"),skillCode=shell.slice(skillStart,shell.indexOf('\n    else if',skillStart));
-  const skillHtml=new Function('b','Date',`${healthSource}const selectedTab='skills',skills=['Hitpoints'],reported=()=>true,level=()=>b.skills[0],asset=String,skillFile=String,realSkill=()=>true,combatLine=()=>'',bankedLine=()=>'';${reportedTotalSource}let html='';${skillCode};return html;`)
+  const skillHtml=new Function('b','Date',`${healthSource}const selectedTab='skills',skills=['Hitpoints'],reported=()=>true,legacySlayerSlot=()=>null,level=()=>b.skills[0],asset=String,skillFile=String,realSkill=()=>true,combatLine=()=>'',bankedLine=()=>'';${reportedTotalSource}let html='';${skillCode};return html;`)
   (baseOnly,{now:()=>now});
  expect(skillHtml).toContain('<span>—<small>／30</small>');expect(skillHtml).not.toContain('<span>30<small>／30</small>');
 });
@@ -1671,7 +1671,7 @@ test('3D highlights: one overlay message with threats, rivals, fought npcs, labe
 test('Skill Calculator: XP left to the target, the time at the rate, and each action with its count',()=>{
  const code=shell.slice(shell.indexOf('  // Skill Calculator (RuneLite\'s)'),shell.indexOf("  const XP_STORE='atlas-xp-baselines';"));
  require('./xp-tracker.js');const X=(globalThis as any).atlasXp;
- const t=new Function('window','asset','fetch','E','icon','nf','dur',`${code};return {calcBox,set:(s,t,a)=>{calcSkill=s;calcTarget=t;skillActions=a;}};`)({atlasXp:X},(n:string)=>n,()=>new Promise(()=>{}),String,(n:string)=>`[${n}]`,(n:number)=>String(n),(ms:number)=>Math.round(ms/60000)+'m');
+ const t=new Function('window','asset','fetch','E','icon','nf','dur','skillEntry',`${code};return {calcBox,set:(s,t,a)=>{calcSkill=s;calcTarget=t;skillActions=a;}};`)({atlasXp:X},(n:string)=>n,()=>new Promise(()=>{}),String,(n:string)=>`[${n}]`,(n:number)=>String(n),(ms:number)=>Math.round(ms/60000)+'m',(list:any[],n:string)=>list?.find((s:any)=>s.name===n));
  const xp=X.xpForLevel(60)+10;
  t.set('Woodcutting',61,{woodcutting:[['Willow logs',30,67.5,[],['Willow logs']],['Yew logs',60,175,[],['Yew logs']],['Magic logs',75,250,[],['Magic logs']]]});
  const left=X.xpForLevel(61)-xp,html=t.calcBox({skills:[{name:'Woodcutting',xp}]},{rate:left});
@@ -1691,8 +1691,8 @@ function xpPanelHarness(initial:any){
  let bot=initial,stored='{}',now=1000;
  const nodes:any={},node=(selector:string)=>nodes[selector]??={innerHTML:'',textContent:''};
  const panel={querySelector:node,contains:()=>false};
- const api=new Function('body','account','window','Date','localStorage','document','put','E','safeName','nf','dur','efficiencyBox','calcBox','asset','skillFile',`let calcSkill=null,calcTarget=null,calcAccount=null,xpHideMaxed=false;${code};return {refreshXp,hide:v=>{xpHideMaxed=v;}};`)
-  ({querySelector:()=>panel},()=>bot,{atlasXp:X,atlasOperator:()=>true},{now:()=>now},{getItem:()=>stored,setItem:(_key:string,value:string)=>{stored=value;}},{activeElement:null},(el:any,html:string)=>{el.innerHTML=html;},String,String,String,String,()=>'',()=>'',String,String);
+ const api=new Function('body','account','window','Date','localStorage','document','put','E','safeName','nf','dur','efficiencyBox','calcBox','asset','skillFile','skillEntry',`let calcSkill=null,calcTarget=null,calcAccount=null,xpHideMaxed=false;${code};return {refreshXp,hide:v=>{xpHideMaxed=v;}};`)
+  ({querySelector:()=>panel},()=>bot,{atlasXp:X,atlasOperator:()=>true},{now:()=>now},{getItem:()=>stored,setItem:(_key:string,value:string)=>{stored=value;}},{activeElement:null},(el:any,html:string)=>{el.innerHTML=html;},String,String,String,String,()=>'',()=>'',String,String,(list:any[],n:string)=>list?.find((s:any)=>s.name===n));
  return {...api,node,stored:()=>JSON.parse(stored),update:(value:any)=>{bot=value;now+=60_000;api.refreshXp();}};
 }
 
@@ -2197,17 +2197,25 @@ test('wildernessWatchBox highlights rivals within attack range of our Wilderness
  expect(hsHtml).toContain('IronHaggis');expect(hsHtml).toContain('Mage Bank (3098, 3955)');
 });
 
-test('dashboard lists all rev 289 skills and filters legacy snapshots by the reported names',()=>{
+test('dashboard lists all rev 289 skills unconditionally, normalizes legacy Stat18 to Slayer, supports !lvl slay, and renders lookup Iron Man badge',()=>{
  const match=shell.match(/^const skills=\[([^\]]+)\];/m);
  expect(match).not.toBeNull();
  const list=JSON.parse(`[${match![1].replace(/'/g,'"')}]`);
  expect(list).toHaveLength(20);
  expect(list).toContain('Slayer');
- const reported=new Function("S",shell.slice(shell.indexOf('  const realSkill='),shell.indexOf('const skills=['))+"return reported;")({});
- const names=(skill:string)=>list.filter((n:string)=>reported({skills:[{name:skill},{name:'Runecraft'}]},n));
- expect(names('Stat18')).toEqual(['Runecraft']);
- expect(names('Slayer')).toEqual(['Runecraft','Slayer']);
  for(const post2004 of ['Farming','Construction','Hunter','Sailing'])expect(list).not.toContain(post2004);
+ const helpers=shell.slice(shell.indexOf('  const realSkill='),shell.indexOf('const skills=['))
+  +'const reportedTotal='+shell.slice(shell.indexOf('const reportedTotal=')+'const reportedTotal='.length,shell.indexOf('\n  function combatObservation('));
+ const api=new Function('S',`${helpers}\nreturn {legacySlayerSlot,skillEntry,reportedTotal};`)({});
+ const legacy={skills:[{name:'Attack',level:99,xp:1000},{name:'Stat18',level:1,currentLevel:1,xp:0},{name:'Stat19',level:1,currentLevel:1,xp:0},{name:'Runecraft',level:1,xp:0}]};
+ expect(api.skillEntry(legacy.skills,'Slayer')).toEqual({name:'Slayer',level:1,currentLevel:1,xp:0});
+ expect(api.reportedTotal(legacy)).toBe(101);
+ expect(api.reportedTotal({skills:[{name:'Attack',level:99},{name:'Stat18',level:99}]})).toBe(99);
+ expect(shell).toContain("if(selectedTab==='skills'){html='<div class=\"skill-grid\">'+skills.map(");
+ expect(shell).toContain("const grid=b?skills.map(n=>{const k=skillEntry(b.skills,n)");
+ expect(shell).toContain("const grid=l.rows?skills.map(n=>{const r=rank(n),o=ours(n);");
+ expect(shell).toContain("slay:'Slayer',slayer:'Slayer'");
+ expect(shell).toContain("const imBadge=l.ironman?.ironman===true?' <span class=\"op-badge succeeded\" title=\"Official Iron Man\">IM</span>'");
 });
 
 test('wildLine in overlay shows multi-way vs single-way combat zone',()=>{
@@ -2478,7 +2486,7 @@ test('XP Tracker archives positive session XP/EHP on reset across account keys a
   localStorage:{getItem:()=>stored,setItem:(_k:string,v:string)=>{stored=v;}},
   document:{activeElement:null},put:(el:any,h:string)=>{el.innerHTML=h;},
   E:String,safeName:(n:string)=>n==='MainActual'?'Main':n,nf:String,dur:(ms:number)=>Math.round(ms/1000)+'s',
-  efficiencyBox:()=>'',calcBox:()=>'',asset:String,skillFile:String,
+  efficiencyBox:()=>'',calcBox:()=>'',asset:String,skillFile:String,skillEntry:(list:any[],n:string)=>list?.find((s:any)=>s.name===n),
  };
  const api=new Function(...Object.keys(env),`let calcSkill=null,calcTarget=null,calcAccount=null,xpHideMaxed=false,xpSort='rate';${xpCode};return {refreshXp,click:(attr)=>((e)=>{${actions}})({target:{closest:(s)=>s==='['+attr+']'?{}:null}})};`)(...Object.values(env));
 

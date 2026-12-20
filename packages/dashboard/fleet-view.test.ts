@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {dashboardStatuses,fleetSidesView,healthObservation,localDisplayNames,remoteBots,scoreboardView,SIDE_SYNC_MS} from './fleet-view';
+import {dashboardStatuses,fleetSidesView,healthObservation,localDisplayNames,normalizeLegacySkills,remoteBots,scoreboardView,SIDE_SYNC_MS} from './fleet-view';
 import {questProgress} from './goal-details';
 import {questDefinitions} from '../core/src/quest-status';
 
@@ -124,6 +124,23 @@ test('other sides become fleet rows with snapshot levels and items, a world-feed
 test('a side total counts real skills only, not the Overall row or the unused Stat18 and Stat19 slots',()=>{
  const v=fleetSidesView([{side:'local',at:1,accounts:[{name:'A',skills:[{name:'Overall',level:3},{name:'Attack',level:2},{name:'Stat18',level:1},{name:'Stat19',level:1},{name:'Mining',level:1}]}]}],[],2);
  expect(v.sides[0].accounts[0].total).toBe(3);
+});
+test('normalizeLegacySkills promotes legacy level-1 Stat18 to Slayer without altering Stat19, synthetic high-level Stat18, or existing Slayer',()=>{
+ expect(normalizeLegacySkills([
+  {name:'Attack',level:99,xp:1000},
+  {name:'Stat18',level:1,currentLevel:1,xp:0},
+  {name:'Stat19',level:1,currentLevel:1,xp:0},
+  {name:'Runecraft',level:1,xp:0},
+ ])).toEqual([
+  {name:'Attack',level:99,xp:1000},
+  {name:'Slayer',level:1,currentLevel:1,xp:0},
+  {name:'Stat19',level:1,currentLevel:1,xp:0},
+  {name:'Runecraft',level:1,xp:0},
+ ]);
+ const synth=[{name:'Mining',level:99,xp:1000},{name:'Stat18',level:99,xp:2000}];
+ expect(normalizeLegacySkills(synth)).toBe(synth);
+ const withSlayer=[{name:'Slayer',level:50,xp:5000},{name:'Stat18',level:1,xp:0}];
+ expect(normalizeLegacySkills(withSlayer)).toBe(withSlayer);
 });
 
 test('remote observations retain skill detail, worn slots, journal and bank ages without proving an online session',()=>{

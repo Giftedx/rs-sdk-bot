@@ -127,7 +127,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             const site = req.headers.get('sec-fetch-site'), origin = req.headers.get('origin');
             if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== url.origin)) return new Response('forbidden', { status: 403 });
             if (!/^[A-Za-z0-9_ -]{1,12}$/.test(name)) return Response.json({ error: 'a player name is 1-12 letters, digits, spaces, - or _' }, { status: 400 });
-            return lookupPlayer(name).then(hit => hit ? Response.json(lookupView(name, hit.rows, hit.at, roster.get(playerKey(name)), Date.now(), hit.worn, hit.wornAt, world.connected ? world.tickAt : null)) : Response.json({error:'Player service unavailable; try again'},{status:502}));
+            return lookupPlayer(name).then(hit => hit ? Response.json(lookupView(name, hit.rows, hit.at, roster.get(playerKey(name)), Date.now(), hit.worn, hit.wornAt, world.connected ? world.tickAt : null, hit.ironman ?? null)) : Response.json({error:'Player service unavailable; try again'},{status:502}));
         }
         if (url.pathname === '/api/viewer-health') {const available=viewerAvailable();return Response.json({available,url:'/viewer/?live='+encodeURIComponent(gameDialAddress(DEMO.replace(/^http/,'ws')+'/worldfeed')),reason:available?null:'Reviewed 3D viewer assets/cache are unavailable or the build version is unsupported; 2D remains available.'},{headers:{'cache-control':'no-store'}});}
         if(url.pathname==='/api/viewer-bridge.js')return viewerAvailable()?new Response(viewerBridgeSource(),{headers:{...VIEWER_ISO,'content-type':'text/javascript;charset=utf-8','cache-control':'no-store'}}):new Response('Unsupported viewer build',{status:503});

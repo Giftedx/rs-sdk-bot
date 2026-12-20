@@ -168,7 +168,7 @@ export function controlView(state:any,controlMeta:any){
 // goal skill and level, and the XP and time left to that level) stay with the owner, as do banks, coins and income,
 // the plan and its strategy, scripts, jobs, pull requests of the private repository and this PC's resources
 // (control.json).
-export const PUBLIC_BOT=['name','server','side','remote','practice','reserved','at','started','fresh','inWorld','operation','hp','hpAt','combat','questPoints',
+export const PUBLIC_BOT=['name','server','side','remote','practice','reserved','at','started','fresh','inWorld','operation','hp','hpAt','combat','questPoints','ironman',
  'skills','quests','questsDone','questsStarted','questsUnknown','questsAt','equipment','equipmentObserved','ranks','ranksAt','role',
  'xpPerTick','xpPerHour','rateSkill','spark','uptime','action','death','seenInFeed','lastSeen','outcome','training','snapshotAt','roleInferred'] as const;
 // The state's own snapshotAt is the date of the fixed hiscores file that board tops fall back to (world.ts), not the

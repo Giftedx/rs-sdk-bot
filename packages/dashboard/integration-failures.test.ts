@@ -26,7 +26,7 @@ test('the asset route serves the NPC table requested by opponent information',as
 test('failed rank reads preserve the last observation and have a request deadline',async()=>{
  const code=transpile(world.slice(world.indexOf('let ranksRefreshing'),world.indexOf('function rankDelta(')));
  const previous={at:1,rows:[{board:'Mining',rank:2,level:50,time:'1m'}]},ranks=new Map([['Worker',previous]]);let signal:any;
- const run=new Function('fetch','Bun','ranks','gameDialAddress','marketPages',`const liveAccounts=()=>['Worker'],remoteNames=()=>[],DEMO='http://example.test',SKILL_BOARDS=[],rankHist=new Map(),FILES={};const hiscoreRows=()=>[],append=()=>{};${code};return refreshRanks;`)(async(_url:any,options:any)=>{signal=options?.signal;return new Response('unavailable',{status:503});},{sleep:async()=>{}},ranks,gameDialAddress,marketPages);
+ const run=new Function('fetch','Bun','ranks','gameDialAddress','marketPages',`const liveAccounts=()=>['Worker'],remoteNames=()=>[],ironmanByAccount=new Map(),ironmanFetchedAt=new Map(),fetchIronman=async()=>null,DEMO='http://example.test',SKILL_BOARDS=[],rankHist=new Map(),FILES={};const hiscoreRows=()=>[],append=()=>{};${code};return refreshRanks;`)(async(_url:any,options:any)=>{signal=options?.signal;return new Response('unavailable',{status:503});},{sleep:async()=>{}},ranks,gameDialAddress,marketPages);
  await run();expect(ranks.get('Worker')).toEqual(previous);expect(signal).toBeInstanceOf(AbortSignal);
 });
 
@@ -54,7 +54,7 @@ test('slow rank refreshes cannot overlap on the minute timer',async()=>{
  const start=world.indexOf('let ranksRefreshing');
  const code=transpile(world.slice(start<0?world.indexOf('async function refreshRanks()'):start,world.indexOf('function rankDelta(')));
  let calls=0,release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve;});
- const run=new Function('fetch','Bun','gameDialAddress','marketPages',`const liveAccounts=()=>['Worker'],remoteNames=()=>[],ranks=new Map(),DEMO='http://example.test',SKILL_BOARDS=[],rankHist=new Map(),FILES={};const hiscoreRows=()=>[],append=()=>{};${code};return refreshRanks;`)(async()=>{calls++;await pending;return new Response('unavailable',{status:503});},{sleep:async()=>{}},gameDialAddress,marketPages);
+ const run=new Function('fetch','Bun','gameDialAddress','marketPages',`const liveAccounts=()=>['Worker'],remoteNames=()=>[],ranks=new Map(),ironmanByAccount=new Map(),ironmanFetchedAt=new Map(),fetchIronman=async()=>null,DEMO='http://example.test',SKILL_BOARDS=[],rankHist=new Map(),FILES={};const hiscoreRows=()=>[],append=()=>{};${code};return refreshRanks;`)(async()=>{calls++;await pending;return new Response('unavailable',{status:503});},{sleep:async()=>{}},gameDialAddress,marketPages);
  const first=run(),second=run();release();await Promise.all([first,second]);expect(calls).toBe(1);
 });
 

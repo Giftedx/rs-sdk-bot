@@ -72,7 +72,7 @@ test('a state-build failure reaches the owner state with its exception text as i
 function playerLookupHarness(fetcher:(url:string,init?:RequestInit)=>Promise<Response>,sleep:(ms:number)=>Promise<void>=async()=>{}){
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(world.slice(world.indexOf('let lookupChain:'),world.indexOf('// Equipment, Bank and Runite boards:')));
  let round!:()=>void,period=0;
- const api=new Function('fetch','Bun','gameDialAddress','playerKey','setInterval',`const lookups=new Map(),roster=new Map(),DEMO='https://example.test',ONLINE_MS=30000,SKILL_BOARDS=[];const hiscoreRows=()=>[{board:'Mining'}],wornOf=async()=>null;${code};return {lookup:lookupPlayer,cache:lookups,pending:lookupPending,wanted:names=>{lookupWanted=names;}};`)(fetcher,{sleep},gameDialAddress,playerKey,(fn:()=>void,ms:number)=>{round=fn;period=ms;});
+ const api=new Function('fetch','Bun','gameDialAddress','playerKey','setInterval',`const lookups=new Map(),roster=new Map(),DEMO='https://example.test',ONLINE_MS=30000,SKILL_BOARDS=[];const hiscoreRows=()=>[{board:'Mining'}],wornOf=async()=>null,fetchIronman=async()=>null;${code};return {lookup:lookupPlayer,cache:lookups,pending:lookupPending,wanted:names=>{lookupWanted=names;}};`)(fetcher,{sleep},gameDialAddress,playerKey,(fn:()=>void,ms:number)=>{round=fn;period=ms;});
  return {...api,round,period};
 }
 function lookupGate<T>(){

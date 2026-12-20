@@ -11,7 +11,7 @@ function calculator(){
  const commit=shell.split('\n').find(line=>line.startsWith('  function commitCalcTarget('))!;
  const handlersSource=shell.split('\n').filter(line=>line.startsWith("  body.addEventListener('change',e=>")||line.startsWith("  body.addEventListener('keydown',")).join('\n');
  const handlers:Record<string,any>={},bot={name:'CalculatorProbe',goalSkill:'Ranged',goalLevel:90,skills:[{name:'Ranged',xp:X.xpForLevel(72)+10}]};
- const env={body:{addEventListener:(type:string,handler:any)=>{handlers[type]=handler;}},window:{atlasXp:X},bot,E:escape,nf:String,dur:String,icon:()=>'',bestSpotLine:()=>''};
+ const env={body:{addEventListener:(type:string,handler:any)=>{handlers[type]=handler;}},window:{atlasXp:X},bot,E:escape,nf:String,dur:String,icon:()=>'',bestSpotLine:()=>'',skillEntry:(list:any[],n:string)=>list?.find((s:any)=>s.name===n)};
  const api=new Function(...Object.keys(env),`let calcSkill='Ranged',calcTarget=null,markup='';const skillActions=null;${calc}\nfunction refreshXp(){markup=calcBox(bot,{rate:1000});}\n${commit}\n${handlersSource}\nrefreshXp();return {html:()=>markup,target:()=>calcTarget};`)(...Object.values(env));
  const commitInput=(value:string,method:'Enter'|'change')=>{
   let prevented=false;const input={value,dataset:{},matches:(selector:string)=>selector==='[data-calc-target]'};

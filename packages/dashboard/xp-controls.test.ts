@@ -40,7 +40,7 @@ function tracker(){
  const env:any={body,account:()=>bot,window:{atlasXp:X,atlasOperator:()=>true,addEventListener:(kind:string,fn:any)=>{windowHandlers[kind]=fn;}},Date:{now:()=>now},localStorage:{getItem:()=>stored,setItem:(_k:string,v:string)=>{stored=v;}},document:doc,
   requestAnimationFrame:(fn:Function)=>{frames.set(++frameId,fn);return frameId;},cancelAnimationFrame:(id:number)=>frames.delete(id),bestSpot:()=>({name:'Iron rock',tiles:[{x:3000,z:3000,l:0}]}),overlaySync:()=>{},minimap:()=>{},toast:()=>{},
   put:(node:any,html:string)=>{if(node._h!==html){node._h=html;node.innerHTML=html;}},E:escape,safeName:String,nf:String,dur:String,efficiencyBox:()=>'<div>'+bot.timeline+'</div>',asset:String,skillFile:String,
-  icon:()=>'',bestSpotLine:()=>'<button data-best-pin="Iron rock">Show on map</button>',S:{bots:[]}};
+  icon:()=>'',bestSpotLine:()=>'<button data-best-pin="Iron rock">Show on map</button>',S:{bots:[]},skillEntry:(list:any[],n:string)=>list?.find((s:any)=>s.name===n)};
  api=new Function(...Object.keys(env),`let calcSkill=null,calcTarget=null,calcAccount=null,xpHideMaxed=false,xpSort='rate',sel='RangedA',sourcePin=null,finderPick=null,finderPlayer=null;const skillActions=null;${calc}${xp}${change}${keys}${gestures};return {refreshXp,click:e=>{if(e.target.closest('[data-best-pin]')){(e=>{${best}})(e);return;}${actions}},pick:s=>{calcSkill=s;refreshXp();},selected:()=>({calcSkill,calcTarget,sourcePin})};`)(...Object.values(env));
  const find=(attr:string,value?:string)=>panel.querySelectorAll('['+attr+']').find((n:any)=>value===undefined||n.getAttribute(attr)===value);
  const key=(node:any,key:string)=>{let prevented=false;handlers.keydown({target:node,key,preventDefault:()=>{prevented=true;}});return prevented;};

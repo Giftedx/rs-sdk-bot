@@ -15,7 +15,7 @@ const skillsOf=(levels:Record<string,any>)=>Object.entries(levels).map(([name,le
 
 function observed(input:any){
  const b={name:'StatusProbe',...input},env:any={b,S:{bots:[b]},window:{atlasXp:X},account:()=>b,E:String,safeName:String,nf:String,age:String,realSkill,
-  skills:names,reported:()=>true,level:(name:string)=>b.skills?.find((k:any)=>k.name===name),asset:String,skillFile:String,recordedHp:()=>null,healthNote:()=>'',bankedLine:()=>''};
+  skills:names,reported:()=>true,legacySlayerSlot:()=>null,skillEntry:(list:any[],n:string)=>list?.find((k:any)=>k.name===n),level:(name:string)=>b.skills?.find((k:any)=>k.name===name),asset:String,skillFile:String,recordedHp:()=>null,healthNote:()=>'',bankedLine:()=>''};
  return new Function(...Object.keys(env),`${combatSource}${chatSource}${hiscoreSource};return {line:()=>combatLine(b),chat:command=>chatLookup(command),hiscores:()=>hiscoreResults(b.name),panel:()=>{const selectedTab='skills';let html='';${skillsSource};return html;}};`)(...Object.values(env));
 }
 

@@ -110,7 +110,7 @@ test('server projection attaches selected dated QP after local and remote rank o
  const snapshots=[{side:'cloud',at:now,accounts:[{name:'Remote',server,at:now-100,guildFacts:{varps:{qp:35}}}]}];
  const ranks=new Map([['Remote',{at:now-2000,rows:[{board:'Quest Points',level:30}]}]]);
  const run=new Function('bots','snapshots','ranks','now','remoteBots','questPointObservation','healthObservation',
-  `const roster=new Map(),firstSeen=new Map(),side='local',FILES={fleet:'fleet'},join=(...parts)=>parts.join('/'),fleetList=()=>[],ownerOf=()=>undefined,rankDelta=()=>({}),valueRanks=()=>[];${code};return bots;`);
+  `const roster=new Map(),firstSeen=new Map(),ironmanByAccount=new Map(),side='local',FILES={fleet:'fleet'},join=(...parts)=>parts.join('/'),fleetList=()=>[],ownerOf=()=>undefined,rankDelta=()=>({}),valueRanks=()=>[];${code};return bots;`);
  const projected=run(bots,snapshots,ranks,now,remoteBots,questPointObservation,healthObservation);
  expect(projected.find((b:any)=>b.name==='Local').questPoints).toEqual({points:55,at:local.at,source:'status'});
  expect(projected.find((b:any)=>b.name==='Remote').questPoints).toEqual({points:35,at:now-100,source:'status'});
