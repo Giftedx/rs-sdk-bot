@@ -1704,6 +1704,28 @@ test('direct-shim StateCollector skips tagging when unrecorded, exposes Standard
         client._onTick();
         expect(sdk.state.nearbyNpcs[0].reachable).toBe(false);
 
+        // Moving routeX[0] inside the enclosed tile without snapping player.x (and/or reachProbe.invalidate()) must invalidate via fillStamp.
+        client.localPlayer.routeX[0] = 15;
+        client._onTick();
+        expect(sdk.state.nearbyNpcs[0].reachable).toBe(true);
+        client.localPlayer.routeX[0] = 10;
+        (collector as any).reachProbe.invalidate();
+        client._onTick();
+        expect(sdk.state.nearbyNpcs[0].reachable).toBe(false);
+
+        // Reusing the same collector from _scNoRecord=true to _scNoRecord=false at the same chatSeq rebuilds _chatJsons cleanly.
+        client.chatText[0] = 'Hello';
+        client.chatUsername[0] = '';
+        client.messageTick[0] = 1;
+        client.messageSequence[0] = 1;
+        client.nextMessageSequence = 1;
+        client._onTick();
+        expect(sdk.state.gameMessages.length).toBe(1);
+        client._scNoRecord = false;
+        client._onTick();
+        expect(sdk.state.gameMessages.length).toBe(1);
+        expect((collector as any)._chatJsons.length).toBe(1);
+
         // Synthetic non-collector state delivered via shim still receives fallback normalization.
         client.collectBotState = () => ({ nearbyPlayers: [{ x: 3201, z: 3202 }], trade: { myOffer: [{ id: 995, count: 12 }], theirOffer: [] }, skills: Array.from({ length: 21 }, (_, i) => ({ name: st1.skills[i].name, level: 1, baseLevel: 1, experience: 0 })) });
         client._onTick();

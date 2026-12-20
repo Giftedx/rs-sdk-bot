@@ -3411,9 +3411,7 @@ export class BotStateCollector implements ScanProvider {`,
     private _dlgWasOpen = false;
     private _npcReachMap: unknown = null;
     private _npcReachMapVer = -1;
-    private _npcReachPX = -1;
-    private _npcReachPZ = -1;
-    private _npcReachLvl = -1;
+    private _npcReachFillStamp = -1;
     private _npcReachGen = 0;
     private _npcReachSeen = new Uint16Array(104 * 128);
     private _npcReachVal = new Uint8Array(104 * 128);`,
@@ -3899,19 +3897,14 @@ export class BotStateCollector implements ScanProvider {`,
         const _npcReachSeen = this._npcReachSeen;
         const _npcReachVal = this._npcReachVal;
         if (_npcDirectReach) {
-            const _nrLvl = c.minusedlevel || 0;
             const _nrVer = (_npcReachMap as { version?: number }).version;
-            const _nrPX = (player.x || 0) >> 7;
-            const _nrPZ = (player.z || 0) >> 7;
-            if (typeof _nrVer === 'number') {
+            const _nrFillStamp = typeof _npcProbe.getFillStamp === 'function' ? _npcProbe.getFillStamp() : -1;
+            if (typeof _nrVer === 'number' && _nrFillStamp > 0) {
                 _npcReachCacheOn = true;
-                if (this._npcReachMap !== _npcReachMap || this._npcReachMapVer !== _nrVer
-                    || this._npcReachPX !== _nrPX || this._npcReachPZ !== _nrPZ || this._npcReachLvl !== _nrLvl) {
+                if (this._npcReachMap !== _npcReachMap || this._npcReachMapVer !== _nrVer || this._npcReachFillStamp !== _nrFillStamp) {
                     this._npcReachMap = _npcReachMap;
                     this._npcReachMapVer = _nrVer;
-                    this._npcReachPX = _nrPX;
-                    this._npcReachPZ = _nrPZ;
-                    this._npcReachLvl = _nrLvl;
+                    this._npcReachFillStamp = _nrFillStamp;
                     if (++this._npcReachGen >= 0xffff) {
                         _npcReachSeen.fill(0);
                         this._npcReachGen = 1;
@@ -4776,15 +4769,16 @@ export class BotStateCollector implements ScanProvider {`,
         const hasChatSeq = typeof c.nextMessageSequence === 'number';
         const chatSeq = hasChatSeq ? (c.nextMessageSequence as number) : -1;
         const ownRaw = String(c.localPlayer?.name ?? '');
-        if (hasChatSeq && chatSeq === this._chatSeq && ownRaw === this._chatOwn && (!publish || this._chatPub)) {
+        const _recChat = c._scNoRecord !== true;
+        if (hasChatSeq && chatSeq === this._chatSeq && ownRaw === this._chatOwn && (!publish || this._chatPub)
+            && (!_recChat || this._chatJsons.length === this._chatMsgs.length)) {
             const out = this._chatMsgs.length === 0 ? [] : this._chatMsgs.slice();
-            if (c._scNoRecord === true) return out;
+            if (!_recChat) return out;
             _tagSc(out, this._chatTok);
             const cj = this._chatJsons;
             _tagFastJson(out, () => '[' + cj.join(',') + ']');
             return out;
         }
-        const _recChat = c._scNoRecord !== true;
         const _msgJsons: string[] = [];
 
         const messageText = c.chatText || [];`,
