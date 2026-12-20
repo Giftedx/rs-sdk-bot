@@ -18,6 +18,7 @@ import {
 } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-helpers';
+import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { siteToken } from '../../packages/core/src/site-census';
 import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
@@ -141,6 +142,67 @@ export interface CrestCoinBudgetInput {
 // 50059665101 seeds 8 and 9 budgeted 200 an antipoison and 100 for both fish, and Jiminua refused the antipoison:
 // "You don't have enough coins."
 export const CREST_KARAMJA_PRICES = { ship: 30, antipoison: 440, tuna: 130, swordfish: 260 } as const;
+
+// Minimum law runes kept in bank+pack after prep teleports so lundail-laws.ts (CREST_BIOHAZARD_LAWS=10) does not run unnecessarily.
+export const CREST_PREP_KEEP_LAWS = 10;
+
+export interface CrestPrepTelePlan {
+    withdraw: Array<{ id: number; amount: number }>;
+    planned: { lumbridge: boolean; camelot: boolean; ardyToWitchaven: boolean; ardyOutWitchaven: boolean };
+}
+
+/** Plans teleport rune withdrawals for crest-prep (Camelot to Catherby, Ardougne into/out of Witchaven, Lumbridge to Al Kharid). */
+export function crestPrepTeleRunes(input: {
+    bank: Readonly<Record<number, number>>;
+    inv: Readonly<Record<number, number>>;
+    magicLevel: number;
+    ardougneUnlocked: boolean;
+    needCatherby: boolean;
+    needBars: boolean;
+    farFromCatherby: boolean;
+    keepBankLaws?: number;
+}): CrestPrepTelePlan {
+    const keepLaws = input.keepBankLaws ?? CREST_PREP_KEEP_LAWS;
+    const have = (id: number) => (input.inv[id] ?? 0) + (input.bank[id] ?? 0);
+    const haveLaw = have(CREST_PREP_ITEMS.law);
+    const haveAir = have(CREST_PREP_ITEMS.air);
+    const haveWater = have(CREST_PREP_ITEMS.water);
+    const haveEarth = have(CREST_PREP_ITEMS.earth);
+    // Preserve CREST_PREP_KEEP_LAWS when already above threshold so we never trigger an extra Lundail trip.
+    const lawBudget = haveLaw >= keepLaws ? Math.max(1, haveLaw - keepLaws) : haveLaw;
+    let wantLaw = 0, wantAir = 0, wantWater = 0, wantEarth = 0;
+    const planned = { lumbridge: false, camelot: false, ardyToWitchaven: false, ardyOutWitchaven: false };
+
+    if (input.magicLevel >= 31 && haveLaw >= 1 && haveAir >= 3 && haveEarth >= 1) {
+        planned.lumbridge = true;
+        wantLaw += 1; wantAir += 3; wantEarth += 1;
+    }
+    if (input.needCatherby && input.farFromCatherby && input.magicLevel >= 45 && wantLaw + 1 <= lawBudget && wantAir + 5 <= haveAir) {
+        planned.camelot = true;
+        wantLaw += 1; wantAir += 5;
+    }
+    if (input.needBars && input.ardougneUnlocked && input.magicLevel >= 51 && wantLaw + 2 <= lawBudget && wantWater + 2 <= haveWater) {
+        planned.ardyOutWitchaven = true;
+        wantLaw += 2; wantWater += 2;
+    }
+    if (input.needBars && input.needCatherby && input.ardougneUnlocked && input.magicLevel >= 51 && wantLaw + 2 <= lawBudget && wantWater + 2 <= haveWater) {
+        planned.ardyToWitchaven = true;
+        wantLaw += 2; wantWater += 2;
+    }
+
+    const withdraw: Array<{ id: number; amount: number }> = [];
+    for (const [id, want] of [
+        [CREST_PREP_ITEMS.law, wantLaw],
+        [CREST_PREP_ITEMS.air, wantAir],
+        [CREST_PREP_ITEMS.water, wantWater],
+        [CREST_PREP_ITEMS.earth, wantEarth],
+    ] as const) {
+        if (want <= 0) continue;
+        const needInv = Math.max(0, want - (input.inv[id] ?? 0));
+        if (needInv > 0 && (input.bank[id] ?? 0) >= needInv) withdraw.push({ id, amount: needInv });
+    }
+    return { withdraw, planned };
+}
 
 /** Computes coins required across Harry, Brimhaven ship/Alfonse/Jiminua, Magic Guild runes, Shilo carts, and quest-crest tolls. */
 export function planCrestCoinBudget(input: CrestCoinBudgetInput): number {
@@ -398,10 +460,23 @@ async function passWitchavenDoor(q: QuestPrepHandle, label: string, dx: number, 
     if (!passed()) await q.fail(`crest-prep ${label} door failed`);
 }
 
-async function acquirePerfectBars(q: QuestPrepHandle, needBars: number): Promise<void> {
+async function acquirePerfectBars(
+    q: CrestPrepHandle,
+    needBars: number,
+    teleOpts: { magicLevel: number; ardougneUnlocked: boolean },
+): Promise<void> {
     if (needBars <= 0) return;
     const needOre = Math.max(0, needBars - q.cnt(CREST_PREP_ITEMS.perfectOre));
     if (needOre > 0) {
+        if (
+            q.teleport
+            && teleOpts.ardougneUnlocked
+            && q.cheb(2696, 3283) > 100
+            && castable('magic:ardougne_teleport', id => q.cnt(id), [], teleOpts.magicLevel)
+            && q.canCast?.('magic:ardougne_teleport')
+        ) {
+            await q.teleport('crest-prep ardougne teleport (witchaven)', 'magic:ardougne_teleport', 2662, 3305);
+        }
         await q.travel('to witchaven ladder', { x: 2696, z: 3283, tol: 1 });
         for (let i = 0; i < 6 && (q.pos()?.worldZ ?? 0) < 9000; i++) {
             await q.guard('witchaven ladder down');
@@ -445,15 +520,27 @@ async function acquirePerfectBars(q: QuestPrepHandle, needBars: number): Promise
         }
         if (q.cnt(CREST_PREP_ITEMS.perfectOre) < needOre) await q.fail('crest-prep failed to mine 2 perfect gold ore');
 
-        await passWitchavenDoor(q, 'door i2h1 out', 2727, 9690, 2728, 9690, () => (q.pos()?.worldX ?? 9999) <= 2727);
-        await q.walk('to witchaven exit ladder', [{ x: 2696, z: 9683, tol: 1 }]);
-        for (let i = 0; i < 6 && (q.pos()?.worldZ ?? 9999) > 9000; i++) {
-            await q.guard('witchaven ladder up');
-            const l = q.findLoc((k: any) => k.id === 1755 && k.distance <= 6) ?? { id: 1755, x: 2696, z: 9682 };
-            await q.opLoc(l, q.opIndex(l, /climb-up/i));
-            await q.waitUntil(() => (q.pos()?.worldZ ?? 9999) < 9000, 12);
+        let teleportedOut = false;
+        if (
+            q.teleport
+            && teleOpts.ardougneUnlocked
+            && castable('magic:ardougne_teleport', id => q.cnt(id), [], teleOpts.magicLevel)
+            && q.canCast?.('magic:ardougne_teleport')
+        ) {
+            await q.teleport('crest-prep ardougne teleport (exit witchaven)', 'magic:ardougne_teleport', 2662, 3305);
+            teleportedOut = (q.pos()?.worldZ ?? 9999) < 9000;
         }
-        if ((q.pos()?.worldZ ?? 9999) > 9000) await q.fail('crest-prep witchaven ladder up failed');
+        if (!teleportedOut) {
+            await passWitchavenDoor(q, 'door i2h1 out', 2727, 9690, 2728, 9690, () => (q.pos()?.worldX ?? 9999) <= 2727);
+            await q.walk('to witchaven exit ladder', [{ x: 2696, z: 9683, tol: 1 }]);
+            for (let i = 0; i < 6 && (q.pos()?.worldZ ?? 9999) > 9000; i++) {
+                await q.guard('witchaven ladder up');
+                const l = q.findLoc((k: any) => k.id === 1755 && k.distance <= 6) ?? { id: 1755, x: 2696, z: 9682 };
+                await q.opLoc(l, q.opIndex(l, /climb-up/i));
+                await q.waitUntil(() => (q.pos()?.worldZ ?? 9999) < 9000, 12);
+            }
+            if ((q.pos()?.worldZ ?? 9999) > 9000) await q.fail('crest-prep witchaven ladder up failed');
+        }
     }
 
     await q.travel('to ardougne furnace', { x: ARDY_FURNACE.x, z: ARDY_FURNACE.z, tol: 2 });
@@ -908,12 +995,23 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             if (food) reqs.push({ id: food, amount: Math.min(6, bank[food]!) });
         }
     }
-    if (magicLevel >= 31 && haveLaw >= 1 && haveAir >= 3 && haveEarth >= 1) {
-        for (const [id, want] of [[CREST_PREP_ITEMS.law, 1], [CREST_PREP_ITEMS.air, 3], [CREST_PREP_ITEMS.earth, 1]] as const) {
-            const needInv = Math.max(0, want - q.cnt(id));
-            if (needInv > 0 && (bank[id] ?? 0) >= needInv) reqs.push({ id, amount: needInv });
-        }
-    }
+    const ardougneUnlocked = isArdougneTeleportUnlocked(questFlags((q.s as { client?: unknown }).client) ?? undefined);
+    const needCatherbyLeg = haveShrimp < 1 || haveBass < 1 || (!buyFishAtAlfonse && (haveTuna < 1 || haveSwordfish < 1));
+    const telePlan = crestPrepTeleRunes({
+        bank,
+        inv: {
+            [CREST_PREP_ITEMS.law]: q.cnt(CREST_PREP_ITEMS.law),
+            [CREST_PREP_ITEMS.air]: q.cnt(CREST_PREP_ITEMS.air),
+            [CREST_PREP_ITEMS.water]: q.cnt(CREST_PREP_ITEMS.water),
+            [CREST_PREP_ITEMS.earth]: q.cnt(CREST_PREP_ITEMS.earth),
+        },
+        magicLevel,
+        ardougneUnlocked,
+        needCatherby: needCatherbyLeg,
+        needBars: haveBars < 2,
+        farFromCatherby: q.cheb(2834, 3443) > 100,
+    });
+    reqs.push(...telePlan.withdraw);
     await withdrawIdsChecked(q, reqs);
     // Buy missing jewellery moulds from Dommik in Al Kharid while passing through for the glider.
     if ((haveRingMould < 1 || haveNeckMould < 1) && (q.pos()?.worldX ?? 0) >= 2950) {
@@ -941,6 +1039,14 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const needCatherbyTuna = !buyFishAtAlfonse && haveTuna < 1;
     const needCatherbySwordfish = !buyFishAtAlfonse && haveSwordfish < 1;
     if (haveShrimp < 1 || haveBass < 1 || needCatherbyTuna || needCatherbySwordfish) {
+        if (
+            q.teleport
+            && q.cheb(2834, 3443) > 100
+            && castable('magic:camelot_teleport', id => q.cnt(id), [], magicLevel)
+            && q.canCast?.('magic:camelot_teleport')
+        ) {
+            await q.teleport('crest-prep camelot teleport', 'magic:camelot_teleport', 2757, 3477);
+        }
         await q.travel('to catherby harry', { x: 2834, z: 3443, tol: 2 });
         const buySpecs = [];
         if (haveShrimp < 1 && !q.has(CREST_PREP_ITEMS.smallNet)) {
@@ -990,7 +1096,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     }
 
     if (haveBars < 2) {
-        await acquirePerfectBars(q, 2 - (bank[CREST_PREP_ITEMS.perfectBar] ?? 0));
+        await acquirePerfectBars(q, 2 - (bank[CREST_PREP_ITEMS.perfectBar] ?? 0), { magicLevel, ardougneUnlocked });
     }
 
     if (haveAnti < 2) {

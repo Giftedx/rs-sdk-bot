@@ -8,7 +8,9 @@ import {
     ardougneRubySeen,
     lastArdougneRubyOpen,
     CREST_PREP_ITEMS,
+    CREST_PREP_KEEP_LAWS,
     CREST_RUBIES,
+    crestPrepTeleRunes,
     SHILO_GEM_RESPAWN_TICKS,
     SHILO_IDLE_TICKS,
     SHILO_RUBY_CHANCE,
@@ -1104,4 +1106,54 @@ test('the Shilo ruby bound mines enough gems that a call misses its rubies 1% of
         expect(below(n, need)).toBeLessThanOrEqual(0.01);
         expect(below(n - 1, need)).toBeGreaterThan(0.01);
     }
+});
+
+test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge runes while respecting law reserve', () => {
+    const richBank = {
+        [CREST_PREP_ITEMS.law]: 20,
+        [CREST_PREP_ITEMS.air]: 100,
+        [CREST_PREP_ITEMS.water]: 16,
+        [CREST_PREP_ITEMS.earth]: 15,
+    };
+    const full = crestPrepTeleRunes({
+        bank: richBank,
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: true,
+        needCatherby: true,
+        needBars: true,
+        farFromCatherby: true,
+    });
+    expect(full.planned).toEqual({ lumbridge: true, camelot: true, ardyToWitchaven: true, ardyOutWitchaven: true });
+    expect(full.withdraw).toEqual([
+        { id: CREST_PREP_ITEMS.law, amount: 6 },
+        { id: CREST_PREP_ITEMS.air, amount: 8 },
+        { id: CREST_PREP_ITEMS.water, amount: 4 },
+        { id: CREST_PREP_ITEMS.earth, amount: 1 },
+    ]);
+
+    // With 12 laws (only 2 above CREST_PREP_KEEP_LAWS=10): budgets Lumbridge (1) + Camelot (1), skips Ardougne so bank keeps 10 laws.
+    const tight = crestPrepTeleRunes({
+        bank: { ...richBank, [CREST_PREP_ITEMS.law]: CREST_PREP_KEEP_LAWS + 2 },
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: true,
+        needCatherby: true,
+        needBars: true,
+        farFromCatherby: true,
+    });
+    expect(tight.planned).toEqual({ lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(tight.withdraw).toContainEqual({ id: CREST_PREP_ITEMS.law, amount: 2 });
+
+    // Without Plague City (ardougneUnlocked=false): skips Ardougne teleports cleanly.
+    const noArdy = crestPrepTeleRunes({
+        bank: richBank,
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: false,
+        needCatherby: true,
+        needBars: true,
+        farFromCatherby: true,
+    });
+    expect(noArdy.planned).toEqual({ lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
 });
