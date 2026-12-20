@@ -6,6 +6,31 @@ export function juniorDefeated(n: any, st: any): boolean {
     return n?.id === 1347 && npcDead(n, st);
 }
 
+// horror_lighthousekeeper.rs2:274-301 spawns jr1 (1344) -> jr2 (1345) -> jr3 (1346) -> jr4 (1347)
+// across p_delay(1) steps, then p_delay(1), npc_tele, p_delay(0), npc_setmode(opplayer2) + cam_reset.
+// While the spawn cutscene runs the player is delayed; clicking during it sends refused OpNpc/MoveClick packets.
+// Once jr4 appears after any intro form (1344-1346), input is accepted 3 ticks later (p_delay(1) + p_delay(0)).
+// If jr4 was already active on entry (lines 260-264 return with no delay), attack immediately.
+export const JUNIOR_INTRO_POST_JR4_DELAY_TICKS = 3;
+
+export function createJuniorCutsceneGate() {
+    let sawIntro = false;
+    let jr4At: number | null = null;
+    return {
+        ready(n: { id: number } | null | undefined, tick: number): boolean {
+            if (!n) return false;
+            if (n.id === 1344 || n.id === 1345 || n.id === 1346) {
+                sawIntro = true;
+                return false;
+            }
+            if (n.id !== 1347) return false;
+            if (!sawIntro) return true;
+            if (jr4At === null) jr4At = tick;
+            return tick - jr4At >= JUNIOR_INTRO_POST_JR4_DELAY_TICKS;
+        },
+    };
+}
+
 // LiteClient renders size-three NPCs at their centre. Only the route tile
 // is the southwest corner. Forms 1348–1350 are the emergence animation.
 export function motherTarget(n: { id: number; x: number; z: number; tileX?: number; tileZ?: number }, st: any) {
