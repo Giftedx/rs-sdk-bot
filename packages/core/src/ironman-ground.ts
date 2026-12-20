@@ -63,12 +63,18 @@ export const REVEAL_MARK_TICKS = 1000;
 
 export class OwnGroundPiles {
     private seen = new Map<string, number>();
+    private nextSeen = new Map<string, number>();
     private own = new Map<string, number>();
     private foreign = new Set<string>();
     private expects: Expect[] = [];
     private ownUntil = new Map<string, number>();
     private parked = new Map<string, { count: number; until: number }>();
     private revealed = new Map<string, number>();
+    private initialized = false;
+    private lastPilesLen = 0;
+    private lastPilesX: number[] = [];
+    private lastPilesZ: number[] = [];
+    private lastPilesId: number[] = [];
 
     /**
      * The server sent ObjReveal for this item on this tile: another player's drop turned public there. The server keeps
@@ -113,16 +119,49 @@ export class OwnGroundPiles {
 
     /** Read the visible piles once per tick. A pile that was already there on the first read is not the account's own. */
     observe(piles: readonly GroundPile[], tick: number, at?: { x: number; z: number }): void {
-        this.expects = this.expects.filter(e => tick <= e.until);
-        for (const [key, p] of this.parked) if (tick > p.until) this.parked.delete(key);
-        for (const [key, at] of this.revealed) {
-            if (tick - at > REVEAL_MARK_TICKS && !this.seen.has(key)) {
-                this.revealed.delete(key);
-                this.foreign.delete(key);
+        if (this.expects.length > 0) {
+            let w = 0;
+            for (let i = 0; i < this.expects.length; i++) {
+                const e = this.expects[i]!;
+                if (tick <= e.until) this.expects[w++] = e;
+            }
+            this.expects.length = w;
+        }
+        if (this.parked.size > 0) {
+            for (const [key, p] of this.parked) if (tick > p.until) this.parked.delete(key);
+        }
+        if (this.revealed.size > 0) {
+            for (const [key, seenAt] of this.revealed) {
+                if (tick - seenAt > REVEAL_MARK_TICKS && !this.seen.has(key)) {
+                    this.revealed.delete(key);
+                    this.foreign.delete(key);
+                }
             }
         }
-        const now = new Map<string, number>();
-        for (const p of piles) {
+        const len = piles.length;
+        if (this.initialized && len === this.lastPilesLen) {
+            let same = true;
+            for (let i = 0; i < len; i++) {
+                const p = piles[i]!;
+                if (p.x !== this.lastPilesX[i] || p.z !== this.lastPilesZ[i] || p.id !== this.lastPilesId[i]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) return;
+        }
+        this.initialized = true;
+        this.lastPilesLen = len;
+        this.lastPilesX.length = len;
+        this.lastPilesZ.length = len;
+        this.lastPilesId.length = len;
+        const now = this.nextSeen;
+        now.clear();
+        for (let i = 0; i < len; i++) {
+            const p = piles[i]!;
+            this.lastPilesX[i] = p.x;
+            this.lastPilesZ[i] = p.z;
+            this.lastPilesId[i] = p.id;
             const key = keyOf(p.x, p.z, p.id);
             now.set(key, (now.get(key) ?? 0) + 1);
         }
@@ -186,17 +225,24 @@ export class OwnGroundPiles {
                 this.own.set(key, Math.min(this.own.get(key)!, n));
             }
         }
+        this.nextSeen = this.seen;
         this.seen = now;
     }
 
     clear(): void {
         this.seen.clear();
+        this.nextSeen.clear();
         this.own.clear();
         this.foreign.clear();
         this.expects = [];
         this.ownUntil.clear();
         this.parked.clear();
         this.revealed.clear();
+        this.initialized = false;
+        this.lastPilesLen = 0;
+        this.lastPilesX.length = 0;
+        this.lastPilesZ.length = 0;
+        this.lastPilesId.length = 0;
     }
 
     /** True when a pile of this item on this tile turned public (ObjReveal) and has not left the tile since. */
