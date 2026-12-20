@@ -216,7 +216,12 @@ test('a stuck grandchild holding the output pipes does not hold the caller',asyn
 });
 
 test('a finished command gives its output, and a failed one its error text',async()=>{
- expect(await run([process.execPath,'-e','console.log("hello")'])).toEqual({ok:true,out:'hello'});
+ const child=`
+  const {GIT_TERMINAL_PROMPT,GCM_INTERACTIVE,GH_PROMPT_DISABLED}=process.env;
+  if(GIT_TERMINAL_PROMPT!=='0'||GCM_INTERACTIVE!=='never'||GH_PROMPT_DISABLED!=='1')throw Error('publisher child permits sign-in prompts');
+  console.log("hello");
+ `;
+ expect(await run([process.execPath,'-e',child])).toEqual({ok:true,out:'hello'});
  const r=await run([process.execPath,'-e','console.error("broken");process.exit(3)']);
  expect(r.ok).toBe(false);expect(r.out).toBe('broken');
 });

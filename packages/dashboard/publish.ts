@@ -45,7 +45,9 @@ const RUN_LIMIT_MS=120_000,CLONE_LIMIT_MS=600_000;
 const killTree=(pid:number)=>{if(process.platform==='win32')Bun.spawnSync(['taskkill','/PID',String(pid),'/T','/F'],{stdout:'ignore',stderr:'ignore',windowsHide:true});else{try{process.kill(-pid,'SIGKILL');}catch{/* gone */}}};
 export async function run(cmd:string[],cwd=root,limitMs=RUN_LIMIT_MS):Promise<{ok:boolean;out:string}>{
  // Off Windows the child leads its own process group, so one signal reaches its descendants.
- const p=Bun.spawn(cmd,{cwd,stdout:'pipe',stderr:'pipe',windowsHide:true,detached:process.platform!=='win32'});
+ // A background publish must report an expired login without opening a credential dialog on every retry.
+ const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GH_PROMPT_DISABLED:'1'};
+ const p=Bun.spawn(cmd,{cwd,env,stdout:'pipe',stderr:'pipe',windowsHide:true,detached:process.platform!=='win32'});
  let timer:ReturnType<typeof setTimeout>|undefined;
  const deadline=new Promise<null>(done=>{timer=setTimeout(()=>{killTree(p.pid);done(null);},limitMs);});
  // The race returns at the limit even if a surviving descendant still holds the pipes.
