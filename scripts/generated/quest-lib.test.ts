@@ -1519,7 +1519,12 @@ test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a r
   const src = readFileSync(join(import.meta.dir, file), 'utf8');
   const loop = src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
   expect(loop).toContain('const refused = q.refusal();');
-  expect(loop).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);');
+  const retry = file === 'quest-mm.ts' ? ' || lapsed()' : '';
+  expect(loop).toContain(`await q.waitUntil(() => q.dialogOpen() || ok() || refused()${retry}, 20);`);
+  if (file === 'quest-mm.ts') {
+   expect(loop).toContain('q.T() - stillAt >= 3');
+   expect(loop).toContain('!player?.delayed');
+  }
   expect(loop.indexOf('const refused = q.refusal();')).toBeLessThan(loop.indexOf('await q.talkTo('));
  }
 });

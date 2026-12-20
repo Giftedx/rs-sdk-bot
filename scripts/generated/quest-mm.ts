@@ -28,6 +28,8 @@ import {
     jailPickBranch,
     jailStagingWalkReady,
     minderRetryTile,
+    minderInSight,
+    opClickDropped,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
     ropeExitMove,
@@ -287,7 +289,22 @@ try {
                 }
                 // The server refuses a Talk-to sent in the tick the Grand Tree door lets the player in: route chain
                 // 50247987017 waited 20 ticks on all three seeds, then the next send opened the page in 2.
-                await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);
+                // A Talk-to that leaves the player still for 3 ticks with no page has lapsed: the walk landed on the
+                // npc's own tile, where neither the op nor the approach fires (PathingEntity.ts:457). Route chain
+                // 50373523891 seed 7 stood 18 t under Waydar until the 20 t resend, which opened the page at once.
+                const sentAt = q.T(), from = q.pos();
+                let lastX = from?.worldX, lastZ = from?.worldZ, stillAt = sentAt;
+                const lapsed = (): boolean => {
+                    const p = q.pos(), player = q.st()?.player;
+                    if (!p || p.worldX !== lastX || p.worldZ !== lastZ) {
+                        lastX = p?.worldX;
+                        lastZ = p?.worldZ;
+                        stillAt = q.T();
+                        return false;
+                    }
+                    return q.T() - stillAt >= 3 && !player?.delayed && (player?.animId ?? -1) <= 0;
+                };
+                await q.waitUntil(() => q.dialogOpen() || ok() || refused() || lapsed(), 20);
                 if (!q.dialogOpen() && !ok() && refused()) await q.waitUntil(() => q.dialogOpen() || ok(), 2);
             }
             if (ok()) return;
@@ -628,6 +645,7 @@ try {
         await talkChoose('daero orders', /^daero$/i, daeroMenu, () => q.near(HANGAR.x, HANGAR.z, 12) && z() > 6400, 160, DAERO, true, undefined, { phases: daeroPhases, postWait: 10 });
         // Wait out ~fade_in; p_delay(4) at mm_daero.rs2:236-238 so the hangar talk is not dropped.
         await q.waitTicks(5);
+        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen(), 3);   // the fade overlay reads as a dialog for a tick
         q.milestone('hangar');
         await talkChoose('daero hangar', /^daero$/i, () => -1, () => q.sawText(/wait till reinitialisation is complete/i) && !q.dialogOpen(), 80);
         await ms(40);
@@ -1196,7 +1214,7 @@ try {
         stopOpen = false,
         plan?: readonly PlanToken[] | null,
     ): Promise<void> => {
-        let cleared = 0;
+        let cleared = 0, resent = 0;
         for (let i = 0; i < tries && !ok(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
@@ -1209,16 +1227,31 @@ try {
             // the last meal until mealFree timed out (route chain 50293320617 seed 7, bananas t=27323/27326/27329).
             locOpPending = true;
             let sentAt = q.T();
+            let dropped = false;
             try {
                 await mealFree();
                 sentAt = q.T();
+                const p0 = q.pos();
+                const from = { x: p0?.worldX ?? 0, z: p0?.worldZ ?? 0 };
                 await q.opLoc(l, q.opIndex(l, op));
-                await q.waitUntil(() => q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt), 15);
+                await q.waitUntil(() => {
+                    if (q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt)) return true;
+                    const p = q.pos();
+                    dropped = opClickDropped(from, p ? { x: p.worldX, z: p.worldZ } : undefined, l, q.T() - sentAt, q.st()?.player?.animId ?? -1, q.dialogOpen());
+                    return dropped;
+                }, 15);
             } finally {
                 locOpPending = false;
             }
             if (inCell()) throw new Jailed(label);
             if (ok()) break;
+            // The server dropped the click (a script held the player): send it again now, not after the 15 t wait.
+            if (dropped && resent < 2) {
+                resent++;
+                i--;
+                console.log(`NOTE ${label} op dropped at ${q.T()}`);
+                continue;
+            }
             // A meal of the HP floor cleared the op: op the loc again when that meal is done (mealFree above). Route chain
             // 50261125121 waited 14 t at the bridge jump on every seed after a chocolate bomb in the op's tick.
             if (mealSentSince(sentAt) && !q.dialogOpen() && cleared < 4) {
@@ -1602,6 +1635,9 @@ try {
         }
         await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
         await q.waitTicks(5);   // mm_daero.rs2:237-238: fade_in p_delay(4) before if_openoverlay(null)
+        // The fade overlay reads as an open dialog for a tick, so talk1 sent no Talk-to and waited for it to stay shut:
+        // route chain 50373523891 seed 7 stood 14 t at 2649,4516 (t23929-23943), seed 9 6 t.
+        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen(), 3);
         await talk1('waydar back', /^waydar$/i, [/^yes/i], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 40, undefined, 4, true, 6, { postWait: 8 });
         await crashClear();
         await talk1('lumdo back', /^lumdo$/i, [], () => q.near(2802, 2707, 6), 20, { x: 2891, z: 2724 }, 4, true, 6, { postWait: 8 });
@@ -1889,8 +1925,28 @@ try {
                         await walkStop('temple yard out', [{ x: 2786, z: 2788, tol: 1 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2787);
                     }
                     if (!inCell()) {
-                        want = PFMISS;
-                        cover = q.protectPrayer(PFMISS);
+                        // A Monkey Guard that followed the bot out of the yard hits in melee (max 28). With Protect from
+                        // Missiles on it held the bot at 2787,2788 for 40 ticks: each meal's delay refused the flee walk,
+                        // and the next hit came before HP reached the reserve (hosted chain 50319151459 seed 9, 9 sharks,
+                        // hp-floor stop). While one targets the bot, the wait holds Protect from Melee, so the meals raise
+                        // HP; Missiles go on for the archer crossing.
+                        const selfSlot = (q.s.client as any)?.selfSlot;
+                        const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^monkey guard$/i.test(n.name ?? '') && n.distance <= 3
+                            && (typeof selfSlot === 'number' && selfSlot >= 0 ? n.targetIndex === 32768 + selfSlot : n.targetIndex >= 32768));
+                        let held = -1;
+                        const hold = (prayer: number) => {
+                            if (held === prayer) return;
+                            cover?.release();
+                            want = prayer;
+                            cover = q.protectPrayer(prayer);
+                            held = prayer;
+                        };
+                        const healed = () => q.hp() >= gardenReserve && pts() > 0;
+                        for (let t = 0; t < 40 && !inCell() && !healed() && pts() > 0 && (q.hp() >= gardenReserve || meals()); t++) {
+                            hold(guardOnMe() ? PFM : PFMISS);
+                            await q.waitTicks(1);
+                        }
+                        hold(PFMISS);
                         const ready = () => gardenCrossingReady(q.hp(), gardenReserve, pts(), prayOn(PFMISS));
                         if (!ready()) await q.waitUntil(() => inCell() || ready() || pts() <= 0 || (q.hp() < gardenReserve && !meals()), 12);
                         if (!inCell() && !ready()) await q.fail(`garden approach unprotected hp=${q.hp()}/${gardenReserve} prayer=${pts()}`);
@@ -2182,6 +2238,7 @@ try {
         const krukMsg0 = q.msgCount(/kruk escorts you/i);
         await talk1('kruk', /^kruk$/i, [], () => inThrone() && q.msgCount(/kruk escorts you/i) > krukMsg0, 40, { x: 2728, z: 2765 }, 4, true, 6, { postWait: 12 });
         await q.waitTicks(5);   // mm_kruk.rs2:33-34: fade_in p_delay(4) before if_openoverlay(null)
+        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen(), 3);   // the fade overlay reads as a dialog for a tick
         q.milestone('awowogei');
         await throne('awowogei mission', () => q.sawText(/with one of the captives/i) && !q.dialogOpen());
         await ms(115);
@@ -2214,6 +2271,7 @@ try {
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
         await talk1('minder cage', minder, [], () => inCage() && !q.dialogOpen(), 40, { x: 2602, z: 3274 }, 4, true, 6, { postWait: 10 });
         await q.waitTicks(5);   // mm_monkey_minder.rs2:48-49: fade_in p_delay(4) before if_openoverlay(null)
+        if (q.dialogOpen()) await q.waitUntil(() => !q.dialogOpen(), 3);   // the fade overlay reads as a dialog for a tick
         const zooMonkey = (): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monkey$/i.test(n.name) && (n.optionsWithIndex ?? []).some((o: any) => /talk/i.test(o.text)))
             .sort((a: any, b: any) => a.distance - b.distance)[0];
         await talk1('zoo monkey', zooMonkey, [], () => q.has(ITEM.backpackMonkey) && !q.dialogOpen(), 60);
@@ -2224,7 +2282,20 @@ try {
         }
         // mm_monkey_minder.rs2:13-25: 3 'R' -> fade_out p_delay(3) -> p_telejump -> fade_in p_delay(4) -> L23 chatplayer;
         // wait for L23 to open (confirming p_delay(4) finished) then walk out immediately to skip L23-24.
-        await talk1('minder out', minder, [], () => !inCage(), 40, undefined, 20, true, 6, { postWait: 10 });
+        // Talk only to a minder in sight of the call tile (mm-helpers minderInSight): a Talk-to with none in sight
+        // never fires, and its resends end in a stand. The wait sends no command.
+        const seenMinder = (): any => {
+            const p = q.pos();
+            const at = { x: p?.worldX ?? 0, z: p?.worldZ ?? 0 };
+            return (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monkey minder$/i.test(n.name) && minderInSight(at, n))
+                .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+        };
+        if (inCage() && !seenMinder()) {
+            const w0 = q.T();
+            await q.waitUntil(() => !!seenMinder() || !inCage() || q.dialogOpen(), 60);
+            console.log(`NOTE minder sight wait ${q.T() - w0} t seen=${!!seenMinder()}`);
+        }
+        await talk1('minder out', () => seenMinder() ?? minder(), [], () => !inCage(), 40, undefined, 20, true, 6, { postWait: 10 });
         await q.waitUntil(() => q.dialogOpen(), 6);
         q.milestone('zoo');
         if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => q.cnt(id), q.cnt(ITEM.banana),
