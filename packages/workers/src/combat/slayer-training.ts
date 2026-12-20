@@ -254,11 +254,53 @@ export function slayerGoal(skill: {baseLevel: number; experience: number} | null
 }
 
 const PASS = 1854;
+// anti_poison.rs2 grants 20 or 5 timers of 30 ticks. Allow one in-flight timer,
+// six ticks to renew and three ticks for consume_effects.rs2 before the next attack.
+const antidotes = [[2448, 181, 183, 185], [2446, ANTIDOTE, 177, 179]].flatMap((ids, strength) =>
+    ids.map((id, i) => {
+        const duration = (strength === 0 ? 19 : 4) * 30 - 6;
+        return { id, next: ids[i + 1] ?? 229, duration, cover: (duration - 3) * (4 - i) };
+    }));
+const cover = (items: Stock) => antidotes.reduce((ticks, d) => ticks + countById(items, d.id) * d.cover, 0);
+const bottle = antidotes.find(d => d.id === ANTIDOTE)!.cover;
+// Budget one crawler respawn cycle per credit plus passage in and out. Check again
+// between kills because a contested spawn or slow kill can run past this estimate.
+const crawlerBudget = (left: number) => 30 * left + 60;
+// extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
+// stop reserve and the ordinary assignment floor even on a short gem resume.
+export const crawlerPrayer = (left: number) => Math.max(12, 4 + Math.ceil(12 * left / 50));
+function antidoteWithdrawals(pack: Stock, bank: Stock, budget: number) {
+    let missing = budget - cover(pack);
+    const requests: {id: number; amount: number}[] = [];
+    for (const d of antidotes) {
+        if (missing <= 0) break;
+        const amount = Math.min(countById(bank, d.id), Math.ceil(missing / d.cover));
+        if (amount > 0) requests.push({ id: d.id, amount });
+        missing -= amount * d.cover;
+    }
+    return requests;
+}
+
+async function bankAntidotes(s: Session, walk: Walk, stop: () => boolean, budget: number) {
+    const state = s.sdk.getState(), p = state?.player;
+    if (!p || stop()) throw Error('Slayer bank start unknown or stopped');
+    if (!state.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+    if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
+    try {
+        await depositPack(s, i => i.id !== 229);
+        const inv = s.sdk.getInventory();
+        const requests = antidoteWithdrawals(inv, s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], budget);
+        const before = cover(inv);
+        if (requests.length && (!(await withdrawFastOrBot(s, requests)).ok || cover(s.sdk.getInventory()) <= before)) {
+            throw Error('Slayer antipoison withdrawal failed');
+        }
+    } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+}
+
 // The paid Shantay crossing requires a pass even if the rope is already in the pack.
-export async function slayerSupplies(s: Session, name: Task['name'], walk: Walk, stop: () => boolean) {
+export async function slayerSupplies(s: Session, name: Task['name'], walk: Walk, stop: () => boolean, left = 12) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const fromMaster = name === 'banshees' && !s.sdk.getEquipment().some(i => i.id === EARMUFFS) && !held(EARMUFFS);
-    const antidote = name === 'cave crawlers' && !near(s, CAVE_EXIT, 50) && !s.sdk.getInventory().some(i => /^superantipoison/i.test(i.name));
     const buy = async (shop: RegExp, where: Point, id: number, total: number) => {
         const amount = total - held(id);
         if (amount <= 0) return;
@@ -274,7 +316,17 @@ export async function slayerSupplies(s: Session, name: Task['name'], walk: Walk,
         } finally { await s.bot.closeShop(); }
     };
     if (fromMaster) await buy(/^Turael$/i, TURAEL, EARMUFFS, 1);
-    if (antidote) await buy(/^Jiminua$/i, { x: 2767, z: 3122, level: 0 }, ANTIDOTE, 2);
+    if (name === 'cave crawlers') {
+        const budget = crawlerBudget(left);
+        const deficit = () => Math.ceil((budget - cover(s.sdk.getInventory())) / bottle);
+        if (deficit() <= 0) return;
+        await leaveCamp(s, walk);
+        if (cover(s.bankView?.() ?? []) || s.sdk.getInventory().length + deficit() > 28) {
+            await bankAntidotes(s, walk, stop, budget);
+        }
+        if (deficit() > 0) await buy(/^Jiminua$/i, { x: 2767, z: 3122, level: 0 }, ANTIDOTE, held(ANTIDOTE) + deficit());
+        if (deficit() > 0) throw Error('Slayer antipoison shortage after resupply');
+    }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
         await buy(/^Arhein$/i, { x: 2803, z: 3430, level: 0 }, ROPE, 1);
         await buy(/^Shantay$/i, { x: 3304, z: 3123, level: 0 }, PASS, 1);
@@ -282,16 +334,17 @@ export async function slayerSupplies(s: Session, name: Task['name'], walk: Walk,
 }
 
 async function antipoison(s: Session): Promise<number> {
-    const potion = s.sdk.getInventory().find(i => /^(super)?antipoison\s*\([1-4]\)$/i.test(i.name));
+    const inv = s.sdk.getInventory();
+    const dose = antidotes.find(d => countById(inv, d.id));
+    const potion = inv.find(i => i.id === dose?.id);
     const drink = potion?.optionsWithIndex.find(o => /^drink$/i.test(o.text));
-    if (!potion || !drink) throw Error('Slayer needs antipoison');
+    if (!dose || !potion || !drink) throw Error('Slayer needs antipoison');
     const sent = s.tick();
     if (!(await s.sdk.sendUseItem(potion.slot, drink.opIndex)).success ||
-        !await waitUntil(s, () => s.sdk.getInventory().some(i => i.slot === potion.slot && i.id !== potion.id), { timeoutTicks: 6 })) {
+        !await waitUntil(s, () => s.sdk.getInventory().some(i => i.slot === potion.slot && i.id === dose.next), { timeoutTicks: 6 })) {
         throw Error('Slayer antipoison dose unconfirmed');
     }
-    // anti_poison.rs2 grants five or twenty poison timers. One timer can already be running.
-    const expires = s.tick() + (/^super/i.test(potion.name) ? 19 : 4) * 30 - 6;
+    const expires = s.tick() + dose.duration;
     // consume_effects.rs2 delays through the dose message. The slot changes before inputs resume.
     const delay = sent + 3 - s.tick();
     if (delay > 0) await waitTicks(s, delay);
@@ -302,18 +355,20 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
     const site = SLAYER_CAMPS[task.name];
     const cave = task.name === 'cave crawlers';
     const burrow = task.name === 'kalphite';
-    await slayerSupplies(s, task.name, walk, stop);
+    await slayerSupplies(s, task.name, walk, stop, task.left);
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
     if (task.name === 'banshees' && !muffs()) {
         if (!(await equipBatchFastOrBot(s, [EARMUFFS], { stop })).ok || !muffs()) throw Error('equip earmuffs before banshees');
     }
     let safeUntil = Infinity;
-    if (cave && !near(s, CAVE_EXIT, 50)) {
-        await walk(CAVE, 2);
+    const enterCave = async () => {
+        const inside = near(s, CAVE_EXIT, 50);
+        if (!inside) await walk(CAVE, 2);
         safeUntil = await antipoison(s);
-        if (stop()) return 0;
-        await passage(s, walk, CAVE, CAVE_EXIT, 4499);
-    } else if (cave) safeUntil = await antipoison(s);
+        if (!inside && !stop()) await passage(s, walk, CAVE, CAVE_EXIT, 4499);
+    };
+    if (cave) await enterCave();
+    if (stop()) return 0;
     if (burrow && !near(s, BURROW_EXIT, 35)) await passage(s, walk, BURROW, BURROW_EXIT, 3828);
     await walk(site, 4);
     const plan = burrow ? (await sessionWalker(s)).plan : undefined;
@@ -334,12 +389,22 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
                 victim = undefined;
                 lostAt = undefined;
                 if (credited === task.left || done()) return credited;
+                if (cave && safeUntil - s.tick() < 100 && !cover(s.sdk.getInventory())) {
+                    await slayerSupplies(s, task.name, walk, stop, task.left - credited);
+                    await enterCave();
+                    await walk(site, 4);
+                    since = s.tick();
+                    continue;
+                }
             }
             if (slayerCreditStalled(s.tick(), since, victim, state.combatEvents)) {
                 throw Error('no Slayer credit after ' + (s.tick() - since) + ' ticks on ' + task.name);
             }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
-            if (s.tick() >= safeUntil) safeUntil = await antipoison(s);
+            if (s.tick() >= safeUntil) {
+                safeUntil = await antipoison(s);
+                continue; // Refresh combat state after the drink delay.
+            }
             const active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
             if (isLevelUpDialog(state)) {
                 await s.sdk.sendClickDialog(0);
@@ -384,7 +449,8 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1) {
         return Math.max(n, 0);
     };
     take(995, 15_000 - countById(pack, 995));
-    for (const id of [GEM, ROPE, PASS, EARMUFFS, ANTIDOTE]) take(id, (id === ANTIDOTE ? 2 : 1) - countById(pack, id));
+    for (const id of [GEM, ROPE, PASS, EARMUFFS]) take(id, 1 - countById(pack, id));
+    requests.push(...antidoteWithdrawals(pack, bank, 2 * bottle));
     // Carry at most one out-and-back pair. Leave spell selection to goTo and avoid a partial kit.
     const have = (id: number) => countById(pack, id);
     const owned = (id: number) => have(id) + countById(bank, id);
@@ -420,7 +486,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean) {
     if (!s.sdk.getState()?.bank.isOpen) await walk(bank.coord, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, ROPE, PASS, ANTIDOTE].includes(i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, ROPE, PASS].includes(i.id) || antidotes.some(d => d.id === i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
@@ -460,6 +526,11 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         await provision(s, walk, stop);
         if (!s.sdk.getInventory().some(i => PLAIN_FOOD.includes(i.id))) throw Error('Slayer needs food');
         const task = await assignment(s, walk, stop, tasks === 0);
+        if (task.name === 'cave crawlers' && points() < crawlerPrayer(task.left)) {
+            await leaveCamp(s, walk);
+            await rechargeCombatAltarIfLow(s, { stop, label: 'Slayer crawlers' });
+            if (stop() || points() < crawlerPrayer(task.left)) throw Error('Slayer crawler Prayer reserve unavailable');
+        }
         const before = skill()!.experience;
         const count = await hunt(s, task, done, stop, walk);
         kills += count;

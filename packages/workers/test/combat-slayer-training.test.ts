@@ -6,7 +6,7 @@ import { inWilderness } from '../../core/src/danger';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
-import { parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals } from '../src/combat/slayer-training';
+import { crawlerPrayer, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -231,4 +231,48 @@ test('an owned kit skips the supply shop and a missing item needs observed stock
     inventory.shift();
     await expect(slayerSupplies(session, 'banshees', walk, () => false)).rejects.toThrow('stock');
     expect(walks).toBe(1);
+});
+
+test('Slayer counts partial antidotes and ignores noted bottles and empty vials', () => {
+    const bank = [229, 176, 185, 179, 175, 181, 2448].map(id => ({ id, count: 1 }));
+    expect(slayerWithdrawals([], bank)).toEqual([{ id: 2448, amount: 1 }]);
+    expect(slayerWithdrawals([], bank.slice(0, 4))).toEqual([{ id: 185, amount: 1 }, { id: 179, amount: 1 }]);
+    expect(slayerWithdrawals([{ id: 181, count: 1 }], bank)).toEqual([]);
+    expect(slayerWithdrawals([], bank.slice(0, 2))).toEqual([]);
+});
+
+test('extra:slayer-crawlers-low-prayer preserves the stop reserve at the full roll and the short-task floor', () => {
+    expect(crawlerPrayer(50)).toBe(16);
+    expect(crawlerPrayer(34)).toBe(13);
+    expect(crawlerPrayer(33)).toBe(12);
+    expect(crawlerPrayer(1)).toBe(12);
+});
+
+test('extra:slayer-crawlers-full needs 50 credits and buys only the uncovered doses', async () => {
+    expect(slayerGoal({ baseLevel: 58, experience: 46_534 + 49 * 220 }, 58)).toBe(false);
+    expect(slayerGoal({ baseLevel: 58, experience: 46_534 + 50 * 220 }, 58)).toBe(true);
+    const supplies = async (left: number, ids: number[], stock = 10) => {
+        const cash = { id: 995, count: 15_000 };
+        const inventory = [cash, ...ids.map(id => ({ id, count: 1 }))];
+        const item = { id: 175, count: stock, buyPrice: 432 };
+        const purchases: number[] = [];
+        let walks = 0;
+        const session = { sdk: { getInventory: () => inventory, getState: () => ({ shop: { shopItems: [item] } }) },
+            bot: { openShop: async () => ({ success: true }), closeShop: async () => {},
+                buyFromShop: async (_item: unknown, amount: number) => {
+                    purchases.push(amount);
+                    cash.count -= amount * item.buyPrice;
+                    inventory.push({ id: item.id, count: amount });
+                } } } as unknown as Session;
+        await slayerSupplies(session, 'cave crawlers', async () => { walks++; }, () => false, left);
+        expect(walks).toBe(purchases.length);
+        return purchases;
+    };
+    expect(await supplies(50, [])).toEqual([5]);
+    expect(await supplies(50, [175, 175])).toEqual([3]);
+    expect(await supplies(50, [185, 179])).toEqual([3]);
+    expect(await supplies(50, [181])).toEqual([]);
+    expect(await supplies(12, [175, 177])).toEqual([]);
+    expect(await supplies(1, [179])).toEqual([]);
+    await expect(supplies(50, [176], 4)).rejects.toThrow('stock');
 });
