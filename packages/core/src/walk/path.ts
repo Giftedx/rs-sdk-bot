@@ -24,6 +24,7 @@ export interface PathDeps {
     messages?(): readonly { text: string; tick: number; observationId?: number }[];
     // UNSET_MAP_FLAG packets this client received (the SDK's opFeedback.mapFlagUnsetCount); null when unknown.
     mapFlagUnsets?(): number | null;
+    playerDelayed?(): boolean;
     blockDoor?(level: number, loc: PathTile): boolean;
     doorBlocked?(level: number, loc: PathTile): boolean;
     // Path corners from `from` to `to`, without `from` (the rs-sdk findLongPath format). `avoid` tiles are closed
@@ -680,12 +681,16 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     // out 14 tiles away, at the edge of the server's build area. The bot stood beside the door for 6 ticks.
                     const flags = d.flags === undefined ? undefined : deps.mapFlagUnsets?.();
                     const key = doorKey(d.loc);
-                    if (typeof flags === 'number' && flags > d.flags! && d8(p, d.loc) > 1 && (doorRefusals.get(key) ?? 0) < 2) {
-                        doorRefusals.set(key, (doorRefusals.get(key) ?? 0) + 1);
-                        doorAttempts.set(key, Math.max(0, (doorAttempts.get(key) ?? 1) - 1));
-                        door = null; log('door open refused, open again');
+                    if (d.acked && d.flags !== undefined && typeof flags === 'number' && flags > d.flags && d8(p, d.loc) > 1 && (doorRefusals.get(key) ?? 0) < 2) {
+                        // The engine drops loc ops during p_delay. Keep the refusal until input is accepted.
+                        if (deps.playerDelayed?.()) return;
                         const again = shutDoorAt(idx, idx + look);
-                        if (again) { openDoorNow(again); return; }
+                        if (again && doorKey(again.l) === key) {
+                            doorRefusals.set(key, (doorRefusals.get(key) ?? 0) + 1);
+                            doorAttempts.set(key, Math.max(0, (doorAttempts.get(key) ?? 1) - 1));
+                            door = null; log('door open refused, open again');
+                            openDoorNow(again); return;
+                        }
                     }
                     // "I can't reach that!" answers an open that the client sent with no route (ActionExecutor "unrouted -
                     // ap-range attempt"), the tick after a door the bot just passed: the witch's back door (2862) shuts its

@@ -875,6 +875,21 @@ test('a door open that the server refused (map flag unset short of the door) goe
     expect(refused.r.ticks).toBe(plain.r.ticks);
 });
 
+test('a refused open waits for the first free tick and retries at most twice on repeated flag clears', async () => {
+    const w = road({ doorX: 3030, openDelay: 1 });
+    const open = w.deps.interactLoc;
+    const attempts: number[] = [];
+    w.deps.mapFlagUnsets = () => attempts.length;
+    w.deps.playerDelayed = () => attempts.length > 0 && w.tick() < attempts[0]! + 3;
+    w.deps.interactLoc = (loc, op) => {
+        attempts.push(w.tick());
+        if (attempts.length < 3) return w.deps.walk(loc.x - 1, loc.z);
+        return open(loc, op);
+    };
+    expect((await run(w, 3060)).ok).toBe(true);
+    expect(attempts.map(t => t - attempts[0]!)).toEqual([0, 3, 4]);
+});
+
 test('a map flag unset beside the door is a walk end, not a refused open', async () => {
     const w = road({ doorX: 3030, openDelay: 3 });
     const opens: number[] = [];
