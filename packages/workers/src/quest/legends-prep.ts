@@ -20,7 +20,7 @@ import {
     lundailMaxAffordableNatures,
     lundailShelfCost,
 } from '../market/lundail-shelf';
-import { withdrawFast, withdrawManyFast } from '../../../core/src/bank-fast';
+import { withdrawManyFast } from '../../../core/src/bank-fast';
 import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
@@ -695,7 +695,7 @@ export async function acquireCosmicRunes(
         const gundaiBank = await openGundaiBank(q);
         const fireStaffId = SELF_FUND_FIRE_STAVES.find((id) => (gundaiBank[id] ?? 0) > 0);
         if (fireStaffId !== undefined) {
-            await withdrawFast(q.s as any, fireStaffId, 1);
+            await withdrawIdsChecked(q, [{ id: fireStaffId, amount: 1 }]);
             const noteReqs = selfFund.alchPlan
                 .map((it) => ({ id: it.id, amount: Math.min(it.count, gundaiBank[it.id] ?? 0) }))
                 .filter((r) => r.amount > 0);
@@ -766,15 +766,17 @@ export async function acquireCosmicRunes(
                 ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : []),
                 ...remainingNonNatures.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
             ]);
-            // Swap Staff of fire back into pack before opening Gundai's bank so unequipAll never triggers openBankChecked.
-            if (slashId !== 946 && q.has(slashId)) await equipFirstOwned(q, [slashId]);
-            else await unequipAll(q);
+            // Swap Staff of fire back into pack (and re-wear slash weapon if applicable) before opening Gundai's bank.
+            const isWorn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
+            if (slashId !== 946 && !isWorn(slashId) && q.has(slashId)) await equipFirstOwned(q, [slashId]);
+            else if (isWorn(fireStaffId)) await unequipAll(q);
             await openGundaiBank(q);
             const keepReturn = new Set<number>([slashId, ...wantFood.map((f) => f.id)]);
             await depositAllExcept(q, keepReturn);
             const afterGundai = bankCounts(q.s);
             opts.onGundaiBanked?.({ bank: afterGundai, alchCasts, naturesBought });
             await fromBank(q, () => q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]));
+            if (slashId !== 946 && !isWorn(slashId) && q.has(slashId)) await equipFirstOwned(q, [slashId]);
         } else {
             await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
             await buyFromNpcShop(q, /^lundail$/i, [
