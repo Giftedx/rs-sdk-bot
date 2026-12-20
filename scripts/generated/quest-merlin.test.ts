@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { sweepPlanShortcut } from '../../packages/workers/src/quest/sweep-travel';
 
 test('block 8 takes the spirit-tree legs only when the bot is far from the Thrantax symbol', () => {
     const source = readFileSync('scripts/generated/quest-merlin.ts', 'utf8');
@@ -38,4 +39,48 @@ test('block 4 walks to the Catherby crate via a walkable midpoint so it does not
     pf.initPathfinding();
     expect(pf.findLongPath(0, 2750, 3509, 2776, 3471, 200).at(-1)).toMatchObject({ x: 2776, z: 3471 });
     expect(pf.findLongPath(0, 2776, 3471, 2801, 3441, 200).at(-1)).toMatchObject({ x: 2801, z: 3441 });
+});
+
+test('sweepPlanShortcut skips short spell teleports whose plan cost does not beat straight ground distance', () => {
+    const spellLeg = {
+        kind: 'travel' as const,
+        at: { x: 2807, z: 3451, level: 0 },
+        to: { x: 2757, z: 3478, level: 0 },
+        travel: { id: 'spell:camelot', kind: 'spell', name: 'Camelot teleport', run: { how: 'spell' as const } } as any,
+    };
+    const locLeg = {
+        kind: 'travel' as const,
+        at: { x: 2763, z: 3440, level: 0 },
+        to: { x: 2752, z: 3409, level: 0 },
+        travel: { id: 'loc:stile', kind: 'loc', name: 'fullstyle op1', run: { how: 'loc' as const } } as any,
+    };
+    // Catherby -> Beehive (45 tiles straight): Camelot Teleport (cost 47 >= 45) must not burn a quest Law rune.
+    expect(sweepPlanShortcut(
+        { cost: 47, legs: [spellLeg] },
+        { x: 2807, z: 3451, level: 0 },
+        { x: 2762, z: 3440, level: 0 },
+        [],
+    )).toBe(false);
+    // Giant Bat -> King Arthur (109 tiles straight): Camelot Teleport (cost 40 < 109) still fires.
+    expect(sweepPlanShortcut(
+        { cost: 40, legs: [spellLeg] },
+        { x: 2755, z: 3404, level: 0 },
+        { x: 2763, z: 3513, level: 0 },
+        [],
+    )).toBe(true);
+    // Non-spell travel edges (stiles/boats/trees) are never suppressed even when cost >= straight distance.
+    expect(sweepPlanShortcut(
+        { cost: 35, legs: [locLeg] },
+        { x: 2763, z: 3440, level: 0 },
+        { x: 2752, z: 3409, level: 0 },
+        [],
+    )).toBe(true);
+    // Multi-hop legs still take spell teleports.
+    expect(sweepPlanShortcut(
+        { cost: 47, legs: [spellLeg] },
+        { x: 2807, z: 3451, level: 0 },
+        { x: 2762, z: 3440, level: 0 },
+        [{ x: 2780, z: 3450, level: 0 }],
+    )).toBe(true);
+    expect(sweepPlanShortcut(null, { x: 2807, z: 3451, level: 0 }, { x: 2762, z: 3440, level: 0 }, [])).toBe(false);
 });

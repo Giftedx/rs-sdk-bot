@@ -1506,6 +1506,31 @@ async function exitTreeFor(s: Session, world: World, to: Tile, reserve?: Readonl
     return leaveStronghold(s);
 }
 
+/**
+ * Whether a long surface walk should commit to its route plan instead of walking directly.
+ * Skips spell teleports whose total plan cost does not beat the straight-line hop length on a direct
+ * ground walk (`hops.length === 0`, e.g. Catherby `(2807,3451)` -> Beehive `(2762,3440)` where Camelot
+ * Teleport costs `47` vs `45` straight tiles and burns a Law rune needed inside the quest).
+ */
+export function sweepPlanShortcut(
+    plan: Pick<TripPlan, 'cost' | 'legs'> | null,
+    from: Tile,
+    to: Tile,
+    hops: readonly Tile[],
+): boolean {
+    if (!plan) return false;
+    const hasTravel = plan.legs.some((l) => l.kind === 'travel');
+    if (
+        hasTravel &&
+        hops.length === 0 &&
+        plan.legs.some((l) => l.kind === 'travel' && l.travel.run?.how === 'spell') &&
+        plan.cost >= hopRouteLength(from, to, hops)
+    ) {
+        return false;
+    }
+    return plannedWalkFirst(plan.cost, hasTravel, from, to, hops);
+}
+
 /** A walk that stopped at the live route-plan time limit: the runner plans its leg offline (plan-row-live.ts). */
 export const routeTimedOut = (w: Walked): boolean => !w.ok && w.reason === 'timeout' && !!w.detail?.startsWith('route-service timeout');
 export async function walkFar(
@@ -1649,7 +1674,7 @@ async function walkFarLegs(
     } else if (curPos.level === 0 && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
         const hops = to.z < UNDERGROUND ? hopsTo(curPos, to) : [];
         const shortcut = (o: { plan: Pick<TripPlan, 'cost' | 'legs'> | null }) =>
-            !!o.plan && plannedWalkFirst(o.plan.cost, o.plan.legs.some((l) => l.kind === 'travel'), curPos, to, hops);
+            sweepPlanShortcut(o.plan, curPos, to, hops);
         const planning = settle(sweepPlanOutcome(world, curPos, to, acct));
         // A plan that does not come in the grace: the ground walk below starts while the search goes on, and a plan
         // that proves no route or takes a shortcut stops it (early-walk.ts). The Ardougne gate and the east boats
