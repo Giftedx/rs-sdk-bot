@@ -630,7 +630,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const bestSpotLine=(b,lvl)=>{const s=bestSpot(b,calcSkill,lvl);return s?'<div class="calc-best">Best now: <b>'+E(s.name)+'</b> (level '+s.level+')'+(gatherText(b,s.item,lvl,calcSkill)?' · '+E(gatherText(b,s.item,lvl,calcSkill)):'')+(s.near?' · nearest '+nf(s.near.d)+' tiles':'')+' <button class="xp-reset" data-best-pin="'+E(s.name)+'">'+(sourcePin?.key==='best|'+s.name?'Shown':'Show on map')+'</button></div>':'';};
   const guideText=g=>!g?'':(g.best?' · '+nf(g.best.count)+' × '+g.best.name+' to level':'')+(g.next.length?' · next: '+g.next[0].name+' at '+g.next[0].level:'');
   function calcBox(b,row){
-    const SLAYER_MASTERS=[['Turael',1,1,'Burthorpe'],['Mazchna',20,1,'Canifis'],['Vannaka',40,1,'Edgeville Dungeon'],['Chaeldar',70,1,'Zanaris'],['Duradel',100,50,'Shilo Village']];
+    const SLAYER_MASTERS=[['Turael',1,1,'Burthorpe'],['Mazchna',20,1,'Canifis'],['Vannaka',40,1,'Edgeville Dungeon'],['Chaeldar',70,1,'Zanaris'],['Duradel',100,1,'Shilo Village']];
     const slayerMasterSummary=(combat,slayer)=>{
       if(!Number.isFinite(combat))return null;
       const s=Number.isFinite(slayer)?slayer:1;
@@ -724,7 +724,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const grid=b?skills.map(n=>{const k=skillEntry(b.skills,n),r=rank(n);return cell(n,n,k?String(k.level):'--',n+(k?'\nLevel: '+k.level+(k.xp!=null?'\nExperience: '+nf(k.xp):''):' is not reported')+(r?'\nRank: '+nf(r.rank)+(r.delta?(r.delta>0?', up ':', down ')+nf(Math.abs(r.delta))+(r.since?' in '+age(r.since):''):''):''));}).join(''):'';
     const overall=b?.ranks?.find(r=>r.board==='Overall');const total=reportedTotal(b);
     const extra=(b?.ranks||[]).filter(r=>['Quest Points','Equipment','Bank','Runite'].includes(r.board)).map(r=>`<div class="hs-row"><span>${E(r.board)}</span><span>Rank ${nf(r.rank)}</span><span>${E(r.level)}${r.board==='Quest Points'?' QP':''}</span></div>`).join('');
-    const imBadge=b?.ironman?.ironman===true?' <span class="op-badge succeeded" title="Official Iron Man">IM</span>':b?.ironman?.reason?' <span class="op-badge pending" title="Unofficial Iron Man: '+E(b.ironman.reason)+'">'+E(b.ironman.reason)+'</span>':'';
+    const imTip=im=>{const parts=['Unofficial Iron Man: '+(im?.reason||'')];if(im?.pvpXp>0)parts.push('PvP XP '+nf(im.pvpXp));if(im?.shopAdvantageGp>0)parts.push('shop +'+nf(im.shopAdvantageGp)+' gp');return parts.join(' · ');};
+    const imBadge=b?.ironman?.ironman===true?' <span class="op-badge succeeded" title="Official Iron Man">IM</span>':b?.ironman?.reason?' <span class="op-badge pending" title="'+E(imTip(b.ironman))+'">'+E(b.ironman.reason)+'</span>':'';
     return b?`<div class="hs-head"><span>${E(safeName(b.name))}${imBadge}</span><span>${overall?'Rank '+nf(overall.rank):''}</span></div><div class="hs-grid">${grid}<div class="hs-cell hs-overall" title="${E('Overall\nTotal level: '+(total??'not reported')+(overall?'\nRank: '+nf(overall.rank)+'\nTime: '+overall.time:''))}"><img src="${asset('rl-xp.png')}" alt="Overall"><span>${total??'--'}</span></div></div>${extra?'<div class="hs-extra">'+extra+'</div>':''}`
         :worldLookup&&worldLookup.name.toLowerCase()===name.toLowerCase()?lookupCard(worldLookup):'<p class="xp-muted">'+(name?'Press Enter to look up '+E(typeof safeName==='function'?safeName(name):name)+'.':'Type a player name.')+'</p>';
   }
@@ -772,14 +773,16 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       if(!top)gap='No entries yet';
       else if(ours&&ours.rank===1){
         if(second){
-          if(ours.level>second.level)gap='Leading #'+second.rank+' '+safeName(second.name)+' by +'+(ours.level-second.level)+' lvl';
-          else if(second.ticks>ours.ticks)gap='Leading #'+second.rank+' '+safeName(second.name)+' by '+boardTime(second.ticks-ours.ticks);
-          else gap='Tied at #1 with '+safeName(second.name);
+          if(Number.isFinite(ours.level)&&Number.isFinite(second.level)&&ours.level>second.level)gap='Leading #'+second.rank+' '+safeName(second.name)+' by +'+(ours.level-second.level)+' lvl';
+          else if(Number.isFinite(ours.ticks)&&Number.isFinite(second.ticks)&&second.ticks>ours.ticks)gap='Leading #'+second.rank+' '+safeName(second.name)+' by '+boardTime(second.ticks-ours.ticks);
+          else if(Number.isFinite(ours.level)&&Number.isFinite(second.level)&&Number.isFinite(ours.ticks)&&Number.isFinite(second.ticks))gap='Tied at #1 with '+safeName(second.name);
+          else gap='Holding #1 ahead of #'+second.rank+' '+safeName(second.name);
         }else gap='Uncontested #1';
       }else if(ours){
-        if(top.level>ours.level)gap='-'+(top.level-ours.level)+' lvl behind #1 '+safeName(top.name);
-        else if(ours.ticks>top.ticks)gap='+'+boardTime(ours.ticks-top.ticks)+' behind #1 '+safeName(top.name);
-        else gap='Level with #1 '+safeName(top.name);
+        if(Number.isFinite(ours.level)&&Number.isFinite(top.level)&&top.level>ours.level)gap='-'+(top.level-ours.level)+' lvl behind #1 '+safeName(top.name);
+        else if(Number.isFinite(ours.ticks)&&Number.isFinite(top.ticks)&&ours.ticks>top.ticks)gap='+'+boardTime(ours.ticks-top.ticks)+' behind #1 '+safeName(top.name);
+        else if(Number.isFinite(ours.level)&&Number.isFinite(top.level)&&Number.isFinite(ours.ticks)&&Number.isFinite(top.ticks))gap='Level with #1 '+safeName(top.name);
+        else gap='Ranked #'+nf(ours.rank)+' '+safeName(ours.name)+' · #1 is '+safeName(top.name)+' (lvl '+top.level+')';
       }else gap='Not in top 10 · #1 is '+safeName(top.name)+' (lvl '+top.level+')';
       return `<div class="xp-box"><div class="xp-head"><span>Iron Man standings</span><span class="xp-gain">#1 on ${firsts}/${total} · Ranked ${ranked}/${total}</span></div><div class="xp-meta"><span>${E(gap)}</span></div></div>`;
     };
@@ -790,7 +793,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const rawAt=Object.hasOwn(S.world||{},'tickAt')?S.world.tickAt:Object.hasOwn(S.hosted||{},'at')?S.hosted.at:Object.hasOwn(S,'hostedAge')?null:S.now;
     const at=Number.isFinite(rawAt)?rawAt-offset:null,fresh=at=>Number.isFinite(at)&&at>0&&now>=at&&now-at<30_000;
     const known=direct||fresh(snapshotAt)&&fresh(at)&&S.world?.connected===true&&!S.stateError&&Array.isArray(S.roster);
-    const seen=new Map((direct?LIVE_ROSTER.players:known?S.roster:[]).map(p=>[String(p[0]).toLowerCase(),p]));
+    const rosterList=direct?LIVE_ROSTER.players:known?S.roster:[];
+    const seen=new Map();for(let i=0;i<rosterList.length;i++){const p=rosterList[i];seen.set(String(p[0]).toLowerCase(),p);}
     const rows=b.rows.map(r=>{const p=seen.get(r.name.toLowerCase());return {...r,online:known?!!p:null,x:p?p[1]:null,z:p?p[2]:null};});
     return `<div class="xp-panel"><select id="rival-board" class="rl-search" aria-label="Board">${list.map(x=>`<option ${x.board===b.board?'selected':''}>${E(x.board)}</option>`).join('')}</select>`+
       `<div class="xp-box"><div class="xp-head"><span>${E(b.board)}${isIm?' · Iron Man':''}</span><span class="xp-gain">read ${age(b.at)} ago</span></div><div class="xp-stats"><span>Our best <b>${b.ours?'#'+nf(b.ours.rank)+' '+E(safeName(b.ours.name)):'not ranked'}</b></span><span>${known?'Online now <b>'+rows.filter(r=>r.online&&!r.fleet).length+' of '+rows.filter(r=>!r.fleet).length+'</b>':'Presence unknown'}</span></div></div>`+
@@ -1350,11 +1354,29 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     }
     const rank=n=>l.rows?.find(r=>r.board===n);
     // Our best level per skill beside theirs: a red level is one where this player is ahead of every fleet account.
-    const ours=n=>{let best=null;for(const b of S.bots){if(b.practice||b.reserved)continue;const s=skillEntry(b.skills,n);if(s&&(!best||s.level>best.level))best={level:s.level,name:safeName(b.name)};}return best;};
+    const bestBySkill=new Map();
+    if(l.rows&&l.rows.length&&Array.isArray(S.bots)){
+      for(let bi=0;bi<S.bots.length;bi++){
+        const b=S.bots[bi];if(!b||b.practice||b.reserved||!Array.isArray(b.skills))continue;
+        const bName=safeName(b.name),seenKey=new Set();
+        let hasSlayer=false,stat18=null;
+        for(let si=0;si<b.skills.length;si++){
+          const s=b.skills[si];if(!s||typeof s.name!=='string')continue;
+          const kl=s.name.toLowerCase();
+          if(s.name==='Slayer')hasSlayer=true;
+          else if(!stat18&&s.name==='Stat18'&&(s.level==null||s.level===1)&&(s.currentLevel==null||s.currentLevel===1)&&(s.xp==null||s.xp===0))stat18=s;
+          if(!seenKey.has(kl)){seenKey.add(kl);const cur=bestBySkill.get(kl);if(!cur||s.level>cur.level)bestBySkill.set(kl,{level:s.level,name:bName});}
+          if(/runecraft/i.test(s.name)&&!seenKey.has('runecraft')){seenKey.add('runecraft');const cur=bestBySkill.get('runecraft');if(!cur||s.level>cur.level)bestBySkill.set('runecraft',{level:s.level,name:bName});}
+        }
+        if(!hasSlayer&&stat18&&!seenKey.has('slayer')){const cur=bestBySkill.get('slayer');if(!cur||(stat18.level??1)>cur.level)bestBySkill.set('slayer',{level:stat18.level??1,name:bName});}
+      }
+    }
+    const ours=n=>bestBySkill.get(n.toLowerCase())??null;
     const rowTime=r=>r.time||(Number.isFinite(r.ticks)?(s=>s>=3600?Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m':Math.floor(s/60)+'m '+s%60+'s')(Math.round(r.ticks*0.4)):'—');
     const grid=l.rows?skills.map(n=>{const r=rank(n),o=ours(n);return `<div class="hs-cell${r&&o&&r.level>o.level?' hs-ahead':''}" title="${E(n+(r?'\nLevel: '+r.level+'\nRank: '+nf(r.rank)+'\nTime: '+rowTime(r):'\nNot ranked')+(o?'\nOur best: '+o.level+' ('+o.name+')':''))}"><img src="${asset('skill-'+skillFile(n)+'.png')}" alt="${E(n)}"><span>${r?r.level:'--'}</span></div>`;}).join(''):'';
     const overall=rank('Overall'),qp=rank('Quest Points'),whoName=typeof safeName==='function'?safeName(l.name):l.name;
-    const imBadge=l.ironman?.ironman===true?' <span class="op-badge succeeded" title="Official Iron Man">IM</span>':l.ironman?.reason?' <span class="op-badge pending" title="Unofficial Iron Man: '+E(l.ironman.reason)+'">'+E(l.ironman.reason)+'</span>':'';
+    const imTip=im=>{const parts=['Unofficial Iron Man: '+(im?.reason||'')];if(im?.pvpXp>0)parts.push('PvP XP '+nf(im.pvpXp));if(im?.shopAdvantageGp>0)parts.push('shop +'+nf(im.shopAdvantageGp)+' gp');return parts.join(' · ');};
+    const imBadge=l.ironman?.ironman===true?' <span class="op-badge succeeded" title="Official Iron Man">IM</span>':l.ironman?.reason?' <span class="op-badge pending" title="'+E(imTip(l.ironman))+'">'+E(l.ironman.reason)+'</span>':'';
     return `<div class="lookup-card"><div class="xp-head"><span${l.at?' title="Hiscores read '+age(Math.min(l.at,S.now))+' ago"':''}>${E(whoName)}${imBadge}</span><span class="${l.online?'friend-on':'friend-off'}">${l.online?('online '+E(whereIs(l.x,l.z))).trim():l.online==null?'presence not loaded':l.lastSeen?'last seen '+age(Math.min(l.lastSeen,S.now))+' ago':'not seen online'}</span></div><div class="xp-stats">${l.combat!=null?`<span>Combat <b>${E(l.combat)}</b></span>`:''}${overall?`<span>Overall <b>#${nf(overall.rank)} · ${overall.level}</b></span>`:''}${qp?`<span>QP <b>${qp.level}</b></span>`:''}</div>`+
       (l.rows?(l.rows.length?`<div class="hs-grid">${grid}</div>`:'<p class="xp-muted">Not on the demo hiscores.</p>'):`<p class="xp-muted">${E(l.note||'Hiscores not loaded.')}</p>`)+
       // Worn items from the player's appearance in the world feed, read with the lookup (online players only).

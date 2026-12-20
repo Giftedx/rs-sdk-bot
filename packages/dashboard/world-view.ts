@@ -70,8 +70,8 @@ export function rivalsView(tops: ReadonlyMap<string, { at: number; rows: BoardRo
     return [...tops].map(([board, t]) => ({
         board, at: t.at, ours: ourBest.get(board) ?? null,
         rows: t.rows.slice(0, RIVALS_PER_BOARD).filter(r => NAME.test(r.name)).map(r => {
-            const p = roster.get(playerKey(r.name)), online = !!p && now - p.seen < ONLINE_MS;
-            return { ...r, fleet: fleet.has(playerKey(r.name)), online, x: online ? p!.x : null, z: online ? p!.z : null };
+            const key = playerKey(r.name), p = roster.get(key), online = !!p && now - p.seen < ONLINE_MS;
+            return { ...r, fleet: fleet.has(key), online, x: online ? p!.x : null, z: online ? p!.z : null };
         }),
     }));
 }

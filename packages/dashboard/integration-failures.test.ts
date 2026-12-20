@@ -31,6 +31,15 @@ test('failed rank reads preserve the last observation and have a request deadlin
  await run();expect(ranks.get('Worker')).toEqual(previous);expect(signal).toBeInstanceOf(AbortSignal);
 });
 
+test('failed Ironman fetches retry after 5 minutes instead of backing off 30 minutes',async()=>{
+ const code=transpile(world.slice(world.indexOf('let ranksRefreshing'),world.indexOf('function rankDelta(')));
+ const ironmanFetchedAt=new Map<string,number>(),before=Date.now();
+ const run=new Function('fetch','Bun','ranks','gameDialAddress','marketPages','ironmanFetchedAt',`const liveAccounts=()=>['Worker'],remoteNames=()=>[],ironmanByAccount=new Map(),fetchIronman=async()=>null,DEMO='http://example.test',SKILL_BOARDS=[],rankHist=new Map(),FILES={};const hiscoreRows=()=>[],append=()=>{};${code};return refreshRanks;`)(async()=>new Response('unavailable',{status:503}),{sleep:async()=>{}},new Map(),gameDialAddress,marketPages,ironmanFetchedAt);
+ await run();
+ const stamped=ironmanFetchedAt.get('worker')!;
+ expect(stamped).toBeLessThan(before-1_400_000);
+});
+
 test('a failed market page cannot publish fresh prices or partial data',async()=>{
  const code=transpile(market.slice(market.indexOf('async function refreshPrices()'),market.indexOf('const priceOf =')));
  const marketIds=new Map([['old',1]]),marketById=new Map(),prices=new Map([['old',10]]);let calls=0;

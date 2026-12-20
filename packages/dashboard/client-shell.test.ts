@@ -2660,6 +2660,19 @@ test('rivalsPanel preserves ironman scope and renders ironmanSummaryBox standing
  expect(unranked).toContain('#1 on 0/1 · Ranked 0/1');
  expect(unranked).toContain('Not in top 10 · #1 is RivalA (lvl 72)');
 
+ // Partial b.ours (rank/name only, without level/ticks) must never claim "Level with #1".
+ const partialOurs=makePanel({ironmanRivals:[
+  {board:'Mining',at:1,ours:{rank:2,name:'DemoIron'},rows:[{rank:1,name:'RivalA',level:99,ticks:900}]},
+ ]},'ironman','Mining');
+ expect(partialOurs).toContain('Ranked #2 DemoIron · #1 is RivalA (lvl 99)');
+ expect(partialOurs).not.toContain('Level with #1');
+
+ const partialFirst=makePanel({ironmanRivals:[
+  {board:'Mining',at:1,ours:{rank:1,name:'DemoIron'},rows:[{rank:1,name:'RivalA',level:99,ticks:900},{rank:2,name:'RivalB',level:95,ticks:1000}]},
+ ]},'ironman','Mining');
+ expect(partialFirst).toContain('Holding #1 ahead of #2 RivalB');
+ expect(partialFirst).not.toContain('Tied at #1');
+
  // All-players mode still uses overtakeBox and never renders ironmanSummaryBox.
  const allMode=makePanel({rivals:[{board:'Mining',at:1,ours:null,rows:[{rank:1,name:'RivalA',level:99,ticks:900}]}]},'all','Mining');
  expect(allMode).toContain('class="ot"');
@@ -2674,8 +2687,8 @@ test('Skill Calculator shows rev-289 Slayer Master unlock thresholds for Slayer'
  expect(t.calcBox({combat:10,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Turael</b> (Burthorpe) · next: Mazchna at 20 cmb');
  expect(t.calcBox({combat:20,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Mazchna</b> (Canifis) · next: Vannaka at 40 cmb');
  expect(t.calcBox({combat:40,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Vannaka</b> (Edgeville Dungeon) · next: Chaeldar at 70 cmb');
- expect(t.calcBox({combat:70,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Chaeldar</b> (Zanaris) · next: Duradel at 100 cmb + 50 Slayer');
- expect(t.calcBox({combat:100,skills:[{name:'Slayer',xp:X.xpForLevel(49)}]},null)).toContain('Slayer Master: <b>Chaeldar</b> (Zanaris) · next: Duradel at 100 cmb + 50 Slayer');
+ expect(t.calcBox({combat:70,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Chaeldar</b> (Zanaris) · next: Duradel at 100 cmb');
+ expect(t.calcBox({combat:100,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Duradel</b> (Shilo Village) · highest unlocked');
  expect(t.calcBox({combat:100,skills:[{name:'Slayer',xp:X.xpForLevel(50)}]},null)).toContain('Slayer Master: <b>Duradel</b> (Shilo Village) · highest unlocked');
  expect(t.calcBox({skills:[{name:'Slayer',xp:X.xpForLevel(20)}]},null)).toContain('Slayer Master: Turael–Duradel (combat level not reported)');
 });
@@ -2693,4 +2706,27 @@ test('lookupCard formats board time from time, ticks fallback, or em dash withou
  expect(html).toContain('Time: 1h 1m');
  expect(html).toContain('Time: —');
  expect(html).not.toContain('Time: undefined');
+});
+
+test('lookupCard precomputes fleet bestBySkill (including Runecraft and legacy Stat18) and enriches unofficial imBadge tooltip',()=>{
+ const code=shell.slice(shell.indexOf('  function lookupCard(l){'),shell.indexOf('  function refreshWorldLookup(){'));
+ const render=(l:any,bots:any[])=>new Function('window','S','Date','E','safeName','nf','age','whereIs','skills','skillEntry','skillFile','asset','icon','l',`${code};return lookupCard(l);`)
+  ({atlasLiveRoster:()=>false},{now:100_000,bots},{now:()=>100_000},String,String,String,()=>'1m',()=>'Lumbridge',['Attack','Runecraft','Slayer'],()=>null,String,String,()=>'',l);
+ const html=render({
+  name:'DemoRival',
+  ironman:{ironman:false,reason:'ground_pickup',pvpXp:120,shopAdvantageGp:500},
+  rows:[
+   {board:'Attack',rank:1,level:90,time:'10m 0s'},
+   {board:'Runecraft',rank:2,level:50,time:'5m 0s'},
+   {board:'Slayer',rank:3,level:10,time:'2m 0s'},
+  ],
+ },[
+  {name:'BotA',practice:false,reserved:false,skills:[{name:'Attack',level:80},{name:'Runecrafting',level:60},{name:'Stat18',level:1,currentLevel:1,xp:0}]},
+  {name:'BotPrac',practice:true,reserved:false,skills:[{name:'Attack',level:99}]},
+ ]);
+ expect(html).toContain('hs-ahead');
+ expect(html).toContain('Our best: 80 (BotA)');
+ expect(html).toContain('Our best: 60 (BotA)');
+ expect(html).toContain('Our best: 1 (BotA)');
+ expect(html).toContain('Unofficial Iron Man: ground_pickup · PvP XP 120 · shop +500 gp');
 });

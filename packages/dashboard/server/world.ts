@@ -12,6 +12,7 @@ import { append, DEMO, FILES, liveAccounts, OBJS, remoteNames, root, SKILL_SLOTS
 const roster = new Map<string, { name: string; x: number; z: number; level: number; combat: number; seen: number }>();
 const rosterPresent = new Set<string>();
 const firstSeen = new Map<string, number>();
+let cachedAliases: Map<string, string> = new Map(), cachedAliasesAt = 0;
 const world = { players: 0, tick: 0, tickAt: 0, tickMs: 400, connected: false, rev: 0 };
 // The feed sends a roster every few seconds. A half-open socket reports no close, so silence is the only sign of it.
 const FEED_SILENCE_MS = 60_000;
@@ -43,7 +44,11 @@ function connectFeed() {
                 world.players = m.p.length;
                 if (m.k) { world.tick = m.k; world.tickAt = now; }
                 rosterPresent.clear();
-                const aliases=fleetDisplayNames([...liveAccounts(),...remoteNames()]);
+                if (now - cachedAliasesAt >= 5_000) {
+                    cachedAliases = fleetDisplayNames([...liveAccounts(), ...remoteNames()]);
+                    cachedAliasesAt = now;
+                }
+                const aliases = cachedAliases;
                 for (const p of m.p) {
                     const n = playerKey(p[1]);
                     const name = aliases.get(n) ?? p[1];
@@ -114,7 +119,8 @@ async function refreshRanks() {
         const imAt = ironmanFetchedAt.get(key) ?? 0;
         if (Date.now() - imAt > 1_800_000) {
             const im = await fetchIronman(name);
-            ironmanFetchedAt.set(key, Date.now());
+            // On transient fetch failure, retry in 5 minutes instead of hiding Iron Man status for 30 minutes.
+            ironmanFetchedAt.set(key, im ? Date.now() : Date.now() - 1_500_000);
             if (im) ironmanByAccount.set(key, im);
         }
         const r = ranks.get(name);
@@ -123,7 +129,14 @@ async function refreshRanks() {
             const response = await fetch(gameDialAddress(`${DEMO}/hiscores/player/${encodeURIComponent(name.toLowerCase())}?profile=main`), { signal: AbortSignal.timeout(15_000) });
             if (!response.ok) throw Error(`Player ranks HTTP ${response.status}`);
             const rows: Row[] = hiscoreRows(await response.text(), SKILL_BOARDS);
-            if (!r || JSON.stringify(r.rows) !== JSON.stringify(rows)) rankChangedAt.set(name, Date.now());
+            let changed = !r || r.rows.length !== rows.length;
+            if (!changed && r) {
+                for (let ri = 0; ri < rows.length; ri++) {
+                    const a = r.rows[ri]!, b = rows[ri]!;
+                    if (a.board !== b.board || a.rank !== b.rank || a.level !== b.level || a.time !== b.time) { changed = true; break; }
+                }
+            }
+            if (changed) rankChangedAt.set(name, Date.now());
             ranks.set(name, { at: Date.now(), rows });
             for (const row of rows) {
                 const k = name + '|' + row.board, l = rankHist.get(k) ?? [], last = l[l.length - 1];
@@ -317,15 +330,14 @@ function startWorldFeed() {
 
 const ironmanTops = new Map<string, { at: number; rows: BoardRow[] }>();
 async function refreshIronmanTops() {
-    const at = Date.now();
     for (const b of SKILL_BOARDS) {
         const cat = CATEGORY[b];
         if (cat == null) continue;
         try {
-            const response = await fetch(gameDialAddress(`${DEMO}/api/hiscores?category=${cat}&profile=main&ironman=1&limit=10`), { signal: AbortSignal.timeout(15_000) });
+            const response = await fetch(gameDialAddress(`${DEMO}/api/hiscores?category=${cat}&profile=main&ironman=1&limit=${RIVALS_PER_BOARD}`), { signal: AbortSignal.timeout(15_000) });
             if (!response.ok) continue;
             const rows = parseHiscoresApiRows(await response.json());
-            ironmanTops.set(b, { at, rows });
+            ironmanTops.set(b, { at: Date.now(), rows });
         } catch { /* next round */ }
         await Bun.sleep(400);
     }

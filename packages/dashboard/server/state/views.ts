@@ -17,8 +17,11 @@ const productionReviews = new Map<string, { at: number; texts: string[] }>();
 function alerts(bots: any[], now: number): Alert[] {
     const out: Alert[] = [];
     const prac = practiceNames();
-    for (const r of results) if (now - r.at < 12 * 3_600_000 && died(r.text)) out.push({ at: r.at, name: r.name, kind: 'death', text: (r.text.match(/died[^=]\S*(?: \S+){0,4}/)?.[0] ?? 'died').slice(0, 60) });
-    for (const r of results) if (now - r.at < 86_400_000 && /logout\s*(fail|timeout|stuck)|logoutFail\w*=[1-9]/i.test(r.text)) out.push({ at: r.at, name: r.name, kind: 'logout', text: 'logout failed' });
+    for (const r of results) {
+        const ageMs = now - r.at;
+        if (ageMs < 12 * 3_600_000 && died(r.text)) out.push({ at: r.at, name: r.name, kind: 'death', text: (r.text.match(/died[^=]\S*(?: \S+){0,4}/)?.[0] ?? 'died').slice(0, 60) });
+        if (ageMs < 86_400_000 && /logout\s*(fail|timeout|stuck)|logoutFail\w*=[1-9]/i.test(r.text)) out.push({ at: r.at, name: r.name, kind: 'logout', text: 'logout failed' });
+    }
     for (const b of bots) {
         if (!b.at) continue;
         const age = now - b.at;
