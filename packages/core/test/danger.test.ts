@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CAGED, combatLevel, dangerTiles, deadly, escapeTiles, guardWalk, inWilderness, liveHunters, loadHunters, parseHunter } from '../src/danger';
+import { CAGED, combatLevel, cornerTiles, dangerTiles, deadly, escapeTiles, guardWalk, inWilderness, liveHunters, loadHunters, parseHunter } from '../src/danger';
 import { createWorld, routeFares, type PathLength } from '../src/world';
 import type { Travel } from '../src/travel';
 
@@ -347,7 +347,6 @@ test('guardRoute never allocates unallocated map-edge zones such as m56_55 besid
 test('guardWalk keeps non-Wilderness Edgeville walks out of Level 1 Wilderness while preserving intentional Wilderness entry/exit', async () => {
     const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
     const grid: any = await import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
-    const { expandPath } = await import('../src/walk/path');
     pf.initPathfinding();
     const acct = {
         skills: { attack: 80, defence: 70, strength: 80, hitpoints: 99, prayer: 43 },
@@ -357,7 +356,7 @@ test('guardWalk keeps non-Wilderness Edgeville walks out of Level 1 Wilderness w
     } as any;
     const walkTiles = (from: { x: number; z: number; level: number }, to: { x: number; z: number; level: number }) => {
         const corners = guardWalk(grid, acct, from, to, 32, () => pf.findLongPath(from.level, from.x, from.z, to.x, to.z, 500, [])) as { x: number; z: number }[];
-        return expandPath(from, corners);
+        return cornerTiles(from, corners);
     };
     const safePairs = [
         [{ x: 3096, z: 3468, level: 0 }, { x: 2954, z: 3500, level: 0 }], // Edgeville Dungeon ladder -> Goblin Village
