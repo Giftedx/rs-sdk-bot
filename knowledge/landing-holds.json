@@ -5,8 +5,8 @@
   "holds": 343,
   "free": 87,
   "unread": 57,
-  "messageTriggers": 2836,
-  "messages": 545,
+  "messageTriggers": 2985,
+  "messages": 575,
   "modals": 3
  },
  "holds": {
@@ -2363,6 +2363,12 @@
    "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:1",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:50"
   },
+  "And its unearthly frame crumbles into dust.": {
+   "delay": 5,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:220",
+   "queue": true
+  },
   "And see that there is a small fissure...": {
    "delay": 1,
    "src": "scripts/general_use/scripts/spade.rs2:1",
@@ -2377,6 +2383,12 @@
    "delay": 1,
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1",
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:347"
+  },
+  "As he finishes the incantation a powerful bolt of energy strikes you.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:199",
+   "queue": true
   },
   "As you climb the stairs you hear a click...": {
    "delay": 2,
@@ -2573,6 +2585,24 @@
    "src": "scripts/quests/quest_mcannon/scripts/locs/mcannon_crate.rs2:2",
    "delaySrc": "scripts/quests/quest_mcannon/scripts/locs/mcannon_crate.rs2:10"
   },
+  "Irvig Senay: Arrghhhhh": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:53",
+   "queue": true
+  },
+  "Irvig Senay: Forever must I live in this torment": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:56",
+   "queue": true
+  },
+  "Irvig Senay: till this beast is slain.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:60",
+   "queue": true
+  },
   "It bursts into flames.": {
    "delay": 2,
    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:447",
@@ -2592,6 +2622,12 @@
    "delay": 1,
    "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1120",
    "delaySrc": "scripts/quests/quest_legends/scripts/quest_legends.rs2:1158"
+  },
+  "It quickly seeps away into the earth.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/kalrag.rs2:8",
+   "delaySrc": "scripts/quests/quest_upass/scripts/kalrag.rs2:22",
+   "queue": true
   },
   "It starts to grow at a remarkable rate.": {
    "delay": 1,
@@ -2658,35 +2694,77 @@
    "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:4",
    "delaySrc": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:170"
   },
+  "Murphy turns the boat towards shore.": {
+   "delay": 20,
+   "src": "scripts/minigames/game_trawler/scripts/trawler_win.rs2:39",
+   "delaySrc": "scripts/minigames/game_trawler/scripts/trawler_win.rs2:49",
+   "queue": true
+  },
   "Nezikchened: And now you try to defile my sanctuary...": {
    "delay": 2,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:117"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:117",
+   "queue": true
+  },
+  "Nezikchened: Arrggghhhhh....": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:228",
+   "queue": true
+  },
+  "Nezikchened: But I will leave you with a taste of my power...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:194",
+   "queue": true
+  },
+  "Nezikchened: Haha hah ha ha ha ha....": {
+   "delay": 8,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:202",
+   "queue": true
+  },
+  "Nezikchened: I am beaten by a mere mortal...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:231",
+   "queue": true
+  },
+  "Nezikchened: I will revenge myself upon you...": {
+   "delay": 8,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:234",
+   "queue": true
   },
   "Nezikchened: I will teach thee!": {
    "delay": 2,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:120"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:120",
+   "queue": true
   },
   "Nezikchened: I'll kill you myself!": {
    "delay": 1,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:142"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:142",
+   "queue": true
   },
   "Nezikchened: Protectors of source, alive in death,": {
    "delay": 2,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:126"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:126",
+   "queue": true
   },
   "Nezikchened: Raarrrrghhhh!": {
    "delay": 1,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:139"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:139",
+   "queue": true
   },
   "Nezikchened: do not rest while this Vacu draws breath!": {
    "delay": 2,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:129"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:129",
+   "queue": true
   },
   "Not helping her.": {
    "delay": 2,
@@ -2728,10 +2806,47 @@
    "src": "scripts/areas/area_varrock/scripts/sir_prysin.rs2:1",
    "delaySrc": "scripts/areas/area_varrock/scripts/sir_prysin.rs2:74"
   },
+  "Ranalph Devere: Arrghhhhh": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/ranalph_devere.rs2:41",
+   "delaySrc": "scripts/quests/quest_legends/scripts/ranalph_devere.rs2:52",
+   "queue": true
+  },
+  "Ranalph Devere: Forever must I live in this torment": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/ranalph_devere.rs2:41",
+   "delaySrc": "scripts/quests/quest_legends/scripts/ranalph_devere.rs2:55",
+   "queue": true
+  },
+  "Ranalph Devere: till this beast is slain.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/ranalph_devere.rs2:41",
+   "delaySrc": "scripts/quests/quest_legends/scripts/ranalph_devere.rs2:59",
+   "queue": true
+  },
   "Rashiliyia appears!": {
    "delay": 0,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:209",
-   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:316"
+   "delaySrc": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:316",
+   "queue": true
+  },
+  "San Tojalan: Forever must I live in this torment": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/san_tojalon.rs2:44",
+   "delaySrc": "scripts/quests/quest_legends/scripts/san_tojalon.rs2:59",
+   "queue": true
+  },
+  "San Tojalan: till this beast is slain.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/san_tojalon.rs2:44",
+   "delaySrc": "scripts/quests/quest_legends/scripts/san_tojalon.rs2:63",
+   "queue": true
+  },
+  "San Tojalon: Arrghhhhh": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/san_tojalon.rs2:44",
+   "delaySrc": "scripts/quests/quest_legends/scripts/san_tojalon.rs2:55",
+   "queue": true
   },
   "She then smears the paste over a strange mask.": {
    "delay": 2,
@@ -2833,6 +2948,12 @@
    "src": "scripts/areas/area_brimhaven/scripts/bartender.rs2:1",
    "delaySrc": "scripts/areas/area_brimhaven/scripts/bartender.rs2:50"
   },
+  "The bridge gives way under your weight!": {
+   "delay": 2,
+   "src": "scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:50",
+   "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100",
+   "queue": true
+  },
   "The cabbage lands in the cauldron below.": {
    "delay": 2,
    "src": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:91",
@@ -2855,18 +2976,33 @@
   },
   "The demon is summoning the dead heroes from the Viyeldi caves!": {
    "delay": 2,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:131"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:131",
+   "queue": true
   },
   "The demon screams in rage...": {
    "delay": 1,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:136"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:136",
+   "queue": true
+  },
+  "The demon seems very angry now...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:211",
+   "queue": true
+  },
+  "The demon starts an incantation...": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:191",
+   "queue": true
   },
   "The demon starts chanting...": {
    "delay": 2,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:123"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:123",
+   "queue": true
   },
   "The door begins to open.": {
    "delay": 2,
@@ -3202,6 +3338,12 @@
    "delay": 10,
    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:442",
    "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:452"
+  },
+  "Well done - you've finished the skullball course!!!": {
+   "delay": 3,
+   "src": "scripts/skill_agility/scripts/werewolf_skullball.rs2:285",
+   "delaySrc": "scripts/skill_agility/scripts/werewolf_skullball.rs2:288",
+   "queue": true
   },
   "You accidentally burn the chompy.": {
    "delay": 3,
@@ -3553,6 +3695,18 @@
    "src": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:28",
    "delaySrc": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:68"
   },
+  "You deliver a final devastating blow to the demon.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:215",
+   "queue": true
+  },
+  "You deliver the final killing blow to the foul demon.": {
+   "delay": 2,
+   "src": "scripts/quests/quest_legends/scripts/nezikchened.rs2:178",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:225",
+   "queue": true
+  },
   "You dig a hole for the remains.": {
    "delay": 1,
    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:950",
@@ -3628,11 +3782,6 @@
    "src": "scripts/areas/area_port_sarim/scripts/bartender.rs2:1",
    "delaySrc": "scripts/areas/area_port_sarim/scripts/bartender.rs2:58"
   },
-  "You drop 'Ana in a barrel' before you teleport.": {
-   "delay": 2,
-   "src": "scripts/areas/area_ardougne_east/scripts/wilderness_lever.rs2:3",
-   "delaySrc": "scripts/skill_magic/scripts/spells/teleport.rs2:61"
-  },
   "You drop a cabbage down the hole.": {
    "delay": 2,
    "src": "scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:91",
@@ -3695,8 +3844,9 @@
   },
   "You feel a great sense of loss...": {
    "delay": 1,
-   "src": "scripts/quests/quest_legends/scripts/quest_legends.rs2:2051",
-   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:146"
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/nezikchened.rs2:146",
+   "queue": true
   },
   "You feel a little nervous from your near fall...": {
    "delay": 1,
@@ -3853,6 +4003,12 @@
    "src": "scripts/skill_agility/scripts/wilderness_course.rs2:1",
    "delaySrc": "scripts/skill_agility/scripts/wilderness_course.rs2:8"
   },
+  "You go through the gate.": {
+   "delay": 1,
+   "src": "scripts/areas/area_alkharid/scripts/shantay_pass.rs2:103",
+   "delaySrc": "scripts/areas/area_alkharid/scripts/shantay_pass.rs2:106",
+   "queue": true
+  },
   "You grimace and drink it.": {
    "delay": 3,
    "src": "scripts/areas/area_ardougne_east/scripts/bartender.rs2:1",
@@ -3947,6 +4103,12 @@
    "delay": 2,
    "src": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:81",
    "delaySrc": "scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:86"
+  },
+  "You kill Mordred.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_arthur/scripts/sir_mordred.rs2:7",
+   "delaySrc": "scripts/quests/quest_arthur/scripts/sir_mordred.rs2:49",
+   "queue": true
   },
   "You knock on the door...": {
    "delay": 2,
@@ -4418,6 +4580,12 @@
    "src": "scripts/quests/quest_horror/scripts/basalt_rocks.rs2:1",
    "delaySrc": "scripts/skill_agility/scripts/agility.rs2:100"
   },
+  "You smear the doll of Iban in the poisoned blood...": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/kalrag.rs2:8",
+   "delaySrc": "scripts/quests/quest_upass/scripts/kalrag.rs2:28",
+   "queue": true
+  },
   "You smelt the copper and tin together in the furnace.": {
    "delay": 3,
    "src": "scripts/tutorial/scripts/skills/tut_smelting.rs2:1",
@@ -4873,6 +5041,24 @@
    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:461",
    "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:475"
   },
+  "as you slay Irvig Senay.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:42",
+   "delaySrc": "scripts/quests/quest_legends/scripts/irvig_senay.rs2:50",
+   "queue": true
+  },
+  "as you slay Ranalph Devere.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/ranalph_devere.rs2:41",
+   "delaySrc": "scripts/quests/quest_legends/scripts/ranalph_devere.rs2:49",
+   "queue": true
+  },
+  "as you slay San Tojalon.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_legends/scripts/san_tojalon.rs2:44",
+   "delaySrc": "scripts/quests/quest_legends/scripts/san_tojalon.rs2:52",
+   "queue": true
+  },
   "but it's empty.": {
    "delay": 0,
    "src": "scripts/quests/quest_mcannon/scripts/locs/mcannon_crate.rs2:2",
@@ -4887,6 +5073,12 @@
    "delay": 17,
    "src": "scripts/quests/quest_legends/scripts/gujuo.rs2:1",
    "delaySrc": "scripts/quests/quest_legends/scripts/gujuo.rs2:349"
+  },
+  "poison flows from the corpse over the soil.": {
+   "delay": 1,
+   "src": "scripts/quests/quest_upass/scripts/kalrag.rs2:8",
+   "delaySrc": "scripts/quests/quest_upass/scripts/kalrag.rs2:19",
+   "queue": true
   },
   "the process.": {
    "delay": 1,
