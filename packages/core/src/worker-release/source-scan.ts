@@ -14,6 +14,18 @@ const sourceScanRecords = new Map<string, Map<string, string>>();
 export const sourceScans = { count: 0 };
 export const forgetSourceScans = () => sourceScanRecords.clear();
 const sourceScanFile = (base: string) => join(base, '.practice', 'cache', 'release', 'source-scan.json');
+// Any file outside `toolingRoots` that imports into one via a relative specifier must spell that root's final path
+// segment or escape characters inside a dot-prefixed string literal. Checking that before `ts.preProcessFile` avoids
+// loading the TypeScript compiler on cold runs while keeping false negatives impossible.
+const toolingNeedles = toolingRoots.map(r => r.split('/').filter(Boolean).at(-1)!.toLowerCase());
+const ESCAPED_DOT_LITERAL = /['"`](?:\.[^'"`\r\n]*\\|\\(?:[ux.\r\n\u2028\u2029]|[0-7]))/;
+function mayImportToolingRoot(text: string): boolean {
+    const lower = text.toLowerCase();
+    for (const needle of toolingNeedles) {
+        if (lower.includes(needle)) return true;
+    }
+    return ESCAPED_DOT_LITERAL.test(text);
+}
 function sourceScanRecord(base: string): Map<string, string> {
     const key = resolve(base); let record = sourceScanRecords.get(key);
     if (!record) {
@@ -40,11 +52,14 @@ export function workerSourceRevision(base = root): string {
                     const digest = createHash('sha256').update(bytes).digest('hex');
                     if (checked.get(p) !== digest) {
                         sourceScans.count++;
-                        for (const spec of ts.preProcessFile(bytes.toString(), true, true).importedFiles) {
-                            if (!spec.fileName.startsWith('.')) continue;
-                            const target = importedPath(base, p, spec.fileName);
-                            if (toolingRoots.some(r => target === r || target.startsWith(r + '/')))
-                                throw Error('no worker progress: runtime imports non-runtime package: ' + p);
+                        const text = bytes.toString('utf8');
+                        if (mayImportToolingRoot(text)) {
+                            for (const spec of ts.preProcessFile(text, true, true).importedFiles) {
+                                if (!spec.fileName.startsWith('.')) continue;
+                                const target = importedPath(base, p, spec.fileName);
+                                if (toolingRoots.some(r => target === r || target.startsWith(r + '/')))
+                                    throw Error('no worker progress: runtime imports non-runtime package: ' + p);
+                            }
                         }
                         checked.set(p, digest); added = true;
                     }

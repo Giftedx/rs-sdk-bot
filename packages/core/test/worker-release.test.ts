@@ -453,14 +453,26 @@ test('the whole-tree proof revision scans the imports of a file once for its byt
   // Changed bytes of one file: a new revision and one scan.
   writeFileSync(join(root,'scripts/helper.ts'),'export const helper=2;');
   const changed=scans();expect(changed.scanned).toBe(1);expect(changed.value).not.toBe(first.value);
-  // A file that fails the check is never recorded: each call scans it and refuses.
-  writeFileSync(join(root,'scripts/worker.ts'),"import '../packages/dashboard/server';");
-  for(let i=0;i<2;i++){forgetSourceScans();const before=sourceScans.count;expect(()=>workerSourceRevision(root)).toThrow('runtime imports non-runtime');expect(sourceScans.count-before).toBe(1);}
+  // A file that fails the check is never recorded: each call scans it and refuses, including escaped specifiers.
+  for(const bad of [
+   "import '../packages/dashboard/server';",
+   "import '../packages/\\u0064ashboard/server';",
+   "import '../packages/\\x64ashboard/server';",
+   "import '../packages/\\dashboard/server';",
+   "import '\\x2e./packages/dashboard/server';",
+   "import '../packages/dash\\\nboard/server';",
+  ]){
+   writeFileSync(join(root,'scripts/worker.ts'),bad);
+   for(let i=0;i<2;i++){forgetSourceScans();const before=sourceScans.count;expect(()=>workerSourceRevision(root),bad).toThrow('runtime imports non-runtime');expect(sourceScans.count-before,bad).toBe(1);}
+  }
   // The first bytes of the file passed before, so they need no scan. A damaged record is no record.
   writeFileSync(join(root,'scripts/worker.ts'),"import './helper';export const worker=1;");
   const repaired=scans();expect(repaired.scanned).toBe(0);
   writeFileSync(join(root,'.practice/cache/release/source-scan.json'),'{');forgetSourceScans();
   expect(scans()).toEqual({value:repaired.value,scanned:2});
+  // A comment mentioning a tooling root without importing it still passes.
+  writeFileSync(join(root,'scripts/worker.ts'),"// mentions packages/dashboard only\nimport './helper';export const worker=1;");
+  expect(()=>workerSourceRevision(root)).not.toThrow();
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 
