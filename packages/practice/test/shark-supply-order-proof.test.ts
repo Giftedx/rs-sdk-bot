@@ -90,6 +90,12 @@ function encode(s:ReturnType<typeof save>,version=9){
     b.writeUInt32BE(Bun.hash.crc32(b.subarray(0,at))>>>0,at);return b.subarray(0,at+4);
 }
 let fixtureTemplate:string|undefined;
+let fixtureSource:ReturnType<typeof sharkProofSources>|undefined;
+const testSource=()=>fixtureSource??=sharkProofSources();
+async function mapLimit<T>(items:readonly T[],limit:number,fn:(item:T)=>Promise<void>){
+    let cursor=0;
+    await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{while(cursor<items.length)await fn(items[cursor++]!);}));
+}
 // Test-owned scratch, removed after the file's tests.
 const parent=mkdtempSync(join(tmpdir(),'shark-proof-'));
 afterAll(()=>rmSync(parent,{recursive:true,force:true}));
@@ -125,8 +131,9 @@ function fixture(){
         const life=lifecycle(dir,name,id==='resume'?join(directory,'budget','lifecycle'):undefined);
         receipts.push({id,name,target,code:success?0:1,timedOut:false,persisted:true,before:sha(join(dir,'before.sav')),after:sha(join(dir,'after.sav')),log:sha(join(dir,'worker.log')),...life});
     }
-    writeFileSync(join(directory,'native.json'),JSON.stringify({at:Date.now(),source:sharkProofSources(),tickMs:150,xpRate:25,cases:receipts}));
-    const report=recomputeSharks(directory);expect(report.ok).toBe(true);
+    const source=testSource();
+    writeFileSync(join(directory,'native.json'),JSON.stringify({at:Date.now(),source,tickMs:150,xpRate:25,cases:receipts}));
+    const report=recomputeSharks(directory,source);expect(report.ok).toBe(true);
     writeFileSync(join(directory,'consumer.json'),JSON.stringify(report));
     fixtureTemplate=mkdtempSync(join(parent,'readonly-template-'));cpSync(directory,fixtureTemplate,{recursive:true});return directory;
 }
@@ -135,10 +142,10 @@ function snapshot(directory:string):unknown {
 }
 async function cliUnchanged(directory:string,ok:boolean){
     const before=snapshot(directory);
-    let imported=false;try{imported=verifySharks(directory).ok;}catch{}
+    let imported=false;try{imported=verifySharks(directory,testSource()).ok;}catch{}
     expect(imported).toBe(ok);expect(snapshot(directory)).toEqual(before);
     const p=Bun.spawn(['bun','packages/practice/src/shark-supply-order-proof.ts','--verify'],{cwd:root,env:{...process.env,DELIVERY_DIR:directory},stdout:'pipe',stderr:'pipe',windowsHide:true});
-    const timer=setTimeout(()=>p.kill(),10000);
+    const timer=setTimeout(()=>p.kill(),15000);
     try{const [code]=await Promise.all([p.exited,new Response(p.stdout).text(),new Response(p.stderr).text()]);expect(code).toBe(ok?0:1);}
     finally{clearTimeout(timer);}
     expect(snapshot(directory)).toEqual(before);
@@ -147,33 +154,35 @@ test('actual verify CLI and imported verifier preserve every entry and hash on s
     const dir=fixture(),before=snapshot(dir);expect(verifySharks(dir).ok).toBe(true);expect(snapshot(dir)).toEqual(before);await cliUnchanged(dir,true);
 });
 test('actual verify CLI leaves false predicates, corrupt saves and missing artifacts unchanged',async()=>{
-    for(const fault of ['predicate','published-failure','crc','truncated','substituted','missing-save','missing-log','missing-native','missing-report']){
+    const source=testSource();
+    await mapLimit(['predicate','published-failure','crc','truncated','substituted','missing-save','missing-log','missing-native','missing-report'] as const,4,async fault=>{
         const dir=fixture(),savePath=join(dir,'entry/after.sav');
         if(fault==='predicate'||fault==='published-failure'){const meta=JSON.parse(readFileSync(join(dir,'native.json'),'utf8'));meta.tickMs=300;writeFileSync(join(dir,'native.json'),JSON.stringify(meta));
-            if(fault==='published-failure')writeFileSync(join(dir,'consumer.json'),JSON.stringify(recomputeSharks(dir)));}
+            if(fault==='published-failure')writeFileSync(join(dir,'consumer.json'),JSON.stringify(recomputeSharks(dir,source)));}
         if(fault==='crc'){const b=readFileSync(savePath);b[5]^=1;writeFileSync(savePath,b);}
         if(fault==='truncated')writeFileSync(savePath,readFileSync(savePath).subarray(0,140));
         if(fault==='substituted')writeFileSync(savePath,readFileSync(join(dir,'entry/before.sav')));
         const missing:Record<string,string>={'missing-save':'entry/after.sav','missing-log':'entry/worker.log','missing-native':'native.json','missing-report':'consumer.json'};
         if(missing[fault])unlinkSync(join(dir,missing[fault]!));await cliUnchanged(dir,false);
-    }
+    });
 },30000);
 test('actual verify CLI refuses false, substituted and malformed published claims without rewriting them',async()=>{
-    for(const fault of ['ok','predicate','missing-predicate','extra-predicate','scope','consumer','substituted-report','future-time','malformed','null']){
+    const source=testSource();
+    await mapLimit(['ok','predicate','missing-predicate','extra-predicate','scope','consumer','substituted-report','future-time','malformed','null'] as const,4,async fault=>{
         const dir=fixture(),path=join(dir,'consumer.json'),r=JSON.parse(readFileSync(path,'utf8'));
         if(fault==='ok')r.ok=false;if(fault==='predicate')r.checks['entry.output']=false;
         if(fault==='missing-predicate')delete r.checks['entry.output'];if(fault==='extra-predicate')r.checks.invented=true;
         if(fault==='scope')r.scope='live approved';if(fault==='consumer')r.nextConsumer='substitute';if(fault==='future-time')r.at=Date.now()+60000;
         if(fault==='substituted-report'){const other=fixture(),meta=JSON.parse(readFileSync(join(other,'native.json'),'utf8'));meta.at--;writeFileSync(join(other,'native.json'),JSON.stringify(meta));
-            writeFileSync(path,JSON.stringify(recomputeSharks(other)));await cliUnchanged(dir,false);continue;}
+            writeFileSync(path,JSON.stringify(recomputeSharks(other,source)));await cliUnchanged(dir,false);return;}
         writeFileSync(path,fault==='malformed'?'{':fault==='null'?'null':JSON.stringify(r));await cliUnchanged(dir,false);
-    }
+    });
 },30000);
 test('lifecycle proof needs the exact producer attempt, confirmed server logout and linked status for every case',async()=>{
-    const ok=fixture(),checks=recomputeSharks(ok).checks;
+    const ok=fixture(),source=testSource(),checks=recomputeSharks(ok,source).checks;
     for(const id of ['entry','budget','resume','no-stock'])for(const k of ['lifecycleIdentity','lifecycleLogout','lifecycleOwner','lifecycleAttempts','lifecycleStatus','lifecycleHash'])expect(checks[`${id}.${k}`]).toBe(true);
     expect(checks.resumeLifecycle).toBe(true);
-    const fail=(dir:string,key:string)=>{const r=recomputeSharks(dir);expect(r.ok).toBe(false);expect(r.checks[key]).toBe(false);};
+    const fail=(dir:string,key:string)=>{const r=recomputeSharks(dir,source);expect(r.ok).toBe(false);expect(r.checks[key]).toBe(false);};
     const attemptFile=(dir:string,name:string)=>{const d=join(accountDir(name,PRACTICE_SERVER,join(dir,'lifecycle')),'attempts');return join(d,readdirSync(d).sort().at(-1)!);};
     // Missing receipts: a LOGOUT line in the worker log is not lifecycle proof.
     {const dir=fixture();rmSync(join(dir,'entry/lifecycle'),{recursive:true});fail(dir,'entry.lifecycleLogout');}

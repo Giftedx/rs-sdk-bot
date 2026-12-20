@@ -896,17 +896,19 @@ test('final verifier rejects every missing initialization file, CRC failure, sub
   ...['RESULT fail Error: already at target','LOGOUT logged-out'].map(line=>({name:'missing '+line,edit:(dir:string,meta:any)=>{const p=join(dir,'initial-5.log');writeFileSync(p,readFileSync(p,'utf8').replace(line,''));rebindCopy(dir,meta);}})),
   {name:'failed initialization child',edit:dir=>{const p=join(dir,'initial-5.json'),v=JSON.parse(readFileSync(p,'utf8'));v.child.timedOut=true;writeFileSync(p,JSON.stringify(v));}},
  ];
+ const currentSource=recoveryTestSource??=sources();
  for(const attack of attacks){const {dir,meta}=recordedCopy();try{
-  attack.edit(dir,meta);const result=verify(dir);
+  attack.edit(dir,meta);const result=verify(dir,currentSource);
   expect(result.ok,attack.name).toBe(false);expect(result.checks.fall,attack.name).toBe(false);
  }finally{rmSync(dir,{recursive:true,force:true});}}
 },30000);
 
 test('final verifier independently rejects CRC-valid raw mutations even with refreshed file hashes',()=>{
+ const currentSource=recoveryTestSource??=sources();
  for(const which of ['before','after'] as const)for(const mutation of rawMutations){const {dir,meta}=recordedCopy();try{
   mutateSave(join(dir,'initial-5-'+which+'.sav'),mutation.edit);rebindCopy(dir,meta);
   expect(readFallSamples(dir).read('fall-1'),which+' '+mutation.name).toBeDefined();
-  const result=verify(dir);expect(result.ok,which+' '+mutation.name).toBe(false);
+  const result=verify(dir,currentSource);expect(result.ok,which+' '+mutation.name).toBe(false);
   expect(result.checks['fall-1.initialized'],which+' '+mutation.name).toBe(false);
  }finally{rmSync(dir,{recursive:true,force:true});}}
  // No additional session-varp transition is allowed across the initialized
@@ -914,7 +916,7 @@ test('final verifier independently rejects CRC-valid raw mutations even with ref
  for(const mutation of [...rawMutations,{name:'logout clock',edit:(b:Buffer)=>{const at=savedFields(b).vars.get(134)!;b[at]=b[at]!^1;}}]){
   const {dir,meta}=recordedCopy();try{
    mutateSave(join(dir,'fall-1-before.sav'),mutation.edit);rebindCopy(dir,meta);
-   const result=verify(dir);expect(result.checks['fall-1.initialBaseline'],mutation.name).toBe(false);
+   const result=verify(dir,currentSource);expect(result.checks['fall-1.initialBaseline'],mutation.name).toBe(false);
    expect(result.ok,mutation.name).toBe(false);
   }finally{rmSync(dir,{recursive:true,force:true});}
  }
@@ -1115,10 +1117,17 @@ function gnomeCopy(){
  metas.draynor=JSON.parse(readFileSync(join(root,'draynor.json'),'utf8'));
  metas.retained=JSON.parse(readFileSync(join(root,'course-approach.json'),'utf8'));
  const original=join(keep,'draynor-entry-after.sav');copyFileSync(metas.retained.original,original);metas.retained.original=original;
- const g=gnomeHandle(root,keep,dirs,metas,t.source);g.write();return g;
+ writeFileSync(join(root,'course-approach.json'),JSON.stringify(metas.retained));
+ return gnomeHandle(root,keep,dirs,metas,t.source);
 }
 function gnomeHandle(root:string,keep:string,dirs:Record<string,string>,metas:Record<string,any>,source:unknown){
- const write=()=>{
+ const write=(only?:'gnome-consumer')=>{
+  if(only==='gnome-consumer'){
+   writeFileSync(join(dirs['gnome-consumer']!,'gnome-consumer.json'),JSON.stringify(metas['gnome-consumer']));
+   const now=Date.now(),checks=verifyGnomeConsumer(dirs['gnome-consumer']!,source,now,false).checks;
+   writeFileSync(join(dirs['gnome-consumer']!,'consumer.json'),JSON.stringify({ok:Object.values(checks).every(Boolean),at:now,scope:GNOME_SCOPE,source,checks}));
+   return;
+  }
   for(const k of ['gnome-food','ardougne','gnome-consumer'])writeFileSync(join(dirs[k]!,k+'.json'),JSON.stringify(metas[k]));
   writeFileSync(join(root,'draynor.json'),JSON.stringify(metas.draynor));
   const cb=readPracticeSave(join(root,'course-approach-before.sav')),ca=readPracticeSave(join(root,'course-approach-after.sav'));
@@ -1134,7 +1143,11 @@ function gnomeHandle(root:string,keep:string,dirs:Record<string,string>,metas:Re
   }
  };
  // Refresh recorded hashes after a deliberate raw edit, so only the recomputed predicate can reject it.
- const rehash=()=>{
+ const rehash=(only?:'gnome-consumer')=>{
+  if(only==='gnome-consumer'){
+   for(const r of metas['gnome-consumer'].cases)r.sha256=caseHashesOf(dirs['gnome-consumer']!,r.label);
+   return;
+  }
   for(const [k,list] of [['gnome-food',metas['gnome-food'].cases],['ardougne',metas.ardougne.cases],['gnome-consumer',metas['gnome-consumer'].cases]] as const)
    for(const r of list)r.sha256=caseHashesOf(dirs[k]!,r.label);
   metas.draynor.case.sha256=caseHashesOf(root,'draynor-entry');metas.retained.sha256=caseHashesOf(root,'course-approach');
@@ -1189,7 +1202,7 @@ test('bound restart rejects substituted entry, missing artifacts and rehashed ch
  const g=gnomeCopy();try{
  const reset=gnomeReset(g);
  for(const attack of attacks){
-  attack.edit(g,g.dirs['gnome-consumer']!);g.rehash();g.write();
+  attack.edit(g,g.dirs['gnome-consumer']!);g.rehash('gnome-consumer');g.write('gnome-consumer');
   const tree=evidenceTree(g.root),r=verifyGnome(g.root,g.source);
   expect(r.ok,attack.name).toBe(false);expect(evidenceTree(g.root),attack.name).toEqual(tree);
   if(attack.name==='higher XP initial substitution'){

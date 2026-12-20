@@ -17,9 +17,9 @@ import {
  readFallSamples,retainedApproachChecks,savedCoursePosition,verifyFallSamples,
 } from './save-checks';
 
-export function verificationReport(directory:string):{ok:boolean;at:number;scope:string;checks:Record<string,boolean>}{
+export function verificationReport(directory:string,currentSource:unknown=sources()):{ok:boolean;at:number;scope:string;checks:Record<string,boolean>}{
  try{
-  const meta=JSON.parse(readFileSync(join(directory,'native.json'),'utf8')),currentSource=sources();
+  const meta=JSON.parse(readFileSync(join(directory,'native.json'),'utf8'));
   const checks:Record<string,boolean>={source:JSON.stringify(meta.source)===JSON.stringify(currentSource),
    fresh:Number.isFinite(meta.at)&&meta.at<=Date.now()&&Date.now()-meta.at<900000,
    // Old single-fall metadata has no sample plan and cannot pass as a sample proof.
@@ -53,8 +53,8 @@ export function verificationReport(directory:string):{ok:boolean;at:number;scope
 }
 
 // Every verification path is read-only. Only run(), which owns generation, publishes reports.
-export function verify(directory:string):{ok:boolean;at:number;scope:string;checks:Record<string,boolean>}{
- const report=verificationReport(directory);let matches=false;
+export function verify(directory:string,currentSource:unknown=sources()):{ok:boolean;at:number;scope:string;checks:Record<string,boolean>}{
+ const report=verificationReport(directory,currentSource);let matches=false;
  try{const saved=JSON.parse(readFileSync(join(directory,'consumer.json'),'utf8'));
   matches=saved.ok===report.ok&&saved.scope===report.scope&&isDeepStrictEqual(saved.checks,report.checks);
  }catch{}

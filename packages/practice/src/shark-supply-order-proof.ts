@@ -5,12 +5,8 @@ import {accountDir,listAttempts,readLogoutProof} from '../../core/src/session-li
 import {createHash} from 'node:crypto';
 import {freemem} from 'node:os';
 import {isDeepStrictEqual} from 'node:util';
-import {startStack} from './stack';
-import {createBot} from './bots';
-import {applyPreset,type SaveConfig} from './presets';
-import {runBotName} from './prove';
-import {killTree} from '../../core/src/proc';
-import {analyzeSharkDiagnostic} from './shark-fishing-diagnostic';
+import type {startStack} from './stack';
+import type {SaveConfig} from './presets';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import {readPracticeSave,waitPracticeSave,setPracticeSkills} from './fleet-player-save';
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
@@ -120,9 +116,9 @@ export function sharkLifecycleChecks(dir:string,name:string,c:any,expectedAttemp
         lifecycleHash:!!c?.lifecycle&&isDeepStrictEqual(c.lifecycle,treeHashes(root))&&c.status===(existsSync(join(dir,'status.json'))?hash(join(dir,'status.json')):null),
     };
 }
-export function recomputeSharks(directory:string){
+export function recomputeSharks(directory:string,currentSource:unknown=sources()){
     const meta=JSON.parse(readFileSync(join(directory,'native.json'),'utf8'));
-    const checks:Record<string,boolean>={source:JSON.stringify(meta.source)===JSON.stringify(sources()),fresh:Number.isFinite(meta.at)&&meta.at<=Date.now()&&Date.now()-meta.at<900000,
+    const checks:Record<string,boolean>={source:JSON.stringify(meta.source)===JSON.stringify(currentSource),fresh:Number.isFinite(meta.at)&&meta.at<=Date.now()&&Date.now()-meta.at<900000,
         configuration:meta.tickMs===150&&meta.xpRate===25,cases:JSON.stringify(meta.cases?.map((c:any)=>c.id))===JSON.stringify(cases)};
     for(const id of cases){
         const dir=join(directory,id),c=meta.cases?.find((c:any)=>c.id===id);
@@ -149,8 +145,8 @@ export function recomputeSharks(directory:string){
 }
 // Verification only reads evidence. Compare every stable claim and every predicate,
 // including missing/extra keys. The publication time is validated, never refreshed.
-export function verifySharks(directory:string){
-    const report=recomputeSharks(directory),published=JSON.parse(readFileSync(join(directory,'consumer.json'),'utf8'));
+export function verifySharks(directory:string,currentSource:unknown=sources()){
+    const report=recomputeSharks(directory,currentSource),published=JSON.parse(readFileSync(join(directory,'consumer.json'),'utf8'));
     const {at,...stable}=report;
     const {at:publishedAt,...publishedStable}=published;
     const meta=JSON.parse(readFileSync(join(directory,'native.json'),'utf8'));
@@ -158,12 +154,14 @@ export function verifySharks(directory:string){
     return {...report,ok:report.ok&&publication,publication};
 }
 async function child(directory:string,name:string,target:number,cap:number){
+    const {killTree}=await import('../../core/src/proc');
     const p=Bun.spawn(['bun','scripts/aio-skiller.ts',name,'gather','fishing','shark',String(target),String(cap)],{cwd:root,env:{...process.env,DEMO_OK:'',RANDOM_EVENTS:'0',SHARK_CONSUMER:'high-HP endgame combat staging'},stdout:Bun.file(join(directory,'worker.log')),stderr:Bun.file(join(directory,'worker.err')),windowsHide:true});
     let timedOut=false,termination:Promise<void>|undefined;
     const timer=setTimeout(()=>{timedOut=true;termination=killTree(p.pid);},360000);
     try{return {code:await p.exited,timedOut};}finally{clearTimeout(timer);if(p.exitCode===null)await killTree(p.pid);await termination;}
 }
 async function run(directory:string){
+    const [{startStack},{createBot},{applyPreset},{runBotName}]=await Promise.all([import('./stack'),import('./bots'),import('./presets'),import('./prove')]);
     if(freemem()/2**30<FREE_FLOOR_GB)throw Error('insufficient free memory: below the floor');
     mkdirSync(directory,{recursive:true});
     if(existsSync(join(directory,'native.json'))||cases.some(id=>existsSync(join(directory,id))))throw Error('shark proof directory already used');
@@ -223,6 +221,7 @@ export function diagnosticRecovery(before:Save,after:Save,r:any,outcome:{code:nu
     return {ok:Object.values(required).every(Boolean),required,product:save};
 }
 async function diagnose(input:string,directory:string){
+    const [{startStack},{createBot},{applyPreset},{runBotName},{analyzeSharkDiagnostic}]=await Promise.all([import('./stack'),import('./bots'),import('./presets'),import('./prove'),import('./shark-fishing-diagnostic')]);
     const dir=join(directory,'fishing-diagnostic');
     if(existsSync(dir))throw Error('fishing diagnostic directory already used');
     const bytes=readFileSync(input),inputSha=createHash('sha256').update(bytes).digest('hex');

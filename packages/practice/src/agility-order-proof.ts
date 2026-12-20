@@ -1,7 +1,6 @@
 // Harness entry only. No game or server work occurs on import or with --verify.
 import {resolve} from 'node:path';
 import type {Mode} from './agility-order-proof/contracts';
-import {run} from './agility-order-proof/runner';
 import {verify,verifyGnome} from './agility-order-proof/verify';
 
 export type {FallFiles,FallOutcome,FallSample} from './agility-order-proof/contracts';
@@ -35,7 +34,7 @@ if(import.meta.main){try{
   '--ardougne-entry':'ardougne','--gnome-consumer':'gnome-consumer'};
  if(flag&&flag!=='--verify'&&flag!=='--verify-gnome'&&!Object.hasOwn(modes,flag)&&retained===undefined)throw Error('unknown agility proof mode');
  const report=flag==='--verify'?verify(directory):flag==='--verify-gnome'?verifyGnome(directory)
-  :await run(directory,retained!==undefined?'course-approach':flag?modes[flag]!:'full',retained);
+  :await (await import('./agility-order-proof/runner')).run(directory,retained!==undefined?'course-approach':flag?modes[flag]!:'full',retained);
  if(flag==='--verify'||flag==='--verify-gnome')console.log(JSON.stringify(report));
  process.exitCode=report.ok?0:1;
 }catch(error){console.error(String(error));process.exitCode=1;}}
