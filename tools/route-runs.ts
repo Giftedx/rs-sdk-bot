@@ -7,13 +7,13 @@ import { dirname, join, resolve } from 'node:path';
 import { COSMETIC_VARPS, parsePracticeSave, saveClock, saveMetaOf, type PracticeSave } from '../packages/core/src/player-save';
 import { ROUTE_MANIFEST_FILE, type RouteManifest } from '../scripts/measure/route-manifest';
 import { repoSlug } from './hosted-route';
+import { SKILL_NAMES } from '../vendor/rs-sdk/server/webclient/src/bot/types';
 
 export const ROOT = resolve(import.meta.dir, '..');
 export const RUNS_DIR = join(ROOT, '.practice', 'route-runs');
 
-// Save skill order (engine stats; index 18 and 19 are unused in rev 289).
-export const SKILLS = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
-  'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'stat18', 'stat19', 'Runecraft'] as const;
+// Preserve lowercase legacy placeholders in route reports until the SDK names a slot.
+export const SKILLS = SKILL_NAMES.map(name => /^Stat\d+$/.test(name) ? name.toLowerCase() : name);
 export const CONTAINERS: Record<number, string> = { 93: 'pack', 94: 'worn', 95: 'bank' };
 
 export function gh(args: string[]): string {
