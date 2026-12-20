@@ -398,6 +398,12 @@ export function templeGuardToClear<G extends GuardFootprint>(pos: { x: number; z
     return ladder;
 }
 
+// mm_demon.rs2 queues the Ready yourself page only after the camera delay.
+// Continue owns that tick. A spawned demon also proves the page has cleared.
+export function battleWieldReady(tick: number, readyAt: number | undefined, demonVisible: boolean): boolean {
+    return demonVisible || (readyAt !== undefined && tick > readyAt);
+}
+
 /** After the ravine teleport, mm_archer.rs2 p_delay(4) rejects the arrival input and four more.
  * A guard teleport (aa_monkey_guard.rs2) has no such delay. */
 export function jailStagingWalkReady(ravineArrival: number | undefined, tick: number): boolean {
