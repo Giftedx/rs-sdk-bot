@@ -5,7 +5,7 @@ import { getWorld } from '../../packages/core/src/bot';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { castleStairs, conductorRunes, crossLibraries, FENK_LUMBRIDGE, FENK_VARROCK, freeExperiment, mausoleumKeyAfter } from '../../packages/workers/src/quest/fenk';
+import { castleStairs, conductorRunes, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, freeExperiment, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
 import { fenkPackHolds, fenkRuneHolds } from '../../packages/workers/src/quest/sweep';
 import { openQuest, type Loc } from './quest-lib';
 
@@ -34,14 +34,28 @@ const stairIO = { openDoor: q.openDoor, climb };
 const westUp = () => castleStairs(stairIO, true, false);
 const down = (east = false) => castleStairs(stairIO, false, east);
 
+const openOpt = (l: { optionsWithIndex?: readonly { text: string; opIndex: number }[] } | undefined) =>
+    (l?.optionsWithIndex ?? []).find(o => /^open$/i.test(o.text));
+const shutDoor = (dx: number, dz: number) =>
+    q.findLoc(l => l.x === dx && l.z === dz && !!openOpt(l));
+const frontIO: FrontDoorsIO = {
+    z,
+    near: q.near,
+    shutAt: (dx, dz) => !!shutDoor(dx, dz),
+    openDoor: async (label, dx, dz, interrupted) => {
+        if (!shutDoor(dx, dz)) return;
+        await q.step(label, () => {
+            const d = shutDoor(dx, dz);
+            const op = openOpt(d)?.opIndex;
+            return d && op !== undefined ? q.opLoc(d, op) : undefined;
+        }, () => !shutDoor(dx, dz) || !!interrupted?.(), 12, 4);
+    },
+    dashUntil: (label, dx, dz, stop) =>
+        q.step(label, () => q.s.direct({ type: 'walkTo', x: dx, z: dz, running: true, reason: 'SDK' }), stop, 30, 3),
+};
+
 async function front(enter: boolean) {
-    const doors = enter ? [3535, 3543] : [3543, 3535];
-    for (const door of doors) {
-        if (enter ? z() > door : z() <= door) continue;
-        if (!q.near(3548, door, 8)) await q.dash('approach castle doors', 3548, door + (enter ? -1 : 1), 1);
-        await q.openDoor('castle doors', 3548, door);
-    }
-    await q.dash(enter ? 'laboratory' : 'leave castle', 3548, enter ? 3549 : 3533, 1);
+    await crossCastleFront(frontIO, enter);
 }
 
 async function select(label: string, send: () => unknown, choice: RegExp, done: () => boolean) {
@@ -149,10 +163,7 @@ async function parts() {
 
 async function makeBrush() {
     if (q.has(4193)) return;
-    await q.openDoor('garden passage', 3548, 3551);
-    await q.dash('garden hall', 3548, 3557, 1);
-    await q.openDoor('garden doors', 3548, 3558);
-    await q.dash('gardener', 3550, 3561, 1);
+    await crossNorthSouthDoors(frontIO, 'gardener', { x: 3550, z: 3561 }, GARDEN_ENTRY_DOORS, true);
     if (!flag(22) && !q.has(4186)) {
         await q.talk('shed key', /gardener ghost/i, [/key to the shed/i], () => q.has(4186), { x: 3551, z: 3561 });
     }

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
-import { castleStairs, crossLibraries } from '../src/quest/fenk';
+import { castleStairs, crossCastleFront, crossLibraries, crossNorthSouthDoors, GARDEN_ENTRY_DOORS, type FrontDoorsIO } from '../src/quest/fenk';
 import { fenkRuneHolds, stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
 import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
 import { freeExperiment, mausoleumKeyAfter } from '../src/quest/fenk';
@@ -144,4 +144,101 @@ test('Fenkenstrain reads all reachable journal checkpoints and skips spent mater
     expect(entry.stage('unknown')).toBeUndefined();
     expect(resumeStart(entry, title, 4)).toMatchObject({ kind: 'resume', spent: [952, 995, 1733, 1734, 1794, 2355] });
     expect(resumeStart(entry, title, 8).kind).toBe('refuse');
+});
+
+test('crossCastleFront reopens an entrance door that auto-closes mid-dash before crossing', async () => {
+    // Reproduces s7 probe 50657511677 t792-793: door 3535 is shut, door 3543 is open when checked
+    // from 3548,3535, then door 3543's 500-tick timer shuts it at z=3537 mid-dash to laboratory.
+    let x = 3548, z = 3531;
+    const shut = new Set<string>(['3548,3535']);
+    let closeAt3537 = true;
+    const events: string[] = [];
+    const io: FrontDoorsIO = {
+        z: () => z,
+        near: (tx, tz, tol) => Math.max(Math.abs(x - tx), Math.abs(z - tz)) <= tol,
+        shutAt: (dx, dz) => shut.has(`${dx},${dz}`),
+        async openDoor(label, dx, dz, interrupted) {
+            if (!shut.has(`${dx},${dz}`)) return;
+            events.push(`open:${label}@${dx},${dz}`);
+            x = dx; z = dz;
+            if (interrupted?.()) return;
+            shut.delete(`${dx},${dz}`);
+        },
+        async dashUntil(label, tx, tz, stop) {
+            events.push(`dash:${label}->${tx},${tz}`);
+            for (let step = 0; step < 30 && !stop(); step++) {
+                x += Math.sign(tx - x);
+                const nextZ = z + Math.sign(tz - z);
+                // Block stepping across a shut north-edge door (3535 or 3543).
+                if (nextZ > z && shut.has(`3548,${z}`)) break;
+                if (nextZ < z && shut.has(`3548,${nextZ}`)) break;
+                z = nextZ;
+                if (closeAt3537 && z === 3537) { closeAt3537 = false; shut.add('3548,3543'); }
+            }
+            if (!stop()) throw Error(`dash ${label} stalled at ${x},${z}`);
+        },
+    };
+    await crossCastleFront(io, true);
+    expect({ x, z }).toEqual({ x: 3548, z: 3548 });
+    expect(events).toEqual([
+        'open:castle doors@3548,3535',
+        'dash:laboratory->3548,3549',
+        'open:castle doors@3548,3543',
+        'dash:laboratory->3548,3549',
+    ]);
+});
+
+test('crossNorthSouthDoors handles south-edge garden doors, far approach, and outbound auto-close', async () => {
+    // Outbound from laboratory: 3543 open at start, 3535 shut (dist > 8 -> approach), 3543 auto-closes during approach.
+    let x = 3548, z = 3549;
+    const shut = new Set<string>(['3548,3535']);
+    let shut3543MidApproach = true;
+    const outEvents: string[] = [];
+    const makeIO = (onStep?: () => void): FrontDoorsIO => ({
+        z: () => z,
+        near: (tx, tz, tol) => Math.max(Math.abs(x - tx), Math.abs(z - tz)) <= tol,
+        shutAt: (dx, dz) => shut.has(`${dx},${dz}`),
+        async openDoor(label, dx, dz, interrupted) {
+            if (!shut.has(`${dx},${dz}`)) return;
+            outEvents.push(`open:${dx},${dz}`);
+            if (interrupted?.()) return;
+            x = dx; z = dz;
+            shut.delete(`${dx},${dz}`);
+        },
+        async dashUntil(label, tx, tz, stop) {
+            outEvents.push(`dash:${label}`);
+            for (let step = 0; step < 30 && !stop(); step++) {
+                x += Math.sign(tx - x);
+                z += Math.sign(tz - z);
+                onStep?.();
+            }
+            if (!stop()) throw Error(`dash ${label} stalled at ${x},${z}`);
+        },
+    });
+    await crossCastleFront(makeIO(() => {
+        if (shut3543MidApproach && z === 3546) { shut3543MidApproach = false; shut.add('3548,3543'); }
+    }), false);
+    expect(Math.abs(z - 3533)).toBeLessThanOrEqual(1);
+    expect(outEvents).toEqual(['dash:approach castle doors', 'open:3548,3543', 'open:3548,3535', 'dash:leave castle']);
+
+    // Garden entry: 3548,3558 has its wall on its south edge (between 3557 and 3558).
+    x = 3551; z = 3550;
+    shut.clear();
+    let shutGardenAt3554 = true;
+    outEvents.length = 0;
+    await crossNorthSouthDoors(makeIO(() => {
+        if (shutGardenAt3554 && z === 3554) { shutGardenAt3554 = false; shut.add('3548,3558'); }
+    }), 'gardener', { x: 3550, z: 3561 }, GARDEN_ENTRY_DOORS, true);
+    expect(Math.max(Math.abs(x - 3550), Math.abs(z - 3561))).toBeLessThanOrEqual(1);
+    expect(outEvents).toEqual(['dash:gardener', 'open:3548,3558', 'dash:gardener']);
+
+    // Far approach (> 8 tiles) to an already-shut first door must not abort before getting in range.
+    x = 3548; z = 3525;
+    shut.clear();
+    shut.add('3548,3535');
+    shut.add('3548,3543');
+    outEvents.length = 0;
+    await crossCastleFront(makeIO(), true);
+    expect(Math.abs(z - 3549)).toBeLessThanOrEqual(1);
+    expect(outEvents).toEqual(['dash:approach castle doors', 'open:3548,3535', 'open:3548,3543', 'dash:laboratory']);
 });

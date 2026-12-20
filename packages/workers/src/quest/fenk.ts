@@ -79,3 +79,64 @@ export async function crossLibraries(io: Pick<Castle, 'openDoor'> & {
     await io.dash('south gallery', 3555, 3549, 2);
     await io.openDoor('east landing', 3558, 3554);
 }
+
+export type DoorPassage = { x: number; z: number; label: string; southEdge?: boolean };
+export type FrontDoorsIO = {
+    z(): number;
+    near(x: number, z: number, tol: number): boolean;
+    shutAt(x: number, z: number): boolean;
+    openDoor(label: string, x: number, z: number, interrupted?: () => boolean): Promise<void>;
+    dashUntil(label: string, x: number, z: number, stop: () => boolean): Promise<void>;
+};
+
+export const CASTLE_FRONT_DOORS: readonly DoorPassage[] = [
+    { x: 3548, z: 3535, label: 'castle doors' },
+    { x: 3548, z: 3543, label: 'castle doors' },
+];
+export const GARDEN_ENTRY_DOORS: readonly DoorPassage[] = [
+    { x: 3548, z: 3551, label: 'garden passage' },
+    { x: 3548, z: 3558, label: 'garden doors', southEdge: true },
+];
+
+// Fenkenstrain's castle double doors auto-close 500 ticks after opening. A door that was open when
+// checked from the prior doorway can shut mid-dash before the bot crosses it; stop as soon as any
+// uncrossed door shuts and reopen it before resuming.
+export async function crossNorthSouthDoors(
+    io: FrontDoorsIO,
+    label: string,
+    target: { x: number; z: number },
+    doors: readonly DoorPassage[],
+    north: boolean,
+) {
+    const uncrossed = (d: DoorPassage) => {
+        const boundary = d.southEdge ? d.z - 1 : d.z;
+        return north ? io.z() <= boundary : io.z() > boundary;
+    };
+    const blocking = (list: readonly DoorPassage[]) => list.find(d => uncrossed(d) && io.shutAt(d.x, d.z));
+    for (let pass = 0; pass < 4 && !io.near(target.x, target.z, 1); pass++) {
+        let interrupted = false;
+        for (let i = 0; i < doors.length; i++) {
+            const door = doors[i]!;
+            if (!uncrossed(door)) continue;
+            const earlier = doors.slice(0, i);
+            if (!io.near(door.x, door.z, 8)) {
+                const approachZ = door.z + (north ? -1 : 1);
+                await io.dashUntil(`approach ${door.label}`, door.x, approachZ,
+                    () => io.near(door.x, approachZ, 1) || blocking(earlier) !== undefined);
+                if (blocking(earlier) !== undefined) { interrupted = true; break; }
+            }
+            await io.openDoor(door.label, door.x, door.z, () => blocking(earlier) !== undefined);
+            if (blocking(earlier) !== undefined) { interrupted = true; break; }
+        }
+        if (interrupted || blocking(doors) !== undefined) continue;
+        await io.dashUntil(label, target.x, target.z, () => io.near(target.x, target.z, 1) || blocking(doors) !== undefined);
+    }
+    if (!io.near(target.x, target.z, 1)) {
+        await io.dashUntil(label, target.x, target.z, () => io.near(target.x, target.z, 1));
+    }
+}
+
+export function crossCastleFront(io: FrontDoorsIO, enter: boolean) {
+    const doors = enter ? CASTLE_FRONT_DOORS : [...CASTLE_FRONT_DOORS].reverse();
+    return crossNorthSouthDoors(io, enter ? 'laboratory' : 'leave castle', { x: 3548, z: enter ? 3549 : 3533 }, doors, enter);
+}
