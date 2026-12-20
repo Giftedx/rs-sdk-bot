@@ -1,7 +1,34 @@
 import { describe, expect, test } from 'bun:test';
 import { RELOG_REOPEN, canRelog, relogSession, setRelogHook } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
-import { borrowSession, lendRelog } from './plan-row-live';
+import { borrowSession, lendRelog, releaseSpentBait } from './plan-row-live';
+
+test('release all three unbankable toads once, only after the quest is complete', async () => {
+    let inventory = [18, 21, 22].map(slot => ({ slot, id: 2875 }));
+    const sent: unknown[] = [];
+    let colour = 0;
+    let accepted = false;
+    const s = {
+        client: { ingame: true, ifType: () => ({ colour }) },
+        sdk: { getState: () => ({ inventory }) },
+        direct: async (action: unknown) => {
+            sent.push(action);
+            if (accepted) inventory = [];
+            return { success: accepted };
+        },
+    } as unknown as Session;
+    await releaseSpentBait(s);
+    colour = 0xf8f800;
+    await releaseSpentBait(s);
+    expect(sent).toHaveLength(0);
+    colour = 0x00f800;
+    await expect(releaseSpentBait(s)).rejects.toThrow('release unobserved');
+    sent.length = 0;
+    accepted = true;
+    await releaseSpentBait(s);
+    await releaseSpentBait(s);
+    expect(sent).toEqual([{ type: 'useInventoryItem', slot: 18, optionIndex: 4, reason: 'SDK' }]);
+});
 
 function fakeReal(name = 'IronHaggis') {
     let resolveEnd!: (e: { reason: string }) => void;
