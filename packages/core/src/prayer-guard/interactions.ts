@@ -1,4 +1,5 @@
 import { isGameText } from '../game-messages';
+import { hasLazyOwnGetter } from '../own-hitsplats';
 import { npcDead } from './threats';
 import type { Action } from './types';
 import { isServiceWindowOpen } from '../windows';
@@ -134,34 +135,52 @@ export function isDyingAttackClick(a: Action, st: any): boolean {
 export function createFishingSync() {
     // The tick of the click that started the fishing cycle in progress: a click of the script or of the guard.
     let fishAt = -Infinity, fishXp = -1, fishDry = 0, fishShift = false, fishSeen = -1, fishSynced = false, fishExtra = -1, fishIdx = -1;
+    let lastStatVer = -1;
+    let lastMsgs: unknown = null, lastMsgLen = -1, lastMsgHead: unknown = null, lastMsgTail: unknown = null;
 
     const markStart = (now: number) => { fishAt = now; };
     const isSecondTick = (now: number) => now - fishAt === 1;
 
     // True on the tick the state shows more Fishing experience than on the tick before.
-    const fishCaught = (st: any): boolean => {
-        const skills = st.skills;
-        let k = fishIdx >= 0 ? skills?.[fishIdx] : undefined;
-        if (k?.name !== 'Fishing') {
-            k = undefined;
-            if (skills) for (let i = 0; i < skills.length; i++) if (skills[i]?.name === 'Fishing') { fishIdx = i; k = skills[i]; break; }
+    const fishCaught = (st: any, client?: unknown): boolean => {
+        const c = client as { statVersion?: unknown; statXP?: ArrayLike<number> } | null | undefined;
+        const statVer = typeof c?.statVersion === 'number' ? c.statVersion : -1;
+        if (statVer >= 0 && statVer === lastStatVer && fishXp >= 0) return false;
+        let xp: number;
+        if (hasLazyOwnGetter(st, 'skills') && c?.statXP && c.statXP.length > 10) {
+            xp = c.statXP[10] || 0;
+        } else {
+            const skills = st.skills;
+            let k = fishIdx >= 0 ? skills?.[fishIdx] : undefined;
+            if (k?.name !== 'Fishing') {
+                k = undefined;
+                if (skills) for (let i = 0; i < skills.length; i++) if (skills[i]?.name === 'Fishing') { fishIdx = i; k = skills[i]; break; }
+            }
+            xp = k?.experience ?? -1;
         }
-        const xp = k?.experience ?? -1, more = fishXp >= 0 && xp > fishXp;
+        if (statVer >= 0 && xp >= 0) lastStatVer = statVer;
+        const more = fishXp >= 0 && xp > fishXp;
         fishXp = xp;
         if (more) fishDry = 0;
         return more;
     };
 
-    const observeTick = (st: any, now: number, isFishing: boolean): boolean => {
-        const caught = fishCaught(st);
+    const observeTick = (st: any, now: number, isFishing: boolean, client?: unknown): boolean => {
+        const caught = fishCaught(st, client);
         let cast = false;
         const msgs = st.gameMessages;
         if (msgs?.length) {
-            for (let i = 0; i < msgs.length; i++) {
-                const m = msgs[i], t = m.tick ?? -1;
-                if (t <= fishSeen) continue;
-                if (isFishing && !cast && isGameText(m) && FISH_START.test(m.text ?? '')) cast = true;
-                fishSeen = t;
+            const len = msgs.length;
+            const head = msgs[0];
+            const tail = msgs[len - 1];
+            if (msgs !== lastMsgs || len !== lastMsgLen || head !== lastMsgHead || tail !== lastMsgTail) {
+                lastMsgs = msgs; lastMsgLen = len; lastMsgHead = head; lastMsgTail = tail;
+                for (let i = 0; i < len; i++) {
+                    const m = msgs[i], t = m.tick ?? -1;
+                    if (t <= fishSeen) continue;
+                    if (isFishing && !cast && isGameText(m) && FISH_START.test(m.text ?? '')) cast = true;
+                    fishSeen = t;
+                }
             }
         }
         if (cast && isFishing) {

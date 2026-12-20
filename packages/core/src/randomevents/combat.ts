@@ -4,7 +4,7 @@ import { fleeHit, npcMaxHitEstimate } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
 import { isHostedPool } from '../route-query';
 import {
-    FLEE_RANGE, canAttack, cheb, invOf, meOf, outOfReach, targetsMe, tileOf,
+    FLEE_RANGE, canAttack, cheb, clientHasNpcMatch, invOf, meOf, outOfReach, targetsMe, tileOf,
     type JobSpec, type PathFinder, type Tile, type TileLevel, type WatcherContext,
 } from './model';
 
@@ -264,8 +264,17 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         const max = p.maxHp ?? 0, hp = p.hp ?? 0;
         if (max <= 0 || hp <= 0) return;
         const selfSlot = (ctx.session.client as { selfSlot?: unknown } | undefined)?.selfSlot;
-        const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x, selfSlot) && canAttack(x));
-        if (attackers.length === 0) { attackHp = null; return; }
+        const resolvedSelf = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : (typeof st?.player?.index === 'number' && st.player.index >= 0 ? st.player.index : null);
+        if (!clientHasNpcMatch(ctx.session.client, st, resolvedSelf)) { attackHp = null; return; }
+        const npcs = st?.nearbyNpcs;
+        let attackers: any[] | null = null;
+        if (npcs) {
+            for (let i = 0; i < npcs.length; i++) {
+                const x = npcs[i];
+                if (x && targetsMe(st, x, selfSlot) && canAttack(x)) (attackers ??= []).push(x);
+            }
+        }
+        if (!attackers) { attackHp = null; return; }
         const since = (attackHp ??= hp);
         // The line holds FLEE_HITS hits of the hardest hitter, so a 10-13 Hitpoints account runs before one hit kills it.
         const protectedMelee = protectedFromMelee(st);

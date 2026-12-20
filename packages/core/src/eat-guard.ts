@@ -36,6 +36,7 @@
 // stop.
 
 import { basename } from 'node:path';
+import { hasLazyOwnGetter } from './own-hitsplats';
 import { attackTarget, IDLE_TICKS, NEUTRAL } from './prayer-guard';
 import { allFoodIds, defaultEatAt, registerSessionEater, selectComboFood, selectQuestFood } from './sustain';
 import { isAnyWindowOpen } from './windows';
@@ -191,13 +192,21 @@ export function startEatGuard(s: EatGuardSession, o: EatGuardOptions = {}) {
         if (lateEat && now - ateAt >= EAT_TICKS) { if (slotItem(lateEat.action.slot)?.id === lateEat.id) send(lateEat.action); lateEat = null; }
         const st = s.sdk.getState(), p = st?.player;
         if (!p || p.isDead) return;
-        const skills = st.skills;
-        let skill = hpIdx >= 0 && skills?.[hpIdx]?.name === 'Hitpoints' ? skills[hpIdx] : undefined;
-        if (!skill && skills) {
-            for (let i = 0; i < skills.length; i++) if (skills[i]?.name === 'Hitpoints') { hpIdx = i; skill = skills[i]; break; }
+        let hp: number | undefined;
+        let max: number | undefined;
+        if (hasLazyOwnGetter(st, 'skills') && Number.isFinite(p.hp) && Number.isFinite(p.maxHp) && p.hp > 0 && p.maxHp > 0) {
+            hp = p.hp;
+            max = p.maxHp;
+        } else {
+            const skills = st.skills;
+            let skill = hpIdx >= 0 && skills?.[hpIdx]?.name === 'Hitpoints' ? skills[hpIdx] : undefined;
+            if (!skill && skills) {
+                for (let i = 0; i < skills.length; i++) if (skills[i]?.name === 'Hitpoints') { hpIdx = i; skill = skills[i]; break; }
+            }
+            hp = skill?.level;
+            max = skill?.baseLevel;
         }
-        const hp = skill?.level, max = skill?.baseLevel;
-        if (!Number.isFinite(hp) || !Number.isFinite(max) || hp <= 0 || max <= 0) return;
+        if (typeof hp !== 'number' || typeof max !== 'number' || !Number.isFinite(hp) || !Number.isFinite(max) || hp <= 0 || max <= 0) return;
 
         // An interaction that is not an attack ends when the player has stood idle for IDLE_TICKS ticks.
         if (pending.kind === 'other') {

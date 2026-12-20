@@ -8,6 +8,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { lootRisk, unitValue, type LootTables } from './loot';
+import { clientHasNpcMatch } from './own-hitsplats';
 import { wildernessLevel } from './prayer-guard';
 import { targetsMe } from './randomevents';
 import { waitUntil, type TickSource } from './ticks';
@@ -182,7 +183,7 @@ export function damageLog() {
     let lastTick = 0;
     return {
         // Reads the new damage_taken events, the Hitpoints and the attackers of a tick.
-        read(st: any) {
+        read(st: any, client?: unknown) {
             const tick = st?.tick ?? 0;
             lastTick = tick;
             const hp = st?.player?.hp;
@@ -190,13 +191,16 @@ export function damageLog() {
                 if (lastHp !== undefined && hp < lastHp) drops.push({ tick, damage: lastHp - hp });
                 lastHp = hp;
             }
+            const clientSlot = (client as { selfSlot?: unknown } | undefined)?.selfSlot;
+            const selfSlot = typeof clientSlot === 'number' && clientSlot >= 0 ? clientSlot : st?.player?.index;
+            const resolvedSelf = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : null;
             let near: any | undefined;
-            const npcs = st?.nearbyNpcs;
+            const npcs = clientHasNpcMatch(client, st, resolvedSelf) ? st?.nearbyNpcs : undefined;
             if (npcs && npcs.length > 0) {
                 let nearDist = Infinity;
                 for (let i = 0; i < npcs.length; i++) {
                     const n = npcs[i];
-                    if (!n || typeof n.targetIndex !== 'number' || n.targetIndex < 32768 || !targetsMe(st, n)) continue;
+                    if (!n || typeof n.targetIndex !== 'number' || n.targetIndex < 32768 || !targetsMe(st, n, selfSlot)) continue;
                     const d = n.distance ?? 99;
                     if (!near || d < nearDist) { near = n; nearDist = d; }
                 }

@@ -2,8 +2,8 @@ import { createFleeJob } from './combat';
 import {
     AXE_HANDLE, AXE_HEADS, BIG_FISH, CUBE, ENT, FISH_TOOLS, FRIENDLY, GAS_CHEST, GAS_ROCK, HOSTILE, JUNK, LAMP,
     MAZE_REGION, MIME_REGION, PICK_HANDLE, PICK_HEADS, TRIFFID_FRUIT, TRIFFID_SEED, WHIRLPOOL,
-    cheb, continueDialog, eqOf, freeSlots, inRange, inRegion, invOf, meOf, optIndex, otherNear, outOfReach,
-    targetsMe, tileOf,
+    cheb, clientHasNpcMatch, clientSceneHasLocInRange, continueDialog, eqOf, freeSlots, inRange, inRegion, invOf,
+    isRandomEventNpcId, meOf, optIndex, otherNear, outOfReach, targetsMe, tileOf,
     type Act, type JobSpec, type Tile, type WatcherContext,
 } from './model';
 import { createCubeJob, createLampJob, createMazeJob, createMimeJob, lampTarget } from './puzzles';
@@ -163,6 +163,8 @@ export function createEventScanner(ctx: WatcherContext) {
     const toolCounts = new Map<number, number>();
     const toolGone = new Map<number, number>();
     const curToolCounts = new Int32Array(FISH_TOOLS.length);
+    let lastInvVer = -1;
+    let lastHadEventItem = false;
 
     const redirect = (key: string, name: string, target: Act | null, away: Tile | null) => {
         const now = ctx.tick();
@@ -186,11 +188,11 @@ export function createEventScanner(ctx: WatcherContext) {
         const st = ctx.state(), p = meOf(st);
         if (!p) return;
         const now = ctx.tick();
-        const inv: any[] = st?.inventory ?? EMPTY_LIST, eq: any[] = st?.equipment ?? EMPTY_LIST;
-        const npcs: any[] = st?.nearbyNpcs ?? EMPTY_LIST;
-        const locs: any[] = st?.nearbyLocs ?? EMPTY_LIST;
-        ctx.avoidNpcs.clear();
-        ctx.avoidLocs.clear();
+        const client = ctx.session.client as { invVersion?: unknown } | undefined;
+        const npcs: any[] = clientHasNpcMatch(client, st, null, isRandomEventNpcId) ? (st?.nearbyNpcs ?? EMPTY_LIST) : EMPTY_LIST;
+        const locs: any[] = clientSceneHasLocInRange(client, st, p, GAS_ROCK.lo, GAS_CHEST) ? (st?.nearbyLocs ?? EMPTY_LIST) : EMPTY_LIST;
+        if (ctx.avoidNpcs.size > 0) ctx.avoidNpcs.clear();
+        if (ctx.avoidLocs.size > 0) ctx.avoidLocs.clear();
 
         for (let ni = 0; ni < npcs.length; ni++) {
             const n = npcs[ni];
@@ -285,67 +287,81 @@ export function createEventScanner(ctx: WatcherContext) {
             }
         }
 
-        let hasAxeHandle = false, hasPickHandle = false, hasCube = false, hasLamp = false;
-        curToolCounts.fill(0);
-        for (let i = 0; i < inv.length; i++) {
-            const item = inv[i];
-            if (!item) continue;
-            const id = item.id;
-            if (id === AXE_HANDLE) hasAxeHandle = true;
-            else if (id === PICK_HANDLE) hasPickHandle = true;
-            else if (id === CUBE) hasCube = true;
-            else if (id === LAMP) hasLamp = true;
-            else {
-                const ti = FISH_TOOL_INDEX.get(id);
-                if (ti !== undefined) curToolCounts[ti]!++;
-            }
-        }
-        if (!hasAxeHandle || !hasPickHandle) {
-            for (let i = 0; i < eq.length; i++) {
-                const item = eq[i];
-                if (!item) continue;
-                if (item.id === AXE_HANDLE) hasAxeHandle = true;
-                else if (item.id === PICK_HANDLE) hasPickHandle = true;
-            }
-        }
-        if (hasAxeHandle && !ctx.jobs.has('lost_axe')) ctx.want('lost_axe', createLostToolJob(ctx, 'axe'));
-        if (hasPickHandle && !ctx.jobs.has('lost_pickaxe')) ctx.want('lost_pickaxe', createLostToolJob(ctx, 'pickaxe'));
-
-        // Trade offers remove tools from the pack without dropping them.
+        const invVer = typeof client?.invVersion === 'number' ? client.invVersion : -1;
         const tradeOpen = !!st?.trade?.isOpen;
-        const bankOpen = !!st?.bank?.isOpen;
-        const groundItems: any[] = st?.groundItems ?? EMPTY_LIST;
-        for (let ti = 0; ti < FISH_TOOLS.length; ti++) {
-            const id = FISH_TOOLS[ti]!;
-            const c = curToolCounts[ti]!;
-            const prev = toolCounts.get(id) ?? c;
-            toolCounts.set(id, c);
-            if (tradeOpen) {
-                toolGone.delete(id);
-                ctx.scriptToolDrops.delete(id);
-                ctx.clearJob(`tool:${id}`);
-                continue;
-            }
-            if (c < prev && !bankOpen) {
-                const lost = prev - c;
-                const drop = ctx.scriptToolDrops.get(id);
-                if (drop && now - drop.at <= 6 && drop.left > 0) {
-                    const explained = Math.min(drop.left, lost);
-                    const left = drop.left - explained;
-                    if (left > 0) ctx.scriptToolDrops.set(id, { at: drop.at, left });
-                    else ctx.scriptToolDrops.delete(id);
-                    if (lost > explained) toolGone.set(id, now);
-                    else toolGone.delete(id);
-                } else {
-                    ctx.scriptToolDrops.delete(id);
-                    toolGone.set(id, now);
+        let hasAxeHandle = false, hasPickHandle = false, hasCube = false, hasLamp = false;
+        const skipInvScan = invVer >= 0 && invVer === lastInvVer && !lastHadEventItem && toolGone.size === 0 && ctx.scriptToolDrops.size === 0 && !tradeOpen;
+        if (!skipInvScan) {
+            const inv: any[] = st?.inventory ?? EMPTY_LIST, eq: any[] = st?.equipment ?? EMPTY_LIST;
+            curToolCounts.fill(0);
+            for (let i = 0; i < inv.length; i++) {
+                const item = inv[i];
+                if (!item) continue;
+                const id = item.id;
+                if (id === AXE_HANDLE) hasAxeHandle = true;
+                else if (id === PICK_HANDLE) hasPickHandle = true;
+                else if (id === CUBE) hasCube = true;
+                else if (id === LAMP) hasLamp = true;
+                else {
+                    const ti = FISH_TOOL_INDEX.get(id);
+                    if (ti !== undefined) curToolCounts[ti]!++;
                 }
             }
-            const gone = toolGone.get(id);
-            if (gone !== undefined && now - gone <= 12 && !ctx.jobs.has(`tool:${id}`) && groundItems.some((g: any) => g.id === id && g.distance <= 10)) {
-                toolGone.delete(id);
-                ctx.say('big_fish', 'tool-dropped', `id=${id}`);
-                ctx.want(`tool:${id}`, createToolPickupJob(ctx, id));
+            if (!hasAxeHandle || !hasPickHandle) {
+                for (let i = 0; i < eq.length; i++) {
+                    const item = eq[i];
+                    if (!item) continue;
+                    if (item.id === AXE_HANDLE) hasAxeHandle = true;
+                    else if (item.id === PICK_HANDLE) hasPickHandle = true;
+                }
+            }
+            lastInvVer = invVer;
+            lastHadEventItem = hasAxeHandle || hasPickHandle || hasCube || hasLamp;
+            if (hasAxeHandle && !ctx.jobs.has('lost_axe')) ctx.want('lost_axe', createLostToolJob(ctx, 'axe'));
+            if (hasPickHandle && !ctx.jobs.has('lost_pickaxe')) ctx.want('lost_pickaxe', createLostToolJob(ctx, 'pickaxe'));
+
+            // Trade offers remove tools from the pack without dropping them.
+            const bankOpen = !!st?.bank?.isOpen;
+            let groundItems: any[] | null = null;
+            for (let ti = 0; ti < FISH_TOOLS.length; ti++) {
+                const id = FISH_TOOLS[ti]!;
+                const c = curToolCounts[ti]!;
+                const prev = toolCounts.get(id) ?? c;
+                toolCounts.set(id, c);
+                if (tradeOpen) {
+                    toolGone.delete(id);
+                    ctx.scriptToolDrops.delete(id);
+                    ctx.clearJob(`tool:${id}`);
+                    continue;
+                }
+                if (c < prev && !bankOpen) {
+                    const lost = prev - c;
+                    const drop = ctx.scriptToolDrops.get(id);
+                    if (drop && now - drop.at <= 6 && drop.left > 0) {
+                        const explained = Math.min(drop.left, lost);
+                        const left = drop.left - explained;
+                        if (left > 0) ctx.scriptToolDrops.set(id, { at: drop.at, left });
+                        else ctx.scriptToolDrops.delete(id);
+                        if (lost > explained) toolGone.set(id, now);
+                        else toolGone.delete(id);
+                    } else {
+                        ctx.scriptToolDrops.delete(id);
+                        toolGone.set(id, now);
+                    }
+                }
+                const gone = toolGone.get(id);
+                if (gone !== undefined) {
+                    if (now - gone > 12) {
+                        toolGone.delete(id);
+                    } else if (!ctx.jobs.has(`tool:${id}`)) {
+                        const gi = groundItems ?? (groundItems = st?.groundItems ?? EMPTY_LIST);
+                        if (gi.some((g: any) => g.id === id && g.distance <= 10)) {
+                            toolGone.delete(id);
+                            ctx.say('big_fish', 'tool-dropped', `id=${id}`);
+                            ctx.want(`tool:${id}`, createToolPickupJob(ctx, id));
+                        }
+                    }
+                }
             }
         }
 
@@ -363,9 +379,9 @@ export function createEventScanner(ctx: WatcherContext) {
         if (inRegion(p, MIME_REGION) && !ctx.jobs.has('mime')) ctx.want('mime', createMimeJob(ctx));
         if (inRegion(p, MAZE_REGION) && !ctx.jobs.has('maze')) ctx.want('maze', createMazeJob(ctx));
 
-        for (const [k, m] of ctx.hostiles) if (now - m.lastSeen > 50) ctx.hostiles.delete(k);
-        for (const [k, f] of ctx.friends) if (now - f.lastSeen > 50) ctx.friends.delete(k);
-        for (const [k, sd] of ctx.seeds) if (now - sd.lastSeen > 50) ctx.seeds.delete(k);
+        if (ctx.hostiles.size > 0) for (const [k, m] of ctx.hostiles) if (now - m.lastSeen > 50) ctx.hostiles.delete(k);
+        if (ctx.friends.size > 0) for (const [k, f] of ctx.friends) if (now - f.lastSeen > 50) ctx.friends.delete(k);
+        if (ctx.seeds.size > 0) for (const [k, sd] of ctx.seeds) if (now - sd.lastSeen > 50) ctx.seeds.delete(k);
     };
 
     return { scanEvents };
