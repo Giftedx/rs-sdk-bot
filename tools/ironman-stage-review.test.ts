@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
     hostedPracticeRows, ledgerView, localBenchRows, logAttempts, logCauses, logLineCauses, measureMemoryRefusal, packetCommand, packetReport, packetSum, readRecordLines, recordRowSpans,
-    segmentRowPieces, recordsIn, recordView,
+    segmentRowPieces, recordsIn, recordView, recordSpansByRow,
 } from './ironman-stage-review';
 import { measureSpan, rowSpans } from './ironman-row-measure';
 
@@ -215,12 +215,18 @@ describe('streamed record spans', () => {
             const info = { source: 'a', account: 'Mem', row: 'small', file, login: false, startedAt: 1, endedAt: 0 };
             const whole = rowSpans(lines).filter(s => s.row === 'small').map(s => measureSpan(lines, s.from, s.to, info));
             const streamed = (await recordRowSpans(file, 'small', 'a', 'Mem', false)).map(s => ({ ...s, endedAt: 0 }));
+            const rows = await recordSpansByRow(file, 'a', 'Mem', null);
+            expect(rows.get('small')?.map(s => ({ ...s, endedAt: 0 }))).toEqual(streamed);
             expect(streamed.map(s => [s.from, s.to, s.ticks.length, s.commands.length])).toEqual([[340, 400, 60, 12]]);
             expect(streamed.map(s => ({ ticks: s.ticks, commands: s.commands }))).toEqual(whole.map(s => ({ ticks: s.ticks, commands: s.commands })));
             // No gzip end: the whole lines are read.
             const full = gzipSync(text);
             writeFileSync(file, full.subarray(0, full.length - 8));
             expect((await recordRowSpans(file, 'small', 'a', 'Mem', false))[0]?.ticks.length).toBe(60);
+            const cut = gzipSync('{"k":"meta","row":"small"}\n{"k":"s","t":1,"d":{}}\n{"k":"cut","t":2}\n{"k":"end","t":400}\n');
+            writeFileSync(file, cut);
+            expect(readRecordLines(cut).complete).toBe(false);
+            await expect(recordSpansByRow(file, 'a', 'Mem', null)).rejects.toThrow('cut at tick 2');
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

@@ -130,7 +130,7 @@ export function readRecordLines(bytes: Uint8Array): { lines: any[]; complete: bo
         if (!l) continue;
         try { lines.push(JSON.parse(l)); } catch { break; }
     }
-    return { lines, complete: lines.some(l => l.k === 'end') };
+    return { lines, complete: lines.some(l => l.k === 'end') && !lines.some(l => l.k === 'cut') };
 }
 
 /**
@@ -140,7 +140,7 @@ export function readRecordLines(bytes: Uint8Array): { lines: any[]; complete: bo
  */
 export async function forEachRecordLine(file: string, fn: (line: any) => void): Promise<{ complete: boolean }> {
     const decoder = new TextDecoder();
-    let rest = '', complete = false, stopped = false;
+    let rest = '', complete = false, stopped = false, cut = false;
     const take = (text: string, last: boolean) => {
         const parts = (rest + text).split('\n');
         rest = last ? '' : parts.pop()!;
@@ -149,6 +149,7 @@ export async function forEachRecordLine(file: string, fn: (line: any) => void): 
             let line: any;
             try { line = JSON.parse(l); } catch { stopped = true; return; }
             if (line?.k === 'end') complete = true;
+            if (line?.k === 'cut') cut = true;
             fn(line);
         }
     };
@@ -164,7 +165,7 @@ export async function forEachRecordLine(file: string, fn: (line: any) => void): 
         input.destroy();
     }
     if (!stopped) take(decoder.decode(), true);
-    return { complete };
+    return { complete: complete && !cut && !stopped };
 }
 
 /** The free memory under which a measure refuses to start: live runs stop below 4.5 GB, and a measure can use several. */
@@ -523,13 +524,22 @@ export async function recordRowSpans(file: string, row: string, source: string, 
 
 /**
  * The measured spans of a record by row: its row marks, or all of it as `wholeRow` when it has none; only `only` when set.
- * It streams the record twice. The first pass keeps only the meta, end and row marks, so a record with no wanted row costs
- * no more. The second keeps one running state, the snapshots of the wanted ticks and the lines inside the wanted spans.
+ * A full audit folds the state while reading the marks. A single-row query finds
+ * the marks first, then stores snapshots only for ticks inside the wanted spans.
  */
 export async function recordSpansByRow(file: string, source: string, account: string, wholeRow: string | null, only?: string): Promise<Map<string, Span[]>> {
     let meta: any = {}, end: any, first = Infinity, last = 0;
     const marks: any[] = [];
+    let cutAt: number | undefined;
+    const all = only === undefined;
+    const lines: any[] = [];
+    const folder = stateFolder(t => all || inSpan(t));
     await forEachRecordLine(file, l => {
+        if (l.k === 'cut') cutAt = l.t;
+        if (all) {
+            folder.add(l);
+            if (l.k === 'a' || l.k === 'r' || l.k === 'n') lines.push(l);
+        }
         if (l.k === 'meta') meta = l;
         else if (l.k === 'end') end = l;
         else if (l.k === 'm') marks.push(l);
@@ -538,6 +548,7 @@ export async function recordSpansByRow(file: string, source: string, account: st
             if (l.k === 's' || l.k === 'p') first = Math.min(first, l.t);
         }
     });
+    if (cutAt !== undefined) throw Error(`Incomplete tick record ${file} cut at tick ${cutAt}`);
     // rowSpans reads only these: the meta, the end, the marks, the first state tick and the last tick of any line.
     const spans = rowSpans([meta, ...(end ? [end] : []), ...marks, ...(Number.isFinite(first) ? [{ k: 's', t: first }] : []), { k: 'last', t: last }]);
     const marked = spans.some(s => s.row !== null);
@@ -545,10 +556,8 @@ export async function recordSpansByRow(file: string, source: string, account: st
     const out = new Map<string, Span[]>();
     if (!wanted.length) return out;
     const inSpan = (t: number) => wanted.some(w => t >= w.s.from && t <= w.s.to);
-    const folder = stateFolder(inSpan);
-    const lines: any[] = [];
     const sent = new Set<number>();
-    await forEachRecordLine(file, l => {
+    if (!all) await forEachRecordLine(file, l => {
         folder.add(l);
         if (l.k === 's' || l.k === 'p') return;
         if (l.k === 'r') { if (sent.has(l.i)) lines.push(l); return; }
