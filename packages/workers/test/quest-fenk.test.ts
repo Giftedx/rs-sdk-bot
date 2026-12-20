@@ -2,6 +2,30 @@ import { expect, test } from 'bun:test';
 import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
+import { castleStairs } from '../src/quest/fenk';
+
+test('both castle stairs cross each closed door in order and come back through the lab passage', async () => {
+    for (const east of [false, true]) {
+        const path: string[] = [];
+        let level = 0;
+        const io = {
+            async openDoor(_: string, x: number, z: number) { path.push(`${level}:${x},${z}`); },
+            async climb(l: { id: number; x: number; z: number }, to: number) {
+                path.push(`${level}:${l.x},${l.z}#${l.id}`);
+                level = to;
+            },
+        };
+        await castleStairs(io, true, east);
+        await castleStairs(io, false, east);
+        expect(path).toEqual(east ? [
+            '0:3548,3551', '0:3552,3555', '0:3557,3555', '0:3559,3551#5206', '1:3558,3554',
+            '1:3558,3554', '1:3559,3552#5207', '0:3557,3555', '0:3552,3555', '0:3548,3551',
+        ] : [
+            '0:3548,3551', '0:3545,3555', '0:3540,3555', '0:3537,3551#5206', '1:3539,3554',
+            '1:3539,3554', '1:3537,3552#5207', '0:3540,3555', '0:3545,3555', '0:3548,3551',
+        ]);
+    }
+});
 
 const title = 'Creature of Fenkenstrain';
 const entry = QUEST_RESUME.fenk!;

@@ -3,6 +3,7 @@
 import { componentId } from '../../packages/core/src/logout';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { castleStairs } from '../../packages/workers/src/quest/fenk';
 import { openQuest, type Loc } from './quest-lib';
 
 const q = await openQuest({ cap: 4500, food: [379, 385], burst: true });
@@ -22,8 +23,9 @@ const closePage = async () => {
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
 };
 const climb = (l: Loc, level: number) => operate('change floor', l, () => q.lvl() === level);
-const westUp = () => climb(loc(5206, 3537, 3551), 1);
-const down = (east = false) => climb(loc(5207, east ? 3559 : 3537, 3552), 0);
+const stairIO = { openDoor: q.openDoor, climb };
+const westUp = () => castleStairs(stairIO, true, false);
+const down = (east = false) => castleStairs(stairIO, false, east);
 
 async function front(enter: boolean) {
     const doors = enter ? [3535, 3543] : [3543, 3535];
@@ -48,7 +50,7 @@ async function getStar() {
         await westUp();
         if (!q.has(4187)) await select('marble amulet', () => q.opLoc(loc(5166, 3542, 3558)), /joy of gravedigging/i, () => q.has(4187));
         if (!q.has(4188)) await select('obsidian amulet', () => q.opLoc(loc(5166, 3555, 3558)), /maggot avoidance/i, () => q.has(4188));
-        await down(true);
+        await down(x() > 3548);
     }
     await use('star amulet', 4188, 4187, 4183);
 }
@@ -148,8 +150,6 @@ async function makeBrush() {
         await use('extend brush', 4189, brush, brush + 1);
     }
     await q.openDoor('return through garden doors', 3548, 3558);
-    await q.dash('garden hall', 3548, 3553, 1);
-    await q.openDoor('return to lab', 3548, 3551);
 }
 
 async function conductor() {
