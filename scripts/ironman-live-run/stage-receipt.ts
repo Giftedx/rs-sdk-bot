@@ -149,16 +149,43 @@ export interface SourceRevision {
 }
 
 const SOURCE_DIRS = ['scripts', 'packages', 'knowledge', 'vendor'];
+const STATUS_ARGS = ['status', '--porcelain', '--untracked-files=no', '--', ...SOURCE_DIRS];
+type GitOut = { exitCode: number | null; stdout: { toString(): string } };
 
-/** The full git commit and the tracked files that differ from it. */
-export function sourceRevision(root: string, run = (args: string[]) => Bun.spawnSync(['git', '-C', root, ...args], { windowsHide: true })): SourceRevision {
-    const head = run(['rev-parse', 'HEAD']);
+function parseSourceRevision(head: GitOut, status: GitOut): SourceRevision {
     const sha = head.exitCode === 0 ? head.stdout.toString().trim() : 'unknown';
-    const status = run(['status', '--porcelain', '--untracked-files=no', '--', ...SOURCE_DIRS]);
     const dirty = status.exitCode === 0
         ? status.stdout.toString().split(/\r?\n/).map(l => l.slice(3).trim()).filter(Boolean)
         : ['unknown'];
     return { sha, dirty };
+}
+
+/** The full git commit and the tracked files that differ from it. */
+export function sourceRevision(root: string, run = (args: string[]) => Bun.spawnSync(['git', '-C', root, ...args], { windowsHide: true })): SourceRevision {
+    return parseSourceRevision(run(['rev-parse', 'HEAD']), run(STATUS_ARGS));
+}
+
+async function gitAsync(root: string, args: string[]): Promise<GitOut> {
+    try {
+        const p = Bun.spawn(['git', '-C', root, ...args], { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
+        const [stdout, exitCode] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+        return { exitCode, stdout };
+    } catch {
+        return { exitCode: null, stdout: '' };
+    }
+}
+
+/**
+ * sourceRevision without blocking the event loop: both git reads run at once in child processes. A synchronous read
+ * blocked a logged-in session for 270 to 363 ms per stage receipt on Windows (local probe, 5 stages of
+ * 01-restless-ghost: 1,659 ms of 12,619 ms held ticks). Never rejects: a failed read gives 'unknown'.
+ */
+export async function sourceRevisionAsync(root: string, run: (args: string[]) => Promise<GitOut> = args => gitAsync(root, args)): Promise<SourceRevision> {
+    const [head, status] = await Promise.all([
+        run(['rev-parse', 'HEAD']).catch((): GitOut => ({ exitCode: null, stdout: '' })),
+        run(STATUS_ARGS).catch((): GitOut => ({ exitCode: null, stdout: '' })),
+    ]);
+    return parseSourceRevision(head, status);
 }
 
 export interface StageReceipt {

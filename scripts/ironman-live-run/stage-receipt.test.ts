@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision,
+    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
     stageForScript, stateFileFor, type KeyedState, type StageDef, type StageState,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
@@ -190,6 +190,27 @@ describe('stage receipts', () => {
         };
         expect(sourceRevision('/r', fake)).toEqual({ sha: 'b'.repeat(40), dirty: ['scripts/ironman-live-run/plan-row-live.ts'] });
         expect(calls[1]).toEqual(['status', '--porcelain', '--untracked-files=no', '--', 'scripts', 'packages', 'knowledge', 'vendor']);
+    });
+
+    test('the async source revision reads the same revision without blocking the event loop', async () => {
+        const calls: string[][] = [];
+        const fake = async (args: string[]) => {
+            calls.push(args);
+            return { exitCode: 0, stdout: args[0] === 'rev-parse' ? `${'c'.repeat(40)}\n` : ' M packages/core/src/route-query.ts\n' };
+        };
+        expect(await sourceRevisionAsync('/r', fake)).toEqual({ sha: 'c'.repeat(40), dirty: ['packages/core/src/route-query.ts'] });
+        expect(calls).toEqual([['rev-parse', 'HEAD'], ['status', '--porcelain', '--untracked-files=no', '--', 'scripts', 'packages', 'knowledge', 'vendor']]);
+        // A failed read gives 'unknown', as the synchronous read does, and never rejects.
+        expect(await sourceRevisionAsync('/r', async () => { throw new Error('no git'); })).toEqual({ sha: 'unknown', dirty: ['unknown'] });
+        expect(await sourceRevisionAsync('/r', async () => ({ exitCode: 128, stdout: '' }))).toEqual({ sha: 'unknown', dirty: ['unknown'] });
+        // Real git: the call returns before git ends, and gives the synchronous answer.
+        const root = join(import.meta.dir, '..', '..');
+        const started = performance.now();
+        const pending = sourceRevisionAsync(root);
+        expect(performance.now() - started).toBeLessThan(100);
+        const got = await pending;
+        expect(got.sha).toMatch(/^[0-9a-f]{40}$/);
+        expect(got).toEqual(sourceRevision(root));
     });
 
     test('borrowSession wrapped sdk.getState preserves lazy getters and filters stale history without evaluating nearbyLocs', () => {

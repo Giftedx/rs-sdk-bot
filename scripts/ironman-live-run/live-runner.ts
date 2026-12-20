@@ -31,8 +31,8 @@ import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEn
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevision, stateFileFor,
-    type StageDef, type StageReceipt,
+    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
+    type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
 import { READY_ONLY_FLAG, READY_ROWS_FILE, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
@@ -580,6 +580,7 @@ async function runInProcessStage(
     carriedSession: Session | null,
     keepSessionOpen: boolean,
     onSession?: (s: Session) => void,
+    source?: Promise<SourceRevision>,
 ): Promise<{ code: number; text: string; session: Session | null; usedQuest: boolean }> {
     installLiveStepArgvGetter();
     const stream = createWriteStream(logPath, { flags: 'a' });
@@ -618,6 +619,7 @@ async function runInProcessStage(
             onLine,
             skipProcessHooks: true,
             onSession,
+            source,
         });
         code = res.ok ? 0 : 1;
         nextSession = res.session;
@@ -893,6 +895,8 @@ async function main(): Promise<void> {
             if (launchHold) throw new Error(`Aborted before ${stage.id}: ${launchHold}`);
             const logPath = stageLogPath(LIVE_DIR, account, stage.id);
             const startMs = Date.now();
+            // The revision of the code this stage loads, read now without blocking a carried session's event loop.
+            const sourceAtStart = sourceRevisionAsync(ROOT);
             appendFileSync(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
 
             state.stages[stage.id] = {
@@ -926,7 +930,7 @@ async function main(): Promise<void> {
             try {
                 if (useInProcess) {
                     console.log(`\n[live-runner] ${inProcessStartLine(stage.id, !!carriedSession, keepOpenAfter)}`);
-                    const res = await runInProcessStage(stage, account, altOf(stage) ?? alt, env, logPath, carriedSession, keepOpenAfter, s => stageSessions.add(s))
+                    const res = await runInProcessStage(stage, account, altOf(stage) ?? alt, env, logPath, carriedSession, keepOpenAfter, s => stageSessions.add(s), sourceAtStart)
                         .finally(() => stageSessions.clear());
                     code = res.code;
                     text = res.text;
@@ -967,7 +971,7 @@ async function main(): Promise<void> {
             const wallSec = Number(((Date.now() - startMs) / 1000).toFixed(1));
             // The receipt decides the pass: a zero exit code also needs the stage's saved outputs (stage-receipt.ts).
             const receipt = buildReceipt({
-                stage, account, alt: altOf(stage) ?? alt, source: sourceRevision(ROOT), release, exitCode: code,
+                stage, account, alt: altOf(stage) ?? alt, source: await sourceAtStart, release, exitCode: code,
                 startedAt: new Date(startMs).toISOString(), finishedAt, state: parseStageState(text),
             });
             const receiptPath = writeReceipt(receipt);
