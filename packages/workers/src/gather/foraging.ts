@@ -970,11 +970,12 @@ export const chickenTakenByOther = (n: FeatherChickenNpc, others: ReadonlySet<nu
     (n.targetIndex ?? -1) >= 32768 && others.has(n.targetIndex! - 32768);
 
 /**
- * The chicken to attack: the nearest free one in the pen. Other players at the pen race for the same chickens, so a
+ * Finish a chicken attacking us before looking for the nearest free one. Other players at the pen race for the same chickens, so a
  * chicken that another player stands nearer to is taken only when no other chicken is free.
  */
 export function selectFeatherChicken<T extends FeatherChickenNpc>(
     npcs: readonly T[], pen: { x: number; z: number }, rivals: readonly { index?: number; x: number; z: number }[] = [],
+    selfSlot?: number,
 ): T | undefined {
     const others = new Set(rivals.flatMap(r => r.index === undefined ? [] : [r.index]));
     let best: T | undefined, bestContested = true;
@@ -983,12 +984,13 @@ export function selectFeatherChicken<T extends FeatherChickenNpc>(
         if (
             !CHICKEN_NAME_RE.test(n.name)
             || n.reachable === false
-            || n.inCombat
             || chickenTakenByOther(n, others)
             || (n.hp ?? 1) <= 0
             || Math.abs(n.x - pen.x) > 10
             || Math.abs(n.z - pen.z) > 10
         ) continue;
+        if (selfSlot !== undefined && selfSlot >= 0 && n.targetIndex === 32768 + selfSlot) return n;
+        if (n.inCombat) continue;
         const contested = rivals.some(r => Math.max(Math.abs(r.x - n.x), Math.abs(r.z - n.z)) < n.distance);
         if (!best || (bestContested && !contested) || (contested === bestContested && n.distance < best.distance)) {
             best = n;
@@ -1174,7 +1176,8 @@ export async function runFeathers(
             (n: FeatherChickenNpc) => n.index === undefined || (deadUntil.get(n.index) ?? 0) <= tickNow,
         );
         const rivals = (st()?.nearbyPlayers ?? []).filter((q: any) => q.distance <= 15).map((q: any) => ({ index: q.index, x: q.x, z: q.z }));
-        const c = selectFeatherChicken(npcs, PEN, rivals);
+        const slot = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
+        const c = selectFeatherChicken(npcs, PEN, rivals, slot !== undefined && slot >= 0 ? slot : st()?.player?.index);
         const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
         const enoughGround = countItems(s, FEATHER) + groundFeathers >= TARGET;
         if (piles.length === 0) sweepingBatch = false;
@@ -1214,29 +1217,30 @@ export async function runFeathers(
         dryIdle = 0;
         const attackTick = s.tick();
         let hitTick = attackTick;
-        const xp0 = s.sdk.getSkillXp?.('Hitpoints') ?? 0;
+        let lastXp = s.sdk.getSkillXp?.('Hitpoints') ?? 0;
         let lost = false;
         await s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: op, reason: 'SDK' });
         if (
             await waitUntil(
                 s,
                 x => {
-                    const curXp = s.sdk.getSkillXp?.('Hitpoints') ?? xp0;
-                    if (curXp > xp0 && hitTick === attackTick) hitTick = s.tick();
+                    // At 25x, a single point of damage can give 33 Hitpoints XP a tick before the health bar changes.
+                    const curXp = s.sdk.getSkillXp?.('Hitpoints') ?? lastXp;
+                    if (curXp > lastXp) hitTick = s.tick();
+                    lastXp = curXp;
                     const now = (x?.nearbyNpcs ?? []).find((n: any) => n.index === c.index);
-                    if (curXp - xp0 >= 4) {
-                        deadUntil.set(c.index!, s.tick() + 4);
-                        return true;
-                    }
                     // Another player won the race for this chicken: pick the next one now, not after the timeout.
-                    const others = new Set<number>((x?.nearbyPlayers ?? []).map((q: any) => q.index));
-                    if (hitTick === attackTick && now && chickenTakenByOther(now, others)) {
+                    if (now && x.nearbyPlayers?.length && chickenTakenByOther(now, new Set(x.nearbyPlayers.map((q: any) => q.index)))) {
                         lost = true;
                         lostRaces++;
                         deadUntil.set(c.index!, s.tick() + 6);
                         return true;
                     }
-                    return !(x?.nearbyNpcs ?? []).some((n: any) => n.index === c.index && (n.hp ?? 1) > 0);
+                    if (!now || now.hp === 0) {
+                        deadUntil.set(c.index!, s.tick() + 4);
+                        return true;
+                    }
+                    return false;
                 },
                 { timeoutTicks: 16 },
             )
