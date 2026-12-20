@@ -442,6 +442,22 @@ export const PROFILES: Record<string, ShopProfile> = {
             outBank: { x: 3269, z: 3167 },
         },
     },
+    // Zanaris ruby ring shop (lostcity.inv cheapringshop stock1=ruby_ring,5,500; lostcity.npc irksol sell=500, delta=10).
+    irksol: {
+        npc: /^irksol$/i,
+        npcSpot: { x: 3247, z: 9589 },
+        bankSpot: { x: 3152, z: 9578 },
+        items: [{ re: /^ruby ring$/i, buyPerTick: 5, shelf: 5 }],
+        realm: {
+            inside: inZanarisRealm,
+            wear: /^dramen staff$/i,
+            stand: { x: 3201, z: 3169 },
+            door: { id: 2406, x: 3202, z: 3169 },
+            toll: { id: 2411, x: 3238, z: 9558, stand: { x: 3237, z: 9558 }, item: /^diamond$/i, say: /^okay/i },
+            ladder: { id: 2410, x: 3253, z: 9591, say: /ready to leave/i },
+            outBank: { x: 3269, z: 3167 },
+        },
+    },
     scavvo: {
         npc: /^scavvo$/i,
         npcSpot: { x: 3191, z: 3351, level: 1 },
