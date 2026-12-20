@@ -2641,10 +2641,37 @@ export function createEdgevilleTravel(original: CombatSession, allowWilderness =
                 }
                 if (step.kind === 'enter') {
                     const at = { x: 3097, z: 3468, level: 0 };
-                    if (s.sdk.getState()?.nearbyLocs.some(l => l.id === 1568 && l.x === at.x && l.z === at.z)) {
-                        await cross(1568, at, () => s.sdk.getState()?.nearbyLocs.some(l => l.id === 1570 && l.x === at.x && l.z === at.z) === true);
+                    const hasTrap = (id: number) => s.sdk.getState()?.nearbyLocs.some(l => l.id === id && l.x === at.x && l.z === at.z && l.level === 0) === true;
+                    // Reach the trapdoor approach before checking 1568 vs 1570, and retry once if the 500-tick
+                    // trapdoors.rs2 timer closes 1570 -> 1568 right before orbFloorLoc.
+                    const trapGeometry = {
+                        id: 1568, shape: 22, angle: 2, width: 1, height: 1, blockAccessFlags: 0,
+                        src: 'maps/m48_54.jm2', configSrc: 'general_use/scripts/trapdoors.rs2',
+                    };
+                    for (let attempt = 0; attempt < 2 && !near({ x: 3096, z: 9867, level: 0 }); attempt++) {
+                        const trapId = hasTrap(1568) ? 1568 : hasTrap(1570) ? 1570 : null;
+                        if (trapId === null) throw Error('combat travel transition changed before input');
+                        const approach = await interactionApproach(s.sdk, at, { ...trapGeometry, id: trapId });
+                        if (approach) await move(approach.x, approach.z, 0);
+                        if (hasTrap(1568)) {
+                            try {
+                                await cross(1568, at, () => hasTrap(1570));
+                            } catch (err) {
+                                if (!(hasTrap(1570) && String(err).includes('combat travel transition changed before input'))) throw err;
+                            }
+                        }
+                        if (!hasTrap(1570)) {
+                            if (attempt === 0 && hasTrap(1568)) continue;
+                            throw Error('combat travel transition changed before input');
+                        }
+                        try {
+                            await cross(1570, at, () => near({ x: 3096, z: 9867, level: 0 }));
+                        } catch (err) {
+                            if (attempt === 0 && hasTrap(1568) && String(err).includes('combat travel transition changed before input')) continue;
+                            throw err;
+                        }
                     }
-                    await cross(1570, at, () => near({ x: 3096, z: 9867, level: 0 }));
+                    if (!near({ x: 3096, z: 9867, level: 0 })) throw Error('combat travel transition changed before input');
                 } else {
                     await cross(1755, { x: 3096, z: 9867, level: 0 }, () => near({ x: 3096, z: 3467, level: 0 }));
                 }

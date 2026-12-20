@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CAGED, combatLevel, dangerTiles, deadly, escapeTiles, liveHunters, loadHunters, parseHunter } from '../src/danger';
+import { CAGED, combatLevel, cornerTiles, dangerTiles, deadly, escapeTiles, guardWalk, inWilderness, liveHunters, loadHunters, parseHunter } from '../src/danger';
 import { createWorld, routeFares, type PathLength } from '../src/world';
 import type { Travel } from '../src/travel';
 
@@ -342,4 +342,47 @@ test('guardRoute never allocates unallocated map-edge zones such as m56_55 besid
     expect(corners.length).toBeGreaterThan(0);
     expect(corners.some(c => c.x >= 3584 && c.z >= 3520)).toBe(false);
     expect(corners.some(c => c.x === 3580 && c.z === 3525)).toBe(false);
+});
+
+test('guardWalk keeps non-Wilderness Edgeville walks out of Level 1 Wilderness while preserving intentional Wilderness entry/exit', async () => {
+    const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
+    const grid: any = await import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    pf.initPathfinding();
+    const acct = {
+        skills: { attack: 80, defence: 70, strength: 80, hitpoints: 99, prayer: 43 },
+        varps: {},
+        items: [],
+        combatLevel: 95,
+    } as any;
+    const walkTiles = (from: { x: number; z: number; level: number }, to: { x: number; z: number; level: number }) => {
+        const corners = guardWalk(grid, acct, from, to, 32, () => pf.findLongPath(from.level, from.x, from.z, to.x, to.z, 500, [])) as { x: number; z: number }[];
+        return cornerTiles(from, corners);
+    };
+    const safePairs = [
+        [{ x: 3096, z: 3468, level: 0 }, { x: 2954, z: 3500, level: 0 }], // Edgeville Dungeon ladder -> Goblin Village
+        [{ x: 3094, z: 3492, level: 0 }, { x: 2954, z: 3500, level: 0 }], // Edgeville Bank -> Goblin Village
+        [{ x: 3096, z: 3467, level: 0 }, { x: 3051, z: 3496, level: 0 }], // Edgeville trapdoor -> Monastery altar
+        [{ x: 3051, z: 3496, level: 0 }, { x: 3096, z: 3467, level: 0 }], // Monastery altar -> Edgeville trapdoor
+        [{ x: 2931, z: 3536, level: 0 }, { x: 3096, z: 3467, level: 0 }], // Turael (west of Wildy) -> Edgeville
+    ] as const;
+    for (const [from, to] of safePairs) {
+        const tiles = walkTiles(from, to);
+        expect(tiles.length).toBeGreaterThan(0);
+        const end = tiles[tiles.length - 1]!;
+        expect(Math.max(Math.abs(end.x - to.x), Math.abs(end.z - to.z))).toBeLessThanOrEqual(1);
+        expect(tiles.filter(t => inWilderness(t.x, t.z))).toEqual([]);
+    }
+    // Intentional entry into and exit out of Wilderness must remain unobstructed.
+    const enter = walkTiles({ x: 3096, z: 3468, level: 0 }, { x: 3096, z: 3530, level: 0 });
+    expect(enter.length).toBeGreaterThan(0);
+    expect(enter.some(t => inWilderness(t.x, t.z))).toBe(true);
+    const leave = walkTiles({ x: 3096, z: 3530, level: 0 }, { x: 3094, z: 3492, level: 0 });
+    expect(leave.length).toBeGreaterThan(0);
+    expect(leave[leave.length - 1]).toEqual({ x: 3094, z: 3492 });
+    // Underground non-Wilderness walks (Edgeville Dungeon) stay south of z=9920 and do not allocate void zones.
+    expect(grid.isZoneAllocated(3391, 10392, 0)).toBe(false);
+    const dungeon = walkTiles({ x: 3112, z: 9837, level: 0 }, { x: 3145, z: 9914, level: 0 });
+    expect(dungeon.length).toBeGreaterThan(0);
+    expect(dungeon.filter(t => inWilderness(t.x, t.z))).toEqual([]);
+    expect(grid.isZoneAllocated(3391, 10392, 0)).toBe(false);
 });

@@ -272,6 +272,8 @@ const near = (s: Session, goal: Point, radius: number) => {
 const CAVE = { x: 2796, z: 3615, level: 0 }, BURROW = { x: 3226, z: 3108, level: 0 };
 const CAVE_EXIT = { x: 2808, z: 10002, level: 0 }, BURROW_EXIT = { x: 3483, z: 9510, level: 2 };
 const EDGE_EXIT = { x: 3096, z: 3467, level: 0 };
+// Inside the Edgeville trapdoor yard (z >= 3468, north of the ruins wall) so goTo does not stop at 3096,3467 south of the fence.
+const EDGE_APPROACH = { x: 3095, z: 3469, level: 0 };
 const EDGE_POINTS: readonly Point[] = [SLAYER_CAMPS.zombies, SLAYER_CAMPS.skeletons, VANNAKA_CAMPS['hill giants'], VANNAKA];
 const ICE_SURFACE = { x: 3008, z: 3150, level: 0 }, ICE_CAVE = { x: 3008, z: 9550, level: 0 };
 const VOLCANO_SURFACE = { x: 2856, z: 3168, level: 0 }, VOLCANO_CAVE = { x: 2856, z: 9569, level: 0 };
@@ -294,19 +296,6 @@ const inGlarialTomb = (p: Pos) => inBox(p, 2520, 9795, 2560, 9850);
 const inAsgarnianIce = (p: Pos) => inBox(p, 2985, 9535, 3075, 9600);
 const inKaramjaVolcano = (p: Pos) => inBox(p, 2815, 9540, 2875, 9615);
 const isEdgeDest = (dest: Point) => EDGE_POINTS.some(e => e.x === dest.x && e.z === dest.z && e.level === dest.level);
-
-// Edgeville Bank (3094,3492) <-> Dwarves/Goblins/Burthorpe (2920..3055, 3440..3545) takes a straight north
-// path across Level 1 Wilderness (3056..3072, 3520+). Route those pairs through EDGE_EXIT (3096,3467).
-export function safeEdgevilleWaypoint(from: Pos, to: Point): Point | undefined {
-    if (!from || from.level !== 0 || to.level !== 0 || from.worldZ >= 4000 || to.z >= 4000) return undefined;
-    const northEdge = (x: number, z: number) => x >= 3055 && x <= 3125 && z >= 3475 && z < 3520;
-    const westHigh = (x: number, z: number) => x >= 2920 && x <= 3055 && z >= 3440 && z <= 3545;
-    if ((northEdge(from.worldX, from.worldZ) && westHigh(to.x, to.z)) ||
-        (westHigh(from.worldX, from.worldZ) && northEdge(to.x, to.z))) {
-        return EDGE_EXIT;
-    }
-    return undefined;
-}
 type Walk = (p: Point, tolerance: number) => Promise<void>;
 
 async function walkLocal(s: Session, dest: Point, radius: number, stop: () => boolean, maxTicks = 220) {
@@ -361,11 +350,11 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         const edgeExit = dest.x === EDGE_EXIT.x && dest.z === EDGE_EXIT.z && dest.level === EDGE_EXIT.level;
         if (edgeDest || (edgeExit && inEdgeDungeon(s.sdk.getState()?.player))) {
             const cur = s.sdk.getState()?.player;
-            // From distant surface camps (Ardougne/Waterfall/Karamja/Fremennik), use goTo (Spirit Tree/teleports) to reach Edgeville first.
-            if (edgeDest && !inEdgeDungeon(cur) && !near(s, EDGE_EXIT, 20)) {
-                const approach = await goTo(s, world, EDGE_EXIT, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
+            // From distant surface camps (Ardougne/Waterfall/Karamja/Fremennik), use goTo (Spirit Tree/teleports) to reach the trapdoor yard first.
+            if (edgeDest && !inEdgeDungeon(cur) && !near(s, EDGE_APPROACH, 1)) {
+                const approach = await goTo(s, world, EDGE_APPROACH, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
                 if (stop()) throw Error('Slayer travel stopped');
-                if (!approach.ok && !near(s, EDGE_EXIT, 20)) throw Error('Slayer Edgeville approach failed: ' + approach.reason + ' ' + (approach.detail ?? ''));
+                if (!approach.ok && !near(s, EDGE_APPROACH, 3)) throw Error('Slayer Edgeville approach failed: ' + approach.reason + ' ' + (approach.detail ?? ''));
             }
             // Talking to Vannaka (3147,9914) can step east of survivability.ts inKnownEdgeDungeon (x<=3145). Step west before exiting.
             if (edgeExit && (s.sdk.getState()?.player?.worldX ?? 0) > 3145) {
@@ -383,12 +372,6 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
                 if (!await edge.walk(s, 'giant', dest, ground, stop, radius)) throw Error('Slayer Edgeville crossing failed');
                 return;
             } finally { edge.close(); }
-        }
-        const detour = safeEdgevilleWaypoint(s.sdk.getState()?.player, dest);
-        if (detour) {
-            const leg = await goTo(s, world, detour, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
-            if (stop()) throw Error('Slayer travel stopped');
-            if (!leg.ok && !near(s, detour, 4)) throw Error('Slayer Edgeville detour failed: ' + leg.reason + ' ' + (leg.detail ?? ''));
         }
         const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
         if (stop()) throw Error('Slayer travel stopped');

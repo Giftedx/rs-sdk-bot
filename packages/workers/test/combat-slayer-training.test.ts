@@ -6,7 +6,7 @@ import { inWilderness } from '../../core/src/danger';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, chooseSlayerMaster, crawlerPrayer, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, safeEdgevilleWaypoint, shouldBuyAdamantSword, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, chooseSlayerMaster, crawlerPrayer, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -572,13 +572,4 @@ test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and miss
     expect(onWaterfallLedge({ worldX: 2512, worldZ: 3466, level: 0 })).toBe(false);
     expect(onWaterfallLedge({ worldX: 2511, worldZ: 3463, level: 0 })).toBe(true);
     expect(onWaterfallIsland({ worldX: 2511, worldZ: 3463, level: 0 })).toBe(false);
-
-    // 6. Edgeville Bank <-> Goblins/Dwarves routes via EDGE_EXIT (3096,3467) to stay south of Wilderness (z=3520).
-    const edgeBank = { worldX: 3094, worldZ: 3492, level: 0 };
-    expect(safeEdgevilleWaypoint(edgeBank, SLAYER_CAMPS.goblins)).toEqual({ x: 3096, z: 3467, level: 0 });
-    expect(safeEdgevilleWaypoint(edgeBank, SLAYER_CAMPS.dwarves)).toEqual({ x: 3096, z: 3467, level: 0 });
-    expect(safeEdgevilleWaypoint({ worldX: SLAYER_CAMPS.goblins.x, worldZ: SLAYER_CAMPS.goblins.z, level: 0 }, { x: 3094, z: 3492, level: 0 })).toEqual({ x: 3096, z: 3467, level: 0 });
-    expect(safeEdgevilleWaypoint({ worldX: 3096, worldZ: 3467, level: 0 }, SLAYER_CAMPS.goblins)).toBeUndefined();
-    expect(safeEdgevilleWaypoint(edgeBank, SLAYER_CAMPS.spiders)).toBeUndefined();
-    expect(safeEdgevilleWaypoint({ worldX: 3096, worldZ: 9900, level: 0 }, SLAYER_CAMPS.goblins)).toBeUndefined();
 });

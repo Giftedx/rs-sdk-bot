@@ -1,7 +1,7 @@
 // Danger tile region generation and route/walk collision guarding.
 import type { Account, Tile } from '../world-types';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
-import { accountCombatLevel, loadHunters, type Hunter } from './catalog';
+import { accountCombatLevel, inWilderness, loadHunters, type Hunter } from './catalog';
 import { harmThreats, npcReachMask, routeHarmKeep, routeHarmSet, type NpcReachMask, type WalkThreat } from './exposure';
 import { hasProtectMelee, isDeadlyWithCombat, meleeOnly } from './threat';
 import { activeDanger, pack, PackedTileSet, unpack, withDanger, type FloorGrid } from './tiles';
@@ -144,8 +144,48 @@ export function guardRoute<T>(grid: FloorGrid, acct: Account, keep: readonly Til
     return withDanger(grid, tiles, [...keep, ...out], () => withDanger(grid, routeHarmSet(combat, named.list), [...keep, ...out, ...harm.tiles], query, `${deadlyKey}|harm:${combat}:${named.key}|${harm.key}`), deadlyKey);
 }
 
+const EMPTY_TILES = new Int32Array(0);
+const WILD_X_MIN = 2944, WILD_X_MAX = 3391, WILD_MARGIN = 128;
+const WILD_SURF_Z_MIN = 3520, WILD_SURF_Z_MAX = 4000, WILD_SURF_Z_END = 6400;
+const WILD_UNDER_Z_MIN = 9920, WILD_UNDER_Z_MAX = 10400, WILD_UNDER_Z_END = 12800;
+const wildBorders = new Map<number, Int32Array>();
+
+function cachedWildernessBorder(level: number, zMin: number, zMax: number): Int32Array {
+    const key = (level << 1) | (zMin >= WILD_SURF_Z_END ? 1 : 0);
+    let tiles = wildBorders.get(key);
+    if (tiles) return tiles;
+    const out = new PackedTileSet();
+    for (let x = WILD_X_MIN; x <= WILD_X_MAX; x++) out.add(level, x, zMin);
+    for (let z = zMin + 1; z <= zMax; z++) {
+        out.add(level, WILD_X_MIN, z);
+        out.add(level, WILD_X_MAX, z);
+    }
+    tiles = out.toInt32Array();
+    wildBorders.set(key, tiles);
+    return tiles;
+}
+
+// Closes the Wilderness perimeter for any single-plane walk whose start and destination are both outside
+// the Wilderness (matching catalog.ts wildernessLevel), so overland walks near Edgeville/Ice Mountain/Burthorpe
+// never take shortcuts through Level 1 Wilderness while intentional entry/exit walks remain unobstructed.
+function wildernessBorder(from: Tile, to: Tile, box: { minX: number; maxX: number; minZ: number; maxZ: number }): Int32Array {
+    if (from.level !== to.level || inWilderness(from.x, from.z) || inWilderness(to.x, to.z)) return EMPTY_TILES;
+    if (box.maxX + WILD_MARGIN < WILD_X_MIN || box.minX - WILD_MARGIN > WILD_X_MAX) return EMPTY_TILES;
+    if (from.z < WILD_SURF_Z_END && to.z < WILD_SURF_Z_END && box.maxZ + WILD_MARGIN >= WILD_SURF_Z_MIN) {
+        return cachedWildernessBorder(from.level, WILD_SURF_Z_MIN, WILD_SURF_Z_MAX);
+    }
+    if (from.z >= WILD_SURF_Z_END && to.z >= WILD_SURF_Z_END && box.maxZ + WILD_MARGIN >= WILD_UNDER_Z_MIN && box.minZ < WILD_UNDER_Z_END) {
+        return cachedWildernessBorder(from.level, WILD_UNDER_Z_MIN, WILD_UNDER_Z_MAX);
+    }
+    return EMPTY_TILES;
+}
+
 // The danger tiles for a walk from `from` to `to` on one level: the box around both ends plus `pad` tiles.
 export function guardWalk<T>(grid: FloorGrid, acct: Account, from: Tile, to: Tile, pad: number, query: () => T): T {
     const box = { minX: Math.min(from.x, to.x) - pad, maxX: Math.max(from.x, to.x) + pad, minZ: Math.min(from.z, to.z) - pad, maxZ: Math.max(from.z, to.z) + pad };
-    return withDanger(grid, from.level === to.level ? dangerSet(acct, from.level, box, undefined, grid) : [], [from, to, ...escapeTiles(acct, from)], query);
+    // Compute dangerSet before entering any withDanger scope so spawnReachMask sees activeDanger() === null.
+    const danger = from.level === to.level ? dangerSet(acct, from.level, box, undefined, grid) : EMPTY_TILES;
+    const border = wildernessBorder(from, to, box);
+    const run = () => withDanger(grid, danger, [from, to, ...escapeTiles(acct, from)], query);
+    return border.length ? withDanger(grid, border, [from, to], run, 'wilderness-border') : run();
 }

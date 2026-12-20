@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { CONFIGS, isNonWildernessGatherGoal, roamTarget, runGenericCombatSession } from '../src/combat/melee-gather';
-import { edgevilleRoute } from '../src/combat/survivability';
+import { createEdgevilleTravel, edgevilleRoute } from '../src/combat/survivability';
 import { inWilderness } from '../src/logistics/preflight';
 import { ledgerPhaseOf } from '../../core/src/ledger';
 import { TAKER_WAIT_POLL_MS, TRADE_REQUEST_TIMEOUT_MS, performFleetTransfer, waitForGiver, type FleetTradeProgress } from '../src/logistics/trade-helpers';
@@ -381,4 +381,90 @@ test('performFleetTransfer tags partner wait with trade-wait ledger phase and re
     )).rejects.toThrow(/partner failed/);
     expect(seenDuringWait).toEqual(['trade-wait']);
     expect(ledgerPhaseOf(failSession)).toBeNull();
+});
+
+test('createEdgevilleTravel recovers when open Edgeville trapdoor 1570 auto-closes to 1568 during approach', async () => {
+    const makeSession = (closeMode: 'during-approach' | 'before-click' | 'vanish') => {
+        let tick = 0;
+        let trapdoorId: number | null = 1570;
+        const player = {
+            worldX: closeMode === 'before-click' ? 3096 : 3096,
+            worldZ: closeMode === 'before-click' ? 3468 : 3467,
+            level: 0, lifeId: 1, respawnCount: 0, isDead: false, animId: -1,
+        };
+        const clicks: number[] = [];
+        const listeners = new Set<() => void>();
+        const pulse = () => { tick++; for (const fn of [...listeners]) fn(); };
+        let flipped = false;
+        let zeroTolCalls = 0;
+        const client: any = {
+            executeBotAction: async (action: any) => ({ success: true, action }),
+        };
+        const session: any = {
+            ended: new Promise(() => {}),
+            client,
+            tick: () => tick,
+            onTick(cb: () => void) {
+                listeners.add(cb);
+                queueMicrotask(pulse);
+                return () => listeners.delete(cb);
+            },
+            direct: async (action: { type: string; locId?: number }) => {
+                if (action.type === 'orbFloorLoc' && typeof action.locId === 'number') {
+                    clicks.push(action.locId);
+                    if (action.locId === 1568) trapdoorId = 1570;
+                    else if (action.locId === 1570) { player.worldX = 3096; player.worldZ = 9867; }
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    player,
+                    nearbyLocs: trapdoorId === null ? [] : [{
+                        id: trapdoorId,
+                        x: 3097,
+                        z: 3468,
+                        level: 0,
+                        optionsWithIndex: [{ opIndex: 1, text: trapdoorId === 1568 ? 'Open' : 'Climb-down' }],
+                    }],
+                }),
+                getSkill: (name: string) => name === 'Hitpoints' ? { level: 99 } : { level: 70 },
+                getInventory: () => [],
+                getEquipment: () => [],
+            },
+        };
+        const ground = async (x: number, z: number, tol: number) => {
+            if (tol === 0 && trapdoorId === 1570) {
+                zeroTolCalls++;
+                // during-approach: closes on first approach move; before-click: closes on cross(1570)'s move right before line 2593.
+                if (!flipped && ((closeMode !== 'before-click' && zeroTolCalls === 1) || (closeMode === 'before-click' && zeroTolCalls === 2))) {
+                    flipped = true;
+                    trapdoorId = closeMode === 'vanish' ? null : 1568;
+                }
+            }
+            if (Math.max(Math.abs(player.worldX - x), Math.abs(player.worldZ - z)) <= tol) return true;
+            player.worldX = x;
+            player.worldZ = z;
+            return true;
+        };
+        return { session, ground, clicks, player, zeroTolCalls: () => zeroTolCalls };
+    };
+
+    for (const mode of ['during-approach', 'before-click'] as const) {
+        const ok = makeSession(mode);
+        const edgeOk = createEdgevilleTravel(ok.session);
+        try {
+            expect(await edgeOk.walk(ok.session, 'giant', { x: 3145, z: 9914, level: 0 }, ok.ground, () => false, 2)).toBe(true);
+            expect(ok.clicks, `mode=${mode} zeroTol=${ok.zeroTolCalls()}`).toEqual([1568, 1570]);
+            expect({ x: ok.player.worldX, z: ok.player.worldZ }).toEqual({ x: 3145, z: 9914 });
+        } finally { edgeOk.close(); }
+    }
+
+    // Genuine disappearance (neither 1568 nor 1570 present) must still fail loudly.
+    const gone = makeSession('vanish');
+    const edgeGone = createEdgevilleTravel(gone.session);
+    try {
+        await expect(edgeGone.walk(gone.session, 'giant', { x: 3145, z: 9914, level: 0 }, gone.ground, () => false, 2))
+            .rejects.toThrow(/combat travel (transition changed before input|exact native transition absent)/);
+    } finally { edgeGone.close(); }
 });
