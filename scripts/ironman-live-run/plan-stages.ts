@@ -1019,7 +1019,8 @@ function practicePlan() {
 
 function rehearsalOrder(order: string[]) {
     if (process.env.IRONMAN_PUBLIC_PLAN !== 'trial') return order;
-    return order.flatMap(id => id === 'monkey-madness' ? [id, 'slayer-99']
+    const after = Math.max(order.indexOf('monkey-madness'), order.indexOf('cook-catherby'));
+    return order.flatMap((id, i) => i === after ? [id, 'slayer-99']
         : id === 'qp-morytania-chain' ? [id, 'qp-fenkenstrain'] : [id]);
 }
 
