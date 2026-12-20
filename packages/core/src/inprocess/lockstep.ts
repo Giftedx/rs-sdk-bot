@@ -420,6 +420,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             if (animTick && liteCycle) {
                 // The session loop's pass no longer ages; the speed is the one of a SIM_TICK_MS server (LiteClient ageEntityAnim).
                 (client as { tickCycle?: () => void }).tickCycle = () => {};
+                (client as { _fixedTickSpeed?: boolean })._fixedTickSpeed = true;
                 wallSpeed = (client as { tickSpeedMultiplier?: number }).tickSpeedMultiplier;
                 Object.defineProperty(client, 'tickSpeedMultiplier', { configurable: true, get: () => Math.max(1, 420 / animTickMs), set: () => {} });
             }
@@ -449,7 +450,11 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             restoreTrace?.();
             restoreTrace = undefined;
             if (boundExecutor) { dialogWaiters.delete(boundExecutor); boundExecutor = null; }
-            if (animTick && liteCycle) { delete (client as { tickCycle?: unknown }).tickCycle; Object.defineProperty(client, 'tickSpeedMultiplier', { configurable: true, writable: true, value: wallSpeed ?? 1 }); }
+            if (animTick && liteCycle) {
+                delete (client as { tickCycle?: unknown }).tickCycle;
+                delete (client as { _fixedTickSpeed?: unknown })._fixedTickSpeed;
+                Object.defineProperty(client, 'tickSpeedMultiplier', { configurable: true, writable: true, value: wallSpeed ?? 1 });
+            }
         },
         beforePacketPump() {
             if (animTick) ageOwed();
