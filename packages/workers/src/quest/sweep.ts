@@ -115,6 +115,7 @@ import {
     carryGathers,
     behindKharidToll,
     buysAtStart,
+    sameSideSpawnsFirst,
     stageTour,
     stageTourInputs,
     lessBought,
@@ -2226,6 +2227,30 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 : null;
             const joint = tour && tour.steps.length > 2 ? tour : null;
             if (tour) console.log(`QUEST_SWEEP_STAGE_TOUR ${JSON.stringify({ split: tour.split, joint: tour.joint, used: !!joint, steps: tour.steps.map((x) => ('buys' in x ? { buys: x.buys.map((b) => b.id) } : { gathers: x.gathers.map((g) => g.id) })) })}`);
+            if (!joint && gather.gathers.length && !manorFood && !manorPoison && quest !== 'scorpion') {
+                const preTiles = [...buyOrder.early.map((b) => b.tile), ...(heckelDust ? [HECKEL_DUST.ground] : [])];
+                const pre = sameSideSpawnsFirst(
+                    gather.gathers,
+                    tourStart,
+                    preTiles,
+                    prepEnd,
+                    gather.gathers.map((g) => gatherTourTiles(g, [prepEnd, tourStart], skill)),
+                );
+                if (pre.before.length) {
+                    const iron = process.env.IRONMAN_LIVE_STAGE === '1';
+                    const preDest = buyOrder.early[0]?.tile ?? HECKEL_DUST.ground;
+                    console.log(`QUEST_SWEEP_PRE_GATHER ${JSON.stringify({ ids: pre.before.map((g) => g.id), from: tourStart, dest: preDest })}`);
+                    const why = await gatherItems(
+                        s,
+                        world,
+                        pre.before,
+                        (to) => walkFar(s, world, to, 100, { reserve: need }),
+                        { destination: preDest, offlineRespawn: iron, offlineTravel: iron },
+                    );
+                    if (why && (parseWaitOffline(why) || why.startsWith('route-service timeout'))) return fail(why);
+                    if (!why) gather.gathers = pre.after;
+                }
+            }
             if (buyOrder.early.length && !joint) {
                 const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);
                 if (why) return fail(why);
