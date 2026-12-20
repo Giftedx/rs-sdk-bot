@@ -1,20 +1,26 @@
-import {expect, test} from 'bun:test';
+import {afterAll, beforeAll, expect, test} from 'bun:test';
 import {execFileSync} from 'node:child_process';
 import {appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, relative, resolve} from 'node:path';
 import {loadOwners} from '../packages/core/src/fleet';
-import {reserveFleetOwner, transferFleetOwnersLocked, withFleetDataWrite} from '../packages/core/src/fleet-owner-claim';
+import {hasUnresolvedWorktreeStatus, reserveFleetOwner, transferFleetOwnersLocked, withFleetDataWrite} from '../packages/core/src/fleet-owner-claim';
 import {recoverConcurrentPlanWrite} from '../packages/core/src/plan-lock';
 
 // A git call has 20 s: beside the 11 other processes of the local gate one call passed the 5 s it had (ETIMEDOUT).
 function git(cwd: string, ...args: string[]) {
-    return execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'init.templateDir=', ...args], {cwd, timeout: 20_000, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
+    return execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'init.templateDir=', '-c', 'commit.gpgsign=false', ...args], {cwd, timeout: 20_000, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
 }
 
 function disableGitMaintenance(bare: string, ...repos: string[]) {
     appendFileSync(join(bare, 'config'), '\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
-    for (const repo of repos) appendFileSync(join(repo, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+    const url = bare.replaceAll('\\', '/');
+    for (const repo of repos) {
+        appendFileSync(
+            join(repo, '.git', 'config'),
+            `\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n[remote "origin"]\n\turl = ${url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`,
+        );
+    }
 }
 
 const childCaseId = process.env.FLEET_OWNER_CLAIM_CASE;
@@ -121,6 +127,16 @@ test('a killed recoverer leaves a ticket that another process can take over', ()
         if (/^rsbot-fleet-lock-[^/\\]+$/.test(relative(parent, root))) rmSync(root, {recursive: true, force: true});
     }
 });
+
+test('hasUnresolvedWorktreeStatus flags staged changes and owners.json edits while allowing unrelated unstaged or untracked files', () => {
+    expect(hasUnresolvedWorktreeStatus('')).toBe(false);
+    expect(hasUnresolvedWorktreeStatus(' M fleet/unrelated.json\0?? fleet/unrelated-order.json\0')).toBe(false);
+    expect(hasUnresolvedWorktreeStatus('?? fleet\0')).toBe(false);
+    expect(hasUnresolvedWorktreeStatus(' M fleet/owners.json\0')).toBe(true);
+    expect(hasUnresolvedWorktreeStatus('A  fleet/other.json\0')).toBe(true);
+    expect(hasUnresolvedWorktreeStatus('R  fleet/new.json\0fleet/old.json\0')).toBe(true);
+    expect(hasUnresolvedWorktreeStatus('?? fleet/\0')).toBe(true);
+});
 }
 
 function transferRepos(scratch: string) {
@@ -132,7 +148,6 @@ function transferRepos(scratch: string) {
     writeFileSync(join(root, 'fleet', 'owners.json'), JSON.stringify({accounts: {Alpha: {side: 'local', server: 'rs-sdk-demo.fly.dev'}}}));
     git(root, 'add', 'fleet/owners.json');
     git(root, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-m', 'seed registry');
-    git(root, 'remote', 'add', 'origin', remote);
     git(root, 'push', 'origin', 'HEAD:refs/heads/fleet-data');
     git(root, 'worktree', 'add', '-b', 'fleet-data', worktree, 'origin/fleet-data');
     return {remote, root, worktree};
@@ -154,7 +169,6 @@ const OWNER_CLAIM_GIT_CASES: ReadonlyArray<{id: string; name: string; fn: () => 
                 writeFileSync(join(first, 'fleet', 'owners.json'), JSON.stringify({accounts: {Legacy: {side: 'local', server: 'rs-sdk-demo.fly.dev'}}}));
                 git(first, 'add', 'fleet/owners.json');
                 git(first, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-m', 'seed registry');
-                git(first, 'remote', 'add', 'origin', remote);
                 git(first, 'push', 'origin', 'HEAD:refs/heads/fleet-data');
                 git(scratch, 'clone', '--branch', 'fleet-data', remote, second);
                 appendFileSync(join(second, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
@@ -195,7 +209,6 @@ const OWNER_CLAIM_GIT_CASES: ReadonlyArray<{id: string; name: string; fn: () => 
                     Bravo: {side: 'local', server: 'rs-sdk-demo.fly.dev'}, Haggis: {side: 'local', server: 'rs-sdk-demo.fly.dev'}}}));
                 git(first, 'add', 'fleet/owners.json');
                 git(first, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-m', 'seed registry');
-                git(first, 'remote', 'add', 'origin', remote);
                 git(first, 'push', 'origin', 'HEAD:refs/heads/fleet-data');
                 git(scratch, 'clone', '--branch', 'fleet-data', remote, second);
                 appendFileSync(join(second, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
@@ -281,21 +294,57 @@ if (childCaseId) {
     if (!entry) throw new Error(`Unknown FLEET_OWNER_CLAIM_CASE=${childCaseId}`);
     test(entry.name, entry.fn, 60_000);
 } else if (process.platform === 'win32') {
+    const activeChildren = new Set<ReturnType<typeof Bun.spawn>>();
+    const prelaunched = new Map<string, Promise<{code: number; combined: string}>>();
+    const hasNameFilter = process.argv.some(a => a === '-t' || a === '--test-name-pattern' || a.startsWith('-t=') || a.startsWith('--test-name-pattern='));
+
+    const spawnCase = async (id: string): Promise<{code: number; combined: string}> => {
+        const child = Bun.spawn([process.execPath, 'test', '--timeout', '60000', import.meta.path], {
+            cwd: resolve(import.meta.dir, '..'),
+            env: {...process.env, FLEET_OWNER_CLAIM_CASE: id},
+            stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+        });
+        activeChildren.add(child);
+        const timer = setTimeout(() => { try { child.kill(); } catch {} }, 60_000);
+        try {
+            const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+            return {code, combined: out + err};
+        } finally {
+            clearTimeout(timer);
+            activeChildren.delete(child);
+        }
+    };
+
+    const launchCase = (id: string) => {
+        let p = prelaunched.get(id);
+        if (!p) {
+            p = spawnCase(id);
+            prelaunched.set(id, p);
+        }
+        return p;
+    };
+
+    // Start the 4 isolated Git child cases before the parent lock tests so startup overlaps completely.
+    beforeAll(() => {
+        if (hasNameFilter) return;
+        for (const id of ['two-sides', 'competing', 'local-refresh', 'refuse-dirty']) {
+            launchCase(id);
+        }
+    });
+
+    afterAll(() => {
+        for (const child of activeChildren) {
+            try { child.kill(); } catch {}
+        }
+        activeChildren.clear();
+    });
+
     for (const entry of OWNER_CLAIM_GIT_CASES) {
         test.concurrent(entry.name, async () => {
-            const child = Bun.spawn([process.execPath, 'test', '--timeout', '60000', import.meta.path], {
-                cwd: resolve(import.meta.dir, '..'),
-                env: {...process.env, FLEET_OWNER_CLAIM_CASE: entry.id},
-                stdout: 'pipe', stderr: 'pipe', windowsHide: true,
-            });
-            const timer = setTimeout(() => child.kill(), 60_000);
-            try {
-                const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-                const combined = out + err;
-                expect({code, output: code ? combined : ''}).toEqual({code: 0, output: ''});
-                expect(combined).toMatch(/\b1 pass\b/);
-                expect(combined).toMatch(/\b0 fail\b/);
-            } finally { clearTimeout(timer); }
+            const {code, combined} = await launchCase(entry.id);
+            expect({code, output: code ? combined : ''}).toEqual({code: 0, output: ''});
+            expect(combined).toMatch(/\b1 pass\b/);
+            expect(combined).toMatch(/\b0 fail\b/);
         }, 60_000);
     }
 } else {
