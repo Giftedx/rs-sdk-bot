@@ -390,3 +390,38 @@ p_delay(2);
     // NPC dialogue teleports keep guaranteed minimum delay across branches (4, not 18) to avoid over-holding repeated trips.
     expect(out.holds['npc:1407:1']).toMatchObject({ loc: 'mm_daero', dialogDelay: 4 });
 });
+
+test('trailing no-op p_teleport($end) after p_exactmove($start, $end) + p_delay(n) preserves the delay, while distinct or reassigned coords reset it', () => {
+    const s = scripts(`
+[proc,agility_exactmove](int $delay, coord $start_coord, coord $end_coord)
+p_exactmove($start_coord, $end_coord, 0, 76, 0);
+p_delay($delay);
+[oploc1,mournerstewfence]
+def_coord $start = loc_coord;
+def_coord $end = movecoord(loc_coord, 1, 0, 0);
+~agility_exactmove(2, $start, $end);
+p_teleport($end);
+[oploc1,death_fullstyle]
+def_coord $start_coord = loc_coord;
+def_coord $end_coord = movecoord(loc_coord, 0, 0, 1);
+def_coord $walk_coord = movecoord($end_coord, 0, 0, 1);
+~agility_exactmove(2, $start_coord, $end_coord);
+p_teleport($walk_coord);
+[oploc1,reassigned_fence]
+def_coord $start = loc_coord;
+def_coord $end = movecoord(loc_coord, 1, 0, 0);
+~agility_exactmove(2, $start, $end);
+$end = movecoord($end, 1, 0, 0);
+p_teleport($end);
+`);
+    const cfg = (name: string) => [name, { name, props: {}, propLines: {}, file: 'x.cfg' } as unknown as ConfigBlock] as const;
+    const out = buildLandingHolds(
+        s,
+        new Map([cfg('mournerstewfence'), cfg('death_fullstyle'), cfg('reassigned_fence')]),
+        new Map([[2068, 'mournerstewfence'], [3730, 'death_fullstyle'], [9991, 'reassigned_fence']]),
+    );
+    expect(out.holds['2068:1']).toMatchObject({ loc: 'mournerstewfence', delay: 2 });
+    expect(out.holds['2068:1']?.free).toBeUndefined();
+    expect(out.holds['3730:1']).toBeUndefined();
+    expect(out.holds['9991:1']).toBeUndefined();
+});
