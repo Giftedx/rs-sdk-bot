@@ -15,6 +15,7 @@ type Queued = { actionId: string; action: { type: string; ticks?: number } };
 
 const EMPTY_TEXTS: readonly string[] = Object.freeze([]);
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
+const SC_NORM_SYM = Symbol.for('rs-sdk-bot.slimNormalized');
 const LOOKUP_GETTER = (Object.prototype as { __lookupGetter__?: (this: object, prop: string) => (() => unknown) | undefined }).__lookupGetter__;
 
 function ownGetter(obj: object, key: string): (() => unknown) | undefined {
@@ -248,6 +249,9 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         && s.stateListeners instanceof Set
         && s.pendingActions instanceof Map
         && s.config && typeof s.config === 'object';
+    const scClient = client as { _scNoRecord?: boolean; _scDirectShim?: boolean };
+    scClient._scNoRecord = !recorder;
+    if (canDeliverDirect) scClient._scDirectShim = true;
     let lastChatLen = -1;
     let lastChatHead: unknown = null;
     let lastChatTail: unknown = null;
@@ -281,17 +285,19 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 s.chatHistory.record(filtered);
             }
         }
-        const npGet = ownGetter(st, 'nearbyPlayers');
-        if (npGet) wrapLazyProp(st, 'nearbyPlayers', npGet, patchNearbyPlayers);
-        else patchNearbyPlayers(st.nearbyPlayers);
+        if ((st as Record<symbol, unknown>)[SC_NORM_SYM] !== true) {
+            const npGet = ownGetter(st, 'nearbyPlayers');
+            if (npGet) wrapLazyProp(st, 'nearbyPlayers', npGet, patchNearbyPlayers);
+            else patchNearbyPlayers(st.nearbyPlayers);
 
-        const trGet = ownGetter(st, 'trade');
-        if (trGet) wrapLazyProp(st, 'trade', trGet, patchTrade);
-        else if (st.trade) patchTrade(st.trade);
+            const trGet = ownGetter(st, 'trade');
+            if (trGet) wrapLazyProp(st, 'trade', trGet, patchTrade);
+            else if (st.trade) patchTrade(st.trade);
 
-        const skGet = ownGetter(st, 'skills');
-        if (skGet) wrapLazyProp(st, 'skills', skGet, attachSkillsProto);
-        else if (st.skills) attachSkillsProto(st.skills);
+            const skGet = ownGetter(st, 'skills');
+            if (skGet) wrapLazyProp(st, 'skills', skGet, attachSkillsProto);
+            else if (st.skills) attachSkillsProto(st.skills);
+        }
 
         s.state = st;
         s.stateReceivedAt = stateReceivedAt || Date.now();
@@ -572,6 +578,8 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             pendingTicks = 0;
             if (drainPacketBatch && client.pumpPackets === drainPacketBatch) client.pumpPackets = originalPacketPump;
             lockstep.restoreTickClock();
+            delete scClient._scNoRecord;
+            delete scClient._scDirectShim;
             queue.length = 0;
             indexes.clear();
             for (const release of [...holdWaits]) release();
