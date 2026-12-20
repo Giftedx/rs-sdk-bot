@@ -3243,7 +3243,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         const c0 = coins();
         const preCursor = tracker.cursor();
         const gap = away(npc);
-        const sentTick = clock();
+        const manhattan = p ? Math.abs(npc.x - p.worldX) + Math.abs(npc.z - p.worldZ) : 0;
+        const startX = p?.worldX;
+        const startZ = p?.worldZ;
+        // gameMessages[].tick is the current session's s.tick() (resets on relog), not cumulative clock().
+        const sentSessionTick = s.tick();
         if (guardFloor() !== undefined && !knightPickSafe(hp0, guardFloor())) noSupply();
         await s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: op, reason: 'SDK' } as any);
         const readOutcome = () =>
@@ -3255,14 +3259,18 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 messages: st()?.gameMessages ?? [],
                 afterCursor: preCursor,
             });
-        if (gap > 1) {
+        if (gap > 1 || manhattan > 1) {
             await waitUntil(s, () => died || stop() || readOutcome() !== 'none', {
-                timeoutTicks: Math.min(7, gap + PICK_TICKS + 1),
+                timeoutTicks: Math.min(7, gap === 1 ? PICK_TICKS + 2 : gap + PICK_TICKS + 1),
             });
         } else {
             await waitTicks(s, PICK_TICKS);
-            const lateAttempt = hasLatePickAttempt(st()?.gameMessages ?? [], preCursor, sentTick);
-            if (readOutcome() === 'none' && (lateAttempt || (pos()?.spotanimId ?? -1) > 0 || (pos()?.animId ?? -1) > 0)) {
+        }
+        if (!died && !stop() && readOutcome() === 'none') {
+            const cur = pos();
+            const lateAttempt = hasLatePickAttempt(st()?.gameMessages ?? [], preCursor, sentSessionTick);
+            const moved = startX !== undefined && startZ !== undefined && !!cur && (cur.worldX !== startX || cur.worldZ !== startZ);
+            if (lateAttempt || (cur?.spotanimId ?? -1) > 0 || (cur?.animId ?? -1) > 0 || (manhattan <= 1 && moved)) {
                 await waitUntil(s, () => died || stop() || readOutcome() !== 'none', { timeoutTicks: lateAttempt ? 2 : 1 });
             }
         }
@@ -3980,6 +3988,9 @@ export async function runGoldfarmStableSession(
         const c0 = coins();
         const preCursor = tracker.cursor();
         const gap = p ? Math.max(Math.abs(npc.x - p.worldX), Math.abs(npc.z - p.worldZ)) : 0;
+        const manhattan = p ? Math.abs(npc.x - p.worldX) + Math.abs(npc.z - p.worldZ) : 0;
+        const startX = p?.worldX;
+        const startZ = p?.worldZ;
         if (stoppingPicks) return;
         pickInFlight = true;
         trace('pick-dispatch');
@@ -3996,14 +4007,18 @@ export async function runGoldfarmStableSession(
                     messages: st()?.gameMessages ?? [],
                     afterCursor: preCursor,
                 });
-            if (gap > 1) {
+            if (gap > 1 || manhattan > 1) {
                 await waitUntil(s, () => stoppingPicks || died || stop() || readOutcome() !== 'none', {
-                    timeoutTicks: Math.min(7, gap + 3),
+                    timeoutTicks: Math.min(7, gap === 1 ? 4 : gap + 3),
                 });
             } else {
                 await waitTicks(s, 2);
+            }
+            if (!stoppingPicks && !died && !stop() && readOutcome() === 'none') {
+                const cur = pos();
                 const lateAttempt = hasLatePickAttempt(st()?.gameMessages ?? [], preCursor, sentTick);
-                if (readOutcome() === 'none' && (lateAttempt || (pos()?.spotanimId ?? -1) > 0 || (pos()?.animId ?? -1) > 0)) {
+                const moved = startX !== undefined && startZ !== undefined && !!cur && (cur.worldX !== startX || cur.worldZ !== startZ);
+                if (lateAttempt || (cur?.spotanimId ?? -1) > 0 || (cur?.animId ?? -1) > 0 || (manhattan <= 1 && moved)) {
                     await waitUntil(s, () => stoppingPicks || died || stop() || readOutcome() !== 'none', { timeoutTicks: lateAttempt ? 2 : 1 });
                 }
             }
