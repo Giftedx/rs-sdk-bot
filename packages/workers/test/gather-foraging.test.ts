@@ -240,6 +240,62 @@ test('the pen walk ends at the first exact arrival, and a failed walk that ends 
     expect(await enterPen(s, pen, tiles, async () => ({ ok: true }))).toBe('exact pen entry unobserved');
 });
 
+test('feather combat keeps the wounded chicken through boosted XP and respects the last hit cooldown', async () => {
+    let tick = 0;
+    const attacks: number[][] = [];
+    const player = { worldX: 3229, worldZ: 3298, level: 0, index: 1 };
+    const chicken = { name: 'Chicken', x: 3229, z: 3298, distance: 1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    const s = {
+        name: 'Pen',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick(cb: () => void) {
+            let active = true;
+            const advance = () => {
+                if (!active) return;
+                tick++;
+                cb();
+                if (active) setImmediate(advance);
+            };
+            setImmediate(advance);
+            return () => { active = false; };
+        },
+        sdk: {
+            getInventory: () => [],
+            getSkillXp: () => tick < 1 ? 194037 : tick < 5 ? 194070 : tick < 9 ? 194102 : 194135,
+            getState: () => ({
+                player, inventory: [], nearbyNpcs: [
+                    { ...chicken, index: 2933, inCombat: tick > 0, targetIndex: tick > 0 ? 32769 : -1,
+                        hp: tick < 2 ? undefined : tick < 6 ? 2 : tick < 10 ? 1 : 0 },
+                    { ...chicken, index: 2926, hp: 3 },
+                ],
+            }),
+        },
+        direct: async (a: { npcIndex: number }) => { attacks.push([tick, a.npcIndex]); },
+    } as unknown as Session;
+    const result = await runFeathers(s, {
+        pen: '3229,3298', target: 110, ticks: 20, stop: () => attacks.length >= 2,
+        deps: { approach: async (_, to) => {
+            player.worldX = to.x;
+            player.worldZ = to.z;
+            return { ok: true, ticks: 0 } as const;
+        } },
+    });
+    expect(attacks).toEqual([[0, 2933], [13, 2926]]);
+    expect(result.kills).toBe(1);
+});
+
+test('after a combat timeout only our own living attacker takes priority over a free chicken', () => {
+    const pen = { x: 3229, z: 3298 };
+    const free = { ...pen, name: 'Chicken', distance: 1, index: 1 };
+    const ours = { ...free, distance: 2, index: 2, inCombat: true, targetIndex: 32769, hp: 1 };
+    const rival = { ...ours, index: 3, targetIndex: 32770 };
+    expect(selectFeatherChicken([free, rival, ours], pen, [], 1)).toBe(ours);
+    expect(selectFeatherChicken([free, rival, ours], pen)).toBe(free);
+    expect(selectFeatherChicken([free, rival, { ...ours, hp: 0 }], pen, [], 1)).toBe(free);
+    expect(selectFeatherChicken([free, rival, ours], pen, [{ ...pen, index: 1 }], 1)).toBe(free);
+});
+
 test('selectFeatherChicken skips chickens already in combat and outside pen radius', () => {
     const pen = { x: 3229, z: 3298 };
     const picked = selectFeatherChicken([

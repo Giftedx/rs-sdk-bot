@@ -60,7 +60,7 @@ export function messageMatchers(table: MessageHoldTable): { re: RegExp; delay: n
     }));
 }
 
-type Action = { type?: string; locId?: unknown; optionIndex?: unknown; [k: string]: unknown } | null | undefined;
+type Action = { type?: string; locId?: unknown; npcId?: unknown; componentId?: unknown; optionIndex?: unknown; [k: string]: unknown } | null | undefined;
 
 // The table key of a loc op: `<loc id>:<op>`, the op 1-5, u (item on the loc) or t (spell on the loc).
 export function locOpKey(action: Action): string | null {
@@ -71,9 +71,21 @@ export function locOpKey(action: Action): string | null {
     return null;
 }
 
+// The table key of an NPC op: `npc:<npc id>:<op>`, the op 1-5, u (item on the NPC) or t (spell on the NPC).
+export function npcOpKey(action: Action, npcId?: number): string | null {
+    if (!action) return null;
+    const id = typeof npcId === 'number' ? npcId : typeof action.npcId === 'number' ? action.npcId : null;
+    if (id === null) return null;
+    if (action.type === 'interactNpc' && typeof action.optionIndex === 'number') return `npc:${id}:${action.optionIndex}`;
+    if (action.type === 'talkToNpc') return `npc:${id}:1`;
+    if (action.type === 'useItemOnNpc') return `npc:${id}:u`;
+    if (action.type === 'spellOnNpc') return `npc:${id}:t`;
+    return null;
+}
+
 export interface LandingHold {
-    /** Notes an action that goes to the server in `tick`. */
-    sent(action: Action, tick: number): void;
+    /** Notes an action that goes to the server in `tick` (with optional resolved NPC type ID for NPC ops). */
+    sent(action: Action, tick: number, npcId?: number): void;
     /** Notes a published tick: `teleported` when the server placed the local player by teleport, `moved` when its tile
      * changed, `dialog` when a dialogue is open, `messages` the game messages that are new in it. */
     tick(tick: number, teleported: boolean, moved: boolean, dialog?: boolean, messages?: readonly string[]): void;
@@ -86,14 +98,16 @@ export function createLandingHold(table: LandingHoldTable = landingHoldTable(), 
     let until = -Infinity, opAt = -Infinity;
     let matchers: { re: RegExp; delay: number }[] | null = null;
     return {
-        sent(action, tick) {
+        sent(action, tick, npcId) {
             if (action?.type && HELD_WHILE_DELAYED.has(action.type)) opAt = tick;
-            const key = locOpKey(action);
+            const key = locOpKey(action) ?? npcOpKey(action, npcId);
             if (key) {
                 const e = table[key];
-                // A repeat click on the same loc op while its script runs keeps the dialogue that the script opened.
+                // A repeat click on the same op while its script runs keeps the dialogue that the script opened.
                 armed = e ? { key, entry: e, at: tick, dialog: armed?.key === key && armed.dialog } : null;
-            } else if (action?.type && HELD_WHILE_DELAYED.has(action.type)) {
+            } else if (action?.type && (HELD_WHILE_DELAYED.has(action.type)
+                || (action.type === 'clickComponent' && action.componentId !== 152 && action.componentId !== 153))) {
+                // Interface buttons (e.g. Gnome Glider map) run their own if_button script rather than the armed op.
                 armed = null;
             }
         },

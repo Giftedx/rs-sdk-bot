@@ -78,7 +78,7 @@ import {
     openBankBoothDirect,
     treeEdgeDistance,
 } from '../../packages/workers/src/gather/woodcutting';
-import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, preArmFiremakingKnife, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, preArmFiremakingKnife, shouldCollectQuestAsh, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 import { countById, countWhere, sumCounts } from '../../packages/core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
@@ -311,8 +311,19 @@ try {
     // bot.walkTo plans on one floor only: a start upstairs or underground (the top of the Wizards' Tower, where Imp
     // Catcher ends) takes the route walker, which climbs, however near it is.
     const offGround = !!start && (start.level !== 0 || start.worldZ > 6400);
+    const farFromBank = !site.bank || !start || offGround || cheb(site.bank, start) > 30;
+    const deferredStartBank = !!site.bank && shouldDeferStartBank({
+        observedBank: s.bankObservation?.()?.items,
+        hasKnife: slotOf(/^knife$/i) !== undefined,
+        bestAxeTier: tier(axeHeld()),
+        steelTier: tier('steel'),
+        coins: coins(),
+        targetNeedAxe: lvl() < TARGET || !axeHeld(),
+        offGroundOrFarFromBank: farFromBank,
+        axeTiers: AXES,
+    });
     if (start && (offGround || (cheb(LUMBRIDGE, start) > FAR_START && cheb(site.anchor, start) > FAR_START))) {
-        const to = site.bank ?? LUMBRIDGE;
+        const to = deferredStartBank ? KNIFE_AT : (site.bank ?? LUMBRIDGE);
         const a0 = now();
         const r = await approach(s, { ...to, level: 0 }, () => died || left() <= 0);
         walkTicks += now() - a0;
@@ -340,8 +351,16 @@ try {
 
     // WC_BANK_LOGS and WC_BURN_TARGET carry a full pack of logs, so items an earlier task left in the pack go to the site bank first: a
     // pack with 23 such items carried 5 willows a trip, 117 trips in place of about 23 (route run 47659957184 seed 8,
-    // 21-wc-3t-draynor: bankTicks 1,456, approachTicks 1,077). The tools, the normal logs and the bones a bury needs stay.
-    const KIT = (i: { id: number; name: string }) => /(^|\s)axe$|pickaxe$|^knife$|^tinderbox$|^logs$/i.test(i.name) || (BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BONE_IDS.includes(i.id));
+    // 21-wc-3t-draynor: bankTicks 1,456, approachTicks 1,077). Only the single best unwielded axe, tools still needed,
+    // normal logs and bury bones stay.
+    const keepBestAxeInPack = (name: string): boolean => {
+        if (!/(^|\s)axe$/i.test(name)) return false;
+        const best = axeHeld();
+        if (!best) return false;
+        const wornBest = ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3 && new RegExp(`^${best} axe$`, 'i').test(e.name ?? ''));
+        return !wornBest && new RegExp(`^${best} axe$`, 'i').test(name);
+    };
+    const KIT = (i: { id: number; name: string }) => keepBestAxeInPack(i.name) || /pickaxe$|^knife$|^logs$/i.test(i.name) || (BURN_TARGET > 0 && fmlvl() < BURN_TARGET && TINDERBOX.test(i.name)) || (BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BONE_IDS.includes(i.id));
     const clutter = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => !KIT(i)).length;
     const bankClutter = async () => {
         const n0 = clutter();
@@ -364,7 +383,7 @@ try {
     // ---- Step 0: at a site with a bank, withdraw a missing knife, tinderbox (WC_BURN_TARGET) and best owned axe in
     // one fast bank trip.
     const needTinder = () => BURN_TARGET > 0 && fmlvl() < BURN_TARGET && slotOf(TINDERBOX) === undefined;
-    if (site.bank && (slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune') || needTinder() || FLETCH_USE_BANK_STRINGS)) {
+    if (!deferredStartBank && site.bank && (slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune') || needTinder() || FLETCH_USE_BANK_STRINGS)) {
         const p = pos();
         if (!p || cheb(site.bank, p) > 14) await walk(site.bank.x, site.bank.z, 3);
         const opened = await openBankBoothDirect(s, {
@@ -374,9 +393,9 @@ try {
             stop: () => died || left() <= 0,
         });
         if (opened) {
-            // The same visit banks the clutter, so a full pack takes the axe (route run 47662914547 seed 9: 28 items
-            // after the knight thieving, "no axe" with a Bronze axe in the bank) and Step 3b needs no bank stop of its own.
-            if (((BANK_LOGS > 0 || BURN_TARGET > 0 || FLETCH_BANK) && clutter() >= (FLETCH_USE_BANK_STRINGS ? 1 : JUNK_MIN)) || 28 - (s.sdk.getInventory() ?? []).length < 3) await bankClutter();
+            // The bank is already open: deposit any non-kit clutter (>=1 item when carrying logs, so coins/amulets do
+            // not occupy pack slots across 20+ burn passes and bank trips) before withdrawing tools/exact 200 coins.
+            if (((BANK_LOGS > 0 || BURN_TARGET > 0 || FLETCH_BANK) && clutter() >= 1) || 28 - (s.sdk.getInventory() ?? []).length < 3) await bankClutter();
             const items = () => (st()?.bank?.items ?? []) as any[];
             readFletchBankCounts(items());
             const reqs: { id: number; amount: number; item: any }[] = [];
@@ -384,9 +403,13 @@ try {
             if (knife) reqs.push({ id: knife.id, amount: 1, item: knife });
             const tinder = needTinder() ? items().find(i => TINDERBOX.test(i.name) && i.count > 0) : undefined;
             if (tinder) reqs.push({ id: tinder.id, amount: 1, item: tinder });
+            const bankCoinCount = items().find(i => i.id === 995)?.count ?? 0;
+            const willBuySteelAtBob = (lvl() < TARGET || !axeHeld()) && coins() + bankCoinCount >= 200;
             for (let k = AXES.length - 1; k >= 0 && tier(AXES[k]!) > tier(axeHeld()); k--) {
                 const a = items().find(i => new RegExp(`^${AXES[k]} axe$`, 'i').test(i.name) && i.count > 0);
                 if (!a) continue;
+                // Do not withdraw a weaker bronze/iron axe when we already have funds to buy a steel axe at Bob's.
+                if (willBuySteelAtBob && tier(AXES[k]!) < tier('steel')) break;
                 reqs.push({ id: a.id, amount: 1, item: a });
                 break;
             }
@@ -417,7 +440,7 @@ try {
         axe = axeHeld();
         console.log(`WC_TOOLS_FROM_BANK ${JSON.stringify({ axe, knife: slotOf(/^knife$/i) !== undefined, tinderbox: slotOf(TINDERBOX) !== undefined })}`);
     }
-    if (needTinder()) await end(false, 'WC_BURN_TARGET needs a tinderbox in the pack or the site bank');
+    if (!deferredStartBank && needTinder()) await end(false, 'WC_BURN_TARGET needs a tinderbox in the pack or the site bank');
 
     // ---- Step 1: coins from Lumbridge men, one direct click every 2 ticks, only while the axe the coins buy is
     // better than the axe held. A fail costs 1 HP, and hp-floor stops at HP 2 (2x maxHit=1), so stop at HP 4 so a
@@ -500,28 +523,51 @@ try {
     } else if (tier(axeHeld()) < tier('iron')) console.log(`WARN only ${coins()} coins: keeping the ${axeHeld() ?? 'no'} axe`);
     axe = axeHeld();
     if (!axe) await end(false, 'no axe');
-    // A pack axe goes in the empty weapon slot when Attack allows (gear requires.skills.attack): woodcut.rs2 uses a worn
-    // axe the same as a held one, and the freed slot holds one more log a pack (a bank trip carries 25 logs, not 24).
-    // WC_WIELD=0 keeps the axe in the pack.
+    // A pack axe goes in the weapon slot when Attack allows (gear requires.skills.attack): woodcut.rs2 uses a worn
+    // axe the same as a held one, and the freed slot holds one more log a pack (when carrying full packs, swapping out
+    // an earlier quest weapon like Bronze sword lets the bank visit deposit it for +1 log slot). WC_WIELD=0 disables.
     if (process.env.WC_WIELD !== '0') {
         const item = ((s.sdk.getInventory() ?? []) as any[]).find(i => new RegExp(`^${axe} axe$`, 'i').test(i.name));
-        const weapon = ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3);
+        const hasWeapon = ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3);
         const need = item ? gearById(item.id)?.requires.skills.attack ?? 1 : Infinity;
-        if (item && !weapon && (s.sdk.getSkill('Attack')?.baseLevel ?? 1) >= need) {
+        if (item && shouldWieldBestAxe({ hasWeapon, carryLogs: deferredStartBank || BANK_LOGS > 0 || BURN_TARGET > 0 || FLETCH_BANK, attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1, axeAttackReq: need })) {
             await s.bot.equipItem(item);
             wielded = await waitUntil(s, () => ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3 && e.id === item.id), { timeoutTicks: 3 });
             if (!wielded) lastFail = `wield ${item.name} unobserved`;
         }
     }
 
-    // ---- Step 3b: the Step 0 bank visit usually banks these items; this stop covers a run that skipped Step 0.
-    if ((BANK_LOGS > 0 || BURN_TARGET > 0) && site.bank && clutter() >= JUNK_MIN) {
+    // ---- Step 3b: bank clutter (or fulfill a deferred Step 0 visit after buying the steel axe at Bob's).
+    if (site.bank && (deferredStartBank || ((BANK_LOGS > 0 || BURN_TARGET > 0) && clutter() >= JUNK_MIN))) {
         const p = pos();
         if (!p || cheb(site.bank, p) > 14) await walk(site.bank.x, site.bank.z, 3);
         const opened = await openBankBoothDirect(s, { bankTile: site.bank, maxDist: 14, timeoutTicks: 18, stop: () => died || left() <= 0 });
-        if (opened) await bankClutter();
-        else lastFail = 'openBank failed';
+        if (opened) {
+            if (clutter() >= 1) await bankClutter();
+            if (deferredStartBank) {
+                const items = () => (st()?.bank?.items ?? []) as any[];
+                readFletchBankCounts(items());
+                const reqs: { id: number; amount: number; item: any }[] = [];
+                const tinder = needTinder() ? items().find(i => TINDERBOX.test(i.name) && i.count > 0) : undefined;
+                if (tinder) reqs.push({ id: tinder.id, amount: 1, item: tinder });
+                if (reqs.length > 0) {
+                    const fastOk = hasFastBankDirect(s)
+                        && (await withdrawBatchFast(s, reqs.map(r => ({ id: r.id, amount: r.amount })), fastBankWaitUntil(s), {
+                            timeoutTicks: 8,
+                            asNote: false,
+                        })).ok;
+                    if (!fastOk) {
+                        for (const r of reqs) {
+                            const w = await s.bot.withdrawItem(r.item, r.amount, { asNote: false });
+                            if (!w.success) lastFail = `withdraw ${r.item.name}: ${w.message}`;
+                        }
+                    }
+                }
+                console.log(`WC_TOOLS_FROM_BANK ${JSON.stringify({ axe, knife: slotOf(/^knife$/i) !== undefined, tinderbox: slotOf(TINDERBOX) !== undefined, deferred: true })}`);
+            }
+        } else lastFail = 'openBank failed';
     }
+    if (needTinder()) await end(false, 'WC_BURN_TARGET needs a tinderbox in the pack or the site bank');
 
     const combat = pos()?.combatLevel ?? 0;
     if (combat < site.minCombat) await end(false, `site ${siteName} needs combat ${site.minCombat}, the account has ${combat}`);
@@ -642,8 +688,13 @@ try {
             const items = () => (st()?.bank?.items ?? []) as any[];
             const depReqs: { id: number; slot: number; amount: number; count: number }[] = [];
             const seenDep = new Set<number>();
+            const depositExtraClutter = BANK_LOGS > 0 && !burnLeft();
             for (const item of inv) {
-                if (!(DROP_LOGS.test(item.name) || (FLETCH_BANK && BOWS.test(item.name)) || (ashTaken && item.id === 592)) || seenDep.has(item.id)) continue;
+                const isTargetDep = DROP_LOGS.test(item.name)
+                    || (FLETCH_BANK && BOWS.test(item.name))
+                    || (ashTaken && item.id === 592)
+                    || (depositExtraClutter && !KIT(item));
+                if (!isTargetDep || seenDep.has(item.id)) continue;
                 seenDep.add(item.id);
                 depReqs.push({ id: item.id, slot: item.slot, amount: -1, count: inv.filter(x => x.id === item.id).length });
             }
@@ -712,12 +763,10 @@ try {
                         preApproach = next;
                     }
                 }
+                const depIds = new Set(depReqs.filter(d => d.id !== normalItem?.id).map(d => d.id));
                 const depsSettled = () => {
                     const curInv = (s.sdk.getInventory() ?? []) as any[];
-                    if (curInv.some(i => DROP_LOGS.test(i.name))) return false;
-                    if (ashTaken && curInv.some(i => i.id === 592)) return false;
-                    if (FLETCH_BANK && curInv.some(i => BOWS.test(i.name))) return false;
-                    if (!buryOn() && curInv.some(i => BONE_IDS.includes(i.id))) return false;
+                    for (const id of depIds) if (curInv.some(i => i.id === id)) return false;
                     if (extraNormal > 0 && countItems(s, NORMAL_LOGS) > KEEP_LOGS) return false;
                     return true;
                 };
@@ -791,7 +840,7 @@ try {
             const depositedUnstrung = Math.max(0, heldUnstrungBefore - ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === 58).length);
             readFletchBankCounts(items(), depositedUnstrung);
             // A withdrawal that gives no bone ends the restocks, so the bot does not walk the bank loop for nothing.
-            if (room > 0 && boneCount() <= before) {
+            if (BANK_BONES && room > 0 && boneCount() <= before) {
                 console.log(`WARN restock gave no bones: bank ${JSON.stringify(items().slice(0, 8).map(i => [i.id, i.count]))} room=${room} ${lastFail}`);
                 bankBones = 0;
             }
@@ -944,19 +993,27 @@ try {
             }
             if (!armed) await s.direct({ type: 'useItemOnItem', sourceSlot: tb, targetSlot: item.slot, reason: 'SDK' });
             let gain = 0;
-            // A roll fails at low Firemaking (each try 4 ticks): wait up to 5 tries. A dialog that opens after the light
-            // stops it; close it, then light the log on the ground.
+            // A roll fails at low Firemaking (each try 4 ticks): wait up to 5 tries. Close any Firemaking level-up
+            // dialog immediately so the server's queued p_opobj(4) resumes without waiting 6 ticks, and never send
+            // interactGroundItem when the Ironman ground gate would refuse it.
             for (let k = 1; k <= 24 && !died; k++) {
                 await waitTicks(s, 1);
                 if (fmxp() > x0) { gain = fmxp() - x0; break; }
                 if (fresh(/can't light a fire here/i)) break;
+                if (s.sdk.getDialog()?.isOpen || st()?.modalOpen) {
+                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                    modalCloses++;
+                }
                 if (k % 6 === 0) {
-                    if (s.sdk.getDialog()?.isOpen || st()?.modalOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); modalCloses++; }
                     const g = (st()?.groundItems ?? []).find((i: any) => i.id === item.id && i.x === p.worldX && i.z === p.worldZ) as any;
                     if (heldId(item.id) < n0 && g) {
-                        const op = g.optionsWithIndex?.find((o: any) => /^light$/i.test(o.text))?.opIndex ?? 4;
-                        await s.direct({ type: 'interactGroundItem', x: g.x, z: g.z, itemId: g.id, optionIndex: op, reason: 'SDK' });
-                        burnRelights++;
+                        if (canSessionLootGroundItem(s, g)) {
+                            const op = g.optionsWithIndex?.find((o: any) => /^light$/i.test(o.text))?.opIndex ?? 4;
+                            await s.direct({ type: 'interactGroundItem', x: g.x, z: g.z, itemId: g.id, optionIndex: op, reason: 'SDK' });
+                            burnRelights++;
+                        } else if (fmlvl() >= 50) {
+                            break;
+                        }
                     } else if (heldId(item.id) >= n0) {
                         const t2 = slotOf(TINDERBOX), l2 = burnable()[0];
                         if (t2 !== undefined && l2) { await s.direct({ type: 'useItemOnItem', sourceSlot: t2, targetSlot: l2.slot, reason: 'SDK' }); burnRelights++; }
@@ -1116,11 +1173,12 @@ try {
         // A full pack with bones to bury empties itself: each bury cycle takes a bone before its Chop. With one slot
         // free and no normal log yet, the plain chain fills that slot with the knife's log.
         const knifeAndLog = slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) !== undefined;
+        const packCap = wcPackFullAt(knifeAndLog);
         // WC_BANK_LOGS banks the last part pack as soon as it makes up the target.
         // WC_BURN_TARGET burns first: the banked logs are the ones left after the Firemaking target.
         const lastLogs = bankLogsLeft() && !burnLeft() && betterHeld() > 0 && logsBanked + betterHeld() >= BANK_LOGS;
-        const burnN = BURN_TARGET > 0 ? burnNow({ burnable: burnable().length, need: burnNeed(), packFull: invLen() >= 27 }) : 0;
-        if ((invLen() >= 27 || lastLogs || burnN > 0 || shaftLogsEnough() || willowLogsEnough()) && !(buryOn() && boneCount() > 0 && (knifeAndLog || invLen() < 28))) {
+        const burnN = BURN_TARGET > 0 ? burnNow({ burnable: burnable().length, need: burnNeed(), packFull: invLen() >= packCap }) : 0;
+        if ((invLen() >= packCap || lastLogs || burnN > 0 || shaftLogsEnough() || willowLogsEnough()) && !(buryOn() && boneCount() > 0 && (knifeAndLog || invLen() < 28))) {
             if (burnLeft() && burnN === 0 && betterHeld() > 0) await end(false, `Firemaking ${fmlvl()} burns none of the logs held`);
             // The bank when bones are wanted or held (past PRAYER_TARGET they go back in); else the logs go on the
             // ground, which takes fewer ticks than the walk to the bank.
@@ -1128,7 +1186,7 @@ try {
                 const before = burnt;
                 await burnPass(burnN);
                 if (burnt === before) await end(false, `burn pass lit no log: ${lastFail}`);
-                while (saveAsh && ashTaken < QUEST_ASH_TARGET && invLen() < 26 && !died && left() > 0) {
+                while (shouldCollectQuestAsh({ saveAsh, ashTaken, burnNeed: burnNeed(), packSize: Math.max(1, burnN) }) && invLen() < 26 && !died && left() > 0) {
                     const ground = s.sdk.getState()?.groundItems ?? [];
                     const ash = passAsh(ground, questFires, now(), item => canSessionLootGroundItem(s, item)) ??
                         passAsh(ground, previousFires, now(), item => canSessionLootGroundItem(s, item));
@@ -1143,7 +1201,7 @@ try {
             } else if (FLETCH) await fletchPack();
             else if (BANK_LOGS > 0 && site.bank && spareLogs() > 0) await restock();
             else if (canBank() && (buryOn() || boneCount() > 0) && spareLogs() > 0) await restock(); else await dropLogs();
-            if (invLen() >= 27) await end(false, 'pack full with no log to bank or drop');
+            if (invLen() >= packCap) await end(false, 'pack full with no log to bank or drop');
             cur = null; continue;
         }
         if (cur && !standing(cur)) cur = null;

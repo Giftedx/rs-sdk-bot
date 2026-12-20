@@ -978,9 +978,9 @@ export const chickenTargetingSelf = (n: FeatherChickenNpc, selfSlot: number | un
     selfSlot !== undefined && Number.isInteger(selfSlot) && selfSlot >= 0 && n.targetIndex === 32768 + selfSlot;
 
 /**
- * The chicken to attack: first any live chicken already attacking us (so single-way combat cannot refuse
- * other targets), otherwise the nearest free one in the pen. Other players at the pen race for the same
- * chickens, so a chicken that another player stands nearer to is taken only when no other chicken is free.
+ * Finish the nearest living chicken attacking us before looking for the nearest free one in the pen.
+ * Other players at the pen race for the same chickens, so a chicken that another player stands nearer
+ * to is taken only when no other chicken is free.
  */
 export function selectFeatherChicken<T extends FeatherChickenNpc>(
     npcs: readonly T[],
@@ -993,14 +993,18 @@ export function selectFeatherChicken<T extends FeatherChickenNpc>(
     let best: T | undefined, bestContested = true;
     for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i]!;
-        if (!CHICKEN_NAME_RE.test(n.name) || n.reachable === false || (n.hp ?? 1) <= 0) continue;
+        if (
+            !CHICKEN_NAME_RE.test(n.name)
+            || n.reachable === false
+            || chickenTakenByOther(n, others)
+            || (n.hp ?? 1) <= 0
+        ) continue;
         if (chickenTargetingSelf(n, selfSlot)) {
             if (!attacker || n.distance < attacker.distance) attacker = n;
             continue;
         }
         if (
             n.inCombat
-            || chickenTakenByOther(n, others)
             || Math.abs(n.x - pen.x) > 10
             || Math.abs(n.z - pen.z) > 10
         ) continue;
@@ -1250,15 +1254,14 @@ export async function runFeathers(
             await waitUntil(
                 s,
                 x => {
+                    // At 25x, a single point of damage gives 33 Hitpoints XP while the 2-HP chicken survives and
+                    // retaliates. Wait for actual NPC death (hp <= 0 or despawned) and track hitTick on each hit.
                     const curXp = s.sdk.getSkillXp?.('Hitpoints') ?? lastXp;
                     if (curXp > lastXp) {
                         lastXp = curXp;
                         hitTick = s.tick();
                     }
                     const now = (x?.nearbyNpcs ?? []).find((n: any) => n.index === c.index);
-                    // Wait for actual NPC death (hp <= 0 or despawned) rather than a 1x-XP threshold:
-                    // on 25x XP a non-lethal 1-damage hit gives 33 Hitpoints XP (>= 4) while the 2-HP chicken
-                    // survives and retaliates, soft-locking single-way combat on "I'm already under attack!".
                     if (!now || (now.hp !== null && now.hp !== undefined && now.hp <= 0)) {
                         deadUntil.set(c.index!, s.tick() + 4);
                         return true;
@@ -1283,8 +1286,7 @@ export async function runFeathers(
                         }
                     }
                     // Another player won the race for this chicken: pick the next one now, not after the timeout.
-                    const others = new Set<number>((x?.nearbyPlayers ?? []).map((q: any) => q.index));
-                    if (hitTick === attackTick && chickenTakenByOther(now, others)) {
+                    if (hitTick === attackTick && x?.nearbyPlayers?.length && chickenTakenByOther(now, new Set(x.nearbyPlayers.map((q: any) => q.index)))) {
                         lost = true;
                         lostRaces++;
                         deadUntil.set(c.index!, s.tick() + 6);

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { createLandingHold, landingHoldTable, locOpKey, messageHoldTable, messageMatchers } from '../src/landing-hold';
+import { createLandingHold, landingHoldTable, locOpKey, messageHoldTable, messageMatchers, npcOpKey } from '../src/landing-hold';
 
 const TABLE = {
     '2893:1': { delay: 0, dialogFree: true as const },
@@ -97,11 +97,17 @@ test('the committed table matches the holds seen in the live tick records', () =
     expect(t['2902:1']).toMatchObject({ dialogDelay: 4 }); // cave rock: accepted at landing + 5
     expect(t['2276:u']).toMatchObject({ delay: 2 }); // rope swing: p_exactmove, then accepted at landing + 3
     expect(t['2882:1']).toMatchObject({ dialogDelay: 0 }); // toll gate: accepted at landing + 1
+    expect(t['2438:1']).toMatchObject({ delay: 0, dialogDelay: 0 }); // shipyard gate left: open_shipyard_gate p_delay(0)
+    expect(t['2439:1']).toMatchObject({ delay: 0, dialogDelay: 0 }); // shipyard gate right: open_shipyard_gate p_delay(0)
+    expect(t['npc:925:1']).toMatchObject({ dialogDelay: 0 }); // borderguard1: accepted at landing + 1
+    expect(t['npc:926:1']).toMatchObject({ dialogDelay: 0 }); // borderguard2: accepted at landing + 1
+    expect(t['npc:1419:1']).toMatchObject({ dialogDelay: 0 }); // mm_lumdo: accepted at landing + 1
+    expect(t['npc:1462:1']).toMatchObject({ dialogDelay: 0 }); // mm_elder_guard_2: accepted at landing + 1
     expect(t['190:1']).toMatchObject({ delay: 0 }); // gnome gate: its forcemove ends with p_delay(0)
     expect(t['1747:1']).toBeUndefined(); // ladder: p_delay(0) comes before p_telejump (ladders.rs2 climb_ladder)
 });
 
-function fixture() {
+function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dialogOpen?: () => boolean }) {
     let pos = { worldX: 2816, worldZ: 2936, level: 0 };
     let onTick: (() => void) | null = null;
     const sent: [number, string][] = [];
@@ -109,9 +115,13 @@ function fixture() {
     const localPlayer = { teleport(_jump: boolean, _x: number, _z: number) {} };
     const client: any = {
         localPlayer,
+        npc: opts?.npc ?? {},
         flush() {},
         writeOpcode() { acks.push(shim.tick()); },
-        collectBotState: (tick: number) => ({ tick, inGame: true, player: { ...pos }, skills: [], inventory: [], gameMessages: [] }),
+        collectBotState: (tick: number) => ({
+            tick, inGame: true, player: { ...pos }, skills: [], inventory: [], gameMessages: [],
+            ...(opts?.dialogOpen ? { dialog: { isOpen: opts.dialogOpen() } } : {}),
+        }),
         executeBotAction: (a: { type: string }) => { sent.push([shim.tick(), a.type]); return { success: true }; },
         setOnGameTickCallback: (cb: (() => void) | null) => { onTick = cb; },
     };
@@ -200,4 +210,78 @@ test('a click after a listed last game message waits to the message tick + 1 + t
     expect(messageMatchers(MESSAGES)[0]!.re.test(`${crawl} extra`)).toBe(false);
     // The built table holds the Shilo fissure message.
     expect(messageHoldTable()[crawl]?.delay).toBe(1);
+});
+
+test('consecutive forcemove landings extend a held direct or queued walk until the final step clears', async () => {
+    // Route chain 50644421306 s7: gnome_areagate (190:1) and mine_log_balance1 (2296:1) step 1 tile per tick with
+    // p_delay(0). A walkTo queued on the penultimate tile waited 1 tick and fired into the final step's p_delay(0).
+    const gate: any = { type: 'interactLoc', locId: 190, x: 2459, z: 3383, optionIndex: 1, reason: 'test' };
+    const f = fixture();
+    try {
+        await f.shim.direct(gate);
+        f.tick();
+        f.land(1); // tick 2: penultimate forcemove step -> until = 3
+        expect(f.shim.tick()).toBe(2);
+        const directWalk = f.shim.direct({ type: 'walkTo', x: 2461, z: 3387, running: true, reason: 'test' } as any);
+        await Promise.resolve();
+        expect(f.sent).toEqual([[0, 'interactLoc']]);
+        f.land(1); // tick 3: final forcemove step -> extends until = 4
+        await Promise.resolve();
+        expect(f.sent).toEqual([[0, 'interactLoc']]);
+        f.tick(); // tick 4: delay cleared
+        await directWalk;
+        expect(f.sent).toEqual([[0, 'interactLoc'], [4, 'walkTo']]);
+    } finally { f.shim.stop('fixture-ended'); }
+
+    const q = fixture();
+    try {
+        await q.shim.direct(gate);
+        q.tick();
+        q.land(1); // tick 2 -> until = 3
+        const queuedWalk = q.sdk.sendWalk(2461, 3387);
+        await new Promise<void>(r => setImmediate(r));
+        expect(q.sent).toEqual([[0, 'interactLoc']]);
+        q.land(1); // tick 3 -> extends until = 4
+        await new Promise<void>(r => setImmediate(r));
+        expect(q.sent).toEqual([[0, 'interactLoc']]);
+        q.tick(); // tick 4: delay cleared
+        await queuedWalk;
+        expect(q.sent).toEqual([[0, 'interactLoc'], [4, 'walkTo']]);
+    } finally { q.shim.stop('fixture-ended'); }
+});
+
+test('npc ops arm landing holds via client npc type id and disarm on non-run interface clicks', async () => {
+    expect(npcOpKey({ type: 'interactNpc', npcIndex: 7, optionIndex: 1 }, 925)).toBe('npc:925:1');
+    expect(npcOpKey({ type: 'talkToNpc', npcIndex: 7 }, 925)).toBe('npc:925:1');
+    expect(npcOpKey({ type: 'useItemOnNpc', npcIndex: 7 }, 925)).toBe('npc:925:u');
+    expect(npcOpKey({ type: 'spellOnNpc', npcIndex: 7 }, 925)).toBe('npc:925:t');
+    // Interface button click (e.g. Gnome Glider map) disarms an armed NPC op; run toggle (153) keeps it armed.
+    const h = createLandingHold({ 'npc:170:1': { dialogDelay: 4 } });
+    h.sent({ type: 'interactNpc', npcIndex: 3, optionIndex: 1 }, 10, 170);
+    h.tick(11, false, false, true);
+    h.sent({ type: 'clickComponent', componentId: 153 }, 12);
+    h.tick(13, true, true, false);
+    expect(h.readyAt({ type: 'walkTo' }, 13)).toBe(18);
+    const g = createLandingHold({ 'npc:170:1': { dialogDelay: 4 } });
+    g.sent({ type: 'interactNpc', npcIndex: 3, optionIndex: 1 }, 10, 170);
+    g.tick(11, false, false, true);
+    g.sent({ type: 'clickComponent', componentId: 3058 }, 12);
+    g.tick(13, true, true, false);
+    expect(g.readyAt({ type: 'walkTo' }, 13)).toBe(13);
+    // Live Al Kharid borderguard1 (925): interactNpc -> dialog -> p_teleport + p_delay(0) holds walkTo 1 tick.
+    let dlg = false;
+    const f = fixture({ npc: { 42: { type: { id: 925 } } }, dialogOpen: () => dlg });
+    try {
+        await f.shim.direct({ type: 'interactNpc', npcIndex: 42, optionIndex: 1, reason: 'test' } as any);
+        dlg = true;
+        f.tick(); // tick 1: dialog open
+        dlg = false;
+        f.land(1); // tick 2: teleported through gate -> until = 3
+        const walk = f.shim.direct({ type: 'walkTo', x: 3270, z: 3227, running: true, reason: 'test' } as any);
+        await Promise.resolve();
+        expect(f.sent).toEqual([[0, 'interactNpc']]);
+        f.tick(); // tick 3: delay cleared
+        await walk;
+        expect(f.sent).toEqual([[0, 'interactNpc'], [3, 'walkTo']]);
+    } finally { f.shim.stop('fixture-ended'); }
 });
