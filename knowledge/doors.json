@@ -7358,7 +7358,11 @@
   "x": 2916,
   "z": 3629,
   "level": 0,
-  "kind": "open",
+  "kind": "quest",
+  "need": {
+   "varp": "troll_quest",
+   "minimum": 20
+  },
   "trigger": "scripts/quests/quest_troll/scripts/quest_troll.rs2:90",
   "src": "maps/m45_56.jm2:5357"
  },
@@ -7368,7 +7372,11 @@
   "x": 2917,
   "z": 3629,
   "level": 0,
-  "kind": "open",
+  "kind": "quest",
+  "need": {
+   "varp": "troll_quest",
+   "minimum": 20
+  },
   "trigger": "scripts/quests/quest_troll/scripts/quest_troll.rs2:91",
   "src": "maps/m45_56.jm2:5402"
  },

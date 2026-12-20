@@ -91,7 +91,8 @@ const tileKey = (x: number, z: number) => (x + 131072) * 262144 + (z + 131072);
 // knowledge/doors.json gives kind 'open' to passages with an Open op and other names, and the planner masks their
 // walls: the secret wall out of Elvarg's lair (dragonsecretdoor 2606 "Wall" at 2836,9600, crandor.rs2:11-25), the
 // curtains (loc_1528 "Curtain") and the Ape Atoll doorway (mm_bamboo_door_secure "Doorway").
-const DOOR_OR_GATE_RE = /\b(?:doors?|gates?|doorways?|walls?|curtains?)\b/i;
+// The two doors through Dad's arena use the passage name on both leaves (quest_troll.loc).
+const DOOR_OR_GATE_RE = /\b(?:doors?|gates?|doorways?|walls?|curtains?)\b|^arena (?:entrance|exit)$/i;
 const OPEN_OPT_RE = /^open$/i;
 const openOp = (l: PathLoc) => l.name && !DOOR_OR_GATE_RE.test(l.name)
     ? undefined : (l.optionsWithIndex ?? []).find(o => OPEN_OPT_RE.test(o.text));
