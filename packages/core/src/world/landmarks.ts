@@ -1,3 +1,4 @@
+import { DIRECT_COLLISION_MASKS, fillCollisionBox, type DirectCollisionGrid } from '../wasm-grid';
 import type { Tile } from '../world-types';
 
 // Walk distances from a few landmark tiles over the whole mainland, for a lower bound that sees walls (landmark A*,
@@ -55,49 +56,195 @@ function floodBox(can: StepTest, box: { x0: number; z0: number; sx: number; sz: 
     return tail;
 }
 
+const { BLOCK_WEST, BLOCK_EAST, BLOCK_SOUTH, BLOCK_NORTH, BLOCK_SOUTH_WEST, BLOCK_SOUTH_EAST, BLOCK_NORTH_WEST, BLOCK_NORTH_EAST } = DIRECT_COLLISION_MASKS;
+
+function cropDist(d: Uint16Array, sz: number, minX: number, minZ: number, csx: number, csz: number): Uint16Array {
+    const out = new Uint16Array(csx * csz);
+    for (let rx = 0; rx < csx; rx++) out.set(d.subarray((rx + minX) * sz + minZ, (rx + minX) * sz + minZ + csz), rx * csz);
+    return out;
+}
+
 // Floods from `seed`, then from the tile farthest from every landmark so far, `count` times. The arrays are cut to the
 // box of the tiles the seed reaches. Null when the seed is outside the box or blocked, or a flood leaves the box.
 export function buildLandmarks(can: StepTest, box: { level: number; x0: number; z0: number; sx: number; sz: number }, seed: Tile, count = LANDMARK_COUNT): Landmarks | null {
     const { x0, z0, sx, sz } = box;
-    if (seed.level !== box.level || seed.x < x0 || seed.z < z0 || seed.x >= x0 + sx || seed.z >= z0 + sz) return null;
-    const n = sx * sz, q = new Int32Array(n), full: Uint16Array[] = [];
-    const nearest = new Uint16Array(n);
+    if (count < 1 || seed.level !== box.level || seed.x < x0 || seed.z < z0 || seed.x >= x0 + sx || seed.z >= z0 + sz) return null;
+    const n = sx * sz, q = new Int32Array(n), nearest = new Uint16Array(n), dists: Uint16Array[] = [];
+    const d = new Uint16Array(n);
     let lx = seed.x, lz = seed.z;
+    let minX = sx, maxX = -1, minZ = sz, maxZ = -1, csx = 0, csz = 0;
     for (let k = 0; k < count; k++) {
-        const d = new Uint16Array(n);
         const reached = floodBox(can, box, lx, lz, d, q);
         if (reached === null) return null;
-        if (k === 0 && reached < 2) return null;
-        full.push(d);
-        // The next landmark: the reached tile whose nearest landmark is farthest away.
+        if (k === 0) {
+            if (reached < 2) return null;
+            for (let t = 0; t < reached; t++) {
+                const i = q[t]!, rx = (i / sz) | 0, rz = i - rx * sz;
+                if (rx < minX) minX = rx;
+                if (rx > maxX) maxX = rx;
+                if (rz < minZ) minZ = rz;
+                if (rz > maxZ) maxZ = rz;
+            }
+            csx = maxX - minX + 1;
+            csz = maxZ - minZ + 1;
+        }
+        dists.push(cropDist(d, sz, minX, minZ, csx, csz));
+        if (k + 1 >= count) break;
+        // The next landmark: the reached tile whose nearest landmark is farthest away (ties broken by smallest index).
         let far = -1, farD = 0;
-        for (let i = 0; i < n; i++) {
-            const v = d[i]!;
-            if (!v) continue;
-            const m = k === 0 || v < nearest[i]! ? v : nearest[i]!;
+        for (let t = 0; t < reached; t++) {
+            const i = q[t]!, v = d[i]!;
+            const prev = nearest[i]!;
+            const m = k === 0 || v < prev ? v : prev;
             nearest[i] = m;
-            if (m > farD) { farD = m; far = i; }
+            if (m > farD || (m > 0 && m === farD && i < far)) { farD = m; far = i; }
         }
         if (farD <= 1) break;
         lx = x0 + ((far / sz) | 0);
         lz = z0 + (far % sz);
     }
+    return { level: box.level, x0: x0 + minX, z0: z0 + minZ, sx: csx, sz: csz, dists };
+}
+
+// Fast bit-exact landmark builder reading rsmod's WASM CollisionFlagMap once via fillCollisionBox, caching each
+// reachable tile's 8-direction open-edge bitmask in flood 0, and running floods 1..count-1 directly in the cropped
+// [minX..maxX] x [minZ..maxZ] component (since every edge out of flood 0's reachable set stays inside it).
+export function buildLandmarksDirect(
+    direct: DirectCollisionGrid,
+    box: { level: number; x0: number; z0: number; sx: number; sz: number },
+    seed: Tile,
+    count = LANDMARK_COUNT,
+): Landmarks | null {
+    const { x0, z0, sx, sz } = box;
+    if (count < 1 || seed.level !== box.level || seed.x < x0 || seed.z < z0 || seed.x >= x0 + sx || seed.z >= z0 + sz) return null;
+    const side = (sx > sz ? sx : sz) + 2;
+    const flags = new Int32Array(side * side);
+    fillCollisionBox(direct, box.level, x0 - 1, z0 - 1, side, flags);
+
+    const n = sx * sz;
+    const q = new Int32Array(n);
+    const edges = new Uint8Array(n);
+    const first = new Uint16Array(n);
+    const stepW0 = -sz, stepE0 = sz, stepSW0 = -sz - 1, stepSE0 = sz - 1, stepNW0 = -sz + 1, stepNE0 = sz + 1;
+
+    const s0 = (seed.x - x0) * sz + (seed.z - z0);
+    first[s0] = 1;
+    q[0] = s0;
+    let head = 0, tail = 1;
     let minX = sx, maxX = -1, minZ = sz, maxZ = -1;
-    const first = full[0]!;
-    for (let i = 0; i < n; i++) {
-        if (!first[i]) continue;
+
+    while (head < tail) {
+        const i = q[head++]!;
         const rx = (i / sz) | 0, rz = i - rx * sz;
         if (rx < minX) minX = rx;
         if (rx > maxX) maxX = rx;
         if (rz < minZ) minZ = rz;
         if (rz > maxZ) maxZ = rz;
+        const f = (rx + 1) * side + (rz + 1);
+        const canW = (flags[f - side]! & BLOCK_WEST) === 0;
+        const canE = (flags[f + side]! & BLOCK_EAST) === 0;
+        const canS = (flags[f - 1]! & BLOCK_SOUTH) === 0;
+        const canN = (flags[f + 1]! & BLOCK_NORTH) === 0;
+        if ((rx === 0 && canW) || (rx === sx - 1 && canE) || (rz === 0 && canS) || (rz === sz - 1 && canN)) return null;
+        let m = 0;
+        const nd = first[i]! + 1;
+        if (canW) {
+            m |= 1;
+            const j = i + stepW0;
+            if (!first[j]) { first[j] = nd; q[tail++] = j; }
+        }
+        if (canE) {
+            m |= 2;
+            const j = i + stepE0;
+            if (!first[j]) { first[j] = nd; q[tail++] = j; }
+        }
+        if (canS) {
+            m |= 4;
+            const j = i - 1;
+            if (!first[j]) { first[j] = nd; q[tail++] = j; }
+        }
+        if (canN) {
+            m |= 8;
+            const j = i + 1;
+            if (!first[j]) { first[j] = nd; q[tail++] = j; }
+        }
+        if (canW && canS && (flags[f - side - 1]! & BLOCK_SOUTH_WEST) === 0) {
+            m |= 16;
+            const j = i + stepSW0;
+            if (!first[j]) { first[j] = nd; q[tail++] = j; }
+        }
+        if (canE && canS && (flags[f + side - 1]! & BLOCK_SOUTH_EAST) === 0) {
+            m |= 32;
+            const j = i + stepSE0;
+            if (!first[j]) { first[j] = nd; q[tail++] = j; }
+        }
+        if (canW && canN && (flags[f - side + 1]! & BLOCK_NORTH_WEST) === 0) {
+            m |= 64;
+            const j = i + stepNW0;
+            if (!first[j]) { first[j] = nd; q[tail++] = j; }
+        }
+        if (canE && canN && (flags[f + side + 1]! & BLOCK_NORTH_EAST) === 0) {
+            m |= 128;
+            const j = i + stepNE0;
+            if (!first[j]) { first[j] = nd; q[tail++] = j; }
+        }
+        edges[i] = m;
     }
-    const csx = maxX - minX + 1, csz = maxZ - minZ + 1;
-    const dists = full.map(d => {
-        const out = new Uint16Array(csx * csz);
-        for (let rx = 0; rx < csx; rx++) out.set(d.subarray((rx + minX) * sz + minZ, (rx + minX) * sz + minZ + csz), rx * csz);
-        return out;
-    });
+    if (tail < 2) return null;
+
+    const csx = maxX - minX + 1, csz = maxZ - minZ + 1, cn = csx * csz;
+    const dist0 = cropDist(first, sz, minX, minZ, csx, csz);
+    const dists: Uint16Array[] = [dist0];
+    if (count === 1) return { level: box.level, x0: x0 + minX, z0: z0 + minZ, sx: csx, sz: csz, dists };
+
+    // Find the farthest tile from flood 0 (tie-broken by smallest index, preserving lexicographic (rx, rz) order).
+    let far0 = -1, farD0 = 0;
+    for (let t = 0; t < tail; t++) {
+        const i = q[t]!, v = first[i]!;
+        if (v > farD0 || (v === farD0 && i < far0)) { farD0 = v; far0 = i; }
+    }
+    if (farD0 <= 1) return { level: box.level, x0: x0 + minX, z0: z0 + minZ, sx: csx, sz: csz, dists };
+
+    const cEdges = new Uint8Array(cn);
+    for (let rx = 0; rx < csx; rx++) {
+        cEdges.set(edges.subarray((rx + minX) * sz + minZ, (rx + minX) * sz + minZ + csz), rx * csz);
+    }
+    const nearest = new Uint16Array(dist0);
+    const stepW = -csz, stepE = csz, stepSW = -csz - 1, stepSE = csz - 1, stepNW = -csz + 1, stepNE = csz + 1;
+    let startC = (((far0 / sz) | 0) - minX) * csz + ((far0 % sz) - minZ);
+
+    for (let k = 1; k < count; k++) {
+        const d = new Uint16Array(cn);
+        d[startC] = 1;
+        q[0] = startC;
+        head = 0;
+        tail = 1;
+        while (head < tail) {
+            const ci = q[head++]!;
+            const m = cEdges[ci]!;
+            const nd = d[ci]! + 1;
+            if (m & 1) { const j = ci + stepW; if (!d[j]) { d[j] = nd; q[tail++] = j; } }
+            if (m & 2) { const j = ci + stepE; if (!d[j]) { d[j] = nd; q[tail++] = j; } }
+            if (m & 4) { const j = ci - 1; if (!d[j]) { d[j] = nd; q[tail++] = j; } }
+            if (m & 8) { const j = ci + 1; if (!d[j]) { d[j] = nd; q[tail++] = j; } }
+            if (m & 16) { const j = ci + stepSW; if (!d[j]) { d[j] = nd; q[tail++] = j; } }
+            if (m & 32) { const j = ci + stepSE; if (!d[j]) { d[j] = nd; q[tail++] = j; } }
+            if (m & 64) { const j = ci + stepNW; if (!d[j]) { d[j] = nd; q[tail++] = j; } }
+            if (m & 128) { const j = ci + stepNE; if (!d[j]) { d[j] = nd; q[tail++] = j; } }
+        }
+        dists.push(d);
+        if (k + 1 >= count) break;
+        let far = -1, farD = 0;
+        for (let t = 0; t < tail; t++) {
+            const ci = q[t]!, v = d[ci]!;
+            const prev = nearest[ci]!;
+            const m = v < prev ? v : prev;
+            nearest[ci] = m;
+            if (m > farD || (m > 0 && m === farD && ci < far)) { farD = m; far = ci; }
+        }
+        if (farD <= 1) break;
+        startC = far;
+    }
     return { level: box.level, x0: x0 + minX, z0: z0 + minZ, sx: csx, sz: csz, dists };
 }
 
