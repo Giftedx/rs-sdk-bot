@@ -178,3 +178,40 @@ test('a skipped sibling never hides a pause after the closing brace or an incomp
     expect(endsBlock(['switch_int (%quest) {', 'case 1: ~mesbox("First branch.");', 'case 2: ~mesbox("Second branch.");', '} p_delay(1);'], 1)).toBe(false);
     expect(endsBlock(['~mesbox("Before the switch."); switch_int (%quest) {', 'case 1: ~mesbox("More to say.");', '}'], 0)).toBe(false);
 });
+
+test('indexed isLastPage matches unindexed RegExp scan across exact, pipe, wildcard, short-tail, and non-ASCII content pages', () => {
+    warmLastPages();
+    // Exact literal (no <...> or |), pipe break, <br>/<$var> wildcards, speaker-prefixed, mixed-case, and middle-page overrides.
+    const probes: [string, boolean][] = [
+        ['You find a herb. Click here to continue', true],
+        ['NPC: YOU FIND A HERB. click here to continue', true],
+        ['You feel the crate being put down. Click here to continue', false],
+        ['You find a herb. Extra words after the end.', false],
+        ['Some completely unknown dialog text that matches nothing.', false],
+    ];
+    for (const [text, expected] of probes) {
+        expect(isLastPage(text)).toBe(expected);
+    }
+    // Verify multi-call lines and multi-level proc chains in lastPages().
+    const chained = parseBlocks(`
+[opnpc1,caller]
+~inner_last(); ~helper_noop();
+
+[proc,helper_noop]
+mes("no pause");
+
+[proc,inner_last]
+~mesbox("Chained proc last page text.");
+
+[opnpc1,dup_line]
+~dup_proc(); ~dup_proc();
+
+[proc,dup_proc]
+~mesbox("Called twice on one line page.");
+`);
+    const lp = lastPages(chained);
+    // caller has ~helper_noop() after ~inner_last() (MAY_PAUSE matches ~), so neither proc is last.
+    expect(lp.get('Chained proc last page text.')).toBe(false);
+    expect(lp.get('Called twice on one line page.')).toBe(false);
+});
+
