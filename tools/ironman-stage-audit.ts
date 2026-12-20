@@ -10,6 +10,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { countById } from '../packages/core/src/inventory-count';
+import publicHiscores from '../packages/planner/src/public-hiscores.json';
 
 export type Check = 'source' | 'pickup' | 'kit' | 'ticks' | 'bench' | 'deadxp';
 /** waste: the run loses ticks as planned. lever: a plan or order change can save ticks. info: a fact to weigh. */
@@ -339,7 +340,7 @@ export function parseStageLog(
     const kept: string[] = [];
     // One session at a time: `base` is the session tick where this stage's part starts (0 after a login here, the first
     // sample for a session carried in), `last` the newest tick seen.
-    let session: { base: number; last: number; fresh: boolean } | null = null;
+    let session: { base: number; last: number; fresh: boolean; health?: number; action?: number } | null = null;
     const endSession = () => {
         if (session) ticks += Math.max(0, session.last - session.base);
         session = null;
@@ -362,10 +363,16 @@ export function parseStageLog(
         const sample = TICK_SAMPLE.exec(line);
         if (sample) {
             const t = Number(sample[1] ?? sample[2]);
-            // A lower tick with no login line here is a session that logged in elsewhere (a child process).
-            if (session && t < session.last) { endSession(); session = { base: 0, last: t, fresh: true }; }
-            else if (session) session.last = t;
-            else session = { base: t, last: t, fresh: false };
+            // The health snapshot can trail a worker action. Only a rewind of the
+            // same clock indicates a child session without an explicit START.
+            const stream = sample[1] === undefined ? 'action' : 'health';
+            if (session && t < (session[stream] ?? 0)) {
+                endSession();
+                session = { base: 0, last: t, fresh: true };
+            }
+            session ??= { base: t, last: t, fresh: false };
+            session[stream] = t;
+            session.last = Math.max(session.last, t);
             continue;
         }
         if (/^LEDGER ticks=\d+/.test(line)) {
@@ -546,6 +553,12 @@ export interface QuestReward { qp: number; xp: readonly (readonly [string, numbe
 /** The account now: XP by lowercase skill and the journal names of its complete quests. */
 export interface XpAccount { xp: Readonly<Record<string, number>>; questsDone: ReadonlySet<string> }
 export interface XpModel { skills: readonly string[]; xp99: number; xpAt(level: number): number; maxQp: number }
+
+// Live accounts race every public board even when an activity has no measured price yet.
+export const auditBoards = {
+    skills: publicHiscores.categoriesAfterOverall.flatMap(name => name ? [name.toLowerCase()] : []),
+    maxQp: publicHiscores.maxQuestPoints,
+};
 
 const kxp = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : String(Math.round(n)));
 
@@ -760,7 +773,7 @@ async function main(argv: readonly string[]) {
     };
 
     // Dead XP: quest XP from the quest reward table, train XP and other XP from the planner rows.
-    const { MAX_QP, SKILLS, XP99 } = await import('../packages/planner/src/haggis/model');
+    const { XP99 } = await import('../packages/planner/src/haggis/model');
     const { xpForLevel } = await import('../packages/planner/src/curve');
     const acts = new Map((boards.activities as { id: string; qp?: number; xp?: Record<string, number>; train?: { skill: string; toLevel: number; side?: Record<string, number> } }[]).map(a => [a.id, a]));
     const rewardRows = JSON.parse(readFileSync(join(here, 'packages', 'dashboard', 'client-assets', 'quest-rewards.json'), 'utf8')) as Record<string, [number, [string, number][], [string, number][]]>;
@@ -791,7 +804,7 @@ async function main(argv: readonly string[]) {
     };
 
     const findings = [
-        ...deadXpFindings(xpRows, from, xpAccount, rewards, { skills: SKILLS, xp99: XP99, xpAt: xpForLevel, maxQp: MAX_QP }),
+        ...deadXpFindings(xpRows, from, xpAccount, rewards, { ...auditBoards, xp99: XP99, xpAt: xpForLevel }),
         ...sourceFindings(stages, from, sourcesOf, priced),
         ...kitFindings(stages, from, owned, gear, { axes: tiers(skillTools.axes), pickaxes: tiers(skillTools.pickaxes) },
             (f, worn) => combatLoadoutWanted({ asked: !!f.loadoutAsked, target: f.target ?? f.label, telegrab: false, equipment: worn })),

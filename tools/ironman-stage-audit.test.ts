@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    benchFindings, bestOwnedTool, deadXpFindings, findingLine, itemIndex, kitFindings, measuredRowXp, mergeFights, parseStageLog, readStageAudits,
+    auditBoards, benchFindings, bestOwnedTool, deadXpFindings, findingLine, itemIndex, kitFindings, measuredRowXp, mergeFights, parseStageLog, readStageAudits,
     sourceFindings, stageAuditAlert, stageItems, stepFight, summaryLine, tickFindings,
     type AuditStage, type Fight, type FightTables, type GearRec, type ItemRef, type LedgerSum, type Owned, type Sources, type StageLive,
     type QuestReward, type ReceiptLike, type XpAccount, type XpModel, type XpRow,
@@ -320,6 +320,35 @@ test('readStageAudits reads whole summaries and stageAuditAlert names the accoun
     expect(audits.map(a => a.account)).toEqual(['HaggisIron', 'IronKilt']);
     expect(stageAuditAlert(audits, at + 2 * 3_600_000)).toBe('stage audit HaggisIron waste 4, lever 7 from plan-24-wc (2.0 h old)');
     expect(stageAuditAlert(audits.filter(a => a.waste === 0), at)).toBeNull();
+});
+
+test('a delayed LIVE_HEALTH snapshot cannot add a second copy of an RC session', () => {
+    const stage = 'plan-77-rc-fire-yanille';
+    const log = [
+        '=== [test] START ' + stage + ' account=Runner ===',
+        'START 3279 3182 0',
+        '[LIVE_HEALTH] tick=22590',
+        'RUNE_BANK_ACTION {"tick":22625,"stage":"altar","phase":"end"}',
+        '[LIVE_HEALTH] tick=22621',
+        'RUNE_BANK_ACTION {"tick":22626,"stage":"altar","phase":"end"}',
+        '[LIVE_HEALTH] tick=22623',
+    ];
+    expect(parseStageLog(stage, log.join('\n'), 'Runner', { ledgers: LEDGERS })?.ticks).toBe(22626);
+    log.push('LEDGER ticks=22973 bot=Runner');
+    expect(parseStageLog(stage, log.join('\n'), 'Runner', { ledgers: LEDGERS })?.ticks).toBe(22973);
+});
+
+test('an account with the historical max still has Slayer, Overall and Quest Points open', () => {
+    const m = { ...auditBoards, xp99: 998458, xpAt: () => 0 };
+    expect(new Set(m.skills).size).toBe(20);
+    expect(m.maxQp).toBe(147);
+    const xp = Object.fromEntries(m.skills.filter(s => s !== 'slayer').map(s => [s, m.xp99]));
+    const r = { stage: 'plan-01-qp-fenkenstrain', index: 1, row: 'qp-fenkenstrain', ticks: 1200, quests: ['Creature of Fenkenstrain'] };
+    const rewards = new Map<string, QuestReward>([['Other quests', { qp: 145, xp: [] }], [r.quests[0]!, { qp: 2, xp: [['Thieving', 25000]] }]]);
+    const account = { xp, questsDone: new Set(['Other quests']) };
+    const findings = deadXpFindings([r], 0, account, rewards, m, 0);
+    expect(findings[0]?.text).toContain('3 open boards = 3600 board ticks');
+    expect(findings[0]?.text).toContain('moves 1 of them');
 });
 
 test('deadXpFindings flags rows that put most board ticks on boards they do not move, with mostly dead XP', () => {
