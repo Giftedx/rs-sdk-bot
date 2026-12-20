@@ -129,6 +129,7 @@ import {
     needs,
     pickInstead,
     plan,
+    missingAfterGather,
     prayerCovers,
     presetFor,
     prestageBankHubItems,
@@ -2130,7 +2131,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
                 // again. A shop buy in the replan is paid from the pack's coins only.
                 if (why) {
-                    const short = plan(need, pack(), []).missing;
+                    const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
                     const again = short.length ? gatherWith(1, short) : undefined;
                     if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
@@ -2152,7 +2153,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const why = await trainFishing(s, world, training.level);
                 if (why) return fail(why);
             }
-            const left = plan(need, pack(), []).missing;
+            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
             if (left.length) return fail('withdraw short ' + left.map((i) => `${i.id}:${i.count}`).join(','));
             const carry = sweepCarry().filter((c) => !need.has(c.id));
             if (carry.length) {

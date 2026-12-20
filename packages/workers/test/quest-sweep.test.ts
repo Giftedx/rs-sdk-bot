@@ -2354,11 +2354,11 @@ test('a cabbage is picked from a field nearer than any seller',async()=>{
 });
 
 test('Tourist Trap shares one owned melee weapon across feather kills and the quest kit', async () => {
-    const { armMeleeKills, wornKitPlan, toolPlan, plan } = await import('../src/quest/sweep-plan');
+    const { armMeleeKills, wornKitPlan, toolPlan, plan, missingAfterGather } = await import('../src/quest/sweep-plan');
     for (const id of [1333, 1277]) {
         // The bare bank pass deposits the worn weapon. Only the rune scimitar is in the optional quest kit.
         const bank = [{ id, count: 1 }];
-        const { need } = wornKitPlan('desertrescue', new Map(), [], bank, []);
+        const { need, wear } = wornKitPlan('desertrescue', new Map(), [], bank, []);
         expect(need.has(id)).toBe(id === 1333);
         const quest = plan(need, [], bank);
         const weapon = armMeleeKills([{ id: 314, count: 50, how: 'kill' }], bank, [], () => 99);
@@ -2366,6 +2366,13 @@ test('Tourist Trap shares one owned melee weapon across feather kills and the qu
         const tools = toolPlan([{ id, count: 1 }], need, [], [], bank, quest.withdraw, weapon);
         expect([...quest.withdraw, ...tools.withdraw]).toEqual(bank);
         expect(tools.missing).toEqual([]);
+        const clothes = [1833, 1835, 1837].map(id => ({ id, count: 1 }));
+        expect(missingAfterGather(need, clothes, bank, wear, weapon)).toEqual([]);
+        if (id === 1333) {
+            expect(missingAfterGather(need, clothes, [], wear, weapon)).toEqual(bank);
+            expect(missingAfterGather(need, clothes, bank, [], weapon)).toEqual(bank);
+            expect(missingAfterGather(need, clothes, bank, wear, 1277)).toEqual(bank);
+        }
     }
 });
 

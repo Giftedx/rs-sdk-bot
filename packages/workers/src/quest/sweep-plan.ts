@@ -349,6 +349,13 @@ export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], b
     return { withdraw, missing };
 }
 
+// A kill gather can equip a weapon the script needs worn. Credit only that exact kit item.
+export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number) {
+    const equipped = killWeapon !== undefined && kit.some(i => i.id === killWeapon)
+        ? worn.filter(i => i.id === killWeapon) : [];
+    return plan(need, [...pack, ...equipped], []).missing;
+}
+
 export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309];
 const MEAL_SET = new Set(MEALS);
 
