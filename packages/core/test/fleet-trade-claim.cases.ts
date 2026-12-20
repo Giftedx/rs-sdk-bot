@@ -1,7 +1,7 @@
 import { expect, test as bunTest, spyOn, afterAll } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import * as childProcess from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { dirname, join, resolve, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -14,7 +14,7 @@ import { ORPHAN_CLAIM_MS } from '../src/fleet-trade-claim';
 import * as claimApi from '../src/fleet-trade-claim';
 
 const isWorker = process.env.FLEET_CLAIM_WORKER === '1';
-const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
+const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
 const server = 'rs-sdk-demo.fly.dev';
 const input = { account: 'Trader', server, side: 'local', orderId: 'order-one', role: 'from' as const };
 
@@ -28,15 +28,14 @@ function createRepoTemplate(): RepoTemplate {
     git(dir, 'init', '--template=', '--bare', remote);
     // Each push to the bare remote would start `git gc --auto` after it, and each commit in a checkout would check
     // for automatic maintenance: one more Git process each, and a process start costs most on Windows.
-    git(remote, 'config', 'receive.autogc', 'false');
-    git(remote, 'config', 'gc.auto', '0');
-    for (const d of [a, b]) {
-        mkdirSync(d);
-        git(d, 'init', '--template=');
-        git(d, 'remote', 'add', 'origin', remoteUrl);
-        git(d, 'config', 'gc.auto', '0');
-        git(d, 'config', 'maintenance.auto', 'false');
-    }
+    appendFileSync(join(remote, 'config'), '\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
+    mkdirSync(a);
+    git(a, 'init', '--template=');
+    appendFileSync(
+        join(a, '.git', 'config'),
+        `\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n[remote "origin"]\n\turl = ${remoteUrl}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`,
+    );
+    cpSync(a, b, { recursive: true });
     return {
         dir,
         remoteUrl,
@@ -257,64 +256,81 @@ test('a dead claim with no pending marker stays held even if the session receipt
 }, 30_000);
 
 test('an orphaned pre-network swarm claim on this checkout with a prior confirmed logout clears safely, while live, unsettled, or foreign claims stay held', async () => {
-    await withRepos(async (a, b) => {
-        const liveLifecycle = join(a, '.practice', 'live', 'session-lifecycle');
-        const first = acquireFleetSwarmClaim(a, swarmInput);
-        const priorAttempt = beginSessionAttempt(swarmInput, {
-            root: liveLifecycle,
-            owner: { ...lifecycleOwner(), sharedClaimNonce: first.nonce },
-        });
-        first.armNetwork();
-        expect(priorAttempt.record('ended', 'logged-out')).toBe(true);
-        first.releaseAfterLogout(priorAttempt.attemptId);
+    const modulePath = JSON.stringify(resolve(import.meta.dir, '../src/fleet-trade-claim.ts'));
+    const spawnDeadOrphan = (cwd: string) => Bun.spawn([process.execPath, '-e',
+        `import { acquireFleetSwarmClaim } from ${modulePath}; acquireFleetSwarmClaim(process.cwd(), ${JSON.stringify(swarmInput)}).armNetwork()`],
+    { cwd, stdout: 'ignore', stderr: 'pipe', timeout: 15_000, windowsHide: true });
 
-        // A later worker acquires a swarm claim, loses its pending marker before beginSessionAttempt, and dies.
-        const modulePath = JSON.stringify(resolve(import.meta.dir, '../src/fleet-trade-claim.ts'));
-        const child = Bun.spawn([process.execPath, '-e',
-            `import { acquireFleetSwarmClaim } from ${modulePath}; acquireFleetSwarmClaim(process.cwd(), ${JSON.stringify(swarmInput)}).armNetwork()`],
-        { cwd: a, stdout: 'ignore', stderr: 'pipe', timeout: 15_000, windowsHide: true });
-        expect(await child.exited).toBe(0);
+    // Overlap the three independent child-process orphan scenarios on isolated repo copies.
+    await Promise.all([
+        withRepos(async (a, b) => {
+            const liveLifecycle = join(a, '.practice', 'live', 'session-lifecycle');
+            const first = acquireFleetSwarmClaim(a, swarmInput);
+            const priorAttempt = beginSessionAttempt(swarmInput, {
+                root: liveLifecycle,
+                owner: { ...lifecycleOwner(), sharedClaimNonce: first.nonce },
+            });
+            first.armNetwork();
+            expect(priorAttempt.record('ended', 'logged-out')).toBe(true);
+            first.releaseAfterLogout(priorAttempt.attemptId);
 
-        const orphaned = readFleetAccountClaim(a, swarmInput)!;
-        expect(orphaned).toMatchObject({ kind: 'swarm', phase: 'held' });
-        const deadOwner = (pid: number, at: number) => pid !== orphaned.pid && savedProcessAlive(pid, at);
+            // A later worker acquires a swarm claim, loses its pending marker before beginSessionAttempt, and dies.
+            const child = spawnDeadOrphan(a);
+            expect(await child.exited).toBe(0);
 
-        // Live owner, another checkout, or an unsettled logout proof still refuses.
-        expect(claimApi.fleetTradeClaimRefusal(a, orphaned, swarmInput, () => true)).toBe('fleet account claim held by swarm');
-        expect(() => acquireFleetSwarmClaim(a, swarmInput, { ownerAlive: () => true })).toThrow('held');
-        expect(claimApi.fleetTradeClaimRefusal(b, orphaned, swarmInput, deadOwner)).toBe('fleet account claim held by swarm');
-        expect(() => acquireFleetSwarmClaim(b, swarmInput, { ownerAlive: deadOwner })).toThrow('held');
+            const orphaned = readFleetAccountClaim(a, swarmInput)!;
+            expect(orphaned).toMatchObject({ kind: 'swarm', phase: 'held' });
+            const deadOwner = (pid: number, at: number) => pid !== orphaned.pid && savedProcessAlive(pid, at);
 
-        // On the owning checkout with dead owner, confirmed prior logout, zero matching attempt, and missing marker:
-        // trade preflight clears, swarm self-checkout replaces the orphan, and trade login succeeds.
-        expect(claimApi.fleetTradeClaimRefusal(a, orphaned, swarmInput, deadOwner)).toBeUndefined();
-        const taken = acquireFleetSwarmClaim(a, swarmInput, { ownerAlive: deadOwner });
-        expect(taken.nonce).not.toBe(orphaned.nonce);
-        expect(claimLog(a)[0]).toContain(`replacing the orphaned local claim ${orphaned.nonce}`);
-        taken.abortBeforeNetwork();
+            // Live owner or another checkout still refuses.
+            expect(claimApi.fleetTradeClaimRefusal(a, orphaned, swarmInput, () => true)).toBe('fleet account claim held by swarm');
+            expect(() => acquireFleetSwarmClaim(a, swarmInput, { ownerAlive: () => true })).toThrow('held');
+            expect(claimApi.fleetTradeClaimRefusal(b, orphaned, swarmInput, deadOwner)).toBe('fleet account claim held by swarm');
+            expect(() => acquireFleetSwarmClaim(b, swarmInput, { ownerAlive: deadOwner })).toThrow('held');
 
-        // A second dead pre-network orphan can also be taken directly by a trade login on the owning checkout.
-        const child2 = Bun.spawn([process.execPath, '-e',
-            `import { acquireFleetSwarmClaim } from ${modulePath}; acquireFleetSwarmClaim(process.cwd(), ${JSON.stringify(swarmInput)}).armNetwork()`],
-        { cwd: a, stdout: 'ignore', stderr: 'pipe', timeout: 15_000, windowsHide: true });
-        expect(await child2.exited).toBe(0);
-        const trade = acquireFleetTradeClaim(a, input);
-        expect(readFleetTradeClaim(b, input)?.nonce).toBe(trade.nonce);
-        trade.release();
+            // On the owning checkout with dead owner, confirmed prior logout, zero matching attempt, and missing marker:
+            // trade preflight clears and swarm self-checkout replaces the orphan.
+            expect(claimApi.fleetTradeClaimRefusal(a, orphaned, swarmInput, deadOwner)).toBeUndefined();
+            const taken = acquireFleetSwarmClaim(a, swarmInput, { ownerAlive: deadOwner });
+            expect(taken.nonce).not.toBe(orphaned.nonce);
+            expect(claimLog(a)[0]).toContain(`replacing the orphaned local claim ${orphaned.nonce}`);
+            taken.abortBeforeNetwork();
+        }),
+        withRepos(async (a, b) => {
+            const liveLifecycle = join(a, '.practice', 'live', 'session-lifecycle');
+            const priorAttempt = beginSessionAttempt(swarmInput, {
+                root: liveLifecycle,
+                owner: { ...lifecycleOwner(), sharedClaimNonce: '00000000-0000-4000-8000-000000000000' },
+            });
+            expect(priorAttempt.record('ended', 'logged-out')).toBe(true);
 
-        // Unsettled latest attempt (`proof.state === 'held'`) never clears even when the orphan has zero matching attempt.
-        const child3 = Bun.spawn([process.execPath, '-e',
-            `import { acquireFleetSwarmClaim } from ${modulePath}; acquireFleetSwarmClaim(process.cwd(), ${JSON.stringify(swarmInput)}).armNetwork()`],
-        { cwd: a, stdout: 'ignore', stderr: 'pipe', timeout: 15_000, windowsHide: true });
-        expect(await child3.exited).toBe(0);
-        beginSessionAttempt(swarmInput, {
-            root: liveLifecycle,
-            owner: { ...lifecycleOwner(), sharedClaimNonce: '00000000-0000-4000-8000-000000000001' },
-        });
-        const heldOrphan = readFleetAccountClaim(a, swarmInput)!;
-        expect(claimApi.fleetTradeClaimRefusal(a, heldOrphan, swarmInput, () => false)).toBe('fleet account claim held by swarm');
-        expect(() => acquireFleetSwarmClaim(a, swarmInput, { ownerAlive: () => false })).toThrow('held');
-    });
+            // A second dead pre-network orphan can also be taken directly by a trade login on the owning checkout.
+            const child2 = spawnDeadOrphan(a);
+            expect(await child2.exited).toBe(0);
+            const trade = acquireFleetTradeClaim(a, input);
+            expect(readFleetTradeClaim(b, input)?.nonce).toBe(trade.nonce);
+            trade.release();
+        }),
+        withRepos(async (a) => {
+            const liveLifecycle = join(a, '.practice', 'live', 'session-lifecycle');
+            const priorAttempt = beginSessionAttempt(swarmInput, {
+                root: liveLifecycle,
+                owner: { ...lifecycleOwner(), sharedClaimNonce: '00000000-0000-4000-8000-000000000000' },
+            });
+            expect(priorAttempt.record('ended', 'logged-out')).toBe(true);
+
+            // Unsettled latest attempt (`proof.state === 'held'`) never clears even when the orphan has zero matching attempt.
+            const child3 = spawnDeadOrphan(a);
+            expect(await child3.exited).toBe(0);
+            beginSessionAttempt(swarmInput, {
+                root: liveLifecycle,
+                owner: { ...lifecycleOwner(), sharedClaimNonce: '00000000-0000-4000-8000-000000000001' },
+            });
+            const heldOrphan = readFleetAccountClaim(a, swarmInput)!;
+            expect(claimApi.fleetTradeClaimRefusal(a, heldOrphan, swarmInput, () => false)).toBe('fleet account claim held by swarm');
+            expect(() => acquireFleetSwarmClaim(a, swarmInput, { ownerAlive: () => false })).toThrow('held');
+        }),
+    ]);
 }, 30_000);
 
 test('a pooled host pre-network push failure marks its pending marker abandoned so the live PID does not block later logins', async () => {
@@ -595,23 +611,24 @@ test('the owning checkout takes back its own trade claim of the same order role 
 }, 60_000);
 
 test('a trade claim that reached the network is never taken back, and the claim of another order role is no excuse', async () => {
-    await withRepos(async (a) => {
-        const modulePath = JSON.stringify(resolve(import.meta.dir, '../src/fleet-trade-claim.ts'));
-        const dead = (code: string) => Bun.spawn([process.execPath, '-e', `import { acquireFleetTradeClaim } from ${modulePath}; ${code}`],
-            { cwd: a, stdout: 'ignore', stderr: 'pipe', timeout: 15_000, windowsHide: true }).exited;
-        // Armed: the session intent was written and the marker is gone. The session can have traded.
-        expect(await dead(`acquireFleetTradeClaim(process.cwd(), ${JSON.stringify(input)}).armNetwork()`)).toBe(0);
-        expect(() => acquireFleetTradeClaim(a, input)).toThrow('held');
-    });
-    await withRepos(async (a) => {
-        const modulePath = JSON.stringify(resolve(import.meta.dir, '../src/fleet-trade-claim.ts'));
-        const dead = (code: string) => Bun.spawn([process.execPath, '-e', `import { acquireFleetTradeClaim } from ${modulePath}; ${code}`],
-            { cwd: a, stdout: 'ignore', stderr: 'pipe', timeout: 15_000, windowsHide: true }).exited;
-        // A used attempt of this order role, then an abandoned claim of another order at the head.
-        acquireFleetTradeClaim(a, input).release();
-        expect(await dead(`acquireFleetTradeClaim(process.cwd(), ${JSON.stringify({ ...input, orderId: 'order-two' })})`)).toBe(0);
-        expect(() => acquireFleetTradeClaim(a, input)).toThrow('already claimed');
-    });
+    const modulePath = JSON.stringify(resolve(import.meta.dir, '../src/fleet-trade-claim.ts'));
+    await Promise.all([
+        withRepos(async (a) => {
+            const dead = (code: string) => Bun.spawn([process.execPath, '-e', `import { acquireFleetTradeClaim } from ${modulePath}; ${code}`],
+                { cwd: a, stdout: 'ignore', stderr: 'pipe', timeout: 15_000, windowsHide: true }).exited;
+            // Armed: the session intent was written and the marker is gone. The session can have traded.
+            expect(await dead(`acquireFleetTradeClaim(process.cwd(), ${JSON.stringify(input)}).armNetwork()`)).toBe(0);
+            expect(() => acquireFleetTradeClaim(a, input)).toThrow('held');
+        }),
+        withRepos(async (a) => {
+            const dead = (code: string) => Bun.spawn([process.execPath, '-e', `import { acquireFleetTradeClaim } from ${modulePath}; ${code}`],
+                { cwd: a, stdout: 'ignore', stderr: 'pipe', timeout: 15_000, windowsHide: true }).exited;
+            // A used attempt of this order role, then an abandoned claim of another order at the head.
+            acquireFleetTradeClaim(a, input).release();
+            expect(await dead(`acquireFleetTradeClaim(process.cwd(), ${JSON.stringify({ ...input, orderId: 'order-two' })})`)).toBe(0);
+            expect(() => acquireFleetTradeClaim(a, input)).toThrow('already claimed');
+        }),
+    ]);
 }, 60_000);
 
 // A git window that counts its commands by name.
@@ -1010,9 +1027,48 @@ export function runClaimCases(part: number, parts: number) {
         }));
         if (dirname(tpl.dir) === tmpdir()) rmSync(tpl.dir, { recursive: true, force: true, maxRetries: 5 });
     });
-    // Longest-timeout cases launch first. The bun timeout bounds queue wait plus run: a case ahead in the queue ends by
-    // its own timeout at the latest, so the sum of all timeouts is never reached while the dispatch timers work.
-    const cases = CONCURRENT_CASES.filter((_, i) => i % parts === part).sort((a, b) => b.timeout - a.timeout), queueBound = cases.reduce((n, c) => n + c.timeout, 0);
+    // Heaviest cases in this part launch first so long fixtures never wait behind quick 60s-timeout cases.
+    const CASE_WEIGHT: Record<string, number> = {
+        'trade acquire, single release, and atomic batch release retry remote-busy pushes without duplicate commits': 11,
+        'every claim is read with one batched read, and a head that this checkout holds is not fetched again': 10,
+        'a patient acquireFleetSwarmClaim still refuses immediately when H1 has a different nonce or phase held': 10,
+        'an orphaned pre-network swarm claim on this checkout with a prior confirmed logout clears safely, while live, unsettled, or foreign claims stay held': 9,
+        'atomic trade claim release rejects the whole push if one account receives a concurrent new claim': 9,
+        'the owning checkout takes back its own trade claim of the same order role when that claim never reached the network': 8,
+        'a released trade role cannot replay after another order claims and releases the account': 8,
+        'atomic trade claim release frees both exact nonces and rejects replacement claims': 8,
+        'swarm claim release and trade handoff read confirmed logout from .practice/live/session-lifecycle': 8,
+        'a new checkout of the same side replaces a dead checkout\'s claim once the claim and that checkout\'s renewals are an hour stale': 8,
+        'the owning checkout can recover a dead claim that never reached session intent': 7,
+        'a side that still renews its lease keeps its held claims, and a side with no lease record gives no takeover': 7,
+        'a dead swarm producer remains held, and pre-network recovery refusal restores the prior hold': 7,
+        'a dead pre-login trade claim can be replaced only on its owning checkout': 6,
+        'the controller check before a trade start gives the refusal that the trade login gives': 6,
+        'another side replaces a dead side\'s swarm claim only once the claim and that side\'s lease are an hour stale': 6,
+        'a patient acquireFleetSwarmClaim recovers when own held H0 raced with own released H1 of the same nonce': 6,
+        'two trade-only checkouts cannot claim the same account concurrently': 6,
+        'a failed batch read falls back to one read for each record, and a failed local check fetches every head': 6,
+        'a same-side claim whose checkout never held the lease is orphaned once another checkout holds it; no lease ref gives no takeover': 5,
+        'atomic trade claim release reads back both released claims after a lost response without replaying a release': 5,
+        'the older fleet-data heartbeat counts as the dead side\'s lease, and a held trade claim is never taken over': 5,
+        'a slow read of the claim is read again, and a rejected push is never pushed again': 5,
+        'a patient releaseAfterLogout retries a timed-out push via injected gitWindow without duplicate commits': 4,
+        'trade admission accepts the owning checkout’s exact confirmed worker logout': 4,
+        'a trade claim that reached the network is never taken back, and the claim of another order role is no excuse': 3,
+        'a push that reached the remote before its timeout is not a second record': 3,
+        'a non-patient swarm claim retries remote-busy acquire and release pushes inside its single Git windows': 3,
+        'a swarm login claim holds when its push times out: the same record is pushed again': 3,
+        'a trade and a swarm racing on the same account have exactly one winner': 3,
+        'an unreadable claim record maps to null while the other accounts are still read in the one batch': 2,
+        'a pooled host pre-network push failure marks its pending marker abandoned so the live PID does not block later logins': 2,
+        'a claim push that the remote did not take while it was busy is pushed again as the same record': 2,
+        'a dead claim with no pending marker stays held even if the session receipt is missing': 2,
+        'a login under the plan lock keeps one Git window: a timed-out push fails at once': 1,
+        'an unknown Git authority cannot grant trade admission': 1,
+    };
+    const cases = CONCURRENT_CASES.filter((_, i) => i % parts === part)
+        .sort((a, b) => (CASE_WEIGHT[b.name] ?? 5) - (CASE_WEIGHT[a.name] ?? 5) || b.timeout - a.timeout);
+    const queueBound = cases.reduce((n, c) => n + c.timeout, 0);
     for (const { name, timeout } of cases) bunTest.concurrent(name, () => runInPool(name, timeout), queueBound);
     // The crash, not the case timer, fails the case: the error names the exit code.
     if (part === 0) bunTest.concurrent('a worker that crashes fails its case at once with its exit code, and the pool goes on', async () => {
