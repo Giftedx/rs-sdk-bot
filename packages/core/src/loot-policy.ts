@@ -99,6 +99,8 @@ export function lootMatches(item: Item, p: LootFilter, definition: { cost: numbe
 
 // Verified PvP weapon IDs from vendor/rs-sdk/server/content/pack/obj.pack (dragon/rune melee, magic bows, god/mystic staves).
 export const PVP_WEAPON_IDS: ReadonlySet<number> = new Set([
+    4151, // abyssal_whip
+    4153, // granite_maul
     859,  // magic_longbow
     861,  // magic_shortbow
     1215, // dragon_dagger
@@ -128,7 +130,7 @@ export const PVP_WEAPON_IDS: ReadonlySet<number> = new Set([
     3204, // dragon_halberd
 ]);
 
-const PVP_WEAPON_NAME_RE = /\b(?:dragon (?:dagger|longsword|battleaxe|mace|halberd|spear)|rune (?:scimitar|2h sword|battleaxe|warhammer|longsword|spear)|magic shortbow|mystic .* staff|iban's staff|(?:saradomin|guthix|zamorak) staff)\b/i;
+const PVP_WEAPON_NAME_RE = /\b(?:abyssal whip|granite maul|dragon (?:dagger|longsword|battleaxe|mace|halberd|spear)|rune (?:scimitar|2h sword|battleaxe|warhammer|longsword|spear)|magic shortbow|mystic .* staff|iban's staff|(?:saradomin|guthix|zamorak) staff)\b/i;
 
 export function isPvpWeapon(item: { id: number; name?: string }): boolean {
     return PVP_WEAPON_IDS.has(item.id) || (!!item.name && PVP_WEAPON_NAME_RE.test(item.name));

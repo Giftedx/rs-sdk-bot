@@ -32,6 +32,15 @@ export interface ProvocationRecord {
 let cachedSeqNames: Map<number, string> | undefined;
 let cachedCombatSeqNames: Set<string> | undefined;
 
+// Only player attacks from slayer.obj, magic_combat_spells.dbrow and pvp_granite_maul.rs2.
+// The adjacent defend, projectile and spot-effect sequences do not establish provocation.
+export const slayerAttackStyles: ReadonlyMap<string, 'melee' | 'magic'> = new Map([
+    ['slayer_abyssal_whip_attack', 'melee'],
+    ['slayer_granite_maul_attack', 'melee'],
+    ['slayer_granite_maul_special_attack', 'melee'],
+    ['slayer_magicdart_cast', 'magic'],
+]);
+
 function seqNameIsAttack(name: string | undefined): boolean {
     if (!name || !name.startsWith('human_')) return false;
     if (/(block|def|walk|run|ready|stand|idle|turn|death|heal|trap|emote|eat|drink|tele|alch|enchant|superheat|bones|charge)/.test(name)) return false;
@@ -80,7 +89,7 @@ export function isCombatAttackAnim(anim: number): boolean {
     }
     const name = cachedSeqNames.get(anim);
     if (!name) return false;
-    return loadCombatSeqNames().has(name) || seqNameIsAttack(name);
+    return slayerAttackStyles.has(name) || loadCombatSeqNames().has(name) || seqNameIsAttack(name);
 }
 
 /** Parses NEVER_SKULL (0 or 1), defaulting to `defaultOn` when unset or empty. */
