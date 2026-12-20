@@ -777,9 +777,12 @@ export const ROLL_PACK: Readonly<Record<string, readonly { id: number; each: num
     desertrescue: [{ id: 314, each: 10, skill: 'Fletching', low: 61, high: 254, unitTicks: 2.3, missTicks: 450 }],
 };
 export const ROLL_PACK_RISK = 1 / 50;
+export function refillTries(p: number): number {
+    return p >= 1 ? 1 : Math.ceil(Math.log(ROLL_PACK_RISK) / Math.log1p(-p));
+}
 export function rollTries(p: number, each: number, unitTicks: number, missTicks: number): number {
     if (p >= 1) return 1;
-    const most = Math.ceil(Math.log(ROLL_PACK_RISK) / Math.log(1 - p));
+    const most = refillTries(p);
     let best = most, bestCost = Infinity;
     for (let k = 1; k <= most; k++) {
         const cost = k * each * unitTicks + missTicks * (1 - p) ** k;

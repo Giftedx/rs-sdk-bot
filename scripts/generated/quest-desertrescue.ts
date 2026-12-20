@@ -12,7 +12,9 @@
 // Every skill roll here (Thieving lock 20/250, Smithing 61/245, Fletching 61/254, Agility 100/250) can fail at 99 with
 // a small chance; the bot repeats the action.
 // TT_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { killSettled, openQuest, type PlanToken } from './quest-lib';
+import { openQuest, type PlanToken } from './quest-lib';
+import { runFeathers } from '../../packages/workers/src/gather/foraging';
+import { ROLL_PACK, refillTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
 import { nextPickMatcher, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
 
 const ITEM = {
@@ -373,30 +375,24 @@ try {
                 console.log(`NOTE fletch try ${i + 1}: dart=${q.has(ITEM.dart)} feathers=${q.cnt(ITEM.feather)}`);
             }
         };
+        // Keep the expected-cost opening pack. On a miss, price the risk of
+        // another crossing and collect complete rolls from our own kills.
+        const rule = ROLL_PACK.desertrescue![0]!;
+        const featherTarget = () => rule.each * refillTries(statRandomChance(q.s.sdk.getSkill('Fletching')?.level ?? 10, rule.low, rule.high));
         const gatherLumbridgeFeathers = async () => {
-            await q.walk('to lumbridge chickens', [{ x: 3231, z: 3295, tol: 3 }]);
-            for (let k = 0; k < 20 && q.cnt(ITEM.feather) < 60; k++) {
-                await q.guard('chicken feathers');
-                const ground = (q.st()?.groundItems ?? []).filter((g: any) => g.id === ITEM.feather && g.distance <= 8)
-                    .sort((a: any, b: any) => (a.distance ?? 0) - (b.distance ?? 0))[0];
-                if (ground) {
-                    const before = q.cnt(ITEM.feather);
-                    await q.s.direct({ type: 'pickupItem', x: ground.x, z: ground.z, itemId: ground.id, reason: 'SDK' });
-                    await q.waitUntil(() => q.cnt(ITEM.feather) > before, 6);
-                    continue;
-                }
-                // A chicken at 0 hitpoints is dying: the attack goes to a live one while its body vanishes (killSettled).
-                const ch = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^chicken$/i.test(n.name) && n.hp !== 0)
-                    .sort((a: any, b: any) => a.distance - b.distance)[0];
-                if (!ch) { await q.waitTicks(1); continue; }
-                const sentAt = q.T();
-                await q.attack(ch);
-                await q.waitUntil(() => killSettled(q.st(), ch.index, sentAt, q.T()), 10);
-            }
+            const target = featherTarget();
+            await q.walk('to lumbridge chickens', [{ x: 3229, z: 3298, tol: 3 }]);
+            await runFeathers(q.s, {
+                pen: '3229,3298', target, ticks: 6 * target,
+                guard: () => q.guard('chicken feathers'),
+                stop: () => q.stats.died || q.T() >= 6000,
+            });
+            await q.guard('chicken feathers');
+            if (q.cnt(ITEM.feather) < target) await q.fail(`feather refill short: ${q.cnt(ITEM.feather)}/${target}`);
         };
         await fletchDart();
         for (let trip = 0; trip < 2 && !q.has(ITEM.dart) && q.cnt(ITEM.feather) < 10; trip++) {
-            await shantayRestock(ITEM.feather, 100, undefined, gatherLumbridgeFeathers);
+            await shantayRestock(ITEM.feather, featherTarget(), undefined, gatherLumbridgeFeathers);
             if (q.cnt(ITEM.feather) < 10) break;
             await fletchDart();
         }

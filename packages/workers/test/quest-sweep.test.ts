@@ -3337,6 +3337,18 @@ test('a rolled quest step packs the tries for its level: the Tourist Trap dart f
     expect(rollQuestPack('tree', base, level(13)).get(314)).toBe(40);
 });
 
+test('Tourist Trap refills cover complete dart attempts through the risk threshold', async () => {
+    const { refillTries, ROLL_PACK_RISK, statRandomChance } = await import('../src/quest/sweep-plan');
+    for (let level = 10; level <= 99; level++) {
+        const p = statRandomChance(level, 61, 254);
+        const n = refillTries(p);
+        expect((1 - p) ** n).toBeLessThanOrEqual(ROLL_PACK_RISK);
+        expect((1 - p) ** (n - 1)).toBeGreaterThan(ROLL_PACK_RISK);
+    }
+    expect(refillTries(85 / 256)).toBe(10);
+    expect(refillTries(1)).toBe(1);
+});
+
 test('a preset melee weapon the account does not own gives way to its best owned one: Holy Grail with Excalibur', async () => {
     const { withOwnedWeapon } = await import('../src/quest/sweep');
     const level = () => 99;
