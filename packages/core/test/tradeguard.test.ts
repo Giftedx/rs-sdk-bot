@@ -13,7 +13,7 @@ test('a displayed space maps to one owned underscore on requests and both accept
         { type: 'clickComponent', componentId: 3420 },
         { type: 'clickComponentWithOption', componentId: 3546 },
     ]) {
-        for (const name of ['Iron Test', 'Iron_Test']) {
+        for (const name of ['Iron Test', 'Iron\u00a0Test', 'Iron_Test']) {
             expect(tradeRefusal(action, state(name), new Set(['iron_test']))).toBeNull();
             expect(tradeRefusal(action, state(name), new Set(['irontest']))).toContain('owned');
         }
