@@ -1,6 +1,7 @@
 import {expect,test} from 'bun:test';
 import {ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from '../packages/core/src/sustain';
 import {waitUntil} from '../packages/core/src/ticks';
+import {withdrawBatchFast} from '../packages/core/src/bank-trip';
 
 const item=(id:number,slot=0,count=1,op=1)=>({id,slot,count,optionsWithIndex:[{text:'Eat',opIndex:op}]});
 const snapshot=(hp:number,max=20,inventory=[item(379)])=>({skills:[{name:'Hitpoints',level:hp,baseLevel:max}],inventory});
@@ -109,6 +110,47 @@ test('startQuestSustain holds non-danger eats while bank or shop is open, then e
  await damagedBank.step();
  expect(damagedBank.sent.length).toBe(1);
  eDamaged.stop();
+});
+
+test('a lingering combat flag preserves the Zanaris knife, salmon and Withdraw-X coin batch until bank close',async()=>{
+ for(const [hp,age] of [[47,11],[48,16]] as const){
+  const stock=(knife:number,salmon:number,coins:number)=>[
+   {id:946,slot:21,count:knife},{id:329,slot:79,count:salmon},{id:995,slot:0,count:coins},
+  ];
+  const combat={inCombat:true,targetIndex:-1,targetType:'none',lastDamageTick:1};
+  const state=(inventory:ReturnType<typeof item>[],items:ReturnType<typeof stock>)=>({
+   ...snapshot(hp,99,inventory),bank:{isOpen:items.length>0,items},player:{combat},
+  });
+  const g=game(state([],stock(2,190,10559)));
+  const eater=startQuestSustain(g.s,{food:[329],eatAt:59});
+  for(let i=0;i<age;i++)await g.step();
+  const pack=[item(946,0),...Array.from({length:10},(_,i)=>item(329,i+1))];
+  let batch=0;
+  const result=await withdrawBatchFast(g.s,[{id:946,amount:1},{id:329,amount:10},{id:995,amount:60}],async settled=>{
+   const coins=batch++>0;
+   g.set(coins?state([...pack,item(995,11,60)],stock(1,180,10499)):state(pack,stock(1,180,10559)));
+   await g.step();
+   return settled();
+  });
+  expect(result).toMatchObject({ok:true,ticks:2,withdrawn:{946:1,329:10,995:60}});
+  expect(g.sent.map(a=>[a.type,a.amount])).toEqual([['bankWithdraw',1],['bankWithdraw',10],['bankWithdraw',60]]);
+  g.set(state([...pack,item(995,11,60)],[]));
+  await g.step();
+  expect(g.sent[3]).toMatchObject({type:'useInventoryItem',slot:1});
+  eater.stop();
+ }
+});
+
+test('an active target, recent hit, unknown damage age or urgent HP still interrupts the bank',async()=>{
+ for(const [hp,lastDamageTick,targetIndex] of [[47,2,-1],[47,-1,-1],[47,1,42],[22,1,-1]] as const){
+  const g=game(snapshot(hp,99,[]));
+  const eater=startQuestSustain(g.s,{food:[329],eatAt:59});
+  for(let i=0;i<11;i++)await g.step();
+  g.set({...snapshot(hp,99,[item(329)]),bank:{isOpen:true},player:{combat:{inCombat:true,targetIndex,targetType:targetIndex===-1?'none':'npc',lastDamageTick}}} as any);
+  await g.step();
+  expect(g.sent).toHaveLength(1);
+  eater.stop();
+ }
 });
 
 test('startQuestSustain drinks lowest-dose unreserved antipoison when poisoned unless blocked by calm service window',async()=>{

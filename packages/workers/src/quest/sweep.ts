@@ -1958,13 +1958,20 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return { id: w.id, amount: useAll ? -1 : w.count };
                 });
                 const res = await withdrawBatchFast(s, reqs, waitBank, { timeoutTicks: 10 });
+                let missingCredit: string | undefined, missingDebit: string | undefined;
+                const bankOpen = !!st()?.bank?.isOpen;
                 for (const [id, want] of expectedById) {
                     const before = beforeById.get(id)!;
                     const bankBefore = bankBeforeById.get(id)!;
-                    const observed = countItems(pack(), id) === before + want && countItems(rows(), id) === bankBefore - want;
-                    console.log(`QUEST_SWEEP_WITHDRAW ${JSON.stringify({ id, count: want, before, after: countItems(pack(), id), bankBefore, bankAfter: countItems(rows(), id), observed })}`);
-                    if (!res.ok || !observed) return fail(`withdraw debit unobserved ${id}:${want}`);
+                    const after = countItems(pack(), id), bankAfter = bankOpen ? countItems(rows(), id) : null;
+                    const observed = after === before + want && bankAfter === bankBefore - want;
+                    console.log(`QUEST_SWEEP_WITHDRAW ${JSON.stringify({ id, count: want, before, after, bankBefore, bankAfter, observed })}`);
+                    if (after !== before + want) missingCredit ??= `${id}:${want}`;
+                    if (bankAfter !== bankBefore - want) missingDebit ??= `${id}:${want}`;
                 }
+                if (missingCredit) return fail(`withdraw credit unobserved ${missingCredit}`);
+                if (missingDebit) return fail(`withdraw debit unobserved ${missingDebit}`);
+                if (!res.ok) return fail('withdraw batch unsettled');
             } else {
                 for (const w of p.withdraw) {
                     const row = (st()?.bank?.items ?? []).find((i: any) => i.id === w.id);
