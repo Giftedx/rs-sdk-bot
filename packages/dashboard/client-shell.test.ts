@@ -2197,12 +2197,17 @@ test('wildernessWatchBox highlights rivals within attack range of our Wilderness
  expect(hsHtml).toContain('IronHaggis');expect(hsHtml).toContain('Mage Bank (3098, 3955)');
 });
 
-test('dashboard skills list matches the 19 skills of 2004 rev 225',()=>{
+test('dashboard lists all rev 289 skills and filters legacy snapshots by the reported names',()=>{
  const match=shell.match(/^const skills=\[([^\]]+)\];/m);
  expect(match).not.toBeNull();
  const list=JSON.parse(`[${match![1].replace(/'/g,'"')}]`);
- expect(list).toHaveLength(19);
- for(const post2004 of ['Slayer','Farming','Construction','Hunter','Sailing'])expect(list).not.toContain(post2004);
+ expect(list).toHaveLength(20);
+ expect(list).toContain('Slayer');
+ const reported=new Function("S",shell.slice(shell.indexOf('  const realSkill='),shell.indexOf('const skills=['))+"return reported;")({});
+ const names=(skill:string)=>list.filter((n:string)=>reported({skills:[{name:skill},{name:'Runecraft'}]},n));
+ expect(names('Stat18')).toEqual(['Runecraft']);
+ expect(names('Slayer')).toEqual(['Runecraft','Slayer']);
+ for(const post2004 of ['Farming','Construction','Hunter','Sailing'])expect(list).not.toContain(post2004);
 });
 
 test('wildLine in overlay shows multi-way vs single-way combat zone',()=>{

@@ -333,7 +333,7 @@
  // Fleet deck: what the whole team is doing, then one compact row per account.
  // Idle share of the last ticks (XP Tracker tick efficiency): the Most idle filter sorts by it, and a playing row shows it.
  const idleOf=b=>window.atlasXp?.efficiency(b.timeline)?.idle??null;
- const SKILL_ICONS=new Set(['attack','defence','strength','hitpoints','ranged','prayer','magic','cooking','woodcutting','fletching','fishing','firemaking','crafting','smithing','mining','herblore','agility','thieving','runecraft']);
+ const SKILL_ICONS=new Set(['attack','defence','strength','hitpoints','ranged','prayer','magic','cooking','woodcutting','fletching','fishing','firemaking','crafting','smithing','mining','herblore','agility','thieving','slayer','runecraft']);
  const skillIcon=b=>{const s=[b.goalSkill,b.rateSkill,b.role].map(x=>String(x||'').toLowerCase()).find(x=>SKILL_ICONS.has(x));return '/client-assets/skill-'+(s||'overall')+'.png';};
  const totalLevel=b=>Array.isArray(b.skills)?b.skills.filter(s=>s.name!=='Overall'&&!/^Stat\d+$/.test(s.name)).reduce((n,s)=>n+(s.level||0),0):0;
  const overallRank=b=>Array.isArray(b.ranks)?b.ranks.find(r=>r.board==='Overall'):null;
