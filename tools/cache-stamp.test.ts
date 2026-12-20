@@ -46,6 +46,28 @@ test('only portable TypeScript digests and import records trigger a release cach
   expect(Object.keys(folderSnapshot(c, new Set(['legs.sqlite'])).hashes ?? {})).toEqual([]);
 });
 
+test('only small increases to existing portable release indexes can skip a test cache upload', () => {
+  const c = join(dir, 'c'), release = join(c, 'release');
+  mkdirSync(release);
+  const links = join(release, 'links.json'), digests = join(release, 'digests.json');
+  writeFileSync(links, 'a');
+  writeFileSync(digests, 'b');
+  const before = folderSnapshot(c);
+  const save = () => shouldSaveCache(before, folderSnapshot(c), { batchRelease: true });
+  writeFileSync(links, 'x');
+  expect(save()).toBe(true);
+  writeFileSync(links, 'a'.repeat(8193));
+  writeFileSync(digests, 'b'.repeat(8192));
+  expect(shouldSaveCache(before, folderSnapshot(c))).toBe(true);
+  expect(save()).toBe(false);
+  writeFileSync(digests, 'b'.repeat(8193));
+  expect(save()).toBe(true);
+  writeFileSync(digests, 'bb');
+  writeFileSync(join(c, 'route-legs-v3.sqlite-wal'), 'frame');
+  expect(save()).toBe(true);
+  expect(shouldSaveCache(null, folderSnapshot(c), { batchRelease: true })).toBe(true);
+});
+
 test('SQLite WAL checkpointing keeps read-only digests stable and detects real row writes', () => {
   const c = join(dir, 'c'), dbPath = join(c, 'route-legs-v3.sqlite');
   const db = new Database(dbPath);
@@ -110,6 +132,7 @@ test('ci.yml: test parts save caches only on master/dispatch when changed with m
   for (const name of ['linux', 'windows']) {
     const job = new RegExp(`\\n  ${name}:[\\s\\S]*?(?=\\n  \\w[\\w-]*:)`).exec(yml)?.[0] ?? '';
     expect(job).toContain("github.event_name == 'push'");
+    expect(job).toContain('cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt --batch-release');
     const restore = /- name: Restore the content-keyed caches[\s\S]*?uses: actions\/cache\/restore@[\s\S]*?path:([\s\S]*?)key: (.*)/.exec(job);
     const save = /- name: Save the content-keyed caches\s+if: \$\{\{ !cancelled\(\) && steps\.cache-changed\.outputs\.changed == 'true' && \(github\.ref == 'refs\/heads\/master' \|\| github\.event_name == 'workflow_dispatch'\) \}\}[\s\S]*?uses: actions\/cache\/save@[\s\S]*?path:([\s\S]*?)key: (.*)/.exec(job);
     expect(restore?.[2]).toContain('${{ github.run_id }}');

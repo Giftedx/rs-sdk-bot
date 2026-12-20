@@ -120,7 +120,7 @@ export function parseStamp(raw: string): FolderSnapshot {
 export function shouldSaveCache(
   before: FolderSnapshot | null,
   after: FolderSnapshot,
-  opts: { noShrink?: readonly string[]; requireNonEmpty?: readonly string[] } = {},
+  opts: { noShrink?: readonly string[]; requireNonEmpty?: readonly string[]; batchRelease?: boolean } = {},
 ): boolean {
   const changed = !before || before.digest !== after.digest;
   if (!changed) return false;
@@ -131,6 +131,19 @@ export function shouldSaveCache(
     const prev = before?.sizes[rel] ?? 0;
     const next = after.sizes[rel] ?? 0;
     if (next < prev) return false;
+  }
+  // Release lookups key each record by its source bytes and rebuild misses. Batch small
+  // additions against the last uploaded archive. Other changes still save immediately.
+  if (opts.batchRelease && before?.hashes && after.hashes) {
+    let growth = 0;
+    for (const rel of new Set([...Object.keys(before.hashes), ...Object.keys(after.hashes)])) {
+      if (before.hashes[rel] === after.hashes[rel]) continue;
+      if (!PORTABLE_RELEASE.has(rel)) return true;
+      const old = before.sizes[rel], next = after.sizes[rel];
+      if (!old || !next || next <= old) return true;
+      growth += next - old;
+    }
+    if (growth > 0 && growth < 16 * 1024) return false;
   }
   return true;
 }
@@ -174,7 +187,10 @@ if (import.meta.main) {
     process.exit(0);
   }
   const before = existsSync(stamp) ? parseStamp(readFileSync(stamp, 'utf8')) : null;
-  const changed = shouldSaveCache(before, now, { noShrink, requireNonEmpty });
+  const changed = shouldSaveCache(before, now, { noShrink, requireNonEmpty, batchRelease: rest.includes('--batch-release') });
+  if (!changed && rest.includes('--batch-release') && before && before.digest !== now.digest) {
+    console.error('cache-stamp: deferred release index growth ' + summarizeDiff(before, now));
+  }
   console.log(`changed=${changed}`);
   if (changed) console.error(`cache-stamp: ${summarizeDiff(before, now)}`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);

@@ -960,7 +960,7 @@ jobs:
       - name: Check whether the tests changed the caches
         id: cache-changed
         if: ${{ !cancelled() && matrix.tests != '' }}
-        run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt
+        run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt --batch-release
       - name: Save the content-keyed caches
         if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
@@ -1091,7 +1091,7 @@ jobs:
       - name: Check whether the tests changed the caches
         id: cache-changed
         if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
-        run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt
+        run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt --batch-release
       - name: Save the content-keyed caches
         if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
