@@ -377,6 +377,12 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
         while (s.tick() - start < 30 && held(g.id) <= before) {
             // A bonus gem can occupy the last slot without depleting the rock.
             if (curInv().length >= 28) return fullPack(ctx, full);
+            // When the server reports a delay, it will reject the whole reset batch.
+            // Re-read the pack and rock on the next tick. A missed roll stays on the three-tick cycle.
+            if (s.sdk.getState()?.player?.delayed === true) {
+                await waitTicks(s, 1);
+                continue;
+            }
             const liveRock = (st()?.nearbyLocs ?? []).find((l: any) =>
                 l.x === rock.x && l.z === rock.z && l.id === rock.id && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)),
             );
@@ -388,9 +394,10 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
             if (!knife || !log) break;
             const winOpen = !!(st()?.dialog?.isOpen || st()?.modalOpen);
             const sentTick = s.tick();
-            // mine.dbrow (128,400) and PlayerOps.STAT_RANDOM reach 256/256 at level 48.
+            // PlayerOps.STAT_RANDOM reaches 256/256 at 48 for clay, copper and tin
+            // (mine.dbrow 128,400) and at 63 for iron (96,350). Coal can still miss at 99.
             // get_ore_normal delays that award one tick. A gem replaces the roll immediately.
-            const delayedOre = mining >= 48 && (g.id === 434 || g.id === 436 || g.id === 438);
+            const delayedOre = g.id === 440 ? mining >= 63 : mining >= 48 && (g.id === 434 || g.id === 436 || g.id === 438);
             const slots = curInv().length;
             // A distant rock can still be on the approach when the reset is due.
             const swung = () => s.sdk.getState()?.gameMessages?.some(m =>
