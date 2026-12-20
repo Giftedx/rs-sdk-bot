@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
@@ -65,53 +65,91 @@ function noSecret(root: string) {
 test('the network boundary fences a trade-held account and releases only its own confirmed swarm logout', async () => {
     const parent = resolve(tmpdir()), base = mkdtempSync(join(parent, 'lifecycle-shared-'));
     try {
-        const git = (...args: string[]) => fleetGitWindow(base, 'session lifecycle fixture Git', 5000)(args);
-        const origin = join(base, 'origin.git'), root = join(base, '.practice/session-lifecycle');
-        git('init', '--bare', origin);
-        git('init');
-        git('remote', 'add', 'origin', origin);
-        const identity = { account: 'Ana', server: 'rs-sdk-demo.fly.dev', side: 'local' };
-        const calls: string[] = [];
-        const connect = (beforeConnect?: () => void) => startInProcessSession({ name: identity.account, password: SECRET, server: identity.server }, {
-            startSession: fakeStart({}, calls), sdk: new BotSDK({ botUsername: identity.account, password: SECRET, autoLaunchBrowser: false, autoReconnect: false } as any),
-            Actions: FakeActions as any, cacheDir: base, lifecycle: { root }, recordOwned: () => {}, beforeConnect, sharedAccount: { root: base, side: 'local' },
-        });
-        const trade = acquireFleetTradeClaim(base, { ...identity, orderId: 'test-trade', role: 'from' });
-        await expect(connect()).rejects.toThrow('fleet trade claim held');
-        expect(calls).toEqual([]);
-        expect(readLogoutProof(identity.account, identity.server, { root }).state).toBe('none');
-        trade.release();
-        let checks = 0;
-        await expect(connect(() => { if (++checks === 2) throw Error('paused during Git'); })).rejects.toThrow('paused during Git');
-        expect(readFleetAccountClaim(base, identity)?.phase).toBe('released');
-        expect(calls).toEqual([]);
-        const first = await connect();
-        (first.client as any).end('logged-out');
-        await first.close();
-        expect(readFleetAccountClaim(base, identity)).toMatchObject({ kind: 'swarm', phase: 'released' });
-        const second = await connect();
-        (second.client as any).end('disconnected');
-        await second.close();
-        expect(calls).toEqual(['Ana', 'Ana']);
-        expect(readFleetAccountClaim(base, identity)).toMatchObject({ kind: 'swarm', phase: 'held' });
+        const tplDir = join(base, 'tpl'), tplOrigin = join(tplDir, 'origin.git'), tplWork = join(tplDir, 'work');
+        const tplOriginUrl = tplOrigin.replaceAll('\\', '/');
+        mkdirSync(tplWork, { recursive: true });
+        const git = (cwd: string, ...args: string[]) => fleetGitWindow(cwd, 'session lifecycle fixture Git', 5000)([
+            '-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args,
+        ]);
+        git(tplDir, 'init', '--template=', '--bare', tplOrigin);
+        appendFileSync(join(tplOrigin, 'config'), '\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
+        git(tplWork, 'init', '--template=');
+        git(tplWork, 'remote', 'add', 'origin', tplOriginUrl);
+        appendFileSync(join(tplWork, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+        const tplCfg = readFileSync(join(tplWork, '.git', 'config'), 'utf8');
+        const cloneRepo = (name: string) => {
+            const dir = join(base, name), work = join(dir, 'work');
+            cpSync(tplDir, dir, { recursive: true });
+            writeFileSync(join(work, '.git', 'config'), tplCfg.replaceAll(tplOriginUrl, join(dir, 'origin.git').replaceAll('\\', '/')));
+            return work;
+        };
 
-        const tradeTarget = { account: 'Bob', server: identity.server, side: 'local' };
-        let prepared = '';
-        await expect(startInProcessSession({ name: tradeTarget.account, password: SECRET, server: tradeTarget.server }, {
-            sdk: new BotSDK({ botUsername: tradeTarget.account, password: SECRET, autoLaunchBrowser: false, autoReconnect: false } as any),
-            Actions: FakeActions as any, cacheDir: base, lifecycle: { root }, planLock: join(base, 'plan'), recordOwned: () => {},
-            sharedAccount: { root: base, side: 'local', trade: { orderId: 'armed-trade', role: 'from', check() {}, prepare(claim) {
-                expect(existsSync(join(base, 'plan', 'plan-write-lock.json'))).toBe(true);
-                prepared = claim.nonce;
-            } } },
-            async startSession() {
-                expect(prepared).toMatch(/^[a-f0-9-]{36}$/);
-                expect(listAttempts(tradeTarget.account, tradeTarget.server, {root})[0]?.receipt?.owner.sharedClaimNonce).toBe(prepared);
-                expect(existsSync(join(base, '.practice/fleet-account-pending', prepared + '.json'))).toBe(false);
-                throw Error('trade network failed');
-            },
-        })).rejects.toThrow('trade network failed');
-        expect(readFleetAccountClaim(base, tradeTarget)).toMatchObject({ nonce: prepared, phase: 'held' });
+        const server = 'rs-sdk-demo.fly.dev';
+        const makeConnect = (work: string, root: string, identity: { account: string; server: string; side: string }, calls: string[]) =>
+            (beforeConnect?: () => void) => startInProcessSession({ name: identity.account, password: SECRET, server: identity.server }, {
+                startSession: fakeStart({}, calls), sdk: new BotSDK({ botUsername: identity.account, password: SECRET, autoLaunchBrowser: false, autoReconnect: false } as any),
+                Actions: FakeActions as any, cacheDir: work, lifecycle: { root }, recordOwned: () => {}, beforeConnect, sharedAccount: { root: work, side: 'local' },
+            });
+
+        const sessWork = cloneRepo('sessions');
+        const bobWork = cloneRepo('bob');
+        const tradeWork = tplWork;
+
+        const runSessions = async () => {
+            const root = join(sessWork, '.practice/session-lifecycle');
+            const identity = { account: 'Ana', server, side: 'local' };
+            const calls: string[] = [];
+            const connect = makeConnect(sessWork, root, identity, calls);
+            const first = await connect();
+            (first.client as any).end('logged-out');
+            await first.close();
+            expect(readFleetAccountClaim(sessWork, identity)).toMatchObject({ kind: 'swarm', phase: 'released' });
+            const second = await connect();
+            (second.client as any).end('disconnected');
+            await second.close();
+            expect(calls).toEqual(['Ana', 'Ana']);
+            expect(readFleetAccountClaim(sessWork, identity)).toMatchObject({ kind: 'swarm', phase: 'held' });
+        };
+
+        const runBob = async () => {
+            const root = join(bobWork, '.practice/session-lifecycle');
+            const tradeTarget = { account: 'Bob', server, side: 'local' };
+            let prepared = '';
+            await expect(startInProcessSession({ name: tradeTarget.account, password: SECRET, server: tradeTarget.server }, {
+                sdk: new BotSDK({ botUsername: tradeTarget.account, password: SECRET, autoLaunchBrowser: false, autoReconnect: false } as any),
+                Actions: FakeActions as any, cacheDir: bobWork, lifecycle: { root }, planLock: join(bobWork, 'plan'), recordOwned: () => {},
+                sharedAccount: { root: bobWork, side: 'local', trade: { orderId: 'armed-trade', role: 'from', check() {}, prepare(claim) {
+                    expect(existsSync(join(bobWork, 'plan', 'plan-write-lock.json'))).toBe(true);
+                    prepared = claim.nonce;
+                } } },
+                async startSession() {
+                    expect(prepared).toMatch(/^[a-f0-9-]{36}$/);
+                    expect(listAttempts(tradeTarget.account, tradeTarget.server, {root})[0]?.receipt?.owner.sharedClaimNonce).toBe(prepared);
+                    expect(existsSync(join(bobWork, '.practice/fleet-account-pending', prepared + '.json'))).toBe(false);
+                    throw Error('trade network failed');
+                },
+            })).rejects.toThrow('trade network failed');
+            expect(readFleetAccountClaim(bobWork, tradeTarget)).toMatchObject({ nonce: prepared, phase: 'held' });
+        };
+
+        const runTradeAndPause = async () => {
+            const root = join(tradeWork, '.practice/session-lifecycle');
+            const identity = { account: 'Ana', server, side: 'local' };
+            const calls: string[] = [];
+            const connect = makeConnect(tradeWork, root, identity, calls);
+            const trade = acquireFleetTradeClaim(tradeWork, { ...identity, orderId: 'test-trade', role: 'from' });
+            await expect(connect()).rejects.toThrow('fleet trade claim held');
+            expect(calls).toEqual([]);
+            expect(readLogoutProof(identity.account, identity.server, { root }).state).toBe('none');
+            trade.release();
+            let checks = 0;
+            await expect(connect(() => { if (++checks === 2) throw Error('paused during Git'); })).rejects.toThrow('paused during Git');
+            expect(readFleetAccountClaim(tradeWork, identity)?.phase).toBe('released');
+            expect(calls).toEqual([]);
+        };
+
+        // Start fully async session/trade checks before the sync acquireFleetTradeClaim call so Git subprocesses overlap.
+        await Promise.all([runSessions(), runBob(), runTradeAndPause()]);
     } finally {
         if (resolve(base, '..') === parent) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
     }
