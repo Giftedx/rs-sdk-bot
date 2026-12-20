@@ -3,7 +3,7 @@ import { closeSync, openSync, readdirSync, readSync, statSync, unlinkSync, utime
 import { join } from 'node:path';
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { accountForSdk, directionalMasks, registerRouteActor, withDoorPolicy } from '../door-policy';
-import { eitherWay, labelAreas, mapAreas, mapLabelSource, readLabels, separated, writeLabels, type Labels } from '../components';
+import { eitherWay, labelAreas, labelAreasDirect, mapAreas, mapLabelSource, readLabels, separated, writeLabels, type Labels } from '../components';
 import { accountCombatLevel, activeDanger, closedOf, escapeTiles, harmThreats, routeDangerAccountKey, routeHarmKeep, guardRoute, guardWalk, withOpened, npcReach, pack, planAroundHarm, setDangerDoorAt, stateWalkProfile, type DangerScope, type NpcReach } from '../danger';
 import { legCache, routeDangerHash, type LegCache } from '../leg-cache';
 import { isHostedPool, offThreadRouteWanted, queryRouteOffThread, type SdkFindPathResult } from '../route-query';
@@ -296,14 +296,14 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         scopeNulls.delete(prefix);
         const pf = getPf(), grid = getGrid();
         // eitherWay: a one-way door of the policy joins its two sides, so a walk out through it is never refused.
-        const walkable = (l: number, x: number, z: number): boolean => (pf as any).isTileWalkable(l, x, z);
-        const oneWay = new Set(directionalMasks(blocked).map(m => pack(m.level, m.x, m.z)));
+        const oneWayList = directionalMasks(blocked);
         const labels = scoped(blocked, () => {
             const direct = resolveDirectCollisionGrid(grid);
+            if (direct) return labelAreasDirect(areasOf().zoneKeys, direct, { shared: false, oneWay: oneWayList });
+            const walkable = (l: number, x: number, z: number): boolean => (pf as any).isTileWalkable(l, x, z);
+            const oneWay = new Set(oneWayList.map(m => pack(m.level, m.x, m.z)));
             return labelAreas(areaZones(areasOf().zones.keys()), walkable,
-                eitherWay(walkable, (l, x, z, dx, dz) => direct
-                    ? canTravelDirect(direct, l, x, z, dx, dz)
-                    : grid.canTravel(l, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL),
+                eitherWay(walkable, (l, x, z, dx, dz) => grid.canTravel(l, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL),
                     (l, x, z) => oneWay.has(pack(l, x, z))), { shared: false });
         });
         keepScopeLabels(prefix, labels);

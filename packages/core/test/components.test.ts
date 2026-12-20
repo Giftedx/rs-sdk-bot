@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { eitherWay, labelAreas, readLabels, separated, writeLabels } from '../src/components';
+import { eitherWay, labelAreas, labelAreasDirect, readLabels, separated, writeLabels } from '../src/components';
+import { canTravelDirect, DIRECT_COLLISION_MASKS, isTileWalkableDirect, type DirectCollisionGrid } from '../src/wasm-grid';
 
 const directory = mkdtempSync(join(tmpdir(), 'areas-'));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
@@ -241,4 +242,79 @@ test('labelAreas with shared:false omits SharedArrayBuffer backing and preserves
     expect(local.areas).toBe(shared.areas);
     expect(local.tiles).toBe(shared.tiles);
     for (let x = 0; x < 8; x++) for (let z = 0; z < 8; z++) expect(local.area(0, x, z)).toBe(shared.area(0, x, z));
+});
+
+function syntheticDirectGrid(zoneCoords: readonly [number, number, number][], fill: (l: number, x: number, z: number) => number | null): DirectCollisionGrid {
+    const slotOf = (l: number, zx: number, zz: number) => (l << 22) | ((zz >> 3) << 11) | (zx >> 3);
+    let maxSlot = 0;
+    for (const [l, zx, zz] of zoneCoords) maxSlot = Math.max(maxSlot, slotOf(l, zx, zz));
+    const allocated = zoneCoords.filter(([l, zx, zz]) => fill(l, zx, zz) !== null);
+    const dataBase = maxSlot + 64; // > 0 so byte pointer > 0
+    const mem = new Uint32Array(dataBase + allocated.length * 64);
+    let nextWord = dataBase;
+    for (const [l, zx, zz] of allocated) {
+        const zpWord = nextWord;
+        nextWord += 64;
+        mem[slotOf(l, zx, zz)] = zpWord << 2;
+        for (let dx = 0; dx < 8; dx++) for (let dz = 0; dz < 8; dz++) {
+            mem[zpWord + (dx | (dz << 3))] = (fill(l, zx + dx, zz + dz) ?? 0) >>> 0;
+        }
+    }
+    return { baseWord: 0, mem: () => mem };
+}
+
+test('labelAreasDirect matches callback labelAreas bit-for-bit across walls, zone edges, unallocated zones, and one-way doors', async () => {
+    const { shareLabels } = await import('../src/components');
+    const { WALK_BLOCKED, BLOCK_EAST, BLOCK_WEST, BLOCK_NORTH, BLOCK_SOUTH } = DIRECT_COLLISION_MASKS;
+    const zones: [number, number, number][] = [[0, 0, 0], [0, 8, 0], [0, 0, 8], [0, 16, 0]];
+    const direct = syntheticDirectGrid(zones, (_l, x, z) => {
+        if (x >= 16) return null; // unallocated zone (zp === 0)
+        // Wall between x=3 and x=4 across both z=0..7 and z=8..15, with one-way door at z=7 (east blocked, west open) and closed ground at (4,2).
+        if (x === 4 && z === 2) return WALK_BLOCKED;
+        if (x === 4 && z === 7) return BLOCK_EAST & ~WALK_BLOCKED; // only east-entry wall flag (blocks step east into (4,7), allows step west out)
+        if (x === 4) return BLOCK_EAST & ~WALK_BLOCKED;
+        if (x === 3 && z !== 7) return BLOCK_WEST & ~WALK_BLOCKED;
+        // Horizontal wall between z=7 and z=8 except gap at x=2 (west side only).
+        if (z === 8 && x !== 2) return BLOCK_NORTH & ~WALK_BLOCKED;
+        if (z === 7 && x !== 2) return BLOCK_SOUTH & ~WALK_BLOCKED;
+        return 0;
+    });
+    const walkable = (l: number, x: number, z: number) => isTileWalkableDirect(direct, l, x, z);
+    const step = (l: number, x: number, z: number, dx: number, dz: number) => canTravelDirect(direct, l, x, z, dx, dz);
+
+    // 1. Plain (no one-way doors).
+    const refPlain = labelAreas(zones, walkable, step, { shared: false });
+    const fastPlain = labelAreasDirect(zones, direct, { shared: false });
+    expect(shareLabels(fastPlain)).toBeNull();
+    expect([fastPlain.areas, fastPlain.tiles]).toEqual([refPlain.areas, refPlain.tiles]);
+    expect(Array.from(fastPlain.zoneKeys)).toEqual(Array.from(refPlain.zoneKeys));
+    expect(Array.from(fastPlain.cells)).toEqual(Array.from(refPlain.cells));
+
+    // 2. One-way door at (3,7)/(4,7) + closed ground at (4,2) marked one-way (must NOT cross closed ground).
+    const oneWayTiles = [{ level: 0, x: 3, z: 7 }, { level: 0, x: 4, z: 7 }, { level: 0, x: 4, z: 2 }];
+    const owKeys = new Set(oneWayTiles.map(t => `${t.level},${t.x},${t.z}`));
+    const refOW = labelAreas(zones, walkable, eitherWay(walkable, step, (l, x, z) => owKeys.has(`${l},${x},${z}`)), { shared: false });
+    const fastOW = labelAreasDirect(refPlain.zoneKeys, direct, { shared: false, oneWay: oneWayTiles });
+    expect(shareLabels(fastOW)).toBeNull();
+    expect(fastOW.areas).toBeLessThan(fastPlain.areas); // one-way door actually merged areas
+    expect(fastOW.area(0, 4, 2)).toBe(-1); // closed ground stayed unwalkable
+    expect([fastOW.areas, fastOW.tiles]).toEqual([refOW.areas, refOW.tiles]);
+    expect(Array.from(fastOW.zoneKeys)).toEqual(Array.from(refOW.zoneKeys));
+    expect(Array.from(fastOW.cells)).toEqual(Array.from(refOW.cells));
+});
+
+test('labelAreasDirect promotes cells from Uint16Array to Int32Array cleanly past 65,535 areas', () => {
+    const { WALK_BLOCKED } = DIRECT_COLLISION_MASKS;
+    const zones: [number, number, number][] = [];
+    for (let i = 0; i < 2050; i++) zones.push([0, (i % 100) * 8, Math.floor(i / 100) * 8]);
+    // Checkerboard gives 32 isolated 1-tile areas per zone -> 65,600 areas (> 0xffff).
+    const direct = syntheticDirectGrid(zones, (_l, x, z) => ((x + z) & 1) === 0 ? 0 : WALK_BLOCKED);
+    const fast = labelAreasDirect(zones, direct, { shared: false });
+    expect(fast.cells).toBeInstanceOf(Int32Array);
+    expect(fast.areas).toBe(65_600);
+    expect(fast.tiles).toBe(65_600);
+    // Verify exact area IDs across the 0xfffe -> 0xffff -> 0x10000 promotion boundary.
+    const ref = labelAreas(zones, (l, x, z) => isTileWalkableDirect(direct, l, x, z),
+        (l, x, z, dx, dz) => canTravelDirect(direct, l, x, z, dx, dz), { shared: false });
+    expect(Array.from(fast.cells)).toEqual(Array.from(ref.cells));
 });
