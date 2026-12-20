@@ -119,6 +119,7 @@ describe('the optimized-order stage plan', () => {
             expect(order.length).toBe(base.length + 2);
             expect(order.filter(row => row !== 'slayer-99' && row !== 'qp-fenkenstrain')).toEqual(loadIronmanNextOrder()!);
             expect(order.indexOf('cook-catherby')).toBeLessThan(order.indexOf('dragon-slayer'));
+            expect(order.indexOf('fletch-40-unlock')).toBeLessThan(order.indexOf('fletch-banked-willows'));
             expect(order[order.indexOf('cook-catherby') + 1]).toBe('slayer-99');
             expect(order.indexOf('slayer-99')).toBeGreaterThan(order.indexOf('monkey-madness'));
             expect(order[order.indexOf('qp-morytania-chain') + 1]).toBe('qp-fenkenstrain');
