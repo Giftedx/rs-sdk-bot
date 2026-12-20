@@ -12,6 +12,7 @@
 // Benches: extra:sweep-grandtree-resume-*.
 import { openQuest, type PlanToken } from './quest-lib';
 import { grandtreeAway } from '../../packages/workers/src/quest/resume';
+import { questSail } from '../../packages/workers/src/quest/helpers';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -458,11 +459,8 @@ try {
                 return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1);
             }, () => (q.pos()?.worldX ?? 0) < SHIP_GATE.x, 8, 4);
             await q.travel('to brimhaven dock', { x: 2772, z: 3228, tol: 2 });
-            await q.talk('customs brimhaven', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok/i], () => (q.pos()?.worldX ?? 9999) < 2700 && level() === 1, { x: 2772, z: 3230 }, 80, false);
-            await q.step('ardougne plank', () => {
-                const l = q.findLoc(loc => /gangplank/i.test(loc.name) && q.opIndex(loc, /cross/i) >= 0);
-                return l ? q.opLoc(l, q.opIndex(l, /cross/i)) : q.waitTicks(1);
-            }, () => level() === 0, 10, 4);
+            await questSail(q)('customs brimhaven', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok/i],
+                { x: 2772, z: 3230 }, { x: 2683, z: 3268 });
             await q.travel('to village', { x: 2504, z: 3194, tol: 2 });
             await villageIn();
             await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND, false);
@@ -543,6 +541,7 @@ try {
         }
         await q.waitUntil(() => q.sawText(/grinding of an ancient pulley/i), 6);
         if (!q.sawText(/grinding of an ancient pulley/i)) await q.fail('pillars: no pulley');
+        if (q.dialogOpen()) await shutDialog();
         await ms(130);
     }
 

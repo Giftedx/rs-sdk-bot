@@ -3,6 +3,42 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { grandtreeAway, grandtreeJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
+import { componentId } from '../../core/src/logout';
+import { questSail } from '../src/quest/helpers';
+
+test('Brimhaven customs accepts the journey interface once and waits for the Ardougne deck', async () => {
+    const at = { x: 2772, z: 3230 }, deck = { x: 2683, z: 3268 };
+    for (const correct of [true, false]) {
+        let state = 0, level = 0, crossed = false;
+        const sail = questSail({
+            st: () => ({ modalInterface: state === 1 ? componentId('ship_journey') : -1 }),
+            lvl: () => level, near: (x, z) => correct && x === deck.x && z === deck.z,
+            async talk(_, _npc, _options, done) {
+                expect(done()).toBe(false);
+                state = 1;
+                expect(done()).toBe(true);
+            },
+            async waitUntil(done) {
+                expect(done()).toBe(false);
+                state = 2; level = 1;
+                return done();
+            },
+            async fail(reason) { throw Error(reason); },
+            dialogOpen: () => false, async converse() { return true; },
+            findLoc: match => match({ name: 'Gangplank', distance: 4, optionsWithIndex: [{ text: 'Cross' }] }),
+            async climb(_, find, _option, done) {
+                expect(find()).toBe(true);
+                expect(done()).toBe(false);
+                level = 0; crossed = true;
+                expect(done()).toBe(true);
+            },
+        });
+        const trip = sail('customs brimhaven', /customs officer/i, [], at, deck);
+        if (correct) await trip;
+        else await expect(trip).rejects.toThrow('missed the ship deck');
+        expect(crossed).toBe(correct);
+    }
+});
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_grandtree';
 

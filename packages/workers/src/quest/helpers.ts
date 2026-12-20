@@ -1,6 +1,36 @@
 import type { Session } from '../../../core/src/inprocess';
+import { componentId } from '../../../core/src/logout';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
 import { resolveExitRuneTower, resolveOpenQuest, resolveWalkTargetPersist } from './runtime';
+
+type Dock = { x: number; z: number };
+type ShipQuest = {
+    st(): { modalInterface?: number | null; interface?: { interfaceId?: number } | null } | null | undefined;
+    lvl(): number;
+    near(x: number, z: number, range: number): boolean;
+    talk(label: string, npc: RegExp, options: RegExp[], done: () => boolean, at: Dock, ticks: number): Promise<void>;
+    waitUntil(done: () => boolean, ticks: number): Promise<boolean>;
+    fail(reason: string): Promise<unknown>;
+    converse(options: RegExp[], done: () => boolean, ticks: number): Promise<boolean>;
+    dialogOpen(): boolean;
+    findLoc(match: (loc: any) => boolean): unknown;
+    climb(label: string, find: () => any, option: RegExp, done: () => boolean, tries: number): Promise<void>;
+};
+
+// set_sail closes the dialogue before a 7-tick customs journey. Stop talking when the journey
+// opens, but require the destination deck and its gangplank before continuing on land.
+export function questSail(q: ShipQuest) {
+    return async (label: string, re: RegExp, pats: RegExp[], at: Dock, deck: Dock) => {
+        const journey = componentId('ship_journey');
+        const arrived = () => q.lvl() === 1 && q.near(deck.x, deck.z, 6);
+        const sailing = () => q.st()?.modalInterface === journey || q.st()?.interface?.interfaceId === journey;
+        await q.talk(label, re, pats, () => sailing() || arrived(), at, 60);
+        if (!await q.waitUntil(arrived, 20)) { await q.fail(`${label} missed the ship deck`); return; }
+        await q.converse([], () => !q.dialogOpen(), 6);
+        const gangplank = () => q.findLoc(l => /gangplank/i.test(l.name) && (l.optionsWithIndex ?? []).length > 0 && l.distance <= 8);
+        if (q.lvl() === 1) await q.climb(`${label} disembark`, gangplank, /cross|walk|disembark/i, () => q.lvl() === 0, 4);
+    };
+}
 
 // The queued constellation dialogue checks the professor's range a second time. A view or an open
 // page can disappear without a reward. Once the reward lands, never use the telescope again.
