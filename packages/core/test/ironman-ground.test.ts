@@ -94,6 +94,50 @@ describe('own ground piles for an Iron Man account', () => {
         expect(t.isOwn({ id: 536, x: 3002, z: 3001 })).toBe(false);
     });
 
+    test('expectFiredAmmo permits a second private stack onto an already-own tile while blocking foreign, revealed, or dual same-tick arrivals', () => {
+        const ARROW = 884;
+        const area = { minX: 2898, maxX: 2903, minZ: 9803, maxZ: 9808 };
+        const p = { id: ARROW, x: 2899, z: 9804 };
+
+        // Own stack #1 -> revealed publicly on server -> own stack #2 arrives on a later tick.
+        const t = new OwnGroundPiles();
+        t.observe([], 100);
+        t.expectFiredAmmo(area, 100, ARROW);
+        t.observe([p], 103);
+        expect(t.isOwn(p)).toBe(true);
+        t.expectFiredAmmo(area, 200, ARROW);
+        t.observe([p, p], 204);
+        expect(t.isOwn(p)).toBe(true);
+        // Picking up stack #1 leaves stack #2 own; unrelated item on the same tile stays foreign.
+        t.observe([p, { id: 536, x: 2899, z: 9804 }], 205);
+        expect(t.isOwn(p)).toBe(true);
+        expect(t.isOwn({ id: 536, x: 2899, z: 9804 })).toBe(false);
+
+        // Two piles arriving in the same tick are never both claimed by fired ammo.
+        const dual = new OwnGroundPiles();
+        dual.observe([], 100);
+        dual.expectFiredAmmo(area, 100, ARROW);
+        dual.observe([p, p], 103);
+        expect(dual.isOwn(p)).toBe(false);
+
+        // Pre-existing foreign pile stays foreign even when a fired arrow lands atop it.
+        const foreign = new OwnGroundPiles();
+        foreign.observe([p], 100);
+        foreign.expectFiredAmmo(area, 101, ARROW);
+        foreign.observe([p, p], 103);
+        expect(foreign.isOwn(p)).toBe(false);
+
+        // ObjReveal on the own arrow tile poisons it immediately.
+        const rev = new OwnGroundPiles();
+        rev.observe([], 100);
+        rev.expectFiredAmmo(area, 100, ARROW);
+        rev.observe([p], 103);
+        rev.expectFiredAmmo(area, 150, ARROW);
+        rev.markRevealed(p.x, p.z, p.id, 152);
+        rev.observe([p, p], 152);
+        expect(rev.isOwn(p)).toBe(false);
+    });
+
     test('the rules are on for Iron Man route stages only', () => {
         expect(ironmanGroundRules({ IRONMAN_LIVE_STAGE: '1' })).toBe(true);
         expect(ironmanGroundRules({ IRONMAN_ELIGIBLE: '1' })).toBe(true);

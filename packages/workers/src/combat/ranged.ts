@@ -10,7 +10,7 @@ import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { componentId } from '../../../core/src/logout';
-import { canSessionLootGroundItem } from '../../../core/src/loot';
+import { canSessionLootGroundItem, ownKillLootGuardOf } from '../../../core/src/loot';
 import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
@@ -2732,6 +2732,8 @@ export async function runRangedCamp(
     p: CampProfile,
     o: {
         cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean; injuryFloor?: number;
+        /** Minimum quiver ammo required to enter this kill (default 100); lowered for the final 1-2 kills before targetXp. */
+        minAmmo?: number;
         /** Shoot beside other players: kill credit then rests on the target's own HP and XP (campForeignDamage), not an empty camp. */
         shareCamp?: boolean;
         /** The npcs this account damaged, kept across attempts: the camp adds its targets and may finish them (selectCampTarget). */
@@ -2767,9 +2769,10 @@ export async function runRangedCamp(
     const reach = (n: NearbyNpc) => shootable(n) && blocked.get(n.index) !== tileOf(n);
     const quiverItem = eq().find(i => i.slot === 13);
     const activeAmmoId = isMsb ? (quiverItem && (ARROW_SET.has(quiverItem.id) || quiverItem.id === p.ammo) ? quiverItem.id : -1) : p.ammo;
+    const minAmmo = Math.max(1, o.minAmmo ?? 100);
     const hasValidKit = isMsb
-        ? activeAmmoId > 0 && (quiverItem?.count ?? 0) >= 100 && (eq().some(i => i.slot === 5 && i.id === p.shield) || held(p.shield) >= 1)
-        : wornWeapon === p.weapon && eq().some(i => i.slot === 5 && i.id === p.shield) && countPackItems(eq(), p.ammo) >= 100;
+        ? activeAmmoId > 0 && (quiverItem?.count ?? 0) >= minAmmo && (eq().some(i => i.slot === 5 && i.id === p.shield) || held(p.shield) >= 1)
+        : wornWeapon === p.weapon && eq().some(i => i.slot === 5 && i.id === p.shield) && countPackItems(eq(), p.ammo) >= minAmmo;
     const skipLoot = new Set<number>(o.skipLootIds ?? []);
     const requiredLoot = p.loot.filter(id => !skipLoot.has(id));
     const stagingMiss = [
@@ -3080,10 +3083,16 @@ export async function runRangedCamp(
             [...targetUnits.keys()].map(id => [id, held(id)]),
         );
         const maxUnits = [...targetUnits.values()].reduce((n, c) => n + c, 0);
+        const guarded = !!ownKillLootGuardOf(s);
+        const canRecoverDeathAmmo = (i: GroundItem) =>
+            i.x === death!.x
+            && i.z === death!.z
+            && i.id === activeAmmoId
+            && i.reachable !== false
+            && (guarded ? canSessionLootGroundItem(s, i) : (ground0.get(`${activeAmmoId}:${death!.x}:${death!.z}`) ?? 0) === 0);
         const willRecoverAmmo = !!o.recoverAmmo
-            && (ground0.get(`${activeAmmoId}:${death!.x}:${death!.z}`) ?? 0) === 0
             && (inv().length < 28 || held(activeAmmoId) > 0)
-            && s.sdk.getGroundItems().some(i => i.x === death!.x && i.z === death!.z && i.id === activeAmmoId && i.reachable !== false);
+            && s.sdk.getGroundItems().some(canRecoverDeathAmmo);
         // Hold Protect from Melee before the 1t Anti-dragon shield swap so Protect from Melee activates on the same
         // tick and is confirmed on before sendPickup freezes prayer toggles during the off-safespot walk.
         if (p.shield > 0 && (maxUnits > 0 || willRecoverAmmo)) {
@@ -3136,18 +3145,18 @@ export async function runRangedCamp(
             o.recoverAmmo
             && !over()
             && !unsafe()
-            && (ground0.get(`${activeAmmoId}:${death!.x}:${death!.z}`) ?? 0) === 0
             && (inv().length < 28 || held(activeAmmoId) > 0)
         ) {
-            const ammoPiles = s.sdk.getGroundItems()
-                .filter(i => i.x === death!.x && i.z === death!.z && i.id === activeAmmoId && i.reachable !== false)
-                .sort((a, b) => b.count - a.count);
-            for (const pile of ammoPiles.slice(0, 2)) {
-                if (over() || unsafe()) break;
+            for (let pass = 0; pass < 3 && !over() && !unsafe(); pass++) {
+                const pile = s.sdk.getGroundItems()
+                    .filter(canRecoverDeathAmmo)
+                    .sort((a, b) => b.count - a.count)[0];
+                if (!pile) break;
                 const beforeAmmo = held(activeAmmoId);
                 const r = await s.sdk.sendPickup(pile.x, pile.z, pile.id);
                 if (!r.success) break;
                 await waitUntil(s, () => over() || unsafe() || held(activeAmmoId) > beforeAmmo, { timeoutTicks: 6 });
+                if (held(activeAmmoId) <= beforeAmmo) break;
             }
         }
         drops = Object.fromEntries(Object.entries(picked.acquired).filter(([id]) => Number(id) !== activeAmmoId));

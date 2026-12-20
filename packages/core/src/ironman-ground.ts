@@ -43,6 +43,8 @@ interface Expect extends GroundArea {
     /** How many new piles of one item on one tile this expectation names (a script can add several at once). */
     piles: number;
     taken: Map<string, number>;
+    /** Own fired ammo: permits at most one new pile per tick onto a tile whose visible piles of the item are already all own. */
+    additive?: boolean;
 }
 
 const keyOf = (x: number, z: number, id: number) => `${x},${z},${id}`;
@@ -89,6 +91,26 @@ export class OwnGroundPiles {
         this.expects.push({ ...area, from: tick, until: tick + windowTicks, ids: ids ? new Set(ids) : undefined, piles, taken: new Map() });
     }
 
+    /**
+     * Own fired ammo lands inside `area`: a single new pile of `id` arriving on a tile whose visible piles of `id` are
+     * already all ours (e.g. a second private stack created by `World.addObj` after an earlier own stack turned public
+     * at `objRevealTicks`) is also ours. Pre-existing foreign piles, `ObjReveal`-marked tiles, and multi-pile same-tick
+     * arrivals remain blocked.
+     */
+    expectFiredAmmo(area: GroundArea, tick: number, id: number, windowTicks = OWN_DROP_WINDOW_TICKS): void {
+        const until = tick + windowTicks;
+        const existing = this.expects.find(e =>
+            e.additive
+            && e.minX === area.minX && e.maxX === area.maxX && e.minZ === area.minZ && e.maxZ === area.maxZ
+            && e.ids?.size === 1 && e.ids.has(id));
+        if (existing) {
+            existing.from = Math.min(existing.from, tick);
+            existing.until = Math.max(existing.until, until);
+            return;
+        }
+        this.expects.push({ ...area, from: tick, until, ids: new Set([id]), piles: 1, taken: new Map(), additive: true });
+    }
+
     /** Read the visible piles once per tick. A pile that was already there on the first read is not the account's own. */
     observe(piles: readonly GroundPile[], tick: number, at?: { x: number; z: number }): void {
         this.expects = this.expects.filter(e => tick <= e.until);
@@ -121,13 +143,24 @@ export class OwnGroundPiles {
                 continue;
             }
             this.parked.delete(key);
+            const allExistingOwn = !this.foreign.has(key) && (this.own.get(key) ?? 0) === before;
+            const singleNew = n - before === 1;
+            let additiveUsed = false;
             for (let i = before; i < n; i++) {
                 // Only the first pile of an item on a tile can be named (a pickup may take the other one), unless the
-                // expectation names several: a script that adds them all for this account.
+                // expectation names several (a script that adds them all for this account) or own fired ammo adds one
+                // new private stack atop already-own stacks after an earlier own stack turned public at objRevealTicks.
                 const e = this.expects.find(c => x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ && tick >= c.from
-                    && (!c.ids || c.ids.has(id)) && i < c.piles && (c.taken.get(key) ?? 0) < c.piles);
+                    && (!c.ids || c.ids.has(id))
+                    && (c.additive
+                        ? (allExistingOwn && singleNew && !additiveUsed)
+                        : (i < c.piles && (c.taken.get(key) ?? 0) < c.piles)));
                 if (e) {
-                    e.taken.set(key, (e.taken.get(key) ?? 0) + 1);
+                    if (e.additive) {
+                        additiveUsed = true;
+                    } else {
+                        e.taken.set(key, (e.taken.get(key) ?? 0) + 1);
+                    }
                     this.own.set(key, (this.own.get(key) ?? 0) + 1);
                     this.ownUntil.set(key, Math.max(this.ownUntil.get(key) ?? 0, e.until));
                 } else {
