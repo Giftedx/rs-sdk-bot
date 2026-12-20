@@ -2075,3 +2075,56 @@ test('opHeldActionInputDelay maps server consume_messages.dbrow delays and skips
     expect(opHeldActionInputDelay({ type: 'useInventoryItem', slot: 3, optionIndex: 1 }, st)).toBe(0);
     expect(opHeldActionInputDelay({ type: 'useInventoryItem', slot: 4, optionIndex: 2 }, st)).toBe(0);
 });
+
+test('pendingResend unlocking on a flick tick emits interactNpc after togglePrayer and retries when tick budget is full', async () => {
+    // P1: every=2, drink at T (delay=3 -> unlock T+3), flick at T+1 (defers resend), unlock+flick at T+3.
+    // The interactNpc resend must come AFTER the T+3 togglePrayer packets so p_clearpendingaction does not cancel it.
+    const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+    w.npcs.push(cow(32768 + 7));
+    w.pack.push({ id: 2446, slot: 0, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] } as any);
+    const sent: { tick: number; type: string }[] = [];
+    const origDirect = s.direct;
+    s.direct = async a => { sent.push({ tick: s.tick(), type: a.type }); return origDirect(a); };
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    const attack = { type: 'interactNpc', npcIndex: 3, optionIndex: 2 };
+    await s.direct(attack);
+    advance(3); // tick 2 flicks (flickAt=2); tick 3 has 0 prior inputs, next flick at tick 4 = drinkTick+1
+    const drinkTick = s.tick();
+    await s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    advance(1); // tick drinkTick+1: flicks, resend blocked by OpHeld delay -> pendingResend = true
+    expect(sent.filter(a => a.tick === drinkTick + 1).map(a => a.type)).toEqual(['togglePrayer', 'togglePrayer']);
+    advance(2); // tick drinkTick+3: unlock + every=2 flick both fire on the same tick
+    expect(sent.filter(a => a.tick === drinkTick + 3).map(a => a.type)).toEqual(['togglePrayer', 'togglePrayer', 'interactNpc']);
+    guard.stop();
+
+    // P2: if the unlock tick already hit TICK_INPUTS (5/5 used), pendingResend stays queued and fires on unlock+1.
+    const c = world({ prayers: [PROTECT.melee, 10] });
+    c.w.npcs.push(cow(32768 + 7));
+    c.w.pack.push(
+        { id: 2446, slot: 0, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] } as any,
+        { id: 385, slot: 1, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] } as any,
+    );
+    const cSent: { tick: number; type: string }[] = [];
+    const cOrig = c.s.direct;
+    c.s.direct = async a => { cSent.push({ tick: c.s.tick(), type: a.type }); return cOrig(a); };
+    let fillOnTick = -1;
+    // Register before guard so script neutral inputs fill TICK_INPUTS before guard's onTick on the unlock tick.
+    c.s.onTick(() => {
+        if (c.s.tick() === fillOnTick) {
+            for (let k = 0; k < 5; k++) void c.s.direct({ type: 'useInventoryItem', slot: 1, optionIndex: 1 });
+        }
+    });
+    const g3 = startPrayerGuard(c.s, { protect: false, every: 3 });
+    await c.s.direct(attack);
+    c.advance(4); // tick 3 flicked; tick 4 has 0 prior inputs
+    const t4 = c.s.tick();
+    fillOnTick = t4 + 3; // on unlock tick t4+3: 5 neutral inputs already fill TICK_INPUTS -> no room for resend
+    await c.s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    c.advance(2); // t4+2: flick (4 toggles), resend deferred by delay -> pendingResend = true
+    expect(cSent.filter(a => a.tick === t4 + 2 && a.type === 'interactNpc')).toHaveLength(0);
+    c.advance(1); // t4+3: 5/5 inputs used -> pendingResend must NOT send and must NOT be dropped
+    expect(cSent.filter(a => a.tick === t4 + 3 && a.type === 'interactNpc')).toHaveLength(0);
+    c.advance(1); // t4+4: 0 inputs used -> deferred pendingResend retries and fires now!
+    expect(cSent.filter(a => a.tick === t4 + 4 && a.type === 'interactNpc')).toHaveLength(1);
+    g3.stop();
+});
