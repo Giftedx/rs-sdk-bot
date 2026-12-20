@@ -1,78 +1,109 @@
 ---
 name: ironman-hill-climb
-description: One hill-climb pass on the strict Ironman end-to-end plan, to beat the last finished Ironman run on all 21 boards.
+description: "Run a structured hill-climb pass on the strict Ironman end-to-end plan across all 22 public boards (MoreHaggis, HaggisIron, IronKilt): score, audit, measure tick/packet waste, bench optimizations, prove on ironman-plan-stages, update ready-rows, and ship. Do NOT use for PvP hill-climb (pk-spar-climb.ts) or non-Ironman Haggis/specialist planning."
 disable-model-invocation: true
 ---
 
 # Ironman hill climb
 
 <context>
-Race all 21 hiscore boards (19 skills, Overall and Quest Points) on one strict solo Ironman clock. Each logged-in tick costs one board-tick for each open board.
+Race all 22 public boards on one strict solo clock (Rev 289: Overall, 20 skills including Slayer, and 147 Quest Points across 69 quests including Creature of Fenkenstrain; `packages/planner/src/public-hiscores.json`). Each logged-in tick costs 1 board-tick per open board. Each relog costs `6` ticks (`RELOG_PENALTY_TICKS`) per open board. Takeovers and reconnects are not relogs; logged-out time is free.
 
-Use the [multi-hiscore speedrun score](../../../GLOSSARY.md#accounts-and-goals) from `packages/planner/src/ironman-cli.ts`. Compare both plans on the same hiscore **snapshot**. A change in rival times can change the rank of the same plan.
+Use the [multi-hiscore speedrun score](../../../GLOSSARY.md#accounts-and-goals) from `packages/planner/src/ironman-cli.ts`. Compare plans on the same hiscore snapshot; the primary objective is the **board-tick sum** (ranks are the tie-break).
 
-**Strict** means items come only from shops, spawns, kills and the account's own skills. The co-op partner of Shield of Arrav and Heroes' Quest is the only second account.
+Three runs share the same codebase, with per-account orders in `packages/planner/src/ironman-seeds.json` (`orders`, `accounts`, `next`):
 
-A hosted route run is the slow part of a pass: a run of one long route on 3 seeds takes about 4 to 5 minutes when the cache holds most segments, and about 10 to 12 minutes when every segment runs (estimates, one run each). Keep the loop **warm**: a branch that holds the newest master, small pushes, reruns of one seed cut with `--to`, and other pass work while the runs go. [reference.md](reference.md) holds the run loop, the tool table, the failure triage order and the lessons. Read it before step 3.
+- **MoreHaggis** (official Iron Man, Iron Man hiscores): obeys `packages/core/src/ironman-ground.ts` and `packages/core/src/ironman-ground-gate.ts` (`IRONMAN_ELIGIBLE=1`), gated by `live-runner.ts --ready-only` (`scripts/ironman-live-run/ready-gate.ts`, `scripts/ironman-live-run/ready-rows.json`).
+- **HaggisIron** and **IronKilt** (unofficial strict runs, all-players boards): finished stages feed stage reviews and fixes before MoreHaggis reaches each row.
+
+**Strict** means items come only from shops, spawns, kills, and the account's own skills. The co-op partner of Shield of Arrav and Heroes' Quest is the only second account.
+
+`packages/planner/src/ironman-cli.ts` models the 21-board baseline (77 strict rows, 0 gaps) by default; pass `--public-measurements=<file>` (and CI `public_plan=trial` or JSON) to include Slayer and Creature of Fenkenstrain.
+
+Read [reference.md](reference.md) before step 3 for the complete tool table, fast hosted/local probe recipes, cache-hit rules, and failure triage order.
 </context>
 
 <instructions>
-A **pass** is the 8 steps below, in order, on one **batch**: the rows that the pass changes and proves together (the top `--levers` rows, the first `GAP`, or the rows behind one waste counter). Run passes until a full pass finds no gain in the score. Run `bun tools/now.ts` at the start of the pass and before each hosted or live run.
+One **pass** executes steps 1 through 8 on one bounded **batch**: the rows a pass changes and proves together (top `--levers` rows, a `--shared` waste owner, a failing `READY_CHECK`, or a candidate row). Start the pass and every hosted or live run with `bun tools/now.ts` to check RAM headroom, stop files and owner holds, live `ironman` and `ironman-boards` lines, stage audit alerts, open PRs, and checkout drift.
 
-1. **Score.** Take the snapshot, copy it to `.practice/ironman-hill-climb/pass-<date>/hiscores.json`, then score that copy in both modes. Every later score in the pass uses the same copy.
+1. **Score.** Refresh both all-players and official Iron Man snapshots (or copy fresh swarm snapshots) into `.practice/ironman-hill-climb/pass-<date>/`, then score that fixed copy in both modes:
    ```
-   bun packages/planner/src/scout-cli.ts --out=.practice/live/specialist-launch/hiscores.json --max-age-ms=3000000
-   bun packages/planner/src/ironman-cli.ts <pass copy> --mode=realistic --order --levers
-   bun packages/planner/src/ironman-cli.ts <pass copy> --mode=floor --order --levers
+   bun packages/planner/src/scout-cli.ts --out=.practice/live/specialist-launch/hiscores.json --ironman-out=.practice/live/specialist-launch/ironman-hiscores.json --max-age-ms=3000000
+   bun packages/planner/src/ironman-cli.ts <pass-ironman-copy> --mode=realistic --order --levers
+   bun packages/planner/src/ironman-cli.ts <pass-ironman-copy> --mode=floor --order --levers
    ```
-   Save each `--json` output beside the copy. Done when you have recorded the rank sum, the board-tick sum, Overall, and each board's rank and finish against the #1, #10 and #21 ticks.
-2. **Audit the rows** in `packages/planner/src/ironman-boards.json`. Start from the `--order` Evidence column and its unmeasured list, and from `bun scripts/ironman-live-run/plan-stages.ts` (its `GAP` lines and `first_gap`). Done when every row has a verdict on each of these:
-   - Evidence: STRICT (a strict proof), MEASURED (a kit bench, which is a lower bound), CODE-READ or ESTIMATE.
-   - Items: no item is counted by two rows. Each row that drops or banks an item names the row that uses it, and the rate fits that use. For example, `cook-catherby` cooks the catch of `fish-3t-shilo`, so the fishing rate is the banked rate.
-   - Gates: the row's `minLevel`, `minQp` and `requires` cover the worker's gates (`packages/planner/test/ironman-quest-gates.test.ts`). Each `GAP` line still matches the current order.
-   - Supplies: each rune, teleport and shop item has a strict source (`bun tools/item-sources.ts`, without its market and owned sources). Shop stock comes from the live `SHOP_SEEN` records in `.practice/live/shop-seen/<shop>.jsonl`.
-3. **Waste.** Read the latest route run with `bun tools/route-ledger.ts --run <id> --route ironman-plan-stages`, and live runs with `bun tools/tick-waste.ts --latest`. Done when the 3 largest waste counters (LEDGER kinds and `idleBy` reasons) are named with their tick counts.
-4. **Methods.** Take the top `--levers` rows, the rows behind the 3 waste counters, and the quest rows. Check `.practice/ironman-archaeology/local-harvest.md`, `.practice/ironman-archaeology/github-harvest.md`, `.practice/ironman-hill-climb/roi-targets.md`, and `research/tick-tricks-web.md` (`### 19.3 Reject`) first so already-harvested branches and measured rejects are never reinvented. Search the web for tick tricks and faster methods in every skill, combat, movement, banking and quest step that they touch. Check each in the server code with `bun tools/game-data.ts script <pattern>`, which prints the tick and state lines of each trigger. Price moves and bank orders with `bun tools/plan-cost.ts --orders <start> <end> <stops...>`. Done when every candidate has a code verdict with file:line, recorded in `research/tick-tricks-web.md`.
-5. **Measure.** Bench each candidate that passed the code check. Look for an existing worker and bench case first (`bun tools/script-index.ts <words>`, `tools/measure/ironman-own-*.ts`, `tools/measure/floor-*.ts`). For route segments, iterate locally against the pre-downloaded checkpoints in `.practice/ironman-hill-climb/checkpoints/s{7,8,9}/00..70.sav` via `BENCH_START_SAVE` (chaining `BENCH_END_SAVE` across consecutive segments when needed):
-   ```
-   BENCH_START_SAVE=.practice/ironman-hill-climb/checkpoints/s9/<prev>.sav bun run bench extra:route:ironman-plan-stages:<NN>-<row> --seed 9 --args '--profile'
-   ```
-   Before pushing any optimization, check one seed locally (one single-case bench from an `s9` checkpoint, only when free RAM >= 6 GiB and `scripts/measure/bench-start-check.ts` passes) for **both** a tick drop (or unchanged outcome within budget) **and** `PRAYER_GUARD` `protectableTaken=0` (with `spent=0` where flicking applies). Prove `s7`, `s8`, and `s9` on hosted runners (step 6), never with a local multi-seed bench. Keep leaf worker optimizations separate from global cache-busting files (`packages/core/src/prayer-guard/guard.ts`, `packages/workers/src/quest/sweep.ts`, `scripts/ironman-live-run/plan-stages.ts`, `packages/core/src/route-service.ts`) so unchanged earlier segments stay cached. Price the candidate's supplies from strict sources, and count every board that it delays. Done when each candidate has raw ticks for 3 seeds and either a changed row or a measured reject in the row's `source` and in the research topic. Then score again on the pass copy, with and without `--no-seed`. Use `--write-seed` only when the new best order beats the stored one.
-6. **Prove.** Extend or verify the canonical Ironman Route (`ironman-plan-stages`, derived from `scripts/ironman-live-run/plan-stages.ts` into `scripts/measure/route-cases.ts`). Merge `origin/master` into the branch first: a dispatched run uses the branch's own `ci.yml`, cache rules and tools. Use `--seeds 9` for intermediate early-stage hosted checks (fanning out up to 16 parallel guess runners via `chooseGuessSlices`), and run the full `--seeds 7,8,9` once per ready PR. **NEVER pass `--no-cache`** on hosted `ironman-plan-stages` runs, and **NEVER manually run `gh workflow run CI`** on an open PR branch (PR CI runs on push).
-   ```
-   bun tools/hosted-route.ts ironman-plan-stages --seeds 9 --ref <branch> --no-wait
-   bun tools/hosted-route.ts ironman-plan-stages --seeds 7,8,9 --ref <branch> --no-wait
-   bun tools/hosted-route.ts ironman-plan-stages --seeds <failed seed> --ref <branch> --no-wait --args "--from <segment id> --trace"
-   bun tools/route-ledger.ts --run <id> --seed <n> --segment <segment> --trace
-   ```
-   A segment id is the bare row id in `plan-stages.ts` (`monkey-madness`, not `27-monkey-madness`). On a failed seed, find the first failed step with the triage order in reference.md, fix its cause, and rerun that seed from that segment. Done when all of these hold:
-   - The batch passes on seeds 7, 8 and 9 of `ironman-plan-stages`.
-   - Each row has a `strict` proof `{segment: 'ironman-plan-stages <nn>-<id>', run, ticks: [s7, s8, s9], travel?}` (`StrictProof`, `packages/planner/src/ironman-model.ts`).
-   - Each new branch of a worker logs a `NOTE` line, and you have counted the seeds where it ran. A branch that ran on no seed has code proof only.
-   - Each segment that is in both the base and the head run is within its base range, or the PR says why it is not.
-7. **Live.** Check the 3 live behaviours. Done when each has a code path or a named owner:
-   - The runner logs every shop open (`SHOP_SEEN`, `packages/core/src/shop-seen.ts`).
-   - It looks in a shop only when (chance of stock × ticks saved) > (detour + open ticks) (`shouldLookInShop`).
-   - It waits logged out for restocks and respawns (`packages/core/src/wait-offline.ts`, `scripts/ironman-live-run/plan-row-live.ts`).
-8. **Ship** each change by AGENTS.md: one worktree, one PR, `bun tools/route-impact.ts` and then `--run` on the pushed branch, let PR CI finish on push (never manually run `gh workflow run CI` on an open PR branch; document checks only for a document-only change), merge, `bun packages/fleet/src/live-update.ts`. Done when the main checkout holds the change.
+   Add `--candidates` to inspect `packages/planner/src/ironman-candidates.json`, `--account <name> --keep <n>` or `--next` for account tails, and `--public-measurements=<file>` for 22-board scoring. Save each `--json` output beside the copy. Done when board-tick sum, Overall, rank sum, and per-board rank/finish (Iron Man and all-players) are recorded.
 
-Steps 5 and 6 take most of the hours. Start each hosted run as soon as its code is pushed, and do the other steps while it runs (reference.md, run loop). Give each independent candidate or batch its own session.
+2. **Audit.** Run offline stage and route audits before hunting new tricks:
+   - `bun tools/ironman-stage-audit.ts --account <HaggisIron|IronKilt|MoreHaggis>` for `source`, `pickup`, `kit`, `ticks`, `bench`, and `deadxp` findings.
+   - `bun scripts/ironman-live-run/plan-stages.ts` to confirm `gaps=0 first_gap=none` and check gate parity (`packages/planner/test/ironman-quest-gates.test.ts`).
+   - `bun scripts/ironman-live-run/stage-table.ts --account <name>` for live per-stage logged-in ticks and board-ticks across receipts and stage logs (`scripts/ironman-live-run/stage-logs.ts`).
+   - Check strict supplies (`bun tools/item-sources.ts`, excluding market and owned sources), live shop stock (`SHOP_SEEN` in `.practice/live/shop-seen/`), and planner calibration in `packages/planner/src/ironman-boards.json` (`bun tools/ironman-calibrate.ts --run <log> --write`).
+   Done when every batch row has verified evidence, strict item/supply sources, matching gates, and no double-counted item.
+
+3. **Measure & Waste.** Find the highest-ROI shared waste across all rows, then decompose target rows tick by tick into phases, game-rule floors, idle splits (`timer`, `botWait`, `rest`, `respawn`, `script`, `rule`), and packet counts (`tools/ironman-row-measure.ts`, `packages/core/src/tick-record.ts`):
+   ```
+   bun tools/ironman-stage-review.ts --shared
+   bun tools/ironman-stage-review.ts <row> --measure
+   bun tools/ironman-stage-review.ts <row> --packets <profile-dir>
+   ```
+   Inspect hosted route runs with `bun tools/route-ledger.ts --run <id> --route ironman-plan-stages [--trace] [--prayer-audit]` and live waste with `bun tools/tick-waste.ts --latest`. Done when the top 3 waste counters (phase waste above floor, `idleBy`, refused inputs/packets, or `READY_CHECK` failures) are named with tick counts.
+
+4. **Methods & Code Check.** Target the top `--levers` rows, `--shared` waste owners, `READY_CHECK` failures, and `packages/planner/src/ironman-candidates.json` entries. Check `.practice/ironman-archaeology/local-harvest.md`, `.practice/ironman-archaeology/github-harvest.md`, `.practice/ironman-hill-climb/roi-targets.md`, and `research/tick-tricks-web.md` (`### 19.3 Reject`) to avoid re-benching measured rejects. Verify every candidate against server scripts (`bun tools/game-data.ts script <pattern>`), gear (`bun tools/gear.ts best ...`), and stop order (`bun tools/plan-cost.ts --orders <start> <end> <stops...>`). Done when every candidate has a `file:line` code verdict recorded in `research/tick-tricks-web.md`.
+
+5. **Measure & Iterate Fast.** Reuse existing workers and bench cases (`bun tools/brief.ts "<words>"`, `bun tools/script-index.ts <words>`). Walk from cheapest tier up:
+   1. Zero-engine offline replay for refactors: `bun packages/core/src/replay.ts <record.ticks.ndjson.gz> [--allow ...]`
+   2. Single-stage local probe (only when free RAM >= 6 GiB and `scripts/measure/bench-start-check.ts` passes):
+      ```
+      bun scripts/measure/route-chain.ts ironman-plan-stages --probe <stage> --hydrate-from <seed-dir> --seed 9
+      ```
+      Or use `BENCH_START_SAVE=<save> bun run bench extra:route:ironman-plan-stages:<NN>-<row> --seed 9 --args '--profile'`. Check **both** a tick drop and `PRAYER_GUARD` `protectableTaken=0` (with `spent=0` where flicking applies).
+   3. Hosted single-stage or consecutive-stage probe (fetches only verified checkpoint inputs; supports `<first>..<last>` in one carried login):
+      ```
+      bun tools/hosted-route.ts ironman-plan-stages --seeds 9 --ref <branch> --args "--probe <stage> --hydrate-run <traced-run-id> --set IRONMAN_ELIGIBLE=1" --no-wait
+      ```
+      Add `--parallel-checkpoints` on full-route dev runs to fan out missed segments across up to 20 runners; add `--fast-sim` for exploratory probes.
+
+   Keep leaf worker edits separate from global cache-busters (`packages/core/src/prayer-guard/guard.ts`, `packages/workers/src/quest/sweep.ts`, `scripts/ironman-live-run/plan-stages.ts`, `packages/core/src/route-service.ts`). Re-score on the pass copy with and without `--no-seed`; use `--write-seed` (or `--account <name> --keep <n> --write-account` / `--next --write-account`) only when the new order beats the stored one. Record each reject in the row's `source` and in `research/tick-tricks-web.md`.
+
+6. **Prove & Mark Ready.** Merge `origin/master` into the branch before hosted proof runs. Never pass `--no-cache` on hosted `ironman-plan-stages` runs, and never run `gh workflow run CI` manually on an open PR branch (PR CI runs on push). Prove 3 seeds with `--trace` for row-measure and ready-gate checks:
+   ```
+   bun tools/hosted-route.ts ironman-plan-stages --seeds 7,8,9 --ref <branch> --args "--trace" --no-wait
+   ```
+   For account-order or 22-board public-plan rehearsals, dispatch `ci.yml` with `plan_account=<name>` or `public_plan=trial` (see [reference.md](reference.md)). Audit downloaded runs:
+   - `bun tools/route-impact.ts --compare <base-run> <head-run> --route ironman-plan-stages`
+   - `bun tools/ironman-stage-review.ts <row> --measure` -> confirm `READY_ROW` code pass on 3/3 seeds and record `method` evidence in `scripts/ironman-live-run/ready-rows.json` (coordinating session).
+   - For full qualification rehearsals: `bun tools/ironman-receipts.ts <dir> <commit> 7,8,9 --qualify [--account <name>]` and `bun tools/ironman-frames.ts <seed-dir>` on traced runs.
+   - Update `packages/planner/src/ironman-boards.json` `strict` proofs (`StrictProof`, `packages/planner/src/ironman-model.ts`) and `calibration` (`bun tools/ironman-calibrate.ts --run <log> --write`) when row timing changes.
+   - Confirm every new worker branch logs a `NOTE` line and count the seeds where it ran.
+
+7. **Live Guards & Readiness.** Confirm every live guard and owner hold (`scripts/ironman-live-run/owner-hold.ts`) has a working path:
+   - Official Iron Man loot gate: `packages/core/src/ironman-ground.ts` and `packages/core/src/ironman-ground-gate.ts` (0 refused ground pickups).
+   - Ready gate for MoreHaggis: `scripts/ironman-live-run/ready-gate.ts` (`live-runner.ts --ready-only`, `scripts/ironman-live-run/ready-rows.json`).
+   - Shop logging and visit guard: `packages/core/src/shop-seen.ts` (`SHOP_SEEN`, `shouldLookInShop`) and `packages/workers/src/market/ironman-shop-guard.ts`.
+   - Offline waits for restocks, respawns, and contested sites: `packages/core/src/wait-offline.ts` (`shouldWaitOffline`, `waitOfflineText`, `offlineRespawnAsk`, `isContestedWait`) via `scripts/ironman-live-run/plan-row-live.ts`.
+   - Live status and fault monitoring: `tools/ironman-now.ts`, `tools/ironman-boards.ts`, `tools/fail-loops.ts`.
+
+8. **Ship.** One isolated worktree, one branch `<agent>/<topic>`, one ready PR. Run fast local checks (`bun test <changed>`, `bun tools/typecheck-narrow.ts`, `bun tools/check-architecture.ts`, `bun tools/check-doc-links.ts`, `bun tools/check-no-diary.ts --list`). Run `bun tools/route-impact.ts` to inspect closure; reserve `bun tools/route-impact.ts --run --full-chain` for route-table or optimizer PRs (never live hotfixes). Wait for PR CI (`linux`, `windows`, `route-key-parity`), merge on green, run `bun packages/fleet/src/live-update.ts` in the main checkout while preserving local edits and holds, and confirm main holds the merged commit.
+
+Start hosted runs as soon as code is pushed, and run steps 2–4 for the next batch while they execute.
 </instructions>
 
 <constraints>
-- Compare plans with the same number of completed boards. Count a speed-up only when the board-tick sum falls. Count every board that the change delays.
-- A strict price that replaces an estimate can raise the tick sum. Keep the true price, and report that change apart from the speed-ups.
-- Plan every shop item as if the shop is empty. Treat live stock as a bonus.
-- Stop each skill at 99, unless the extra XP buys an item the plan needs, such as coins.
-- Give a 3-seed result as its range, not as one seed.
-- Treat agent and web findings as leads: check the file:line before you act on one.
+- Compare plans with the same number of completed boards. Count a speed-up only when the board-tick sum falls, and count every board it delays.
+- Keep re-pricing and calibration changes (estimates replaced by strict measurements or `calibration` updates) separate from speed-ups.
+- Plan every shop item as if the shop is empty; treat live stock as a bonus.
+- Stop each skill at 99 unless extra XP buys a required item such as coins.
+- Report 3-seed results as a range across seeds 7, 8, and 9, never a single seed.
+- Treat agent and web findings as leads; verify `file:line` before acting.
+- Obey the host memory floor (free RAM >= 6 GiB for a local bench) and run at most one lightweight local check at a time.
 </constraints>
 
 <output>
 Report:
-- The score before and after the pass on the pass copy, split into re-pricing (estimates replaced by strict prices) and speed-ups.
-- Each change with its proof level (code, unit, practice, live), and for each new worker branch the number of seeds where it ran.
+- Before and after score on the pass copy, split into re-pricing/calibration and speed-ups.
+- Each change with its proof level (code, unit, practice, live), `READY_ROW` status, and seed hit count for new worker branches.
 - Each measured reject with its reason.
-- The pass cost: wall hours, hosted runs started, and each failed run with its cause (game, code, or a wrong command).
-- The next pass's first target.
+- Pass cost: wall time, hosted runs started, and any failed run's cause (game, code, or wrong command).
+- The next pass's top target.
 </output>
