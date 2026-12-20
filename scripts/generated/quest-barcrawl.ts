@@ -49,6 +49,25 @@ const BRIM_CUSTOMS = { x: 2772, z: 3229 };     // customs officers 2772,3225 / 2
 const ARDY_DECK = { x: 2683, z: 3268 };        // 1_41_51_59_4
 const BLUR_LADDER = { x: 2466, z: 3495 };      // ladder (1747) in the Grand Tree, maps/m38_54.jm2; level 1 reaches Blurberry
 const GNOME_GATE = { id: 190, x: 2459, z: 3383 }; // gnome_areagate (areas/area_gnome/scripts/gnome_gate.rs2), entrances z 3382 / 3385
+// Walkable road midpoints so short corridor walks keep reserved Barcrawl teleports (Varrock Fire rune + Falador Law).
+const OUTPOST_TO_GNOME_GATE_MID = { x: 2551, z: 3473 };
+const FALADOR_TO_RUSTY_MID = { x: 3019, z: 3274 };
+
+export function barcrawlGnomeGatePath(from: { worldX: number; worldZ: number } | null | undefined, inside: boolean): { x: number; z: number; tol: number }[] {
+    const dest = { x: GNOME_GATE.x + 2, z: inside ? 3380 : 3387, tol: 2 };
+    if (inside && from && from.worldX >= 2520 && from.worldZ >= 3540) {
+        return [{ x: OUTPOST_TO_GNOME_GATE_MID.x, z: OUTPOST_TO_GNOME_GATE_MID.z, tol: 4 }, dest];
+    }
+    return [dest];
+}
+
+export function barcrawlWalkPoints(name: BarcrawlBar, from: { worldX: number; worldZ: number } | null | undefined): { x: number; z: number; tol: number }[] {
+    const dest = { x: BAR[name].at.x, z: BAR[name].at.z, tol: 4 };
+    if (name === 'rustyanchor' && from && Math.max(Math.abs(from.worldX - BAR.risingsun.at.x), Math.abs(from.worldZ - BAR.risingsun.at.z)) <= 25) {
+        return [{ x: FALADOR_TO_RUSTY_MID.x, z: FALADOR_TO_RUSTY_MID.z, tol: 4 }, dest];
+    }
+    return [dest];
+}
 
 // The bar order with teleports (Falador, Varrock, Camelot, a law rune each) holds only when the account can cast all
 // three. Without them the order takes Varrock's two bars first (the Stronghold spirit tree lands by the Jolly Boar), then
@@ -107,7 +126,7 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         } else if (name !== 'blurberry' && q.lvl() !== 0) {
             // A corridor walk stays on its floor. The world route can climb from Blurberry to a transport.
             await q.travel(`to ${name}`, { ...b.at, level: 0, tol: 4 });
-        } else if (!q.near(b.at.x, b.at.z, 6)) await q.walk(`to ${name}`, [{ x: b.at.x, z: b.at.z, tol: 4 }]);
+        } else if (!q.near(b.at.x, b.at.z, 6)) await q.walk(`to ${name}`, barcrawlWalkPoints(name, q.pos()));
         // The drink is paid before the p_delays and the signature (e.g. bartender.rs2 deadman_barcrawl): a talk that
         // waits for the signature alone re-opens the bartender's menu, now without the Barcrawl option (test run t2).
         const buys = q.msgCount(BUY);
@@ -129,7 +148,7 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
     // quests/quest_grandtree/scripts/femi.rs2:75-86): "Sorry, I'm a bit busy." sets it, and the next click opens.
     const gate = async (label: string, inside: boolean): Promise<void> => {
         const through = () => inside ? (q.pos()?.worldZ ?? 0) >= 3385 : (q.pos()?.worldZ ?? 9999) <= 3382;
-        await q.walk(`${label} approach`, [{ x: GNOME_GATE.x + 2, z: inside ? 3380 : 3387, tol: 2 }]);
+        await q.walk(`${label} approach`, barcrawlGnomeGatePath(q.pos(), inside));
         for (let i = 0; i < 4 && !through(); i++) {
             await q.guard(label);
             const g = q.findLoc(l => l.id === GNOME_GATE.id || (/gate/i.test(l.name) && Math.abs(l.x - GNOME_GATE.x) <= 3 && Math.abs(l.z - GNOME_GATE.z) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text))));
