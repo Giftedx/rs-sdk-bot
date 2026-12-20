@@ -133,11 +133,19 @@ export function buildShortcuts(inp: BuildInput): BuildOutput {
             const why = new Set<string>();
             const merged = new Map<string, ShortcutEdge>();
             let ran = false, hitCap = false;
+            // When the first start tile never reads the initial player position before overwriting it, every start tile
+            // of the same placement produces identical interpreter runs; reuse that result across the remaining starts.
+            let startIndependentOut: ReturnType<typeof runAll> | undefined;
             for (const q of runs) {
                 let out: ReturnType<typeof runAll>;
                 const t0 = performance.now(); if (process.env.SHORTCUTS_TRACE) console.error(`run ${handler} ${pk}${q.start ? ` from ${q.start.x},${q.start.z}` : ''}`);
-                try { out = runAll(ctx, trig, q); }
-                catch (err) { if (err instanceof Unsupported) { why.add(err.message); continue; } throw err; }
+                if (startIndependentOut) {
+                    out = startIndependentOut;
+                } else {
+                    try { out = runAll(ctx, trig, q); }
+                    catch (err) { if (err instanceof Unsupported) { why.add(err.message); continue; } throw err; }
+                    if (!out.usedInitialPos) startIndependentOut = out;
+                }
                 ran = true;
                 if (out.gap?.startsWith('more than')) hitCap = true;
                 // A loc_change in a run that does not move adds the new loc at this tile; its own triggers run later.
