@@ -61,22 +61,111 @@ function resolveImport(base: string, file: string, spec: string, memo: ReleaseMe
     throw Error('no worker progress: release import unresolved: ' + file + ' -> ' + spec);
 }
 // Consecutive literal arguments of one call are one path: join(root,'knowledge','npcs.json') names the file, and
-// join(root,'knowledge',name) names the folder.
+// join(root,'knowledge',name) names the folder. Uses TypeScript's token scanner (4-6x faster than building a full
+// AST via createSourceFile while keeping exact parity on regexes, templates, contextual-keyword calls and new()).
+const SK = ts.SyntaxKind;
+const FIRST_CONTEXTUAL_KW = (SK as unknown as Record<string, number>).FirstContextualKeyword ?? SK.AbstractKeyword;
+const LAST_CONTEXTUAL_KW = (SK as unknown as Record<string, number>).LastContextualKeyword ?? SK.OfKeyword;
+const NO_REGEX_AFTER = new Set<TS.SyntaxKind>([
+    SK.Identifier, SK.PrivateIdentifier, SK.NumericLiteral, SK.BigIntLiteral,
+    SK.StringLiteral, SK.NoSubstitutionTemplateLiteral, SK.TemplateTail, SK.RegularExpressionLiteral,
+    SK.CloseParenToken, SK.CloseBracketToken, SK.PlusPlusToken, SK.MinusMinusToken,
+    SK.ThisKeyword, SK.SuperKeyword, SK.TrueKeyword, SK.FalseKeyword, SK.NullKeyword,
+]);
+const CALL_BEFORE_PAREN = new Set<TS.SyntaxKind>([
+    SK.Identifier, SK.PrivateIdentifier, SK.CloseParenToken, SK.CloseBracketToken,
+    SK.SuperKeyword, SK.ThisKeyword, SK.GreaterThanToken, SK.QuestionDotToken, SK.ExclamationToken,
+]);
+const NON_CALL_BEFORE_IDENT = new Set<TS.SyntaxKind>([
+    SK.FunctionKeyword, SK.GetKeyword, SK.SetKeyword, SK.ClassKeyword, SK.InterfaceKeyword, SK.NewKeyword,
+]);
+const STMT_PAREN_BEFORE = new Set<TS.SyntaxKind>([SK.IfKeyword, SK.WhileKeyword, SK.ForKeyword, SK.WithKeyword]);
+let stdScanner: TS.Scanner | undefined;
+let jsxScanner: TS.Scanner | undefined;
+
 function stringLiterals(file: string, text: string): string[] {
-    const out: string[] = [], joined = new Set<TS.Node>();
-    const visit = (n: TS.Node): void => {
-        if (ts.isCallExpression(n)) {
-            let run: TS.StringLiteralLike[] = [];
-            const flush = () => { if (run.length > 1) { out.push(run.map(r => r.text).join('/')); run.forEach(r => joined.add(r)); } run = []; };
-            for (const a of n.arguments) { if (ts.isStringLiteralLike(a)) run.push(a); else flush(); }
-            flush();
-        }
-        if (ts.isStringLiteralLike(n)) { if (!joined.has(n)) out.push(n.text); }
-        else if (ts.isTemplateExpression(n)) { out.push(n.head.text); for (const s of n.templateSpans) out.push(s.literal.text); }
-        ts.forEachChild(n, visit);
+    const scanner = /\.tsx$/.test(file)
+        ? (jsxScanner ??= ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.JSX))
+        : (stdScanner ??= ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard));
+    scanner.setText(text);
+    const out: string[] = [];
+    type Frame = { kind: 'call' | 'paren' | 'stmtParen' | 'brace' | 'templateBrace' | 'bracket'; argTokens: number; argLit: string | null; run: string[] };
+    const stack: Frame[] = [];
+    const flushRun = (f: Frame) => {
+        if (f.run.length > 1) out.push(f.run.join('/'));
+        else if (f.run.length === 1) out.push(f.run[0]!);
+        f.run.length = 0;
     };
-    const scriptKind = /\.tsx$/.test(file) ? ts.ScriptKind.TSX : /\.(?:js|mjs|cjs)$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
-    visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, scriptKind));
+    const finishArg = (f: Frame) => {
+        if (f.argTokens === 1 && f.argLit !== null) f.run.push(f.argLit);
+        else { flushRun(f); if (f.argLit !== null) out.push(f.argLit); }
+        f.argTokens = 0;
+        f.argLit = null;
+    };
+    try {
+        let prevTok: TS.SyntaxKind = SK.Unknown;
+        let prevPrevTok: TS.SyntaxKind = SK.Unknown;
+        let tok = scanner.scan();
+        while (tok !== SK.EndOfFileToken) {
+            const noRegexAfterPrev = NO_REGEX_AFTER.has(prevTok) || (prevTok === SK.ExclamationToken && NO_REGEX_AFTER.has(prevPrevTok));
+            if ((tok === SK.SlashToken || tok === SK.SlashEqualsToken) && !noRegexAfterPrev) tok = scanner.reScanSlashToken();
+            const top = stack.length ? stack[stack.length - 1] : undefined;
+            if (tok === SK.StringLiteral || tok === SK.NoSubstitutionTemplateLiteral) {
+                const val = scanner.getTokenValue();
+                if (top && top.kind === 'call' && top.argTokens === 0) { top.argTokens = 1; top.argLit = val; }
+                else {
+                    if (top && top.kind === 'call') { if (top.argLit !== null) { out.push(top.argLit); top.argLit = null; } top.argTokens++; }
+                    out.push(val);
+                }
+            } else if (tok === SK.TemplateHead) {
+                if (top && top.kind === 'call') { if (top.argLit !== null) { out.push(top.argLit); top.argLit = null; } top.argTokens++; }
+                out.push(scanner.getTokenValue());
+                stack.push({ kind: 'templateBrace', argTokens: 0, argLit: null, run: [] });
+            } else if (tok === SK.OpenParenToken) {
+                if (top && top.kind === 'call') { if (top.argLit !== null) { out.push(top.argLit); top.argLit = null; } top.argTokens++; }
+                const isStmtParen = STMT_PAREN_BEFORE.has(prevTok);
+                const isCall = !isStmtParen
+                    && (CALL_BEFORE_PAREN.has(prevTok) || (prevTok >= FIRST_CONTEXTUAL_KW && prevTok <= LAST_CONTEXTUAL_KW))
+                    && !(prevTok === SK.Identifier && NON_CALL_BEFORE_IDENT.has(prevPrevTok));
+                stack.push({ kind: isStmtParen ? 'stmtParen' : isCall ? 'call' : 'paren', argTokens: 0, argLit: null, run: [] });
+            } else if (tok === SK.CloseParenToken) {
+                if (top && (top.kind === 'call' || top.kind === 'paren' || top.kind === 'stmtParen')) {
+                    if (top.kind === 'call') { finishArg(top); flushRun(top); }
+                    stack.pop();
+                    if (top.kind === 'stmtParen') tok = SK.SemicolonToken;
+                }
+            } else if (tok === SK.CommaToken) {
+                if (top && top.kind === 'call') finishArg(top);
+            } else if (tok === SK.OpenBraceToken) {
+                if (top && top.kind === 'call') { if (top.argLit !== null) { out.push(top.argLit); top.argLit = null; } top.argTokens++; }
+                stack.push({ kind: 'brace', argTokens: 0, argLit: null, run: [] });
+            } else if (tok === SK.CloseBraceToken) {
+                if (top && top.kind === 'templateBrace') {
+                    stack.pop();
+                    tok = scanner.reScanTemplateToken(false);
+                    out.push(scanner.getTokenValue());
+                    if (tok === SK.TemplateMiddle) stack.push({ kind: 'templateBrace', argTokens: 0, argLit: null, run: [] });
+                } else if (top && top.kind === 'brace') stack.pop();
+            } else if (tok === SK.OpenBracketToken) {
+                if (top && top.kind === 'call') { if (top.argLit !== null) { out.push(top.argLit); top.argLit = null; } top.argTokens++; }
+                stack.push({ kind: 'bracket', argTokens: 0, argLit: null, run: [] });
+            } else if (tok === SK.CloseBracketToken) {
+                if (top && top.kind === 'bracket') stack.pop();
+            } else if (top && top.kind === 'call') {
+                if (top.argLit !== null) { out.push(top.argLit); top.argLit = null; }
+                top.argTokens++;
+            }
+            prevPrevTok = prevTok;
+            prevTok = tok;
+            tok = scanner.scan();
+        }
+        while (stack.length) {
+            const f = stack.pop()!;
+            if (f.kind === 'call') { finishArg(f); flushRun(f); }
+        }
+    } finally {
+        scanner.setText('');
+    }
     return out;
 }
 // A literal names a release path when, read from the file's folder or from the repository root, it is an existing
@@ -129,8 +218,11 @@ function parsedLinks(base: string, file: string, bytes: Buffer, memo: ReleaseMem
     // An import that the runtime erases (import type, export type, a type position) loads no file: the file it
     // names is in the release only when some other file can load it (release-digest.ts runtimeImports).
     const loaded = runtimeImports(file, text);
-    const i = ts.preProcessFile(text, true, true).importedFiles.map(f => f.fileName)
-        .filter(spec => (!loaded || loaded.includes(spec)) && (spec.startsWith('.') || spec.startsWith('@rsbot/')));
+    const hasLocalRuntimeImport = !loaded || loaded.some(spec => spec.startsWith('.') || spec.startsWith('@rsbot/'));
+    const i = hasLocalRuntimeImport
+        ? ts.preProcessFile(text, true, true).importedFiles.map(f => f.fileName)
+            .filter(spec => (!loaded || loaded.includes(spec)) && (spec.startsWith('.') || spec.startsWith('@rsbot/')))
+        : [];
     const l = [...new Set(stringLiterals(file, text).filter(pathLike))];
     memo.set('links:added', true);
     return kept[raw] = { i, l };

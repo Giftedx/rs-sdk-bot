@@ -637,3 +637,34 @@ test('closure excludes offline knowledge datasets on folder scan unless explicit
   expect(releaseFiles(['scripts/reader.ts'], root)).toContain('knowledge/item-sources.json');
  } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('closure literal scanner ignores regex quotes and new() args while joining contextual-keyword calls and templates', () => {
+ const root = fixture();
+ try {
+  mkdirSync(join(root, 'knowledge/sub'), { recursive: true });
+  mkdirSync(join(root, 'packages/only-new'), { recursive: true });
+  writeFileSync(join(root, 'knowledge/sub/tpl.json'), '{}');
+  for (const name of ['in-regex.ts', 'after-if-regex.ts', 'after-bang-regex.ts']) {
+   writeFileSync(join(root, 'scripts', name), 'export const x = 1;\n');
+  }
+  for (const name of ['new-arg.ts', 'ctx-call.ts']) {
+   writeFileSync(join(root, 'packages/only-new', name), 'export const x = 1;\n');
+  }
+  writeFileSync(join(root, 'scripts/scan-edges.ts'), [
+   "const re1 = /require\\('scripts\\/in-regex\\.ts'\\)/;",
+   "const check = (ok: boolean, s: string) => { if (ok) /'scripts\\/after-if-regex\\.ts'/.test(s); return !/'scripts\\/after-bang-regex\\.ts'/.test(s); };",
+   "const fn = new Function('packages', 'only-new', 'new-arg.ts', 'return 1;');",
+   "const get = (a: string, b: string, c: string) => a + '/' + b + '/' + c;",
+   "const joined = get('packages', 'only-new', 'ctx-call.ts');",
+   "const tpl = (name: string) => `knowledge/sub/${name}`;",
+   "export { re1, check, fn, joined, tpl };",
+  ].join('\n'));
+  const files = releaseFiles(['scripts/scan-edges.ts'], root);
+  expect(files).toContain('packages/only-new/ctx-call.ts');
+  expect(files).toContain('knowledge/sub/tpl.json');
+  expect(files).not.toContain('scripts/in-regex.ts');
+  expect(files).not.toContain('scripts/after-if-regex.ts');
+  expect(files).not.toContain('scripts/after-bang-regex.ts');
+  expect(files).not.toContain('packages/only-new/new-arg.ts');
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});

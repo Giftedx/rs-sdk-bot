@@ -39,13 +39,80 @@ function spawnReachMask(grid: FloorGrid | undefined): NpcReachMask | null {
     return npcReachMask(grid as Parameters<typeof npcReachMask>[0], (l, x, z) => doorAt?.(l, x, z));
 }
 
+const WALK_COMBAT_SKILLS = ['attack', 'strength', 'defence', 'hitpoints', 'prayer', 'ranged', 'magic'] as const;
+
+// Minimal Account projection containing only the fields read by guardWalk (dangerSet + escapeTiles).
+// Avoids cloning visibleLocs/items/varps over HTTP and keeps walk query cache keys stable across inventory/non-combat changes.
+export function walkDangerAccount(acct: Account): Account {
+    const pickSkills = (src: Record<string, number> | undefined): Record<string, number> => {
+        const out: Record<string, number> = {};
+        if (!src) return out;
+        for (let i = 0; i < WALK_COMBAT_SKILLS.length; i++) {
+            const k = WALK_COMBAT_SKILLS[i]!;
+            const v = src[k];
+            if (v !== undefined) out[k] = v;
+        }
+        return out;
+    };
+    return {
+        skills: pickSkills(acct.skills),
+        ...(acct.baseSkills ? { baseSkills: pickSkills(acct.baseSkills) } : {}),
+        ...(acct.combatLevel !== undefined ? { combatLevel: acct.combatLevel } : {}),
+        varps: {},
+        items: [],
+    };
+}
+
 // Danger tiles (deadly hunters) for this account inside a box, one margin tile past each monster's reach, packed.
 // With `grid` a wide square keeps only the tiles its monster reaches (spawnReachMask).
-export function dangerSet(acct: Account, level: number, box: { minX: number; maxX: number; minZ: number; maxZ: number }, list = loadHunters(), grid?: FloorGrid): Int32Array {
+export function dangerSet(acct: Account, level: number, box: { minX: number; maxX: number; minZ: number; maxZ: number }, list?: readonly Hunter[], grid?: FloorGrid): Int32Array {
+    const defaultList = loadHunters();
+    const useDefault = list === undefined || list === defaultList;
+    if (useDefault && level >= 0 && level < 4) {
+        const lvl = deadlySpawnsForDefault(acct)[level];
+        if (!lvl) return EMPTY_TILES;
+        const { xs, zs, rs, hitRanges, hunters, maxR } = lvl;
+        const minSearchX = box.minX - maxR, maxSearchX = box.maxX + maxR;
+        let lo = 0, hi = xs.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (xs[mid]! < minSearchX) lo = mid + 1;
+            else hi = mid;
+        }
+        let out: PackedTileSet | null = null;
+        let maskFor: NpcReachMask | null | undefined;
+        for (let i = lo; i < xs.length; i++) {
+            const sx = xs[i]!;
+            if (sx > maxSearchX) break;
+            const r = rs[i]!;
+            if (sx + r < box.minX || sx - r > box.maxX) continue;
+            const sz = zs[i]!;
+            if (sz + r < box.minZ || sz - r > box.maxZ) continue;
+            if (!out) out = new PackedTileSet();
+            if (maskFor === undefined) maskFor = spawnReachMask(grid);
+            const isWide = maskFor !== null && r >= WIDE_DANGER_SQUARE;
+            const mask = isWide ? maskFor!(spawnThreatFor(hunters[i]!, { x: sx, z: sz, level }, r, hitRanges[i]!)) : null;
+            const xLo = Math.max(0, sx - r), xHi = sx + r;
+            const zLo = Math.max(0, sz - r), zHi = sz + r;
+            if (!mask) {
+                for (let x = xLo; x <= xHi; x++) for (let z = zLo; z <= zHi; z++) out.add(level, x, z);
+            } else {
+                const side = 2 * r + 1, ox = r - sx, oz = r - sz;
+                for (let x = xLo; x <= xHi; x++) {
+                    const rowBase = (x + ox) * side;
+                    for (let z = zLo; z <= zHi; z++) {
+                        const bitIdx = rowBase + z + oz;
+                        if ((mask[bitIdx >>> 3]! & (1 << (bitIdx & 7))) !== 0) out.add(level, x, z);
+                    }
+                }
+            }
+        }
+        return out ? out.toInt32Array() : EMPTY_TILES;
+    }
     const styles = npcAttackStyles(), out = new PackedTileSet(), maskFor = spawnReachMask(grid);
     const combat = accountCombatLevel(acct), hitpoints = acct.skills.hitpoints ?? 10;
     const prayerProtected = hasProtectMelee(acct);
-    for (const h of list) {
+    for (const h of list ?? defaultList) {
         if (!isDeadlyWithCombat(h, combat, hitpoints, prayerProtected, styles)) continue;
         const r = h.reach + 1;
         const isWide = maskFor !== null && r >= WIDE_DANGER_SQUARE;
@@ -79,7 +146,7 @@ export const dangerTiles = (acct: Account, level: number, box: { minX: number; m
 const DANGER_KEY_CACHE_LIMIT = 128;
 let defaultHuntersRef: readonly Hunter[] | null = null;
 const dangerKeyMemo = new Map<string, string>();
-type LevelDeadlySpawns = { xs: Int32Array; zs: Int32Array; rs: Uint16Array; maxR: number };
+type LevelDeadlySpawns = { xs: Int32Array; zs: Int32Array; rs: Uint16Array; hitRanges: Uint8Array; hunters: (Hunter | null)[]; maxR: number };
 const DEADLY_SPAWN_CACHE_LIMIT = 16;
 const deadlySpawnsByKey = new Map<string, (LevelDeadlySpawns | null)[]>();
 
@@ -121,27 +188,31 @@ function deadlySpawnsForDefault(acct: Account): (LevelDeadlySpawns | null)[] {
     const list = loadHunters(), styles = npcAttackStyles();
     const combat = accountCombatLevel(acct), hitpoints = acct.skills.hitpoints ?? 10;
     const prayerProtected = hasProtectMelee(acct);
-    const buckets: { x: number; z: number; r: number }[][] = [[], [], [], []];
+    const buckets: { x: number; z: number; r: number; hitRange: number; hunter: Hunter | null }[][] = [[], [], [], []];
     for (let i = 0; i < list.length; i++) {
         const h = list[i]!;
         if (!isDeadlyWithCombat(h, combat, hitpoints, prayerProtected, styles)) continue;
         const r = h.reach + 1;
+        const isWide = r >= WIDE_DANGER_SQUARE;
+        const hitRange = isWide ? (meleeOnly(h, styles) ? 1 : DISTANT_HIT_RANGE) : 1;
+        const hunter = isWide ? h : null;
         for (let j = 0; j < h.spawns.length; j++) {
             const s = h.spawns[j]!;
-            if (s.level >= 0 && s.level < 4) buckets[s.level]!.push({ x: s.x, z: s.z, r });
+            if (s.level >= 0 && s.level < 4) buckets[s.level]!.push({ x: s.x, z: s.z, r, hitRange, hunter });
         }
     }
     levels = buckets.map(arr => {
         if (!arr.length) return null;
         arr.sort((a, b) => a.x - b.x || a.z - b.z);
-        const xs = new Int32Array(arr.length), zs = new Int32Array(arr.length), rs = new Uint16Array(arr.length);
+        const xs = new Int32Array(arr.length), zs = new Int32Array(arr.length), rs = new Uint16Array(arr.length), hitRanges = new Uint8Array(arr.length);
+        const hunters: (Hunter | null)[] = new Array(arr.length);
         let maxR = 0;
         for (let i = 0; i < arr.length; i++) {
             const e = arr[i]!;
-            xs[i] = e.x; zs[i] = e.z; rs[i] = e.r;
+            xs[i] = e.x; zs[i] = e.z; rs[i] = e.r; hitRanges[i] = e.hitRange; hunters[i] = e.hunter;
             if (e.r > maxR) maxR = e.r;
         }
-        return { xs, zs, rs, maxR };
+        return { xs, zs, rs, hitRanges, hunters, maxR };
     });
     if (deadlySpawnsByKey.size >= DEADLY_SPAWN_CACHE_LIMIT) deadlySpawnsByKey.delete(deadlySpawnsByKey.keys().next().value!);
     deadlySpawnsByKey.set(key, levels);

@@ -260,7 +260,7 @@ test('facades preserve every external/test export and keep internal-only helpers
         'pack', 'unpack', 'dangerSet', 'dangerTiles', 'activeDanger', 'withDanger', 'withOpened', 'closedOf', 'escapeTiles', 'guardRoute', 'guardWalk',
         'cornerTiles', 'cornersOf', 'dangerSummary', 'foodHealOf', 'harmSet', 'harmSpawns', 'harmThreats', 'harmlessHunter', 'huntersNear', 'isMulti', 'npcReach', 'planAroundHarm',
         'routeDanger', 'routeDangerAccountKey', 'routeExposure', 'routeHarmKeep', 'routeHarmSet', 'runTiles', 'stateWalkProfile', 'walkExposure', 'walkFloorLine', 'walkProfile',
-        'walkThreats', 'walkVerdict', 'DISTANT_HIT_RANGE', 'WIDE_DANGER_SQUARE', 'setDangerDoorAt',
+        'walkThreats', 'walkVerdict', 'DISTANT_HIT_RANGE', 'WIDE_DANGER_SQUARE', 'setDangerDoorAt', 'walkDangerAccount',
     ];
     for (const name of [...expectedDangerRuntime, 'Hunter', 'Roamer', 'LiveHunter']) {
         expect(dangerExports.has(name)).toBe(true);
