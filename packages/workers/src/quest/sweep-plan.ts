@@ -435,7 +435,7 @@ export function foodShort(
     return (!mealsOptional && held < meals) || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
 }
 
-// A tool that a gather uses and keeps (a pickaxe, an axe, a knife, a hammer, a chisel or a tinderbox) and that the quest
+// A tool that a gather uses and keeps (including the melee weapon selected for a kill) and that the quest
 // also needs is one item for both: the plan wants the larger count. A consumed tool (runes, arrows, the bucket that milk
 // fills) adds to the quest's need.
 const REUSED_TOOL_IDS: ReadonlySet<number> = new Set([946, 2347, 1755, 590]);
@@ -447,8 +447,9 @@ export function toolPlan(
     worn: readonly Item[],
     bank: readonly Item[],
     questWithdraw: readonly Item[],
+    killWeapon?: number,
 ) {
-    const want = new Map(tools.map((t) => [t.id, reusedTool(t.id) ? Math.max(t.count, need.get(t.id) ?? 0) : t.count + (need.get(t.id) ?? 0)]));
+    const want = new Map(tools.map((t) => [t.id, t.id === killWeapon || reusedTool(t.id) ? Math.max(t.count, need.get(t.id) ?? 0) : t.count + (need.get(t.id) ?? 0)]));
     const taken = (id: number) => countItems(questWithdraw, id);
     return plan(
         want,

@@ -2353,6 +2353,22 @@ test('a cabbage is picked from a field nearer than any seller',async()=>{
  expect(gatherPlan([{id:1965,count:1}],falador,()=>[],()=>470).gathers).toEqual([{id:1965,count:1,how:'pick'}]);
 });
 
+test('Tourist Trap shares one owned melee weapon across feather kills and the quest kit', async () => {
+    const { armMeleeKills, wornKitPlan, toolPlan, plan } = await import('../src/quest/sweep-plan');
+    for (const id of [1333, 1277]) {
+        // The bare bank pass deposits the worn weapon. Only the rune scimitar is in the optional quest kit.
+        const bank = [{ id, count: 1 }];
+        const { need } = wornKitPlan('desertrescue', new Map(), [], bank, []);
+        expect(need.has(id)).toBe(id === 1333);
+        const quest = plan(need, [], bank);
+        const weapon = armMeleeKills([{ id: 314, count: 50, how: 'kill' }], bank, [], () => 99);
+        expect(weapon).toBe(id);
+        const tools = toolPlan([{ id, count: 1 }], need, [], [], bank, quest.withdraw, weapon);
+        expect([...quest.withdraw, ...tools.withdraw]).toEqual(bank);
+        expect(tools.missing).toEqual([]);
+    }
+});
+
 test('the tool plan keeps the quest its own runes beside the casts',async()=>{
  const {toolPlan}=await import('../src/quest/sweep');
  const need=new Map([[556,3]]),tools=[{id:556,count:714}];
