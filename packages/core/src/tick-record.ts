@@ -22,6 +22,18 @@ import { PROTECTED_IRONMAN_ACCOUNTS } from './ironman-ground-gate';
 import { isLocalServer } from './localserver';
 
 export const RECORD_VERSION = 1;
+
+// Shared cache-version registry for immutable/memoized top-level BotState snapshots (set by headless-slim.ts).
+// A recorder skips JSON.stringify for a key only when its WeakMap token matches the token already serialized for
+// that key in the same recorder; any miss, key removal, or non-tagged object falls through to JSON.stringify.
+const STATE_CACHE_TOKENS_KEY = Symbol.for('rs-sdk-bot.stateCacheTokens');
+export const stateCacheTokens: WeakMap<object, number> =
+    ((globalThis as Record<symbol, unknown>)[STATE_CACHE_TOKENS_KEY] as WeakMap<object, number> | undefined) ??
+    (((globalThis as Record<symbol, unknown>)[STATE_CACHE_TOKENS_KEY] = new WeakMap<object, number>()) as WeakMap<object, number>);
+export function tagStateCache<T extends object>(value: T, token: number): T {
+    stateCacheTokens.set(value, token);
+    return value;
+}
 // A synthetic skilling run (tick-record-measure.ts) writes about 84 MB of raw JSON and 2.2-2.4 MB of gzip per
 // 6,000 ticks, at 0.23-0.25 ms of process CPU per tick. The cap bounds one record to about 36,000 such ticks.
 export const RECORD_MAX_RAW_BYTES = 512 * 2 ** 20;
@@ -95,25 +107,65 @@ export function stateDelta(previous: Map<string, string>, state: unknown): { d: 
     return { d };
 }
 
-function serializeStateDeltaLine(previous: Map<string, string>, kind: 's' | 'p', tick: number, state: unknown): string {
+function serializeStateDeltaLine(
+    previous: Map<string, string>,
+    prevTokens: Map<string, number>,
+    prevPrims: Map<string, unknown>,
+    encodedKeys: Map<string, string>,
+    kind: 's' | 'p',
+    tick: number,
+    state: unknown,
+): string {
     const obj = (state && typeof state === 'object' ? state : {}) as Record<string, unknown>;
     const changed: string[] = [];
+    const prevSize = previous.size;
     let existing = 0;
     let skippedNonJson = false;
-    for (const key of Object.keys(obj)) {
+    const keys = Object.keys(obj);
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!;
         const value = obj[key];
         if (value === undefined) continue;
+        const type = typeof value;
+        if (value === null || type === 'boolean' || type === 'number' || type === 'string') {
+            if (prevPrims.has(key) && prevPrims.get(key) === value) {
+                existing++;
+                continue;
+            }
+            const text = JSON.stringify(value)!;
+            const prev = previous.get(key);
+            if (prev !== undefined) existing++;
+            prevTokens.delete(key);
+            prevPrims.set(key, value);
+            if (prev !== text) {
+                previous.set(key, text);
+                let ek = encodedKeys.get(key);
+                if (ek === undefined) { ek = JSON.stringify(key); encodedKeys.set(key, ek); }
+                changed.push(`${ek}:${text}`);
+            }
+            continue;
+        }
+        const tok = type === 'object' ? stateCacheTokens.get(value as object) : undefined;
+        if (tok !== undefined && prevTokens.get(key) === tok && previous.has(key)) {
+            existing++;
+            continue;
+        }
         const text = JSON.stringify(value);
         if (text === undefined) { skippedNonJson = true; continue; }
         const prev = previous.get(key);
         if (prev !== undefined) existing++;
+        prevPrims.delete(key);
+        if (tok !== undefined) prevTokens.set(key, tok);
+        else prevTokens.delete(key);
         if (prev !== text) {
             previous.set(key, text);
-            changed.push(`${JSON.stringify(key)}:${text}`);
+            let ek = encodedKeys.get(key);
+            if (ek === undefined) { ek = JSON.stringify(key); encodedKeys.set(key, ek); }
+            changed.push(`${ek}:${text}`);
         }
     }
     let removedSuffix = '';
-    if (existing < previous.size) {
+    if (existing < prevSize) {
         const x: string[] = [];
         for (const k of previous.keys()) {
             const v = obj[k];
@@ -122,7 +174,11 @@ function serializeStateDeltaLine(previous: Map<string, string>, kind: 's' | 'p',
             }
         }
         if (x.length) {
-            for (const k of x) previous.delete(k);
+            for (const k of x) {
+                previous.delete(k);
+                prevTokens.delete(k);
+                prevPrims.delete(k);
+            }
             removedSuffix = `,"x":${JSON.stringify(x)}`;
         }
     }
@@ -141,6 +197,9 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string, bytes
     const max = opts.maxRawBytes ?? RECORD_MAX_RAW_BYTES;
     const clock = opts.now ?? (() => performance.now());
     const previous = new Map<string, string>();
+    const prevTokens = new Map<string, number>();
+    const prevPrims = new Map<string, unknown>();
+    const encodedKeys = new Map<string, string>();
     let rawBytes = 0, cpuMs = 0, ticks = 0, cut = false, ended = false, lastTick = 0;
     const writeLine = (line: string, tick: number) => {
         if (cut || ended) return;
@@ -162,7 +221,7 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string, bytes
     const timed = (f: () => void) => { const start = clock(); try { f(); } catch { /* a record must never stop the worker */ } cpuMs += clock() - start; };
     write({ k: 'meta', v: RECORD_VERSION, ...meta }, 0);
     const self: TickRecorder = {
-        publish(tick, state, kind) { timed(() => { if (Number.isFinite(tick)) lastTick = tick; if (kind === 's') ticks++; if (!cut && !ended) writeLine(serializeStateDeltaLine(previous, kind, tick, state), tick); }); },
+        publish(tick, state, kind) { timed(() => { if (Number.isFinite(tick)) lastTick = tick; if (kind === 's') ticks++; if (!cut && !ended) writeLine(serializeStateDeltaLine(previous, prevTokens, prevPrims, encodedKeys, kind, tick, state), tick); }); },
         action(tick, index, action, direct) { timed(() => write(direct ? { k: 'a', t: tick, i: index, a: action, direct: true } : { k: 'a', t: tick, i: index, a: action }, tick)); },
         result(tick, index, result) { timed(() => write({ k: 'r', t: tick, i: index, r: result ?? null }, tick)); },
         packets(tick, ops) { if (ops.length) timed(() => write({ k: 'n', t: tick, ops }, tick)); },

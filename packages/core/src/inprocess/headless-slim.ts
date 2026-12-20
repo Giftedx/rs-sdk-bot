@@ -1724,6 +1724,15 @@ const LOC_META_CACHE = new WeakMap<object, CachedLocMeta | null>();
 const OBJ_META_CACHE = new WeakMap<object, CachedObjMeta>();
 const NPC_OP_CACHE = new WeakMap<object, CachedNpcMeta>();
 const RAW_SCAN_LAYERS = [2, 0, 1, 3] as const;
+const _SC_TOK_KEY = Symbol.for('rs-sdk-bot.stateCacheTokens');
+const _SC_TOKS: WeakMap<object, number> =
+    ((globalThis as Record<symbol, unknown>)[_SC_TOK_KEY] as WeakMap<object, number> | undefined) ??
+    (((globalThis as Record<symbol, unknown>)[_SC_TOK_KEY] = new WeakMap<object, number>()) as WeakMap<object, number>);
+let _scTokSeq = 1;
+const _tagSc = <T extends object>(v: T, tok: number): T => {
+    _SC_TOKS.set(v, tok);
+    return v;
+};
 
 function getLocMeta(locType: any, locId: number): CachedLocMeta | null {
     let hit = LOC_META_CACHE.get(locType);
@@ -1800,28 +1809,35 @@ export class BotStateCollector implements ScanProvider {`,
     private _locCacheMap: unknown = null;
     private _locCacheMapVer = -1;
     private _locCache: NearbyLoc[] | null = null;
+    private _locTok = 0;
     private _chatSeq = -1;
     private _chatOwn = '';
     private _chatPub = false;
     private _chatMsgs: GameMessage[] = [];
+    private _chatTok = 0;
     private _dlgLen = -1;
     private _dlgLast: unknown = null;
     private _dlgPub = false;
     private _dlgCache: Array<{ text: string[]; tick: number; interfaceId: number; observationId?: number }> = [];
+    private _dlgTok = 0;
     private _styleTab = -999;
     private _styleWeapon = '';
     private _styleRaw = -999;
     private _styleCache: CombatStyleState | null = null;
     private _skillsVer = -1;
     private _skillsCache: SkillState[] | null = null;
+    private _skillsTok = 0;
     private _invVer = -1;
     private _invCache: InventoryItem[] | null = null;
+    private _invTok = 0;
     private _equipVer = -1;
     private _equipCache: InventoryItem[] | null = null;
+    private _equipTok = 0;
     private _prayerVer = -1;
     private _prayerPts = -1;
     private _prayerLvl = -1;
     private _prayerCache: PrayerState | null = null;
+    private _prayerTok = 0;
     private _groundVer = -1;
     private _groundLevel = -1;
     private _groundTileX = -1;
@@ -1831,7 +1847,13 @@ export class BotStateCollector implements ScanProvider {`,
     private _groundProbe = false;
     private _groundMap: unknown = null;
     private _groundMapVer: unknown = undefined;
-    private _groundCache: GroundItem[] | null = null;`,
+    private _groundCache: GroundItem[] | null = null;
+    private _groundTok = 0;
+    private _opFbCount = -1;
+    private _opFbUnsetTick = -2;
+    private _opFbRejCount = -1;
+    private _opFbRejTick = -2;
+    private _opFbTok = 0;`,
         ],
         [
             `        const equipment = this.collectInventory(EQUIPMENT_INTERFACE_ID);
@@ -1897,7 +1919,7 @@ export class BotStateCollector implements ScanProvider {`,
             trade: undefined,
             ge: undefined,
             inGame: c.ingame || false,
-            combatEvents: [...this.combatEvents],
+            combatEvents: this.combatEvents.length === 0 ? _tagSc([], -1) : [...this.combatEvents],
             dialog: null as unknown as DialogState,
             interface: null as unknown as InterfaceState,
             modalOpen: (c.mainModalId ?? -1) !== -1,
@@ -1907,7 +1929,17 @@ export class BotStateCollector implements ScanProvider {`,
             autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
             specialEnergy: specialEnergyPercent(c.var),
             specialActive: specialAttackActive(c.var),
-            opFeedback: this.collectOpFeedback(currentTick)
+            opFeedback: (() => {
+                const fb = this.collectOpFeedback(currentTick);
+                if (fb.mapFlagUnsetCount !== this._opFbCount || fb.lastMapFlagUnsetTick !== this._opFbUnsetTick || fb.opRejectedCount !== this._opFbRejCount || fb.lastOpRejectedTick !== this._opFbRejTick) {
+                    this._opFbCount = fb.mapFlagUnsetCount;
+                    this._opFbUnsetTick = fb.lastMapFlagUnsetTick;
+                    this._opFbRejCount = fb.opRejectedCount;
+                    this._opFbRejTick = fb.lastOpRejectedTick;
+                    this._opFbTok = ++_scTokSeq;
+                }
+                return _tagSc(fb, this._opFbTok);
+            })()
         };
         const lazyProp = <K extends keyof BotState>(key: K, compute: () => BotState[K]) => {
             let materialized: BotState[K] | undefined;
@@ -1943,41 +1975,44 @@ export class BotStateCollector implements ScanProvider {`,
         lazyProp('skills', () => {
             const ver = c.statVersion;
             if (ver !== undefined && this._skillsVer === ver && this._skillsCache) {
-                return this._skillsCache.slice();
+                return _tagSc(this._skillsCache.slice(), this._skillsTok);
             }
             const res = this.collectSkills();
             if (ver !== undefined) {
                 this._skillsVer = ver;
                 this._skillsCache = res;
-                return res.slice();
+                this._skillsTok = ++_scTokSeq;
+                return _tagSc(res.slice(), this._skillsTok);
             }
             return res;
         });
         lazyProp('inventory', () => {
             const ver = c.invVersion;
             if (ver !== undefined && this._invVer === ver && this._invCache) {
-                return this._invCache.slice();
+                return _tagSc(this._invCache.slice(), this._invTok);
             }
             activateIf();
             const res = this.collectInventory(INVENTORY_INTERFACE_ID);
             if (ver !== undefined) {
                 this._invVer = ver;
                 this._invCache = res;
-                return res.slice();
+                this._invTok = ++_scTokSeq;
+                return _tagSc(res.slice(), this._invTok);
             }
             return res;
         });
         lazyProp('equipment', () => {
             const ver = c.invVersion;
             if (ver !== undefined && this._equipVer === ver && this._equipCache) {
-                return this._equipCache.slice();
+                return _tagSc(this._equipCache.slice(), this._equipTok);
             }
             activateIf();
             const res = this.collectInventory(EQUIPMENT_INTERFACE_ID);
             if (ver !== undefined) {
                 this._equipVer = ver;
                 this._equipCache = res;
-                return res.slice();
+                this._equipTok = ++_scTokSeq;
+                return _tagSc(res.slice(), this._equipTok);
             }
             return res;
         });
@@ -1985,23 +2020,52 @@ export class BotStateCollector implements ScanProvider {`,
             activateIf();
             return this.collectCombatStyle(state.equipment);
         });
-        lazyProp('nearbyNpcs', () => this.collectNearbyNpcs(clientCycle));
-        lazyProp('nearbyPlayers', () => this.collectNearbyPlayers(clientCycle));
+        lazyProp('nearbyNpcs', () => {
+            const npcs = this.collectNearbyNpcs(clientCycle);
+            return npcs.length === 0 ? _tagSc(npcs, -1) : npcs;
+        });
+        lazyProp('nearbyPlayers', () => {
+            const players = this.collectNearbyPlayers(clientCycle);
+            return players.length === 0 ? _tagSc(players, -1) : players;
+        });
         lazyProp('nearbyLocs', () => this.collectNearbyLocs());
         lazyProp('groundItems', () => this.collectGroundItems());
-        lazyProp('menuActions', () => this.collectMenuActions());
-        lazyProp('shop', () => { activateIf(); return this.collectShopState(); });
-        lazyProp('bank', () => { activateIf(); return this.collectBankState(); });
-        lazyProp('trade', () => { activateIf(); return this.collectTradeState(); });
+        lazyProp('menuActions', () => {
+            const actions = this.collectMenuActions();
+            return actions.length === 0 ? _tagSc(actions, -1) : actions;
+        });
+        lazyProp('shop', () => {
+            activateIf();
+            const s = this.collectShopState();
+            return s.isOpen ? s : _tagSc(s, -2);
+        });
+        lazyProp('bank', () => {
+            activateIf();
+            const b = this.collectBankState();
+            return b.isOpen ? b : _tagSc(b, b.noteMode ? -3 : -4);
+        });
+        lazyProp('trade', () => {
+            activateIf();
+            const tr = this.collectTradeState();
+            return tr.isOpen ? tr : _tagSc(tr, -5);
+        });
         lazyProp('ge', () => { activateIf(); return collectGEState(IfType.list, c.mainModalId ?? -1); });
-        lazyProp('dialog', () => { activateIf(); return this.collectDialogState(); });
-        lazyProp('interface', () => { activateIf(); return this.collectInterfaceState(); });
+        lazyProp('dialog', () => {
+            activateIf();
+            const d = this.collectDialogState();
+            return !d.isOpen && !d.isWaiting && d.pageId === null && d.options.length === 0 ? _tagSc(d, -7) : d;
+        });
+        lazyProp('interface', () => {
+            activateIf();
+            const iface = this.collectInterfaceState();
+            return !iface.isOpen && iface.interfaceId === -1 && iface.options.length === 0 ? _tagSc(iface, -6) : iface;
+        });
         lazyProp('prayers', () => {
             const varVer = c.varVersion;
             const pts = c.statEffectiveLevel?.[5] ?? 0;
             const lvl = c.statBaseLevel?.[5] ?? 0;
             if (varVer !== undefined && this._prayerVer === varVer && this._prayerPts === pts && this._prayerLvl === lvl && this._prayerCache) {
-                return { activePrayers: this._prayerCache.activePrayers.slice(), prayerPoints: pts, prayerLevel: lvl };
+                return _tagSc({ activePrayers: this._prayerCache.activePrayers.slice(), prayerPoints: pts, prayerLevel: lvl }, this._prayerTok);
             }
             activateIf();
             const res = this.collectPrayerState();
@@ -2010,6 +2074,8 @@ export class BotStateCollector implements ScanProvider {`,
                 this._prayerPts = pts;
                 this._prayerLvl = lvl;
                 this._prayerCache = res;
+                this._prayerTok = ++_scTokSeq;
+                return _tagSc({ activePrayers: res.activePrayers.slice(), prayerPoints: res.prayerPoints, prayerLevel: res.prayerLevel }, this._prayerTok);
             }
             return res;
         });
@@ -2031,7 +2097,7 @@ export class BotStateCollector implements ScanProvider {`,
         const rawLen = rawHistory.length;
         const rawLast = rawLen > 0 ? rawHistory[rawLen - 1] : null;
         if (rawLen === this._dlgLen && rawLast === this._dlgLast && (!publish || this._dlgPub)) {
-            return this._dlgCache.slice();
+            return _tagSc(this._dlgCache.slice(), this._dlgTok);
         }
         const activeKeys = new Set<string>();
         const dialogs = rawHistory.map(entry => {`,
@@ -2048,7 +2114,8 @@ export class BotStateCollector implements ScanProvider {`,
         this._dlgLast = rawLast;
         this._dlgPub = publish;
         this._dlgCache = dialogs;
-        return dialogs.slice();`,
+        this._dlgTok = ++_scTokSeq;
+        return _tagSc(dialogs.slice(), this._dlgTok);`,
         ],
         [
             `        // Clean up tracking for NPCs no longer nearby
@@ -2135,7 +2202,7 @@ export class BotStateCollector implements ScanProvider {`,
                 this._styleTab = tabInterfaceId;
                 this._styleWeapon = weaponName;
                 this._styleRaw = rawStyleKey;
-                this._styleCache = result;
+                this._styleCache = _tagSc(result, ++_scTokSeq);
             }
             return result;`,
         ],
@@ -2384,7 +2451,7 @@ export class BotStateCollector implements ScanProvider {`,
             && this._locCacheProbeReady === reachWanted
             && this._locCacheMap === curMap
             && this._locCacheMapVer === curMapVer) {
-            return this._locCache.slice();
+            return _tagSc(this._locCache.slice(), this._locTok);
         }
         if (typeof world.rawAt === 'function') {
             // The scene ID is the target of OpLoc. Only the name and menu use the
@@ -2567,7 +2634,8 @@ export class BotStateCollector implements ScanProvider {`,
                 this._locCacheMap = curMap;
                 this._locCacheMapVer = curMapVer;
                 this._locCache = locs;
-                return locs.slice();
+                this._locTok = ++_scTokSeq;
+                return _tagSc(locs.slice(), this._locTok);
             }
             return locs;
         }
@@ -2630,10 +2698,10 @@ export class BotStateCollector implements ScanProvider {`,
             && this._groundProbe === this.reachabilityEnabled
             && this._groundMap === curMap
             && this._groundMapVer === curMapVer) {
-            return this._groundCache.slice();
+            return _tagSc(this._groundCache.slice(), this._groundTok);
         }
         const levelRows = objStacks[currentLevel];
-        if (!levelRows || levelRows.length === 0) return items;
+        if (!levelRows || levelRows.length === 0) return _tagSc(items, -1);
 
         const scanRadius = radius ?? 15;
         const minX = Math.max(0, playerTileX - scanRadius);
@@ -2681,7 +2749,7 @@ export class BotStateCollector implements ScanProvider {`,
         const chatSeq = hasChatSeq ? (c.nextMessageSequence as number) : -1;
         const ownRaw = String(c.localPlayer?.name ?? '');
         if (hasChatSeq && chatSeq === this._chatSeq && ownRaw === this._chatOwn && (!publish || this._chatPub)) {
-            return this._chatMsgs.slice();
+            return _tagSc(this._chatMsgs.slice(), this._chatTok);
         }
 
         const messageText = c.chatText || [];`,
@@ -2697,7 +2765,8 @@ export class BotStateCollector implements ScanProvider {`,
             this._chatOwn = ownRaw;
             this._chatPub = publish;
             this._chatMsgs = messages;
-            return messages.slice();
+            this._chatTok = ++_scTokSeq;
+            return _tagSc(messages.slice(), this._chatTok);
         }
         return messages;`,
         ],
@@ -2719,7 +2788,8 @@ export class BotStateCollector implements ScanProvider {`,
             this._groundMap = c.collision?.[this._groundLevel] ?? null;
             this._groundMapVer = (this._groundMap as { version?: number } | null)?.version;
             this._groundCache = items;
-            return items.slice();
+            this._groundTok = ++_scTokSeq;
+            return _tagSc(items.slice(), this._groundTok);
         }
         return items;`,
         ],

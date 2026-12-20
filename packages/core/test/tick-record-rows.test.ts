@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
-import { createTickRecorder, markRecords, readRecord, tickRecorder } from '../src/tick-record';
+import { createTickRecorder, markRecords, readRecord, stateDelta, tagStateCache, tickRecorder } from '../src/tick-record';
 
 const meta = { account: 'Marker', server: 'localhost:8888', script: 'scripts/fixture.ts', argv: [], startedAt: 1 };
 
@@ -75,4 +75,43 @@ test('markRecords marks each open record, names the row in a later record, and s
         const [file] = readdirSync(join(dir, sub!));
         expect(readRecord(join(dir, sub!, file!))[0]).toMatchObject({ k: 'meta', row: 'fight-arena' });
     } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('tickRecorder cache-token and primitive fast paths match stateDelta across removals, NaN/Infinity/-0, non-JSON toJSON, and re-added tokens', () => {
+    let stringifyCalls = 0;
+    const makeTracked = (value: number, tok: number) =>
+        tagStateCache({ toJSON() { stringifyCalls++; return { value }; } }, tok);
+
+    const states: Record<string, unknown>[] = [
+        { tick: 1, n: NaN, z: 0, inf: Infinity, arr: tagStateCache([1, 2], 101), tracked: makeTracked(10, 201), drop: tagStateCache({ toJSON: () => undefined }, 301) },
+        // Same cache tokens & primitives (-0 === 0, Infinity === Infinity, NaN falls through to "null").
+        { tick: 2, n: NaN, z: -0, inf: Infinity, arr: tagStateCache([1, 2], 101), tracked: makeTracked(10, 201), drop: tagStateCache({ toJSON: () => undefined }, 301) },
+        // NaN -> null ("null" === "null", no diff), arr removed -> x:["arr"], tracked same token.
+        { tick: 3, n: null, z: 0, inf: Infinity, tracked: makeTracked(10, 201) },
+        // Re-add arr with the SAME token 101 after removal; swap tracked from object to primitive.
+        { tick: 4, n: null, z: 0, inf: Infinity, arr: tagStateCache([1, 2], 101), tracked: 42 },
+        // Swap tracked back from primitive to object with SAME old token 201; new token 102 for arr.
+        { tick: 5, n: 0, z: 1, inf: 1, arr: tagStateCache([1, 2, 3], 102), tracked: makeTracked(10, 201) },
+    ];
+
+    const recorded: string[] = [];
+    const rec = tickRecorder(meta, { write: l => recorded.push(l), close() {} });
+    const refPrev = new Map<string, string>();
+    const expected: string[] = [];
+
+    for (let i = 0; i < states.length; i++) {
+        const t = i + 1;
+        const st = states[i]!;
+        rec.publish(t, st, 's');
+        const beforeRef = stringifyCalls;
+        const delta = stateDelta(refPrev, st);
+        expected.push(JSON.stringify({ k: 's', t, d: delta.d, ...(delta.x ? { x: delta.x } : {}) }) + '\n');
+        stringifyCalls = beforeRef; // ignore reference calls when counting recorder calls
+    }
+    rec.end(states.length, 'done');
+
+    const actual = recorded.filter(l => l.startsWith('{"k":"s"'));
+    expect(actual).toEqual(expected);
+    // tracked (tok 201) was stringified on tick 1 and tick 5 (after primitive swap), skipped on ticks 2 and 3.
+    expect(stringifyCalls).toBe(2);
 });

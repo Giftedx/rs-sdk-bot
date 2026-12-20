@@ -29,6 +29,7 @@ import {
 import { createShim } from './shim';
 import { vendor } from './transport';
 import { REVEAL_LEDGER_FLAG } from '../ironman-ground-gate';
+import { stateDelta, tickRecorder } from '../tick-record';
 import { SKILL_NAMES } from '../../../../vendor/rs-sdk/server/webclient/src/bot/types';
 
 const readVendor = (rel: string) => readFileSync(vendor(rel), 'utf8').replace(/\r\n/g, '\n');
@@ -904,4 +905,75 @@ test('the zone.ts rewrite records the reveal of another player and sets the reve
     expect(branch.indexOf('pid !== c.selfSlot')).toBeGreaterThan(-1);
     expect(branch.indexOf('pid !== c.selfSlot')).toBeLessThan(branch.indexOf('revealedGround'));
     expect(branch.indexOf('revealedGround')).toBeLessThan(branch.indexOf('return;'));
+});
+
+test('slimmed StateCollector cache tokens match uncached stateDelta byte-for-byte across mutations', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const LocType = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as any;
+    const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
+    const IfType = (await import(vendor('server/webclient/src/config/IfType.ts'))).default as any;
+    const { LocIndex } = await import(`${vendor('server/webclient/src/lite/world/LocIndex.ts')}?slimtok=1`);
+    const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimtok=1`);
+    const { BotStateCollector } = await import(`${vendor('server/webclient/src/bot/StateCollector.ts')}?slimtok=1`);
+
+    const origLocList = LocType.list, origObjList = ObjType.list, origIfList = IfType.list;
+    try {
+        LocType.list = (id: number) => ({ id, name: id === 1516 ? 'Door' : 'Tree', active: true, width: 1, length: 1, forceapproach: 0, op: ['Open', null, null, null, null] });
+        ObjType.list = (id: number) => ({ id, name: `Obj${id}`, cost: 10, iop: ['Eat', null, null, null, 'Drop'] });
+        IfType.list = [];
+        IfType.list[3214] = { linkObjType: Int32Array.of(996, 0), linkObjNumber: Int32Array.of(100, 0) };
+        IfType.list[1688] = { linkObjType: Int32Array.of(0, 0, 0, 1334), linkObjNumber: Int32Array.of(0, 0, 0, 1) };
+
+        const packKey = (l: number, x: number, z: number) => ((l & 0x3) << 28) | ((x & 0x3fff) << 14) | (z & 0x3fff);
+        const packVal = (id: number, shape: number, angle: number) => (id << 7) | ((shape & 0x1f) << 2) | (angle & 0x3);
+        const layers = Array.from({ length: 5 }, (_, s) => s === 0
+            ? { keys: Int32Array.of(packKey(0, 3212, 3210)), values: Int32Array.of(packVal(1516, 0, 1)) }
+            : { keys: new Int32Array(0), values: new Int32Array(0) });
+        const scene = new SceneLite(new (LocIndex as any)(layers));
+        scene.setBase(3200, 3200);
+        const map = new CollisionMap();
+        const client: any = {
+            world: scene, collision: [map, null, null, null], minusedlevel: 0, mapBuildBaseX: 3200, mapBuildBaseZ: 3200,
+            ingame: true, mainModalId: -1, chatModalId: -1, sideIcon: [2423],
+            npcCount: 0, npcIds: new Int32Array(8), npc: [], playerCount: 0, playerIds: new Int32Array(8), players: [],
+            groundObj: [[], [], [], []], groundObjVersion: 1,
+            statEffectiveLevel: new Int32Array(21).fill(10), statBaseLevel: new Int32Array(21).fill(10), statXP: new Int32Array(21), statVersion: 1,
+            invVersion: 1, var: new Int32Array(2048), varVersion: 1,
+            chatText: ['Hello', null], chatUsername: ['', null], chatType: [0, 0], messageTick: [1, 0], messageSequence: [1, 0], nextMessageSequence: 1,
+            menuNumEntries: 0, resumedPauseButton: false, mapFlagUnsetCount: 0,
+            localPlayer: { name: 'Hero', x: 10 * 128, z: 10 * 128, routeX: Int32Array.of(10), routeZ: Int32Array.of(10), primaryAnim: -1, spotanimId: -1 },
+            getClientCycle: () => 50, locSceneInfo: (sx: number, sz: number, id: number) => scene.locShapeAngle(0, sx, sz, id),
+            getDialogHistory: () => [], isShopOpen: () => false, isBankOpen: () => false,
+        };
+        const collector = new BotStateCollector(client);
+        const recorded: string[] = [];
+        const rec = tickRecorder({ account: 'Hero', server: 'localhost:8888', script: 'scripts/t.ts', argv: [], startedAt: 1 }, { write: l => recorded.push(l), close() {} });
+        const refPrev = new Map<string, string>();
+        const expected: string[] = [];
+
+        const step = (t: number) => {
+            const st = collector.collectState(t, true);
+            rec.publish(t, st, 's');
+            const delta = stateDelta(refPrev, st);
+            expected.push(JSON.stringify({ k: 's', t, d: delta.d, ...(delta.x ? { x: delta.x } : {}) }) + '\n');
+        };
+        step(1); // cold
+        step(2); // stationary cache hit across all fields
+        client.statXP[0] += 50; client.statVersion++; step(3); // stat change
+        IfType.list[3214].linkObjNumber[0] = 200; client.invVersion++; step(4); // inv change
+        scene.delLoc(0, 3212, 3210, 0); step(5); // scene change
+        client.var[115] = 1; client.varVersion++; step(6); // bank noteMode toggle + prayer varVersion
+        client.chatText.unshift('Done'); client.chatUsername.unshift(''); client.chatType.unshift(0);
+        client.messageTick.unshift(7); client.messageSequence.unshift(2); client.nextMessageSequence = 2; step(7); // chat change
+        client.mapFlagUnsetCount = 1; step(8); // opFeedback change
+        client.localPlayer.x = 11 * 128; client.localPlayer.routeX[0] = 11; step(9); // move
+        step(10); // stationary again
+        rec.end(10, 'done');
+
+        expect(recorded.filter(l => l.startsWith('{"k":"s"'))).toEqual(expected);
+    } finally {
+        LocType.list = origLocList; ObjType.list = origObjList; IfType.list = origIfList;
+    }
 });
