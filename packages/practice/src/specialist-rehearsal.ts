@@ -3,7 +3,8 @@ import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {createInterface} from 'node:readline';
 import {createGunzip} from 'node:zlib';
-import {parsePracticeSave} from './fleet-player-save';
+import {parsePracticeSave, relogsOfSave, saveClock, saveMetaOf} from '../../core/src/player-save';
+import {RELOG_PENALTY_TICKS} from '../../core/src/relog-cost';
 import {resolveBaseId} from '../../workers/src/logistics';
 import type {SupplyRequirement} from '../../core/src/launch-evidence';
 import {xpForLevel} from '../../planner/src/curve';
@@ -12,20 +13,26 @@ import {SKILLS} from './save-library';
 // Scored rehearsals run at the live tick.
 export const SPECIALIST_TICK_MS = LIVE_TICK_MS;
 
-/** Version 10 appends 21 tick stamps and 22 millisecond counters before the CRC. */
+/** Validate raw v10 times before optional IRON and RLOG blocks, then price each clock at its own relog stamp. */
 export function scoredClock(raw: Uint8Array, board: string) {
-    const save = parsePracticeSave(raw), bytes = Buffer.from(raw);
-    const index = SKILLS.indexOf(board as typeof SKILLS[number]);
-    if (save.version !== 10 || index < 0 || bytes.length < 150 + 21 * 4 + 22 * 8 + 4)
+    const save = parsePracticeSave(raw), meta = saveMetaOf(save);
+    const index = SKILLS.indexOf(board);
+    const boardTick = meta?.levelPlaytime?.[index], boardMs = meta?.levelPlaytimeMs?.[index];
+    if (save.version !== 10 || boardTick === undefined || boardMs === undefined || meta?.playtimeMs === undefined)
         throw Error('need a current engine save with the board clock footer');
     if (save.skills[index]!.xp < xpForLevel(99)) throw Error('saved board must reach level 99');
-    const durations = bytes.length - 4 - 22 * 8;
-    const endPlaytime = bytes.readInt32BE(24), boardTick = bytes.readInt32BE(durations - 21 * 4 + index * 4);
+    const {playtime: endPlaytime} = saveClock(raw);
     if (boardTick <= 0 || boardTick > endPlaytime) throw Error('invalid saved specialist clock');
-    if (bytes.readBigUInt64BE(durations) !== BigInt(endPlaytime * SPECIALIST_TICK_MS)
-        || bytes.readBigUInt64BE(durations + (index + 1) * 8) !== BigInt(boardTick * SPECIALIST_TICK_MS))
+    if (meta.playtimeMs !== BigInt(endPlaytime * SPECIALIST_TICK_MS)
+        || boardMs !== BigInt(boardTick * SPECIALIST_TICK_MS))
         throw Error('saved clocks do not use the live 400 ms tick');
-    return {endPlaytime, boardTick};
+    const stamps = relogsOfSave(raw);
+    const relogs = stamps?.relogs ?? 0, boardRelogs = stamps?.levelRelogs[index] ?? 0;
+    if (boardRelogs < 0 || boardRelogs > relogs) throw Error('invalid saved specialist relog counts');
+    return {
+        endPlaytime: endPlaytime + relogs * RELOG_PENALTY_TICKS,
+        boardTick: boardTick + boardRelogs * RELOG_PENALTY_TICKS,
+    };
 }
 
 /** The engine writes both sides of a completed exchange. Count gross inputs, never client offers. */
