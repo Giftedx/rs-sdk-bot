@@ -1,4 +1,4 @@
-import {test,expect,spyOn} from 'bun:test';
+import {afterAll,beforeAll,test,expect,spyOn} from 'bun:test';
 import {appendFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,statSync} from 'node:fs';
 import {join,dirname,resolve,relative} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -19,13 +19,32 @@ import * as recoveryProcesses from '../src/proc';
 import * as takeover from '../src/session-takeover';
 import {cachedReleaseFor} from '../src/worker-release';
 const source='a'.repeat(64),runner='b'.repeat(64),now=1793258000000;
+const nativeSetTimeout=globalThis.setTimeout,nativeClearTimeout=globalThis.clearTimeout;
+const HOST_RECOVERY_MODES=['interrupted','lifecycle','lease','provenance','identity','admission'] as const;
+function spawnHostFixture(mode:string){
+ const child=Bun.spawn([process.execPath,'test',import.meta.path,'--test-name-pattern','^qualified cross-host fixture body$'],{cwd:resolve(import.meta.dir,'../../..'),env:{...process.env,HOST_RECOVERY_FIXTURE:'1',HOST_RECOVERY_MODE:mode,FLEET_SIDE:'cloud'},stdout:'pipe',stderr:'pipe',windowsHide:true});
+ const timer=nativeSetTimeout(()=>{try{child.kill();}catch{}},45000);
+ const done=Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]).then(([code,out,err])=>({code,out,err})).finally(()=>nativeClearTimeout(timer));
+ return {child,done};
+}
+const hostFixtures=new Map<string,ReturnType<typeof spawnHostFixture>>();
+const prelaunchHostFixtures=process.env.HOST_RECOVERY_FIXTURE!=='1'&&!process.argv.some(a=>a==='-t'||a==='--test-name-pattern'||a.startsWith('--test-name-pattern='));
+if(process.env.HOST_RECOVERY_FIXTURE!=='1'){
+ // Prelaunch the six isolated cross-host child processes before the 41 synchronous parent tests run so both phases overlap.
+ beforeAll(()=>{if(prelaunchHostFixtures)for(const mode of HOST_RECOVERY_MODES)hostFixtures.set(mode,spawnHostFixture(mode));});
+ afterAll(async()=>{
+  for(const h of hostFixtures.values())if(h.child.exitCode===null)try{h.child.kill();}catch{}
+  await Promise.all([...hostFixtures.values()].map(h=>h.done.catch(()=>{})));
+  hostFixtures.clear();
+ });
+}
 import {useScratch} from './recovery-scratch';
 const scratch=useScratch();
 if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture body',async()=>{
  const f=fixture(),git=(...args:string[])=>execFileSync('git',args,{cwd:f.base,encoding:'utf8',stdio:'pipe',windowsHide:true}).trim();
  const started=performance.now();let fixtureGitCalls=0,fixtureGitMs=0;
  try{
-  const remote=join(f.base,'private-origin.git');git('init','--bare',remote);git('init');git('remote','add','origin',remote);
+  const remote=join(f.base,'private-origin.git');git('init','--template=','--bare',remote);git('init','--template=');git('remote','add','origin',remote);
   // These short-lived repos never need maintenance subprocesses competing with the six Git races.
   appendFileSync(join(remote,'config'),'\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
   appendFileSync(join(f.base,'.git','config'),'\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
@@ -171,12 +190,6 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
   expect(['admission','identity','provenance','lease','lifecycle']).toContain(mode);
   console.log('QUALIFIED_HOST_FIXTURE_PASS '+mode);
  }finally{if(process.env.HOST_RECOVERY_PROFILE==='1')console.log('HOST_RECOVERY_PROFILE '+JSON.stringify({mode:process.env.HOST_RECOVERY_MODE,fixtureGitCalls,fixtureGitMs,wallMs:performance.now()-started}));rmSync(f.base,{recursive:true,force:true});}
-},30000);
-// Each mode runs in its own child process and its own scratch folder, so the six children run at the same time.
-else for(const mode of ['admission','identity','provenance','lease','lifecycle','interrupted'])test.concurrent('qualified cross-host recovery '+mode,async()=>{
- const child=Bun.spawn([process.execPath,'test',import.meta.path,'--test-name-pattern','^qualified cross-host fixture body$'],{cwd:resolve(import.meta.dir,'../../..'),env:{...process.env,HOST_RECOVERY_FIXTURE:'1',HOST_RECOVERY_MODE:mode,FLEET_SIDE:'cloud'},stdout:'pipe',stderr:'pipe',windowsHide:true});
- const timer=setTimeout(()=>child.kill(),30000);
- try{const [code,out,err]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);expect({code,output:code?out+err:''}).toEqual({code:0,output:''});if(code===0)console.log(out.trim());}finally{clearTimeout(timer);}
 },30000);
 test('the controller launches the core recovery worker inside the gameplay ownership scope',()=>{
  expect(RECOVERY_SCRIPT).toBe('packages/core/src/session-recovery.ts');
@@ -1054,3 +1067,12 @@ test('runtime callers passing options.source without options.capability verify p
   expect(admission.nonce).toBe(f.request.nonce);
  }finally{rmSync(f.base,{recursive:true,force:true});}
 });
+
+// Await the six isolated child fixtures prelaunched in beforeAll (or spawn lazily under -t filtering).
+if(process.env.HOST_RECOVERY_FIXTURE!=='1')for(const mode of HOST_RECOVERY_MODES)test.concurrent('qualified cross-host recovery '+mode,async()=>{
+ const handle=hostFixtures.get(mode)??spawnHostFixture(mode);
+ hostFixtures.delete(mode);
+ const {code,out,err}=await handle.done;
+ expect({code,output:code?out+err:''}).toEqual({code:0,output:''});
+ if(code===0)console.log(out.trim());
+},45000);

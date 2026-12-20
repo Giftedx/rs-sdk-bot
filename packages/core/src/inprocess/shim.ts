@@ -382,7 +382,10 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 if (m.type === 0 && typeof m.text === 'string') texts.push(m.text);
             }
             lastMessageObs = seenObs;
-            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile, !!state?.dialog?.isOpen, texts, magicXp());
+            const mainModalId = typeof (client as { mainModalId?: unknown }).mainModalId === 'number'
+                ? (client as { mainModalId: number }).mainModalId
+                : undefined;
+            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile, !!state?.dialog?.isOpen, texts, magicXp(), mainModalId);
             teleported = false;
             if (tile !== null) lastTile = tile;
             hookTeleport();
