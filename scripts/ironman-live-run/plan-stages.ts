@@ -56,6 +56,9 @@ export interface RowStep {
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
      *  (bank, pack and gear counts of the last status; default 1). */
     skipIfOwnedMin?: number;
+    /** With skipIfOwnedIds, in place of skipIfOwnedMin: the step is skipped when the account owns what the XP left to
+     *  `level` in `skill` uses, ceil(XP left * perXp), plus `spare` (plan-row-live.ts ownedMinToSkip). */
+    skipIfOwnedPerXp?: { skill: string; level: number; perXp: number; spare: number };
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
     prayerBones?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
@@ -175,11 +178,17 @@ export const LUNDAIL_FLOAT_STEP: RowStep = {
 // The runes of the goutweed trips of herb-druids (goutweed.ts goutweedTripRunes): Trollheim Teleport (2 law, 2 fire)
 // to the stronghold and Falador Teleport (1 law, 3 air, 1 water) to Sanfew. Herblore 87 to 99 is 543,511 XP; one
 // ~randomherb (shared_droptables.rs2 weights) brews for about 1,580 XP (BREW_XP_25X), so about 344 herbs. A pack holds
-// about 22 goutweed beside the runes and 2 sharks: 16 trips, and GOUTWEED_TRIPS keeps 4 spare.
+// 24-25 goutweed beside the runes and the food (extra:goutweed-trip, hosted run 50375250671): 15 trips, and
+// GOUTWEED_TRIPS keeps 5 spare. The step buys laws only when the account owns fewer than the XP left uses, with
+// GOUTWEED_SPARE_LAWS (2 trips) spare: live HaggisIron walked the Wilderness to Lundail to buy 8 laws beside 52.
 export const GOUTWEED_TRIPS = 20;
+export const GOUTWEED_TRIP_HERBS = 24;
+export const GOUTWEED_HERB_XP = 1580;
+export const GOUTWEED_SPARE_LAWS = 6;
 export const GOUTWEED_RUNES_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${3 * GOUTWEED_TRIPS} RUNES_HELD=556:${3 * GOUTWEED_TRIPS},554:${2 * GOUTWEED_TRIPS},555:${GOUTWEED_TRIPS}`,
-    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 3 * GOUTWEED_TRIPS, skipAtLevel: { skill: 'Herblore', level: 99 },
+    skipIfOwnedIds: [LAW_RUNE], skipAtLevel: { skill: 'Herblore', level: 99 },
+    skipIfOwnedPerXp: { skill: 'Herblore', level: 99, perXp: 3 / (GOUTWEED_TRIP_HERBS * GOUTWEED_HERB_XP), spare: GOUTWEED_SPARE_LAWS },
 };
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
