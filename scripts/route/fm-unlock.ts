@@ -25,13 +25,16 @@ export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 };
 // The two normal trees west of the Draynor bank (3083,3242 and 3086,3243, maps/m48_50.jm2 loc 1278). East of Draynor,
 // jail guards spawn at 3109,3237 / 3120,3238 / 3121,3249 / 3127,3248 (draynor.npc wanderrange=2, huntrange=5).
 export const TREE_STAND = { x: 3085, z: 3244, level: 0 };
-// Dense agro-free normal-tree cluster north of the Lumbridge-Draynor road (9 trees in 3179..3192, 3250..3261,
-// north of brown bears z<=3233 and east of giant spiders x<=3170).
-export const LUMBRIDGE_WEST_TREES = { x: 3184, z: 3255, level: 0 };
+// Dense agro-free normal-tree cluster directly on the Lumbridge -> Draynor road (9 trees in 3180..3196, 3230..3242,
+// outside bear 3176,3223 wander+hunt z<=3228 and giant spider 3200,3238 x>=3199). Hosted probe 50680600772 put the
+// cluster north of the road (3184,3255): 50 more ticks before the first burn on seed 7.
+export const LUMBRIDGE_WEST_TREES = { x: 3192, z: 3234, level: 0 };
 // Safe burn start on DRAYNOR_SITE row 0 (z=3248, west of jail guards x>=3109 and north of dark wizards z<=3238);
 // burning 8 logs finishes at 3087,3248, 5 tiles north of Draynor Bank for the next row.
 export const DRAYNOR_BURN_START = { x: 3094, z: 3248, level: 0 };
 // North-road corridor from LUMBRIDGE_WEST_TREES to DRAYNOR_BURN_START staying north of jail guards (z<=3249, aggro z<=3256).
+// The straight walk passed 3121,3249 / 3127,3248 and drew a guard onto the burn line (probe 50678059686 seed 8: 120 ticks).
+// From 3182,3233 the corridor is 92 tiles against 88 straight.
 export const DRAYNOR_NORTH_BURN_ROUTE: readonly PathPoint[] = [
     { x: 3128, z: 3264, tol: 3 },
     { x: 3104, z: 3262, tol: 2 },
@@ -58,8 +61,8 @@ export function selectChopZone(p?: { worldX: number; worldZ: number; level: numb
         return {
             name: 'lumbridge-west',
             stand: LUMBRIDGE_WEST_TREES,
-            primaryTree: t => t.x >= 3179 && t.x <= 3192 && t.z >= 3250 && t.z <= 3261,
-            allowsTree: t => t.x >= 3178 && t.x <= 3198 && t.z >= 3249 && t.z <= 3263,
+            primaryTree: t => t.x >= 3180 && t.x <= 3196 && t.z >= 3230 && t.z <= 3242,
+            allowsTree: t => t.x >= 3180 && t.x <= 3198 && t.z >= 3229 && t.z <= 3249,
             scoreTree: (t, cur) => t.distance + (cur ? Math.max(0, t.x - cur.worldX) * 0.35 : 0),
         };
     }

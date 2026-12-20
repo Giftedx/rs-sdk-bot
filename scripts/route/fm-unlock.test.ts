@@ -90,15 +90,15 @@ test('pickChopTree filters unsafe NPC perimeter trees and steers west toward the
         optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }],
     });
     const lumby = selectChopZone({ worldX: 3248, worldZ: 3193, level: 0 });
-    // Excludes spider-adjacent (3170,3248 / 3176,3254) and bear-south (3182,3233); prefers stepping west over east at equal distance.
+    // Excludes bear-range (3176,3225 / 3179,3234) and spider-adjacent (3200,3238); prefers stepping west over east at equal distance.
     const pickedLumby = pickChopTree(
-        [mk(3176, 3254, 1), mk(3182, 3233, 1), mk(3190, 3255, 3), mk(3182, 3257, 3)],
+        [mk(3179, 3234, 1), mk(3200, 3238, 1), mk(3195, 3234, 3), mk(3189, 3234, 3)],
         lumby,
-        { worldX: 3185, worldZ: 3255 },
+        { worldX: 3192, worldZ: 3234 },
     );
-    expect(pickedLumby?.x).toBe(3182);
+    expect(pickedLumby?.x).toBe(3189);
     // Falls back to broader safe band when primary box is momentarily empty.
-    const fallbackLumby = pickChopTree([mk(3197, 3250, 5), mk(3170, 3248, 1)], lumby, { worldX: 3184, worldZ: 3255 });
+    const fallbackLumby = pickChopTree([mk(3197, 3247, 5), mk(3170, 3230, 1)], lumby, { worldX: 3192, worldZ: 3234 });
     expect(fallbackLumby?.x).toBe(3197);
 
     const draynor = selectChopZone({ worldX: 3092, worldZ: 3243, level: 0 });
