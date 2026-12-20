@@ -53,10 +53,24 @@ test('quest proof carries private endpoints through stack, fresh account and rea
     expect(attempts).toBe(100);
 }, 10000);
 
+test('practice pins engine random events off independently of the worker watcher', () => {
+    const inherited = { NODE_RANDOM_EVENTS: 'true', RANDOM_EVENTS: '1' };
+    for (const opts of [{}, { lockstep: { seed: 7 } }]) {
+        const { env } = engineCommand(opts, 8888, 'linux', undefined, false);
+        expect({ ...inherited, ...env }).toMatchObject({ NODE_RANDOM_EVENTS: 'false', RANDOM_EVENTS: '1' });
+    }
+    const env = { NODE_RANDOM_EVENTS: 'true' };
+    expect(() => engineCommand({ engineEnv: env }, 8888)).toThrow('engineEnv cannot replace NODE_RANDOM_EVENTS');
+    expect(() => engineCommand({ enginePreload: { module: import.meta.path, env } }, 8888)).toThrow('engine preload cannot replace NODE_RANDOM_EVENTS');
+    const alias = { node_random_events: 'true' };
+    expect(() => engineCommand({ engineEnv: alias }, 8888, 'win32')).toThrow('engineEnv cannot replace node_random_events');
+    expect(() => engineCommand({ enginePreload: { module: import.meta.path, env: alias } }, 8888, 'win32')).toThrow('engine preload cannot replace node_random_events');
+});
+
 test('default engine launch disables live reload/startup build, gates ACTION_TRACE_FILE, and allows engineEnv override', () => {
     expect(engineCommand({}, 8888, 'linux', undefined, false)).toEqual({
         cmd: ['bun', MARKERS.engine],
-        env: { NODE_TICKRATE: '150', NODE_XPRATE: '25', WEB_PORT: '8888', BUILD_LIVE_RELOAD: 'false', BUILD_STARTUP: 'false' },
+        env: { NODE_TICKRATE: '150', NODE_XPRATE: '25', NODE_RANDOM_EVENTS: 'false', WEB_PORT: '8888', BUILD_LIVE_RELOAD: 'false', BUILD_STARTUP: 'false' },
     });
     expect(engineCommand({}, 8888, 'linux', undefined, true).env.ACTION_TRACE_FILE).toBe(join(practiceDir(), 'action-trace.log'));
     expect(engineCommand({ engineEnv: { BUILD_LIVE_RELOAD: 'true', BUILD_STARTUP: 'true' } }, 8888, 'linux', undefined, false).env).toMatchObject({
