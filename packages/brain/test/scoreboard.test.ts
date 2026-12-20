@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scoreboardView } from '../../dashboard/fleet-view';
 import { KITS, kitItems } from '../../core/src/pk-kits/kits';
-import { buildOwnerGoals, buildScoreboard, refreshScoreboard, scoreboardFile, scoreboardFleetDir, writeScoreboard } from '../src/scoreboard';
+import { buildOwnerGoals, buildScoreboard, questTargetNames, refreshScoreboard, scoreboardFile, scoreboardFleetDir, writeScoreboard } from '../src/scoreboard';
 
 const NOW = 1_800_000_000_000;
 const SERVER = 'rs-sdk-demo.fly.dev';
@@ -44,6 +44,34 @@ test('owner goals count completed quests, the declared army and fresh ranks from
     // No 400 ms record snapshot: the main gap stays unknown, never a guess.
     expect(g.main).toMatchObject({ modelTicks: null, recordTicks: null, gapTicks: null, rank: null });
     expect(g.remaining[0]).toBe('Overall rank 1 unknown; model gap unknown');
+});
+
+test('an old Overall finish cannot set the public launch margin', () => {
+    for (const level of [1881, 1980]) {
+        write(join(root, 'research', 'hiscores-live.json'), { base: 'https://' + SERVER, tickMs: 400, takenAt: new Date(NOW).toISOString(),
+            boards: [{ board: 'Overall', rows: [{ rank: 1, name: 'Leader', level, ticks: 26889 }] }] });
+        const { main } = buildOwnerGoals({ root, now: NOW, statuses: [], questNames: [] });
+        expect(main.recordTicks).toBe(level === 1980 ? 26889 : null);
+        expect(main.gapTicks).toBeNull();
+        expect(main.launchTargetTicks).toBe(level === 1980 ? 26351 : null);
+    }
+});
+
+test('the public scoreboard tracks Slayer and cannot finish on the 68-quest practice journal', () => {
+    const names = questTargetNames(join(import.meta.dir, '../../..'));
+    expect(names).toHaveLength(69);
+    expect(questTargetNames(root)).toEqual([]);
+    const title = 'Creature of Fenkenstrain';
+    const row = { name: 'Helper', server: SERVER, at: NOW, skills: [{ name: 'Slayer', level: 73 }],
+        ranks: [{ board: 'Slayer', rank: 1, at: NOW }], quests: names.filter(n => n !== title) };
+    const goals = buildOwnerGoals({ root, now: NOW, statuses: [row], questNames: names });
+    expect(goals.quests).toMatchObject({ complete: 68, total: 69, remaining: [title] });
+    expect(goals.specialists.rank1s.map(r => r.board)).toEqual(['Slayer']);
+    expect(goals.metrics['specialists.rank1:helper:Slayer']).toBe(1);
+    write(join(root, '.practice', 'live', 'status', 'Helper.json'), row);
+    const board = buildScoreboard(root, NOW);
+    expect(board.skills).toHaveLength(20);
+    expect(board.skills.find(s => s.skill === 'Slayer')?.bestLive).toBe(73);
 });
 
 test('refreshScoreboard writes a file the dashboard and now.ts read, and skips a fresh file', () => {
