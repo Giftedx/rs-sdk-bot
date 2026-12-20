@@ -201,6 +201,15 @@ describe('talk-plans.json integrity', () => {
         expect(sprint).toMatch(/\} finally \{\s+locOpPending = false;\s+\}/);
     });
 
+    test('both Lumdo crossings confirm steady melee protection before the delayed teleport through Waydar', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        const cover = src.slice(src.indexOf('const withCrashIslandCover ='), src.indexOf('const returnWithWaydar ='));
+        expect(cover).toContain("protectSessionPrayer(q.s.sdk, PFM, 'steady')");
+        expect(cover).toMatch(/try \{[\s\S]*!await q\.waitUntil\(pfmOn, 4\).*q\.fail\([\s\S]*await cross\(\);\s*\} finally \{\s*cover\?\.release\(\);/);
+        const crossings = [...src.matchAll(/await withCrashIslandCover\(async \(\) => \{\s*await talk1\('(lumdo out|lumdo exit)'.*\);\s*await returnWithWaydar\(\);\s*\}\);/g)];
+        expect(crossings.map(match => match[1])).toEqual(['lumdo out', 'lumdo exit']);
+    });
+
     test('both Crash Island departures use the verified Waydar home plan and clear interruptions per attempt', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
         expect(src.match(/await returnWithWaydar\(\)/g)).toHaveLength(2);

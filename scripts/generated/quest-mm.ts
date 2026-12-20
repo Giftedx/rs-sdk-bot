@@ -11,6 +11,7 @@
 import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
+import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { solvePanel, solved, applyClick } from './mm-puzzle';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import {
@@ -1210,6 +1211,17 @@ try {
         }
         if (must && !ok()) await q.fail(`talk ${label}`);
     };
+    // Lumdo delays the player through the landing. A scorpion can hit before the first
+    // prayer input there takes effect, and another toggle can close Waydar's menu.
+    const withCrashIslandCover = async (cross: () => Promise<void>) => {
+        const cover = q.prayerGuardOn() ? protectSessionPrayer(q.s.sdk, PFM, 'steady') : null;
+        try {
+            if (cover && !await q.waitUntil(pfmOn, 4)) await q.fail('melee protection unconfirmed before Lumdo crossing');
+            await cross();
+        } finally {
+            cover?.release();
+        }
+    };
     // Both returns use the same two-option menu and three pages (mm_waydar.rs2:43-60).
     // A scorpion can close the menu even at zero damage, so check the area on each fresh talk.
     const returnWithWaydar = async () => {
@@ -2276,11 +2288,11 @@ try {
         want = 'auto';
         await leaveThrone();
         await toLanding('zoo');
-        await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 }, 4, true, 6, { postWait: 8 });
-        // A prayer click closes the open talk (auto toggled at a scorpion 4 tiles off, the menu shut 3 tries running), so
-        // the prayer stays fixed on for it, and nearby scorpions are cleared first to avoid 0-damage if_close interrupts.
         want = PFM;
-        await returnWithWaydar();
+        await withCrashIslandCover(async () => {
+            await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 }, 4, true, 6, { postWait: 8 });
+            await returnWithWaydar();
+        });
         want = 'auto';
         await spirit('stronghold tree', { x: 2461, z: 3444 }, [/where can i go/i, /battlefield of khazard/i], { x: 2555, z: 3259 });
         // Round the locked door of the Khazard building (2567-2569,3237-3239) that the SDK plans through.
@@ -2663,13 +2675,10 @@ try {
         }
         if (greegree()) await unwearGreegree();
         q.planLowHp(false);
-        const crashPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
-        try {
+        await withCrashIslandCover(async () => {
             await talk1('lumdo exit', /^lumdo$/i, [], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 20, { x: 2803, z: 2709 }, 4, true, 6, { postWait: 8 });
             await returnWithWaydar();
-        } finally {
-            crashPfm?.release();
-        }
+        });
         console.log(`NOTE battle zone left on foot at ${q.T()}`);
     };
     if (FROM < 150) {
