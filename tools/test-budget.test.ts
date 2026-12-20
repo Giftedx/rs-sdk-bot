@@ -72,13 +72,18 @@ test('ci.yml checks the test budget after the tests on every Linux and Windows t
   expect(windows).toMatch(/- name: Test time budget\s+if: \$\{\{ !cancelled\(\) && contains\(matrix\.gate, '--part'\) \}\}/);
 });
 
-test('rerunAloneEnv grants Windows claim-pool reruns the runner slot count without altering Linux or ordinary files', () => {
+test('rerunAloneEnv grants Windows claim-pool reruns the runner slot count and direct mingw64 git without altering Linux', () => {
   const pool = 'packages/core/test/fleet-trade-claim-2.test.ts';
-  const base = { PATH: '/bin' };
-  expect(rerunAloneEnv(pool, base, 'win32', 4)).toEqual({ PATH: '/bin', FLEET_CLAIM_SLOTS: '4' });
-  expect(rerunAloneEnv(pool, { ...base, FLEET_CLAIM_SLOTS: '6' }, 'win32', 4)).toEqual({ PATH: '/bin', FLEET_CLAIM_SLOTS: '6' });
-  expect(rerunAloneEnv(pool, base, 'linux', 4)).toBe(base);
-  expect(rerunAloneEnv('tools/test-budget.test.ts', base, 'win32', 4)).toBe(base);
+  const base = { PATH: 'C:\\Windows\\System32' };
+  const launcher = 'C:\\Program Files\\Git\\cmd\\git.exe';
+  const hasMingw = (p: string) => p.toLowerCase() === 'c:\\program files\\git\\mingw64\\bin\\git.exe';
+  expect(rerunAloneEnv(pool, base, 'win32', 4, launcher, hasMingw)).toEqual({
+    PATH: 'C:\\Program Files\\Git\\mingw64\\bin;C:\\Windows\\System32',
+    FLEET_CLAIM_SLOTS: '4',
+  });
+  expect(rerunAloneEnv(pool, { ...base, FLEET_CLAIM_SLOTS: '6' }, 'win32', 4, null)).toEqual({ ...base, FLEET_CLAIM_SLOTS: '6' });
+  expect(rerunAloneEnv(pool, base, 'linux', 4, launcher, hasMingw)).toBe(base);
+  expect(rerunAloneEnv('tools/test-budget.test.ts', base, 'win32', 4, null)).toBe(base);
 });
 
 test('test-budget.ts fails when the folder holds no test times, so a wrong path cannot pass', () => {

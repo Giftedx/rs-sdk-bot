@@ -14,7 +14,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { cpuCapacity, floorGB, freeGB } from './heavy-admission';
-import { shardCount, windowsPoolPart } from './test-shards';
+import { shardCount, windowsDirectGitEnv, windowsPoolPart } from './test-shards';
 import { readTimes } from './test-times';
 
 export const DEFAULT_S = 12;
@@ -46,12 +46,22 @@ export function confirmOver(over: readonly Over[], rerun: (file: string) => numb
   return over.map(o => { const s = rerun(o.file); return s === null ? o : { ...o, s: Math.min(o.s, s) }; }).filter(o => o.s > o.cap);
 }
 
-// Windows claim pools run with all admitted runner slots during test-shards.ts; give their alone-rerun the same
-// FLEET_CLAIM_SLOTS so confirmOver does not halve concurrency to floor(cpus/2) and false-fail on noisy runners.
-export function rerunAloneEnv(file: string, baseEnv: NodeJS.ProcessEnv = process.env, platform: string = process.platform, slots?: number): NodeJS.ProcessEnv {
-  if (platform !== 'win32' || !windowsPoolPart([file]) || baseEnv.FLEET_CLAIM_SLOTS) return baseEnv;
-  const admitted = slots ?? shardCount(12, freeGB(), floorGB(resolve(import.meta.dir, '..')), cpuCapacity());
-  return { ...baseEnv, FLEET_CLAIM_SLOTS: String(admitted) };
+// Windows claim pools run with all admitted runner slots and direct mingw64 git during test-shards.ts; give
+// alone-reruns the same env so confirmOver does not halve concurrency to floor(cpus/2) and false-fail on noisy runners.
+export function rerunAloneEnv(
+  file: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  platform: string = process.platform,
+  slots?: number,
+  gitLauncher: string | null = platform === 'win32' && process.arch === 'x64' ? Bun.which('git') : null,
+  installed?: (path: string) => boolean,
+): NodeJS.ProcessEnv {
+  let env = platform === 'win32' && gitLauncher ? windowsDirectGitEnv(baseEnv, gitLauncher, installed) : baseEnv;
+  if (platform === 'win32' && windowsPoolPart([file]) && !env.FLEET_CLAIM_SLOTS) {
+    const admitted = slots ?? shardCount(12, freeGB(), floorGB(resolve(import.meta.dir, '..')), cpuCapacity());
+    env = { ...env, FLEET_CLAIM_SLOTS: String(admitted) };
+  }
+  return env;
 }
 
 // One `bun test` process for the file alone: its whole wall time, as tools/test-times.ts counts a Windows file.
