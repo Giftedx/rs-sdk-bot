@@ -127,15 +127,17 @@ const fixtureChildWaiters: Array<() => void> = [];
 async function fixtureChild(code: string, timeout: number) {
     if (activeFixtureChildren >= MAX_FIXTURE_CHILDREN) {
         await new Promise<void>(resolve => { fixtureChildWaiters.push(resolve); });
+    } else {
+        activeFixtureChildren++;
     }
-    activeFixtureChildren++;
     try {
         const child = Bun.spawn([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout });
         const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
         return { stdout, stderr, exitCode };
     } finally {
-        activeFixtureChildren--;
-        fixtureChildWaiters.shift()?.();
+        const next = fixtureChildWaiters.shift();
+        if (next) next();
+        else activeFixtureChildren--;
     }
 }
 
