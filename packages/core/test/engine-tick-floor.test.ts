@@ -153,7 +153,7 @@ test('GameMap.ts caches warm maps-server.zip entries behind PRACTICE_SAVE_PORT a
     expect(gm).toContain('rsmod.collisionFlags.freezeBaseline();');
 });
 
-test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5/6/7/9 fast-paths', () => {
+test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5/6/7/9/11 fast-paths', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('const observed = rsbuf.getObservedNpcIds();');
     expect(worldSrc).toContain('this.syncPlayerInfoBox(');
@@ -164,6 +164,7 @@ test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps W
     expect(worldSrc).toContain('this.soa');
     expect(worldSrc).toContain('syncNpcFromSoa(');
     expect(worldSrc).toContain('FAST_NPC_DIRTY');
+    expect(worldSrc).toContain('FAST_LARGE');
     expect(worldSrc).toContain('soaMoveTick');
     expect(worldSrc).toContain('flushSimTrace(');
     expect(worldSrc).toContain('simNpcHashSoa(');
@@ -195,6 +196,11 @@ test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps W
     const scriptRunnerSrc = engineSrc('engine/script/ScriptRunner.ts');
     expect(scriptRunnerSrc).toContain('STATE_POOL');
     expect(scriptRunnerSrc).toContain('static release(');
+    expect(scriptRunnerSrc).toContain('private static runLoop(');
+
+    const scriptStateSrc = engineSrc('engine/script/ScriptState.ts');
+    expect(scriptStateSrc).toContain('intLocalPool');
+    expect(scriptStateSrc).toContain('stringLocalPool');
 
     const iterSrc = engineSrc('engine/script/ScriptIterators.ts');
     expect(iterSrc).toContain('ZoneNpcScanIterator');
