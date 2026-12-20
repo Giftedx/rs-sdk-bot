@@ -59,7 +59,7 @@ test('a gem resume spends one attack on the assigned mob and exits on confirmed 
     let tick = 0, xp = 0, attacks = 0;
     const pages = [
         { text: '', options: [{ index: 4, text: 'How am I doing so far?' }, { index: 7, text: 'Who are you?' }] },
-        { text: "You're currently assigned to kill goblins; only 15 more to go.", options: [{ index: 0, text: 'Continue' }] },
+        { options: [{ index: 0, text: 'Continue' }] },
         { text: '', options: [{ index: 6, text: "That's all thanks." }] },
     ];
     const clicks: (string | number)[] = [];
@@ -68,6 +68,10 @@ test('a gem resume spends one attack on the assigned mob and exits on confirmed 
         onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
         sdk: {
             getState: () => ({ player: { combatLevel: 88, hp: 72, worldX: 2954, worldZ: 3500, level: 0 },
+                recentDialogs: [
+                    ...(tick >= 2 ? [{ observationId: 22, text: ["You're currently assigned to kill", "goblins; only 15 more to go."] }] : []),
+                    { observationId: 18, text: ['Your new task is to kill 41 Dwarves.'] },
+                ],
                 nearbyNpcs: [goblin], prayers: { prayerPoints: 20 } }),
             getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 70 },
             getEquipment: () => [{ slot: 3, id: 1333 }],

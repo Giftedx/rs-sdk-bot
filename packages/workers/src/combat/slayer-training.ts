@@ -64,12 +64,18 @@ export function readSlayerTask(text: string): Task | 'unassigned' | undefined {
 const GEM_CHOICE = /^(how am i doing so far\?|that's all thanks\.?)$/i;
 const MASTER_CHOICE = /^(who are you\?|never heard of you\.*|wow, can you teach me\?|i need another assignment\.?|no that's okay, i'll take a task from you\.?|okay, great!)$/i;
 
-// Consume each page once. Preserve the option identity even on a sparse option list.
-export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => boolean): Promise<Task | 'unassigned'> {
+const dialogueCursor = (s: Session) => Math.max(0, ...(s.sdk.getState()?.recentDialogs ?? []).map(d => d.observationId ?? 0));
+
+// StateCollector publishes the page text in recentDialogs, sometimes a tick after the options.
+// Read only pages that arrived after this interaction. A previous task can still be in the list.
+export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => boolean, cursor: number): Promise<Task | 'unassigned'> {
     let result: Task | 'unassigned' | undefined;
     let sent: string | undefined;
     const start = s.tick();
     while (!stop() && s.tick() - start < 65) {
+        for (const entry of s.sdk.getState()?.recentDialogs ?? []) {
+            if ((entry.observationId ?? 0) > cursor) result ??= readSlayerTask(entry.text.join(' '));
+        }
         const d = s.sdk.getDialog();
         if (d?.isOpen) {
             const text = [d.text, ...(d.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' ');
@@ -143,16 +149,18 @@ async function leaveCamp(s: Session, walk: Walk) {
 async function assignment(s: Session, walk: Walk, stop: () => boolean, resume: boolean): Promise<Task> {
     const gem = s.sdk.getInventory().find(i => i.id === GEM);
     if (resume && gem) {
+        const cursor = dialogueCursor(s);
         if (!(await s.sdk.sendUseItem(gem.slot, 1)).success) throw Error('Slayer gem rejected');
-        const active = await readSlayerDialogue(s, true, stop);
+        const active = await readSlayerDialogue(s, true, stop, cursor);
         if (active !== 'unassigned') return active;
     }
     if (!gem && s.sdk.getInventory().length >= 28) throw Error('reserve one slot for the enchanted gem');
     await leaveCamp(s, walk);
     await walk(TURAEL, 3);
     const master = s.sdk.getState()?.nearbyNpcs.find(n => n.id === 70 && n.name === 'Turael');
+    const cursor = dialogueCursor(s);
     if (!master || !(await s.sdk.sendInteractNpc(master.index, 1)).success) throw Error('Turael unavailable');
-    const task = await readSlayerDialogue(s, false, stop);
+    const task = await readSlayerDialogue(s, false, stop, cursor);
     if (task === 'unassigned' || !s.sdk.getInventory().some(i => i.id === GEM)) throw Error('missing Slayer task or enchanted gem');
     return task;
 }
