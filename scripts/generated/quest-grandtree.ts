@@ -16,6 +16,12 @@ import { questSail } from '../../packages/workers/src/quest/helpers';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
+
+// glough.rs2 spawns the demon, then p_delay(4) and p_delay(2) keep the player
+// locked for 5 + 3 input ticks. A demon already present on arrival has no known spawn tick.
+export function grandTreeAttackTick(spawnTick: number | undefined): number {
+    return spawnTick === undefined ? -Infinity : spawnTick + 8;
+}
 const FOREMAN_IN: readonly PlanToken[] = [
     'R', 'R', 'R', 2473, 'R', 'R', 'R', 2472, 'R', 'R', 2471, 'R',
     ...R(11), 'R', 'R',
@@ -557,10 +563,17 @@ try {
             await q.step('trapdoor', () => { const t = locNear(/trapdoor/i, TRAPDOOR, 1); return t ? q.opLoc(t, q.opIndex(t, /open|climb/i)) : q.waitTicks(1); }, () => z() > 6400, 10, 4);
             const demon = () => q.npc(/^black demon$/i);
             await q.waitUntil(() => q.dialogOpen() || !!demon(), 30);
-            if (!demon() && q.dialogOpen()) await q.converse([], () => !!demon(), 30, true, R(5));
-            if (!demon()) await q.waitUntil(() => !!demon(), 20);
+            let spawnTick: number | undefined;
+            const spawned = () => {
+                if (!demon()) return false;
+                spawnTick ??= q.T();
+                return true;
+            };
+            if (!demon() && q.dialogOpen()) await q.converse([], spawned, 30, true, R(5));
+            if (!demon()) await q.waitUntil(spawned, 20);
             if (!demon()) await q.fail('no demon');
             q.milestone('demon');
+            const attackAt = grandTreeAttackTick(spawnTick);
             const runes0 = lastMsg(/do not have enough/i);
             const tab = q.st()?.combatStyle;
             const aggr = (tab?.styles ?? []).find((y: any) => /aggressive/i.test(y.type));
@@ -575,7 +588,7 @@ try {
                 if (!q.prayerGuardOn() && !pfmOn() && points() > 0 && t % 2 === 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
                 const n = demon();
                 gone = n ? 0 : gone + 1;
-                if (n && !q.dialogOpen()) { const b = await q.fireBlow(n); if (b === 'cast') casts++; else if (b === 'melee') blows++; }
+                if (n && q.T() >= attackAt && !q.dialogOpen()) { const b = await q.fireBlow(n); if (b === 'cast') casts++; else if (b === 'melee') blows++; }
                 if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
                 await q.waitTicks(1);
             }
