@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { xpForLevel } from '../curve';
 import type { TravelModel } from '../travel';
 
-// Quest points in rev 289 content: the sum of the quest.constant QP values (the #1 has 141 of 145).
+// Quest points priced by the historical activity pack. Public targets come from public-hiscores.json.
 export const MAX_QP = 145;
 
 export const BOARDS_FILE = join(import.meta.dir, '..', 'haggis-boards.json');
@@ -13,7 +13,7 @@ export const SKILLS = [
     'fishing', 'firemaking', 'crafting', 'smithing', 'mining', 'herblore', 'agility', 'thieving', 'runecraft',
 ] as const;
 export type Skill = (typeof SKILLS)[number];
-export type BoardId = Skill | 'overall' | 'questpoints' | 'equipment' | 'bank' | 'runite';
+export type BoardId = Skill | 'slayer' | 'overall' | 'questpoints' | 'equipment' | 'bank' | 'runite';
 export type Evidence = 'MEASURED' | 'CODE-READ' | 'ESTIMATE';
 export type Trick = 'loginWine' | 'stunRelog' | 'sacredOil';
 export type Mode = 'floor' | 'realistic';
@@ -89,7 +89,7 @@ export interface Activity {
 }
 
 export type BoardKind =
-    | { kind: 'clock'; deadline: number } // skill or overall: finish tick must be < deadline
+    | { kind: 'clock'; deadline: number; missingSkills?: readonly string[] } // skill or overall: finish tick must be < deadline
     // Quest Points ranks by points desc, then playtime asc (RankedHiscoresWorker.ts:19); the playtime is stamped when
     // the total changes (LoginServer.ts:209-213). The leader can still gain points up to maxPoints, so only reaching
     // maxPoints before leaderTicks is a secure win (the leader's own maxPoints stamp is later than leaderTicks).
@@ -138,7 +138,7 @@ export interface BoardResult {
 // `route`: the option used in each variant group (group -> option). `overallFinish`: the tick of the last 99 (null =
 // some skill never reaches 99), whether or not `boards` has an Overall board; `lastSkill`: the skill of that 99.
 // `relogs`: the relogs of the whole order (Placed.relogs summed).
-export interface ScheduleResult { order: Placed[]; boards: BoardResult[]; blocked: string[]; idle: number; endTick: number; qp: number; chosen: string[]; travel: number; route: Record<string, string>; overallFinish: number | null; lastSkill: Skill | null; relogs: number }
+export interface ScheduleResult { order: Placed[]; boards: BoardResult[]; blocked: string[]; idle: number; endTick: number; qp: number; chosen: string[]; travel: number; route: Record<string, string>; overallFinish: number | null; partialSkillFinish?: number; lastSkill: Skill | null; relogs: number }
 
 export const TRICKS: Trick[] = ['loginWine', 'stunRelog', 'sacredOil'];
 // Gap-closer choices. All techniques are authorized; retired slower variants remain available for comparison.
