@@ -13,7 +13,7 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { canSlashLundail, acquireCosmicRunes } from '../../packages/workers/src/quest/legends-prep';
-import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
+import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
@@ -157,11 +157,42 @@ if (import.meta.main) {
             ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
             : lundailTripRunes(bank, PRESETS as any, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo, held);
         if (short > 0 || runes.length > 0) {
-            await acquireCosmicRunes(handle, bank, 0, short, runes);
-            bank = await openBankChecked(handle, 'lundail laws return', ARDOUGNE_NORTH_BANK);
-            await unequipAll(handle);
-            await depositAllExcept(handle, new Set());
-            bank = bankCounts(q.s);
+            const magicXp = q.s.sdk.getSkillXp('Magic') ?? 0;
+            const travelLaws = (bank[LAW] ?? 0) >= 2 && (bank[555] ?? 0) >= 2 ? 2 : 0;
+            const otherRunesCost = (short > 0 ? lundailShelfCost(LAW, short + travelLaws) : 0)
+                + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);
+            const selfFund = !topUp && naturesTo !== undefined
+                ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank, otherRunesCost })
+                : undefined;
+            let gundaiBank: Record<number, number> | undefined;
+            await acquireCosmicRunes(
+                handle,
+                bank,
+                0,
+                short,
+                runes,
+                selfFund?.eligible
+                    ? {
+                        selfFundAlch: {
+                            toLevel: naturesTo!,
+                            totalNatures: selfFund.naturesNeeded,
+                            seedCoins: selfFund.seedCoins,
+                            alchPlan: selfFund.alchPlan,
+                        },
+                        onGundaiBanked: (info) => {
+                            gundaiBank = info.bank;
+                        },
+                    }
+                    : {},
+            );
+            if (gundaiBank) {
+                bank = gundaiBank;
+            } else {
+                bank = await openBankChecked(handle, 'lundail laws return', ARDOUGNE_NORTH_BANK);
+                await unequipAll(handle);
+                await depositAllExcept(handle, new Set());
+                bank = bankCounts(q.s);
+            }
         }
         console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: short, laws: bank[LAW] ?? 0, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
         await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}`);

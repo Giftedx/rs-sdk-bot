@@ -54,7 +54,7 @@ import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, stageProfile, type RowStep } from './plan-stages';
-import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { HERO_RESUME_FARES, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
@@ -535,6 +535,16 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
         const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
         const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
+        const ownedRecord: Record<number, number> = {};
+        for (const [id, count] of view.ownedCounts ?? []) ownedRecord[id] = count;
+        const selfFund = lundailSelfFundPlan({
+            magicXp: view.skills.Magic ?? 0,
+            toLevel: step.toLevel,
+            bank: ownedRecord,
+            otherRunesCost: presets + laws,
+            fireStaffOwned: true,
+        });
+        if (selfFund.eligible) return staff + selfFund.seedCoins;
         return staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
     }
     // A rerun of the Heroes' row after quest-hero.ts stopped part way holds the prep's buys (hero-prep.ts skips its

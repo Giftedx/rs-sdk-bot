@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LUNDAIL_TOPUP_MIN, lundailSuperheatShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, lundailCoinTake, lundailTopUpFood, LUNDAIL_WILD_HP_GAP, lundailSlashSource } from '../../packages/workers/src/quest/legends-prep';
-import { LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { GUNDAI_BANK_TILE, LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, lundailCoinTake, lundailTopUpFood, LUNDAIL_WILD_HP_GAP, lundailSlashSource, openGundaiBank } from '../../packages/workers/src/quest/legends-prep';
+import { LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailMaxAffordableNatures, lundailNatureCostRange, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
@@ -151,4 +151,67 @@ test('a Lundail trip takes food to top HP up before the Wilderness lever, beyond
     // At the line already: nothing extra.
     expect(lundailTopUpFood(99 - LUNDAIL_WILD_HP_GAP + 1, 99, { 385: 10 }, carried)).toEqual([]);
     expect(lundailTopUpFood(28, 99, {}, [])).toEqual([]);
+});
+
+test('lundailSelfFundPlan self-funds 250 natures + laws/presets from banked iron platebodies & willow longbows in 3 rounds', () => {
+    const otherRunesCost = lundailShelfCost(563, 53) + lundailShelfCost(556, 100) + lundailShelfCost(555, 16) + lundailShelfCost(557, 15) + lundailShelfCost(554, 70) + lundailShelfCost(560, 24) + lundailShelfCost(564, 4);
+    const bank = { 1387: 1, 1115: 49, 847: 401 };
+    const plan = lundailSelfFundPlan({ magicXp: xpForLevel(56), toLevel: 99, bank, otherRunesCost });
+    expect(plan.eligible).toBe(true);
+    expect(plan.naturesNeeded).toBe(250);
+    expect(plan.seedCoins).toBe(lundailNatureCostRange(0, 20) + 100);
+    expect(plan.seedCoins).toBeLessThan(700);
+    expect(plan.rounds).toBeLessThanOrEqual(4);
+    expect(plan.alchPlan).toEqual([
+        { id: 1115, name: 'iron_platebody', count: 49 },
+        { id: 847, name: 'willow_longbow', count: 201 },
+    ]);
+    expect(plan.endCoins).toBeGreaterThan(20_000);
+    // Exact boundary checks: below Magic 55, missing fire staff, or insufficient alchables fall back cleanly.
+    expect(lundailSelfFundPlan({ magicXp: xpForLevel(54), toLevel: 99, bank, otherRunesCost }).eligible).toBe(false);
+    expect(lundailSelfFundPlan({ magicXp: xpForLevel(56), toLevel: 99, bank: { 1115: 49, 847: 401 }, otherRunesCost }).eligible).toBe(false);
+    expect(lundailSelfFundPlan({ magicXp: xpForLevel(56), toLevel: 99, bank: { 1387: 1, 847: 10 }, otherRunesCost }).eligible).toBe(false);
+    expect(lundailMaxAffordableNatures(lundailNatureCostRange(0, 20), 250, 250)).toBe(20);
+    expect(lundailMaxAffordableNatures(lundailNatureCostRange(0, 20) - 1, 250, 250)).toBe(19);
+});
+
+test('openGundaiBank talks to Gundai, selects bank access in gundai.rs2 dialog, and returns bank counts', async () => {
+    let stage = 0;
+    const clicks: number[] = [];
+    const st = () => ({
+        player: { worldX: GUNDAI_BANK_TILE.x, worldZ: GUNDAI_BANK_TILE.z, level: 0 },
+        nearbyNpcs: [{ index: 902, name: 'Gundai', x: GUNDAI_BANK_TILE.x, z: GUNDAI_BANK_TILE.z }],
+        dialog: stage === 1
+            ? { isOpen: true, isWaiting: false, options: [] }
+            : stage === 2
+                ? { isOpen: true, isWaiting: false, options: [{ index: 0, text: "Cool, I'd like to access my bank account please." }, { index: 1, text: 'Well, now I know.' }] }
+                : { isOpen: false, isWaiting: false, options: [] },
+        bank: stage >= 3
+            ? { isOpen: true, items: [{ id: 1387, count: 1 }, { id: 1115, count: 49 }] }
+            : { isOpen: false, items: [] },
+    });
+    const q: any = {
+        s: {
+            sdk: {
+                getState: st,
+                sendClickDialog: async (idx: number) => {
+                    clicks.push(idx);
+                    stage++;
+                    return { success: true };
+                },
+            },
+        },
+        st,
+        cheb: () => 1,
+        dialogOpen: () => st().dialog.isOpen,
+        guard: async () => {},
+        walk: async () => {},
+        talkTo: async () => { stage = 1; },
+        waitTicks: async () => {},
+        waitUntil: async (pred: () => boolean) => pred(),
+        fail: async (msg: string) => { throw Error(msg); },
+    };
+    const counts = await openGundaiBank(q);
+    expect(clicks).toEqual([0, 0]);
+    expect(counts).toEqual({ 1387: 1, 1115: 49 });
 });

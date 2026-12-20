@@ -1003,6 +1003,29 @@ describe('the row runner rules', () => {
         expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(0);
         // A status with no bank read keeps the planner's cost: the bank check before the row reads it.
         expect(purchaseCost('magic-alch-lundail', 0, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(0);
+        // With banked iron platebodies & willow longbows at Magic >= 55, the row self-funds Lundail at Gundai/Lundail
+        // and only farms Staff of fire + seed coins (~2,127 gp) instead of ~25,400 gp.
+        const { lundailSelfFundPlan } = await import('../../packages/workers/src/market/lundail-shelf');
+        const selfView = parseStatusView({
+            name: 'Solo',
+            skills: [{ name: 'Magic', xp: xpForLevel(56) }, { name: 'Thieving', xp: XP_99 }],
+            bank: [
+                { id: 995, name: 'Coins', count: 520 },
+                { id: 1115, name: 'Iron platebody', count: 49 },
+                { id: 847, name: 'Willow longbow', count: 401 },
+            ],
+        }, 'Solo')!;
+        const sf = lundailSelfFundPlan({
+            magicXp: xpForLevel(56),
+            toLevel: 99,
+            bank: { 1115: 49, 847: 401 },
+            otherRunesCost: runes + laws,
+            fireStaffOwned: true,
+        });
+        expect(sf.eligible).toBe(true);
+        expect(purchaseCost('magic-alch-lundail', fixed, selfView)).toBe(FIRE_STAFF_PRICE + sf.seedCoins);
+        selfView.ownedCounts!.set(1387, 1);
+        expect(purchaseCost('magic-alch-lundail', fixed, selfView)).toBe(sf.seedCoins);
     });
 
     // plan-39-heroes-quest stopped in Scarface Pete's mansion (status: Hero's Quest started, 161 coins, Grip's keys, the
