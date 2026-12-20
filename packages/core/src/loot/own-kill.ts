@@ -290,16 +290,23 @@ function equippedAmmoIds(st: any): number[] {
     return ids;
 }
 
-export function otherTargetedNpcIndices(st: any): Set<number> {
-    const otherTargets = new Set<number>();
+function fillOtherTargetedNpcIndices(st: any, out: Set<number>): Set<number> {
+    out.clear();
+    const players = st?.nearbyPlayers;
+    if (!players || players.length === 0) return out;
     const selfName = st?.player?.name;
-    for (const op of st?.nearbyPlayers ?? []) {
+    for (let i = 0; i < players.length; i++) {
+        const op = players[i];
         if (!op || (selfName !== undefined && op.name === selfName)) continue;
         if (op.combatTargetType === 'npc' && typeof op.combatTargetIndex === 'number' && op.combatTargetIndex >= 0) {
-            otherTargets.add(op.combatTargetIndex);
+            out.add(op.combatTargetIndex);
         }
     }
-    return otherTargets;
+    return out;
+}
+
+export function otherTargetedNpcIndices(st: any): Set<number> {
+    return fillOtherTargetedNpcIndices(st, new Set<number>());
 }
 
 /**
@@ -347,8 +354,66 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
     const pendingDrops: { slot: number; itemId: number; count: number; level: number; tick: number }[] = [];
     const contestedDeaths: { minX: number; maxX: number; minZ: number; maxZ: number; level: number; killedAtTick: number; seenBefore: Map<string, number>; windowTicks?: number }[] = [];
     const dyingContested = new Map<number, { rec: TrackedNpcEngagement; diedAtTick: number }>();
-    let lastGround: Map<string, number> | undefined;
+    const npcByIndexScratch = new Map<number, any>();
+    const otherTargetsScratch = new Set<number>();
+    const emptyGround: readonly GroundPile[] = [];
+    const playerAtScratch = { x: 0, z: 0 };
+    // Flat previous-tick ground snapshot; materialized to Map<string, number> only if a contested NPC dies.
+    let hasLastGround = false;
+    let lastGroundLevel = 0;
+    let lastGroundLen = 0;
+    const lastGroundId: number[] = [];
+    const lastGroundX: number[] = [];
+    const lastGroundZ: number[] = [];
+    const lastGroundCount: number[] = [];
     let lastLevel = 0;
+
+    const materializeLastGround = (): Map<string, number> | undefined => {
+        if (!hasLastGround) return undefined;
+        const map = new Map<string, number>();
+        for (let i = 0; i < lastGroundLen; i++) {
+            const key = `${lastGroundId[i]}:${lastGroundX[i]}:${lastGroundZ[i]}:${lastGroundLevel}`;
+            map.set(key, (map.get(key) ?? 0) + lastGroundCount[i]!);
+        }
+        return map;
+    };
+
+    const recordLastGround = (items: readonly any[] | undefined, level: number): void => {
+        const len = items?.length ?? 0;
+        if (hasLastGround && level === lastGroundLevel && len === lastGroundLen) {
+            let same = true;
+            for (let i = 0; i < len; i++) {
+                const g = items![i];
+                if (!g || typeof g.id !== 'number'
+                    || g.id !== lastGroundId[i]
+                    || g.x !== lastGroundX[i]
+                    || g.z !== lastGroundZ[i]
+                    || (g.count ?? 1) !== lastGroundCount[i]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) return;
+        }
+        hasLastGround = true;
+        lastGroundLevel = level;
+        let w = 0;
+        for (let i = 0; i < len; i++) {
+            const g = items![i];
+            if (g && typeof g.id === 'number') {
+                lastGroundId[w] = g.id;
+                lastGroundX[w] = g.x;
+                lastGroundZ[w] = g.z;
+                lastGroundCount[w] = g.count ?? 1;
+                w++;
+            }
+        }
+        lastGroundLen = w;
+        lastGroundId.length = w;
+        lastGroundX.length = w;
+        lastGroundZ.length = w;
+        lastGroundCount.length = w;
+    };
 
     const prune = (nowTick: number, maxKillAge = defaultMaxKillAge) => {
         for (let i = killSpots.length - 1; i >= 0; i--) {
@@ -454,74 +519,107 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 }
             }
 
-            const npcs: any[] = st.nearbyNpcs ?? [];
-            const npcByIndex = new Map<number, any>();
-            for (const n of npcs) {
-                if (n && typeof n.index === 'number') npcByIndex.set(n.index, n);
+            const combat = st.player.combat;
+            const combatNpcIdx = combat?.targetType === 'npc' && typeof combat.targetIndex === 'number' && combat.targetIndex >= 0
+                ? combat.targetIndex
+                : -1;
+            const hasCombatNpc = combatNpcIdx >= 0;
+            const needNpcMap = engaged.size > 0 || dyingContested.size > 0;
+            const needOtherTargets = hasCombatNpc || engaged.size > 0 || firedAmmoSpots.length > 0;
+
+            let directCombatNpc: any;
+            if (needNpcMap) {
+                npcByIndexScratch.clear();
+                const npcs: readonly any[] | undefined = st.nearbyNpcs;
+                if (npcs) {
+                    for (let i = 0; i < npcs.length; i++) {
+                        const n = npcs[i];
+                        if (n && typeof n.index === 'number') npcByIndexScratch.set(n.index, n);
+                    }
+                }
+                if (hasCombatNpc) directCombatNpc = npcByIndexScratch.get(combatNpcIdx);
+            } else if (hasCombatNpc) {
+                const npcs: readonly any[] | undefined = st.nearbyNpcs;
+                if (npcs) {
+                    for (let i = 0; i < npcs.length; i++) {
+                        const n = npcs[i];
+                        if (n && n.index === combatNpcIdx) { directCombatNpc = n; break; }
+                    }
+                }
             }
 
-            const otherTargets = otherTargetedNpcIndices(st);
-            for (const idx of otherTargets) {
-                clearContestedAmmo(idx);
+            if (needOtherTargets) {
+                fillOtherTargetedNpcIndices(st, otherTargetsScratch);
+                if (firedAmmoSpots.length > 0) {
+                    for (const idx of otherTargetsScratch) clearContestedAmmo(idx);
+                }
             }
 
             // Record/refresh NPC currently targeted by our player
-            const combat = st.player.combat;
-            if (combat?.targetType === 'npc' && typeof combat.targetIndex === 'number' && combat.targetIndex >= 0) {
-                const n = npcByIndex.get(combat.targetIndex);
-                if (n) {
-                    const prev = engaged.get(n.index);
-                    const b = npcBounds(n);
-                    const size = n.size ?? 1;
-                    const contested = (prev?.contestedByOther ?? false) || otherTargets.has(n.index);
-                    let rec: TrackedNpcEngagement;
-                    if (prev) {
-                        prev.x = b.gx;
-                        prev.z = b.gz;
-                        prev.minX = b.minX;
-                        prev.maxX = b.maxX;
-                        prev.minZ = b.minZ;
-                        prev.maxZ = b.maxZ;
-                        prev.size = size;
-                        prev.level = level;
-                        prev.lastSeenTick = nowTick;
-                        prev.contestedByOther = contested;
-                        rec = prev;
-                    } else {
-                        rec = {
-                            index: n.index,
-                            id: n.id,
-                            x: b.gx,
-                            z: b.gz,
-                            minX: b.minX,
-                            maxX: b.maxX,
-                            minZ: b.minZ,
-                            maxZ: b.maxZ,
-                            size,
-                            level,
-                            lastSeenTick: nowTick,
-                            contestedByOther: contested,
-                            seenGroundCountsBefore: snapshotGroundCounts(st, level),
-                        };
-                        engaged.set(n.index, rec);
+            if (directCombatNpc) {
+                const n = directCombatNpc;
+                const prev = engaged.get(n.index);
+                const b = npcBounds(n);
+                const size = n.size ?? 1;
+                const contested = (prev?.contestedByOther ?? false) || otherTargetsScratch.has(n.index);
+                let rec: TrackedNpcEngagement;
+                if (prev) {
+                    prev.x = b.gx;
+                    prev.z = b.gz;
+                    prev.minX = b.minX;
+                    prev.maxX = b.maxX;
+                    prev.minZ = b.minZ;
+                    prev.maxZ = b.maxZ;
+                    prev.size = size;
+                    prev.level = level;
+                    prev.lastSeenTick = nowTick;
+                    prev.contestedByOther = contested;
+                    rec = prev;
+                } else {
+                    rec = {
+                        index: n.index,
+                        id: n.id,
+                        x: b.gx,
+                        z: b.gz,
+                        minX: b.minX,
+                        maxX: b.maxX,
+                        minZ: b.minZ,
+                        maxZ: b.maxZ,
+                        size,
+                        level,
+                        lastSeenTick: nowTick,
+                        contestedByOther: contested,
+                        seenGroundCountsBefore: snapshotGroundCounts(st, level),
+                    };
+                    engaged.set(n.index, rec);
+                    // Newly engaged NPC also needs npcByIndexScratch populated for the engaged loop below.
+                    if (!needNpcMap) {
+                        npcByIndexScratch.clear();
+                        npcByIndexScratch.set(n.index, n);
                     }
-                    if (contested) {
-                        clearContestedAmmo(n.index);
-                    } else {
-                        for (const ammoId of equippedAmmoIds(st)) {
-                            recordFiredAmmoSpot(st, n, ammoId, nowTick, rec.seenGroundCountsBefore);
-                        }
+                }
+                if (contested) {
+                    clearContestedAmmo(n.index);
+                } else {
+                    for (const ammoId of equippedAmmoIds(st)) {
+                        recordFiredAmmoSpot(st, n, ammoId, nowTick, rec.seenGroundCountsBefore);
                     }
                 }
             }
 
+            let prevGroundMap: Map<string, number> | undefined;
+            const getSeenBeforeForContested = (): Map<string, number> => {
+                prevGroundMap ??= materializeLastGround() ?? snapshotGroundCounts(st, level);
+                return prevGroundMap;
+            };
+
             // Check engaged NPCs for death (hp === 0 or disappeared immediately after engagement)
-            for (const [idx, rec] of engaged.entries()) {
-                if (otherTargets.has(idx)) {
+            if (engaged.size > 0) for (const [idx, rec] of engaged.entries()) {
+                if (otherTargetsScratch.has(idx)) {
                     rec.contestedByOther = true;
                     clearContestedAmmo(idx);
                 }
-                const cur = npcByIndex.get(idx);
+                const cur = npcByIndexScratch.get(idx);
                 if (cur) {
                     const b = npcBounds(cur);
                     rec.x = b.gx;
@@ -534,7 +632,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                     if (cur.hp === 0) {
                         if (rec.contestedByOther) {
                             expectKill(rec, nowTick);
-                            contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: lastGround ?? snapshotGroundCounts(st, level) });
+                            contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: getSeenBeforeForContested() });
                             dyingContested.set(idx, { rec, diedAtTick: nowTick });
                         } else {
                             expectKill(rec, nowTick);
@@ -566,7 +664,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                     const playerDist = Math.max(Math.abs((st.player.worldX ?? st.player.x) - rec.x), Math.abs((st.player.worldZ ?? st.player.z) - rec.z));
                     if (age <= 1 && playerDist <= 18 && rec.contestedByOther) {
                         expectKill(rec, nowTick);
-                        contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: lastGround ?? snapshotGroundCounts(st, level) });
+                        contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: getSeenBeforeForContested() });
                     }
                     if (age <= 14 && playerDist <= 18 && !rec.contestedByOther) {
                         expectKill(rec, nowTick);
@@ -589,42 +687,45 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 }
             }
 
-            for (const [idx, d] of dyingContested) {
+            if (dyingContested.size > 0) for (const [idx, d] of dyingContested) {
                 const rec = d.rec;
-                if (npcByIndex.has(idx)) {
+                if (npcByIndexScratch.has(idx)) {
                     if (nowTick - d.diedAtTick > CONTESTED_DEATH_WATCH_TICKS) dyingContested.delete(idx);
                     continue;
                 }
                 dyingContested.delete(idx);
                 if (rec.level !== level) continue;
                 expectKill(rec, nowTick);
-                contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: lastGround ?? snapshotGroundCounts(st, level), windowTicks: CONTESTED_VANISH_DROP_TICKS });
+                contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: getSeenBeforeForContested(), windowTicks: CONTESTED_VANISH_DROP_TICKS });
             }
 
-            const groundNow = snapshotGroundCounts(st, level);
-            for (let i = contestedDeaths.length - 1; i >= 0; i--) {
-                const d = contestedDeaths[i]!;
-                if (nowTick - d.killedAtTick > (d.windowTicks ?? CONTESTED_DROP_TICKS)) {
-                    contestedDeaths.splice(i, 1);
-                    continue;
-                }
-                if (d.level !== level) continue;
-                for (const g of st.groundItems ?? []) {
-                    if (!g || typeof g.id !== 'number' || g.x < d.minX || g.x > d.maxX || g.z < d.minZ || g.z > d.maxZ) continue;
-                    const key = groundPileKey(g, level);
-                    if ((groundNow.get(key) ?? 0) <= (d.seenBefore.get(key) ?? 0)) continue;
-                    if (!killSpots.some(k => k.onlyKeys?.has(key) && k.killedAtTick === d.killedAtTick)) {
-                        killSpots.push({ npcIndex: -1, npcId: -1, x: g.x, z: g.z, size: 1, level, killedAtTick: d.killedAtTick, seenGroundCountsBefore: d.seenBefore, onlyKeys: new Set([key]) });
+            const groundItems: readonly any[] = st.groundItems ?? emptyGround;
+            if (contestedDeaths.length > 0 || publicAmmoTiles.size > 0) {
+                const groundNow = snapshotGroundCounts(st, level);
+                for (let i = contestedDeaths.length - 1; i >= 0; i--) {
+                    const d = contestedDeaths[i]!;
+                    if (nowTick - d.killedAtTick > (d.windowTicks ?? CONTESTED_DROP_TICKS)) {
+                        contestedDeaths.splice(i, 1);
+                        continue;
+                    }
+                    if (d.level !== level) continue;
+                    for (const g of groundItems) {
+                        if (!g || typeof g.id !== 'number' || g.x < d.minX || g.x > d.maxX || g.z < d.minZ || g.z > d.maxZ) continue;
+                        const key = groundPileKey(g, level);
+                        if ((groundNow.get(key) ?? 0) <= (d.seenBefore.get(key) ?? 0)) continue;
+                        if (!killSpots.some(k => k.onlyKeys?.has(key) && k.killedAtTick === d.killedAtTick)) {
+                            killSpots.push({ npcIndex: -1, npcId: -1, x: g.x, z: g.z, size: 1, level, killedAtTick: d.killedAtTick, seenGroundCountsBefore: d.seenBefore, onlyKeys: new Set([key]) });
+                        }
                     }
                 }
+                for (const key of publicAmmoTiles) if (!groundNow.has(key)) publicAmmoTiles.delete(key);
             }
-            lastGround = groundNow;
-            for (const key of publicAmmoTiles) if (!groundNow.has(key)) publicAmmoTiles.delete(key);
+            recordLastGround(groundItems, level);
             // aberrant_specter.rs2 adds up to three herbs in one server tick. Never extend
             // this to older stacks, later arrivals, a contested kill or a second drop wave.
-            if (own) for (let i = spectres.length - 1; i >= 0; i--) {
+            if (own && spectres.length > 0) for (let i = spectres.length - 1; i >= 0; i--) {
                 const { x, z, until } = spectres[i]!;
-                const herbs: GroundPile[] = (st.groundItems ?? []).filter((p: GroundPile) =>
+                const herbs: GroundPile[] = groundItems.filter((p: GroundPile) =>
                     p.x === x && p.z === z && SPECTRE_HERBS.has(p.id));
                 if (nowTick <= until && !herbs.length) continue;
                 spectres.splice(i, 1);
@@ -638,7 +739,15 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                     }
                 }
             }
-            own?.observe(st.groundItems ?? [], nowTick, playerTile(st));
+            if (own) {
+                let at: { x: number; z: number } | undefined;
+                if (typeof curX === 'number' && typeof curZ === 'number') {
+                    playerAtScratch.x = curX;
+                    playerAtScratch.z = curZ;
+                    at = playerAtScratch;
+                }
+                own.observe(groundItems, nowTick, at);
+            }
         },
 
         noteAttacked(st: any, npc: any, nowTick: number): void {
@@ -811,7 +920,15 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             pendingDrops.length = 0;
             contestedDeaths.length = 0;
             dyingContested.clear();
-            lastGround = undefined;
+            npcByIndexScratch.clear();
+            otherTargetsScratch.clear();
+            hasLastGround = false;
+            lastGroundLevel = 0;
+            lastGroundLen = 0;
+            lastGroundId.length = 0;
+            lastGroundX.length = 0;
+            lastGroundZ.length = 0;
+            lastGroundCount.length = 0;
             own?.clear();
         },
     };

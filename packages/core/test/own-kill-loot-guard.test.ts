@@ -713,4 +713,23 @@ describe('Iron Man own fired ammo across objRevealTicks stack split', () => {
         gContest.observe(mkState(40, [pile1], [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 1418 }]), 105);
         expect(gContest.canLoot(mkState(40, [pile1], [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 1418 }]), pile1, 106)).toBe(false);
     });
+
+    test('lazy lastGround materialization preserves contested-kill before-counts across quiet ticks and reset()', () => {
+        const guard = createOwnKillLootGuard({ ironman: false });
+        const prePile = { id: 526, x: 3000, z: 3000, count: 1, reachable: true };
+        const newDrop = { id: 995, x: 3000, z: 3000, count: 50, reachable: true };
+        const npc = (hp: number) => ({ index: 77, id: 100, name: 'Goblin', x: 3000, z: 3000, tileX: 3000, tileZ: 3000, hp, size: 1 });
+        const rival = [{ name: 'Other', combatTargetType: 'npc', combatTargetIndex: 77 }];
+        // Quiet non-combat ticks record flat ground snapshot with prePile already present.
+        const quiet = { player: { name: 'Hero', worldX: 3001, worldZ: 3000, level: 0, combat: { targetType: 'none', targetIndex: -1 } }, nearbyNpcs: [npc(5)], nearbyPlayers: rival, groundItems: [prePile] };
+        guard.observe(quiet, 10);
+        guard.observe(quiet, 11);
+        // Contested engage + death on tick 12 while newDrop appears alongside prePile.
+        const death = { player: { name: 'Hero', worldX: 3001, worldZ: 3000, level: 0, combat: { targetType: 'npc', targetIndex: 77 } }, nearbyNpcs: [npc(0)], nearbyPlayers: rival, groundItems: [prePile, newDrop] };
+        guard.observe(death, 12);
+        expect(guard.canLoot(death, newDrop, 12)).toBe(true);
+        expect(guard.canLoot(death, prePile, 12)).toBe(false);
+        guard.reset();
+        expect(guard.canLoot(death, newDrop, 12)).toBe(false);
+    });
 });
