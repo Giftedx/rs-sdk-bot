@@ -54,7 +54,7 @@ import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, stageProfile, type RowStep } from './plan-stages';
-import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { HERO_RESUME_FARES, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
@@ -436,6 +436,12 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     return { run: true, why: 'outputs not met' };
 }
 
+/** Skips trailing ALCH_ALLOW_EMPTY=1 alch-train steps after cellar self-fund alching already spent all natures. */
+export function shouldSkipPostSelfFundAlch(step: Pick<RowStep, 'text'>, selfFundCompleted: boolean, view: AccountView | null): boolean {
+    if (!selfFundCompleted || !view?.bankObserved) return false;
+    return /\balch-train\b/.test(step.text) && /\bALCH_ALLOW_EMPTY=1\b/.test(step.text) && (view.ownedCounts?.get(NATURE_RUNE) ?? 0) === 0;
+}
+
 /** The owned count of a step's skipIfOwnedIds that skips it: skipIfOwnedPerXp from the XP left, else skipIfOwnedMin (default 1). */
 export function ownedMinToSkip(step: RowStep, view: AccountView): number {
     const per = step.skipIfOwnedPerXp;
@@ -535,6 +541,16 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
         const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
         const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
+        const ownedRecord: Record<number, number> = {};
+        for (const [id, count] of view.ownedCounts ?? []) ownedRecord[id] = count;
+        const selfFund = lundailSelfFundPlan({
+            magicXp: view.skills.Magic ?? 0,
+            toLevel: step.toLevel,
+            bank: ownedRecord,
+            otherRunesCost: presets + laws,
+            fireStaffOwned: true,
+        });
+        if (selfFund.eligible) return staff + selfFund.seedCoins;
         return staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
     }
     // A rerun of the Heroes' row after quest-hero.ts stopped part way holds the prep's buys (hero-prep.ts skips its
@@ -1569,6 +1585,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     let activeSession: Session | null = opts.session ?? null;
     let activeEnded = false;
     let usedQuest = false;
+    let selfFundAlchCompleted = false;
     const watchSessionEnd = (s: Session) => {
         void s.ended?.then(() => {
             if (activeSession === s) activeEnded = true;
@@ -1679,6 +1696,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     // the quest banks the map and loops on Radimus's progress dialogue.
                     if (scope && step.script.endsWith('/quest-legends.ts') && /^MILESTONE gate\b/.test(line)) scope.unsafe = true;
                     if (scope && /^(?:HP_FLOOR (?:escape|dead|stop)|EVENT flee_guard flee|WARN logout)/.test(line)) scope.unsafe = true;
+                    if (step.script.endsWith('/lundail-laws.ts') && /^LUNDAIL_SELF_FUND_ALCH\b/.test(line)) selfFundAlchCompleted = true;
                     emit(line);
                 },
             });
@@ -1784,7 +1802,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     /** Whether the loop runs step i, with the step and the view it decides on: the same rules before the coin farm
      *  (rowIdle) and in the loop, so the two cannot disagree. */
     const decideStep = (i: number) => {
-        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' ? observedView() : view();
+        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
         const step = superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
@@ -1795,6 +1813,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
         const d = stepDecision(step, stepView);
         if (!d.run) return skip(d.why);
+        if (shouldSkipPostSelfFundAlch(step, selfFundAlchCompleted, stepView)) return skip('self-fund alch spent all natures');
         const provisioning = isProvisionStep(step);
         if (provisioning) {
             const p = provisionHeld(provision.steps[step.text], id => stepView?.ownedCounts?.get(id) ?? 0);
