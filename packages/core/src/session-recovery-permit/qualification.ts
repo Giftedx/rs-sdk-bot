@@ -40,7 +40,7 @@ export const FLEET_REFUSALS = ['missing', 'malformed', 'controller', 'future', '
 // fleet read, never from an earlier one, and FLEET_HEARTBEAT_MAX_MS bounds it.
 // Within one launch (reads from launchObservations), bytes identical to an earlier read keep that read's clock: the
 // controller cannot write a heartbeat while it issues and binds synchronously. Changed bytes are a new read.
-export function assertFleetResolved(path: string, account: string, controllerPid: number, clock: () => number = Date.now, reads?: Map<string, { raw: string; observedAt: number }>) {
+export function assertFleetResolved(path: string, account: string, controllerPid: number, clock: () => number = Date.now, reads?: Map<string, { raw: string; observedAt: number }>, requireIdleRunner = false) {
     const refuse = (field: (typeof FLEET_REFUSALS)[number]) => { throw Error('recovery fleet ownership unresolved: ' + field); };
     let raw: string; try { raw = readFileSync(path, 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') refuse('missing'); throw error; }
     let fleet: any; try { fleet = JSON.parse(raw); } catch { refuse('malformed'); }
@@ -48,6 +48,7 @@ export function assertFleetResolved(path: string, account: string, controllerPid
     reads?.set(path, { raw, observedAt });
     if (!fleet || typeof fleet !== 'object' || Array.isArray(fleet)) refuse('malformed');
     if (fleet.schemaVersion === 1 && Number.isFinite(fleet.emittedAt) && fleet.accounts && typeof fleet.accounts === 'object' && !Array.isArray(fleet.accounts)) {
+        if (requireIdleRunner) refuse('missing');
         if (fleet.controllerPid !== undefined && fleet.controllerPid !== controllerPid) refuse('controller');
         if (observedAt - fleet.emittedAt < 0) refuse('future');
         if (observedAt - fleet.emittedAt > FLEET_HEARTBEAT_MAX_MS) refuse('stale');
@@ -64,6 +65,8 @@ export function assertFleetResolved(path: string, account: string, controllerPid
     if (fleet.controllerPid !== controllerPid) refuse('controller');
     if (observedAt - fleet.at < 0) refuse('future');
     if (observedAt - fleet.at > FLEET_HEARTBEAT_MAX_MS) refuse('stale');
-    if (fleet.jobs.some((j: any) => (same(j.account, account) || Array.isArray(j.accounts) && j.accounts.some((a: unknown) => same(a, account)))
-        && /^(?:running|starting|stopping)/.test(typeof j.state === 'string' ? j.state : ''))) refuse('account-active');
+    const jobs = fleet.jobs.filter((j: any) => same(j.account, account) || Array.isArray(j.accounts) && j.accounts.some((a: unknown) => same(a, account)));
+    if (requireIdleRunner && !jobs.length) refuse('missing');
+    if (jobs.some((j: any) => requireIdleRunner ? !/^(?:ended|disabled|reserved|paused)(?:$|:)/.test(j.state ?? '')
+        : /^(?:running|starting|stopping)/.test(typeof j.state === 'string' ? j.state : ''))) refuse('account-active');
 }

@@ -307,6 +307,30 @@ test('a diagnostic file cannot replace missing consumption or a missing producer
   expect(existsSync(paths.used)).toBe(consumed);expect(existsSync(join(paths.output,'receipt.json'))).toBe(false);
  }
 });
+test('a disabled quest partner uses the newest runner end only with idle, unpaused runners',()=>{
+ for(const fault of ['none','active','held','unrelated','reassigned','changed','clock','missing-script','missing-runner','confirmed']){
+  const f=fixture();
+  const route={account:'RunnerOne',script:'scripts/ironman-live-run/live-runner.ts',enabled:true,args:['--arrav-alt',fault==='unrelated'?'Other':'Rod']};
+  const partner={account:'Rod',role:'quest',script:fault==='missing-script'?undefined:'',enabled:fault==='reassigned',goal:fault==='clock'?'fresh clock':'reserved for partner'};
+  f.put('swarm.json',{jobs:[route,partner]});
+  f.put('.practice/swarm-deaths.json',{Rod:{at:fault==='unrelated'?100:90,reason:'blocked'},RunnerOne:{at:fault==='changed'?110:100,reason:'gave-up after 1 runs'}});
+  f.put('.practice/swarm-state.json',{at:now,controllerPid:process.pid,jobs:[{account:fault==='missing-runner'?'Another':'RunnerOne',state:fault==='active'?'running':'ended'},{account:'Rod',state:'reserved'}]});
+  const attempt=beginSessionAttempt({account:'Rod',server:f.request.server},{root:join(f.base,'.practice/session-lifecycle'),now:()=>now-2000,owner:{...lifecycleOwner(),pid:12345}});
+  attempt.record('ready');
+  attempt.record('ended',fault==='confirmed'?'logged-out':'stopped');
+  const options={...f.options,pidAlive:()=>false};
+  if(fault==='held')f.put('.practice/live/stop-RunnerOne',{stop:true});
+  if(fault==='none'){
+   expect(()=>issueRecoveryPermit(f.request,f.base,options)).not.toThrow();
+   f.put('.practice/swarm-state.json',{at:now,controllerPid:process.pid,jobs:[{account:'RunnerOne',state:'starting'}]});
+   expect(()=>bindRecoveryChild(f.request,process.pid,f.base,options)).toThrow('account-active');
+  }else{
+   expect(()=>issueRecoveryPermit(f.request,f.base,options),fault).toThrow();
+   expect(existsSync(recoveryPermitPaths(f.request,f.base).lease)).toBe(false);
+  }
+ }
+});
+
 test('only the controller may issue one account lease; child consumes one nonce and ordinary launch stays held',()=>{
  const f=fixture(),permit=issueRecoveryPermit(f.request,f.base,f.options);
  expect(permit.runnerSha256).toBe(f.runnerHash);

@@ -8,6 +8,19 @@ export function missionSignature(job:{script:string;host?:boolean;orchestrate?:b
  return JSON.stringify(fields);
 }
 export function successfulEnd(reason:string):boolean{return /^done(?: after \d+ runs)?$/.test(reason);}
+
+// A partner's newest end can belong to the runner that logged it in. Dispatch and permit checks use the same end.
+export function recoveryEndOf<T extends { at: number; reason: string }>(
+    account: string, ended: ReadonlyMap<string, T>, partners: ReadonlyMap<string, readonly string[]>,
+): T | undefined {
+    const key = account.toLowerCase();
+    let newest = ended.get(key);
+    for (const run of partners.get(key) ?? []) {
+        const end = ended.get(run.toLowerCase());
+        if (end && (!newest || end.at > newest.at)) newest = end;
+    }
+    return newest;
+}
 // The ends after which a held session is recovered. The recovery only logs in, observes and logs out, so the end of the
 // latest run matters only to keep a death for diagnosis. A release-paused, released (a swarm stop, swarm.ts
 // brainStopEnd) or refused run stopped before or at login, and the held session is then an earlier run's. The

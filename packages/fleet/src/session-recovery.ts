@@ -12,17 +12,19 @@ import { loadOwners, mySide } from '../../core/src/fleet';
 import { readFleetAccountClaim } from '../../core/src/fleet-trade-claim';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
 import { isLocalServer } from '../../core/src/localserver';
-import { atomicJson } from '../../core/src/plan-lock';
+import { atomicJson, ownerPlanPath } from '../../core/src/plan-lock';
 import {
     findStopFile,
     hasStopFile,
+    lifecycleReadRoots,
     liveRoot,
     readStopFile,
     statusReadDirs,
 } from '../../core/src/practice-paths';
 import { processMatchesRecent, processStartTimes } from '../../core/src/proc';
 import { BOOTSTRAP_STATUS_AGE_MS } from '../../core/src/session-admission';
-import { attemptOutcome, listAttempts, readLogoutProof, resolveLifecycleRoot, type LogoutProof } from '../../core/src/session-lifecycle';
+import { attemptOutcome, lifecycleServerDir, listAttempts, localSwarmObservation, readLogoutProof, resolveLifecycleRoot, type LogoutProof } from '../../core/src/session-lifecycle';
+import { isFleetAccountName } from '../../core/src/account-name';
 import { savedProcessAlive, type ProcessStarts } from '../../core/src/session-takeover';
 import {
     RECOVERY_SCHEMA,
@@ -35,6 +37,7 @@ import {
 } from '../../core/src/session-recovery';
 import {
     FLEET_HEARTBEAT_MAX_MS,
+    checkRecoveryAssignments,
     heldRecoveryOwners,
     verifyNativeRecoveryProof,
     type ControlledRecoveryRequest,
@@ -62,8 +65,8 @@ export const MAX_CONCURRENT_RECOVERIES = 3;
 // An Iron Man run account takes its dropped session back through its own live-runner job (swarm live repair).
 export const NEVER_RECOVERED: readonly string[] = [...RESERVED_ACCOUNTS, 'afknight', ...PROTECTED_IRONMAN_ACCOUNTS];
 const NEVER_RECOVERED_SET = new Set<string>(NEVER_RECOVERED);
-export { RECOVERABLE_END } from '../../core/src/session-mission';
-import { RECOVERABLE_END } from '../../core/src/session-mission';
+export { RECOVERABLE_END, recoveryEndOf } from '../../core/src/session-mission';
+import { RECOVERABLE_END, recoveryEndOf } from '../../core/src/session-mission';
 export const END_SETTLE_MS = BOOTSTRAP_STATUS_AGE_MS + 5 * 60_000;
 // The start of the reason a live recovery is deferred with when no native qualification matches the current source.
 // The watchdog reads it to dispatch the hosted qualification (recovery-qualify.ts ensureHostedQualification).
@@ -132,6 +135,7 @@ export function assessRecoveryEligibility(v: {
     processStarts?: ProcessStarts;
     host: string;
     retried?: boolean;
+    now?: number;
 }): Eligibility {
     if (v.proof.state !== 'held') return { eligible: false, reason: `logout proof ${v.proof.state}`, log: false };
     if (v.stopText !== undefined && !swarmWroteStopText(v.stopText)) {
@@ -153,7 +157,7 @@ export function assessRecoveryEligibility(v: {
                 return { eligible: false, reason: 'worker still alive', log: false };
             }
         } else if (!v.end.reason.startsWith(`exit orphaned: attempt ${v.proof.attemptId} `)) {
-            return { eligible: false, reason: 'no held fleet account claim', log: false };
+            return { eligible: false, reason: 'no held fleet account claim', log: endSettled(v.end, v.now ?? Date.now()) };
         }
     } else {
         const ownerAlive = claimOwnerAlive(v.claim);
@@ -164,34 +168,10 @@ export function assessRecoveryEligibility(v: {
     }
     if (!v.end) return { eligible: false, reason: 'end record gone; manual diagnosis required', log: true };
     const started = /^\d{13}-/.test(v.proof.attemptId) ? Number(v.proof.attemptId.slice(0, 13)) : NaN;
-    if (!isReleasedTrade && v.end.at < started && !v.retried) return { eligible: false, reason: 'waiting: supervisor has not ended the held attempt', log: false };
+    if (!isReleasedTrade && v.end.at < started && !v.retried) return { eligible: false, reason: 'waiting: supervisor has not ended the held attempt', log: endSettled(v.end, v.now ?? Date.now()) };
     if (/^died\b/.test(v.end.reason)) return { eligible: false, reason: 'death requires diagnosis before recovery', log: true };
     if (!RECOVERABLE_END.test(v.end.reason)) return { eligible: false, reason: `end reason not recoverable: ${v.end.reason}`, log: true };
     return { eligible: true, endedAt: v.end.at };
-}
-
-/**
- * The end record that decides a recovery of `account` (lower case). A partner of an Iron Man run (ironman-accounts.ts
- * ironmanPartners) is not in NEVER_RECOVERED: a held partner claim stops the run with "partner <name> needs a session
- * recovery" (owner-hold.ts partnerClaimHold), and only a recovery clears it. The live-runner logs the partner in from its
- * own processes, so a partner session that it left held has no swarm end of the partner. The newest end of the partner
- * and of each run that names it decides. While a process of the run holds the claim, the run uses the partner, and the
- * recovery skips it ("worker still alive"). While the run has not ended after the held attempt, the recovery waits.
- */
-export function recoveryEndOf(
-    account: string,
-    ended: ReadonlyMap<string, EndRecord>,
-    partners: ReadonlyMap<string, readonly string[]>,
-): EndRecord | undefined {
-    const own = ended.get(account);
-    const runs = partners.get(account);
-    if (!runs?.length) return own;
-    let newest = own;
-    for (const run of runs) {
-        const end = ended.get(run.toLowerCase());
-        if (end && (!newest || end.at > newest.at)) newest = end;
-    }
-    return newest;
 }
 
 const leaseFile = (root: string, account: string) =>
@@ -327,7 +307,10 @@ export function recoveryBudgetExhaustedAccounts(
     const ended = opts?.ended ?? loadEndedRecords(join(root, '.practice', 'swarm-deaths.json'));
     const spent = spentAttemptsByEnd(history, { now, currentRelease, cooldownMs: opts?.cooldownMs });
     const exhausted = new Set<string>();
-    for (const [lower, end] of ended) {
+    const partners = ironmanPartners(readJson(ownerPlanPath(root), {}));
+    for (const lower of new Set([...ended.keys(), ...partners.keys()])) {
+        const end = recoveryEndOf(lower, ended, partners);
+        if (!end) continue;
         if ((spent.get(`${lower}|${end.at}`) ?? 0) >= MAX_RECOVERY_ATTEMPTS) {
             exhausted.add(lower);
         }
@@ -341,7 +324,7 @@ export function refundStandaloneAttempts(root: string, account: string, reason: 
     const lower = account.trim().toLowerCase();
     if (!/^[a-z0-9_ -]{1,12}$/.test(lower)) throw Error('refund: invalid account');
     if (!reason.trim()) throw Error('refund: a reason is required');
-    const end = loadEndedRecords(join(root, '.practice', 'swarm-deaths.json')).get(lower);
+    const end = recoveryEndOf(lower, loadEndedRecords(join(root, '.practice', 'swarm-deaths.json')), ironmanPartners(readJson(ownerPlanPath(root), {})));
     if (!end) throw Error(`refund: ${lower} has no recorded end`);
     const proof = readLogoutProof(lower, server, { root: resolveLifecycleRoot(lower, server, root) });
     if (proof.state !== 'held') throw Error(`refund: ${lower} logout proof is ${proof.state}, not held`);
@@ -495,7 +478,8 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
 
     const owners = opts.owners ?? loadOwners();
     const ended = loadEndedRecords(join(root, '.practice', 'swarm-deaths.json'));
-    const partners = ironmanPartners(readJson(join(root, 'swarm.json'), {}));
+    const plan = readJson(ownerPlanPath(root), {});
+    const partners = ironmanPartners(plan);
     const history = readStandaloneHistory(root);
     const cloud = side !== 'local';
     const readClaim = opts.readClaim ?? ((account: string) => readFleetAccountClaim(root, { account, server }) as ClaimView);
@@ -515,9 +499,19 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
         return heldRecoverySet.has(account.toLowerCase());
     };
 
-    for (const [lower, owner] of owners) {
+    const candidates = new Set(owners.keys());
+    if (!cloud) {
+        for (const name of ended.keys()) if (isFleetAccountName(name)) candidates.add(name);
+        for (const lifecycle of lifecycleReadRoots(root)) {
+            const dir = lifecycleServerDir(server, lifecycle);
+            if (!existsSync(dir)) continue;
+            for (const name of readdirSync(dir)) if (isFleetAccountName(name)) candidates.add(name.toLowerCase());
+        }
+    }
+    for (const lower of candidates) {
+        const owner = owners.get(lower);
         if (accountFilter && lower !== accountFilter) continue;
-        if (owner.side !== side || owner.server.toLowerCase() !== serverLower) continue;
+        if (owner && (owner.side !== side || owner.server.toLowerCase() !== serverLower)) continue;
         if (NEVER_RECOVERED_SET.has(lower)) continue;
 
         const proof = readLogoutProof(lower, server, { root: resolveLifecycleRoot(lower, server, root) });
@@ -545,6 +539,16 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
 
         const stopText = readStopFile(lower, root);
         const end = recoveryEndOf(lower, ended, partners);
+        // An unlisted account defaults to local in Brain. A matching historical claim identifies the session,
+        // but only an explicit owner can authorize a recovery login.
+        if (!owner) {
+            const local = typeof status?.name === 'string' && status.name.toLowerCase() === lower && status.sessionAttemptId === proof.attemptId
+                && localSwarmObservation(root, status, claim, host);
+            const reason = (local ? 'local swarm session has no listed owner' : 'local ownership unverified') + ': ' + proof.reason;
+            skipped.push({ account: lower, reason, endedAt: end?.at });
+            log(lower + ': refused: ' + reason);
+            continue;
+        }
         const attempts = end ? (spentAttemptCounts.get(`${lower}|${end.at}`) ?? 0) : 0;
         const e = assessRecoveryEligibility({
             proof,
@@ -555,12 +559,21 @@ async function runOneRecoveryPass(opts: StandaloneRecoveryPassOptions): Promise<
             processStarts: opts.processStarts,
             host,
             retried: end !== undefined && tried.has(`${lower}|${end.at}`),
+            now,
         });
         if (!e.eligible) {
             if (e.log) {
                 skipped.push({ account: lower, reason: e.reason });
                 log(`${lower}: refused: ${e.reason}`);
             }
+            continue;
+        }
+        try {
+            checkRecoveryAssignments(root, lower, plan, partners.get(lower) ?? [], nowFn);
+        } catch (error) {
+            const reason = error instanceof Error && error.message.startsWith('recovery ') ? error.message : 'recovery assignment evidence unavailable';
+            skipped.push({ account: lower, reason, endedAt: e.endedAt });
+            log(lower + ': refused: ' + reason);
             continue;
         }
         if (attempts >= MAX_RECOVERY_ATTEMPTS) {
