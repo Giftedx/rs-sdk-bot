@@ -1,6 +1,7 @@
 // Creature of Fenkenstrain. quest_fenk.varp transmits both progress and flags.
 // Spot IDs and coordinates come from fenk_castle.rs2, fenk_graves.rs2 and maps m54..56_54..55/155.
 import { componentId } from '../../packages/core/src/logout';
+import { getWorld } from '../../packages/core/src/bot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { castleStairs, crossLibraries } from '../../packages/workers/src/quest/fenk';
@@ -168,12 +169,15 @@ async function conductor() {
             await down();
         }
         await front(false);
+        const { leaveMorytania, reachStart } = await import('../../packages/workers/src/quest/sweep-travel');
+        const left = await leaveMorytania(q.s);
+        if (!left.ok) return q.fail(left.detail ?? 'Paterdomus outbound');
         await q.travel('Lumbridge furnace', { x: 3226, z: 3254 });
         const furnace = loc(2781, 3226, 3255);
         await q.step('silver menu', () => q.useOnLoc(2355, furnace), q.dialogOpen);
         const button = q.has(2976) ? 'skill_multi4:make1_d' : 'skill_multi3:make1_c';
         await q.step('cast conductor', () => q.s.sdk.sendClickComponent(componentId(button)), () => q.has(4201), 9);
-        await q.travel('castle gate', { x: 3548, z: 3534 });
+        await reachStart(q.s, await getWorld(), { x: 3548, z: 3534, level: 0 }, 'fenk');
         await front(true);
     }
     await castleStairs(stairIO, true, false, false);

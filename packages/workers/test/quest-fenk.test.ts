@@ -3,6 +3,28 @@ import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
 import { castleStairs, crossLibraries } from '../src/quest/fenk';
+import { stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
+
+test('only a complete load on the castle side can skip the outbound Paterdomus trip', () => {
+    const p = { worldX: 3548, worldZ: 3534, level: 0 };
+    const needs = new Map([[1794, 3], [2355, 1], [995, 50], [1733, 1], [1734, 5], [952, 1]]);
+    const food = new Map([[379, 4]]);
+    const pack = [...needs, ...food].map(([id, count]) => ({ id, count }));
+    const amulet = { id: 552, count: 1 };
+    const needsWithAmulet = wornKitPlan('fenk', needs, pack, [], []).need;
+    const ready = (at = p, items = pack, missing = 0, quest = 'fenk') =>
+        stageOnCastleSide(quest, at, needsWithAmulet, food, items, missing);
+    expect(ready()).toBe(false);
+    const full = [...pack, amulet];
+    expect(ready(p, full)).toBe(true);
+    for (const item of full) expect(ready(p, full.map(i => i === item ? { ...i, count: i.count - 1 } : i))).toBe(false);
+    expect(ready(p, full, 1)).toBe(false);
+    expect(ready(p, full, 0, 'hauntedmine')).toBe(false);
+    expect(ready({ ...p, level: 1 }, full)).toBe(false);
+    expect(ready({ ...p, worldZ: 9897 }, full)).toBe(false);
+    expect(ready({ ...p, worldZ: 3400 }, full)).toBe(false);
+    expect(stageOnCastleSide('fenk', p, wornKitPlan('fenk', needs, pack, [], [amulet]).need, food, pack, 0)).toBe(true);
+});
 
 test('the east library door is out of scan range from the marble bookcase until the gallery crossing', async () => {
     let x = 3542, z = 3557;

@@ -190,6 +190,7 @@ import {
     leaveKoscheiArena,
     leaveLighthouse,
     leaveMorytania,
+    onMorytaniaSurface,
     leaveStronghold,
     leaveTrollStronghold,
     lightAtBank,
@@ -230,6 +231,15 @@ export type ApiSweepDeps = {
     stop: () => boolean;
     transit: (s: Session, j: { protectMelee?: boolean }, alive: () => boolean) => ShiloTransitLike;
 };
+
+// A complete Fenkenstrain pack can reach the castle from Canifis without recrossing the Salve.
+export function stageOnCastleSide(
+    quest: string, p: { worldX: number; worldZ: number; level: number } | undefined,
+    need: ReadonlyMap<number, number>, food: ReadonlyMap<number, number>, pack: readonly Item[], missingHeld: number,
+) {
+    return quest === 'fenk' && !!p && onMorytaniaSurface(p) && p.worldZ >= 3458
+        && !missingHeld && !plan(need, pack, []).missing.length && !foodShort(food, pack, need);
+}
 
 // Adds bank-backed travel teleport runes without spending quest need/food reserves or overdrawing duplicate withdraw rows.
 export function applyTeleRuneAdds(
@@ -1203,8 +1213,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!rellekkaHp.ok) return fail(rellekkaHp.detail!);
         const trollStronghold = await leaveTrollStronghold(s);
         if (!trollStronghold.ok) return fail(trollStronghold.detail!);
-        const morytania = await leaveMorytania(s);
-        if (!morytania.ok) return fail(morytania.detail!);
+        const pack = (): Item[] => (st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count }));
+        const heldMissing = (): number[] => held.filter((id) => countItems(pack(), id) === 0 && !s.sdk.getEquipment().some((e) => e.id === id));
+        if (quest !== 'fenk' || !stageOnCastleSide(quest, st()?.player, need, food, pack(), heldMissing().length)) {
+            const morytania = await leaveMorytania(s);
+            if (!morytania.ok) return fail(morytania.detail!);
+        }
         const { goTo } = await import('../../../core/src/walk');
         const { wayDown: wd, downward: dn, SWEEP_PLAN_BUDGET_MS: spb } = await import('./sweep-plan');
         const transports = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
@@ -1233,8 +1247,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 return finish([s], true, 'quest-sweep blackknight quest complete qp=3');
             }
         }
-        const pack = (): Item[] => (st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count }));
-        const heldMissing = (): number[] => held.filter((id) => countItems(pack(), id) === 0 && !s.sdk.getEquipment().some((e) => e.id === id));
         const seekGhostSkull = quest === 'priest' && ghostState() === 'started' && s.sdk.getEquipment().some((i) => i.id === 552);
         const skill = (name: string) => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
         const tradeableId = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
