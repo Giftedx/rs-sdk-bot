@@ -54,7 +54,7 @@ try {
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 12); };
     const ground = (id: number): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
     const climbNear = (x: number, zz: number, re: RegExp) => () => q.findLoc(l => Math.abs(l.x - x) <= 2 && Math.abs(l.z - zz) <= 2 && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
-    const npcTalk = (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks = 80) => q.talk(label, re, pats, ok, home, ticks);
+    const npcTalk = (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks = 80, holdOpen?: () => boolean) => q.talk(label, re, pats, ok, home, ticks, false, undefined, undefined, holdOpen);
     const c: any = (q.s as any).client;
 
     const toCastleUp = async () => {
@@ -146,7 +146,12 @@ try {
         await toHarold();
         const hasBlurberry = () => q.has(ITEM.blurberry) || q.has(ITEM.premadeBlurberry);
         if (equip < 50 || (equip === 50 && hasBlurberry())) {
-            await npcTalk('harold ale', /^harold$/i, [/can i buy you a drink/i], () => (!hasBlurberry() && q.sawText(/now that hit the spot/i)) || q.sawText(/i fink i've had enough/i), HAROLD, 120);
+            // death_guard_equiproom.rs2:284-298,320-335: after ~objbox, if_close + p_delay holds Harold's drink
+            // animation for 4t (Asgarnian Ale) and 10t (Blurberry Special) before reopening ~chatnpc.
+            const haroldDrinking = () =>
+                (q.sawText(/you give harold an asgarnian ale/i) && !q.sawText(/arrh\. that hit the spot|sounds good! i normally drink asgarnian ale/i))
+                || (q.sawText(/you give harold a blurberry special/i) && !q.sawText(/now that hit the spot/i));
+            await npcTalk('harold ale', /^harold$/i, [/can i buy you a drink/i], () => (!hasBlurberry() && q.sawText(/now that hit the spot/i)) || q.sawText(/i fink i've had enough/i), HAROLD, 120, haroldDrinking);
             q.milestone(50);
         }
         if (equip < 55 && !q.has(ITEM.iou) && !q.has(ITEM.combo)) {
@@ -265,7 +270,8 @@ try {
             await q.walk('to back door', [{ x: TENZING_BACK.x, z: TENZING_BACK.z, tol: 0 }]);
             await q.step('back door', () => q.opLoc(loc(TENZING_BACK), 1), () => z() > TENZING_BACK.z, 10, 5);
             await q.walk('to stile', [{ x: STILE.x, z: STILE.z - 1, tol: 0 }]);
-            await q.step('stile', () => q.opLoc(loc(STILE), 1), () => z() > STILE.z, 12, 5);
+            // quest_death.rs2:114-118: ~agility_exactmove holds p_delay(2) at STILE.z + 1 before p_teleport to STILE.z + 2.
+            await q.step('stile', () => q.opLoc(loc(STILE), 1), () => z() >= STILE.z + 2, 12, 5);
             await q.walk('secret way', [{ x: 2817, z: 3586, tol: 2 }, { x: 2830, z: 3595, tol: 2 }, { x: 2843, z: 3606, tol: 2 }, { x: SCOUT.x, z: SCOUT.z, tol: 1 }]);
             await q.waitUntil(() => q.msgCount(/no trolls on the secret path/i) > 0, 6);
             if (q.msgCount(/no trolls on the secret path/i) === 0) await q.fail('secret way not scouted');

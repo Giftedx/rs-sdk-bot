@@ -323,7 +323,19 @@ try {
         if (from('winelda')) await q.talk('winelda', /^winelda$/i, [/^yes i do/i], () => q.sawText(/get winelda 20 limpwurt roots/i), WINELDA, 60);
         // Her teleport lands at 2664,9876 east of the lava (x >= 2660 is reached no other way); proof attempt 2 waited
         // for that exact tile, missed it by a step and walked back toward her.
-        await q.talk('winelda roots', /^winelda$/i, [], () => x() >= 2660, WINELDA, 60);
+        // winelda.rs2:42-57: @ikov_winelda_teleport runs if_close + p_delay(0/2/3) (8t) before p_teleport(2664, 9876).
+        await q.talk(
+            'winelda roots',
+            /^winelda$/i,
+            [],
+            () => x() >= 2660,
+            WINELDA,
+            60,
+            false,
+            undefined,
+            undefined,
+            () => q.sawText(/hold on tight|helps those that helps poor winelda/i) && x() < 2660,
+        );
         q.milestone(60);
         // 10. A guardian (no Lucien pendant worn): the Mahjarrat, Lucien, "it's time for my yearly bath", "Ok! I'll
         // help!" gives the pendant of Armadyl (70, guardian_of_armadyl.rs2:20-27,61-119). The secret door leads to them.
