@@ -938,8 +938,15 @@ export function bareWornDeposits(quest: string, removedWornIds: Iterable<number>
     return out;
 }
 
-export function keepsItem(quest: string, id: number, tradeable: (id: number) => boolean | undefined): boolean {
-    return (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
+export function keepsItem(quest: string, id: number, tradeable: (id: number) => boolean | undefined, spend = 0): boolean {
+    return (id === COINS && spend > 0) || (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
+}
+
+// The bank pass can count a free weapon slot only when no worn item returns to the pack.
+export function canWearGatherWeaponEarly(id: number, worn: readonly { slot: number }[]): boolean {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const gear = gearById.get(id);
+    return gear?.slot === 'righthand' && !worn.some(e => e.slot === 3 || (e.slot === 5 && gear.covers.includes('lefthand')));
 }
 
 export const STACKS = new Set([COINS, 1854, 554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566, ...ARROWS]);

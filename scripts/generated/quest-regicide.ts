@@ -116,7 +116,7 @@ export function regicideBankWithdrawals(hasCookedRabbit: boolean): Array<[RegExp
     return [[/^rope$/i, 1], ...(hasCookedRabbit ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
 }
 
-const FALADOR_DEPOSITS = new Set([385, 379, 373, 365, 361, 329, 333, 2309, 2003, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]);
+const FALADOR_DEPOSITS = new Set([385, 379, 373, 365, 361, 329, 333, 2309, 2003, ITEM.pestle, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]);
 export const keepForRegicide = (id: number) => !FALADOR_DEPOSITS.has(id);
 
 // idris.rs2 releases the player and deletes both scouts together, after the last page closes.
@@ -591,7 +591,8 @@ try {
             await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
         }
         const needNaphtha = !held(ITEM.naphtha, ITEM.mixQ, ITEM.lid, ITEM.fused);
-        await drop('pestle', [ITEM.pestle, ITEM.limestone]);
+        // Store the pestle during the Falador pass for the next quest's herb preparation.
+        await drop('limestone', [ITEM.limestone]);
         if (q.inv().length < 28 && (q.s.sdk.getEquipment?.() ?? []).some((e: any) => e?.slot === 3)) {
             await q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' });
         }

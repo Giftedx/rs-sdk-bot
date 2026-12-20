@@ -131,6 +131,7 @@ describe('Regicide cooked rabbit', () => {
         expect(regicideBankWithdrawals(true).some(([re]) => re.test('Cooked rabbit'))).toBe(false);
     });
     test('the Falador deposit keeps both rabbit forms, bomb parts, rope and unlisted items', () => {
+        expect(keepForRegicide(233)).toBe(false); // Store the pestle for Eadgar's Ruse.
         expect([3226, 3228, 3214, 3220, 3219, 954, 453, 995, 563].filter(keepForRegicide)).toHaveLength(9);
         expect([385, 379, 373, 365, 361, 329, 333, 2309, 2003, 1409, 554, 560, 35, 1305, 4587, 1333].filter(keepForRegicide)).toEqual([]);
     });
