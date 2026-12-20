@@ -22,6 +22,14 @@ const snapshot: FullHiscoreSnapshot = {
 const legacy = loadIronmanActivities();
 const rows = withPublicIronmanActivities(legacy, fixture);
 
+test('public High Alchemy requires strung willow longbows after the iron platebodies run out', () => {
+    const alch = (list: typeof rows) => list.find(a => a.id === 'magic-alch-lundail')!;
+    expect(alch(legacy).requires).toEqual(['smith-iron-furnace']);
+    expect(alch(rows).requires).toEqual(['smith-iron-furnace', 'fletch-willow']);
+    const ids = guideStaticOrder(rows);
+    expect(ids.indexOf('fletch-willow')).toBeLessThan(ids.indexOf('magic-alch-lundail'));
+});
+
 test('public scoring changes the two finish gates without changing the historical schedule', () => {
     const old = simulateIronmanSchedule(guideStaticOrder(legacy), legacy, snapshot, 'realistic');
     expect(old.boards).toHaveLength(21);
