@@ -1,5 +1,7 @@
 // The attack interval of the worn weapon in ticks (rev 289). The tick ledger (ledger.ts) reads it to tell a fight's
 // weapon cooldown from a tick where the weapon was ready and did not swing; the combat workers time their inputs by it.
+import { gearById } from '../../knowledge/src/catalog-gear';
+import { weaponNameStyle } from './opponent';
 
 /**
  * Infers attack interval in ticks for rev-289 weapons.
@@ -7,6 +9,15 @@
 export function inferWeaponSpeedTicks(weaponId?: number, weaponName?: string, styleIndex?: number): number {
     const name = weaponName ?? '';
     const rapid = styleIndex === 1;
+    // player_ranged.rs2 subtracts a tick only on Rapid. Melee style index 1 has no speed bonus.
+    const item = weaponId === undefined ? undefined : gearById().get(weaponId);
+    if (item?.slot === 'righthand' && item.attackRate && item.attackRate > 0) {
+        return item.attackRate - Number(rapid && weaponNameStyle(item.debugname) === 'ranged');
+    }
+    // Partial observations can carry a display name without a usable item ID.
+    if (/^granite maul$/i.test(name)) return 7;
+    if (/^leaf-bladed spear$/i.test(name)) return 5;
+    if (/^slayer's staff$/i.test(name)) return 4;
     // Darts and throwing knives: 3 ticks base, 2 ticks on rapid.
     if (
         (weaponId !== undefined && ((weaponId >= 806 && weaponId <= 811) || (weaponId >= 863 && weaponId <= 869))) ||

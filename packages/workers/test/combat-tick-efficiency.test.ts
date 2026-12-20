@@ -615,6 +615,13 @@ describe('tick-combat efficiency', () => {
 
     describe('Attack-cooldown tick weaving', () => {
         test('infers rev-289 weapon speeds accurately', () => {
+            for (const [id, name, ticks] of [[4153, 'Granite maul', 7], [4158, 'Leaf-bladed spear', 5], [4170, "Slayer's staff", 4], [4151, 'Abyssal whip', 4]] as const) {
+                expect(inferWeaponSpeedTicks(id, undefined, 1)).toBe(ticks);
+                expect(inferWeaponSpeedTicks(undefined, name, 1)).toBe(ticks);
+            }
+            expect(inferWeaponSpeedTicks(2883, 'Ogre bow', 0)).toBe(7);
+            expect(inferWeaponSpeedTicks(2883, 'Ogre bow', 1)).toBe(6);
+            expect(inferWeaponSpeedTicks(4153, 'Shortbow', 1)).toBe(7);
             expect(inferWeaponSpeedTicks(806, 'Bronze dart', 1)).toBe(2);
             expect(inferWeaponSpeedTicks(841, 'Shortbow', 1)).toBe(3);
             expect(inferWeaponSpeedTicks(4587, 'Dragon scimitar', 1)).toBe(4);

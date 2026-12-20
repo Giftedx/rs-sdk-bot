@@ -51,6 +51,9 @@ test('public hiscore display data cannot enable Slayer gameplay or a substitute 
 
 test('a newly imported weapon must match the SDK id and name', () => {
     const weapons = 'const gear = [4151, 4153];';
+    const labels = 'const gear = ["Abyssal whip", /^granite maul$/i];';
+    expect(findScriptParityIssues('scripts/gear.ts', labels, baseline)).toEqual([]);
+    expect(findScriptParityIssues('scripts/gear.ts', labels, { ...baseline, objNameById: new Map([[4153, 'Other']]) })).toHaveLength(2);
     expect(findScriptParityIssues('scripts/gear.ts', weapons, baseline)).toEqual([]);
     expect(findScriptParityIssues('scripts/gear.ts', weapons, { ...baseline, objNameById: new Map([[4151, 'Other']]) })).toHaveLength(2);
 });
