@@ -12,7 +12,7 @@ import type { TickKind } from '../packages/core/src/ledger';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock } from '../packages/practice/src/save-endpoint';
-import { PLAN_ACCOUNT_ENV, planOrder, planStages, stageGameplay, stagedHelperEnv, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
+import { PLAN_ACCOUNT_ENV, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
 import { planRouteSegments, planReceiptPassed } from '../scripts/measure/ironman-plan-route';
@@ -30,7 +30,7 @@ export function takeAccountArg(argv: string[]): string | undefined {
   const i = argv.indexOf('--account');
   if (i < 0) return undefined;
   const name = argv[i + 1];
-  ok(name && /^[A-Za-z0-9_ -]{1,12}$/.test(name), 'expected an account name after --account');
+  ok(name && name.trim() && !name.startsWith('--') && /^[A-Za-z0-9_ -]{1,12}$/.test(name), 'expected an account name after --account');
   argv.splice(i, 2);
   return name;
 }
@@ -38,8 +38,18 @@ if (import.meta.main) {
   const account = takeAccountArg(process.argv);
   if (account) usePlanAccount(account);
 }
-const groups = sessionGroups(planStages());
+const stages = planStages();
+const groups = sessionGroups(stages);
 const segments = planRouteSegments({ staged: true });
+
+export function checkPublicRoute(order: readonly string[], sessions: readonly string[], receipts: readonly string[]) {
+  ok(order.length === 79 && new Set(order).size === order.length && !order.includes(START_ROW)
+    && order.includes('slayer-99') && order.includes('qp-fenkenstrain'), 'incomplete public order');
+  const expected = [START_ROW, ...order].map((row, i) => stageIdFor(i, row));
+  deepStrictEqual(sessions, expected, 'public sessions differ from planner');
+  deepStrictEqual(receipts, expected, 'public receipts differ from planner');
+  return expected;
+}
 
 /** Only session spans pass --alt to runStageModule. A single-row bench lets the quest infer <account>p. */
 export function checkReceiptPartners(
@@ -58,15 +68,15 @@ export function checkReceiptPartners(
   }
   eq(next, companions.length, 'extra partners');
 }
-const profile = {
-  BENCH_PACKET_COUNTS: '1', IRONMAN_SESSION_CHAIN: '1', ROUTE_SERVICE: '1',
-  ...(process.env.IRONMAN_PUBLIC_PLAN ? { IRONMAN_ELIGIBLE: '1' } : {}),
-  BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick,
-};
-const sets = Object.entries(profile).map(([k, v]) => k + '=' + v);
-// The workflow passes the route through job env, outside the explicit --set arguments.
-const caseEnvironment = process.env.IRONMAN_PUBLIC_PLAN
-  ? { ...profile, IRONMAN_PUBLIC_PLAN: process.env.IRONMAN_PUBLIC_PLAN } : profile;
+export function proofSettings(publicPlan: string) {
+  const profile = {
+    BENCH_PACKET_COUNTS: '1', IRONMAN_SESSION_CHAIN: '1', ROUTE_SERVICE: '1', IRONMAN_ELIGIBLE: '1',
+    RANDOM_EVENTS: '0', BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick,
+  };
+  // The workflow passes the plan in the job environment, outside the explicit --set arguments.
+  return { sets: Object.entries(profile).map(([k, v]) => k + '=' + v),
+    caseEnvironment: { ...profile, IRONMAN_PUBLIC_PLAN: publicPlan } };
+}
 const patched = ['vendor/rs-sdk'];
 
 // Reconstruct hosted Linux checkout bytes only for SDK files Git reports as LF in
@@ -83,8 +93,19 @@ export function hostedSdkBytes(eol: string, read: (file: string) => Buffer) {
 // Resolve expected inputs independently of the downloaded files. Load the bench only
 // for qualification so historical replay needs neither a matching checkout nor an engine.
 async function qualification(sha: string): Promise<(seed: number) => Target> {
+  const plan = process.env.IRONMAN_PUBLIC_PLAN;
+  ok(plan && plan !== 'trial', 'qualification needs a measured public plan');
+  const { sets, caseEnvironment } = proofSettings(plan);
+  checkPublicRoute(planOrder(), groups.flat().map(s => s.id), stages.map(s => s.id));
   deepStrictEqual(sourceRevision(ROOT), { sha, dirty: patched }, 'expected tested checkout with only the SDK patch');
   const sdk = join(ROOT, patched[0]!);
+  // Worker revisions cover gameplay only. A local workflow or verifier edit also invalidates the audit.
+  for (const [dir, expected] of [[ROOT, ' M vendor/rs-sdk'], [sdk, ' M server/webclient/src/lite/session.ts']] as const) {
+    const status = Bun.spawnSync(['git', '-C', dir, 'status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=none'],
+      { windowsHide: true });
+    eq(status.exitCode, 0, 'cannot establish audit checkout');
+    eq(status.stdout.toString().trimEnd(), expected, 'audit checkout must contain only the SDK observer patch');
+  }
   const pin = checkPin(sdk, join(ROOT, 'rs-sdk.pin'), ROOT);
   ok(pin.ok && /^[a-f0-9]{40}$/.test(pin.actual), 'SDK HEAD, gitlink, pin or observer patch mismatch');
   eq(Bun.spawnSync(['git', '-C', sdk, 'apply', '--reverse', '--check', join(ROOT, 'patches/rs-sdk-working.patch')],
@@ -94,8 +115,8 @@ async function qualification(sha: string): Promise<(seed: number) => Target> {
   const { BENCH_JOB_FILES } = await import('../scripts/measure/skiller-bench-cases');
   const { PRESETS } = await import('../packages/practice/src/presets');
   const { IRONMAN_PLAN_STAGES, segmentKey } = await import('../scripts/measure/route-cases');
-  const plan = { ...IRONMAN_PLAN_STAGES, segments };
-  const segmentSignatures = segments.map((s, i) => ({ key: segmentKey(plan, i), signature: segmentSignature(s) }));
+  const routePlan = { ...IRONMAN_PLAN_STAGES, segments };
+  const segmentSignatures = segments.map((s, i) => ({ key: segmentKey(routePlan, i), signature: segmentSignature(s) }));
   const vendorTreeDigest = vendorWorkingTreeDigest();
   ok(/^[a-f0-9]{64}$/.test(vendorTreeDigest), 'unreadable SDK tree');
   const harnessFiles = benchHarnessFiles(), sdkPatchFiles = sdkAndPatchesFiles().map(p => relative(ROOT, p).replaceAll('\\', '/'));
@@ -291,7 +312,8 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       deepStrictEqual(Object.keys(s.deps).sort(), closure.files, s.key + ' dependency set');
     }
   }
-  let clock = 0, fingerprint = 'new-account', logins = 0, receipts = 0;
+  let clock = 0, fingerprint = 'new-account', logins = 0;
+  const receiptIds: string[] = [];
   const timings = [];
   const ends: StageEnd[] = [];
   let names: readonly (string | null)[] | undefined = target ? current : undefined;
@@ -332,11 +354,12 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
         deepStrictEqual(receipt.source.dirty, patched, name + ' source changes');
         deepStrictEqual(receipt.state.skills, states[j].skills, name + ' receipt XP');
         eq(receipt.state.qp, states[j].qp, name + ' receipt QP');
+        eq(receipt.state.completedQuests, states[j].completedQuests, name + ' receipt quest count');
       }
       eq(receipt.exitCode, 0);
       eq(receipt.account.toLowerCase(), account);
       eq(states[j].account.toLowerCase(), account);
-      receipts++;
+      receiptIds.push(receipt.stage);
     }
     const dir = join(root, 'trace', name);
     const entries = readdirSync(dir);
@@ -396,10 +419,10 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
   eq(clock, report.ticks);
   const scored = scoreBoards(boards, ends);
   if (target) {
-    eq(receipts, planOrder().length);
+    checkPublicRoute(planOrder(), groups.flat().map(s => s.id), receiptIds);
     ok(scored.score !== null, 'missing exact quest finish');
   }
-  return { seed, clock, logins, receipts, boards: scored, timings };
+  return { seed, clock, logins, receipts: receiptIds.length, boards: scored, timings };
 }
 
 if (import.meta.main) {
@@ -418,7 +441,8 @@ if (import.meta.main) {
   const targets = seeds.map(seed => target?.(seed));
   const runs = seeds.map((seed, i) => verifyPractice(folder, sha, seed, targets[i]));
   console.log(JSON.stringify({ proof: strict ? 'uncached practice identity and clocks' : 'saved practice only',
-    sha, account: process.env[PLAN_ACCOUNT_ENV] || null, stages: planStages().slice(1).map(st => st.id), sdk: targets[0]?.sdk, vendorTreeDigest: targets[0]?.vendorTreeDigest, profile: targets[0]?.sets,
+    sha, account: process.env[PLAN_ACCOUNT_ENV] || null, orderSource: process.env.IRONMAN_PUBLIC_PLAN ? 'public practice' : 'stored',
+    accountReadiness: 'not evaluated', stages: stages.map(st => st.id), sdk: targets[0]?.sdk, vendorTreeDigest: targets[0]?.vendorTreeDigest, profile: targets[0]?.sets,
     packetAudit: 'not evaluated', liveAuthorized: false,
     runs, elapsedMs: Math.round(performance.now() - start) }));
 }

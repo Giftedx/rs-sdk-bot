@@ -1119,6 +1119,15 @@ function table(rows: SegmentRow[]): string {
 export function pinIronmanClock(sets: string[], publicPlan = process.env.IRONMAN_PUBLIC_PLAN): void {
   if (!sets.includes('IRONMAN_SESSION_CHAIN=1')) return;
   if (publicPlan) {
+    // A manifest stores only the last value. Reject conflicting inputs before normalization.
+    const values = new Map<string, string>();
+    for (const setting of sets) {
+      const key = setting.split('=')[0]!;
+      if (values.has(key) && values.get(key) !== setting) throw Error('Conflicting public setting: ' + key);
+      values.set(key, setting);
+    }
+    if (values.has('RANDOM_EVENTS') && values.get('RANDOM_EVENTS') !== 'RANDOM_EVENTS=0')
+      throw Error('Public rehearsal requires RANDOM_EVENTS=0');
     if (sets.some(s => s.startsWith('IRONMAN_ELIGIBLE=') && s !== 'IRONMAN_ELIGIBLE=1')) throw Error('Public rehearsal requires IRONMAN_ELIGIBLE=1');
     if (!sets.includes('IRONMAN_ELIGIBLE=1')) sets.push('IRONMAN_ELIGIBLE=1');
   }
