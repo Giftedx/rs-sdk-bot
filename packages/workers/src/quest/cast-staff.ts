@@ -1,7 +1,7 @@
 // An owned elemental staff in place of the runes it stands in for (magic_staff.dbrow, teleport-runes.ts
-// elementalStaffRunes). The sweep packs the staff and no runes of its element for a quest in STAFF_CAST_QUESTS, and the
+// elementalStaffRunes). The sweep packs the staff in place of spell runes, keeping any physical quest items. The
 // quest script wields the staff before the cast (quest-lib.ts wieldCastStaff). The supply counts (stage-supply.ts,
-// bank-needs.ts questSweepCoins, the brain preflight) count those runes as held.
+// bank-needs.ts questSweepCoins, the brain preflight) apply the same reserve.
 import type { Gear } from '../../../knowledge/src/gear';
 import { canWear, loadGear } from '../../../knowledge/src/gear-query';
 import { elementalStaffRunes } from './teleport-runes';
@@ -11,6 +11,10 @@ type Rune = readonly [id: number, count: number];
 // The quests whose scripts wield an owned elemental staff from the pack for their casts: Horror from the Deep's junior
 // and mother spells (quest-horror.ts), Family Crest's four blasts and Chronozon kill (quest-crest.ts).
 export const STAFF_CAST_QUESTS: ReadonlySet<string> = new Set(['horror', 'crest']);
+
+// quest_horror.rs2 consumes one rune of each element at the strange wall before the fight.
+export const physicalStaffRuneCount = (quest: string, rune: number): number =>
+    quest === 'horror' && [554, 555, 556, 557].includes(rune) ? 1 : 0;
 
 let gearById: Map<number, Gear> | undefined;
 // Whether the account can wield the staff at these base levels (`level` takes the skill name in title case).
@@ -54,7 +58,7 @@ export function staffMetRunes(
     return new Set(staff === undefined ? [] : (elementalStaffRunes().get(staff) ?? []).filter((r) => need.has(r)));
 }
 
-// The sweep's pack need with an owned staff in place of its runes: the runes that the staff stands in for go, and the
+// The sweep's pack need with an owned staff in place of its spell runes. Physical runes remain in the pack and the
 // staff comes from the bank (count 1) when it is not worn. Unchanged for a quest outside STAFF_CAST_QUESTS or with no
 // owned staff that stands in for a rune of the need.
 export function withCastStaff(
@@ -69,7 +73,11 @@ export function withCastStaff(
     const staff = castStaffFor(base, owned, canWield, worn);
     if (staff === undefined) return { need: out, runes: [] };
     const runes = (elementalStaffRunes().get(staff) ?? []).filter((r) => out.has(r));
-    for (const r of runes) out.delete(r);
+    for (const r of runes) {
+        const reserve = physicalStaffRuneCount(quest, r);
+        if (reserve) out.set(r, reserve);
+        else out.delete(r);
+    }
     if (!worn(staff)) out.set(staff, Math.max(1, out.get(staff) ?? 0));
     return { need: out, staff, runes };
 }

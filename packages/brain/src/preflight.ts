@@ -33,7 +33,7 @@ import {
     type WorkerTile,
     type WorkerWorldView,
 } from '../../workers/src/contracts';
-import { questSweepCoins, questSweepNeeds, questSweepRowMet, questSweepStaffRunes } from '../../workers/src/quest/bank-needs';
+import { questSweepCoins, questSweepNeeds, questSweepRowCount, questSweepStaffRunes } from '../../workers/src/quest/bank-needs';
 import { BOUGHT_SECONDARY, BREW_STOCK_IDS, RECIPES, brewShortfall, selectRecipe } from '../../workers/src/bank-artisan/herblore-recipes';
 import { isCooldownActive, marketCooldownKey, type NoRouteFact } from './contracts';
 import { ferryFallbackFare } from './ferry-fare';
@@ -1516,9 +1516,10 @@ export function questSweepRequirements(
     const staff = questSweepStaffRunes(need, owned, level);
     const byId = new Map<number, { count: number; name?: string }>();
     for (const row of need.bank) {
-        if (questSweepRowMet(row, owned, staff)) continue;
+        const count = questSweepRowCount(need.quest, row, owned, staff);
+        if (!count) continue;
         const prev = byId.get(row.id);
-        byId.set(row.id, { count: (prev?.count ?? 0) + row.count, ...(row.name ? { name: row.name } : {}) });
+        byId.set(row.id, { count: (prev?.count ?? 0) + count, ...(row.name ? { name: row.name } : {}) });
     }
     const items: RequiredItemSpec[] = [...byId].map(([itemId, r]) => ({ itemId, count: r.count, ...(r.name ? { itemName: r.name } : {}) }));
     const skills = Object.fromEntries(Object.entries(acct.skills).map(([name, s]) => [name.toLowerCase(), s.level]));
