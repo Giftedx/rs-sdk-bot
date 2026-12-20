@@ -78,7 +78,17 @@ test('ci.yml wires route-chain-plan -> conditional dynamic route-chain-guess -> 
   const probe = yml.split('\n  route-probe:')[1]!.split('\n  route-chain-plan:')[0]!;
   expect(probe).toContain('IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}');
   expect(probe).toContain('run-id: ${{ steps.source.outputs.run }}');
-  expect(probe).toContain('route-chain-ironman-plan-stages-s${{ matrix.seed }}-${{ steps.source.outputs.sha }}');
+  expect(probe).toContain('inputs="probe-inputs-ironman-plan-stages-s$SEED-$sha"');
+  expect(probe).toContain('actions/runs/$run/artifacts?name=$inputs');
+  expect(probe).toContain('select(.expired == false)');
+  expect(probe).toContain("steps.source.outputs.compact || format('route-chain-ironman-plan-stages-s{0}-{1}', matrix.seed, steps.source.outputs.sha)");
+  const chain = yml.split('\n  route-chain:')[1]!.split('\n  measure:')[0]!;
+  expect(chain).toContain('.practice/route-chain/${{ inputs.route_chain }}/**');
+  const inputs = chain.split('Retain Ironman probe inputs')[1]!;
+  expect(inputs).toContain('probe-inputs-ironman-plan-stages-s${{ matrix.seed }}-${{ github.sha }}');
+  for (const path of ['report.json', '*.log', '**/*.sav*'])
+    expect(inputs).toContain('.practice/route-chain/ironman-plan-stages/seed-*/' + path);
+  expect(inputs).not.toContain('/*.gz');
   expect(probe).toContain('route-chain.ts ironman-plan-stages --probe "$STAGE"');
   expect(probe).toContain('path: .practice/route-chain/probes/');
   expect(yml.match(/!contains\(inputs.route_args, '--probe'\)/g)).toHaveLength(2);
