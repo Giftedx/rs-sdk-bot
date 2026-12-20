@@ -145,6 +145,16 @@ await main({root,ownedAccounts:()=>new Set(['donor','receiver']),
 clearTimeout(deadline);
 `.replace('ENTRY',JSON.stringify(resolve(import.meta.dir,'handoff-inputs.ts')));
 
+const CLI_CONCURRENCY = process.platform === 'win32' ? 4 : 6;
+let cliActive = 0;
+const cliQueue: Array<() => void> = [];
+async function withCliSlot<T>(fn: () => Promise<T>): Promise<T> {
+ while (cliActive >= CLI_CONCURRENCY) await new Promise<void>(r => cliQueue.push(r));
+ cliActive++;
+ try { return await fn(); }
+ finally { cliActive--; cliQueue.shift()?.(); }
+}
+
 function cliFixture(){
  const root=mkdtempSync(join(tmpdir(),'handoff-main-'));
  for(const name of ['Donor','Receiver']){const dir=join(root,'vendor/rs-sdk/bots',name);mkdirSync(dir,{recursive:true});writeFileSync(join(dir,'bot.env'),'SERVER=localhost:8888\n');}
@@ -158,7 +168,7 @@ function cliFixture(){
   const done=new Promise<number|null>((yes,no)=>{p.once('error',no);p.once('close',yes);});
   children.push({p,done});
   return {p,done,output:()=>output,hold:()=>new Promise<void>((yes,no)=>{
-   const timeout=setTimeout(()=>no(Error('child did not reach hold: '+output)),4000);
+   const timeout=setTimeout(()=>no(Error('child did not reach hold: '+output)),8000);
    const check=()=>{if(output.includes('HOLD ')){clearTimeout(timeout);yes();}};
    p.stdout!.on('data',check);check();
   })};
@@ -181,7 +191,42 @@ test('ammoOrderRecord strips PROGRESSION_CONSUMER from Donor and preserves headl
  }finally{rmSync(f.root,{recursive:true,force:true});}
 });
 
-for(const prior of ['fresh','dead-owner'])test('main concurrent '+prior+' starts elect one login owner and refuse the loser before login',async()=>{
+test.concurrent('planned distant entry transfers exactly after travel; refusal, deadline and pause move nothing and log out',async()=>{
+ const untouched={donor:{bank:90,pack:0},receiver:{bank:0,pack:0},sends:0};
+ const holdings=(root:string)=>JSON.parse(readFileSync(join(root,'holdings.json'),'utf8'));
+ // Start each independent transfer only after the other child is waiting on its real guard timer.
+ const transfer=async(planned:boolean)=>{
+  const f=cliFixture();try{
+   // Travel outlasts the transfer deadline, which starts only after arrival.
+   const a=planned?f.start('approach-slow',{FIXTURE_FAR:'Donor',FIXTURE_ARGS:'--approach-ms=5000 --request-ms=1000 --timeout-ms=1000'}):f.start('',{FIXTURE_FAR:'Donor'});
+   expect(await a.done).toBe(0);
+   if(planned){
+    expect(a.output()).toContain('PLANNED Donor 3253,3421,0');expect(a.output()).not.toContain('PLANNED Receiver');expect(a.output()).toContain('IDLE RESET Donor true');
+   }else{
+    expect(a.output()).toContain('LOCAL Donor');expect(a.output()).not.toContain('PLANNED ');
+   }
+   expect(a.output()).toContain('LOCAL Receiver');expect(a.output().match(/LOGOUT /g)?.length).toBe(2);
+   expect(holdings(f.root)).toEqual({donor:{bank:0,pack:0},receiver:{bank:90,pack:0},sends:1});
+  }finally{await f.cleanup();}
+ };
+ await Promise.all((['approach-refused','approach','pause'] as const).map(stage=>withCliSlot(async()=>{
+  const g=cliFixture();try{
+   const p=g.start(stage==='pause'?'approach':stage,{FIXTURE_FAR:'Donor,Receiver',FIXTURE_ARGS:'--approach-ms='+(stage==='pause'?5000:1000)});
+   if(stage!=='approach-refused'){
+    await p.hold();
+    if(stage==='pause')writeFileSync(join(g.root,'.practice/stop-Receiver'),'');
+    await transfer(stage==='approach');
+   }
+   expect(await p.done).toBe(1);
+   expect(p.output()).toContain({'approach-refused':'handoff planned approach failed: Donor',approach:'handoff approach deadline',pause:'existing stop-Receiver'}[stage]!);
+   expect(p.output()).toContain('PLANNED Receiver');expect(p.output()).not.toContain('LOCAL ');
+   expect(p.output().match(/LOGOUT /g)?.length).toBe(2);expect(holdings(g.root)).toEqual(untouched);
+   expect(existsSync(join(g.root,'.practice/account-leases/donor.lock'))).toBe(false);
+  }finally{await g.cleanup();}
+ })));
+},25000);
+
+for(const prior of ['fresh','dead-owner'])test.concurrent('main concurrent '+prior+' starts elect one login owner and refuse the loser before login',()=>withCliSlot(async()=>{
  const f=cliFixture();try{
   if(prior==='dead-owner'){const old=f.start('login');await old.hold();old.p.kill('SIGKILL');await old.done;}
   const a=f.start('login'),b=f.start('login');
@@ -189,9 +234,9 @@ for(const prior of ['fresh','dead-owner'])test('main concurrent '+prior+' starts
   expect(first.code).toBe(1);expect(first.loser.output()).not.toContain('LOGIN ');
   await first.winner.hold();expect(first.winner.output().match(/LOGIN /g)?.length).toBe(1);
  }finally{await f.cleanup();}
-},10000);
+}),20000);
 
-for(const stage of ['login','bank-entry','after-send'])test('main kill during '+stage+' resumes and sends exactly once',async()=>{
+for(const stage of ['login','bank-entry','after-send'])test.concurrent('main kill during '+stage+' resumes and sends exactly once',()=>withCliSlot(async()=>{
  const f=cliFixture();try{
   const a=f.start(stage);await a.hold();
   const journal=join(f.root,'.practice/item-handoffs/cli-order/donor-receiver.json');
@@ -204,18 +249,18 @@ for(const stage of ['login','bank-entry','after-send'])test('main kill during '+
   expect(existsSync(join(f.root,'.practice/account-leases/receiver.lock'))).toBe(false);
   const duplicate=f.start();expect(await duplicate.done).toBe(1);expect(duplicate.output()).not.toContain('LOGIN ');
  }finally{await f.cleanup();}
-},10000);
+}),20000);
 
-for(const conflict of ['fleet-paused','swarm','stop'])test('main refuses '+conflict+' account conflict before login',async()=>{
+for(const conflict of ['fleet-paused','swarm','stop'])test.concurrent('main refuses '+conflict+' account conflict before login',()=>withCliSlot(async()=>{
  const f=cliFixture();try{
   if(conflict==='fleet-paused')writeFileSync(join(f.root,'.practice/live/fleet-state.json'),JSON.stringify({schemaVersion:1,accounts:{receiver:{paused:true}}}));
   if(conflict==='swarm')writeFileSync(join(f.root,'swarm.json'),JSON.stringify({jobs:[{enabled:true,account:'Receiver',id:'other'}]}));
   if(conflict==='stop')writeFileSync(join(f.root,'.practice/stop-Receiver'),'');
   const p=f.start();expect(await p.done).toBe(1);expect(p.output()).not.toContain('LOGIN ');
  }finally{await f.cleanup();}
-},10000);
+}),20000);
 
-for(const overlayRun of ['task-ammo-own','task-ammo-other'])test('main reads swarm ownership: '+(overlayRun==='task-ammo-own'?'matching standing goal runs':'mismatched goal refuses'),async()=>{
+for(const overlayRun of ['task-ammo-own','task-ammo-other'])test.concurrent('main reads swarm ownership: '+(overlayRun==='task-ammo-own'?'matching standing goal runs':'mismatched goal refuses'),()=>withCliSlot(async()=>{
  const f=cliFixture();try{
   const runId='task-ammo-own';
   writeFileSync(join(f.root,'swarm.json'),JSON.stringify({maxBots:4,jobs:[{id:'ammo',enabled:true,standing:true,accounts:['Donor','Receiver'],goal:'handoff ['+overlayRun+']'}]}));
@@ -235,45 +280,10 @@ for(const overlayRun of ['task-ammo-own','task-ammo-other'])test('main reads swa
   }
   expect(existsSync(join(f.root,'.practice/account-leases/donor.lock'))).toBe(false);
  }finally{await f.cleanup();}
-},10000);
+}),20000);
 
-test('planned distant entry transfers exactly after travel; refusal, deadline and pause move nothing and log out',async()=>{
- const untouched={donor:{bank:90,pack:0},receiver:{bank:0,pack:0},sends:0};
- const holdings=(root:string)=>JSON.parse(readFileSync(join(root,'holdings.json'),'utf8'));
- // Start each independent transfer only after the other child is waiting on its real guard timer.
- const transfer=async(planned:boolean)=>{
-  const f=cliFixture();try{
-   // Travel outlasts the transfer deadline, which starts only after arrival.
-   const a=planned?f.start('approach-slow',{FIXTURE_FAR:'Donor',FIXTURE_ARGS:'--approach-ms=5000 --request-ms=1000 --timeout-ms=1000'}):f.start('',{FIXTURE_FAR:'Donor'});
-   expect(await a.done).toBe(0);
-   if(planned){
-    expect(a.output()).toContain('PLANNED Donor 3253,3421,0');expect(a.output()).not.toContain('PLANNED Receiver');expect(a.output()).toContain('IDLE RESET Donor true');
-   }else{
-    expect(a.output()).toContain('LOCAL Donor');expect(a.output()).not.toContain('PLANNED ');
-   }
-   expect(a.output()).toContain('LOCAL Receiver');expect(a.output().match(/LOGOUT /g)?.length).toBe(2);
-   expect(holdings(f.root)).toEqual({donor:{bank:0,pack:0},receiver:{bank:90,pack:0},sends:1});
-  }finally{await f.cleanup();}
- };
- for(const stage of ['approach-refused','approach','pause']){
-  const g=cliFixture();try{
-   const p=g.start(stage==='pause'?'approach':stage,{FIXTURE_FAR:'Donor,Receiver',FIXTURE_ARGS:'--approach-ms='+(stage==='pause'?5000:1000)});
-   if(stage!=='approach-refused'){
-    await p.hold();
-    if(stage==='pause')writeFileSync(join(g.root,'.practice/stop-Receiver'),'');
-    await transfer(stage==='approach');
-   }
-   expect(await p.done).toBe(1);
-   expect(p.output()).toContain({'approach-refused':'handoff planned approach failed: Donor',approach:'handoff approach deadline',pause:'existing stop-Receiver'}[stage]!);
-   expect(p.output()).toContain('PLANNED Receiver');expect(p.output()).not.toContain('LOCAL ');
-   expect(p.output().match(/LOGOUT /g)?.length).toBe(2);expect(holdings(g.root)).toEqual(untouched);
-   expect(existsSync(join(g.root,'.practice/account-leases/donor.lock'))).toBe(false);
-  }finally{await g.cleanup();}
- }
-},20000);
-
-test('Varrock West approach decomposes the failed Port Sarim final leg before the exact transfer',async()=>{
- for(const start of ['3029,3217','2727,3493']){
+test.concurrent('Varrock West approach decomposes the failed Port Sarim final leg before the exact transfer',async()=>{
+ await Promise.all((['3029,3217','2727,3493'] as const).map(start=>withCliSlot(async()=>{
   const f=cliFixture();try{
    const p=f.start('mainland',{FIXTURE_BANK:'3185,3436',FIXTURE_RECEIVER_START:start,FIXTURE_ARGS:'--approach-ms=5000'});
    expect(await p.done).toBe(0);
@@ -285,25 +295,25 @@ test('Varrock West approach decomposes the failed Port Sarim final leg before th
    expect(JSON.parse(readFileSync(join(f.root,'holdings.json'),'utf8'))).toEqual({donor:{bank:0,pack:0},receiver:{bank:90,pack:0},sends:1});
    expect(p.output().match(/LOGOUT /g)).toHaveLength(2);
   }finally{await f.cleanup();}
- }
-},15000);
+ })));
+},20000);
 
-test('noted transfer leaves the donor pre-held plain stack in its pack',async()=>{
+test.concurrent('noted transfer leaves the donor pre-held plain stack in its pack',()=>withCliSlot(async()=>{
  const f=cliFixture();try{
   writeFileSync(join(f.root,'holdings.json'),JSON.stringify({donor:{bank:90,pack:2},receiver:{bank:0,pack:0},sends:0}));
   const p=f.start('',{FIXTURE_ARGS:'--notes'});expect(await p.done).toBe(0);
   expect(JSON.parse(readFileSync(join(f.root,'holdings.json'),'utf8'))).toEqual({donor:{bank:0,pack:2,noted:0},receiver:{bank:90,pack:0,noted:0},sends:1});
  }finally{await f.cleanup();}
-},10000);
+}),20000);
 
-test('main refuses a live recorded order owner even with no account locks',async()=>{
+test.concurrent('main refuses a live recorded order owner even with no account locks',()=>withCliSlot(async()=>{
  const f=cliFixture();try{
   const a=f.start('login');await a.hold();
   // Isolate the journal owner check from the account lease check.
   rmSync(join(f.root,'.practice/account-leases'),{recursive:true,force:true});
   const b=f.start();expect(await b.done).toBe(1);expect(b.output()).toContain('order owner still alive');expect(b.output()).not.toContain('LOGIN ');
  }finally{await f.cleanup();}
-},10000);
+}),20000);
 
 test('crash resume permits only the matching dead order owner; stale or live foreign owners still refuse',()=>{
  const status={name:'Donor',goal:'exact attempt one',at:1},owner={pid:123,goal:status.goal};
