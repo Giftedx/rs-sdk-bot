@@ -3,9 +3,10 @@
 // ~53% fewer files on NTFS/ext4 while keeping every script, map, pack, engine, webclient, and SDK file intact.
 //
 // Usage: bun tools/checkout-sdk.ts [--sparse] [--apply-patch] [--root <dir>]
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readGitlinkSha } from './check-pin';
+import { windowsDirectGitEnv } from './test-shards';
 
 // Pure binary client media directories never read by unit tests, typecheck, rev289 parity, doc-links, or route-key-parity.
 // Pack builds (`setup-practice` with `bench=true`) perform a full checkout so `tools/pack/Build.ts` can read them on miss.
@@ -51,13 +52,33 @@ export function sparsePatterns(excludes: readonly string[] = SPARSE_MEDIA_EXCLUD
   return ['/*', ...excludes.map(dir => `!/${dir.replace(/^\/+|\/+$/g, '')}/`)];
 }
 
-function runGit(cwd: string, args: string[]): void {
-  const r = Bun.spawnSync(['git', ...args], { cwd, stdout: 'inherit', stderr: 'inherit', windowsHide: true });
+function directGitEnv(): NodeJS.ProcessEnv {
+  if (process.platform !== 'win32' || process.arch !== 'x64') return process.env;
+  return windowsDirectGitEnv(process.env, Bun.which('git'));
+}
+
+/** Resolves the superproject git dir without spawning git when `.git` is an ordinary directory. */
+export function resolveSuperGitDir(repoRoot: string, env: NodeJS.ProcessEnv = directGitEnv()): string {
+  const dotGit = join(repoRoot, '.git');
+  try {
+    if (statSync(dotGit).isDirectory()) return dotGit;
+  } catch { /* fall through to git rev-parse */ }
+  const gitDirRes = Bun.spawnSync(['git', '-C', repoRoot, 'rev-parse', '--absolute-git-dir'], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env,
+    windowsHide: true,
+  });
+  return gitDirRes.exitCode === 0 ? gitDirRes.stdout.toString().trim() : dotGit;
+}
+
+function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv): void {
+  const r = Bun.spawnSync(['git', ...args], { cwd, env, stdout: 'inherit', stderr: 'inherit', windowsHide: true });
   if (r.exitCode !== 0) throw new Error(`git ${args.slice(0, 4).join(' ')} failed (${r.exitCode})`);
 }
 
-async function runAsync(cwd: string, cmd: string[]): Promise<void> {
-  const p = Bun.spawn(cmd, { cwd, stdout: 'inherit', stderr: 'inherit', windowsHide: true });
+async function runAsync(cwd: string, cmd: string[], env?: NodeJS.ProcessEnv): Promise<void> {
+  const p = Bun.spawn(cmd, { cwd, env, stdout: 'inherit', stderr: 'inherit', windowsHide: true });
   const code = await p.exited;
   if (code !== 0) throw new Error(`${cmd.join(' ')} in ${cwd} failed (${code})`);
 }
@@ -92,37 +113,32 @@ export async function checkoutSdk(opts: {
   const url = opts.url ?? parseSubmoduleUrl(readFileSync(join(repoRoot, '.gitmodules'), 'utf8'));
   if (!url) throw new Error('checkout-sdk: could not find vendor/rs-sdk URL in .gitmodules');
 
+  const env = directGitEnv();
   // Root `bun install` only needs root package.json/bun.lock, so run it concurrently while fetching vendor/rs-sdk.
-  const rootInstall = opts.install ? runAsync(repoRoot, ['bun', 'install', '--frozen-lockfile']) : Promise.resolve();
+  const rootInstall = opts.install ? runAsync(repoRoot, ['bun', 'install', '--frozen-lockfile'], env) : Promise.resolve();
 
   // Place the submodule's git metadata under <git-dir>/modules/vendor/rs-sdk via --separate-git-dir so
   // vendor/rs-sdk/.git is a standard submodule gitfile (`gitdir: ...`), as read by table-cache.ts and git submodule.
-  const gitDirRes = Bun.spawnSync(['git', '-C', repoRoot, 'rev-parse', '--absolute-git-dir'], {
-    stdout: 'pipe',
-    stderr: 'pipe',
-    windowsHide: true,
-  });
-  const superGitDir = gitDirRes.exitCode === 0 ? gitDirRes.stdout.toString().trim() : join(repoRoot, '.git');
+  const superGitDir = resolveSuperGitDir(repoRoot, env);
   const moduleGitDir = join(superGitDir, 'modules', 'vendor', 'rs-sdk');
 
   if (existsSync(vendorDir)) rmSync(vendorDir, { recursive: true, force: true });
   if (existsSync(moduleGitDir)) rmSync(moduleGitDir, { recursive: true, force: true });
   mkdirSync(vendorDir, { recursive: true });
   mkdirSync(join(superGitDir, 'modules', 'vendor'), { recursive: true });
-  runGit(vendorDir, ['init', '-q', '--separate-git-dir', moduleGitDir]);
-  runGit(vendorDir, ['remote', 'add', 'origin', url]);
+  runGit(vendorDir, ['init', '-q', '--separate-git-dir', moduleGitDir], env);
+  runGit(vendorDir, ['remote', 'add', 'origin', url], env);
   if (opts.sparse) {
-    runGit(vendorDir, ['sparse-checkout', 'init', '--no-cone']);
-    runGit(vendorDir, ['sparse-checkout', 'set', '--no-cone', ...sparsePatterns()]);
+    runGit(vendorDir, ['sparse-checkout', 'set', '--no-cone', ...sparsePatterns()], env);
   }
   const tFetch = performance.now();
-  await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha]);
+  await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha], env);
   const tCo = performance.now();
-  await runAsync(vendorDir, ['git', '-c', 'core.autocrlf=false', '-c', 'checkout.workers=0', 'checkout', '-q', '--detach', 'FETCH_HEAD']);
+  await runAsync(vendorDir, ['git', '-c', 'core.autocrlf=false', '-c', 'checkout.workers=0', 'checkout', '-q', '--detach', 'FETCH_HEAD'], env);
   const tPatch = performance.now();
   if (opts.applyPatch) {
     const patch = join(repoRoot, 'patches', 'rs-sdk-working.patch');
-    runGit(vendorDir, ['apply', patch]);
+    runGit(vendorDir, ['apply', patch], env);
   }
   const tInst = performance.now();
   if (opts.install) {
@@ -133,8 +149,8 @@ export async function checkoutSdk(opts: {
     console.log(`checkout-sdk: runtime=${installSdk ? 'full' : 'headless'}`);
     await Promise.all([
       rootInstall,
-      installSdk && runAsync(vendorDir, runtimeInstall),
-      runAsync(join(vendorDir, 'server', 'webclient'), runtimeInstall),
+      installSdk && runAsync(vendorDir, runtimeInstall, env),
+      runAsync(join(vendorDir, 'server', 'webclient'), runtimeInstall, env),
     ]);
   }
   const tEnd = performance.now();
