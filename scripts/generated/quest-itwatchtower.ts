@@ -604,11 +604,18 @@ try {
             // The 6th shaman takes the potion and gives the crystal in one script: the pack can show the first change alone.
             if (!q.has(O.magicPotion)) { if (await q.waitUntil(() => q.has(O.c3), 6)) break; await q.fail('shamans: no magic ogre potion'); }
             const m0 = mark();
-            if (!q.dialogOpen()) await q.useOnNpc(O.magicPotion, sh);
+            if (q.dialogOpen()) void q.s.sdk.sendClickDialog(0);
+            await q.useOnNpc(O.magicPotion, sh);
             await q.waitUntil(() => seen(/dissolves/i, m0) || q.has(O.c3), 15);
-            await q.converse([], () => !q.dialogOpen(), 15);
             const hit = seen(/dissolves/i, m0) || q.has(O.c3);
-            if (hit) usedShamans.set(sh.index, q.T());
+            if (hit) {
+                usedShamans.set(sh.index, q.T());
+                // ogre_shaman.rs2:28-39 runs p_delay(1) after "dissolves" before chatplayer / crystal 3; settle it so the next OpNpcU is never refused or skipped.
+                if (!q.has(O.c3)) await q.waitUntil(() => q.dialogOpen() || q.has(O.c3), 4);
+                if (q.dialogOpen()) void q.s.sdk.sendClickDialog(0);
+            } else if (q.dialogOpen()) {
+                await q.converse([], () => !q.dialogOpen(), 10);
+            }
             console.log(`NOTE shaman try ${k + 1}: ${hit ? 'dissolved' : 'missed'}`);
         }
         if (!q.has(O.c3)) await q.fail('crystal 3 (6 shamans)');

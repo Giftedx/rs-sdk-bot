@@ -8,6 +8,8 @@ import {
     watchtowerArdyTeleportRunes,
     watchtowerCanRunEastGold,
     watchtowerCanRunEastGuam,
+    watchtowerCanStageDirectFromEast,
+    watchtowerCombinedJatixGuamWithdraw,
     watchtowerFastLocalOnly,
     watchtowerJatixWithdraw,
     watchtowerPackRequest,
@@ -222,5 +224,57 @@ describe('watchtower-prep planners', () => {
         expect(watchtowerCanRunEastGuam({ 329: 9 })).toBe(false);
         expect(watchtowerCanRunEastGuam({ 329: 10 })).toBe(true);
         expect(watchtowerCanRunEastGuam({ 329: 10, [WATCHTOWER_PREP_ITEMS.guam]: 1 })).toBe(false);
+    });
+
+    test('watchtowerCombinedJatixGuamWithdraw bundles gear, Jatix pestle coins/bat bones, and 5 PLAIN_FOOD', () => {
+        const bank = {
+            1287: 1,
+            [WATCHTOWER_PREP_ITEMS.antiDragonShield]: 1,
+            [WATCHTOWER_PREP_ITEMS.coins]: 20_000,
+            [WATCHTOWER_PREP_ITEMS.batBones]: 1,
+            329: 12,
+        };
+        expect(watchtowerCombinedJatixGuamWithdraw(bank, [1287, WATCHTOWER_PREP_ITEMS.antiDragonShield])).toEqual([
+            { id: 1287, amount: 1 },
+            { id: WATCHTOWER_PREP_ITEMS.antiDragonShield, amount: 1 },
+            { id: WATCHTOWER_PREP_ITEMS.coins, amount: 50 },
+            { id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 },
+            { id: 329, amount: 5 },
+        ]);
+        // Cakes (1891) are not PLAIN_FOOD for melee-gather; falls back cleanly when < 5 PLAIN_FOOD exist.
+        expect(watchtowerCombinedJatixGuamWithdraw({ ...bank, 329: 4, 1891: 10 }, [1287])).toBeNull();
+    });
+
+    test('watchtowerCanStageDirectFromEast returns Ardougne teleport runes only when no West field fetches remain and pack+runes fit', () => {
+        const readyBank = {
+            [WATCHTOWER_PREP_ITEMS.coins]: 20_000,
+            [WATCHTOWER_PREP_ITEMS.goldBar]: 1,
+            [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.guam]: 1,
+            [WATCHTOWER_PREP_ITEMS.groundBatBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.deathRune]: 1,
+            [WATCHTOWER_PREP_ITEMS.litBlackCandle]: 1,
+            [WATCHTOWER_PREP_ITEMS.rope]: 2,
+            1265: 1,
+            329: 20,
+            [WATCHTOWER_PREP_ITEMS.lawRune]: 41,
+            [WATCHTOWER_PREP_ITEMS.waterRune]: 76,
+        };
+        expect(watchtowerCanStageDirectFromEast({
+            bank: readyBank, magicLevel: 99, plagueCityComplete: true, distToArdy: 291, reserve: { lawrune: 27 },
+        })).toEqual([
+            { id: WATCHTOWER_PREP_ITEMS.lawRune, amount: 2 },
+            { id: WATCHTOWER_PREP_ITEMS.waterRune, amount: 2 },
+        ]);
+        // Missing death rune requires West field fetch -> must not stage directly from East.
+        expect(watchtowerCanStageDirectFromEast({
+            bank: { ...readyBank, [WATCHTOWER_PREP_ITEMS.deathRune]: 0 },
+            magicLevel: 99, plagueCityComplete: true, distToArdy: 291, reserve: { lawrune: 27 },
+        })).toEqual([]);
+        // Respects law reserve.
+        expect(watchtowerCanStageDirectFromEast({
+            bank: { ...readyBank, [WATCHTOWER_PREP_ITEMS.lawRune]: 28 },
+            magicLevel: 99, plagueCityComplete: true, distToArdy: 291, reserve: { lawrune: 27 },
+        })).toEqual([]);
     });
 });
