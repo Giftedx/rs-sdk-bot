@@ -1,4 +1,4 @@
-// Reads the 21 Iron Man hiscore boards (Overall, the 19 skills, Quest Points) of the live server and projects when
+// Reads the 22 Iron Man hiscore boards (Overall, the 20 skills, Quest Points) of the live server and projects when
 // each account on a board finishes it.
 // Source: rs-sdk server/engine/src/web/pages/hiscores.ts handleHiscoresJsonApi serves
 // /api/hiscores?category=C&profile=main&ironman=1&limit=N&offset=N as {total, rows: [{rank, username, level, playtime}]}.
@@ -6,7 +6,7 @@
 // first). That time is the account's board time when it reached its level, so each (level, ticks) pair of a row is one
 // exact point of that account's progress on the board.
 import { xpForLevel } from './curve';
-import { MAX_QP } from './haggis/model';
+import publicBoards from './public-hiscores.json';
 import { fetchIronmanStatus, ironmanStatusUrl } from '../../core/src/ironman-status';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
 import { HISCORE_SKILLS, type BoardRow } from './scout';
@@ -18,6 +18,7 @@ export const API_LIMIT = 200;
 /** The most progress points kept for one account on one board. */
 export const KEPT_POINTS = 8;
 export const OVERALL_CATEGORY = 0;
+export const LIVE_MAX_QP = publicBoards.maxQuestPoints;
 export const QP_CATEGORY = 100;
 const MAX_SKILL_LEVEL = 99;
 
@@ -88,7 +89,7 @@ export function offBoardNote(o: OtherAccount): string {
     return o.reason === 'legacy' ? 'legacy, not on Iron Man boards' : `not an Iron Man (${o.reason || 'no reason given'}), not on Iron Man boards`;
 }
 
-/** The 21 boards in hiscore page order: Overall, the skills with a board, Quest Points. */
+/** The 22 boards in hiscore page order: Overall, the skills with a board, Quest Points. */
 export function ironmanBoards(): { board: string; category: number }[] {
     const boards = [{ board: 'Overall', category: OVERALL_CATEGORY }];
     HISCORE_SKILLS.forEach((s, i) => { if (s) boards.push({ board: s, category: i + 1 }); });
@@ -116,10 +117,10 @@ export function parseApiBoard(json: unknown): { total: number; rows: BoardRow[] 
     return { total: page.total as number, rows };
 }
 
-/** The highest level of a board: 99 for a skill, 19 x 99 for Overall, every quest point for Quest Points. */
+/** The highest level of a board: 99 for a skill, 20 x 99 for Overall, every quest point for Quest Points. */
 export function boardMax(category: number): number {
     if (category === OVERALL_CATEGORY) return HISCORE_SKILLS.filter(Boolean).length * MAX_SKILL_LEVEL;
-    if (category === QP_CATEGORY) return MAX_QP;
+    if (category === QP_CATEGORY) return LIVE_MAX_QP;
     return MAX_SKILL_LEVEL;
 }
 

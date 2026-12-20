@@ -406,11 +406,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         && (stage < 52) === /^POUCH /m.test(s) } as BenchCase)),
     // Monk's Friend from a started journal (resume.ts drunkmonkJournalStage): at 10 the den trip for the blanket, at 50
     // Cedric's cart (he took the water). Before the reader, the sweep refused any started Monk's Friend.
-    ...([10, 50] as const).map(stage => ({ key: `extra:sweep-drunkmonk-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_drunkmonk',
+    ...([10, 50, 60] as const).map(stage => ({ key: `extra:sweep-drunkmonk-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_drunkmonk',
       timeoutMs: 600_000, scriptArgs: ['sweep', 'drunkmonk', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_drunkmonk!, varps: { ...PRESETS.quest_drunkmonk!.varps, 30: stage },
         inventory: (PRESETS.quest_drunkmonk!.inventory ?? []).filter(i => stage < 50 || i.id !== 1937) },
-      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage === 60 ? 50 : stage},`, 'm').test(s) } as BenchCase)),
     // Vampire Slayer from Draynor bank with no hammer and no garlic, as live IronKilt plan-65: with the garlic gather
     // after it, the hammer spawn ranks nearest first, and the nearest lies in the Crafting Guild (2934,3286), whose door
     // asks a worn brown apron (sources.ts SKILL_GATED_AREAS). The gather takes an open spawn on its first walk.

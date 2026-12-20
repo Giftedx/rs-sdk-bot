@@ -2,6 +2,13 @@ import { expect, test } from 'bun:test';
 import { parseConfigs } from '../src/config';
 import { parseScriptSources, parseShopNpcs, questNames } from '../src/gear-sources';
 
+test('the Ring of Charos uses the observed journal title for its quest and varp', () => {
+    const title = 'Creature of Fenkenstrain';
+    const labels = questNames([{ varp: 'fenk_quest', folder: 'quest_fenk' }], new Map([['creatureoffenkenstrain', title]]));
+    expect(labels.folderToName.get('quest_fenk')).toBe(title);
+    expect(labels.varpToName.get('fenk_quest')).toBe(title);
+});
+
 const names = questNames([{ varp: 'deathplateau', folder: 'quest_death' }, { varp: 'dragonquest', folder: 'quest_dragon' }], new Map([['deathplateau', 'Death Plateau'], ['dragonquest', 'Dragon Slayer']]));
 const ids = new Map([['boots', 1], ['shield', 2], ['helm', 3], ['bark_helm', 4], ['clue_hat', 5]]);
 

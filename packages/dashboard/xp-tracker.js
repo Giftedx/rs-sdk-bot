@@ -137,7 +137,7 @@
         return { ticks: totalTicks, counts, shares, idle: shares.idle, work: shares.xp + shares.inventory, waste: wasteCount ? { kind: wasteKind, share: wasteCount * scale } : null };
     }
     // Rev 289 EHP rates in XP per game tick, calibrated from the planner board benchmarks and
-    // research/cooking-board.md across the 19 skills of 2004 rev 289 (never Slayer/Hunter/Farming/Construction).
+    // research/cooking-board.md. Slayer has no calibrated rate.
     const EHP_XP_PER_TICK = {
         Attack: 185.3, Defence: 162.9, Strength: 185.3, Hitpoints: 61.4, Ranged: 309.4,
         Prayer: 10344.8, Magic: 7384.9, Cooking: 343011, Woodcutting: 3759.6, Fletching: 266008.8,

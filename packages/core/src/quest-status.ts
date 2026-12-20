@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseConfigs } from '../../knowledge/src/config';
+import { questFolder } from '../../knowledge/src/quests';
+export { questFolder };
 
 export type QuestFlag = { id:number; name:string; state:'not started'|'started'|'complete'|'unknown' };
 export const QUEST_SOURCE='vendor/rs-sdk/server/content/scripts/player/interfaces/questlist.if';
@@ -57,6 +59,6 @@ export function questJournalNames(root = defaultQuestRoot): Map<string, string> 
     return new Map(
         parseConfigs(readFileSync(join(root, QUEST_SOURCE), 'utf8'), QUEST_SOURCE)
             .filter(b => b.props.buttontype?.[0] === 'normal' && b.props.text?.[0])
-            .map(b => [b.name === 'fortress' ? 'quest_blackknight' : `quest_${b.name}`, b.props.text![0]!]),
+            .map(b => [questFolder(b.name), b.props.text![0]!]),
     );
 }

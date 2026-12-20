@@ -84,13 +84,13 @@ _Avoid_: status board, KPI
 _Source_: [Scoreboards](docs/plans/joined-plan.md#scoreboards)
 
 **Hiscore board**:
-A board is one hiscore table (a skill, Overall or Quest Points). The Ironman speedrun (HaggisIron and IronKilt) races the 21 boards of the strict Ironman model (Overall, 19 skills, Quest Points; see Multi-hiscore speedrun). The code uses two counts: the main account gate states one playtime clock for all 24 boards (the Haggis planner and the dashboard count 24 too), and the strict Ironman model counts 21 boards. The goal text `24 boards` in `swarm.json` is also a reservation match (see Reservation). Name the model when you give a count.
+A board is one hiscore table. The public Ironman competition has 22 boards. The practice model without Slayer has 21. The main account gate uses the separate reservation text `24 boards` in `swarm.json` (see Reservation). Name the model when you give a count.
 _Avoid_: board (without a count context)
 _Source_: `packages/core/src/haggisgate.ts`, `packages/planner/src/haggis-boards.json`, `packages/planner/src/ironman-model.ts`
 
 **Multi-hiscore speedrun**:
-The Ironman goal (owner decision OD-1): three strict solo Ironman runs each race all 21 boards at once, all by the official Iron Man rules. MoreHaggis is the official Iron Man run (it holds Iron Man status and appears on the Iron Man hiscores) and is priority 1; it plays a stage only when the stage is ready (reviewed and proved on the unofficial runs). HaggisIron and IronKilt are the unofficial runs, on the all-players boards only: HaggisIron lost its status (`ground_pickup`) and the server marks IronKilt legacy (`markLegacyIronman` in `packages/core/src/ironman-status.ts`). Both must finish, and each failure they show is fixed in shared code before MoreHaggis gets there. A board's time is the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points), so each logged-in tick counts on every open board and logged-out time counts on none. The board times of the finished runs IronHaggis and IrnBru are the times to beat.
-Prefer fewer unfinished boards, then a lower sum of the 21 board times. For ties, compare the rank sum, then the combined Overall and Quest Points times, then the last tick. Lower wins at each step.
+The Ironman goal (owner decision OD-1): three strict solo Ironman runs each race all 22 boards at once, all by the official Iron Man rules. MoreHaggis is the official Iron Man run (it holds Iron Man status and appears on the Iron Man hiscores) and is priority 1; it plays a stage only when the stage is ready (reviewed and proved on the unofficial runs). HaggisIron and IronKilt are the unofficial runs, on the all-players boards only: HaggisIron lost its status (`ground_pickup`) and the server marks IronKilt legacy (`markLegacyIronman` in `packages/core/src/ironman-status.ts`). Both must finish, and each failure they show is fixed in shared code before MoreHaggis gets there. A board's time is the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points), plus six ticks for each relog before that finish. Each logged-in tick counts on every open board. Logged-out time counts on none. The board times of the finished runs IronHaggis and IrnBru are the times to beat.
+Prefer fewer unfinished boards, then a lower sum of the 22 board times. For ties, compare the rank sum, then the combined Overall and Quest Points times, then the last tick. Lower wins at each step.
 _Avoid_: speedrun (for one stage or one skill), finishing time (without naming the board)
 _Source_: [AGENTS.md](AGENTS.md#project-working-guide), `packages/planner/src/ironman-model.ts`, `vendor/rs-sdk/server/engine/src/engine/World.ts` (`advancePlaytime`)
 
@@ -418,7 +418,7 @@ _Avoid_: ticks (when the board count matters)
 _Source_: [AGENTS.md](AGENTS.md#project-working-guide), `scripts/ironman-live-run/stage-table.ts`
 
 **Iron Man boards**:
-The server's hiscore boards with the Iron Man filter: Overall, the 19 skills and Quest Points, each listing only the accounts that the server holds as Iron Man. A row's time is the account's board time when it reached its level. `tools/now.ts` prints the ranks in its `ironman-boards` lines.
+The server's hiscore boards with the Iron Man filter: Overall, the 20 skills and Quest Points, each listing only the accounts that the server holds as Iron Man. A row's time is the account's board time when it reached its level. `tools/now.ts` prints the ranks in its `ironman-boards` lines.
 _Avoid_: hiscores (when the all-players boards are meant)
 _Source_: `packages/planner/src/ironman-hiscores.ts`, `tools/ironman-boards.ts`
 

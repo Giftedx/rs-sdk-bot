@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { VAMBRACES_LEG_MIN_CASTS, VAMBRACES_THREAD_NEED, planOwnRuneCurseEssence, runOwnRuneCurse, vambracesLegBlock } from '../src/combat/magic-own-curse';
 import { xpForLevel } from '../src/combat/xp';
+import { openObservedRuneBank } from '../src/combat/tick-combat';
 
 // The IronHaggis stage 66 bank: one blue hide, a needle, no thread, coins; Dommik's shelf showed no thread.
 const live = {
@@ -119,6 +120,45 @@ function ironHaggisLike(o: { magicXp?: number; body?: number; water?: number } =
     };
     return { s, skill, stop: () => clearInterval(timer) };
 }
+
+test('rune prep reuses an observed open bank and refuses an unobserved one', async () => {
+    const { s, stop } = ironHaggisLike();
+    try {
+        await s.bot.openBank();
+        const gen = s.bankObservation().generation;
+        await openObservedRuneBank(s, 'ready', () => false);
+        expect(s.bankObservation().generation).toBe(gen);
+        s.bankObservation = undefined;
+        await expect(openObservedRuneBank(s, 'missing', () => false)).rejects.toThrow('bank observation unavailable');
+    } finally { stop(); }
+});
+
+test('confirmed high alchemy recasts after five ticks even while the previous animation is visible', async () => {
+    const { s, skill, stop } = ironHaggisLike({ magicXp: xpForLevel(99) - 3_250 });
+    try {
+        const state = s.sdk.getState;
+        const bank = state().bank.items;
+        bank.find((i: any) => i.id === 1115).count = 3;
+        bank.push({ id: 554, name: 'Fire rune', count: 10 }, { id: 561, name: 'Nature rune', count: 2 });
+        s.sdk.getState = () => ({ ...state(), player: { ...state().player, animId: 713 } });
+        const casts: number[] = [];
+        s.direct = async (action: any) => {
+            if (action.type !== 'spellOnItem') throw Error('unexpected ' + action.type);
+            casts.push(s.tick());
+            for (const item of s.sdk.getInventory()) item.count -= item.id === 554 ? 5 : 1;
+            skill.mXp += 1_625;
+            if (casts.length === 2) {
+                skill.magic = 99;
+                s.sdk.getInventory().length = 0;
+            }
+            return { success: true };
+        };
+        const res = await runOwnRuneCurse(s, { target: 99, cap: 100 });
+        expect(res.casts).toBe(2);
+        expect(casts[1]! - casts[0]!).toBe(5);
+        expect(bank.find((i: any) => i.id === 1115).count).toBe(1);
+    } finally { stop(); }
+});
 
 // Round 0 stops on supplies, round 1 reaches 99: two prep passes.
 const twoRoundSplash = (skill: { magic: number; mXp: number }) => {

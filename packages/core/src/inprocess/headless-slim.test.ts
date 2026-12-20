@@ -29,6 +29,7 @@ import {
 import { createShim } from './shim';
 import { vendor } from './transport';
 import { REVEAL_LEDGER_FLAG } from '../ironman-ground-gate';
+import { SKILL_NAMES } from '../../../../vendor/rs-sdk/server/webclient/src/bot/types';
 
 const readVendor = (rel: string) => readFileSync(vendor(rel), 'utf8').replace(/\r\n/g, '\n');
 
@@ -515,17 +516,44 @@ test('adversarial: connected-component ReachProbe reuse matches fresh uncached B
     expect((cached as any).generation).toBeGreaterThan(genInside);
 });
 
+test('the headless cache decodes the complete multi-variable record before the next opcode', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const { default: Packet } = await import(vendor('server/webclient/src/io/Packet.ts'));
+    const { default: LocType } = await import(vendor('server/webclient/src/config/LocType.ts'));
+    const { default: NpcType } = await import(vendor('server/webclient/src/config/NpcType.ts'));
+    const loc = new LocType();
+    const hasVarp = 'multivarp' in loc;
+    const decode = (type: any, opcode: number, field: string) => {
+        // A single varbit ID in the legacy cache, or no varbit and varp 399. The
+        // second child is hidden. Opcode 2 follows the list and supplies a name.
+        const ids = hasVarp ? [255, 255, 1, 143] : [0, 7];
+        const bytes = Uint8Array.of(opcode, ...ids, 1, 20, 60, 255, 255, 2, 65, 10, 0);
+        const packet = new Packet(bytes);
+        type.decode(packet);
+        expect(packet.pos).toBe(bytes.length);
+        expect(type.name).toBe('A');
+        expect(type.multivarbit).toBe(hasVarp ? -1 : 7);
+        if (hasVarp) expect(type.multivarp).toBe(399);
+        expect(Array.from(type[field])).toEqual([5180, -1]);
+    };
+    decode(loc, 77, 'multiloc');
+    if (hasVarp) decode(new NpcType(), 106, 'multinpc');
+});
+
 test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoize stationary ticks, invalidate on mutations, and cache chat by sequence', async () => {
     installHeadlessClientSlim();
     await import(vendor('server/webclient/src/lite/dom-shim.ts'));
     const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
     const LocType = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as any;
+    const VarBitType = (await import(vendor('server/webclient/src/config/VarBitType.ts'))).default as any;
     const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
     const { LocIndex } = await import(`${vendor('server/webclient/src/lite/world/LocIndex.ts')}?slimidx=1`);
     const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimscene=1`);
     const { BotStateCollector } = await import(`${vendor('server/webclient/src/bot/StateCollector.ts')}?slimsc=1`);
 
     const origLocList = LocType.list;
+    const origBits = VarBitType.list;
     const origObjList = ObjType.list;
     const locDefs: Record<number, any> = {
         1276: { id: 1276, name: 'Tree', active: true, width: 1, length: 1, forceapproach: 0, op: ['Chop down', null, null, null, null] },
@@ -612,6 +640,7 @@ test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoiz
         const callsAfterFirst = rawCalls;
 
         // Tick 2 (stationary, unchanged scene/collision): reading nearbyLocs hits memo cache (0 extra rawAt scans).
+        client.varVersion = 1;
         const st2 = collector.collectState(2, true);
         expect(st2.nearbyLocs).toEqual(locs1);
         expect(rawCalls).toBe(callsAfterFirst);
@@ -644,8 +673,34 @@ test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoiz
         client.nextMessageSequence = 2;
         const st4 = collector.collectState(4, true);
         expect(st4.gameMessages.map((m: any) => m.text)).toEqual(['Welcome', 'You swing your pick at the rock.']);
+
+        // Fenkenstrain's table has no base name. Use a synthetic hidden state and op2
+        // to check the visible menu while retaining the scene ID for OpLocHandler.
+        locDefs[5182] = { id: 5182, name: null, width: 4, length: 2, multivarbit: -1, multivarp: 399, multiloc: Int32Array.of(5180, -1, 5180, 5181) };
+        locDefs[5180] = { id: 5180, name: 'Table', op: null };
+        locDefs[5181] = { id: 5181, name: 'Table', op: [null, 'Inspect'] };
+        client.varVersion++;
+        scene.addLoc(0, 3212, 3210, 5182, 10, 0);
+        const table = (tick: number) => collector.collectState(tick, true).nearbyLocs.find((l: any) => l.id === 5182);
+        expect(table(5)).toMatchObject({ name: 'Table', id: 5182, options: [] });
+        client.var[399] = 1;
+        client.varVersion++;
+        expect(table(6)).toBeUndefined();
+        client.var[399] = 3;
+        client.varVersion++;
+        expect(table(7)).toMatchObject({ id: 5182, optionsWithIndex: [{ text: 'Inspect', opIndex: 2 }] });
+        // Legacy opcode 77 supplies a varbit only. Without a version, do not cache it.
+        VarBitType.list = [{ basevar: 400, startbit: 1, endbit: 2 }];
+        locDefs[5182].multivarbit = 0;
+        delete locDefs[5182].multivarp;
+        delete client.varVersion;
+        client.var[400] = 0b1011;
+        expect(table(8)).toBeUndefined();
+        client.var[400] = 0b1111;
+        expect(table(9)?.options).toEqual(['Inspect']);
     } finally {
         LocType.list = origLocList;
+        VarBitType.list = origBits;
         ObjType.list = origObjList;
     }
 });
@@ -775,7 +830,7 @@ test('createShim preserves lazy getters on nearbyPlayers/trade/skills and lazy B
             });
             Object.defineProperty(st, 'skills', {
                 enumerable: true, configurable: true,
-                get: () => { skReads++; return [{ name: 'Attack', level: 1, baseLevel: 1, experience: 0 }]; },
+                get: () => { skReads++; return SKILL_NAMES.map(name => ({ name, level: 1, baseLevel: 1, experience: 0 })); },
             });
             return st;
         },
@@ -796,6 +851,10 @@ test('createShim preserves lazy getters on nearbyPlayers/trade/skills and lazy B
         expect(st.nearbyPlayers[0].worldZ).toBe(3202);
         expect(st.trade.myOffer[0].amount).toBe(5);
         expect(st.skills.Attack.level).toBe(1);
+        for (const [index, name] of SKILL_NAMES.entries()) {
+            expect(st.skills[name]).toBe(name.startsWith('Stat') ? undefined : st.skills[index]);
+            expect(Object.hasOwn(st.skills, name)).toBe(false);
+        }
         expect(npReads).toBe(1);
         expect(trReads).toBe(1);
         expect(skReads).toBe(1);

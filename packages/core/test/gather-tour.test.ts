@@ -74,7 +74,7 @@ test('a run of every-kill drops goes by the shortest tour: cow, giant rat, chick
 });
 
 test('kill order: other gathers keep their places, a series and a lone kill keep the plan order, a tie keeps it too', () => {
-    const coins: Gather = { id: 995, count: 1, how: 'spawn' };
+    const coins: Gather = { id: 1781, count: 1, how: 'use' };
     const burn: Gather = { id: 2142, count: 1, how: 'burn' };
     const list: Gather[] = [coins, ...DRUID_MEATS, burn];
     const order = killTourOrder(list, FALADOR_BANK, TAVERLEY, list.map(g => gatherTourTiles(g, [FALADOR_BANK, TAVERLEY])));
@@ -89,6 +89,21 @@ test('kill order: other gathers keep their places, a series and a lone kill keep
     expect(killTourOrder(series, FALADOR_BANK, TAVERLEY, series.map(g => gatherTourTiles(g, [FALADOR_BANK, TAVERLEY])))).toEqual([0, 1]);
     expect(killTourOrder([DRUID_MEATS[3]!, DRUID_MEATS[0]!], t(0, 0), t(20, 0), [[t(10, 0)], [t(10, 0)]])).toEqual([0, 1]);
     expect(killTourOrder([DRUID_MEATS[3]!, DRUID_MEATS[0]!], t(0, 0), t(20, 0), [[t(15, 0)], [t(5, 0)]])).toEqual([1, 0]);
+});
+
+// Observatory Quest's spawns from the Seers' bank: planks, sand and seaweed in plan order, then the soda ash and the glass.
+// The spawns take no input, so they go by the shortest tour (sand, seaweed, planks); the use steps keep their places.
+test('a run of ground spawns goes by the shortest tour: Observatory Quest from the Seers bank', () => {
+    const SEERS_BANK = t(2727, 3493), OBSERVATORY = t(2439, 3187);
+    const list: Gather[] = [
+        { id: 960, count: 3, how: 'spawn' }, { id: 1783, count: 1, how: 'spawn' }, { id: 401, count: 1, how: 'spawn' },
+        { id: 1781, count: 1, how: 'use' }, { id: 1775, count: 1, how: 'use' },
+    ];
+    const sets = list.map(g => gatherTourTiles(g, [SEERS_BANK, OBSERVATORY]));
+    const order = killTourOrder(list, SEERS_BANK, OBSERVATORY, sets);
+    expect(order.map(k => list[k]!.id)).toEqual([1783, 401, 960, 1781, 1775]);
+    expect(tourCost(SEERS_BANK, [0, 1, 2, 3, 4].map(k => sets[k]!), OBSERVATORY)).toBe(1606);
+    expect(tourCost(SEERS_BANK, order.map(k => sets[k]!), OBSERVATORY)).toBe(1374);
 });
 
 test('gatherItems walks the druid meats in tour order, the rats at 2999,3194 and not in the pen', async () => {

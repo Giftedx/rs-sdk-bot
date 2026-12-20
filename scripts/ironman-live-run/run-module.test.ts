@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { SKILL_NAMES as SDK_SKILLS } from '../../vendor/rs-sdk/server/webclient/src/bot/types';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -274,8 +275,7 @@ describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => 
 });
 
 describe('the state of a row that logged in nothing', () => {
-    const SKILLS = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
-        'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
+    const SKILLS = SDK_SKILLS.filter(name => !/^Stat\d+$/.test(name));
     const status = (o: Record<string, unknown> = {}) => ({
         name: 'IronKilt',
         skills: [...SKILLS.map(name => ({ name, xp: name === 'Crafting' ? XP_99 : 1000 })), { name: 'Stat18', xp: 0 }],
@@ -290,6 +290,8 @@ describe('the state of a row that logged in nothing', () => {
         expect(rowSkipsOffline(1)).toBe(false);
         const state = stageStateFromStatus(status(), 'ironkilt', qp)!;
         expect(state.skills.Crafting).toBe(XP_99);
+        expect(Object.keys(state.skills)).toEqual(SKILLS);
+        expect(Object.keys(state.skills)).not.toContain('Stat18');
         expect(state).toMatchObject({ qp: 4, completedQuests: 2, quests: ["Cook's Assistant", 'Demon Slayer'], items: { Coins: 100, 'Rune axe': 1 }, source: 'STAGE_STATE' });
         // The craft-flax receipt (its 99s and QP) passes on the status of an account that has them, and fails one short.
         const stage = planStageForRow('craft-flax')!;

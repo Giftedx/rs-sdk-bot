@@ -90,6 +90,8 @@ export async function sessionWalker(s: {
         },
         locs: () => s.sdk.getState()?.nearbyLocs ?? [],
         messages: () => s.sdk.getState()?.gameMessages ?? [],
+        mapFlagUnsets: () => s.sdk.getState()?.opFeedback?.mapFlagUnsetCount ?? null,
+        playerDelayed: () => s.sdk.getState()?.player?.delayed === true,
         fare: (level, loc) => fareCrossingAt(level, loc) ?? null,
         coins: () => packCoins(s.sdk),
         dialog: () => s.sdk.getDialog?.() ?? null,

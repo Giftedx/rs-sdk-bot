@@ -6,7 +6,7 @@ import { type DeathRecap } from '../death-recap';
 import { hiscoreRows, valueBoardRows, ONLINE_MS, RIVALS_PER_BOARD, type BoardRow, type HiscoreRow, type ValueRow } from '../world-view';
 import { RosterFeed } from '../../core/src/roster-feed';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
-import { append, DEMO, FILES, liveAccounts, OBJS, remoteNames, root, tailJsonl, type Row, type Status } from './config';
+import { append, DEMO, FILES, liveAccounts, OBJS, remoteNames, root, SKILL_SLOTS, tailJsonl, TRAINED_SKILLS, type Row, type Status } from './config';
 
 // ---------- world feed: who is in the world, server tick, player count ----------
 const roster = new Map<string, { name: string; x: number; z: number; level: number; combat: number; seen: number }>();
@@ -67,8 +67,8 @@ const serverTick = () => world.tickAt ? world.tick + Math.floor((Date.now() - wo
 const fmtTicks = (ticks: number) => { const s = Math.round(ticks * world.tickMs / 1000); return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
 const parseTime = (t: string) => { let s = 0; for (const [, n, u] of t.matchAll(/(\d+)([hms])/g)) s += Number(n) * (u === 'h' ? 3600 : u === 'm' ? 60 : 1); return Math.round(s * 1000 / world.tickMs); };
 
-// ---------- hiscores: our ranks (and their history), the 24 boards ----------
-const SKILL_BOARDS = ['Overall', 'Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft', 'Quest Points'];
+// ---------- hiscores: our ranks (and their history) ----------
+const SKILL_BOARDS = ['Overall', ...TRAINED_SKILLS, 'Quest Points'];
 const EXTRA = [{ board: 'Equipment', path: 'outfit' }, { board: 'Bank', path: 'bank' }, { board: 'Runite', path: 'runite' }];
 const ALL_BOARDS = [...SKILL_BOARDS, ...EXTRA.map(e => e.board)];
 const ranks = new Map<string, { at: number; rows: Row[] }>();
@@ -130,7 +130,7 @@ function rankDelta(name: string, board: string) {
 // Live #1 per skill board (category = skill index + 1, Quest Points 100: packages/planner/src/scout-cli.ts),
 // refreshed hourly, one request a second. The snapshot is only the fallback, with its age shown.
 const CATEGORY: Record<string, number> = { Overall: 0, 'Quest Points': 100 };
-['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', null, null, 'Runecraft']
+SKILL_SLOTS
     .forEach((b, i) => { if (b) CATEGORY[b] = i + 1; });
 // Same page shape as packages/planner/src/scout.ts parseBoard, but the time title now reads
 // "2,935 ticks normalized to 400 ms per tick", which that parser's `ticks"` pattern misses.

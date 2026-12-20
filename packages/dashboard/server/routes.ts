@@ -6,7 +6,7 @@ import { constants, createGzip } from 'node:zlib';
 import { isLocalRequest } from '../collection';
 import { deathRecap } from '../death-recap';
 import { createOperatorControl } from '../operator-control';
-import { VIEWER_MANIFEST_SHA256, viewerAssetRoute, viewerBridgeSource, viewerEntry } from '../viewer';
+import { reviewedLocalViewer, viewerAssetRoute, viewerBridgeSource, viewerEntry } from '../viewer';
 import { lookupView } from '../world-view';
 import { nameplateNames, playerKey } from '../player-name';
 import { isLocalServer } from '../../core/src/localserver';
@@ -36,7 +36,7 @@ function viewerAvailable() {
         let parsed = manifestCache;
         if (!parsed || parsed.mtimeMs !== st.mtimeMs || parsed.size !== st.size) {
             const text = readFileSync(manifestPath, 'utf8');
-            const valid = createHash('sha256').update(text).digest('hex').toUpperCase() === VIEWER_MANIFEST_SHA256;
+            const valid = reviewedLocalViewer(createHash('sha256').update(text).digest('hex').toUpperCase());
             const entry = valid ? viewerEntry(text) : null;
             parsed = { mtimeMs: st.mtimeMs, size: st.size, valid, entry };
             manifestCache = parsed;

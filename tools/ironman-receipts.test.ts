@@ -4,7 +4,8 @@ import { xpForLevel } from '../packages/core/src/xp-curve';
 import { buildRouteManifest } from '../scripts/measure/route-manifest';
 import type { SegmentRow } from '../scripts/measure/route-chain';
 import { harnessDigest } from '../scripts/measure/bench-exec';
-import { boardClocks, checkBenchIdentity, checkPracticeManifest, hostedSdkBytes, scoreBoards, takeAccountArg, traceLength, verifyPractice } from './ironman-receipts';
+import { boardClocks, checkBenchIdentity, checkPracticeManifest, checkQualificationSkills, hostedSdkBytes, scoreBoards, takeAccountArg, traceLength, verifyPractice } from './ironman-receipts';
+import publicBoards from '../packages/planner/src/public-hiscores.json';
 
 test('trace numbering starts at one for each login, with a terminal newline', () => {
   const first = '[1,"idle","3094,3106","login",false,null,null]\n';
@@ -30,6 +31,32 @@ test('Overall closes at the last enabled skill finish even if logout is later', 
   expect(() => boardClocks(levels, ms.slice(0, 20), 37)).toThrow();
   levels[0] = 0;
   expect(() => boardClocks(levels, ms, 37)).toThrow();
+});
+
+test('current qualification needs Slayer in slot 18 and the last two Fenkenstrain points', () => {
+  const names = publicBoards.categoriesAfterOverall.map((name, i) => name ?? 'stat' + i);
+  checkQualificationSkills(names);
+  expect(() => checkQualificationSkills(names.map((s, i) => i === 18 ? 'Stat18' : s))).toThrow(/public boards/);
+  const levels = Array<number>(21).fill(7);
+  levels[18] = 25;
+  levels[19] = 0;
+  const ms = levels.map(t => BigInt(t * LIVE_TICK_MS));
+  const clocks = boardClocks(levels, ms, 30, publicBoards.categoriesAfterOverall);
+  expect(Object.keys(clocks.skills)).toHaveLength(20);
+  expect(clocks.overall).toBe(25);
+  expect(clocks.skills.Slayer).toBe(25);
+  const skills = Object.fromEntries(Object.keys(clocks.skills).map(name => [name, xpForLevel(99)]));
+  const first = { stage: 'original', end: 15, checkpoint: 14, qp: 145, completedQuests: 68, skills: { ...skills, Slayer: 0 } };
+  const final = { stage: 'extended', end: 30, checkpoint: 29, qp: 147, completedQuests: 69, skills,
+    questClock: { before: 145, qp: 147, playtime: 20, playtimeMs: 20 * LIVE_TICK_MS } };
+  const result = scoreBoards(clocks, [first, final]);
+  expect(result.score).toBe(19 * 7 + 25 + 25 + 20);
+  expect(result.stages[1]!.finishes).toEqual(['Slayer', 'Overall', 'Quest Points']);
+  expect(() => scoreBoards(clocks, [first, { ...final, completedQuests: 68 }])).toThrow(/quest count/);
+  expect(() => scoreBoards(clocks, [first, { ...final, qp: 145, completedQuests: 68 }])).toThrow(/incomplete/);
+  expect(() => scoreBoards(clocks, [first, { ...final, skills: { ...skills, Slayer: 0 } }])).toThrow(/Slayer/);
+  levels[18] = 0;
+  expect(() => boardClocks(levels, ms, 30, publicBoards.categoriesAfterOverall)).toThrow(/Slayer/);
 });
 
 test('partial revisions and invalid seeds cannot select an artifact', () => {

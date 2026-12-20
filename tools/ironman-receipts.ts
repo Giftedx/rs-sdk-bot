@@ -10,7 +10,7 @@ import { parsePracticeSave, saveClock, saveFingerprint, saveMetaOf } from '../pa
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import type { TickKind } from '../packages/core/src/ledger';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { MAX_QP } from '../packages/planner/src/haggis/model';
+import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock } from '../packages/practice/src/save-endpoint';
 import { PLAN_ACCOUNT_ENV, planOrder, planStages, stageGameplay, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
@@ -162,10 +162,18 @@ export function traceLength(text: string): number {
   return count;
 }
 
-export function boardClocks(levels: number[], millis: bigint[], clock: number) {
+// Saved pre-Slayer runs remain readable. Only the public schema can qualify a current run.
+const current = publicBoards.categoriesAfterOverall;
+const legacy = current.map((name, index) => index === 18 ? null : name);
+export function checkQualificationSkills(names: readonly string[]) {
+  deepStrictEqual(names.map(name => /^stat\d+$/i.test(name) ? null : name), current,
+    'practice SDK skills do not match the public boards');
+}
+
+export function boardClocks(levels: number[], millis: bigint[], clock: number, names: readonly (string | null)[] = legacy) {
   const skills: Record<string, number> = {};
-  for (const [i, name] of SKILLS.entries()) {
-    if (i === 18 || i === 19) continue;
+  for (const [i, name] of names.entries()) {
+    if (!name) continue;
     const at = levels[i]!;
     ok(Number.isSafeInteger(at) && at > 0 && at <= clock, name + ' finish outside account time');
     eq(millis[i], BigInt(at) * BigInt(LIVE_TICK_MS), name + ' clock mismatch');
@@ -188,6 +196,9 @@ interface StageEnd {
 // A QP transition is gameplay completion. LoginServer publishes a hiscore separately on save.
 // An old trace without the observer only brackets the transition between stage checkpoints.
 export function scoreBoards(boards: ReturnType<typeof boardClocks>, ends: StageEnd[]) {
+  const modern = Object.hasOwn(boards.skills, 'Slayer');
+  const maxQp = modern ? publicBoards.maxQuestPoints : 145;
+  const questCount = modern ? publicBoards.questCount : 68;
   const closes = { ...boards.skills, Overall: boards.overall };
   const base = Object.values(closes).reduce((a, b) => a + b, 0);
   let start = 0, qp = 0;
@@ -202,16 +213,17 @@ export function scoreBoards(boards: ReturnType<typeof boardClocks>, ends: StageE
       ok(Number.isFinite(row.skills[skill]), stage + ' missing ' + skill);
       eq(row.skills[skill]! >= xpForLevel(99), at <= checkpoint, stage + ' finish mismatch for ' + skill);
     }
-    ok(Number.isInteger(row.qp) && qp <= row.qp && row.qp <= MAX_QP, stage + ' invalid QP');
-    eq(row.qp === MAX_QP, row.completedQuests === 68, stage + ' quest count mismatch');
+    ok(Number.isInteger(row.qp) && qp <= row.qp && row.qp <= maxQp, stage + ' invalid QP');
+    ok(Number.isInteger(row.completedQuests) && row.completedQuests >= 0 && row.completedQuests <= questCount, stage + ' invalid quest count');
+    eq(row.qp === maxQp, row.completedQuests === questCount, stage + ' quest count mismatch');
     const finishes = Object.entries(closes).filter(([, at]) => start < at && at <= end).map(([name]) => name);
     const skillTicks = Object.values(closes).reduce((sum, at) => sum + Math.max(0, Math.min(at, end) - start), 0);
-    let questTicks: number | null = row.qp < MAX_QP ? end - start : 0;
-    if (qp < MAX_QP && row.qp === MAX_QP) {
+    let questTicks: number | null = row.qp < maxQp ? end - start : 0;
+    if (qp < maxQp && row.qp === maxQp) {
       ok(start < checkpoint, stage + ' missing quest interval');
       if (questClock !== undefined) {
-        ok(questClock && questClock.qp === MAX_QP && Number.isInteger(questClock.before) &&
-          qp <= questClock.before && questClock.before < MAX_QP, stage + ' missing QP transition');
+        ok(questClock && questClock.qp === maxQp && Number.isInteger(questClock.before) &&
+          qp <= questClock.before && questClock.before < maxQp, stage + ' missing QP transition');
         const at = questClock.playtime;
         ok(Number.isSafeInteger(at) && at > start && at <= checkpoint &&
           questClock.playtimeMs === at * LIVE_TICK_MS, stage + ' invalid QP clock');
@@ -244,6 +256,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
   eq(report.rows.length, groups.length);
   eq(segments.length, groups.length);
   if (target) {
+    checkQualificationSkills(SKILLS);
     eq(target.seed, seed);
     deepStrictEqual([report.cached, report.segments, report.of, report.failed, report.partialTicks],
       [0, groups.length, groups.length, null, report.ticks], 'incomplete or cached report');
@@ -259,6 +272,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
   let clock = 0, fingerprint = 'new-account', logins = 0, receipts = 0;
   const timings = [];
   const ends: StageEnd[] = [];
+  let names: readonly (string | null)[] | undefined = target ? current : undefined;
   let boards;
   for (const [i, group] of groups.entries()) {
     const segment = segments[i]!;
@@ -335,8 +349,10 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       }
       const audit = last ? save : parsePracticeSave(snapshot);
       eq(audit.vars[101] ?? 0, state.qp, stage + ' saved QP');
-      for (const [index, skill] of SKILLS.entries()) {
-        if (index === 18 || index === 19) continue;
+      names ??= Object.hasOwn(state.skills, 'Slayer') ? current : legacy;
+      eq(Object.hasOwn(state.skills, 'Slayer'), names === current, stage + ' skill schema changed');
+      for (const [index, skill] of names.entries()) {
+        if (!skill) continue;
         eq(audit.skills[index]!.xp >= xpForLevel(99), state.skills[skill] >= xpForLevel(99), stage + ' saved ' + skill);
       }
       ends.push({ stage, end: last ? clock : point.playtime, checkpoint: point?.playtime ?? clock,
@@ -349,9 +365,10 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     timings.push({ name, stages: ids, ticks: row.ticks, wallMs: row.wallMs });
     if (i === groups.length - 1) {
       const final = states.at(-1);
-      eq(final.qp, MAX_QP);
-      eq(final.completedQuests, 68);
-      boards = boardClocks(meta.levelPlaytime!, meta.levelPlaytimeMs!, clock);
+      ok(names);
+      eq(final.qp, names === current ? publicBoards.maxQuestPoints : 145);
+      eq(final.completedQuests, names === current ? publicBoards.questCount : 68);
+      boards = boardClocks(meta.levelPlaytime!, meta.levelPlaytimeMs!, clock, names);
     }
   }
   ok(boards);

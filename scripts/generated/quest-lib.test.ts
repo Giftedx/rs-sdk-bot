@@ -1,4 +1,5 @@
-import {test,expect} from 'bun:test';
+import {afterAll,expect,spyOn,test} from 'bun:test';
+import * as lastPage from './last-page';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {BotSDK} from '../../vendor/rs-sdk/sdk';
@@ -22,6 +23,20 @@ import {
  safeContinueRunLength,
  type DialoguePage,
 } from './quest-lib';
+
+// Session fixtures test ownership, routing and NPC timing. Leave real page lookups intact.
+// The content integration test exercises eager warmup once, outside the session fixtures.
+const warmup = spyOn(lastPage, 'warmLastPages').mockImplementation(() => {});
+afterAll(() => warmup.mockRestore());
+function runQuestFixture(root: string, code: string) {
+ const pages = pathToFileURL(resolve(import.meta.dir, 'last-page.ts')).href;
+ const lazyPages = `import { spyOn } from 'bun:test';
+  import * as pages from ${JSON.stringify(pages)};
+  spyOn(pages, 'warmLastPages').mockImplementation(() => {});\n`;
+ return Bun.spawnSync(['bun', '-e', lazyPages + code], {
+  cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true,
+ });
+}
 
 test('quest attacks resume after a lost target or slot reuse, without repeating on every retained swing',()=>{
  const engaged=createQuestEngagement();
@@ -106,7 +121,7 @@ test('quest handoff belongs only to its matching named or explicit session',()=>
  const cases=[{options:{session:helper},selected:'Helper',acks:0,opened:[]},{options:{name:'Helper'},selected:'Helper',acks:0,opened:['Helper']},{options:{name:'main'},selected:'Main',acks:1,opened:[]},{options:{session:main},selected:'Main',acks:1,opened:[]},{options:{},selected:'Main',acks:1,opened:[]}];
  const timer=setInterval(()=>{tick++;for(const cb of callbacks)cb();},1);
  try{for(const c of cases){let acks=0;opened=[];globalThis.QUEST_SESSION=main;globalThis.QUEST_SESSION_TAKEN=()=>{acks++;delete globalThis.QUEST_SESSION;delete globalThis.QUEST_SESSION_TAKEN;};await assert.rejects(openQuest(c.options),new RegExp('first-owned-direct:'+c.selected));assert.equal(acks,c.acks);assert.deepEqual(opened,c.opened);if(!c.acks)assert.equal(globalThis.QUEST_SESSION,main);delete globalThis.QUEST_SESSION;delete globalThis.QUEST_SESSION_TAKEN;}opened=[];await assert.rejects(openQuest({name:'Helper'}),/first-owned-direct:Helper/);assert.deepEqual(opened,['Helper']);console.log('QUEST_HANDOFF_OWNER_SIX_CASES');}finally{clearInterval(timer);delete globalThis.QUEST_SESSION;delete globalThis.QUEST_SESSION_TAKEN;}`;
- const result=Bun.spawnSync(['bun','-e',code],{cwd:root,env:{...process.env,Q_BURST:'0'},stdout:'pipe',stderr:'pipe',timeout:30000,windowsHide:true});
+ const result = runQuestFixture(root, code);
  if(result.exitCode!==0)throw Error(result.stderr.toString()||result.stdout.toString());
  expect(result.exitCode).toBe(0);expect(result.stdout.toString()).toContain('QUEST_HANDOFF_OWNER_SIX_CASES');
 });
@@ -379,6 +394,7 @@ test('consecutive openQuest calls on one session route burst page text to the ac
  const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
  try {
   const q1 = await openQuest({ session, burst: true });
+  expect(warmup).toHaveBeenCalled();
   session.client.ifMutable(com.id).text = 'First quest line';
   expect(q1.sawText(/first quest line/i)).toBe(true);
   await q1.dispose();
@@ -650,7 +666,7 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
  } finally {
   clearInterval(timer);
  }`;
- const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ const result = runQuestFixture(root, code);
  if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
  const out = result.stdout.toString();
  expect(out).toContain('QUEST_TELEPORT_WALK {"label":"lumbridge teleport","to":{"x":3246,"z":3193},"ok":true');
@@ -708,7 +724,7 @@ test('the quest keep reaches every router walk of travel and the teleport fallba
  } finally {
   clearInterval(timer);
  }`;
- const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ const result = runQuestFixture(root, code);
  if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
  const out = result.stdout.toString();
  expect(out).toContain('QUEST_KEEP {"563":2,"566":1}');
@@ -717,12 +733,21 @@ test('the quest keep reaches every router walk of travel and the teleport fallba
 
 test('talk skips the 3-tick local NPC wait when far from home and keeps it when near home', () => {
  const root = resolve(import.meta.dir, '../..');
+ const bot = pathToFileURL(resolve(root, 'packages/core/src/bot.ts')).href;
+ const travel = pathToFileURL(resolve(root, 'packages/workers/src/quest/sweep-travel.ts')).href;
  const walk = pathToFileURL(resolve(root, 'packages/core/src/walk.ts')).href;
  const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
  const code = `import { mock } from 'bun:test';
  import assert from 'node:assert/strict';
  const walkUrl = ${JSON.stringify(walk)}, libraryUrl = ${JSON.stringify(library)};
  const actualWalk = await import(walkUrl);
+ // The far approach asks for a world plan before using the fake corridor. Supply a walking-only result
+ // without loading game maps or launching a route worker on the fixture's synthetic clock.
+ const botUrl = ${JSON.stringify(bot)}, travelUrl = ${JSON.stringify(travel)};
+ const [actualBot, actualTravel] = await Promise.all([import(botUrl), import(travelUrl)]);
+ let plans = 0;
+ mock.module(botUrl, () => ({ ...actualBot, getWorld: async () => ({}) }));
+ mock.module(travelUrl, () => ({ ...actualTravel, sweepPlan: async () => { plans++; return null; } }));
  let tick = 0;
  const callbacks = new Set();
  const step = () => { tick++; for (const cb of callbacks) cb(); };
@@ -779,6 +804,7 @@ test('talk skips the 3-tick local NPC wait when far from home and keeps it when 
   assert.equal(walkCalls, 1);
   assert.equal(walkStartTick, farStartTick);
   assert.equal(tick, farStartTick);
+  assert.equal(plans, 1);
 
   // Near home (<=15 tiles): waits for a delayed local NPC spawn instead of walking.
   player = { ...player, worldX: 3246, worldZ: 3193, level: 0 };
@@ -799,12 +825,13 @@ test('talk skips the 3-tick local NPC wait when far from home and keeps it when 
   }
   assert.equal(walkCalls, 0);
   assert.equal(tick, nearStartTick + 2);
+  assert.equal(plans, 1);
   await q.dispose();
   console.log('TALK_WAIT_GUARD_VERIFIED');
  } finally {
   clearInterval(bootTimer);
  }`;
- const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ const result = runQuestFixture(root, code);
  if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
  expect(result.stdout.toString()).toContain('TALK_WAIT_GUARD_VERIFIED');
 });
@@ -1519,7 +1546,12 @@ test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a r
   const src = readFileSync(join(import.meta.dir, file), 'utf8');
   const loop = src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
   expect(loop).toContain('const refused = q.refusal();');
-  expect(loop).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);');
+  const retry = file === 'quest-mm.ts' ? ' || lapsed()' : '';
+  expect(loop).toContain(`await q.waitUntil(() => q.dialogOpen() || ok() || refused()${retry}, 20);`);
+  if (file === 'quest-mm.ts') {
+   expect(loop).toContain('q.T() - stillAt >= 3');
+   expect(loop).toContain('!player?.delayed');
+  }
   expect(loop.indexOf('const refused = q.refusal();')).toBeLessThan(loop.indexOf('await q.talkTo('));
  }
 });
@@ -1538,10 +1570,16 @@ test('spareSlots drops the copies of a kept item past its cap, and every item no
     expect(spareSlots([...inv].reverse(), keep, { 670: 1 })).toEqual([3, 4]);
 });
 
-test('the Dig Site drop caps the brush, gloves and ropes a workman gives', () => {
+test('the Dig Site drop caps the brush, gloves and ropes a workman gives, and the boots a dig finds', () => {
     const { readFileSync } = require('node:fs') as typeof import('node:fs');
     const src = readFileSync(resolve(import.meta.dir, 'quest-dig.ts'), 'utf8');
-    expect(src).toContain('const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.rope]: 2 };');
+    expect(src).toContain('const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.boots]: 1, [ITEM.rope]: 2 };');
+    // Route chain 50379890971 seed 7, DIGS 120: the pack at 28 items, 15 of them leather boots (1061).
+    const ids = [954, 954, 590, 556, 676, 1061, 1755, 995, 703, 233, 677, 669, 1061, 1061, 1061, 1061, 973, 1061, 1061, 1061, 670, 1061, 1061, 1061, 1061, 1061, 1061, 1061];
+    const inv = ids.map((id, slot) => ({ id, slot }));
+    const keep = new Set([954, 590, 556, 676, 1061, 1755, 995, 703, 233, 677, 669, 973, 670]);
+    expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 954: 2 })).toEqual([]);
+    expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 1061: 1, 954: 2 }).length).toBe(14);
     expect(src).toContain('for (const slot of spareSlots(q.inv(), KEEP, KEEP_MAX))');
 });
 
@@ -1600,6 +1638,65 @@ test('sendUntil sends again 2 ticks after a refused op, not at the end of its bo
   await q.sendUntil(() => { sends++; usedAt = tick + 3; }, (refused, left) => q.waitUntil(() => used() || refused(), left()), used, 15);
   expect(sends).toBe(2);
   expect(tick - t1).toBeLessThan(8);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
+// Goblin Diplomacy, route chain 50378174471 seed 8. The last batch drains while the SDK still reports an open page.
+test('a talk after a talk plan returns early clicks the npc on that tick, not into the old page', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 0;
+ const callbacks = new Set<() => void>();
+ const talks: { npc: number; click: number; openAt: number; closeAt: number }[] = [];
+ const open = () => talks.some(t => t.openAt <= tick && tick < t.closeAt);
+ let current: (typeof talks)[number] | undefined, pending = 0;
+ const npcs = [1, 2].map(index => ({ index, name: index === 1 ? 'General Wartface' : 'General Bentnoze', x: 2958, z: 3510, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }));
+ const client: any = {
+  chatModalId: -1,
+  writeOpcode: () => { pending++; },
+  out: { p1: () => {}, p2: () => {} },
+  flush: () => { if (current && pending) current.closeAt = tick + Math.ceil(pending / 5); pending = 0; },
+ };
+ const state = () => ({
+  inGame: true,
+  player: { lifeId: 1, respawnCount: 0, worldX: 2958, worldZ: 3509, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+  skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+  inventory: [], equipment: [], nearbyNpcs: npcs, nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+ });
+ const page = () => ({ isOpen: open(), isWaiting: false, text: '', options: open() ? [{ index: 1, text: 'Click here to continue', componentId: 4886 }] : [], allComponents: [] });
+ const session: any = {
+  name: 'TalkEarlyBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client,
+  sdk: {
+   getState: state,
+   getInventory: () => [],
+   getDialog: page,
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }),
+  },
+  direct: async (a: any) => {
+   if (a?.type === 'interactNpc') { current = { npc: a.npcIndex, click: tick, openAt: tick + 1, closeAt: Infinity }; talks.push(current); }
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => { tick++; client.chatModalId = open() ? 4882 : -1; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  const R = ['R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+  await q.talk('wartface 2', /wartface/i, [], () => talks.length >= 1 && tick >= talks[0]!.openAt, { x: 2958, z: 3509 }, 15, false, R);
+  const early = tick;
+  await q.talk('bentnoze', /bentnoze/i, [], () => talks.some(t => t.npc === 2 && tick >= t.openAt), { x: 2958, z: 3509 }, 15, true, R);
+  const second = talks.find(t => t.npc === 2);
+  expect(talks[0]!.closeAt - talks[0]!.openAt).toBeGreaterThan(1);
+  expect(early).toBe(talks[0]!.closeAt - 1);
+  expect(talks).toHaveLength(2);
+  expect(second?.click).toBe(early);
   await q.dispose();
  } finally {
   clearInterval(timer);

@@ -1,7 +1,6 @@
 // Strict self-mined Fire Altar Runecraft loop: Distentor (Magic 66+) or Aubury essence -> Air (1..14) -> Fire (14..target).
-import { BANK_BATCH_MAX, depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
-import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
@@ -9,7 +8,7 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
-import { canUseFastBankDirect, canUseFastUnequipDirect, unequipBatchFastOrBot } from '../combat/tick-combat';
+import { canUseFastUnequipDirect, depositRunePack, openObservedRuneBank, unequipBatchFastOrBot } from '../combat/tick-combat';
 import { ESSENCE_SITES, type EssenceSite, parseEssenceSite, runEssenceGatherer } from '../gather/mining';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isStopFilePresent } from '../stop';
@@ -154,22 +153,11 @@ export async function craftAlKharidDuelingToCastleWars(
         return false;
     }
 
-    const openBankChecked = async (stage: string) => {
-        if (stop()) throw Error(`stopped at ${stage}`);
-        const gen = s.bankObservation?.()?.generation ?? 0;
-        const r = await s.bot.openBank();
-        if (!r.success || !(await waitUntil(s, () => stop() || (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen), { timeoutTicks: 15 }))) {
-            throw Error(`bank observation unavailable at ${stage}`);
-        }
-    };
+    const openBankChecked = (stage: string) => openObservedRuneBank(s, stage, stop);
     const depositAll = async (stage: string) => {
         if (!s.sdk.getInventory().length) return;
         await openBankChecked(stage);
-        for (const item of [...s.sdk.getInventory()]) {
-            if (!s.sdk.getInventory().some(i => i.id === item.id)) continue;
-            await depositObserved(s, item);
-            if (stop()) return;
-        }
+        await depositRunePack(s, stop);
     };
     const withdrawExactItems = async (reqs: readonly { id: number; amount: number }[]): Promise<boolean> => {
         if (!reqs.length) return true;
@@ -491,11 +479,7 @@ export async function runStrictFireRunecraft(
 
     const openBankChecked = async (stage: string) => {
         check(stage);
-        const gen = s.bankObservation?.()?.generation ?? 0;
-        const r = await s.bot.openBank();
-        if (!r.success || !(await waitUntil(s, () => stop() || (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen), { timeoutTicks: 15 }))) {
-            throw Error(`bank observation unavailable at ${stage}`);
-        }
+        await openObservedRuneBank(s, stage, stop);
         bankItemsNow();
         check(stage);
     };
@@ -503,21 +487,8 @@ export async function runStrictFireRunecraft(
     const depositAll = async (stage: string) => {
         if (!s.sdk.getInventory().length) return;
         await openBankChecked(stage);
-        // Keep the stop check between batches and require both the pack debit and bank credit.
-        if (canUseFastBankDirect(s)) {
-            const ids = [...new Set(s.sdk.getInventory().map(item => item.id))];
-            for (let i = 0; i < ids.length; i += BANK_BATCH_MAX) {
-                const group = ids.slice(i, i + BANK_BATCH_MAX);
-                await depositPack(s, item => !group.includes(item.id));
-                check(stage);
-            }
-            return;
-        }
-        for (const item of [...s.sdk.getInventory()]) {
-            if (!s.sdk.getInventory().some(i => i.id === item.id)) continue;
-            await depositObserved(s, item);
-            check(stage);
-        }
+        await depositRunePack(s, stop);
+        check(stage);
     };
 
     const unequipAll = async (stage: string) => {

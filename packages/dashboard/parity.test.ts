@@ -39,9 +39,10 @@ test('the feature tool reads RuneLite setting names', () => {
 });
 test('client-assets contains only rev 289 skills, prayers and standard spells', () => {
     const files = readdirSync(new URL('./client-assets', import.meta.url)).filter(f => f.endsWith('.png'));
-    const skills = new Set(['attack','defence','strength','hitpoints','ranged','prayer','magic','cooking','woodcutting','fletching','fishing','firemaking','crafting','smithing','mining','herblore','agility','thieving','runecraft','combat','overall']);
+    const skills = new Set(['attack','defence','strength','hitpoints','ranged','prayer','magic','cooking','woodcutting','fletching','fishing','firemaking','crafting','smithing','mining','herblore','agility','thieving','slayer','runecraft','combat','overall']);
     const prayers = new Set(['thick-skin','burst-of-strength','clarity-of-thought','rock-skin','superhuman-strength','improved-reflexes','rapid-restore','rapid-heal','protect-item','steel-skin','ultimate-strength','incredible-reflexes','protect-from-magic','protect-from-missiles','protect-from-melee']);
     const spells = new Set(['wind-strike','water-strike','earth-strike','fire-strike','wind-bolt','water-bolt','earth-bolt','fire-bolt','wind-blast','water-blast','earth-blast','fire-blast','wind-wave','water-wave','earth-wave','fire-wave','bind','snare','entangle','confuse','weaken','curse','vulnerability','enfeeble','stun','crumble-undead','saradomin-strike','claws-of-guthix','flames-of-zamorak','iban-blast','enchant-level-1-jewellery','enchant-level-2-jewellery','enchant-level-3-jewellery','enchant-level-4-jewellery','enchant-level-5-jewellery','varrock-teleport','lumbridge-teleport','falador-teleport','camelot-teleport','ardougne-teleport','watchtower-teleport','trollheim-teleport','charge-air-orb','charge-water-orb','charge-earth-orb','charge-fire-orb','low-level-alchemy','high-level-alchemy','superheat-item','bones-to-bananas','telekinetic-grab','charge']);
+    expect(files).toContain('skill-slayer.png');
     expect(files.filter(f => f.startsWith('skill-') && !skills.has(f.slice(6, -4)))).toEqual([]);
     expect(files.filter(f => f.startsWith('prayer-') && !prayers.has(f.slice(7, -4)))).toEqual([]);
     expect(files.filter(f => f.startsWith('spell-') && !spells.has(f.slice(6, -4)))).toEqual([]);

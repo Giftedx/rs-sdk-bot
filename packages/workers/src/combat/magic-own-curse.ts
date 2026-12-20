@@ -31,7 +31,7 @@ import { AL_KHARID_BANK_TILE, craftAlKharidDuelingToCastleWars } from '../runecr
 import { isStopFilePresent } from '../stop';
 import { ELEMENTAL_STAFF_RUNES, bestElementalStaffForRunes, readSkillLevels } from './gear';
 import { AIR, BODY, COINS, EARTH, MIND, SPLASH_SITES, WATER, runSplash, selectSplashPriorityRunes, splashPlan } from './magic';
-import { equipBatchFastOrBot, withdrawFastOrBot } from './tick-combat';
+import { canUseFastUnequipDirect, depositRunePack, equipBatchFastOrBot, openObservedRuneBank, unequipBatchFastOrBot, withdrawFastOrBot } from './tick-combat';
 import type { CombatSession } from './types';
 import { levelForXp, xpForLevel } from './xp';
 import { countById } from '../../../core/src/inventory-count';
@@ -398,15 +398,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
 
     const openBankChecked = async (stage: string) => {
         check(stage);
-        if (s.sdk.getState()?.bank?.isOpen && s.bankObservation?.()) {
-            bankItemsNow();
-            return;
-        }
-        const gen = s.bankObservation?.()?.generation ?? 0;
-        const r = await s.bot.openBank();
-        if (!r.success || !(await waitUntil(s, () => stop() || (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? 0) > gen), { timeoutTicks: 15 }))) {
-            throw Error(`bank observation unavailable at ${stage}`);
-        }
+        await openObservedRuneBank(s, stage, stop);
         bankItemsNow();
         check(stage);
     };
@@ -414,16 +406,19 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
     const depositAll = async (stage: string) => {
         if (!inv().length) return;
         await openBankChecked(stage);
-        for (const item of [...inv()]) {
-            if (!inv().some(i => i.id === item.id)) continue;
-            await depositObserved(s as Session, item);
-            check(stage);
-        }
+        await depositRunePack(s, stop);
+        check(stage);
     };
 
     const unequipAll = async (stage: string) => {
-        for (const item of [...eq()]) {
-            if (!item?.id) continue;
+        const worn = eq().filter(item => item?.id);
+        if (worn.length > 1 && canUseFastUnequipDirect(s)) {
+            const done = await unequipBatchFastOrBot(s, worn, { stop });
+            check(stage);
+            if (!done) throw Error(`gear removal unobserved at ${stage}`);
+            return;
+        }
+        for (const item of worn) {
             await s.bot.unequipItem(item).catch(() => undefined);
             check(stage);
         }
@@ -479,16 +474,19 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             }
             if (inv().length > 0) await depositAll('pre-alch-deposit');
             await openBankChecked('pre-alch-withdraw');
+            const alchReqs: { id: number; amount: number }[] = [];
             if (hasFireStaff && eqCount(STAFF_OF_FIRE_ID) < 1 && invCount(STAFF_OF_FIRE_ID) < 1) {
-                await withdrawFastOrBot(s, [{ id: STAFF_OF_FIRE_ID, amount: 1 }], { timeoutTicks: 8 });
+                alchReqs.push({ id: STAFF_OF_FIRE_ID, amount: 1 });
             } else if (!hasFireStaff && invCount(FIRE_RUNE_ID) < alchTarget * 5) {
                 const needFire = Math.min(bankCount(FIRE_RUNE_ID), alchTarget * 5 - invCount(FIRE_RUNE_ID));
-                if (needFire > 0) await withdrawFastOrBot(s, [{ id: FIRE_RUNE_ID, amount: needFire }], { timeoutTicks: 8 });
+                if (needFire > 0) alchReqs.push({ id: FIRE_RUNE_ID, amount: needFire });
             }
             if (invCount(NATURE_RUNE_ID) < alchTarget) {
                 const needNat = Math.min(bankCount(NATURE_RUNE_ID), alchTarget - invCount(NATURE_RUNE_ID));
-                if (needNat > 0) await withdrawFastOrBot(s, [{ id: NATURE_RUNE_ID, amount: needNat }], { timeoutTicks: 8 });
+                if (needNat > 0) alchReqs.push({ id: NATURE_RUNE_ID, amount: needNat });
             }
+            if (alchReqs.length) await withdrawFastOrBot(s, alchReqs, { timeoutTicks: 8 });
+            check('pre-alch-withdraw');
             const plateRow = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === IRON_PLATEBODY_ID) ?? (bankCount(IRON_PLATEBODY_ID) > 0 ? IRON_PLATEBODY_ID : undefined);
             if (plateRow !== undefined) {
                 const wd = await s.bot.withdrawItem(plateRow, alchTarget, { asNote: true });
@@ -512,14 +510,13 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
                 const natBefore = invCount(NATURE_RUNE_ID);
                 const reply = (await s.direct({ type: 'spellOnItem', slot: alchItem.slot, spellComponent: highAlchComp, reason: 'SDK' })) as { success?: boolean } | undefined;
                 if (reply?.success === false) break;
-                // highlvl_alchemy sets p_delay(3), clearing 5 ticks after cast; animId can revert earlier.
+                // alchemy.rs2 delays the next cast by five ticks. Animation state can outlast the input delay.
                 await waitUntil(
                     s,
                     () =>
                         stop()
                         || ((magicXp() > xpBefore || invCount(NATURE_RUNE_ID) < natBefore)
-                            && s.tick() - castTick >= 5
-                            && (pos()?.animId ?? -1) === -1),
+                            && s.tick() - castTick >= 5),
                     { timeoutTicks: 10 },
                 );
                 if (magicXp() > xpBefore) totalCasts++;

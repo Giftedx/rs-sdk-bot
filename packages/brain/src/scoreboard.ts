@@ -21,6 +21,8 @@ import { liveRoot, practiceRoot, repoRoot, resolveFleetDataDir, resolveSpecialis
 import { QP_FALLBACK, VARP_FOLDER, questJournalNames } from '../../core/src/quest-status';
 import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { boardsFromSnapshot, haggisActivities, haggisTravel, overallRequirementsFor, scheduleOverall, SKILLS, TRICKS } from '../../planner/src/haggis';
+import { boardMax, OVERALL_CATEGORY } from '../../planner/src/ironman-hiscores';
+import publicBoards from '../../planner/src/public-hiscores.json';
 import { supplyBill, type BillRow } from '../../planner/src/supply-bill';
 
 export const SCOREBOARD_MAX_AGE_MS = 600_000;
@@ -33,6 +35,7 @@ const positive = (n: unknown): n is number => Number.isSafeInteger(n) && Number(
 const read = (path: string): any => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
 const key = (s: string) => s.toLowerCase();
 const boardKey = (s: string) => key(s).replace(/[^a-z]/g, '');
+const publicSkills = publicBoards.categoriesAfterOverall.filter((name): name is string => name !== null).map(boardKey);
 function evidence(source: string, at: unknown, now: number, gap?: string): GoalEvidence {
     return { source, at: dated(at, now) ? at : null, ageMs: dated(at, now) ? now - at : null, ...(gap ? { gap } : {}) };
 }
@@ -104,16 +107,20 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     const ranks = observedGoalRanks(rows, [{ source: mainSource, value: mainSnapshot }, { source: specialistSource, value: specialistSnapshot }], owned, now);
     const mainRank = ranks.find(r => r.account === 'haggis' && boardKey(r.board) === 'overall');
     let modelTicks: number | null = null, demands: Demand[] = [];
-    const mainRecord = record(mainSnapshot, 'Overall'), recordTicks: number | null = mainRecord?.ticks ?? null;
+    const mainRecord = record(mainSnapshot, 'Overall');
+    const recordTicks: number | null = mainRecord?.level === boardMax(OVERALL_CATEGORY) ? mainRecord.ticks : null;
+    if (mainRecord && recordTicks === null) mainEvidence.push(ev(mainSource, snapshotTime(mainSnapshot), 'Overall leader has not reached the public level cap'));
     try {
         if (!compatibleSnapshot(mainSnapshot) || !mainRecord) throw Error('Overall record unavailable');
         const path = join(root, 'packages/planner/src/haggis-boards.json'), activities = haggisActivities(path);
         const travel = haggisTravel(path, join(root, 'packages/planner/src/haggis-travel.json'));
         const opts = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel };
         const plan = scheduleOverall(boardsFromSnapshot(mainSnapshot), activities, opts);
-        modelTicks = plan.overallFinish;
+        // Keep the supply estimate, but never compare a partial skill schedule to a public finish.
+        if (SKILLS.length === publicSkills.length && SKILLS.every(id => publicSkills.includes(id))) modelTicks = plan.overallFinish;
+        else mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, 'Overall model lacks public skills. Supplies are provisional.'));
         demands = mainRank?.rank === 1 ? [] : overallRequirementsFor(activities, opts, plan).supplies.map(s => ({ ...s, consumer: 'main Overall' }));
-        const unmeasured = plan.order.filter(p => p.start < (modelTicks ?? 0)).filter(p => {
+        const unmeasured = plan.order.filter(p => p.start < (plan.overallFinish ?? 0)).filter(p => {
             const a = activities.find(a => a.id === p.id);
             return !a || /"evidence":"(?:ESTIMATE|CODE-READ)"/.test(JSON.stringify(a));
         }).length;
@@ -145,7 +152,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
         } catch (error) { e.push(ev(String(p.rehearsal.path), undefined, String(error))); }
         return { account, board: board.name, planTicks, recordTicks: leader?.ticks ?? null, rehearsalTicks, marginTicks: leader && planTicks !== null ? leader.ticks - Math.max(planTicks, rehearsalTicks ?? planTicks) : null, rank: rank?.rank ?? null, rankAt: rank?.at ?? null, rank1: rank ? rank.rank === 1 : null, evidence: e };
     });
-    const rank1s = ranks.filter((r): r is GoalRank & { rank: 1 } => r.rank === 1 && r.account !== 'haggis' && (SKILLS as readonly string[]).includes(boardKey(r.board)));
+    const rank1s = ranks.filter((r): r is GoalRank & { rank: 1 } => r.rank === 1 && r.account !== 'haggis' && publicSkills.includes(boardKey(r.board)));
 
     const implemented = [...new Set(questNames.filter(n => typeof n === 'string' && n.trim()))].sort(), completed = new Set<string>(), questEvidence: GoalEvidence[] = [], questStates = new Map<string, Map<string, boolean>>();
     let observedAccounts = 0;
@@ -226,7 +233,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     const collection: OwnerGoals['collection'] = { targets: bill.length, held: bill.filter(r => r.short === 0).length, missing, scopeKnown: false, evidence: collectionEvidence };
     const metrics: Record<string, number> = {};
     if (main.rank1 !== null) metrics['main.rank1'] = main.rank1 ? 1 : 0;
-    for (const rank of ranks) if (rank.account !== 'haggis' && (SKILLS as readonly string[]).includes(boardKey(rank.board))) metrics[`specialists.rank1:${rank.account}:${rank.board}`] = rank.rank === 1 ? 1 : 0;
+    for (const rank of ranks) if (rank.account !== 'haggis' && publicSkills.includes(boardKey(rank.board))) metrics[`specialists.rank1:${rank.account}:${rank.board}`] = rank.rank === 1 ? 1 : 0;
     for (const name of implemented) {
         if (completed.has(name)) metrics[`quests.complete:${name}`] = 1;
         else if (rows.length && rows.every(s => questStates.get(key(s.name))?.get(name) === false)) metrics[`quests.complete:${name}`] = 0;
@@ -278,7 +285,7 @@ function localStatusRows(root: string): any[] {
     return [...byName.values()];
 }
 
-// The quests that give quest points, by journal name (the quest folders of the pinned content).
+// Live targets include public quests that the local practice build can lack.
 export function questTargetNames(root: string): string[] {
     const known = new Map<string, number>((read(join(root, 'knowledge', 'quests.json')) ?? [] as { folder: string | null; varp: string; questPoints: number }[])
         .map((q: any) => [q.folder ?? VARP_FOLDER[q.varp] ?? q.varp, q.questPoints] as [string, number]));
@@ -286,7 +293,9 @@ export function questTargetNames(root: string): string[] {
     try { journal = questJournalNames(root); } catch { /* no content tree */ }
     let folders: string[] = [];
     try { folders = readdirSync(join(root, 'vendor', 'rs-sdk', 'server', 'content', 'scripts', 'quests')).filter(f => f.startsWith('quest_')); } catch { /* no content tree */ }
-    return folders.filter(f => (known.get(f) ?? QP_FALLBACK[f] ?? 0) > 0).map(f => journal.get(f)).filter((n): n is string => !!n);
+    const names = new Set(folders.filter(f => (known.get(f) ?? QP_FALLBACK[f] ?? 0) > 0).map(f => journal.get(f)).filter((n): n is string => !!n));
+    for (const title of publicBoards.additionalQuestNames) names.add(title);
+    return names.size === publicBoards.questCount ? [...names] : [];
 }
 
 export type Scoreboard = {
@@ -311,7 +320,7 @@ export function buildScoreboard(root = repoRoot, now = Date.now(), fleetDir = sc
     const statuses = fleetStatusRows(localStatusRows(root), readSnapshotFiles(join(fleetDir, 'snapshots')), ownerOfIn(fleetDir), side);
     const goals = buildOwnerGoals({ root, now, statuses, questNames: questTargetNames(root), fleetDir });
     const liveRows = statuses.filter(s => key(String(s?.name)) !== 'haggis' && !s?.practice && key(String(s?.server)) === LIVE_SERVER && dated(s?.at, now));
-    const skills = SKILLS.map(id => {
+    const skills = publicSkills.map(id => {
         const skill = id[0]!.toUpperCase() + id.slice(1);
         const levels = liveRows.flatMap(s => (Array.isArray(s.skills) ? s.skills : []).filter((k: any) => key(String(k?.name)) === id && Number.isInteger(k.level) && k.level >= 1 && k.level <= 99).map((k: any) => k.level as number));
         return { skill, bestLive: Math.max(1, ...levels), bands: [] };

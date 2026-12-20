@@ -15,6 +15,7 @@ import {killTree} from '../../core/src/proc';
 import {workerSourceRevision} from '../../core/src/worker-release';
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {readPracticeSave,setPracticeSkills,waitPracticeSave} from './fleet-player-save';
+import {SKILLS as names} from './save-library';
 import {xpForLevel,levelForXp} from '../../planner/src/curve';
 import { countById } from '../../core/src/inventory-count';
 
@@ -28,12 +29,12 @@ export type Kind=typeof cases[number];
 export const NATIVE_DEADLINE_MS=900000;
 const owned=['scripts/aio-skiller.ts','packages/workers/src/bank-artisan/prayer.ts','packages/workers/test/bank-artisan.test.ts','packages/practice/src/prayer-order-proof.ts','packages/practice/test/prayer-order-proof.test.ts'];
 const pinned=['packages/core/src/bot.ts','packages/core/src/ticks.ts','packages/core/src/walk.ts','packages/planner/src/curve.ts',
- 'scripts/measure/fleet-player-save.ts','vendor/rs-sdk/server/content/scripts/skill_prayer/scripts/bury_bone.rs2',
+ 'scripts/measure/fleet-player-save.ts','packages/practice/src/save-library.ts','vendor/rs-sdk/server/webclient/src/bot/types.ts',
+ 'vendor/rs-sdk/server/content/scripts/skill_prayer/scripts/bury_bone.rs2',
  'vendor/rs-sdk/server/content/scripts/skill_prayer/scripts/prayers/protectfrommelee.rs2',
  'vendor/rs-sdk/server/engine/src/network/game/server/codec/UpdateStatEncoder.ts'];
 const hash=(p:string)=>createHash('sha256').update(readFileSync(p)).digest('hex');
 export const sources=()=>({runtime:workerSourceRevision(),files:Object.fromEntries([...owned,...pinned].map(p=>[p,hash(join(root,p))]))});
-const names=['Attack','Defence','Strength','Hitpoints','Ranged','Prayer','Magic','Cooking','Woodcutting','Fletching','Fishing','Firemaking','Crafting','Smithing','Mining','Herblore','Agility','Thieving','Stat18','Stat19','Runecraft'];
 // Ordinary Bigchopper entry; no extra combat, access or movement unlocks.
 export const ENTRY_SKILLS=[{level:65,xp:97200},{level:10,xp:1000},{level:11,xp:1200},{level:69,xp:128867},{level:81,xp:294100},
  {level:1,xp:0},{level:1,xp:0},{level:1,xp:0},{level:99,xp:11036250},{level:45,xp:24375},{level:20,xp:3250},

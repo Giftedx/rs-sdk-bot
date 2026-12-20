@@ -398,6 +398,7 @@ jobs:
     name: route-probe s${{ matrix.seed }}
     env:
       SEED: ${{ matrix.seed }}
+      IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

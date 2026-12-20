@@ -1,10 +1,9 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../src/curve';
-import { MAX_QP } from '../src/haggis/model';
 import {
     accountsOffIronBoards, boardIdOf, boardMax, boardTimeNow, boardVerdicts, fetchIronmanBoard, fetchOtherAccount, ironmanBoardLines,
     ironmanBoards, mergePoints, offBoardNote, parseApiBoard, parsePlayerRank, progressOf, projectFinish, projectOverall, startLevel,
-    type IronBoard, type IronSnapshot, type OtherAccount,
+    LIVE_MAX_QP, type IronBoard, type IronSnapshot, type OtherAccount,
 } from '../src/ironman-hiscores';
 import { HISCORE_SKILLS, type BoardRow } from '../src/scout';
 
@@ -13,19 +12,21 @@ const board = (category: number, rows: BoardRow[]): IronBoard => ({ board: ironm
 const snap = (boards: IronBoard[], points: IronSnapshot['points'] = {}): IronSnapshot => ({ base: 'b', takenAt: '2026-12-17T07:00:00.000Z', boards, points });
 const COOK = 8, WC = 9, QP = 100;
 
-test('the 21 boards are Overall, the 19 skills with a board, and Quest Points, with the planner id of each', () => {
+test('the 22 boards are Overall, the 20 skills with a board, and Quest Points, with the planner id of each', () => {
     const boards = ironmanBoards();
-    expect(boards.length).toBe(21);
-    expect(boards.map(b => b.category)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 100]);
+    expect(boards.length).toBe(22);
+    expect(boards.map(b => b.category)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 100]);
     expect(boards[0]!.board).toBe('Overall');
-    expect(boards[20]!.board).toBe('Quest Points');
-    expect([boardIdOf(0), boardIdOf(4), boardIdOf(21), boardIdOf(100), boardIdOf(19)]).toEqual(['overall', 'hitpoints', 'runecraft', 'questpoints', null]);
-    expect(HISCORE_SKILLS.filter(Boolean).length).toBe(19);
+    expect(boards[21]!.board).toBe('Quest Points');
+    expect([boardIdOf(0), boardIdOf(4), boardIdOf(21), boardIdOf(100), boardIdOf(19), boardIdOf(20)]).toEqual(['overall', 'hitpoints', 'runecraft', 'questpoints', 'slayer', null]);
+    expect(HISCORE_SKILLS.filter(Boolean).length).toBe(20);
 });
 
 test('board max, start level and the progress measure', () => {
-    expect([boardMax(0), boardMax(COOK), boardMax(QP)]).toEqual([19 * 99, 99, MAX_QP]);
-    expect([startLevel(0), startLevel(4), startLevel(COOK), startLevel(QP)]).toEqual([28, 10, 1, 0]);
+    expect([boardMax(0), boardMax(COOK), boardMax(QP)]).toEqual([20 * 99, 99, 147]);
+    expect([startLevel(0), startLevel(4), startLevel(COOK), startLevel(QP)]).toEqual([29, 10, 1, 0]);
+    expect(projectFinish([[1881, 7000]], 0)).toBeNull();
+    expect(projectFinish([[145, 7000]], QP)?.exact).toBe(false);
     expect(progressOf(COOK, 50)).toBe(xpForLevel(50));
     expect(progressOf(QP, 40)).toBe(40);
 });
@@ -82,20 +83,20 @@ test('projectFinish: exact when done, a rate from the oldest point, a rate from 
     expect(projectFinish([[50, 1000], [55, 1900], [60, 2000]], COOK)).toEqual(two);
     const one = projectFinish([[60, 2000]], COOK)!;
     expect(one).toEqual({ ticks: Math.round(2000 + (xpForLevel(99) - xpForLevel(60)) * 2000 / xpForLevel(60)), exact: false, fromStart: true });
-    expect(projectFinish([[40, 1000]], QP)).toEqual({ ticks: Math.round(1000 + (MAX_QP - 40) * 1000 / 40), exact: false, fromStart: true });
+    expect(projectFinish([[40, 1000]], QP)).toEqual({ ticks: Math.round(1000 + (LIVE_MAX_QP - 40) * 1000 / 40), exact: false, fromStart: true });
     expect(projectFinish([[10, 3000]], 4)).toBeNull();
     expect(projectFinish([[50, 1000], [50, 2000]], COOK)).toBeNull();
     expect(projectFinish([[50, 1000], [60, 1000]], COOK)).toBeNull();
     // Total level does not grow at a steady rate: Overall is projected from the skills.
     expect(projectFinish([[500, 1000], [600, 2000]], 0)).toBeNull();
     expect(projectFinish([[30, 1000], [60, 2000]], 0)).toBeNull();
-    expect(projectFinish([[19 * 99, 9000]], 0)).toEqual({ ticks: 9000, exact: true, fromStart: false });
+    expect(projectFinish([[20 * 99, 9000]], 0)).toEqual({ ticks: 9000, exact: true, fromStart: false });
 });
 
 test('projectOverall is the last skill to 99, and none while a skill board misses the account', () => {
     const skills = ironmanBoards().filter(b => b.category !== 0 && b.category !== QP);
     const all = (level: (c: number) => number, ticks: number) => skills.map(b => board(b.category, [row(1, 'r', level(b.category), ticks)]));
-    expect(projectOverall(snap([board(0, [row(1, 'r', 19 * 99, 7000)])]), 'r')).toEqual({ ticks: 7000, exact: true, fromStart: false });
+    expect(projectOverall(snap([board(0, [row(1, 'r', 20 * 99, 7000)])]), 'r')).toEqual({ ticks: 7000, exact: true, fromStart: false });
     const done = snap(all(() => 99, 4000));
     expect(projectOverall(done, 'r')).toEqual({ ticks: 4000, exact: false, fromStart: false });
     const slow = snap(all(c => (c === COOK ? 60 : 99), 4000), { [COOK]: { r: [[50, 1000], [60, 2000]] } });
@@ -167,7 +168,7 @@ test('ironmanBoardLines: ranks, lost boards as a line, projected boards as a lin
     const r = ironmanBoardLines(open, ['us'], new Map([[COOK, 60_000], [QP, null]]), null);
     expect(r.lines).toEqual([
         'ironman-boards us rank 1 on 1 of 2, maxed 0, not listed on 1 (snapshot age not known)',
-        `ironman-boards us rival projected first: Cooking quick done at 45,000 vs 60,000, Quest Points other ~${(MAX_QP).toLocaleString('en-US')} vs no plan finish (~: one snapshot, rate from tick 0)`,
+        `ironman-boards us rival projected first: Cooking quick done at 45,000 vs 60,000, Quest Points other ~${(LIVE_MAX_QP).toLocaleString('en-US')} vs no plan finish (~: one snapshot, rate from tick 0)`,
     ]);
     expect(r.alerts).toEqual(['ironman rival projected first (us: Cooking, Quest Points)']);
 });
@@ -199,7 +200,7 @@ test('fetchOtherAccount asks /api/ironman once and each all-players board once f
     expect(got).toEqual({ name: 'ironkilt', ironman: false, reason: 'legacy', boards: [{ category: 0, rank: 510, level: 1715, ticks: 168551 }, { category: COOK, rank: 241, level: 99, ticks: 900 }] });
     expect(urls[0]).toBe('/api/ironman?player=ironkilt');
     expect(urls.slice(1)).toEqual(ironmanBoards().map(b => `/api/hiscores?category=${b.category}&profile=main&limit=1&player=ironkilt`));
-    expect(pauses).toBe(21);
+    expect(pauses).toBe(22);
     const down = (async (url: string) => new URL(String(url)).pathname === '/api/ironman' ? new Response('', { status: 502 }) : Response.json({ player: null })) as typeof fetch;
     expect(await fetchOtherAccount('https://x.test', 'a', down, async () => {})).toEqual({ name: 'a', ironman: null, reason: null, boards: [] });
     const fail = (async (url: string) => new URL(String(url)).pathname === '/api/ironman' ? Response.json({ ironman: true, reason: '' }) : new Response('', { status: 503 })) as typeof fetch;

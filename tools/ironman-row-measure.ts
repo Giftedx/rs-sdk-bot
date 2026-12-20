@@ -34,7 +34,7 @@
 //   bank, shop, combat: no rule floor here; the least ticks of any attempt measured, labelled "best seen"
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { jailPickBranch, type PatrolGuardState } from '../packages/workers/src/quest/mm-helpers';
+import { jailPickBranch, MINDER_CALL_TILE, minderInSight, type PatrolGuardState } from '../packages/workers/src/quest/mm-helpers';
 
 export type Phase = 'travel' | 'bank' | 'shop' | 'dialogue' | 'combat' | 'action' | 'wait';
 export const PHASES: readonly Phase[] = ['travel', 'bank', 'shop', 'dialogue', 'combat', 'action', 'wait'];
@@ -350,9 +350,11 @@ export function serverScripts(ticks: Tick[], commands: readonly Command[]): void
         if (ticks[j]!.idle !== 'botWait') continue;
         let e = j;
         while (e + 1 < ticks.length && ticks[e + 1]!.idle === 'botWait') e++;
-        // The effect at the end of the stretch: past any timer ticks (a prayer flick starts one with no effect).
+        // The effect at the end of the stretch: past any timer ticks (a prayer flick starts one with no effect), and past
+        // quiet ticks with no move: a server message or another wait of the same script (the Grand Tree hangar op, then
+        // a modal, "sound...", 8 still ticks and the teleport: route chain 50373523891 seed 7 t21102-21123).
         let a = e + 1;
-        while (a < ticks.length && ticks[a]!.idle === 'timer') a++;
+        while (a < ticks.length && !moves(ticks[a]!) && (ticks[a]!.idle === 'timer' || ticks[a]!.idle === 'botWait' || ticks[a]!.idle === 'script' || ticks[a]!.world === 'message')) a++;
         const first = ticks[j]!, after = ticks[a], before = ticks[j - 1];
         const quiet = after && !sent(first.t - 1, after.t);
         if (quiet && (server.has(after.t) || (before && server.has(before.t)))) for (let n = j; n <= e; n++) ticks[n]!.idle = 'script';
@@ -420,6 +422,12 @@ export const QUEST_TIMERS: readonly { page: RegExp; ticks: number; rule: string 
 ];
 const questTimerOf = (lines: readonly string[]) => QUEST_TIMERS.findIndex(q => lines.some(l => q.page.test(l)));
 
+/** The 10th squad sigil: its op sets a timer, and the teleport and this message come when it ends. */
+export const SIGIL_SHAKE = /sigil begins to shake violently/i;
+export const SIGIL_TICKS = 10;
+export const SIGIL_RULE = 'mm_demon.rs2:4 settimer(teleport_mm_sigil, 10) before the sigil takes the player to the battle';
+const MINDER_NAME = 'Monkey Minder';
+export const MINDER_RULE = 'Player.ts:1334 the zoo minder answers a Talk-to from the cage only with line of sight (mm-helpers minderInSight)';
 // Big Chompy Bird Hunting: a placed bloated toad rolls random(5) = 1 every 25 ticks for a chompy, 4 rolls at most
 // (bloated_toad.rs2:89-117 ai_queue4, npc_queue(4, ..., 25)). Before the player has Rantz's bow, the chompy queues Rantz
 // 15-24 ticks after it lands (chompy_bird.rs2:12 npc_queue(11, 0, add(15, random(10)))); his shot takes 2 + 3 more ticks
@@ -433,7 +441,7 @@ export const CHOMPY_SHOT_TICKS = 30;
 const RANTZ_MISS = /Rantz keeps missing the chompy bird/;
 
 /** The npcs whose tiles a quest rule checks. */
-const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME, AUNT_NAME, CHILD_NAME, ...JAIL_GUARDS, TOAD_NAME, CHOMPY_NAME]);
+const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME, AUNT_NAME, CHILD_NAME, MINDER_NAME, ...JAIL_GUARDS, TOAD_NAME, CHOMPY_NAME]);
 export const VYVIN_RULE = 'quest_squire.rs2:212 Sir Vyvin within 1 tile of both cupboard stands';
 export const WITCH_RULE = 'witch.rs2:1-8 the witch catches a player who leaves cover sooner';
 export const AUNT_RULE = "mm_monkeys_aunt.rs2:5-29 the Monkey's Aunt within 5 tiles of each tile beside the Monkey Child";
@@ -481,6 +489,8 @@ export function earliestArrival(path: readonly { x: number; z: number }[], from:
  *   through the garden, its ticks moves and bot waits after a walkTo only. On the same path, with the witch at her recorded tiles, the
  *   player could arrive at its end no sooner than earliestArrival. Its bot waits above that cut are rule waits. A tick
  *   with the witch out of view counts as no catch.
+ * - The 10th squad sigil (mm_demon.rs2:4): the bot waits in the SIGIL_TICKS before its shake message.
+ * - The zoo cage (MINDER_RULE): a tick on the call tile in which no Monkey Minder in view is in sight.
  * - The Marim jail (mm_jail.rs2:181-259): in each stretch of ticks in the cell, the bot waits and commands with no effect
  *   up to the first tick on which jailPickBranch gives 'outbound'. A command sent on that tick acts on the next one, so
  *   the ticks after it are the bot's own, also when the bot misses that window and waits for the next.
@@ -500,6 +510,17 @@ export function ruleWaits(ticks: Tick[], commands: readonly Command[], states: R
             if (k.t >= end) break;
             if (k.idle === 'botWait') Object.assign(k, { idle: 'rule' as IdleKind, rule: QUEST_TIMERS[q]!.rule });
         }
+    }
+    for (const [j, m] of ticks.entries()) {
+        if (!m.messages.some(x => SIGIL_SHAKE.test(x))) continue;
+        for (const k of ticks.slice(0, j)) {
+            if (k.t > m.t - SIGIL_TICKS && (k.idle === 'botWait' || k.idle === 'rest')) Object.assign(k, { idle: 'rule' as IdleKind, rule: SIGIL_RULE });
+        }
+    }
+    for (const k of ticks) {
+        if (k.idle !== 'botWait' || k.level !== 0 || k.x !== MINDER_CALL_TILE.x || k.z !== MINDER_CALL_TILE.z) continue;
+        const minders = (states.get(k.t)?.ruleNpcs ?? []).filter(n => n.name === MINDER_NAME);
+        if (minders.length && !minders.some(n => minderInSight(k, n))) Object.assign(k, { idle: 'rule' as IdleKind, rule: MINDER_RULE });
     }
     for (const k of ticks) {
         const c = npc(k.t, CHILD_NAME), a = npc(k.t, AUNT_NAME);

@@ -845,3 +845,58 @@ test('a walk to the tile the bot stands still on is not sent while the player is
     expect(skipped.ticks).toBe(sent.ticks);
     expect(skipped.plans).toBe(sent.plans);
 });
+
+// OpLocHandler can reject the open while accepting its accompanying move.
+test('a door open that the server refused (map flag unset short of the door) goes out again at once', async () => {
+    const walk = async (refuse: boolean) => {
+        const w = road({ doorX: 3030, openDelay: 1 });
+        const open = w.deps.interactLoc;
+        const opens: { tick: number; at: number }[] = [];
+        let unsetAt = -1;
+        w.deps.mapFlagUnsets = () => (unsetAt >= 0 && w.tick() > unsetAt ? 1 : 0);
+        w.deps.interactLoc = (l, op) => {
+            opens.push({ tick: w.tick(), at: w.at() });
+            if (refuse && opens.length === 1) { unsetAt = w.tick(); return w.deps.walk(l.x - 1, l.z); }
+            return open(l, op);
+        };
+        const r = await run(w, 3060);
+        return { r, opens };
+    };
+    const plain = await walk(false);
+    expect(plain.r.ok).toBe(true);
+    expect(plain.opens.length).toBe(1);
+    const refused = await walk(true);
+    expect(refused.r.ok).toBe(true);
+    expect(refused.opens.length).toBe(2);
+    expect(refused.opens[1]!.tick - refused.opens[0]!.tick).toBe(1);
+    expect(refused.opens[1]!.at).toBeLessThan(3029);
+    expect(refused.r.ticks).toBe(plain.r.ticks);
+});
+
+test('a refused open waits for the first free tick and retries at most twice on repeated flag clears', async () => {
+    const w = road({ doorX: 3030, openDelay: 1 });
+    const open = w.deps.interactLoc;
+    const attempts: number[] = [];
+    w.deps.mapFlagUnsets = () => attempts.length;
+    w.deps.playerDelayed = () => attempts.length > 0 && w.tick() < attempts[0]! + 3;
+    w.deps.interactLoc = (loc, op) => {
+        attempts.push(w.tick());
+        if (attempts.length < 3) return w.deps.walk(loc.x - 1, loc.z);
+        return open(loc, op);
+    };
+    expect((await run(w, 3060)).ok).toBe(true);
+    expect(attempts.map(t => t - attempts[0]!)).toEqual([0, 3, 4]);
+});
+
+test('a map flag unset beside the door is a walk end, not a refused open', async () => {
+    const w = road({ doorX: 3030, openDelay: 3 });
+    const opens: number[] = [];
+    const open = w.deps.interactLoc;
+    w.deps.interactLoc = (l, op) => { opens.push(w.tick()); return open(l, op); };
+    // The flag unsets on each tick that the bot stands beside the shut door.
+    let unsets = 0;
+    w.deps.mapFlagUnsets = () => (w.at() === 3029 ? ++unsets : unsets);
+    const r = await run(w, 3060);
+    expect(r.ok).toBe(true);
+    expect(opens.length).toBe(1);
+});

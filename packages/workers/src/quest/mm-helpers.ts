@@ -25,6 +25,34 @@ export function minderRetryTile(x: number, z: number): Point2D | undefined {
     return undefined;
 }
 
+// A loc op sent while a server script holds the player (a forcemove, p_delay) is dropped: "in OpLoc ok=false
+// delayed=true" at the hall door 2802,2759 after the elder guard's ~forcemove (route chain 50373523891 seed 8), and the
+// bot waited 14 t for its retry. A click on a loc out of reach moves the player on the next tick, so 2 ticks with no
+// move, animation or page show a dropped click.
+export function opClickDropped(
+    sent: { x: number; z: number },
+    now: { x: number; z: number } | undefined,
+    loc: { x: number; z: number },
+    waited: number,
+    anim: number,
+    open: boolean,
+): boolean {
+    if (!now || open || anim > 0 || waited < 2) return false;
+    if (now.x !== sent.x || now.z !== sent.z) return false;
+    return Math.max(Math.abs(now.x - loc.x), Math.abs(now.z - loc.z)) > 1;
+}
+
+// The cage gate (2601,3275) is the one gap in the south side of the zoo cage: the locs on 2602,3276 and 2603,3276
+// close the rest. The minder's Talk-to fires from range only with line of sight (Player.ts:1334 inApproachDistance,
+// GameMap.ts:569 hasLineOfSight). From the call tile 2601,3276 it fired with the minder at 2601,3274, 2602,3274 and
+// 2603,3274 (route chain 50373523891 seeds 7-9). It never fired at 2603,3275, 2604,3275 or 2606,3276 (seed 8 stood 10 t;
+// chain 50374340598 seed 8 stood 25 t and failed). A Talk-to sent while no minder is in sight is a stand.
+export const MINDER_CALL_TILE: Point2D = { x: 2601, z: 3276 };
+export function minderInSight(player: { x: number; z: number }, minder: { x: number; z: number }): boolean {
+    if (player.x !== MINDER_CALL_TILE.x || player.z !== MINDER_CALL_TILE.z) return true;
+    return minder.z >= 3271 && minder.z <= 3274 && Math.abs(minder.x - MINDER_CALL_TILE.x) <= 2;
+}
+
 // An inventory click closes the Grand Tree shop and drops the rest of the
 // purchase batch. Let the tick eater resume as soon as that dialogue closes.
 export function waiterTrading(shopOpen: boolean, pos?: {worldX:number;worldZ:number;level:number} | null): boolean {

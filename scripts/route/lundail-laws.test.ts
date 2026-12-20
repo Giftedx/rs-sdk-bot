@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LUNDAIL_TOPUP_MIN, lundailSuperheatShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, lundailCoinTake, lundailSlashSource } from '../../packages/workers/src/quest/legends-prep';
+import { LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, lundailCoinTake, lundailTopUpFood, LUNDAIL_WILD_HP_GAP, lundailSlashSource } from '../../packages/workers/src/quest/legends-prep';
 import { LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
@@ -140,4 +140,15 @@ test('the Lundail trip takes the first slash weapon worn or banked, the worn one
     // HaggisIron plan-61: the Mithril scimitar worn, the rune axe just banked. The scimitar stays.
     expect(lundailSlashSource({ 1359: 1 }, [1151, 1329])).toEqual({ id: 1329, worn: true });
     expect(lundailSlashSource({ 1329: 1 }, [1329])).toEqual({ id: 1329, worn: true });
+});
+
+test('a Lundail trip takes food to top HP up before the Wilderness lever, beyond its 4 carried', () => {
+    const carried = [{ id: 385, amount: 4 }];
+    // Live HaggisIron at the plan-69 restart: HP 28 of 99 entered the Wilderness with no eat.
+    // 28 to 80 is 52 HP: 2 more sharks (40), then 2 salmon (18).
+    expect(lundailTopUpFood(28, 99, { 385: 6, 329: 50 }, carried)).toEqual([{ id: 385, amount: 2 }, { id: 329, amount: 2 }]);
+    expect(lundailTopUpFood(28, 99, { 385: 4, 329: 184, 333: 289 }, carried)).toEqual([{ id: 329, amount: 6 }]);
+    // At the line already: nothing extra.
+    expect(lundailTopUpFood(99 - LUNDAIL_WILD_HP_GAP + 1, 99, { 385: 10 }, carried)).toEqual([]);
+    expect(lundailTopUpFood(28, 99, {}, [])).toEqual([]);
 });

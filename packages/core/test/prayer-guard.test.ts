@@ -1457,6 +1457,38 @@ test('prayer flicks never resend the staircase from the floor just left', () => 
     }
 });
 
+// Route chain 50382762132 seeds 8 and 9: Protect from Missiles went on 2 tiles from the Ape Atoll west tower ladder,
+// the climb was lost, and the bot stood 13 ticks at the ladder.
+test('a loc click lost 2 tiles from the loc is sent again when the player stands still beside it, never after it ran', () => {
+    for (const ran of ['none', 'anim', 'message', 'loc', 'script'] as const) {
+        const { w, s, client, advance } = world({ level: 45, points: 45 });
+        const locSends: number[] = [];
+        const direct = s.direct;
+        s.direct = async (a: any) => { if (a.type === 'interactLoc') locSends.push(s.tick()); return direct(a); };
+        const guard = startPrayerGuard(s);
+        w.locs = [{ id: 4775, x: 3203, z: 3200, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] }];
+        advance(2);
+        w.x = 3201;
+        client.executeBotAction({ type: 'interactLoc', x: 3203, z: 3200, locId: 4775, optionIndex: 1, reason: 'SDK' });
+        w.npcs = [cow(32768 + 7)];
+        advance(1);
+        // The protect toggle went with the tick: 2 tiles away, the guard does not send the click at once.
+        w.x = 3202;
+        advance(1);
+        expect(w.active[PROTECT.melee]).toBe(true);
+        expect(w.cleared).toBe(1);
+        expect(locSends).toEqual([]);
+        if (ran === 'anim') w.anim = 828;
+        if (ran === 'message') w.messages.push({ tick: s.tick(), text: 'You climb up the ladder.' });
+        if (ran === 'loc') w.locs[0].id = 4776;
+        if (ran === 'script') client.executeBotAction({ type: 'walkTo', x: 3202, z: 3205, reason: 'SDK' });
+        advance(5);
+        expect(locSends.length).toBe(ran === 'none' ? 1 : 0);
+        expect(guard.stats().resends).toBe(ran === 'none' ? 1 : 0);
+        guard.stop();
+    }
+});
+
 test('distant non-pickup interactLoc flicks and resends while walking idle; animated adjacent loc does not resend', () => {
     const { w, s, client, advance } = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
     w.npcs = [cow(32768 + 7)];

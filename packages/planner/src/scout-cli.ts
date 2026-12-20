@@ -3,12 +3,12 @@ import { LIVE_BASE } from '../../core/src/websocket-proxy';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { accountsOffIronBoards, fetchIronmanBoard, fetchOtherAccount, ironmanAccounts, ironmanBoards, mergePoints, type IronBoard, type IronSnapshot, type OtherAccount } from './ironman-hiscores';
-import { fetchBoard, HISCORE_SKILLS, observeProfile, type BoardRow } from './scout';
+import { fetchBoard, observeProfile, type BoardRow } from './scout';
 
 // Usage: bun packages/planner/src/scout-cli.ts [base=https://<LIVE_SERVER>] (--out=path | --dry-run) [--fresh-account=name ...] [--max-age-ms=N] [--ironman-out=path]
 // Saves a complete snapshot of the time-ranked boards. One request per board,
 // one second apart. Category ids: skill index + 1 from server/engine/src/web/utils.ts:80 SKILL_NAMES
-// (indices 18 and 19 are empty); Quest Points is 100 (utils.ts:91).
+// (index 18 is Slayer, index 19 is unused). Quest Points is 100.
 // --max-age-ms=N exits with no request when the --out file holds a snapshot of the same base under N ms old (and a
 // profile observation of each --fresh-account under N ms old), so a scheduled caller can run it often.
 // The profile observations of an earlier --out file of the same base stay for each account that this run does not
@@ -39,10 +39,17 @@ export function readSnapshotFile(file: string): SnapshotFile | null {
 
 const profileList = (s: SnapshotFile | null): any[] => (Array.isArray(s?.profiles) ? s.profiles : []);
 
+function fullBoardSet(rows: unknown): boolean {
+    if (!Array.isArray(rows)) return false;
+    const expected = ironmanBoards();
+    return rows.length === expected.length && expected.every(({ category, board }) =>
+        rows.some(r => r?.category === category && r.board === board && Array.isArray(r.rows)));
+}
+
 // True when `previous` is a snapshot of `base` with boards, taken under `maxAgeMs` before `now`, that holds a profile
 // observation of each of `freshAccounts` under `maxAgeMs` old.
 export function snapshotIsFresh(previous: SnapshotFile | null, base: string, freshAccounts: readonly string[], maxAgeMs: number, now: number): boolean {
-    if (!previous || previous.base !== base || !Array.isArray(previous.boards) || previous.boards.length === 0) return false;
+    if (!previous || previous.base !== base || !fullBoardSet(previous.boards)) return false;
     const fresh = (at: number) => Number.isFinite(at) && now - at >= 0 && now - at < maxAgeMs;
     if (!fresh(typeof previous.takenAt === 'string' ? Date.parse(previous.takenAt) : NaN)) return false;
     const profiles = profileList(previous);
@@ -52,7 +59,7 @@ export function snapshotIsFresh(previous: SnapshotFile | null, base: string, fre
 // True when `previous` is an Iron Man snapshot of `base` taken under `maxAgeMs` before `now`.
 export function ironmanSnapshotIsFresh(previous: SnapshotFile | null, base: string, maxAgeMs: number, now: number): boolean {
     const at = typeof previous?.takenAt === 'string' ? Date.parse(previous.takenAt) : NaN;
-    return previous?.base === base && Array.isArray(previous.boards) && previous.boards.length > 0 && Number.isFinite(at) && now - at >= 0 && now - at < maxAgeMs;
+    return previous?.base === base && fullBoardSet(previous.boards) && Number.isFinite(at) && now - at >= 0 && now - at < maxAgeMs;
 }
 
 function writeJson(file: string, value: unknown): void {
@@ -79,9 +86,7 @@ if (import.meta.main) {
         process.exit(1);
     }
     const tickMs = 400;
-    const boards: { board: string; category: number }[] = [{ board: 'Overall', category: 0 }];
-    HISCORE_SKILLS.forEach((s, i) => { if (s) boards.push({ board: s, category: i + 1 }); });
-    boards.push({ board: 'Quest Points', category: 100 });
+    const boards = ironmanBoards();
 
     const takenAt = new Date().toISOString();
     const file = output ? resolve(output) : null;

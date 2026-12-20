@@ -35,6 +35,7 @@ import { onEntrana, wildernessLevel } from './danger';
 import { hasPlainFood, PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
 import { logout, LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
+import { splatReader } from './own-hitsplats';
 import { meleeGap, PROTECT, protectSessionPrayer } from './prayer-guard';
 import { allFoodIds, selectQuestFood } from './sustain';
 
@@ -257,6 +258,11 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     let stopped = false, hpIdx = -1, lastHp: number | undefined, lastLife: unknown;
     const drops: { tick: number; damage: number }[] = [];
     let lastDropTick = -Infinity;
+    // A drop whose new splats are all poison splats (own-hitsplats.ts): no attacker hit it, and no walk ends it. Route
+    // chain 50382762132 seed 7 stopped Scorpion Catcher in the Edgeville monastery on a 4-damage poison tick, with a
+    // 27-damage blue dragon hit still in the window (floor 54) and no food.
+    let lastPoisonTick = -Infinity;
+    const splats = splatReader();
     let foodCount = 0, consumedAt = -Infinity;
     let pendingEat: { id: number; before: number; at: number } | null = null;
     let floorMealAt = -Infinity;
@@ -426,7 +432,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             escapeCover?.release();
             escapeCover = undefined;
             if (escape) log(`HP_FLOOR dead hp=${lastHp ?? '?'} floor=${curFloor} escapeTicks=${now - escape.at}${s.name ? ` bot=${s.name}` : ''}`);
-            escape = null; pendingEat = null; floorMealAt = -Infinity; refusedStreak = 0; lastHp = undefined; drops.length = 0; lastDropTick = -Infinity; trail.length = 0;
+            escape = null; pendingEat = null; floorMealAt = -Infinity; refusedStreak = 0; lastHp = undefined; drops.length = 0; lastDropTick = -Infinity; lastPoisonTick = -Infinity; trail.length = 0;
             if (!p.isDead) lastLife = life;
             return;
         }
@@ -435,7 +441,11 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (!h || h.hp <= 0) return;
         const me: Tile = { x: p.worldX, z: p.worldZ, level: p.level ?? 0 };
 
-        if (lastHp !== undefined && h.hp < lastHp) { drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now; }
+        const poisonOnly = splats.fresh(s.client)?.poisonOnly === true;
+        if (lastHp !== undefined && h.hp < lastHp) {
+            if (poisonOnly) lastPoisonTick = now;
+            else { drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now; }
+        }
         lastHp = h.hp;
         while (drops.length && now - drops[0]!.tick > HIT_WINDOW) drops.shift();
         const food = edibleCount(st);
@@ -487,7 +497,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const lair = !!elvarg;
         // Allow the approach from the far wall, gate delay and another breath after crossing.
         curFloor = Math.max(floorLine(curMaxHit), lair && !food ? 60 : 0);
-        const attacked = now - lastDropTick <= ATTACK_TICKS || activeNpcAttackers > 0 || att.players.length > 0;
+        // Poison still lets the floor eat; only an attacker's hit starts an escape (hitLanded below).
+        const attacked = now - lastDropTick <= ATTACK_TICKS || now - lastPoisonTick <= ATTACK_TICKS || activeNpcAttackers > 0 || att.players.length > 0;
 
         if (pendingEat) {
             if (countOf(st, pendingEat.id) < pendingEat.before) { stats.eats++; refusedStreak = 0; pendingEat = null; }

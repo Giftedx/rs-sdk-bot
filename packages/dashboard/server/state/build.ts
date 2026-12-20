@@ -166,7 +166,7 @@ function buildState() {
     // In the world now, then fresh status, then the rest (seen in the feed, live accounts, practice bots); Haggis last.
     const tier = (b: typeof bots[number]) => b.reserved ? 5 : b.inWorld ? 0 : b.fresh ? 1 : b.seenInFeed ? 2 : b.practice ? 4 : 3;
     bots.sort((a, b) => tier(a) - tier(b) || (b.at ?? 0) - (a.at ?? 0) || a.name.localeCompare(b.name));
-    // 24 boards: each board's #1 against our best live rank on it.
+    // Each board's #1 against our best live rank on it.
     const bestOverallByBoard = new Map<string, any>();
     const bestNonMainByBoard = new Map<string, any>();
     for (const bot of bots) {
