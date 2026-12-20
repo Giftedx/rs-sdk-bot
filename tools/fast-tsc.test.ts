@@ -50,7 +50,9 @@ test('fast-tsc reports the exact same type error codes as stock tsc across direc
             tsconfigPath,
             JSON.stringify({
                 compilerOptions: {
-                    target: 'ESNext',
+                    target: 'ES2015',
+                    lib: ['ES2015'],
+                    types: [],
                     module: 'ESNext',
                     moduleResolution: 'bundler',
                     strict: true,
@@ -98,7 +100,9 @@ test('node tools/fast-tsc.mjs CLI supports --targets and --loaded-out', async ()
             tsconfigPath,
             JSON.stringify({
                 compilerOptions: {
-                    target: 'ESNext',
+                    target: 'ES2015',
+                    lib: ['ES2015'],
+                    types: [],
                     module: 'ESNext',
                     moduleResolution: 'bundler',
                     strict: true,
