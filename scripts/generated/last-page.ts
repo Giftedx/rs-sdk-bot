@@ -22,33 +22,42 @@ const queuesPage = (b: Block): boolean => b.lines.some(l => QUEUES_PAGE.test(l))
 
 export interface Block { header: string; kind: string; name: string; lines: string[] }
 
+const BLOCK_HEADER = /^\[([a-z0-9_]+),([^\]]+)\]/;
+const PROC_CALL = /~([^\s(~;,{}="']+)\(/g;
+const NON_ASCII = /[^\x00-\x7f]/;
+
 /** The trigger blocks (`[kind,name]` up to the next header) of one .rs2 file, comments removed. */
 export function parseBlocks(text: string): Block[] {
     const out: Block[] = [];
     let cur: Block | null = null;
-    for (const raw of text.split(/\r?\n/)) {
-        const line = raw.replace(/\/\/.*$/, '');
-        const h = /^\[([a-z0-9_]+),([^\]]+)\]/.exec(line);
-        if (h) { cur = { header: line.trim(), kind: h[1]!, name: h[2]!, lines: [] }; out.push(cur); continue; }
+    const rawLines = text.split('\n');
+    for (let i = 0; i < rawLines.length; i++) {
+        let raw = rawLines[i]!;
+        if (raw.length > 0 && raw.charCodeAt(raw.length - 1) === 13) raw = raw.slice(0, -1);
+        const cmt = raw.indexOf('//');
+        const line = cmt === -1 ? raw : raw.slice(0, cmt);
+        if (line.length > 0 && line.charCodeAt(0) === 91) {
+            const h = BLOCK_HEADER.exec(line);
+            if (h) { cur = { header: line.trim(), kind: h[1]!, name: h[2]!, lines: [] }; out.push(cur); continue; }
+        }
         cur?.lines.push(line);
     }
     return out;
 }
 
-const count = (s: string, c: string): number => s.split(c).length - 1;
+const countChar = (s: string, code: number): number => {
+    let n = 0;
+    for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === code) n++;
+    return n;
+};
 
 /** True when line `at` of the block is the last thing its script does: no loop around it and nothing after it that may pause. */
 export function endsBlock(lines: readonly string[], at: number): boolean {
-    const open: string[] = [];
-    for (let i = 0; i < at; i++) {
-        const l = lines[i]!;
-        for (let k = 0; k < count(l, '{'); k++) open.push(l);
-        for (let k = 0; k < count(l, '}'); k++) open.pop();
-    }
-    if (open.some(l => /\bwhile\b/.test(l))) return false;
-    const after = lines[at]!.slice(lines[at]!.indexOf(');') + 2);
+    const cur = lines[at]!;
+    const after = cur.slice(cur.indexOf(');') + 2);
     if (MAY_PAUSE.test(after) || after.includes('{')) return false;
     let depth = 0;
+    let returned = false;
     for (let i = at + 1; i < lines.length; i++) {
         const l = lines[i]!.trim();
         // The other branches of the if-else chain or the other cases of the switch that holds the page do not run after
@@ -75,17 +84,36 @@ export function endsBlock(lines: readonly string[], at: number): boolean {
             continue;
         }
         if (MAY_PAUSE.test(l)) return false;
-        if (depth <= 0 && /^return\b/.test(l)) return true;
-        depth += count(l, '{') - count(l, '}');
+        if (depth <= 0 && /^return\b/.test(l)) { returned = true; break; }
+        depth += countChar(l, 123) - countChar(l, 125);
     }
-    return true;
+    void returned;
+    let hasWhileBefore = false;
+    for (let i = 0; i < at; i++) {
+        if (lines[i]!.includes('while')) { hasWhileBefore = true; break; }
+    }
+    if (!hasWhileBefore) return true;
+    const open: string[] = [];
+    for (let i = 0; i < at; i++) {
+        const l = lines[i]!;
+        const opens = countChar(l, 123);
+        const closes = countChar(l, 125);
+        for (let k = 0; k < opens; k++) open.push(l);
+        for (let k = 0; k < closes; k++) open.pop();
+    }
+    return !open.some(l => /\bwhile\b/.test(l));
 }
 
+const STRING_LIT = /"((?:[^"\\]|\\.)*)"/g;
 /** The text argument of a page call: its last string literal. */
 export function pageLiteral(line: string): string | undefined {
-    const call = line.slice(line.search(PAGE_CALL));
-    const lits = [...call.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]!);
-    return lits[lits.length - 1];
+    const start = line.search(PAGE_CALL);
+    if (start === -1) return undefined;
+    STRING_LIT.lastIndex = start;
+    let last: string | undefined;
+    let m: RegExpExecArray | null;
+    while ((m = STRING_LIT.exec(line)) !== null) last = m[1]!;
+    return last;
 }
 
 const normal = (s: string): string => s.replace(/@[a-z0-9]{3}@/gi, '').replace(/<\/?col(=[^>]*)?>/gi, '').replace(/\s+/g, ' ').trim();
@@ -100,37 +128,101 @@ export function literalPattern(lit: string): RegExp | null {
 
 /** For each page literal, whether every place that shows it is its script's last page. */
 export function lastPages(blocks: readonly Block[]): Map<string, boolean> {
-    const procs = new Map<string, Block>();
-    for (const b of blocks) if (b.kind === 'proc') procs.set(b.name, b);
+    const nBlocks = blocks.length;
+    const queues = new Uint8Array(nBlocks);
+    // Only procs defined in `blocks` can ever be queried via procEnds(b.name, ...).
+    const procNames = new Set<string>();
+    for (let bi = 0; bi < nBlocks; bi++) {
+        const b = blocks[bi]!;
+        if (b.kind === 'proc') procNames.add(b.name);
+    }
+    // Index ~proc( call sites for known procs in one linear pass so procEnds avoids O(procs * totalLines) scans.
+    const callSites = new Map<string, { bi: number; line: number; pos: number }[]>();
+    for (let bi = 0; bi < nBlocks; bi++) {
+        const lines = blocks[bi]!.lines;
+        let q = 0;
+        for (let i = 0; i < lines.length; i++) {
+            const l = lines[i]!;
+            if (!q && QUEUES_PAGE.test(l)) q = 1;
+            if (procNames.size === 0 || !l.includes('~')) continue;
+            PROC_CALL.lastIndex = 0;
+            let firstName: string | null = null;
+            let seenMulti: Set<string> | null = null;
+            let m: RegExpExecArray | null;
+            while ((m = PROC_CALL.exec(l)) !== null) {
+                const name = m[1]!;
+                if (!procNames.has(name)) continue;
+                if (firstName === null) {
+                    firstName = name;
+                } else if (name === firstName || seenMulti?.has(name)) {
+                    continue;
+                } else {
+                    if (!seenMulti) seenMulti = new Set([firstName]);
+                    seenMulti.add(name);
+                }
+                let list = callSites.get(name);
+                if (!list) { list = []; callSites.set(name, list); }
+                list.push({ bi, line: i, pos: m.index });
+            }
+        }
+        queues[bi] = q;
+    }
+
     const memo = new Map<string, boolean>();
     // Every call of the proc ends its own script, up to four procs deep.
     const procEnds = (name: string, depth: number): boolean => {
-        const key = `${name}`;
-        const known = memo.get(key);
+        const known = memo.get(name);
         if (known !== undefined) return known;
         if (depth > 4) return false;
-        memo.set(key, false);
-        const call = new RegExp(`~${name.replace(/\./g, '\\.')}\\(`);
+        memo.set(name, false);
         let calls = 0, ok = true;
-        for (const b of blocks) b.lines.forEach((l, i) => {
-            if (!ok || !call.test(l)) return;
-            calls++;
-            const tail = l.slice(l.search(call));
-            const rest = tail.slice(tail.indexOf(');') + 2);
-            if (MAY_PAUSE.test(rest) || queuesPage(b) || !endsBlock(b.lines, i) || (b.kind === 'proc' && !procEnds(b.name, depth + 1))) ok = false;
-        });
+        // Fallback scan only if a synthetic proc name contains chars excluded from PROC_CALL.
+        if (/[\s(~;,{}="']/.test(name)) {
+            const call = new RegExp(`~${name.replace(/\./g, '\\.')}\\(`);
+            for (let bi = 0; bi < nBlocks && ok; bi++) {
+                const b = blocks[bi]!;
+                for (let i = 0; i < b.lines.length && ok; i++) {
+                    const l = b.lines[i]!;
+                    if (!call.test(l)) continue;
+                    calls++;
+                    const tail = l.slice(l.search(call));
+                    const rest = tail.slice(tail.indexOf(');') + 2);
+                    if (MAY_PAUSE.test(rest) || queues[bi] === 1 || !endsBlock(b.lines, i) || (b.kind === 'proc' && !procEnds(b.name, depth + 1))) ok = false;
+                }
+            }
+        } else {
+            const sites = callSites.get(name);
+            if (sites) {
+                for (let s = 0; s < sites.length && ok; s++) {
+                    const { bi, line, pos } = sites[s]!;
+                    const b = blocks[bi]!;
+                    const l = b.lines[line]!;
+                    calls++;
+                    const semi = l.indexOf(');', pos);
+                    const rest = semi === -1 ? l.slice(pos + 1) : l.slice(semi + 2);
+                    if (MAY_PAUSE.test(rest) || queues[bi] === 1 || !endsBlock(b.lines, line) || (b.kind === 'proc' && !procEnds(b.name, depth + 1))) ok = false;
+                }
+            }
+        }
         const ends = ok && calls > 0;
-        memo.set(key, ends);
+        memo.set(name, ends);
         return ends;
     };
+
     const out = new Map<string, boolean>();
-    for (const b of blocks) b.lines.forEach((l, i) => {
-        if (!PAGE_CALL.test(l)) return;
-        const lit = pageLiteral(l);
-        if (lit === undefined) return;
-        const last = !queuesPage(b) && endsBlock(b.lines, i) && (b.kind !== 'proc' || procEnds(b.name, 0));
-        out.set(lit, (out.get(lit) ?? true) && last);
-    });
+    for (let bi = 0; bi < nBlocks; bi++) {
+        const b = blocks[bi]!;
+        const lines = b.lines;
+        const bQueues = queues[bi] === 1;
+        for (let i = 0; i < lines.length; i++) {
+            const l = lines[i]!;
+            if (!l.includes('~') || !PAGE_CALL.test(l)) continue;
+            const lit = pageLiteral(l);
+            if (lit === undefined) continue;
+            const last = !bQueues && endsBlock(lines, i) && (b.kind !== 'proc' || procEnds(b.name, 0));
+            out.set(lit, (out.get(lit) ?? true) && last);
+        }
+    }
     return out;
 }
 
@@ -144,30 +236,137 @@ function rs2Files(dir: string, out: string[] = []): string[] {
     return out;
 }
 
-let cached: { re: RegExp; last: boolean }[] | undefined;
-/** Builds the table now (about 0.8 s), so no click waits for it. */
-export const warmLastPages = (): void => { patterns(); };
-function patterns(): { re: RegExp; last: boolean }[] {
-    if (cached) return cached;
-    const blocks: Block[] = [];
-    try { for (const f of rs2Files(CONTENT)) blocks.push(...parseBlocks(readFileSync(f, 'utf8'))); } catch { /* no content: no page is known */ }
-    cached = [];
-    for (const [lit, last] of lastPages(blocks)) {
-        const re = literalPattern(lit);
-        if (re) cached.push({ re, last });
+interface PatternEntry {
+    lit: string;
+    tailCompact: string;
+    last: boolean;
+    re: RegExp | null;
+}
+
+interface PageIndex {
+    exact: Map<string, boolean>;
+    tail6: Map<string, PatternEntry[]>;
+    tail4: Map<string, PatternEntry[]>;
+    fallback: PatternEntry[];
+}
+
+function buildIndex(pages: ReadonlyMap<string, boolean>): PageIndex {
+    const exact = new Map<string, boolean>();
+    const tail6 = new Map<string, PatternEntry[]>();
+    const tail4 = new Map<string, PatternEntry[]>();
+    const fallback: PatternEntry[] = [];
+    for (const [lit, last] of pages) {
+        const norm = normal(lit);
+        const parts = norm.split(/<[^>]*>/);
+        let nonWs = 0;
+        for (let i = 0; i < parts.length; i++) nonWs += parts[i]!.replace(/\s/g, '').length;
+        if (nonWs < MIN_LITERAL_CHARS) continue;
+
+        const ascii = !NON_ASCII.test(norm);
+        if (ascii && parts.length === 1 && !norm.includes('|')) {
+            const key = norm.toLowerCase();
+            exact.set(key, (exact.get(key) ?? true) && last);
+            continue;
+        }
+        const tailCompact = ascii ? parts[parts.length - 1]!.replace(/[\s|]+/g, '').toLowerCase() : '';
+        const entry: PatternEntry = { lit, tailCompact, last, re: null };
+        if (tailCompact.length >= 6) {
+            const k = tailCompact.slice(-6);
+            let bucket = tail6.get(k);
+            if (!bucket) { bucket = []; tail6.set(k, bucket); }
+            bucket.push(entry);
+        } else if (tailCompact.length >= 4) {
+            const k = tailCompact.slice(-4);
+            let bucket = tail4.get(k);
+            if (!bucket) { bucket = []; tail4.set(k, bucket); }
+            bucket.push(entry);
+        } else {
+            fallback.push(entry);
+        }
     }
-    return cached;
+    return { exact, tail6, tail4, fallback };
+}
+
+let cachedIndex: PageIndex | undefined;
+/** Builds the last-page index now, so no click waits for it. */
+export const warmLastPages = (): void => { pageIndex(); };
+function pageIndex(): PageIndex {
+    if (cachedIndex) return cachedIndex;
+    const blocks: Block[] = [];
+    try {
+        for (const f of rs2Files(CONTENT)) {
+            const src = readFileSync(f, 'utf8');
+            if (!src.includes('~')) continue;
+            blocks.push(...parseBlocks(src));
+        }
+    } catch { /* no content: no page is known */ }
+    cachedIndex = buildIndex(lastPages(blocks));
+    return cachedIndex;
 }
 
 const CONTINUE = /\s*click here to continue\s*$/i;
 /** True when the open page's text is a known script's last page and no other script shows the same text as a middle page. */
-export function isLastPage(pageText: string, table: readonly { re: RegExp; last: boolean }[] = patterns()): boolean {
+export function isLastPage(pageText: string, table?: readonly { re: RegExp; last: boolean }[]): boolean {
     const text = normal(pageText).replace(CONTINUE, '');
     if (!text) return false;
+    if (table !== undefined) {
+        let hit = false;
+        for (const p of table) {
+            if (!p.re.test(text)) continue;
+            if (!p.last) return false;
+            hit = true;
+        }
+        return hit;
+    }
+
+    const idx = pageIndex();
+    const low = text.toLowerCase();
     let hit = false;
-    for (const p of table) {
-        if (!p.re.test(text)) continue;
-        if (!p.last) return false;
+
+    let start = 0;
+    while (low.length - start >= MIN_LITERAL_CHARS) {
+        const v = idx.exact.get(start === 0 ? low : low.slice(start));
+        if (v === false) return false;
+        if (v === true) hit = true;
+        const sp = low.indexOf(' ', start);
+        if (sp === -1) break;
+        start = sp + 1;
+    }
+
+    const compact = low.replace(/ /g, '');
+    if (compact.length >= 6) {
+        const b6 = idx.tail6.get(compact.slice(-6));
+        if (b6) {
+            for (let i = 0; i < b6.length; i++) {
+                const e = b6[i]!;
+                if (!compact.endsWith(e.tailCompact)) continue;
+                const re = e.re ?? (e.re = literalPattern(e.lit)!);
+                if (!re.test(text)) continue;
+                if (!e.last) return false;
+                hit = true;
+            }
+        }
+    }
+    if (compact.length >= 4) {
+        const b4 = idx.tail4.get(compact.slice(-4));
+        if (b4) {
+            for (let i = 0; i < b4.length; i++) {
+                const e = b4[i]!;
+                if (!compact.endsWith(e.tailCompact)) continue;
+                const re = e.re ?? (e.re = literalPattern(e.lit)!);
+                if (!re.test(text)) continue;
+                if (!e.last) return false;
+                hit = true;
+            }
+        }
+    }
+    const fb = idx.fallback;
+    for (let i = 0; i < fb.length; i++) {
+        const e = fb[i]!;
+        if (e.tailCompact.length > 0 && !compact.endsWith(e.tailCompact)) continue;
+        const re = e.re ?? (e.re = literalPattern(e.lit)!);
+        if (!re.test(text)) continue;
+        if (!e.last) return false;
         hit = true;
     }
     return hit;
