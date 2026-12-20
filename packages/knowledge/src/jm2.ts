@@ -192,16 +192,78 @@ export function mapTiles(fileName: string, text: string): { bridges: Set<number>
     if (start < 0) return out;
     const next = text.indexOf('====', start + 13);
     const end = next < 0 ? text.length : next;
-    const floored: [number, number, number][] = [];
-    const re = /^([123]) (\d+) (\d+):([^\n]*)/gm;
-    re.lastIndex = start;
-    for (let r = re.exec(text); r && r.index < end; r = re.exec(text)) {
-        const level = Number(r[1]), x = baseX + Number(r[2]), z = baseZ + Number(r[3]), rest = r[4]!;
-        if (level === 1) { const f = / f(\d+)/.exec(rest); if (f && Number(f[1]) & 2) out.bridges.add(tileKey(x, z, 1)); }
-        if (/ [ou]\d/.test(rest)) floored.push([x, z, level]);
+    const firstNl = text.indexOf('\n', start);
+    if (firstNl < 0 || firstNl + 1 >= end) return out;
+    const floored: number[] = [];
+    const total = text.length;
+    let pos = firstNl + 1;
+    while (pos < end) {
+        const nl = text.indexOf('\n', pos);
+        const scanEnd = nl === -1 ? total : nl;
+        const c0 = text.charCodeAt(pos);
+        if (c0 >= 49 && c0 <= 51 && pos + 5 < scanEnd && text.charCodeAt(pos + 1) === 32) {
+            const level = c0 - 48;
+            let p = pos + 2;
+            const xStart = p;
+            let lx = 0;
+            while (p < scanEnd) {
+                const d = text.charCodeAt(p) - 48;
+                if (d < 0 || d > 9) break;
+                lx = lx * 10 + d;
+                p++;
+            }
+            if (p > xStart && p < scanEnd && text.charCodeAt(p) === 32) {
+                p++;
+                const zStart = p;
+                let lz = 0;
+                while (p < scanEnd) {
+                    const d = text.charCodeAt(p) - 48;
+                    if (d < 0 || d > 9) break;
+                    lz = lz * 10 + d;
+                    p++;
+                }
+                if (p > zStart && p < scanEnd && text.charCodeAt(p) === 58 /* ':' */) {
+                    const x = baseX + lx, z = baseZ + lz;
+                    let foundFlag = level !== 1;
+                    let hasFloor = false;
+                    for (p++; p + 2 < scanEnd; p++) {
+                        if (text.charCodeAt(p) !== 32) continue;
+                        const tag = text.charCodeAt(p + 1);
+                        if (!foundFlag && tag === 102 /* 'f' */) {
+                            const d0 = text.charCodeAt(p + 2) - 48;
+                            if (d0 >= 0 && d0 <= 9) {
+                                let fv = d0;
+                                let q = p + 3;
+                                while (q < scanEnd) {
+                                    const d = text.charCodeAt(q) - 48;
+                                    if (d < 0 || d > 9) break;
+                                    fv = fv * 10 + d;
+                                    q++;
+                                }
+                                foundFlag = true;
+                                if ((fv & 2) !== 0) out.bridges.add(tileKey(x, z, 1));
+                                if (hasFloor) break;
+                                p = q - 1;
+                            }
+                        } else if (!hasFloor && (tag === 111 /* 'o' */ || tag === 117 /* 'u' */)) {
+                            const d0 = text.charCodeAt(p + 2) - 48;
+                            if (d0 >= 0 && d0 <= 9) {
+                                hasFloor = true;
+                                if (foundFlag) break;
+                                p += 2;
+                            }
+                        }
+                    }
+                    if (hasFloor) floored.push(x, z, level);
+                }
+            }
+        }
+        if (nl === -1) break;
+        pos = nl + 1;
     }
-    for (const [x, z, level] of floored) {
-        const engine = engineLocLevel({ x, z, level }, out.bridges);
+    for (let i = 0; i < floored.length; i += 3) {
+        const x = floored[i]!, z = floored[i + 1]!, level = floored[i + 2]!;
+        const engine = out.bridges.has(tileKey(x, z, 1)) ? level - 1 : level;
         if (engine >= 1) out.floors.add(tileKey(x, z, engine));
     }
     return out;
