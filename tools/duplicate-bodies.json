@@ -179,7 +179,6 @@
   "walkWaypoints",
   "walkWithFerryFallback",
   "watchProductionLife",
-  "weaponSupportsTrainSkill",
   "writeJsonAtomic"
  ]
 }
