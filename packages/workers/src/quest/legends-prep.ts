@@ -753,7 +753,7 @@ async function ensureGlassPipeHeld(q: QuestPrepHandle): Promise<void> {
     if (!q.has(LEGENDS_ITEMS.glassPipe)) await q.fail('failed acquiring Glassblowing pipe');
 }
 
-async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
+export async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
     if ((bank[LEGENDS_ITEMS.moltenGlass] ?? 0) > 0) {
         await withdrawIdsChecked(q, [
             ...(bank[LEGENDS_ITEMS.glassPipe] ? [{ id: LEGENDS_ITEMS.glassPipe, amount: 1 }] : []),
@@ -762,6 +762,12 @@ async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Record<num
         await closeBankChecked(q);
         await ensureGlassPipeHeld(q);
     } else {
+        // Entrana forbids all weapons and armour in both worn and inventory (monk_of_entrana.rs2:26-53).
+        // Deposit pack first (freeing slots to unequip), then unequip and deposit any worn gear while
+        // still at the bank instead of unequipping into the pack after closing the bank.
+        await depositAllExcept(q, new Set());
+        await unequipAll(q);
+        await depositAllExcept(q, new Set());
         await withdrawIdsChecked(q, [
             ...(bank[LEGENDS_ITEMS.glassPipe] ? [{ id: LEGENDS_ITEMS.glassPipe, amount: 1 }] : []),
             ...(bank[LEGENDS_ITEMS.sodaAsh] ? [{ id: LEGENDS_ITEMS.sodaAsh, amount: 1 }] : []),
@@ -772,25 +778,23 @@ async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Record<num
                     : []),
             ...(bank[LEGENDS_ITEMS.coins] ? [{ id: LEGENDS_ITEMS.coins, amount: Math.min(100, bank[LEGENDS_ITEMS.coins]!) }] : []),
         ]);
-        await closeBankChecked(q);
-        if ((q.st()?.equipment ?? []).length > 0) await unequipAll(q);
         if (!q.has(LEGENDS_ITEMS.bucketSand) || !q.has(LEGENDS_ITEMS.sodaAsh) || !q.has(LEGENDS_ITEMS.glassPipe)) {
             if (!q.has(LEGENDS_ITEMS.bucketSand) && !q.has(LEGENDS_ITEMS.bucket)) {
-                await q.travel('to lumbridge bucket', { x: 3212, z: 3246, tol: 2 });
+                await fromBank(q, () => q.travel('to lumbridge bucket', { x: 3212, z: 3246, tol: 2 }));
                 await buyFromNpcShop(q, /^shop keeper$/i, [{ id: LEGENDS_ITEMS.bucket, pattern: /^bucket$/i, wantTotal: 1 }]);
             }
             // Entrana holds sandpit, seaweed spawns, range, and a glassblowing pipe spawn in one small loop.
             if (x(q) >= 3240 && z(q) >= 3140 && z(q) <= 3210) {
                 // Direct Al Kharid -> Lumbridge -> Draynor -> Port Sarim walk avoids the Kar-Hewo glider detour.
-                await q.walk('to port sarim monk', [
+                await fromBank(q, () => q.walk('to port sarim monk', [
                     { x: 3259, z: 3228, tol: 3 },
                     { x: 3233, z: 3228, tol: 3 },
                     { x: 3180, z: 3244, tol: 3 },
                     { x: 3106, z: 3250, tol: 3 },
                     { x: 3046, z: 3236, tol: 1 },
-                ]);
+                ]));
             } else {
-                await q.travel('to port sarim monk', { x: 3046, z: 3236, tol: 1 });
+                await fromBank(q, () => q.travel('to port sarim monk', { x: 3046, z: 3236, tol: 1 }));
             }
             const outSail = await sail(q.s, {
                 npc: /^monk of entrana$/i,
@@ -839,7 +843,7 @@ async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Record<num
             const retLand = await disembark(q.s, { deadline: q.s.tick() + 80 });
             if (!retLand.ok) await q.fail(`entrana return disembark failed: ${retLand.detail ?? 'unknown'}`);
         }
-        await q.travel('to falador furnace', { x: 2974, z: 3369, tol: 2 });
+        await fromBank(q, () => q.travel('to falador furnace', { x: 2974, z: 3369, tol: 2 }));
         for (let k = 0; k < 6 && !q.has(LEGENDS_ITEMS.moltenGlass); k++) {
             const fur = q.findLoc((l: any) => /furnace/i.test(l.name ?? '')) ?? { id: 2781, x: 2975, z: 3368 };
             await q.useOnLoc(LEGENDS_ITEMS.sodaAsh, fur);
@@ -1563,12 +1567,14 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
 
     if (miss.needRuneAxe) {
         await acquireRuneAxe(q, bank);
+        await unequipAll(q);
         bank = await openBankChecked(q, 'post axe bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
     if (miss.needGoldBars > 0) {
         await acquireGoldBars(q, bank, miss.needGoldBars);
+        await unequipAll(q);
         bank = await openBankChecked(q, 'post gold bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -1610,6 +1616,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             miss.needLockpick,
             slashId === 946 ? 946 : undefined,
         );
+        await unequipAll(q);
         bank = await openBankChecked(q, 'post yanille bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -1624,6 +1631,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         // The trip buys the quest's whole law budget (LEGENDS_LAWS), not only the 2 wall laws: the router keeps the
         // wall laws (LEGENDS_RUNE_WALL), so only the laws above them pay for a teleport on the way to the wall.
         await acquireCosmicRunes(q, bank, miss.needCosmic, guildLawTarget(bank[LEGENDS_ITEMS.law] ?? 0, false));
+        await unequipAll(q);
         bank = await openBankChecked(q, 'post lundail bank', undefined, LAW_TRAVEL_RESERVE);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -1637,6 +1645,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     }
     if (miss.needCosmic > 0 && !cosmicDone) {
         await acquireCosmicRunes(q, bank, miss.needCosmic);
+        await unequipAll(q);
         bank = await openBankChecked(q, 'post cosmic bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
