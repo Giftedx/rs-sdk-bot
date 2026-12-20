@@ -1,5 +1,6 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import publicHiscores from '../../planner/src/public-hiscores.json';
 import { loadContentTable } from '../appearance';
 import { folderScan } from '../folder-scan';
 import { scanJsonlTail, tailJsonlFile } from '../jsonl-tail';
@@ -48,7 +49,9 @@ export const SCRIPT_ROLE: Record<string, { role: string; skill?: string; goal: s
     'banker.ts': { role: 'bank', goal: 'bank' },
     'give-to-banker.ts': { role: 'give', goal: 'give to the bank' },
 };
-const TRAINED_SKILLS = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
+// Skill slots follow the rev 289 client. Category 20 stays unused between Slayer and Runecraft.
+export const SKILL_SLOTS = publicHiscores.categoriesAfterOverall;
+export const TRAINED_SKILLS = SKILL_SLOTS.filter(s => s !== null);
 // A role named after a skill trains that skill; the combat role trains Attack.
 export const ROLE_SKILL: Record<string, string> = { ...Object.fromEntries(TRAINED_SKILLS.map(s => [s.toLowerCase(), s])), combat: 'Attack' };
 // A goal such as "train Prayer to 99 burying trooper bones" names its skill and level, and wins over the role.

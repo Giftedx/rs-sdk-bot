@@ -1163,12 +1163,13 @@ test('9. Asset/DOM/copy hygiene: no empty img src, crisp rev-289 Hiscores icons,
     expect(runiteHtml).toContain('class="ico"');
     expect(runiteHtml).toContain('title="Runite ore"');
 
-    // Strict rev-289 skill list in client-shell.js (exactly 19 skills, no post-2004 skills)
+    // Show the rev 289 skill catalog when no account is selected.
     dash.win.atlasClient.gameTab('skills');
     const skillButtons = dash.hud.querySelectorAll('#game-panel .game-skill');
-    expect(skillButtons).toHaveLength(19);
+    expect(skillButtons).toHaveLength(20);
     const panelHtml = dash.hud.querySelector('#game-panel')!.innerHTML;
-    for (const post2004 of ['Slayer', 'Farming', 'Construction', 'Hunter', 'Summoning']) {
+    expect(panelHtml).toContain('skill-slayer.png');
+    for (const post2004 of ['Farming', 'Construction', 'Hunter', 'Summoning']) {
         expect(panelHtml).not.toContain(post2004);
     }
 

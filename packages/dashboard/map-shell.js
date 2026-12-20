@@ -261,7 +261,7 @@
     const dock = document.createElement("section");
     dock.className = "map-dock";
     dock.setAttribute("aria-label", "World journal");
-    dock.innerHTML = '<nav class="dock-tabs" aria-label="Journal views"><button data-dock="events" class="on">Journal</button><button data-dock="boards">24 boards</button><button data-dock="allocation">Allocation</button><div class="dock-end"><span id="journal-age">Read-only observations</span><button id="toggle-dock" aria-label="Collapse journal" aria-expanded="true">−</button></div></nav><div class="dock-body"><div id="world-journal"></div></div>';
+    dock.innerHTML = '<nav class="dock-tabs" aria-label="Journal views"><button data-dock="events" class="on">Journal</button><button data-dock="boards">Hiscores</button><button data-dock="allocation">Allocation</button><div class="dock-end"><span id="journal-age">Read-only observations</span><button id="toggle-dock" aria-label="Collapse journal" aria-expanded="true">−</button></div></nav><div class="dock-body"><div id="world-journal"></div></div>';
     app.append(dock);
     $(".dock-body").append($(".boards"), $("#allocation-panel"));
     $(".boards").hidden = true;
