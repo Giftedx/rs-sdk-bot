@@ -17,6 +17,7 @@ import {
     ownsWearableMeleeWeapon,
     planBankToolSwap,
     planToolShopUpgrade,
+    readSkillLevels,
     reconcileBankTool,
     recordShopAttempt,
     selectProgressiveLoadout,
@@ -266,6 +267,22 @@ test('Woodcutting axes and Mining pickaxes distinguish use level, Attack wield l
     expect(mine40.current?.carryMode).toBe('wield');
     expect(mine40.nextUnlock?.item.id).toBe(1275); // Rune unlocks at Mining 41
     expect(mine40.nextUnlock?.shops.some(s => s.shop === 'pickaxeshop')).toBe(true);
+});
+
+test('Slayer equipment observes both base levels and the whip has no Strength-only style', () => {
+    const spear = gearById(4158)!;
+    const levels = readSkillLevels(name => name === 'Slayer' ? { baseLevel: 54, level: 55 } : { level: 50 });
+    expect(canWearGear(spear, levels)).toBe(false);
+    expect(canWearGear(spear, { attack: 49, slayer: 55 })).toBe(false);
+    expect(canWearGear(spear, { attack: 50, slayer: 55 })).toBe(true);
+    const maul = gearById(4153)!;
+    expect(canWearGear(maul, { attack: 50, strength: 49 })).toBe(false);
+    expect(canWearGear(maul, { attack: 50, strength: 50 })).toBe(true);
+    const whip = gearById(4151)!;
+    expect(canWearGear(whip, { attack: 69 })).toBe(false);
+    expect(canWearGear(whip, { attack: 70 })).toBe(true);
+    expect(weaponSupportsTrainSkill(whip, 'strength')).toBe(false);
+    expect(weaponSupportsTrainSkill(whip, 'attack')).toBe(true);
 });
 
 test('shopCatalog indexes rev-289 shops excluding skill guides and reports acquirable upgrades', () => {

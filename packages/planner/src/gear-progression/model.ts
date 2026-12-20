@@ -174,6 +174,7 @@ export function normalizeSkills(levels: GearSkillLevels): Partial<Record<GearSki
         defence: 1,
         ranged: 1,
         magic: 1,
+        slayer: 1,
         woodcutting: 1,
         mining: 1,
         fishing: 1,
@@ -197,7 +198,7 @@ export function normalizeSkills(levels: GearSkillLevels): Partial<Record<GearSki
     return out;
 }
 
-const READ_SKILL_NAMES = ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic', 'Hitpoints', 'Prayer', 'Woodcutting', 'Mining', 'Fishing'] as const;
+const READ_SKILL_NAMES = ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic', 'Slayer', 'Hitpoints', 'Prayer', 'Woodcutting', 'Mining', 'Fishing'] as const;
 
 /** Read base skill levels (falling back to current level, minimum 1) from a session SDK object or getter callback. */
 export function readSkillLevels(

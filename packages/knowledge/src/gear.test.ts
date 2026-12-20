@@ -3,6 +3,22 @@ import { readFileSync } from 'node:fs';
 import { parseConfigs } from './config';
 import { buildGear, paramDefaults, parsePvpSpecials, parseRequirements, parseStaffItems } from './gear';
 
+test('native in-line wield checks bind every required stat to its own item', () => {
+    const read = (file: string) => ({ file, text: readFileSync(new URL('../../../vendor/rs-sdk/server/content/scripts/' + file, import.meta.url), 'utf8') });
+    const req = parseRequirements([read('levelrequire/scripts/tier50.rs2'), read('skill_slayer/scripts/slayer_equipment.rs2')]);
+    expect(req.get('granite_maul')?.skills).toEqual({ attack: 50, strength: 50 });
+    expect(req.get('slayer_leafbladed_spear')?.skills).toEqual({ slayer: 55, attack: 50 });
+    expect(req.get('slayer_broad_arrows')?.skills).toEqual({ slayer: 55, ranged: 50 });
+    expect(req.get('slayer_staff')?.skills).toEqual({ slayer: 55, magic: 50 });
+    expect(req.get('slayer_mirror_shield')?.skills).toEqual({ slayer: 25, defence: 20 });
+    expect(req.get('slayer_earmuffs')?.skills).toEqual({ slayer: 15 });
+    expect(req.get('slayer_nosepeg')?.skills).toEqual({ slayer: 60 });
+    expect(req.get('slayer_facemask')?.skills).toEqual({ slayer: 10 });
+    const specials = parsePvpSpecials(read('skill_combat/scripts/pvp/pvp_special_attack.rs2').text);
+    expect(specials.has('granite_maul')).toBe(true);
+    expect(specials.has('abyssal_whip')).toBe(true);
+});
+
 test('parseRequirements reads the levels in the order the label names its skills, and the quest', () => {
     const req = parseRequirements([{ file: 'tier60.rs2', text: [
         '[opheld2,dragon_halberd] @levelrequire_regicide_quest_attack_strength(60, 30, last_slot);',

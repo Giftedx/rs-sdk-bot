@@ -23352,10 +23352,14 @@
   "attackRate": 7,
   "special": {
    "energy": 500,
-   "pvp": false
+   "pvp": true
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "attack": 50,
+    "strength": 50
+   },
+   "src": "scripts/levelrequire/scripts/tier50.rs2:15"
   },
   "members": true,
   "tradeable": true,
@@ -23384,7 +23388,11 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "slayer": 25,
+    "defence": 20
+   },
+   "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:24"
   },
   "members": true,
   "tradeable": true,
@@ -23416,7 +23424,11 @@
   },
   "attackRate": 5,
   "requires": {
-   "skills": {}
+   "skills": {
+    "slayer": 55,
+    "attack": 50
+   },
+   "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:3"
   },
   "members": true,
   "tradeable": true,
@@ -23447,7 +23459,11 @@
   },
   "tier": 50,
   "requires": {
-   "skills": {}
+   "skills": {
+    "slayer": 55,
+    "ranged": 50
+   },
+   "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:10"
   },
   "members": true,
   "tradeable": true,
@@ -23508,7 +23524,10 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "slayer": 10
+   },
+   "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:48"
   },
   "members": true,
   "tradeable": true,
@@ -23537,7 +23556,10 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "slayer": 15
+   },
+   "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:34"
   },
   "members": true,
   "tradeable": true,
@@ -23566,7 +23588,10 @@
    "prayer": 0
   },
   "requires": {
-   "skills": {}
+   "skills": {
+    "slayer": 60
+   },
+   "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:41"
   },
   "members": true,
   "tradeable": true,
@@ -23596,7 +23621,11 @@
   },
   "attackRate": 4,
   "requires": {
-   "skills": {}
+   "skills": {
+    "slayer": 55,
+    "magic": 50
+   },
+   "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:17"
   },
   "members": true,
   "tradeable": true,

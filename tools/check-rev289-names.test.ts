@@ -23,19 +23,21 @@ describe('rev289 name sweep', () => {
         expect(sets.npcs.has('cook')).toBe(true);
         expect(sets.quests.has("cook's assistant")).toBe(true);
         expect(sets.quests.has("hero's quest")).toBe(true);
-        expect(sets.all.has('abyssal whip')).toBe(false);
+        expect(sets.all.has('abyssal whip')).toBe(true);
+        expect(sets.all.has('twisted bow')).toBe(false);
     });
 
     test('pinned forms map to real names', () => {
         expect(isPinnedForm('studded chap', sets)).toBe(true);
         expect(isPinnedForm('mort myre fungus', sets)).toBe(true);
         expect(isPinnedForm('guam potion (unf)', sets)).toBe(true);
-        expect(isPinnedForm('abyssal whip', sets)).toBe(false);
+        expect(isPinnedForm('abyssal whip', sets)).toBe(true);
+        expect(isPinnedForm('twisted bow', sets)).toBe(false);
     });
 
     test('a game call with a name that the content lacks is a fault', () => {
-        const faults = scanText(`bot.findInventoryItem('Abyssal whip');\nbot.findBankItem('Bronze axe');\nbot.findBankItem(/longbow \\(u\\)/i);`);
-        expect(faults.map(f => `${f.kind}:${f.text}`)).toEqual(['osrs-only:Abyssal whip', 'osrs-only:longbow \\(u\\)']);
+        const faults = scanText(`bot.findInventoryItem('Twisted bow');\nbot.findBankItem('Bronze axe');\nbot.findInventoryItem('Abyssal whip');\nbot.findBankItem(/longbow \\(u\\)/i);`);
+        expect(faults.map(f => `${f.kind}:${f.text}`)).toEqual(['osrs-only:Twisted bow', 'osrs-only:longbow \\(u\\)']);
     });
 
     test('display names only: a debugname or an unstrung-bow pattern matches nothing', () => {
@@ -151,9 +153,9 @@ await other(s, { label: 'alch stage', a: 'Bronze axe', b: 'Shark', c: 'Rune scim
     });
 
     test('fault line numbers handle LF, CRLF, and CR endings identically', () => {
-        const lf = scanText("const a = 1;\nconst b = 2;\nbot.findInventoryItem('Abyssal whip');");
-        const crlf = scanText("const a = 1;\r\nconst b = 2;\r\nbot.findInventoryItem('Abyssal whip');");
-        const cr = scanText("const a = 1;\rconst b = 2;\rbot.findInventoryItem('Abyssal whip');");
+        const lf = scanText("const a = 1;\nconst b = 2;\nbot.findInventoryItem('Twisted bow');");
+        const crlf = scanText("const a = 1;\r\nconst b = 2;\r\nbot.findInventoryItem('Twisted bow');");
+        const cr = scanText("const a = 1;\rconst b = 2;\rbot.findInventoryItem('Twisted bow');");
         expect(lf.map(f => f.file.split('/').pop())).toEqual(['sample.ts:3']);
         expect(crlf.map(f => f.file.split('/').pop())).toEqual(['sample.ts:3']);
         expect(cr.map(f => f.file.split('/').pop())).toEqual(['sample.ts:3']);
@@ -186,15 +188,15 @@ await other(s, { label: 'alch stage', a: 'Bronze axe', b: 'Shark', c: 'Rune scim
         try {
             const file = join(dir, 'sample.ts');
             const cachePath = join(dir, 'rev289-names-v1.json');
-            writeFileSync(file, "bot.findInventoryItem('Abyssal whip');\n");
+            writeFileSync(file, "bot.findInventoryItem('Twisted bow');\n");
 
             writeFileSync(cachePath, JSON.stringify({ version: 999, tsVersion: '0.0.0', files: {} }));
             const mismatchVer = scanNames({ sets, files: [file], allow: [], cachePath });
-            expect(mismatchVer.faults.map(f => `${f.kind}:${f.text}`)).toEqual(['osrs-only:Abyssal whip']);
+            expect(mismatchVer.faults.map(f => `${f.kind}:${f.text}`)).toEqual(['osrs-only:Twisted bow']);
 
             writeFileSync(cachePath, '{broken');
             const corrupt = scanNames({ sets, files: [file], allow: [], cachePath });
-            expect(corrupt.faults.map(f => `${f.kind}:${f.text}`)).toEqual(['osrs-only:Abyssal whip']);
+            expect(corrupt.faults.map(f => `${f.kind}:${f.text}`)).toEqual(['osrs-only:Twisted bow']);
             expect(JSON.parse(readFileSync(cachePath, 'utf8')).version).toBe(1);
         } finally {
             rmSync(dir, { recursive: true, force: true });
