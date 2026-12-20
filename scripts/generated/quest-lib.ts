@@ -1434,10 +1434,23 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
             overflow.arm(8 * 25 + maxTicks);
-            for (let k = 0; k < 8 && !dialogOpen() && !delayedModalOpen() && !done() && !stats.died; k++) {
+            const dlgSig = (): string => {
+                const d: any = s.sdk.getDialog();
+                if (!d?.isOpen) return '';
+                const text = [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ');
+                const opts = (d.options ?? []).map((o: any) => `${o.componentId ?? ''}:${o.text ?? ''}`).join(',');
+                return `${d.pageId ?? ''}|${lite?.chatModalId ?? ''}|${text}|${opts}`;
+            };
+            let freshDialog = false;
+            for (let k = 0; k < 8 && !freshDialog && !delayedModalOpen() && !done() && !stats.died; k++) {
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
                 const beforeTalk = startedMessage ? msgCount(startedMessage) : 0;
+                const rej0 = Number(st()?.opFeedback?.opRejectedCount ?? 0);
+                const clickTick0 = s.tick();
+                const hadDialog0 = dialogOpen();
+                const seqBefore0 = textSeq;
+                const sigBefore0 = hadDialog0 ? dlgSig() : '';
                 const tr: any = await talkTo(npc(re) ?? n);
                 if (done()) { activePlanTail = undefined; recording = null; return; }
                 if (tr && tr.success === false) {
@@ -1445,11 +1458,29 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                     if (!dialogOpen() && npc(re)?.reachable === false) await openDoorNear(npc(re) ?? n, label);
                     continue;
                 }
+                const sentTick = s.tick();
+                const waitedToSend = sentTick > clickTick0;
+                const hadDialog = waitedToSend ? dialogOpen() : hadDialog0;
+                const seqBefore = waitedToSend ? textSeq : seqBefore0;
+                const sigBefore = waitedToSend ? (hadDialog ? dlgSig() : '') : sigBefore0;
                 const posKey = () => `${pos()?.worldX},${pos()?.worldZ}`;
                 let at0 = posKey(), still = 0;
-                for (let w = 0; w < 25 && !dialogOpen() && !done() && !stats.died; w++) {
+                let sawClosed = !hadDialog;
+                const rejected = (): boolean => Number(st()?.opFeedback?.opRejectedCount ?? 0) > rej0;
+                const openedFresh = (): boolean => {
+                    if (!dialogOpen()) { sawClosed = true; return false; }
+                    if (hadDialog || waitedToSend) {
+                        if (s.tick() <= sentTick) return false;
+                        if (sawClosed || textSeq > seqBefore) return true;
+                        const sig = dlgSig();
+                        return !!sig && sig !== sigBefore;
+                    }
+                    return true;
+                };
+                for (let w = 0; w < 25 && !openedFresh() && !rejected() && !delayedModalOpen() && !done() && !stats.died; w++) {
                     await waitTicks(s, 1);
                     await guard(label);
+                    if (rejected() || openedFresh()) break;
                     if (msgCount(/can't reach that/i) > blocked0) break;
                     const at = posKey();
                     still = at === at0 ? still + 1 : 0;
@@ -1457,19 +1488,20 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                     // A fresh acknowledgement can precede the first page by p_delay(2).
                     if (still >= 2 && (still >= 4 || !startedMessage || msgCount(startedMessage) === beforeTalk)) break;
                 }
+                freshDialog = !rejected() && openedFresh();
                 if (done()) { activePlanTail = undefined; recording = null; return; }
                 // On the live server a player can shut a door that is open on a fresh practice server.
                 // The client sends nothing for a target with no route, so no message comes back; the reachable flag says the same.
-                if (!dialogOpen() && (msgCount(/can't reach that/i) > blocked0 || npc(re)?.reachable === false)) await openDoorNear(npc(re) ?? n, label);
+                if (!freshDialog && (msgCount(/can't reach that/i) > blocked0 || npc(re)?.reachable === false)) await openDoorNear(npc(re) ?? n, label);
             }
-            if (!dialogOpen() && !delayedModalOpen()) { const m: any = npc(re); const p = pos(); console.log(`WARN talk ${label} no dialog: npc ${m?.x},${m?.z} d=${m?.distance} me ${p?.worldX},${p?.worldZ} op=${JSON.stringify(st()?.opFeedback ?? {})}`); }
+            if (!freshDialog && !delayedModalOpen()) { const m: any = npc(re); const p = pos(); console.log(`WARN talk ${label} no dialog: npc ${m?.x},${m?.z} d=${m?.distance} me ${p?.worldX},${p?.worldZ} op=${JSON.stringify(st()?.opFeedback ?? {})}`); }
             // The plan goes out once, on the first open page; converse() answers whatever it leaves. A label uses its
             // recorded plan the first time it runs: a later talk with the same label can be at another stage.
             const first = i === 0 && !plannedLabels.has(label);
-            plannedLabels.add(label);
+            if (freshDialog) plannedLabels.add(label);
             const talkPlan = plan ?? planFor(label);
             const planned = first ? talkPlan : undefined;
-            if (planned && dialogOpen()) {
+            if (planned && freshDialog) {
                 activePlanTail = undefined;
                 const drain = sendPlan(planned);
                 if (drain > 0) {
@@ -1490,7 +1522,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             }
             if (done()) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
-            if (dialogOpen() || delayedModalOpen() || ok()) {
+            const started = !!startedMessage && msgCount(startedMessage) > messagesAtStart;
+            if ((freshDialog && (dialogOpen() || started)) || delayedModalOpen() || ok()) {
                 let shut = 0;
                 try {
                     await converse(pats, () => {
