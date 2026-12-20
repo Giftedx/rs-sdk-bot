@@ -23,8 +23,8 @@ const source=coinProofSource;
 
 // Source copies give import.meta.dir a private authority root. Only SDK code/content is shared;
 // generated profiles, ownership, leases, lifecycle records and vault paths belong to this fixture.
-export function prepareCoinProofRoot(sourceRoot:string,parent:string):string{
-    const scratch=prepareReplayRoot(sourceRoot,parent);
+export function prepareCoinProofRoot(sourceRoot:string,parent:string,fixtureFiles?:readonly string[]):string{
+    const scratch=prepareReplayRoot(sourceRoot,parent,fixtureFiles&&new Set([...files,...fixtureFiles]));
     writeFileSync(join(scratch,'.coin-proof-root.json'),JSON.stringify({root:resolve(scratch)}));
     try{
         const vendor=join(scratch,'vendor');
