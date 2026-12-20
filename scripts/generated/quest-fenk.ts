@@ -2,9 +2,10 @@
 // Spot IDs and coordinates come from fenk_castle.rs2, fenk_graves.rs2 and maps m54..56_54..55/155.
 import { componentId } from '../../packages/core/src/logout';
 import { getWorld } from '../../packages/core/src/bot';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { castleStairs, conductorRunes, crossLibraries, FENK_LUMBRIDGE, FENK_VARROCK, freeExperiment } from '../../packages/workers/src/quest/fenk';
+import { castleStairs, conductorRunes, crossLibraries, FENK_LUMBRIDGE, FENK_VARROCK, freeExperiment, mausoleumKeyAfter } from '../../packages/workers/src/quest/fenk';
 import { fenkPackHolds, fenkRuneHolds } from '../../packages/workers/src/quest/sweep';
 import { openQuest, type Loc } from './quest-lib';
 
@@ -76,8 +77,8 @@ async function key() {
     };
     const target = experiment();
     if (!target) return q.fail('no uncontested level 51 experiment');
-    const oldKeys = new Set(q.st()?.groundItems?.filter((o: any) => o.id === 4184).map((o: any) => o.x + ',' + o.z));
-    const drop = () => q.st()?.groundItems?.find((o: any) => o.id === 4184 && !oldKeys.has(o.x + ',' + o.z) && q.near(o.x, o.z, 2));
+    const findKey = mausoleumKeyAfter(q.s.sdk.getGroundItems());
+    const drop = () => findKey(q.s.sdk.getGroundItems(), o => q.near(o.x, o.z, 2) && canSessionLootGroundItem(q.s, o));
     const cover = q.protectPrayer(PROTECT.melee);
     try {
         await q.step('attack experiment', () => {

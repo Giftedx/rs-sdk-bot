@@ -3,9 +3,24 @@ import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
 import { castleStairs, crossLibraries } from '../src/quest/fenk';
-import { stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
+import { fenkRuneHolds, stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
 import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
-import { freeExperiment } from '../src/quest/fenk';
+import { freeExperiment, mausoleumKeyAfter } from '../src/quest/fenk';
+
+test('future quest exits and row reserves protect each conductor rune without double counting laws', () => {
+    const env = { QUEST_CHAIN_NEXT: 'zanaris,regicide', WALK_RESERVE_COUNTS: 'lawrune:2,airrune:1,firerune:4,earthrune:3' };
+    expect(Object.fromEntries(fenkRuneHolds(51, env))).toEqual({ 563: 8, 556: 7, 557: 4, 554: 4 });
+    expect(Object.fromEntries(fenkRuneHolds(31, env))).toEqual({ 563: 3, 556: 4, 557: 4, 554: 4 });
+});
+
+test('the same tile can hold an earned key after an old key disappears, subject to session ownership', () => {
+    const item = { id: 4184, x: 3530, z: 9966 };
+    const observe = mausoleumKeyAfter([item]);
+    expect(observe([item, { ...item }], () => true)).toBeUndefined();
+    expect(observe([], () => true)).toBeUndefined();
+    expect(observe([item], () => false)).toBeUndefined();
+    expect(observe([item], () => true)).toEqual(item);
+});
 
 test('conductor stages complete casts only from free stock, preserving pickups and the 50-coin brain', () => {
     const kit = (magic: number, laws: number, reserve = new Map<number, number>(), occupied = 0) => {

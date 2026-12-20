@@ -325,11 +325,19 @@ export function sweepReserveLaws(
     return reservedUpcomingExitLaws(upcomingQuests, magicLevel) + (envReserveCounts(env)?.lawrune ?? 0);
 }
 
-export function fenkRuneHolds(magicLevel: number) {
-    const upcoming = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map(q => q.trim()).filter(Boolean);
-    const held = envReserveCounts();
-    return new Map([[563, sweepReserveLaws(upcoming, magicLevel)], [556, held?.airrune ?? 0],
+export function fenkRuneHolds(magicLevel: number, env: Readonly<Record<string, string | undefined>> = process.env) {
+    const upcoming = (env.QUEST_CHAIN_NEXT ?? '').split(',').map(q => q.trim()).filter(Boolean);
+    const held = envReserveCounts(env);
+    const holds = new Map([[563, sweepReserveLaws(upcoming, magicLevel, env)], [556, held?.airrune ?? 0],
         [557, held?.earthrune ?? 0], [554, held?.firerune ?? 0]]);
+    for (const next of upcoming) {
+        const exit = QUEST_EXIT_RUNES[next];
+        if (!exit || magicLevel < exit.magic) continue;
+        for (const { id, count } of exit.items) {
+            if (id !== 563 && holds.has(id)) holds.set(id, holds.get(id)! + count);
+        }
+    }
+    return holds;
 }
 
 // Only a settled open bank can prove a later row's reserve stays there. A saved bank view cannot.
@@ -1816,8 +1824,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_SHOP_PLAN ${JSON.stringify({ buys: shop.buys, coins: shop.coins })}`);
             }
-            const bankForTele =
-                reserveLaws > 0
+            const fenkReserve = quest === 'fenk' ? fenkRuneHolds(baseLevel('Magic')) : undefined;
+            const bankForTele = fenkReserve
+                ? rows().map(r => ({ id: r.id, count: Math.max(0, r.count - (fenkReserve.get(r.id) ?? 0)) }))
+                : reserveLaws > 0
                     ? rows().map((r) => (r.id === 563 ? { id: 563, count: Math.max(0, r.count - reserveLaws) } : r))
                     : rows();
             const teleRunes = () => planTeleportRunes(world, here(), preset.position as Tile, sweepAcct, bankForTele, (id) => catalogItem(id)?.debugname, itemIdOf);

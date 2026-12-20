@@ -1,8 +1,20 @@
 import type { NearbyNpc, NearbyPlayer, CombatEvent } from '../../../../vendor/rs-sdk/sdk/types';
 import { spellLevel, spellRunes } from './teleport-runes';
+import type { GroundPile } from '../../../core/src/ironman-ground';
 
 export const FENK_LUMBRIDGE = 'magic:lumbridge_teleport';
 export const FENK_VARROCK = 'magic:varrock_teleport';
+
+// Prior piles stop blocking their tile only after a visible gap. The session guard still decides ownership.
+export function mausoleumKeyAfter(before: readonly GroundPile[]) {
+    const tag = (p: GroundPile) => p.x + ',' + p.z;
+    const occupied = new Set(before.filter(p => p.id === 4184).map(tag));
+    return <T extends GroundPile>(items: readonly T[], allowed: (p: T) => boolean) => {
+        const keys = items.filter(p => p.id === 4184);
+        for (const k of occupied) if (!keys.some(p => tag(p) === k)) occupied.delete(k);
+        return keys.find(p => !occupied.has(tag(p)) && allowed(p));
+    };
+}
 
 // The longer outbound leg gets the first law. Never plan a partial cast.
 export function conductorRunes(magic: number, available: (id: number) => number,
