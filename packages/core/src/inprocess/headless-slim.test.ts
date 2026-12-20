@@ -1618,3 +1618,104 @@ test('slimmed Packet, ClientStream, ClientEntity, drainPacketsSync, and tickCycl
         SeqType.list = origSeq;
     }
 });
+
+test('direct-shim StateCollector skips tagging when unrecorded, exposes StandardSkillsArray & worldX/amount natively, and invalidates NPC reach cache on wall/move changes', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
+    const IfType = (await import(vendor('server/webclient/src/config/IfType.ts'))).default as any;
+    const { LocIndex } = await import(`${vendor('server/webclient/src/lite/world/LocIndex.ts')}?slimdirect=1`);
+    const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimdirect=1`);
+    const { BotStateCollector } = await import(`${vendor('server/webclient/src/bot/StateCollector.ts')}?slimdirect=1`);
+
+    const origObjList = ObjType.list, origIfList = IfType.list;
+    try {
+        ObjType.list = (id: number) => ({ id, name: `Obj${id}`, cost: 10, iop: [null, null, null, null, 'Drop'] });
+        IfType.list = [];
+        IfType.list[3214] = { linkObjType: Int32Array.of(996, 0), linkObjNumber: Int32Array.of(50, 0) };
+        IfType.list[1688] = { linkObjType: Int32Array.of(0, 0, 0, 1334), linkObjNumber: Int32Array.of(0, 0, 0, 1) };
+        IfType.list[3415] = { linkObjType: Int32Array.of(996, 0), linkObjNumber: Int32Array.of(77, 0) };
+        IfType.list[3416] = { linkObjType: Int32Array.of(0), linkObjNumber: Int32Array.of(0) };
+
+        const layers = Array.from({ length: 5 }, () => ({ keys: new Int32Array(0), values: new Int32Array(0) }));
+        const scene = new SceneLite(new (LocIndex as any)(layers));
+        scene.setBase(3200, 3200);
+        const map = new CollisionMap();
+        map.version = 1;
+        const otherPlayer = { name: 'Rival', x: 12 * 128, z: 10 * 128, routeX: Int32Array.of(12), routeZ: Int32Array.of(10), combatLevel: 40, primaryAnim: -1, spotanimId: -1, appearance: [], headicons: 0, totalHealth: 0, health: 0, combatCycle: 0 };
+        const npc1 = { type: { id: 23, name: 'Knight', vislevel: 46, size: 1, op: ['Attack', null, null, null, null] }, x: 15 * 128, z: 10 * 128, routeX: Int32Array.of(15), routeZ: Int32Array.of(10), primaryAnim: -1, spotanimId: -1, faceEntity: -1, health: 40, totalHealth: 40, combatCycle: 0 };
+        const client: any = {
+            world: scene, collision: [map, null, null, null], minusedlevel: 0, mapBuildBaseX: 3200, mapBuildBaseZ: 3200,
+            ingame: true, mainModalId: -1, chatModalId: -1, sideIcon: [2423], selfSlot: 1,
+            npcCount: 1, npcIds: Int32Array.of(1), npc: [null, npc1],
+            playerCount: 2, playerIds: Int32Array.of(1, 2), players: [null, null, otherPlayer],
+            groundObj: [[], [], [], []], groundObjVersion: 1,
+            statEffectiveLevel: new Int32Array(21).fill(70), statBaseLevel: new Int32Array(21).fill(70), statXP: new Int32Array(21).fill(5000), statVersion: 1,
+            invVersion: 1, var: new Int32Array(2048), varVersion: 1,
+            chatText: [null], chatUsername: [null], chatType: [0], messageTick: [0], messageSequence: [0], nextMessageSequence: 0,
+            menuNumEntries: 0, resumedPauseButton: false, mapFlagUnsetCount: 0,
+            localPlayer: { name: 'Hero', x: 10 * 128, z: 10 * 128, routeX: Int32Array.of(10), routeZ: Int32Array.of(10), primaryAnim: -1, spotanimId: -1 },
+            getClientCycle: () => 100, locSceneInfo: () => null, getDialogHistory: () => [], isShopOpen: () => false, isBankOpen: () => false,
+            executeBotAction: () => ({ success: true }), pumpPackets: () => Promise.resolve(),
+            setOnGameTickCallback(cb: any) { client._onTick = cb; },
+        };
+        client.players[1] = client.localPlayer;
+        const collector = new BotStateCollector(client);
+        client.collectBotState = (t: number) => collector.collectState(t, true);
+
+        const sdk: any = Object.assign(Object.create({ handleMessage() {} }), {
+            state: null, stateReceivedAt: 0, stateListeners: new Set(), pendingActions: new Map(),
+            chatHistory: { record() {} }, config: { showChat: true },
+        });
+        const shim = createShim(client, sdk);
+        shim.start();
+
+        // Tick 1: unrecorded direct-shim state has lazy skills/inventory/equipment/nearbyLocs and native StandardSkillsArray + worldX/worldZ.
+        client._onTick();
+        const st1 = sdk.state;
+        expect(typeof Object.getOwnPropertyDescriptor(st1, 'skills')?.get).toBe('function');
+        expect(Array.isArray(st1.skills)).toBe(true);
+        expect(st1.skills.Hitpoints).toBe(st1.skills[3]);
+        expect(st1.skills.Fishing).toBe(st1.skills[10]);
+        expect(st1.nearbyPlayers[0].worldX).toBe(3212);
+        expect(st1.nearbyPlayers[0].worldZ).toBe(3210);
+
+        // Tick 2 (skillsHit = true, unrecorded): skills stays lazy and still exposes named getters without Object.setPrototypeOf.
+        client._onTick();
+        const st2 = sdk.state;
+        expect(typeof Object.getOwnPropertyDescriptor(st2, 'skills')?.get).toBe('function');
+        expect(st2.skills.Hitpoints).toBe(st2.skills[3]);
+        expect(st2.nearbyNpcs[0].reachable).toBe(true);
+
+        // Trade open: amount populated natively on trade items.
+        client.mainModalId = 3323;
+        client._onTick();
+        expect(sdk.state.trade.isOpen).toBe(true);
+        expect(sdk.state.trade.myOffer[0].amount).toBe(77);
+        client.mainModalId = -1;
+
+        // Enclose NPC at (15,10) with walls and bump map.version -> per-tile NPC reach cache must invalidate immediately.
+        map.addWall(15, 10, 0, 0, true);
+        map.addWall(15, 10, 0, 1, true);
+        map.addWall(15, 10, 0, 2, true);
+        map.addWall(15, 10, 0, 3, true);
+        map.version = 2;
+        client._onTick();
+        expect(sdk.state.nearbyNpcs[0].reachable).toBe(false);
+
+        // Synthetic non-collector state delivered via shim still receives fallback normalization.
+        client.collectBotState = () => ({ nearbyPlayers: [{ x: 3201, z: 3202 }], trade: { myOffer: [{ id: 995, count: 12 }], theirOffer: [] }, skills: Array.from({ length: 21 }, (_, i) => ({ name: st1.skills[i].name, level: 1, baseLevel: 1, experience: 0 })) });
+        client._onTick();
+        expect(sdk.state.nearbyPlayers[0].worldX).toBe(3201);
+        expect(sdk.state.trade.myOffer[0].amount).toBe(12);
+        expect(sdk.state.skills.Hitpoints).toBe(sdk.state.skills[3]);
+
+        shim.stop('done');
+        expect(client._scNoRecord).toBeUndefined();
+        expect(client._scDirectShim).toBeUndefined();
+    } finally {
+        ObjType.list = origObjList;
+        IfType.list = origIfList;
+    }
+});

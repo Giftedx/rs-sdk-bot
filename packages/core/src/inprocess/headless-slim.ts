@@ -2857,6 +2857,194 @@ const _tagFastJson = <T extends object>(v: T, fn: () => string): T => {
     return v;
 };
 
+class _StandardSkillsArray extends Array<SkillState> {}
+for (let _si = 0; _si < SKILL_NAMES.length; _si++) {
+    const _sname = SKILL_NAMES[_si]!;
+    if (_sname.startsWith('Stat')) continue;
+    const _sidx = _si;
+    Object.defineProperty(_StandardSkillsArray.prototype, _sname, {
+        get(this: SkillState[]) { return this[_sidx]; },
+        enumerable: false,
+        configurable: true,
+    });
+}
+function _cloneSkills(src: readonly SkillState[], directShim: boolean): SkillState[] {
+    if (!directShim) return src.slice();
+    const len = src.length;
+    const out = new _StandardSkillsArray(len);
+    for (let i = 0; i < len; i++) out[i] = src[i]!;
+    return out;
+}
+
+const _SC_CTX = Symbol('scCtx');
+const _SC_NORM_SYM = Symbol.for('rs-sdk-bot.slimNormalized');
+type _LazyCtx = {
+    col: any;
+    c: any;
+    cycle: number;
+    statVer: unknown;
+    invVer: unknown;
+    varVer: unknown;
+    mainModalId: number;
+    prayerPts: number;
+    prayerLvl: number;
+    rec: boolean;
+    directShim: boolean;
+    skillsHit: boolean;
+    invHit: boolean;
+    equipHit: boolean;
+    locCacheHit: boolean;
+    groundCacheHit: boolean;
+};
+function _activateCtxIf(ctx: _LazyCtx): void {
+    (ctx.c as { interfaces?: { activate?: () => void } }).interfaces?.activate?.();
+}
+function _makeLazyDesc(key: string, compute: (ctx: _LazyCtx, state: any) => unknown): PropertyDescriptor {
+    return {
+        enumerable: true,
+        configurable: true,
+        get(this: any) {
+            const val = compute(this[_SC_CTX] as _LazyCtx, this);
+            Object.defineProperty(this, key, { value: val, enumerable: true, writable: true, configurable: true });
+            return val;
+        },
+        set(this: any, value: unknown) {
+            Object.defineProperty(this, key, { value, enumerable: true, writable: true, configurable: true });
+        },
+    };
+}
+const _LAZY_SKILLS_DESC = _makeLazyDesc('skills', (ctx) => {
+    const col = ctx.col;
+    if (ctx.skillsHit) {
+        const out = _cloneSkills(col._skillsCache, ctx.directShim);
+        return ctx.rec ? _tagSc(out, col._skillsTok) : out;
+    }
+    const res = col.collectSkills();
+    if (ctx.statVer !== undefined) {
+        col._skillsVer = ctx.statVer;
+        col._skillsCache = res;
+        if (ctx.rec) {
+            col._skillsTok = ++_scTokSeq;
+            return _tagSc(_cloneSkills(res, ctx.directShim), col._skillsTok);
+        }
+        return _cloneSkills(res, ctx.directShim);
+    }
+    return ctx.directShim ? _cloneSkills(res, true) : res;
+});
+const _LAZY_INV_DESC = _makeLazyDesc('inventory', (ctx) => {
+    const col = ctx.col;
+    if (ctx.invHit) return ctx.rec ? _tagSc(col._invCache.slice(), col._invTok) : col._invCache.slice();
+    _activateCtxIf(ctx);
+    const res = col.collectInventory(INVENTORY_INTERFACE_ID);
+    if (ctx.invVer !== undefined) {
+        col._invVer = ctx.invVer;
+        col._invCache = res;
+        if (ctx.rec) {
+            col._invTok = ++_scTokSeq;
+            return _tagSc(res.slice(), col._invTok);
+        }
+        return res.slice();
+    }
+    return res;
+});
+const _LAZY_EQUIP_DESC = _makeLazyDesc('equipment', (ctx) => {
+    const col = ctx.col;
+    if (ctx.equipHit) return ctx.rec ? _tagSc(col._equipCache.slice(), col._equipTok) : col._equipCache.slice();
+    _activateCtxIf(ctx);
+    const res = col.collectInventory(EQUIPMENT_INTERFACE_ID);
+    if (ctx.invVer !== undefined) {
+        col._equipVer = ctx.invVer;
+        col._equipCache = res;
+        if (ctx.rec) {
+            col._equipTok = ++_scTokSeq;
+            return _tagSc(res.slice(), col._equipTok);
+        }
+        return res.slice();
+    }
+    return res;
+});
+const _LAZY_STYLE_DESC = _makeLazyDesc('combatStyle', (ctx, st) => {
+    _activateCtxIf(ctx);
+    return ctx.col.collectCombatStyle(st.equipment);
+});
+const _LAZY_NPCS_DESC = _makeLazyDesc('nearbyNpcs', (ctx) => {
+    const npcs = ctx.col.collectNearbyNpcs(ctx.cycle);
+    return ctx.rec && npcs.length === 0 ? _tagSc(npcs, -1) : npcs;
+});
+const _LAZY_PLAYERS_DESC = _makeLazyDesc('nearbyPlayers', (ctx) => {
+    const players = ctx.col.collectNearbyPlayers(ctx.cycle);
+    return ctx.rec && players.length === 0 ? _tagSc(players, -1) : players;
+});
+const _LAZY_LOCS_DESC = _makeLazyDesc('nearbyLocs', (ctx) => {
+    const col = ctx.col;
+    if (ctx.locCacheHit) {
+        const arr = col._locCache.slice();
+        if (ctx.rec) {
+            _tagSc(arr, col._locTok);
+            const refs = col._locRefsCache;
+            if (refs) _tagFastJson(arr, () => serializeNearbyLocs(arr, refs));
+        }
+        return arr;
+    }
+    return col.collectNearbyLocs();
+});
+const _LAZY_GROUND_DESC = _makeLazyDesc('groundItems', (ctx) => {
+    const col = ctx.col;
+    if (ctx.groundCacheHit) return ctx.rec ? _tagSc(col._groundCache.slice(), col._groundTok) : col._groundCache.slice();
+    return col.collectGroundItems();
+});
+const _LAZY_MENU_DESC = _makeLazyDesc('menuActions', (ctx) => {
+    const actions = ctx.col.collectMenuActions();
+    return ctx.rec && actions.length === 0 ? _tagSc(actions, -1) : actions;
+});
+const _LAZY_SHOP_DESC = _makeLazyDesc('shop', (ctx) => {
+    _activateCtxIf(ctx);
+    const s = ctx.col.collectShopState();
+    return ctx.rec && !s.isOpen ? _tagSc(s, -2) : s;
+});
+const _LAZY_BANK_DESC = _makeLazyDesc('bank', (ctx) => {
+    _activateCtxIf(ctx);
+    const b = ctx.col.collectBankState();
+    return ctx.rec && !b.isOpen ? _tagSc(b, b.noteMode ? -3 : -4) : b;
+});
+const _LAZY_TRADE_DESC = _makeLazyDesc('trade', (ctx) => {
+    _activateCtxIf(ctx);
+    const tr = ctx.col.collectTradeState();
+    return ctx.rec && !tr.isOpen ? _tagSc(tr, -5) : tr;
+});
+const _LAZY_GE_DESC = _makeLazyDesc('ge', (ctx) => {
+    _activateCtxIf(ctx);
+    return collectGEState(IfType.list, ctx.mainModalId);
+});
+const _LAZY_DIALOG_DESC = _makeLazyDesc('dialog', (ctx) => {
+    _activateCtxIf(ctx);
+    const d = ctx.col.collectDialogState();
+    ctx.col._dlgWasOpen = d.isOpen;
+    return ctx.rec && !d.isOpen && !d.isWaiting && d.pageId == null && d.options.length === 0 ? _tagSc(d, -7) : d;
+});
+const _LAZY_IFACE_DESC = _makeLazyDesc('interface', (ctx) => {
+    _activateCtxIf(ctx);
+    const iface = ctx.col.collectInterfaceState();
+    return ctx.rec && !iface.isOpen && iface.interfaceId === -1 && iface.options.length === 0 ? _tagSc(iface, -6) : iface;
+});
+const _LAZY_PRAYERS_DESC = _makeLazyDesc('prayers', (ctx) => {
+    const col = ctx.col;
+    _activateCtxIf(ctx);
+    const res = col.collectPrayerState();
+    if (ctx.varVer !== undefined) {
+        col._prayerVer = ctx.varVer;
+        col._prayerPts = ctx.prayerPts;
+        col._prayerLvl = ctx.prayerLvl;
+        col._prayerCache = res;
+        if (ctx.rec) {
+            col._prayerTok = ++_scTokSeq;
+            return _tagSc({ activePrayers: res.activePrayers.slice(), prayerPoints: res.prayerPoints, prayerLevel: res.prayerLevel }, col._prayerTok);
+        }
+        return { activePrayers: res.activePrayers.slice(), prayerPoints: res.prayerPoints, prayerLevel: res.prayerLevel };
+    }
+    return res;
+});
+
 const DIST_STR: string[] = Array.from({ length: 128 }, (_, i) => String(i));
 const _LOC_JSON_PARTS: string[] = [];
 const _NPC_JSON_PARTS: string[] = [];
@@ -3220,7 +3408,15 @@ export class BotStateCollector implements ScanProvider {`,
     private _pNameJson = '""';
     private _pLast: PlayerState | null = null;
     private _pTok = 0;
-    private _dlgWasOpen = false;`,
+    private _dlgWasOpen = false;
+    private _npcReachMap: unknown = null;
+    private _npcReachMapVer = -1;
+    private _npcReachPX = -1;
+    private _npcReachPZ = -1;
+    private _npcReachLvl = -1;
+    private _npcReachGen = 0;
+    private _npcReachSeen = new Uint16Array(104 * 128);
+    private _npcReachVal = new Uint8Array(104 * 128);`,
         ],
         [
             `        const equipment = this.collectInventory(EQUIPMENT_INTERFACE_ID);
@@ -3264,7 +3460,8 @@ export class BotStateCollector implements ScanProvider {`,
             `        if ((c.chatModalId ?? -1) !== -1 && typeof this.client.captureDialogToHistory === 'function') {
             this.client.captureDialogToHistory();
         }
-        const activateIf = () => { (c as { interfaces?: { activate?: () => void } }).interfaces?.activate?.(); };
+        const _rec = c._scNoRecord !== true;
+        const _directShim = c._scDirectShim === true;
         const mainModalId: number = c.mainModalId ?? -1;
         const chatModalId: number = c.chatModalId ?? -1;
         if (chatModalId !== -1) {
@@ -3274,51 +3471,53 @@ export class BotStateCollector implements ScanProvider {`,
             getDialogPageId(c);
         }
         const playerState = this.collectPlayerState(currentTick, clientCycle);
-        if (playerState) {
-            if (playerState.name !== this._pName) {
-                this._pName = playerState.name;
-                this._pNameJson = JSON.stringify(playerState.name);
-            }
-            const pnj = this._pNameJson;
-            _tagFastJson(playerState, () => serializePlayerState(playerState, pnj));
-            if ((playerState as unknown as { index?: unknown }).index === undefined) {
-                const prevP = this._pLast;
-                const pCb = playerState.combat;
-                const pDel = (playerState as unknown as { delayed?: boolean }).delayed;
-                if (prevP !== null
-                    && prevP.name === playerState.name
-                    && prevP.combatLevel === playerState.combatLevel
-                    && prevP.hp === playerState.hp
-                    && prevP.maxHp === playerState.maxHp
-                    && prevP.x === playerState.x
-                    && prevP.z === playerState.z
-                    && prevP.worldX === playerState.worldX
-                    && prevP.worldZ === playerState.worldZ
-                    && prevP.level === playerState.level
-                    && prevP.runEnergy === playerState.runEnergy
-                    && prevP.runWeight === playerState.runWeight
-                    && prevP.animId === playerState.animId
-                    && prevP.spotanimId === playerState.spotanimId
-                    && prevP.combat.inCombat === pCb.inCombat
-                    && prevP.combat.targetIndex === pCb.targetIndex
-                    && prevP.combat.targetType === pCb.targetType
-                    && prevP.combat.lastDamageTick === pCb.lastDamageTick
-                    && prevP.isDead === playerState.isDead
-                    && prevP.lifeId === playerState.lifeId
-                    && prevP.respawnCount === playerState.respawnCount
-                    && prevP.lastDeathTick === playerState.lastDeathTick
-                    && (prevP as unknown as { delayed?: boolean }).delayed === pDel) {
-                    _tagSc(playerState, this._pTok);
+        if (_rec) {
+            if (playerState) {
+                if (playerState.name !== this._pName) {
+                    this._pName = playerState.name;
+                    this._pNameJson = JSON.stringify(playerState.name);
+                }
+                const pnj = this._pNameJson;
+                _tagFastJson(playerState, () => serializePlayerState(playerState, pnj));
+                if ((playerState as unknown as { index?: unknown }).index === undefined) {
+                    const prevP = this._pLast;
+                    const pCb = playerState.combat;
+                    const pDel = (playerState as unknown as { delayed?: boolean }).delayed;
+                    if (prevP !== null
+                        && prevP.name === playerState.name
+                        && prevP.combatLevel === playerState.combatLevel
+                        && prevP.hp === playerState.hp
+                        && prevP.maxHp === playerState.maxHp
+                        && prevP.x === playerState.x
+                        && prevP.z === playerState.z
+                        && prevP.worldX === playerState.worldX
+                        && prevP.worldZ === playerState.worldZ
+                        && prevP.level === playerState.level
+                        && prevP.runEnergy === playerState.runEnergy
+                        && prevP.runWeight === playerState.runWeight
+                        && prevP.animId === playerState.animId
+                        && prevP.spotanimId === playerState.spotanimId
+                        && prevP.combat.inCombat === pCb.inCombat
+                        && prevP.combat.targetIndex === pCb.targetIndex
+                        && prevP.combat.targetType === pCb.targetType
+                        && prevP.combat.lastDamageTick === pCb.lastDamageTick
+                        && prevP.isDead === playerState.isDead
+                        && prevP.lifeId === playerState.lifeId
+                        && prevP.respawnCount === playerState.respawnCount
+                        && prevP.lastDeathTick === playerState.lastDeathTick
+                        && (prevP as unknown as { delayed?: boolean }).delayed === pDel) {
+                        _tagSc(playerState, this._pTok);
+                    } else {
+                        this._pLast = playerState;
+                        this._pTok = ++_scTokSeq;
+                        _tagSc(playerState, this._pTok);
+                    }
                 } else {
-                    this._pLast = playerState;
-                    this._pTok = ++_scTokSeq;
-                    _tagSc(playerState, this._pTok);
+                    this._pLast = null;
                 }
             } else {
                 this._pLast = null;
             }
-        } else {
-            this._pLast = null;
         }
         const statVer = c.statVersion;
         const invVer = c.invVersion;
@@ -3391,209 +3590,83 @@ export class BotStateCollector implements ScanProvider {`,
         const prayerHit = varVer !== undefined && this._prayerVer === varVer && this._prayerPts === prayerPts && this._prayerLvl === prayerLvl && this._prayerCache !== null;
 
         let locHitVal: NearbyLoc[] = null as unknown as NearbyLoc[];
-        if (locCacheHit) {
+        if (_rec && locCacheHit) {
             const arr = _tagSc(this._locCache!.slice(), this._locTok);
             const refs = this._locRefsCache;
             if (refs) _tagFastJson(arr, () => serializeNearbyLocs(arr, refs));
             locHitVal = arr;
         }
         const noteMode = (c.var?.[115] ?? 0) === 1;
+        const fb = this.collectOpFeedback(currentTick);
+        if (_rec) {
+            if (fb.mapFlagUnsetCount !== this._opFbCount || fb.lastMapFlagUnsetTick !== this._opFbUnsetTick || fb.opRejectedCount !== this._opFbRejCount || fb.lastOpRejectedTick !== this._opFbRejTick) {
+                this._opFbCount = fb.mapFlagUnsetCount;
+                this._opFbUnsetTick = fb.lastMapFlagUnsetTick;
+                this._opFbRejCount = fb.opRejectedCount;
+                this._opFbRejTick = fb.lastOpRejectedTick;
+                this._opFbTok = ++_scTokSeq;
+            }
+            _tagSc(fb, this._opFbTok);
+        }
+        const eagerSkills = _rec && skillsHit;
+        const eagerInv = _rec && invHit;
+        const eagerEquip = _rec && equipHit;
+        const eagerLocs = _rec && locCacheHit;
+        const eagerGround = _rec && groundCacheHit;
         const state: BotState = {
             tick: currentTick,
             combatTargetTelemetryVersion: 2,
             revision: this.publicationRevision,
             player: playerState,
-            skills: skillsHit ? _tagSc(this._skillsCache!.slice(), this._skillsTok) : (null as unknown as SkillState[]),
-            inventory: invHit ? _tagSc(this._invCache!.slice(), this._invTok) : (null as unknown as InventoryItem[]),
-            equipment: equipHit ? _tagSc(this._equipCache!.slice(), this._equipTok) : (null as unknown as InventoryItem[]),
+            skills: eagerSkills ? _tagSc(_cloneSkills(this._skillsCache!, _directShim), this._skillsTok) : (null as unknown as SkillState[]),
+            inventory: eagerInv ? _tagSc(this._invCache!.slice(), this._invTok) : (null as unknown as InventoryItem[]),
+            equipment: eagerEquip ? _tagSc(this._equipCache!.slice(), this._equipTok) : (null as unknown as InventoryItem[]),
             combatStyle: styleHit ? this._styleCache! : undefined,
-            nearbyNpcs: npcsEmpty ? _tagSc([], -1) : (null as unknown as NearbyNpc[]),
-            nearbyPlayers: playersEmpty ? _tagSc([], -1) : (null as unknown as NearbyPlayer[]),
+            nearbyNpcs: npcsEmpty ? (_rec ? _tagSc([], -1) : []) : (null as unknown as NearbyNpc[]),
+            nearbyPlayers: playersEmpty ? (_rec ? _tagSc([], -1) : []) : (null as unknown as NearbyPlayer[]),
             nearbyLocs: locHitVal,
-            groundItems: groundEmpty ? _tagSc([], -1) : (groundCacheHit ? _tagSc(this._groundCache!.slice(), this._groundTok) : (null as unknown as GroundItem[])),
+            groundItems: groundEmpty ? (_rec ? _tagSc([], -1) : []) : (eagerGround ? _tagSc(this._groundCache!.slice(), this._groundTok) : (null as unknown as GroundItem[])),
             gameMessages: this.collectGameMessages(currentTick, publish),
             recentDialogs: this.collectRecentDialogs(currentTick, publish),
-            menuActions: menuEmpty ? _tagSc([], -1) : (null as unknown as MenuAction[]),
-            shop: shopClosed ? _tagSc({ isOpen: false, title: '', shopItems: [], playerItems: [] }, -2) : (null as unknown as ShopState),
-            bank: bankClosed ? _tagSc({ isOpen: false, items: [], noteMode }, noteMode ? -3 : -4) : (null as unknown as BankState),
-            trade: tradeClosed ? _tagSc({ isOpen: false, screen: null, partner: null, myOffer: [], theirOffer: [], myAccepted: false, partnerAccepted: false }, -5) : undefined,
+            menuActions: menuEmpty ? (_rec ? _tagSc([], -1) : []) : (null as unknown as MenuAction[]),
+            shop: shopClosed ? (_rec ? _tagSc({ isOpen: false, title: '', shopItems: [], playerItems: [] }, -2) : { isOpen: false, title: '', shopItems: [], playerItems: [] }) : (null as unknown as ShopState),
+            bank: bankClosed ? (_rec ? _tagSc({ isOpen: false, items: [], noteMode }, noteMode ? -3 : -4) : { isOpen: false, items: [], noteMode }) : (null as unknown as BankState),
+            trade: tradeClosed ? (_rec ? _tagSc({ isOpen: false, screen: null, partner: null, myOffer: [], theirOffer: [], myAccepted: false, partnerAccepted: false }, -5) : { isOpen: false, screen: null, partner: null, myOffer: [], theirOffer: [], myAccepted: false, partnerAccepted: false }) : undefined,
             ge: geClosed ? null : undefined,
             inGame: c.ingame || false,
-            combatEvents: this.combatEvents.length === 0 ? _tagSc([], -1) : [...this.combatEvents],
-            dialog: dialogClosed ? _tagSc({ isOpen: false, options: [], isWaiting: false, pageId: undefined }, -7) : (null as unknown as DialogState),
-            interface: ifaceClosed ? _tagSc({ isOpen: false, interfaceId: -1, options: [] }, -6) : (null as unknown as InterfaceState),
+            combatEvents: this.combatEvents.length === 0 ? (_rec ? _tagSc([], -1) : []) : [...this.combatEvents],
+            dialog: dialogClosed ? (_rec ? _tagSc({ isOpen: false, options: [], isWaiting: false, pageId: undefined }, -7) : { isOpen: false, options: [], isWaiting: false, pageId: undefined }) : (null as unknown as DialogState),
+            interface: ifaceClosed ? (_rec ? _tagSc({ isOpen: false, interfaceId: -1, options: [] }, -6) : { isOpen: false, interfaceId: -1, options: [] }) : (null as unknown as InterfaceState),
             modalOpen: mainModalId !== -1,
             modalInterface: mainModalId,
-            prayers: prayerHit ? _tagSc({ activePrayers: this._prayerCache!.activePrayers.slice(), prayerPoints: prayerPts, prayerLevel: prayerLvl }, this._prayerTok) : (null as unknown as PrayerState),
+            prayers: prayerHit ? (_rec ? _tagSc({ activePrayers: this._prayerCache!.activePrayers.slice(), prayerPoints: prayerPts, prayerLevel: prayerLvl }, this._prayerTok) : { activePrayers: this._prayerCache!.activePrayers.slice(), prayerPoints: prayerPts, prayerLevel: prayerLvl }) : (null as unknown as PrayerState),
             isSkulled: (c.var?.[78] ?? 0) > 0,
             autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
             specialEnergy: specialEnergyPercent(c.var),
             specialActive: specialAttackActive(c.var),
-            opFeedback: (() => {
-                const fb = this.collectOpFeedback(currentTick);
-                if (fb.mapFlagUnsetCount !== this._opFbCount || fb.lastMapFlagUnsetTick !== this._opFbUnsetTick || fb.opRejectedCount !== this._opFbRejCount || fb.lastOpRejectedTick !== this._opFbRejTick) {
-                    this._opFbCount = fb.mapFlagUnsetCount;
-                    this._opFbUnsetTick = fb.lastMapFlagUnsetTick;
-                    this._opFbRejCount = fb.opRejectedCount;
-                    this._opFbRejTick = fb.lastOpRejectedTick;
-                    this._opFbTok = ++_scTokSeq;
-                }
-                return _tagSc(fb, this._opFbTok);
-            })()
+            opFeedback: fb
         };
-        const lazyProp = <K extends keyof BotState>(key: K, compute: () => BotState[K]) => {
-            let materialized: BotState[K] | undefined;
-            let done = false;
-            Object.defineProperty(state, key, {
-                enumerable: true,
-                configurable: true,
-                get: () => {
-                    if (!done) {
-                        materialized = compute();
-                        done = true;
-                        Object.defineProperty(state, key, {
-                            value: materialized,
-                            enumerable: true,
-                            writable: true,
-                            configurable: true,
-                        });
-                    }
-                    return materialized!;
-                },
-                set: (value: BotState[K]) => {
-                    materialized = value;
-                    done = true;
-                    Object.defineProperty(state, key, {
-                        value,
-                        enumerable: true,
-                        writable: true,
-                        configurable: true,
-                    });
-                },
-            });
+        (state as unknown as Record<symbol, _LazyCtx>)[_SC_CTX] = {
+            col: this, c, cycle: clientCycle, statVer, invVer, varVer, mainModalId, prayerPts, prayerLvl,
+            rec: _rec, directShim: _directShim, skillsHit, invHit, equipHit, locCacheHit, groundCacheHit,
         };
-        if (!skillsHit) {
-            lazyProp('skills', () => {
-                const res = this.collectSkills();
-                if (statVer !== undefined) {
-                    this._skillsVer = statVer;
-                    this._skillsCache = res;
-                    this._skillsTok = ++_scTokSeq;
-                    return _tagSc(res.slice(), this._skillsTok);
-                }
-                return res;
-            });
-        }
-        if (!invHit) {
-            lazyProp('inventory', () => {
-                activateIf();
-                const res = this.collectInventory(INVENTORY_INTERFACE_ID);
-                if (invVer !== undefined) {
-                    this._invVer = invVer;
-                    this._invCache = res;
-                    this._invTok = ++_scTokSeq;
-                    return _tagSc(res.slice(), this._invTok);
-                }
-                return res;
-            });
-        }
-        if (!equipHit) {
-            lazyProp('equipment', () => {
-                activateIf();
-                const res = this.collectInventory(EQUIPMENT_INTERFACE_ID);
-                if (invVer !== undefined) {
-                    this._equipVer = invVer;
-                    this._equipCache = res;
-                    this._equipTok = ++_scTokSeq;
-                    return _tagSc(res.slice(), this._equipTok);
-                }
-                return res;
-            });
-        }
-        if (!styleHit) {
-            lazyProp('combatStyle', () => {
-                activateIf();
-                return this.collectCombatStyle(state.equipment);
-            });
-        }
-        if (!npcsEmpty) {
-            lazyProp('nearbyNpcs', () => {
-                const npcs = this.collectNearbyNpcs(clientCycle);
-                return npcs.length === 0 ? _tagSc(npcs, -1) : npcs;
-            });
-        }
-        if (!playersEmpty) {
-            lazyProp('nearbyPlayers', () => {
-                const players = this.collectNearbyPlayers(clientCycle);
-                return players.length === 0 ? _tagSc(players, -1) : players;
-            });
-        }
-        if (!locCacheHit) {
-            lazyProp('nearbyLocs', () => this.collectNearbyLocs());
-        }
-        if (!groundEmpty && !groundCacheHit) {
-            lazyProp('groundItems', () => this.collectGroundItems());
-        }
-        if (!menuEmpty) {
-            lazyProp('menuActions', () => {
-                const actions = this.collectMenuActions();
-                return actions.length === 0 ? _tagSc(actions, -1) : actions;
-            });
-        }
-        if (!shopClosed) {
-            lazyProp('shop', () => {
-                activateIf();
-                const s = this.collectShopState();
-                return s.isOpen ? s : _tagSc(s, -2);
-            });
-        }
-        if (!bankClosed) {
-            lazyProp('bank', () => {
-                activateIf();
-                const b = this.collectBankState();
-                return b.isOpen ? b : _tagSc(b, b.noteMode ? -3 : -4);
-            });
-        }
-        if (!tradeClosed) {
-            lazyProp('trade', () => {
-                activateIf();
-                const tr = this.collectTradeState();
-                return tr.isOpen ? tr : _tagSc(tr, -5);
-            });
-        }
-        if (!geClosed) {
-            lazyProp('ge', () => { activateIf(); return collectGEState(IfType.list, mainModalId); });
-        }
-        if (!dialogClosed) {
-            lazyProp('dialog', () => {
-                activateIf();
-                const d = this.collectDialogState();
-                this._dlgWasOpen = d.isOpen;
-                return !d.isOpen && !d.isWaiting && d.pageId == null && d.options.length === 0 ? _tagSc(d, -7) : d;
-            });
-        }
-        if (!ifaceClosed) {
-            lazyProp('interface', () => {
-                activateIf();
-                const iface = this.collectInterfaceState();
-                return !iface.isOpen && iface.interfaceId === -1 && iface.options.length === 0 ? _tagSc(iface, -6) : iface;
-            });
-        }
-        if (!prayerHit) {
-            lazyProp('prayers', () => {
-                activateIf();
-                const res = this.collectPrayerState();
-                if (varVer !== undefined) {
-                    this._prayerVer = varVer;
-                    this._prayerPts = prayerPts;
-                    this._prayerLvl = prayerLvl;
-                    this._prayerCache = res;
-                    this._prayerTok = ++_scTokSeq;
-                    return _tagSc({ activePrayers: res.activePrayers.slice(), prayerPoints: res.prayerPoints, prayerLevel: res.prayerLevel }, this._prayerTok);
-                }
-                return res;
-            });
-        }
+        if (_directShim) (state as unknown as Record<symbol, boolean>)[_SC_NORM_SYM] = true;
+        if (!eagerSkills) Object.defineProperty(state, 'skills', _LAZY_SKILLS_DESC);
+        if (!eagerInv) Object.defineProperty(state, 'inventory', _LAZY_INV_DESC);
+        if (!eagerEquip) Object.defineProperty(state, 'equipment', _LAZY_EQUIP_DESC);
+        if (!styleHit) Object.defineProperty(state, 'combatStyle', _LAZY_STYLE_DESC);
+        if (!npcsEmpty) Object.defineProperty(state, 'nearbyNpcs', _LAZY_NPCS_DESC);
+        if (!playersEmpty) Object.defineProperty(state, 'nearbyPlayers', _LAZY_PLAYERS_DESC);
+        if (!eagerLocs) Object.defineProperty(state, 'nearbyLocs', _LAZY_LOCS_DESC);
+        if (!groundEmpty && !eagerGround) Object.defineProperty(state, 'groundItems', _LAZY_GROUND_DESC);
+        if (!menuEmpty) Object.defineProperty(state, 'menuActions', _LAZY_MENU_DESC);
+        if (!shopClosed) Object.defineProperty(state, 'shop', _LAZY_SHOP_DESC);
+        if (!bankClosed) Object.defineProperty(state, 'bank', _LAZY_BANK_DESC);
+        if (!tradeClosed) Object.defineProperty(state, 'trade', _LAZY_TRADE_DESC);
+        if (!geClosed) Object.defineProperty(state, 'ge', _LAZY_GE_DESC);
+        if (!dialogClosed) Object.defineProperty(state, 'dialog', _LAZY_DIALOG_DESC);
+        if (!ifaceClosed) Object.defineProperty(state, 'interface', _LAZY_IFACE_DESC);
+        if (!prayerHit) Object.defineProperty(state, 'prayers', _LAZY_PRAYERS_DESC);
         return state;`,
         ],
         [
@@ -3612,7 +3685,8 @@ export class BotStateCollector implements ScanProvider {`,
         const rawLen = rawHistory.length;
         const rawLast = rawLen > 0 ? rawHistory[rawLen - 1] : null;
         if (rawLen === this._dlgLen && rawLast === this._dlgLast && (!publish || this._dlgPub)) {
-            return _tagSc(this._dlgCache.slice(), this._dlgTok);
+            const out = rawLen === 0 ? [] : this._dlgCache.slice();
+            return (this.client as { _scNoRecord?: boolean })._scNoRecord === true ? out : _tagSc(out, this._dlgTok);
         }
         const activeKeys = new Set<string>();
         const dialogs = rawHistory.map(entry => {`,
@@ -3629,6 +3703,9 @@ export class BotStateCollector implements ScanProvider {`,
         this._dlgLast = rawLast;
         this._dlgPub = publish;
         this._dlgCache = dialogs;
+        if ((this.client as { _scNoRecord?: boolean })._scNoRecord === true) {
+            return dialogs.length === 0 ? [] : dialogs.slice();
+        }
         this._dlgTok = ++_scTokSeq;
         return _tagSc(dialogs.slice(), this._dlgTok);`,
         ],
@@ -3817,6 +3894,32 @@ export class BotStateCollector implements ScanProvider {`,
             ? (typeof _npcProbe.prepareFill === 'function' ? _npcProbe.prepareFill() : (this.reachProbeReady() ? true : null))
             : null;
         const _npcDirectReach = _npcReachMap !== null && typeof _npcProbe.testEntityDirect === 'function';
+        let _npcReachCacheOn = false;
+        let _npcReachGen = 0;
+        const _npcReachSeen = this._npcReachSeen;
+        const _npcReachVal = this._npcReachVal;
+        if (_npcDirectReach) {
+            const _nrLvl = c.minusedlevel || 0;
+            const _nrVer = (_npcReachMap as { version?: number }).version;
+            const _nrPX = (player.x || 0) >> 7;
+            const _nrPZ = (player.z || 0) >> 7;
+            if (typeof _nrVer === 'number') {
+                _npcReachCacheOn = true;
+                if (this._npcReachMap !== _npcReachMap || this._npcReachMapVer !== _nrVer
+                    || this._npcReachPX !== _nrPX || this._npcReachPZ !== _nrPZ || this._npcReachLvl !== _nrLvl) {
+                    this._npcReachMap = _npcReachMap;
+                    this._npcReachMapVer = _nrVer;
+                    this._npcReachPX = _nrPX;
+                    this._npcReachPZ = _nrPZ;
+                    this._npcReachLvl = _nrLvl;
+                    if (++this._npcReachGen >= 0xffff) {
+                        _npcReachSeen.fill(0);
+                        this._npcReachGen = 1;
+                    }
+                }
+                _npcReachGen = this._npcReachGen;
+            }
+        }
         const _npcBuckets = this._npcBuckets;
         const _npcMetaBuckets = this._npcMetaBuckets;
         let _npcMaxD = -1;
@@ -3855,9 +3958,25 @@ export class BotStateCollector implements ScanProvider {`,
                 reachable
             });`,
             `            const size = npcOpMeta.size;
-            const reachable = _npcReachMap !== null
-                ? (_npcDirectReach ? _npcProbe.testEntityDirect(_npcReachMap, tileSceneX, tileSceneZ, size) : this.reachProbe.canReachEntity(tileSceneX, tileSceneZ, size))
-                : undefined;
+            let reachable: boolean | undefined;
+            if (_npcReachMap !== null) {
+                if (_npcDirectReach) {
+                    if (_npcReachCacheOn && size === 1 && tileSceneX >= 0 && tileSceneX < 104 && tileSceneZ >= 0 && tileSceneZ < 104) {
+                        const _rk = (tileSceneX << 7) | tileSceneZ;
+                        if (_npcReachSeen[_rk] === _npcReachGen) {
+                            reachable = _npcReachVal[_rk] === 1;
+                        } else {
+                            reachable = _npcProbe.testEntityDirect(_npcReachMap, tileSceneX, tileSceneZ, 1);
+                            _npcReachSeen[_rk] = _npcReachGen;
+                            _npcReachVal[_rk] = reachable ? 1 : 0;
+                        }
+                    } else {
+                        reachable = _npcProbe.testEntityDirect(_npcReachMap, tileSceneX, tileSceneZ, size);
+                    }
+                } else {
+                    reachable = this.reachProbe.canReachEntity(tileSceneX, tileSceneZ, size);
+                }
+            }
             const entry: NearbyNpc = {
                 kind: 'npc',
                 id: npcType.id,
@@ -3937,6 +4056,7 @@ export class BotStateCollector implements ScanProvider {`,
             }
         }
         const nLen = npcs.length;
+        if (c._scNoRecord === true) return npcs;
         if (nLen === 0) return _tagSc(npcs, -1);
         const prevNpcs = this._npcCache;
         if (prevNpcs !== null && prevNpcs.length === nLen) {
@@ -4009,7 +4129,28 @@ export class BotStateCollector implements ScanProvider {`,
             const pReachable = _plReachMap !== null
                 ? (_plDirectReach ? _plProbe.testEntityDirect(_plReachMap, pRouteX, pRouteZ, 1) : this.reachProbe.canReachEntity(pRouteX, pRouteZ, 1))
                 : undefined;
-            players.push({
+            players.push(c._scDirectShim === true ? {
+                kind: 'player',
+                index: playerIndex,
+                name: player.name,
+                combatLevel: player.combatLevel || 0,
+                x: playerWorldX,
+                z: playerWorldZ,
+                worldX: playerWorldX,
+                worldZ: playerWorldZ,
+                distance,
+                combatTargetType: target.type,
+                combatTargetIndex: target.index,
+                inCombat: corroborated,
+                animId: player.primaryAnim ?? -1,
+                spotanimId: player.spotanimId ?? -1,
+                weaponId: (player.appearance?.[3] ?? 0) >= 512 ? player.appearance[3]! - 512 : null,
+                weaponName: (player.appearance?.[3] ?? 0) >= 512 ? ObjType.list(player.appearance[3]! - 512).name ?? 'Unknown' : 'Unarmed',
+                headicons: player.headicons ?? 0,
+                hp: corroborated && player.totalHealth > 0 ? player.health : null,
+                maxHp: corroborated && player.totalHealth > 0 ? player.totalHealth : null,
+                reachable: pReachable
+            } as unknown as NearbyPlayer : {
                 kind: 'player',
                 index: playerIndex,
                 name: player.name,
@@ -4636,11 +4777,14 @@ export class BotStateCollector implements ScanProvider {`,
         const chatSeq = hasChatSeq ? (c.nextMessageSequence as number) : -1;
         const ownRaw = String(c.localPlayer?.name ?? '');
         if (hasChatSeq && chatSeq === this._chatSeq && ownRaw === this._chatOwn && (!publish || this._chatPub)) {
-            const out = _tagSc(this._chatMsgs.slice(), this._chatTok);
+            const out = this._chatMsgs.length === 0 ? [] : this._chatMsgs.slice();
+            if (c._scNoRecord === true) return out;
+            _tagSc(out, this._chatTok);
             const cj = this._chatJsons;
             _tagFastJson(out, () => '[' + cj.join(',') + ']');
             return out;
         }
+        const _recChat = c._scNoRecord !== true;
         const _msgJsons: string[] = [];
 
         const messageText = c.chatText || [];`,
@@ -4707,30 +4851,32 @@ export class BotStateCollector implements ScanProvider {`,
                 fromSelf
             });`,
             `            const obsId = observation.observationId || undefined;
-            const obsAny = observation as { tick: number; observationId: number; json?: string; jType?: number; jText?: string; jSender?: string; jTick?: number; jObsId?: number; jFromSelf?: boolean };
-            let mJson = obsAny.json;
-            if (mJson === undefined
-                || obsAny.jType !== type
-                || obsAny.jText !== text
-                || obsAny.jSender !== sender
-                || obsAny.jTick !== observation.tick
-                || obsAny.jObsId !== obsId
-                || obsAny.jFromSelf !== fromSelf) {
-                mJson = '{"type":' + type
-                    + ',"text":' + JSON.stringify(text)
-                    + ',"sender":' + JSON.stringify(sender)
-                    + ',"tick":' + observation.tick
-                    + (obsId === undefined ? '' : ',"observationId":' + obsId)
-                    + ',"fromSelf":' + (fromSelf ? 'true}' : 'false}');
-                obsAny.json = mJson;
-                obsAny.jType = type;
-                obsAny.jText = text;
-                obsAny.jSender = sender;
-                obsAny.jTick = observation.tick;
-                obsAny.jObsId = obsId;
-                obsAny.jFromSelf = fromSelf;
+            if (_recChat) {
+                const obsAny = observation as { tick: number; observationId: number; json?: string; jType?: number; jText?: string; jSender?: string; jTick?: number; jObsId?: number; jFromSelf?: boolean };
+                let mJson = obsAny.json;
+                if (mJson === undefined
+                    || obsAny.jType !== type
+                    || obsAny.jText !== text
+                    || obsAny.jSender !== sender
+                    || obsAny.jTick !== observation.tick
+                    || obsAny.jObsId !== obsId
+                    || obsAny.jFromSelf !== fromSelf) {
+                    mJson = '{"type":' + type
+                        + ',"text":' + JSON.stringify(text)
+                        + ',"sender":' + JSON.stringify(sender)
+                        + ',"tick":' + observation.tick
+                        + (obsId === undefined ? '' : ',"observationId":' + obsId)
+                        + ',"fromSelf":' + (fromSelf ? 'true}' : 'false}');
+                    obsAny.json = mJson;
+                    obsAny.jType = type;
+                    obsAny.jText = text;
+                    obsAny.jSender = sender;
+                    obsAny.jTick = observation.tick;
+                    obsAny.jObsId = obsId;
+                    obsAny.jFromSelf = fromSelf;
+                }
+                _msgJsons.push(mJson);
             }
-            _msgJsons.push(mJson);
             messages.push({
                 type,
                 text,
@@ -4746,19 +4892,20 @@ export class BotStateCollector implements ScanProvider {`,
         messages.reverse();
         return messages;`,
             `        messages.reverse();
-        _msgJsons.reverse();
+        if (_recChat) _msgJsons.reverse();
         if (hasChatSeq) {
             this._chatSeq = chatSeq;
             this._chatOwn = ownRaw;
             this._chatPub = publish;
             this._chatMsgs = messages;
+            if (!_recChat) return messages.length === 0 ? [] : messages.slice();
             this._chatJsons = _msgJsons;
             this._chatTok = ++_scTokSeq;
             const out = _tagSc(messages.slice(), this._chatTok);
             _tagFastJson(out, () => '[' + _msgJsons.join(',') + ']');
             return out;
         }
-        _tagFastJson(messages, () => '[' + _msgJsons.join(',') + ']');
+        if (_recChat) _tagFastJson(messages, () => '[' + _msgJsons.join(',') + ']');
         return messages;`,
         ],
         [
@@ -4783,6 +4930,31 @@ export class BotStateCollector implements ScanProvider {`,
             return _tagSc(items.slice(), this._groundTok);
         }
         return items;`,
+        ],
+        [
+            `    private collectTradeItems(interfaceId: number): TradeItem[] {
+        return this.collectInventoryItems(interfaceId).map(item => ({
+            slot: item.slot,
+            id: item.id,
+            name: item.name,
+            count: item.count
+        }));
+    }`,
+            `    private collectTradeItems(interfaceId: number): TradeItem[] {
+        const directShim = (this.client as { _scDirectShim?: boolean })._scDirectShim === true;
+        return this.collectInventoryItems(interfaceId).map(item => (directShim ? {
+            slot: item.slot,
+            id: item.id,
+            name: item.name,
+            count: item.count,
+            amount: item.count
+        } as unknown as TradeItem : {
+            slot: item.slot,
+            id: item.id,
+            name: item.name,
+            count: item.count
+        }));
+    }`,
         ],
     ], 'StateCollector.ts');
 }
