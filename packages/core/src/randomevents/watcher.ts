@@ -20,13 +20,25 @@ function createMessageTracker(s: Session) {
         if (t > seen) seen = t;
     }
     let fresh: any[] = EMPTY_MSGS;
+    let lastMs: any = null;
+    let lastLen = -1;
+    let lastHead: any = null;
+    let lastTail: any = null;
     return {
         update(st: any) {
             const ms = st?.gameMessages ?? EMPTY_MSGS;
-            if (!ms.length) { fresh = EMPTY_MSGS; return; }
+            const len = ms.length;
+            if (!len) { fresh = EMPTY_MSGS; lastMs = ms; lastLen = 0; lastHead = null; lastTail = null; return; }
+            const head = ms[0];
+            const tail = ms[len - 1];
+            if (ms === lastMs && len === lastLen && head === lastHead && tail === lastTail) {
+                fresh = EMPTY_MSGS;
+                return;
+            }
+            lastMs = ms; lastLen = len; lastHead = head; lastTail = tail;
             let maxTick = seen;
             let hasFresh = false;
-            for (let i = 0; i < ms.length; i++) {
+            for (let i = 0; i < len; i++) {
                 const t = ms[i].tick ?? -1;
                 if (t > seen) hasFresh = true;
                 if (t > maxTick) maxTick = t;
@@ -35,7 +47,7 @@ function createMessageTracker(s: Session) {
                 fresh = EMPTY_MSGS;
             } else {
                 const next: any[] = [];
-                for (let i = 0; i < ms.length; i++) {
+                for (let i = 0; i < len; i++) {
                     if ((ms[i].tick ?? -1) > seen) next.push(ms[i]);
                 }
                 fresh = next;

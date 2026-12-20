@@ -28,7 +28,7 @@ import {
     windowOpen,
 } from './interactions';
 import { isGameText } from '../game-messages';
-import { splatReader } from '../own-hitsplats';
+import { clientHasNpcMatch, splatReader } from '../own-hitsplats';
 import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDelayActionPending, recordOpHeldInputDelay } from '../sustain';
 import { markGuardAttackSent, registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat, QuietHunters } from './threats';
@@ -378,6 +378,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         stats.resends++;
         pending = { ...wt.pending, still: 0 };
     };
+    let lastMsgs: unknown = null;
+    let lastMsgLen = -1;
+    let lastMsgHead: unknown = null;
+    let lastMsgTail: unknown = null;
+    const hunterIdMatch = o.hunters ? (id: number) => o.hunters!.has(id) : undefined;
     const tickBody = () => {
         if (stopped || stats.yielded || holders > 0) return;
         const st = s.sdk.getState(), p = st?.player, prayers = st?.prayers;
@@ -387,20 +392,26 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const msgs = st.gameMessages;
         let refused = false;
         if (msgs?.length) {
-            for (let i = 0; i < msgs.length; i++) {
-                const m = msgs[i], t = m.tick ?? -1;
-                if (t <= refusedSeen && t <= spiderDrainSeen) continue;
-                const text = isGameText(m) ? m.text ?? '' : '';
-                if (t > refusedSeen) {
-                    if (!refused && /^I'm already under attack/.test(text)) refused = true;
-                    refusedSeen = t;
-                }
-                if (t > spiderDrainSeen) {
-                    if (/^The spider drains your prayer/i.test(text)) spiderDrainTick = now;
-                    if (/^You fail to pick the /i.test(text)) pickpocketFailTick = t;
-                    if (/^I can't reach that!$/.test(text) && pending.kind === 'other') pending = { kind: 'none' };
-                    if (pending.kind !== 'attack' || !attackTarget(pending.action, st)) flickCueAt = now;
-                    spiderDrainSeen = t;
+            const len = msgs.length;
+            const head = msgs[0];
+            const tail = msgs[len - 1];
+            if (msgs !== lastMsgs || len !== lastMsgLen || head !== lastMsgHead || tail !== lastMsgTail) {
+                lastMsgs = msgs; lastMsgLen = len; lastMsgHead = head; lastMsgTail = tail;
+                for (let i = 0; i < len; i++) {
+                    const m = msgs[i], t = m.tick ?? -1;
+                    if (t <= refusedSeen && t <= spiderDrainSeen) continue;
+                    const text = isGameText(m) ? m.text ?? '' : '';
+                    if (t > refusedSeen) {
+                        if (!refused && /^I'm already under attack/.test(text)) refused = true;
+                        refusedSeen = t;
+                    }
+                    if (t > spiderDrainSeen) {
+                        if (/^The spider drains your prayer/i.test(text)) spiderDrainTick = now;
+                        if (/^You fail to pick the /i.test(text)) pickpocketFailTick = t;
+                        if (/^I can't reach that!$/.test(text) && pending.kind === 'other') pending = { kind: 'none' };
+                        if (pending.kind !== 'attack' || !attackTarget(pending.action, st)) flickCueAt = now;
+                        spiderDrainSeen = t;
+                    }
                 }
             }
         }
@@ -417,9 +428,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
         // A hit on the player has the player as its target: a hit of another player on an NPC is `damage_taken` too.
         const selfSlot = (s.client as any)?.selfSlot;
+        const resolvedSelf = Number.isSafeInteger(selfSlot) && (selfSlot as number) >= 0 ? (selfSlot as number) : null;
+        const hasNpcThreat = clientHasNpcMatch(s.client, st, resolvedSelf, hunterIdMatch);
         const wornNow = activeProtectionIndex(prayers.activePrayers as boolean[]);
-        quietHunters.update(st, p, o.hunters, now);
-        const protectsNow = wornNow >= 12 ? protectsActiveThreat(st, selfSlot, wornNow, threatOpts) : false;
+        quietHunters.update(st, p, o.hunters, now, !hasNpcThreat);
+        const protectsNow = wornNow >= 12 && hasNpcThreat ? protectsActiveThreat(st, selfSlot, wornNow, threatOpts) : false;
         let newest = lastEvent, hit = false;
         const freshSplats = splats.fresh(s.client);
         if (poisonTicks.size > 0) for (const t of poisonTicks) if (now - t > 20) poisonTicks.delete(t);
@@ -473,7 +486,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (protectsNow && wornNow >= 12) lastProtectedAt.set(wornNow, now);
         lastEvent = newest;
         const active = believedPrayers(st, intents, now);
-        const caught = fish.observeTick(st, now, fishing(st));
+        const caught = fish.observeTick(st, now, fishing(st), s.client);
 
         if (pending.kind === 'other' || (pending.kind === 'attack' && !attackTarget(pending.action, st))) flickCueAt = now;
         // An interaction that is not an attack ends when the player has stood idle for its number of ticks,
@@ -547,7 +560,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 && p.combat?.targetIndex !== lastPickpocketNpcIndex
                 ? lastPickpocketNpcIndex
                 : null;
-            const threat = assessThreat(st, p, selfSlot, threatOpts, hit, stunFaceNpc);
+            const threat = assessThreat(st, p, selfSlot, threatOpts, hit, stunFaceNpc, !hasNpcThreat);
             if (threat.threatNow) { threatAt = now; threatNow = true; }
             if (threat.npc || threat.rival) activeThreat = true;
             const forced = forcedProtects.at(-1)?.index;

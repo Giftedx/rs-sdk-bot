@@ -226,3 +226,19 @@ export function continueDialog(st: any, canSend: () => boolean, send: (a: Act) =
     if (!d?.isOpen || !canSend() || (d.options?.length ?? 0) !== 1) return;
     send({ type: 'clickDialogOption', optionIndex: d.options[0].index ?? 0 });
 }
+
+export { clientHasNpcMatch, clientSceneHasLocInRange, hasLazyOwnGetter } from '../own-hitsplats';
+
+const RANDOM_EVENT_NPC_SET = (() => {
+    const ids = new Set<number>();
+    for (const h of HOSTILE) for (let id = h.lo; id <= h.hi; id++) ids.add(id);
+    for (const k of Object.keys(FRIENDLY)) ids.add(Number(k));
+    ids.add(TRIFFID_SEED);
+    for (let id = ENT.lo; id <= ENT.hi; id++) ids.add(id);
+    for (let id = WHIRLPOOL.lo; id <= WHIRLPOOL.hi; id++) ids.add(id);
+    ids.add(BIG_FISH);
+    return ids;
+})();
+
+/** True when `id` is any NPC type watched by random-event scanning. */
+export const isRandomEventNpcId = (id: number): boolean => RANDOM_EVENT_NPC_SET.has(id);

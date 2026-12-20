@@ -323,6 +323,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     let stopTicks = 0;
     let stopping = false;
     let lastAlive: DeathSnapshot | null = null;
+    let lastAliveInvVer = -1;
     let lastHpVal: number | undefined, lastMaxHpVal: number | undefined;
     const lastHpText = () => (lastHpVal !== undefined ? `${lastHpVal}/${lastMaxHpVal}` : '?');
     // The damage of the last ticks, by source, for the DEATH line (death-recovery.ts damageLog).
@@ -385,24 +386,28 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         } else {
             deathSeen = false;
         }
-        damage.read(st);
+        damage.read(st, s.client);
         if (announce) logDeath();
         if (!died && pNow && !pNow.isDead) {
             lastHpVal = pNow.hp;
             lastMaxHpVal = pNow.maxHp;
+            const invVer = typeof (s.client as { invVersion?: unknown } | undefined)?.invVersion === 'number'
+                ? (s.client as { invVersion: number }).invVersion
+                : -1;
             if (lastAlive) {
                 lastAlive.tick = st.tick ?? 0;
                 lastAlive.at.x = pNow.worldX;
                 lastAlive.at.z = pNow.worldZ;
                 lastAlive.at.level = pNow.level ?? 0;
                 lastAlive.lifeId = pNow.lifeId;
-                if (deathOn) {
+                if (deathOn && (invVer < 0 || invVer !== lastAliveInvVer)) {
                     if (!samePackSnapshot(lastAlive.pack, st.inventory)) {
                         lastAlive.pack = (st.inventory ?? []).filter(Boolean).map((i: any) => ({ id: i.id, count: i.count ?? 1 }));
                     }
                     if (!sameWornSnapshot(lastAlive.worn, st.equipment)) {
                         lastAlive.worn = (st.equipment ?? []).filter(Boolean).map((i: any) => i.id);
                     }
+                    lastAliveInvVer = invVer;
                 }
             } else {
                 lastAlive = {
@@ -412,6 +417,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
                     pack: deathOn ? (st.inventory ?? []).filter(Boolean).map((i: any) => ({ id: i.id, count: i.count ?? 1 })) : [],
                     worn: deathOn ? (st.equipment ?? []).filter(Boolean).map((i: any) => i.id) : [],
                 };
+                if (deathOn) lastAliveInvVer = invVer;
             }
         }
         stopTicks += died ? 0 : 1;

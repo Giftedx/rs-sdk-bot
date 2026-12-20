@@ -21,6 +21,7 @@
 // `none` when it sent none). scripts/tick-waste.ts sums the reasons by script family.
 
 import { isGameText } from './game-messages';
+import { hasLazyOwnGetter } from './own-hitsplats';
 import { inferWeaponSpeedTicks } from './weapon-speed';
 
 export type TickKind = 'xp' | 'inventory' | 'move' | 'anim' | 'dialog' | 'stun' | 'idle';
@@ -473,6 +474,10 @@ export function startLedger(
     // The tick of the player's last swing (a damage_dealt splat from the player, a miss included): the weapon is
     // ready again at that tick plus the weapon speed.
     let lastSwing = -Infinity;
+    const ledgerClient = (s as { client?: { statVersion?: unknown; statXP?: ArrayLike<number>; invVersion?: unknown } }).client;
+    let lastStatVer = -1;
+    let lastStatXp = 0;
+    let lastInvVer = -1;
     const readSnap = (into: SnapState): void => {
         const st = s.sdk.getState(), p = st?.player, hit = p?.combat?.lastDamageTick ?? -1, now = st?.tick ?? 0;
         let dealt = false;
@@ -486,7 +491,21 @@ export function startLedger(
                 if ((e.tick ?? -Infinity) > lastSwing) lastSwing = e.tick;
             }
         }
-        into.xp = xpSum(st);
+        const statVer = typeof ledgerClient?.statVersion === 'number' ? ledgerClient.statVersion : -1;
+        if (statVer >= 0 && statVer === lastStatVer) {
+            into.xp = lastStatXp;
+        } else if (hasLazyOwnGetter(st, 'skills') && ledgerClient?.statXP) {
+            const xpArr = ledgerClient.statXP;
+            const len = xpArr.length < 21 ? xpArr.length : 21;
+            let total = 0;
+            for (let i = 0; i < len; i++) total += xpArr[i] || 0;
+            into.xp = total;
+            if (statVer >= 0) { lastStatVer = statVer; lastStatXp = total; }
+        } else {
+            const total = xpSum(st);
+            into.xp = total;
+            if (statVer >= 0) { lastStatVer = statVer; lastStatXp = total; }
+        }
         into.hasPlayer = !!p;
         if (p) {
             into.x = p.worldX;
@@ -499,7 +518,13 @@ export function startLedger(
         const dlg = s.sdk.getDialog?.();
         into.dialogOpen = !!(dlg?.isOpen ?? st?.dialog?.isOpen);
         into.dialogWords = into.dialogOpen ? dialogWords(dlg ?? st?.dialog) : '';
-        into.invChanged = checkInventoryChanged(st?.inventory);
+        const invVer = typeof ledgerClient?.invVersion === 'number' ? ledgerClient.invVersion : -1;
+        if (invVer >= 0 && invVer === lastInvVer && prevHasInv) {
+            into.invChanged = false;
+        } else {
+            into.invChanged = checkInventoryChanged(st?.inventory);
+            lastInvVer = prevHasInv ? invVer : -1;
+        }
         into.fight = dealt;
         if (dealt) {
             const weapon = (st?.equipment as any[] | undefined)?.find(i => i?.slot === 3);
@@ -543,6 +568,10 @@ export function startLedger(
         }
         if (rows.length >= 2 * floor) rows.splice(0, rows.length - floor);
     }
+    let lastMsgs: unknown = null;
+    let lastMsgLen = -1;
+    let lastMsgHead: unknown = null;
+    let lastMsgTail: unknown = null;
     const off = s.onTick(() => {
         readSnap(cur);
         const tick = s.tick();
@@ -561,13 +590,19 @@ export function startLedger(
         }
         const msgs = s.sdk.getState()?.gameMessages;
         if (msgs?.length) {
-            let maxTick = seenTick;
-            for (let i = 0; i < msgs.length; i++) {
-                const m = msgs[i], mt = m.tick ?? -1;
-                if (mt > seenTick && isGameText(m) && STUN_RE.test(m.text ?? '')) stunUntil = tick + 8;
-                if (mt > maxTick) maxTick = mt;
+            const len = msgs.length;
+            const head = msgs[0];
+            const tail = msgs[len - 1];
+            if (msgs !== lastMsgs || len !== lastMsgLen || head !== lastMsgHead || tail !== lastMsgTail) {
+                lastMsgs = msgs; lastMsgLen = len; lastMsgHead = head; lastMsgTail = tail;
+                let maxTick = seenTick;
+                for (let i = 0; i < len; i++) {
+                    const m = msgs[i], mt = m.tick ?? -1;
+                    if (mt > seenTick && isGameText(m) && STUN_RE.test(m.text ?? '')) stunUntil = tick + 8;
+                    if (mt > maxTick) maxTick = mt;
+                }
+                seenTick = maxTick;
             }
-            seenTick = maxTick;
         }
         const kind: TickKind = cur.xp > last.xp ? 'xp'
             : cur.invChanged ? 'inventory'
