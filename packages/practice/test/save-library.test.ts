@@ -431,6 +431,25 @@ test('adversarial BUG-A1: resetPracticeWorld clears collision, World.vars/varsSt
     }
 });
 
+test('reset snapshots the live SDK draw count after reseeding and before the boot tick', async () => {
+    const { resetPracticeWorld, simDrawCounter } = await import('../src/save-endpoint');
+    let draws = 123;
+    for (const source of [{ get simRandDraws() { return draws; } }, { getSimRandDraws: () => draws }]) {
+        const currentRandDraws = simDrawCounter(source);
+        const world = { currentTick: 99, simTraceDraws: 0, getPlayerByUsername: () => undefined };
+        for (const bootDraws of [4, 7]) {
+            resetPracticeWorld(world, {
+                currentRandDraws,
+                reseed: () => { draws += 3; },
+                runBootTick: () => {
+                    draws += bootDraws;
+                    expect(draws - world.simTraceDraws).toBe(bootDraws);
+                },
+            });
+        }
+    }
+});
+
 test('resetPracticeWorld uses fastResetMap CoW path when available and falls back to recreateMap when false', async () => {
     const { resetPracticeWorld } = await import('../src/save-endpoint');
     let fastCalls = 0, fullCollision = 0, fullInit = 0, unlinked = 0, zoneReset = 0;

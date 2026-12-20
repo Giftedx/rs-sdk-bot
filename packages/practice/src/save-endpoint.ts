@@ -351,6 +351,13 @@ export function resetMarketDatabase(db: { exec(sql: string): void }): void {
     db.exec('BEGIN IMMEDIATE; DELETE FROM trades; DELETE FROM offers; DELETE FROM accounts; DELETE FROM sqlite_sequence; COMMIT;');
 }
 
+type SimDrawSource = {simRandDraws: number} | {getSimRandDraws(): number};
+
+export function simDrawCounter(source: SimDrawSource): () => number {
+    if ('getSimRandDraws' in source) return () => source.getSimRandDraws();
+    return () => source.simRandDraws;
+}
+
 async function installFromEngine(engineRoot: string, port: number) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
     // Same import order as shark-fishing-diagnostic.ts: the pack tools first, then World.
@@ -377,7 +384,8 @@ async function installFromEngine(engineRoot: string, port: number) {
     const GameMap = (await load('src/engine/GameMap.ts')).default as new (members: boolean) => {init(): void};
     const Environment = (await load('src/util/Environment.ts')).default as {node: {members: boolean}};
     const JavaRandom = (await load('src/util/JavaRandom.ts')).default as {setSeed(seed: number): void};
-    const simseedMod = (await load('src/simseed.ts')) as {simSeed: number | null; simReseed(n: number): number; simRandDraws: number};
+    const simseedMod = (await load('src/simseed.ts')) as SimDrawSource & {simSeed: number | null; simReseed(n: number): number};
+    const currentRandDraws = simDrawCounter(simseedMod);
     const routefinderMod = (await load('src/engine/routefinder/index.ts')) as { default: { collisionFlags: unknown } };
     const CollisionEngine = (await load('src/engine/routefinder/CollisionEngine.ts')).default as new () => unknown;
     const rsbuf = (await load('src/network/rsbuf/index.ts')) as { removeNpc(nid: number): void; cleanup(): void };
@@ -425,7 +433,7 @@ async function installFromEngine(engineRoot: string, port: number) {
             if (store) resetMarketDatabase(store.db);
         },
         reseed: () => { if (simseedMod.simSeed !== null) JavaRandom.setSeed(simseedMod.simReseed(0)); },
-        currentRandDraws: () => simseedMod.simRandDraws,
+        currentRandDraws,
         // Match World.start(): lockstep boots by executing tick 0 before parking simAwaitAcks at tick 1.
         // Wall-clock engines keep their existing setTimeout cycle loop so we do not start a second timer.
         runBootTick: target => {
