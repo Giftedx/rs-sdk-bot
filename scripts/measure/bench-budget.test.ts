@@ -95,6 +95,8 @@ test('the profile parsers sum the client sessions and split the engine waits', (
         + '[sim] tick 50: last 25 ticks waited 4.8 ms each (25 for an ack, 0 for login or logout, 0 with no client)\n'
         + '[sim] tick 75: last 25 ticks waited 5.2 ms each (25 for an ack, 0 for login or logout, 0 with no client)\n';
     expect(parseSimStat(sim)).toEqual({ windows: 3, startupMs: 16660, gameMs: 250, gameMsPerTick: 5 });
+    expect(parseSimStat(sim + '\nSIM_PHASE_US 300 600 100 200 2000\nSIM_PHASE_US 500 400 300 200 2400\nSIM_PHASE_US 100 2'))
+        .toMatchObject({ windows: 3, gameMs: 250, phaseTicks: 200, usPerTick: { trace: 4, npcs: 5, info: 2, cleanup: 2, cycle: 22 } });
     const file = join(mkdtempSync(join(tmpdir(), 'bench-budget-')), 'stat.log');
     writeFileSync(file, 'old\nnew\n');
     expect(readSince(file, 4)).toBe('new\n');
