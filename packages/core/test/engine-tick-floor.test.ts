@@ -10,10 +10,14 @@ test('engine web/index.ts disables perMessageDeflate under SIM_LOCKSTEP=1 to avo
     expect(webIndex).toContain("perMessageDeflate: (offThread || process.env.SIM_LOCKSTEP === '1') ? false : true");
 });
 
-test('engine World.ts uses flat active NPC loops for processWorld/processInfo/processCleanup and skips clean world shops', () => {
+test('engine World.ts uses eviction-based processInfo, dirty-list processCleanup, flat active NPC loops, and skips clean world shops', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('if (!inv.needsRestock)');
-    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(worldSrc).toContain('this.syncPlayerInfoBox(');
+    expect(worldSrc).toContain('rsbuf.evictNpcZone(');
+    expect(worldSrc).toContain('this.dirtyCleanupNpcsA');
+    expect(worldSrc).toContain('clearNpcDirtyLists(): void');
 
     const invSrc = engineSrc('engine/Inventory.ts');
     expect(invSrc).toContain('needsRestock = true;');
@@ -148,21 +152,26 @@ test('GameMap.ts caches warm maps-server.zip entries behind PRACTICE_SAVE_PORT a
     expect(gm).toContain('rsmod.collisionFlags.freezeBaseline();');
 });
 
-test('World.processWorld scans only rsbuf.getObservedNpcIds() and Npc.turn includes active WANDER/NONE fast-path', () => {
+test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5 fast-paths', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('const observed = rsbuf.getObservedNpcIds();');
-    expect(worldSrc.match(/this\.npcs\.prepareActiveCache\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    expect(worldSrc).toContain('this.syncPlayerInfoBox(');
+    expect(worldSrc).toContain('rsbuf.evictNpcZone(');
+    expect(worldSrc).toContain('this.dirtyCleanupNpcsA');
 
     const infoSrc = engineSrc('network/rsbuf/info.ts');
     expect(infoSrc).toContain('decNpcObservers');
 
     const pathingSrc = engineSrc('engine/entity/PathingEntity.ts');
     expect(pathingSrc).toContain('step1x1NormalAndOcc');
+    expect(pathingSrc).toContain('step1x1StrategyAndOcc');
+    expect(pathingSrc).toContain('step2x2NormalAndOcc');
 
     const npcSrc = engineSrc('engine/entity/Npc.ts');
     expect(npcSrc).toContain('this.cachedHuntIsPlayer');
     expect(npcSrc).toContain('(this.huntMode === -1 || huntIsPlayer)');
     expect(npcSrc).toContain('this.targetOp === NpcMode.WANDER || this.targetOp === NpcMode.NONE');
+    expect(npcSrc).toContain('NPC_MODE_TRIGGER');
 });
 
 test('rsbuf OBSERVED_NPCS tracks multi-observer refcounts in ascending nid order and clears on remove', async () => {
