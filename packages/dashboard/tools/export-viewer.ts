@@ -29,6 +29,14 @@ export function hostedIndex(html: string, early = '') {
 // the site root, so its public path and its cache path become relative to where each script runs. main is true for
 // the entry script that asset-manifest.json names; that script must hold every feature the page drives.
 export function hostedScript(main: boolean, text: string) {
+    // Webpack inlines the build machine's import.meta.url in wasm-gzip's fallback.
+    // Use the emitted WASM asset, relative to the page or the worker script.
+    if (text.includes('file:///')) {
+        const wasm = text.match(/"static\/media\/(wasm_gzip_bg\.[a-f0-9]+\.wasm)"/)?.[1];
+        if (wasm) text = text.replace(/"file:\/\/\/[^"\r\n]+\/node_modules\/wasm-gzip\/wasm_gzip\.js"/g,
+            JSON.stringify((main ? 'static/media/' : '../media/') + wasm));
+        if (text.includes('file:///')) throw Error('Local file URL in the viewer build');
+    }
     if (main) {
         text = once(text, /\b([A-Za-z_$][\w$]*)\.p="\/"/, '$1.p=new URL(".",document.baseURI).pathname', 'main public path');
         text = once(text, /\b([A-Za-z_$][\w$]*)="\/caches\/"/, '$1=new URL("caches/",document.baseURI).pathname', 'cache path');
@@ -63,6 +71,11 @@ export function exportViewer(out: string, world: string, ownersFile: string | nu
     for (const f of readdirSync(join(viewer, 'static', 'css')).filter(f => f.endsWith('.css'))) writeFileSync(join(viewer, 'static', 'css', f), hostedStyle(readFileSync(join(viewer, 'static', 'css', f), 'utf8')));
     dropSourceMaps(viewer);
     cpSync(caches, join(viewer, 'caches'), { recursive: true });
+    // The packer records the local pack path or server URL in info.json. Publish only the catalog fields.
+    for (const cache of cacheList) {
+        if (!/^[\w.-]+$/.test(cache.name) || cache.name.includes('..')) throw Error('unsafe cache name');
+        writeFileSync(join(viewer, 'caches', cache.name, 'info.json'), JSON.stringify(cache, null, 2));
+    }
     writeFileSync(join(viewer, 'bridge.js'), viewerBridgeSource());
     cpSync(join(import.meta.dir, '..', 'client-viewer.css'), join(viewer, 'client-viewer.css'));
     mkdirSync(join(out, 'api'), { recursive: true });

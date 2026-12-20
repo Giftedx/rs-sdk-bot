@@ -144,6 +144,15 @@ test('the reviewed build holds every feature, takes the hosted paths and still p
     expect(() => new Function(main)).not.toThrow();
     expect(main).not.toMatch(/="\/caches\/"|\.p="\/"/);
 });
+test('the wasm fallback uses the shipped asset and unknown local paths stop export', () => {
+    const wasm = 'wasm_gzip_bg.a3ce0.wasm';
+    const code = 'a="static/media/' + wasm + '"' +
+        ';b="file:///C:/build/node_modules/wasm-gzip/wasm_gzip.js".replace(/\\.js$/,"_bg.wasm")';
+    expect(hostedScript(true, BUNDLE + code)).toContain('b="static/media/' + wasm + '"');
+    expect(hostedScript(false, code)).toContain('b="../media/' + wasm + '"');
+    expect(() => hostedScript(false, code.replace(wasm, 'missing'))).toThrow('Local file URL');
+    expect(() => hostedScript(false, code + ';x="file:///tmp/other"')).toThrow('Local file URL');
+});
 test('script public paths follow where the page and the worker are served; fonts stay beside the styles', () => {
     const main = hostedScript(true, BUNDLE);
     expect(main).toStartWith('x,n.p=new URL(".",document.baseURI).pathname,y;const de=new URL("caches/",document.baseURI).pathname;');
