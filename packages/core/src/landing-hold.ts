@@ -85,6 +85,16 @@ function splitMessageMatchers(table: MessageHoldTable): { exact: Map<string, num
 export function messageMatchers(table: MessageHoldTable): { re: RegExp; delay: number }[] {
     return Object.entries(table).map(([text, h]) => ({ re: messagePatternRe(text), delay: h.delay }));
 }
+let defaultMessageMatchers: { exact: Map<string, number>; patterns: { re: RegExp; delay: number }[] } | null = null;
+/** Server-derived p_delay (in ticks) for a game message that suspends the player, or undefined. */
+export function messageHoldDelay(text: string): number | undefined {
+    if (!defaultMessageMatchers) defaultMessageMatchers = splitMessageMatchers(messageHoldTable());
+    let delay = defaultMessageMatchers.exact.get(text);
+    for (const m of defaultMessageMatchers.patterns) {
+        if (m.re.test(text) && (delay === undefined || m.delay > delay)) delay = m.delay;
+    }
+    return delay;
+}
 
 type Action = { type?: string; locId?: unknown; npcId?: unknown; componentId?: unknown; optionIndex?: unknown; [k: string]: unknown } | null | undefined;
 

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { createLandingHold, delayedModalTable, landingHoldTable, locOpKey, messageHoldTable, messageMatchers, npcOpKey } from '../src/landing-hold';
+import { createLandingHold, delayedModalTable, landingHoldTable, locOpKey, messageHoldDelay, messageHoldTable, messageMatchers, npcOpKey } from '../src/landing-hold';
 
 const TABLE = {
     '2893:1': { delay: 0, dialogFree: true as const },
@@ -374,4 +374,9 @@ test('delayed cutscene main modals (ship_journey, misc_shipjourney) hold world o
         await walk;
         expect(f.sent).toEqual([[1, 'togglePrayer'], [3, 'walkTo']]);
     } finally { f.shim.stop('fixture-ended'); }
+});
+
+test('messageHoldDelay resolves mid-dialogue p_delay messages like Timfraku concentration', () => {
+    expect(messageHoldDelay('Timfraku appears to concentrate very deeply.')).toBe(4);
+    expect(messageHoldDelay('Nothing interesting happens.')).toBeUndefined();
 });
