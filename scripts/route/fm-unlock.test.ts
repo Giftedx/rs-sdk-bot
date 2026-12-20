@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { DRAYNOR_BURN_START, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, freeSlotsShort, logsFor, pickChopTree, selectChopZone } from './fm-unlock';
+import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, freeSlotsShort, logsFor, pickChopTree, selectChopZone } from './fm-unlock';
 
 test('eight normal logs take a new account to Firemaking 30', () => {
     expect(xpForLevel(30)).toBe(7345);
@@ -73,7 +73,10 @@ test('selectChopZone picks Lumbridge west road cluster east of Draynor and Drayn
     expect(selectChopZone({ worldX: 3092, worldZ: 3243, level: 0 }).name).toBe('draynor');
     expect(selectChopZone({ worldX: 3092, worldZ: 3243, level: 0 }).stand).toEqual(TREE_STAND);
     expect(selectChopZone({ worldX: 3208, worldZ: 3220, level: 2 }).name).toBe('draynor');
-    expect(DRAYNOR_BURN_START).toEqual({ x: 3098, z: 3248, level: 0 });
+    expect(DRAYNOR_BURN_START).toEqual({ x: 3094, z: 3248, level: 0 });
+    // North road waypoints clear Draynor jail guards (z<=3249, aggro z<=3256) before dropping to the burn start.
+    expect(DRAYNOR_NORTH_BURN_ROUTE.slice(0, -1).every(p => p.z >= 3262)).toBe(true);
+    expect(DRAYNOR_NORTH_BURN_ROUTE.at(-1)).toMatchObject({ x: DRAYNOR_BURN_START.x, z: DRAYNOR_BURN_START.z });
 });
 
 test('pickChopTree filters unsafe NPC perimeter trees and steers west toward the Draynor burn line', () => {
@@ -87,15 +90,15 @@ test('pickChopTree filters unsafe NPC perimeter trees and steers west toward the
         optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }],
     });
     const lumby = selectChopZone({ worldX: 3248, worldZ: 3193, level: 0 });
-    // Excludes bear-range (3176,3225 / 3179,3234) and spider-adjacent (3200,3238); prefers stepping west over east at equal distance.
+    // Excludes spider-adjacent (3170,3248 / 3176,3254) and bear-south (3182,3233); prefers stepping west over east at equal distance.
     const pickedLumby = pickChopTree(
-        [mk(3179, 3234, 1), mk(3200, 3238, 1), mk(3195, 3234, 3), mk(3189, 3234, 3)],
+        [mk(3176, 3254, 1), mk(3182, 3233, 1), mk(3190, 3255, 3), mk(3182, 3257, 3)],
         lumby,
-        { worldX: 3192, worldZ: 3234 },
+        { worldX: 3185, worldZ: 3255 },
     );
-    expect(pickedLumby?.x).toBe(3189);
+    expect(pickedLumby?.x).toBe(3182);
     // Falls back to broader safe band when primary box is momentarily empty.
-    const fallbackLumby = pickChopTree([mk(3197, 3247, 5), mk(3170, 3230, 1)], lumby, { worldX: 3192, worldZ: 3234 });
+    const fallbackLumby = pickChopTree([mk(3197, 3250, 5), mk(3170, 3248, 1)], lumby, { worldX: 3184, worldZ: 3255 });
     expect(fallbackLumby?.x).toBe(3197);
 
     const draynor = selectChopZone({ worldX: 3092, worldZ: 3243, level: 0 });

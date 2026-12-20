@@ -13,6 +13,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from '../../packages/workers/src/bank-artisan/firemaking';
+import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { walk } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -24,12 +25,18 @@ export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 };
 // The two normal trees west of the Draynor bank (3083,3242 and 3086,3243, maps/m48_50.jm2 loc 1278). East of Draynor,
 // jail guards spawn at 3109,3237 / 3120,3238 / 3121,3249 / 3127,3248 (draynor.npc wanderrange=2, huntrange=5).
 export const TREE_STAND = { x: 3085, z: 3244, level: 0 };
-// Dense agro-free normal-tree cluster directly on the Lumbridge -> Draynor road (9 trees in 3180..3196, 3230..3242,
-// outside bear 3176,3223 wander+hunt z<=3228 and giant spider 3200,3238 x>=3199).
-export const LUMBRIDGE_WEST_TREES = { x: 3192, z: 3234, level: 0 };
-// East end of DRAYNOR_SITE row 0 (firemaking.ts BURN_ROWS: z=3248, sx=3098 -> ex=3072); burning 8 logs ends at 3090,3248,
-// 5 tiles north of Draynor Bank for the next row.
-export const DRAYNOR_BURN_START = { x: 3098, z: 3248, level: 0 };
+// Dense agro-free normal-tree cluster north of the Lumbridge-Draynor road (9 trees in 3179..3192, 3250..3261,
+// north of brown bears z<=3233 and east of giant spiders x<=3170).
+export const LUMBRIDGE_WEST_TREES = { x: 3184, z: 3255, level: 0 };
+// Safe burn start on DRAYNOR_SITE row 0 (z=3248, west of jail guards x>=3109 and north of dark wizards z<=3238);
+// burning 8 logs finishes at 3087,3248, 5 tiles north of Draynor Bank for the next row.
+export const DRAYNOR_BURN_START = { x: 3094, z: 3248, level: 0 };
+// North-road corridor from LUMBRIDGE_WEST_TREES to DRAYNOR_BURN_START staying north of jail guards (z<=3249, aggro z<=3256).
+export const DRAYNOR_NORTH_BURN_ROUTE: readonly PathPoint[] = [
+    { x: 3128, z: 3264, tol: 3 },
+    { x: 3104, z: 3262, tol: 2 },
+    { x: DRAYNOR_BURN_START.x, z: DRAYNOR_BURN_START.z, tol: 1 },
+];
 const DRAYNOR_TREE_MAX_X = 3106;
 const ROUNDS = 3;
 
@@ -51,8 +58,8 @@ export function selectChopZone(p?: { worldX: number; worldZ: number; level: numb
         return {
             name: 'lumbridge-west',
             stand: LUMBRIDGE_WEST_TREES,
-            primaryTree: t => t.x >= 3180 && t.x <= 3196 && t.z >= 3230 && t.z <= 3242,
-            allowsTree: t => t.x >= 3180 && t.x <= 3198 && t.z >= 3229 && t.z <= 3249,
+            primaryTree: t => t.x >= 3179 && t.x <= 3192 && t.z >= 3250 && t.z <= 3261,
+            allowsTree: t => t.x >= 3178 && t.x <= 3198 && t.z >= 3249 && t.z <= 3263,
             scoreTree: (t, cur) => t.distance + (cur ? Math.max(0, t.x - cur.worldX) * 0.35 : 0),
         };
     }
@@ -178,7 +185,12 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000) {
         await chop(s, want);
         const p = s.sdk.getState()?.player;
         if (p && (p.level !== DRAYNOR_BURN_START.level || cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) > 16)) {
-            await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
+            if (p.level === 0 && p.worldX >= 3130 && p.worldZ >= 3220 && p.worldZ <= 3275) {
+                const walked = await walkPath(await sessionWalker(s), [...DRAYNOR_NORTH_BURN_ROUTE], { maxTicks: 180 });
+                if (!walked.ok) await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
+            } else {
+                await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
+            }
         }
         const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: String(cap) });
         const r = await runFiremaking(s, o, DRAYNOR_SITE);
