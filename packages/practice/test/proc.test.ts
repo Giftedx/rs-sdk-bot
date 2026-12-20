@@ -28,6 +28,9 @@ test('a PowerShell read that times out gives "not known" and carries the time li
             expect(call.command[0]).toBe('powershell');
             expect(call.options.timeout).toBe(POWERSHELL_TIMEOUT_MS);
         }
+        // A non-zero exit with stray stdout must also be treated as "not known".
+        spawn.mockImplementation((() => ({ exitCode: 1, stdout: Buffer.from('partial output'), stderr: Buffer.from(''), success: false }) as any) as any);
+        expect(commandLine(process.pid)).toBeNull();
     } finally {
         Object.defineProperty(process, 'platform', platform);
         spawn.mockRestore();
@@ -171,7 +174,7 @@ test.concurrent('processStartTimes reads the start of a live PID and lists no de
 
 // Timing-sensitive timeout check (1500ms / 800ms); keep sequential after concurrent PowerShell queries finish.
 test.skipIf(process.platform !== 'win32')('spawnSyncTimed recovers after an async sleep longer than timeout while real hangs still time out', async () => {
-    const query = ['powershell', '-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${process.pid}").CommandLine`];
+    const query = ['powershell', '-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; foreach($p in ([wmisearcher]"SELECT CommandLine FROM Win32_Process WHERE ProcessId=${process.pid}").Get()){ $p['CommandLine'] }`];
     const warm = spawnSyncTimed(query, { stdout: 'pipe', stderr: 'ignore', windowsHide: true, timeout: 1500 });
     expect(warm.exitCode).toBe(0);
     await Bun.sleep(2000);

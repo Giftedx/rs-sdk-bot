@@ -92,9 +92,10 @@ export async function processInfoBatchAsync(
     if (!opts.uncached && inFlightBatch && inFlightBatch.key === key) {
         batchP = inFlightBatch.promise;
     } else {
-        const script = `$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "${missing.map(p => `ProcessId=${p}`).join(' OR ')}" | ForEach-Object { $c = if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { '' }; $cmd = if ($_.CommandLine) { ($_.CommandLine -replace "[\\r\\n]+",' ') } else { '' }; '{0}|{1}|{2}' -f $_.ProcessId, $c, $cmd }; 'read'`;
+        const where = missing.map(p => `ProcessId=${p}`).join(' OR ');
+        const script = `$ErrorActionPreference='Stop'; $s=[wmisearcher]"SELECT ProcessId,CreationDate,CommandLine FROM Win32_Process WHERE ${where}"; foreach($p in $s.Get()){ $cd=$p['CreationDate']; $c=if($cd){([DateTimeOffset][Management.ManagementDateTimeConverter]::ToDateTime($cd)).ToUnixTimeMilliseconds()}else{''}; $cl=$p['CommandLine']; $cmd=if($cl){($cl -replace "[\\r\\n]+",' ')}else{''}; '{0}|{1}|{2}' -f $p['ProcessId'],$c,$cmd }; 'read'`;
         const run = (async (): Promise<Map<number, ProcessTableInfo> | null> => {
-            const r = await spawnAsyncTimed(['powershell', '-NoProfile', '-Command', script], POWERSHELL_TIMEOUT_MS);
+            const r = await spawnAsyncTimed(['powershell', '-NoProfile', '-NonInteractive', '-Command', script], POWERSHELL_TIMEOUT_MS);
             const lines = r.stdout.trim().split(/\r?\n/);
             if (r.exitCode !== 0 || lines.pop() !== 'read') return null;
             const fetched = new Map<number, ProcessTableInfo>();
@@ -214,7 +215,11 @@ export function commandLine(pid: number): string | null {
     if (!Number.isInteger(pid) || pid <= 0) return null;
     if (process.platform === 'win32') {
         if (!pidAlive(pid)) return null;
-        const r = spawnSyncTimed(['powershell', '-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { stdout: 'pipe', stderr: 'ignore', windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS });
+        const r = spawnSyncTimed(
+            ['powershell', '-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; foreach($p in ([wmisearcher]"SELECT CommandLine FROM Win32_Process WHERE ProcessId=${pid}").Get()){ $p['CommandLine'] }`],
+            { stdout: 'pipe', stderr: 'ignore', windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS },
+        );
+        if (r.exitCode !== 0) return null;
         const out = r.stdout.toString().trim();
         return out.length > 0 ? out : null;
     }
@@ -288,8 +293,9 @@ export function processStartTimes(pids: readonly number[]): Map<number, number> 
     }
     if (!missing.length) return out;
     // The last line proves that the query ran to its end: a failed query stops the script before it.
-    const script = `$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "${missing.map(p => `ProcessId=${p}`).join(' OR ')}" | ForEach-Object { if ($_.CreationDate) { '{0}|{1}' -f $_.ProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } }; 'read'`;
-    const r = spawnSyncTimed(['powershell', '-NoProfile', '-Command', script], { stdout: 'pipe', stderr: 'ignore', windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS });
+    const where = missing.map(p => `ProcessId=${p}`).join(' OR ');
+    const script = `$ErrorActionPreference='Stop'; $s=[wmisearcher]"SELECT ProcessId,CreationDate FROM Win32_Process WHERE ${where}"; foreach($p in $s.Get()){ $cd=$p['CreationDate']; if($cd){ '{0}|{1}' -f $p['ProcessId'],([DateTimeOffset][Management.ManagementDateTimeConverter]::ToDateTime($cd)).ToUnixTimeMilliseconds() } }; 'read'`;
+    const r = spawnSyncTimed(['powershell', '-NoProfile', '-NonInteractive', '-Command', script], { stdout: 'pipe', stderr: 'ignore', windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS });
     const lines = r.stdout.toString().trim().split(/\r?\n/);
     if (r.exitCode !== 0 || lines.pop() !== 'read') return null;
     for (const line of lines) {
