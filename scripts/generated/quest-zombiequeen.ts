@@ -379,17 +379,24 @@ try {
                     togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
                     holdPrayer: () => holdSessionPrayer(q.s.sdk),
                 });
+                let gone = 0;
                 try {
-                    for (let t = 0; t < 320; t++) {
+                    for (let t = 0; t < 400; t++) {
                         await q.guard(label);
                         if (appeared()) return;
-                        const n = q.npc(/^nazastarool$/i);
-                        if (!n) return;
                         const dialog = q.dialogOpen();
                         if (dialog) {
                             const d: any = q.s.sdk.getDialog();
                             if (!d?.isWaiting) void q.s.sdk.sendClickDialog(0);
                         }
+                        const n = q.npc(/^nazastarool$/i);
+                        if (!n) {
+                            flick.release();
+                            if (!dialog && ++gone >= 6) return;
+                            await q.waitTicks(1);
+                            continue;
+                        }
+                        gone = 0;
                         const toggled = flick.tick(dialog);
                         if (!dialog && (toggled || (t % 4 === 0 && !q.engaged(n)))) {
                             const op = (n as any).optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
