@@ -90,6 +90,10 @@ test('the shop guard approves its buy at the loss gate, and the gate refuses a b
     installIronmanLossGate(client, { account: 'LossGateShopTest', log: () => {} });
     const shelf = [{ slot: 0, id, count: stocked![1] }];
     attachIronmanShopGuard({ sdk: { getState: () => ({ player: at, shop: { shopItems: shelf } }) } as any, client }, { account: 'LossGateShopTest', log: () => {} });
+    const attached = client.executeBotAction;
+    const release = attachIronmanShopGuard({ sdk: {} as any, client }, { account: 'LossGateShopTest' });
+    expect(client.executeBotAction).toBe(attached);
+    release();
     expect(client.executeBotAction({ type: 'shopBuy', slot: 0, amount: 1 })).toEqual({ success: true });
     expect(() => client.writeOpcode(ClientProt.INV_BUTTON2) ?? client.out.p2(id) ?? client.out.p2(0) ?? client.out.p2(SHOP_SHELF_INV)).toThrow('IRONMAN_LOSS_GATE');
     expect(written).toEqual([ClientProt.INV_BUTTON2]);

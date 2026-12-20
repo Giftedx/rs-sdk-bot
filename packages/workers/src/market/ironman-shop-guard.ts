@@ -104,6 +104,9 @@ function itemCostMap(): Map<number, ItemCost> {
     return itemCosts;
 }
 
+// Carried sessions can already have the stage host's guard. One click must debit its saving only once.
+const guardedClients = new WeakSet<object>();
+
 /** Wrap the session's actions so a buy click that would end Iron Man status is refused before it reaches the server. */
 export function attachIronmanShopGuard(
     s: Pick<Session, 'sdk'> & Partial<Pick<Session, 'client' | 'ended'>>,
@@ -112,7 +115,7 @@ export function attachIronmanShopGuard(
     const log = opts.log ?? ((line: string) => console.log(line));
     const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
     const orig = client?.executeBotAction;
-    if (!client || typeof orig !== 'function') return () => {};
+    if (!client || typeof orig !== 'function' || guardedClients.has(client)) return () => {};
     const wrapped = function (this: unknown, action: unknown) {
         const a = action as { type?: string; slot?: number; amount?: number } | null;
         if (a?.type === 'shopBuy' && typeof a.slot === 'number') {
@@ -147,8 +150,12 @@ export function attachIronmanShopGuard(
         return orig.call(this, action);
     };
     client.executeBotAction = wrapped;
+    guardedClients.add(client);
     const stop = () => {
-        if (client.executeBotAction === wrapped) client.executeBotAction = orig;
+        if (client.executeBotAction === wrapped) {
+            client.executeBotAction = orig;
+            guardedClients.delete(client);
+        }
     };
     void s.ended?.then(stop, stop);
     return stop;

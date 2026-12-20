@@ -1,6 +1,8 @@
 // Consolidated thieving module: native pickpockets, bank-staged pickpocket trips, stalls + sight check,
 // Ardougne nature chest, Chaos Druid Tower blood chest, and Knights of Ardougne goldfarms.
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
+import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
+import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { accountOf, canRelog, finish, getWorld, latestSession, openBot, randomEventsOf, relogSession, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
@@ -2863,6 +2865,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     // The watches of one session: its end, its death and the tick tracker. A relog unbinds them before the planned
     // logout, so that logout is not read as the end of the run.
     const bindSession = (cur: Session) => {
+        // retry-safe-stop opens its own client outside the stage host, including after a stun relog.
+        const offShop = hasIronmanLossGate(cur.client) ? attachIronmanShopGuard(cur, { account: cur.name }) : undefined;
         void cur.ended.then(e => {
             if (cur === s && !relogging) ended = e.reason || 'ended';
         });
@@ -2875,6 +2879,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         });
         return () => {
             offTick();
+            offShop?.();
             hpFloorOf(cur)?.configure({ plannedLowHp: undefined });
         };
     };
