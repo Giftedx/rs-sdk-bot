@@ -44,7 +44,7 @@ test('session rehearsal preserves the order, names a partner for each partner ro
     for (const [i, group] of groups.entries()) {
         const seg = segments[i]!;
         const partners = group.filter(s => s.needsAlt).map(s => s.args![1]!);
-        const presets = partners.map(row => row === 'qp-free-early' ? 'quest_arrav_staged' : 'quest_hero_assist');
+        const presets = partners.map(row => row === 'qp-free-early' ? 'quest_arrav_staged' : 'quest_hero_assist_staged');
         if (group.length < 2) {
             // A partner row alone keeps the <account>p partner of its own segment.
             if (partners.length) expect(seg.companions).toEqual([{ suffix: 'p', preset: presets[0]! }]);

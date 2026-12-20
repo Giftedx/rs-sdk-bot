@@ -138,6 +138,10 @@ export function prestageVerdict(code: number, text: string): { block: boolean; r
 
 /** The env a stage gets from its finished pre-stage: its altPrepEnv only when the pre-stage passed. */
 export function prestageStageEnv(stage: { altPrepEnv?: Readonly<Record<string, string>> }, code: number, text: string): Record<string, string> {
+    // A helper waiting at the meet without a key still needs a trade. Only
+    // the prepared side-room helper matches the practice start.
+    if (stage.altPrepEnv?.HERO_HELPER_ASSIST === '1' &&
+        !/^RESULT ok .*hero-helper staged at=2780,3198 sideRoom=1 key=1 exitTele=1\b/m.test(text)) return {};
     return code === 0 && !prestageVerdict(code, text).block ? { ...stage.altPrepEnv } : {};
 }
 

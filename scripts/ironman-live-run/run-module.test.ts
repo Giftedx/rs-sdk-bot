@@ -18,11 +18,11 @@ import { XP_99, evaluateStage } from './stage-receipt';
 const SKILLS = SDK_SKILLS.filter(name => !/^Stat\d+$/.test(name));
 
 describe('runStageModule', () => {
-    test('eligible practice stops before a carried worker when either packet gate is missing', async () => {
+    test.each(['aioBGuard', 'MoreHaggis'])('a carried %s worker stops when either packet gate is missing', async account => {
         const before = process.env.IRONMAN_ELIGIBLE;
-        const account = 'aioBGuard';
         try {
-            process.env.IRONMAN_ELIGIBLE = '1';
+            if (account === 'aioBGuard') process.env.IRONMAN_ELIGIBLE = '1';
+            else delete process.env.IRONMAN_ELIGIBLE;
             for (const ground of [false, true]) {
                 const client = {};
                 if (ground) installIronmanGroundGate(client, { account });
@@ -345,10 +345,11 @@ describe('a practice session that carries the main through partner rows', () => 
         expect(span.map(s => s.args![1])).toEqual(ids.slice(arrav - 1, hero + 2));
         expect(sessionSpan(stages, ids[hero]!, ids[arrav]!)).toEqual([]);
         expect(sessionSpan(stages, 'heroes-quest').map(s => s.args![1])).toEqual(['heroes-quest']);
-        expect(stagedHelpersValid(span, ['quest_arrav_staged', 'quest_hero_assist'])).toBe(true);
-        expect(stagedHelpersValid(span, ['quest_hero_assist'])).toBe(true);
+        expect(stagedHelpersValid(span, ['quest_arrav_staged', 'quest_hero_assist_staged'])).toBe(true);
+        expect(stagedHelpersValid(span, ['quest_hero_assist_staged'])).toBe(true);
+        expect(stagedHelpersValid(span, ['quest_hero_assist'])).toBe(false);
         expect(stagedHelpersValid(sessionSpan(stages, 'heroes-quest'), ['quest_arrav_staged'])).toBe(false);
-        expect(stagedHelpersValid(span, ['quest_hero_assist', 'quest_hero_assist'])).toBe(false);
+        expect(stagedHelpersValid(span, ['quest_hero_assist_staged', 'quest_hero_assist_staged'])).toBe(false);
         expect(stagedHelpersValid(span, ['quest_arrav_helper'])).toBe(false);
         expect([...partnerSuffixes('qp-free-early=p,heroes-quest=q')]).toEqual([['qp-free-early', 'p'], ['heroes-quest', 'q']]);
         expect(partnerSuffixes(undefined).size).toBe(0);

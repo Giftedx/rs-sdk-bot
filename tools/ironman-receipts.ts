@@ -12,7 +12,7 @@ import type { TickKind } from '../packages/core/src/ledger';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock } from '../packages/practice/src/save-endpoint';
-import { PLAN_ACCOUNT_ENV, planOrder, planStages, stageGameplay, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
+import { PLAN_ACCOUNT_ENV, planOrder, planStages, stageGameplay, stagedHelperEnv, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
 import { planRouteSegments, planReceiptPassed } from '../scripts/measure/ironman-plan-route';
@@ -312,10 +312,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     ok(planReceiptPassed(log, ids[0]!, ids, { staged: true, eligible: !!process.env.IRONMAN_PUBLIC_PLAN }), name + ' guards, worker profiles, logout or receipts');
     deepStrictEqual(records('IRONMAN_CLOCK'), [{ BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick }]);
     const partners = segment.companions?.map(c => c.preset);
-    const env = { ...stageGameplay(!!group[0]!.needsAlt, {}, group[0]!.args?.[1]), ...(partners?.length ? {
-      ARRAV_HELPER_READY: partners.includes('quest_arrav_staged') ? '1' : '0',
-      HERO_HELPER_ASSIST: partners.includes('quest_hero_assist') ? '1' : '0',
-    } : {}) };
+    const env = { ...stageGameplay(!!group[0]!.needsAlt, {}, group[0]!.args?.[1]), ...(partners?.length ? stagedHelperEnv(partners) : {}) };
     deepStrictEqual(records('IRONMAN_GAMEPLAY'), [JSON.parse(JSON.stringify(env))]);
     if (target) {
       checkBenchIdentity(readFileSync(join(root, name + '.bench.log'), 'utf8'), row, seed);
