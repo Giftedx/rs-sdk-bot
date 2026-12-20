@@ -52,3 +52,36 @@ test('a pump that drains several tick packets retains their count and listener b
  try{await client.pumpPackets();expect(ticks).toEqual([1,2]);expect(shim.tick()).toBe(2);}
  finally{shim.stop('fixture-ended');}
 });
+
+test('drainPacketBatch serializes overlapping calls and recovers cleanly after a rejected pump',async()=>{
+ const {client,sdk}=batchClient();
+ const order:string[]=[];
+ let releaseFirst!:()=>void;
+ let call=0;
+ client.pumpPackets=async()=>{
+  const n=++call;
+  order.push(`start-${n}`);
+  if(n===1){
+   await new Promise<void>(r=>{releaseFirst=r;});
+   order.push('fail-1');
+   throw new Error('boom');
+  }
+  client.fire();
+  order.push(`end-${n}`);
+ };
+ const shim=createShim(client,sdk);
+ shim.start();
+ try{
+  const p1=client.pumpPackets();
+  const p2=client.pumpPackets();
+  releaseFirst();
+  await expect(p1).rejects.toThrow('boom');
+  await p2;
+  expect(order).toEqual(['start-1','fail-1','start-2','end-2']);
+  expect(shim.tick()).toBe(1);
+  // Subsequent uncontended call after rejection and tail reset still runs.
+  await client.pumpPackets();
+  expect(order).toEqual(['start-1','fail-1','start-2','end-2','start-3','end-3']);
+  expect(shim.tick()).toBe(2);
+ }finally{shim.stop('fixture-ended');}
+});

@@ -35,7 +35,7 @@ type BotScanCache = {
     unresolvedStatus: Array<{ lower: string; server: string }>;
 };
 let botScan: BotScanCache | null = null;
-let verifiedCache: { file: string; version: number; entries: Record<string, { server: string }> } | null = null;
+let verifiedCache: { file: string; mtimeMs: number; ctimeMs: number; size: number; entries: Record<string, { server: string; at?: number }> } | null = null;
 
 function readBotServer(dir: string, name: string): string | null {
     try {
@@ -134,29 +134,53 @@ function scanBotDirsIfNeeded(scan: BotScanCache, dir: string, simDir: string): v
     }
 }
 
-function readVerifiedEntries(verifiedFile: string, force = false): Record<string, { server: string }> {
-    let version = 0;
-    try { version = fs.statSync(verifiedFile).mtimeMs; } catch { /* no verified registry yet */ }
-    if (!force && verifiedCache && verifiedCache.file === verifiedFile && verifiedCache.version === version) return verifiedCache.entries;
-    let entries: Record<string, { server: string }> = {};
+function readVerifiedEntries(verifiedFile: string, force = false): Record<string, { server: string; at?: number }> {
+    let mtimeMs = 0, ctimeMs = 0, size = -1;
+    try {
+        const st = fs.statSync(verifiedFile);
+        mtimeMs = st.mtimeMs;
+        ctimeMs = st.ctimeMs;
+        size = st.size;
+    } catch { /* no verified registry yet */ }
+    if (!force && verifiedCache && verifiedCache.file === verifiedFile
+        && verifiedCache.mtimeMs === mtimeMs && verifiedCache.ctimeMs === ctimeMs && verifiedCache.size === size) {
+        return verifiedCache.entries;
+    }
+    let entries: Record<string, { server: string; at?: number }> = {};
     try { entries = JSON.parse(fs.readFileSync(verifiedFile, 'utf8')); } catch (e) {
         // A partial or damaged file is read again on the next call; only a missing file is cached as empty.
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return {};
     }
-    verifiedCache = { file: verifiedFile, version, entries };
+    verifiedCache = { file: verifiedFile, mtimeMs, ctimeMs, size, entries };
     return entries;
 }
 
 // Called only after successful game authentication. This proves control, unlike a locally created bot.env.
-export function recordOwnedAccount(name: string, server: string): void {
-    let entries: Record<string, { server:string; at:number }> = {};
-    try { entries=JSON.parse(fs.readFileSync(defaultVerifiedFile,'utf8')); } catch (e) {
+export function recordOwnedAccount(name: string, server: string, verifiedFile = defaultVerifiedFile): void {
+    const lower = name.toLowerCase();
+    const serverLower = server.toLowerCase();
+    const now = Date.now();
+    // Skip rewriting the verified registry when this exact account/server was already recorded recently on disk
+    // (e.g. rapid relog loops on one account), keeping verifiedCache warm for the subsequent tradePartners() call.
+    const cached = readVerifiedEntries(verifiedFile);
+    const existing = cached[lower];
+    if (existing && existing.server?.toLowerCase() === serverLower
+        && typeof existing.at === 'number' && now - existing.at < OWNED_CACHE_MS && verifiedCache && verifiedCache.size >= 0) {
+        return;
+    }
+    let entries: Record<string, { server: string; at?: number }> = {};
+    try { entries = JSON.parse(fs.readFileSync(verifiedFile, 'utf8')); } catch (e) {
         // Only a missing file is a first verified login. A damaged registry is never replaced with one entry.
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
     }
-    entries[name.toLowerCase()]={server:server.toLowerCase(),at:Date.now()};
-    writeAtomicFile(defaultVerifiedFile,JSON.stringify(entries),{ensureDir:true});
-    verifiedCache = null;
+    entries[lower] = { server: serverLower, at: now };
+    writeAtomicFile(verifiedFile, JSON.stringify(entries), { ensureDir: true });
+    try {
+        const st = fs.statSync(verifiedFile);
+        verifiedCache = { file: verifiedFile, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, entries };
+    } catch {
+        verifiedCache = null;
+    }
 }
 
 // Credentials stay in bot.env. A previous live status or a verified login also proves account control.

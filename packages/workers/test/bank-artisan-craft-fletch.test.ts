@@ -5,6 +5,7 @@ import {
     entranaGlassOptions,
     entranaGlassProduct,
     entranaSeaweedTake,
+    entranaStartBank,
     entranaTelegrabRunes,
     inventoryRecipes,
     parseProductionCli,
@@ -90,8 +91,19 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassProduct(33)).toMatchObject({ id: 229, letter: 'b', totalXp: 1375 });
     expect(entranaGlassProduct(46)).toMatchObject({ id: 567, letter: 'c', totalXp: 1812.5 });
     expect(ENTRANA_SEAWEED_TOUR.length).toBe(10);
-    expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: false, waitRespawn: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: true, waitRespawn: true });
+    expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: false, waitRespawn: false, keepOrb: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: true, waitRespawn: true, keepOrb: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' })).toMatchObject({ keepOrb: true });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '46' })).toMatchObject({ keepOrb: true });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '45' })).toMatchObject({ keepOrb: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', KEEP_ORB: '0' })).toMatchObject({ keepOrb: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', KEEP_ORB: '1' })).toMatchObject({ keepOrb: true });
+});
+
+test('entranaStartBank picks Draynor en route to Port Sarim from Lumbridge Swamp and keeps Catherby from Catherby', () => {
+    expect(entranaStartBank({ x: 3201, z: 3169, level: 0 })).toMatchObject({ x: 3092, z: 3243, level: 0 });
+    expect(entranaStartBank({ x: 2808, z: 3441, level: 0 })).toMatchObject({ x: 2809, z: 3441, level: 0 });
+    expect(entranaStartBank({ x: 3013, z: 3355, level: 0 })).toMatchObject({ x: 3013, z: 3355, level: 0 });
 });
 
 test('the two water seaweed spawns take Telekinetic Grab, and only with runes', () => {
@@ -130,7 +142,13 @@ test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, a
     let xp = 123_660;
     let pos = { worldX: 2822, worldZ: 3355, level: 0, lifeId: 1, respawnCount: 0, isDead: false };
     const counts: Record<number, number> = { 1785: 1, 1925: 1 };
-    const inv = () => Object.entries(counts).filter(([, c]) => c > 0).map(([id, count], slot) => ({ id: +id, count, slot, name: String(id) }));
+    const inv = () => {
+        const rows: { id: number; count: number; slot: number; name: string }[] = [];
+        for (const [id, count] of Object.entries(counts)) {
+            for (let k = 0; k < count; k++) rows.push({ id: +id, count: 1, slot: rows.length, name: String(id) });
+        }
+        return rows;
+    };
     let glassWindowOpen = false;
     const groundItems = [{ id: 401, x: 2810, z: 3387, distance: 1 }];
     const listeners = new Set<() => void>();
@@ -204,6 +222,14 @@ test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, a
         const res = await runEntranaGlass(s, entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', BUCKETS: '1', RETURN_MAINLAND: '0', CAP: '500' }));
         expect(res).toMatchObject({ ok: true, made: 1, smelted: 1, filled: 1, cooked: 1, gatheredSeaweed: 1, xpGain: 1812.5 });
         expect(counts[567] ?? 0).toBe(0);
+        expect(counts[1925]).toBe(1);
+
+        // KEEP_ORB=1 retains exactly one Unpowered orb (567) at completion (for Legends' Quest), dropping extras.
+        groundItems.push({ id: 401, x: 2810, z: 3387, distance: 1 });
+        counts[567] = 1; // extra orb already in pack -> should drop down to 1
+        const resKeep = await runEntranaGlass(s, entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', BUCKETS: '1', RETURN_MAINLAND: '0', KEEP_ORB: '1', CAP: '500' }));
+        expect(resKeep).toMatchObject({ ok: true, made: 1, smelted: 1, filled: 1, cooked: 1, gatheredSeaweed: 1, xpGain: 1812.5 });
+        expect(counts[567]).toBe(1);
         expect(counts[1925]).toBe(1);
     } finally {
         clearInterval(ticker);

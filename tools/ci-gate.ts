@@ -9,6 +9,7 @@
 // The checks are the workflow's single-line `bun run` and `bun test` steps, read from ci.yml, so the two cannot drift.
 // Setup steps (checkout, submodule patch, installs) are not run: this checkout needs vendor/rs-sdk and node_modules.
 import {existsSync,readFileSync} from 'node:fs';
+import {availableParallelism} from 'node:os';
 import {join} from 'node:path';
 import {isPortUnbound} from './now';
 import {windowsDirectGitEnv} from './test-shards';
@@ -122,6 +123,39 @@ export function postScopeProblem(post:boolean,part:string|undefined):string|null
 const baseEnv=()=>process.platform==='win32'&&process.arch==='x64'?windowsDirectGitEnv(process.env,Bun.which('git')):process.env;
 const sh=(cmd:string[],env?:Record<string,string>)=>Bun.spawnSync(cmd,{stdout:'pipe',stderr:'pipe',env:{...baseEnv(),...env},windowsHide:true});
 
+export type StepResult={name:string;ok:boolean;s:number;stdout?:string;stderr?:string};
+
+// Order independent `--checks` steps so slower checks (isolated tests, architecture/parity scans) launch in wave 1
+// rather than starting behind faster ones, while preserving original step order in logs and results.
+export function parallelCheckOrder<T extends {cmd:string[]}>(steps:readonly T[]):number[]{
+    const weight=(s:T)=>{
+        const joined=s.cmd.join(' ');
+        if(s.cmd[1]==='test')return 3;
+        if(joined.includes('check-architecture')||joined.includes('check-rev289-parity'))return 2;
+        if(joined.includes('check-doc-links'))return 1;
+        return 0;
+    };
+    return steps.map((_,i)=>i).sort((a,b)=>weight(steps[b]!)-weight(steps[a]!)||a-b);
+}
+
+export async function runParallelChecks(
+    steps:readonly Step[],
+    runner:(step:Step)=>Promise<StepResult>,
+    concurrency=Math.min(steps.length,Math.max(2,Math.min(4,availableParallelism()))),
+):Promise<StepResult[]>{
+    const order=parallelCheckOrder(steps);
+    const results:StepResult[]=new Array(steps.length);
+    let cursor=0;
+    const worker=async()=>{
+        while(cursor<order.length){
+            const idx=order[cursor++]!;
+            results[idx]=await runner(steps[idx]!);
+        }
+    };
+    await Promise.all(Array.from({length:Math.max(1,Math.min(concurrency,steps.length))},worker));
+    return results;
+}
+
 if(import.meta.main){
     if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/ci-gate.ts [--post] [--force] [--full] [--part i/n] [--checks | --no-checks] [--skip <text>]');process.exit(0);}
     const root=join(import.meta.dir,'..'),post=process.argv.includes('--post'),force=process.argv.includes('--force');
@@ -136,13 +170,33 @@ if(import.meta.main){
     if(problem){console.error('gate: '+problem);process.exit(2);}
     if(!force&&process.env.CI!=='true'&&!isPortUnbound(3100))try{const s=await (await fetch('http://127.0.0.1:3100/api/state',{signal:AbortSignal.timeout(3000)})).json() as any;const active=s?.capacity?.active;
         if(active>0&&!force){console.error(`gate: ${active} bots run now; tsc and the suites slow their clients. Rerun with --force to run anyway.`);process.exit(2);}}catch{/* no local dashboard: no swarm load to read */}
-    const steps=skipSteps(partSteps(localSteps(gateSteps(readFileSync(join(root,'.github','workflows','ci.yml'),'utf8')),process.argv.includes('--full')),part,checks),skipArgs(process.argv.slice(2))),results:{name:string;ok:boolean;s:number}[]=[];
-    for(const step of steps){
-        const t=performance.now();console.log(`gate: ${step.name}`);
-        const p=Bun.spawnSync(step.cmd,{cwd:root,stdout:'inherit',stderr:'inherit',env:{...process.env,...step.env},windowsHide:true});
-        results.push({name:step.cmd.join(' '),ok:p.exitCode===0,s:(performance.now()-t)/1000});
-        console.log(`gate: ${p.exitCode===0?'ok':'FAIL'} ${step.cmd.join(' ')} ${results.at(-1)!.s.toFixed(0)} s`);
-        if(p.exitCode!==0)break;
+    const steps=skipSteps(partSteps(localSteps(gateSteps(readFileSync(join(root,'.github','workflows','ci.yml'),'utf8')),process.argv.includes('--full')),part,checks),skipArgs(process.argv.slice(2)));
+    const stepEnv=baseEnv();
+    let results:StepResult[]=[];
+    if(checks==='only'&&steps.length>1){
+        const wallStart=performance.now();
+        results=await runParallelChecks(steps,async step=>{
+            const t=performance.now();
+            const proc=Bun.spawn(step.cmd,{cwd:root,stdout:'pipe',stderr:'pipe',env:{...stepEnv,...step.env},windowsHide:true});
+            const [stdout,stderr,code]=await Promise.all([new Response(proc.stdout).text(),new Response(proc.stderr).text(),proc.exited]);
+            return {name:step.cmd.join(' '),ok:code===0,s:(performance.now()-t)/1000,stdout,stderr};
+        });
+        for(let i=0;i<steps.length;i++){
+            const step=steps[i]!,r=results[i]!;
+            console.log(`gate: ${step.name}`);
+            if(r.stdout)process.stdout.write(r.stdout);
+            if(r.stderr)process.stderr.write(r.stderr);
+            console.log(`gate: ${r.ok?'ok':'FAIL'} ${r.name} ${r.s.toFixed(0)} s`);
+        }
+        console.log(`gate: parallel checks wall ${((performance.now()-wallStart)/1000).toFixed(1)} s`);
+    }else{
+        for(const step of steps){
+            const t=performance.now();console.log(`gate: ${step.name}`);
+            const p=Bun.spawnSync(step.cmd,{cwd:root,stdout:'inherit',stderr:'inherit',env:{...stepEnv,...step.env},windowsHide:true});
+            results.push({name:step.cmd.join(' '),ok:p.exitCode===0,s:(performance.now()-t)/1000});
+            console.log(`gate: ${p.exitCode===0?'ok':'FAIL'} ${step.cmd.join(' ')} ${results.at(-1)!.s.toFixed(0)} s`);
+            if(p.exitCode!==0)break;
+        }
     }
     const ok=results.length===steps.length&&results.every(r=>r.ok),body=statusBody(ok,results);
     console.log(`gate: ${body.state} · ${body.description}`);

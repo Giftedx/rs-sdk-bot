@@ -27,8 +27,11 @@ export const attackTarget = (a: Action, st: any): boolean => {
 export function rivalPlayer(st: any, p: any, self: unknown, players?: PrayerGuardOptions['players']): { player: any; attacks: boolean } | null {
     const mine = players ? wildernessLevel(p.worldX, p.worldZ) : 0;
     if (mine < 1) return null;
+    const nearby = st.nearbyPlayers;
+    if (!nearby || nearby.length === 0) return null;
     let best: { player: any; attacks: boolean } | null = null;
-    for (const q of st.nearbyPlayers ?? []) {
+    for (let i = 0; i < nearby.length; i++) {
+        const q = nearby[i];
         if (players!.ignore?.has(String(q.name).toLowerCase())) continue;
         const level = Math.min(mine, wildernessLevel(q.worldX ?? q.x, q.worldZ ?? q.z));
         if (level < 1 || Math.abs(q.combatLevel - p.combatLevel) > level) continue;
@@ -60,17 +63,53 @@ const immediateThreat = (n: any, st: any, protect?: PrayerGuardOptions['protect'
 
 export function protectsActiveThreat(st: any, selfSlot: unknown, worn: number, o: ThreatOptions): boolean {
     if (worn < 12 || !Number.isSafeInteger(selfSlot)) return false;
+    const npcs = st.nearbyNpcs;
+    if (!npcs || npcs.length === 0) return false;
     const me = 32768 + (selfSlot as number);
-    return (st.nearbyNpcs ?? []).some((n: any) => {
-        if (npcDead(n, st)) return false;
+    const hunters = o.hunters;
+    const hTable = hunters ? hunterTableOf(hunters) : null;
+    for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i];
+        const attackingMe = n.targetIndex === me;
+        let h: Hunter | undefined;
+        if (!attackingMe) {
+            if (!hTable) continue;
+            const id = n.id;
+            h = typeof id === 'number' && id >= 0 && id <= hTable.maxId ? hTable.arr[id] : hunters!.get(id);
+            if (!h || o.quiet?.(n)) continue;
+        }
+        if (npcDead(n, st)) continue;
         const style = o.protect ? o.protect(n, st) : PROTECT_MELEE;
-        if (n.reachable === false && style === PROTECT_MELEE) return false;
-        if (style !== worn) return false;
-        if (n.targetIndex === me && immediateThreat(n, st, o.protect)) return true;
-        const h = o.quiet?.(n) ? undefined : o.hunters?.get(n.id);
-        const wideMeleeHunt = style === PROTECT_MELEE && !!h && h.range >= 3 && meleeGap(n, st) <= 5;
-        return !!h && n.distance <= Math.min(HUNT_VIEW, h.range + Math.max(1, h.wander)) && n.distance <= h.range + 1 && (immediateThreat(n, st, o.protect) || wideMeleeHunt);
-    });
+        if (n.reachable === false && style === PROTECT_MELEE) continue;
+        if (style !== worn) continue;
+        const imm = style !== PROTECT_MELEE || meleeGap(n, st) <= 2;
+        if (attackingMe) {
+            if (imm) return true;
+            if (!hTable) continue;
+            const id = n.id;
+            h = typeof id === 'number' && id >= 0 && id <= hTable.maxId ? hTable.arr[id] : hunters!.get(id);
+            if (!h || o.quiet?.(n)) continue;
+        }
+        const wideMeleeHunt = style === PROTECT_MELEE && h!.range >= 3 && meleeGap(n, st) <= 5;
+        if (n.distance <= Math.min(HUNT_VIEW, h!.range + Math.max(1, h!.wander)) && n.distance <= h!.range + 1 && (imm || wideMeleeHunt)) return true;
+    }
+    return false;
+}
+
+type HunterTable = { arr: (Hunter | undefined)[]; maxId: number; size: number };
+const hunterTables = new WeakMap<ReadonlyMap<number, Hunter>, HunterTable>();
+const MAX_DENSE_ID = 8191;
+
+function hunterTableOf(hunters: ReadonlyMap<number, Hunter>): HunterTable {
+    const cached = hunterTables.get(hunters);
+    if (cached && cached.size === hunters.size) return cached;
+    let maxId = -1;
+    for (const id of hunters.keys()) if (Number.isInteger(id) && id >= 0 && id <= MAX_DENSE_ID && id > maxId) maxId = id;
+    const arr: (Hunter | undefined)[] = maxId >= 0 ? new Array(maxId + 1) : [];
+    for (const [id, h] of hunters) if (Number.isInteger(id) && id >= 0 && id <= maxId) arr[id] = h;
+    const built: HunterTable = { arr, maxId, size: hunters.size };
+    hunterTables.set(hunters, built);
+    return built;
 }
 
 // An NPC that hunts a player targets it at its next hunt (Npc.ts huntAll). A hunter that stands on one tile within
@@ -84,56 +123,100 @@ export function protectsActiveThreat(st: any, selfSlot: unknown, worn: number, o
 // 50307881209 seed 9: 150 of 154 cell ticks with Protect from Missiles on).
 export const QUIET_MARGIN = 3;
 
+type QuietEntry = { id: number; nx: number; nz: number; px: number; pz: number; plvl: unknown; since: number; gen: number };
+
 export class QuietHunters {
-    private seen = new Map<number, { id: number; key: string; since: number }>();
+    private readonly byIndex: (QuietEntry | undefined)[] = [];
+    private readonly overflow = new Map<number, QuietEntry>();
+    private gen = 0;
     private now = 0;
 
     update(st: any, p: any, hunters: ReadonlyMap<number, Hunter> | undefined, now: number): void {
         this.now = now;
-        const next = new Map<number, { id: number; key: string; since: number }>();
-        if (hunters && p) for (const n of st?.nearbyNpcs ?? []) {
-            const h = hunters.get(n.id);
+        const prevGen = this.gen;
+        const nextGen = prevGen + 1;
+        this.gen = nextGen;
+        const npcs = hunters && p ? st?.nearbyNpcs : undefined;
+        if (!npcs || npcs.length === 0) return;
+        const hTable = hunterTableOf(hunters!);
+        const hArr = hTable.arr, hMax = hTable.maxId;
+        const px = p.worldX, pz = p.worldZ, plvl = p.level;
+        const byIndex = this.byIndex;
+        for (let i = 0; i < npcs.length; i++) {
+            const n = npcs[i];
+            if ((n.targetIndex ?? -1) >= 0) continue;
+            const id = n.id;
+            const h = typeof id === 'number' && id >= 0 && id <= hMax ? hArr[id] : hunters!.get(id);
+            if (!h) continue;
             const x = n.tileX ?? n.x, z = n.tileZ ?? n.z;
-            if (!h || (n.targetIndex ?? -1) >= 0 || typeof x !== 'number' || typeof z !== 'number') continue;
-            if (Math.max(Math.abs(x - p.worldX), Math.abs(z - p.worldZ)) > HUNT_VIEW) continue;
-            const key = `${x},${z},${p.worldX},${p.worldZ},${p.level}`;
-            const prev = this.seen.get(n.index);
-            next.set(n.index, prev && prev.id === n.id && prev.key === key ? prev : { id: n.id, key, since: now });
+            if (typeof x !== 'number' || typeof z !== 'number') continue;
+            if (Math.abs(x - px) > HUNT_VIEW || Math.abs(z - pz) > HUNT_VIEW) continue;
+            const idx = n.index;
+            const dense = Number.isInteger(idx) && idx >= 0 && idx <= MAX_DENSE_ID;
+            let entry = dense ? byIndex[idx] : this.overflow.get(idx);
+            if (entry) {
+                if (entry.gen === prevGen && entry.id === id && entry.nx === x && entry.nz === z && entry.px === px && entry.pz === pz && entry.plvl === plvl) {
+                    entry.gen = nextGen;
+                } else {
+                    entry.id = id; entry.nx = x; entry.nz = z; entry.px = px; entry.pz = pz; entry.plvl = plvl; entry.since = now; entry.gen = nextGen;
+                }
+            } else {
+                entry = { id, nx: x, nz: z, px, pz, plvl, since: now, gen: nextGen };
+                if (dense) byIndex[idx] = entry;
+                else this.overflow.set(idx, entry);
+            }
         }
-        this.seen = next;
     }
 
     quiet(n: any, hunters: ReadonlyMap<number, Hunter> | undefined): boolean {
-        const s = this.seen.get(n?.index), h = hunters?.get(n?.id);
-        return !!s && !!h && s.id === n.id && (n.targetIndex ?? -1) < 0 && this.now - s.since >= (h.rate ?? 1) + QUIET_MARGIN;
+        if (!n || (n.targetIndex ?? -1) >= 0 || !hunters) return false;
+        const idx = n.index;
+        const s = (Number.isInteger(idx) && idx >= 0 && idx <= MAX_DENSE_ID) ? this.byIndex[idx] : this.overflow.get(idx);
+        if (!s || s.gen !== this.gen || s.id !== n.id) return false;
+        const hTable = hunterTableOf(hunters);
+        const id = n.id;
+        const h = typeof id === 'number' && id >= 0 && id <= hTable.maxId ? hTable.arr[id] : hunters.get(id);
+        return !!h && this.now - s.since >= (h.rate ?? 1) + QUIET_MARGIN;
     }
 }
 
 type ThreatOptions = Pick<PrayerGuardOptions, 'protect' | 'hunters'> & { quiet?: (n: any) => boolean };
 
-function activeHunterFor(st: any, p: any, n: any, hasGreegree: boolean, wild: boolean, hunters: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect'], quiet?: (n: any) => boolean): Hunter | null {
+function activeHunterFor(st: any, p: any, n: any, hasGreegree: boolean, wild: boolean, hunters: ReadonlyMap<number, Hunter>, hTable: HunterTable, protect?: PrayerGuardOptions['protect'], quiet?: (n: any) => boolean): Hunter | null {
     if (hasGreegree && APE_ATOLL_MONKEY_NPC_IDS.has(n.id)) return null;
-    const h = hunters.get(n.id);
+    const id = n.id;
+    const h = typeof id === 'number' && id >= 0 && id <= hTable.maxId ? hTable.arr[id] : hunters.get(id);
     if (!h || npcDead(n, st) || quiet?.(n)) return null;
     // A stationary thrower cannot wander past the walker's two-tile margin. Arm missiles one tile
     // outside it, keeping the normal reach check so an immediate attacker still takes priority.
-    const lead = isThrowerTroll(n.id) ? 3 : 1;
+    const lead = isThrowerTroll(id) ? 3 : 1;
     if (n.distance > Math.min(HUNT_VIEW, h.range + Math.max(lead, h.wander))) return null;
     if (h.tooStrong && !wild && p.combatLevel > h.level * 2) return null;
     if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) return null;
     return h;
 }
 
-const wearsMonkeyGreegree = (st: any): boolean =>
-    (st?.equipment ?? []).some((e: any) => e?.id >= MONKEY_GREEGREE_MIN && e?.id <= MONKEY_GREEGREE_MAX);
+const wearsMonkeyGreegree = (st: any): boolean => {
+    const eq = st?.equipment;
+    if (!eq) return false;
+    for (let i = 0; i < eq.length; i++) {
+        const id = eq[i]?.id;
+        if (id >= MONKEY_GREEGREE_MIN && id <= MONKEY_GREEGREE_MAX) return true;
+    }
+    return false;
+};
 
 export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect'], quiet?: (n: any) => boolean): any | null {
     if (!hunters) return null;
+    const npcs = st.nearbyNpcs;
+    if (!npcs || npcs.length === 0) return null;
+    const hTable = hunterTableOf(hunters);
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
     const hasGreegree = wearsMonkeyGreegree(st);
     let best: any | null = null, bestImmediate = false, bestReaches = false;
-    for (const n of st.nearbyNpcs ?? []) {
-        const h = activeHunterFor(st, p, n, hasGreegree, wild, hunters, protect, quiet);
+    for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i];
+        const h = activeHunterFor(st, p, n, hasGreegree, wild, hunters, hTable, protect, quiet);
         if (!h) continue;
         // A ranged/magic NPC in range or an adjacent melee NPC can hit immediately and takes precedence over a
         // distant melee NPC that must walk first, even when both fall inside the melee NPC's hunt range.
@@ -164,14 +247,20 @@ function scorpionContact(st: any, p: any, n: any, attacker: any): boolean {
 
 function strongestAdjacentMeleeHunter(st: any, p: any, self: unknown, hunters: ReadonlyMap<number, Hunter> | undefined, protect: PrayerGuardOptions['protect'] | undefined, attacker: any, quiet?: (n: any) => boolean): any | null {
     if (!protect) return null;
+    const npcs = st.nearbyNpcs;
+    if (!npcs || npcs.length === 0) return null;
+    const hTable = hunters ? hunterTableOf(hunters) : null;
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
     const hasGreegree = wearsMonkeyGreegree(st);
     const me = Number.isSafeInteger(self) ? 32768 + (self as number) : undefined;
-    let best: any | null = null, bestLevel = hunters?.get(attacker.id)?.level ?? attacker.combatLevel ?? 0;
-    for (const n of st.nearbyNpcs ?? []) {
-        const h = hunters ? activeHunterFor(st, p, n, hasGreegree, wild, hunters, protect, quiet) : null;
+    const attH = hTable ? (attacker.id >= 0 && attacker.id <= hTable.maxId ? hTable.arr[attacker.id] : hunters!.get(attacker.id)) : undefined;
+    let best: any | null = null, bestLevel = attH?.level ?? attacker.combatLevel ?? 0;
+    for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i];
+        if (meleeGap(n, st) > 2) continue;
+        const h = hTable ? activeHunterFor(st, p, n, hasGreegree, wild, hunters!, hTable, protect, quiet) : null;
         const attackingMe = me !== undefined && n.targetIndex === me && !npcDead(n, st) && n.reachable !== false && attackableNpc(n);
-        if ((!h && !attackingMe) || protect(n, st) !== PROTECT_MELEE || meleeGap(n, st) > 2) continue;
+        if ((!h && !attackingMe) || protect(n, st) !== PROTECT_MELEE) continue;
         // The stationary guards flank the plateau path. Mere proximity must not drop missile
         // protection while rocks are being thrown. A guard actually attacking still competes.
         if (!attackingMe && (n.id === 1097 || n.id === 1098) && isThrowerTroll(attacker.id)) continue;
@@ -182,13 +271,21 @@ function strongestAdjacentMeleeHunter(st: any, p: any, self: unknown, hunters: R
     return best;
 }
 
+const isAttackText = (text: unknown): boolean => text === 'Attack' || (typeof text === 'string' && /^Attack$/i.test(text));
+
 export function findAttackerNpc(st: any, me: number | undefined, ignoreNpcIndex?: number | null, protect?: PrayerGuardOptions['protect']): any | null {
     if (me === undefined) return null;
+    const npcs = st.nearbyNpcs;
+    if (!npcs || npcs.length === 0) return null;
     let best: any | null = null, bestImmediate = false;
-    for (const n of st.nearbyNpcs ?? []) {
+    for (let i = 0; i < npcs.length; i++) {
+        const n = npcs[i];
         if (n.targetIndex !== me || n.index === ignoreNpcIndex || npcDead(n, st)) continue;
         if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) continue;
-        if (!(n.optionsWithIndex ?? []).some((op: any) => /^Attack$/i.test(op.text))) continue;
+        const ops = n.optionsWithIndex;
+        let canAtk = false;
+        if (ops) for (let k = 0; k < ops.length; k++) if (isAttackText(ops[k].text)) { canAtk = true; break; }
+        if (!canAtk) continue;
         const immediate = immediateThreat(n, st, protect);
         if (!best || (immediate && !bestImmediate) || (immediate === bestImmediate && n.distance < best.distance)) {
             best = n; bestImmediate = immediate;
@@ -214,14 +311,18 @@ export function assessThreat(st: any, p: any, self: unknown, o: ThreatOptions & 
     const adjacentHeavyMelee = !rival && !!attacker && o.protect && o.protect(attacker, st) !== PROTECT_MELEE
         ? strongestAdjacentMeleeHunter(st, p, self, o.hunters, o.protect, attacker, o.quiet)
         : null;
-    const hunter = rival ? null : nearestHunter(st, p, o.hunters, o.protect, o.quiet);
+    const hunter = (rival || adjacentHeavyMelee || attacker) ? null : nearestHunter(st, p, o.hunters, o.protect, o.quiet);
     // A player that attacks comes first, then an NPC that attacks, then a player that can attack.
     const npc = rival?.attacks ? null : (adjacentHeavyMelee ?? attacker ?? hunter);
     return { threatNow: Boolean(npc || rival || hit), rival, npc };
 }
 
-export const attackableNpc = (n: any): boolean =>
-    !Array.isArray(n?.optionsWithIndex) || n.optionsWithIndex.some((op: any) => /^Attack$/i.test(op.text));
+export const attackableNpc = (n: any): boolean => {
+    const ops = n?.optionsWithIndex;
+    if (!Array.isArray(ops)) return true;
+    for (let i = 0; i < ops.length; i++) if (isAttackText(ops[i].text)) return true;
+    return false;
+};
 
 export function findDamageSourceNpc(st: any, selfSlot: unknown): any | undefined {
     if (!Number.isSafeInteger(selfSlot)) return undefined;

@@ -2098,17 +2098,19 @@ export async function runVisibleGroundLoot(d: LootDriver, p: LootPolicy) {
         }
         return true;
     };
-    const initialHp = hpOf(initial);
+    let safeHp = hpOf(initial);
     const state = () => {
         const s = d.state();
         if (!s?.player) throw Error('ground-loot session ended');
         if (d.stop()) throw Error('ground-loot stopped');
         if (d.tick() - start >= p.cap) throw Error('ground-loot cap');
+        const curHp = hpOf(s);
+        if (curHp > safeHp) safeHp = curHp;
         if (
             s.player.lifeId !== initial.player!.lifeId
             || s.player.level !== initial.player!.level
             || s.player.isDead
-            || hpOf(s) !== initialHp
+            || curHp < safeHp
             || Math.max(Math.abs(s.player.worldX - initial.player!.worldX), Math.abs(s.player.worldZ - initial.player!.worldZ)) > p.radius
         ) {
             throw Error('ground-loot health, life or area changed');

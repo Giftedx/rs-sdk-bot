@@ -11,7 +11,9 @@
 import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
-import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { holdSessionPrayer, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { depositPack } from '../../packages/core/src/deposit';
+import { withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { solvePanel, solved, applyClick } from './mm-puzzle';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import {
@@ -27,7 +29,10 @@ import {
     auntTicksToGarden,
     jailDashBranch,
     jailPickBranch,
+    jailStagingTile,
     jailStagingWalkReady,
+    demonOffencePrayers,
+    kitePrayerOps,
     inMonkeyCage,
     minderApproach,
     minderInSight,
@@ -548,35 +553,39 @@ try {
         const o = await q.s.bot.openBank();
         if (!o.success) { console.log(`WARN grand tree bank: ${o.message}`); return; }
         await q.waitTicks(1);
-        for (let k = 0; k < 30 && unused().length; k++) {
-            const it = unused()[0];
-            const d = await q.s.bot.depositItem(it, -1);
-            if (!d.success) { console.log(`WARN deposit ${it?.name}: ${d.message}`); break; }
-            await q.waitUntil(() => !q.has(it.id), 4);
+        if (unused().length) {
+            await depositPack(q.s, (it) => KEEP.has(it.id));
+            await q.waitUntil(() => !unused().length, 8);
         }
-        for (const k of kit) {
-            const w = await q.s.bot.withdrawItem(k.re, 1);
-            if (!w.success) console.log(`WARN withdraw ${k.re.source}: ${w.message}`);
-        }
-        const bankCoins = countById(q.st()?.bank?.items ?? [], 995);
+        const bankRows = (): Array<{ id: number; count: number }> => (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
+        const bankCoins = countById(bankRows(), 995);
         const extra = process.env.MM_TRAVEL_RUNES === '1' ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
-        const take = Math.max(0, MEAL_COINS + extra - q.cnt(995));
-        if (take && bankCoins) await q.s.bot.withdrawItem(/^coins$/i, Math.min(take, bankCoins));
-        await q.waitTicks(1);
-        travelCoins = Math.min(extra, Math.max(0, q.cnt(995) - MEAL_COINS));
+        const takeCoins = Math.min(bankCoins, Math.max(0, MEAL_COINS + extra - q.cnt(995)));
+        const batch: { id: number; amount: number }[] = [];
+        let addedSlots = 0;
+        for (const k of kit) {
+            if (countById(bankRows(), k.id) > 0) { batch.push({ id: k.id, amount: 1 }); addedSlots++; }
+        }
+        if (takeCoins > 0) {
+            batch.push({ id: 995, amount: takeCoins });
+            if (!q.has(995)) addedSlots++;
+        }
         // Reuse banked food (e.g. Cake = 12 HP free) before spending limited coins at Gianne's restaurant.
-        const bankRows: Array<{ id: number; count: number }> = (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
-        let foodFree = Math.max(0, Math.min(MEAL_TARGET - meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS));
+        const projectedCoins = q.cnt(995) + takeCoins;
+        let foodFree = Math.max(0, Math.min(MEAL_TARGET - meals(), 28 - (q.inv()?.length ?? 28) - addedSlots - MEAL_SPARE_SLOTS));
         for (const bf of BANK_FOODS) {
-            const capSlots = bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(q.cnt(995) / 140));
+            const capSlots = bf.hp >= 12 ? foodFree : Math.max(0, foodFree - Math.ceil(projectedCoins / 140));
             if (capSlots <= 0) continue;
-            const avail = countById(bankRows, bf.id);
+            const avail = countById(bankRows(), bf.id);
             const take = Math.min(avail, capSlots);
             if (take <= 0) continue;
-            const w = await q.s.bot.withdrawItem(bf.re, take);
-            if (w.success) foodFree -= take;
+            batch.push({ id: bf.id, amount: take });
+            foodFree -= take;
         }
-        await q.waitTicks(1);
+        if (batch.length) {
+            await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
+        }
+        travelCoins = Math.min(extra, Math.max(0, q.cnt(995) - MEAL_COINS));
         await q.s.bot.closeBank();
         console.log(`NOTE kit from bank: goldBar=${q.cnt(ITEM.goldBar)} wool=${q.cnt(ITEM.wool)} coins=${q.cnt(995)} meals=${meals()} pack=${q.inv()?.length ?? 0}`);
     };
@@ -1073,14 +1082,15 @@ try {
         let pickBranch = 'none';
         for (let i = 0; i < JAIL_FALLBACK_ITER + 150 && inCell(); i++) {
             await q.guard(`${label} lock`);
-            // Wait on 2771,2794: a guard on 2771,2796 knocks back a bot on the door tile 2771,2795 (practice seed 9).
-            const inputReady = jailStagingWalkReady(ravineArrival, q.T());
-            if (!q.near(2771, 2794, 0) && inputReady) {
-                void q.s.direct({ type: 'walkTo', x: 2771, z: 2794, running: true, reason: 'SDK' });
-            }
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
             const guards = jailGuards();
+            // Stage on 2771,2795 while no guard is within 1 tile of the door so pick starts on tick 0; drop back to 2771,2794 otherwise.
+            const inputReady = jailStagingWalkReady(ravineArrival, q.T());
+            const stage = jailStagingTile(guards);
+            if (!q.near(stage.x, stage.z, 0) && inputReady) {
+                void q.s.direct({ type: 'walkTo', x: stage.x, z: stage.z, running: true, reason: 'SDK' });
+            }
             const branch = inputReady ? jailPickBranch(guards, i) : 'wait';
             if (branch === 'wait') { await q.waitTicks(1); continue; }
             const door = q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && /jail door/i.test(l.name));
@@ -1376,6 +1386,10 @@ try {
             await q.waitUntil(() => z() < 6400, 10);
         }
         if (z() > 6400) await q.fail('east rope');
+        // Sprint out of the sleeping guard's timer=2 zone immediately on arrival before walkStop plans a route.
+        if (!inCell() && !q.near(WAREHOUSE_DOOR_FRONT.x, WAREHOUSE_DOOR_FRONT.z, 0)) {
+            void q.s.direct({ type: 'walkTo', x: WAREHOUSE_DOOR_FRONT.x, z: WAREHOUSE_DOOR_FRONT.z, running: true, reason: 'SDK' });
+        }
         await walkStop('to warehouse exit', [WAREHOUSE_DOOR_FRONT], inCell);
         const ropeGuards = () => (q.st()?.nearbyNpcs ?? [])
             .filter((n: any) => /^(duke|oipuis|uyoro|ouhai|uodai|monkey guard)$/i.test(n.name))
@@ -2456,9 +2470,13 @@ try {
             .sort((a: any, b: any) => Number(/aggressive/i.test(b.type)) - Number(/aggressive/i.test(a.type)))[0];
         if (style && tab?.currentStyle !== style.index) await q.s.sdk.sendSetCombatStyle(style.index);
         console.log(`NOTE demon melee weapon=${tab?.weaponName} style=${style?.name ?? '-'} ${style?.damageType ?? ''}`);
-        let lastAtk = -99, cad = 4, prevAnim = -1, lastToggle = -99, seenDead = 0;
+        let lastAtk = -99, cad = 4, prevAnim = -1, lastFlick = -99, lastRestore = -99, seenDead = 0;
         let blows = 0, waves = 0, demonMelee = 0, inRange = 0, flicks = 0, hpMin = q.hp();
-        const toggle = () => { if (!q.prayerGuardOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }); };
+        const offence = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
+        let offenceOn = offence.some(i => prayOn(i));
+        const sendToggle = (prayerIndex: number) => { void q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }); };
+        const prayerHold = q.prayerGuardOn() ? holdSessionPrayer(q.s.sdk) : null;
+        try {
         for (let t = 0; t < 3000; t++) {
             await q.guard('demon');
             const dl: any = q.s.sdk.getDialog();
@@ -2475,32 +2493,50 @@ try {
             const now = q.T();
             if (process.env.MM_KITE_LOG) console.log(`KITE t=${now} d=${d} anim=${a} k=${now - lastAtk} pm=${pmOn()} hp=${q.hp()} run=${q.st()?.player?.runEnergy} at=${p.worldX},${p.worldZ} demon=${foot(n).x0},${foot(n).z0}`);
             const predicted = lastAtk > 0 && now - lastAtk >= cad;
+            const s = standFor(n, p.worldX, p.worldZ);
+            const attackTick = (fresh || predicted) && d === 3 && s.x === p.worldX && s.z === p.worldZ;
+            const stepOnCadence = (fresh || predicted) && !attackTick;
+            const retreatTick = !fresh && !predicted && ((lastAtk > 0 && now - lastAtk === cad - 2 && d < 3) || (lastAtk < 0 && d < 3));
+            const keepOffence = !attackTick && !retreatTick && !stepOnCadence && lastAtk > 0 && now - lastAtk === 1;
+            const protectOn = pmOn() || now - lastRestore <= 1;
+            const needFlick = protectOn && now - lastFlick >= (attackTick ? 2 : 3);
+            const plan = kitePrayerOps({
+                attackTick,
+                retreatTick: retreatTick || stepOnCadence,
+                keepOffence,
+                protectOn,
+                offenceOn,
+                points: points(),
+                offence,
+                needFlick,
+            });
+            for (const idx of plan.toggles) sendToggle(idx);
+            if (!protectOn && plan.toggles.includes(PFMAGIC)) lastRestore = now;
+            if (plan.flicked) { flicks++; lastFlick = now; }
+            offenceOn = plan.nextOffenceOn;
             if (fresh || predicted) {
                 lastAtk = fresh ? now : lastAtk + cad;
                 cad = fresh && a === ATTACK ? 6 : 4;
                 if (fresh && a === ATTACK) demonMelee++;
                 else if (fresh) waves++;
                 if (d < 3) inRange++;
-                // The prayer off and on in one tick: the drain timer starts again.
-                if (pmOn() && now - lastToggle >= 2) { toggle(); toggle(); flicks++; lastToggle = now; }
-                const s = standFor(n, p.worldX, p.worldZ);
-                if (d === 3 && s.x === p.worldX && s.z === p.worldZ) {
+                if (attackTick) {
                     await q.attack(n);
                     blows++;
                 } else {
                     await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: true, reason: 'SDK' });
                 }
-            } else if (lastAtk > 0 && now - lastAtk === cad - 2 && d < 3) {
+            } else if (retreatTick) {
                 // Back to range 3: the run lands in the tick before the demon's next attack (an input sent after a
                 // tick runs in the next one).
-                const s = standFor(n, p.worldX, p.worldZ);
-                await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: true, reason: 'SDK' });
-            } else if (lastAtk < 0 && d < 3) {
-                const s = standFor(n, p.worldX, p.worldZ);
                 await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: true, reason: 'SDK' });
             }
-            if (!pmOn() && points() > 0 && now - lastToggle >= 2) { toggle(); lastToggle = now; }
             await q.waitTicks(1);
+        }
+        } finally {
+            for (const idx of offence) if (prayOn(idx)) sendToggle(idx);
+            if (!demon() && pmOn()) sendToggle(PFMAGIC);
+            prayerHold?.release();
         }
         return { blows, waves, demonMelee, inRange, flicks, hpMin };
     };

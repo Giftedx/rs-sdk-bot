@@ -154,16 +154,28 @@ export function sourceName(st: any, type: string, index: number): string {
 
 // The nearest player whose combat target is this player: a target slot that is no other nearby player (targetsMe).
 export function attackingPlayer(st: any): any | undefined {
-    const others = st?.nearbyPlayers ?? [];
-    return others.filter((q: any) => q && q.combatTargetType === 'player' && typeof q.combatTargetIndex === 'number'
-        && q.combatTargetIndex >= 0 && !others.some((o: any) => o?.index === q.combatTargetIndex))
-        .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+    const others = st?.nearbyPlayers;
+    if (!others || others.length === 0) return undefined;
+    let best: any | undefined;
+    let bestDist = Infinity;
+    for (let i = 0; i < others.length; i++) {
+        const q = others[i];
+        if (!q || q.combatTargetType !== 'player' || typeof q.combatTargetIndex !== 'number' || q.combatTargetIndex < 0) continue;
+        let targetsOther = false;
+        for (let k = 0; k < others.length; k++) {
+            if (others[k]?.index === q.combatTargetIndex) { targetsOther = true; break; }
+        }
+        if (targetsOther) continue;
+        const d = q.distance ?? 99;
+        if (!best || d < bestDist) { best = q; bestDist = d; }
+    }
+    return best;
 }
 
 export function damageLog() {
     const hits: Hit[] = [];
     const events = combatEventCursor();
-    // Hitpoints lost per tick, from the player's hp; the last hp read; the last NPC that attacked the player.
+    // Hitpoints lost per tick, from the player's hp; the last NPC that attacked the player.
     const drops: { tick: number; damage: number }[] = [];
     let lastHp: number | undefined;
     let attacker: { tick: number; source: string } | undefined;
@@ -178,8 +190,17 @@ export function damageLog() {
                 if (lastHp !== undefined && hp < lastHp) drops.push({ tick, damage: lastHp - hp });
                 lastHp = hp;
             }
-            const near = (st?.nearbyNpcs ?? []).filter((n: any) => n && targetsMe(st, n))
-                .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+            let near: any | undefined;
+            const npcs = st?.nearbyNpcs;
+            if (npcs && npcs.length > 0) {
+                let nearDist = Infinity;
+                for (let i = 0; i < npcs.length; i++) {
+                    const n = npcs[i];
+                    if (!n || typeof n.targetIndex !== 'number' || n.targetIndex < 32768 || !targetsMe(st, n)) continue;
+                    const d = n.distance ?? 99;
+                    if (!near || d < nearDist) { near = n; nearDist = d; }
+                }
+            }
             const foe = attackingPlayer(st);
             // A player that attacks this player is the attacker before an NPC: in the Wilderness the player kills.
             if (foe) attacker = { tick, source: `player:${foe.name ?? foe.index}` };
