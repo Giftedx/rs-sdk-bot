@@ -2130,7 +2130,7 @@ test('pendingResend unlocking on a flick tick emits interactNpc after togglePray
 });
 
 test('QuietHunters generation tracking resets on movement, absence, and handles non-dense indices', async () => {
-    const { QuietHunters, QUIET_MARGIN } = await import('../src/prayer-guard/threats');
+    const { QuietHunters, QUIET_MARGIN } = await import('../src/prayer-guard');
     const qh = new QuietHunters();
     const map = new Map<number, Hunter>([[82, { range: 4, wander: 2, level: 20, tooStrong: false, rate: 2 }]]);
     const p = { worldX: 3200, worldZ: 3200, level: 0 };
