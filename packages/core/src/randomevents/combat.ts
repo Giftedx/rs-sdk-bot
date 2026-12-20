@@ -264,7 +264,7 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         const max = p.maxHp ?? 0, hp = p.hp ?? 0;
         if (max <= 0 || hp <= 0) return;
         const selfSlot = (ctx.session.client as { selfSlot?: unknown } | undefined)?.selfSlot;
-        const resolvedSelf = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : (typeof st?.player?.index === 'number' && st.player.index >= 0 ? st.player.index : null);
+        const resolvedSelf = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : (typeof st?.player?.index === 'number' && st.player.index >= 0 ? st.player.index : -1);
         if (!clientHasNpcMatch(ctx.session.client, st, resolvedSelf)) { attackHp = null; return; }
         const npcs = st?.nearbyNpcs;
         let attackers: any[] | null = null;

@@ -193,7 +193,7 @@ export function damageLog() {
             }
             const clientSlot = (client as { selfSlot?: unknown } | undefined)?.selfSlot;
             const selfSlot = typeof clientSlot === 'number' && clientSlot >= 0 ? clientSlot : st?.player?.index;
-            const resolvedSelf = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : null;
+            const resolvedSelf = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : -1;
             let near: any | undefined;
             const npcs = clientHasNpcMatch(client, st, resolvedSelf) ? st?.nearbyNpcs : undefined;
             if (npcs && npcs.length > 0) {

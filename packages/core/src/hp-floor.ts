@@ -359,7 +359,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         attPlayersScratch.length = 0;
         const clientSlot = client?.selfSlot;
         const selfSlot = typeof clientSlot === 'number' && clientSlot >= 0 ? clientSlot : st?.player?.index;
-        const resolvedSelf = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : null;
+        const resolvedSelf = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : -1;
         const npcs = clientHasNpcMatch(client, st, resolvedSelf) ? st?.nearbyNpcs : undefined;
         if (npcs && npcs.length > 0) {
             for (let i = 0; i < npcs.length; i++) {

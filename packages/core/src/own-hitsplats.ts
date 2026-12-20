@@ -128,6 +128,7 @@ export function clientHasNpcMatch(
         var?: readonly number[];
     } | null | undefined;
     if (!c || typeof c.npcCount !== 'number' || !c.npcIds || !c.npc) return true;
+    if (targetSlot === null && !idMatch) return true;
     if (targetSlot !== null && (!Number.isSafeInteger(targetSlot) || targetSlot < 0)) return true;
     const count = c.npcCount;
     if (count <= 0) return false;

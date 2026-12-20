@@ -98,10 +98,71 @@ test('clientHasNpcMatch skips lazy nearbyNpcs when no NPC targets self or matche
     expect(clientHasNpcMatch(c, st2, 1)).toBe(true);
     expect(getterCalls).toBe(0);
 
-    // Non-lazy state or missing LiteClient fields always fall back to true.
+    // Non-lazy state, missing LiteClient fields, or unresolved targetSlot (-1 or null without idMatch) fall back to true.
     expect(clientHasNpcMatch(c, { nearbyNpcs: [] }, 1)).toBe(true);
     expect(clientHasNpcMatch({}, st2, 1)).toBe(true);
     expect(clientHasNpcMatch(c, st2, -1)).toBe(true);
+    expect(clientHasNpcMatch(c, st2, null)).toBe(true);
+});
+
+test('unresolved selfSlot (-1/undefined) still triggers damageLog, hpFloor, and fleeGuard on lazy nearbyNpcs', () => {
+    let npcReads = 0;
+    const c: any = {
+        selfSlot: -1,
+        npcCount: 1,
+        npcIds: Int32Array.of(7),
+        npc: [],
+        var: new Int32Array(16),
+    };
+    c.npc[7] = { type: { id: 23 }, faceEntity: 32775 }; // targets slot 7 (unknown selfSlot fallback via nearbyPlayers=[])
+    let curTick = 1;
+    let curState: any = null;
+    const listeners = new Set<() => void>();
+    const session: any = {
+        name: 'Hero',
+        client: c,
+        sdk: { getState: () => curState, getDialog: () => null },
+        tick: () => curTick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async () => ({ success: true }),
+    };
+    const makeUnresolvedState = (t: number, hp: number) => {
+        const st: any = {
+            tick: t,
+            player: { name: 'Hero', worldX: 3200, worldZ: 3200, level: 0, hp, maxHp: 70, combatLevel: 80, animId: -1, lifeId: 1, isDead: false, combat: { inCombat: true, targetIndex: -1, targetType: 'none', lastDamageTick: t } },
+            nearbyPlayers: [],
+            gameMessages: [],
+            combatEvents: [],
+            dialog: { isOpen: false, options: [] },
+            bank: { isOpen: false, items: [] },
+            shop: { isOpen: false, shopItems: [], playerItems: [] },
+            trade: { isOpen: false, myOffer: [], theirOffer: [] },
+            interface: { isOpen: false, interfaceId: -1, options: [] },
+            modalOpen: false,
+            inventory: [],
+            equipment: [],
+            skills: [{ name: 'Hitpoints', level: hp, baseLevel: 70, experience: 1000 }],
+        };
+        const lazy = makeLazyState({
+            nearbyNpcs: () => {
+                npcReads++;
+                return [{ id: 23, index: 7, name: 'Knight', combatLevel: 46, tileX: 3201, tileZ: 3200, x: 3201, z: 3200, size: 1, distance: 1, targetIndex: 32775, hp: 40, maxHp: 40, optionsWithIndex: [{ text: 'Attack', opIndex: 1 }], options: ['Attack'], reachable: true }];
+            },
+        });
+        Object.defineProperties(st, Object.getOwnPropertyDescriptors(lazy));
+        return st;
+    };
+    const dmg = damageLog();
+    const floor = startHpFloor(session, { log() {} });
+    const rand = watchRandomEvents(session, { events: false, flee: { hp: 0.3, onSafe() {} }, danger: new Map(), ifReader: null, pf: null, log() {} });
+    curState = makeUnresolvedState(1, 15);
+    dmg.read(curState, c);
+    for (const fn of [...listeners]) fn();
+    expect(npcReads).toBe(1);
+    expect(dmg.cause()).toContain('by=Knight#23');
+    expect(floor.line().maxHit).toBeGreaterThan(0);
+    expect(rand.busy()).toBe(true);
+    rand.stop(); floor.stop();
 });
 
 test('clientSceneHasLocInRange checks static LocIndex tiles and dynamic SceneLite overlays without forcing nearbyLocs', () => {
