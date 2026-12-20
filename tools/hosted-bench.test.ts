@@ -168,8 +168,9 @@ test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-par
     expect(measureSection).not.toMatch(/\.practice\/deliveries\/\*\*|\.practice\/deliveries\/[^\n]*\.(sav|sqlite|ts)\b/);
 
     const paritySection = /\n  route-key-parity:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
-    expect(paritySection).toContain('./.github/actions/setup-practice');
-    expect(paritySection).toContain("bench: 'false'");
+    expect(paritySection).toContain('tools/checkout-sdk.ts --sparse --apply-patch --install');
+    expect(paritySection).toContain('route-static-v1');
+    expect(paritySection).not.toContain('pack-cache-key.ts');
 });
 
 // setup-practice separates immutable static route caches (route-static-v1: snapshot + area labels) from rolling walk
