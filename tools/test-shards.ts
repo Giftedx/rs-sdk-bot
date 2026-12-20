@@ -601,15 +601,22 @@ if (import.meta.main) {
     const free = freeGB(), floor = floorGB(root), cpu = cpuCapacity(), memory = unitsThatFit(count, TEST_SHARD_GB, free, floor);
     const shards = shardCount(count, free, floor, cpu);
     const serial = process.platform === 'win32' && part && windowsPoolPart(files);
+    const dedicated = process.platform === 'win32' && part && !serial && windowsDedicatedChecksPart(files);
     if (serial) {
         process.env.FLEET_CLAIM_SLOTS = String(shards);
     }
     if (shards < count) console.log(`test-shards: ${shards} shards in place of ${count}: CPU capacity ${cpu}, memory allows ${memory} (${free.toFixed(1)} GiB free, ${floor} GiB floor; tools/heavy-admission.ts)`);
-    const effectiveShards = process.platform === 'win32' && part && windowsDedicatedChecksPart(files) ? Math.min(shards, 2) : shards;
-    // The pool head owns every admitted slot alone; once it exits, its small tail runs concurrently within `shards`.
-    const work = serial ? [] : shard(files, effectiveShards, seconds);
+    // Pool heads own every admitted slot alone; the dedicated compiler/Git checks part runs its daemon head
+    // (typecheck-narrow-daemon.test.ts) alone first, then its remaining 3 checks in up to 2 shards to avoid startup retries.
+    const work = serial || dedicated ? [] : shard(files, shards, seconds);
     const order = part && process.platform === 'win32' ? groupWindowsBatch(staggerWindowsStarts(work, seconds)) : work;
-    const results = !files.length ? [] : serial ? await runWindowsPoolPart(files, runShard, shards, seconds) : await Promise.all(order.map(runShard));
+    const results = !files.length
+        ? []
+        : serial
+            ? await runWindowsPoolPart(files, runShard, shards, seconds)
+            : dedicated
+                ? await runWindowsPoolPart(files, runShard, Math.min(shards, 2), seconds)
+                : await Promise.all(order.map(runShard));
     for (const r of results) process.stdout.write(r.output);
     const again = [...new Set(results.filter(r => r.code !== 0).flatMap(r => [...failedFiles(r.output), ...r.unknownFailedFiles]))];
     const unknown = results.some(r => r.unknownFailure && !r.unknownFailedFiles.length);
@@ -619,6 +626,6 @@ if (import.meta.main) {
         process.stdout.write(`\n--- alone: ${file}\n${r.output}`);
         if (r.code !== 0) failed.push(file);
     }
-    console.log(`\ntest-shards: ${files.length} files in ${serial ? results.length : order.length} shards, ${again.length} run again alone, ${failed.length} failed, ${Math.round((Date.now() - start) / 1000)} s`);
+    console.log(`\ntest-shards: ${files.length} files in ${serial || dedicated ? results.length : order.length} shards, ${again.length} run again alone, ${failed.length} failed, ${Math.round((Date.now() - start) / 1000)} s`);
     if (failed.length) { console.log(`failed: ${failed.join(', ')}`); process.exit(1); }
 }

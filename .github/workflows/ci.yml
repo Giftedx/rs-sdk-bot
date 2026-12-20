@@ -384,6 +384,9 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CI_HEADLESS_TESTS: 'true'
         run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
       - name: Restore static route caches
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -916,6 +919,8 @@ jobs:
       # Sparse SDK checkout skips client-only binary media folders, applies the SDK patch, and runs all 3
       # frozen-lockfile installs concurrently in one step without Bun cache tar extraction.
       - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
       - name: Restore incremental tsc buildinfo
         id: tsc-cache
@@ -1120,8 +1125,10 @@ jobs:
       WINDOWS_HEADLESS_TESTS: ${{ contains(matrix.gate, '--part') }}
     steps:
       # Direct shallow fetch avoids actions/checkout's ~8s Windows auth + `git submodule foreach` wrapper overhead
-      # and post-job cleanup while persisting zero credentials and verifying HEAD === GITHUB_SHA.
+      # and post-job cleanup while authenticating via transient GIT_ASKPASS (zero persisted creds) and verifying HEAD === GITHUB_SHA.
       - name: Prepare repository checkout
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           if exist "C:\Program Files\Git\mingw64\bin\git.exe" (
             set "PATH=C:\Program Files\Git\mingw64\bin;%PATH%"
@@ -1130,7 +1137,17 @@ jobs:
           if not exist .git (git init -q || exit /b 1)
           git remote set-url origin "%GITHUB_SERVER_URL%/%GITHUB_REPOSITORY%.git" 2>nul || git remote add origin "%GITHUB_SERVER_URL%/%GITHUB_REPOSITORY%.git" || exit /b 1
           git config --local gc.auto 0 || exit /b 1
-          (git -c protocol.version=2 fetch --no-tags --depth=1 origin "%GITHUB_SHA%" || git -c protocol.version=2 fetch --no-tags --depth=1 origin "%GITHUB_REF%") || exit /b 1
+          set "FETCH_URL=origin"
+          set "ASKPASS=%TEMP%\gh-askpass-%RANDOM%.cmd"
+          if defined GITHUB_TOKEN >"%ASKPASS%" echo @echo off
+          if defined GITHUB_TOKEN >>"%ASKPASS%" echo echo %%GITHUB_TOKEN%%
+          if defined GITHUB_TOKEN set "GIT_ASKPASS=%ASKPASS%"
+          if defined GITHUB_TOKEN set "GIT_TERMINAL_PROMPT=0"
+          if defined GITHUB_TOKEN set "FETCH_URL=%GITHUB_SERVER_URL:https://=https://x-access-token@%/%GITHUB_REPOSITORY%.git"
+          git -c credential.helper= -c protocol.version=2 fetch --no-tags --depth=1 "%FETCH_URL%" "%GITHUB_SHA%" || git -c credential.helper= -c protocol.version=2 fetch --no-tags --depth=1 origin "%GITHUB_SHA%" || git -c credential.helper= -c protocol.version=2 fetch --no-tags --depth=1 "%FETCH_URL%" "%GITHUB_REF%" || git -c credential.helper= -c protocol.version=2 fetch --no-tags --depth=1 origin "%GITHUB_REF%"
+          set "FETCH_RC=%ERRORLEVEL%"
+          if exist "%ASKPASS%" del /q "%ASKPASS%"
+          if not "%FETCH_RC%"=="0" exit /b %FETCH_RC%
           git checkout -q --force FETCH_HEAD || exit /b 1
           set "ACTUAL_SHA="
           for /f "delims=" %%H in ('git rev-parse HEAD') do set "ACTUAL_SHA=%%H"
@@ -1144,6 +1161,8 @@ jobs:
       # Only the test shards omit SDK CLI and browser packages. The checks runner verifies the full runtime install.
       - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
         timeout-minutes: 1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
       - name: Restore the content-keyed caches
         if: contains(matrix.gate, '--part')

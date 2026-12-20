@@ -59,6 +59,21 @@ function directGitEnv(): NodeJS.ProcessEnv {
   return windowsDirectGitEnv(process.env, Bun.which('git'));
 }
 
+/** Appends an in-memory GitHub Basic auth header via GIT_CONFIG_* for github.com HTTPS fetches (never persisted or put on argv). */
+export function githubAuthFetchEnv(env: NodeJS.ProcessEnv, url: string): NodeJS.ProcessEnv {
+  const token = env.GITHUB_TOKEN;
+  if (!token || !/^https:\/\/github\.com\//i.test(url)) return env;
+  const parsed = Number(env.GIT_CONFIG_COUNT ?? '0');
+  const next = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+  const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
+  return {
+    ...env,
+    GIT_CONFIG_COUNT: String(next + 1),
+    [`GIT_CONFIG_KEY_${next}`]: 'http.https://github.com/.extraheader',
+    [`GIT_CONFIG_VALUE_${next}`]: `AUTHORIZATION: basic ${basic}`,
+  };
+}
+
 /** Resolves the superproject git dir without spawning git when `.git` is an ordinary directory. */
 export function resolveSuperGitDir(repoRoot: string, env: NodeJS.ProcessEnv = directGitEnv()): string {
   const dotGit = join(repoRoot, '.git');
@@ -134,7 +149,12 @@ export async function checkoutSdk(opts: {
     runGit(vendorDir, ['sparse-checkout', 'set', '--no-cone', ...sparsePatterns()], env);
   }
   const tFetch = performance.now();
-  await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha], env);
+  const fetchEnv = githubAuthFetchEnv(env, url);
+  try {
+    await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha], fetchEnv);
+  } catch {
+    await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha], env);
+  }
   const tCo = performance.now();
   await runAsync(vendorDir, ['git', '-c', 'core.autocrlf=false', '-c', 'checkout.workers=0', 'checkout', '-q', '--detach', 'FETCH_HEAD'], env);
   const tPatch = performance.now();
