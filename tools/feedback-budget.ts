@@ -382,7 +382,7 @@ export function findRaisedCaps(base: FeedbackBudgetConfig, head: FeedbackBudgetC
 /** Maps a GitHub Actions job display name to its canonical loop key in tools/feedback-budget.json. */
 export function classifyJobLoop(jobName: string): string {
   if (/^linux \(1(?:\b|,|\))/.test(jobName)) return 'linux (1)';
-  if (/^linux \(5(?:\b|,|\))/.test(jobName)) return 'linux (5, checks)';
+  if (/^linux \(\d+,\s*checks\b/.test(jobName) || (/^linux \(5(?:\b|,|\))/.test(jobName) && !/,\s*tests\b|\b\d+\/\d+\b/.test(jobName))) return 'linux (5, checks)';
   if (jobName.startsWith('linux (')) return 'linux (2..4)';
   if (jobName === 'linux') return 'linux';
   if (/^windows \(1(?:\b|,|\))/.test(jobName)) return 'windows (1)';
