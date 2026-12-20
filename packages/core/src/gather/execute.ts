@@ -392,6 +392,9 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
             // get_ore_normal delays that award one tick. A gem replaces the roll immediately.
             const delayedOre = mining >= 48 && (g.id === 434 || g.id === 436 || g.id === 438);
             const slots = curInv().length;
+            // A distant rock can still be on the approach when the reset is due.
+            const swung = () => s.sdk.getState()?.gameMessages?.some(m =>
+                m.type === 0 && m.tick > sentTick && m.text === 'You swing your pick at the rock.');
             const actions: { type: string; [k: string]: unknown }[] = [];
             if (winOpen) actions.push({ type: 'closeModal', reason: 'SDK' });
             if (sentTick >= nextCutTick) {
@@ -413,7 +416,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
                 s,
                 () =>
                     held(g.id) > before
-                    || (delayedOre && s.tick() >= nextCutTick && curInv().length > slots)
+                    || (delayedOre && s.tick() >= nextCutTick && (curInv().length > slots || !swung()))
                     || curInv().length >= 28
                     || (s.tick() > sentTick && !!(st()?.dialog?.isOpen || st()?.modalOpen))
                     || !(st()?.nearbyLocs ?? []).some((l: any) => l.x === liveRock.x && l.z === liveRock.z && l.id === liveRock.id && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text))),
