@@ -17,7 +17,21 @@ export function slimClientStreamSource(src: string): string {
 
         await this.wsin.readBytes(dst, off, len);
     }`,
-            `    readBytesSync(dst: Uint8Array, off: number, len: number): boolean {
+            `    readByteSync(): number {
+        if (this.dummy) {
+            return 0;
+        }
+        return this.wsin.readByteSync();
+    }
+
+    readU16Sync(): number {
+        if (this.dummy) {
+            return 0;
+        }
+        return this.wsin.readU16Sync();
+    }
+
+    readBytesSync(dst: Uint8Array, off: number, len: number): boolean {
         if (this.dummy) {
             return true;
         }
@@ -31,6 +45,134 @@ export function slimClientStreamSource(src: string): string {
 
         await this.wsin.readBytes(dst, off, len);
     }`,
+        ],
+        [
+            `class WebSocketEvent {
+    private readonly bytes: Uint8Array;
+    private position: number;
+
+    constructor(bytes: Uint8Array) {
+        this.bytes = bytes;
+        this.position = 0;
+    }
+
+    get available(): number {
+        return this.bytes.length - this.position;
+    }
+
+    get read(): number {
+        return this.bytes[this.position++];
+    }
+
+    get len(): number {
+        return this.bytes.length;
+    }
+
+    readBytes(dst: Uint8Array, off: number, len: number): number {
+        const count = Math.min(len, this.available);
+        dst.set(this.bytes.subarray(this.position, this.position + count), off);
+        this.position += count;
+        return count;
+    }
+}`,
+            `class WebSocketEvent {
+    private bytes: Uint8Array;
+    private position: number;
+
+    constructor(bytes: Uint8Array) {
+        this.bytes = bytes;
+        this.position = 0;
+    }
+
+    reset(bytes: Uint8Array): void {
+        this.bytes = bytes;
+        this.position = 0;
+    }
+
+    get available(): number {
+        return this.bytes.length - this.position;
+    }
+
+    get read(): number {
+        return this.bytes[this.position++];
+    }
+
+    readU16(): number {
+        const p = this.position;
+        this.position = p + 2;
+        return (this.bytes[p] << 8) | this.bytes[p + 1];
+    }
+
+    get len(): number {
+        return this.bytes.length;
+    }
+
+    readBytes(dst: Uint8Array, off: number, len: number): number {
+        const avail = this.bytes.length - this.position;
+        const count = len < avail ? len : avail;
+        const pos = this.position;
+        if (count <= 64) {
+            const src = this.bytes;
+            for (let i = 0; i < count; i++) {
+                dst[off + i] = src[pos + i];
+            }
+        } else {
+            dst.set(this.bytes.subarray(pos, pos + count), off);
+        }
+        this.position = pos + count;
+        return count;
+    }
+}`,
+        ],
+        [
+            `    private event: WebSocketEvent | null = null;`,
+            `    private event: WebSocketEvent | null = null;
+    private reusableEvent: WebSocketEvent | null = null;`,
+        ],
+        [
+            `    private onmessage = (e: MessageEvent): void => {
+        if (this.closed) {
+            return;
+        }
+
+        const event: WebSocketEvent = new WebSocketEvent(new Uint8Array(e.data));
+
+        this.total += event.available;
+
+        if (this.callback) {
+            const cb = this.callback;
+            this.callback = null;
+            cb(event);
+        } else {
+            this.queue.push(event);
+        }
+    };`,
+            `    private onmessage = (e: MessageEvent): void => {
+        if (this.closed) {
+            return;
+        }
+
+        const raw = e.data instanceof Uint8Array ? e.data : new Uint8Array(e.data);
+        const len = raw.length;
+        this.total += len;
+
+        if (this.callback) {
+            const cb = this.callback;
+            this.callback = null;
+            cb(new WebSocketEvent(raw));
+        } else if (this.queueRead === this.queue.length && (!this.event || this.event.available === 0)) {
+            let ev = this.reusableEvent;
+            if (ev) {
+                ev.reset(raw);
+            } else {
+                ev = new WebSocketEvent(raw);
+                this.reusableEvent = ev;
+            }
+            this.event = ev;
+        } else {
+            this.queue.push(new WebSocketEvent(raw));
+        }
+    };`,
         ],
         [
             `    async readBytes(dst: Uint8Array, off: number, len: number): Promise<Uint8Array> {
@@ -55,9 +197,49 @@ export function slimClientStreamSource(src: string): string {
 
         return dst;
     }`,
-            `    readBytesSync(dst: Uint8Array, off: number, len: number): boolean {
+            `    readByteSync(): number {
+        if (this.total < 1) {
+            return -1;
+        }
+        let ev = this.event;
+        if (!ev || ev.available === 0) {
+            ev = this.nextEvent();
+            if (!ev) {
+                return -1;
+            }
+        }
+        this.total--;
+        return ev.read;
+    }
+
+    readU16Sync(): number {
+        if (this.total < 2) {
+            return -1;
+        }
+        const ev = this.event;
+        if (ev && ev.available >= 2) {
+            this.total -= 2;
+            return ev.readU16();
+        }
+        const hi = this.readByteSync();
+        if (hi < 0) return -1;
+        const lo = this.readByteSync();
+        if (lo < 0) return -1;
+        return (hi << 8) | lo;
+    }
+
+    readBytesSync(dst: Uint8Array, off: number, len: number): boolean {
+        if (len === 0) {
+            return true;
+        }
         if (this.total < len) {
             return false;
+        }
+        const cur = this.event;
+        if (cur && cur.available >= len) {
+            cur.readBytes(dst, off, len);
+            this.total -= len;
+            return true;
         }
         let remaining = len;
         let dstPos = off;
@@ -97,7 +279,297 @@ export function slimClientStreamSource(src: string): string {
         return dst;
     }`,
         ],
+        [
+            `        } else if (this.queueRead === this.queue.length) {
+            this.queue = [];
+            this.queueRead = 0;
+        }`,
+            `        } else if (this.queueRead === this.queue.length) {
+            this.queue.length = 0;
+            this.queueRead = 0;
+        }`,
+        ],
     ], 'ClientStream.ts');
+}
+
+export function slimPacketSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            `    g1(): number {
+        return this.view.getUint8(this.pos++);
+    }
+
+    // signed
+    g1b(): number {
+        return this.view.getInt8(this.pos++);
+    }
+
+    g2(): number {
+        const result: number = this.view.getUint16(this.pos);
+        this.pos += 2;
+        return result;
+    }
+
+    // signed
+    g2b(): number {
+        const result: number = this.view.getInt16(this.pos);
+        this.pos += 2;
+        return result;
+    }
+
+    g3(): number {
+        const result: number = (this.view.getUint8(this.pos++) << 16) | this.view.getUint16(this.pos);
+        this.pos += 2;
+        return result;
+    }
+
+    g4(): number {
+        const result: number = this.view.getInt32(this.pos);
+        this.pos += 4;
+        return result;
+    }`,
+            `    g1(): number {
+        return this.data[this.pos++];
+    }
+
+    // signed
+    g1b(): number {
+        const v = this.data[this.pos++];
+        return v > 127 ? v - 256 : v;
+    }
+
+    g2(): number {
+        const d = this.data;
+        const p = this.pos;
+        this.pos = p + 2;
+        return (d[p] << 8) | d[p + 1];
+    }
+
+    // signed
+    g2b(): number {
+        const d = this.data;
+        const p = this.pos;
+        this.pos = p + 2;
+        const v = (d[p] << 8) | d[p + 1];
+        return v > 32767 ? v - 65536 : v;
+    }
+
+    g3(): number {
+        const d = this.data;
+        const p = this.pos;
+        this.pos = p + 3;
+        return (d[p] << 16) | (d[p + 1] << 8) | d[p + 2];
+    }
+
+    g4(): number {
+        const d = this.data;
+        const p = this.pos;
+        this.pos = p + 4;
+        return (d[p] << 24) | (d[p + 1] << 16) | (d[p + 2] << 8) | d[p + 3];
+    }`,
+        ],
+        [
+            `    gsmarts(): number {
+        return this.view.getUint8(this.pos) < 0x80 ? this.g1() - 0x40 : this.g2() - 0xc000;
+    }
+
+    gsmart(): number {
+        return this.view.getUint8(this.pos) < 0x80 ? this.g1() : this.g2() - 0x8000;
+    }
+
+    gjstr(): string {
+        const view: DataView = this.view;
+        const length: number = view.byteLength;
+        let str: string = '';
+        let b: number;
+        while ((b = view.getUint8(this.pos++)) !== 10 && this.pos < length) {
+            str += String.fromCharCode(b);
+        }
+        return str;
+    }`,
+            `    gsmarts(): number {
+        return this.data[this.pos] < 0x80 ? this.g1() - 0x40 : this.g2() - 0xc000;
+    }
+
+    gsmart(): number {
+        return this.data[this.pos] < 0x80 ? this.g1() : this.g2() - 0x8000;
+    }
+
+    gjstr(): string {
+        const data: Uint8Array = this.data;
+        const length: number = data.length;
+        let pos: number = this.pos;
+        let str: string = '';
+        let b: number;
+        while (pos < length && (b = data[pos++]) !== 10 && pos < length) {
+            str += String.fromCharCode(b);
+        }
+        this.pos = pos;
+        return str;
+    }`,
+        ],
+        [
+            `    p1Enc(opcode: number): void {
+        this.view.setUint8(this.pos++, (opcode + (this.random?.nextInt ?? 0)) & 0xff);
+    }
+
+    p1(value: number): void {
+        this.view.setUint8(this.pos++, value);
+    }
+
+    p2(value: number): void {
+        this.view.setUint16(this.pos, value);
+        this.pos += 2;
+    }`,
+            `    p1Enc(opcode: number): void {
+        this.data[this.pos++] = (opcode + (this.random?.nextInt ?? 0)) & 0xff;
+    }
+
+    p1(value: number): void {
+        this.data[this.pos++] = value;
+    }
+
+    p2(value: number): void {
+        const d = this.data;
+        const p = this.pos;
+        d[p] = value >>> 8;
+        d[p + 1] = value;
+        this.pos = p + 2;
+    }`,
+        ],
+        [
+            `    gBit(n: number): number {
+        let bytePos: number = this.bitPos >>> 3;
+        let remaining: number = 8 - (this.bitPos & 7);
+        let value: number = 0;
+        this.bitPos += n;
+
+        for (; n > remaining; remaining = 8) {
+            value += (this.view.getUint8(bytePos++) & Packet.bitmask[remaining]) << (n - remaining);
+            n -= remaining;
+        }
+
+        if (n === remaining) {
+            value += this.view.getUint8(bytePos) & Packet.bitmask[remaining];
+        } else {
+            value += (this.view.getUint8(bytePos) >>> (remaining - n)) & Packet.bitmask[n];
+        }
+
+        return value;
+    }`,
+            `    gBit(n: number): number {
+        const data = this.data;
+        let bytePos: number = this.bitPos >>> 3;
+        let remaining: number = 8 - (this.bitPos & 7);
+        this.bitPos += n;
+
+        if (n <= remaining) {
+            const b = data[bytePos];
+            return n === remaining ? (b & Packet.bitmask[remaining]) : ((b >>> (remaining - n)) & Packet.bitmask[n]);
+        }
+
+        let value: number = 0;
+        for (; n > remaining; remaining = 8) {
+            value += (data[bytePos++] & Packet.bitmask[remaining]) << (n - remaining);
+            n -= remaining;
+        }
+
+        if (n === remaining) {
+            value += data[bytePos] & Packet.bitmask[remaining];
+        } else {
+            value += (data[bytePos] >>> (remaining - n)) & Packet.bitmask[n];
+        }
+
+        return value;
+    }`,
+        ],
+    ], 'Packet.ts');
+}
+
+export function slimClientEntitySource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            'export default abstract class ClientEntity extends ModelSource {',
+            'const _MOVE_DX = new Int8Array([-1, 0, 1, -1, 1, -1, 0, 1]);\nconst _MOVE_DZ = new Int8Array([1, 1, 1, 0, 0, -1, -1, -1]);\n\nexport default abstract class ClientEntity extends ModelSource {',
+        ],
+        [
+            `                for (let i: number = this.routeLength; i > 0; i--) {
+                    this.routeX[i] = this.routeX[i - 1];
+                    this.routeZ[i] = this.routeZ[i - 1];
+                    this.routeRun[i] = this.routeRun[i - 1];
+                }
+
+                this.routeX[0] = x;
+                this.routeZ[0] = z;
+                this.routeRun[0] = false;`,
+            `                // Headless LiteClient snaps directly to routeX[0]/routeZ[0] and never reads route history [1..9].
+                this.routeX[0] = x;
+                this.routeZ[0] = z;
+                this.routeRun[0] = false;`,
+        ],
+        [
+            `    moveCode(running: boolean, direction: number): void {
+        let nextX: number = this.routeX[0];
+        let nextZ: number = this.routeZ[0];
+
+        if (direction === 0) {
+            nextX--;
+            nextZ++;
+        } else if (direction === 1) {
+            nextZ++;
+        } else if (direction === 2) {
+            nextX++;
+            nextZ++;
+        } else if (direction === 3) {
+            nextX--;
+        } else if (direction === 4) {
+            nextX++;
+        } else if (direction === 5) {
+            nextX--;
+            nextZ--;
+        } else if (direction === 6) {
+            nextZ--;
+        } else if (direction === 7) {
+            nextX++;
+            nextZ--;
+        }
+
+        if (this.primaryAnim !== -1 && SeqType.list[this.primaryAnim].postanim_move === PostanimMove.ABORTANIM) {
+            this.primaryAnim = -1;
+        }
+
+        if (this.routeLength < 9) {
+            this.routeLength++;
+        }
+
+        for (let i: number = this.routeLength; i > 0; i--) {
+            this.routeX[i] = this.routeX[i - 1];
+            this.routeZ[i] = this.routeZ[i - 1];
+            this.routeRun[i] = this.routeRun[i - 1];
+        }
+
+        this.routeX[0] = nextX;
+        this.routeZ[0] = nextZ;
+        this.routeRun[0] = running;
+    }`,
+            `    moveCode(running: boolean, direction: number): void {
+        if ((direction & ~7) === 0) {
+            this.routeX[0] += _MOVE_DX[direction];
+            this.routeZ[0] += _MOVE_DZ[direction];
+        }
+
+        if (this.primaryAnim !== -1 && SeqType.list[this.primaryAnim].postanim_move === PostanimMove.ABORTANIM) {
+            this.primaryAnim = -1;
+        }
+
+        if (this.routeLength < 9) {
+            this.routeLength++;
+        }
+
+        this.routeRun[0] = running;
+    }`,
+        ],
+    ], 'ClientEntity.ts');
 }
 
 const trimmedIfLists = new WeakSet<object>();
@@ -763,11 +1235,11 @@ export function slimLiteClientSource(src: string): string {
     return replaceOrKeep(src, [
         [
             'export const MAX_PLAYER_COUNT = 2048;',
-            'export const MAX_PLAYER_COUNT = 2048;\nconst SHARED_ENTITY_UPDATE_IDS = new Int32Array(MAX_PLAYER_COUNT);\nconst SHARED_ENTITY_REMOVAL_IDS = new Int32Array(MAX_PLAYER_COUNT);',
+            'export const MAX_PLAYER_COUNT = 2048;\nconst SHARED_ENTITY_UPDATE_IDS = new Int32Array(MAX_PLAYER_COUNT);\nconst SHARED_ENTITY_REMOVAL_IDS = new Int32Array(MAX_PLAYER_COUNT);\nconst RESOLVED_PUMP_VOID: Promise<void> = Promise.resolve();\nconst _activeAnimEntities: ClientEntity[] = [];',
         ],
         [
             "import { handlePacket } from './protocol/incoming.js';",
-            "import { handlePacket, handlePacketSync } from './protocol/incoming.js';",
+            "import { drainPacketsSync, handlePacket, handlePacketSync } from './protocol/incoming.js';",
         ],
         [
             '    playerIds: Int32Array = new Int32Array(MAX_PLAYER_COUNT);',
@@ -803,23 +1275,32 @@ export function slimLiteClientSource(src: string): string {
         }
         this.snapEntities();
     }`,
-            `    async pumpPackets(): Promise<void> {
+            `    pumpPackets(): Promise<void> {
+        const stream = this.conn?.stream as { readBytesSync?: (dst: Uint8Array, off: number, len: number) => boolean; readByteSync?: () => number; available?: number } | undefined;
+        if (stream && typeof stream.readByteSync === 'function') {
+            const guard = drainPacketsSync(this, 5000);
+            if (!this.loggedOut && guard <= 5000 && (stream.available ?? 0) > 0) {
+                return this.pumpPacketsAsync(guard);
+            }
+            if (guard > 0) {
+                this.snapEntities();
+            }
+            return RESOLVED_PUMP_VOID;
+        }
+        return this.pumpPacketsAsync(0);
+    }
+
+    private async pumpPacketsAsync(initialGuard: number): Promise<void> {
         const stream = this.conn?.stream as { readBytesSync?: (dst: Uint8Array, off: number, len: number) => boolean; available?: number } | undefined;
-        let guard = 0;
-        if (stream && typeof stream.readBytesSync === 'function') {
+        let guard = initialGuard;
+        if (guard === 0 && stream && typeof stream.readBytesSync === 'function') {
             while (!this.loggedOut && (stream.available ?? 0) > 0 && handlePacketSync(this)) {
                 if (++guard > 5000) {
                     break;
                 }
             }
-            if (!this.loggedOut && guard <= 5000 && (stream.available ?? 0) > 0) {
-                while (!this.loggedOut && (await handlePacket(this))) {
-                    if (++guard > 5000) {
-                        break;
-                    }
-                }
-            }
-        } else {
+        }
+        if (!this.loggedOut && guard <= 5000) {
             while (!this.loggedOut && (await handlePacket(this))) {
                 if (++guard > 5000) {
                     break;
@@ -828,6 +1309,64 @@ export function slimLiteClientSource(src: string): string {
         }
         if (guard > 0) {
             this.snapEntities();
+        }
+    }`,
+        ],
+        [
+            `    private snapEntities(): void {
+        const snap = (e: ClientPlayer | ClientNpc): void => {
+            e.x = e.routeX[0] * 128 + e.size * 64;
+            e.z = e.routeZ[0] * 128 + e.size * 64;
+        };
+
+        if (this.localPlayer) {
+            snap(this.localPlayer);
+        }
+        for (let i = 0; i < this.playerCount; i++) {
+            const p = this.players[this.playerIds[i]];
+            if (p) {
+                snap(p);
+            }
+        }
+        for (let i = 0; i < this.npcCount; i++) {
+            const n = this.npc[this.npcIds[i]];
+            if (n) {
+                snap(n);
+            }
+        }
+    }`,
+            `    private snapEntities(): void {
+        const lp = this.localPlayer;
+        if (lp) {
+            const half = lp.size << 6;
+            lp.x = (lp.routeX[0] << 7) + half;
+            lp.z = (lp.routeZ[0] << 7) + half;
+        }
+        const playerCount = this.playerCount;
+        if (playerCount > 0) {
+            const players = this.players;
+            const playerIds = this.playerIds;
+            for (let i = 0; i < playerCount; i++) {
+                const p = players[playerIds[i]];
+                if (p) {
+                    const half = p.size << 6;
+                    p.x = (p.routeX[0] << 7) + half;
+                    p.z = (p.routeZ[0] << 7) + half;
+                }
+            }
+        }
+        const npcCount = this.npcCount;
+        if (npcCount > 0) {
+            const npcs = this.npc;
+            const npcIds = this.npcIds;
+            for (let i = 0; i < npcCount; i++) {
+                const n = npcs[npcIds[i]];
+                if (n) {
+                    const half = n.size << 6;
+                    n.x = (n.routeX[0] << 7) + half;
+                    n.z = (n.routeZ[0] << 7) + half;
+                }
+            }
         }
     }`,
         ],
@@ -843,33 +1382,114 @@ export function slimLiteClientSource(src: string): string {
 
     tickCycles(count: number): void {
         if (count <= 0) return;
-        let active: ClientEntity[] | null = null;
+        let activeLen = 0;
         const lp = this.localPlayer;
         if (lp && (lp.spotanimId !== -1 || lp.primaryAnim !== -1 || lp.primaryAnimDelay > 0)) {
-            (active ??= []).push(lp);
+            _activeAnimEntities[activeLen++] = lp;
         }
-        for (let i = 0; i < this.playerCount; i++) {
-            const p = this.players[this.playerIds[i]];
-            if (p && (p.spotanimId !== -1 || p.primaryAnim !== -1 || p.primaryAnimDelay > 0)) {
-                (active ??= []).push(p);
+        const pCount = this.playerCount;
+        if (pCount > 0) {
+            const players = this.players;
+            const playerIds = this.playerIds;
+            for (let i = 0; i < pCount; i++) {
+                const p = players[playerIds[i]];
+                if (p && (p.spotanimId !== -1 || p.primaryAnim !== -1 || p.primaryAnimDelay > 0)) {
+                    _activeAnimEntities[activeLen++] = p;
+                }
             }
         }
-        for (let i = 0; i < this.npcCount; i++) {
-            const n = this.npc[this.npcIds[i]];
-            if (n && (n.spotanimId !== -1 || n.primaryAnim !== -1 || n.primaryAnimDelay > 0)) {
-                (active ??= []).push(n);
+        const nCount = this.npcCount;
+        if (nCount > 0) {
+            const npcs = this.npc;
+            const npcIds = this.npcIds;
+            for (let i = 0; i < nCount; i++) {
+                const n = npcs[npcIds[i]];
+                if (n && (n.spotanimId !== -1 || n.primaryAnim !== -1 || n.primaryAnimDelay > 0)) {
+                    _activeAnimEntities[activeLen++] = n;
+                }
             }
         }
-        if (!active) {
+        if (activeLen === 0) {
             this.cycle.value += count;
             return;
         }
-        for (let k = 0; k < count; k++) {
-            this.cycle.value++;
-            for (let i = 0; i < active.length; i++) {
-                this.ageEntityAnim(active[i]!);
+        const animSpeed = Math.ceil(this.tickSpeedMultiplier);
+        const cycle = this.cycle;
+        try {
+            for (let k = 0; k < count; k++) {
+                cycle.value++;
+                for (let i = 0; i < activeLen; ) {
+                    const e = _activeAnimEntities[i]!;
+                    this.ageEntityAnimWithSpeed(e, animSpeed);
+                    if (e.spotanimId === -1 && e.primaryAnim === -1 && e.primaryAnimDelay === 0) {
+                        _activeAnimEntities[i] = _activeAnimEntities[--activeLen]!;
+                    } else {
+                        i++;
+                    }
+                }
+                if (activeLen === 0) {
+                    cycle.value += count - k - 1;
+                    break;
+                }
             }
+        } finally {
+            _activeAnimEntities.length = 0;
         }
+    }`,
+        ],
+        [
+            `    private ageEntityAnim(e: ClientEntity): void {
+        const animSpeed = Math.ceil(this.tickSpeedMultiplier);`,
+            `    private ageEntityAnim(e: ClientEntity): void {
+        this.ageEntityAnimWithSpeed(e, Math.ceil(this.tickSpeedMultiplier));
+    }
+
+    private ageEntityAnimWithSpeed(e: ClientEntity, animSpeed: number): void {`,
+        ],
+        [
+            `    notifyGameTick(): void {
+        // Measure the real server tick interval off PLAYER_INFO (which arrives
+        // exactly once per tick), same EMA and clamp as Client.ts ~8775, so
+        // ageEntityAnim replays anims at the speed the browser client would.
+        const now = performance.now();
+        if (this.lastTickTime > 0) {
+            const interval = now - this.lastTickTime;
+            this.measuredTickInterval = this.measuredTickInterval * 0.8 + interval * 0.2;
+            this.tickSpeedMultiplier = Math.max(1, 420 / this.measuredTickInterval);
+        }
+        this.lastTickTime = now;
+
+        this.onGameTickCallback?.();
+    }`,
+            `    notifyGameTick(): void {
+        if (!(this as { _fixedTickSpeed?: boolean })._fixedTickSpeed) {
+            const now = performance.now();
+            if (this.lastTickTime > 0) {
+                const interval = now - this.lastTickTime;
+                this.measuredTickInterval = this.measuredTickInterval * 0.8 + interval * 0.2;
+                this.tickSpeedMultiplier = Math.max(1, 420 / this.measuredTickInterval);
+            }
+            this.lastTickTime = now;
+        }
+
+        this.onGameTickCallback?.();
+    }`,
+        ],
+        [
+            `for (const name of Object.getOwnPropertyNames(LiteClient.prototype)) {
+    if (name === 'constructor' || name === 'activate') {
+        continue;
+    }`,
+            `const NO_IF_ACTIVATE = new Set([
+    'constructor', 'activate', 'pumpPackets', 'pumpPacketsAsync', 'snapEntities',
+    'tickCycle', 'tickCycles', 'ageAnims', 'ageEntityAnim', 'ageEntityAnimWithSpeed',
+    'notifyGameTick', 'flush', 'writeOpcode', 'isInGame', 'isLoggedOut', 'getClientCycle',
+    'isModalOpen', 'getModalInterface', 'isViewportInterfaceOpen', 'getViewportInterface',
+    'isDialogOpen', 'isWaitingForDialog', 'isChatBackInputOpen',
+]);
+for (const name of Object.getOwnPropertyNames(LiteClient.prototype)) {
+    if (NO_IF_ACTIVATE.has(name)) {
+        continue;
     }`,
         ],
         [
@@ -1191,16 +1811,235 @@ export function slimZoneSource(src: string): string {
     ], 'zone.ts');
 }
 
+export function slimEntitiesSource(src: string): string {
+    return replaceOrKeep(src, [
+        [
+            `function getNpcPosOldVis(c: LiteClient, buf: Packet): void {
+    buf.gBitStart();
+
+    const count = buf.gBit(8);
+    if (count < c.npcCount) {
+        for (let i = count; i < c.npcCount; i++) {
+            c.entityRemovalIds[c.entityRemovalCount++] = c.npcIds[i];
+        }
+    }
+    if (count > c.npcCount) {
+        throw new Error('lite: NPC_INFO too many npcs');
+    }
+
+    c.npcCount = 0;
+    for (let i = 0; i < count; i++) {
+        const index = c.npcIds[i];
+        const npc = c.npc[index];
+
+        if (buf.gBit(1) === 0) {
+            c.npcIds[c.npcCount++] = index;
+            if (npc) {
+                npc.cycle = c.cycle.value;
+            }
+            continue;
+        }
+
+        const op = buf.gBit(2);
+        if (op === 0) {
+            c.npcIds[c.npcCount++] = index;
+            if (npc) {
+                npc.cycle = c.cycle.value;
+            }
+            c.entityUpdateIds[c.entityUpdateCount++] = index;
+        } else if (op === 1) {
+            c.npcIds[c.npcCount++] = index;
+            if (npc) {
+                npc.cycle = c.cycle.value;
+            }
+            npc?.moveCode(false, buf.gBit(3));
+            if (buf.gBit(1) === 1) {
+                c.entityUpdateIds[c.entityUpdateCount++] = index;
+            }
+        } else if (op === 2) {
+            c.npcIds[c.npcCount++] = index;
+            if (npc) {
+                npc.cycle = c.cycle.value;
+            }
+            npc?.moveCode(true, buf.gBit(3));
+            npc?.moveCode(true, buf.gBit(3));
+            if (buf.gBit(1) === 1) {
+                c.entityUpdateIds[c.entityUpdateCount++] = index;
+            }
+        } else if (op === 3) {
+            c.entityRemovalIds[c.entityRemovalCount++] = index;
+        }
+    }
+}`,
+            `function getNpcPosOldVis(c: LiteClient, buf: Packet): void {
+    buf.gBitStart();
+
+    const count = buf.gBit(8);
+    const prevCount = c.npcCount;
+    const npcIds = c.npcIds;
+    if (count < prevCount) {
+        const rem = c.entityRemovalIds;
+        let remCount = c.entityRemovalCount;
+        for (let i = count; i < prevCount; i++) {
+            rem[remCount++] = npcIds[i];
+        }
+        c.entityRemovalCount = remCount;
+    }
+    if (count > prevCount) {
+        throw new Error('lite: NPC_INFO too many npcs');
+    }
+
+    const data = buf.data;
+    const npcs = c.npc;
+    const cycle = c.cycle.value;
+    const upd = c.entityUpdateIds;
+    const rem = c.entityRemovalIds;
+    let bitPos = buf.bitPos;
+    let outCount = 0;
+    let updCount = c.entityUpdateCount;
+    let remCount = c.entityRemovalCount;
+
+    for (let i = 0; i < count; i++) {
+        const index = npcIds[i];
+        const npc = npcs[index];
+
+        const hasUpdate = (data[bitPos >>> 3] >>> (7 - (bitPos & 7))) & 1;
+        bitPos++;
+        if (hasUpdate === 0) {
+            npcIds[outCount++] = index;
+            if (npc) {
+                npc.cycle = cycle;
+            }
+            continue;
+        }
+
+        buf.bitPos = bitPos;
+        const op = buf.gBit(2);
+        if (op === 0) {
+            npcIds[outCount++] = index;
+            if (npc) {
+                npc.cycle = cycle;
+            }
+            upd[updCount++] = index;
+        } else if (op === 1) {
+            npcIds[outCount++] = index;
+            if (npc) {
+                npc.cycle = cycle;
+            }
+            npc?.moveCode(false, buf.gBit(3));
+            if (buf.gBit(1) === 1) {
+                upd[updCount++] = index;
+            }
+        } else if (op === 2) {
+            npcIds[outCount++] = index;
+            if (npc) {
+                npc.cycle = cycle;
+            }
+            npc?.moveCode(true, buf.gBit(3));
+            npc?.moveCode(true, buf.gBit(3));
+            if (buf.gBit(1) === 1) {
+                upd[updCount++] = index;
+            }
+        } else if (op === 3) {
+            rem[remCount++] = index;
+        }
+        bitPos = buf.bitPos;
+    }
+
+    buf.bitPos = bitPos;
+    c.npcCount = outCount;
+    c.entityUpdateCount = updCount;
+    c.entityRemovalCount = remCount;
+}`,
+        ],
+    ], 'entities.ts');
+}
+
 export function slimIncomingSource(src: string): string {
     return replaceOrKeep(src, [
-        ['export function dispatch(', `(globalThis as any).${PUBLIC_GROUND_DECODER_FLAG} = true;\nexport function dispatch(`],
+        ['export function dispatch(c: LiteClient, opcode: number, buf: Packet, psize: number): void {\n    c.activate();', `(globalThis as any).${PUBLIC_GROUND_DECODER_FLAG} = true;\nexport function dispatch(c: LiteClient, opcode: number, buf: Packet, psize: number): void {\n    c.activate();\n    dispatchBody(c, opcode, buf, psize);\n}\n\nfunction dispatchBody(c: LiteClient, opcode: number, buf: Packet, psize: number): void {`],
         // NetworkPlayer.updateZones visits each zone once per tick, with its full replay before partial updates.
         ['c.notifyGameTick();', '(c as any).replayedZone = undefined;\n            c.notifyGameTick();'],
         ['zonePacket(c, buf, buf.g1());', 'zonePacket(c, buf, buf.g1(), true);'],
         [
             'export async function handlePacket(c: LiteClient): Promise<boolean> {',
-            `export function handlePacketSync(c: LiteClient): boolean {
-    const stream = c.conn.stream as typeof c.conn.stream & { readBytesSync?: (dst: Uint8Array, off: number, len: number) => boolean };
+            `export function drainPacketsSync(c: LiteClient, limit: number): number {
+    const conn = c.conn;
+    const stream = conn.stream as typeof conn.stream & {
+        readByteSync?: () => number;
+        readU16Sync?: () => number;
+        readBytesSync?: (dst: Uint8Array, off: number, len: number) => boolean;
+    };
+    if (typeof stream.readByteSync !== 'function' || typeof stream.readU16Sync !== 'function' || typeof stream.readBytesSync !== 'function') {
+        return 0;
+    }
+    let available = stream.available;
+    if (available === 0) {
+        return 0;
+    }
+    const buf = conn.in;
+    const bufData = buf.data;
+    const randomIn = conn.randomIn;
+    let count = 0;
+    c.activate();
+    while (!c.loggedOut && available > 0) {
+        if (c.ptype === -1) {
+            const b = stream.readByteSync();
+            if (b < 0) break;
+            c.ptype = (b - randomIn.nextInt) & 0xff;
+            c.psize = ServerProtSizes[c.ptype];
+            available--;
+        }
+        if (c.psize === -1) {
+            if (available <= 0) break;
+            const sz = stream.readByteSync();
+            if (sz < 0) break;
+            c.psize = sz;
+            available--;
+        } else if (c.psize === -2) {
+            if (available <= 1) break;
+            const sz = stream.readU16Sync();
+            if (sz < 0) break;
+            c.psize = sz;
+            available -= 2;
+        }
+        const psize = c.psize;
+        if (available < psize) {
+            break;
+        }
+        buf.pos = 0;
+        if (psize > 0 && !stream.readBytesSync(bufData, 0, psize)) {
+            break;
+        }
+        available -= psize;
+        const opcode = c.ptype;
+        c.ptype2 = c.ptype1;
+        c.ptype1 = c.ptype0;
+        c.ptype0 = opcode;
+        c.ptype = -1;
+        c.packetsReceived++;
+        try {
+            dispatchBody(c, opcode, buf, psize);
+        } catch (err) {
+            c.recordDispatchError(opcode, err);
+        }
+        if (opcode === ServerProt.PLAYER_INFO) {
+            c.activate();
+        }
+        if (++count > limit) {
+            break;
+        }
+        available = stream.available;
+    }
+    return count;
+}
+
+export function handlePacketSync(c: LiteClient): boolean {
+    const stream = c.conn.stream as typeof c.conn.stream & {
+        readByteSync?: () => number;
+        readU16Sync?: () => number;
+        readBytesSync?: (dst: Uint8Array, off: number, len: number) => boolean;
+    };
     if (typeof stream.readBytesSync !== 'function') {
         return false;
     }
@@ -1209,20 +2048,40 @@ export function slimIncomingSource(src: string): string {
         return false;
     }
     if (c.ptype === -1) {
-        if (!stream.readBytesSync(c.conn.in.data, 0, 1)) return false;
-        c.ptype = (c.conn.in.data[0] & 0xff) - c.conn.randomIn.nextInt & 0xff;
+        if (typeof stream.readByteSync === 'function') {
+            const b = stream.readByteSync();
+            if (b < 0) return false;
+            c.ptype = (b - c.conn.randomIn.nextInt) & 0xff;
+        } else {
+            if (!stream.readBytesSync(c.conn.in.data, 0, 1)) return false;
+            c.ptype = (c.conn.in.data[0] & 0xff) - c.conn.randomIn.nextInt & 0xff;
+        }
         c.psize = ServerProtSizes[c.ptype];
         available--;
     }
     if (c.psize === -1) {
-        if (available <= 0 || !stream.readBytesSync(c.conn.in.data, 0, 1)) return false;
-        c.psize = c.conn.in.data[0] & 0xff;
+        if (available <= 0) return false;
+        if (typeof stream.readByteSync === 'function') {
+            const sz = stream.readByteSync();
+            if (sz < 0) return false;
+            c.psize = sz;
+        } else {
+            if (!stream.readBytesSync(c.conn.in.data, 0, 1)) return false;
+            c.psize = c.conn.in.data[0] & 0xff;
+        }
         available--;
     }
     if (c.psize === -2) {
-        if (available <= 1 || !stream.readBytesSync(c.conn.in.data, 0, 2)) return false;
-        c.conn.in.pos = 0;
-        c.psize = c.conn.in.g2();
+        if (available <= 1) return false;
+        if (typeof stream.readU16Sync === 'function') {
+            const sz = stream.readU16Sync();
+            if (sz < 0) return false;
+            c.psize = sz;
+        } else {
+            if (!stream.readBytesSync(c.conn.in.data, 0, 2)) return false;
+            c.conn.in.pos = 0;
+            c.psize = c.conn.in.g2();
+        }
         available -= 2;
     }
     if (available < c.psize) {
@@ -1230,7 +2089,7 @@ export function slimIncomingSource(src: string): string {
     }
     const buf = c.conn.in;
     buf.pos = 0;
-    if (!stream.readBytesSync(buf.data, 0, c.psize)) return false;
+    if (c.psize > 0 && !stream.readBytesSync(buf.data, 0, c.psize)) return false;
     c.ptype2 = c.ptype1;
     c.ptype1 = c.ptype0;
     c.ptype0 = c.ptype;
@@ -3930,6 +4789,8 @@ export class BotStateCollector implements ScanProvider {`,
 
 export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]io[\\/]ClientStream\.ts(?:\?.*)?$/, slimClientStreamSource],
+    [/[\\/]webclient[\\/]src[\\/]io[\\/]Packet\.ts(?:\?.*)?$/, slimPacketSource],
+    [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]ClientEntity\.ts(?:\?.*)?$/, slimClientEntitySource],
     [/[\\/]webclient[\\/]src[\\/]datastruct[\\/]LruCache\.ts(?:\?.*)?$/, slimLruCacheSource],
     [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]Model\.ts(?:\?.*)?$/, slimModelSource],
     [/[\\/]webclient[\\/]src[\\/]dash3d[\\/]Pix3D\.ts(?:\?.*)?$/, slimPix3dSource],
@@ -3944,6 +4805,7 @@ export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]LocIndex\.ts(?:\?.*)?$/, slimLocIndexSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]SceneLite\.ts(?:\?.*)?$/, slimSceneLiteSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]zone\.ts(?:\?.*)?$/, slimZoneSource],
+    [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]entities\.ts(?:\?.*)?$/, slimEntitiesSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]protocol[\\/]incoming\.ts(?:\?.*)?$/, slimIncomingSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]CollisionBuilder\.ts(?:\?.*)?$/, slimCollisionBuilderSource],
 ];

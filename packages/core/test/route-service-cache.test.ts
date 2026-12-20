@@ -106,3 +106,40 @@ test('a service holds on past its idle time while a live Ironman job is enabled,
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('serveRoutes caches successful /query responses when queryCache is enabled and never caches errors', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-service-qcache-'));
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    FakeWorker.made = [];
+    const s = serveRoutes({ workers: 1, file: join(dir, 'route-service.json'), makeWorker: make, queryCache: true });
+    try {
+        const base = `http://127.0.0.1:${s.info.port}`;
+        const q = { kind: 'walk-plan' as const, level: 0, from: { x: 2655, z: 3283 }, to: { x: 2654, z: 3297 }, blocks: [], tempDoors: [], acct: { skills: { hitpoints: 65, prayer: 45 }, varps: {}, items: [] }, profile: { combat: 72, hp: 65 } };
+        const p1 = fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(q) }).then(r => r.json());
+        while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[0].id, { result: [{ x: 2654, z: 3297 }] });
+        expect(await p1).toEqual({ result: [{ x: 2654, z: 3297 }] });
+
+        // Identical query serves from cache without hitting the worker.
+        const p2 = await fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(q) }).then(r => r.json());
+        expect(p2).toEqual({ result: [{ x: 2654, z: 3297 }] });
+        expect(FakeWorker.made[0]!.requests.length).toBe(1);
+        expect(await (await fetch(`${base}/health`)).json()).toMatchObject({ queryCount: 2, queryCacheHits: 1 });
+
+        // Errors are never cached: a retry hits the worker again.
+        const errQ = { ...q, to: { x: 2660, z: 3300 } };
+        const e1 = fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(errQ) }).then(r => r.json());
+        while (FakeWorker.made[0]!.requests.length < 2) await Bun.sleep(5);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[1].id, { error: 'transient' });
+        expect(await e1).toEqual({ error: 'transient' });
+
+        const e2 = fetch(`${base}/query`, { method: 'POST', body: JSON.stringify(errQ) }).then(r => r.json());
+        while (FakeWorker.made[0]!.requests.length < 3) await Bun.sleep(5);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[2].id, { result: [{ x: 2660, z: 3300 }] });
+        expect(await e2).toEqual({ result: [{ x: 2660, z: 3300 }] });
+    } finally {
+        s.stop('test');
+        log.mockRestore();
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
