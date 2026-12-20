@@ -236,6 +236,42 @@ test('wilderness danger bands, rev-289 hotspots and bot pathing overlays obey bo
     expect(wildernessOverlayData().hotspots).toHaveLength(6);
 });
 
+test('farmsView random-name digit detection, duplicate-spot deduplication, and overtakeView pick order', () => {
+    const ext = new Map([
+        ['123abcde', { name: '123abcde', x: 3000, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+        ['123bcdef', { name: '123bcdef', x: 3001, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+        ['123cdefg', { name: '123cdefg', x: 3002, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+        // Only 2 digits -> excluded from random farm.
+        ['12abcdef', { name: '12abcdef', x: 3003, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+        ['12bcdefg', { name: '12bcdefg', x: 3004, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+        ['12cdefgh', { name: '12cdefgh', x: 3005, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+        // Numbered series with fewer at spots sorts behind random farm.
+        ['Wood01', { name: 'Wood01', x: 3010, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+        ['Wood02', { name: 'Wood02', x: 3011, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+        ['Wood03', { name: 'Wood03', x: 3012, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+        ['Wood04', { name: 'Wood04', x: 3013, z: 3000, level: 0, combat: 3, seen: now - 100 }],
+    ]);
+    // Duplicate resource keeps the last entry (matching Map constructor semantics).
+    const farms = farmsView(ext, fleet, [
+        { resource: 'mine:1,2', others: ['Wood01'] },
+        { resource: 'mine:1,2', others: ['123abcde', '123bcdef', '123cdefg'] },
+    ], now);
+    expect(farms.map(f => f.key)).toEqual(['random:12:8', 'series:wood']);
+    expect(farms[0]!.atSpots).toEqual([{ resource: 'mine:1,2', count: 3 }]);
+    expect(farms[1]!.atSpots).toEqual([]);
+
+    const xp = (l: number) => l * 1000;
+    const acc = [{ name: 'Ours', skills: [{ name: 'Mining', level: 50, xp: xp(50) }], ranks: [{ board: 'Mining', rank: 4, level: 50, time: '1h' }] }];
+    const two = overtakeView(new Map([['Mining', { rows: [
+        { rank: 1, name: 'Top', level: 99, ticks: 1000 },
+        { rank: 2, name: 'Mid', level: 80, ticks: 2000 },
+        { rank: 3, name: 'Next', level: 60, ticks: 3000 },
+    ] }]]), acc, xp);
+    expect(two[0]!.targets.map((t: any) => t.rank)).toEqual([3, 1]);
+    const one = overtakeView(new Map([['Mining', { rows: [{ rank: 1, name: 'Top', level: 99, ticks: 1000 }] }]]), acc, xp);
+    expect(one[0]!.targets.map((t: any) => t.rank)).toEqual([1]);
+});
+
 test('parseHiscoresApiRows reads live /api/hiscores?ironman=1 rows payload and drops invalid entries', () => {
     const payload = {
         profile: 'main',
