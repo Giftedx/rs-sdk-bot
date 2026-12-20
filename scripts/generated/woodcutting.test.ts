@@ -95,3 +95,24 @@ test('wc-3t-draynor uses 28-slot packs, defers quest ashes, closes burn level-up
     expect(modSix).toBeGreaterThan(dlgClose);
     expect(burnBlock).toContain('if (canSessionLootGroundItem(s, g))');
 });
+
+test('fletch-willow drops surplus unstrung bows after strings are covered, closes bank before wielding axe, takes a normal log, and teleports from distant banks', () => {
+    const step0 = source.slice(source.indexOf('// ---- Step 0:'), source.indexOf('// ---- Step 1:'));
+    expect(step0).toContain('l.reachable !== false');
+    expect(step0).toContain('if (!opened && nearLocalBank');
+    expect(step0).toContain('draynorLumbridgeTeleportRunes(');
+    expect(step0).toContain('!teleRuneIds.has(r.id)');
+    expect(step0).toContain("castable('magic:lumbridge_teleport'");
+    expect(step0).toContain('else if (telePlan?.length && !died)');
+    expect(step0).toContain("componentId('magic:lumbridge_teleport')");
+    expect(step0).toContain('NORMAL_LOGS.test(i.name)');
+    const step3 = source.slice(source.indexOf('// ---- Step 3:'), source.indexOf('// ---- Step 3b:'));
+    const closeIdx = step3.indexOf("type: 'closeModal'");
+    const equipIdx = step3.indexOf('s.bot.equipItem(item)');
+    expect(closeIdx).toBeGreaterThan(0);
+    expect(equipIdx).toBeGreaterThan(closeIdx);
+    const fletchBlock = source.slice(source.indexOf('const fletchPack = async'), source.indexOf('let cur: any = null'));
+    expect(fletchBlock).toContain('shouldBankFletchedLongbows(');
+    expect(fletchBlock).toContain('const moreWork =');
+    expect(source).toContain('(!carryFullPacks && /pickaxe$/i.test(i.name))');
+});

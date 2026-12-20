@@ -69,8 +69,9 @@ import { gearById } from '../../packages/workers/src/gather/tools';
 import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
+import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { shaftLogsNeeded, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
+import { shaftLogsNeeded, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { reserveUserEvents } from '../../packages/workers/src/bank-artisan/burst';
 import {
     decomposeInstantBankAmounts,
@@ -78,10 +79,11 @@ import {
     openBankBoothDirect,
     treeEdgeDistance,
 } from '../../packages/workers/src/gather/woodcutting';
-import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, preArmFiremakingKnife, shouldCollectQuestAsh, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, draynorLumbridgeTeleportRunes, nextBurnTile, preArmFiremakingKnife, shouldCollectQuestAsh, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 import { countById, countWhere, sumCounts } from '../../packages/core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
+import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { passAsh, QUEST_ASH_TARGET, recordQuestFire } from '../../packages/workers/src/gather/wc-burn';
 
 const CAP = Number(process.env.CAP ?? 3000);
@@ -360,7 +362,8 @@ try {
         const wornBest = ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3 && new RegExp(`^${best} axe$`, 'i').test(e.name ?? ''));
         return !wornBest && new RegExp(`^${best} axe$`, 'i').test(name);
     };
-    const KIT = (i: { id: number; name: string }) => keepBestAxeInPack(i.name) || /pickaxe$|^knife$|^logs$/i.test(i.name) || (BURN_TARGET > 0 && fmlvl() < BURN_TARGET && TINDERBOX.test(i.name)) || (BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BONE_IDS.includes(i.id));
+    const carryFullPacks = BANK_LOGS > 0 || BURN_TARGET > 0 || FLETCH_BANK;
+    const KIT = (i: { id: number; name: string }) => keepBestAxeInPack(i.name) || /^knife$|^logs$/i.test(i.name) || (!carryFullPacks && /pickaxe$/i.test(i.name)) || (BURN_TARGET > 0 && fmlvl() < BURN_TARGET && TINDERBOX.test(i.name)) || (BURY && (PRAYER_TARGET <= 0 || plvl() < PRAYER_TARGET) && BONE_IDS.includes(i.id));
     const clutter = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => !KIT(i)).length;
     const bankClutter = async () => {
         const n0 = clutter();
@@ -371,9 +374,11 @@ try {
 
     let bankBowStrings = 0;
     let bankUnstrungLongbows = 0;
+    let fletchBankRead = false;
     const heldUnstrungLongbows = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => i.id === 58).length;
     const readFletchBankCounts = (itemsList: readonly any[], depositedUnstrung = 0) => {
         if (!FLETCH_USE_BANK_STRINGS) return;
+        fletchBankRead = true;
         const strings = Math.max(0, countById(itemsList, 1777) - FLETCH_STRING_RESERVE);
         const unstrung = countById(itemsList, 58);
         if (itemsList.length > 0 || bankBowStrings === 0) bankBowStrings = strings;
@@ -385,13 +390,33 @@ try {
     const needTinder = () => BURN_TARGET > 0 && fmlvl() < BURN_TARGET && slotOf(TINDERBOX) === undefined;
     if (!deferredStartBank && site.bank && (slotOf(/^knife$/i) === undefined || tier(axeHeld()) < tier('rune') || needTinder() || FLETCH_USE_BANK_STRINGS)) {
         const p = pos();
-        if (!p || cheb(site.bank, p) > 14) await walk(site.bank.x, site.bank.z, 3);
-        const opened = await openBankBoothDirect(s, {
-            bankTile: site.bank,
-            maxDist: 14,
+        const magicLevel = s.sdk.getSkill('Magic')?.level ?? 1;
+        const nearLocalBank = siteName === 'draynor'
+            && !!p
+            && cheb(site.bank, p) > 100
+            && magicLevel >= 31
+            && ((st()?.nearbyLocs ?? []).some((l: any) => l.reachable !== false && /bank/i.test(l.name ?? '') && (l.distance ?? 99) <= 10)
+                || (st()?.nearbyNpcs ?? []).some((n: any) => n.reachable !== false && /banker/i.test(n.name ?? '') && (n.distance ?? 99) <= 10));
+        let usedLocalBank = nearLocalBank;
+        let step0Bank = nearLocalBank ? { x: p!.worldX, z: p!.worldZ } : site.bank;
+        if (!nearLocalBank && (!p || cheb(site.bank, p) > 14)) await walk(site.bank.x, site.bank.z, 3);
+        let opened = await openBankBoothDirect(s, {
+            bankTile: step0Bank,
+            maxDist: nearLocalBank ? 10 : 14,
             timeoutTicks: 18,
             stop: () => died || left() <= 0,
         });
+        if (!opened && nearLocalBank && !died && left() > 0) {
+            usedLocalBank = false;
+            step0Bank = site.bank;
+            if (!pos() || cheb(site.bank, pos()!) > 14) await walk(site.bank.x, site.bank.z, 3);
+            opened = await openBankBoothDirect(s, {
+                bankTile: site.bank,
+                maxDist: 14,
+                timeoutTicks: 18,
+                stop: () => died || left() <= 0,
+            });
+        }
         if (opened) {
             // The bank is already open: deposit any non-kit clutter (>=1 item when carrying logs, so coins/amulets do
             // not occupy pack slots across 20+ burn passes and bank trips) before withdrawing tools/exact 200 coins.
@@ -401,6 +426,11 @@ try {
             const reqs: { id: number; amount: number; item: any }[] = [];
             const knife = slotOf(/^knife$/i) === undefined ? items().find(i => /^knife$/i.test(i.name) && i.count > 0) : undefined;
             if (knife) reqs.push({ id: knife.id, amount: 1, item: knife });
+            const willHaveKnife = process.env.WC_KNIFE !== '0' && (slotOf(/^knife$/i) !== undefined || !!knife);
+            const normalLog = willHaveKnife && slotOf(NORMAL_LOGS) === undefined
+                ? items().find(i => NORMAL_LOGS.test(i.name) && i.count > 0)
+                : undefined;
+            if (normalLog) reqs.push({ id: normalLog.id, amount: 1, item: normalLog });
             const tinder = needTinder() ? items().find(i => TINDERBOX.test(i.name) && i.count > 0) : undefined;
             if (tinder) reqs.push({ id: tinder.id, amount: 1, item: tinder });
             const bankCoinCount = items().find(i => i.id === 995)?.count ?? 0;
@@ -421,6 +451,35 @@ try {
                 const bankCoins = items().find(i => i.id === 995 && i.count >= 200 - coins());
                 if (bankCoins) reqs.push({ id: bankCoins.id, amount: 200 - coins(), item: bankCoins });
             }
+            const bankNow = items();
+            const invNow = (s.sdk.getInventory() ?? []) as any[];
+            const wornIds = ((s.sdk.getEquipment?.() ?? []) as any[]).filter(Boolean).map(e => e.id as number);
+            const telePlan = usedLocalBank
+                ? draynorLumbridgeTeleportRunes({
+                    siteName,
+                    distToSiteBank: cheb(site.bank, p!),
+                    magicLevel,
+                    bank: {
+                        563: countById(bankNow, 563),
+                        556: countById(bankNow, 556),
+                        557: countById(bankNow, 557),
+                    },
+                    inv: {
+                        563: countById(invNow, 563),
+                        556: countById(invNow, 556),
+                        557: countById(invNow, 557),
+                        4033: countById(invNow, 4033),
+                        1842: countById(invNow, 1842),
+                    },
+                    wornIds,
+                    reserve: envReserveCounts(),
+                })
+                : null;
+            const teleRuneIds = new Set((telePlan ?? []).map(tr => tr.id));
+            for (const tr of telePlan ?? []) {
+                const bItem = bankNow.find(i => i.id === tr.id && i.count >= tr.amount);
+                if (bItem) reqs.push({ id: tr.id, amount: tr.amount, item: bItem });
+            }
             if (reqs.length > 0) {
                 const fastOk = hasFastBankDirect(s)
                     && (await withdrawBatchFast(s, reqs.map(r => ({ id: r.id, amount: r.amount })), fastBankWaitUntil(s), {
@@ -429,11 +488,26 @@ try {
                     })).ok;
                 if (!fastOk) {
                     for (const r of reqs) {
-                        if (r.id !== 995 && has(new RegExp(`^${r.item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))) continue;
+                        if (r.id !== 995 && !teleRuneIds.has(r.id) && r.amount === 1 && has(new RegExp(`^${r.item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))) continue;
                         const w = await s.bot.withdrawItem(r.item, r.amount, { asNote: false });
                         if (!w.success) lastFail = `withdraw ${r.item.name}: ${w.message}`;
                     }
                 }
+            }
+            const invCount = (id: number) => countById((s.sdk.getInventory() ?? []) as any[], id);
+            if (telePlan !== null && castable('magic:lumbridge_teleport', invCount, wornIds, s.sdk.getSkill('Magic')?.level ?? 1)) {
+                if (st()?.bank?.isOpen || st()?.modalOpen) {
+                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                    await waitUntil(s, () => died || (!st()?.bank?.isOpen && !st()?.modalOpen), { timeoutTicks: 3 });
+                }
+                await s.direct({ type: 'clickComponent', componentId: componentId('magic:lumbridge_teleport'), reason: 'woodcutting to draynor via lumbridge' });
+                const landed = await waitUntil(s, () => died || (!!pos() && cheb(LUMBRIDGE, pos()!) <= 12), { timeoutTicks: 10 });
+                if (!landed && !died) {
+                    const reopened = await openBankBoothDirect(s, { bankTile: step0Bank, maxDist: 10, timeoutTicks: 12, stop: () => died || left() <= 0 });
+                    if (reopened) await bankClutter();
+                }
+            } else if (telePlan?.length && !died) {
+                await bankClutter();
             }
             // Walk-closed bank: the next walk or OPLOC clears the bank modal on tick 1 without a separate closeBank tick.
         } else lastFail = 'openBank failed';
@@ -531,6 +605,11 @@ try {
         const hasWeapon = ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3);
         const need = item ? gearById(item.id)?.requires.skills.attack ?? 1 : Infinity;
         if (item && shouldWieldBestAxe({ hasWeapon, carryLogs: deferredStartBank || BANK_LOGS > 0 || BURN_TARGET > 0 || FLETCH_BANK, attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1, axeAttackReq: need })) {
+            // equipItem's dismissBlockingUI intentionally skips an open bank modal; close it first so OpHeld lands.
+            if (st()?.bank?.isOpen || st()?.modalOpen) {
+                await s.direct({ type: 'closeModal', reason: 'SDK' });
+                await waitUntil(s, () => died || (!st()?.bank?.isOpen && !st()?.modalOpen), { timeoutTicks: 3 });
+            }
             await s.bot.equipItem(item);
             wielded = await waitUntil(s, () => ((s.sdk.getEquipment?.() ?? []) as any[]).some(e => e && e.slot === 3 && e.id === item.id), { timeoutTicks: 3 });
             if (!wielded) lastFail = `wield ${item.name} unobserved`;
@@ -550,6 +629,10 @@ try {
                 const reqs: { id: number; amount: number; item: any }[] = [];
                 const tinder = needTinder() ? items().find(i => TINDERBOX.test(i.name) && i.count > 0) : undefined;
                 if (tinder) reqs.push({ id: tinder.id, amount: 1, item: tinder });
+                const normalLog = process.env.WC_KNIFE !== '0' && slotOf(/^knife$/i) !== undefined && slotOf(NORMAL_LOGS) === undefined
+                    ? items().find(i => NORMAL_LOGS.test(i.name) && i.count > 0)
+                    : undefined;
+                if (normalLog) reqs.push({ id: normalLog.id, amount: 1, item: normalLog });
                 if (reqs.length > 0) {
                     const fastOk = hasFastBankDirect(s)
                         && (await withdrawBatchFast(s, reqs.map(r => ({ id: r.id, amount: r.amount })), fastBankWaitUntil(s), {
@@ -688,7 +771,7 @@ try {
             const items = () => (st()?.bank?.items ?? []) as any[];
             const depReqs: { id: number; slot: number; amount: number; count: number }[] = [];
             const seenDep = new Set<number>();
-            const depositExtraClutter = BANK_LOGS > 0 && !burnLeft();
+            const depositExtraClutter = (BANK_LOGS > 0 && !burnLeft()) || FLETCH_BANK;
             for (const item of inv) {
                 const isTargetDep = DROP_LOGS.test(item.name)
                     || (FLETCH_BANK && BOWS.test(item.name))
@@ -1132,16 +1215,26 @@ try {
             }
             if (process.env.FLETCH_TRACE === '1') console.log(`FLETCH_PASS r=${r} want=${want} left=${count() - keep} idle=${idle} fast=${fast} at=${now() - f0}`);
         }
-        if (FLETCH === 'longbow' && FLETCH_BANK && site.bank) {
+        const bankBowsNow = shouldBankFletchedLongbows({
+            fletchBank: FLETCH_BANK,
+            useBankStrings: FLETCH_USE_BANK_STRINGS,
+            bankRead: fletchBankRead,
+            bankStrings: bankBowStrings,
+            bankUnstrung: bankUnstrungLongbows,
+        });
+        if (FLETCH === 'longbow' && bankBowsNow && site.bank) {
             const held = ((s.sdk.getInventory() ?? []) as any[]).filter(i => BOWS.test(i.name)).length;
             await restock();
             bowsBanked += held - ((s.sdk.getInventory() ?? []) as any[]).filter(i => BOWS.test(i.name)).length;
         } else if (FLETCH === 'longbow') {
-            // One burst of 5 bows frees the pack; each 3-tick cycle then drops one more bow at no cost.
-            const slots = ((s.sdk.getInventory() ?? []) as any[]).filter(i => /longbow$/i.test(i.name)).map(i => i.slot).slice(0, 5);
-            await closeModals();
-            bowsDropped += await dropSlotsBurst(a => s.direct(a), slots);
-            await waitTicks(s, 1);
+            const moreWork = lvl() < TARGET || prayerLeft() || fletchLeft() || bankLogsLeft() || burnLeft();
+            if (moreWork) {
+                // One burst of 5 bows frees the pack; each 3-tick cycle then drops one more bow at no cost.
+                const slots = ((s.sdk.getInventory() ?? []) as any[]).filter(i => /longbow$/i.test(i.name)).map(i => i.slot).slice(0, 5);
+                await closeModals();
+                bowsDropped += await dropSlotsBurst(a => s.direct(a), slots);
+                await waitTicks(s, 1);
+            }
         } else {
             headlessMade += await attach(FEATHER, SHAFT);
             for (const tip of ARROWHEADS) if (heldId(tip) > 0 && heldId(HEADLESS) > 0) arrowsMade += await attach(tip, HEADLESS);
@@ -1201,7 +1294,8 @@ try {
             } else if (FLETCH) await fletchPack();
             else if (BANK_LOGS > 0 && site.bank && spareLogs() > 0) await restock();
             else if (canBank() && (buryOn() || boneCount() > 0) && spareLogs() > 0) await restock(); else await dropLogs();
-            if (invLen() >= packCap) await end(false, 'pack full with no log to bank or drop');
+            const stillRunning = lvl() < TARGET || prayerLeft() || fletchLeft() || bankLogsLeft() || burnLeft();
+            if (invLen() >= packCap && stillRunning) await end(false, 'pack full with no log to bank or drop');
             cur = null; continue;
         }
         if (cur && !standing(cur)) cur = null;

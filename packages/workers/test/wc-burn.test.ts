@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { loadCollision } from '../../knowledge/src/loc-reach';
 import { contentRoot } from '../../knowledge/src/paths';
 import { xpForLevel } from '../../planner/src/curve';
-import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, shouldCollectQuestAsh, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt } from '../src/gather/wc-burn';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, draynorLumbridgeTeleportRunes, nextBurnTile, shouldCollectQuestAsh, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt } from '../src/gather/wc-burn';
 
 test('a fresh light preserves the previous ash window on that tile without extending it', async () => {
     const {passAsh, recordQuestFire} = await import('../src/gather/wc-burn');
@@ -137,4 +137,41 @@ test('shouldWieldBestAxe swaps over an existing weapon when carrying full log pa
     expect(shouldWieldBestAxe({ hasWeapon: true, carryLogs: false, attackLevel: 50, axeAttackReq: 5 })).toBe(false);
     expect(shouldWieldBestAxe({ hasWeapon: false, carryLogs: false, attackLevel: 5, axeAttackReq: 5 })).toBe(true);
     expect(shouldWieldBestAxe({ hasWeapon: false, carryLogs: true, attackLevel: 4, axeAttackReq: 5 })).toBe(false);
+});
+
+test('draynorLumbridgeTeleportRunes plans exact Lumbridge Teleport runes while respecting reserves, staves, held runes, and cargo', () => {
+    const bank = { 563: 45, 556: 54, 557: 4 };
+    const base = { siteName: 'draynor', distToSiteBank: 142, magicLevel: 55, bank };
+    expect(draynorLumbridgeTeleportRunes(base)).toEqual([
+        { id: 563, amount: 1 },
+        { id: 556, amount: 3 },
+        { id: 557, amount: 1 },
+    ]);
+    // Non-Draynor, near bank, or Magic < 31: skip teleport.
+    expect(draynorLumbridgeTeleportRunes({ ...base, siteName: 'lumbridge' })).toBeNull();
+    expect(draynorLumbridgeTeleportRunes({ ...base, distToSiteBank: 100 })).toBeNull();
+    expect(draynorLumbridgeTeleportRunes({ ...base, magicLevel: 30 })).toBeNull();
+    // Respects WALK_RESERVE_COUNTS on each rune.
+    expect(draynorLumbridgeTeleportRunes({ ...base, reserve: { lawrune: 45 } })).toBeNull();
+    expect(draynorLumbridgeTeleportRunes({ ...base, reserve: { airrune: 52 } })).toBeNull();
+    expect(draynorLumbridgeTeleportRunes({ ...base, reserve: { earthrune: 4 } })).toBeNull();
+    expect(draynorLumbridgeTeleportRunes({ ...base, reserve: { lawrune: 44, airrune: 51, earthrune: 3 } })).toEqual([
+        { id: 563, amount: 1 },
+        { id: 556, amount: 3 },
+        { id: 557, amount: 1 },
+    ]);
+    // Worn Staff of air (1381) skips air runes; partially held runes withdraw only the deficit; full pack returns [].
+    expect(draynorLumbridgeTeleportRunes({ ...base, wornIds: [1381] })).toEqual([
+        { id: 563, amount: 1 },
+        { id: 557, amount: 1 },
+    ]);
+    expect(draynorLumbridgeTeleportRunes({ ...base, inv: { 556: 2 } })).toEqual([
+        { id: 563, amount: 1 },
+        { id: 556, amount: 1 },
+        { id: 557, amount: 1 },
+    ]);
+    expect(draynorLumbridgeTeleportRunes({ ...base, inv: { 563: 1, 556: 3, 557: 1 } })).toEqual([]);
+    // Blocks teleport when carrying Monkey Madness monkey (4033) or Ana in barrel (1842).
+    expect(draynorLumbridgeTeleportRunes({ ...base, inv: { 4033: 1 } })).toBeNull();
+    expect(draynorLumbridgeTeleportRunes({ ...base, inv: { 1842: 1 } })).toBeNull();
 });

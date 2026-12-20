@@ -8,6 +8,8 @@
 // - Productexp in tenths and levelrequire per log (configs/firemaking.obj; firemaking.ts LOG_EXP_TENTHS); the server
 //   gives 25x XP.
 
+import { elementalStaffRunes, hasNoTeleportCargo } from '../quest/teleport-runes';
+
 // A spare row takes the fires only while every main tile burns (a fire lasts 100-200 ticks, firemaking_success).
 export type BurnRow = { z: number; sx: number; ex: number; spare?: boolean };
 export type BurnTile = { x: number; z: number; spare?: boolean };
@@ -174,4 +176,45 @@ export function shouldWieldBestAxe(o: {
     axeAttackReq: number;
 }): boolean {
     return o.attackLevel >= o.axeAttackReq && (!o.hasWeapon || o.carryLogs);
+}
+
+/**
+ * Runes to withdraw for a Lumbridge Teleport (1 Law + 3 Air + 1 Earth) when Step 0 opens a bank far from Draynor
+ * (e.g. Falador West Bank after fletch-banked-willows). Accounts for worn elemental staves, already-held runes,
+ * teleport-blocking cargo, and WALK_RESERVE_COUNTS. Returns null when teleporting is not applicable or affordable.
+ */
+export function draynorLumbridgeTeleportRunes(o: {
+    siteName: string;
+    distToSiteBank: number;
+    magicLevel: number;
+    bank: Readonly<Record<number, number>>;
+    inv?: Readonly<Record<number, number>>;
+    wornIds?: readonly number[];
+    reserve?: Readonly<Record<string, number>>;
+}): Array<{ id: number; amount: number }> | null {
+    if (o.siteName !== 'draynor' || o.distToSiteBank <= 100 || o.magicLevel < 31) return null;
+    const inv = o.inv ?? {};
+    if (hasNoTeleportCargo(id => inv[id] ?? 0)) return null;
+    const infinite = new Set<number>();
+    if (o.wornIds?.length) {
+        const staffMap = elementalStaffRunes();
+        for (const id of o.wornIds) {
+            for (const runeId of staffMap.get(id) ?? []) infinite.add(runeId);
+        }
+    }
+    const cost: ReadonlyArray<{ id: number; key: string; need: number }> = [
+        { id: 563, key: 'lawrune', need: 1 },
+        { id: 556, key: 'airrune', need: 3 },
+        { id: 557, key: 'earthrune', need: 1 },
+    ];
+    const withdraw: Array<{ id: number; amount: number }> = [];
+    for (const c of cost) {
+        if (infinite.has(c.id)) continue;
+        const missing = Math.max(0, c.need - (inv[c.id] ?? 0));
+        if (missing === 0) continue;
+        const freeBank = (o.bank[c.id] ?? 0) - (o.reserve?.[c.key] ?? 0);
+        if (freeBank < missing) return null;
+        withdraw.push({ id: c.id, amount: missing });
+    }
+    return withdraw;
 }

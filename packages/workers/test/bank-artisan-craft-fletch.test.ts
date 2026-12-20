@@ -12,6 +12,7 @@ import {
     runInventoryBank,
     runSpinBowstrings,
     shaftLogsNeeded,
+    shouldBankFletchedLongbows,
     willowLogsForBankStrings,
 } from '../src/bank-artisan';
 
@@ -35,6 +36,16 @@ test('willowLogsForBankStrings credits banked bow strings and existing unstrung 
     expect(uncutOnly - with348).toBe(348);
     // Mixed: 100 strings, 50 unstrung already banked -> 50 guaranteed string XP + 50 spare double-XP pairs + rest cut-only.
     expect(willowLogsForBankStrings(0, 50 * 1037.5 + 50 * 2075 + 10 * 1037.5, 100, 50)).toBe(60);
+});
+
+test('shouldBankFletchedLongbows stops banking once banked unstrung bows cover banked strings', () => {
+    expect(shouldBankFletchedLongbows({ fletchBank: false, useBankStrings: true, bankRead: true, bankStrings: 346, bankUnstrung: 0 })).toBe(false);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: false, bankRead: true, bankStrings: 346, bankUnstrung: 500 })).toBe(true);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: false, bankStrings: 0, bankUnstrung: 0 })).toBe(true);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: 346, bankUnstrung: 345 })).toBe(true);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: 346, bankUnstrung: 346 })).toBe(false);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: 346, bankUnstrung: 357 })).toBe(false);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: 0, bankUnstrung: 0 })).toBe(false);
 });
 
 test('glass takes the upstairs Gnome bank handoff but requires ground level for island stops', () => {
@@ -227,6 +238,125 @@ test('runInventoryBank allowEmpty=true succeeds with made=0 when bank inputs are
     const res = await runInventoryBank(s, recipe, { maximum: 500, cap: 200, partial: true, allowEmpty: true, members: true });
     expect(res).toMatchObject({ ok: true, made: 0, banked: 0 });
     expect(parseProductionCli(['bun', 'scripts/aio-skiller.ts', 'bot', 'cut-bow:unstrung_willow_longbow', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'])).toMatchObject({ partial: true, allowEmpty: true });
+});
+
+test('runInventoryBank deposits excess held non-stackable inputs before withdrawing partner inputs', async () => {
+    const recipe = inventoryRecipes().find(r => r.name === 'bow-string:willow_longbow')!;
+    let tick = 0;
+    let open = false;
+    let gen = 0;
+    const inv: { id: number; count: number; slot: number; name: string }[] = Array.from({ length: 22 }, (_, slot) => ({
+        id: 58,
+        count: 1,
+        slot,
+        name: 'Willow longbow',
+    }));
+    const bank: { id: number; count: number; slot: number; name: string }[] = [
+        { id: 58, count: 200, slot: 0, name: 'Willow longbow' },
+        { id: 1777, count: 200, slot: 1, name: 'Bow string' },
+    ];
+    let xp = 1_000_000;
+    const listeners = new Set<() => void>();
+    const step = () => { tick++; for (const cb of [...listeners]) cb(); };
+    const reindex = () => inv.forEach((it, idx) => { it.slot = idx; });
+    const depositedExcess: Array<{ id: number; amount: number }> = [];
+    const s: any = {
+        name: 'excess-unstrung-bows',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bankObservation: () => (open ? { generation: gen, at: tick, items: bank.map(b => ({ ...b })) } : null),
+        direct: async (a: any) => {
+            if (a.type === 'bankDeposit') {
+                const row = inv.find(i => i.slot === a.slot);
+                if (row) {
+                    const take = a.amount === -1 ? inv.filter(i => i.id === row.id).length : Math.min(a.amount, inv.filter(i => i.id === row.id).length);
+                    depositedExcess.push({ id: row.id, amount: take });
+                    // Match RS Inventory.remove: delete from lowest slot upward without shifting surviving slot indices.
+                    let left = take;
+                    for (let i = 0; i < inv.length && left > 0; ) {
+                        if (inv[i]!.id === row.id) { inv.splice(i, 1); left--; } else i++;
+                    }
+                    const b = bank.find(x => x.id === row.id);
+                    if (b) b.count += take; else bank.push({ id: row.id, count: take, slot: bank.length, name: row.name });
+                    gen++;
+                }
+            } else if (a.type === 'bankWithdraw') {
+                const row = bank.find(b => b.slot === a.slot);
+                if (row) {
+                    const free = 28 - inv.length;
+                    const take = Math.min(free, a.amount === -1 ? row.count : Math.min(a.amount, row.count));
+                    row.count -= take;
+                    const used = new Set(inv.map(x => x.slot));
+                    let nextSlot = 0;
+                    for (let k = 0; k < take; k++) {
+                        while (used.has(nextSlot)) nextSlot++;
+                        used.add(nextSlot);
+                        inv.push({ id: row.id, count: 1, slot: nextSlot, name: row.name });
+                    }
+                    gen++;
+                }
+            } else if (a.type === 'useItemOnItem') {
+                open = false;
+                const bIdx = inv.findIndex(i => i.id === 58);
+                const sIdx = inv.findIndex(i => i.id === 1777);
+                if (bIdx >= 0 && sIdx >= 0) {
+                    const hi = Math.max(bIdx, sIdx), lo = Math.min(bIdx, sIdx);
+                    const outSlot = inv[bIdx]!.slot;
+                    inv.splice(hi, 1);
+                    inv.splice(lo, 1);
+                    inv.push({ id: 847, count: 1, slot: outSlot, name: 'Willow longbow' });
+                    xp += 1037.5;
+                }
+            } else if (a.type === 'closeModal' || a.type === 'walkTo') {
+                open = false;
+            }
+            step();
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: { lifeId: 1, worldX: 3092, worldZ: 3243, level: 0, respawnCount: 0, isDead: false },
+                inventory: inv,
+                bank: { isOpen: open, items: bank, noteMode: false },
+                interface: { isOpen: false },
+                dialog: { isOpen: false, options: [] },
+            }),
+            getInventory: () => inv,
+            getEquipment: () => [],
+            getBankItems: () => bank,
+            getSkill: (name: string) => (name === 'Hitpoints' ? { level: 99 } : { level: 92, baseLevel: 92 }),
+            getSkillXp: () => xp,
+            getDialog: () => ({ isOpen: false, options: [] }),
+            isBankOpen: () => open,
+            sendCloseModal: async () => { open = false; step(); return { success: true }; },
+        },
+        bot: {
+            openBank: async () => { open = true; gen++; step(); return { success: true }; },
+            closeBank: async () => { open = false; step(); return { success: true }; },
+            depositItem: async (item: any, amount: number) => {
+                const take = amount === -1 ? inv.filter(i => i.id === item.id).length : Math.min(amount, inv.filter(i => i.id === item.id).length);
+                let left = take;
+                for (let i = inv.length - 1; i >= 0 && left > 0; i--) {
+                    if (inv[i]!.id === item.id) { inv.splice(i, 1); left--; }
+                }
+                reindex();
+                gen++;
+                step();
+                return { success: true };
+            },
+        },
+    };
+    const res = await (async () => {
+        const ticker = setInterval(() => step(), 2);
+        try {
+            return await runInventoryBank(s, recipe, { maximum: 14, cap: 120, partial: true, allowEmpty: true, members: true });
+        } finally {
+            clearInterval(ticker);
+        }
+    })();
+    expect(res).toMatchObject({ ok: true, made: 14 });
+    expect(depositedExcess.some(d => d.id === 58)).toBe(true);
 });
 
 test('runSpinBowstrings exits immediately with ok=true when PRODUCT_TARGET is already banked', async () => {

@@ -191,6 +191,7 @@ export {
     entranaGlassProduct,
     entranaSeaweedTake,
     entranaTelegrabRunes,
+    excessInventoryInputDeposits,
     FOUNTAIN_OF_HEROES,
     furnaceGlassRecipe,
     GLASS_BANK,
