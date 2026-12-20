@@ -25,10 +25,9 @@ import { abortFlagPath, plannedLowHpPath } from './live-flags';
 
 export type { OpenQuestFn, OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 
-const SKILL_NAMES = [
-    'Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
-    'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft',
-] as const;
+import { SKILL_NAMES as SDK_SKILLS } from '../../vendor/rs-sdk/server/webclient/src/bot/types';
+
+const SKILL_NAMES = SDK_SKILLS.filter(name => !/^Stat\d+$/.test(name));
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 // live-runner.ts writeReceipt appends each stage receipt here; the first login of a stage compares against the last.
