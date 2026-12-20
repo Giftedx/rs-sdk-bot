@@ -98,6 +98,45 @@ export function sessionRowTicks(log: string, rows: readonly string[], startPlayt
   return out;
 }
 
+// Diagnostics only. A failed multi-row session has no end save and cannot contribute route ticks.
+export function failedSessionProgress(log: string, rows: readonly string[], start: number) {
+  let index = 0, clock = start, active: string | null = null, receipt = false;
+  let tasks = 0, kills = 0, xp = 0;
+  for (const line of log.split(/\r?\n/)) {
+    const milestone = active === 'slayer-99' && /^MILESTONE slayer task=.+ credited=(\d+) xp=(\d+)$/.exec(line);
+    if (milestone) {
+      tasks++;
+      kills += Number(milestone[1]);
+      xp += Number(milestone[2]);
+      continue;
+    }
+    const m = /^(PLAN_ROW_START|STAGE_RECEIPT|SESSION_CHECKPOINT) (.*)$/.exec(line);
+    if (!m) continue;
+    let data;
+    try { data = JSON.parse(m[2]!); } catch { break; }
+    const row = rows[index];
+    if (!row || typeof data?.stage !== 'string' || data.stage.replace(/^plan-\d+-/, '') !== row) break;
+    if (m[1] === 'PLAN_ROW_START') {
+      if (active) break;
+      active = row;
+    } else if (m[1] === 'STAGE_RECEIPT') {
+      if (!active || receipt || data.pass !== true) break;
+      receipt = true;
+    } else {
+      if (!receipt || !Number.isSafeInteger(data.playtime) || data.playtime < clock) break;
+      clock = data.playtime;
+      index++;
+      active = null;
+      receipt = false;
+    }
+  }
+  return index || active ? {
+    complete: false, checkpoints: index, last: rows[index - 1] ?? null,
+    checkpointPlaytime: index ? clock : null, active,
+    ...(tasks ? { slayerMilestones: { tasks, kills, xp } } : {}),
+  } : null;
+}
+
 // Sum every LEDGER line of a worker log: a worker that logs in more than once prints one per session.
 export function parseLedgers(log: string): Ledger | null {
   const lines = [...log.matchAll(/^LEDGER (ticks=\d+.*)$/gm)].map(m => m[1]!);
@@ -999,7 +1038,12 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         });
       }
       // A hosted job log keeps stdout only: the reason of a failed segment goes there.
-      if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
+      if (!row.ok) {
+        const text = readFileSync(log, 'utf8');
+        const partial = seg.rows && failedSessionProgress(text, seg.rows, from.playtime);
+        if (partial) console.log(`ROUTE_CHAIN_PARTIAL ${JSON.stringify({ seed, segment: name, ...partial })}`);
+        console.log(`ROUTE_CHAIN_FAIL ${name}\n${text.split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
+      }
       rows.push(row);
       console.log(`${audit ? 'AUDIT_STAGE' : 'ROUTE_CHAIN_SEGMENT'} ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
       for (const r of row.ok ? row.rows ?? [] : []) console.log(`ROUTE_CHAIN_ROW ${JSON.stringify({ seed, segment: name, cached: row.cached, ...r })}`);

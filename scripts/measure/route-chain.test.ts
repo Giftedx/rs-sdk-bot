@@ -6,7 +6,29 @@ import { join } from 'node:path';
 import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { auditStart, cacheKey, checkSegmentIronman, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+import { auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+
+test('a failed session exposes only its ordered receipt and clock prefix, never a route score', () => {
+  const rows = ['cook-catherby', 'slayer-99'];
+  const stage = 'plan-26-cook-catherby';
+  const log = [
+    'PLAN_ROW_START ' + JSON.stringify({ stage }),
+    'STAGE_RECEIPT ' + JSON.stringify({ stage, pass: true, account: 'redacted' }),
+    'SESSION_CHECKPOINT ' + JSON.stringify({ stage, playtime: 42926 }),
+    'PLAN_ROW_START ' + JSON.stringify({ stage: 'plan-27-slayer-99' }),
+    'MILESTONE slayer task=cave crawlers credited=24 xp=900',
+    'MILESTONE slayer task=dwarves credited=19 xp=3040',
+    'SESSION_CHECKPOINT {"stage":',
+  ].join('\r\n');
+  expect(failedSessionProgress(log, rows, 40916)).toEqual({
+    complete: false, checkpoints: 1, last: rows[0], checkpointPlaytime: 42926, active: rows[1],
+    slayerMilestones: { tasks: 2, kills: 43, xp: 3940 },
+  });
+  expect(failedSessionProgress(log, rows.slice(1), 40916)).toBeNull();
+  for (const bad of [log.replace('true', 'false'), log.replace('42926', '1'), log.replace('STAGE_RECEIPT', 'OTHER')]) {
+    expect(failedSessionProgress(bad, rows, 40916)?.checkpointPlaytime).toBeNull();
+  }
+});
 
 test('probe deadline covers setup and drains a timed out replay before returning', async () => {
   expect(probeDeadline(100, '89000')).toBe(89100);
