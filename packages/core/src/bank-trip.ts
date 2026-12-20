@@ -394,7 +394,7 @@ export async function tryOpenBankerNpc(
  const state = () => s.sdk.getState();
  const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
  const ready = (genBefore: number) =>
-  !!state()?.bank?.isOpen && (!requireObs || (s.bankObservation?.()?.generation ?? -1) > genBefore);
+  bankOpenNow(s) && (!requireObs || (s.bankObservation?.()?.generation ?? -1) > genBefore);
  const st0 = state();
  if (bankOpenNow(s) && (!requireObs || s.bankObservation?.())) return true;
  const picked = pickNearestDirectBankerNpc(st0?.nearbyNpcs, options.targetBank, st0?.player, {
@@ -419,7 +419,7 @@ export async function tryOpenBankerNpc(
  if (!sent) return false;
  if (ready(genBefore)) return true;
  const waitFn = options.waitUntilFn ?? (typeof s.onTick === 'function' ? fastBankWaitUntil(s) : undefined);
- if (!waitFn) return !!state()?.bank?.isOpen;
+ if (!waitFn) return bankOpenNow(s);
  const waitTicksCap = Math.max(1, Math.min(options.timeoutTicks ?? 3, 4));
  await waitFn(
   () => Boolean(options.stop?.()) || ready(genBefore) || Boolean(state()?.dialog?.isOpen),

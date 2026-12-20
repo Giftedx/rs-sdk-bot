@@ -334,3 +334,35 @@ test('ensureBankOpen dismisses queued continue dialogs after tryOpenBankerNpc an
   'interactNpc','clickDialogOption','clickDialogOption','clickDialogOption','clickDialogOption','clickDialogOption','clickDialogOption',
  ]);
 });
+
+test('tryOpenBankerNpc does not treat a leaveBank tick stale bank.isOpen as already open', async () => {
+ const {leaveBank,tryOpenBankerNpc}=await import('../src/bank-trip');
+ let tick=10,bankOpen=true;
+ const listeners=new Set<()=>void>();
+ const s={
+  tick:()=>tick,
+  onTick:(cb:()=>void)=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+  sdk:{
+   getState:()=>({
+    tick,
+    player:{worldX:2655,worldZ:3283,level:0},
+    bank:{isOpen:bankOpen,items:[]},
+    interface:{isOpen:bankOpen},
+    nearbyNpcs:[{index:3572,name:'Banker',x:2657,z:3283,tileX:2657,tileZ:3283,distance:2,optionsWithIndex:[{text:'Bank',opIndex:3}]}],
+   }),
+  },
+  direct:async()=>({success:true}),
+ };
+ await leaveBank(s);
+ // Without a waitUntilFn, stale bank.isOpen on the leave tick must return false (not true).
+ expect(await tryOpenBankerNpc({ ...s, onTick: undefined as any } as any)).toBe(false);
+ // With onTick, tryOpenBankerNpc must wait past the leave tick rather than returning true immediately at tick 10.
+ let resolved:boolean|undefined;
+ const p=tryOpenBankerNpc(s as any,{timeoutTicks:2}).then(v=>{resolved=v;return v;});
+ await Promise.resolve();
+ await Promise.resolve();
+ expect(resolved).toBeUndefined();
+ tick=11;bankOpen=true;
+ for(const cb of [...listeners])cb();
+ expect(await p).toBe(true);
+});

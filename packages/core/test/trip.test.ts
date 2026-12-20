@@ -631,3 +631,41 @@ test('a bank stop in the tick the walk left the bank decomposes 20 coins into tw
     expect(log).toEqual(['closeModal:@411', 'bankWithdraw:10@411', 'bankWithdraw:10@411']);
     expect(tick).toBe(412);
 });
+
+test('a 5-packet bank stop in the tick the walk left the bank waits a tick instead of overflowing the 5-USER_EVENT cap', async () => {
+    let tick = 411, serverOpen = true, generation = 10, held = 0;
+    const row = { slot: 133, id: 995, count: 581 };
+    const log: string[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: () => () => {},
+        bankObservation: () => serverOpen ? { generation, items: [row] } : null,
+        sdk: { getState: () => ({ tick, inventory: held ? [{ id: 995, count: held }] : [], bank: { isOpen: serverOpen, noteMode: false, items: [row] } }) },
+        direct: async (a: { type: string; amount?: number }) => {
+            log.push(`${a.type}:${a.amount ?? ''}@${tick}`);
+            if (a.type === 'bankWithdraw' && a.amount && serverOpen) { held += a.amount; row.count -= a.amount; generation++; }
+            return { success: true };
+        },
+        bot: {
+            openBank: async () => { log.push(`open@${tick}`); serverOpen = true; generation++; return { success: true }; },
+            withdrawItem: async () => ({ success: true }),
+            closeBank: async () => { log.push(`close@${tick}`); serverOpen = false; },
+        },
+    };
+    await leaveBank(s);
+    const wait = async () => {
+        tick++;
+        if (tick === 412) serverOpen = false;
+    };
+    expect(await takeItems(s as any, 50, {}, wait, { keepOpen: true })).toEqual({ ok: true, detail: 'took 995x50' });
+    expect(log).toEqual([
+        'closeModal:@411',
+        'open@412',
+        'bankWithdraw:10@412',
+        'bankWithdraw:10@412',
+        'bankWithdraw:10@412',
+        'bankWithdraw:10@412',
+        'bankWithdraw:10@412',
+    ]);
+    expect(tick).toBe(412);
+});

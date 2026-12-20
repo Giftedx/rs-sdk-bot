@@ -397,13 +397,14 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
     const required=new Map<number,number>();for(const[id,n]of list as [number,number][])required.set(id,(required.get(id)??0)+n);
     const startTick=s.tick(),maxTicks=options.timeoutTicks??DEFAULT_BANK_STOP_TICKS;
     const stopped=()=>options.stop?.()||executionContext.getStore()?.signal.aborted||s.tick()-startTick>=maxTicks||options.deadline!==undefined&&performance.now()>=options.deadline;
-    // In the tick that leaveBank closed the bank, the server still serves up to BANK_BATCH_MAX instant preset
+    // In the tick that leaveBank closed the bank, CLOSE_MODAL already used 1 of the 5 USER_EVENT packets
+    // (CloseModal.ts:5, NetworkPlayer.ts:70), so the server still serves up to BANK_BATCH_MAX - 1 instant preset
     // withdrawals of that tick before it closes the bank (route chain 03-thieve-knights, the elena walk: closeModal and
-    // bankWithdraw 1 at tick 38820). Anything needing a second tick or Withdraw-X waits for the next tick so the close
-    // does not remove the count dialog (bench extra:legends-wall-resume-laws).
+    // bankWithdraw 1 at tick 38820). Anything needing more packets or Withdraw-X waits for the next tick so the close
+    // does not drop a spilled packet or remove the count dialog (bench extra:legends-wall-resume-laws).
     const canBatch=hasFastBankDirect(s);
     const decomposed=canBatch?[...required.values()].map(n=>decomposeBankPresets(n,BANK_BATCH_MAX)):[];
-    const leaveBudget=BANK_BATCH_MAX-(s.sdk.getState()?.bank?.noteMode===true?1:0);
+    const leaveBudget=BANK_BATCH_MAX-1-(s.sdk.getState()?.bank?.noteMode===true?1:0);
     const leavePackets=canBatch&&decomposed.every((d):d is number[]=>d!==null)?decomposed.reduce((sum,d)=>sum+d.length,0):Infinity;
     const inLeaveTick=canBatch&&leavePackets<=leaveBudget&&bankLeftThisTick(s);
     const current=()=>(inLeaveTick&&bankLeftThisTick(s)?!!s.sdk.getState()?.bank?.isOpen:bankOpenNow(s))?s.bankObservation?.()??null:null;
