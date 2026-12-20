@@ -46,6 +46,13 @@ export function hiscoreRows(html: string, boards: readonly string[]): HiscoreRow
     }
     return rows;
 }
+export function parseHiscoresApiRows(data: unknown): BoardRow[] {
+    const d = data as { rows?: unknown; entries?: unknown } | null | undefined;
+    const list = Array.isArray(d?.rows) ? d.rows : Array.isArray(d?.entries) ? d.entries : [];
+    return list
+        .filter((e: any) => e && Number.isFinite(e.rank) && typeof e.username === 'string')
+        .map((e: any) => ({ rank: Number(e.rank), name: e.username, level: Number(e.level) || 0, ticks: Number(e.playtime) || 0 }));
+}
 
 // Online players: [name, x, z, plane, combat], seen in the last 30 seconds, sorted by name.
 export function rosterView(roster: ReadonlyMap<string, Seen & { name?: string }>, now: number) {

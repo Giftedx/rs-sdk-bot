@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { readWorn } from '../appearance';
 import { fleetDisplayNames, playerKey } from '../player-name';
 import { type DeathRecap } from '../death-recap';
-import { hiscoreRows, valueBoardRows, ONLINE_MS, RIVALS_PER_BOARD, type BoardRow, type HiscoreRow, type ValueRow } from '../world-view';
+import { hiscoreRows, parseHiscoresApiRows, valueBoardRows, ONLINE_MS, RIVALS_PER_BOARD, type BoardRow, type HiscoreRow, type ValueRow } from '../world-view';
 import { RosterFeed } from '../../core/src/roster-feed';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
 import { append, DEMO, FILES, liveAccounts, OBJS, remoteNames, root, SKILL_SLOTS, tailJsonl, TRAINED_SKILLS, type Row, type Status } from './config';
@@ -321,11 +321,7 @@ async function refreshIronmanTops() {
         try {
             const response = await fetch(gameDialAddress(`${DEMO}/api/hiscores?category=${cat}&profile=main&ironman=1&limit=10`), { signal: AbortSignal.timeout(15_000) });
             if (!response.ok) continue;
-            const d = await response.json() as any;
-            const entries = Array.isArray(d?.entries) ? d.entries : [];
-            const rows: BoardRow[] = entries
-                .filter((e: any) => e && Number.isFinite(e.rank) && typeof e.username === 'string')
-                .map((e: any) => ({ rank: Number(e.rank), name: e.username, level: Number(e.level) || 0, ticks: Number(e.playtime) || 0 }));
+            const rows = parseHiscoresApiRows(await response.json());
             ironmanTops.set(b, { at, rows });
         } catch { /* next round */ }
         await Bun.sleep(400);
