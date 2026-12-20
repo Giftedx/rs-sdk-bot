@@ -144,6 +144,7 @@ import {
     questGatherPlan,
     creditSpawnInputs,
     withOwnedAxe,
+    withGatherAxe,
     withOwnedIkovBow,
     withOwnedPickaxe,
     questSkillTraining,
@@ -1851,6 +1852,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (!gather.tools.some((t) => t.id === 1511)) gather.tools.push({ id: 1511, count: 1 });
                 }
             }
+            gather.tools = withGatherAxe(gather.tools, owned, baseLevel('Woodcutting'), quest);
             const tools = toolPlan(gather.tools, need, pack(), worn(), rows(), p.withdraw, killWeapon);
             p.withdraw.push(...tools.withdraw);
             const manorFood = manorFoodNeed(quest, p.missing);

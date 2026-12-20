@@ -4088,3 +4088,21 @@ test('the staging tour puts each buy where the gather tour passes it, keeps gath
  expect(nearestBank(taverley)).toMatchObject({x:2947,z:3368,level:0});
  expect(nearestBanks(t(2815,3440))[0]).toMatchObject({x:2809,z:3441,level:0});
 });
+
+test('withGatherAxe substitutes the best usable owned axe for BRONZE_AXE so higher-tier-only accounts never buy a bronze axe',async()=>{
+ const {withGatherAxe,toolPlan}=await import('../src/quest/sweep-plan');
+ const tools=[{id:1351,count:1}];
+ // Rune-axe-only bank: substitutes 1359 and leaves toolPlan missing empty (no Bob's Axes detour).
+ const runeOnly=[{id:1359,count:1}];
+ const subRune=withGatherAxe(tools,runeOnly,41,'tree');
+ expect(subRune).toEqual([{id:1359,count:1}]);
+ expect(toolPlan(subRune,new Map(),[],[],runeOnly,[])).toEqual({withdraw:[{id:1359,count:1}],missing:[]});
+ // Mixed bank (bronze + steel + rune) at WC 21 picks steel (1353) over bronze (1351), skipping rune (lvl 41).
+ const mixed=[{id:1351,count:1},{id:1353,count:1},{id:1359,count:1}];
+ expect(withGatherAxe(tools,mixed,21,'tree')).toEqual([{id:1353,count:1}]);
+ // Iron (1349) beats Bronze (1351) at WC 1.
+ expect(withGatherAxe(tools,[{id:1351,count:1},{id:1349,count:1}],1,'tree')).toEqual([{id:1349,count:1}]);
+ // Lost City (zanaris) always keeps Bronze axe (1351); no owned axe falls back to 1351.
+ expect(withGatherAxe(tools,runeOnly,99,'zanaris')).toEqual([{id:1351,count:1}]);
+ expect(withGatherAxe(tools,[],99,'tree')).toEqual([{id:1351,count:1}]);
+});

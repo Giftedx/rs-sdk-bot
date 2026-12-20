@@ -2197,6 +2197,15 @@ export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: reado
 // the pack and the monk refuses passage. Source a bronze axe when short.
 export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number, quest?: string): Map<number, number> =>
     quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
+// A gather chop tool (BRONZE_AXE 1351) takes the best usable axe the account owns so higher-tier-only accounts never
+// buy a bronze axe at Bob's and mixed accounts chop faster. Lost City keeps bronze only.
+export function withGatherAxe(tools: readonly Item[], owned: readonly Item[], woodcutting: number, quest?: string): Item[] {
+    if (quest === 'zanaris') return [...tools];
+    const usable = owned.filter((i) => i.count > 0 && (AXE_LEVEL[i.id] ?? Infinity) <= woodcutting).map((i) => i.id);
+    const best = usable.sort((a, b) => AXE_LEVEL[b]! - AXE_LEVEL[a]! || (a === 1351 ? 1 : b === 1351 ? -1 : 0))[0];
+    if (best === undefined) return [...tools];
+    return tools.map((t) => (t.id === 1351 ? { ...t, id: best } : t));
+}
 
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run

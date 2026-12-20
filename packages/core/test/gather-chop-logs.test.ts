@@ -18,10 +18,12 @@ describe('gatherPlan normal log chopping (Tree Gnome Village)', () => {
         expect(p.still).toEqual([]);
     });
 
-    test('single-log gather keeps ground spawn so tight quest packs carry no extra axe', () => {
-        const p = gatherPlan([{ id: LOGS, count: 1 }], ARDY_SOUTH_BANK, (id) => (id === LOGS ? TGV_LOG_SPAWNS : []));
-        expect(p.gathers).toEqual([{ id: LOGS, count: 1, how: 'spawn' }]);
-        expect(p.tools).toEqual([]);
+    test('1-2 log gathers keep ground spawns so tight 28-slot quest packs (eadgar, hero) carry no extra axe', () => {
+        for (const count of [1, 2]) {
+            const p = gatherPlan([{ id: LOGS, count }], ARDY_SOUTH_BANK, (id) => (id === LOGS ? TGV_LOG_SPAWNS : []));
+            expect(p.gathers).toEqual([{ id: LOGS, count, how: 'spawn' }]);
+            expect(p.tools).toEqual([]);
+        }
     });
 
     test('multi-log gather standing right at enough spawns still uses spawns over farther trees', () => {
