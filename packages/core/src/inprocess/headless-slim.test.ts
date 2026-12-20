@@ -977,3 +977,143 @@ test('slimmed StateCollector cache tokens match uncached stateDelta byte-for-byt
         LocType.list = origLocList; ObjType.list = origObjList; IfType.list = origIfList;
     }
 });
+
+test('Wave 8 column loc cache, connected-component reach cache, NPC value-diff, combat-event fast path, and stateFastJson match uncached stateDelta byte-for-byte', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const LocType = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as any;
+    const NpcType = (await import(vendor('server/webclient/src/config/NpcType.ts'))).default as any;
+    const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
+    const IfType = (await import(vendor('server/webclient/src/config/IfType.ts'))).default as any;
+    const { LocIndex } = await import(`${vendor('server/webclient/src/lite/world/LocIndex.ts')}?slimw8=1`);
+    const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimw8=1`);
+    const { BotStateCollector } = await import(`${vendor('server/webclient/src/bot/StateCollector.ts')}?slimw8=1`);
+
+    const origLocList = LocType.list, origNpcList = NpcType.list, origObjList = ObjType.list, origIfList = IfType.list;
+    try {
+        const locDefs: Record<number, any> = {
+            1276: { id: 1276, name: 'Tree "Oak" \\ 1', active: true, width: 1, length: 1, forceapproach: 0, op: ['Chop down', null, null, null, null] },
+            1516: { id: 1516, name: 'Door', active: true, width: 1, length: 1, forceapproach: 0, op: ['Open', null, null, null, null] },
+            2090: { id: 2090, name: 'Rocks', active: true, width: 1, length: 1, forceapproach: 0, op: ['Mine', 'Prospect', null, null, null] },
+            5182: { id: 5182, name: null, width: 1, length: 1, forceapproach: 0, multivarbit: -1, multivarp: 399, multiloc: Int32Array.of(-1, 5181) },
+            5181: { id: 5181, name: 'Shrine', width: 1, length: 1, forceapproach: 0, op: [null, 'Pray'] },
+        };
+        LocType.list = (id: number) => locDefs[id] ?? { id, name: null, active: false, width: 1, length: 1, forceapproach: 0, op: null };
+        ObjType.list = (id: number) => ({ id, name: `Obj${id}`, cost: 10, iop: ['Eat', null, null, null, 'Drop'] });
+        IfType.list = [];
+        IfType.list[3214] = { linkObjType: Int32Array.of(996, 0), linkObjNumber: Int32Array.of(50, 0) };
+        IfType.list[1688] = { linkObjType: Int32Array.of(0, 0, 0, 1334), linkObjNumber: Int32Array.of(0, 0, 0, 1) };
+
+        const packKey = (l: number, x: number, z: number) => ((l & 0x3) << 28) | ((x & 0x3fff) << 14) | (z & 0x3fff);
+        const packVal = (id: number, shape: number, angle: number) => (id << 7) | ((shape & 0x1f) << 2) | (angle & 0x3);
+        const raw = [
+            [0, 0, 3212, 3210, packVal(1516, 0, 1)],
+            [2, 0, 3211, 3210, packVal(2090, 10, 0)],
+            [2, 0, 3214, 3212, packVal(1276, 10, 0)],
+            [2, 0, 3213, 3210, packVal(5182, 10, 0)], // hidden multiloc until var[399]=1
+        ] as const;
+        const layers = Array.from({ length: 5 }, (_, s) => {
+            const list = raw.filter(e => e[0] === s).map(([, l, x, z, v]) => ({ k: packKey(l, x, z), v })).sort((a, b) => a.k - b.k);
+            return { keys: Int32Array.from(list.map(e => e.k)), values: Int32Array.from(list.map(e => e.v)) };
+        });
+        const scene = new SceneLite(new (LocIndex as any)(layers));
+        scene.setBase(3200, 3200);
+
+        let scanCalls = 0;
+        const origRawAt = scene.rawAt.bind(scene);
+        scene.rawAt = (...a: any[]) => { scanCalls++; return origRawAt(...a); };
+        const origChunkAt = scene.chunkAt.bind(scene);
+        scene.chunkAt = (...a: any[]) => { scanCalls++; return origChunkAt(...a); };
+
+        const map = new CollisionMap();
+        const knightType = { id: 23, name: 'Knight "Ardy"', vislevel: 46, size: 1, op: ['Talk-to', 'Attack', 'Pickpocket', null, null] };
+        const npc0 = {
+            type: knightType, x: 11 * 128, z: 10 * 128, routeX: Int32Array.of(11), routeZ: Int32Array.of(10),
+            damageCycles: new Int32Array(4), damageValues: new Int32Array(4),
+            faceEntity: -1, combatCycle: -1000, health: 0, totalHealth: 0, primaryAnim: -1, spotanimId: -1,
+        };
+        const npc1 = {
+            type: knightType, x: 13 * 128, z: 11 * 128, routeX: Int32Array.of(13), routeZ: Int32Array.of(11),
+            damageCycles: new Int32Array(4), damageValues: new Int32Array(4),
+            faceEntity: -1, combatCycle: -1000, health: 0, totalHealth: 0, primaryAnim: -1, spotanimId: -1,
+        };
+        const client: any = {
+            world: scene, collision: [map, null, null, null], minusedlevel: 0, mapBuildBaseX: 3200, mapBuildBaseZ: 3200,
+            ingame: true, mainModalId: -1, chatModalId: -1, sideIcon: [2423],
+            npcCount: 2, npcIds: Int32Array.of(5, 9), npc: Object.assign([], { 5: npc0, 9: npc1 }),
+            playerCount: 0, playerIds: new Int32Array(8), players: [],
+            groundObj: [[], [], [], []], groundObjVersion: 1,
+            statEffectiveLevel: new Int32Array(21).fill(10), statBaseLevel: new Int32Array(21).fill(10), statXP: new Int32Array(21), statVersion: 1,
+            invVersion: 1, var: new Int32Array(2048), varVersion: 1,
+            chatText: ['He said "hi" \\ test', null], chatUsername: ['@cr1@Mod', null], chatType: [2, 0], messageTick: [1, 0], messageSequence: [1, 0], nextMessageSequence: 1,
+            menuNumEntries: 0, resumedPauseButton: false, mapFlagUnsetCount: 0,
+            localPlayer: { name: 'Hero "1"', combatLevel: 40, x: 10 * 128, z: 10 * 128, routeX: Int32Array.of(10), routeZ: Int32Array.of(10), damageCycles: new Int32Array(4), damageValues: new Int32Array(4), primaryAnim: -1, spotanimId: -1 },
+            getClientCycle: () => 50, locSceneInfo: (sx: number, sz: number, id: number) => scene.locShapeAngle(0, sx, sz, id),
+            getDialogHistory: () => [], isShopOpen: () => false, isBankOpen: () => false,
+        };
+
+        const collector: any = new BotStateCollector(client);
+        const recorded: string[] = [];
+        const expected: string[] = [];
+        const refPrev = new Map<string, string>();
+        const rec = tickRecorder({ account: 'Hero', server: 'localhost:8888', script: 'scripts/w8.ts', argv: [], startedAt: 1 }, { write: l => recorded.push(l), close() {} });
+
+        const step = (t: number) => {
+            const st = collector.collectState(t, true);
+            rec.publish(t, st, 's');
+            const delta = stateDelta(refPrev, st);
+            expected.push(JSON.stringify({ k: 's', t, d: delta.d, ...(delta.x ? { x: delta.x } : {}) }) + '\n');
+            return st;
+        };
+
+        // Tick 1: cold populate columns + reach fill; zero-damage NPCs must NOT populate lastNpcDamageCycles.
+        const st1 = step(1);
+        expect(collector.lastNpcDamageCycles.size).toBe(0);
+        expect(st1.nearbyLocs.map((l: any) => l.id)).toEqual([2090, 1516, 1276]);
+        expect(st1.nearbyLocs.every((l: any) => l.reachable === true)).toBe(true);
+        const scansAfterTick1 = scanCalls;
+        const fillStampAfterTick1 = collector.reachProbe.getFillStamp();
+
+        // Tick 2: move player north inside already-cached columns & same connected component -> 0 extra scans & 0 extra fills!
+        client.localPlayer.z = 11 * 128; client.localPlayer.routeZ[0] = 11;
+        const st2 = step(2);
+        expect(scanCalls).toBe(scansAfterTick1);
+        expect(collector.reachProbe.getFillStamp()).toBe(fillStampAfterTick1);
+        expect(st2.nearbyLocs.find((l: any) => l.id === 1276)?.distance).toBe(4);
+
+        // Tick 3: stationary -> NPC value-diff reuses token, loc cache hits.
+        step(3);
+
+        // Tick 4: seal off tile (14, 12) (Tree 1276) with walls -> map.version bumps -> reach cache MUST flip reachable to false!
+        map.blockGround(13, 12); map.blockGround(15, 12); map.blockGround(14, 11); map.blockGround(14, 13); map.blockGround(14, 12);
+        const st4 = step(4);
+        expect(st4.nearbyLocs.find((l: any) => l.id === 1276)?.reachable).toBe(false);
+
+        // Tick 5: reveal hidden multiloc 5182 via var[399] = 1 + varVersion bump + botDelayed toggle + NPC damage event.
+        client.var[399] = 1; client.var[1003] = 2; client.varVersion++;
+        npc0.damageCycles[0] = 55; npc0.damageValues[0] = 4; npc0.combatCycle = 400; npc0.health = 16; npc0.totalHealth = 20;
+        const st5 = step(5);
+        expect(st5.nearbyLocs.find((l: any) => l.id === 5182)?.name).toBe('Shrine');
+        expect(st5.player.delayed).toBe(true);
+        expect(collector.lastNpcDamageCycles.size).toBe(1);
+        expect(st5.combatEvents.length).toBe(1);
+
+        // Tick 6 -> 7: NPCs empty -> same NPCs return (token transition non-empty -> -1 -> non-empty must emit both deltas).
+        client.npcCount = 0;
+        step(6);
+        client.npcCount = 2;
+        step(7);
+
+        // Tick 8: chat bump with sequence=0 fallback + botDelayed=false.
+        client.var[1003] = 1; client.varVersion++;
+        client.chatText.unshift('Plain fallback'); client.chatUsername.unshift(''); client.chatType.unshift(0);
+        client.messageTick.unshift(8); client.messageSequence.unshift(0); client.nextMessageSequence = 2;
+        step(8);
+
+        rec.end(8, 'done');
+        expect(recorded.filter(l => l.startsWith('{"k":"s"'))).toEqual(expected);
+    } finally {
+        LocType.list = origLocList; NpcType.list = origNpcList; ObjType.list = origObjList; IfType.list = origIfList;
+    }
+});
