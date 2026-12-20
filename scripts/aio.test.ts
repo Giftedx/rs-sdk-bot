@@ -261,12 +261,23 @@ describe('Step 2 & 3: 7 All-In-One Bot Engines & Unified Dispatcher', () => {
    skills: {
     Attack: 50, Strength: 50, Defence: 50, Hitpoints: 50, Ranged: 50, Prayer: 50, Magic: 50,
     Cooking: 50, Woodcutting: 50, Fletching: 50, Fishing: 50, Firemaking: 10,
-    Crafting: 50, Smithing: 50, Mining: 50, Herblore: 50, Agility: 50, Thieving: 50, Runecraft: 50,
+    Crafting: 50, Smithing: 50, Mining: 50, Herblore: 50, Agility: 50, Thieving: 50, Runecraft: 50, Slayer: 50,
    },
    ownedItems: {},
   }, 'max-overall').step?.script).toBe('scripts/aio-skiller.ts');
+  const slayerRec = recommendNextAioJob({
+   name: 'SlayerGrinder',
+   skills: {
+    Attack: 50, Strength: 50, Defence: 50, Hitpoints: 50, Ranged: 50, Prayer: 50, Magic: 50,
+    Cooking: 50, Woodcutting: 50, Fletching: 50, Fishing: 50, Firemaking: 50,
+    Crafting: 50, Smithing: 50, Mining: 50, Herblore: 50, Agility: 50, Thieving: 50, Runecraft: 50, Slayer: 12,
+   },
+   ownedItems: {},
+  }, 'max-overall');
+  expect(slayerRec.category).toBe('fighter');
+  expect(slayerRec.step).toEqual({ script: 'scripts/route/slayer-training.ts', args: ['22'], env: {} });
   // Smithing is the lowest skill: the step needs stock that the account owns.
-  const smith=(ownedItems:Record<number,number>)=>recommendNextAioJob({name:'Smith',skills:Object.fromEntries(['Attack','Strength','Defence','Hitpoints','Ranged','Prayer','Magic','Cooking','Woodcutting','Fletching','Fishing','Firemaking','Crafting','Mining','Herblore','Agility','Thieving','Runecraft'].map(k=>[k,60]).concat([['Smithing',40]])),ownedItems},'max-overall');
+  const smith=(ownedItems:Record<number,number>)=>recommendNextAioJob({name:'Smith',skills:Object.fromEntries(['Attack','Strength','Defence','Hitpoints','Ranged','Prayer','Magic','Cooking','Woodcutting','Fletching','Fishing','Firemaking','Crafting','Mining','Herblore','Agility','Thieving','Runecraft','Slayer'].map(k=>[k,60]).concat([['Smithing',40]])),ownedItems},'max-overall');
   expect(smith({2351:40,2347:1}).step?.env.PRODUCT_ID).toBe('1115');
   expect(smith({440:60,2347:1}).step?.args).toContain('iron');
   const bare=smith({});

@@ -450,7 +450,7 @@ export interface Loc { id: number; x: number; z: number }
 export const LUMBRIDGE = { x: 3222, z: 3218 };
 // Ticks after a teleport click within which a landing by Lumbridge is the spell's, not a respawn.
 export const TELEPORT_TICKS = 10;
-export const SKILLS = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
+export const SKILLS = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching', 'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft', 'Slayer'];
 
 // A fight for a drop the quest needs (Scorpion Catcher's Jailer and its jail key) uses the method the account can use
 // now. The order is: the worn bow with fitting arrows in the ammo slot; the bow and fitting arrows from the pack, wielded

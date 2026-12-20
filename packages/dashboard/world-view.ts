@@ -123,6 +123,17 @@ const NAMED_SPOT_TILES: Readonly<Record<string, { x: number; z: number; level?: 
     'karambwan-point': { x: 2901, z: 3113 },
     'ardougne-cows': { x: 2664, z: 3345 },
     'ardougne-knights': { x: 2662, z: 3305 },
+    'slayer-turael': { x: 2931, z: 3536 },
+    'slayer-mazchna': { x: 3511, z: 3509 },
+    'slayer-vannaka': { x: 3147, z: 9914 },
+    'slayer-chaeldar': { x: 3212, z: 9551 },
+    'slayer-duradel': { x: 2869, z: 2982, level: 1 },
+    'slayer-tower': { x: 3428, z: 3554 },
+    'fremennik-slayer': { x: 2805, z: 10001 },
+    'brimhaven-dungeon': { x: 2668, z: 9520 },
+    'fenkenstrain-experiments': { x: 3525, z: 9932 },
+    'werewolf-agility': { x: 3538, z: 9873 },
+    'werewolf-skullball': { x: 3549, z: 9867 },
 };
 
 export function wildernessInfo(pos: { x: number; z: number; level?: number } | null | undefined, combat?: number | null) {
@@ -364,6 +375,15 @@ const PLACE_HINTS: readonly (readonly [RegExp, { readonly x: number; readonly z:
     [/\brogue'?s?\s*castle\b/i, { x: 3285, z: 3930, level: 0, label: "Rogue's Castle" }],
     [/\brunite\b/i, { x: 3058, z: 3884, level: 0, label: 'Lava Maze runite' }],
     [/\bedgeville\b/i, { x: 3094, z: 3494, level: 0, label: 'Edgeville' }],
+    [/\bslayer\s*tower\b/i, { x: 3428, z: 3554, level: 0, label: 'Slayer Tower' }],
+    [/\bfremennik\s*slayer\b/i, { x: 2805, z: 10001, level: 0, label: 'Fremennik Slayer' }],
+    [/\bbrimhaven\s*dungeon\b/i, { x: 2668, z: 9520, level: 0, label: 'Brimhaven Dungeon' }],
+    [/\bfenkenstrain\b/i, { x: 3548, z: 3554, level: 0, label: 'Fenkenstrain' }],
+    [/\bexperiments?\b/i, { x: 3525, z: 9932, level: 0, label: 'Experiments' }],
+    [/\bwerewolf\s*agility\b/i, { x: 3538, z: 9873, level: 0, label: 'Werewolf Agility' }],
+    [/\bskullball\b/i, { x: 3549, z: 9867, level: 0, label: 'Werewolf Skullball' }],
+    [/\bcastle\s*wars\b/i, { x: 2440, z: 3090, level: 0, label: 'Castle Wars' }],
+    [/\bcanifis\b/i, { x: 3495, z: 3487, level: 0, label: 'Canifis' }],
 ];
 
 export function wildernessBandFor(pos: { x: number; z: number; level?: number } | null | undefined) {

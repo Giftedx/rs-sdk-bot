@@ -1806,6 +1806,13 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       {id:1731,name:'Amulet of power',slot:2,skills:{},quest:null},
       {id:1712,name:'Amulet of glory(4)',slot:2,skills:{},quest:null,also:[1704,1706,1708,1710]}
     ]},
+    {id:'ring',label:'Ring',items:[
+      {id:2550,name:'Ring of recoil',slot:12,skills:{},quest:null},
+      {id:2552,name:'Ring of dueling(8)',slot:12,skills:{},quest:null,also:[2554,2556,2558,2560,2562,2564,2566]},
+      {id:2570,name:'Ring of life',slot:12,skills:{},quest:null},
+      {id:2572,name:'Ring of wealth',slot:12,skills:{},quest:null},
+      {id:4202,name:'Ring of charos',slot:12,skills:{},quest:'Creature of Fenkenstrain',note:'Werewolf Agility & Skullball'}
+    ]},
     {id:'pickaxe',label:'Pickaxe (Mining tool)',tool:'Mining',items:[
       {id:1265,name:'Bronze pickaxe',slot:3,skills:{Mining:1},wield:{Attack:1},quest:null},
       {id:1267,name:'Iron pickaxe',slot:3,skills:{Mining:1},wield:{Attack:1},quest:null},
@@ -3354,7 +3361,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     npcDropsLoad=fetch(asset('npc-drops.json')).then(r=>r.ok?r.json():null).then(j=>{if(j&&typeof j==='object')npcDrops=j.byId?j:Object.fromEntries(Object.entries(j).map(([k,v])=>[k.toLowerCase(),v]));},()=>{}).finally(()=>{npcDropsLoad=null;});
     return npcDropsLoad;
   };
-  const SLAYER_GUIDE={'crawling hand':[5,''],'cave crawler':[10,'Antipoison'],'banshee':[15,'Earmuffs'],'rockslug':[20,'Bag of salt'],'cockatrice':[25,'Mirror shield'],'pyrefiend':[30,''],'basilisk':[40,'Mirror shield'],'infernal mage':[45,'Magic defence'],'bloodveld':[50,''],'jelly':[52,''],'turoth':[55,'Leaf-bladed / Broad / Magic Dart'],'aberrant specter':[60,'Nose peg'],'aberrant spectre':[60,'Nose peg'],'dust devil':[65,'Facemask'],'kurask':[70,'Leaf-bladed / Broad / Magic Dart'],'gargoyle':[75,'Rock hammer'],'nechryael':[80,''],'abyssal demon':[85,'']};
+  const SLAYER_GUIDE={'crawling hand':[5,''],'cave crawler':[10,'Antipoison'],'banshee':[15,'Earmuffs'],'rockslug':[20,'Bag of salt'],'cockatrice':[25,'Mirror shield'],'pyrefiend':[30,''],'basilisk':[40,'Mirror shield'],'infernal mage':[45,'Magic defence'],'bloodveld':[50,''],'jelly':[52,''],'turoth':[55,'Leaf-bladed / Broad / Magic Dart'],'aberrant specter':[60,'Nose peg'],'aberrant spectre':[60,'Nose peg'],'dust devil':[65,'Facemask'],'dustdevil':[65,'Facemask'],'kurask':[70,'Leaf-bladed / Broad / Magic Dart'],'gargoyle':[75,'Rock hammer'],'nechryael':[80,''],'abyssal demon':[85,'']};
   function slayerGuideHtml(name){
     const g=SLAYER_GUIDE[String(name||'').toLowerCase()];
     return g?'<div class="opponent-slayer">Slayer '+g[0]+(g[1]?' · '+E(g[1]):'')+'</div>':'';

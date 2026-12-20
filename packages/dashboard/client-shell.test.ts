@@ -2730,3 +2730,14 @@ test('lookupCard precomputes fleet bestBySkill (including Runecraft and legacy S
  expect(html).toContain('Our best: 1 (BotA)');
  expect(html).toContain('Unofficial Iron Man: ground_pickup · PvP XP 120 · shop +500 gp');
 });
+
+test('GEAR_LADDERS includes the ring ladder with Ring of charos and SLAYER_GUIDE covers dustdevil alias',()=>{
+ const ladderBlock=shell.slice(shell.indexOf('  const GEAR_LADDERS=['),shell.indexOf('  function skillBaseOf('));
+ const ladders=new Function(`${ladderBlock};return GEAR_LADDERS;`)() as any[];
+ const ring=ladders.find(l=>l.id==='ring');
+ expect(ring).toBeDefined();
+ expect(ring.items.map((i:any)=>i.id)).toEqual([2550,2552,2570,2572,4202]);
+ expect(ring.items.find((i:any)=>i.id===2552).also).toEqual([2554,2556,2558,2560,2562,2564,2566]);
+ expect(ring.items.find((i:any)=>i.id===4202)).toMatchObject({name:'Ring of charos',quest:'Creature of Fenkenstrain',slot:12});
+ expect(shell).toContain("'dustdevil':[65,'Facemask']");
+});

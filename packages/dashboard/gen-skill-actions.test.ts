@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { contentRows, fishingRows, inputCounts, objParamRows, procCatches, skillActions, slayerRows, withEssence } from './gen-skill-actions';
+import { agilityRows, contentRows, fishingRows, inputCounts, objParamRows, procCatches, skillActions, slayerRows, withEssence } from './gen-skill-actions';
 
 test('skill actions give the XP of one action on this server: base XP times the XP rate', () => {
     const names = new Map([['logs', 'Logs'], ['oak_logs', 'Oak logs']]);
@@ -112,6 +112,31 @@ test('the written asset names herblore and smelting rows by item, with one row f
     // Slayer actions include Crawling Hand (5) through Abyssal demon (85) at 25x hitpoints XP.
     expect(asset.slayer!.length).toBeGreaterThanOrEqual(17);
     expect(asset.slayer!.find(r => r[0] === 'Abyssal demon')).toEqual(['Abyssal demon', 85, 3750, [], [], []]);
+    // Agility actions cover all 5 courses including Werewolf Agility (60, 540 base XP = 13,500) and Skullball (25, 750 base XP = 18,750).
+    expect(asset.agility).toEqual([
+        ['Gnome stronghold course', 1, 2162.5, [], [], []],
+        ['Werewolf skullball', 25, 18750, [], [], []],
+        ['Barbarian outpost course', 35, 2862.5, [], [], []],
+        ['Wilderness course', 52, 14285, [], [], []],
+        ['Werewolf agility course', 60, 13500, [], [], []],
+    ]);
+});
+
+test('agilityRows parses lap XP from course scripts and excludes entry gates and fall branches', () => {
+    const out = skillActions(agilityRows({
+        gnome: '[oploc1,log]\n~agility_force_move(75, a, b);\n[proc,end]\nstat_advance(agility, 390);\n',
+        barbarian: '[oploc1,barbarian_obstacle_pipe]\nif (stat(agility) < 35) return;\nstat_advance(agility, 100);\n[oploc1,swing]\nstat_advance(agility, 200);\n',
+        wilderness: '[oploc1,loc_2309]\nif (stat(agility) < 52) return;\nstat_advance(agility, 150);\n[oploc1,rocks]\nstat_advance(agility, 4989);\n',
+        werewolf: '[label,werewolf_jump_stone]\nif (stat(agility) < 60) return;\nstat_advance(agility, 100);\n[label,werewolf_jump_hurdle]\nstat_advance(agility, 200);\n[label,werewolf_deathslide]\nstat_advance(agility, 2000);\n[label,werewolf_deathslide_fall]\nstat_advance(agility, 1400);\n',
+        skullball: '[opnpc1,boss]\nif (stat(agility) < 25) return;\n[queue,fin]\ndef_int $xp = 7500;\nstat_advance(agility, $xp);\n',
+    }), new Map(), 25);
+    expect(out.agility).toEqual([
+        ['Gnome stronghold course', 1, 1162.5, [], [], []],
+        ['Werewolf skullball', 25, 18750, [], [], []],
+        ['Barbarian outpost course', 35, 500, [], [], []],
+        ['Wilderness course', 52, 12472.5, [], [], []],
+        ['Werewolf agility course', 60, 7750, [], [], []],
+    ]);
 });
 
 test('slayerRows parses monster HP and slayer_req.enum levels at 25x XP', () => {

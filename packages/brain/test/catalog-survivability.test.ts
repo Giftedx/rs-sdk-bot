@@ -112,6 +112,20 @@ describe('combat survivability floors in the catalog', () => {
     test('the Dwarf Cannon floor asks for 6 food', () => {
         expect(floorOf('quest:dwarfcannon').minFoodCount).toBe(6);
     });
+
+    test('Creature of Fenkenstrain and Turael Slayer enforce melee/food safety floors', () => {
+        const catalog = createActivityCatalog();
+        const fenk = catalog.require('quest:fenk');
+        expect(reasons(weakAcct(18), 'quest:fenk')).toContain('hitpoints');
+        expect((fenk.config.requiredSkills as Record<string, number>).Attack).toBeGreaterThanOrEqual(20);
+        expect(floorOf('quest:fenk').minFoodCount).toBe(8);
+        const slayer = catalog.require('combat:slayer-turael');
+        expect(slayer.spotId).toBe('slayer-turael');
+        expect(slayer.location).toEqual({ x: 2931, z: 3536, level: 0 });
+        expect(slayer.config.script).toBe('scripts/route/slayer-training.ts');
+        expect(slayer.skills).toEqual(['Slayer', 'Attack', 'Strength', 'Defence', 'Hitpoints']);
+        expect(floorOf('combat:slayer-turael').minFoodCount).toBe(6);
+    });
 });
 
 describe('fresh-account routes refuse an account they cannot run', () => {
