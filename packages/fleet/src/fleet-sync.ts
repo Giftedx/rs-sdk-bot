@@ -18,7 +18,7 @@ import { fleetStateFile, lifecycleReadRoots, lifecycleRootForRead, liveRoot, pra
 import { listAttempts, localSwarmObservation, readLogoutProof } from '../../core/src/session-lifecycle';
 import { isLiveWorld } from '../../core/src/websocket-proxy';
 import { savedProcessAlive } from '../../core/src/session-takeover';
-import { FETCH_FLEET_DATA, FLEET_DATA_BRANCH, STRAY_COMMITS, worktreeProblem } from './fleet-worktree';
+import { FETCH_FLEET_DATA, FLEET_DATA_BRANCH, gitDirOf, STRAY_COMMITS, worktreeProblem } from './fleet-worktree';
 import { selectBrainDispatchStep } from './swarm';
 import { loadEnded, swarmWroteStop } from './swarm-stop';
 import { brainBusyAccounts, CLAIM_MAX_AGE_MS, claimFor, jobAccounts } from './trade-plan';
@@ -252,8 +252,8 @@ export function ensureWorktree(dir = FLEET_WORKTREE, base = root): string {
 
 export function reattach(dir: string, branch = BRANCH): boolean {
     if (git(dir, 'symbolic-ref', '-q', 'HEAD').ok) return false;
-    const gitDir = git(dir, 'rev-parse', '--absolute-git-dir').out;
-    if (existsSync(join(gitDir, 'rebase-merge')) || existsSync(join(gitDir, 'rebase-apply'))) return false;
+    const gitDir = gitDirOf(dir);
+    if (gitDir && (existsSync(join(gitDir, 'rebase-merge')) || existsSync(join(gitDir, 'rebase-apply')))) return false;
     if (git(dir, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`).ok && !git(dir, 'merge-base', '--is-ancestor', `refs/heads/${branch}`, 'HEAD').ok) {
         throw Error(`reattach: HEAD is detached and ${branch} holds commits that HEAD lacks`);
     }
@@ -649,8 +649,8 @@ export function releaseSyncedTrades(dir: string, side: string, base = root) {
 }
 
 const rebaseStopped = (dir: string) => {
-    const gitDir = git(dir, 'rev-parse', '--absolute-git-dir');
-    return !gitDir.ok || ['rebase-merge', 'rebase-apply'].some(m => existsSync(join(gitDir.out, m)));
+    const gitDir = gitDirOf(dir);
+    return !gitDir || ['rebase-merge', 'rebase-apply'].some(m => existsSync(join(gitDir, m)));
 };
 
 // A rebase that fails, or whose autostash does not apply cleanly, keeps the local changes in a stash entry named
@@ -666,11 +666,12 @@ export function restoreAutostashes(dir: string): string[] {
         const list = git(dir, 'stash', 'list', '--format=%gd%x00%H%x00%P%x00%gs');
         return list.ok && list.out ? list.out.split(/\r?\n/).map(line => line.split('\0')) : [];
     };
-    const unmerged = new Set(git(dir, 'diff', '--name-only', '--diff-filter=U').out.split(/\r?\n/).map(l => l.trim()).filter(Boolean));
-    const restored: string[] = [];
     // `git stash list` gives the newest entry first (stash@{0}).
     const entries = stashList().filter(([ref, hash, parents, subject]) =>
         /^stash@\{\d+\}$/.test(ref ?? '') && /^[0-9a-f]{40}$/.test(hash ?? '') && !!parents && subject === 'autostash');
+    if (!entries.length) return [];
+    const unmerged = new Set(git(dir, 'diff', '--name-only', '--diff-filter=U').out.split(/\r?\n/).map(l => l.trim()).filter(Boolean));
+    const restored: string[] = [];
     for (const [, hash, parents] of entries) {
         const base = parents!.split(' ')[0]!;
         if (!git(dir, 'merge-base', '--is-ancestor', base, 'HEAD').ok) continue;
@@ -679,14 +680,40 @@ export function restoreAutostashes(dir: string): string[] {
         const fields = diff.out.split('\0').filter(Boolean), changes: [string, string][] = [];
         for (let i = 0; i + 1 < fields.length; i += 2) changes.push([fields[i]!, fields[i + 1]!]);
         if (!changes.length || !changes.every(([, path]) => path.startsWith('fleet/'))) continue;
+        const paths = changes.map(([, path]) => path);
+        const unmergedPaths = paths.filter(path => unmerged.has(path));
+        if (unmergedPaths.length) {
+            if (git(dir, 'checkout', 'HEAD', '--', ...unmergedPaths).ok) {
+                for (const path of unmergedPaths) unmerged.delete(path);
+            } else {
+                for (const path of unmergedPaths) if (git(dir, 'checkout', 'HEAD', '--', path).ok) unmerged.delete(path);
+            }
+        }
+        const committedDiff = git(dir, 'diff', '--name-only', '-z', base, 'HEAD', '--', ...paths);
+        const worktreeDiff = git(dir, 'diff', '--name-only', '-z', 'HEAD', '--', ...paths);
+        const committedChanged = committedDiff.ok ? new Set(committedDiff.out.split('\0').filter(Boolean)) : null;
+        const worktreeChanged = worktreeDiff.ok ? new Set(worktreeDiff.out.split('\0').filter(Boolean)) : null;
         let kept = false;
+        const eligible: [string, string][] = [];
+        const toCheckout: string[] = [];
         for (const [status, path] of changes) {
-            if (unmerged.has(path) && git(dir, 'checkout', 'HEAD', '--', path).ok) unmerged.delete(path);
             if (unmerged.has(path)) { kept = true; continue; }
-            if (!git(dir, 'diff', '--quiet', base, 'HEAD', '--', path).ok) continue;
-            if (!git(dir, 'diff', '--quiet', 'HEAD', '--', path).ok || (status === 'A' && existsSync(join(dir, path)))) continue;
+            const hasCommittedDiff = committedChanged ? committedChanged.has(path) : !git(dir, 'diff', '--quiet', base, 'HEAD', '--', path).ok;
+            if (hasCommittedDiff) continue;
+            const hasWorktreeDiff = worktreeChanged ? worktreeChanged.has(path) : !git(dir, 'diff', '--quiet', 'HEAD', '--', path).ok;
+            if (hasWorktreeDiff || (status === 'A' && existsSync(join(dir, path)))) continue;
+            eligible.push([status, path]);
+            if (status !== 'D') toCheckout.push(path);
+        }
+        const failedCheckout = new Set<string>();
+        if (toCheckout.length && !git(dir, 'checkout', hash!, '--', ...toCheckout).ok) {
+            for (const path of toCheckout) {
+                if (!git(dir, 'checkout', hash!, '--', path).ok) { failedCheckout.add(path); kept = true; }
+            }
+        }
+        for (const [status, path] of eligible) {
+            if (failedCheckout.has(path)) continue;
             if (status === 'D') rmSync(join(dir, path), { force: true });
-            else if (!git(dir, 'checkout', hash!, '--', path).ok) { kept = true; continue; }
             restored.push(path);
         }
         if (kept) continue;
