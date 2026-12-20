@@ -173,7 +173,7 @@ export const PUBLIC_BOT=['name','server','side','remote','practice','reserved','
  'xpPerTick','xpPerHour','rateSkill','spark','uptime','action','death','seenInFeed','lastSeen','outcome','training','snapshotAt','roleInferred'] as const;
 // The state's own snapshotAt is the date of the fixed hiscores file that board tops fall back to (world.ts), not the
 // age of anything the page shows, so it stays out.
-const PUBLIC_KEYS=['now','questList','world','worldPlayers','boards','roster','rivals','contention','lookups','farms','icons','map','pageVersion','liveTopsAt','liveTops'] as const;
+const PUBLIC_KEYS=['now','questList','world','worldPlayers','boards','roster','rivals','ironmanRivals','contention','lookups','farms','icons','map','pageVersion','liveTopsAt','liveTops'] as const;
 // Goal texts can carry an internal task tag ("run-x [task-1a2b]") and, after a colon or in brackets, stock counts
 // ("Smithing from banked ore: 1630 bronze and 571 iron", "cooked lobsters (607 short)"): the public keeps the headline.
 // A run id ("run-ranged-<account>-band50") is a file name, not a goal: the public text names its kind.
@@ -328,6 +328,8 @@ export function publicView(state:any,expectedDrops:readonly (PriceIdentity|strin
  const isFleet=(n:any)=>typeof n==='string'&&fleetNames.has(playerKey(n));
  if(Array.isArray(out.roster))out.roster=out.roster.filter((r:any)=>!isFleet(r?.[0]));
  if(Array.isArray(out.rivals))out.rivals=out.rivals.map((b:any)=>({...b,ours:b?.ours??null,
+  rows:(b.rows??[]).map((r:any)=>r?.fleet||isFleet(r?.name)?{...r,x:null,z:null}:r)}));
+ if(Array.isArray(out.ironmanRivals))out.ironmanRivals=out.ironmanRivals.map((b:any)=>({...b,ours:b?.ours??null,
   rows:(b.rows??[]).map((r:any)=>r?.fleet||isFleet(r?.name)?{...r,x:null,z:null}:r)}));
  // A claim with no tile has no place on the public map or the World panel's spot list (the owner's view names it).
  // The names of our accounts at a spot place them, so the public list keeps none (the page reads `ours` as a list).

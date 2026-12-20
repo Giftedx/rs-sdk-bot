@@ -2218,6 +2218,23 @@ test('dashboard lists all rev 289 skills unconditionally, normalizes legacy Stat
  expect(shell).toContain("const imBadge=l.ironman?.ironman===true?' <span class=\"op-badge succeeded\" title=\"Official Iron Man\">IM</span>'");
 });
 
+test('Hiscores includes Official Iron Man tab, opponentBox shows Slayer guide, and equipStats shows rev-289 spec & Magic Dart',()=>{
+ expect(shell).toContain("['ironman','Iron Man']");
+ expect(shell).toContain("else if(hiscoresMode==='ironman')");
+ expect(shell).toContain("const isIm=scope==='ironman',list=(isIm?S.ironmanRivals:S.rivals)||[]");
+ const slayerFn=shell.slice(shell.indexOf('  const SLAYER_GUIDE='),shell.indexOf('  function opponentDropsHtml('));
+ const guide=new Function('E',`${slayerFn}\nreturn slayerGuideHtml;`)(String);
+ expect(guide('Abyssal demon')).toBe('<div class="opponent-slayer">Slayer 85</div>');
+ expect(guide('Gargoyle')).toBe('<div class="opponent-slayer">Slayer 75 · Rock hammer</div>');
+ expect(guide('Aberrant specter')).toBe('<div class="opponent-slayer">Slayer 60 · Nose peg</div>');
+ expect(guide('Goblin')).toBe('');
+ expect(shell).toContain('opponent-hp');
+ expect(shell).toContain('slayerGuideHtml(name)+opponentDropsHtml(o.type,name)');
+ expect(shell).toContain("'Energy Drain'");
+ expect(shell).toContain("'Quick Smash'");
+ expect(shell).toContain("Magic Dart</span><b>max '+(Math.floor(mg/10)+10)+' (Slayer 55)</b>");
+});
+
 test('wildLine in overlay shows multi-way vs single-way combat zone',()=>{
  expect(shell).toContain("(p.multi?' · multi-way':' · single-way')");
  expect(shell).toContain("inMulti({x:l.wild.x,z:l.wild.z,level:l.wild.plane??0})?' · multi-way':' · single-way'");

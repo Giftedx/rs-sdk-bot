@@ -597,7 +597,8 @@ function liveRosterIn(r){
   // The live feed still updates presence when the published snapshot cannot refresh.
   if(typeof document!=='undefined'&&document.hidden)return;
   if(SNAPSHOT){S=withLiveRoster(SNAPSHOT,LIVE_ROSTER,Date.now());render();}
-  const here=!!sel&&r.players.some(p=>String(p[0]).toLowerCase().replaceAll(' ','_')===sel.toLowerCase());
+  const key=name=>String(name).toLowerCase().replace(/[ \u00a0]/g,'_');
+  const selected=key(sel),here=!!sel&&r.players.some(p=>key(p[0])===selected);
   // The published file can be 10 minutes old: a pick or a link can find an account out of the world that the feed has a
   // moment later. A free camera that stood only for that absence (atlasFreeFor) ends then, and the page follows.
   const resume=here&&window.atlasFreeCamera&&window.atlasFreeFor===sel&&!window.atlasFollowOther&&!window.atlasDestination;

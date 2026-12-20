@@ -13,135 +13,157 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:9"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.0625,
     "item": "steel_warhammer",
     "count": 1,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:16"
    },
    {
+    "chance": 0.046875,
     "item": "mithril_warhammer",
     "count": 1,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:17"
    },
    {
+    "chance": 0.03125,
     "item": "mithril_platebody",
     "count": 1,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:18"
    },
    {
+    "chance": 0.0078125,
     "item": "mithril_full_helm",
     "count": 1,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:19"
    },
    {
+    "chance": 0.0234375,
     "item": "bronze_arrow",
     "count": 14,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:20"
    },
    {
+    "chance": 0.015625,
     "item": "firerune",
     "count": 22,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:21"
    },
    {
+    "chance": 0.015625,
     "item": "earthrune",
     "count": 23,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:22"
    },
    {
+    "chance": 0.015625,
     "item": "airrune",
     "count": 25,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:23"
    },
    {
+    "chance": 0.015625,
     "item": "steel_arrow",
     "count": 12,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:24"
    },
    {
+    "chance": 0.0078125,
     "item": "bloodrune",
     "count": 3,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:25"
    },
    {
+    "chance": 0.0078125,
     "item": "chaosrune",
     "count": 3,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:26"
    },
    {
+    "chance": 0.0078125,
     "item": "naturerune",
     "count": 4,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:27"
    },
    {
+    "chance": 0.2890625,
     "item": "coins",
     "count": 4,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:28"
    },
    {
+    "chance": 0.125,
     "item": "coins",
     "count": 12,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:29"
    },
    {
+    "chance": 0.0703125,
     "item": "coins",
     "count": 18,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:30"
    },
    {
+    "chance": 0.03125,
     "item": "coins",
     "count": 32,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:31"
    },
    {
+    "chance": 0.03125,
     "item": "coins",
     "count": 45,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:32"
    },
    {
+    "chance": 0.015625,
     "item": "coins",
     "count": 50,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:33"
    },
    {
+    "chance": 0.0078125,
     "item": "coins",
     "count": 2,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:34"
    },
    {
+    "chance": 0.0234375,
     "item": "earth_talisman",
     "count": 1,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:35"
    },
    {
+    "chance": 0.0078125,
     "item": "mithril_ore",
     "count": 1,
     "conditional": false,
     "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:36"
    }
   ],
-  "rolls": [],
   "src": "scripts/areas/area_burthorpe/scripts/death_guard.rs2:4"
  },
  {
@@ -587,6 +609,12 @@
   "always": [],
   "rolls": [],
   "src": "scripts/areas/area_kalphite/scripts/kalphite_queen.rs2:36"
+ },
+ {
+  "trigger": "arenamage1",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/areas/area_mage_arena/scripts/kolodion.rs2:201"
  },
  {
   "trigger": "kolhuman",
@@ -4645,15 +4673,16 @@
     "count": 5,
     "conditional": true,
     "src": "scripts/drop tables/scripts/bronze_dragon.rs2:8"
-   },
-   {
-    "item": "dragon_platelegs",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/drop tables/scripts/bronze_dragon.rs2:12"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.0009765625,
+    "item": "dragon_platelegs",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/bronze_dragon.rs2:12"
+   },
    {
     "chance": 0.0078125,
     "table": "ultrarare_getitem",
@@ -7253,87 +7282,309 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:6"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.0078125,
     "item": "steel_full_helm",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:10"
    },
    {
+    "chance": 0.0703125,
     "item": "black_dart",
     "count": 6,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:11"
    },
    {
+    "chance": 0.1015625,
     "item": "black_knife",
     "count": 6,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:12"
    },
    {
+    "chance": 0.015625,
     "item": "steel_claws",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:13"
    },
    {
+    "chance": 0.0078125,
     "item": "black_claws",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:14"
    },
    {
+    "chance": 0.0078125,
     "item": "steel_bar",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:15"
    },
    {
+    "chance": 0.0078125,
     "item": "mithril_bar",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:16"
    },
    {
+    "chance": 0.0625,
+    "table": "randomherb",
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:17",
+    "items": [
+     {
+      "item": "coins",
+      "count": 10,
+      "chance": 0.0625,
+      "conditional": true,
+      "path": "randomherb: if map_members = ^false then coins 1/1",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
+     },
+     {
+      "item": "unidentified_guam",
+      "count": 1,
+      "chance": 0.015625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
+     },
+     {
+      "item": "unidentified_marentill",
+      "count": 1,
+      "chance": 0.01171875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
+     },
+     {
+      "item": "unidentified_tarromin",
+      "count": 1,
+      "chance": 0.0087890625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
+     },
+     {
+      "item": "unidentified_harralander",
+      "count": 1,
+      "chance": 0.0068359375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
+     },
+     {
+      "item": "unidentified_ranarr",
+      "count": 1,
+      "chance": 0.00537109375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
+     },
+     {
+      "item": "unidentified_irit",
+      "count": 1,
+      "chance": 0.00390625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
+     },
+     {
+      "item": "unidentified_avantoe",
+      "count": 1,
+      "chance": 0.0029296875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
+     },
+     {
+      "item": "unidentified_kwuarm",
+      "count": 1,
+      "chance": 0.00244140625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
+     },
+     {
+      "item": "unidentified_cadantine",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
+     },
+     {
+      "item": "unidentified_lantadyme",
+      "count": 1,
+      "chance": 0.00146484375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
+     },
+     {
+      "item": "unidentified_dwarf_weed",
+      "count": 1,
+      "chance": 0.00146484375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
+     }
+    ]
+   },
+   {
+    "chance": 0.0078125,
     "item": "bloodrune",
     "count": 2,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:18"
    },
    {
+    "chance": 0.1328125,
     "item": "coins",
     "count": 3,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:19"
    },
    {
+    "chance": 0.078125,
     "item": "coins",
     "count": 5,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:20"
    },
    {
+    "chance": 0.15625,
     "item": "coins",
     "count": 18,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:21"
    },
    {
+    "chance": 0.3125,
     "item": "coins",
     "count": 50,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:22"
    },
    {
+    "chance": 0.015625,
     "item": "coins",
     "count": 115,
     "conditional": false,
     "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:23"
+   },
+   {
+    "chance": 0.015625,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:24",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.00390625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.0009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.00000762939453125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.000003814697265625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.00000286102294921875,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/drop tables/scripts/death_ig_solider_wander.rs2:1"
  },
  {
@@ -12226,15 +12477,16 @@
     "count": 5,
     "conditional": true,
     "src": "scripts/drop tables/scripts/iron_dragon.rs2:7"
-   },
-   {
-    "item": "dragon_platelegs",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/drop tables/scripts/iron_dragon.rs2:10"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "dragon_platelegs",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/iron_dragon.rs2:10"
+   },
    {
     "chance": 0.0546875,
     "item": "rune_dart_p",
@@ -18797,15 +19049,16 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/slayer_monsters.rs2:7"
-   },
-   {
-    "item": "mystic_gloves_light",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:11"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "mystic_gloves_light",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:11"
+   },
    {
     "chance": 0.1640625,
     "item": "leather_gloves",
@@ -19325,15 +19578,16 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/slayer_monsters.rs2:99"
-   },
-   {
-    "item": "mystic_gloves_dark",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:106"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "mystic_gloves_dark",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:106"
+   },
    {
     "chance": 0.015625,
     "item": "iron_mace",
@@ -19930,15 +20184,16 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/slayer_monsters.rs2:214"
-   },
-   {
-    "item": "mystic_hat_light",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:218"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "mystic_hat_light",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:218"
+   },
    {
     "chance": 0.2734375,
     "table": "randomherb",
@@ -20876,15 +21131,16 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/slayer_monsters.rs2:374"
-   },
-   {
-    "item": "mystic_robe_top_light",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:386"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "mystic_robe_top_light",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:386"
+   },
    {
     "chance": 0.024193548387096774,
     "item": "mithril_kiteshield",
@@ -21258,15 +21514,16 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/slayer_monsters.rs2:446"
-   },
-   {
-    "item": "mystic_robe_bottom_light",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:452"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "mystic_robe_bottom_light",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/slayer_monsters.rs2:452"
+   },
    {
     "chance": 0.0546875,
     "item": "steel_platelegs",
@@ -22096,15 +22353,16 @@
     "count": 5,
     "conditional": true,
     "src": "scripts/drop tables/scripts/steel_dragon.rs2:7"
-   },
-   {
-    "item": "dragon_platelegs",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/drop tables/scripts/steel_dragon.rs2:10"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.00390625,
+    "item": "dragon_platelegs",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/steel_dragon.rs2:10"
+   },
    {
     "chance": 0.0546875,
     "item": "rune_dart_p",
@@ -23202,129 +23460,358 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:13"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.03125,
     "item": "steel_platebody",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:16"
    },
    {
+    "chance": 0.0234375,
     "item": "black_warhammer",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:17"
    },
    {
+    "chance": 0.0234375,
     "item": "steel_warhammer",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:18"
    },
    {
+    "chance": 0.015625,
     "item": "adamant_axe",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:19"
    },
    {
+    "chance": 0.0078125,
     "item": "adamant_sq_shield",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:20"
    },
    {
+    "chance": 0.0078125,
     "item": "granite_shield",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:21"
    },
    {
+    "chance": 0.0078125,
     "item": "mithril_platebody",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:22"
    },
    {
+    "chance": 0.0078125,
     "item": "rune_warhammer",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:23"
    },
    {
+    "chance": 0.0625,
     "item": "earthrune",
     "count": 80,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:24"
    },
    {
+    "chance": 0.0390625,
     "item": "naturerune",
     "count": 16,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:25"
    },
    {
+    "chance": 0.0234375,
     "item": "lawrune",
     "count": 4,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:26"
    },
    {
+    "chance": 0.0078125,
     "item": "earthrune",
     "count": 65,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:27"
    },
    {
+    "chance": 0.0078125,
     "item": "earthrune",
     "count": 25,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:28"
    },
    {
+    "chance": 0.1171875,
+    "table": "randomherb",
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/troll_commander.rs2:29",
+    "items": [
+     {
+      "item": "coins",
+      "count": 10,
+      "chance": 0.1171875,
+      "conditional": true,
+      "path": "randomherb: if map_members = ^false then coins 1/1",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
+     },
+     {
+      "item": "unidentified_guam",
+      "count": 1,
+      "chance": 0.029296875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
+     },
+     {
+      "item": "unidentified_marentill",
+      "count": 1,
+      "chance": 0.02197265625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
+     },
+     {
+      "item": "unidentified_tarromin",
+      "count": 1,
+      "chance": 0.0164794921875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
+     },
+     {
+      "item": "unidentified_harralander",
+      "count": 1,
+      "chance": 0.0128173828125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
+     },
+     {
+      "item": "unidentified_ranarr",
+      "count": 1,
+      "chance": 0.01007080078125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
+     },
+     {
+      "item": "unidentified_irit",
+      "count": 1,
+      "chance": 0.00732421875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
+     },
+     {
+      "item": "unidentified_avantoe",
+      "count": 1,
+      "chance": 0.0054931640625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
+     },
+     {
+      "item": "unidentified_kwuarm",
+      "count": 1,
+      "chance": 0.00457763671875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
+     },
+     {
+      "item": "unidentified_cadantine",
+      "count": 1,
+      "chance": 0.003662109375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
+     },
+     {
+      "item": "unidentified_lantadyme",
+      "count": 1,
+      "chance": 0.00274658203125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
+     },
+     {
+      "item": "unidentified_dwarf_weed",
+      "count": 1,
+      "chance": 0.00274658203125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
+     }
+    ]
+   },
+   {
+    "chance": 0.2265625,
     "item": "coins",
     "count": 40,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:30"
    },
    {
+    "chance": 0.1953125,
     "item": "coins",
     "count": 135,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:31"
    },
    {
+    "chance": 0.078125,
     "item": "coins",
     "count": 190,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:32"
    },
    {
+    "chance": 0.03125,
     "item": "coins",
     "count": 20,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:33"
    },
    {
+    "chance": 0.0078125,
     "item": "coins",
     "count": 420,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:34"
    },
    {
+    "chance": 0.0234375,
     "item": "cert_coal",
     "count": 6,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:35"
    },
    {
+    "chance": 0.015625,
     "item": "cert_raw_tuna",
     "count": 4,
     "conditional": false,
     "src": "scripts/drop tables/scripts/troll_commander.rs2:36"
+   },
+   {
+    "chance": 0.015625,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/troll_commander.rs2:37",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.00390625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.0009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.00000762939453125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.000003814697265625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.00000286102294921875,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/drop tables/scripts/troll_commander.rs2:1"
  },
  {
@@ -23756,111 +24243,337 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:6"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.0625,
     "item": "steel_scimitar",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:9"
    },
    {
+    "chance": 0.048828125,
     "item": "steel_axe",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:10"
    },
    {
+    "chance": 0.029296875,
     "item": "steel_full_helm",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:11"
    },
    {
+    "chance": 0.01953125,
     "item": "mithril_chainbody",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:12"
    },
    {
+    "chance": 0.01953125,
     "item": "mithril_sq_shield",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:13"
    },
    {
+    "chance": 0.005859375,
     "item": "rune_med_helm",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:14"
    },
    {
+    "chance": 0.005859375,
+    "table": "randomherb",
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/werewolf.rs2:15",
+    "items": [
+     {
+      "item": "coins",
+      "count": 10,
+      "chance": 0.005859375,
+      "conditional": true,
+      "path": "randomherb: if map_members = ^false then coins 1/1",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
+     },
+     {
+      "item": "unidentified_guam",
+      "count": 1,
+      "chance": 0.00146484375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
+     },
+     {
+      "item": "unidentified_marentill",
+      "count": 1,
+      "chance": 0.0010986328125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
+     },
+     {
+      "item": "unidentified_tarromin",
+      "count": 1,
+      "chance": 0.000823974609375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
+     },
+     {
+      "item": "unidentified_harralander",
+      "count": 1,
+      "chance": 0.000640869140625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
+     },
+     {
+      "item": "unidentified_ranarr",
+      "count": 1,
+      "chance": 0.0005035400390625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
+     },
+     {
+      "item": "unidentified_irit",
+      "count": 1,
+      "chance": 0.0003662109375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
+     },
+     {
+      "item": "unidentified_avantoe",
+      "count": 1,
+      "chance": 0.000274658203125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
+     },
+     {
+      "item": "unidentified_kwuarm",
+      "count": 1,
+      "chance": 0.0002288818359375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
+     },
+     {
+      "item": "unidentified_cadantine",
+      "count": 1,
+      "chance": 0.00018310546875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
+     },
+     {
+      "item": "unidentified_lantadyme",
+      "count": 1,
+      "chance": 0.0001373291015625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
+     },
+     {
+      "item": "unidentified_dwarf_weed",
+      "count": 1,
+      "chance": 0.0001373291015625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
+     }
+    ]
+   },
+   {
+    "chance": 0.0390625,
     "item": "jug_wine",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:16"
    },
    {
+    "chance": 0.01953125,
     "item": "raw_chicken",
     "count": 5,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:17"
    },
    {
+    "chance": 0.01953125,
     "item": "raw_beef",
     "count": 5,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:18"
    },
    {
+    "chance": 0.01953125,
     "item": "raw_bear_meat",
     "count": 5,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:19"
    },
    {
+    "chance": 0.15625,
     "item": "coins",
     "count": 10,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:20"
    },
    {
+    "chance": 0.0390625,
     "item": "coins",
     "count": 90,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:21"
    },
    {
+    "chance": 0.0390625,
     "item": "coins",
     "count": 120,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:22"
    },
    {
+    "chance": 0.0390625,
     "item": "coins",
     "count": 222,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:23"
    },
    {
+    "chance": 0.0390625,
     "item": "coins",
     "count": 364,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:24"
    },
    {
+    "chance": 0.1953125,
     "item": "fur",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:25"
    },
    {
+    "chance": 0.1953125,
     "item": "grey_wolf_fur",
     "count": 1,
     "conditional": false,
     "src": "scripts/drop tables/scripts/werewolf.rs2:26"
+   },
+   {
+    "chance": 0.001953125,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/drop tables/scripts/werewolf.rs2:27",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.000030517578125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.0000152587890625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.0000152587890625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.0000152587890625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 9.5367431640625e-7,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 4.76837158203125e-7,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 3.5762786865234375e-7,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/drop tables/scripts/werewolf.rs2:1"
  },
  {
@@ -27406,10 +28119,16 @@
   "uses": "defeat_witches_experiment"
  },
  {
+  "trigger": "bloated_toad",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_chompybird/scripts/bloated_toad.rs2:89"
+ },
+ {
   "trigger": "chompy_bird",
   "always": [],
   "rolls": [],
-  "src": "scripts/quests/quest_chompybird/scripts/chompy_bird.rs2:190"
+  "src": "scripts/quests/quest_chompybird/scripts/chompy_bird.rs2:22"
  },
  {
   "trigger": "chronozon",
@@ -27439,135 +28158,157 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:22"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.0625,
     "item": "studded_chaps",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:26"
    },
    {
+    "chance": 0.046875,
     "item": "dragonhide_chaps",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:27"
    },
    {
+    "chance": 0.03125,
     "item": "willow_longbow",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:28"
    },
    {
+    "chance": 0.0078125,
     "item": "maple_shortbow",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:29"
    },
    {
+    "chance": 0.0234375,
     "item": "bronze_arrow",
     "count": 14,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:30"
    },
    {
+    "chance": 0.015625,
     "item": "earthrune",
     "count": 18,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:31"
    },
    {
+    "chance": 0.015625,
     "item": "steel_arrow",
     "count": 14,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:32"
    },
    {
+    "chance": 0.015625,
     "item": "firerune",
     "count": 17,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:33"
    },
    {
+    "chance": 0.015625,
     "item": "airrune",
     "count": 29,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:34"
    },
    {
+    "chance": 0.0078125,
     "item": "naturerune",
     "count": 6,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:35"
    },
    {
+    "chance": 0.0078125,
     "item": "bloodrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:36"
    },
    {
+    "chance": 0.0078125,
     "item": "chaosrune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:37"
    },
    {
+    "chance": 0.2890625,
     "item": "coins",
     "count": 5,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:38"
    },
    {
+    "chance": 0.125,
     "item": "coins",
     "count": 15,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:39"
    },
    {
+    "chance": 0.0703125,
     "item": "coins",
     "count": 12,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:40"
    },
    {
+    "chance": 0.03125,
     "item": "coins",
     "count": 28,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:41"
    },
    {
+    "chance": 0.03125,
     "item": "coins",
     "count": 42,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:42"
    },
    {
+    "chance": 0.015625,
     "item": "coins",
     "count": 46,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:43"
    },
    {
+    "chance": 0.0078125,
     "item": "coins",
     "count": 3,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:44"
    },
    {
+    "chance": 0.0234375,
     "item": "earth_talisman",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:45"
    },
    {
+    "chance": 0.0078125,
     "item": "mithril_ore",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_death/scripts/death_archer.rs2:46"
    }
   ],
-  "rolls": [],
   "src": "scripts/quests/quest_death/scripts/death_archer.rs2:17"
  },
  {
@@ -27761,178 +28502,621 @@
  },
  {
   "trigger": "ghast_vis",
-  "always": [
+  "always": [],
+  "rolls": [
    {
+    "chance": 0.0234375,
     "item": "iron_mace",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:111"
    },
    {
+    "chance": 0.015625,
     "item": "iron_dagger",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:112"
    },
    {
+    "chance": 0.0078125,
     "item": "bronze_kiteshield",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:113"
    },
    {
+    "chance": 0.0234375,
     "item": "airrune",
     "count": 4,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:114"
    },
    {
+    "chance": 0.015625,
     "item": "bodyrune",
     "count": 3,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:115"
    },
    {
+    "chance": 0.0078125,
     "item": "chaosrune",
     "count": 4,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:116"
    },
    {
+    "chance": 0.0078125,
     "item": "cosmicrune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:117"
    },
    {
+    "chance": 0.0078125,
     "item": "firerune",
     "count": 7,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:118"
    },
    {
+    "chance": 0.2578125,
+    "table": "randomherb",
+    "conditional": false,
+    "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:119",
+    "items": [
+     {
+      "item": "coins",
+      "count": 10,
+      "chance": 0.2578125,
+      "conditional": true,
+      "path": "randomherb: if map_members = ^false then coins 1/1",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
+     },
+     {
+      "item": "unidentified_guam",
+      "count": 1,
+      "chance": 0.064453125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
+     },
+     {
+      "item": "unidentified_marentill",
+      "count": 1,
+      "chance": 0.04833984375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
+     },
+     {
+      "item": "unidentified_tarromin",
+      "count": 1,
+      "chance": 0.0362548828125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
+     },
+     {
+      "item": "unidentified_harralander",
+      "count": 1,
+      "chance": 0.0281982421875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
+     },
+     {
+      "item": "unidentified_ranarr",
+      "count": 1,
+      "chance": 0.02215576171875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
+     },
+     {
+      "item": "unidentified_irit",
+      "count": 1,
+      "chance": 0.01611328125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
+     },
+     {
+      "item": "unidentified_avantoe",
+      "count": 1,
+      "chance": 0.0120849609375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
+     },
+     {
+      "item": "unidentified_kwuarm",
+      "count": 1,
+      "chance": 0.01007080078125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
+     },
+     {
+      "item": "unidentified_cadantine",
+      "count": 1,
+      "chance": 0.008056640625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
+     },
+     {
+      "item": "unidentified_lantadyme",
+      "count": 1,
+      "chance": 0.00604248046875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
+     },
+     {
+      "item": "unidentified_dwarf_weed",
+      "count": 1,
+      "chance": 0.00604248046875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
+     }
+    ]
+   },
+   {
+    "chance": 0.1640625,
     "item": "coins",
     "count": 18,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:120"
    },
    {
+    "chance": 0.078125,
     "item": "coins",
     "count": 10,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:121"
    },
    {
+    "chance": 0.0625,
     "item": "coins",
     "count": 26,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:122"
    },
    {
+    "chance": 0.046875,
     "item": "coins",
     "count": 35,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:123"
    },
    {
+    "chance": 0.015625,
     "item": "coins",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:124"
    },
    {
+    "chance": 0.203125,
     "item": "fishing_bait",
     "count": 7,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:125"
    },
    {
+    "chance": 0.015625,
     "item": "tinderbox",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:126"
    },
    {
+    "chance": 0.0078125,
     "item": "eye_of_newt",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:127"
    },
    {
+    "chance": 0.0078125,
     "item": "tin_ore",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:128"
+   },
+   {
+    "chance": 0.0078125,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:129",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.0009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.000003814697265625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.0000019073486328125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.000001430511474609375,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/quests/quest_druidspirit/scripts/ghast.rs2:86"
  },
  {
   "trigger": "elemental_air",
-  "always": [
+  "always": [],
+  "rolls": [
    {
+    "chance": 0.1015625,
     "item": "airrune",
     "count": 15,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:8"
    },
    {
+    "chance": 0.0703125,
     "item": "naturerune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:9"
    },
    {
+    "chance": 0.0546875,
     "item": "chaosrune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:10"
    },
    {
+    "chance": 0.046875,
     "item": "lawrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:11"
    },
    {
+    "chance": 0.03125,
     "item": "deathrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:12"
    },
    {
+    "chance": 0.0234375,
     "item": "airrune",
     "count": 20,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:13"
    },
    {
+    "chance": 0.0078125,
     "item": "bloodrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:14"
    },
    {
+    "chance": 0.109375,
+    "table": "randomherb",
+    "conditional": false,
+    "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:15",
+    "items": [
+     {
+      "item": "coins",
+      "count": 10,
+      "chance": 0.109375,
+      "conditional": true,
+      "path": "randomherb: if map_members = ^false then coins 1/1",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
+     },
+     {
+      "item": "unidentified_guam",
+      "count": 1,
+      "chance": 0.02734375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
+     },
+     {
+      "item": "unidentified_marentill",
+      "count": 1,
+      "chance": 0.0205078125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
+     },
+     {
+      "item": "unidentified_tarromin",
+      "count": 1,
+      "chance": 0.015380859375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
+     },
+     {
+      "item": "unidentified_harralander",
+      "count": 1,
+      "chance": 0.011962890625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
+     },
+     {
+      "item": "unidentified_ranarr",
+      "count": 1,
+      "chance": 0.0093994140625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
+     },
+     {
+      "item": "unidentified_irit",
+      "count": 1,
+      "chance": 0.0068359375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
+     },
+     {
+      "item": "unidentified_avantoe",
+      "count": 1,
+      "chance": 0.005126953125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
+     },
+     {
+      "item": "unidentified_kwuarm",
+      "count": 1,
+      "chance": 0.0042724609375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
+     },
+     {
+      "item": "unidentified_cadantine",
+      "count": 1,
+      "chance": 0.00341796875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
+     },
+     {
+      "item": "unidentified_lantadyme",
+      "count": 1,
+      "chance": 0.0025634765625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
+     },
+     {
+      "item": "unidentified_dwarf_weed",
+      "count": 1,
+      "chance": 0.0025634765625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
+     }
+    ]
+   },
+   {
+    "chance": 0.28125,
     "item": "coins",
     "count": 12,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:16"
    },
    {
+    "chance": 0.0234375,
     "item": "coins",
     "count": 42,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:17"
    },
    {
+    "chance": 0.015625,
     "item": "staff_of_air",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:18"
+   },
+   {
+    "chance": 0.015625,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:19",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.00390625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.0009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.00000762939453125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.000003814697265625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.00000286102294921875,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_air.rs2:1"
  },
  {
@@ -27962,69 +29146,288 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:14"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.1015625,
     "item": "earthrune",
     "count": 15,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:18"
    },
    {
+    "chance": 0.0703125,
     "item": "naturerune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:19"
    },
    {
+    "chance": 0.0546875,
     "item": "chaosrune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:20"
    },
    {
+    "chance": 0.046875,
     "item": "lawrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:21"
    },
    {
+    "chance": 0.03125,
     "item": "deathrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:22"
    },
    {
+    "chance": 0.0234375,
     "item": "earthrune",
     "count": 20,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:23"
    },
    {
+    "chance": 0.0078125,
     "item": "bloodrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:24"
    },
    {
+    "chance": 0.109375,
+    "table": "randomherb",
+    "conditional": false,
+    "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:25",
+    "items": [
+     {
+      "item": "coins",
+      "count": 10,
+      "chance": 0.109375,
+      "conditional": true,
+      "path": "randomherb: if map_members = ^false then coins 1/1",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
+     },
+     {
+      "item": "unidentified_guam",
+      "count": 1,
+      "chance": 0.02734375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
+     },
+     {
+      "item": "unidentified_marentill",
+      "count": 1,
+      "chance": 0.0205078125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
+     },
+     {
+      "item": "unidentified_tarromin",
+      "count": 1,
+      "chance": 0.015380859375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
+     },
+     {
+      "item": "unidentified_harralander",
+      "count": 1,
+      "chance": 0.011962890625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
+     },
+     {
+      "item": "unidentified_ranarr",
+      "count": 1,
+      "chance": 0.0093994140625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
+     },
+     {
+      "item": "unidentified_irit",
+      "count": 1,
+      "chance": 0.0068359375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
+     },
+     {
+      "item": "unidentified_avantoe",
+      "count": 1,
+      "chance": 0.005126953125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
+     },
+     {
+      "item": "unidentified_kwuarm",
+      "count": 1,
+      "chance": 0.0042724609375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
+     },
+     {
+      "item": "unidentified_cadantine",
+      "count": 1,
+      "chance": 0.00341796875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
+     },
+     {
+      "item": "unidentified_lantadyme",
+      "count": 1,
+      "chance": 0.0025634765625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
+     },
+     {
+      "item": "unidentified_dwarf_weed",
+      "count": 1,
+      "chance": 0.0025634765625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
+     }
+    ]
+   },
+   {
+    "chance": 0.28125,
     "item": "coins",
     "count": 12,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:26"
    },
    {
+    "chance": 0.0234375,
     "item": "coins",
     "count": 42,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:27"
    },
    {
+    "chance": 0.015625,
     "item": "staff_of_earth",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:28"
+   },
+   {
+    "chance": 0.015625,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:29",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.00390625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.0009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.00000762939453125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.000003814697265625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.00000286102294921875,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_earth.rs2:9"
  },
  {
@@ -28035,69 +29438,288 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:6"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.1015625,
     "item": "firerune",
     "count": 15,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:9"
    },
    {
+    "chance": 0.0703125,
     "item": "naturerune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:10"
    },
    {
+    "chance": 0.0546875,
     "item": "chaosrune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:11"
    },
    {
+    "chance": 0.046875,
     "item": "lawrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:12"
    },
    {
+    "chance": 0.03125,
     "item": "deathrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:13"
    },
    {
+    "chance": 0.0234375,
     "item": "firerune",
     "count": 20,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:14"
    },
    {
+    "chance": 0.0078125,
     "item": "bloodrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:15"
    },
    {
+    "chance": 0.109375,
+    "table": "randomherb",
+    "conditional": false,
+    "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:16",
+    "items": [
+     {
+      "item": "coins",
+      "count": 10,
+      "chance": 0.109375,
+      "conditional": true,
+      "path": "randomherb: if map_members = ^false then coins 1/1",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
+     },
+     {
+      "item": "unidentified_guam",
+      "count": 1,
+      "chance": 0.02734375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
+     },
+     {
+      "item": "unidentified_marentill",
+      "count": 1,
+      "chance": 0.0205078125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
+     },
+     {
+      "item": "unidentified_tarromin",
+      "count": 1,
+      "chance": 0.015380859375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
+     },
+     {
+      "item": "unidentified_harralander",
+      "count": 1,
+      "chance": 0.011962890625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
+     },
+     {
+      "item": "unidentified_ranarr",
+      "count": 1,
+      "chance": 0.0093994140625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
+     },
+     {
+      "item": "unidentified_irit",
+      "count": 1,
+      "chance": 0.0068359375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
+     },
+     {
+      "item": "unidentified_avantoe",
+      "count": 1,
+      "chance": 0.005126953125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
+     },
+     {
+      "item": "unidentified_kwuarm",
+      "count": 1,
+      "chance": 0.0042724609375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
+     },
+     {
+      "item": "unidentified_cadantine",
+      "count": 1,
+      "chance": 0.00341796875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
+     },
+     {
+      "item": "unidentified_lantadyme",
+      "count": 1,
+      "chance": 0.0025634765625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
+     },
+     {
+      "item": "unidentified_dwarf_weed",
+      "count": 1,
+      "chance": 0.0025634765625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
+     }
+    ]
+   },
+   {
+    "chance": 0.28125,
     "item": "coins",
     "count": 12,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:17"
    },
    {
+    "chance": 0.0234375,
     "item": "coins",
     "count": 42,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:18"
    },
    {
+    "chance": 0.015625,
     "item": "staff_of_fire",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:19"
+   },
+   {
+    "chance": 0.015625,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:20",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.00390625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.0009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.00000762939453125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.000003814697265625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.00000286102294921875,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_fire.rs2:1"
  },
  {
@@ -28108,69 +29730,288 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:6"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.1015625,
     "item": "waterrune",
     "count": 15,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:9"
    },
    {
+    "chance": 0.0703125,
     "item": "naturerune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:10"
    },
    {
+    "chance": 0.0546875,
     "item": "chaosrune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:11"
    },
    {
+    "chance": 0.046875,
     "item": "lawrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:12"
    },
    {
+    "chance": 0.03125,
     "item": "deathrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:13"
    },
    {
+    "chance": 0.0234375,
     "item": "waterrune",
     "count": 20,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:14"
    },
    {
+    "chance": 0.0078125,
     "item": "bloodrune",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:15"
    },
    {
+    "chance": 0.109375,
+    "table": "randomherb",
+    "conditional": false,
+    "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:16",
+    "items": [
+     {
+      "item": "coins",
+      "count": 10,
+      "chance": 0.109375,
+      "conditional": true,
+      "path": "randomherb: if map_members = ^false then coins 1/1",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
+     },
+     {
+      "item": "unidentified_guam",
+      "count": 1,
+      "chance": 0.02734375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
+     },
+     {
+      "item": "unidentified_marentill",
+      "count": 1,
+      "chance": 0.0205078125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
+     },
+     {
+      "item": "unidentified_tarromin",
+      "count": 1,
+      "chance": 0.015380859375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
+     },
+     {
+      "item": "unidentified_harralander",
+      "count": 1,
+      "chance": 0.011962890625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
+     },
+     {
+      "item": "unidentified_ranarr",
+      "count": 1,
+      "chance": 0.0093994140625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
+     },
+     {
+      "item": "unidentified_irit",
+      "count": 1,
+      "chance": 0.0068359375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
+     },
+     {
+      "item": "unidentified_avantoe",
+      "count": 1,
+      "chance": 0.005126953125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
+     },
+     {
+      "item": "unidentified_kwuarm",
+      "count": 1,
+      "chance": 0.0042724609375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
+     },
+     {
+      "item": "unidentified_cadantine",
+      "count": 1,
+      "chance": 0.00341796875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
+     },
+     {
+      "item": "unidentified_lantadyme",
+      "count": 1,
+      "chance": 0.0025634765625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
+     },
+     {
+      "item": "unidentified_dwarf_weed",
+      "count": 1,
+      "chance": 0.0025634765625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
+     }
+    ]
+   },
+   {
+    "chance": 0.28125,
     "item": "coins",
     "count": 12,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:17"
    },
    {
+    "chance": 0.0234375,
     "item": "coins",
     "count": 42,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:18"
    },
    {
+    "chance": 0.015625,
     "item": "staff_of_water",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:19"
+   },
+   {
+    "chance": 0.015625,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:20",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.00390625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.0009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.00000762939453125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.000003814697265625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.00000286102294921875,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/quests/quest_elemental_workshop/scripts/elemental_water.rs2:1"
  },
  {
@@ -28848,6 +30689,48 @@
   "uses": "summon_nezi_part3"
  },
  {
+  "trigger": "mm_duke",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_mm/scripts/aa_monkey_guard.rs2:8",
+  "uses": "mm_guard_karam_death"
+ },
+ {
+  "trigger": "mm_oipuis",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_mm/scripts/aa_monkey_guard.rs2:9",
+  "uses": "mm_guard_karam_death"
+ },
+ {
+  "trigger": "mm_uyoro",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_mm/scripts/aa_monkey_guard.rs2:10",
+  "uses": "mm_guard_karam_death"
+ },
+ {
+  "trigger": "mm_ouhai",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_mm/scripts/aa_monkey_guard.rs2:11",
+  "uses": "mm_guard_karam_death"
+ },
+ {
+  "trigger": "mm_uodai",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_mm/scripts/aa_monkey_guard.rs2:12",
+  "uses": "mm_guard_karam_death"
+ },
+ {
+  "trigger": "mm_monkey_guard",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_mm/scripts/aa_monkey_guard.rs2:13",
+  "uses": "mm_guard_karam_death"
+ },
+ {
   "trigger": "mm_demon",
   "always": [
    {
@@ -29131,105 +31014,330 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:15"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.03125,
     "item": "dragonhide_body",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:21"
    },
    {
+    "chance": 0.0234375,
     "item": "dragonhide_chaps",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:22"
    },
    {
+    "chance": 0.015625,
     "item": "mithril_spear",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:23"
    },
    {
+    "chance": 0.0078125,
     "item": "mithril_kiteshield",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:24"
    },
    {
+    "chance": 0.0078125,
     "item": "adamant_full_helm",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:25"
    },
    {
+    "chance": 0.0078125,
     "item": "rune_dagger",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:26"
    },
    {
+    "chance": 0.0625,
     "item": "waterrune",
     "count": 70,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:27"
    },
    {
+    "chance": 0.0390625,
     "item": "naturerune",
     "count": 12,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:28"
    },
    {
+    "chance": 0.0234375,
     "item": "lawrune",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:29"
    },
    {
+    "chance": 0.0234375,
     "item": "firerune",
     "count": 37,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:30"
    },
    {
+    "chance": 0.1171875,
+    "table": "randomherb",
+    "conditional": false,
+    "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:31",
+    "items": [
+     {
+      "item": "coins",
+      "count": 10,
+      "chance": 0.1171875,
+      "conditional": true,
+      "path": "randomherb: if map_members = ^false then coins 1/1",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
+     },
+     {
+      "item": "unidentified_guam",
+      "count": 1,
+      "chance": 0.029296875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
+     },
+     {
+      "item": "unidentified_marentill",
+      "count": 1,
+      "chance": 0.02197265625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
+     },
+     {
+      "item": "unidentified_tarromin",
+      "count": 1,
+      "chance": 0.0164794921875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
+     },
+     {
+      "item": "unidentified_harralander",
+      "count": 1,
+      "chance": 0.0128173828125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
+     },
+     {
+      "item": "unidentified_ranarr",
+      "count": 1,
+      "chance": 0.01007080078125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
+     },
+     {
+      "item": "unidentified_irit",
+      "count": 1,
+      "chance": 0.00732421875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
+     },
+     {
+      "item": "unidentified_avantoe",
+      "count": 1,
+      "chance": 0.0054931640625,
+      "conditional": false,
+      "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
+     },
+     {
+      "item": "unidentified_kwuarm",
+      "count": 1,
+      "chance": 0.00457763671875,
+      "conditional": false,
+      "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
+     },
+     {
+      "item": "unidentified_cadantine",
+      "count": 1,
+      "chance": 0.003662109375,
+      "conditional": false,
+      "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
+     },
+     {
+      "item": "unidentified_lantadyme",
+      "count": 1,
+      "chance": 0.00274658203125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
+     },
+     {
+      "item": "unidentified_dwarf_weed",
+      "count": 1,
+      "chance": 0.00274658203125,
+      "conditional": false,
+      "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
+     }
+    ]
+   },
+   {
+    "chance": 0.2265625,
     "item": "coins",
     "count": 44,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:32"
    },
    {
+    "chance": 0.078125,
     "item": "coins",
     "count": 180,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:33"
    },
    {
+    "chance": 0.0390625,
     "item": "coins",
     "count": 20,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:34"
    },
    {
+    "chance": 0.0234375,
     "item": "bass",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:35"
    },
    {
+    "chance": 0.0234375,
     "item": "shark",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:36"
    },
    {
+    "chance": 0.0078125,
     "item": "adamantite_ore",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:37"
+   },
+   {
+    "chance": 0.0390625,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:38",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.0048828125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.00244140625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.0006103515625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.00030517578125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.00030517578125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.00030517578125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.000019073486328125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.0000095367431640625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.000007152557373046875,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/quests/quest_regicide/scripts/regicide_darkelf.rs2:9"
  },
  {
@@ -29240,118 +31348,253 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:38"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.03125,
     "item": "steel_2h_sword",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:41"
    },
    {
+    "chance": 0.0234375,
     "item": "steel_axe",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:42"
    },
    {
+    "chance": 0.0234375,
     "item": "steel_battleaxe",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:43"
    },
    {
+    "chance": 0.0078125,
     "item": "mithril_kiteshield",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:44"
    },
    {
+    "chance": 0.0078125,
     "item": "adamant_platelegs",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:45"
    },
    {
+    "chance": 0.0078125,
     "item": "rune_full_helm",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:46"
    },
    {
+    "chance": 0.0625,
     "item": "firerune",
     "count": 75,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:47"
    },
    {
+    "chance": 0.0390625,
     "item": "chaosrune",
     "count": 15,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:48"
    },
    {
+    "chance": 0.0234375,
     "item": "deathrune",
     "count": 5,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:49"
    },
    {
+    "chance": 0.0078125,
     "item": "firerune",
     "count": 37,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:50"
    },
    {
+    "chance": 0.3125,
     "item": "coins",
     "count": 132,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:51"
    },
    {
+    "chance": 0.2265625,
     "item": "coins",
     "count": 44,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:52"
    },
    {
+    "chance": 0.078125,
     "item": "coins",
     "count": 220,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:53"
    },
    {
+    "chance": 0.0546875,
     "item": "coins",
     "count": 11,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:54"
    },
    {
+    "chance": 0.0078125,
     "item": "coins",
     "count": 460,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:55"
    },
    {
+    "chance": 0.0234375,
     "item": "tuna",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:56"
    },
    {
+    "chance": 0.015625,
     "item": "gold_bar",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:57"
    },
    {
+    "chance": 0.0078125,
     "item": "thread",
     "count": 10,
     "conditional": false,
     "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:58"
+   },
+   {
+    "chance": 0.0078125,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:59",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.0009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.000003814697265625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.0000019073486328125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.000001430511474609375,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
    }
   ],
-  "rolls": [],
   "src": "scripts/quests/quest_regicide/scripts/tyras_guard.rs2:28"
+ },
+ {
+  "trigger": "route_sani_piliu",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_routequest/scripts/route_cutscene.rs2:191"
+ },
+ {
+  "trigger": "route_harold_evans",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_routequest/scripts/route_cutscene.rs2:199"
  },
  {
   "trigger": "skeleton_hellhound",
@@ -29384,6 +31627,12 @@
   ],
   "rolls": [],
   "src": "scripts/quests/quest_tbwt/scripts/monkey.rs2:63"
+ },
+ {
+  "trigger": "tbwt_tiadeche",
+  "always": [],
+  "rolls": [],
+  "src": "scripts/quests/quest_tbwt/scripts/tbwt_tiadeche.rs2:110"
  },
  {
   "trigger": "khazard_warlord",
@@ -29579,141 +31828,267 @@
  },
  {
   "trigger": "label:rockcrab_drops",
-  "always": [
+  "always": [],
+  "rolls": [
    {
+    "chance": 0.046875,
     "item": "bronze_pickaxe",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:24"
    },
    {
+    "chance": 0.0390625,
     "item": "iron_pickaxe",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:25"
    },
    {
+    "chance": 0.03125,
     "item": "seaweed",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:26"
    },
    {
+    "chance": 0.03125,
     "item": "seaweed",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:27"
    },
    {
+    "chance": 0.015625,
     "item": "seaweed",
     "count": 5,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:28"
    },
    {
+    "chance": 0.015625,
     "item": "seaweed",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:29"
    },
    {
+    "chance": 0.09375,
     "item": "oystershell",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:30"
    },
    {
+    "chance": 0.0703125,
     "item": "oystershell",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:31"
    },
    {
+    "chance": 0.0234375,
     "item": "oysterempty",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:32"
    },
    {
+    "chance": 0.0078125,
     "item": "oysterempty",
     "count": 3,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:33"
    },
    {
+    "chance": 0.0078125,
     "item": "smalloysterpearls",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:34"
    },
    {
+    "chance": 0.2265625,
     "item": "coins",
     "count": 4,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:35"
    },
    {
+    "chance": 0.0625,
     "item": "coins",
     "count": 36,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:36"
    },
    {
+    "chance": 0.046875,
     "item": "coins",
     "count": 8,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:37"
    },
    {
+    "chance": 0.015625,
     "item": "fishing_bait",
     "count": 10,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:38"
    },
    {
+    "chance": 0.015625,
     "item": "opal_bolttips",
     "count": 5,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:39"
    },
    {
+    "chance": 0.0078125,
     "item": "spinach_roll",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:40"
    },
    {
+    "chance": 0.0078125,
     "item": "casket",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:41"
    },
    {
+    "chance": 0.0078125,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:42",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.001953125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.0009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.00048828125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.0001220703125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.00006103515625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.000003814697265625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.0000019073486328125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.000001430511474609375,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.000244140625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
+   },
+   {
+    "chance": 0.03125,
     "item": "tin_ore",
     "count": 3,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:43"
    },
    {
+    "chance": 0.015625,
     "item": "iron_ore",
     "count": 1,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:44"
    },
    {
+    "chance": 0.015625,
     "item": "coal",
     "count": 2,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:45"
    },
    {
+    "chance": 0.015625,
     "item": "copper_ore",
     "count": 3,
     "conditional": false,
     "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:46"
    }
   ],
-  "rolls": [],
   "src": "scripts/quests/quest_viking/scripts/horror_rockcrab.rs2:15"
  },
  {
@@ -30190,15 +32565,15 @@
  },
  {
   "trigger": "_slayer_aberrant_specter",
-  "always": [
+  "always": [],
+  "rolls": [
    {
+    "chance": 0.001953125,
     "item": "mystic_robe_bottom_dark",
     "count": 1,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/aberrant_specter.rs2:63"
-   }
-  ],
-  "rolls": [
+   },
    {
     "chance": 0.0234375,
     "item": "steel_axe",
@@ -30242,15 +32617,15 @@
     "src": "scripts/skill_slayer/scripts/npcs/aberrant_specter.rs2:79"
    },
    {
-    "chance": -0.5859375,
+    "chance": 0.4230769230769231,
     "table": "randomherb",
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/aberrant_specter.rs2:83",
     "items": [
      {
       "item": "coins",
       "count": 10,
-      "chance": -0.5859375,
+      "chance": 0.4230769230769231,
       "conditional": true,
       "path": "randomherb: if map_members = ^false then coins 1/1",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
@@ -30258,103 +32633,103 @@
      {
       "item": "unidentified_guam",
       "count": 1,
-      "chance": -0.146484375,
-      "conditional": true,
+      "chance": 0.10576923076923077,
+      "conditional": false,
       "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
      },
      {
       "item": "unidentified_marentill",
       "count": 1,
-      "chance": -0.10986328125,
-      "conditional": true,
+      "chance": 0.07932692307692307,
+      "conditional": false,
       "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
      },
      {
       "item": "unidentified_tarromin",
       "count": 1,
-      "chance": -0.0823974609375,
-      "conditional": true,
+      "chance": 0.059495192307692304,
+      "conditional": false,
       "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
      },
      {
       "item": "unidentified_harralander",
       "count": 1,
-      "chance": -0.0640869140625,
-      "conditional": true,
+      "chance": 0.046274038461538464,
+      "conditional": false,
       "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
      },
      {
       "item": "unidentified_ranarr",
       "count": 1,
-      "chance": -0.05035400390625,
-      "conditional": true,
+      "chance": 0.03635817307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
      },
      {
       "item": "unidentified_irit",
       "count": 1,
-      "chance": -0.03662109375,
-      "conditional": true,
+      "chance": 0.026442307692307692,
+      "conditional": false,
       "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
      },
      {
       "item": "unidentified_avantoe",
       "count": 1,
-      "chance": -0.0274658203125,
-      "conditional": true,
+      "chance": 0.019831730769230768,
+      "conditional": false,
       "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
      },
      {
       "item": "unidentified_kwuarm",
       "count": 1,
-      "chance": -0.02288818359375,
-      "conditional": true,
+      "chance": 0.016526442307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
      },
      {
       "item": "unidentified_cadantine",
       "count": 1,
-      "chance": -0.018310546875,
-      "conditional": true,
+      "chance": 0.013221153846153846,
+      "conditional": false,
       "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
      },
      {
       "item": "unidentified_lantadyme",
       "count": 1,
-      "chance": -0.01373291015625,
-      "conditional": true,
+      "chance": 0.009915865384615384,
+      "conditional": false,
       "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
      },
      {
       "item": "unidentified_dwarf_weed",
       "count": 1,
-      "chance": -0.01373291015625,
-      "conditional": true,
+      "chance": 0.009915865384615384,
+      "conditional": false,
       "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
      }
     ]
    },
    {
-    "chance": 0.0859375,
+    "chance": 0.4230769230769231,
     "table": "randomherb",
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/aberrant_specter.rs2:85",
     "items": [
      {
       "item": "coins",
       "count": 10,
-      "chance": 0.0859375,
+      "chance": 0.4230769230769231,
       "conditional": true,
       "path": "randomherb: if map_members = ^false then coins 1/1",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
@@ -30362,103 +32737,103 @@
      {
       "item": "unidentified_guam",
       "count": 1,
-      "chance": 0.021484375,
-      "conditional": true,
+      "chance": 0.10576923076923077,
+      "conditional": false,
       "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
      },
      {
       "item": "unidentified_marentill",
       "count": 1,
-      "chance": 0.01611328125,
-      "conditional": true,
+      "chance": 0.07932692307692307,
+      "conditional": false,
       "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
      },
      {
       "item": "unidentified_tarromin",
       "count": 1,
-      "chance": 0.0120849609375,
-      "conditional": true,
+      "chance": 0.059495192307692304,
+      "conditional": false,
       "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
      },
      {
       "item": "unidentified_harralander",
       "count": 1,
-      "chance": 0.0093994140625,
-      "conditional": true,
+      "chance": 0.046274038461538464,
+      "conditional": false,
       "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
      },
      {
       "item": "unidentified_ranarr",
       "count": 1,
-      "chance": 0.00738525390625,
-      "conditional": true,
+      "chance": 0.03635817307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
      },
      {
       "item": "unidentified_irit",
       "count": 1,
-      "chance": 0.00537109375,
-      "conditional": true,
+      "chance": 0.026442307692307692,
+      "conditional": false,
       "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
      },
      {
       "item": "unidentified_avantoe",
       "count": 1,
-      "chance": 0.0040283203125,
-      "conditional": true,
+      "chance": 0.019831730769230768,
+      "conditional": false,
       "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
      },
      {
       "item": "unidentified_kwuarm",
       "count": 1,
-      "chance": 0.00335693359375,
-      "conditional": true,
+      "chance": 0.016526442307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
      },
      {
       "item": "unidentified_cadantine",
       "count": 1,
-      "chance": 0.002685546875,
-      "conditional": true,
+      "chance": 0.013221153846153846,
+      "conditional": false,
       "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
      },
      {
       "item": "unidentified_lantadyme",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.009915865384615384,
+      "conditional": false,
       "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
      },
      {
       "item": "unidentified_dwarf_weed",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.009915865384615384,
+      "conditional": false,
       "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
      }
     ]
    },
    {
-    "chance": 0.0859375,
+    "chance": 0.4230769230769231,
     "table": "randomherb",
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/aberrant_specter.rs2:86",
     "items": [
      {
       "item": "coins",
       "count": 10,
-      "chance": 0.0859375,
+      "chance": 0.4230769230769231,
       "conditional": true,
       "path": "randomherb: if map_members = ^false then coins 1/1",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
@@ -30466,103 +32841,103 @@
      {
       "item": "unidentified_guam",
       "count": 1,
-      "chance": 0.021484375,
-      "conditional": true,
+      "chance": 0.10576923076923077,
+      "conditional": false,
       "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
      },
      {
       "item": "unidentified_marentill",
       "count": 1,
-      "chance": 0.01611328125,
-      "conditional": true,
+      "chance": 0.07932692307692307,
+      "conditional": false,
       "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
      },
      {
       "item": "unidentified_tarromin",
       "count": 1,
-      "chance": 0.0120849609375,
-      "conditional": true,
+      "chance": 0.059495192307692304,
+      "conditional": false,
       "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
      },
      {
       "item": "unidentified_harralander",
       "count": 1,
-      "chance": 0.0093994140625,
-      "conditional": true,
+      "chance": 0.046274038461538464,
+      "conditional": false,
       "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
      },
      {
       "item": "unidentified_ranarr",
       "count": 1,
-      "chance": 0.00738525390625,
-      "conditional": true,
+      "chance": 0.03635817307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
      },
      {
       "item": "unidentified_irit",
       "count": 1,
-      "chance": 0.00537109375,
-      "conditional": true,
+      "chance": 0.026442307692307692,
+      "conditional": false,
       "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
      },
      {
       "item": "unidentified_avantoe",
       "count": 1,
-      "chance": 0.0040283203125,
-      "conditional": true,
+      "chance": 0.019831730769230768,
+      "conditional": false,
       "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
      },
      {
       "item": "unidentified_kwuarm",
       "count": 1,
-      "chance": 0.00335693359375,
-      "conditional": true,
+      "chance": 0.016526442307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
      },
      {
       "item": "unidentified_cadantine",
       "count": 1,
-      "chance": 0.002685546875,
-      "conditional": true,
+      "chance": 0.013221153846153846,
+      "conditional": false,
       "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
      },
      {
       "item": "unidentified_lantadyme",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.009915865384615384,
+      "conditional": false,
       "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
      },
      {
       "item": "unidentified_dwarf_weed",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.009915865384615384,
+      "conditional": false,
       "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
      }
     ]
    },
    {
-    "chance": 0.0859375,
+    "chance": 0.15384615384615385,
     "table": "randomherb",
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/aberrant_specter.rs2:88",
     "items": [
      {
       "item": "coins",
       "count": 10,
-      "chance": 0.0859375,
+      "chance": 0.15384615384615385,
       "conditional": true,
       "path": "randomherb: if map_members = ^false then coins 1/1",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
@@ -30570,103 +32945,103 @@
      {
       "item": "unidentified_guam",
       "count": 1,
-      "chance": 0.021484375,
-      "conditional": true,
+      "chance": 0.038461538461538464,
+      "conditional": false,
       "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
      },
      {
       "item": "unidentified_marentill",
       "count": 1,
-      "chance": 0.01611328125,
-      "conditional": true,
+      "chance": 0.028846153846153848,
+      "conditional": false,
       "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
      },
      {
       "item": "unidentified_tarromin",
       "count": 1,
-      "chance": 0.0120849609375,
-      "conditional": true,
+      "chance": 0.021634615384615384,
+      "conditional": false,
       "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
      },
      {
       "item": "unidentified_harralander",
       "count": 1,
-      "chance": 0.0093994140625,
-      "conditional": true,
+      "chance": 0.01682692307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
      },
      {
       "item": "unidentified_ranarr",
       "count": 1,
-      "chance": 0.00738525390625,
-      "conditional": true,
+      "chance": 0.013221153846153848,
+      "conditional": false,
       "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
      },
      {
       "item": "unidentified_irit",
       "count": 1,
-      "chance": 0.00537109375,
-      "conditional": true,
+      "chance": 0.009615384615384616,
+      "conditional": false,
       "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
      },
      {
       "item": "unidentified_avantoe",
       "count": 1,
-      "chance": 0.0040283203125,
-      "conditional": true,
+      "chance": 0.007211538461538462,
+      "conditional": false,
       "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
      },
      {
       "item": "unidentified_kwuarm",
       "count": 1,
-      "chance": 0.00335693359375,
-      "conditional": true,
+      "chance": 0.006009615384615385,
+      "conditional": false,
       "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
      },
      {
       "item": "unidentified_cadantine",
       "count": 1,
-      "chance": 0.002685546875,
-      "conditional": true,
+      "chance": 0.004807692307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
      },
      {
       "item": "unidentified_lantadyme",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.003605769230769231,
+      "conditional": false,
       "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
      },
      {
       "item": "unidentified_dwarf_weed",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.003605769230769231,
+      "conditional": false,
       "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
      }
     ]
    },
    {
-    "chance": 0.0859375,
+    "chance": 0.15384615384615385,
     "table": "randomherb",
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/aberrant_specter.rs2:89",
     "items": [
      {
       "item": "coins",
       "count": 10,
-      "chance": 0.0859375,
+      "chance": 0.15384615384615385,
       "conditional": true,
       "path": "randomherb: if map_members = ^false then coins 1/1",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
@@ -30674,103 +33049,103 @@
      {
       "item": "unidentified_guam",
       "count": 1,
-      "chance": 0.021484375,
-      "conditional": true,
+      "chance": 0.038461538461538464,
+      "conditional": false,
       "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
      },
      {
       "item": "unidentified_marentill",
       "count": 1,
-      "chance": 0.01611328125,
-      "conditional": true,
+      "chance": 0.028846153846153848,
+      "conditional": false,
       "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
      },
      {
       "item": "unidentified_tarromin",
       "count": 1,
-      "chance": 0.0120849609375,
-      "conditional": true,
+      "chance": 0.021634615384615384,
+      "conditional": false,
       "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
      },
      {
       "item": "unidentified_harralander",
       "count": 1,
-      "chance": 0.0093994140625,
-      "conditional": true,
+      "chance": 0.01682692307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
      },
      {
       "item": "unidentified_ranarr",
       "count": 1,
-      "chance": 0.00738525390625,
-      "conditional": true,
+      "chance": 0.013221153846153848,
+      "conditional": false,
       "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
      },
      {
       "item": "unidentified_irit",
       "count": 1,
-      "chance": 0.00537109375,
-      "conditional": true,
+      "chance": 0.009615384615384616,
+      "conditional": false,
       "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
      },
      {
       "item": "unidentified_avantoe",
       "count": 1,
-      "chance": 0.0040283203125,
-      "conditional": true,
+      "chance": 0.007211538461538462,
+      "conditional": false,
       "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
      },
      {
       "item": "unidentified_kwuarm",
       "count": 1,
-      "chance": 0.00335693359375,
-      "conditional": true,
+      "chance": 0.006009615384615385,
+      "conditional": false,
       "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
      },
      {
       "item": "unidentified_cadantine",
       "count": 1,
-      "chance": 0.002685546875,
-      "conditional": true,
+      "chance": 0.004807692307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
      },
      {
       "item": "unidentified_lantadyme",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.003605769230769231,
+      "conditional": false,
       "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
      },
      {
       "item": "unidentified_dwarf_weed",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.003605769230769231,
+      "conditional": false,
       "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
      }
     ]
    },
    {
-    "chance": 0.0859375,
+    "chance": 0.15384615384615385,
     "table": "randomherb",
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/aberrant_specter.rs2:90",
     "items": [
      {
       "item": "coins",
       "count": 10,
-      "chance": 0.0859375,
+      "chance": 0.15384615384615385,
       "conditional": true,
       "path": "randomherb: if map_members = ^false then coins 1/1",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:5"
@@ -30778,95 +33153,95 @@
      {
       "item": "unidentified_guam",
       "count": 1,
-      "chance": 0.021484375,
-      "conditional": true,
+      "chance": 0.038461538461538464,
+      "conditional": false,
       "path": "randomherb: random(128) < 32 then unidentified_guam 32/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:13"
      },
      {
       "item": "unidentified_marentill",
       "count": 1,
-      "chance": 0.01611328125,
-      "conditional": true,
+      "chance": 0.028846153846153848,
+      "conditional": false,
       "path": "randomherb: random(128) < 56 then unidentified_marentill 24/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:15"
      },
      {
       "item": "unidentified_tarromin",
       "count": 1,
-      "chance": 0.0120849609375,
-      "conditional": true,
+      "chance": 0.021634615384615384,
+      "conditional": false,
       "path": "randomherb: random(128) < 74 then unidentified_tarromin 18/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:17"
      },
      {
       "item": "unidentified_harralander",
       "count": 1,
-      "chance": 0.0093994140625,
-      "conditional": true,
+      "chance": 0.01682692307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 88 then unidentified_harralander 14/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:19"
      },
      {
       "item": "unidentified_ranarr",
       "count": 1,
-      "chance": 0.00738525390625,
-      "conditional": true,
+      "chance": 0.013221153846153848,
+      "conditional": false,
       "path": "randomherb: random(128) < 99 then unidentified_ranarr 11/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:21"
      },
      {
       "item": "unidentified_irit",
       "count": 1,
-      "chance": 0.00537109375,
-      "conditional": true,
+      "chance": 0.009615384615384616,
+      "conditional": false,
       "path": "randomherb: random(128) < 107 then unidentified_irit 8/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:23"
      },
      {
       "item": "unidentified_avantoe",
       "count": 1,
-      "chance": 0.0040283203125,
-      "conditional": true,
+      "chance": 0.007211538461538462,
+      "conditional": false,
       "path": "randomherb: random(128) < 113 then unidentified_avantoe 6/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:25"
      },
      {
       "item": "unidentified_kwuarm",
       "count": 1,
-      "chance": 0.00335693359375,
-      "conditional": true,
+      "chance": 0.006009615384615385,
+      "conditional": false,
       "path": "randomherb: random(128) < 118 then unidentified_kwuarm 5/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:27"
      },
      {
       "item": "unidentified_cadantine",
       "count": 1,
-      "chance": 0.002685546875,
-      "conditional": true,
+      "chance": 0.004807692307692308,
+      "conditional": false,
       "path": "randomherb: random(128) < 122 then unidentified_cadantine 4/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:29"
      },
      {
       "item": "unidentified_lantadyme",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.003605769230769231,
+      "conditional": false,
       "path": "randomherb: random(128) < 125 then unidentified_lantadyme 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:31"
      },
      {
       "item": "unidentified_dwarf_weed",
       "count": 1,
-      "chance": 0.00201416015625,
-      "conditional": true,
+      "chance": 0.003605769230769231,
+      "conditional": false,
       "path": "randomherb: random(128) < 128 then unidentified_dwarf_weed 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:33"
      }
     ]
    },
    {
-    "chance": 0.5390625,
+    "chance": 2.5,
     "table": "randomjewel",
     "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/aberrant_specter.rs2:93",
@@ -30874,7 +33249,7 @@
      {
       "item": "uncut_sapphire",
       "count": 1,
-      "chance": 0.134765625,
+      "chance": 0.625,
       "conditional": false,
       "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
@@ -30882,7 +33257,7 @@
      {
       "item": "uncut_emerald",
       "count": 1,
-      "chance": 0.0673828125,
+      "chance": 0.3125,
       "conditional": false,
       "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
@@ -30890,7 +33265,7 @@
      {
       "item": "uncut_ruby",
       "count": 1,
-      "chance": 0.03369140625,
+      "chance": 0.15625,
       "conditional": false,
       "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
@@ -30898,7 +33273,7 @@
      {
       "item": "uncut_diamond",
       "count": 1,
-      "chance": 0.0084228515625,
+      "chance": 0.0390625,
       "conditional": false,
       "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
@@ -30906,7 +33281,7 @@
      {
       "item": "rune_javelin",
       "count": 5,
-      "chance": 0.00421142578125,
+      "chance": 0.01953125,
       "conditional": true,
       "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
@@ -30914,7 +33289,7 @@
      {
       "item": "keyhalf1",
       "count": 1,
-      "chance": 0.00421142578125,
+      "chance": 0.01953125,
       "conditional": true,
       "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
@@ -30922,7 +33297,7 @@
      {
       "item": "keyhalf2",
       "count": 1,
-      "chance": 0.00421142578125,
+      "chance": 0.01953125,
       "conditional": true,
       "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
@@ -30930,7 +33305,7 @@
      {
       "item": "rune_spear",
       "count": 1,
-      "chance": 0.000263214111328125,
+      "chance": 0.001220703125,
       "conditional": true,
       "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
@@ -30938,7 +33313,7 @@
      {
       "item": "dragonshield_a",
       "count": 1,
-      "chance": 0.0001316070556640625,
+      "chance": 0.0006103515625,
       "conditional": true,
       "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
@@ -30946,7 +33321,7 @@
      {
       "item": "dragon_spear",
       "count": 1,
-      "chance": 0.00009870529174804688,
+      "chance": 0.000457763671875,
       "conditional": true,
       "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
@@ -30954,7 +33329,7 @@
      {
       "item": "chaos_talisman",
       "count": 1,
-      "chance": 0.016845703125,
+      "chance": 0.078125,
       "conditional": true,
       "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
@@ -30962,7 +33337,7 @@
      {
       "item": "nature_talisman",
       "count": 1,
-      "chance": 0.016845703125,
+      "chance": 0.078125,
       "conditional": true,
       "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
       "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
@@ -30980,15 +33355,16 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/abyssal_demon.rs2:33"
-   },
-   {
-    "item": "abyssal_whip",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/skill_slayer/scripts/npcs/abyssal_demon.rs2:36"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "abyssal_whip",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/abyssal_demon.rs2:36"
+   },
    {
     "chance": 0.03125,
     "item": "black_sword",
@@ -31619,15 +33995,16 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/cockatrice.rs2:9"
-   },
-   {
-    "item": "mystic_boots_light",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/skill_slayer/scripts/npcs/cockatrice.rs2:16"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "mystic_boots_light",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/cockatrice.rs2:16"
+   },
    {
     "chance": 0.1640625,
     "item": "limpwurt_root",
@@ -31975,8 +34352,260 @@
  {
   "trigger": "slayer_gargoyle",
   "always": [],
-  "rolls": [],
-  "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:1"
+  "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "mystic_robe_top_dark",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:36"
+   },
+   {
+    "chance": 0.001953125,
+    "item": "granite_maul",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:39"
+   },
+   {
+    "chance": 0.015625,
+    "item": "steel_2h_sword",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:46"
+   },
+   {
+    "chance": 0.0234375,
+    "item": "steel_axe",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:48"
+   },
+   {
+    "chance": 0.03125,
+    "item": "steel_battleaxe",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:50"
+   },
+   {
+    "chance": 0.0078125,
+    "item": "rune_full_helm",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:53"
+   },
+   {
+    "chance": 0.078125,
+    "item": "firerune",
+    "count": 37,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:55"
+   },
+   {
+    "chance": 0.046875,
+    "item": "firerune",
+    "count": 75,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:57"
+   },
+   {
+    "chance": 0.0625,
+    "item": "chaosrune",
+    "count": 15,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:59"
+   },
+   {
+    "chance": 0.0390625,
+    "item": "deathrune",
+    "count": 5,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:61"
+   },
+   {
+    "chance": 0.1796875,
+    "item": "coins",
+    "count": 11,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:63"
+   },
+   {
+    "chance": 0.15625,
+    "item": "coins",
+    "count": 44,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:65"
+   },
+   {
+    "chance": 0.046875,
+    "item": "coins",
+    "count": 132,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:67"
+   },
+   {
+    "chance": 0.0234375,
+    "item": "coins",
+    "count": 220,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:69"
+   },
+   {
+    "chance": 0.0078125,
+    "item": "coins",
+    "count": 440,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:71"
+   },
+   {
+    "chance": 0.046875,
+    "item": "steel_bar",
+    "count": 3,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:73"
+   },
+   {
+    "chance": 0.015625,
+    "item": "mithril_bar",
+    "count": 3,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:75"
+   },
+   {
+    "chance": 0.1015625,
+    "item": "gold_bar",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:77"
+   },
+   {
+    "chance": 0.046875,
+    "item": "cert_blankrune",
+    "count": 35,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:79"
+   },
+   {
+    "chance": 0.015625,
+    "item": "thread",
+    "count": 10,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:81"
+   },
+   {
+    "chance": 0.0390625,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:83",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.009765625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.0048828125,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.00244140625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.0006103515625,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.00030517578125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.00030517578125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.00030517578125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.000019073486328125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.0000095367431640625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.000007152557373046875,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.001220703125,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
+   },
+   {
+    "chance": 0.0078125,
+    "item": "adamant_armoured_boots",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:85"
+   }
+  ],
+  "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:18"
  },
  {
   "trigger": "_slayer_infernalmage",
@@ -31986,141 +34615,164 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:16"
-   },
+   }
+  ],
+  "rolls": [
    {
+    "chance": 0.0009765625,
     "item": "lava_battlestaff",
     "count": 1,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:22"
    },
    {
+    "chance": 0.001953125,
     "item": "mystic_boots_dark",
     "count": 1,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:23"
    },
    {
+    "chance": 0.001953125,
     "item": "mystic_hat_dark",
     "count": 1,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:24"
    },
    {
+    "chance": 0.00080108642578125,
     "item": "coins",
     "count": 1,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:28"
    },
    {
+    "chance": 0.0006866455078125,
     "item": "deathrune",
     "count": 7,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:30"
    },
    {
+    "chance": 0.0006103515625,
     "item": "coins",
     "count": 2,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:32"
    },
    {
+    "chance": 0.00034332275390625,
     "item": "coins",
     "count": 4,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:35"
    },
    {
+    "chance": 0.00030517578125,
     "item": "plainstaff",
     "count": 1,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:37"
    },
    {
+    "chance": 0.0002288818359375,
     "item": "earthrune",
     "count": 10,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:39"
    },
    {
+    "chance": 0.0002288818359375,
     "item": "firerune",
     "count": 10,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:41"
    },
    {
+    "chance": 0.000152587890625,
     "item": "earthrune",
     "count": 36,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:43"
    },
    {
+    "chance": 0.00011444091796875,
     "item": "coins",
     "count": 29,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:45"
    },
    {
+    "chance": 0.00011444091796875,
     "item": "airrune",
     "count": 10,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:47"
    },
    {
+    "chance": 0.00011444091796875,
     "item": "waterrune",
     "count": 10,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:49"
    },
    {
+    "chance": 0.0000762939453125,
     "item": "mindrune",
     "count": 18,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:51"
    },
    {
+    "chance": 0.0000762939453125,
     "item": "bodyrune",
     "count": 18,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:53"
    },
    {
+    "chance": 0.0000762939453125,
     "item": "bloodrune",
     "count": 4,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:55"
    },
    {
+    "chance": 0.0000762939453125,
     "item": "airrune",
     "count": 18,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:57"
    },
    {
+    "chance": 0.0000762939453125,
     "item": "waterrune",
     "count": 18,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:59"
    },
    {
+    "chance": 0.0000762939453125,
     "item": "earthrune",
     "count": 18,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:61"
    },
    {
+    "chance": 0.0000762939453125,
     "item": "firerune",
     "count": 18,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:63"
    },
    {
+    "chance": 0.00003814697265625,
     "item": "staff_of_fire",
     "count": 1,
-    "conditional": true,
+    "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:65"
    }
   ],
-  "rolls": [],
   "src": "scripts/skill_slayer/scripts/npcs/infernal_mage.rs2:10"
  },
  {
@@ -32131,15 +34783,16 @@
     "count": 1,
     "conditional": false,
     "src": "scripts/skill_slayer/scripts/npcs/nechryael.rs2:77"
-   },
-   {
-    "item": "granite_maul",
-    "count": 1,
-    "conditional": true,
-    "src": "scripts/skill_slayer/scripts/npcs/nechryael.rs2:90"
    }
   ],
   "rolls": [
+   {
+    "chance": 0.00390625,
+    "item": "granite_maul",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/nechryael.rs2:90"
+   },
    {
     "chance": 0.017241379310344827,
     "item": "steel_2h_sword",
@@ -32390,8 +35043,204 @@
  {
   "trigger": "slayer_rockslug",
   "always": [],
-  "rolls": [],
-  "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:1"
+  "rolls": [
+   {
+    "chance": 0.001953125,
+    "item": "mystic_gloves_light",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:13"
+   },
+   {
+    "chance": 0.234375,
+    "item": "earthrune",
+    "count": 5,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:19"
+   },
+   {
+    "chance": 0.03125,
+    "item": "earthrune",
+    "count": 42,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:21"
+   },
+   {
+    "chance": 0.03125,
+    "item": "chaosrune",
+    "count": 2,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:23"
+   },
+   {
+    "chance": 0.1015625,
+    "item": "coal",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:25"
+   },
+   {
+    "chance": 0.171875,
+    "item": "iron_ore",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:27"
+   },
+   {
+    "chance": 0.015625,
+    "item": "bronze_bar",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:29"
+   },
+   {
+    "chance": 0.0234375,
+    "item": "iron_bar",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:31"
+   },
+   {
+    "chance": 0.0234375,
+    "item": "copper_ore",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:33"
+   },
+   {
+    "chance": 0.0625,
+    "item": "tin_ore",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:35"
+   },
+   {
+    "chance": 0.0078125,
+    "item": "mithril_ore",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:37"
+   },
+   {
+    "chance": 0.1015625,
+    "item": "dwarven_stout",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:39"
+   },
+   {
+    "chance": 0.078125,
+    "item": "hammer",
+    "count": 1,
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:41"
+   },
+   {
+    "chance": 0.046875,
+    "table": "randomjewel",
+    "conditional": false,
+    "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:43",
+    "items": [
+     {
+      "item": "uncut_sapphire",
+      "count": 1,
+      "chance": 0.01171875,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 32 then uncut_sapphire 32/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:47"
+     },
+     {
+      "item": "uncut_emerald",
+      "count": 1,
+      "chance": 0.005859375,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 48 then uncut_emerald 16/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:49"
+     },
+     {
+      "item": "uncut_ruby",
+      "count": 1,
+      "chance": 0.0029296875,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 56 then uncut_ruby 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:51"
+     },
+     {
+      "item": "uncut_diamond",
+      "count": 1,
+      "chance": 0.000732421875,
+      "conditional": false,
+      "path": "randomjewel: random(128) < 58 then uncut_diamond 2/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:53"
+     },
+     {
+      "item": "rune_javelin",
+      "count": 5,
+      "chance": 0.0003662109375,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 59 then rune_javelin 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:56"
+     },
+     {
+      "item": "keyhalf1",
+      "count": 1,
+      "chance": 0.0003662109375,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 60 then keyhalf1 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:60"
+     },
+     {
+      "item": "keyhalf2",
+      "count": 1,
+      "chance": 0.0003662109375,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 61 then keyhalf2 1/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:64"
+     },
+     {
+      "item": "rune_spear",
+      "count": 1,
+      "chance": 0.00002288818359375,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 8 then rune_spear 8/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:128"
+     },
+     {
+      "item": "dragonshield_a",
+      "count": 1,
+      "chance": 0.000011444091796875,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 12 then dragonshield_a 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:129"
+     },
+     {
+      "item": "dragon_spear",
+      "count": 1,
+      "chance": 0.00000858306884765625,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 62 then megararetable 1/128; megararetable: random(128) < 15 then dragon_spear 3/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:130"
+     },
+     {
+      "item": "chaos_talisman",
+      "count": 1,
+      "chance": 0.00146484375,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then chaos_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:72"
+     },
+     {
+      "item": "nature_talisman",
+      "count": 1,
+      "chance": 0.00146484375,
+      "conditional": true,
+      "path": "randomjewel: random(128) < 65 then nature_talisman 4/128",
+      "src": "scripts/drop tables/scripts/shared_droptables.rs2:74"
+     }
+    ]
+   }
+  ],
+  "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:5"
  },
  {
   "trigger": "newbiegiantrat",

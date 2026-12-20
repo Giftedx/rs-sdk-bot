@@ -1,8 +1,9 @@
 // Adapter for the reviewed rs-world build. The build runs as it is: the page talks to it by URL and message.
-export const VIEWER_MANIFEST_SHA256='2913D275D8BD3F9C03B010CCF17C96784FA15140C2ADE051C2961A75EA1CE4A6';
+export const VIEWER_MANIFEST_SHA256='430AB6532BE11C250D1D3758780F3E24A34A77BE4809CF36D8475A283969F6FC';
 // Keep the reviewed local installation usable until its owner replaces it. Exports require the current build.
 export function reviewedLocalViewer(hash: string): boolean {
     return hash === VIEWER_MANIFEST_SHA256
+        || hash === '2913D275D8BD3F9C03B010CCF17C96784FA15140C2ADE051C2961A75EA1CE4A6'
         || hash === 'D7246D8505A2800ACBFCCF1585770843BA88DE48C81001076F5D5AC0595550AF'
         || hash === '11A2C030BCE161AAF5060B25EB243E7E3054AEDC2FDC4E695E124F0E7856AB02';
 }
