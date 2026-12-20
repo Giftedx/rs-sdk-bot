@@ -1475,7 +1475,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         s.includes('"level":' + target + ','),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2931, z: 3536, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Prayer: 47, Magic: 62, Slayer: from },
-        varps: { 394: 50, 395: task }, equipment: [{ id: 1329, count: 1, slot: 3 }],
+        // com_mode 2 is the mithril scimitar's controlled lunge on entry from the quest chain.
+        varps: { 43: 2, 394: 50, 395: task }, equipment: [{ id: 1329, count: 1, slot: 3 }],
         inventory: [{ id: 4155, count: 1 }, { id: 995, count: 15000 }, { id: 329, count: 1 }] },
     })),
     // Turael's maximum roll. No antidotes in the bank. 55 to 58 needs 10,972 XP at 220 per kill.

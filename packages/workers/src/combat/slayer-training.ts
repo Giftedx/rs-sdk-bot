@@ -536,6 +536,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     const skill = () => s.sdk.getSkill('Slayer');
     const done = () => slayerGoal(skill(), target);
     const initial = skill()?.experience;
+    const melee = ['Attack', 'Strength', 'Defence'].map(name => ({ name, startXp: s.sdk.getSkill(name)?.experience }));
     const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0;
     const halted = () => {
         const state = s.sdk.getState(), p = state?.player;
@@ -572,7 +573,11 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         console.log('MILESTONE slayer task=' + task.name + ' credited=' + count + ' xp=' + (skill()!.experience - before));
     }
     await leaveCamp(s, walk);
-    return { tasks, kills, xp: skill()!.experience - initial!, level: skill()!.baseLevel, ticks: s.tick() - start };
+    const meleeXp = Object.fromEntries(melee.map(({ name, startXp }) => {
+        const endXp = s.sdk.getSkill(name)?.experience;
+        return [name, startXp == null || endXp == null ? null : endXp - startXp];
+    }));
+    return { tasks, kills, xp: skill()!.experience - initial!, level: skill()!.baseLevel, ticks: s.tick() - start, meleeXp };
 }
 
 export function parseSlayerTrainingArgs(argv: readonly string[], envCap = process.env.CAP) {
