@@ -71,7 +71,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     // A route-chain --set SIM_ACK_FILE names a path in a folder that no step makes.
     if (ackFile) mkdirSync(dirname(ackFile), { recursive: true });
     // pumpMs: the packet reads of the client; stateMs: the state of a tick; scriptMs: the tick listeners (the script).
-    const ackStat = { ticks: 0, held: 0, heldMs: 0, capped: 0, pumpMs: 0, stateMs: 0, scriptMs: 0, scriptTicks: 0, listenersLow: 0 };
+    const ackStat = { ticks: 0, held: 0, heldMs: 0, capped: 0, cappedMs: 0, pumpMs: 0, stateMs: 0, scriptMs: 0, scriptTicks: 0, listenersLow: 0 };
     const flush = client.flush, write = client.writeOpcode;
     const ownsFlush = Object.hasOwn(client, 'flush'), ownsWrite = Object.hasOwn(client, 'writeOpcode');
     const sendNow = flush?.bind(client);
@@ -157,7 +157,9 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // A script that ended after its last tick wait leaves no wait: SIM_SCRIPT_MS (500) bounds that hold.
             if (busy && performance.now() - since < (routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs)) { if (turns++ < 20) setImmediate(check); else setTimeout(check, 1); return; }
             const held = performance.now() - since;
-            ackStat.ticks++; if (scriptTick) ackStat.scriptTicks++; if (busy) ackStat.capped++; if (held > 2) { ackStat.held++; ackStat.heldMs += held; }
+            ackStat.ticks++; if (scriptTick) ackStat.scriptTicks++;
+            if (busy) { ackStat.capped++; ackStat.cappedMs += held; }
+            if (held > 2) { ackStat.held++; ackStat.heldMs += held; }
             if (ackFile && held > 2) appendFileSync(ackFile, `ACK tick=${state.getTick()} bot=${(client as { loginUser?: string }).loginUser ?? "?"} waits=${tickWaits.active} state=${stateWaiters}/${stateWaitersLow} running=${state.isRunning()} pending=${actionPending} serverWait=${serverWait} routes=${routes} sdk=${[...inFlight].map(([k, n]) => `${k}${n > 1 ? `x${n}` : ''}`).join(',') || '-'} held=${held.toFixed(0)}ms${busy ? ' CAPPED' : ''}\n`);
             const pos = transportParts(client).conn?.out?.pos;
             if (!(typeof pos === 'number' && pos > 0)) write?.call(client, ClientProt.NO_TIMEOUT);

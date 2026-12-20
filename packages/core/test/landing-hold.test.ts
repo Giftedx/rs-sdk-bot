@@ -105,9 +105,12 @@ function fixture() {
     let pos = { worldX: 2816, worldZ: 2936, level: 0 };
     let onTick: (() => void) | null = null;
     const sent: [number, string][] = [];
+    const acks: number[] = [];
     const localPlayer = { teleport(_jump: boolean, _x: number, _z: number) {} };
     const client: any = {
         localPlayer,
+        flush() {},
+        writeOpcode() { acks.push(shim.tick()); },
         collectBotState: (tick: number) => ({ tick, inGame: true, player: { ...pos }, skills: [], inventory: [], gameMessages: [] }),
         executeBotAction: (a: { type: string }) => { sent.push([shim.tick(), a.type]); return { success: true }; },
         setOnGameTickCallback: (cb: (() => void) | null) => { onTick = cb; },
@@ -116,8 +119,30 @@ function fixture() {
     const shim = createShim(client, sdk);
     shim.start();
     const land = (dz: number) => { localPlayer.teleport(false, 0, 0); pos = { ...pos, worldZ: pos.worldZ + dz }; onTick!(); };
-    return { shim, sent, tick: () => onTick!(), land };
+    return { shim, sdk, sent, acks, tick: () => onTick!(), land };
 }
+
+test('the practice clock acknowledges a queued landing wait without sending the walk early', async () => {
+    const old = process.env.SIM_LOCKSTEP;
+    process.env.SIM_LOCKSTEP = '1';
+    const f = fixture();
+    try {
+        await f.shim.direct(plant);
+        f.tick();
+        f.land(2);
+        const walk = f.sdk.sendWalk(2816, 2941);
+        // Allow microtasks and the normal acknowledgement turn, without advancing the game clock.
+        await new Promise<void>(resolve => setImmediate(() => setImmediate(resolve)));
+        expect(f.sent).toEqual([[0, 'interactLoc']]);
+        expect(f.acks).toContain(2);
+        f.tick();
+        await walk;
+        expect(f.sent).toEqual([[0, 'interactLoc'], [3, 'walkTo']]);
+    } finally {
+        f.shim.stop('done');
+        if (old === undefined) delete process.env.SIM_LOCKSTEP; else process.env.SIM_LOCKSTEP = old;
+    }
+});
 
 test('the shim holds a direct click in the landing tick and sends it in the next tick', async () => {
     const f = fixture();

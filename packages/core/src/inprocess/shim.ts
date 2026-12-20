@@ -115,6 +115,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
     let stopped = false;
     let running = false;
     let waitLeft = 0;
+    let queuedLandingUntil = 0;
     let waitDone: (() => void) | null = null;
     const queue: Queued[] = [];
     let recorder: TickRecorder | null = null;
@@ -342,7 +343,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         getTick: () => tick,
         isStopped: () => stopped,
         isRunning: () => running,
-        getWaitLeft: () => waitLeft,
+        getWaitLeft: () => Math.max(waitLeft, queuedLandingUntil - tick),
     });
 
     const publishTick = () => {
@@ -432,7 +433,12 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 result = { success: true, message: 'waited' };
             } else {
                 const ready = hold.readyAt(next.action, tick);
-                if (ready > tick) await untilTick(ready);
+                if (ready > tick) {
+                    // The executor cannot run until the engine advances past this landing.
+                    // Only this queued action grants a clock wait. A direct click can coexist with other work.
+                    queuedLandingUntil = ready;
+                    try { await untilTick(ready); } finally { queuedLandingUntil = 0; }
+                }
                 if (stopped) return;
                 hold.sent(next.action, tick);
                 sentAt = tick;
