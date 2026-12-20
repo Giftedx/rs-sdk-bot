@@ -167,6 +167,11 @@ describe('Ironman live owner hold', () => {
         expect(prestageStageEnv(arrav, -1, 'spawn failed')).toEqual({});
         const hero = planStages().find(s => s.args?.[1] === 'heroes-quest')!;
         expect(prestageStageEnv(hero, 0, 'RESULT ok hero-helper staged at=2780,3198')).toEqual({});
+        const ready = 'RESULT ok hero-helper staged at=2780,3198 sideRoom=1 key=1 exitTele=1';
+        expect(prestageStageEnv(hero, 0, ready)).toEqual({ HERO_HELPER_ASSIST: '1' });
+        expect(prestageStageEnv(hero, 1, ready)).toEqual({});
+        for (const key of ['sideRoom', 'key', 'exitTele'])
+            expect(prestageStageEnv(hero, 0, ready.replace(key + '=1', key + '=0'))).toEqual({});
     });
 
     test('a pre-stage stops the run only when the partner lacks its kit', () => {

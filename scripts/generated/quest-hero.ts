@@ -763,6 +763,9 @@ async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
     const staged = stage >= 4 && inHeroSideRoom(q.pos()) && heroAssistKitMissing(heldCounts(q), magic, true).length === 0;
     console.log(`NOTE phoenixAssist journal stage=${stage} staged=${staged}`);
+    if (!prepareOnly && process.env.IRONMAN_LIVE_STAGE === '1' && process.env.HERO_HELPER_ASSIST === '1' && !staged) {
+        await q.fail('prepared Heroes helper missing the side-room position, quest progress or kit');
+    }
     const handle = prepHandle(q);
     const varrockBank = { x: 3185, z: 3436, level: 0 } as const;
     let spellComp = heroAssistSpell(heldCounts(q), magic) ?? 'magic:fire_blast';

@@ -658,6 +658,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/route/hero-prep.ts', quest: "Hero's Quest" },
             quester('hero', "Hero's Quest"),
         ], needsAlt: true, altPrep: 'scripts/generated/quest-hero.ts --prepare-helper',
+        altPrepEnv: { HERO_HELPER_ASSIST: '1' },
         evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
     },
     'smith-iron-furnace': {
@@ -1129,6 +1130,17 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
 
 const RUN = 'scripts/ironman-live-run';
 export const PLAN_ROW_SCRIPT = `${RUN}/plan-row-live.ts`;
+
+export const STAGED_HELPER: Readonly<Record<string, string>> = {
+    'qp-free-early': 'quest_arrav_staged',
+    'heroes-quest': 'quest_hero_assist_staged',
+};
+export function stagedHelperEnv(helpers: readonly string[]) {
+    return {
+        ARRAV_HELPER_READY: helpers.includes(STAGED_HELPER['qp-free-early']!) ? '1' : '0',
+        HERO_HELPER_ASSIST: helpers.includes(STAGED_HELPER['heroes-quest']!) ? '1' : '0',
+    };
+}
 
 // A carried session needs these controls on every row, including partner rows.
 export const STAGE_GUARDS = {

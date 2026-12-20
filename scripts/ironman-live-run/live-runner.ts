@@ -875,6 +875,9 @@ async function main(): Promise<void> {
                 if (verdict.block) throw new StageFailure(`Stopped before ${stage.id}: ${verdict.reason}`, false);
                 prestagedEnv = prestageStageEnv(stage, preCode, preText);
             }
+            if (stage.altPrepEnv && Object.entries(stage.altPrepEnv).some(([key, value]) => prestagedEnv[key] !== value)) {
+                throw new StageFailure(`Stopped before ${stage.id}: partner preparation does not match the rehearsed start`, false);
+            }
 
             // A partner whose last session never confirmed its logout needs a session recovery first (owner-hold.ts
             // partnerClaimHold): the run stops here, logged out, instead of a login that the partner's claim refuses.

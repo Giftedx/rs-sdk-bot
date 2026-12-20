@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ironmanGroundRules } from '../../packages/core/src/ironman-ground';
-import { hasIronmanGroundGate, onGroundOp } from '../../packages/core/src/ironman-ground-gate';
+import { hasIronmanGroundGate, isProtectedIronmanName, onGroundOp } from '../../packages/core/src/ironman-ground-gate';
 import { hasIronmanLossGate } from '../../packages/core/src/ironman-loss-gate';
 import { startIronmanSentinel, type IronmanSentinel } from '../../packages/core/src/ironman-sentinel';
 import { accountServer, fetchIronmanStatus, ironmanStatusUrl, markLegacyIronman, type IronmanStatus } from '../../packages/core/src/ironman-status';
@@ -19,7 +19,7 @@ import { advancePracticeShops, practiceShopSnapshot, restorePracticeShops, write
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
-import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, stageProfile, planStages, assertStageGuards } from './plan-stages';
+import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, STAGED_HELPER, stagedHelperEnv, stageGameplay, stageProfile, planStages, assertStageGuards } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageDef, type StageReceipt, type StageState } from './stage-receipt';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
@@ -291,15 +291,16 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         if (!trackedSessions.includes(s)) trackedSessions.push(s);
         opts.onSession?.(s);
         // An Iron Man stage keeps the guard on: a pickup of another player's drop ends Iron Man status for good.
-        if (process.env.OWN_KILL_LOOT_GUARD !== '0' || ironmanGroundRules()) {
+        const protectedName = isProtectedIronmanName(account) && s.name.toLowerCase() === account.toLowerCase();
+        if (process.env.OWN_KILL_LOOT_GUARD !== '0' || ironmanGroundRules() || protectedName) {
             attachOwnKillLootGuard(s, { log: emit });
         }
-        if (ironmanGroundRules() && s.name.toLowerCase() === account.toLowerCase()) {
+        if (protectedName || (ironmanGroundRules() && s.name.toLowerCase() === account.toLowerCase())) {
             attachIronmanShopGuard(s, { account, log: emit });
             const offRetaliate = attachIronmanRetaliateGuard(s, emit);
             void s.ended?.then(offRetaliate, offRetaliate);
             // Check the login's packet gates again on every carried main session. Practice never queries live status.
-            const eligible = process.env.IRONMAN_ELIGIBLE === '1';
+            const eligible = process.env.IRONMAN_ELIGIBLE === '1' || protectedName;
             if ((!positionalAccount || eligible) && !hasIronmanGroundGate(s.client)) {
                 void startAnomalyAbort(`IRONMAN_NO_GROUND_GATE: Iron Man session ${account} has no ground gate`, true);
             }
@@ -680,8 +681,6 @@ export function sessionBoundariesValid(group: readonly StageDef[], partners: Rea
         && [...partners.keys()].every(row => group.some(s => s.args![1] === row));
 }
 
-const STAGED_HELPER: Readonly<Record<string, string>> = { 'qp-free-early': 'quest_arrav_staged', 'heroes-quest': 'quest_hero_assist' };
-
 /** Each staged partner preset belongs to a partner row of the span, once. */
 export function stagedHelpersValid(span: readonly StageDef[], helpers: readonly string[]): boolean {
     const allowed = span.filter(s => s.needsAlt).map(s => STAGED_HELPER[s.args![1]!]);
@@ -718,10 +717,7 @@ if (import.meta.main) {
                 }
                 const gameplay = {
                     ...stageGameplay(!!stage.needsAlt, process.env, stage.args?.[1]),
-                    ...(helpers.length ? {
-                        ARRAV_HELPER_READY: helpers.includes('quest_arrav_staged') ? '1' : '0',
-                        HERO_HELPER_ASSIST: helpers.includes('quest_hero_assist') ? '1' : '0',
-                    } : {}),
+                    ...(helpers.length ? stagedHelperEnv(helpers) : {}),
                 };
                 base = { ...process.env, ARRAV_HELPER_READY: gameplay.ARRAV_HELPER_READY, HERO_HELPER_ASSIST: gameplay.HERO_HELPER_ASSIST };
                 profile = stageProfile(stage, base);

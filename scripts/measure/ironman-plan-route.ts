@@ -9,7 +9,7 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { sessionGroups } from '../ironman-live-run/session-plan';
 import type { StageDef } from '../ironman-live-run/stage-receipt';
-import { PLAN_ROW_SCRIPT, PLAN_ROWS, assertStageGuards, assertStageProfile, planGaps, planRowInfo, planStages, stageProfile } from '../ironman-live-run/plan-stages';
+import { PLAN_ROW_SCRIPT, PLAN_ROWS, STAGED_HELPER, assertStageGuards, assertStageProfile, planGaps, planRowInfo, planStages, stageProfile } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
     id: string;
@@ -92,7 +92,7 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
         const row = stage.args![1]!;
         const spec = PLAN_ROWS[row];
         const checkSaves = spec && 'steps' in spec ? spec.checkSaves : undefined;
-        const partner = row === 'qp-free-early' ? 'quest_arrav_staged' : row === 'heroes-quest' ? 'quest_hero_assist' : undefined;
+        const partner = STAGED_HELPER[row];
         const companions = staged && partner ? [{suffix:'p',preset:partner}] : stage.needsAlt ? PLAN_ROW_COMPANIONS[row] : undefined;
         if (stage.needsAlt && !companions) throw new Error(`plan row ${row} needs a partner account and PLAN_ROW_COMPANIONS has none`);
         segments.push({
