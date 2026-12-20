@@ -1,5 +1,28 @@
 // Unified Agility WorkerModule contract, preflight, estimate, entry, settlement, and course tests.
 import { expect, test } from 'bun:test';
+
+function startTickPump(step: () => void): () => void {
+    let active = true, handle: ReturnType<typeof setImmediate> | undefined;
+    const run = () => {
+        handle = undefined;
+        if (!active) return;
+        step();
+        if (active) handle = setImmediate(run);
+    };
+    handle = setImmediate(run);
+    return () => { active = false; if (handle) { clearImmediate(handle); handle = undefined; } };
+}
+function startGatedTickPump(step: () => void, listeners: { size: number }): { stop: () => void; wake: () => void } {
+    let active = true, handle: ReturnType<typeof setImmediate> | undefined;
+    const run = () => {
+        handle = undefined;
+        if (!active || listeners.size === 0) return;
+        step();
+        if (active && listeners.size > 0) handle = setImmediate(run);
+    };
+    const wake = () => { if (active && !handle && listeners.size > 0) handle = setImmediate(run); };
+    return { stop: () => { active = false; if (handle) { clearImmediate(handle); handle = undefined; } }, wake };
+}
 import {
     createWorkerRegistry,
     isPreflightResult,
@@ -73,8 +96,8 @@ function travelFixture({ reject = false, short = false, empty = false, damage = 
         health: async () => { if (hp < 8) { if (!heal) throw Error('food effect unobserved'); hp = 10; eats++; } },
         idleMs: frozen ? 5 : 250,
     };
-    const timer = frozen ? undefined : setInterval(() => { ticks++; for (const cb of [...callbacks]) cb(); }, 1);
-    return { walker, controls, walks: () => walks, plans: () => plans, eats: () => eats, stop: () => clearInterval(timer), callbacks };
+    const stopTimer = frozen ? () => {} : startTickPump(() => { ticks++; for (const cb of [...callbacks]) cb(); });
+    return { walker, controls, walks: () => walks, plans: () => plans, eats: () => eats, stop: stopTimer, callbacks };
 }
 const entryGoal = [{ x: 2474, z: 3437, tol: 1 }];
 test('entry retains the first rejected walk and never starts an unchanged retry', async () => {
@@ -175,7 +198,7 @@ function gateFixture({ femi = true, crosses = true, cancel = false, choice = 'OK
         },
         onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
     };
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         if (retireAt && tick >= retireAt) { retireAt = 0; page++; show(); }
         if (duplicate && page === 2 && clickTick) { show(); dialog.pageId = `duplicate-${tick}`; dialog.isWaiting = tick % 2 === 0; }
@@ -183,13 +206,13 @@ function gateFixture({ femi = true, crosses = true, cancel = false, choice = 'OK
         if (crossAt && tick === crossAt - 1) player.worldZ = 3384;
         if (crossAt && tick >= crossAt) { player.worldZ = intermediate ? 3384 : 3385; crossAt = 0; }
         for (const cb of [...callbacks]) cb();
-    }, 1);
+    });
     let heals = 0;
     const deps = {
         left: () => { if (ended) throw Error('session interrupted'); if (tick > 5000) throw Error('entry tick budget exhausted'); },
         live: () => { if (ended) throw Error('session interrupted'); }, health: async () => { heals++; },
     };
-    return { s: s as unknown as Session, deps, events, player, femi: () => femiHelp, heals: () => heals, stop: () => clearInterval(timer) };
+    return { s: s as unknown as Session, deps, events, player, femi: () => femiHelp, heals: () => heals, stop: stopTimer };
 }
 test('public entry answers Femi, reopens the gate and observes the north entrance', async () => {
     const f = gateFixture();
@@ -286,7 +309,7 @@ function femiNativeFixture({ settle = 9, final = true, rejectFinal = false, canc
         },
         onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
     };
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         if (openAt && tick >= openAt) { openAt = 0; page = 0; show(); }
         if (turnAt && tick >= turnAt) {
@@ -302,12 +325,12 @@ function femiNativeFixture({ settle = 9, final = true, rejectFinal = false, canc
         if (final && finalAt && tick >= finalAt) { finalAt = 0; femiHelp = 2; player.animId = -1; page = 5; show(); }
         if (walk.length && tick >= walk[0]!) { const step = walk.length; walk.shift(); player.worldZ = step === 3 ? 3382 : step === 2 ? 3384 : intermediate ? 3384 : 3385; }
         for (const cb of [...callbacks]) cb();
-    }, 1);
+    });
     const deps = {
         left: () => { if (ended) throw Error('session interrupted'); if (tick > 5000) throw Error('entry tick budget exhausted'); },
         live: () => { if (ended) throw Error('session interrupted'); }, health: async () => {},
     };
-    return { s: s as unknown as Session, deps, events, player, femi: () => femiHelp, stop: () => clearInterval(timer) };
+    return { s: s as unknown as Session, deps, events, player, femi: () => femiHelp, stop: stopTimer };
 }
 const opens = (e: string[]) => e.filter(x => x.startsWith('interactLoc:190'));
 test('Femi box settlement with UI closed past the quiet bound completes, then the next Open crosses', async () => {
@@ -418,6 +441,7 @@ function fixture({ level = 1, effect = true, disconnect = false, lowHp = false, 
     const callbacks = new Set<() => void>(), ended = new Promise<{ reason: string }>(r => { resolveEnd = r; });
     const p = { ...at };
     const act = async () => { actions++; return { success: true }; };
+    let pump!: { stop: () => void; wake: () => void };
     const s = {
         name: 'fixture', tick: () => tick, ended,
         sdk: {
@@ -425,15 +449,25 @@ function fixture({ level = 1, effect = true, disconnect = false, lowHp = false, 
             getSkill: (name: string) => name === 'Agility' ? { level: current, baseLevel: current } : { level: lowHp ? 3 : 10, baseLevel: 10 },
         },
         bot: { walkTo: act, talkTo: act, openShop: act, interactLoc: act }, direct: act,
-        onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
+        onTick: (cb: () => void) => { callbacks.add(cb); pump.wake(); return () => { callbacks.delete(cb); }; },
     };
-    const timer = setInterval(() => {
-        tick++;
-        if (disconnect) { clearInterval(timer); resolveEnd({ reason: 'connection lost' }); return; }
-        if (effect && actions) { xp += 100; current = 2; }
-        for (const cb of [...callbacks]) cb();
-    }, 1);
-    return { s: s as unknown as Session, actions: () => actions, stop: () => clearInterval(timer) };
+    let stopTimer: () => void;
+    if (disconnect) {
+        pump = { stop: () => {}, wake: () => {} };
+        stopTimer = startTickPump(() => {
+            tick++;
+            stopTimer();
+            resolveEnd({ reason: 'connection lost' });
+        });
+    } else {
+        pump = startGatedTickPump(() => {
+            tick++;
+            if (effect && actions) { xp += 100; current = 2; }
+            for (const cb of [...callbacks]) cb();
+        }, callbacks);
+        stopTimer = pump.stop;
+    }
+    return { s: s as unknown as Session, actions: () => actions, stop: stopTimer };
 }
 test('target rerun refuses without an action', async () => { const f = fixture({ level: 2 }); try { await expect(runAgility(f.s, agilityOptions('gnome', '2', {}))).rejects.toThrow('already at target'); expect(f.actions()).toBe(0); } finally { f.stop(); } });
 test('worker records the account and client projection before its first game action', async () => {
@@ -503,7 +537,7 @@ function shopFixture({ coins = 440, appear = true, trade = true, reach = true, p
         },
         onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
     };
-    const timer = setInterval(() => { tick++; for (const cb of [...callbacks]) cb(); }, 1);
+    const stopTimer = startTickPump(() => { tick++; for (const cb of [...callbacks]) cb(); });
     const coinCount = () => inventory.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0);
     const owned = () => inventory.filter(i => /^(banana|cheese)$/i.test(i.name)).reduce((n, i) => n + i.count, 0);
     const deps = {
@@ -515,7 +549,7 @@ function shopFixture({ coins = 440, appear = true, trade = true, reach = true, p
         left: () => { if (ended) throw Error('session interrupted'); }, live: () => { if (ended) throw Error('session interrupted'); },
         coins: coinCount, owned, deadline: 1000,
     };
-    return { s: s as unknown as Session, deps, events, player, coins: coinCount, owned, end: () => { ended = true; }, stop: () => clearInterval(timer) };
+    return { s: s as unknown as Session, deps, events, player, coins: coinCount, owned, end: () => { ended = true; }, stop: stopTimer };
 }
 test('a dock entry without Wydin in view approaches the public shop before opening it', async () => {
     const f = shopFixture();
@@ -573,15 +607,15 @@ test('an observed fall recovers from the pit and earns XP after recovery', async
         },
         direct: async (a: { locId?: number }) => { action = a.locId ?? 0; }, onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
     };
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         ticks++;
         if (action === 2283 && !fell) { fell = true; player.worldZ = 10357; gameMessages.push({ observationId: 1, tick: ticks, text: 'You slip and fall to the pit below.' }); action = 0; }
         else if (action === 1755) { player.worldZ = 3962; action = 0; }
         // Wilderness pit exit routes north to log (2297) because stones adds 0 progress after a pit fall.
         else if (action === 2297) { xp += 500; base = 53; player.worldX = 2994; player.worldZ = 3945; action = 0; }
         for (const cb of [...callbacks]) cb();
-    }, 1);
-    try { const r = await runAgility(s as unknown as Session, agilityOptions('wilderness', '53', {})); expect(r.falls).toBe(1); expect(r.pitExits).toBe(1); expect(r.xpGained).toBe(500); } finally { clearInterval(timer); }
+    });
+    try { const r = await runAgility(s as unknown as Session, agilityOptions('wilderness', '53', {})); expect(r.falls).toBe(1); expect(r.pitExits).toBe(1); expect(r.xpGained).toBe(500); } finally { stopTimer(); }
 });
 test('a recovered pit landing continues training without owning cleanup', async () => {
     let ticks = 0, xp = 42000, base = 52, action = 0, closes = 0;
@@ -594,11 +628,11 @@ test('a recovered pit landing continues training without owning cleanup', async 
         },
         direct: async (a: { locId?: number }) => { action = a.locId ?? 0; }, onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
     };
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         ticks++; if (action === 1755) { player.worldZ = 3962; action = 0; }
         else if (action === 2297) { xp += 500; base = 53; action = 0; } for (const cb of [...callbacks]) cb();
-    }, 1);
-    try { const result = await runAgility(s as unknown as Session, agilityOptions('wilderness', '53', {})); expect(result.pitExits).toBe(1); expect(result.xpGained).toBe(500); expect(closes).toBe(0); } finally { clearInterval(timer); }
+    });
+    try { const result = await runAgility(s as unknown as Session, agilityOptions('wilderness', '53', {})); expect(result.pitExits).toBe(1); expect(result.xpGained).toBe(500); expect(closes).toBe(0); } finally { stopTimer(); }
 });
 
 function eatFixture({ hp = 10, base = 70, lobsters = 15, heal = 12, refuse = false, applyAfter = 1, never = false, endOnEat = false } = {}) {
@@ -621,7 +655,7 @@ function eatFixture({ hp = 10, base = 70, lobsters = 15, heal = 12, refuse = fal
         },
         onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
     };
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         if (eatAt >= 0 && tick >= eatAt && !never) {
             eatAt = -1;
@@ -630,8 +664,8 @@ function eatFixture({ hp = 10, base = 70, lobsters = 15, heal = 12, refuse = fal
         }
         if (pending) { pending = false; xp += 100; level = 2; }
         for (const cb of [...callbacks]) cb();
-    }, 1);
-    return { s: s as unknown as Session, state, inventory, discarded: () => discarded, eats: () => eats, stop: () => clearInterval(timer) };
+    });
+    return { s: s as unknown as Session, state, inventory, discarded: () => discarded, eats: () => eats, stop: stopTimer };
 }
 test('eat readiness follows the pinned two-tick eat delay', () => {
     expect(eatReady(-Infinity, 0)).toBe(true); expect(eatReady(10, 11)).toBe(false); expect(eatReady(10, 12)).toBe(false); expect(eatReady(10, 13)).toBe(true);
@@ -712,7 +746,7 @@ function stonesFixture({ forever = false, onStones = false, endAfter = -1, hp0 =
         },
         onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
     };
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         if (endAfter >= 0 && tick >= endAfter) resolveEnd({ reason: 'connection lost' });
         if (script >= 0) {
@@ -729,8 +763,8 @@ function stonesFixture({ forever = false, onStones = false, endAfter = -1, hp0 =
             else { eatDelay = tick + EAT_DELAY_TICKS; const i = inventory.findIndex(x => x.id === 379); inventory.splice(i, 1); state.hp = Math.min(70, state.hp + 12); eats++; }
         }
         for (const cb of [...callbacks]) cb();
-    }, 1);
-    return { s: s as unknown as Session, state, inventory, sent, dropped: () => dropped, eats: () => eats, rejected: () => rejected, stop: () => clearInterval(timer) };
+    });
+    return { s: s as unknown as Session, state, inventory, sent, dropped: () => dropped, eats: () => eats, rejected: () => rejected, stop: stopTimer };
 }
 const captureFood = () => {
     const lines: string[] = [], log = console.log; console.log = (...v: unknown[]) => { lines.push(v.join(' ')); };

@@ -1,4 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+
+function startTickPump(step: () => void): () => void {
+    let active = true, handle: ReturnType<typeof setImmediate> | undefined;
+    const run = () => { if (!active) return; step(); if (active) handle = setImmediate(run); };
+    handle = setImmediate(run);
+    return () => { active = false; if (handle) clearImmediate(handle); };
+}
 import {
     combatKitLine,
     combatLoadoutWanted,
@@ -157,14 +164,14 @@ test('a start away from the chicken bank walks the world route to it, and a stop
     // Live: "START 2615 3332 0" then "training requires draynor bank start" (Ardougne north trade hub).
     const run=async(stopOnTravel:boolean)=>{
         let tick=0,stopped=false;const listeners=new Set<()=>void>();const asked:any[]=[];
-        const timer=setInterval(()=>{tick++;for(const f of [...listeners])f();},1);
+        const timer=startTickPump(()=>{tick++;for(const f of [...listeners])f();});
         const session:any={name:'chicken-far',tick:()=>tick,onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},ended:new Promise(()=>{}),
             sdk:{getState:()=>({player:{worldX:2615,worldZ:3332,level:0,combatLevel:3},nearbyNpcs:[],bank:{items:[]}}),getSkill:()=>({level:10,baseLevel:10}),getSkillXp:()=>0,getInventory:()=>[],getEquipment:()=>[]},
             bot:{openBank:async()=>{throw Error('bank opened before the walk');}}};
         try{
             const err=await trainChickens(session,400,'draynor',13,{stop:()=>stopped,travel:async to=>{asked.push(to);if(stopOnTravel)stopped=true;return{ok:false,detail:'test route end'};}}).then(()=>'resolved',e=>String(e));
             return{err,asked};
-        }finally{clearInterval(timer);}
+        }finally{timer();}
     };
     const failed=await run(false);
     expect(failed.asked).toEqual([{x:3092,z:3243,level:0}]);
@@ -177,11 +184,11 @@ test('OPT-019: trainChickens waits for delayed Hitpoints sync and eats carried p
     let tick = 0, hpLevel = 0, hpBase = 0, eaten = 0;
     const listeners = new Set<() => void>();
     const inv: any[] = [{ id: 315, name: 'Shrimps', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         if (tick === 2) { hpBase = 10; hpLevel = 8; }
         for (const f of [...listeners]) f();
-    }, 1);
+    });
     const session: any = {
         name: 'chicken-sync',
         tick: () => tick,
@@ -210,7 +217,7 @@ test('OPT-019: trainChickens waits for delayed Hitpoints sync and eats carried p
         expect(eaten).toBe(1);
         expect(err).not.toContain('requires full HP');
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -305,7 +312,7 @@ test('trainChickens equips best owned melee upgrades and picks non-sword weapon 
     const combatLv=()=>xp.Defence>=4000?29:21;
     const defLv=()=>xp.Defence>=4000?19:1;
     const strLv=()=>14;
-    const timer=setInterval(()=>{tick++;for(const f of [...listeners])f();},1);
+    const timer=startTickPump(()=>{tick++;for(const f of [...listeners])f();});
     const session:any={
         name:'chicken-prog',
         tick:()=>tick,
@@ -363,7 +370,7 @@ test('trainChickens equips best owned melee upgrades and picks non-sword weapon 
         expect(equipment.map(i=>i.id).sort((a,b)=>a-b)).toEqual([1153,1191,1343]);
         // Secured pickaxe returned to inventory at end.
         expect(inv.some(i=>i.id===1265)).toBe(true);
-    }finally{clearInterval(timer);}
+    }finally{timer();}
 });
 });
 
@@ -465,9 +472,9 @@ function fixture(disappearOnly=false,injury?:'low-nofood'|'death'|'delayed-food'
     for(const item of inv)if([1277,1171].includes(item.id))item.optionsWithIndex=[{text:'Wield',opIndex:2}];
     const bank:any[]=[{id:333,name:'Trout',count:5,slot:0}];let ground:any[]=[];let npc:any={id:81,index:7,name:'Cow',tileX:2664,tileZ:3344,x:2664,z:3344,hp:8,maxHp:8,inCombat:false};
     const state=()=>({player:{worldX:2654,worldZ:3283,level:0,lifeId,respawnCount:0,hp},inventory:inv,equipment,nearbyPlayers:[],nearbyNpcs:npc?[npc]:[],groundItems:ground,bank:{isOpen:open,items:bank},combatStyle:{known:!options.unknownStyle,currentStyle:style,weaponName:'Bronze sword',styles:[{index:0,trainsSkills:['Attack']},{index:1,trainsSkills:['Strength']},{index:3,trainsSkills:['Defence']}]}});
-    const timer=setInterval(()=>{tick++;if(tick>=equipAt){equipment.push(equipPending);inv.splice(inv.indexOf(equipPending),1);equipAt=Infinity;}if(tick>=healAt){hp=10;healAt=Infinity;}
+    const timer=startTickPump(()=>{tick++;if(tick>=equipAt){equipment.push(equipPending);inv.splice(inv.indexOf(equipPending),1);equipAt=Infinity;}if(tick>=healAt){hp=10;healAt=Infinity;}
         if(options.slowFight&&tick>fightAt&&(tick-fightAt)%30===0&&npc){xp.Attack+=100;npc.hp--;if(npc.hp===0){ground=[{id:1739,name:'Cowhide',count:1,x:2664,z:3344},{id:526,name:'Bones',count:1,x:2664,z:3344},{id:2132,name:'Raw beef',count:1,x:2664,z:3344}];npc=null;}}
-        for(const f of [...listeners])f();},1);
+        for(const f of [...listeners])f();});
     const session:any={name:'fixture',tick:()=>tick,onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},ended:new Promise(()=>{}),
         bankObservation:()=>open?{generation,at:Date.now(),items:bank}:null,
         sdk:{getState:state,getInventory:()=>inv,getEquipment:()=>equipment,getSkill:(n:string)=>{const level=n==='Hitpoints'?hp:n==='Strength'?(options.alreadyMet||xp.Strength>=1600?10:1):n==='Defence'&&xp.Defence>=800?5:1;return{level,baseLevel:n==='Hitpoints'?10:level};},getSkillXp:(n:string)=>xp[n]??0,sendSetCombatStyle:async(n:number)=>{style=n;return{success:true};}},
@@ -478,7 +485,7 @@ function fixture(disappearOnly=false,injury?:'low-nofood'|'death'|'delayed-food'
             depositItem:async(item:any)=>{const held=inv.find(i=>i.id===item.id);const row=bank.find(i=>i.id===item.id);if(row)row.count+=held.count;else bank.push({...held,slot:bank.length});inv.splice(inv.indexOf(held),1);generation++;return{success:true};},
             withdrawItem:async(item:any,n:number)=>{item.count-=n;inv.push({id:item.id,name:item.name,count:n,slot:inv.length});generation++;return{success:true};},
         }};
-    return {session:session as Session,bank,inv,dispose:()=>clearInterval(timer),kills:()=>kills,equipCalls:()=>equipCalls};
+    return {session:session as Session,bank,inv,dispose:()=>timer(),kills:()=>kills,equipCalls:()=>equipCalls};
 }
 
 function northFixture(cutoff=false){
@@ -677,9 +684,9 @@ test('generic combat rejects foreign, unreachable, unknown or out-of-leash targe
 test('combat bank return requires fresh bank and paired loot debit/credit before success',async()=>{
  for(const mode of['landed','refused','missing-credit','bank-refused','stale-bank']){
   let tick=0,generation=0,open=false,inputs=0;const listeners=new Set<()=>void>(),pack=[{id:532,name:'Big bones',count:2,slot:0},{id:379,name:'Lobster',count:3,slot:1}],bank:any[]=[];
-  const timer=setInterval(()=>{tick++;for(const f of listeners)f();},1);
+  const timer=startTickPump(()=>{tick++;for(const f of listeners)f();});
   const s:any={name:'combat-bank',tick:()=>tick,onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},bankObservation:()=>open||mode==='stale-bank'?{generation,items:bank}:null,sdk:{getState:()=>({inventory:pack,bank:{isOpen:open}}),getInventory:()=>pack},bot:{openBank:async()=>{if(mode==='bank-refused')return{success:false};open=true;if(mode!=='stale-bank')generation++;return{success:true};},depositItem:async()=>{inputs++;if(mode==='refused')return{success:false};pack.shift();generation++;if(mode!=='missing-credit')bank.push({id:532,name:'Big bones',count:2});return{success:true};}}};
-  try{if(mode==='landed'){await bankCombatLoot(s,/big bones/i);expect(pack.map(i=>i.id)).toEqual([379]);expect(bank[0].count).toBe(2);}else await expect(bankCombatLoot(s,/big bones/i)).rejects.toThrow();expect(inputs).toBe(['bank-refused','stale-bank'].includes(mode)?0:1);}finally{clearInterval(timer);}
+  try{if(mode==='landed'){await bankCombatLoot(s,/big bones/i);expect(pack.map(i=>i.id)).toEqual([379]);expect(bank[0].count).toBe(2);}else await expect(bankCombatLoot(s,/big bones/i)).rejects.toThrow();expect(inputs).toBe(['bank-refused','stale-bank'].includes(mode)?0:1);}finally{timer();}
  }
 });
 
@@ -688,14 +695,14 @@ test('combat bank return closes a bank that an earlier step left open, then bank
  // (vendor/rs-sdk/sdk/actions.ts _openBankOnce), so the old generation never advances.
  for(const mode of['closes','stays-open']){
   let tick=0,generation=4,open=true,closes=0,inputs=0;const listeners=new Set<()=>void>(),pack=[{id:532,name:'Big bones',count:2,slot:0}],bank:any[]=[];
-  const timer=setInterval(()=>{tick++;for(const f of listeners)f();},1);
+  const timer=startTickPump(()=>{tick++;for(const f of listeners)f();});
   const s:any={name:'combat-bank',tick:()=>tick,onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},bankObservation:()=>({generation,items:bank}),
    sdk:{getState:()=>({inventory:pack,bank:{isOpen:open},interface:{isOpen:open}}),getInventory:()=>pack,sendCloseModal:async()=>{closes++;if(mode==='closes')open=false;}},
    bot:{openBank:async()=>{if(open)return{success:true,message:'Bank already open'};open=true;generation++;return{success:true};},depositItem:async()=>{inputs++;pack.shift();generation++;bank.push({id:532,name:'Big bones',count:2});return{success:true};}}};
   try{
    if(mode==='closes'){await bankCombatLoot(s,/big bones/i);expect(closes).toBe(1);expect(pack).toEqual([]);expect(bank[0].count).toBe(2);}
    else{await expect(bankCombatLoot(s,/big bones/i)).rejects.toThrow('combat stale bank close unobserved');expect(inputs).toBe(0);}
-  }finally{clearInterval(timer);}
+  }finally{timer();}
  }
 });
 
@@ -825,7 +832,7 @@ test('the tick cap that stops a full-pack bank walk ends the run as capped, not 
 // The walk hook moves the player to the goal tile. Ticks advance on a timer.
 function bankingCombat(pack:{id:number;name:string}[],food:{id:number;name:string;count:number}[]=[]){
  let tick=0,generation=0,open=false;const listeners=new Set<()=>void>(),bank:{id:number;name:string;count:number}[]=food.map(f=>({...f}));
- const timer=setInterval(()=>{tick++;for(const f of listeners)f();},1);
+ const timer=startTickPump(()=>{tick++;for(const f of listeners)f();});
  const player:any={worldX:3092,worldZ:3243,level:0,lifeId:1,respawnCount:0,isDead:false,combat:{inCombat:false,targetType:'none',targetIndex:-1}};
  const inventory=pack.map((p,slot)=>({...p,count:1,slot}));
  const s:any={name:'full-pack',client:{selfSlot:1,executeBotAction:()=>({success:true}),npc:{}},tick:()=>tick,ended:new Promise(()=>{}),
@@ -838,7 +845,7 @@ function bankingCombat(pack:{id:number;name:string}[],food:{id:number;name:strin
    depositItem:async(row:{id:number;name:string})=>{let n=0;for(let i=inventory.length-1;i>=0;i--)if(inventory[i]!.id===row.id){n+=inventory[i]!.count;inventory.splice(i,1);}
     bank.push({id:row.id,name:row.name,count:n});generation++;return{success:true};}}};
  const walk=async(x:number,z:number)=>{player.worldX=x;player.worldZ=z;return true;};
- return{s,walk,inventory,bank,stop:()=>clearInterval(timer)};
+ return{s,walk,inventory,bank,stop:()=>timer()};
 }
 
 test('a bank trip that leaves the pack full of items that are not loot ends the job with a named refusal, not a bank loop',async()=>{
@@ -1002,7 +1009,7 @@ function progressiveCowFixture(opts: {
         }
         return [{ index: 0, trainsSkills: ['Attack'] }, { index: 1, trainsSkills: ['Strength'] }, { index: 3, trainsSkills: ['Defence'] }];
     };
-    const timer = setInterval(() => { tick++; for (const f of [...listeners]) f(); }, 1);
+    const timer = startTickPump(() => { tick++; for (const f of [...listeners]) f(); });
     const session: any = {
         name: 'cow-prog',
         tick: () => tick,
@@ -1078,7 +1085,7 @@ function progressiveCowFixture(opts: {
             },
         },
     };
-    return { session: session as Session, equipment, inv, bank, getStyle: () => style, dispose: () => clearInterval(timer) };
+    return { session: session as Session, equipment, inv, bank, getStyle: () => style, dispose: () => timer() };
 }
 
 test('runCows equips banked melee weapon+armour upgrades, reconciles assets, and dynamically matches warhammer styles', async () => {
@@ -1259,7 +1266,7 @@ test('ensureSurfaceGroundEntry descends one nearby staircase/gangplank or fails 
         const player = { worldX: 2686, worldZ: 3268, level };
         let tick = 0, clicks = 0;
         const listeners = new Set<() => void>();
-        const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+        const timer = startTickPump(() => { tick++; for (const cb of [...listeners]) cb(); });
         const s: any = {
             tick: () => tick,
             onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
@@ -1272,7 +1279,7 @@ test('ensureSurfaceGroundEntry descends one nearby staircase/gangplank or fails 
                 },
             },
         };
-        return { s, clicks: () => clicks, cleanup: () => clearInterval(timer) };
+        return { s, clicks: () => clicks, cleanup: () => timer() };
     };
 
     const g0 = mk(0, [], false);
@@ -1386,7 +1393,7 @@ function giantFixture(o:{key?:boolean;roots?:boolean;herbs?:boolean;injure?:bool
     const locs=()=>[{id:1804,name:'Door',x:3115,z:3450,level:0},...(house()?[{id:1754,name:'Ladder',x:3116,z:3452,level:0}]:[]),...(cellar()?[{id:1757,name:'Ladder',x:3116,z:9852,level:0}]:[])];
     const state=()=>({player:{worldX:pos.x,worldZ:pos.z,level:0,lifeId:1,respawnCount:0,hp},inventory:inv,skills:[{name:'Hitpoints',level:hp,baseLevel:75}],equipment,nearbyPlayers:[],nearbyNpcs:npc&&pos.x<2560?[npc]:[],nearbyLocs:locs(),groundItems:ground,bank:{isOpen:open,items:bank},
         combatStyle:{known:true,currentStyle:style,weaponName:equipment[0]?.name??'',styles:o.tab??SWORD_TAB}});
-    const timer=setInterval(()=>{tick++;if(tick>=healAt){hp=75;healAt=Infinity;}for(const f of [...listeners])f();},1);
+    const timer=startTickPump(()=>{tick++;if(tick>=healAt){hp=75;healAt=Infinity;}for(const f of [...listeners])f();});
     const session:any={name:'giant-fixture',tick:()=>tick,onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},ended:new Promise(()=>{}),direct:async()=>{const item=inv.find(i=>i.id===385);if(!item)return {success:false};item.count--;if(!item.count)inv.splice(inv.indexOf(item),1);healAt=tick+2;return {success:true};},
         bankObservation:()=>open?{generation,at:Date.now(),items:bank}:null,
         sdk:{getState:state,getInventory:()=>inv,getEquipment:()=>equipment,getSkillXp:(n:string)=>xp[n]??0,sendSetCombatStyle:async(n:number)=>{style=n;return{success:true};},
@@ -1402,7 +1409,7 @@ function giantFixture(o:{key?:boolean;roots?:boolean;herbs?:boolean;injure?:bool
             withdrawItem:async(item:any,n:number)=>{item.count-=n;const row=inv.find(i=>i.id===item.id);if(row)row.count+=n;else inv.push({id:item.id,name:item.name,count:n,slot:inv.length,optionsWithIndex:[{text:'Eat',opIndex:1}]});generation++;return{success:true};},
         }};
     const walk=async(x:number,z:number)=>{pos={x,z};await waitTicks(session,1);return true;};
-    return {session:session as Session,bank,inv,walk,dispose:()=>clearInterval(timer),attacks:()=>attacks,doorUses:()=>doorUses,climbs:()=>climbs,style:()=>style};
+    return {session:session as Session,bank,inv,walk,dispose:()=>timer(),attacks:()=>attacks,doorUses:()=>doorUses,climbs:()=>climbs,style:()=>style};
 }
 
 test('Silverlight Strength order reaches the surface camp without key actions, stops at the target level and banks big bones and limpwurt',async()=>{
@@ -1849,7 +1856,7 @@ test('runGiants equips quest-gated melee armour on startup and weapon upgrades o
     const wearPosFor=(id:number)=>({righthand:3,lefthand:5,hat:0,torso:4,legs:7,front:2,back:1,hands:9,feet:10}[gearById(id)?.slot??'righthand']??3);
     const wornWeapon=()=>equipment.find(i=>i.slot===3);
     const startupWeapons:number[]=[];
-    const timer=setInterval(()=>{tick++;for(const f of [...listeners])f();},1);
+    const timer=startTickPump(()=>{tick++;for(const f of [...listeners])f();});
     const client={
         ingame:true,
         ifType:(id:number)=>{
@@ -1928,7 +1935,7 @@ test('runGiants equips quest-gated melee armour on startup and weapon upgrades o
         expect(startupWeapons[1]).toBe(1305);
         expect(equipment.map(i=>i.id).sort((a,b)=>a-b)).toEqual([1079,1127,1201,1305,3751]);
         expect(equipment.some(i=>i.id===1052)).toBe(false);
-    }finally{clearInterval(timer);}
+    }finally{timer();}
 });
 
 test('OPT-019/020: genericCombatNpc prioritizes owned then wounded unclaimed, combatTargetFinished breaks on hp:0, and selectCombatLootCandidate picks global/RDT', () => {
@@ -1989,10 +1996,10 @@ test('dark_wizard multi-item UNTIL_ITEM waits until both water and fire talisman
     let npc: any = makeWizard(4);
     const player: any = { worldX: 2908, worldZ: 3334, level: 0, lifeId: 1, respawnCount: 0, isDead: false, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } };
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         for (const f of listeners) f();
-    }, 1);
+    });
     const s: any = {
         name: 'dw-until',
         client: { selfSlot: 1, executeBotAction: () => ({ success: true }), npc: {} },
@@ -2089,7 +2096,7 @@ test('dark_wizard multi-item UNTIL_ITEM waits until both water and fire talisman
         expect(bank.some(b => b.id === 1444 && b.count >= 1)).toBe(true);
         expect(bank.some(b => b.id === 1442 && b.count >= 1)).toBe(true);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -2104,10 +2111,10 @@ test('ardougne_guard UNTIL_ITEM observes already-banked body talisman and finish
     const eq: any[] = [{ id: 1333, name: 'Rune scimitar', count: 1, slot: 3 }];
     const player: any = { worldX: 2549, worldZ: 3121, level: 0, lifeId: 1, respawnCount: 0, isDead: false, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } };
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         for (const f of listeners) f();
-    }, 1);
+    });
     const s: any = {
         name: 'guard-until-banked',
         client: { selfSlot: 1, executeBotAction: () => ({ success: true }), npc: {} },
@@ -2177,7 +2184,7 @@ test('ardougne_guard UNTIL_ITEM observes already-banked body talisman and finish
         expect(Math.max(Math.abs(walkedTo[0]!.x - 2613), Math.abs(walkedTo[0]!.z - 3092))).toBeLessThanOrEqual(3);
         expect(res.detail).toContain('held=true');
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -2199,10 +2206,10 @@ test('UNTIL_ITEM runs skip global junk loot and unrelated drops so pack slots st
     const player: any = { worldX: 2908, worldZ: 3334, level: 0, lifeId: 1, respawnCount: 0, isDead: false, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } };
     const pickedIds: number[] = [];
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         for (const f of listeners) f();
-    }, 1);
+    });
     const s: any = {
         name: 'dw-skip-junk',
         client: { selfSlot: 1, executeBotAction: () => ({ success: true }), npc: {} },
@@ -2289,7 +2296,7 @@ test('UNTIL_ITEM runs skip global junk loot and unrelated drops so pack slots st
         expect(res.untilHeld).toBe(true);
         expect(pickedIds).toEqual([1442]);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -2304,7 +2311,7 @@ test('checkUntilBankedBeforeFight withdraws teleport runes and casts Camelot Tel
     ];
     const player: any = { worldX: 2613, worldZ: 3091, level: 0 };
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => { tick++; for (const f of listeners) f(); }, 1);
+    const timer = startTickPump(() => { tick++; for (const f of listeners) f(); });
     const { componentId } = await import('../../core/src/logout');
     const camelotComp = componentId('magic:camelot_teleport');
     let castCamelot = false;
@@ -2377,7 +2384,7 @@ test('checkUntilBankedBeforeFight withdraws teleport runes and casts Camelot Tel
         expect(player.worldZ).toBe(3478);
         expect(inv.length).toBe(0);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 

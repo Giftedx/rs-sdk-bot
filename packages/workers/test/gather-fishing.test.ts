@@ -4,6 +4,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, spyOn, test } from 'bun:test';
+
+function startTickPump(step: () => void): () => void {
+    let active = true, handle: ReturnType<typeof setImmediate> | undefined;
+    const run = () => { if (!active) return; step(); if (active) handle = setImmediate(run); };
+    handle = setImmediate(run);
+    return () => { active = false; if (handle) clearImmediate(handle); };
+}
 import type { Session } from '../../core/src/inprocess';
 import { resultCounters } from '../../core/src/status';
 import * as ticks from '../../core/src/ticks';
@@ -284,7 +291,7 @@ async function starterCookingModel(mode: string, run: (s: any, model: any) => Pr
         }),
     ];
     if (mode === 'observation-error') spies.push(spyOn(ticks, 'waitUntil').mockRejectedValue(Error('tick stream lost')) as any);
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         if (tick === started) state.player.animId = 897;
         if (tick === due && !['stalled', 'cancelled'].includes(mode)) {
@@ -305,14 +312,14 @@ async function starterCookingModel(mode: string, run: (s: any, model: any) => Pr
         }
         if (mode === 'delayed-xp' && tick === due + 1) xp += 30;
         for (const cb of [...listeners]) cb();
-    }, 1);
+    });
     const originalSend = s.sdk.sendUseItemOnLoc;
     try {
         await run(s, { stock, logs, tick: () => tick, actions: () => actions, direct: () => direct, listeners });
     } finally {
         expect(s.sdk.sendUseItemOnLoc).toBe(originalSend);
         expect(listeners.size).toBe(0);
-        clearInterval(timer);
+        timer();
         for (const spy of spies) spy.mockRestore();
     }
 }
@@ -1338,14 +1345,14 @@ function villageActor() {
         count,
         sends: () => sends,
         run: async (fn: () => Promise<any>) => {
-            const timer = setInterval(() => {
+            const timer = startTickPump(() => {
                 tick++;
                 for (const f of [...subscribers]) f();
-            }, 1);
+            });
             try {
                 return await fn();
             } finally {
-                clearInterval(timer);
+                timer();
             }
         },
     };
@@ -1608,12 +1615,12 @@ function sharkFixture({ tool = true, full = false, wrong = false, moving = false
         else if (delay === tick) roll();
     };
     const listeners = new Set<() => void>();
-    const loop = setInterval(() => {
+    const loop = startTickPump(() => {
         tick++;
         server();
         if (animate) st.player.animId = tick - animAt < 3 ? 618 : -1;
         for (const f of [...listeners]) f();
-    }, 1);
+    });
     const s = {
         name: 'test',
         sdk: {
@@ -1660,7 +1667,7 @@ function sharkFixture({ tool = true, full = false, wrong = false, moving = false
     return {
         s,
         clicks,
-        stop: () => clearInterval(loop),
+        stop: () => loop(),
         tick: () => tick,
         items: () => items,
         cookClicks: () => cookClicks,
@@ -2039,10 +2046,10 @@ function fakeSharkWalker(at: PathTile, plan: PathDeps['plan']) {
     let tick = 0;
     const pos = { ...at, level: 0 };
     const listeners = new Set<() => void>();
-    const loop = setInterval(() => {
+    const loop = startTickPump(() => {
         tick++;
         for (const f of [...listeners]) f();
-    }, 1);
+    });
     const deps: PathDeps = {
         tick: () => tick,
         pos: () => ({ ...pos }),
@@ -2058,7 +2065,7 @@ function fakeSharkWalker(at: PathTile, plan: PathDeps['plan']) {
         locs: () => [],
         plan,
     };
-    return { deps, pos, stop: () => clearInterval(loop) };
+    return { deps, pos, stop: () => loop() };
 }
 
 test('guarded walkPath finishes on an empty plan at the bank and on the pinned leg that ends beside its point', async () => {
@@ -2226,10 +2233,10 @@ test('ensureCatherbyFishingTool buys missing Lobster pot from Harry when funded 
     const shopItems = [{ id: 301, name: 'Lobster pot', count: 2, buyPrice: 20, slot: 0 }];
     const walks: string[] = [];
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         for (const fn of [...listeners]) fn();
-    }, 1);
+    });
     const s: any = {
         tick: () => tick,
         onTick: (fn: () => void) => {
@@ -2301,17 +2308,17 @@ test('ensureCatherbyFishingTool buys missing Lobster pot from Harry when funded 
         expect(inv.map(i => i.id)).toEqual([301]);
         expect(bank.find(i => i.id === 995)?.count).toBe(180);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
 test('runCatherbyGatherFish deposits non-target leftovers when starting with a full pack instead of looping at bank', async () => {
     let tick = 0;
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         for (const fn of [...listeners]) fn();
-    }, 1);
+    });
     const player = { worldX: 2809, worldZ: 3441, level: 0, lifeId: 1, animId: -1 };
     const inv: { id: number; name: string; count: number; slot: number }[] = [
         { id: 303, name: 'Small fishing net', count: 1, slot: 0 },
@@ -2390,17 +2397,17 @@ test('runCatherbyGatherFish deposits non-target leftovers when starting with a f
         expect((out.summary as any).totalCaught).toBeGreaterThanOrEqual(1);
         expect(deposits).toBeGreaterThanOrEqual(2);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
 test('runCatherbyGatherFish keeps the 6-tick fishing chain active across 5 idle anim=-1 ticks', async () => {
     let tick = 0;
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         for (const fn of [...listeners]) fn();
-    }, 1);
+    });
     const player = { worldX: 2839, worldZ: 3432, level: 0, lifeId: 1, animId: -1 };
     const inv: { id: number; name: string; count: number; slot: number }[] = [
         { id: 301, name: 'Lobster pot', count: 1, slot: 0 },
@@ -2450,7 +2457,7 @@ test('runCatherbyGatherFish keeps the 6-tick fishing chain active across 5 idle 
         expect(out.ok).toBe(true);
         expect(clicks).toBe(1);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -2635,7 +2642,7 @@ test('catchSharks automatically uses delayed 3t knife reset when knife and norma
             if (rolls % 2 === 0) items.push({ id: 383, count: 1, slot: items.length, name: 'Raw shark' });
         };
         const listeners = new Set<() => void>();
-        const timer = setInterval(() => {
+        const timer = startTickPump(() => {
             tick++;
             st.tick = tick;
             if (weakFletchAt === tick) {
@@ -2656,7 +2663,7 @@ test('catchSharks automatically uses delayed 3t knife reset when knife and norma
                 else if (delay === tick) doRoll();
             }
             for (const f of [...listeners]) f();
-        }, 1);
+        });
         const s = {
             name: 'shark3t',
             tick: () => tick,
@@ -2700,7 +2707,7 @@ test('catchSharks automatically uses delayed 3t knife reset when knife and norma
                 },
             },
         } as unknown as Session;
-        return { s, stop: () => clearInterval(timer), tick: () => tick, rollTicks, items };
+        return { s, stop: () => timer(), tick: () => tick, rollTicks, items };
     }
 
     for (const knife of [true, false]) {
@@ -2944,10 +2951,10 @@ test('karambwan dispatches OpHeldU combine strictly before OpNpc interact in the
 test('runFishcook batches 3t knife cycle in one tick with T+1 closeModal, skips redundant cookAll closeModal, and uses fast Draynor banking', async () => {
     let tick = 0;
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         for (const fn of [...listeners]) fn();
-    }, 1);
+    });
     const inv: any[] = [
         { id: 309, name: 'Fly fishing rod', count: 1, slot: 0, optionsWithIndex: [] },
         { id: 314, name: 'Feather', count: 100, slot: 1, optionsWithIndex: [] },
@@ -3084,17 +3091,17 @@ test('runFishcook batches 3t knife cycle in one tick with T+1 closeModal, skips 
     } finally {
         walkSpy.mockRestore();
         void origWalk;
-        clearInterval(timer);
+        timer();
     }
 });
 
 test('runBankedKarambwanFishing uses fast direct booth open, batched withdraw/deposit, and direct closeModal', async () => {
     let tick = 0;
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         for (const fn of [...listeners]) fn();
-    }, 1);
+    });
     const inv: any[] = [];
     const bank: any[] = [
         { id: 3157, name: 'Karambwan vessel', count: 1, slot: 0 },
@@ -3220,17 +3227,17 @@ test('runBankedKarambwanFishing uses fast direct booth open, batched withdraw/de
         expect(directCalls.some(a => a.type === 'bankDeposit')).toBe(true);
         expect(directCalls.some(a => a.type === 'closeModal')).toBe(true);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
 test('runFishcook credits partial depositItemsBatchFast cooked trout before falling back when full bank rejects another item', async () => {
     let tick = 0;
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         for (const fn of [...listeners]) fn();
-    }, 1);
+    });
     const inv: any[] = [
         { id: 309, name: 'Fly fishing rod', count: 1, slot: 0, optionsWithIndex: [] },
         { id: 314, name: 'Feather', count: 2, slot: 1, optionsWithIndex: [] },
@@ -3363,7 +3370,7 @@ test('runFishcook credits partial depositItemsBatchFast cooked trout before fall
         expect(fallbackDeposits.some(d => /trout/i.test(d))).toBe(false);
     } finally {
         walkSpy.mockRestore();
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -3616,7 +3623,7 @@ test('runShiloFlyFishing refuses early when already at target level', async () =
             getSkillXp: (name: string) => (name === 'Fishing' ? 998_458 : 0),
         },
     };
-    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    const timer = startTickPump(() => { tick++; for (const cb of [...listeners]) cb(); });
     try {
         const res = await runShiloFlyFishing(
             s,
@@ -3634,7 +3641,7 @@ test('runShiloFlyFishing refuses early when already at target level', async () =
         expect(res.ok, res.detail).toBe(true);
         expect(res.detail).toContain('already at target Fishing 99/99');
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -3812,7 +3819,7 @@ test('runShiloFlyFishing runs 3t knife-reset and banks trout/salmon via Shilo ba
             depositItem: async () => ({ success: false }),
         },
     };
-    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    const timer = startTickPump(() => { tick++; for (const cb of [...listeners]) cb(); });
     try {
         const res = await runShiloFlyFishing(
             s,
@@ -3834,7 +3841,7 @@ test('runShiloFlyFishing runs 3t knife-reset and banks trout/salmon via Shilo ba
         expect(directCalls.some(c => c.type === 'useItemOnItem')).toBe(true);
         expect(spotTicks.length).toBeGreaterThanOrEqual(3);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -4096,7 +4103,7 @@ async function runShiloFernaheiCase(opts: {
         },
     };
     const count = opts.count ?? 10;
-    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    const timer = startTickPump(() => { tick++; for (const cb of [...listeners]) cb(); });
     try {
         const res = await runShiloFlyFishing(
             s,
@@ -4124,7 +4131,7 @@ async function runShiloFernaheiCase(opts: {
         const feathersBought = (inv.find(i => i.id === 314)?.count ?? 0) + (bankItems.find(b => b.id === 335)?.count ?? 0);
         return { res, directCalls, opNpcCalls, bankItems, coinsRemaining, feathersBought };
     } finally {
-        clearInterval(timer);
+        timer();
     }
 }
 

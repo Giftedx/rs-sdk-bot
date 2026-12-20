@@ -16,6 +16,13 @@ import { nativeTeleport } from '../../core/src/magic-data';
 const open: CanStep = () => true;
 const realStep = await loadCanStep();
 
+function startTickPump(step: () => void): () => void {
+    let active = true, handle: ReturnType<typeof setImmediate> | undefined;
+    const run = () => { if (!active) return; step(); if (active) handle = setImmediate(run); };
+    handle = setImmediate(run);
+    return () => { active = false; if (handle) clearImmediate(handle); };
+}
+
 describe('storeroom guard model', () => {
     test('the patrol points are the ones of quest_eadgar.npc troll_sguard1-8 (npc 1142-1149)', () => {
         const root = join(import.meta.dir, '../../../vendor/rs-sdk/server/content');
@@ -200,7 +207,7 @@ function storeroom(seed: number, o: { hp?: number; food?: { id: number; count: n
 test('runGoutweedCrate fills the pack in a storeroom that follows the server rules, with no patrol knock-out', async () => {
     for (const seed of [1, 2]) {
         const w = storeroom(seed);
-        const timer = setInterval(w.step, 0);
+        const stopTimer = startTickPump(w.step);
         try {
             const r = await runGoutweedCrate(w.s, { want: 6, canStep: realStep, maxTicks: 400, log: () => {} });
             expect(r.end).toBe('want');
@@ -209,7 +216,7 @@ test('runGoutweedCrate fills the pack in a storeroom that follows the server rul
             expect(r.patrolHits).toBe(0);
             // Each goutweed: the take, the knock-out and the walk back of about 15-25 ticks.
             expect(r.ticks / 6).toBeLessThan(32);
-        } finally { clearInterval(timer); }
+        } finally { stopTimer(); }
     }
 });
 
@@ -282,7 +289,7 @@ describe('goutweed trip', () => {
                 },
             },
         };
-        const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 0);
+        const stopTimer = startTickPump(() => { tick++; for (const cb of [...listeners]) cb(); });
         const deps: GoutweedTripDeps = {
             openBank: async () => { calls.push('bank'); },
             withdraw: async items => { calls.push(`withdraw ${items.map(i => `${i.id}x${i.amount}`).join(',')}`); for (const i of items) inv.push({ ...i, count: i.amount, slot: inv.length }); },
@@ -290,7 +297,7 @@ describe('goutweed trip', () => {
             walk: async (to, label) => { calls.push(`walk ${label}`); at = { x: to.x, z: to.z, level: to.level }; },
             teleport: async spell => { calls.push(`teleport ${spell}`); at = spell === 'falador' ? { x: 2965, z: 3378, level: 0 } : { x: 2890, z: 3679, level: 0 }; return true; },
         };
-        return { s, deps, calls, done: () => clearInterval(timer) };
+        return { s, deps, calls, done: stopTimer };
     };
 
     test('a bank with too few laws stops the trip before the teleport', async () => {
@@ -390,25 +397,25 @@ describe('goutweed HP budget', () => {
         for (const seed of [1, 2, 3]) {
             const food = goutweedFoodWithdraw(goutweedHealNeed(31, 12), [{ id: 385, count: 2 }, { id: 333, count: 50 }], 6);
             const w = storeroom(seed, { hp: 31, food: food.map(f => ({ id: f.id, count: f.amount })) });
-            const timer = setInterval(w.step, 0);
+            const stopTimer = startTickPump(w.step);
             try {
                 const r = await runGoutweedCrate(w.s, { want: 12, canStep: realStep, maxTicks: 700, log: () => {} });
                 expect(r.end).toBe('want');
                 expect(w.hpMin()).toBeGreaterThanOrEqual(MIN_TAKE_HP - KNOCKOUT_MAX_HIT);
                 expect(r.eats).toBeGreaterThan(0);
-            } finally { clearInterval(timer); }
+            } finally { stopTimer(); }
         }
     });
 
     test('with no food, the crate loop stops taking below MIN_TAKE_HP', async () => {
         const w = storeroom(4, { hp: 30 });
-        const timer = setInterval(w.step, 0);
+        const stopTimer = startTickPump(w.step);
         try {
             const r = await runGoutweedCrate(w.s, { want: 20, canStep: realStep, maxTicks: 700, log: () => {} });
             expect(r.end).toBe('hp');
             expect(w.hp()).toBeLessThan(MIN_TAKE_HP);
             expect(w.hpMin()).toBeGreaterThanOrEqual(MIN_TAKE_HP - KNOCKOUT_MAX_HIT);
-        } finally { clearInterval(timer); }
+        } finally { stopTimer(); }
     });
 });
 
@@ -416,25 +423,25 @@ test('on the door tile with the door shut, the crate loop walks on to the crate 
     for (const seed of [1, 2, 3]) {
         const w = storeroom(seed, { start: { ...STOREROOM_DOOR }, doorShut: true });
         const lines: string[] = [];
-        const timer = setInterval(w.step, 0);
+        const stopTimer = startTickPump(w.step);
         try {
             const r = await runGoutweedCrate(w.s, { want: 1, canStep: realStep, maxTicks: 200, log: l => lines.push(l) });
             expect(r.end).toBe('want');
             expect(w.goutweed()).toBe(1);
             expect(lines.some(l => /"reason":"(no-plan|stuck)"/.test(l))).toBe(false);
-        } finally { clearInterval(timer); }
+        } finally { stopTimer(); }
     }
 });
 
 test('with no walk to the crate or the door, the crate loop prints its wait and ends stuck for Sanfew', async () => {
     const w = storeroom(1);
     const lines: string[] = [];
-    const timer = setInterval(w.step, 0);
+    const stopTimer = startTickPump(w.step);
     try {
         const r = await runGoutweedCrate(w.s, { want: 5, canStep: () => false, maxTicks: 200, log: l => lines.push(l) });
         expect(r.end).toBe('stuck');
         expect(r.ticks).toBeLessThanOrEqual(GOUTWEED_NO_PLAN_TICKS + 2);
         expect(lines.some(l => l.startsWith('GOUTWEED_WAIT') && l.includes('"reason":"no-plan"'))).toBe(true);
         expect(lines.some(l => l.startsWith('GOUTWEED_WAIT') && l.includes('"reason":"stuck"'))).toBe(true);
-    } finally { clearInterval(timer); }
+    } finally { stopTimer(); }
 });
