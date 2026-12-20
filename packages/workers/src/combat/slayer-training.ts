@@ -431,24 +431,27 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
                 continue; // Refresh combat state after the drink delay.
             }
             const active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
-            if (isLevelUpDialog(state)) {
-                if (active) {
-                    // Attacking closes the level-up box via clearPendingAction() and re-engages the target in one tick.
-                    const sentAt = s.tick();
-                    await attackNpcNonBlocking(s, active, { xp, stop });
-                    if (s.tick() !== sentAt) continue;
-                } else {
-                    await s.sdk.sendClickDialog(0);
-                }
+            const levelUp = isLevelUpDialog(state);
+            if (levelUp && active) {
+                const sentAt = s.tick();
+                await attackNpcNonBlocking(s, active, { xp, stop });
+                if (s.tick() !== sentAt) continue;
             } else if (!active || player.combat?.targetType !== 'npc' || player.combat.targetIndex !== victim) {
                 // A dying NPC loses its target before the server queues Slayer credit. Do not pull the next
                 // spawn across the last kill of a task.
                 if (victim !== undefined && !active) lostAt ??= s.tick();
                 const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
                 const target = canPull ? slayerTarget(s, site, victim, plan) : undefined;
+                // An attack clears the level-up modal. After kill credit the next valid pull
+                // does both jobs. Keep Continue for a camp with no eligible target.
+                if (levelUp && !target) {
+                    const sentAt = s.tick();
+                    await s.sdk.sendClickDialog(0);
+                    if (s.tick() !== sentAt) continue;
+                }
                 // A pursuit can end outside sight of the spawn cluster or inside a fenced enclosure.
                 // Use the door-aware walker once per kill, then wait for a reachable target without spamming OpNpc.
-                if (canPull && !repositioned && !target && !near(s, site, 2)) {
+                if (!levelUp && canPull && !repositioned && !target && !near(s, site, 2)) {
                     repositioned = true;
                     await walk(site, 2);
                     continue;
