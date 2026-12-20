@@ -1,3 +1,35 @@
+import type { NearbyNpc, NearbyPlayer, CombatEvent } from '../../../../vendor/rs-sdk/sdk/types';
+import { spellLevel, spellRunes } from './teleport-runes';
+
+export const FENK_LUMBRIDGE = 'magic:lumbridge_teleport';
+export const FENK_VARROCK = 'magic:varrock_teleport';
+
+// The longer outbound leg gets the first law. Never plan a partial cast.
+export function conductorRunes(magic: number, available: (id: number) => number,
+    fits: (cost: ReadonlyMap<number, number>) => boolean, spells = [FENK_LUMBRIDGE, FENK_VARROCK]) {
+    let used = new Map<number, number>();
+    for (const spell of spells) {
+        const cost = spellRunes(spell);
+        if (!cost || magic < (spellLevel(spell) ?? Infinity)) continue;
+        const next = new Map(used);
+        for (const [id, n] of Object.entries(cost)) next.set(+id, (next.get(+id) ?? 0) + n);
+        if ([...next].every(([id, n]) => available(id) >= n) && fits(next)) used = next;
+    }
+    return used;
+}
+
+type Candidate = Pick<NearbyNpc, 'id' | 'index' | 'reachable' | 'hp' | 'maxHp' | 'inCombat' | 'targetIndex' | 'lastCombatTick' | 'distance'>;
+export function freeExperiment<T extends Candidate>(npcs: readonly T[],
+    players: readonly Pick<NearbyPlayer, 'combatTargetType' | 'combatTargetIndex'>[],
+    events: readonly Pick<CombatEvent, 'sourceType' | 'targetType' | 'targetIndex'>[]) {
+    // HP is unknown until a server update. Prefer observed full health, then untouched, unseen HP.
+    return npcs.filter(n => n.id === 1676 && n.reachable !== false && !n.inCombat && n.targetIndex === -1
+        && n.lastCombatTick == null && ((n.hp == null && n.maxHp == null) || (n.hp != null && n.hp > 0 && n.hp === n.maxHp))
+        && !players.some(p => p.combatTargetType === 'npc' && p.combatTargetIndex === n.index)
+        && !events.some(e => e.sourceType === 'other_player' && e.targetType === 'npc' && e.targetIndex === n.index))
+        .sort((a, b) => Number(a.hp == null) - Number(b.hp == null) || a.distance - b.distance)[0];
+}
+
 type Castle = {
     openDoor(label: string, x: number, z: number): Promise<void>;
     climb(loc: { id: number; x: number; z: number }, level: number): Promise<void>;

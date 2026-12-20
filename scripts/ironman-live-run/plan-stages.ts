@@ -854,7 +854,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { ...threadOrder(5), quest: 'Creature of Fenkenstrain' },
             sweep('fenk', 'Creature of Fenkenstrain'),
         ],
-        evidence: 'extra:sweep-fenk checks the journal and Ring of Charos. extra:fenk-graves, extra:fenk-garden and extra:fenk-roof isolate resumptions. Route supplies must also pass from the preceding save.',
+        evidence: 'extra:sweep-fenk and extra:sweep-fenk-tele compare walks with both conductor teleports from Varrock East bank. extra:sweep-fenk-castle checks the journal and Ring of Charos from the castle. extra:fenk-graves, extra:fenk-garden and extra:fenk-roof isolate resumptions. Route supplies must also pass from the preceding save.',
     },
     'qp-morytania-chain': {
         steps: [
