@@ -1,6 +1,6 @@
 // Bronze wire (1794) for Shilo Village (planner row shilo-village): no shop sells bronze wire to a strict ironman.
-// Checks bank + pack for 1794; if absent, uses a banked bronze bar (2349) or mines 1 copper + 1 tin at Rimmington,
-// smelts at Falador furnace, smiths 1 bronze wire on Doric's anvil (Smithing 4), and banks at Falador west bank.
+// Checks bank + pack for 1794; if absent, uses banked bronze bars (2349) or mines copper + tin at Rimmington,
+// smelts at Falador furnace, smiths bronze wire on an anvil (Smithing 4), and banks the wire.
 // Usage: bun scripts/route/bronze-wire.ts <account> [count=1]
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
@@ -30,12 +30,22 @@ const SMITH_ITEM_TICKS = 3;
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const banked = (s: Session, id: number) => countById((s.sdk.getState()?.bank?.items ?? []), id);
 
-async function withdrawOne(s: Session, id: number, what: string) {
-    if (held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id)) return;
+export function bronzeBarBankPlan(want: number, heldWire: number, heldBars: number, bankedBars: number) {
+    const barsLeft = Math.max(0, want - heldWire - heldBars);
+    const takeBars = Math.min(barsLeft, bankedBars);
+    const needBars = Math.max(0, barsLeft - takeBars);
+    return { barsLeft, takeBars, needBars };
+}
+
+async function withdrawAtLeast(s: Session, id: number, target: number, what: string, allowEquipped = false) {
+    if (target <= 0) return;
+    if (allowEquipped && s.sdk.getEquipment().some(e => e.id === id)) return;
+    const need = target - held(s, id);
+    if (need <= 0) return;
     const row = s.sdk.getState()?.bank?.items.find(i => i.id === id);
-    if (!row) throw Error(`no ${what} in the bank`);
-    if (!(await s.bot.withdrawItem(row, 1)).success) throw Error(`${what} withdraw refused`);
-    await waitUntil(s, () => held(s, id) > 0, { timeoutTicks: 4 });
+    if (!row || row.count < need) throw Error(`no ${what} (${need}) in the bank`);
+    if (!(await s.bot.withdrawItem(row, need)).success) throw Error(`${what} withdraw refused`);
+    await waitUntil(s, () => held(s, id) >= target, { timeoutTicks: 4 });
 }
 
 async function smithWire(s: Session, want: number): Promise<number> {
@@ -56,9 +66,13 @@ async function smithWire(s: Session, want: number): Promise<number> {
         const before = held(s, BRONZE_BAR);
         const left = want - (held(s, BRONZE_WIRE) - start);
         const click = smithBatchClickOption(left, before);
+        const goal = Math.max(0, before - click.count);
         await s.sdk.sendClickComponentWithOption(WIRE.component, click.option, WIRE.slot);
         const used = await waitUntil(s, () => held(s, BRONZE_BAR) < before, { timeoutTicks: 8 });
-        if (used) await waitTicks(s, SMITH_ITEM_TICKS);
+        if (used) {
+            await waitUntil(s, () => held(s, BRONZE_BAR) <= goal || held(s, BRONZE_WIRE) - start >= want, { timeoutTicks: SMITH_ITEM_TICKS * click.count + 4 });
+            if (held(s, BRONZE_WIRE) - start < want) await waitTicks(s, SMITH_ITEM_TICKS);
+        }
         idle = used ? 0 : idle + 1;
         if (idle >= 3) throw Error('3 wire clicks used no bar');
     }
@@ -80,15 +94,14 @@ export async function ensureBronzeWire(s: Session, want = 1) {
         return { wire: totalWire, made: 0, alreadyOwned: true, ticks: s.tick() - start };
     }
 
-    await depositPack(s, i => i.id === BRONZE_WIRE || i.id === BRONZE_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
+    await depositPack(s, i => i.id === BRONZE_WIRE || i.id === BRONZE_BAR || i.id === HAMMER || i.id === KNIFE || i.id === NORMAL_LOG);
     if (held(s, NORMAL_LOG) > 1) {
         const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
         if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
     }
-    await withdrawOne(s, HAMMER, 'hammer');
-    const barsLeft = Math.max(0, want - held(s, BRONZE_WIRE) - held(s, BRONZE_BAR));
-    const takeBars = Math.min(barsLeft, banked(s, BRONZE_BAR));
-    for (let i = 0; i < takeBars; i++) await withdrawOne(s, BRONZE_BAR, 'bronze bar');
+    await withdrawAtLeast(s, HAMMER, 1, 'hammer', true);
+    const { takeBars } = bronzeBarBankPlan(want, held(s, BRONZE_WIRE), held(s, BRONZE_BAR), banked(s, BRONZE_BAR));
+    await withdrawAtLeast(s, BRONZE_BAR, held(s, BRONZE_BAR) + takeBars, 'bronze bar');
 
     const needBars = Math.max(0, want - held(s, BRONZE_WIRE) - held(s, BRONZE_BAR));
     if (needBars > 0) {
