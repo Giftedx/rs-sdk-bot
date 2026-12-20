@@ -26,7 +26,8 @@ try {
 
     // 1. Omad: "Why can't you sleep, what's wrong?", "Can I help at all?" sets 10 (brother_omad.rs2:12-38).
     if (FROM < 10) {
-        await q.talk('omad 1', omad, [/why can't you sleep/i, /can i help at all/i], () => q.sawText(/ring of stones/i), OMAD);
+        // Stage 10 precedes the directions page. The walk to the ring closes it.
+        await q.talk('omad 1', omad, [/why can't you sleep/i, /can i help at all/i], () => q.sawText(/ring of stones/i), OMAD, 60, true);
         q.milestone(10);
     }
 

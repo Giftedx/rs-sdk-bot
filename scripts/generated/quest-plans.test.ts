@@ -37,6 +37,12 @@ describe('talk-plans.json integrity', () => {
         }
     });
 
+    test("Monk's Friend stops at the ring directions and the wood request, after the quest advances", () => {
+        const monk = plans['quest-drunkmonk']!;
+        expect(monk['omad 1']).toEqual(['R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R']);
+        expect(monk['cedric 2']).toEqual(['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2462, 'R']);
+    });
+
     test('quest-mm holds verified Rev 289 plans for all planned talks and locOps', () => {
         const mm = plans['quest-mm'];
         expect(mm).toBeDefined();
