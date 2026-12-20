@@ -953,6 +953,17 @@ export function keepsItem(quest: string, id: number, tradeable: (id: number) => 
     return (id === COINS && spend > 0) || (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
 }
 
+// Worn items that wielding `id` early would return to the pack (null when `id` is not a right-hand weapon).
+export function displacedWornForEarlyWeapon(
+    id: number,
+    worn: readonly { id: number; slot: number }[],
+): { id: number; slot: number }[] | null {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const gear = gearById.get(id);
+    if (gear?.slot !== 'righthand') return null;
+    return worn.filter(e => e.slot === 3 || (e.slot === 5 && gear.covers.includes('lefthand')));
+}
+
 // The bank pass can count a free weapon slot only when no worn item returns to the pack.
 export function canWearGatherWeaponEarly(id: number, worn: readonly { slot: number }[]): boolean {
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));
