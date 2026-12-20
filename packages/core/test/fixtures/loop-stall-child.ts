@@ -16,4 +16,4 @@ setTimeout(() => {
     const end = Date.now() + Number(process.env.BLOCK_MS ?? 30_000);
     while (Date.now() < end) { /* a synchronous search that does not return */ }
     console.log('UNBLOCKED');
-}, 500);
+}, Number(process.env.DELAY_MS ?? 500));

@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { listConfigFiles, parseConfigs, type ConfigBlock } from '../config';
+import { listConfigFiles, listConfigFilesByExt, parseConfigs, type ConfigBlock } from '../config';
 import { parseJm2 } from '../jm2';
 import { parsePack } from '../pack';
 import { contentRoot, knowledgeDir } from '../paths';
@@ -110,9 +110,9 @@ export const box = (lo: string, hi: string) => {
     return (p: Tile) => p.x >= a.x && p.x <= b.x && p.z >= a.z && p.z <= b.z && p.level >= a.level && p.level <= b.level;
 };
 
-function gangplanks(root: string): GangplankSpawn[] {
+function gangplanks(root: string, locFiles: readonly string[]): GangplankSpawn[] {
     const names = new Set<string>();
-    for (const f of listConfigFiles('.loc')) {
+    for (const f of locFiles) {
         const text = readFileSync(join(root, f), 'utf8');
         if (!text.includes('gangplank_disembark')) continue;
         for (const b of parseConfigs(text, f)) {
@@ -129,7 +129,9 @@ function gangplanks(root: string): GangplankSpawn[] {
     const mapsDir = join(root, 'maps');
     for (const f of readdirSync(mapsDir)) {
         if (!f.endsWith('.jm2')) continue;
-        for (const l of parseJm2(f, readFileSync(join(mapsDir, f), 'utf8'), jm2Filter).locs) {
+        const raw = readFileSync(join(mapsDir, f), 'utf8');
+        if (!raw.includes('==== LOC ====')) continue;
+        for (const l of parseJm2(f, raw, jm2Filter).locs) {
             const name = ids.get(l.id);
             if (name) out.push({ name, id: l.id, x: l.x, z: l.z, level: l.level, src: l.src });
         }
@@ -137,10 +139,25 @@ function gangplanks(root: string): GangplankSpawn[] {
     return out;
 }
 
+let envCache: { key: string; sig: string; env: NpcTravelEnv } | null = null;
+
 export function loadNpcTravelEnv(): NpcTravelEnv {
     const root = contentRoot();
+    const knowDir = knowledgeDir();
+    const npcsPath = join(knowDir, 'npcs.json');
+    const locPackPath = join(root, 'pack/loc.pack');
+    const key = `${root}\0${knowDir}`;
+    const sig = `${statSig(npcsPath) ?? ''}|${statSig(locPackPath) ?? ''}`;
+    if (envCache && envCache.key === key && envCache.sig === sig && process.env.KNOWLEDGE_CACHE !== '0') {
+        return envCache.env;
+    }
+    const byExt = listConfigFilesByExt(['.loc', '.npc']);
     const npcBlocks = new Map<string, ConfigBlock>();
-    for (const f of listConfigFiles('.npc')) for (const b of parseConfigs(readFileSync(join(root, f), 'utf8'), f)) npcBlocks.set(b.name, b);
-    const npcs = new Map<string, NpcRow>((JSON.parse(readFileSync(join(knowledgeDir(), 'npcs.json'), 'utf8')) as NpcRow[]).map(n => [n.debugname, n]));
-    return { npcBlocks, npcs, planks: gangplanks(root) };
+    for (const f of byExt.get('.npc') ?? []) {
+        for (const b of parseConfigs(readFileSync(join(root, f), 'utf8'), f)) npcBlocks.set(b.name, b);
+    }
+    const npcs = new Map<string, NpcRow>((JSON.parse(readFileSync(npcsPath, 'utf8')) as NpcRow[]).map(n => [n.debugname, n]));
+    const env: NpcTravelEnv = { npcBlocks, npcs, planks: gangplanks(root, byExt.get('.loc') ?? []) };
+    if (process.env.KNOWLEDGE_CACHE !== '0') envCache = { key, sig, env };
+    return env;
 }

@@ -168,10 +168,13 @@ export function scansRepoFiles(file: string, text: string): boolean {
             if (node.text === 'aioCatalog' || node.text === 'benchCoverage') hasCatalog = true;
         }
         if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-            const init = node.initializer.getText(sf);
-            if (!/\b(?:tmpdir|mkdtempSync)\b|\.practice/.test(init)) {
-                varDecls.push({ name: node.name.text, init: node.initializer });
-                if (REPO_ANCHOR.test(init)) repoVars.add(node.name.text);
+            const initKind = node.initializer.kind;
+            if (initKind !== ts.SyntaxKind.StringLiteral && initKind !== ts.SyntaxKind.NumericLiteral && initKind !== ts.SyntaxKind.TrueKeyword && initKind !== ts.SyntaxKind.FalseKeyword) {
+                const init = text.slice(node.initializer.pos, node.initializer.end);
+                if (!/\b(?:tmpdir|mkdtempSync)\b|\.practice/.test(init)) {
+                    varDecls.push({ name: node.name.text, init: node.initializer });
+                    if (REPO_ANCHOR.test(init)) repoVars.add(node.name.text);
+                }
             }
         }
         if (ts.isCallExpression(node)) {
@@ -188,7 +191,7 @@ export function scansRepoFiles(file: string, text: string): boolean {
         if (ts.isNewExpression(node) && node.expression.getText(sf) === 'Glob') {
             scanNodes.push(node.parent ?? node);
         }
-        if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && /\breaddir(?:Sync)?\b|\bnew\s+Glob\b/.test(node.getText(sf))) {
+        if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && /\breaddir(?:Sync)?\b|\bnew\s+Glob\b/.test(text.slice(node.pos, node.end))) {
             const name = ts.isFunctionDeclaration(node) ? node.name?.text : ts.isIdentifier(node.name) ? node.name.text : undefined;
             if (name) helperFns.add(name);
         }
@@ -221,6 +224,12 @@ const RE_JOIN_CALL = /\b(?:join|resolve)\s*\(([^)\n]{1,220})\)/g;
 const RE_TRACKED_EXT = /\.(?:tsx?|[cm]?js|json|md|html|css|wasm|pack|rs2|ya?ml|pin)$/;
 const REPO_TOP_DIRS = new Set(['scripts', 'packages', 'tools', 'knowledge', 'docs', 'research', 'fleet', 'patches', '.github']);
 
+const RE_CODE_EXT_STRIP = /\.(?:[cm]?js|tsx?)$/;
+const RE_JOIN_PART_QUOTE = /['"]([^'"]+)['"]/g;
+const normSlash = (s: string) => (s.includes('\\') ? s.replaceAll('\\', '/') : s);
+const CANDIDATE_SUFFIXES = ['.ts', '.tsx', '.mjs', '.cjs', '.js', '.json'] as const;
+const INDEX_SUFFIXES = ['/index.ts', '/index.tsx', '/index.mjs', '/index.js'] as const;
+
 function referencesFromText(
     file: string,
     text: string,
@@ -230,47 +239,57 @@ function referencesFromText(
 ): string[] {
     const out = new Set<string>();
     const fileDir = dirname(file);
+    const hasKnown = knownTargets !== undefined && knownTargets.size > 0;
+    const probe = (candidate: string): boolean => {
+        if (hasKnown && knownTargets.has(candidate)) { out.add(candidate); return true; }
+        if (exists(resolve(base, candidate))) { out.add(candidate); return true; }
+        return false;
+    };
     const add = (rawPath: string) => {
-        const path = rawPath.replaceAll('\\', '/').replace(/^\.\//, '');
+        let path = normSlash(rawPath);
+        if (path.startsWith('./')) path = path.slice(2);
         if (!path || path.startsWith('../') || path === '..') return;
-        const stem = path.replace(/\.(?:[cm]?js|tsx?)$/, '');
-        const candidates = [
-            path,
-            `${stem}.ts`,
-            `${stem}.tsx`,
-            `${stem}.mjs`,
-            `${stem}.cjs`,
-            `${stem}.js`,
-            `${stem}.json`,
-            `${path}/index.ts`,
-            `${path}/index.tsx`,
-            `${path}/index.mjs`,
-            `${path}/index.js`,
-        ];
-        const seen = new Set<string>();
-        for (const raw of candidates) {
-            const candidate = raw.replaceAll('\\', '/');
-            if (seen.has(candidate) || !RE_TRACKED_EXT.test(candidate)) continue;
-            seen.add(candidate);
-            if (knownTargets?.has(candidate) || exists(resolve(base, candidate))) {
-                out.add(candidate);
-                return;
-            }
+        const hasExt = RE_TRACKED_EXT.test(path);
+        if (hasExt && probe(path)) return;
+        const stem = hasExt ? path.replace(RE_CODE_EXT_STRIP, '') : path;
+        for (let i = 0; i < CANDIDATE_SUFFIXES.length; i++) {
+            const candidate = stem + CANDIDATE_SUFFIXES[i]!;
+            if (candidate !== path && probe(candidate)) return;
+        }
+        for (let i = 0; i < INDEX_SUFFIXES.length; i++) {
+            if (probe(path + INDEX_SUFFIXES[i]!)) return;
         }
     };
     if (text.includes('from') || text.includes('import') || text.includes('require')) {
-        for (const m of text.matchAll(RE_REL_IMPORT)) add(join(fileDir, m[1]!));
+        RE_REL_IMPORT.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = RE_REL_IMPORT.exec(text)) !== null) add(join(fileDir, m[1]!));
     }
     if (text.includes('URL(')) {
-        for (const m of text.matchAll(RE_NEW_URL)) add(join(fileDir, m[1]!));
+        RE_NEW_URL.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = RE_NEW_URL.exec(text)) !== null) add(join(fileDir, m[1]!));
     }
-    if (text.includes('/')) {
-        for (const m of text.matchAll(RE_QUOTED_PATH)) add(m[1]!);
+    if (text.includes('/') && text.includes('.')) {
+        RE_QUOTED_PATH.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = RE_QUOTED_PATH.exec(text)) !== null) add(m[1]!);
     }
-    for (const m of text.matchAll(RE_ROOT_QUOTED)) add(m[1]!);
+    if (text.includes('.md') || text.includes('.pin') || text.includes('.json') || text.includes('.toml')) {
+        RE_ROOT_QUOTED.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = RE_ROOT_QUOTED.exec(text)) !== null) add(m[1]!);
+    }
     if (text.includes('join(') || text.includes('resolve(')) {
-        for (const m of text.matchAll(RE_JOIN_CALL)) {
-            const parts = [...m[1]!.matchAll(/['"]([^'"]+)['"]/g)].map(s => s[1]!);
+        RE_JOIN_CALL.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = RE_JOIN_CALL.exec(text)) !== null) {
+            const args = m[1]!;
+            if (!args.includes("'") && !args.includes('"')) continue;
+            const parts: string[] = [];
+            RE_JOIN_PART_QUOTE.lastIndex = 0;
+            let s: RegExpExecArray | null;
+            while ((s = RE_JOIN_PART_QUOTE.exec(args)) !== null) parts.push(s[1]!);
             if (!parts.length) continue;
             // Match repo-rooted multi-arg paths like join(root, 'research', 'hiscores-live.json')
             for (let start = 0; start < parts.length; start++) {
@@ -280,8 +299,9 @@ function referencesFromText(
                 }
             }
             // Match relative multi-arg paths from import.meta.dir / __dirname (e.g. join(import.meta.dir, '..', 'file.json'))
-            if (parts[0]!.startsWith('.')) add(join(fileDir, ...parts));
-            else if (m[1]!.includes('import.meta.dir') || m[1]!.includes('__dirname')) add(join(fileDir, ...parts));
+            if (parts[0]!.startsWith('.') || args.includes('import.meta.dir') || args.includes('__dirname')) {
+                add(join(fileDir, ...parts));
+            }
         }
     }
     return [...out];

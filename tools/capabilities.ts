@@ -49,7 +49,9 @@ export function sourceFiles(root = REPO, roots: readonly string[] = SOURCE_ROOTS
 // Code with block comments and line comments removed. A line comment starts at a line start or after white space, so
 // the // of a URL stays.
 export function codeOnly(text: string): string {
-    return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+    let out = text.includes('/*') ? text.replace(/\/\*[\s\S]*?\*\//g, '') : text;
+    if (out.includes('//')) out = out.replace(/(^|\s)\/\/.*$/gm, '$1');
+    return out;
 }
 
 const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*|\bmock\.module\s*\(\s*)['"`](\.{1,2}\/[^'"`]+)['"`]/g;
@@ -166,21 +168,102 @@ export function consumers(entry: Capability, files: readonly string[], read: Rea
 
 // The copies of a parallel job: each member that exists (and holds its symbol), and each other source file that
 // holds the detect pattern.
+const parallelDetectCache = new Map<string, RegExp>();
+const getDetectRe = (pattern: string) => {
+    let re = parallelDetectCache.get(pattern);
+    if (!re) { re = new RegExp(pattern); parallelDetectCache.set(pattern, re); }
+    return re;
+};
 export function parallelCopies(entry: Capability, files: readonly string[], read: Reader = repoReader()): string[] {
     const c = entry.copies;
     if (!c) return [];
     const where: string[] = [];
     for (const m of c.members) {
         const text = read(m.path);
-        if (text === null || (m.symbol && !new RegExp(m.symbol).test(text))) continue;
+        if (text === null || (m.symbol && !getDetectRe(m.symbol).test(text))) continue;
         where.push(m.path);
     }
     if (c.detect) {
-        const re = new RegExp(c.detect);
+        const re = getDetectRe(c.detect);
         const skip = new Set([...c.members.map(m => m.path), ...REGISTRY_FILES]);
         for (const f of files) if (!skip.has(f) && re.test(read(f) ?? '')) where.push(f);
     }
     return where;
+}
+
+const FN_LIST_PREFIX = '\\bfunction\\s+(?:';
+const FN_LIST_SUFFIX = ')\\b';
+const FN_IDENT_LIST_RE = /^[A-Za-z0-9_|]+$/;
+const FN_NAME_SCAN_RE = /\bfunction\s+([A-Za-z_$]\w*)\b/g;
+
+// Single-pass copy scanner across all entries with `copies`: avoids re-reading and re-testing every file per entry.
+export function parallelCopiesAll(entries: readonly Capability[], files: readonly string[], read: Reader = repoReader()): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    const byFnName = new Map<string, { skip: Set<string>; list: string[] }[]>();
+    const otherDetectors: { re: RegExp; guard?: (text: string) => boolean; skip: Set<string>; list: string[] }[] = [];
+    const regSkip = new Set<string>(REGISTRY_FILES);
+    for (const entry of entries) {
+        const c = entry.copies;
+        if (!c) continue;
+        const list: string[] = [];
+        out.set(entry.id, list);
+        for (const m of c.members) {
+            const text = read(m.path);
+            if (text === null || (m.symbol && !getDetectRe(m.symbol).test(text))) continue;
+            list.push(m.path);
+        }
+        if (c.detect) {
+            const skip = new Set(c.members.map(m => m.path));
+            const raw = c.detect;
+            const inner = raw.startsWith(FN_LIST_PREFIX) && raw.endsWith(FN_LIST_SUFFIX)
+                ? raw.slice(FN_LIST_PREFIX.length, -FN_LIST_SUFFIX.length)
+                : '';
+            if (inner && FN_IDENT_LIST_RE.test(inner)) {
+                const target = { skip, list };
+                for (const name of inner.split('|')) {
+                    let bucket = byFnName.get(name);
+                    if (!bucket) { bucket = []; byFnName.set(name, bucket); }
+                    bucket.push(target);
+                }
+            } else {
+                const guard = c.detect.includes('QUEST_PREREQ') ? (t: string) => t.includes('QUEST_PREREQ')
+                    : c.detect.includes('3520') ? (t: string) => t.includes('3520')
+                    : c.detect.includes('isMulti|inMulti') ? (t: string) => t.includes('isMulti') || t.includes('inMulti')
+                    : c.detect.includes('measuredRespawn') ? (t: string) => t.includes('potter') || t.includes('measuredRespawn')
+                    : undefined;
+                otherDetectors.push({ re: getDetectRe(c.detect), guard, skip, list });
+            }
+        }
+    }
+    const seenBuckets = new Set<{ skip: Set<string>; list: string[] }>();
+    for (let fi = 0; fi < files.length; fi++) {
+        const f = files[fi]!;
+        if (regSkip.has(f)) continue;
+        const text = read(f);
+        if (!text) continue;
+        if (byFnName.size && text.includes('function ')) {
+            seenBuckets.clear();
+            FN_NAME_SCAN_RE.lastIndex = 0;
+            let m: RegExpExecArray | null;
+            while ((m = FN_NAME_SCAN_RE.exec(text)) !== null) {
+                const buckets = byFnName.get(m[1]!);
+                if (!buckets) continue;
+                for (let bi = 0; bi < buckets.length; bi++) {
+                    const b = buckets[bi]!;
+                    if (!b.skip.has(f) && !seenBuckets.has(b)) {
+                        seenBuckets.add(b);
+                        b.list.push(f);
+                    }
+                }
+            }
+        }
+        for (let i = 0; i < otherDetectors.length; i++) {
+            const d = otherDetectors[i]!;
+            if (d.skip.has(f) || (d.guard && !d.guard(text))) continue;
+            if (d.re.test(text)) d.list.push(f);
+        }
+    }
+    return out;
 }
 
 // Every repository path that an entry names: modules, place files and copy members.
@@ -462,10 +545,14 @@ export function dupScanFiles(files: readonly string[]): string[] {
 }
 
 // The body of each top-level function declaration of a source text, with comments and white space collapsed.
+const FN_DECL_HINT_RE = /^(?:export\s+)?(?:async\s+)?function\*?\s+[\w$]+/m;
+const FN_DECL_RE = /^(?:export\s+)?(?:async\s+)?function\*?\s+([\w$]+)/gm;
 export function functionBodies(text: string): { name: string; body: string }[] {
+    if (!text.includes('function') || !FN_DECL_HINT_RE.test(text)) return [];
     const src = codeOnly(text);
     const out: { name: string; body: string }[] = [];
-    for (const m of src.matchAll(/^(?:export\s+)?(?:async\s+)?function\*?\s+([\w$]+)/gm)) {
+    FN_DECL_RE.lastIndex = 0;
+    for (const m of src.matchAll(FN_DECL_RE)) {
         let p = m.index! + m[0].length, depth = 0;
         const open = src.indexOf('(', p);
         if (open < 0) continue;
@@ -510,15 +597,43 @@ export interface DupBodies { identical: string[]; near: string[] }
 // bodies are the same text, `near` when two share DUP_BODY_NEAR of their words (identical ones too). Each entry is
 // `name: file, file`.
 export function duplicateBodies(files: readonly string[], read: Reader = repoReader()): DupBodies {
+    const scanList = dupScanFiles(files);
+    // Pass 1: collect candidate function names without stripping comments so unique names skip codeOnly().
+    const nameFiles = new Map<string, string[]>();
+    const dupFiles = new Set<string>();
+    const dupNames = new Set<string>();
+    for (let i = 0; i < scanList.length; i++) {
+        const f = scanList[i]!;
+        const text = read(f);
+        if (!text || text.length < DUP_BODY_MIN_CHARS || !text.includes('function')) continue;
+        FN_DECL_RE.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        let fileSeen: Set<string> | null = null;
+        while ((m = FN_DECL_RE.exec(text)) !== null) {
+            const name = m[1]!;
+            if (fileSeen?.has(name)) continue;
+            (fileSeen ??= new Set()).add(name);
+            let list = nameFiles.get(name);
+            if (!list) { nameFiles.set(name, [f]); continue; }
+            list.push(f);
+            if (list.length === 2) {
+                dupNames.add(name);
+                dupFiles.add(list[0]!);
+            }
+            dupFiles.add(f);
+        }
+    }
+    // Pass 2: extract real comment-stripped bodies only for files that share a candidate function name.
     const byName = new Map<string, { file: string; body: string }[]>();
-    for (const f of dupScanFiles(files)) {
+    for (const f of scanList) {
+        if (!dupFiles.has(f)) continue;
         const seen = new Set<string>();
         for (const fn of functionBodies(read(f) ?? '')) {
-            if (fn.body.length < DUP_BODY_MIN_CHARS || seen.has(fn.name)) continue;
+            if (!dupNames.has(fn.name) || fn.body.length < DUP_BODY_MIN_CHARS || seen.has(fn.name)) continue;
             seen.add(fn.name);
-            const list = byName.get(fn.name) ?? [];
+            let list = byName.get(fn.name);
+            if (!list) { list = []; byName.set(fn.name, list); }
             list.push({ file: f, body: fn.body });
-            byName.set(fn.name, list);
         }
     }
     const identical: string[] = [], near: string[] = [];

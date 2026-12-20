@@ -1,8 +1,8 @@
 // Fast CI architectural invariant gate: blocks guard bypasses, duplicate window logic, orphan route scripts, slow-banking regressions in route scripts and workers, imports of scripts/*.ts shims, and a new copy of a known parallel job.
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { CAPABILITIES } from './capability-registry';
-import { duplicateBodies, parallelCopies, repoReader, sourceFiles } from './capabilities';
+import { duplicateBodies, parallelCopiesAll, repoReader, sourceFiles, type Reader } from './capabilities';
 
 export const GUARD_DISABLE_ALLOWLIST: ReadonlySet<string> = new Set([
     'scripts/combat-quest-specialists.ts',
@@ -140,13 +140,19 @@ export const PARALLEL_COPIES_RATCHET: Readonly<Record<string, number>> = {
 };
 
 // The ratchet errors of the parallel copies under rootDir.
-export function parallelCopyErrors(rootDir: string, caps: Readonly<Record<string, number>> = PARALLEL_COPIES_RATCHET): string[] {
+export function parallelCopyErrors(
+    rootDir: string,
+    caps: Readonly<Record<string, number>> = PARALLEL_COPIES_RATCHET,
+    shared?: { files: readonly string[]; read: Reader },
+): string[] {
     const errors: string[] = [];
-    const read = repoReader(rootDir), files = sourceFiles(rootDir);
-    for (const e of CAPABILITIES.filter(c => c.copies)) {
+    const read = shared?.read ?? repoReader(rootDir), files = shared?.files ?? sourceFiles(rootDir);
+    const entries = CAPABILITIES.filter(c => c.copies);
+    const found = parallelCopiesAll(entries, files, read);
+    for (const e of entries) {
         const cap = caps[e.id];
         if (cap === undefined) { errors.push(`${e.id}: no cap in PARALLEL_COPIES_RATCHET`); continue; }
-        const where = parallelCopies(e, files, read);
+        const where = found.get(e.id) ?? [];
         if (where.length > cap) errors.push(`${e.id} ${e.title}: ${where.length} copies exceed ratchet cap ${cap} (${where.join(', ')}); extend ${e.modules[0]} instead of adding a copy`);
         else if (where.length < cap) errors.push(`${e.id} ${e.title}: ${where.length} copies, below ratchet cap ${cap}; lower its cap in PARALLEL_COPIES_RATCHET to ${where.length}`);
     }
@@ -160,9 +166,13 @@ export function parallelCopyErrors(rootDir: string, caps: Readonly<Record<string
 export const DUP_BODY_BASELINE_FILE = 'tools/duplicate-bodies.json';
 export interface DupBaseline { identical: string[]; near: string[] }
 
-export function duplicateBodyErrors(rootDir: string, baseline?: DupBaseline): string[] {
+export function duplicateBodyErrors(
+    rootDir: string,
+    baseline?: DupBaseline,
+    shared?: { files: readonly string[]; read: Reader },
+): string[] {
     const base = baseline ?? (JSON.parse(readFileSync(join(rootDir, DUP_BODY_BASELINE_FILE), 'utf8')) as DupBaseline);
-    const found = duplicateBodies(sourceFiles(rootDir), repoReader(rootDir));
+    const found = duplicateBodies(shared?.files ?? sourceFiles(rootDir), shared?.read ?? repoReader(rootDir));
     const errors: string[] = [];
     for (const kind of ['identical', 'near'] as const) {
         const known = new Set(base[kind]);
@@ -236,27 +246,33 @@ export function closeThenWalkLines(text: string): number[] {
 const SLOW_BANK_CALL_RE = /\bs\.bot\.(withdrawItem|depositItem|openBank|eatFood)\b/g;
 const WORKER_SLOW_BANK_CALL_RE = /\bbot\.(withdrawItem|depositItem|openBank|eatFood)\b/g;
 
-function walkTsFiles(dir: string, out: string[] = [], tests: string[] = []): string[] {
-    if (!existsSync(dir)) return out;
-    for (const entry of readdirSync(dir)) {
-        const full = join(dir, entry);
-        const st = statSync(full);
-        if (st.isDirectory()) {
-            if (entry === 'node_modules' || entry.startsWith('.')) continue;
-            walkTsFiles(full, out, tests);
-        } else if (entry.endsWith('.test.ts')) {
-            tests.push(full);
-        } else if (entry.endsWith('.ts')) {
-            out.push(full);
+function walkRootFiles(dir: string, out: string[], tests: string[], jsFiles?: string[]): void {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const name = entry.name;
+        if (entry.isDirectory()) {
+            if (name === 'node_modules' || name.startsWith('.')) continue;
+            walkRootFiles(join(dir, name), out, tests, jsFiles);
+        } else if (name.endsWith('.test.ts')) {
+            tests.push(join(dir, name));
+        } else if (name.endsWith('.ts')) {
+            out.push(join(dir, name));
+        } else if (jsFiles && name.endsWith('.js')) {
+            jsFiles.push(join(dir, name));
         }
     }
-    return out;
 }
 
 const RELATIVE_IMPORT_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|mock\.module\s*\(\s*|import\s+)['"`](\.{1,2}\/[^'"`]+)['"`]/g;
+const SHIM_STEMS = SCRIPT_SHIMS.map(s => basename(s, '.ts'));
+const SHIM_HINT_RE = new RegExp(`\\b(?:${SHIM_STEMS.map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?:\\.ts)?['"\`]`);
+const ROUTE_REF_RE = /route\/([^/\s'"`]+?)(?:\.ts\b|['"`])/g;
+const COMMENT_LINE_RE = /^\s*(?:\/\/|\/?\*)/;
+const WINDOW_IMPORT_RE = /from ['"]\.\.?\/windows['"]/;
 
 // The relative import specifiers of `text` that resolve to a shim of SCRIPT_SHIMS.
 function shimImports(rootDir: string, abs: string, text: string, shims: ReadonlySet<string>): string[] {
+    if (!SHIM_HINT_RE.test(text)) return [];
     const found: string[] = [];
     for (const m of text.matchAll(RELATIVE_IMPORT_RE)) {
         const spec = m[1]!;
@@ -268,19 +284,68 @@ function shimImports(rootDir: string, abs: string, text: string, shims: Readonly
 
 const relPosix = (root: string, abs: string) => relative(root, abs).replace(/\\/g, '/');
 
-export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): string[] {
+export function checkArchitecture(rootDir = resolve(import.meta.dir, '..'), preloadedText?: Map<string, string>): string[] {
     const errors: string[] = [];
     const testFiles: string[] = [];
-    const scriptFiles = walkTsFiles(join(rootDir, 'scripts'), [], testFiles);
-    const workerFiles = walkTsFiles(join(rootDir, 'packages', 'workers', 'src'));
-    const pkgFiles = walkTsFiles(join(rootDir, 'packages'), [], testFiles);
-    const toolFiles = walkTsFiles(join(rootDir, 'tools'), [], testFiles);
+    const scriptFiles: string[] = [];
+    const pkgFiles: string[] = [];
+    const toolFiles: string[] = [];
+    const jsFiles: string[] = [];
+    walkRootFiles(join(rootDir, 'scripts'), scriptFiles, testFiles, jsFiles);
+    walkRootFiles(join(rootDir, 'packages'), pkgFiles, testFiles, jsFiles);
+    walkRootFiles(join(rootDir, 'tools'), toolFiles, testFiles, jsFiles);
+
+    const textByRel = preloadedText ?? new Map<string, string>();
+    const readText = (abs: string, rel: string): string => {
+        let t = textByRel.get(rel);
+        if (t === undefined) {
+            t = readFileSync(abs, 'utf8');
+            textByRel.set(rel, t);
+        }
+        return t;
+    };
+
+    const scriptEntries: [string, string][] = [];
+    const pkgEntries: [string, string][] = [];
+    const toolEntries: [string, string][] = [];
+    const workerEntries: [string, string][] = [];
+    const capSourceRels: string[] = [];
+    const relOfAbs = new Map<string, string>();
+
+    for (const abs of scriptFiles) {
+        const rel = relPosix(rootDir, abs);
+        relOfAbs.set(abs, rel);
+        scriptEntries.push([rel, readText(abs, rel)]);
+        if (!rel.endsWith('.d.ts')) capSourceRels.push(rel);
+    }
+    for (const abs of pkgFiles) {
+        const rel = relPosix(rootDir, abs);
+        relOfAbs.set(abs, rel);
+        const entry: [string, string] = [rel, readText(abs, rel)];
+        pkgEntries.push(entry);
+        if (rel.startsWith('packages/workers/src/')) workerEntries.push(entry);
+        if (!rel.endsWith('.d.ts')) capSourceRels.push(rel);
+    }
+    for (const abs of toolFiles) {
+        const rel = relPosix(rootDir, abs);
+        relOfAbs.set(abs, rel);
+        toolEntries.push([rel, readText(abs, rel)]);
+        if (!rel.endsWith('.d.ts')) capSourceRels.push(rel);
+    }
+    for (const abs of jsFiles) {
+        capSourceRels.push(relPosix(rootDir, abs));
+    }
+    capSourceRels.sort();
 
     // 1. No new guard bypasses outside scripts/measure and grandfathered specialists.
-    for (const abs of [...scriptFiles, ...workerFiles]) {
-        const rel = relPosix(rootDir, abs);
+    for (const [rel, text] of scriptEntries) {
         if (rel.startsWith('scripts/measure/') || GUARD_DISABLE_ALLOWLIST.has(rel)) continue;
-        const text = readFileSync(abs, 'utf8');
+        if (!text.includes('process.env.')) continue;
+        const m = GUARD_DISABLE_RE.exec(text);
+        if (m) errors.push(`${rel}: forbidden safety guard disable (${m[0]})`);
+    }
+    for (const [rel, text] of workerEntries) {
+        if (GUARD_DISABLE_ALLOWLIST.has(rel) || !text.includes('process.env.')) continue;
         const m = GUARD_DISABLE_RE.exec(text);
         if (m) errors.push(`${rel}: forbidden safety guard disable (${m[0]})`);
     }
@@ -288,36 +353,62 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
     // 2. Canonical shared window predicates in packages/core/src: the consumers import windows.ts, and no file in
     // scripts/ or packages/ hand-rolls the service window check.
     for (const rel of WINDOW_CANONICAL_FILES) {
-        const abs = join(rootDir, rel);
-        if (!existsSync(abs)) {
+        const text = textByRel.get(rel);
+        if (text === undefined) {
             errors.push(`${rel}: missing canonical window consumer`);
             continue;
         }
-        const text = readFileSync(abs, 'utf8');
-        if (!/from ['"]\.\.?\/windows['"]/.test(text)) {
+        if (!WINDOW_IMPORT_RE.test(text)) {
             errors.push(`${rel}: must import window helper from packages/core/src/windows.ts`);
         }
-        if (HAND_ROLLED_WINDOW_RE.test(text)) {
+        if (text.includes('isOpen') && HAND_ROLLED_WINDOW_RE.test(text)) {
             errors.push(`${rel}: hand-rolled service window check duplicates windows.ts`);
         }
     }
 
-    const allNonTestText = new Map<string, string>();
-    for (const abs of [...scriptFiles, ...pkgFiles]) {
-        allNonTestText.set(relPosix(rootDir, abs), readFileSync(abs, 'utf8'));
-    }
-    for (const [rel, text] of allNonTestText) {
-        if (rel === 'packages/core/src/windows.ts' || WINDOW_CANONICAL_FILES.includes(rel) || HAND_ROLLED_WINDOW_ALLOWLIST.has(rel)) continue;
-        if (HAND_ROLLED_WINDOW_RE.test(text)) errors.push(`${rel}: hand-rolled service window check duplicates windows.ts`);
-    }
-
-    // Ratchet on inline item-count sums in each area: count with packages/core/src/inventory-count.ts.
+    const windowCanonSet = new Set(WINDOW_CANONICAL_FILES);
     const countSums = new Map<string, number>();
-    const countSumTexts: [string, string][] = [...allNonTestText, ...walkTsFiles(join(rootDir, 'tools')).map(abs => [relPosix(rootDir, abs), readFileSync(abs, 'utf8')] as [string, string])];
-    for (const [rel, text] of countSumTexts) {
-        const n = text.match(INLINE_COUNT_SUM_RE)?.length ?? 0;
-        if (n) countSums.set(countSumArea(rel), (countSums.get(countSumArea(rel)) ?? 0) + n);
-    }
+    const routeRefs = new Map<string, string>(); // stem -> first caller rel, or '*' if >= 2 callers
+
+    const scanNonTest = (rel: string, text: string, checkWindowAndClose: boolean) => {
+        if (checkWindowAndClose) {
+            if (rel !== 'packages/core/src/windows.ts' && !windowCanonSet.has(rel) && !HAND_ROLLED_WINDOW_ALLOWLIST.has(rel)) {
+                if (text.includes('isOpen') && HAND_ROLLED_WINDOW_RE.test(text)) {
+                    errors.push(`${rel}: hand-rolled service window check duplicates windows.ts`);
+                }
+            }
+            if (text.includes('route/')) {
+                const lines = text.split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i]!;
+                    if (!line.includes('route/') || COMMENT_LINE_RE.test(line)) continue;
+                    ROUTE_REF_RE.lastIndex = 0;
+                    let m: RegExpExecArray | null;
+                    while ((m = ROUTE_REF_RE.exec(line)) !== null) {
+                        const stem = m[1]!;
+                        const prev = routeRefs.get(stem);
+                        if (prev === undefined) routeRefs.set(stem, rel);
+                        else if (prev !== rel) routeRefs.set(stem, '*');
+                    }
+                }
+            }
+            if (!rel.startsWith('scripts/measure/') && rel !== 'packages/core/src/bank-trip.ts'
+                && (text.includes('closeBank') || text.includes('closeModal'))) {
+                const at = closeThenWalkLines(text);
+                const cap = CLOSE_THEN_WALK_RATCHET[rel] ?? 0;
+                if (at.length > cap) errors.push(`${rel}: ${at.length} bank closes that a walk follows (lines ${at.join(', ')}) exceed ratchet cap ${cap}; leave the bank with walkFromBank or leaveBank of packages/core/src/bank-trip.ts`);
+            }
+        }
+        if (text.includes('.reduce(')) {
+            const n = text.match(INLINE_COUNT_SUM_RE)?.length ?? 0;
+            if (n) countSums.set(countSumArea(rel), (countSums.get(countSumArea(rel)) ?? 0) + n);
+        }
+    };
+
+    for (const [rel, text] of scriptEntries) scanNonTest(rel, text, true);
+    for (const [rel, text] of pkgEntries) scanNonTest(rel, text, true);
+    for (const [rel, text] of toolEntries) scanNonTest(rel, text, false);
+
     for (const [area, n] of countSums) {
         const cap = INLINE_COUNT_SUM_RATCHET[area] ?? 0;
         if (n > cap) errors.push(`${area}: ${n} inline item-count sums exceed ratchet cap ${cap}; use countById/countWhere/sumCounts of packages/core/src/inventory-count.ts`);
@@ -325,28 +416,18 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
 
     // 3. Every script in scripts/route/*.ts must be wired: another non-test file names its path (route/<stem>.ts, or
     // route/<stem> before a quote) outside a comment line.
-    const codeText = new Map<string, string>();
-    for (const [rel, text] of allNonTestText) {
-        if (text.includes('route/')) codeText.set(rel, text.split('\n').filter(line => !/^\s*(?:\/\/|\/?\*)/.test(line)).join('\n'));
-    }
-    const routeDir = join(rootDir, 'scripts', 'route');
-    const routeFiles = existsSync(routeDir)
-        ? readdirSync(routeDir).filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts')).sort()
-        : [];
-    for (const file of routeFiles) {
-        const rel = `scripts/route/${file}`;
-        const stem = basename(file, '.ts');
-        const ref = new RegExp(`route/${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\.ts\\b|['"\`])`);
-        let referenced = false;
-        for (const [otherRel, text] of codeText) {
-            if (otherRel === rel) continue;
-            if (ref.test(text)) { referenced = true; break; }
+    const routeEntries = scriptEntries
+        .filter(([rel]) => rel.startsWith('scripts/route/') && !rel.slice('scripts/route/'.length).includes('/'))
+        .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    for (const [rel, text] of routeEntries) {
+        const stem = basename(rel, '.ts');
+        const caller = routeRefs.get(stem);
+        if (caller === undefined || caller === rel) {
+            errors.push(`${rel}: orphan scripts/route module not referenced by any caller`);
         }
-        if (!referenced) errors.push(`${rel}: orphan scripts/route module not referenced by any caller`);
 
         // 4. Ratchet cap on slow single-item bank / eat calls in scripts/route/*.ts.
-        const text = allNonTestText.get(rel) ?? readFileSync(join(routeDir, file), 'utf8');
-        const count = text.match(SLOW_BANK_CALL_RE)?.length ?? 0;
+        const count = text.includes('s.bot.') ? (text.match(SLOW_BANK_CALL_RE)?.length ?? 0) : 0;
         const cap = ROUTE_SLOW_BANK_RATCHET[rel] ?? 0;
         if (count > cap) {
             errors.push(`${rel}: slow s.bot bank/eat count ${count} exceeds ratchet cap ${cap}; use withdrawBatchFast/depositBatchFast/ensureBankOpen`);
@@ -355,39 +436,44 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
 
     // 5. No file imports a scripts/*.ts shim: import the package module it re-exports.
     const shims = new Set(SCRIPT_SHIMS.map(s => s.replace(/\.ts$/, '')));
-    for (const abs of [...scriptFiles, ...pkgFiles, ...toolFiles, ...testFiles]) {
-        const rel = relPosix(rootDir, abs);
-        if (SHIM_IMPORT_ALLOWLIST.has(rel) || SCRIPT_SHIMS.includes(rel)) continue;
-        const text = allNonTestText.get(rel) ?? readFileSync(abs, 'utf8');
+    const checkShim = (abs: string, rel: string, text: string) => {
+        if (SHIM_IMPORT_ALLOWLIST.has(rel) || shims.has(rel.replace(/\.ts$/, ''))) return;
         for (const spec of shimImports(rootDir, abs, text, shims)) {
             errors.push(`${rel}: imports shim '${spec}'; import the package module it re-exports`);
         }
+    };
+    for (const abs of scriptFiles) { const rel = relOfAbs.get(abs)!; checkShim(abs, rel, textByRel.get(rel)!); }
+    for (const abs of pkgFiles) { const rel = relOfAbs.get(abs)!; checkShim(abs, rel, textByRel.get(rel)!); }
+    for (const abs of toolFiles) { const rel = relOfAbs.get(abs)!; checkShim(abs, rel, textByRel.get(rel)!); }
+    for (const abs of testFiles) {
+        const rel = relPosix(rootDir, abs);
+        if (SHIM_IMPORT_ALLOWLIST.has(rel)) continue;
+        checkShim(abs, rel, readText(abs, rel));
     }
 
     // 6. Ratchet cap on slow single-item bank / eat calls in packages/workers/src.
-    for (const abs of workerFiles) {
-        const rel = relPosix(rootDir, abs);
-        const text = allNonTestText.get(rel) ?? readFileSync(abs, 'utf8');
-        const count = text.match(WORKER_SLOW_BANK_CALL_RE)?.length ?? 0;
+    for (const [rel, text] of workerEntries) {
+        const count = text.includes('bot.') ? (text.match(WORKER_SLOW_BANK_CALL_RE)?.length ?? 0) : 0;
         const cap = WORKER_SLOW_BANK_RATCHET[rel] ?? 0;
         if (count > cap) {
             errors.push(`${rel}: slow bot bank/eat count ${count} exceeds ratchet cap ${cap}; use openBankFast/depositFast/withdrawFast from packages/core/src/bank-fast.ts`);
         }
     }
 
-    // 7. Ratchet on bank closes that a walk follows: each costs a tick before the walk (bank-trip.ts walkFromBank).
-    for (const [rel, text] of allNonTestText) {
-        if (rel.startsWith('scripts/measure/') || rel === 'packages/core/src/bank-trip.ts') continue;
-        const at = closeThenWalkLines(text);
-        const cap = CLOSE_THEN_WALK_RATCHET[rel] ?? 0;
-        if (at.length > cap) errors.push(`${rel}: ${at.length} bank closes that a walk follows (lines ${at.join(', ')}) exceed ratchet cap ${cap}; leave the bank with walkFromBank or leaveBank of packages/core/src/bank-trip.ts`);
-    }
+    // Shared reader for rules 8 & 9 backed by already-read source files.
+    const fallbackRead = repoReader(rootDir);
+    const sharedRead: Reader = (rel) => {
+        const hit = textByRel.get(rel);
+        if (hit !== undefined) return hit;
+        return fallbackRead(rel);
+    };
+    const shared = { files: capSourceRels, read: sharedRead };
 
     // 8. Ratchet on the copies of known parallel jobs.
-    errors.push(...parallelCopyErrors(rootDir));
+    errors.push(...parallelCopyErrors(rootDir, PARALLEL_COPIES_RATCHET, shared));
 
     // 9. Ratchet on duplicate function bodies (a fixture root with no baseline file skips it).
-    if (existsSync(join(rootDir, DUP_BODY_BASELINE_FILE))) errors.push(...duplicateBodyErrors(rootDir));
+    if (existsSync(join(rootDir, DUP_BODY_BASELINE_FILE))) errors.push(...duplicateBodyErrors(rootDir, undefined, shared));
 
     return errors;
 }
@@ -401,7 +487,17 @@ if (import.meta.main) {
         console.log(`check-architecture: wrote ${DUP_BODY_BASELINE_FILE} (${found.identical.length} identical, ${found.near.length} near)`);
         process.exit(0);
     }
-    const errors = checkArchitecture();
+    const root = resolve(import.meta.dir, '..');
+    const allTs: string[] = [];
+    const allTests: string[] = [];
+    walkRootFiles(join(root, 'scripts'), allTs, allTests);
+    walkRootFiles(join(root, 'packages'), allTs, allTests);
+    walkRootFiles(join(root, 'tools'), allTs, allTests);
+    const preloaded = new Map<string, string>();
+    const paths = [...allTs, ...allTests];
+    const texts = await Promise.all(paths.map(p => Bun.file(p).text()));
+    for (let i = 0; i < paths.length; i++) preloaded.set(relPosix(root, paths[i]!), texts[i]!);
+    const errors = checkArchitecture(root, preloaded);
     if (errors.length) {
         for (const e of errors) console.error(`ARCH_FAIL ${e}`);
         process.exit(1);

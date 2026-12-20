@@ -20,27 +20,41 @@ export function prose(line: string): string {
     return line.replace(/`[^`]*`/g, ' ').replace(/"[^"]*"/g, ' ').replace(/\]\([^)]*\)/g, ']').replace(/\S*[\\/]\S*/g, ' ');
 }
 
+const DIARY_ANY_RE = new RegExp(DIARY.map(d => `(?:${d.re.source})`).join('|'), 'i');
+const FENCE_RE = /^\s*```/;
+
 export function flag(text: string): { line: number; id: string; text: string }[] {
+    if (!DIARY_ANY_RE.test(text)) return [];
     const out: { line: number; id: string; text: string }[] = [];
     let fence = false;
-    text.split(/\r?\n/).forEach((raw, i) => {
-        if (/^\s*```/.test(raw)) { fence = !fence; return; }
-        if (fence) return;
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i]!;
+        if (raw.includes('```') && FENCE_RE.test(raw)) { fence = !fence; continue; }
+        if (fence || !raw || !DIARY_ANY_RE.test(raw)) continue;
         const p = prose(raw);
-        for (const d of DIARY) if (d.re.test(p)) { out.push({ line: i + 1, id: d.id, text: raw.trim().slice(0, 160) }); break; }
-    });
+        for (let j = 0; j < DIARY.length; j++) {
+            const d = DIARY[j]!;
+            if (d.re.test(p)) { out.push({ line: i + 1, id: d.id, text: raw.trim().slice(0, 160) }); break; }
+        }
+    }
     return out;
 }
 
 // A comment starts at line start or after white space, so the // of a URL is not one.
 const DATE = DIARY.find(d => d.id === 'date')!.re;
+const LINE_COMMENT_RE = /(?:^|\s)\/\/(.*)$/;
+const BLOCK_COMMENT_RE = /^\s*(?:\/\*|\*)(.*)$/;
 export function flagComments(text: string): { line: number; id: string; text: string }[] {
-    if (!DATE.test(text)) return [];
+    if (!text.includes('20') || !DATE.test(text)) return [];
     const out: { line: number; id: string; text: string }[] = [];
-    text.split(/\r?\n/).forEach((raw, i) => {
-        const c = /(?:^|\s)\/\/(.*)$/.exec(raw)?.[1] ?? /^\s*(?:\/\*|\*)(.*)$/.exec(raw)?.[1];
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i]!;
+        if (!DATE.test(raw)) continue;
+        const c = LINE_COMMENT_RE.exec(raw)?.[1] ?? BLOCK_COMMENT_RE.exec(raw)?.[1];
         if (c !== undefined && DATE.test(prose(c))) out.push({ line: i + 1, id: 'date', text: raw.trim().slice(0, 160) });
-    });
+    }
     return out;
 }
 
@@ -61,9 +75,11 @@ function walkCovered(root: string): { md: string[]; ts: string[] } {
             const p = join(dir, e.name);
             if (e.isDirectory()) walk(p);
             else if (e.name.endsWith('.md')) {
-                if (!GENERATED.has(relative(root, p).replace(/\\/g, '/'))) md.push(p);
+                const rel = relative(root, p).replace(/\\/g, '/');
+                if (!GENERATED.has(rel)) md.push(p);
             } else if (e.name.endsWith('.ts')) {
-                if (!GENERATED.has(relative(root, p).replace(/\\/g, '/'))) ts.push(p);
+                const rel = relative(root, p).replace(/\\/g, '/');
+                if (!GENERATED.has(rel)) ts.push(p);
             }
         }
     };
@@ -106,13 +122,39 @@ export function check(root: string) {
     return results.filter(r => r.flags.length);
 }
 
+export async function checkAsync(root: string) {
+    const results: { file: string; flags: ReturnType<typeof flag> }[] = [];
+    const { md, ts } = walkCovered(root);
+    const swarm = join(root, 'swarm.json');
+    const hasSwarm = existsSync(swarm) && statSync(swarm).isFile();
+    const [mdTexts, tsTexts, swarmText] = await Promise.all([
+        Promise.all(md.map(f => Bun.file(f).text())),
+        Promise.all(ts.map(f => Bun.file(f).text())),
+        hasSwarm ? Bun.file(swarm).text() : Promise.resolve(null),
+    ]);
+    for (let i = 0; i < md.length; i++) {
+        const flags = flag(mdTexts[i]!);
+        if (flags.length) results.push({ file: relative(root, md[i]!).replace(/\\/g, '/'), flags });
+    }
+    for (let i = 0; i < ts.length; i++) {
+        const flags = flagComments(tsTexts[i]!);
+        if (flags.length) results.push({ file: relative(root, ts[i]!).replace(/\\/g, '/'), flags });
+    }
+    if (swarmText !== null) {
+        const plan = JSON.parse(swarmText);
+        const notes = (plan.jobs ?? []).filter((j: { note?: string; autopilot?: string }) => j.note && !j.autopilot).map((j: { note: string; account?: string }, i: number) => ({ line: i + 1, id: 'job-note', text: `${j.account ?? '?'}: ${j.note.slice(0, 120)}` }));
+        if (notes.length) results.push({ file: 'swarm.json', flags: notes });
+    }
+    return results;
+}
+
 if (import.meta.main) {
     if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
         console.log('Usage: bun tools/check-no-diary.ts [--list]');
         process.exit(0);
     }
     const root = resolve(import.meta.dir, '..');
-    const results = check(root), total = results.reduce((n, r) => n + r.flags.length, 0);
+    const results = await checkAsync(root), total = results.reduce((n, r) => n + r.flags.length, 0);
     if (process.argv.includes('--list')) for (const r of results) for (const f of r.flags) console.log(`${r.file}:${f.line} [${f.id}] ${f.text}`);
     else for (const r of results.sort((a, b) => b.flags.length - a.flags.length)) console.log(`${String(r.flags.length).padStart(5)} ${r.file}`);
     console.log(`no-diary: ${total} flagged lines in ${results.length} files`);

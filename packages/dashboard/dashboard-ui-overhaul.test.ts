@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createContext, runInContext } from 'node:vm';
+import { createContext, Script } from 'node:vm';
 
 const dir = import.meta.dir;
 const shellSource = readFileSync(join(dir, 'client-shell.js'), 'utf8');
@@ -18,6 +18,15 @@ function extractInlineScript(source: string): string {
 }
 
 const inlineHtmlScript = extractInlineScript(htmlSource);
+const compiledInlineHtml = new Script(inlineHtmlScript);
+const compiledXp = new Script(xpSource);
+const compiledShell = new Script(shellSource);
+const compiledOps = new Script(opsSource);
+const appHtmlStart = htmlSource.indexOf('<div class="app">');
+const appHtmlEnd = htmlSource.indexOf('</div><script>', appHtmlStart);
+const appInnerHtml = htmlSource.slice(appHtmlStart + '<div class="app">'.length, appHtmlEnd);
+let cachedCssRules: CssRule[] | null = null;
+const getCssRules = () => (cachedCssRules ??= parseCssRules(cssSource));
 
 // Parse CSS blocks semantically so formatting/whitespace/property-order changes never break layout tests.
 type CssRule = { media: string; selector: string; decls: Record<string, string> };
@@ -158,6 +167,17 @@ interface FakeEl {
     content?: FakeEl;
 }
 
+const TOKEN_RE = /<\/?[a-zA-Z0-9-]+(?:\s+[^>]*)?>|[^<]+/g;
+const TAG_RE = /^<([a-zA-Z0-9-]+)\s*([^>]*?)(\/?)>$/;
+const ATTR_RE = /([A-Za-z0-9_-]+)(?:="([^"]*)")?/g;
+const VOID_TAGS = new Set(['IMG', 'INPUT', 'BR', 'HR', 'META', 'LINK']);
+const NOT_RE = /:not\(([^)]+)\)/;
+const ATTR_SEL_RE = /\[([^\]=]+)(?:="([^"]*)")?\]/g;
+const ID_SEL_RE = /#([A-Za-z0-9_-]+)/;
+const CLASS_SEL_RE = /\.([A-Za-z0-9_-]+)/g;
+const TAG_SEL_RE = /^([A-Za-z0-9-]+)/;
+const SEL_PARTS_RE = /(?:\[[^\]]*\]|[^\s])+/g;
+
 function makeDom() {
     let doc: any;
     const active = { current: null as FakeEl | null };
@@ -165,7 +185,8 @@ function makeDom() {
 
     function parseTagAttrs(raw: string) {
         const attrs: Record<string, string> = {};
-        for (const m of raw.matchAll(/([A-Za-z0-9_-]+)(?:="([^"]*)")?/g)) {
+        if (!raw) return attrs;
+        for (const m of raw.matchAll(ATTR_RE)) {
             if (m[1]) attrs[m[1]] = m[2] ?? '';
         }
         return attrs;
@@ -176,7 +197,7 @@ function makeDom() {
         parent.children = [];
         parent._childNodes = [];
         parent._text = '';
-        const tokens = String(markup).match(/<\/?[a-zA-Z0-9-]+(?:\s+[^>]*)?>|[^<]+/g) || [];
+        const tokens = String(markup).match(TOKEN_RE) || [];
         const stack: FakeEl[] = [parent];
         for (const tok of tokens) {
             if (tok.startsWith('</')) {
@@ -184,15 +205,14 @@ function makeDom() {
                 continue;
             }
             if (tok.startsWith('<')) {
-                const m = tok.match(/^<([a-zA-Z0-9-]+)\s*([^>]*?)(\/?)>$/);
+                const m = TAG_RE.exec(tok);
                 if (!m) continue;
                 const tag = m[1]!.toUpperCase();
                 const attrs = parseTagAttrs(m[2] || '');
                 const el = createEl(tag);
-                for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+                for (const k in attrs) el.setAttribute(k, attrs[k]!);
                 stack[stack.length - 1]!.append(el);
-                const voidTag = m[3] === '/' || ['IMG', 'INPUT', 'BR', 'HR', 'META', 'LINK'].includes(tag);
-                if (!voidTag) stack.push(el);
+                if (m[3] !== '/' && !VOID_TAGS.has(tag)) stack.push(el);
             } else {
                 const cur = stack[stack.length - 1]!;
                 cur._text += tok;
@@ -205,45 +225,60 @@ function makeDom() {
         let p = part.trim();
         if (!p) return false;
         if (p.startsWith(':scope > ')) p = p.slice(9).trim();
-        const notMatch = p.match(/:not\(([^)]+)\)/);
-        if (notMatch) {
-            if (matchesSelector(el, notMatch[1]!)) return false;
-            p = p.replace(/:not\([^)]+\)/g, '');
-        }
-        const attrMatches = [...p.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)];
-        const bare = p.replace(/\[[^\]]+\]/g, '');
-        const idMatch = bare.match(/#([A-Za-z0-9_-]+)/);
-        if (idMatch && el.id !== idMatch[1]) return false;
-        const classes = [...bare.matchAll(/\.([A-Za-z0-9_-]+)/g)].map(m => m[1]!);
-        if (classes.some(c => !el.classList.contains(c))) return false;
-        const tagMatch = bare.match(/^([A-Za-z0-9-]+)/);
-        if (tagMatch && el.tagName !== tagMatch[1]!.toUpperCase()) return false;
-        for (const am of attrMatches) {
-            const k = am[1]!;
-            let val = k in el.attrs ? el.attrs[k] : undefined;
-            if (val === undefined && k.startsWith('data-')) {
-                const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
-                if (camel in el.dataset) val = el.dataset[camel];
+        if (p.includes(':not(')) {
+            const notMatch = NOT_RE.exec(p);
+            if (notMatch) {
+                if (matchesSelector(el, notMatch[1]!)) return false;
+                p = p.replace(/:not\([^)]+\)/g, '');
             }
-            if (val === undefined) return false;
-            if (am[2] !== undefined && val !== am[2]) return false;
+        }
+        const hasAttr = p.includes('[');
+        const attrMatches = hasAttr ? [...p.matchAll(ATTR_SEL_RE)] : null;
+        const bare = hasAttr ? p.replace(/\[[^\]]+\]/g, '') : p;
+        if (bare.includes('#')) {
+            const idMatch = ID_SEL_RE.exec(bare);
+            if (idMatch && el.id !== idMatch[1]) return false;
+        }
+        if (bare.includes('.')) {
+            for (const m of bare.matchAll(CLASS_SEL_RE)) {
+                if (!el.classList.contains(m[1]!)) return false;
+            }
+        }
+        const tagMatch = TAG_SEL_RE.exec(bare);
+        if (tagMatch && el.tagName !== tagMatch[1]!.toUpperCase()) return false;
+        if (attrMatches) {
+            for (const am of attrMatches) {
+                const k = am[1]!;
+                let val = k in el.attrs ? el.attrs[k] : undefined;
+                if (val === undefined && k.startsWith('data-')) {
+                    const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+                    if (camel in el.dataset) val = el.dataset[camel];
+                }
+                if (val === undefined) return false;
+                if (am[2] !== undefined && val !== am[2]) return false;
+            }
         }
         return true;
     }
 
     function walkMatch(root: FakeEl, sel: string, onlyFirst: boolean): FakeEl[] {
-        const alts = sel.split(',').map(s => s.trim()).filter(Boolean);
+        const alts = sel.includes(',') ? sel.split(',').map(s => s.trim()).filter(Boolean) : [sel.trim()];
         const results: FakeEl[] = [];
         const checkList = (node: FakeEl, directOnly: boolean): boolean => {
             for (const ch of node.children) {
-                if (alts.some(a => {
-                    if (a.startsWith(':scope > ')) return directOnly && matchesSelector(ch, a);
-                    const parts = a.match(/(?:\[[^\]]*\]|[^\s])+/g) || [a];
-                    if (parts.length > 1) return matchesSelector(ch, parts[parts.length - 1]!);
-                    return matchesSelector(ch, a);
-                })) {
-                    results.push(ch);
-                    if (onlyFirst) return true;
+                for (let i = 0; i < alts.length; i++) {
+                    const a = alts[i]!;
+                    let ok: boolean;
+                    if (a.startsWith(':scope > ')) ok = directOnly && matchesSelector(ch, a);
+                    else if (a.includes(' ')) {
+                        const parts = a.match(SEL_PARTS_RE) || [a];
+                        ok = matchesSelector(ch, parts[parts.length - 1]!);
+                    } else ok = matchesSelector(ch, a);
+                    if (ok) {
+                        results.push(ch);
+                        if (onlyFirst) return true;
+                        break;
+                    }
                 }
                 if (checkList(ch, false)) return true;
             }
@@ -528,9 +563,7 @@ function makeDom() {
     const body = createEl('BODY');
     const app = createEl('DIV');
     app.className = 'app';
-    const appHtmlStart = htmlSource.indexOf('<div class="app">');
-    const appHtmlEnd = htmlSource.indexOf('</div><script>', appHtmlStart);
-    app.innerHTML = htmlSource.slice(appHtmlStart + '<div class="app">'.length, appHtmlEnd);
+    app.innerHTML = appInnerHtml;
     const railFallback = createEl('NAV');
     railFallback.className = 'plugin-rail';
     app.append(railFallback);
@@ -624,11 +657,11 @@ function mountDashboard(opts: MountOpts = {}) {
     ctx.globalThis = ctx;
 
     const sandbox = createContext(ctx);
-    runInContext(inlineHtmlScript, sandbox);
-    runInContext(xpSource, sandbox);
-    runInContext(shellSource, sandbox);
+    compiledInlineHtml.runInContext(sandbox);
+    compiledXp.runInContext(sandbox);
+    compiledShell.runInContext(sandbox);
     if (opts.shots) ctx.atlasShots = () => opts.shots;
-    if (opts.withOperations) runInContext(opsSource, sandbox);
+    if (opts.withOperations) compiledOps.runInContext(sandbox);
 
     return {
         ctx,
@@ -649,20 +682,20 @@ function mountDashboard(opts: MountOpts = {}) {
         },
         setViewer(mode: string, viewer: any) {
             ctx.__nextViewer = { mode, viewer };
-            runInContext('mode = __nextViewer.mode; VIEWER = __nextViewer.viewer;', sandbox);
+            new Script('mode = __nextViewer.mode; VIEWER = __nextViewer.viewer;').runInContext(sandbox);
         },
         setState(state: any, selected?: string | null) {
             ctx.__nextState = { state, selected };
-            runInContext('S = __nextState.state; if (__nextState.selected !== undefined) sel = __nextState.selected; render();', sandbox);
+            new Script('S = __nextState.state; if (__nextState.selected !== undefined) sel = __nextState.selected; render();').runInContext(sandbox);
         },
         eval(expr: string): any {
-            return runInContext(expr, sandbox);
+            return new Script(expr).runInContext(sandbox);
         },
     };
 }
 
 test('1. Game Options container scrolls cleanly above the social and settings tab row without clipping', () => {
-    const rules = parseCssRules(cssSource);
+    const rules = getCssRules();
     expect(cssPropsFor(rules, '.game-tabs')).toMatchObject({
         position: 'absolute',
         right: '0',
@@ -708,7 +741,7 @@ test('1. Game Options container scrolls cleanly above the social and settings ta
 });
 
 test('2. Welcome modal centers inside a backdrop with Escape, backdrop dismiss, and focus return', () => {
-    const rules = parseCssRules(cssSource);
+    const rules = getCssRules();
     expect(cssPropsFor(rules, '.game-hud .visitor-backdrop')).toMatchObject({
         position: 'absolute',
         inset: '0',
@@ -1073,7 +1106,7 @@ test('7. Chat log sorts merged messages chronologically across late snapshot arr
 });
 
 test('8. Collapsed sidebar sets aria-expanded=false, aria-hidden=true, inert, returns focus, and hides via CSS', () => {
-    const rules = parseCssRules(cssSource);
+    const rules = getCssRules();
     for (const sel of ['.client-collapsed .client-plugin', '.client-plugin[aria-hidden="true"]']) {
         expect(cssPropsFor(rules, sel)).toMatchObject({
             display: 'none!important',

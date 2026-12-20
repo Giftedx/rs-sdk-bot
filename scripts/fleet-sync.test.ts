@@ -397,7 +397,7 @@ test('an empty plan keeps a fresh published claim that holds resources or a fres
 
 test('a detached worktree goes back on its branch with its commits, and a diverged branch refuses', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fleet-sync-reattach-'));
-    const run = (...args: string[]) => { const p = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, windowsHide: true }); if (p.exitCode !== 0) throw Error(p.stderr.toString()); return p.stdout.toString().trim(); };
+    const run = (...args: string[]) => { const p = Bun.spawnSync(['git', '-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'init.templateDir=', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, windowsHide: true }); if (p.exitCode !== 0) throw Error(p.stderr.toString()); return p.stdout.toString().trim(); };
     const commit = (text: string) => { writeFileSync(join(dir, 'f'), text); run('add', 'f'); run('commit', '-q', '-m', text); return run('rev-parse', 'HEAD'); };
     try {
         run('init', '-q', '-b', 'fleet-data');
@@ -445,7 +445,7 @@ test('a side card lists its accounts whose last end was a death', () => {
 
 test('the pull keeps a rewritten committed receipt and a staged order removal, and takes the other side\'s commit', () => {
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'init.templateDir=', '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
     const base = mkdtempSync(join(tmpdir(), 'fleet-pull-'));
     const saved = { name: process.env.GIT_AUTHOR_NAME, email: process.env.GIT_AUTHOR_EMAIL, cname: process.env.GIT_COMMITTER_NAME, cemail: process.env.GIT_COMMITTER_EMAIL };
     Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' });
@@ -485,7 +485,7 @@ test('a settled receipt left in an autostash entry by a failed pull comes back, 
     // receipts of order xfer-1795731762768-1 stayed in stash@{0}, the worktree and HEAD kept 'prepared', and the
     // trade claims of both parties stayed held.
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'init.templateDir=', '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
     const base = mkdtempSync(join(tmpdir(), 'fleet-autostash-'));
     const saved = { name: process.env.GIT_AUTHOR_NAME, email: process.env.GIT_AUTHOR_EMAIL, cname: process.env.GIT_COMMITTER_NAME, cemail: process.env.GIT_COMMITTER_EMAIL };
     Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' });
@@ -538,7 +538,7 @@ test('a settled receipt left in an autostash entry by a failed pull comes back, 
 
 test('a rebase conflict in the pull leaves no stopped rebase, and the local commit and change stay', () => {
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'init.templateDir=', '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
     const base = mkdtempSync(join(tmpdir(), 'fleet-rebase-'));
     const saved = { name: process.env.GIT_AUTHOR_NAME, email: process.env.GIT_AUTHOR_EMAIL, cname: process.env.GIT_COMMITTER_NAME, cemail: process.env.GIT_COMMITTER_EMAIL };
     Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' });
@@ -571,7 +571,7 @@ test('a rebase conflict in the pull leaves no stopped rebase, and the local comm
 
 test('of two autostash entries that change one receipt, the newer one wins and both entries go', () => {
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'init.templateDir=', '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
     const base = mkdtempSync(join(tmpdir(), 'fleet-autostash2-'));
     const saved = { name: process.env.GIT_AUTHOR_NAME, email: process.env.GIT_AUTHOR_EMAIL, cname: process.env.GIT_COMMITTER_NAME, cemail: process.env.GIT_COMMITTER_EMAIL };
     Object.assign(process.env, { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@localhost', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@localhost' });
@@ -599,7 +599,7 @@ test('of two autostash entries that change one receipt, the newer one wins and b
 
 test('a clone of master alone gets the published fleet-data branch, never one made from the code', () => {
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'init.templateDir=', '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
     const base = mkdtempSync(join(tmpdir(), 'fleet-wt-'));
     try {
         const remote = join(base, 'remote.git'), seed = join(base, 'seed'), clone = join(base, 'clone');

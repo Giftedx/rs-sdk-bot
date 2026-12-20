@@ -6,7 +6,11 @@ import ts from 'typescript';
 const repoRoot = resolve(import.meta.dir, '..', '..');
 const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', '.practice', 'generated-assets', 'client-assets']);
 
+const walkCache = new Map<string, string[]>();
 function walkTs(dir: string, includeTests = false): string[] {
+    const key = `${dir}|${includeTests ? 1 : 0}`;
+    const hit = walkCache.get(key);
+    if (hit) return hit;
     if (!existsSync(dir)) return [];
     const out: string[] = [];
     const visit = (d: string) => {
@@ -24,14 +28,43 @@ function walkTs(dir: string, includeTests = false): string[] {
         }
     };
     visit(dir);
-    return out.sort();
+    out.sort();
+    walkCache.set(key, out);
+    return out;
+}
+
+const fileTextCache = new Map<string, string>();
+function readTextCached(abs: string): string {
+    const hit = fileTextCache.get(abs);
+    if (hit !== undefined) return hit;
+    const text = readFileSync(abs, 'utf8');
+    fileTextCache.set(abs, text);
+    return text;
+}
+
+const existsCache = new Map<string, boolean>();
+function existsCached(abs: string): boolean {
+    const hit = existsCache.get(abs);
+    if (hit !== undefined) return hit;
+    const ok = existsSync(abs);
+    existsCache.set(abs, ok);
+    return ok;
+}
+
+const importedFilesCache = new Map<string, readonly ts.FileReference[]>();
+function importedFilesOf(abs: string, text: string): readonly ts.FileReference[] {
+    const hit = importedFilesCache.get(abs);
+    if (hit) return hit;
+    const info = ts.preProcessFile(text, true, true);
+    importedFilesCache.set(abs, info.importedFiles);
+    return info.importedFiles;
 }
 
 function resolveImportTarget(fromAbs: string, spec: string): string {
     const target = relative(repoRoot, resolve(dirname(fromAbs), spec)).replaceAll('\\', '/');
     if (target.endsWith('.ts')) return target;
-    if (existsSync(join(repoRoot, `${target}.ts`))) return `${target}.ts`;
-    if (existsSync(join(repoRoot, target, 'index.ts'))) return `${target}/index.ts`;
+    if (existsCached(join(repoRoot, `${target}.ts`))) return `${target}.ts`;
+    if (existsCached(join(repoRoot, target, 'index.ts'))) return `${target}/index.ts`;
     return `${target}.ts`;
 }
 
@@ -39,9 +72,8 @@ function relativeDeps(files: readonly string[]): Map<string, string[]> {
     const graph = new Map<string, string[]>();
     for (const rel of files) {
         const abs = join(repoRoot, rel);
-        const info = ts.preProcessFile(readFileSync(abs, 'utf8'), true, true);
         const deps: string[] = [];
-        for (const imp of info.importedFiles) {
+        for (const imp of importedFilesOf(abs, readTextCached(abs))) {
             if (!imp.fileName.startsWith('.')) continue;
             deps.push(resolveImportTarget(abs, imp.fileName));
         }
@@ -93,7 +125,7 @@ function findSccs(graph: ReadonlyMap<string, readonly string[]>): string[][] {
 
 function exportedSymbols(rel: string): string[] {
     const abs = join(repoRoot, rel);
-    const sf = ts.createSourceFile(abs, readFileSync(abs, 'utf8'), ts.ScriptTarget.Latest, true);
+    const sf = ts.createSourceFile(abs, readTextCached(abs), ts.ScriptTarget.Latest, true);
     const names: string[] = [];
     sf.forEachChild(node => {
         const mods = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined;
@@ -116,13 +148,14 @@ function exportedSymbols(rel: string): string[] {
 function importedSymbolsFrom(targets: readonly string[], importers: readonly string[]): Map<string, Set<string>> {
     const targetSet = new Set(targets);
     const used = new Map<string, Set<string>>();
+    const stems = [...new Set(targets.map(t => t.slice(t.lastIndexOf('/') + 1).replace(/\.ts$/, '')))];
+    const hintRe = new RegExp(`['"]\\.[^'"]*(?:${stems.map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?:\\.ts)?['"]`);
     for (const target of targets) used.set(target, new Set());
     for (const rel of importers) {
         const abs = join(repoRoot, rel);
-        const text = readFileSync(abs, 'utf8');
-        if (!text.includes('state') && !text.includes('config') && !text.includes('world-view')) continue;
-        const info = ts.preProcessFile(text, true, true);
-        const hitsTarget = info.importedFiles.some(imp => imp.fileName.startsWith('.') && targetSet.has(resolveImportTarget(abs, imp.fileName)));
+        const text = readTextCached(abs);
+        if (!hintRe.test(text)) continue;
+        const hitsTarget = importedFilesOf(abs, text).some(imp => imp.fileName.startsWith('.') && targetSet.has(resolveImportTarget(abs, imp.fileName)));
         if (!hitsTarget) continue;
         const sf = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true);
         sf.forEachChild(node => {
@@ -186,13 +219,14 @@ test('server/state splits into >= 3 acyclic submodules behind a clean facade wit
         ...walkTs(join(repoRoot, 'scripts'), true),
     ];
     const directSubmoduleImports: string[] = [];
+    const STATE_DIR_HINT = /['"][^'"]*state[/\\]/;
     for (const rel of allModules) {
         if (rel === facade || rel.startsWith(subDirPrefix)) continue;
         const abs = join(repoRoot, rel);
-        const text = readFileSync(abs, 'utf8');
+        const text = readTextCached(abs);
         if (!text.includes('state/') && !text.includes('state\\')) continue;
-        const info = ts.preProcessFile(text, true, true);
-        for (const imp of info.importedFiles) {
+        if (!STATE_DIR_HINT.test(text)) continue;
+        for (const imp of importedFilesOf(abs, text)) {
             const spec = imp.fileName;
             if (!spec.startsWith('.')) {
                 if (spec.includes('state/')) directSubmoduleImports.push(`${rel} -> ${spec}`);
@@ -225,8 +259,7 @@ test('server/state submodules follow layered boundaries and never import scripts
         const myLayer = layerOf.get(rel);
         if (myLayer === undefined) violations.push(`unlayered submodule ${rel}`);
         const abs = join(repoRoot, rel);
-        const info = ts.preProcessFile(readFileSync(abs, 'utf8'), true, true);
-        for (const imp of info.importedFiles) {
+        for (const imp of importedFilesOf(abs, readTextCached(abs))) {
             const spec = imp.fileName;
             if (!spec.startsWith('.')) {
                 if (spec === 'scripts' || spec.startsWith('scripts/')) violations.push(`${rel} -> ${spec}`);
