@@ -1445,6 +1445,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 394: 12, 395: target }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 6 },
           ...(target === 37 ? [{ id: 175, count: 2 }] : [])] },
     })),
+    // Turael's maximum roll. No antidotes in the bank. 55 to 58 needs 10,972 XP at 220 per kill.
+    {
+      key: 'extra:slayer-crawlers-full', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['58', 'CAP=4500'], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && /MILESTONE slayer task=cave crawlers credited=50 xp=11000\b/.test(s) && /"level":58\b/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Prayer: 60, Slayer: 55 },
+        varps: { 394: 50, 395: 37 }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 15_000 }, { id: 385, count: 6 }] },
+    },
     // Priest in Peril unlocks these tasks. All three start west of the Salve.
     ...([['hands', 39, 5], ['banshees', 38, 15], ['werewolves', 33, 1]] as const).map(([key, target, level]): BenchCase => ({
       key: 'extra:slayer-salve-' + key, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
