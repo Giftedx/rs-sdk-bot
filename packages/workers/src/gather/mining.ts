@@ -4282,6 +4282,14 @@ export function computeMineTripGoal(freeSlots: number, remainingOres: number): n
 
 const WOOD_AXES_DESC = [1359, 1357, 1355, 1353, 1361, 1349, 1351] as const;
 
+/** Add only an actual upgrade to the same withdrawal as the knife, log and fare. */
+export function rotationPickaxeRequest(s: Session, bank: readonly { id: number; count: number }[]) {
+    const active = selectActiveOrePickaxe(s).current;
+    const best = selectActiveOrePickaxe(s, bank).current;
+    if (!best) throw Error('banked rotation mining: no usable pickaxe in pack, worn, or bank');
+    return active?.item.id === best.item.id ? [] : [{ id: best.item.id, amount: 1 }];
+}
+
 export async function runBankedRotationMining(s: Session, opts: BankedRotationMiningOptions) {
     const site = MINING_SITES.find(t => t.key === opts.siteKey);
     if (!site) throw Error(`unknown MINING_SITE ${opts.siteKey}`);
@@ -4382,27 +4390,9 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     const heldAtStart = await depositMined(true);
     let banked = initialBankedCount(heldAtStart, opts.bankedId);
     const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
-    // Ensure best usable pickaxe is held or worn.
-    const miningLv = s.sdk.getSkill('Mining')?.baseLevel ?? 1;
     const eqNow = s.sdk.getEquipment?.() ?? [];
-    const activePick = bestMiningPickaxe([...inv(), ...eqNow.filter(e => e.slot === 3)], { mining: miningLv, attack: 1 }).current;
-    const bestBankPick = bestMiningPickaxe([...bankItems(), ...inv(), ...eqNow.filter(e => e.slot === 3)], { mining: miningLv, attack: 1 }).current;
-    if (bestBankPick && (!activePick || bestBankPick.item.id !== activePick.item.id)) {
-        const row = bankItems().find(i => i.id === bestBankPick.item.id);
-        if (row) {
-            await withdrawFast(s, row, 1);
-            await waitUntil(s, () => held(row.id) > 0, { timeoutTicks: 5 });
-        }
-    }
-    if (!selectActiveOrePickaxe(s).current) {
-        const anyPick = bankItems().find(i => (MINING_PICKAXES_DESC as readonly number[]).includes(i.id));
-        if (!anyPick) throw Error('banked rotation mining: no usable pickaxe in pack, worn, or bank');
-        await withdrawFast(s, anyPick, 1);
-        await waitUntil(s, () => held(anyPick.id) > 0, { timeoutTicks: 5 });
-    }
     // Ensure knife + 1 normal log for 3-tick knife reset (or an axe if we need to chop 1 normal log beside the zoo rocks).
-    // One withdraw batch for the knife, one normal log (or an axe to chop one) and the coin reserve.
-    const setup: { id: number; amount: number }[] = [];
+    const setup = rotationPickaxeRequest(s, bankItems());
     const knifeBanked = held(KNIFE) === 0 && bankItems().some(i => i.id === KNIFE && i.count > 0);
     if (knifeBanked) setup.push({ id: KNIFE, amount: 1 });
     let axeForLog: number | undefined;
@@ -4419,8 +4409,11 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         if (coinRow && coinRow.count >= opts.coinReserve - held(995)) setup.push({ id: 995, amount: opts.coinReserve - held(995) });
     }
     if (setup.length) await withdrawManyFast(s, setup);
+    if (!selectActiveOrePickaxe(s).current) throw Error('banked rotation mining: pickaxe withdrawal unobserved');
     let withdrewAxeForLog = axeForLog !== undefined && held(axeForLog) > 0;
-    await s.bot.closeBank().catch(() => undefined);
+    await leaveBank(s);
+    await bankShut(s);
+    if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
     await equipUsablePickaxeInPack(s);
 
     const rocks = siteTiles(profile, site);

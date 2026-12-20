@@ -23,6 +23,7 @@ import {
     createCombatSwingTracker,
     equipBatchFastOrBot,
     isInputDelayed,
+    pickupFastOrBot,
     weaveCooldownTick,
 } from '../combat/tick-combat';
 import { createYanilleTravel, inYanilleDungeon, runGenericCombatSession } from '../combat/melee-gather';
@@ -192,6 +193,28 @@ export function cleanDropJunkItems<T extends { id: number }>(
     }
     return out;
 }
+
+/** Keep one input free for combat. Only drop herbs already clean in the observed inventory. */
+export function planDruidCooldownPackActions(
+    inv: readonly { id: number; slot: number }[],
+    opts: { curXp: number; targetXp: number; dropJunk: boolean; bankedTarromin: number },
+) {
+    const cleanSlots: number[] = [];
+    const level = levelForXp(opts.curXp);
+    let xp = opts.curXp;
+    for (const item of inv) {
+        if (cleanSlots.length === 4 || xp >= opts.targetXp) break;
+        const spec = HERB_CLEAN_BY_DIRTY.get(item.id);
+        if (!spec || spec.level > level) continue;
+        cleanSlots.push(item.slot);
+        xp += spec.xp25;
+    }
+    const dropSlots = opts.dropJunk && inv.length >= 18 && xp < opts.targetXp
+        ? cleanDropJunkItems(inv, opts.bankedTarromin).slice(0, 4 - cleanSlots.length).map(item => item.slot)
+        : [];
+    return { cleanSlots, dropSlots };
+}
+
 const UNLOCK_SPARE_FOODS = [1985, 2309, 1895, 333, 329, 1891, 379];
 const UNLOCK_KEEP_IDS = new Set([205, 255, 207, 257, VIAL_WATER_ID, 97, RED_SPIDERS_EGGS_ID]);
 const RANARR_KEEP_IDS = new Set([207, 257]);
@@ -1527,22 +1550,20 @@ export async function gatherWizardsGuildVials(
                 }
 
                 const spawn = (s.sdk.getState()?.groundItems ?? []).find(g =>
-                    g.id === VIAL_EMPTY_ID && WIZARDS_GUILD_VIALS.spawns.some(sp => Math.max(Math.abs(g.x - sp.x), Math.abs(g.z - sp.z)) <= 1),
+                    g.id === VIAL_EMPTY_ID && canSessionLootGroundItem(s, g)
+                    && WIZARDS_GUILD_VIALS.spawns.some(sp => Math.max(Math.abs(g.x - sp.x), Math.abs(g.z - sp.z)) <= 1),
                 );
                 if (spawn) {
-                    const before = held(s, VIAL_EMPTY_ID);
-                    await s.bot.pickupItem(spawn);
-                    if (await waitUntil(s, () => held(s, VIAL_EMPTY_ID) > before || stop(), { timeoutTicks: 8 })) {
-                        picked += held(s, VIAL_EMPTY_ID) - before;
-                        continue;
-                    }
+                    const result = await pickupFastOrBot(s, spawn, { timeoutTicks: 8, stop });
+                    picked += result.gained;
+                    if (!result.gained && !stop()) await waitTicks(s, 1);
                 } else {
                     // The druid loop accepts a partial pack. Fill it instead of camping a depleted pair.
                     if (o.reusePotions && held(s, VIAL_EMPTY_ID) > 0) break;
                     const spot = WIZARDS_GUILD_VIALS.spawns[0];
                     await walkToTile(s, spot, 'vial spawn wait', stop, 1);
                     await waitUntil(s, () =>
-                        stop() || (s.sdk.getState()?.groundItems ?? []).some(g => g.id === VIAL_EMPTY_ID && Math.abs(g.x - 2587) <= 2 && Math.abs(g.z - 3090) <= 2),
+                        stop() || (s.sdk.getState()?.groundItems ?? []).some(g => g.id === VIAL_EMPTY_ID && canSessionLootGroundItem(s, g) && Math.abs(g.x - 2587) <= 2 && Math.abs(g.z - 3090) <= 2),
                     { timeoutTicks: Math.min(110, Math.max(1, cap - (s.tick() - start))) });
                 }
             }
@@ -1669,22 +1690,24 @@ async function gatherGroundSpawns(
         let collected = 0;
         let idx = 0;
         let lastPickupTick = s.tick();
+        const failedSpawnUntil = new Map<string, number>();
         while (collected < o.want && s.sdk.getInventory().length < 28 && !localStop()) {
             if (meleeProtect) {
                 const pos = s.sdk.getState()?.player;
                 meleeProtect.set((pos?.worldZ ?? 0) >= 9945);
             }
             const ground = (s.sdk.getState()?.groundItems ?? [])
-                .filter(g => g.id === o.itemId && canSessionLootGroundItem(s, g))
+                .filter(g => g.id === o.itemId && canSessionLootGroundItem(s, g) && (failedSpawnUntil.get(`${g.x},${g.z}`) ?? 0) <= s.tick())
                 .sort((a, b) => a.distance - b.distance)[0];
             if (ground) {
-                const before = held(s, o.itemId);
-                const r = await s.bot.pickupItem(ground);
-                if (r.success && await waitUntil(s, () => held(s, o.itemId) > before || localStop(), { timeoutTicks: 8 })) {
-                    collected += held(s, o.itemId) - before;
+                const r = await pickupFastOrBot(s, ground, { timeoutTicks: Math.min(8, Math.max(4, ground.distance + 2)), stop: localStop });
+                if (r.gained > 0) {
+                    collected += r.gained;
                     lastPickupTick = s.tick();
                     continue;
                 }
+                if (localStop()) break;
+                failedSpawnUntil.set(`${ground.x},${ground.z}`, s.tick() + (r.blockedOwn ? 300 : 15));
             }
             if (shouldLeaveContestedSpawnPatch({
                 collected,
@@ -2287,8 +2310,8 @@ async function runFastDruidRoomLoop(
             if (curUi?.dialog?.isOpen || curUi?.modalOpen) {
                 await s.bot.dismissBlockingUI?.().catch(() => undefined);
             }
-            const cleanBatch = (s.sdk.getSkill('Herblore')?.baseLevel ?? 1) >= 75 ? 4 : 1;
-            identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, minBatch: cleanBatch, stop: localStop });
+            const deferToCombat = hasDirectChannel(s) && (s.sdk.getSkill('Herblore')?.baseLevel ?? 1) >= 75;
+            identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, deferToCombat, stop: localStop });
             if (localStop()) break;
             if (opts.onCycle && (await opts.onCycle()) === 'done') break;
             if (localStop() || s.sdk.getInventory().length >= 27) break;
@@ -2369,7 +2392,7 @@ async function runFastDruidRoomLoop(
                 } else if (loot.id === RED_SPIDERS_EGGS_ID) {
                     eggs += Math.max(0, held(s, loot.id) - beforeCount);
                 } else {
-                    identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, minBatch: cleanBatch, stop: localStop });
+                    identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, deferToCombat, stop: localStop });
                 }
                 continue;
             }
@@ -2461,29 +2484,24 @@ async function runFastDruidRoomLoop(
                     unreachableNpcUntil.set(druid.index, s.tick() + 5);
                     break;
                 }
-                // Identify up to 4 dirty herbs synchronously on the combat tick when not looting/delayed (`attempt_identify_herb` has no p_delay).
-                let inlineCleanBefore = 0;
+                let inlineClean: { slot: number; clean: number }[] = [];
                 if (!woven.acted && hasDirectChannel(s) && !isInputDelayed(s, s.tick())) {
-                    const curLvl = levelForXp(s.sdk.getSkillXp('Herblore') ?? 0);
-                    const dirty = (s.sdk.getInventory() ?? []).filter(i => {
-                        const spec = HERB_CLEAN_BY_DIRTY.get(i.id);
-                        return !!spec && spec.level <= curLvl;
+                    const bank = CACHED_BANK_BY_SESSION.get(s.sdk);
+                    const pack = s.sdk.getInventory();
+                    const plan = planDruidCooldownPackActions(pack, {
+                        curXp: s.sdk.getSkillXp('Herblore') ?? 0, targetXp: opts.targetXp, dropJunk: opts.dropJunk,
+                        bankedTarromin: (bank?.[TARROMIN_CLEAN_ID] ?? 0) + (bank?.[TARROMIN_DIRTY_ID] ?? 0),
                     });
-                    if (dirty.length > 0 && (s.sdk.getSkillXp('Herblore') ?? 0) < opts.targetXp) {
-                        inlineCleanBefore = dirty.length;
-                        await Promise.allSettled(
-                            dirty.slice(0, 4).map(item => s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' })),
-                        );
-                    }
+                    inlineClean = plan.cleanSlots.map(slot => ({ slot, clean: HERB_CLEAN_BY_DIRTY.get(pack.find(i => i.slot === slot)!.id)!.clean }));
+                    await Promise.allSettled([
+                        ...inlineClean.map(({ slot }) => s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' })),
+                        ...plan.dropSlots.map(slot => s.direct({ type: 'dropItem', slot, reason: 'SDK' })),
+                    ]);
                 }
                 await waitTicks(s, 1);
-                if (inlineCleanBefore > 0) {
-                    const curLvlAfter = levelForXp(s.sdk.getSkillXp('Herblore') ?? 0);
-                    const remainingDirty = (s.sdk.getInventory() ?? []).filter(i => {
-                        const spec = HERB_CLEAN_BY_DIRTY.get(i.id);
-                        return !!spec && spec.level <= curLvlAfter;
-                    }).length;
-                    identified += Math.max(0, inlineCleanBefore - remainingDirty);
+                if (inlineClean.length > 0) {
+                    const after = s.sdk.getInventory();
+                    identified += inlineClean.filter(({ slot, clean }) => after.some(i => i.slot === slot && i.id === clean)).length;
                 }
             }
         }
@@ -2593,10 +2611,9 @@ async function prepareUnlockCombatGear(
 async function cleanAndManagePackHerbs(
     s: Session,
     targetXp: number,
-    opts: { dropJunk: boolean; minBatch?: number; stop: () => boolean },
+    opts: { dropJunk: boolean; deferToCombat?: boolean; stop: () => boolean },
 ): Promise<number> {
     let cleaned = 0;
-    const minBatch = opts.minBatch ?? 1;
     while (!opts.stop() && (s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) {
         const curXp = s.sdk.getSkillXp('Herblore') ?? 0;
         const curLvl = levelForXp(curXp);
@@ -2606,7 +2623,7 @@ async function cleanAndManagePackHerbs(
         });
         if (dirty.length === 0) break;
         const cleanXpReady = dirty.reduce((sum, item) => sum + (HERB_CLEAN_BY_DIRTY.get(item.id)?.xp25 ?? 0), 0);
-        if (minBatch > 1 && dirty.length < minBatch && s.sdk.getInventory().length < 22 && curXp + cleanXpReady < targetXp) {
+        if (opts.deferToCombat && s.sdk.getInventory().length < 26 && curXp + cleanXpReady < targetXp) {
             break;
         }
         const before = dirty.length;
