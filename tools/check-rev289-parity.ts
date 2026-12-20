@@ -103,6 +103,7 @@ const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const phraseBody = (p: string) => escapeRegex(p).replace(/\\ /g, '\\s+');
 const BANNED_ITEM_PHRASE_MATCHERS = BANNED_OSRS_ITEM_PHRASES.map(phrase => ({
     phrase,
+    id: [...BANNED_OSRS_ITEM_IDS].find(([, label]) => label.toLowerCase() === phrase)?.[0],
     re: new RegExp(`(?<![a-z0-9])${phraseBody(phrase)}(?![a-z0-9+])`, 'i'),
 }));
 const BANNED_ITEM_PHRASES_COMBINED_RE = new RegExp(
@@ -548,8 +549,8 @@ export function findScriptParityIssues(
                 }
             }
             if (hasBannedPhrase && BANNED_ITEM_PHRASES_COMBINED_RE.test(line)) {
-                for (const { phrase, re } of BANNED_ITEM_PHRASE_MATCHERS) {
-                    if (baseline.objNames?.has(phrase)) continue;
+                for (const { phrase, id, re } of BANNED_ITEM_PHRASE_MATCHERS) {
+                    if (id !== undefined ? baseline.objNameById?.get(id)?.toLowerCase() === phrase : baseline.objNames?.has(phrase)) continue;
                     if (re.test(line)) {
                         issues.push({ scope, file: `${relPath}:${i + 1}`, detail: `post-rev-289 item phrase "${phrase}" in ${trimmed.slice(0, 80)}` });
                     }
