@@ -33,6 +33,7 @@ import {
     legendsGateLanding,
     shouldBurnLegendsBlessPrayer,
     legendsFightLog,
+    legendsFightTarget,
     inLegendsGemRoom,
     legendsCaveEscapeStep,
     legendsWallResume,
@@ -248,9 +249,8 @@ try {
                     const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
                     if (b) { sip = tick(); await held1(b); }
                 }
-                const all = npcsOf(ids);
-                let n = all.find(k => k.index === target);
-                if (!n) { n = all[0]; if (n) { target = n.index; last = -100; } }
+                const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick());
+                if (n && n.index !== target) { target = n.index; last = -100; }
                 if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
                 const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
                 // Until the first hit lands, every 2 ticks: an attack sent inside a summon's p_delay is dropped

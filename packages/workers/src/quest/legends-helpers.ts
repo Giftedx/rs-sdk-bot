@@ -1,6 +1,7 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { journalText } from '../../../core/src/quest-journal';
+import { findAttackerNpc } from '../../../core/src/prayer-guard';
 import { CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
@@ -595,6 +596,14 @@ export function quietBullroarerSpot(animals: readonly { x: number; z: number; ti
 
 export function shouldBurnLegendsBlessPrayer(points: number): boolean {
     return points > LEGENDS_BLESS_MAX_PRAYER;
+}
+
+// The caller supplies only the current fight's NPCs, nearest first. Single combat refuses a
+// different instance while the aggressor keeps hitting us (player_combat.rs2 player_in_combat_check).
+export function legendsFightTarget<T extends { index: number; targetIndex: number }>(nearby: readonly T[], locked: number, selfSlot: number | undefined, tick: number): T | undefined {
+    const me = selfSlot !== undefined && Number.isSafeInteger(selfSlot) && selfSlot >= 0 ? 32768 + selfSlot : undefined;
+    const attacker: T | null = findAttackerNpc({ nearbyNpcs: nearby, tick }, me);
+    return attacker ?? nearby.find(n => n.index === locked) ?? nearby[0];
 }
 
 // One phase of a Legends fight: one NPC instance from its first sighting to its last. The final fight at the evil pole

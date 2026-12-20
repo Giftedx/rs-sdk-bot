@@ -1,5 +1,18 @@
 import { describe, expect, test } from 'bun:test';
-import { legendsFightLog, type LegendsFightHit } from '../src/quest/legends-helpers';
+import { legendsFightLog, legendsFightTarget, type LegendsFightHit } from '../src/quest/legends-helpers';
+
+test('an attacking Irvig takes priority over a closer or locked idle copy in single combat', () => {
+    const idle = { id: 937, index: 3913, distance: 1, targetIndex: -1, optionsWithIndex: [{ opIndex: 2, text: 'Attack' }] };
+    const attacker = { ...idle, index: 3914, targetIndex: 32769 };
+    expect(legendsFightTarget([idle, attacker], 3913, 1, 7300)).toBe(attacker);
+    expect(legendsFightTarget([idle, { ...attacker, distance: 4 }], -1, 1, 7124)?.index).toBe(3914);
+    expect(legendsFightTarget([idle, attacker], 3913, 2, 7300)).toBe(idle);
+    expect(legendsFightTarget([idle, attacker], 3913, undefined, 7300)).toBe(idle);
+    expect(legendsFightTarget([idle, { ...attacker, targetIndex: -1 }], 3914, 1, 7300)?.index).toBe(3914);
+    expect(legendsFightTarget([idle, { ...attacker, reachable: false }], 3913, 1, 7300)).toBe(idle);
+    expect(legendsFightTarget([idle, { ...attacker, hp: 0, lastCombatTick: 7299 }], 3913, 1, 7300)).toBe(idle);
+    expect(legendsFightTarget([], 3913, 1, 7300)).toBeUndefined();
+});
 
 const hit = (tick: number, targetIndex: number, damage = 5): LegendsFightHit =>
     ({ tick, type: 'damage_dealt', damage, sourceType: 'player', targetType: 'npc', targetIndex });
