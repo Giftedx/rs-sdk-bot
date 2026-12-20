@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { BOARD_COUNT, formatStageTable, openBoards, parseStageFile, stageTable, XP_99 } from './stage-table';
+import hiscores from '../../packages/planner/src/public-hiscores.json';
 
 const skills = (at99: number) => Object.fromEntries(Array.from({ length: 19 }, (_, i) => [`S${i}`, i < at99 ? XP_99 : 0]));
 const receipt = (stage: string, finishedAt: string, at99: number, qp = 10) =>
@@ -44,6 +45,29 @@ describe('stage table', () => {
     test('a RESULT line after the LEDGER line reports the settled session and adds no ticks', () => {
         const out = ['START 1 2 0', ledger(647, 0, ms('2026-12-12T10:00:00Z')), 'RESULT fail mode=splash level=98 ticks=647 stop=stopped'].join('\n');
         expect(stageTable([{ file: 'finish-magic99.out', text: out }]).map(r => [r.stage, r.ticks, r.resultTicks])).toEqual([['finish-magic99', 647, 0]]);
+    });
+
+    test('Slayer and Overall stay open through 19 maxed skills and Fenkenstrain keeps Quest Points open', () => {
+        const maxed = Object.fromEntries(hiscores.categoriesAfterOverall.flatMap(k => k ? [[k, XP_99]] : []));
+        const pending = { ...maxed, Slayer: 0, Stat20: XP_99 };
+        expect(BOARD_COUNT).toBe(22);
+        expect(openBoards({ skills: pending, qp: 145 })).toBe(3);
+        expect(openBoards({ skills: pending, qp: 147 })).toBe(2);
+        expect(openBoards({ skills: maxed, qp: 146 })).toBe(1);
+        expect(openBoards({ skills: maxed, qp: 147 })).toBe(0);
+        expect(openBoards({ skills: maxed, qp: 145 }, 145)).toBe(0);
+        const at = '2026-12-09T11:00:00.000Z';
+        const row = (id: string, levels: Record<string, number>) => [
+            header(at, id), 'START 1 2 0',
+            'STAGE_RECEIPT ' + JSON.stringify({ stage: id, account: 'IronHaggis', finishedAt: at, state: { qp: 145, skills: levels } }),
+            ledger(10, 0, ms(at)),
+        ].join('\n');
+        const files = [{ file: 'plan-01-a.log', text: [row('plan-01-a', pending), row('plan-02-b', maxed)].join('\n') }];
+        expect(stageTable(files).map(r => r.boardTicks)).toEqual([220, 30]);
+        const prior = { ...maxed };
+        delete prior.Slayer;
+        const old = { file: 'plan-00-start.log', text: row('plan-00-start', prior) };
+        expect(stageTable([old, ...files]).map(r => r.boardTicks)).toEqual([210, 30, 30]);
     });
 
     test('open boards: 19 skills below 99, Overall until all 19 are 99, Quest Points below the cap', () => {
