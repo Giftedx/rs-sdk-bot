@@ -220,7 +220,7 @@ export function assessThreat(st: any, p: any, self: unknown, o: ThreatOptions & 
     return { threatNow: Boolean(npc || rival || hit), rival, npc };
 }
 
-const attackableNpc = (n: any): boolean =>
+export const attackableNpc = (n: any): boolean =>
     !Array.isArray(n?.optionsWithIndex) || n.optionsWithIndex.some((op: any) => /^Attack$/i.test(op.text));
 
 export function findDamageSourceNpc(st: any, selfSlot: unknown): any | undefined {
