@@ -35,7 +35,7 @@ import { guardGatedSession } from '../../packages/core/src/loot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 import { writeOpObjU, type OpObjUClient } from '../../packages/core/src/op-obj-u';
-import { delayedModalTable } from '../../packages/core/src/landing-hold';
+import { delayedModalTable, messageHoldDelay } from '../../packages/core/src/landing-hold';
 import { isLastPage, warmLastPages } from './last-page';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
@@ -751,6 +751,18 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const delayedModalOpen = (): boolean => {
         const id = typeof lite?.mainModalId === 'number' ? lite.mainModalId : st()?.modalInterface;
         return typeof id === 'number' && id >= 0 && delayedModals.has(id);
+    };
+    // A mid-dialogue `if_close; mes(...); p_delay(n); ~chatnpc(...)` pause (e.g. Timfraku in tbwt_timfraku.rs2:95-98)
+    // closes the chatbox for n+1 ticks before resuming; keep converse() waiting instead of re-clicking the NPC.
+    const talkDelayActive = (): boolean => {
+        if (delayedModalOpen()) return true;
+        const now = s.tick();
+        for (const m of st()?.gameMessages ?? []) {
+            if (!m?.text || typeof m.tick !== 'number') continue;
+            const d = messageHoldDelay(m.text);
+            if (d !== undefined && d > 0 && now <= m.tick + d) return true;
+        }
+        return false;
     };
     // Dialog text seen so far: getDialog().text is often empty and recentDialogs keeps few pages, so every tick's page
     // text (text plus allComponents[].text) is kept here (last 400 pages).
@@ -1523,11 +1535,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             if (done()) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
             const started = !!startedMessage && msgCount(startedMessage) > messagesAtStart;
-            if ((freshDialog && (dialogOpen() || started)) || delayedModalOpen() || ok()) {
+            if ((freshDialog && (dialogOpen() || started)) || talkDelayActive() || ok()) {
                 let shut = 0;
                 try {
                     await converse(pats, () => {
-                        shut = (dialogOpen() || delayedModalOpen()) ? 0 : shut + 1;
+                        shut = (dialogOpen() || talkDelayActive()) ? 0 : shut + 1;
                         // A fresh acknowledgement can also arrive between pages. The server owns
                         // the intervening delay. Restart only an unconfirmed talk or a timed-out one.
                         return done() || (shut >= 3 && (!startedMessage || msgCount(startedMessage) === messagesAtStart));

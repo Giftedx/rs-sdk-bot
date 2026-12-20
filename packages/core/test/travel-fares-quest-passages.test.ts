@@ -77,3 +77,23 @@ test('a route from Fenkenstrain castle to Varrock exits Morytania via Paterdomus
         expect(route.legs.some(l => l.kind === 'travel' && l.travel.id.includes('upass_swampbubbles1'))).toBe(false);
     }
 }, 60_000);
+
+test('Brimhaven to Shilo Bank at 0 coins uses Mosol Rei instead of raw brimhavencart/shilocart loc shortcuts', async () => {
+    const travel = loadTravel('');
+    expect(travel.some(t => t.run.how === 'loc' && (t.run.loc === 'brimhavencart' || t.run.loc === 'shilocart'))).toBe(false);
+    expect(travel.some(t => t.run.how === 'npc' && t.id.startsWith('npc:brimhavencartdriver:'))).toBe(true);
+    expect(travel.some(t => t.run.how === 'npc' && t.id.startsWith('npc:shilocartdriver:'))).toBe(true);
+    const world = createWorld({ travel, pathLength: await rsPathLength() });
+    const highSkills = { attack: 99, strength: 99, defence: 99, hitpoints: 99, ranged: 99, magic: 99, prayer: 99 };
+    for (const acc of [
+        account({ skills: highSkills, coins: 0, varps: { junglepotion: 12, zombiequeen: 15 } }),
+        account({ skills: highSkills, coins: 0, unlocks: ['complete:junglepotion', 'complete:zombiequeen'] }),
+    ]) {
+        const route = world.route({ x: 2792, z: 3183, level: 0 }, { x: 2852, z: 2955, level: 0 }, acc);
+        expect(route.ok).toBe(true);
+        if (route.ok) {
+            expect(route.legs.some(l => l.kind === 'travel' && l.travel.id.startsWith('npc:mosol_rei:'))).toBe(true);
+            expect(route.legs.some(l => l.kind === 'travel' && l.travel.run.how === 'loc' && l.travel.run.loc === 'brimhavencart')).toBe(false);
+        }
+    }
+}, 60_000);

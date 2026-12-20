@@ -370,7 +370,10 @@ export const ROLLED_QUEST_PASSAGES: Record<string, { percent: number; plus: numb
     troll_mountain_shortcut_climbingrocks1: { percent: 5, plus: 1 },
     troll_mountain_shortcut_climbingrocks2: { percent: 5, plus: 1 },
 };
-export const SKIP_SHORTCUT_PORTALS: ReadonlySet<string> = new Set(['wiztowerportal', 'darkwizportal', 'thormacportal']);
+// Raw loc shortcuts whose handler opens a paid/destination dialog instead of moving directly (owned by npc-travel/teleports):
+// - brimhavencart, shilocart: op2 opens Hajedy/Vigroy's paid fare dialog (hajedy.rs2, vigroy.rs2); npc:brimhavencartdriver
+//   and npc:shilocartdriver own those rides with fare checks and dialog choices.
+export const SKIP_SHORTCUT_PORTALS: ReadonlySet<string> = new Set(['wiztowerportal', 'darkwizportal', 'thormacportal', 'brimhavencart', 'shilocart']);
 // Unconditional damaging quest traps whose handler has no failure roll (so shortcuts.json had no `failure` field):
 // - upass_swampbubbles1: upass_obstacles.rs2:33-48 deals 15% HP and teleports to Underground Pass crevasse (2485,9649);
 //   the same loc id (3263) is also placed 14 times as unreachable swamp scenery in Morytania (maps/m56_54.jm2), which
@@ -605,7 +608,10 @@ let completeByVarp: Map<string, number> | undefined;
 export const questCompleteValue = (varp: string): number | undefined => (completeByVarp ??= new Map(
     (JSON.parse(readFileSync(join(resolve(import.meta.dir, '..', '..', '..'), 'knowledge', 'quests.json'), 'utf8')) as { varp?: string; complete?: number }[])
         .filter(q => q.varp && Number.isInteger(q.complete)).map(q => [q.varp!, q.complete!]))).get(varp);
-const compare = (have: number, op: string, want: number) => op === '>=' ? have >= want : op === '>' ? have > want : op === '=' ? have === want : op === '<' ? have < want : op === '<=' ? have <= want : false;
+const compare = (have: number, op: string, want: number | readonly number[]) =>
+    op === 'in' ? (Array.isArray(want) ? want.includes(have) : have === want)
+    : typeof want !== 'number' ? false
+    : op === '>=' ? have >= want : op === '>' ? have > want : op === '=' ? have === want : op === '<' ? have < want : op === '<=' ? have <= want : false;
 // Whether this account can take this travel now. An unknown quest stage counts as not met.
 export function travelAllowed(t: Travel, a: Account): boolean {
     if ((a.coins ?? 0) < t.coins) return false;
@@ -621,9 +627,9 @@ export function travelAllowed(t: Travel, a: Account): boolean {
             // spirit_tree.rs2:2,65 checks only %grandtree = ^grandtree_complete and map_members = ^true, identical to grandtree-glider.
             const publicSpiritTree = grandTreeComplete
                 && t.kind === 'spirit_tree' && t.id.startsWith('spirit_tree:ent:') && t.run.how === 'loc' && t.run.loc === 'ent';
-            // A finished quest whose stage is unknown meets =/>=/> requirements satisfied by its completion value.
+            // A finished quest whose stage is unknown meets =/>=/>/in requirements satisfied by its completion value.
             const completeVal = v === undefined && a.unlocks?.includes(`complete:${n.varp}`) === true ? questCompleteValue(n.varp) : undefined;
-            const completed = completeVal !== undefined && (n.op === '=' || n.op === '>=' || n.op === '>') && compare(completeVal, n.op, n.value);
+            const completed = completeVal !== undefined && (n.op === '=' || n.op === '>=' || n.op === '>' || n.op === 'in') && compare(completeVal, n.op, n.value);
             if (!publicGlider && !publicSpiritTree && !completed && (v === undefined || !compare(v, n.op, n.value))) return false;
         }
         else if ('skill' in n) { if ((a.skills[n.skill] ?? 1) < n.level) return false; }
