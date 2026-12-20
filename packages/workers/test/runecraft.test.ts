@@ -120,10 +120,35 @@ import { pickDirectBankOption, pickNearestDirectBankLoc, planFastBankTurnaround,
 
 const REPO_ROOT = resolve(import.meta.dir, '../../..');
 
+const MAX_FIXTURE_CHILDREN = 6;
+let activeFixtureChildren = 0;
+const fixtureChildWaiters: Array<() => void> = [];
+
 async function fixtureChild(code: string, timeout: number) {
-    const child = Bun.spawn([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout });
-    const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-    return { stdout, stderr, exitCode };
+    if (activeFixtureChildren >= MAX_FIXTURE_CHILDREN) {
+        await new Promise<void>(resolve => { fixtureChildWaiters.push(resolve); });
+    }
+    activeFixtureChildren++;
+    try {
+        const child = Bun.spawn([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout });
+        const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+        return { stdout, stderr, exitCode };
+    } finally {
+        activeFixtureChildren--;
+        fixtureChildWaiters.shift()?.();
+    }
+}
+
+function startTickPump(step: () => void): () => void {
+    let stopped = false;
+    let handle: ReturnType<typeof setImmediate> | undefined;
+    const tick = () => {
+        if (stopped) return;
+        step();
+        if (!stopped) handle = setImmediate(tick);
+    };
+    handle = setImmediate(tick);
+    return () => { stopped = true; if (handle !== undefined) clearImmediate(handle); };
 }
 
 // =========================================================================
@@ -422,7 +447,7 @@ test('explicit RUNE_ALTAR=cosmic validates pinned Zanaris ruins, Cosmic altar, a
     expect(inZanarisCosmic({ worldX: 3092, worldZ: 3243, level: 0 })).toBe(false);
 });
 
-function productionCase(config: {
+async function productionCase(config: {
     inside?: 'air' | 'body' | 'fire'; altar?: 'air' | 'body' | 'fire'; heldEssence?: number; bankEssence?: number; target?: number;
     currentLevel?: number; xp?: number | null; rate?: number; airTalisman?: boolean; duelRing?: boolean; rejectTeleport?: boolean; levelUp?: boolean;
     varrockStart?: boolean; trainingTarget?: boolean; refuseVarrockBank?: boolean;
@@ -492,91 +517,95 @@ function productionCase(config: {
     const result=await runRuneBankCraft(s,99,{altar:config.altar??'air',essenceTarget:config.trainingTarget?undefined:config.target??28});
     process.stdout.write(JSON.stringify({result,withdrawals,recipes,actions,bank:Object.fromEntries(stored),held:inventory}));
     `;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    return JSON.parse(child.stdout.toString());
+    const child = await fixtureChild(code, 5000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    return JSON.parse(child.stdout);
 }
 
-test('RC99 and XP-capped suppliers produce the requested air quantity with a higher altar owned', () => {
-    const r = productionCase();
+test.concurrent('RC99 and XP-capped suppliers produce the requested air quantity with a higher altar owned', async () => {
+    const r = await productionCase();
     expect(r.result).toMatchObject({ ok: true, altar: 'air', essenceTarget: 28, consumed: 28, crafted: 280, xp: 0, xpBalanced: true, bankEssence: 12, held: { essence: 0, runes: 0 } });
     expect(r.withdrawals.filter((w: { id: number }) => w.id === 1436)).toEqual([{ id: 1436, n: 27 }, { id: 1436, n: 1 }]);
     expect(r.recipes).toEqual([{ altar: 'air', n: 27 }, { altar: 'air', n: 1 }]);
     expect(r.bank).toMatchObject({ 1436: 12, 1446: 1, 995: 42, 556: 283, 559: 7 });
     expect(r.held).toEqual([{ id: 1438, count: 1, slot: 0 }]);
-});
-test('production uses current Runecraft for the native output multiplier and clips XP to the cap', () => {
-    const r = productionCase({ target: 2, currentLevel: 21, xp: 199_999_900 });
+}, 20_000);
+test.concurrent('production uses current Runecraft for the native output multiplier and clips XP to the cap', async () => {
+    const r = await productionCase({ target: 2, currentLevel: 21, xp: 199_999_900 });
     expect(r.result).toMatchObject({ ok: true, consumed: 2, crafted: 4, xp: 100, xpBalanced: true });
-});
-test('odd body production accepts both native hidden phases while conserving exact rune output', () => {
-    for (const [phase, gain] of [[0, 562], [0.5, 563]] as const) {
-        const r = productionCase({ altar: 'body', inside: 'body', heldEssence: 3, target: 3, xp: 13_034_431 + phase });
+}, 20_000);
+test.concurrent('odd body production accepts both native hidden phases while conserving exact rune output', async () => {
+    await Promise.all(([[0, 562], [0.5, 563]] as const).map(async ([phase, gain]) => {
+        const r = await productionCase({ altar: 'body', inside: 'body', heldEssence: 3, target: 3, xp: 13_034_431 + phase });
         expect(r.result).toMatchObject({ ok: true, altar: 'body', consumed: 3, crafted: 9, xp: gain, xpBalanced: true });
         expect(r.recipes).toEqual([{ altar: 'body', n: 3 }]);
         expect(r.result.ledger.runes[559]).toEqual({ before: 7, after: 16, crafted: 9 });
-    }
-});
-test('a resumed Fire Altar batch uses its last ring charge to bank at Castle Wars', () => {
-    const r = productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458, duelRing: true, levelUp: true });
+    }));
+}, 20_000);
+test.concurrent('a resumed Fire Altar batch uses its last ring charge to bank at Castle Wars', async () => {
+    const r = await productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458, duelRing: true, levelUp: true });
     expect(r.result).toMatchObject({ ok: true, consumed: 3, crafted: 9, xp: 525, xpBalanced: true });
     expect(r.result.ledger.runes[554]).toEqual({ before: 0, crafted: 9, after: 9 });
     expect(r.actions).toEqual(['teleport-castle-wars', 'open-bank:2443', 'close-bank']);
-});
-test('a resumed Fire Altar batch without a ring uses the portal and banks at Al Kharid', () => {
-    const r = productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458 });
+}, 20_000);
+test.concurrent('a resumed Fire Altar batch without a ring uses the portal and banks at Al Kharid', async () => {
+    const r = await productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458 });
     expect(r.result).toMatchObject({ ok: true, consumed: 3, crafted: 9, xp: 525, xpBalanced: true });
     expect(r.actions).toEqual(['exit-fire', 'open-bank:3269', 'close-bank']);
-});
-test('an unobserved Castle Wars return exits through the Fire portal and banks at Al Kharid', () => {
-    const r = productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458, duelRing: true, rejectTeleport: true });
+}, 20_000);
+test.concurrent('an unobserved Castle Wars return exits through the Fire portal and banks at Al Kharid', async () => {
+    const r = await productionCase({ altar: 'fire', inside: 'fire', heldEssence: 3, bankEssence: 0, target: 3, xp: 998_458, duelRing: true, rejectTeleport: true });
     expect(r.result).toMatchObject({ ok: true, consumed: 3, crafted: 9, xp: 525, xpBalanced: true });
     expect(r.actions).toEqual(['teleport-castle-wars', 'exit-fire', 'open-bank:3269', 'close-bank']);
-});
-test('a Fire order starts at the bank by the player and falls back if that bank refuses', () => {
+}, 20_000);
+test.concurrent('a Fire order starts at the bank by the player and falls back if that bank refuses', async () => {
     const options = { altar: 'fire', varrockStart: true, trainingTarget: true } as const;
-    const local = productionCase(options);
+    const [local, fallback] = await Promise.all([
+        productionCase(options),
+        productionCase({ ...options, refuseVarrockBank: true }),
+    ]);
     expect(local.result.ok).toBe(true);
     expect(local.actions).toEqual(['open-bank:3254', 'close-bank']);
-    const fallback = productionCase({ ...options, refuseVarrockBank: true });
     expect(fallback.result.ok).toBe(true);
     expect(fallback.actions).toEqual(['open-bank:3254', 'open-bank:3269', 'close-bank']);
-});
-test('a resumed wrong altar exits with its essence intact and crafts only the requested rune', () => {
-    const r = productionCase({ inside: 'body', heldEssence: 3, target: 2 });
+}, 20_000);
+test.concurrent('a resumed wrong altar exits with its essence intact and crafts only the requested rune', async () => {
+    const r = await productionCase({ inside: 'body', heldEssence: 3, target: 2 });
     expect(r.actions[0]).toBe('exit-body');
     expect(r.recipes).toEqual([{ altar: 'air', n: 2 }]);
     expect(r.result).toMatchObject({ ok: true, consumed: 2, crafted: 20, bankEssence: 41 });
     expect(r.bank[559]).toBe(7);
-});
-test('oversized resumed essence is banked before an exact production batch', () => {
-    const r = productionCase({ inside: 'air', heldEssence: 5, target: 2 });
+}, 20_000);
+test.concurrent('oversized resumed essence is banked before an exact production batch', async () => {
+    const r = await productionCase({ inside: 'air', heldEssence: 5, target: 2 });
     expect(r.actions[0]).toBe('exit-air');
     expect(r.recipes).toEqual([{ altar: 'air', n: 2 }]);
     expect(r.result).toMatchObject({ ok: true, consumed: 2, bankEssence: 43 });
-});
-test('a valid resumed production batch contributes to the aggregate debit and output', () => {
-    const r = productionCase({ inside: 'air', heldEssence: 2, target: 2 });
+}, 20_000);
+test.concurrent('a valid resumed production batch contributes to the aggregate debit and output', async () => {
+    const r = await productionCase({ inside: 'air', heldEssence: 2, target: 2 });
     expect(r.recipes).toEqual([{ altar: 'air', n: 2 }]);
     expect(r.withdrawals.filter((w: { id: number }) => w.id === 1436)).toEqual([]);
     expect(r.result).toMatchObject({ ok: true, consumed: 2, crafted: 20, xpBalanced: true });
     expect(r.result.ledger.runes[556]).toEqual({ before: 3, after: 23, crafted: 20 });
-});
-test('insufficient stock or a missing requested talisman cannot pass at RC99 or spend essence', () => {
-    for (const config of [{ bankEssence: 27 }, { airTalisman: false }]) {
-        const r = productionCase(config);
+}, 20_000);
+test.concurrent('insufficient stock or a missing requested talisman cannot pass at RC99 or spend essence', async () => {
+    await Promise.all(([{ bankEssence: 27 }, { airTalisman: false }] as const).map(async config => {
+        const r = await productionCase(config);
         expect(r.result.ok).toBe(false); expect(r.recipes).toEqual([]);
         expect(r.withdrawals).toEqual([]);
         expect(r.result.failure).toContain('next acquisition:');
-    }
-});
-test('missing XP blocks production before bank actions, and a wrong rate fails the receipt', () => {
-    const unknown = productionCase({ xp: null });
+    }));
+}, 20_000);
+test.concurrent('missing XP blocks production before bank actions, and a wrong rate fails the receipt', async () => {
+    const [unknown, wrongRate] = await Promise.all([
+        productionCase({ xp: null }),
+        productionCase({ target: 2, xp: 13_034_431, rate: 1 }),
+    ]);
     expect(unknown.result.ok).toBe(false); expect(unknown.actions).toEqual([]); expect(unknown.recipes).toEqual([]);
     expect(unknown.result.failure).toContain('entry Runecraft XP');
-    const wrongRate = productionCase({ target: 2, xp: 13_034_431, rate: 1 });
     expect(wrongRate.result.ok).toBe(false); expect(wrongRate.result.failure).toContain('craft debit/credit/XP mismatch');
-});
+}, 20_000);
 
 // =========================================================================
 // Shilo Village Nature & Transit tests
@@ -611,30 +640,30 @@ test('shared actual Shilo gate engine records unknown dispatch until exact landi
             tick: () => tick, onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
             sdk: { getState: () => ({ player, modalOpen: false, interface: { isOpen: false }, dialog: { isOpen: false }, nearbyLocs: [{ id: 2261, x: 2867, z: 2953, level: 0, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }] }), sendInteractLoc: async () => { inputs++; if (unknown) throw Error('transport unknown'); player.worldX = 2868; return { success: true }; } },
         };
-        const transit = createShiloTransit(s, {}, () => true), timer = setInterval(() => { tick++; for (const cb of listeners) cb(); }, 1);
+        const transit = createShiloTransit(s, {}, () => true), stopTimer = startTickPump(() => { tick++; for (const cb of listeners) cb(); });
         try {
             const action = transit.cross({ id: 2261, x: 2867, z: 2953 }, { x: 2866, z: 2953 }, { x: 2868, z: 2953 }, () => false);
             if (unknown) { await expect(action).rejects.toThrow('transport unknown'); expect(transit.pending()).toBe(true); }
             else { await action; expect(transit.pending()).toBe(false); expect(tick).toBe(0); }
             expect(inputs).toBe(1);
-        } finally { clearInterval(timer); }
+        } finally { stopTimer(); }
     }
     let tick = 0, inputs = 0; const player = { worldX: 2866, worldZ: 2953, level: 0 }, listeners = new Set<() => void>();
     const s: any = {
         tick: () => tick, onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
         sdk: { getState: () => ({ player, modalOpen: false, interface: { isOpen: false }, dialog: { isOpen: false }, nearbyLocs: [{ id: 2261, x: 2867, z: 2953, level: 0, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }] }), sendInteractLoc: async () => { inputs++; return { success: true }; } },
     };
-    const transit = createShiloTransit(s, {}, () => true), timer = setInterval(() => {
+    const transit = createShiloTransit(s, {}, () => true), stopTimer = startTickPump(() => {
         tick++;
         if (tick === 1) player.worldX = 2868;
         for (const cb of listeners) cb();
-    }, 1);
+    });
     try {
         await transit.cross({ id: 2261, x: 2867, z: 2953 }, { x: 2866, z: 2953 }, { x: 2868, z: 2953 }, () => false);
         expect(transit.pending()).toBe(false);
         expect(tick).toBe(1);
         expect(inputs).toBe(1);
-    } finally { clearInterval(timer); }
+    } finally { stopTimer(); }
 });
 test('Nature rejects the native partial fence endpoint instead of authorizing a straight fallback', () => {
     expect(naturePlanComplete({ x: 2852, z: 2955 }, { x: 2865, z: 3022 }, [{ x: 2859, z: 3006 }])).toBe(false);
@@ -763,20 +792,20 @@ function walkFixture(partialDetour = false, detourZ = 3) {
     return { s, deps, player, avoids, clicks, segments, advance };
 }
 test('Shilo native walk forwards live-hunter avoidance and completes the safe detour', async () => {
-    const f = walkFixture(), transit = createShiloTransit(f.s, {}, () => true, async () => f.deps), timer = setInterval(f.advance, 1);
+    const f = walkFixture(), transit = createShiloTransit(f.s, {}, () => true, async () => f.deps), stopTimer = startTickPump(f.advance);
     try {
         await transit.walkNative({ x: 12, z: 0 }, () => false);
         expect(f.avoids.length).toBeGreaterThan(0); expect(f.avoids[0]).toContainEqual({ x: 6, z: 0 });
         expect(f.player).toEqual({ worldX: 12, worldZ: 0, level: 0 }); expect(f.clicks.length).toBeGreaterThan(0);
         expect(f.clicks.every(p => Math.max(Math.abs(p.x - 6), Math.abs(p.z)) > 1)).toBe(true);
         expect(f.segments.every(seg => expandPath(seg.from, [seg.to]).every(p => Math.max(Math.abs(p.x - 6), Math.abs(p.z)) > 1))).toBe(true);
-    } finally { clearInterval(timer); }
+    } finally { stopTimer(); }
 });
 test('Nature takes a complete long hunter detour immediately while other walkers retain the default hold', async () => {
-    const f = walkFixture(false, 12), timer = setInterval(f.advance, 1);
-    try { await createShiloTransit(f.s, {}, () => true, async () => f.deps).walkNative({ x: 12, z: 0 }, () => false); expect(f.player.worldX).toBe(12); expect(f.player.worldZ).toBe(0); } finally { clearInterval(timer); }
-    const g = walkFixture(false, 12), holdTimer = setInterval(g.advance, 1);
-    try { const result = await walkPath(g.deps, [{ x: 12, z: 0, tol: 0 }], { maxTicks: 10 }); expect(result.ok).toBe(false); expect(g.player.worldX).toBeLessThan(5); expect(g.player.worldZ).toBe(0); } finally { clearInterval(holdTimer); }
+    const f = walkFixture(false, 12), stopTimer = startTickPump(f.advance);
+    try { await createShiloTransit(f.s, {}, () => true, async () => f.deps).walkNative({ x: 12, z: 0 }, () => false); expect(f.player.worldX).toBe(12); expect(f.player.worldZ).toBe(0); } finally { stopTimer(); }
+    const g = walkFixture(false, 12), stopHoldTimer = startTickPump(g.advance);
+    try { const result = await walkPath(g.deps, [{ x: 12, z: 0, tol: 0 }], { maxTicks: 10 }); expect(result.ok).toBe(false); expect(g.player.worldX).toBeLessThan(5); expect(g.player.worldZ).toBe(0); } finally { stopHoldTimer(); }
 });
 test('Shilo native walk rejects an incomplete hunter detour before dispatch', async () => {
     const f = walkFixture(true), transit = createShiloTransit(f.s, {}, () => true, async () => f.deps);
@@ -800,8 +829,8 @@ function stockadeFixture(id = 504, x = 2872) {
 }
 test('only observed native stockade undead receive the actual declared melee protection exemption', async () => {
     for (const id of [504, 505]) {
-        const f = stockadeFixture(id), timer = setInterval(f.advance, 1);
-        try { await createShiloTransit(f.s, { protectMelee: true }, () => true, async () => f.deps).walkNative(f.goal, () => false); expect(f.avoids).toEqual([]); } finally { clearInterval(timer); }
+        const f = stockadeFixture(id), stopTimer = startTickPump(f.advance);
+        try { await createShiloTransit(f.s, { protectMelee: true }, () => true, async () => f.deps).walkNative(f.goal, () => false); expect(f.avoids).toEqual([]); } finally { stopTimer(); }
     }
     for (const options of [{ id: 506 }, { x: 2890 }, { points: 9 }, { active: false }, { declared: false }]) {
         const f = stockadeFixture(options.id ?? 504, options.x ?? 2872);
@@ -814,8 +843,8 @@ test('only observed native stockade undead receive the actual declared melee pro
 test('loss of observed melee protection aborts the stockade walk before another movement input', async () => {
     const f = stockadeFixture(), walk = f.deps.walk; let inputs = 0;
     f.deps.walk = (x, z) => { inputs++; const reply = walk(f.player.worldX + 1, z); f.prayers.activePrayers[14] = false; return reply; };
-    const timer = setInterval(f.advance, 1);
-    try { await expect(createShiloTransit(f.s, { protectMelee: true }, () => true, async () => f.deps).walkNative(f.goal, () => false)).rejects.toThrow('Nature native route'); expect(inputs).toBe(1); } finally { clearInterval(timer); }
+    const stopTimer = startTickPump(f.advance);
+    try { await expect(createShiloTransit(f.s, { protectMelee: true }, () => true, async () => f.deps).walkNative(f.goal, () => false)).rejects.toThrow('Nature native route'); expect(inputs).toBe(1); } finally { stopTimer(); }
 });
 
 // =========================================================================
@@ -863,7 +892,7 @@ async function airExitModel(mode: string, run: (s: any, calls: string[], logs: s
             interactLoc: async (loc: any) => { if (loc.name === 'Altar') { calls.push('craft'); essAmt = 0; air = 28; xp = 3375; } else { calls.push('old-interact'); dispatch = tick; } return { success: true }; },
         },
     };
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         if (tick === 3) state.player.animId = -1;
         if (dispatch >= 0 && tick === dispatch + 2) {
@@ -873,9 +902,9 @@ async function airExitModel(mode: string, run: (s: any, calls: string[], logs: s
             if (mode === 'wrong-arrival') Object.assign(state.player, { worldX: 2984, worldZ: 3288 });
         }
         for (const cb of [...callbacks]) cb();
-    }, 1);
+    });
     const old = console.log; console.log = (...args: unknown[]) => logs.push(args.join(' '));
-    try { await run(s, calls, logs); } finally { console.log = old; clearInterval(timer); expect(callbacks.size).toBe(0); }
+    try { await run(s, calls, logs); } finally { console.log = old; stopTimer(); expect(callbacks.size).toBe(0); }
 }
 
 test('craft animation waits through p_delay(3) and uses direct portal dispatch to reach outside', async () => {
@@ -914,7 +943,7 @@ test('cancellation during observed portal wait cleans its observers', async () =
     });
 });
 
-test('idle169/170 wait for p_delay(3) at171 and recover if a late level-up modal interrupts portal exit', async () => {
+test.concurrent('idle169/170 wait for p_delay(3) at171 and recover if a late level-up modal interrupts portal exit', async () => {
     const code = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
     mock.module(resolve('packages/core/src/bot'),()=>({openBot:()=>{},finish:()=>{},countItems:()=>0}));
@@ -963,7 +992,7 @@ test('idle169/170 wait for p_delay(3) at171 and recover if a late level-up modal
     }
 }, 40_000);
 
-test('air exit settles the delayed craft and blocking modal before one direct portal dispatch', async () => {
+test.concurrent('air exit settles the delayed craft and blocking modal before one direct portal dispatch', async () => {
     const code = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
     let tick=171,mode='',dispatchAt=-1,closes=0;
@@ -1056,16 +1085,16 @@ async function starterModel(mode: string, run: (s: any, actions: string[], tick:
         },
         bot: { talkTo: async () => { throw Error('use bounded observed guide dispatch'); } },
     };
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         if (tick === 3 && mode !== 'designed') { state.modalOpen = true; state.modalInterface = 3559; }
         if (nextPage && tick === nextPage) state.dialog = { isOpen: true, isWaiting: false, pageId: 'choice', options: mode === 'unsupported' ? [{ index: 1, text: 'Tell me about this place.', buttonType: 1 }] : [{ index: 1, text: 'Yes please.', buttonType: 1 }, { index: 2, text: 'No, thank you.', buttonType: 1 }] };
         if (landing && tick === landing) { state.player = { worldX: 3222, worldZ: 3222, level: 0 }; state.dialog = closed(); }
         if (grant && tick === grant && mode !== 'missing-grant') state.inventory = starterGrant;
         for (const cb of [...listeners]) cb();
-    }, 1);
+    });
     const old = console.log; console.log = (...args: unknown[]) => { logs.push(args.join(' ')); };
-    try { await run(s, actions, () => tick, logs); } finally { console.log = old; clearInterval(timer); }
+    try { await run(s, actions, () => tick, logs); } finally { console.log = old; stopTimer(); }
 }
 for (const mode of ['normal', 'delayed-grant']) {
     test(`starter observes delayed design, continuation, waiting, choice and real grant: ${mode}`, async () => {
@@ -1164,7 +1193,7 @@ async function preparationModel(mode: string) {
             throw Error('preparation reached cooking');
         }),
     ];
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         state.tick = ++tick;
         if (settlementMode && tick === 1000) cookingOrder.push('cap');
         if (tick === due && mode !== 'unresolved') {
@@ -1173,7 +1202,7 @@ async function preparationModel(mode: string) {
             if (mode === 'late-cooked') { cookingXp = 750; state.skills = [{ name: 'Cooking', experience: 750, level: 8 }]; }
         }
         for (const cb of [...callbacks]) cb();
-    }, 1);
+    });
     try {
         const result = structuredClone(await runRuneSupply(s, 20, {
             ...(settlementMode ? { cap: 1000 } : {}),
@@ -1187,7 +1216,7 @@ async function preparationModel(mode: string) {
         cookingOrder.push('logout');
         const saved = structuredClone({ inventory, equipment, cookingXp });
         return { result, withdrawals, cookedRaw, inventory, bank, equipment, saved, dispatches, cookingOrder };
-    } finally { clearInterval(timer); for (const spy of spies) spy.mockRestore(); }
+    } finally { stopTimer(); for (const spy of spies) spy.mockRestore(); }
 }
 
 for (const mode of ['late-cooked', 'late-burnt', 'unresolved']) {
@@ -1576,7 +1605,7 @@ test('banked stock reduces the exact kit shortfall and retained surplus is not s
     expect(() => runeCarrierShortfall([{ id: 1436, count: NaN }])).toThrow();
 });
 
-test('one staged helper can finish while its peer remains active', () => {
+test.concurrent('one staged helper can finish while its peer remains active', async () => {
     const code = `
     import{mock}from'bun:test';import{resolve}from'node:path';import{readFileSync,rmSync}from'node:fs';
     mock.module(resolve('packages/core/src/ticks'),()=>({waitUntil:async(_s,p)=>p(),waitTicks:async()=>{},onSessionEnd:()=>()=>{}}));
@@ -1591,16 +1620,16 @@ test('one staged helper can finish while its peer remains active', () => {
      console.log(JSON.stringify({first,peer,second:JSON.parse(readFileSync(file(names[1]),'utf8')).result}));
     }finally{handles.forEach(h=>h.stop());for(const name of names){rmSync(file(name),{force:true});rmSync(file(name)+'.tmp',{force:true});}}
     `;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe' });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    const result = JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!);
+    const child = await fixtureChild(code, 10000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    const result = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
     expect(result.first).toBe('ok staged carrier'); expect(result.peer).toBe(''); expect(result.second).toBe('fail stopped');
-});
+}, 20_000);
 
 async function prewarmCase(late: boolean, connectFailure = false, watchdogStop = false) {
     const code = `
     import{mock}from'bun:test';import{resolve,join,dirname}from'node:path';import{mkdirSync,writeFileSync,rmSync}from'node:fs';
-    const stem='flwarm'+Math.random().toString(36).slice(2,5),labels=['Fresh','Donor',...Array.from({length:15},(_,i)=>'Helper'+i)],names=labels.map((_,i)=>stem+i.toString(36)),role=n=>labels[names.indexOf(n)],opened=[],closed=[],created=[],stoppers=[];let prefix=false,prefixOpened=[];
+    const stem='fw'+process.pid.toString(36).slice(-4)+Math.random().toString(36).slice(2,5),labels=['Fresh','Donor',...Array.from({length:15},(_,i)=>'Helper'+i)],names=labels.map((_,i)=>stem+i.toString(36)),role=n=>labels[names.indexOf(n)],opened=[],closed=[],created=[],stoppers=[];let prefix=false,prefixOpened=[];
     const botRoot=resolve('vendor/rs-sdk/bots');mkdirSync(botRoot,{recursive:true});
     for(const name of names){const path=join(botRoot,name);mkdirSync(path);created.push(path);writeFileSync(join(path,'bot.env'),'SERVER=localhost:8910\\n');}
     const modules={
@@ -1620,25 +1649,25 @@ async function prewarmCase(late: boolean, connectFailure = false, watchdogStop =
     if (r.exitCode !== 0) throw Error(r.stderr);
     return JSON.parse(r.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('the crafter logs in before carrier preparation overlaps its prefix', async () => {
+test.concurrent('the crafter logs in before carrier preparation overlaps its prefix', async () => {
     const r = await prewarmCase(false); expect(r.prefixOpened).toEqual(['Donor', 'Fresh']);
     expect(r.opened).toEqual(['Donor', 'Fresh', ...Array.from({ length: 15 }, (_, i) => 'Helper' + i)]);
     expect(r.prefix).toBe(true); expect(r.closed).toEqual(r.opened);
-});
-test('an exhausted donor budget stops before the fresh crafter login', async () => {
+}, 20_000);
+test.concurrent('an exhausted donor budget stops before the fresh crafter login', async () => {
     const r = await prewarmCase(true); expect(r.opened).toEqual(['Donor']); expect(r.prefix).toBe(false);
     expect(r.closed).toEqual(r.opened); expect(r.result.failure).toContain('fresh route budget');
-});
-test('overlapping helper logins drain a late connection before cleanup after another fails', async () => {
+}, 20_000);
+test.concurrent('overlapping helper logins drain a late connection before cleanup after another fails', async () => {
     const r = await prewarmCase(false, true); expect(r.result.ok).toBe(false); expect(r.result.failure).toContain('fixture helper connection refused');
     expect(r.opened).toHaveLength(17); expect(r.closed).toHaveLength(16); expect(r.closed).toContain('Helper14'); expect(r.closed).not.toContain('Helper0');
-});
-test('the first account stop cause survives a later stop and logout cleanup', async () => {
+}, 20_000);
+test.concurrent('the first account stop cause survives a later stop and logout cleanup', async () => {
     const r = await prewarmCase(false, false, true); expect(r.result.failure).toContain(r.firstStopped + ': fixture no progress900');
     expect(r.result.failure).not.toContain('fixture prefix stopped'); expect(r.closed).toHaveLength(17);
-});
+}, 20_000);
 
-function prefixCase(which: 'stop-walk' | 'prefix-error') {
+async function prefixCase(which: 'stop-walk' | 'prefix-error') {
     const code = `
     import {mock} from 'bun:test';
     import {resolve} from 'node:path';
@@ -1664,17 +1693,17 @@ function prefixCase(which: 'stop-walk' | 'prefix-error') {
     try{await freshBodyStart(s,h,stop,async()=>{for(let i=0;i<3;i++){if(stop())break;await delay(5);helperLogins++;}},cancel);}catch{}
     console.log(JSON.stringify({bankActions,helperLogins,cancelled:cancel.signal.aborted}));
     `;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe' });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    return JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!);
+    const child = await fixtureChild(code, 10000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('a stop during donor travel prevents bank actions', () => {
-    const result = prefixCase('stop-walk'); expect(result.bankActions).toBe(0); expect(result.cancelled).toBe(true);
-});
-test('a prefix failure cancels helper setup before it drains', () => {
-    const result = prefixCase('prefix-error'); expect(result.cancelled).toBe(true); expect(result.helperLogins).toBeLessThanOrEqual(1); expect(result.bankActions).toBe(0);
-});
-test('prefix travel overlaps preparation and the first body craft waits for readiness', async () => {
+test.concurrent('a stop during donor travel prevents bank actions', async () => {
+    const result = await prefixCase('stop-walk'); expect(result.bankActions).toBe(0); expect(result.cancelled).toBe(true);
+}, 20_000);
+test.concurrent('a prefix failure cancels helper setup before it drains', async () => {
+    const result = await prefixCase('prefix-error'); expect(result.cancelled).toBe(true); expect(result.helperLogins).toBeLessThanOrEqual(1); expect(result.bankActions).toBe(0);
+}, 20_000);
+test.concurrent('prefix travel overlaps preparation and the first body craft waits for readiness', async () => {
     const code = `
     import{mock}from'bun:test';import{resolve}from'node:path';
     let preparing=false,prepared=false,travelDuringPreparation=false,craftedAfterReady=false,release;
@@ -1705,7 +1734,7 @@ test('prefix travel overlaps preparation and the first body craft waits for read
     if (child.exitCode !== 0) throw Error(child.stderr);
     const r = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
     expect(r.travelDuringPreparation).toBe(true); expect(r.craftedAfterReady).toBe(true);
-});
+}, 20_000);
 
 test('packet refresh skips unchanged polls but observes packets, local mutations and resets', async () => {
     let scans = 0; const actor: any = { client: { packetsReceived: 10 }, sdk: { scanGroundItems: async () => { scans++; } } };
@@ -1747,8 +1776,10 @@ test('packet-gated transfer reads an incoming request between game ticks', async
     const r = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
     expect(r.response).toBeGreaterThanOrEqual(35); expect(r.response).toBeLessThan(350); expect(r.scans).toBeLessThanOrEqual(6);
 });
-test('causal confirmation reaches the server before confirmation publication and falls back after an invisible click', async () => {
-    for (const order of ['receiver', 'helper']) for (const quota of [1, 5]) for (const mode of ['observed', 'causal']) {
+test.concurrent('causal confirmation reaches the server before confirmation publication and falls back after an invisible click', async () => {
+    const cases: Array<{ order: string; quota: number; mode: string }> = [];
+    for (const order of ['receiver', 'helper']) for (const quota of [1, 5]) for (const mode of ['observed', 'causal']) cases.push({ order, quota, mode });
+    await Promise.all(cases.map(async ({ order, quota, mode }) => {
         const code = `import{mock}from'bun:test';import{resolve}from'node:path';process.env.RUNE_CONFIRM_AFTER='${mode}';
         let tick=0,pending,settled=false,offered=false,early=0,ignored=0;const queues=[[],[]],server=[{screen:'offer',accepted:false},{screen:'offer',accepted:false}],cache=[];
         const pack=()=>Array.from({length:27},(_,slot)=>({id:1436,count:1,slot}));const actors=[{name:'Crafter'},{name:'Carrier'}];
@@ -1764,10 +1795,10 @@ test('causal confirmation reaches the server before confirmation publication and
         const r = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
         expect(r.error).toBe(''); expect(r.settled).toBe(true); expect(r.early).toBe(mode === 'causal' ? 2 : 0);
         if (mode === 'causal' && order === 'helper') expect(r.ignored).toBeGreaterThan(0);
-    }
-});
-test('helper-ready acknowledgement answers once before delayed incoming publication', async () => {
-    for (const mode of ['fresh', 'stale', 'spoofed', 'busy-then-ready', 'stop', 'opened']) {
+    }));
+}, 30_000);
+test.concurrent('helper-ready acknowledgement answers once before delayed incoming publication', async () => {
+    await Promise.all(['fresh', 'stale', 'spoofed', 'busy-then-ready', 'stop', 'opened'].map(async mode => {
         const code = `import{mock}from'bun:test';import{resolve}from'node:path';
         process.env.RUNE_OPEN_AFTER='helper-ack';process.env.RUNE_RECIPROCAL='0';let tick=0,pending,requests=0,response=-1;
         const s={name:'Crafter',messages:[]},h={name:'Carrier',messages:[{type:0,sender:'',text:'Sending trade offer...',observationId:1}]};
@@ -1786,9 +1817,9 @@ test('helper-ready acknowledgement answers once before delayed incoming publicat
         const r = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
         expect(r.requests).toBe(mode === 'busy-then-ready' ? 2 : 1);
         expect(r.response).toBe(['stop', 'opened'].includes(mode) ? -1 : ['stale', 'spoofed'].includes(mode) ? 5 : 2);
-    }
-});
-test('polling preserves tick-stall failure with at most one wait per actor', async () => {
+    }));
+}, 30_000);
+test.concurrent('polling preserves tick-stall failure with at most one wait per actor', async () => {
     const code = `
     import{mock}from'bun:test';import{resolve}from'node:path';process.env.RUNE_RECIPROCAL='0';let active=0,peak=0,requests=0;
     const s={name:'Crafter'},h={name:'Carrier'};
@@ -1800,7 +1831,7 @@ test('polling preserves tick-stall failure with at most one wait per actor', asy
     if (child.exitCode !== 0) throw Error('Transfer did not propagate frozen-tick failure: ' + child.stderr);
     const r = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
     expect(r.error).toContain('TickStallError'); expect(r.peak).toBe(2); expect(r.requests).toBe(1);
-});
+}, 20_000);
 test('a between-tick owned trade request is answered without waiting for another game tick', async () => {
     const code = `
     import{mock}from'bun:test';import{resolve}from'node:path';
@@ -1821,7 +1852,7 @@ test('a between-tick owned trade request is answered without waiting for another
     const r = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
     expect(r.requests).toBe(1); expect(r.responseMs).toBeGreaterThanOrEqual(25); expect(r.responseMs).toBeLessThan(200);
 });
-test('an offer acceptance is sent once while its published flag is delayed', async () => {
+test.concurrent('an offer acceptance is sent once while its published flag is delayed', async () => {
     const code = `
     import{mock}from'bun:test';import{resolve}from'node:path';let phase=0,pending,offerAccepts=0,confirmAccepts=0;
     const pack=()=>Array.from({length:27},(_,slot)=>({id:1436,count:1,slot}));
@@ -1841,7 +1872,7 @@ test('an offer acceptance is sent once while its published flag is delayed', asy
     if (child.exitCode !== 0) throw Error(child.stderr);
     const r = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
     expect(r.error).toBe(''); expect(r.offerAccepts).toBe(2); expect(r.confirmAccepts).toBe(2);
-});
+}, 20_000);
 
 async function delayedOffer(mode: 'valid' | 'empty' | 'wrong-item' | 'partial') {
     const code = `
@@ -1862,17 +1893,17 @@ async function delayedOffer(mode: 'valid' | 'empty' | 'wrong-item' | 'partial') 
     if (child.exitCode !== 0) throw Error(child.stderr);
     return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('a fresh server acceptance acknowledges the owned offer before item publication', async () => {
+test.concurrent('a fresh server acceptance acknowledges the owned offer before item publication', async () => {
     const r = await delayedOffer('valid'); expect(r.error).toBe(''); expect(r.receiverAt).toBe(1); expect(r.confirms).toBe(2);
-});
-test('causal confirmation rechecks the exact accepted offer after receiver acceptance is latched', async () => {
+}, 20_000);
+test.concurrent('causal confirmation rechecks the exact accepted offer after receiver acceptance is latched', async () => {
     const r = await delayedOffer('valid'); expect(r.error).toBe(''); expect(r.receiverAt).toBe(1);
     expect(r.early).toEqual([{ name: 'Crafter', phase: 2, component: 3546 }, { name: 'Carrier', phase: 2, component: 3546 }]);
     expect(r.confirms).toBe(2);
-});
-test('early owned-offer acceptance cannot accept empty, partial or wrong-item confirmation', async () => {
-    for (const mode of ['empty', 'partial', 'wrong-item'] as const) { const r = await delayedOffer(mode); expect(r.error).not.toBe(''); expect(r.confirms).toBe(0); expect(r.early).toEqual([]); }
-});
+}, 20_000);
+test.concurrent('early owned-offer acceptance cannot accept empty, partial or wrong-item confirmation', async () => {
+    await Promise.all((['empty', 'partial', 'wrong-item'] as const).map(async mode => { const r = await delayedOffer(mode); expect(r.error).not.toBe(''); expect(r.confirms).toBe(0); expect(r.early).toEqual([]); }));
+}, 20_000);
 
 async function acceptedCraftCase(mode: 'fresh' | 'stale' | 'spoofed' | 'no-movement' | 'refused' | 'stop') {
     const code = `import{mock}from'bun:test';import{resolve}from'node:path';let phase=0,pending,craftAt=-1,crafts=0;
@@ -1885,19 +1916,20 @@ async function acceptedCraftCase(mode: 'fresh' | 'stale' | 'spoofed' | 'no-movem
     if (child.exitCode !== 0) throw Error(child.stderr);
     return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('combined crafting can start on both fresh server acceptance messages before credit publication', async () => {
+test.concurrent('combined crafting can start on both fresh server acceptance messages before credit publication', async () => {
     const r = await acceptedCraftCase('fresh'); expect(r.error).toBe(''); expect(r.craftAt).toBe(1); expect(r.crafts).toBe(1); expect(r.phase).toBeGreaterThanOrEqual(3);
-});
-test('stale or spoofed acceptance cannot start a combined craft before observed credit', async () => {
-    for (const mode of ['stale', 'spoofed'] as const) { const r = await acceptedCraftCase(mode); expect(r.error).toBe(''); expect(r.craftAt).toBe(2); expect(r.crafts).toBe(1); }
-});
-test('combined handoff refuses missing effects, a refused altar action and stop without blind craft retries', async () => {
-    const missing = await acceptedCraftCase('no-movement'); expect(missing.error).not.toBe(''); expect(missing.crafts).toBe(1);
-    const refused = await acceptedCraftCase('refused'); expect(refused.error).toContain('fixture altar refused'); expect(refused.crafts).toBe(1);
-    const stopped = await acceptedCraftCase('stop'); expect(stopped.error).not.toBe(''); expect(stopped.crafts).toBe(0);
-});
+}, 20_000);
+test.concurrent('stale or spoofed acceptance cannot start a combined craft before observed credit', async () => {
+    await Promise.all((['stale', 'spoofed'] as const).map(async mode => { const r = await acceptedCraftCase(mode); expect(r.error).toBe(''); expect(r.craftAt).toBe(2); expect(r.crafts).toBe(1); }));
+}, 20_000);
+test.concurrent('combined handoff refuses missing effects, a refused altar action and stop without blind craft retries', async () => {
+    const [missing, refused, stopped] = await Promise.all([acceptedCraftCase('no-movement'), acceptedCraftCase('refused'), acceptedCraftCase('stop')]);
+    expect(missing.error).not.toBe(''); expect(missing.crafts).toBe(1);
+    expect(refused.error).toContain('fixture altar refused'); expect(refused.crafts).toBe(1);
+    expect(stopped.error).not.toBe(''); expect(stopped.crafts).toBe(0);
+}, 20_000);
 
-function handoff(mode: 'publication' | 'reset-publication' | 'wrong-item' | 'refused' | 'no-credit') {
+async function handoff(mode: 'publication' | 'reset-publication' | 'wrong-item' | 'refused' | 'no-credit') {
     const code = `
     import{mock}from'bun:test';import{resolve}from'node:path';
     let phase=0,accepts=0,pending;
@@ -1912,28 +1944,28 @@ function handoff(mode: 'publication' | 'reset-publication' | 'wrong-item' | 'ref
     const{transfer}=await import('./packages/workers/src/runecraft/carrier-trade');let error='';try{await transfer(s,h);}catch(e){error=String(e);}
     console.log(JSON.stringify({error,accepts,phase,received:s.sdk.getInventory().length}));
     `;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe' });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    return JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!);
+    const child = await fixtureChild(code, 10000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('accepted confirmation may clear before recipient inventory is published', () => {
-    const result = handoff('publication'); expect(result.error).toBe(''); expect(result.accepts).toBe(2); expect(result.received).toBe(27);
-});
-test('wrong confirmation stock still refuses before either accept', () => {
-    const result = handoff('wrong-item'); expect(result.error).toContain('unexpected carrier trade stock'); expect(result.accepts).toBe(0);
-});
-test('sent confirmation survives an acceptance flag reset before inventory publication', () => {
-    const result = handoff('reset-publication'); expect(result.error).toBe(''); expect(result.accepts).toBe(2); expect(result.received).toBe(27);
-});
-test('a refused confirmation does not count as sent', () => {
-    const result = handoff('refused'); expect(result.error).toContain('carrier confirmation refused declined'); expect(result.received).toBe(0);
-});
-test('sent confirmations still require both inventory publications', () => {
-    const result = handoff('no-credit'); expect(result.error).toContain('essence transfer did not reconcile'); expect(result.received).toBe(0);
-});
+test.concurrent('accepted confirmation may clear before recipient inventory is published', async () => {
+    const result = await handoff('publication'); expect(result.error).toBe(''); expect(result.accepts).toBe(2); expect(result.received).toBe(27);
+}, 20_000);
+test.concurrent('wrong confirmation stock still refuses before either accept', async () => {
+    const result = await handoff('wrong-item'); expect(result.error).toContain('unexpected carrier trade stock'); expect(result.accepts).toBe(0);
+}, 20_000);
+test.concurrent('sent confirmation survives an acceptance flag reset before inventory publication', async () => {
+    const result = await handoff('reset-publication'); expect(result.error).toBe(''); expect(result.accepts).toBe(2); expect(result.received).toBe(27);
+}, 20_000);
+test.concurrent('a refused confirmation does not count as sent', async () => {
+    const result = await handoff('refused'); expect(result.error).toContain('carrier confirmation refused declined'); expect(result.received).toBe(0);
+}, 20_000);
+test.concurrent('sent confirmations still require both inventory publications', async () => {
+    const result = await handoff('no-credit'); expect(result.error).toContain('essence transfer did not reconcile'); expect(result.received).toBe(0);
+}, 20_000);
 
-test('delayed carrier transfer opening avoids cancellation and reconciles27 essence on both actors', async () => {
-    for (const mode of ['1', '0']) {
+test.concurrent('delayed carrier transfer opening avoids cancellation and reconciles27 essence on both actors', async () => {
+    await Promise.all(['1', '0'].map(async mode => {
         const code = `
         import{mock}from'bun:test';import{resolve}from'node:path';process.env.RUNE_RECIPROCAL='${mode}';
         let phase=0,pending,duplicate=false,cancelled=false;
@@ -1967,8 +1999,8 @@ test('delayed carrier transfer opening avoids cancellation and reconciles27 esse
         expect(result.error).toBe(''); expect(result.duplicate).toBe(false); expect(result.cancelled).toBe(false);
         expect(result.requests).toEqual([{ name: 'Carrier', tick: 0 }, { name: 'Crafter', tick: mode === '0' ? 1 : 0 }]);
         expect(result.before).toEqual([0, 27]); expect(result.after).toEqual([27, 0]); expect(result.deltas).toEqual([27, -27]);
-    }
-});
+    }));
+}, 20_000);
 
 async function acknowledgedTransfer(busyUntil: number, mode: 'fresh' | 'missing' | 'stop' | 'levelup' | 'level54' | 'unrelated-dialog' | 'levelup-stop' = 'fresh', reciprocal = true) {
     const code = `
@@ -2018,43 +2050,47 @@ async function acknowledgedTransfer(busyUntil: number, mode: 'fresh' | 'missing'
     if (child.exitCode !== 0) throw Error(child.stderr);
     return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('carrier retries only acknowledged busy requests and responds once to a fresh exact-player request', async () => {
-    for (const reciprocal of [true, false]) for (const busy of [0, 3, 7]) {
+test.concurrent('carrier retries only acknowledged busy requests and responds once to a fresh exact-player request', async () => {
+    const cases: Array<{ reciprocal: boolean; busy: number }> = [];
+    for (const reciprocal of [true, false]) for (const busy of [0, 3, 7]) cases.push({ reciprocal, busy });
+    await Promise.all(cases.map(async ({ reciprocal, busy }) => {
         const r = await acknowledgedTransfer(busy, 'fresh', reciprocal);
         expect(r.error).toBe(''); expect(r.duplicate).toBe(false); expect(r.premature).toBe(false);
         expect(r.requests.filter((a: any) => a.name === 'Carrier')).toHaveLength(busy + 1);
         expect(r.requests.filter((a: any) => a.name === 'Crafter')).toEqual(reciprocal ? Array.from({ length: busy + 1 }, (_, tick) => ({ name: 'Crafter', tick })) : [{ name: 'Crafter', tick: busy + 1 }]);
         expect(r.phase).toBeLessThanOrEqual(busy + (reciprocal ? 4 : 5)); expect(r.after).toEqual([27, 0]); expect(r.talismans).toEqual([1, 1]);
-    }
-});
-test('a Runecraft level-up dialog is dismissed before a fresh trade request can arrive', async () => {
-    for (const reciprocal of [true, false]) {
+    }));
+}, 30_000);
+test.concurrent('a Runecraft level-up dialog is dismissed before a fresh trade request can arrive', async () => {
+    await Promise.all([true, false].map(async reciprocal => {
         const r = await acknowledgedTransfer(0, 'levelup', reciprocal); expect(r.error).toBe(''); expect(r.closes).toBe(1);
         expect(r.duplicate).toBe(false); expect(r.premature).toBe(false); expect(r.after).toEqual([27, 0]);
         expect(r.talismans).toEqual([1, 1]); expect(r.phase).toBeLessThanOrEqual(6);
-    }
-});
-test('the reachable level54 reward page cannot keep the next essence handoff busy', async () => {
+    }));
+}, 20_000);
+test.concurrent('the reachable level54 reward page cannot keep the next essence handoff busy', async () => {
     expect(levelForXp(3375 + 8 * 27 * 7.5 * 25)).toBe(54);
     const r = await acknowledgedTransfer(0, 'level54'); expect(r.error).toBe(''); expect(r.modal).toBe(false);
     expect(r.after).toEqual([27, 0]); expect(r.talismans).toEqual([1, 1]);
-});
-test('the handoff preserves unrelated dialogs and sends no dismissal after stop', async () => {
-    const unrelated = await acknowledgedTransfer(0, 'unrelated-dialog'); expect(unrelated.closes).toBe(0);
+}, 20_000);
+test.concurrent('the handoff preserves unrelated dialogs and sends no dismissal after stop', async () => {
+    const [unrelated, stopped] = await Promise.all([acknowledgedTransfer(0, 'unrelated-dialog'), acknowledgedTransfer(0, 'levelup-stop')]);
+    expect(unrelated.closes).toBe(0);
     expect(unrelated.error).toContain('essence transfer did not reconcile'); expect(unrelated.after).toEqual([0, 27]);
-    const stopped = await acknowledgedTransfer(0, 'levelup-stop'); expect(stopped.closes).toBe(0); expect(stopped.requests).toEqual([]);
+    expect(stopped.closes).toBe(0); expect(stopped.requests).toEqual([]);
     expect(stopped.after).toEqual([0, 27]);
-});
-test('stale, wrong-player and player-chat requests cannot open a handoff or send a response after stop', async () => {
-    for (const reciprocal of [true, false]) {
-        const missing = await acknowledgedTransfer(0, 'missing', reciprocal); expect(missing.error).toContain('essence transfer did not reconcile');
+}, 20_000);
+test.concurrent('stale, wrong-player and player-chat requests cannot open a handoff or send a response after stop', async () => {
+    await Promise.all([true, false].map(async reciprocal => {
+        const [missing, stopped] = await Promise.all([acknowledgedTransfer(0, 'missing', reciprocal), acknowledgedTransfer(7, 'stop', reciprocal)]);
+        expect(missing.error).toContain('essence transfer did not reconcile');
         expect(missing.requests).toEqual(reciprocal ? [{ name: 'Carrier', tick: 0 }, { name: 'Crafter', tick: 0 }] : [{ name: 'Carrier', tick: 0 }]);
         expect(missing.after).toEqual([0, 27]); expect(missing.phase).toBeLessThanOrEqual(35);
-        const stopped = await acknowledgedTransfer(7, 'stop', reciprocal); expect(stopped.error).toContain('essence transfer did not reconcile');
+        expect(stopped.error).toContain('essence transfer did not reconcile');
         expect(stopped.requests.every((a: any) => (reciprocal || a.name === 'Carrier') && a.tick < 2)).toBe(true); expect(stopped.after).toEqual([0, 27]);
-    }
-});
-test('a delayed walking handshake is not cancelled by repeated trade requests', () => {
+    }));
+}, 30_000);
+test.concurrent('a delayed walking handshake is not cancelled by repeated trade requests', async () => {
     const code = `
     import{mock}from'bun:test';import{resolve}from'node:path';
     let phase=0,pending,requests=0,duplicate=false;
@@ -2073,13 +2109,13 @@ test('a delayed walking handshake is not cancelled by repeated trade requests', 
     }}));
     const{ownedSwap}=await import('./packages/workers/src/runecraft/carrier-trade');let error='';try{await ownedSwap(a,b,{1437:405,1447:1},{});}catch(e){error=String(e);}console.log(JSON.stringify({error,requests,duplicate,received:b.pack.reduce((n,i)=>n+i.count,0)}));
     `;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe' });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    const result = JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!);
+    const child = await fixtureChild(code, 10000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    const result = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
     expect(result.error).toBe(''); expect(result.duplicate).toBe(false); expect(result.requests).toBe(2); expect(result.received).toBe(406);
-});
+}, 20_000);
 
-function swapWindow(mode: 'late' | 'stuck' | 'stop') {
+async function swapWindow(mode: 'late' | 'stuck' | 'stop') {
     const code = `
     import{mock}from'bun:test';import{resolve}from'node:path';
     let phase=0,pending,accepts=0;
@@ -2096,19 +2132,19 @@ function swapWindow(mode: 'late' | 'stuck' | 'stop') {
     const{ownedSwap}=await import('./packages/workers/src/runecraft/carrier-trade');let error='';try{await ownedSwap(a,b,{1437:405,1447:1},{},()=> '${mode}'==='stop'&&phase>=2);}catch(e){error=String(e);}
     console.log(JSON.stringify({error,phase,accepts,received:b.pack.reduce((n,i)=>n+i.count,0),bankReady:!a.trade.isOpen&&!b.trade.isOpen}));
     `;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe' });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    return JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!);
+    const child = await fixtureChild(code, 10000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('paired inventory settlement waits for both trade windows before the bank consumer', () => {
-    const r = swapWindow('late'); expect(r.error).toBe(''); expect(r.received).toBe(406); expect(r.accepts).toBe(2); expect(r.bankReady).toBe(true); expect(r.phase).toBe(3);
-});
-test('a stuck trade window refuses within the existing50tick budget despite settled stock', () => {
-    const r = swapWindow('stuck'); expect(r.error).toContain('trade windows stayed open'); expect(r.received).toBe(406); expect(r.phase).toBe(50); expect(r.accepts).toBe(2);
-});
-test('stop after inventory settlement prevents a new bank action', () => {
-    const r = swapWindow('stop'); expect(r.error).toContain('owned swap stopped'); expect(r.received).toBe(406); expect(r.phase).toBe(2); expect(r.bankReady).toBe(false);
-});
+test.concurrent('paired inventory settlement waits for both trade windows before the bank consumer', async () => {
+    const r = await swapWindow('late'); expect(r.error).toBe(''); expect(r.received).toBe(406); expect(r.accepts).toBe(2); expect(r.bankReady).toBe(true); expect(r.phase).toBe(3);
+}, 20_000);
+test.concurrent('a stuck trade window refuses within the existing50tick budget despite settled stock', async () => {
+    const r = await swapWindow('stuck'); expect(r.error).toContain('trade windows stayed open'); expect(r.received).toBe(406); expect(r.phase).toBe(50); expect(r.accepts).toBe(2);
+}, 20_000);
+test.concurrent('stop after inventory settlement prevents a new bank action', async () => {
+    const r = await swapWindow('stop'); expect(r.error).toContain('owned swap stopped'); expect(r.received).toBe(406); expect(r.phase).toBe(2); expect(r.bankReady).toBe(false);
+}, 20_000);
 
 async function tickTrade(order: 'crafter' | 'helper', levelup: boolean) {
     const code = `import{mock}from'bun:test';import{resolve}from'node:path';
@@ -2147,15 +2183,17 @@ async function tickTrade(order: 'crafter' | 'helper', levelup: boolean) {
     if (child.exitCode !== 0) throw Error(child.stderr);
     return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('the tick-driven trade crafts the next pack 8 ticks after the last craft in both read orders', async () => {
-    for (const order of ['crafter', 'helper'] as const) for (const levelup of [false, true]) {
+test.concurrent('the tick-driven trade crafts the next pack 8 ticks after the last craft in both read orders', async () => {
+    const cases: Array<{ order: 'crafter' | 'helper'; levelup: boolean }> = [];
+    for (const order of ['crafter', 'helper'] as const) for (const levelup of [false, true]) cases.push({ order, levelup });
+    await Promise.all(cases.map(async ({ order, levelup }) => {
         const r = await tickTrade(order, levelup);
         expect(r.error).toBe(''); expect(r.cancelled).toBe(0);
         expect(r.credited).toBe(7); expect(r.result).toBe(7); expect(r.craftedAt).toBe(8);
         expect(r.crafter).toBe(0); expect(r.helper).toBe(0); expect(r.dropped).toBeGreaterThan(0);
         if (order === 'crafter') expect(r.ignored).toBeGreaterThan(0);
-    }
-});
+    }));
+}, 30_000);
 
 // =========================================================================
 // Pipeline & Continuation tests
@@ -2190,8 +2228,8 @@ test('the opt-in pipeline requires combined trade-message crafting before accoun
     for (const value of ['true', '2', '', '01']) expect(() => runeHandoffPipeline(value, 'trade-message')).toThrow();
     expect(() => runeHandoffPipeline('1', 'inventory')).toThrow();
 });
-test('pipeline opening preserves unrelated dialogs and stops on refused dispatch without retrying', async () => {
-    for (const mode of ['dialog', 'refused', 'stop']) {
+test.concurrent('pipeline opening preserves unrelated dialogs and stops on refused dispatch without retrying', async () => {
+    await Promise.all(['dialog', 'refused', 'stop'].map(async mode => {
         const code = `import{mock}from'bun:test';import{resolve}from'node:path';let requests=0,crafts=0;
         const s={name:'Crafter'},h={name:'Carrier'};
         for(const[a,o]of[[s,h],[h,s]]){a.tick=()=>104;a.direct=async()=>{requests++;return{success:false}};a.sdk={getInventory:()=>a===h?[{id:1436,count:27,slot:0}]:[],getState:()=>({trade:{isOpen:false},gameMessages:[],player:{worldX:2523,worldZ:4833,level:0},nearbyPlayers:[{name:o.name,index:1}],dialog:{isOpen:'${mode}'==='dialog'&&a===s,allComponents:[{text:'Keep this quest choice'}]}}),scanGroundItems:async()=>{}};}
@@ -2202,8 +2240,8 @@ test('pipeline opening preserves unrelated dialogs and stops on refused dispatch
         const r = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
         expect(r.crafts).toBe(0); expect(r.requests).toBe(mode === 'refused' ? 2 : 0);
         expect(r.error).toContain(mode === 'dialog' ? 'preserves unrelated dialogs' : mode === 'refused' ? 'reciprocal request refused' : 'did not reconcile');
-    }
-});
+    }));
+}, 20_000);
 
 test('saved measurement rejects moving otherwise conserved output from bank to backpack', () => {
     const before = { inventories: { 93: [], 95: [{ slot: 0, id: 559, count: 12522 }] } }, after = { inventories: { 93: [] as { slot: number; id: number; count: number }[], 95: [{ slot: 0, id: 559, count: 13494 }] } };
@@ -2232,7 +2270,7 @@ test('continuation reconciles dense and sparse lifecycle varps without accepting
     for (const [id, value] of [[63, 5], [21, 1118209], [24, 2148532225]]) expect(runeContinuationVarpDifferences(before, { ...falador, vars: { ...falador.vars, [id!]: value! } }, 'craft', 'falador-bank').some(d => d.id === id)).toBe(true);
 });
 
-function bankApproach(mode: 'far' | 'near' | 'cancel') {
+async function bankApproach(mode: 'far' | 'near' | 'cancel') {
     const code = `
     import {mock} from 'bun:test';
     import {resolve} from 'node:path';
@@ -2257,34 +2295,34 @@ function bankApproach(mode: 'far' | 'near' | 'cancel') {
     const {bankCarrier,stopCarriers}=await import('./packages/workers/src/runecraft/carrier-bank');
     let assets,failure;try{assets=await bankCarrier(s);}catch(e){failure=String(e);}console.log(JSON.stringify({assets,failure,approaches,opens,generation,inventory,routes,budgets,aborted}));
     `;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 10000 });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    return JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!);
+    const child = await fixtureChild(code, 10000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('Falador staging uses the distance-budget route before observing the booth and bank', () => {
-    const r = bankApproach('far'); expect(r.failure).toBeUndefined(); expect(r.routes).toBe(1); expect(r.budgets).toEqual([150]);
+test.concurrent('Falador staging uses the distance-budget route before observing the booth and bank', async () => {
+    const r = await bankApproach('far'); expect(r.failure).toBeUndefined(); expect(r.routes).toBe(1); expect(r.budgets).toEqual([150]);
     expect(r.assets).toEqual({ 1436: 135, 1446: 1 }); expect(r.inventory).toEqual([]);
     expect(r.approaches).toBeGreaterThan(0); expect(r.opens).toBe(1); expect(r.generation).toBe(10);
-});
-test('near-bank staging retains its150tick walks and exact booth face', () => {
-    const r = bankApproach('near'); expect(r.failure).toBeUndefined(); expect(r.routes).toBe(0); expect(r.budgets).toEqual([150, 150]); expect(r.opens).toBe(1);
-});
-test('stopping a long staging leg aborts it before opening or depositing', () => {
-    const r = bankApproach('cancel'); expect(r.aborted).toBe(true); expect(r.failure).toContain('carrier stopped'); expect(r.opens).toBe(0); expect(r.inventory).toEqual([{ id: 1446, count: 1 }, { id: 1436, count: 27 }]);
-});
-test('measurement allocates only full packs on an existing99 while normal continuation still refuses99', () => {
+}, 20_000);
+test.concurrent('near-bank staging retains its150tick walks and exact booth face', async () => {
+    const r = await bankApproach('near'); expect(r.failure).toBeUndefined(); expect(r.routes).toBe(0); expect(r.budgets).toEqual([150, 150]); expect(r.opens).toBe(1);
+}, 20_000);
+test.concurrent('stopping a long staging leg aborts it before opening or depositing', async () => {
+    const r = await bankApproach('cancel'); expect(r.aborted).toBe(true); expect(r.failure).toContain('carrier stopped'); expect(r.opens).toBe(0); expect(r.inventory).toEqual([{ id: 1446, count: 1 }, { id: 1436, count: 27 }]);
+}, 20_000);
+test.concurrent('measurement allocates only full packs on an existing99 while normal continuation still refuses99', async () => {
     const code = `import{continuationLoads}from'./packages/workers/src/runecraft/carriers';
     const stocks=Array(16).fill(405),errors=[];const measure=continuationLoads(998625,stocks,187.5,37);
     for(const args of [[998625,stocks,187.5],[793125,stocks,187.5,37],[199999000,stocks,187.5,13],[998625,Array(16).fill(26),187.5,12],[998625,stocks,187.5,49]]){try{continuationLoads(...args);errors.push('accepted');}catch(e){errors.push(String(e));}}
     console.log(JSON.stringify({measure,errors}));`;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 10000 });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    const r = JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!);
+    const child = await fixtureChild(code, 10000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    const r = JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
     expect(r.measure.needed).toBe(999); expect(r.measure.loads.flat()).toHaveLength(37); expect(r.measure.loads.flat().every((n: number) => n === 27)).toBe(true);
     expect(r.errors).toHaveLength(5); expect(r.errors.every((e: string) => e !== 'accepted')).toBe(true);
-});
+}, 20_000);
 
-function continuationCase(measurePacks?: number, craftAfter = 'inventory') {
+async function continuationCase(measurePacks?: number, craftAfter = 'inventory') {
     const code = `
     import {mock} from 'bun:test';
     import {resolve} from 'node:path';
@@ -2319,12 +2357,12 @@ function continuationCase(measurePacks?: number, craftAfter = 'inventory') {
     try{await continueRuneBody(all[0],all.slice(1),()=>stopped||tick>2800,options);}catch(e){failure=String(e);}
     console.log(JSON.stringify({r,starterCalls,swaps,tick,failure,normalRefusal,craftCalls}));
     `;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 10000 });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    return JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!);
+    const child = await fixtureChild(code, 10000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1)!);
 }
-test('persisted95 uses mixed retained stock and positions without tutorial or starter swaps', () => {
-    const { r, starterCalls, swaps, tick, failure, normalRefusal } = continuationCase();
+test.concurrent('persisted95 uses mixed retained stock and positions without tutorial or starter swaps', async () => {
+    const { r, starterCalls, swaps, tick, failure, normalRefusal } = await continuationCase();
     expect(normalRefusal).toContain('below99');
     expect(failure).toBe('Error: first bank refusal');
     expect(starterCalls).toBe(0); expect(swaps).toBeGreaterThanOrEqual(2);
@@ -2333,15 +2371,15 @@ test('persisted95 uses mixed retained stock and positions without tutorial or st
     expect(r.before.slice(1).reduce((n: number, b: any) => n + (b[1436] ?? 0), 0)).toBe(8628);
     expect(r.after[0][559]).toBe(9234 + 7 + 3288); expect(r.after[0][995]).toBe(500);
     expect(r.after[2][1446]).toBe(2); expect(r.after[0][1446] ?? 0).toBe(0); expect(tick).toBeLessThan(2800);
-});
-test('existing99 measurement banks exactly37 full packs while ordinary entry still refuses it', () => {
-    const { r, starterCalls, swaps, failure, normalRefusal } = continuationCase(37);
+}, 20_000);
+test.concurrent('existing99 measurement banks exactly37 full packs while ordinary entry still refuses it', async () => {
+    const { r, starterCalls, swaps, failure, normalRefusal } = await continuationCase(37);
     expect(r.confirmation).toBe('causal'); expect(r.mode).toBe('body-measure'); expect(r.requestedPacks).toBe(37); expect(r.batches).toBe(37); expect(r.consumed).toBe(999); expect(r.crafted).toBe(2997); expect(r.xp0).toBe(998625); expect(r.xp).toBe(1185937.5);
     expect(r.after[0][559]).toBe(9234 + 7 + 2997); expect(new Set(r.rows.slice(0, 16).map((row: any) => row.helper)).size).toBe(16); expect(starterCalls).toBe(0); expect(swaps).toBe(2); expect(failure).toBe('Error: first bank refusal'); expect(normalRefusal).toContain('below99');
-});
-test('combined continuation crafting dispatches once per measured pack with the same final balances', () => {
-    const { r, craftCalls, normalRefusal } = continuationCase(37, 'trade-message'); expect(r.craftAfter).toBe('trade-message'); expect(craftCalls).toBe(37); expect(r.consumed).toBe(999); expect(r.crafted).toBe(2997); expect(r.after[0][559]).toBe(12238); expect(normalRefusal).toContain('below99');
-});
+}, 20_000);
+test.concurrent('combined continuation crafting dispatches once per measured pack with the same final balances', async () => {
+    const { r, craftCalls, normalRefusal } = await continuationCase(37, 'trade-message'); expect(r.craftAfter).toBe('trade-message'); expect(craftCalls).toBe(37); expect(r.consumed).toBe(999); expect(r.crafted).toBe(2997); expect(r.after[0][559]).toBe(12238); expect(normalRefusal).toContain('below99');
+}, 20_000);
 
 // =========================================================================
 // Unified WorkerModule<RunecraftConfig> contract, preflight, estimate & CLI tests
@@ -2685,7 +2723,7 @@ test('selectRuinApproachTile picks nearest adjacent ruin edge (including Mind ea
     expect(selectRuinApproachTile(fire, { worldX: 3313, worldZ: 3234, level: 1 })).toEqual(runeAltarStaging(fire));
 });
 
-test('runRuneBankCraft omits closeModal on walk departure, reuses direct return openBankAt, and bursts final deposit+close', async () => {
+test.concurrent('runRuneBankCraft omits closeModal on walk departure, reuses direct return openBankAt, and bursts final deposit+close', async () => {
     const code = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
     let tick=0,generation=1,xp=100000;
@@ -2779,9 +2817,9 @@ test('runRuneBankCraft omits closeModal on walk departure, reuses direct return 
       process.stdout.write(JSON.stringify({result,directLog,bankOps,botOpenCalls,bodyBank:bank.get(559),essBank:bank.get(1436)}));
     }finally{clearInterval(timer);}
     `;
-    const child = Bun.spawnSync([process.execPath, '-e', code], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
-    if (child.exitCode !== 0) throw Error(child.stderr.toString());
-    const out = JSON.parse(child.stdout.toString());
+    const child = await fixtureChild(code, 5000);
+    if (child.exitCode !== 0) throw Error(child.stderr);
+    const out = JSON.parse(child.stdout);
     expect(out.result).toMatchObject({ ok: true, altar: 'body', consumed: 27, crafted: 81, xp: 5062, xpBalanced: true, bankEssence: 0 });
     expect(out.bodyBank).toBe(5 + 12 + 81);
     expect(out.essBank).toBe(0);
@@ -2795,9 +2833,9 @@ test('runRuneBankCraft omits closeModal on walk departure, reuses direct return 
     // Final bank visit bursts bankDeposit + closeModal in 1 tick.
     expect(out.directLog.slice(4, 6).map((d: any) => d.type)).toEqual(['bankDeposit', 'closeModal']);
     expect(new Set(out.directLog.slice(4, 6).map((d: any) => d.tick)).size).toBe(1);
-});
+}, 20_000);
 
-test('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire directly from Duel Arena landing, and fast-enters Air/Mind', async () => {
+test.concurrent('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire directly from Duel Arena landing, and fast-enters Air/Mind', async () => {
     // 1. Body odd (3 of 4 essence + talisman = [1, 1, 1, 1] in 1 tick) + final [dep, closeModal] in 1 tick.
     const bodyOddCode = `
     import {mock} from 'bun:test';import {resolve} from 'node:path';
@@ -2874,19 +2912,7 @@ test('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire d
       process.stdout.write(JSON.stringify({result,directLog,bodyBank:bank.get(559),essBank:bank.get(1436)}));
     }finally{clearInterval(timer);}
     `;
-    const bodyOut = Bun.spawnSync([process.execPath, '-e', bodyOddCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
-    if (bodyOut.exitCode !== 0) throw Error(bodyOut.stderr.toString());
-    const bodyRes = JSON.parse(bodyOut.stdout.toString());
-    expect(bodyRes.result).toMatchObject({ ok: true, altar: 'body', consumed: 3, crafted: 9, xp: 562, xpBalanced: true, bankEssence: 1 });
-    expect(bodyRes.bodyBank).toBe(9);
-    expect(bodyRes.essBank).toBe(1);
-    // 1-tick turnaround: [tal:1, ess:1, ess:1, ess:1] and the departure walk (5 pkts, no closeModal).
-    expect(bodyRes.directLog.slice(0, 5).map((d: any) => d.type)).toEqual(['bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'walkTo']);
-    expect(bodyRes.directLog.slice(0, 4).map((d: any) => d.amount)).toEqual([1, 1, 1, 1]);
-    expect(new Set(bodyRes.directLog.slice(0, 5).map((d: any) => d.tick)).size).toBe(1);
-    // 1-tick final deposit + closeModal.
-    expect(bodyRes.directLog.slice(5, 7).map((d: any) => d.type)).toEqual(['bankDeposit', 'closeModal']);
-    expect(new Set(bodyRes.directLog.slice(5, 7).map((d: any) => d.tick)).size).toBe(1);
+    const bodyOutPromise = fixtureChild(bodyOddCode, 5000);
 
     // 2. Fire with Ring of Dueling keeps closeModal in turnaround AND dispatches sendUseItemOnLoc directly from Duel Arena (19 tiles > 15-tile nearbyLocs cap) with 0 walkPath calls.
     const fireCode = `
@@ -2972,19 +2998,7 @@ test('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire d
       process.stdout.write(JSON.stringify({result,directLog,walkPathCalls,goToCalls,useOnLocCalls,fireBank:bank.get(554)}));
     }finally{clearInterval(timer);}
     `;
-    const fireOut = Bun.spawnSync([process.execPath, '-e', fireCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
-    if (fireOut.exitCode !== 0) throw Error(fireOut.stderr.toString());
-    const fireRes = JSON.parse(fireOut.stdout.toString());
-    expect(fireRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52, xp: 4550, xpBalanced: true, bankEssence: 0 });
-    expect(fireRes.fireBank).toBe(52);
-    // Ring of Dueling turnaround keeps closeModal in batch!
-    expect(fireRes.directLog.slice(0, 4).map((d: any) => d.type)).toEqual(['bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'closeModal']);
-    expect(new Set(fireRes.directLog.slice(0, 4).map((d: any) => d.tick)).size).toBe(1);
-    // Dispatched sendUseItemOnLoc directly from Duel Arena landing (3315,3235) with ZERO walkPath/goTo calls!
-    expect(fireRes.walkPathCalls).toBe(0);
-    expect(fireRes.goToCalls).toBe(0);
-    expect(fireRes.useOnLocCalls).toHaveLength(1);
-    expect(fireRes.useOnLocCalls[0]).toMatchObject({ x: 3312, z: 3254, locId: 2456, from: { x: 3315, z: 3235 } });
+    const fireOutPromise = fixtureChild(fireCode, 5000);
 
     // 2b. When Duel Arena west gate starts closed (data.routed === false), Fire falls back to walkPath immediately (0 wait ticks).
     const fireClosedGateCode = fireCode
@@ -2996,26 +3010,14 @@ test('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire d
             'sendUseItemOnLoc:async(slot,x,z,locId)=>{useOnLocCalls.push({slot,x,z,locId,from:{x:player.worldX,z:player.worldZ}});player.worldX=2576;player.worldZ=4848;return {success:true};},',
             'sendUseItemOnLoc:async(slot,x,z,locId)=>{useOnLocCalls.push({slot,x,z,locId,tick,from:{x:player.worldX,z:player.worldZ}});if(player.worldZ<3240)return {success:true,data:{routed:false}};player.worldX=2576;player.worldZ=4848;return {success:true};},',
         );
-    const closedOut = Bun.spawnSync([process.execPath, '-e', fireClosedGateCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
-    if (closedOut.exitCode !== 0) throw Error(closedOut.stderr.toString());
-    const closedRes = JSON.parse(closedOut.stdout.toString());
-    expect(closedRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52 });
-    expect(closedRes.walkPathCalls).toBe(1);
-    expect(closedRes.useOnLocCalls).toHaveLength(2);
-    // Second useItemOnLoc happened immediately after walkPath (did NOT stall 29 ticks waiting on unrouted click).
-    expect(closedRes.useOnLocCalls[1].tick - closedRes.useOnLocCalls[0].tick).toBeLessThan(10);
+    const closedOutPromise = fixtureChild(fireClosedGateCode, 5000);
 
     // 2c. Visible closed Duel Arena gate (3197/3198 Open) suppresses the 19-tile direct dispatch altogether.
     const fireVisibleClosedGateCode = fireClosedGateCode.replace(
         'return []; // Duel Arena landing (3315,3235) is 19 tiles from Fire ruins (3312,3254) -> NOT in nearbyLocs!',
         'return [{id:3197,x:3312,z:3234,level:0,distance:3,optionsWithIndex:[{opIndex:1,text:"Open"}]}];',
     );
-    const visibleClosedOut = Bun.spawnSync([process.execPath, '-e', fireVisibleClosedGateCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
-    if (visibleClosedOut.exitCode !== 0) throw Error(visibleClosedOut.stderr.toString());
-    const visibleClosedRes = JSON.parse(visibleClosedOut.stdout.toString());
-    expect(visibleClosedRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52 });
-    expect(visibleClosedRes.walkPathCalls).toBe(1);
-    expect(visibleClosedRes.useOnLocCalls).toHaveLength(1);
+    const visibleClosedOutPromise = fixtureChild(fireVisibleClosedGateCode, 5000);
 
     // 3. Air & Mind under hasFastBank use direct visibleRuin() sendUseItemOnLoc (Air bypasses enterAirAltar; Mind walks to east perimeter 2984,3513).
     const airMindCode = `
@@ -3098,15 +3100,57 @@ test('runRuneBankCraft bursts odd body (3 of 4 ess) in 1 tick, dispatches Fire d
       process.stdout.write(JSON.stringify({air,mind}));
     }finally{clearInterval(timer);}
     `;
-    const airMindOut = Bun.spawnSync([process.execPath, '-e', airMindCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
-    if (airMindOut.exitCode !== 0) throw Error(airMindOut.stderr.toString());
-    const airMindRes = JSON.parse(airMindOut.stdout.toString());
+    const [bodyOut, fireOut, closedOut, visibleClosedOut, airMindOut] = await Promise.all([
+        bodyOutPromise, fireOutPromise, closedOutPromise, visibleClosedOutPromise, fixtureChild(airMindCode, 5000),
+    ]);
+    if (bodyOut.exitCode !== 0) throw Error(bodyOut.stderr);
+    const bodyRes = JSON.parse(bodyOut.stdout);
+    expect(bodyRes.result).toMatchObject({ ok: true, altar: 'body', consumed: 3, crafted: 9, xp: 562, xpBalanced: true, bankEssence: 1 });
+    expect(bodyRes.bodyBank).toBe(9);
+    expect(bodyRes.essBank).toBe(1);
+    // 1-tick turnaround: [tal:1, ess:1, ess:1, ess:1] and the departure walk (5 pkts, no closeModal).
+    expect(bodyRes.directLog.slice(0, 5).map((d: any) => d.type)).toEqual(['bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'walkTo']);
+    expect(bodyRes.directLog.slice(0, 4).map((d: any) => d.amount)).toEqual([1, 1, 1, 1]);
+    expect(new Set(bodyRes.directLog.slice(0, 5).map((d: any) => d.tick)).size).toBe(1);
+    // 1-tick final deposit + closeModal.
+    expect(bodyRes.directLog.slice(5, 7).map((d: any) => d.type)).toEqual(['bankDeposit', 'closeModal']);
+    expect(new Set(bodyRes.directLog.slice(5, 7).map((d: any) => d.tick)).size).toBe(1);
+
+    if (fireOut.exitCode !== 0) throw Error(fireOut.stderr);
+    const fireRes = JSON.parse(fireOut.stdout);
+    expect(fireRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52, xp: 4550, xpBalanced: true, bankEssence: 0 });
+    expect(fireRes.fireBank).toBe(52);
+    // Ring of Dueling turnaround keeps closeModal in batch!
+    expect(fireRes.directLog.slice(0, 4).map((d: any) => d.type)).toEqual(['bankWithdraw', 'bankWithdraw', 'bankWithdraw', 'closeModal']);
+    expect(new Set(fireRes.directLog.slice(0, 4).map((d: any) => d.tick)).size).toBe(1);
+    // Dispatched sendUseItemOnLoc directly from Duel Arena landing (3315,3235) with ZERO walkPath/goTo calls!
+    expect(fireRes.walkPathCalls).toBe(0);
+    expect(fireRes.goToCalls).toBe(0);
+    expect(fireRes.useOnLocCalls).toHaveLength(1);
+    expect(fireRes.useOnLocCalls[0]).toMatchObject({ x: 3312, z: 3254, locId: 2456, from: { x: 3315, z: 3235 } });
+
+    if (closedOut.exitCode !== 0) throw Error(closedOut.stderr);
+    const closedRes = JSON.parse(closedOut.stdout);
+    expect(closedRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52 });
+    expect(closedRes.walkPathCalls).toBe(1);
+    expect(closedRes.useOnLocCalls).toHaveLength(2);
+    // Second useItemOnLoc happened immediately after walkPath (did NOT stall 29 ticks waiting on unrouted click).
+    expect(closedRes.useOnLocCalls[1].tick - closedRes.useOnLocCalls[0].tick).toBeLessThan(10);
+
+    if (visibleClosedOut.exitCode !== 0) throw Error(visibleClosedOut.stderr);
+    const visibleClosedRes = JSON.parse(visibleClosedOut.stdout);
+    expect(visibleClosedRes.result).toMatchObject({ ok: true, altar: 'fire', consumed: 26, crafted: 52 });
+    expect(visibleClosedRes.walkPathCalls).toBe(1);
+    expect(visibleClosedRes.useOnLocCalls).toHaveLength(1);
+
+    if (airMindOut.exitCode !== 0) throw Error(airMindOut.stderr);
+    const airMindRes = JSON.parse(airMindOut.stdout);
     expect(airMindRes.air.result).toMatchObject({ ok: true, altar: 'air', consumed: 1, crafted: 10 });
     expect(airMindRes.air.useOnLocCalls).toEqual([{ x: 2984, z: 3291, locId: 2452 }]);
     expect(airMindRes.mind.result).toMatchObject({ ok: true, altar: 'mind', consumed: 1, crafted: 8 });
     expect(airMindRes.mind.goToTargets[0]).toEqual({ x: 2984, z: 3513, level: 0 });
     expect(airMindRes.mind.useOnLocCalls).toEqual([{ x: 2981, z: 3513, locId: 2453 }]);
-});
+}, 30_000);
 
 test('pickDirectBankOption avoids booth Use chat and stop aborts fast turnaround before altar entry', async () => {
     expect(pickDirectBankOption({
@@ -3135,7 +3179,7 @@ test('pickDirectBankOption avoids booth Use chat and stop aborts fast turnaround
         nearbyLocs: [bankLoc],
         equipment: [],
     };
-    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    const stopTimer = startTickPump(() => { tick++; for (const cb of [...listeners]) cb(); });
     const s: any = {
         name: 'stop-turnaround-fixture', tick: () => tick, ended: new Promise(() => {}),
         onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
@@ -3162,11 +3206,11 @@ test('pickDirectBankOption avoids booth Use chat and stop aborts fast turnaround
         expect(altarClicks).toBe(0);
         expect(bankOp).toBe(2);
     } finally {
-        clearInterval(timer);
+        stopTimer();
     }
 });
 
-test('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and openBankAt aborts goTo on booth range', async () => {
+test.concurrent('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and openBankAt aborts goTo on booth range', async () => {
     const bankLocs = [
         { id: 2213, name: 'Bank booth', x: 3268, z: 3168, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
         { id: 2213, name: 'Bank booth', x: 3268, z: 3167, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }, { opIndex: 2, text: 'Use-quickly' }] },
@@ -3256,14 +3300,7 @@ test('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and openBankAt a
       process.stdout.write(JSON.stringify({result,goToAborted,walkPathCalls,directAltars,directPortals}));
     }finally{clearInterval(timer);}
     `;
-    const out = Bun.spawnSync([process.execPath, '-e', cosmicCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
-    if (out.exitCode !== 0) throw Error(out.stderr.toString());
-    const parsed = JSON.parse(out.stdout.toString());
-    expect(parsed.result).toMatchObject({ ok: true, altar: 'cosmic', consumed: 10, crafted: 20, xp: 2000, xpBalanced: true });
-    expect(parsed.goToAborted).toBe(3);
-    expect(parsed.walkPathCalls).toBe(0);
-    expect(parsed.directAltars).toBe(1);
-    expect(parsed.directPortals).toBe(1);
+    const outPromise = fixtureChild(cosmicCode, 5000);
 
     // Portal data.routed === false falls back immediately to walkTo edge without waiting 25 ticks.
     const routedFalsePortalCode = `
@@ -3334,14 +3371,22 @@ test('pickNearestDirectBankLoc breaks Chebyshev ties cardinally and openBankAt a
       process.stdout.write(JSON.stringify({result,portalTicks,walkToEdgeCalls}));
     }finally{clearInterval(timer);}
     `;
-    const portalOut = Bun.spawnSync([process.execPath, '-e', routedFalsePortalCode], { cwd: REPO_ROOT, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: 5000 });
-    if (portalOut.exitCode !== 0) throw Error(portalOut.stderr.toString());
-    const portalRes = JSON.parse(portalOut.stdout.toString());
+    const [out, portalOut] = await Promise.all([outPromise, fixtureChild(routedFalsePortalCode, 5000)]);
+    if (out.exitCode !== 0) throw Error(out.stderr);
+    const parsed = JSON.parse(out.stdout);
+    expect(parsed.result).toMatchObject({ ok: true, altar: 'cosmic', consumed: 10, crafted: 20, xp: 2000, xpBalanced: true });
+    expect(parsed.goToAborted).toBe(3);
+    expect(parsed.walkPathCalls).toBe(0);
+    expect(parsed.directAltars).toBe(1);
+    expect(parsed.directPortals).toBe(1);
+
+    if (portalOut.exitCode !== 0) throw Error(portalOut.stderr);
+    const portalRes = JSON.parse(portalOut.stdout);
     expect(portalRes.result).toMatchObject({ ok: true, altar: 'body', consumed: 27 });
     expect(portalRes.walkToEdgeCalls).toBe(1);
     expect(portalRes.portalTicks).toHaveLength(2);
     expect(portalRes.portalTicks[1] - portalRes.portalTicks[0]).toBeLessThan(10);
-});
+}, 20_000);
 
 test('turnaroundDepartureTile adds the altar walk to the bank burst only where it is safe', () => {
     const approach = { x: 3053, z: 3442, level: 0 };
@@ -3421,10 +3466,10 @@ test('runStrictFireRunecraft orchestrates Distentor full+short essence batches -
     const inv: { id: number; name: string; count: number; slot: number }[] = [];
     const calls: string[] = [];
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         for (const f of listeners) f();
-    }, 1);
+    });
     const s: any = {
         name: 'strict-fire-mock',
         tick: () => tick,
@@ -3487,7 +3532,7 @@ test('runStrictFireRunecraft orchestrates Distentor full+short essence batches -
         expect(calls).toContain('craft:fire:35');
         expect(eq.length).toBe(0);
     } finally {
-        clearInterval(timer);
+        stopTimer();
     }
 });
 
@@ -3505,10 +3550,10 @@ function strictFireRestartMock(start: { x: number; z: number }, held: { id: numb
     const inv = held.map((i, slot) => ({ ...i, slot }));
     const calls: string[] = [];
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         for (const f of listeners) f();
-    }, 1);
+    });
     const s: any = {
         name: 'strict-fire-restart-mock',
         tick: () => tick,
@@ -3550,7 +3595,7 @@ function strictFireRestartMock(start: { x: number; z: number }, held: { id: numb
             return { ok: true, level: 99, consumed: 1000, crafted: 1000, trips: 40 };
         },
     };
-    return { s, deps, calls, stopTimer: () => clearInterval(timer) };
+    return { s, deps, calls, stopTimer };
 }
 
 test('runStrictFireRunecraft restarting on the Fire walk banks at Al Kharid, not the Yanille essence bank', async () => {
@@ -3631,10 +3676,10 @@ test('runStrictFireRunecraft uses Watchtower + Lumbridge teleports and crafts Ri
         resyncSlots();
     };
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         for (const f of listeners) f();
-    }, 1);
+    });
     const { componentId } = await import('../../core/src/logout');
     const watchtowerComp = componentId('magic:watchtower_teleport');
     const lumbridgeComp = componentId('magic:lumbridge_teleport');
@@ -3791,7 +3836,7 @@ test('runStrictFireRunecraft uses Watchtower + Lumbridge teleports and crafts Ri
         expect(events).toContain('rub:castle_wars');
         expect(events).toContain('craftFireAt:2440,3090');
     } finally {
-        clearInterval(timer);
+        stopTimer();
     }
 });
 
@@ -3826,10 +3871,10 @@ for (const finishAtAltar of [false, true]) test(`runRuneBankCraft exits Fire por
         reindex();
     };
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         for (const f of listeners) f();
-    }, 1);
+    });
     const fakeWorld = { getTileFlags: () => 0, isLoaded: () => true } as any;
     const goSpy = spyOn(walking, 'goTo').mockImplementation(async (_sess, _w, to) => {
         player.worldX = to.x;
@@ -4008,7 +4053,7 @@ for (const finishAtAltar of [false, true]) test(`runRuneBankCraft exits Fire por
     } finally {
         walkSpy.mockRestore();
         goSpy.mockRestore();
-        clearInterval(timer);
+        stopTimer();
     }
 });
 
@@ -4062,10 +4107,10 @@ test('runStrictFireRunecraft mines gold ores, smelts via single-ore oplocu, and 
     const ringsInvComp = componentId('crafting_jewelry:rings_inv');
     const enchantComp = componentId('magic:enchant_lvl2');
     const listeners = new Set<() => void>();
-    const timer = setInterval(() => {
+    const stopTimer = startTickPump(() => {
         tick++;
         for (const f of listeners) f();
-    }, 1);
+    });
     try {
         const s: any = {
             name: 'strict-fire-multi-ring-mock',
@@ -4243,6 +4288,6 @@ test('runStrictFireRunecraft mines gold ores, smelts via single-ore oplocu, and 
         expect(events).toContain('cwBank2552:2');
         expect(inv.filter(i => i.id === 2554)).toHaveLength(1);
     } finally {
-        clearInterval(timer);
+        stopTimer();
     }
 });
