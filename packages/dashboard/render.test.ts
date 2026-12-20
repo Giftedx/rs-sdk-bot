@@ -328,6 +328,18 @@ test('the board grid shows the best rank of all, with the board best of an accou
     expect(smithing.top).toMatchObject({rank:46,name:'OtherSide',recent:false});
 });
 
+test('specialist ranks include observed Slayer even if the route model omits it',()=>{
+    const source=html.slice(html.indexOf('function boardGrid(){'),html.indexOf('// The one way to change the watched account.'));
+    const boards=[{board:'Attack'},{board:'Slayer',top:{rank:8,recent:true,name:'Worker'}}];
+    const S={boards,race:{rows:[{label:'Attack',real:{status:'WIN'}}]}};
+    const draw=new Function('boardMode','S','specialistRows','window','$','boardKey','E','nf','skillIcon','safeName','age',
+      'let output;const put=(_,html)=>output=html;'+source+';boardGrid();return output;');
+    const render=(mode:string)=>draw(mode,S,()=>boards,{},()=>({}),String,String,String,String,String,()=>'?');
+    expect(render('specialists')).toContain('aria-label="Slayer: #8"');
+    expect(render('model')).toContain('aria-label="Attack: WIN"');
+    expect(render('model')).not.toContain('data-board="Slayer"');
+});
+
 test('Runite inspector uses the known value-board record despite display-name differences',()=>{
     const source=html.slice(html.indexOf('function boardView(){'),html.indexOf('function inspect(){'));
     let rows:string[]=[];
