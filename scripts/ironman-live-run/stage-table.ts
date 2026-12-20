@@ -8,18 +8,19 @@
 // ends with no LEDGER line counts its RESULT ticks (column "of them RESULT-only"): a lower bound, because a RESULT
 // holds only its worker's ticks.
 // Board-ticks of a stage = its ticks x the boards open before it (AGENTS.md: the multi-hiscore speedrun), from the
-// last STAGE_RECEIPT before the stage: 19 skills open below 99, Overall open until all 19 are 99, Quest Points open
-// below MAX_QP. The ticks that take a board to 99 count for that board.
+// last STAGE_RECEIPT before the stage. A receipt listing Slayer identifies the expanded public hiscores.
+// The ticks that take a board to 99 count for that board.
 // Usage: bun scripts/ironman-live-run/stage-table.ts [--account IronHaggis] [--logs <dir>]
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { listStageLogFiles } from './stage-logs';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { MAX_QP } from '../../packages/planner/src/haggis/model';
+import { MAX_QP, SKILLS } from '../../packages/planner/src/haggis/model';
+import hiscores from '../../packages/planner/src/public-hiscores.json';
 
 export const XP_99 = xpForLevel(99);
-export const BOARD_COUNT = 21;
-const SKILL_COUNT = 19;
+const publicSkills = hiscores.categoriesAfterOverall.filter((s): s is string => s !== null);
+export const BOARD_COUNT = publicSkills.length + 2;
 
 export interface StageReceiptPoint {
     account: string | null;
@@ -30,12 +31,14 @@ export interface StageReceiptPoint {
 }
 
 /** The boards open for an account state: skills below 99, Overall until every skill is 99, Quest Points below MAX_QP. */
-export function openBoards(state: { skills: Readonly<Record<string, number>>; qp: number } | undefined, maxQp = MAX_QP): number {
-    if (!state) return BOARD_COUNT;
-    const done = Object.values(state.skills).filter(xp => xp >= XP_99).length;
-    const overallDone = done >= SKILL_COUNT ? 1 : 0;
-    const qpDone = state.qp >= maxQp ? 1 : 0;
-    return Math.max(0, BOARD_COUNT - done - overallDone - qpDone);
+export function openBoards(state: { skills: Readonly<Record<string, number>>; qp: number } | undefined, maxQp?: number,
+    expanded = !state || Object.hasOwn(state.skills, 'Slayer')): number {
+    const count = expanded ? publicSkills.length : SKILLS.length;
+    if (!state) return count + 2;
+    const done = expanded ? publicSkills.filter(k => (state.skills[k] ?? 0) >= XP_99).length
+        : Object.values(state.skills).filter(xp => xp >= XP_99).length;
+    const cap = maxQp ?? (expanded ? hiscores.maxQuestPoints : MAX_QP);
+    return Math.max(0, count - done) + Number(done < count) + Number(state.qp < cap);
 }
 
 const ledgerNumber = (line: string, key: string): number => {
@@ -142,7 +145,7 @@ export interface StageRow {
     xpGain: number;
     idle: number;
     boardTicks: number;
-    /** Boards open when the stage first started: the state of the last receipt before it (21 before any receipt). */
+    /** Boards open when the stage first started, using the previous receipt for XP and quest points. */
     openBefore: number;
     /** Ticks from sessions that ended with no LEDGER line, counted from RESULT ticks (a lower bound). */
     resultTicks: number;
@@ -159,7 +162,6 @@ export interface StageRow {
  * session has no row.
  */
 export function stageTable(files: readonly { file: string; text: string }[], opts: { account?: string; maxQp?: number } = {}): StageRow[] {
-    const maxQp = opts.maxQp ?? MAX_QP;
     const segments: StageSegment[] = [];
     let lastTime = Number.NEGATIVE_INFINITY;
     const order: { s: StageSegment; t: number; i: number }[] = [];
@@ -176,10 +178,18 @@ export function stageTable(files: readonly { file: string; text: string }[], opt
 
     const rows = new Map<string, StageRow>();
     let lastReceipt: StageReceiptPoint | undefined;
+    const matches = (point: StageReceiptPoint) => !opts.account || point.account === null || point.account === opts.account;
+    // A stage's own receipt identifies its board rules, never its starting progress.
+    const sets = segments.map(s => {
+        for (const e of s.events) if (e.kind === 'receipt' && matches(e.point)) return Object.hasOwn(e.point.skills, 'Slayer');
+        return undefined;
+    });
+    let expanded = sets.find(x => x !== undefined) ?? true;
+    const remaining = () => openBoards(lastReceipt, opts.maxQp, expanded);
     const rowOf = (s: StageSegment) => {
         let row = rows.get(s.stage);
         if (!row) {
-            row = { stage: s.stage, sessions: 0, ticks: 0, xpGain: 0, idle: 0, boardTicks: 0, openBefore: openBoards(lastReceipt, maxQp), resultTicks: 0, files: [] };
+            row = { stage: s.stage, sessions: 0, ticks: 0, xpGain: 0, idle: 0, boardTicks: 0, openBefore: remaining(), resultTicks: 0, files: [] };
             rows.set(s.stage, row);
         }
         if (!row.files.includes(s.file)) row.files.push(s.file);
@@ -198,9 +208,10 @@ export function stageTable(files: readonly { file: string; text: string }[], opt
         }
         parts = [];
     };
-    for (const s of segments) {
+    for (const [index, s] of segments.entries()) {
+        expanded = sets[index] ?? expanded;
         const row = rowOf(s);
-        let part: Part = { row, results: 0, open: openBoards(lastReceipt, maxQp) };
+        let part: Part = { row, results: 0, open: remaining() };
         parts.push(part);
         // After a LEDGER line the session is settled: the RESULT lines that follow it in the segment report that session.
         let settled = false;
@@ -214,13 +225,13 @@ export function stageTable(files: readonly { file: string; text: string }[], opt
             } else if (e.kind === 'result') {
                 if (!settled) part.results += e.ticks;
             } else if (e.kind === 'receipt') {
-                if (!opts.account || e.point.account === null || e.point.account === opts.account) lastReceipt = e.point;
+                if (matches(e.point)) lastReceipt = e.point;
             } else if (e.kind === 'ledger') {
                 settled = true;
                 if (opts.account && e.bot !== null && e.bot !== opts.account) {
                     // Another account's session ended here: its RESULT ticks are not this account's.
                     parts = [];
-                    part = { row, results: 0, open: openBoards(lastReceipt, maxQp) };
+                    part = { row, results: 0, open: remaining() };
                     parts.push(part);
                     continue;
                 }
@@ -238,7 +249,7 @@ export function stageTable(files: readonly { file: string; text: string }[], opt
                     if (!counted.has(p.row)) { counted.add(p.row); p.row.sessions++; }
                 });
                 parts = [];
-                part = { row, results: 0, open: openBoards(lastReceipt, maxQp) };
+                part = { row, results: 0, open: remaining() };
                 parts.push(part);
             }
         }
