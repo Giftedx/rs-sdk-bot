@@ -21,6 +21,7 @@ export interface PathDeps {
     // Live run mode and energy (0-100): skips redundant start clicks and re-enables run after depletion.
     runState?(): { enabled: boolean; energy: number } | null;
     locs(): PathLoc[];
+    buildArea?(): { readonly mapBuildBaseX?: number; readonly mapBuildBaseZ?: number } | undefined;
     messages?(): readonly { text: string; tick: number; observationId?: number }[];
     // UNSET_MAP_FLAG packets this client received (the SDK's opFeedback.mapFlagUnsetCount); null when unknown.
     mapFlagUnsets?(): number | null;
@@ -433,6 +434,11 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
 
         let idx = -1;          // path tile nearest the bot
         let target = -1;       // path index of the last walk click
+        // REBUILD_NORMAL sends the centre zone, not the exact origin tile used by OpLocHandler.
+        // Learn the tile only when this walk sees a scene change and the player in that zone.
+        const initialArea = deps.buildArea?.();
+        let baseX = initialArea?.mapBuildBaseX, baseZ = initialArea?.mapBuildBaseZ;
+        let origin: PathTile | undefined;
         // `acked`: the client has answered the Open dispatch. A client that takes no input (seen for 42 ticks after a
         // practice login in the Clock Tower) leaves the door shut, which is not evidence that the door stays closed.
         // A paid crossing (`fare`) also keeps the dialogue it showed (`talk`), the tile the bot stood on when the dialogue
@@ -630,6 +636,12 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     const fare = deps.fare?.(level, shut) ?? undefined, held = fare ? deps.coins?.() ?? null : null;
                     // Short of the fare, the guard only says so (border_gate.rs2 "I don't actually seem to have enough money").
                     if (fare && held !== null && held < fare.coins && !fare.waived) { failedDoor(shut, `fare ${fare.coins} coins, the pack holds ${held}`, p); return true; }
+                    // A visible door at the scene edge can be outside the server's inclusive 52-tile
+                    // range. Keep running towards it until the next rebuild, without spending an Open.
+                    if (origin && d8(origin, shut) > 52 && d8(p, shut) > 1 && ahead.i > idx + 1) {
+                        if (still > 0 || target < idx + 2) clickAhead(ahead.i - idx - 1);
+                        return true;
+                    }
                     const baseline = new Set((deps.messages?.() ?? []).map(messageKey));
                     const flags = deps.mapFlagUnsets?.();
                     const entry: DoorTry = { loc: shut, sentAt: ticks, messages: baseline, acked: false, i: ahead.i, ...(typeof flags === 'number' ? { flags } : {}), ...(fare ? { fare } : {}), talk: [] };
@@ -804,6 +816,13 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 const p = deps.pos();
                 if (!p) return finish(false, 'no position');
                 if (p.level !== level) return finish(false, `left level ${level}`);
+                const area = deps.buildArea?.();
+                if (area?.mapBuildBaseX !== baseX || area?.mapBuildBaseZ !== baseZ) {
+                    baseX = area?.mapBuildBaseX;
+                    baseZ = area?.mapBuildBaseZ;
+                    origin = baseX === ((p.x >> 3) - 6) * 8 && baseZ === ((p.z >> 3) - 6) * 8
+                        ? { x: p.x, z: p.z } : undefined;
+                }
                 // Near the goal is arrival, unless the goal is out of reach and a closed door lies on the path: then
                 // the door is opened first (a bot two tiles from an NPC, behind its house wall, cannot talk to it).
                 if (d8(p, goal) <= goalTol && !(deps.reach?.({ x: goal.x, z: goal.z, level }, { adjacentOk: true }) === false && shutDoorAt(Math.max(0, idx), tiles.length - 1))) return finish(true);

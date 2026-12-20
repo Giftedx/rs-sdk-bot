@@ -89,6 +89,7 @@ export async function sessionWalker(s: {
             return { enabled: varps[173] === 1, energy: p.runEnergy };
         },
         locs: () => s.sdk.getState()?.nearbyLocs ?? [],
+        buildArea: () => s.client as { mapBuildBaseX?: number; mapBuildBaseZ?: number } | undefined,
         messages: () => s.sdk.getState()?.gameMessages ?? [],
         mapFlagUnsets: () => s.sdk.getState()?.opFeedback?.mapFlagUnsetCount ?? null,
         playerDelayed: () => s.sdk.getState()?.player?.delayed === true,

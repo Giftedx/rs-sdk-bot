@@ -847,6 +847,40 @@ test('a walk to the tile the bot stands still on is not sent while the player is
 });
 
 // OpLocHandler can reject the open while accepting its accompanying move.
+test('a visible door 53 tiles from the scene origin opens once on rebuild without losing a step', async () => {
+    for (const axis of ['x', 'z'] as const) for (const sign of [-1, 1]) for (const distance of [52, 53]) {
+        const w = road({ doorX: 3040 + distance });
+        // Mirror the road within its zones, so the negative directions exercise a non-aligned origin.
+        const reflect = (n: number) => sign > 0 ? n : 6007 - n;
+        const tile = (n: number) => axis === 'x' ? { x: reflect(n), z: 3200 } : { x: 3200, z: reflect(n) };
+        const attempts: number[] = [];
+        const deps: PathDeps = {
+            ...w.deps,
+            pos: () => ({ ...tile(w.at()), level: 0 }),
+            locs: () => w.deps.locs().map(loc => ({ ...loc, ...tile(loc.x) })),
+            walk: (x, z) => w.deps.walk(reflect(axis === 'x' ? x : z), 3200),
+            interactLoc: (loc, op) => {
+                attempts.push(w.at());
+                return w.deps.interactLoc({ ...loc, x: reflect(loc[axis]), z: 3200 }, op);
+            },
+            buildArea: () => {
+                // BuildArea.rebuildNormal reloads on entering the fifth zone from the centre.
+                const origin = tile(3000 + Math.floor((w.at() - 3000) / 40) * 40);
+                return { mapBuildBaseX: ((origin.x >> 3) - 6) * 8, mapBuildBaseZ: ((origin.z >> 3) - 6) * 8 };
+            },
+        };
+        const pending = walkPath(deps, [{ ...tile(3110), tol: 1 }]);
+        for (let i = 0; i < 80; i++) w.step();
+        const result = await pending;
+        expect(result.ok).toBe(true);
+        expect(result.doors).toBe(1);
+        expect(result.ticks).toBeLessThanOrEqual(58);
+        expect(attempts).toHaveLength(1);
+        if (distance === 53) expect(attempts[0]).toBe(3080);
+        else expect(attempts[0]).toBeLessThan(3080);
+    }
+});
+
 test('a door open that the server refused (map flag unset short of the door) goes out again at once', async () => {
     const walk = async (refuse: boolean) => {
         const w = road({ doorX: 3030, openDelay: 1 });
