@@ -54,6 +54,8 @@ export const QUEST_SCRIPT_ALIAS: Readonly<Record<string, string>> = {
     waterfall: 'scripts/generated/waterfall.ts',
     elemental_workshop: 'scripts/generated/quest-elemental.ts',
     elemental: 'scripts/generated/quest-elemental.ts',
+    creatureoffenkenstrain: 'scripts/generated/quest-fenk.ts',
+    'creature of fenkenstrain': 'scripts/generated/quest-fenk.ts',
 };
 
 export function listGeneratedQuestScripts(root = REPO_ROOT): string[] {
@@ -82,6 +84,7 @@ export const QUEST_PREREQUISITES: Readonly<Record<string, readonly string[]>> = 
     upass: ['biohazard'],
     regicide: ['upass'],
     druidspirit: ['priest', 'priestperil'],
+    fenk: ['priest', 'priestperil'],
     troll: ['death'],
     trolllove: ['death', 'troll'],
     eadgar: ['druid', 'troll'],

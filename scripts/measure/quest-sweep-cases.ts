@@ -385,6 +385,9 @@ export function buildQuestSweepCases(): BenchCase[] {
         ...(points === 'low' ? { current: { Prayer: 6 } } : {}) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":5,.*"inPlace":true/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s)
         && (points === 'low') === /^WATERFALL_RECHARGE .*why=resume/m.test(s) } as BenchCase)),
+    { key: 'extra:sweep-fenk', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'fenk', ...STRICT_SWEEP_CASE_ENV],
+      pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s) },
     // In Search of the Myreque from a started journal (resume.ts routequestJournalStage), %routequest is varp 387,
     // %routequestmulti 388 (bits 20-22 the fixed bridge rungs, quest_routequest.varbit), %routequest_myreque_bits 389.
     // Each case starts at the Canifis inn. Below 52 the bot takes Cyreg's boat back to the Hollows; from 52 it walks

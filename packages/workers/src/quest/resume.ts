@@ -1774,6 +1774,22 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // quest-crest.ts goes on from the start tile beside Dimintheis at every stage 1-10: each later block starts with a
     // teleport (the Lumbridge teleport and the toll gate into Al Kharid at 5-7, the Varrock teleport at 10).
     crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld },
+    fenk: {
+        key: 'creatureoffenkenstrain', title: /Creature of Fenkenstrain/i, complete: 8,
+        stage(body) {
+            const text = journalText(body);
+            if (/quest complete/i.test(text)) return 8;
+            if (/stop Fenkenstrain's experiments/i.test(text)) return 6;
+            if (/up the Tower to destroy it/i.test(text)) return 5;
+            if (/wants to talk to me/i.test(text)) return 4;
+            if (/ordered me to repair the lightning conductor/i.test(text)) return 3;
+            if (/I need to bring Fenkenstrain a needle/i.test(text)) return 2;
+            if (/I need to find these body parts/i.test(text)) return 1;
+            if (/I can start this quest|I should go up to the castle/i.test(text)) return 0;
+            return undefined;
+        },
+        spent: stage => [...(stage >= 2 ? [952, 995] : []), ...(stage >= 3 ? [1733, 1734] : []), ...(stage >= 4 ? [1794, 2355] : [])],
+    },
     hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
     // The mouse hole takes the cheese before the magnet unlocks the back door (quest_ball.rs2:80-86, 111-112). The
     // cupboard gives a magnet and the fountain a shed key only when the pack and the bank hold none (:67-70, :163-165),

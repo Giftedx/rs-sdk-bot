@@ -163,6 +163,7 @@ export const WORN_KIT: Record<string, readonly { id: number; required: boolean }
     grandtree: [{ id: 1387, required: true }],
     ikov: [{ id: 861, required: true }],
     druidspirit: [{ id: 552, required: true }],
+    fenk: [{ id: 552, required: true }],
     desertrescue: [
         { id: 1833, required: true },
         { id: 1835, required: true },
@@ -469,6 +470,7 @@ export const QUEST_KEEP: Record<string, number[]> = {
     sheepherder: [278, 279, 284, 285, 280, 281, 282, 283],
     hunt: [431, 432, 433],
     druidspirit: [2952],
+    fenk: [4183, 4184, 4185, 4186, 4187, 4188, 4189, 4190, 4191, 4192, 4193, 4194, 4195, 4196, 4197, 4198, 4199, 4200, 4201],
     routequest: [2957, 2958],
     hauntedmine: [2958], // A filled druid pouch protects the staged food on the swamp crossing.
     zanaris: [771, 772],
