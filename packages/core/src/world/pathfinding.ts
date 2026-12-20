@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { accountForSdk, directionalMasks, registerRouteActor, withDoorPolicy } from '../door-policy';
 import { eitherWay, labelAreas, labelAreasDirect, mapAreas, mapLabelSource, readLabels, separated, writeLabels, type Labels } from '../components';
-import { accountCombatLevel, activeDanger, closedOf, escapeTiles, harmThreats, routeDangerAccountKey, routeHarmKeep, guardRoute, guardWalk, withOpened, npcReach, pack, planAroundHarm, setDangerDoorAt, stateWalkProfile, type DangerScope, type NpcReach } from '../danger';
+import { accountCombatLevel, activeDanger, closedOf, escapeTiles, harmThreats, routeDangerAccountKey, routeHarmKeep, guardRoute, guardWalk, withOpened, npcReach, pack, planAroundHarm, setDangerDoorAt, stateWalkProfile, walkDangerAccount, type DangerScope, type NpcReach } from '../danger';
 import { legCache, routeDangerHash, type LegCache } from '../leg-cache';
 import { isHostedPool, offThreadRouteWanted, queryRouteOffThread, type SdkFindPathResult } from '../route-query';
 import { blockedDoorsNear, doorBlock, doorBlocks, getKnownDoorFacts } from './filters';
@@ -127,7 +127,7 @@ export function installRemoteSendFindPath(sdk: any): void {
         if (policySdks.has(raw)) {
             const acct = accountForSdk(raw);
             policy = {
-                acct: JSON.parse(JSON.stringify(acct)),
+                acct: walkDangerAccount(acct),
                 profile: stateWalkProfile(acct, p, state?.prayers),
                 blocks: blockedDoorsNear(from, { x: destX, z: destZ, level: p.level }, acct),
                 npcTiles: npcBlockTiles(Array.isArray(state.nearbyNpcs) ? state.nearbyNpcs : [], from, { x: destX, z: destZ, level: p.level }),

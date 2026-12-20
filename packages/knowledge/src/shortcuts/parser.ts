@@ -129,7 +129,7 @@ export function parseCoord(s: string): Coord {
 const RE_QUEUE = /\.?((?:weak|strong|long)?queue)\*/y;
 const RE_COORD = /\d+_\d+_\d+_\d+_\d+/y;
 const RE_NUM = /0x[0-9a-fA-F]+|\d+/y;
-const RE_SIGIL = /([$%^~@])([A-Za-z0-9_:]+)/y;
+const RE_SIGIL = /(~)(\.?[A-Za-z0-9_:]+)|([$%^@])([A-Za-z0-9_:]+)/y;
 const RE_ID = /\.?[A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z_][A-Za-z0-9_]*)?/y;
 const RE_SYM = /<=|>=|[(){}\[\],;:=!<>&|+\-*/]/y;
 const SIGIL_KIND = { $: 'var', '%': 'varp', '^': 'const', '~': 'proc', '@': 'label' } as const;
@@ -180,7 +180,13 @@ function tokenize(body: Line[]): Tok[] {
             } else if (c === 36 || c === 37 || c === 94 || c === 126 || c === 64 /* $%^~@ */) {
                 RE_SIGIL.lastIndex = i;
                 const m = RE_SIGIL.exec(text);
-                if (m) { out.push({ k: SIGIL_KIND[m[1] as '$'], v: m[2]!, line }); i = RE_SIGIL.lastIndex; continue; }
+                if (m) {
+                    const sigil = (m[1] ?? m[3]) as '$';
+                    const name = (m[2] ?? m[4])!;
+                    out.push({ k: SIGIL_KIND[sigil], v: name, line });
+                    i = RE_SIGIL.lastIndex;
+                    continue;
+                }
             } else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 /* A-Za-z_ */) {
                 if (c === 119 || c === 115 || c === 108 || c === 113 /* w,s,l,q */) {
                     RE_QUEUE.lastIndex = i;
