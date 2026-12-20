@@ -17,6 +17,14 @@ export const TOTEM_FARE=30;
 export const CUSTOMS_OFFICER_ARDOUGNE='npc:customs_officer:ardougne@2772,3225';
 export const BARNABY_BRIMHAVEN='npc:captain_barnaby:brimhaven@2679,3275';
 
+// wizard_cromperty.rs2:3-7 opens @multi3 (2472 = multi3:com_2 "So what have you invented?") once Rune Mysteries Quest
+// is complete, and @multi2 (2462 = multi2:com_2) before then. Returning [] when unknown falls back to converse().
+export function crompertyTalkPlan(runeMysteries: QuestFlag['state']): readonly ('R' | number)[] {
+    if (runeMysteries === 'unknown') return [];
+    const firstChoice = runeMysteries === 'complete' ? 2472 : 2462;
+    return ['R', firstChoice, 'R', 'R', 'R', 2472, 'R', 'R', 2461, 'R', 'R'];
+}
+
 // Kangai Mau starts the quest only while it is not started; a started quest answers "Have you got our totem back?".
 export function totemStartsAtKangai(state:QuestFlag['state']):boolean{
     return state==='not started'||state==='unknown';
