@@ -15,7 +15,7 @@ import { siteToken } from '../../packages/core/src/site-census';
 import { CONTESTED_WORD, type RespawnWatch, offlineRespawnAsk, respawnWatch } from '../../packages/core/src/wait-offline';
 import { goTo } from '../../packages/core/src/walk';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
-import { HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
+import { HAMMER, SMITH_POST_DELAY_TICKS, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
 import { HEROES_RUNITE_ROCKS, mineRock, observeHeroesRunite, oreProfileRespawnTicks, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
@@ -398,6 +398,7 @@ export async function makeRuneAxe(
     if (!(await waitUntil(s, () => halt() || held(RUNE_AXE) > 0, { timeoutTicks: 20 })) || held(RUNE_AXE) < 1) {
         throw Error('axe unobserved');
     }
+    if (!halt() && !s.sdk.getDialog()?.isOpen) await waitTicks(s, SMITH_POST_DELAY_TICKS);
     leg('smith');
     await go(FALADOR_WEST_BANK, 'walk to the Falador west bank');
     if (opts.bankFinal) {

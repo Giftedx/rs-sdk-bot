@@ -1990,6 +1990,13 @@ export async function runBronze(
 export const HAMMER = 2347;
 export const SMITHING_INTERFACE = 994;
 export const TOLL_GUARD_EAST = 926;
+// smithing.rs2 [proc,smithing_anvil]: p_delay(1) (2t) before inv_del/inv_add, then p_delay(2) (3t) after.
+export const SMITH_ITEM_CYCLE_TICKS = 5;
+export const SMITH_POST_DELAY_TICKS = 3;
+
+export function smithBatchTimeoutTicks(count: number, margin = 4): number {
+    return Math.max(1, count) * SMITH_ITEM_CYCLE_TICKS + margin;
+}
 
 // Pinned content/pack/obj.pack IDs for PvP rune gear & arrowtips (verified via smithRecipe).
 export const RUNE_PVP_SMITH_PRODUCTS = {
@@ -2626,7 +2633,7 @@ export async function runSmithBatch(
                     made += batchMade;
                     misses = 0;
                     nativeQuestAdmission = false;
-                    smithDelayUntil = s.tick() + 3;
+                    smithDelayUntil = s.tick() + SMITH_POST_DELAY_TICKS;
                 } else if (nativeQuestAdmission) {
                     throw Error('native dart admission refused or unconfirmed; no input retry');
                 } else if (!sent.success || ++misses >= 3) {
