@@ -2,7 +2,19 @@ import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { GUNDAI_BANK_TILE, LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, lundailCoinTake, lundailTopUpFood, LUNDAIL_WILD_HP_GAP, lundailSlashSource, openGundaiBank } from '../../packages/workers/src/quest/legends-prep';
+import {
+    ARDY_LEVER_TELEPORT_TICKS,
+    GUNDAI_BANK_TILE,
+    LUNDAIL_COIN_MARGIN,
+    LUNDAIL_COIN_SPARE,
+    LUNDAIL_WILD_HP_GAP,
+    lundailCoinTake,
+    lundailSlashSource,
+    lundailTopUpFood,
+    openGundaiBank,
+    pickArdyLeverDialogOption,
+    pullArdyLever,
+} from '../../packages/workers/src/quest/legends-prep';
 import { LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailMaxAffordableNatures, lundailNatureCostRange, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
@@ -257,4 +269,94 @@ test('openGundaiBank talks to Gundai, waits across ticks for gundai.rs2 continue
     const counts = await openGundaiBank(q);
     expect(clicks).toEqual([0, 0, 0]);
     expect(counts).toEqual({ 1387: 1, 1115: 49 });
+});
+
+test('pickArdyLeverDialogOption prefers permanent warning suppression over option 1', () => {
+    const opts = [
+        { text: "Yes I'm brave.", index: 1 },
+        { text: 'Eep! The wilderness... No thank you.', index: 2 },
+        { text: "Yes please, don't show this message again.", index: 3 },
+    ];
+    expect(pickArdyLeverDialogOption(opts)?.index).toBe(3);
+    expect(pickArdyLeverDialogOption(opts.slice(0, 2))?.index).toBe(1);
+    expect(pickArdyLeverDialogOption([])).toBeUndefined();
+});
+
+test('pullArdyLever suppresses warning on first pull and never re-clicks lever during the 7-tick teleport delay', async () => {
+    expect(ARDY_LEVER_TELEPORT_TICKS).toBeGreaterThanOrEqual(7);
+    let warningOff = false;
+    for (const trip of [1, 2] as const) {
+        let tick = 0;
+        let wz = 3311;
+        let delayedUntil = -1;
+        let landAt = -1;
+        let stage: 0 | 1 | 2 = 0;
+        const clicks: number[] = [];
+        let opCount = 0;
+        const refusedOps: number[] = [];
+        const st = () => ({
+            player: { worldX: wz > 3800 ? 3154 : 2561, worldZ: wz, level: 0 },
+            dialog: stage === 1
+                ? { isOpen: true, isWaiting: false, options: [{ text: 'Click here to continue', index: 0 }] }
+                : stage === 2
+                    ? {
+                        isOpen: true,
+                        isWaiting: false,
+                        options: [
+                            { text: "Yes I'm brave.", index: 1 },
+                            { text: 'Eep! The wilderness... No thank you.', index: 2 },
+                            { text: "Yes please, don't show this message again.", index: 3 },
+                        ],
+                    }
+                    : { isOpen: false, isWaiting: false, options: [] },
+        });
+        const q: any = {
+            s: {
+                sdk: {
+                    getState: st,
+                    sendClickDialog: async (idx: number) => {
+                        clicks.push(idx);
+                        if (stage === 1) {
+                            stage = 2;
+                        } else if (stage === 2) {
+                            if (idx === 3) warningOff = true;
+                            stage = 0;
+                            delayedUntil = tick + 7;
+                            landAt = tick + 7;
+                        }
+                        return { success: true };
+                    },
+                },
+            },
+            st,
+            pos: () => st().player,
+            dialogOpen: () => st().dialog.isOpen,
+            findLoc: () => ({ id: 1814, x: 2561, z: 3311 }),
+            guard: async () => {},
+            opLoc: async () => {
+                opCount++;
+                if (tick < delayedUntil) {
+                    refusedOps.push(tick);
+                    return;
+                }
+                if (!warningOff) stage = 1;
+                else {
+                    delayedUntil = tick + 7;
+                    landAt = tick + 7;
+                }
+            },
+            waitTicks: async (n = 1) => {
+                for (let i = 0; i < n; i++) {
+                    tick++;
+                    if (landAt >= 0 && tick >= landAt) wz = 3924;
+                }
+            },
+            fail: async (msg: string) => { throw Error(msg); },
+        };
+        await pullArdyLever(q);
+        expect(wz).toBe(3924);
+        expect(opCount).toBe(1);
+        expect(refusedOps).toEqual([]);
+        expect(clicks).toEqual(trip === 1 ? [0, 3] : []);
+    }
 });

@@ -577,6 +577,37 @@ export async function openGundaiBank(q: QuestPrepHandle): Promise<Record<number,
     return bankCounts(q.s);
 }
 
+// wilderness_lever.rs2:24-28: p_delay(1) + p_delay(0) + ~player_teleport_normal (p_delay(2) + p_teleport + p_delay(0)) = 7t.
+export const ARDY_LEVER_TELEPORT_TICKS = 8;
+
+/** Prefer option 3 ("Yes please, don't show this message again.") over option 1 ("Yes I'm brave.") so later trips skip the dialog. */
+export function pickArdyLeverDialogOption<T extends { text?: string; index?: number }>(options: readonly T[] | undefined): T | undefined {
+    const list = options ?? [];
+    return list.find((o) => /yes please/i.test(o.text ?? '')) ?? list.find((o) => /yes i'm brave/i.test(o.text ?? ''));
+}
+
+export async function pullArdyLever(q: QuestPrepHandle): Promise<void> {
+    let pullCooldownUntil = 0;
+    for (let t = 0; t < 45 && z(q) <= 3800; t++) {
+        await q.guard('pull ardy lever');
+        if (q.dialogOpen()) {
+            const dlg = q.st()?.dialog;
+            if (dlg && !dlg.isWaiting) {
+                const yes = pickArdyLeverDialogOption<any>(dlg.options);
+                await q.s.sdk.sendClickDialog(yes?.index ?? 0);
+                if (yes) pullCooldownUntil = t + ARDY_LEVER_TELEPORT_TICKS;
+            } else {
+                await q.s.sdk.sendClickDialog(0);
+            }
+        } else if (t >= pullCooldownUntil) {
+            await q.opLoc(q.findLoc((l: any) => l.id === 1814 && l.x === 2561 && l.z === 3311) ?? { id: 1814, x: 2561, z: 3311 }, 1);
+            pullCooldownUntil = t + ARDY_LEVER_TELEPORT_TICKS;
+        }
+        await q.waitTicks(1);
+    }
+    if (z(q) <= 3800) await q.fail(`pull ardy lever failed at ${x(q)},${z(q)}`);
+}
+
 export interface AcquireLundailOptions {
     selfFundAlch?: {
         toLevel: number;
@@ -652,22 +683,7 @@ export async function acquireCosmicRunes(
         await q.travel('to ardy lever', { x: 2561, z: 3311, tol: 1 });
     }
 
-    for (let t = 0; t < 45 && z(q) <= 3800; t++) {
-        await q.guard('pull ardy lever');
-        if (q.dialogOpen()) {
-            const dlg = q.st()?.dialog;
-            if (dlg && !dlg.isWaiting) {
-                const yes = (dlg.options ?? []).find((o: any) => /yes please|yes i'm brave/i.test(o.text ?? ''));
-                await q.s.sdk.sendClickDialog(yes?.index ?? 0);
-            } else {
-                await q.s.sdk.sendClickDialog(0);
-            }
-        } else if (t % 3 === 0) {
-            await q.opLoc(q.findLoc((l: any) => l.id === 1814 && l.x === 2561 && l.z === 3311) ?? { id: 1814, x: 2561, z: 3311 }, 1);
-        }
-        await q.waitTicks(1);
-    }
-    if (z(q) <= 3800) await q.fail(`pull ardy lever failed at ${x(q)},${z(q)}`);
+    await pullArdyLever(q);
 
     const slashWeb = async (label: string, wx: number, wz: number, tx: number, tz: number, done: () => boolean): Promise<void> => {
         for (let i = 0; i < 24 && !done(); i++) {
