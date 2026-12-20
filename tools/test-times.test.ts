@@ -60,6 +60,16 @@ test('junitSuites reads the time of each file and normalizes Windows paths', () 
   expect(junitSuites(xml([['tools\\a.test.ts', 0.5], ['tools/b.test.ts', 1.25]]))).toEqual({ 'tools/a.test.ts': 0.5, 'tools/b.test.ts': 1.25 });
 });
 
+test('nested Bun describe durations do not charge the same file twice', () => {
+  const tree = '<testsuite file="a.test.ts" time="6.665"><testsuite file="a.test.ts" time="0.027"/>' +
+    '<testsuite file="a.test.ts" time="5.409"><testsuite file="a.test.ts" time="1"/></testsuite></testsuite>';
+  expect(junitSuites(tree)).toEqual({ 'a.test.ts': 6.665 });
+  expect(processCosts(['a.test.ts'], 6750, junitSuites(tree))).toEqual({ 'a.test.ts': 6.75 });
+  const rest = '<testsuite file="a.test.ts"><testsuite file="a.test.ts" time="2"/>' +
+    '<testsuite file="b.test.ts" time="3"/></testsuite><testsuite file="a.test.ts" time="4"/>';
+  expect(junitSuites(rest)).toEqual({ 'a.test.ts': 6, 'b.test.ts': 3 });
+});
+
 test('processCosts spreads the time JUnit leaves out evenly over the files of the process', () => {
   expect(processCosts(['a', 'b'], 5000, { a: 1, b: 2 })).toEqual({ a: 2, b: 3 });
   expect(processCosts(['a'], 3000, {})).toEqual({ a: 3 });

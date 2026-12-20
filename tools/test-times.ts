@@ -28,11 +28,17 @@ const norm = (p: string) => p.replaceAll('\\', '/').replace(/^\.\//, '');
 // The JUnit time of each file (testsuite file= and time=).
 export function junitSuites(xml: string): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const m of xml.matchAll(/<testsuite\b([^>]*)>/g)) {
+  // Bun includes each nested describe in its file suite's elapsed time.
+  // Count sibling suites separately and keep child timings if no timed parent covers that file.
+  const parents: (string | undefined)[] = [];
+  for (const m of xml.matchAll(/<\/?testsuite\b([^>]*)>/g)) {
+    if (m[0].startsWith('</')) { parents.pop(); continue; }
     const attrs = m[1]!;
     const file = /\bfile="([^"]*)"/.exec(attrs)?.[1] ?? /\bname="([^"]*)"/.exec(attrs)?.[1];
     const time = Number(/\btime="([^"]*)"/.exec(attrs)?.[1]);
-    if (file && Number.isFinite(time)) out[norm(file)] = (out[norm(file)] ?? 0) + time;
+    const key = file && Number.isFinite(time) ? norm(file) : undefined;
+    if (key && !parents.includes(key)) out[key] = (out[key] ?? 0) + time;
+    if (!attrs.trimEnd().endsWith('/')) parents.push(key);
   }
   return out;
 }
