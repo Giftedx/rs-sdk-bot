@@ -74,7 +74,7 @@ test('a silent approach can reacquire Turael once without repeating any dialogue
     expect(calls).toEqual([6, 45, 1]);
 });
 
-test('the Rimmington rat camp has both task variants on the surface and a path from Turael', () => {
+test('extra:slayer-rimmington-rats has both task variants on the surface and a path from Turael', () => {
     const site = SLAYER_CAMPS.rats;
     expect(site.ids).toEqual([87, 47]);
     const path = findLongPath(0, 2934, 3535, site.x, site.z, 650)!;
