@@ -28,7 +28,7 @@ import {
     trySingleTickBankTurnaround,
     withdrawItemsBatchFast,
 } from './burst';
-import { runWalkWeaveSuperheat } from './magic';
+import { FIRE_STAVES, runWalkWeaveSuperheat } from './magic';
 import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, SMITH_BANK as CATALOG_SMITH_BANK, smeltEntryRoute, smithStageRoute } from './catalog';
 import { SMELT_BAR_TYPES, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
@@ -2887,8 +2887,29 @@ export function smithFurnaceBank(
     return nearest && distance(nearest) <= 80 ? nearest : fallback;
 }
 
-/** Bars the Superheat loop casts on: one nature rune a bar, the rest go to the furnace. */
-export function superheatBarsFor(natures: number, bars: number): number {
+/** Resolve a usable fire staff across equipment, inventory, and bank (matching plan-stages FIRE_STAVES). */
+export function selectSuperheatFireStaff(
+    wornIds: readonly number[],
+    inv: readonly { id: number; count: number }[],
+    bank: readonly { id: number; count: number }[],
+): { worn: boolean; id?: number } {
+    const worn = FIRE_STAVES.find(id => wornIds.includes(id));
+    if (worn !== undefined) return { worn: true, id: worn };
+    const heldStaff = FIRE_STAVES.find(id => countById(inv, id) > 0);
+    if (heldStaff !== undefined) return { worn: false, id: heldStaff };
+    const bankedStaff = FIRE_STAVES.find(id => countById(bank, id) > 0);
+    if (bankedStaff !== undefined) return { worn: false, id: bankedStaff };
+    return { worn: false };
+}
+
+/** Bars the Superheat loop casts on: one nature rune a bar when a fire staff is owned and Magic >= 43, else 0 (furnace). */
+export function superheatBarsFor(
+    natures: number,
+    bars: number,
+    opts: { hasFireStaff?: boolean; magicLevel?: number } = {},
+): number {
+    if (opts.hasFireStaff === false) return 0;
+    if (opts.magicLevel !== undefined && opts.magicLevel < 43) return 0;
     return Math.max(0, Math.min(bars, Math.floor(natures)));
 }
 
@@ -3012,7 +3033,6 @@ export function smithFurnaceTickFields(ticks: number, split: Readonly<Record<Smi
     };
 }
 
-const STAFF_OF_FIRE = 1387;
 const NATURE_RUNE = 561;
 
 export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOptions) {
@@ -3144,29 +3164,39 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             ? p.ironOresNeeded + Math.min(84, Math.ceil(Math.sqrt(p.ironBarsToSmelt) * 3))
             : p.ironOresNeeded;
     const ironMineTarget = superheat ? plan.ironOresNeeded : furnaceOres(plan);
-    // A short nature shelf does not stop the row: Superheat the bars the natures pay for, then smelt the rest at the furnace.
+    // A short nature shelf, missing fire staff, or Magic < 43 does not stop the row: Superheat what is castable,
+    // then smelt the rest at the furnace (plan-stages.ts: without a staff, smelt every bar at the furnace).
     let superheatBars = superheat ? ironMineTarget : 0;
+    let superheatStaffId: number | undefined;
+    const wornEquipmentIds = () => (s.sdk.getEquipment?.() ?? []).filter(Boolean).map(e => e.id);
     if (superheat && ironMineTarget > 0 && !over()) {
         await openNearestOrTargetBank(ARDOUGNE_SOUTH_BANK);
         const bankRows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const natures = held(NATURE_RUNE) + countById(bankRows, NATURE_RUNE);
-        superheatBars = superheatBarsFor(natures, ironMineTarget);
-        if (superheatBars < ironMineTarget) console.log(`SMITH_SUPERHEAT_SHORT ${JSON.stringify({ natures, bars: ironMineTarget, furnaceBars: ironMineTarget - superheatBars })}`);
+        const fireStaff = selectSuperheatFireStaff(wornEquipmentIds(), inv(), bankRows);
+        superheatStaffId = fireStaff.id;
+        const hasFireStaff = fireStaff.id !== undefined;
+        const magicLevel = s.sdk.getSkill('Magic')?.level ?? 1;
+        superheatBars = superheatBarsFor(natures, ironMineTarget, { hasFireStaff, magicLevel });
+        if (superheatBars < ironMineTarget) {
+            console.log(`SMITH_SUPERHEAT_SHORT ${JSON.stringify({ natures, bars: ironMineTarget, furnaceBars: ironMineTarget - superheatBars, hasFireStaff, magicLevel })}`);
+        }
     }
     if (superheat && superheatBars > 0 && !over()) {
-        // The staff of fire pays the 4 fire runes of a cast (magic_spells.dbrow); the pickaxe then rides in the pack.
+        // The fire staff pays the 4 fire runes of a cast (magic_spells.dbrow); the pickaxe then rides in the pack.
         const bankRows = () => s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
-        const staffWorn = () => (s.sdk.getEquipment?.() ?? []).some(e => e.id === STAFF_OF_FIRE);
-        if (!staffWorn() && held(STAFF_OF_FIRE) === 0 && countById(bankRows(), STAFF_OF_FIRE) === 0) throw Error('smith-superheat needs a staff of fire');
+        const staffWorn = () => selectSuperheatFireStaff(wornEquipmentIds(), [], []).worn;
+        const staffId = superheatStaffId ?? selectSuperheatFireStaff(wornEquipmentIds(), inv(), bankRows()).id;
+        if (!staffWorn() && staffId === undefined) throw Error('smith-superheat needs a staff of fire');
         const take: { id: number; amount: number }[] = [];
         if (countById(bankRows(), NATURE_RUNE) > 0) take.push({ id: NATURE_RUNE, amount: countById(bankRows(), NATURE_RUNE) });
-        if (!staffWorn() && held(STAFF_OF_FIRE) === 0) take.push({ id: STAFF_OF_FIRE, amount: 1 });
+        if (!staffWorn() && staffId !== undefined && held(staffId) === 0) take.push({ id: staffId, amount: 1 });
         if (take.length) {
             const got = await withdrawItemsBatchFast(s, take, { stop: over, timeoutTicks: 8 });
             if (!got.ok) throw Error(`smith-superheat withdraw failed: ${JSON.stringify(got.withdrawn)}`);
         }
         await s.bot.closeBank().catch(() => undefined);
-        const staff = inv().find(i => i.id === STAFF_OF_FIRE);
+        const staff = staffId !== undefined ? inv().find(i => i.id === staffId) : undefined;
         if (staff) await s.bot.equipItem(staff);
         if (!(await waitUntil(s, () => staffWorn(), { timeoutTicks: 5 }))) throw Error('smith-superheat could not wield the staff of fire');
         leg('superheat-kit', 0);
