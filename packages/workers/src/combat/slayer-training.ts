@@ -350,12 +350,19 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     return { tasks, kills, xp: skill()!.experience - initial!, level: skill()!.baseLevel, ticks: s.tick() - start };
 }
 
-export async function runSlayerTrainingCli(argv: readonly string[] = process.argv.slice(2)) {
-    const [account, level = '99'] = argv;
-    const cap = Number(process.env.CAP ?? 1_500_000), target = Number(level);
-    if (!account || argv.length > 2 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
-        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99]');
+export function parseSlayerTrainingArgs(argv: readonly string[], envCap = process.env.CAP) {
+    const [account, ...args] = argv;
+    const caps = args.filter(a => a.startsWith('CAP='));
+    const levels = args.filter(a => !a.startsWith('CAP='));
+    const cap = Number(caps[0]?.slice(4) ?? envCap ?? 1_500_000), target = Number(levels[0] ?? 99);
+    if (!account || levels.length > 1 || caps.length > 1 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
+        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99] [CAP=ticks]');
     }
+    return { account, cap, target };
+}
+
+export async function runSlayerTrainingCli(argv: readonly string[] = process.argv.slice(2)) {
+    const { account, cap, target } = parseSlayerTrainingArgs(argv);
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Slayer owner stop before login');
     const s = await openBot(account);

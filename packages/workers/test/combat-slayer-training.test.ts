@@ -3,8 +3,15 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { inWilderness } from '../../core/src/danger';
-import { registerSessionPrayer, unregisterSessionPrayer } from '../../core/src/prayer-guard/hold';
-import { readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerGoal, slayerSupplies, slayerTarget, slayerWithdrawals } from '../src/combat/slayer-training';
+import { startPrayerGuard } from '../../core/src/prayer-guard';
+import { parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerGoal, slayerSupplies, slayerTarget, slayerWithdrawals } from '../src/combat/slayer-training';
+
+test('hosted bench passes its tick cap after the Slayer target', () => {
+    expect(parseSlayerTrainingArgs(['test', '2', 'CAP=800'], '5000')).toEqual({ account: 'test', cap: 800, target: 2 });
+    expect(parseSlayerTrainingArgs(['test'], '2000')).toEqual({ account: 'test', cap: 2000, target: 99 });
+    expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=0'])).toThrow('Usage');
+    expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=60', 'CAP=90'])).toThrow('Usage');
+});
 
 test('assignment lines cover first, repeat and gem recovery with wrapped names', () => {
     expect(readSlayerTask("We'll start you off hunting Crawling|Hands, you'll need to kill 48 of them.")).toEqual({ name: 'crawling hands', left: 48 });
@@ -113,13 +120,12 @@ test('a gem resume spends one attack on the assigned mob and exits on confirmed 
             return { success: true };
         } },
     } as unknown as Session;
-    const release = () => ({ release() {} });
-    registerSessionPrayer(session.sdk, release, release);
+    const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
     try {
         expect(await runSlayerTraining(session, 2, 20, () => false)).toMatchObject({ level: 2, kills: 1, xp: 120 });
         expect(clicks).toEqual(['How am I doing so far?', 0, "That's all thanks."]);
         expect(attacks).toBe(1);
-    } finally { unregisterSessionPrayer(session.sdk); }
+    } finally { guard.stop(); }
 });
 
 test('bank supplies preserve the gem, spend high-heal stock first and batch shortages only', () => {
