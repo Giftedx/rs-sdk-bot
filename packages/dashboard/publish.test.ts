@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,describe,expect,test} from 'bun:test';
 import {createHash,randomBytes} from 'node:crypto';
-import {mkdirSync,mkdtempSync,rmSync,rmdirSync,symlinkSync,unlinkSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,mkdtempSync,rmSync,rmdirSync,symlinkSync,unlinkSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -57,7 +57,8 @@ function detachClientAssets(bundle:string){
  }
 }
 
-afterAll(()=>{
+afterAll(async()=>{
+ await Promise.allSettled([publicBranchRunP,pushSingleCommitRunP]);
  for(const link of linkedAssetsDirs.splice(0))removeLink(link);
 });
 
@@ -98,6 +99,9 @@ let timeoutRunP:Promise<{ok:boolean;out:string;ms:number}>;
 let grandchildRunP:Promise<{ok:boolean;out:string;ms:number}>;
 let publicBranchRunP:SettledVoid;
 let pushSingleCommitRunP:SettledVoid;
+const writeTestGitId=(repo:string,name='Publisher test',email='publisher@example.test')=>{
+ appendFileSync(join(repo,'.git','config'),`\n[user]\n\tname = ${name}\n\temail = ${email}\n`);
+};
 beforeAll(()=>{
  timeoutRunP=(async()=>{
   const start=Date.now();
@@ -120,6 +124,7 @@ beforeAll(()=>{
   try{
    mkdirSync(site);
    await Promise.all([git(dir,'init','-q','--bare',remote),git(site,'init','-q','-b','site')]);
+   writeTestGitId(site);
    await git(site,'remote','add','origin',remote);
    writeFileSync(join(site,'viewer.bin'),randomBytes(256*1024));
    writeFileSync(join(site,'public.json'),'{"snapshot":1}');
@@ -129,6 +134,7 @@ beforeAll(()=>{
    expect(await git(remote,'rev-parse','refs/heads/site')).toBe(first);
 
    await git(dir,'clone','-q','-b','site',remote,other);
+   writeTestGitId(other,'Other publisher','other@example.test');
    await git(other,'commit','-q','--allow-empty','-m','Publish verified static build');
    await git(other,'push','-q','origin','site');
    const parent=await git(remote,'rev-parse','refs/heads/site');
@@ -163,6 +169,7 @@ beforeAll(()=>{
   try{
    mkdirSync(data);
    await Promise.all([git(dir,'init','-q','--bare',remote),git(data,'init','-q','-b','data')]);
+   writeTestGitId(data);
    await git(data,'remote','add','origin',remote);
    writeFileSync(join(data,'control.json'),'{"v":1}');
    await git(data,'add','-A');
