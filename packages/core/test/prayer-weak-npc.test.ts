@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { npcThreats } from '../../knowledge/src/npc-threat';
 import { PROTECT, chooseWantedPrayers, weakNpc } from '../src/prayer-guard';
 
 // Live IronKilt (combat 100+) flicked Protect from Melee and Strength and Attack prayers on Lumbridge chickens for feathers.
@@ -29,7 +30,19 @@ test('a hidden combat level gives no upper bound on an attackable NPC', () => {
     }
 });
 
-test('the guard turns no prayer on for a weak NPC, and keeps them for a strong one', () => {
+test('a level 5 Goblin can hit for one and needs protection alone', () => {
+    const npc = { ...chicken, id: 298, name: 'Goblin', combatLevel: 5 };
+    const state = st(npc);
+    const threat = { threatNow: true, rival: null, npc };
+    expect(weakNpc(npc, state)).toBe(true);
+    const options = { ...o, npcThreats: npcThreats() };
+    expect(options.npcThreats.get(npc.id)?.maxHit).toBe(1);
+    expect(chooseWantedPrayers(state, prayers, options, threat, attack(npc))).toEqual([PROTECT.melee]);
+    expect(chooseWantedPrayers(state, { ...prayers, prayerLevel: 42 }, options, threat, attack(npc))).toEqual([]);
+    expect(chooseWantedPrayers(st(chicken), prayers, options, { ...threat, npc: chicken }, attack(chicken))).toEqual([]);
+});
+
+test('the guard skips a zero-hit chicken and keeps both prayers for a strong NPC', () => {
     expect(chooseWantedPrayers(st(chicken), prayers, o, { threatNow: true, rival: null, npc: chicken } as any, attack(chicken))).toEqual([]);
     const strong = chooseWantedPrayers(st(dragon), prayers, o, { threatNow: true, rival: null, npc: dragon } as any, attack(dragon));
     expect(strong).toContain(PROTECT.melee);

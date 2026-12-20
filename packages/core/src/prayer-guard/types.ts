@@ -27,6 +27,8 @@ export interface PrayerGuardOptions {
     // false: never turn a protection prayer on; only keep the script's prayers free.
     // A function: the protection prayer for one attacking NPC (null when only a hit was seen). Default: melee.
     protect?: false | ((npc: any | null, st?: any) => number | null);
+    // Maximum hits from the same content as the HP floor, loaded before connecting.
+    npcThreats?: ReadonlyMap<number, { readonly maxHit: number }>;
     // true: while the script attacks an NPC with a melee weapon, turn the strongest Strength and Attack prayers on.
     // `melee` says if the worn weapon is a melee weapon; without it each weapon counts as melee.
     offence?: boolean;

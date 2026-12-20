@@ -174,6 +174,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         prayerMod,
         attackStylesMod,
         huntersMod,
+        threatsMod,
         opponentMod,
         eatGuardMod,
         { hpFloorOf, isPvpWorkerScript },
@@ -188,16 +189,18 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         prayerGuardOn ? import('../prayer-guard') : Promise.resolve(null),
         prayerGuardOn ? import('../../../knowledge/src/npc-attack-styles') : Promise.resolve(null),
         prayerGuardOn ? import('../../../knowledge/src/npc-hunters') : Promise.resolve(null),
+        prayerGuardOn ? import('../../../knowledge/src/npc-threat') : Promise.resolve(null),
         prayerGuardOn ? import('../opponent') : Promise.resolve(null),
         eatGuardOn ? import('../eat-guard') : Promise.resolve(null),
         import('../hp-floor'),
     ]);
-    // The prayer guard reads two NPC tables, and the first read takes about 1 s. It runs before the connection: a
+    // The prayer guard reads its NPC tables before the connection because the first read can be slow. A
     // connected client that does not answer holds the tick of a lockstep world for every other client.
     const guardTables = prayerGuardOn
         ? {
             protect: (cachedProtectByStyle ??= prayerMod!.protectByStyle(attackStylesMod!.npcAttackStyles())),
             hunters: (cachedNpcHunters ??= huntersMod!.npcHunters()),
+            npcThreats: threatsMod!.npcThreats(),
         }
         : null;
     // The loot job reads the item tables and the hunting NPCs: read them here too, for the same reason.
