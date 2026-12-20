@@ -845,7 +845,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
     'slayer-99': {
         steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
-        evidence: 'extra:slayer-training-goblins checks resumed assignment credit. Full progression needs a measured route.',
+        evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-training-goblins checks resume credit. Full progression needs the fish from cook-catherby.',
     },
     'qp-fenkenstrain': {
         steps: [
@@ -854,7 +854,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { ...threadOrder(5), quest: 'Creature of Fenkenstrain' },
             sweep('fenk', 'Creature of Fenkenstrain'),
         ],
-        evidence: 'extra:sweep-fenk checks the journal and Ring of Charos. Route supplies must also pass from the preceding save.',
+        evidence: 'extra:sweep-fenk checks the journal and Ring of Charos. extra:fenk-graves, extra:fenk-garden and extra:fenk-roof isolate resumptions. Route supplies must also pass from the preceding save.',
     },
     'qp-morytania-chain': {
         steps: [
