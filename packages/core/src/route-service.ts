@@ -528,6 +528,8 @@ export function serveRoutes(opts: {
     makeWorker?: () => Worker;
     // Keep trip plans in the service (plan-cache.ts); on by default with real workers.
     planCache?: boolean;
+    // Keep pure single-plane /query answers in an in-memory LRU cache; on by default with real workers.
+    queryCache?: boolean;
     slowPlanMs?: number;
     // Where a slow live plan also writes its whole request, to replay it on practice (default with real workers:
     // SLOW_PLAN_DIR). The last SLOW_PLAN_KEEP requests are kept.
@@ -597,9 +599,11 @@ export function serveRoutes(opts: {
         now: opts.now,
         onBusyErrors,
     });
-    let last = Date.now(), served = 0, planCount = 0, queryCount = 0;
+    let last = Date.now(), served = 0, planCount = 0, queryCount = 0, queryCacheHits = 0;
     let planCacheLoaded = 0;
     const plans = (opts.planCache ?? !opts.makeWorker) ? createPlanCache() : null;
+    const QUERY_CACHE_LIMIT = 2048;
+    const queryCache = (opts.queryCache ?? !opts.makeWorker) ? new Map<string, string>() : null;
     // A client's two-second deadline does not stop the worker. Share that search with an
     // identical retry, but never let a queued prewarm hold up a foreground request.
     const searching = new Map<string, Promise<PoolReply>>();
@@ -624,6 +628,7 @@ export function serveRoutes(opts: {
         planCacheLoaded,
         planJoins,
         queryCount,
+        queryCacheHits,
         planLatencyMs: latencyStats(planLatencies),
         queryLatencyMs: latencyStats(queryLatencies),
         sqliteBusyErrors: workerSqliteBusyErrors + legCacheStats().busyErrors,
@@ -686,8 +691,21 @@ export function serveRoutes(opts: {
                 return planResponse(search);
             }
             if (req.method === 'POST' && url.pathname === '/query') {
+                const rawText = await req.text();
+                if (queryCache) {
+                    const cached = queryCache.get(rawText);
+                    if (cached !== undefined) {
+                        queryCache.delete(rawText);
+                        queryCache.set(rawText, cached);
+                        last = Date.now();
+                        served++;
+                        queryCount++;
+                        queryCacheHits++;
+                        return new Response(cached, { headers: { 'content-type': 'application/json' } });
+                    }
+                }
                 let body: ServiceQuery;
-                try { body = await req.json() as ServiceQuery; } catch { return new Response('bad request', { status: 400 }); }
+                try { body = JSON.parse(rawText) as ServiceQuery; } catch { return new Response('bad request', { status: 400 }); }
                 if (!body?.kind || !QUERY_KINDS.has(body.kind)) return new Response('bad request', { status: 400 });
                 last = Date.now();
                 const startedAt = performance.now();
@@ -699,7 +717,12 @@ export function serveRoutes(opts: {
                 last = Date.now();
                 served++;
                 queryCount++;
-                return Response.json(out);
+                const serialized = JSON.stringify(out);
+                if (queryCache && out && !out.error && 'result' in out) {
+                    if (queryCache.size >= QUERY_CACHE_LIMIT) queryCache.delete(queryCache.keys().next().value!);
+                    queryCache.set(rawText, serialized);
+                }
+                return new Response(serialized, { headers: { 'content-type': 'application/json' } });
             }
             return new Response('not found', { status: 404 });
         },
