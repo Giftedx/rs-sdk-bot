@@ -10,7 +10,7 @@ import { missionSignature, RECOVERABLE_END, recoveryEndOf, successfulEnd } from 
 import { ironmanPartners } from '../ironman-accounts';
 import { savedProcessAlive } from '../session-takeover';
 import { cachedLaunchRevision, cachedReleaseFor } from '../worker-release';
-import { assertFleetResolved, evidence, verifyNativeRecoveryProof } from './qualification';
+import { assertFleetResolved, evidenceResolved, verifyNativeRecoveryProof } from './qualification';
 import {
     FLEET_HEARTBEAT_MAX_MS, RECOVERY_SCRIPT, assertNativeFixtureRoot, assertNoRecoveryLease, assertRecoveryNotStopped, json,
     recoveryLifecycleRoot, recoveryPermitPaths, same, sha, validateRecoveryRequest,
@@ -190,7 +190,9 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
     }
     const runnerSha256 = sha(readFileSync(join(base, RECOVERY_SCRIPT)));
     if (!options.nativeFixture) {
-        const delivery = evidence(r.qualification?.delivery, base), proof = evidence(r.qualification?.proof, base);
+        const deliveryRef = evidenceResolved(r.qualification?.delivery, base);
+        const proofRef = evidenceResolved(r.qualification?.proof, base, deliveryRef.allowed);
+        const delivery = deliveryRef.data, proof = proofRef.data;
         const gate = delivery.checks?.find((c: any) => c.id === 'native-session-recovery' && c.phase === 'practice');
         const entry = scriptFromRecoverySpec(spec);
         const recoveryEntries = entry === 'scripts/session-check.ts' ? ['scripts/session-check.ts', RECOVERY_SCRIPT] : entry ? [entry] : undefined;
@@ -203,13 +205,13 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
         // synthetic unit fixtures that stub options.capability keep matching r.source, while runtime callers passing only options.source verify against the recovery closure.
         const expectedProofRevision = options.proofRevision?.()
             ?? (options.capability ? r.source : cachedReleaseFor(['scripts/session-check.ts', RECOVERY_SCRIPT], base));
-        verifyNativeRecoveryProof(proof, dirname(realpathSync(resolve(base, r.qualification.proof.path))), { runtimeRevision: expectedProofRevision, runnerSha256 });
-        const logPath = realpathSync(JSON.parse(gate.detail).stdout), deliveryDir = dirname(realpathSync(resolve(base, r.qualification.delivery.path))) + sep;
+        verifyNativeRecoveryProof(proof, dirname(proofRef.path), { runtimeRevision: expectedProofRevision, runnerSha256 });
+        const logPath = realpathSync(JSON.parse(gate.detail).stdout), deliveryDir = dirname(deliveryRef.path) + sep;
         if (!logPath.startsWith(deliveryDir)) throw Error('recovery native output outside delivery');
         const markers = readFileSync(logPath, 'utf8').split(/\r?\n/).filter(l => l.startsWith('RECOVERY_NATIVE_PROOF '));
         if (markers.length !== 1) throw Error('recovery native proof is not linked to its gate');
         const emitted = JSON.parse(markers[0]!.slice('RECOVERY_NATIVE_PROOF '.length));
-        if (emitted.sha256 !== r.qualification.proof.sha256 || realpathSync(resolve(base, emitted.path)) !== realpathSync(resolve(base, r.qualification.proof.path))) throw Error('recovery native proof gate binding changed');
+        if (emitted.sha256 !== r.qualification.proof.sha256 || realpathSync(resolve(base, emitted.path)) !== proofRef.path) throw Error('recovery native proof gate binding changed');
     }
     return { owner: { pid: owner.pid, nonce: owner.nonce, source: owner.source }, now, runnerSha256, completedEnd: completed ? end : undefined, missionRevision, latest };
 }
