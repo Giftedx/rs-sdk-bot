@@ -124,12 +124,14 @@ const fileDigestCache = new Map<string, { sig: string; bytes: Buffer }>();
 const releaseMemo: ReleaseMemo = new Map();
 let harnessHashCache: { sigs: [string, string][]; digest: string } | undefined;
 let sdkPatchesCache: { sigs: [string, string][]; digest: string } | undefined;
+const closureDigestCache = new Map<string, { sigs: [string, string][]; digest: string }>();
 
 export function resetBenchHashCaches(): void {
   fileDigestCache.clear();
   releaseMemo.clear();
   harnessHashCache = undefined;
   sdkPatchesCache = undefined;
+  closureDigestCache.clear();
 }
 
 export function statSig(absPath: string): string | null {
@@ -300,15 +302,16 @@ export function harnessDigest(files: readonly string[], bytes: (path: string) =>
   return h.digest('hex');
 }
 
-export function benchHarnessHash(): string {
-  if (harnessHashCache && harnessHashCache.sigs.every(([f, s]) => statSig(f) === s)) {
-    return harnessHashCache.digest;
+export function benchHarnessHash(statOf: (absPath: string) => string | null = statSig): string {
+  if (harnessHashCache) {
+    if (harnessHashCache.sigs.every(([f, s]) => statOf(f) === s)) return harnessHashCache.digest;
+    releaseMemo.clear();
   }
   const files = benchHarnessFiles();
   const sigs: [string, string][] = [];
   const digest = harnessDigest(files, rel => {
     const abs = resolve(root, rel);
-    sigs.push([abs, statSig(abs) ?? '']);
+    sigs.push([abs, statOf(abs) ?? '']);
     return fileBytes(abs);
   });
   harnessHashCache = { sigs, digest };
@@ -400,17 +403,41 @@ export function recorderOptions(existing: string | undefined): string {
   return /\s/.test(preload) ? (existing ?? '') : [existing, `--preload ${preload}`].filter(Boolean).join(' ');
 }
 
-// The relative import closure of the case's entry scripts: the files a run of the case can load.
-export function caseClosureFiles(c: Pick<BenchCase, 'script' | 'scriptArgs'>): string[] {
+function caseClosureFilesForEntries(entries: readonly string[]): string[] {
   const repoEntries: string[] = [];
   const files = new Set<string>();
-  for (const entry of resolveCaseEntries(c)) {
+  for (const entry of entries) {
     if (repoPath(root, resolve(root, entry))) repoEntries.push(entry);
     else for (const f of practiceScriptClosure(entry)) files.add(f);
   }
   if (repoEntries.length) for (const rel of releaseFiles(repoEntries, root, releaseMemo)) files.add(rel);
   if (existsSync(resolve(root, 'bunfig.toml'))) files.add('bunfig.toml');
   return [...files].filter(rel => existsSync(resolve(root, rel))).sort();
+}
+
+// The relative import closure of the case's entry scripts: the files a run of the case can load.
+export function caseClosureFiles(c: Pick<BenchCase, 'script' | 'scriptArgs'>): string[] {
+  return caseClosureFilesForEntries(resolveCaseEntries(c));
+}
+
+function caseClosureDigest(c: Pick<BenchCase, 'script' | 'scriptArgs'>, statOf: (absPath: string) => string | null = statSig): string {
+  const entries = resolveCaseEntries(c);
+  const key = entries.join('\0');
+  const cached = closureDigestCache.get(key);
+  if (cached) {
+    if (cached.sigs.every(([f, s]) => statOf(f) === s)) return cached.digest;
+    // A file in the closure changed on disk: drop cached parse/import links so newly added imports are seen.
+    releaseMemo.clear();
+  }
+  const files = caseClosureFilesForEntries(entries);
+  const sigs: [string, string][] = [];
+  const digest = harnessDigest(files, rel => {
+    const abs = resolve(root, rel);
+    sigs.push([abs, statOf(abs) ?? '']);
+    return fileBytes(abs);
+  });
+  closureDigestCache.set(key, { sigs, digest });
+  return digest;
 }
 
 // The closure of named entry files (route-chain.ts adds the route service's code this way).
@@ -423,12 +450,18 @@ export function entryClosureFiles(entries: readonly string[]): string[] {
 // closure: false leaves out the case's import closure; a caller that keys on the files a run loaded
 // (route-chain.ts with dep-cache.ts) checks those itself.
 export function computeCaseHashWith(c: BenchCase, ctx: CaseHashEnv, opts: { closure?: boolean } = {}): string {
-  const h = caseHashPrefix(c, ctx, benchHarnessHash(), sdkAndPatchesDigest());
-  if (opts.closure !== false) {
-    for (const rel of caseClosureFiles(c)) {
-      h.update(rel + '\0');
-      h.update(fileBytes(resolve(root, rel)));
+  const stats = new Map<string, string | null>();
+  const statOf = (absPath: string): string | null => {
+    let sig = stats.get(absPath);
+    if (sig === undefined) {
+      sig = statSig(absPath);
+      stats.set(absPath, sig);
     }
+    return sig;
+  };
+  const h = caseHashPrefix(c, ctx, benchHarnessHash(statOf), sdkAndPatchesDigest());
+  if (opts.closure !== false) {
+    h.update(caseClosureDigest(c, statOf));
   }
   return h.digest('hex').slice(0, 32);
 }
