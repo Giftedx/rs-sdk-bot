@@ -30,7 +30,7 @@ import {
     safeSpawnWalk,
     tripSize,
 } from '../src/gather';
-import { chickenTakenByOther, parseTileArg, selectFeatherChicken, spawnDepositMiss, spawnNearWalk, spawnWaitOffline } from '../src/gather/foraging';
+import { chickenTakenByOther, chickenTargetingSelf, parseTileArg, runFeathers, selectFeatherChicken, spawnDepositMiss, spawnNearWalk, spawnWaitOffline } from '../src/gather/foraging';
 
 // --- Crystal chest (formerly crystal-chest.test.ts) ---
 test('planCrystalChest sizes key combination and bounded opens cleanly', () => {
@@ -907,5 +907,212 @@ test('selectFeatherChicken races other players: it skips a chicken that fights a
     // A chicken that fights back at us targets a slot that is not in the players in view.
     expect(chickenTakenByOther({ ...fought, targetIndex: 32768 + 7 }, new Set([44]))).toBe(false);
     expect(chickenTakenByOther(fought, new Set([44]))).toBe(true);
+});
+
+test('selectFeatherChicken prioritizes a chicken actively attacking selfSlot over free chickens', () => {
+    const pen = { x: 3229, z: 3298 };
+    const attackingUs = { index: 10, name: 'Chicken', x: 3230, z: 3299, distance: 1, reachable: true, inCombat: true, hp: 2, targetIndex: 32768 + 7 };
+    const attackingRival = { index: 11, name: 'Chicken', x: 3229, z: 3298, distance: 1, reachable: true, inCombat: true, hp: 3, targetIndex: 32768 + 44 };
+    const free = { index: 12, name: 'Chicken', x: 3229, z: 3298, distance: 1, reachable: true, inCombat: false, hp: 3, targetIndex: -1 };
+    expect(chickenTargetingSelf(attackingUs, 7)).toBe(true);
+    expect(chickenTargetingSelf(attackingRival, 7)).toBe(false);
+    // Must finish the chicken targeting our own slot so single-way combat does not refuse attacks with "I'm already under attack!".
+    expect(selectFeatherChicken([free, attackingRival, attackingUs], pen, [{ index: 44, x: 3229, z: 3298 }], 7)?.index).toBe(10);
+    // Without matching selfSlot, in-combat chickens remain skipped.
+    expect(selectFeatherChicken([free, attackingRival, attackingUs], pen, [{ index: 44, x: 3229, z: 3298 }], 9)?.index).toBe(12);
+});
+
+test('runFeathers finishes 2-hit chickens on 25x XP instead of soft-locking on "I\'m already under attack!"', async () => {
+    const selfSlot = 7;
+    const pos = { x: 3229, z: 3298 };
+    let tick = 100;
+    let hpXp = 0;
+    let inv: { slot: number; id: number; name: string; count: number }[] = [];
+    let ground: { id: number; name: string; x: number; z: number; distance: number; count: number; reachable: boolean }[] = [];
+    const msgs: { observationId: number; tick: number; type: number; text: string }[] = [];
+    let obsId = 0;
+    let underAttackRefusals = 0;
+    let activeTarget: number | null = null;
+    let nextAutoHit = 0;
+    let attackerIndex: number | null = null;
+    const chickens = [
+        { index: 10, name: 'Chicken', x: 3229, z: 3298, distance: 1, reachable: true, hp: 3, inCombat: false, targetIndex: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+        { index: 11, name: 'Chicken', x: 3230, z: 3298, distance: 1, reachable: true, hp: 3, inCombat: false, targetIndex: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+    ];
+    const listeners = new Set<() => void>();
+    const hitChicken = (c: typeof chickens[number]) => {
+        if (c.hp <= 0) return;
+        if (c.hp === 3) {
+            // Non-lethal 1-damage hit on 25x XP gives 33 Hitpoints XP (>= 4) while the chicken survives at 2 HP and retaliates.
+            c.hp = 2;
+            c.inCombat = true;
+            c.targetIndex = 32768 + selfSlot;
+            attackerIndex = c.index;
+            hpXp += 33;
+            nextAutoHit = tick + 4;
+        } else {
+            // Follow-up hit kills the chicken and drops 5 feathers.
+            c.hp = 0;
+            c.inCombat = false;
+            c.targetIndex = -1;
+            if (attackerIndex === c.index) attackerIndex = null;
+            activeTarget = null;
+            hpXp += 67;
+            ground.push({ id: 314, name: 'Feather', x: c.x, z: c.z, distance: 1, count: 5, reachable: true });
+        }
+    };
+    const s: any = {
+        name: 'Feather25x',
+        client: { selfSlot },
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bot: { walkTo: async (x: number, z: number) => { pos.x = x; pos.z = z; } },
+        sdk: {
+            getState: () => ({
+                tick,
+                player: { index: selfSlot, worldX: pos.x, worldZ: pos.z, level: 0, combat: { inCombat: attackerIndex !== null, targetIndex: activeTarget ?? -1 } },
+                inventory: inv,
+                nearbyNpcs: chickens.filter(c => c.hp > 0),
+                nearbyPlayers: [],
+                groundItems: ground,
+                gameMessages: msgs,
+            }),
+            getInventory: () => inv,
+            getEquipment: () => [],
+            getSkillXp: (name: string) => name === 'Hitpoints' ? hpXp : 0,
+        },
+        direct: async (act: any) => {
+            if (act.type === 'interactNpc') {
+                if (attackerIndex !== null && attackerIndex !== act.npcIndex) {
+                    underAttackRefusals++;
+                    msgs.push({ observationId: ++obsId, tick, type: 0, text: "I'm already under attack!" });
+                    return { success: true };
+                }
+                const c = chickens.find(n => n.index === act.npcIndex && n.hp > 0);
+                if (c) {
+                    activeTarget = c.index;
+                    hitChicken(c);
+                }
+            } else if (act.type === 'pickupItem') {
+                const idx = ground.findIndex(g => g.x === act.x && g.z === act.z && g.id === act.itemId);
+                if (idx >= 0) {
+                    const g = ground.splice(idx, 1)[0]!;
+                    const existing = inv.find(i => i.id === 314);
+                    if (existing) existing.count += g.count;
+                    else inv.push({ slot: 0, id: 314, name: 'Feather', count: g.count });
+                }
+            }
+            return { success: true };
+        },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        if (activeTarget !== null && tick >= nextAutoHit) {
+            const c = chickens.find(n => n.index === activeTarget && n.hp > 0);
+            if (c) hitChicken(c);
+        }
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    try {
+        const res = await runFeathers(s, {
+            pen: '3229,3298',
+            target: 10,
+            ticks: 80,
+            deps: { approach: async (_s, to) => { pos.x = to.x; pos.z = to.z; return { ok: true, ticks: 0 }; } },
+        });
+        expect(res.ok).toBe(true);
+        expect(res.feathers).toBeGreaterThanOrEqual(10);
+        expect(underAttackRefusals).toBe(0);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('runFeathers recovers when already under attack by a retaliating chicken and aborts refused clicks quickly', async () => {
+    const selfSlot = 7;
+    const pos = { x: 3229, z: 3298 };
+    let tick = 100;
+    let hpXp = 0;
+    let inv: { slot: number; id: number; name: string; count: number }[] = [];
+    let ground: { id: number; name: string; x: number; z: number; distance: number; count: number; reachable: boolean }[] = [];
+    const msgs: { observationId: number; tick: number; type: number; text: string }[] = [];
+    let obsId = 0;
+    // Chicken 10 is already in combat with us at the start of the loop (e.g., retaliated before our turn).
+    const chickens = [
+        { index: 10, name: 'Chicken', x: 3230, z: 3299, distance: 1, reachable: true, hp: 2, inCombat: true, targetIndex: 32768 + selfSlot, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+        { index: 11, name: 'Chicken', x: 3229, z: 3298, distance: 1, reachable: true, hp: 3, inCombat: false, targetIndex: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] },
+    ];
+    let attackerIndex: number | null = 10;
+    let firstClickRefused = false;
+    const listeners = new Set<() => void>();
+    const s: any = {
+        name: 'FeatherRecover',
+        client: { selfSlot },
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bot: { walkTo: async (x: number, z: number) => { pos.x = x; pos.z = z; } },
+        sdk: {
+            getState: () => ({
+                tick,
+                player: { index: selfSlot, worldX: pos.x, worldZ: pos.z, level: 0, combat: { inCombat: attackerIndex !== null, targetIndex: -1 } },
+                inventory: inv,
+                nearbyNpcs: chickens.filter(c => c.hp > 0),
+                nearbyPlayers: [],
+                groundItems: ground,
+                gameMessages: msgs,
+            }),
+            getInventory: () => inv,
+            getEquipment: () => [],
+            getSkillXp: (name: string) => name === 'Hitpoints' ? hpXp : 0,
+        },
+        direct: async (act: any) => {
+            if (act.type === 'interactNpc') {
+                // Simulate one transient "I'm already under attack!" refusal before succeeding to prove early abort (< 16t).
+                if (!firstClickRefused) {
+                    firstClickRefused = true;
+                    msgs.push({ observationId: ++obsId, tick, type: 0, text: "I'm already under attack!" });
+                    return { success: true };
+                }
+                if (attackerIndex !== null && attackerIndex !== act.npcIndex) {
+                    msgs.push({ observationId: ++obsId, tick, type: 0, text: "I'm already under attack!" });
+                    return { success: true };
+                }
+                const c = chickens.find(n => n.index === act.npcIndex && n.hp > 0);
+                if (c) {
+                    c.hp = 0;
+                    c.inCombat = false;
+                    c.targetIndex = -1;
+                    if (attackerIndex === c.index) attackerIndex = null;
+                    hpXp += 67;
+                    ground.push({ id: 314, name: 'Feather', x: c.x, z: c.z, distance: 1, count: 5, reachable: true });
+                }
+            } else if (act.type === 'pickupItem') {
+                const idx = ground.findIndex(g => g.x === act.x && g.z === act.z && g.id === act.itemId);
+                if (idx >= 0) {
+                    const g = ground.splice(idx, 1)[0]!;
+                    const existing = inv.find(i => i.id === 314);
+                    if (existing) existing.count += g.count;
+                    else inv.push({ slot: 0, id: 314, name: 'Feather', count: g.count });
+                }
+            }
+            return { success: true };
+        },
+    };
+    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+    try {
+        const res = await runFeathers(s, {
+            pen: '3229,3298',
+            target: 5,
+            ticks: 40,
+            deps: { approach: async (_s, to) => { pos.x = to.x; pos.z = to.z; return { ok: true, ticks: 0 }; } },
+        });
+        expect(res.ok).toBe(true);
+        expect(res.feathers).toBeGreaterThanOrEqual(5);
+        expect(res.ticks).toBeLessThan(15);
+    } finally {
+        clearInterval(timer);
+    }
 });
 
