@@ -66,3 +66,15 @@ test("one controller per side: another machine's fresh lease holds it; a lapsed 
     expect(readLease('claude-cloud', dir)).toEqual(lease);
     expect(readLease('cloud', dir)).toBeNull();
 });
+
+test('loadOwners returns isolated copies and refreshes immediately when owners.json changes on disk', () => {
+    const f = file({ Alpha: { side: 'local', server: 'localhost:8888' } });
+    const first = loadOwners(f);
+    expect(first.get('alpha')).toEqual({ side: 'local', server: 'localhost:8888' });
+    first.set('injected', { side: 'cloud', server: 'x' });
+    expect(loadOwners(f).has('injected')).toBe(false);
+    writeFileSync(f, JSON.stringify({ accounts: { Alpha: { side: 'cloud', server: 'rs-sdk-demo.fly.dev' }, Beta: { side: 'local', server: 'localhost:8888' } } }));
+    const updated = loadOwners(f);
+    expect(updated.get('alpha')).toEqual({ side: 'cloud', server: 'rs-sdk-demo.fly.dev' });
+    expect(updated.get('beta')).toEqual({ side: 'local', server: 'localhost:8888' });
+});

@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { IRONMAN_TRADE_ITEMS, ownedAccounts, tradeRefusal } from '../src/tradeguard';
+import { IRONMAN_TRADE_ITEMS, ownedAccounts, recordOwnedAccount, tradeRefusal } from '../src/tradeguard';
 
 const owned = new Set(['our mule']);
 const state = (name: string | null) => ({ nearbyPlayers: [{ index: 7, name }], trade: { partner: name } });
@@ -143,4 +143,30 @@ describe('trades on an Iron Man stage', () => {
             ['arravcertificate', 'arravshield1', 'arravshield2', 'grip_keys', 'misc_key', 'petecandlestick', 'phoenixkey2'],
         );
     });
+});
+
+test('recordOwnedAccount skips redundant disk rewrites for a fresh same-server account while reflecting server changes and deletions', () => {
+    const base = mkdtempSync(join(tmpdir(), 'tradeguard-rec-'));
+    const verifiedFile = join(base, 'owned-accounts.json');
+    try {
+        recordOwnedAccount('RepeatBot', 'localhost:8888', verifiedFile);
+        const firstRaw = fs.readFileSync(verifiedFile, 'utf8');
+        const firstAt = JSON.parse(firstRaw).repeatbot.at;
+        expect(typeof firstAt).toBe('number');
+        const writeSpy = spyOn(fs, 'writeFileSync');
+        try {
+            recordOwnedAccount('repeatbot', 'localhost:8888', verifiedFile);
+            expect(writeSpy).not.toHaveBeenCalled();
+            recordOwnedAccount('repeatbot', 'localhost:8899', verifiedFile);
+            expect(writeSpy).toHaveBeenCalledTimes(1);
+            expect(JSON.parse(fs.readFileSync(verifiedFile, 'utf8')).repeatbot.server).toBe('localhost:8899');
+        } finally {
+            writeSpy.mockRestore();
+        }
+        rmSync(verifiedFile);
+        recordOwnedAccount('repeatbot', 'localhost:8899', verifiedFile);
+        expect(JSON.parse(fs.readFileSync(verifiedFile, 'utf8')).repeatbot.server).toBe('localhost:8899');
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
 });
