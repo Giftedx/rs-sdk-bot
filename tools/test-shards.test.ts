@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart } from './test-shards';
+import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsPoolPart, testParts } from './test-shards';
 import { WINDOWS_BATCH, auditedBatch, completeBatch, groupWindowsBatch } from './windows-test-batch';
 
 test('only the complete audited group moves together across Windows parts and worker queues', () => {
@@ -57,6 +57,26 @@ test('Windows isolates each Git worker pool without losing or duplicating ordina
     expect(parts(files.slice(1), 12).flat().sort()).toEqual(files.slice(1).sort());
     expect(parts(files, 2)).toEqual(shard(files, 2));
     expect(parts(files, 12, 'linux')).toEqual(shard(files, 12));
+});
+
+test('Windows runs the compiler and nested Git checks serially after the claim pools', () => {
+    const pools = ['packages/core/test/fleet-trade-claim.test.ts', 'packages/core/test/fleet-trade-claim-2.test.ts'];
+    const checks = ['tools/typecheck-narrow-daemon.test.ts', 'tools/typecheck-narrow.test.ts',
+        'tools/fast-tsc.test.ts', 'packages/core/test/fleet-swarm-claim-refusal.test.ts'];
+    const files = [...checks, ...pools, ...Array.from({ length: 56 }, (_, i) => `case-${i}.test.ts`)];
+    const parts = testParts(files, 12, {}, 'win32');
+    expect(parts.flat().sort()).toEqual([...files].sort());
+    expect(parts.slice(0, 2).map(p => p[0])).toEqual(pools);
+    expect(parts.slice(0, 2).flatMap(p => p.slice(1)).sort()).toEqual([...checks].sort());
+    expect(parts.filter(windowsPoolPart)).toEqual(parts.slice(0, 2));
+    expect(windowsPoolPart([pools[0]!, 'unrelated.test.ts'])).toBe(false);
+    expect(testParts([...files].reverse(), 12, {}, 'win32')).toEqual(parts);
+    expect(testParts(files, 12, {}, 'linux')).toEqual(shard(files, 12));
+    for (const available of [files.slice(1), files.filter(f => f !== pools[0]), files.slice(0, 13)]) {
+        const partial = testParts(available, 12, {}, 'win32');
+        expect(partial).toHaveLength(12);
+        expect(partial.flat().sort()).toEqual([...available].sort());
+    }
 });
 
 test('Windows starts heavy files at different times without changing shard membership or cost', () => {

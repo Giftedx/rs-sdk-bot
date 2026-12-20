@@ -88,8 +88,9 @@ test('runNarrowCheckAsync spawns warm loopback daemon, catches 2-hop barrel + ts
         writeFileSync(barrel,"export { n } from './leaf';\n");
         writeFileSync(caller,"import { n } from './barrel';\nexport const out: number = n * 2;\n");
 
-        const r1=await runNarrowCheckAsync({root,listed:['scripts/leaf.ts'],modules,cacheDir,daemon:true});
-        expect(r1.exitCode).toBe(0);
+        let startup='';
+        const r1=await runNarrowCheckAsync({root,listed:['scripts/leaf.ts'],modules,cacheDir,daemon:true,onDiagnosticText:t=>{startup+=t;}});
+        expect(r1.exitCode,startup).toBe(0);
         expect(r1.daemon).toBe(true);
         expect(r1.files).toEqual(['scripts/barrel.ts','scripts/caller.ts','scripts/leaf.ts']);
 
