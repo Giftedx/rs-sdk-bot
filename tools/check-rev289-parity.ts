@@ -3,6 +3,7 @@
 // while preserving rs-sdk's built-in engine Market / Grand Exchange.
 // Usage: bun tools/check-rev289-parity.ts [--strict]
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, relative, resolve } from 'node:path';
 import { loadRev289Baseline, type Rev289Baseline } from './rev289-baseline';
 
@@ -144,7 +145,14 @@ function walkExts(dir: string, tsOut: string[], jsonOut: string[]): void {
     }
 }
 
-/** Checks that a list of skill names belongs strictly to Rev 289's 19 enabled skills. */
+// MaxBittker/rs-sdk 6c081503 serves the public hiscores independently of the practice pack.
+// Verify its public icon by content. This grants no skill eligibility to a practice worker.
+export function isPublicSkillIcon(file: string, bytes: Uint8Array): boolean {
+    return file === 'skill-slayer.png' && createHash('sha256').update(bytes).digest('hex') ===
+        '48ed38602955caee449f171d447f598a8afb1d4264764d2e597b5baa88f1f3e5';
+}
+
+/** Checks that a list of skill names belongs to the practice SDK's enabled skills. */
 export function checkSkillsList(skills: readonly string[], baseline: Pick<Rev289Baseline, 'skills'>, file: string, scope: ParityIssue['scope']): ParityIssue[] {
     const issues: ParityIssue[] = [];
     for (const sk of skills) {
@@ -418,6 +426,7 @@ export function checkDashboardAssetsParity(repoRoot: string, baseline: Rev289Bas
     for (const f of readdirSync(caDir)) {
         if (!f.endsWith('.png')) continue;
         if (f.startsWith('skill-') && BANNED_SKILLS.some(sk => f === `skill-${sk}.png`)) {
+            if (isPublicSkillIcon(f, readFileSync(join(caDir, f)))) continue;
             issues.push({ scope: 'client-assets', file: `packages/dashboard/client-assets/${f}`, detail: 'banned post-289 skill icon' });
         }
         if (f.startsWith('prayer-') && BANNED_PRAYERS.some(pr => f === `prayer-${pr.replace(/\s+/g, '-')}.png`)) {

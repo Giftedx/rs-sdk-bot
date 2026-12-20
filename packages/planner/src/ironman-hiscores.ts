@@ -6,7 +6,7 @@
 // first). That time is the account's board time when it reached its level, so each (level, ticks) pair of a row is one
 // exact point of that account's progress on the board.
 import { xpForLevel } from './curve';
-export const LIVE_MAX_QP = 147; // Max's quest.constant includes the two points from Creature of Fenkenstrain.
+import publicBoards from './public-hiscores.json';
 import { fetchIronmanStatus, ironmanStatusUrl } from '../../core/src/ironman-status';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
 import { HISCORE_SKILLS, type BoardRow } from './scout';
@@ -18,6 +18,7 @@ export const API_LIMIT = 200;
 /** The most progress points kept for one account on one board. */
 export const KEPT_POINTS = 8;
 export const OVERALL_CATEGORY = 0;
+export const LIVE_MAX_QP = publicBoards.maxQuestPoints;
 export const QP_CATEGORY = 100;
 const MAX_SKILL_LEVEL = 99;
 

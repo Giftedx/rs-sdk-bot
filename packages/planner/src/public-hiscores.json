@@ -1,0 +1,10 @@
+{
+    "source": "MaxBittker/rs-sdk@6c081503 server/engine/src/web/utils.ts and server/content/scripts/general/configs/quest.constant",
+    "maxQuestPoints": 147,
+    "questCount": 69,
+    "categoriesAfterOverall": [
+        "Attack", "Defence", "Strength", "Hitpoints", "Ranged", "Prayer", "Magic",
+        "Cooking", "Woodcutting", "Fletching", "Fishing", "Firemaking", "Crafting",
+        "Smithing", "Mining", "Herblore", "Agility", "Thieving", "Slayer", null, "Runecraft"
+    ]
+}
