@@ -1,5 +1,12 @@
 import {test,expect,beforeAll} from 'bun:test';
 
+function startTickPump(step: () => void): () => void {
+    let active = true, handle: ReturnType<typeof setImmediate> | undefined;
+    const run = () => { if (!active) return; step(); if (active) handle = setImmediate(run); };
+    handle = setImmediate(run);
+    return () => { active = false; if (handle) clearImmediate(handle); };
+}
+
 test('Paterdomus descends on the first open frame and requires the cellar landing',async()=>{
  const {northTrapdoor,eastTrapdoor,descendTrapdoor}=await import('../src/quest/paterdomus');
  for(const door of [northTrapdoor,eastTrapdoor]){
@@ -589,7 +596,7 @@ test('Totem mainland entry uses Barnaby and preserves both remaining fares witho
   const leg=legs[0]!;if(leg.kind!=='travel')throw Error('expected travel');boats.push(leg.travel.id);coins-=leg.travel.coins;
   player.worldX=leg.to.x;player.worldZ=leg.to.z;return{ok:true,ticks:1};
  }) as typeof import('../../core/src/walk').walkRoute;
- const timer=setInterval(()=>{tick++;for(const cb of listeners)cb();},1);
+ const timer=startTickPump(()=>{tick++;for(const cb of listeners)cb();});
  try{
   await reachStart(s,world,presetFor('totem').position,'totem',async()=>deps,route);
   expect(boats).toEqual(['npc:captain_barnaby:brimhaven@2679,3275']);expect(coins).toBe(60);
@@ -600,7 +607,7 @@ test('Totem mainland entry uses Barnaby and preserves both remaining fares witho
   expect(Math.max(Math.abs(player.worldX-2791),Math.abs(player.worldZ-3183))).toBeLessThanOrEqual(3);
   player.worldX=2571;player.worldZ=3250;coins=89;
   await expect(reachStart(s,world,presetFor('totem').position,'totem',async()=>deps,route)).rejects.toThrow('missing 995:90');
- }finally{clearInterval(timer);}
+ }finally{timer();}
 },30000);
 
 test('Totem keeps the unstarted opening and skips finished crate steps for each observed started stage',async()=>{
@@ -711,9 +718,9 @@ test('Clock Tower mainland entry sends bounded corridor clicks before any whole-
    const leg=legs[0]!;expect(leg.kind).toBe('travel');if(leg.kind!=='travel')throw Error('not travel');
    boats.push(leg.travel.id);player={worldX:leg.to.x,worldZ:leg.to.z,level:leg.to.level};return{ok:true,ticks:0};
   }) as typeof import('../../core/src/walk').walkRoute;
-  const timer=setInterval(()=>{tick++;for(const cb of listeners)cb();},1);
+  const timer=startTickPump(()=>{tick++;for(const cb of listeners)cb();});
   try{await reachStart(s,world,presetFor('cog').position,'cog',async()=>deps,sail);}
-  finally{clearInterval(timer);}
+  finally{timer();}
   expect(clicks[0]).toBeLessThan(10);
   expect(boats).toEqual(['npc:captain_tobias:karamja-musa-point@3028,3216','npc:customs_officer:ardougne@2772,3231']);
   expect(Math.max(Math.abs(player.worldX-2568),Math.abs(player.worldZ-3249))).toBeLessThanOrEqual(3);
@@ -768,7 +775,7 @@ test('Fishing Contest reaches the west dwarf from the retained bank endpoint wit
    expect(path.at(-1)).toMatchObject({x:to.x,z:to.z});return path;
   }};
  const world={route:()=>{throw Error('precondition no route to 2822,3489,0');},blockedDoors:()=>[]};
- const timer=setInterval(()=>{tick++;for(const cb of listeners)cb();},1);
+ const timer=startTickPump(()=>{tick++;for(const cb of listeners)cb();});
  try{
   await reachStart(s,world,presetFor('fishingcompo').position,'fishingcompo',async()=>deps);
   expect(plans).toBeGreaterThan(0);
@@ -776,7 +783,7 @@ test('Fishing Contest reaches the west dwarf from the retained bank endpoint wit
   // A successful walk result without the matching observed NPC must not hand off the session.
   state.nearbyNpcs=[];
   await expect(reachStart(s,world,presetFor('fishingcompo').position,'fishingcompo',async()=>deps)).rejects.toThrow('west dwarf unobserved');
- }finally{clearInterval(timer);}
+ }finally{timer();}
 },30000);
 
 // ballspinner.log:5017-5024: from the plank spawn at 3291,3652 the far walk stopped at 2790,3502, the client refused the
@@ -810,9 +817,9 @@ test('Observatory entry east of the closed pass takes Port Sarim boats and the p
    const leg=legs[0]!;if(leg.kind!=='travel')throw Error('not travel');
    boats.push(leg.travel.id);coins-=leg.travel.coins;player={worldX:leg.to.x,worldZ:leg.to.z,level:leg.to.level};return{ok:true,ticks:0};
   }) as typeof import('../../core/src/walk').walkRoute;
-  const timer=setInterval(()=>{tick++;for(const cb of listeners)cb();},1);
+  const timer=startTickPump(()=>{tick++;for(const cb of listeners)cb();});
   try{await reachStart(s,world,start,'itgronigen',async()=>deps,sail,()=>weak);}
-  finally{clearInterval(timer);}
+  finally{timer();}
   expect(boats).toEqual(['npc:captain_tobias:karamja-musa-point@3028,3216','npc:customs_officer:ardougne@2772,3231']);
   expect(coins).toBe(56);
   // No click lands in the Big Wolf's reach (22 tiles round 2840,3497) or the refused tile.
@@ -956,12 +963,12 @@ test('Heckel ladder return leaves the Grand Tree before the north gate approach'
  const s={sdk:{getState:()=>({player})},tick:()=>tick,
   onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
   direct:async(a:any)=>{actions.push(a);return{success:true};}} as unknown as Session;
- const timer=setInterval(()=>{
+ const timer=startTickPump(()=>{
   tick++;
   if(cross&&actions.at(-1)?.locId===1968)player={worldX:2466,worldZ:3491,level:0};
   if(actions.at(-1)?.locId===190)player={worldX:2461,worldZ:3382,level:0};
   for(const cb of listeners)cb();
- },1);
+ });
  const approach=async(to:{x:number;z:number;level:number})=>{
   walks.push(to);
   // The client refuses southbound clicks while still inside the closed tree doors.
@@ -978,7 +985,7 @@ test('Heckel ladder return leaves the Grand Tree before the north gate approach'
   actions.length=0;cross=true;walkOk=false;player={worldX:2466,worldZ:3494,level:0};
   expect(await leaveStronghold(s,approach)).toMatchObject({ok:false,detail:expect.stringContaining('Stronghold north gate approach failed')});
   expect(actions.map(a=>a.locId)).toEqual([1968]);
- }finally{clearInterval(timer);}
+ }finally{timer();}
 });
 
 test('the Grand Tree bar exit verifies both the ladder approach and the landing',async()=>{
@@ -1026,14 +1033,14 @@ test('north-side bank entry opens gate190 at its loc tile and observes the south
  const s={sdk:{getState:()=>({player})},tick:()=>tick,
   onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
   direct:async(a:any)=>{clicks.push(a);return{success:true};}} as unknown as Session;
- const timer=setInterval(()=>{tick++;if(clicks.length)player={worldX:2461,worldZ:3382,level:0};for(const cb of listeners)cb();},1);
+ const timer=startTickPump(()=>{tick++;if(clicks.length)player={worldX:2461,worldZ:3382,level:0};for(const cb of listeners)cb();});
  try{
   const result=await leaveStronghold(s,async(to)=>{walks.push(to);player={worldX:to.x,worldZ:to.z,level:0};return{ok:true};});
   expect(walks).toEqual([{x:2461,z:3385,level:0}]);
   expect(clicks).toEqual([{type:'interactLoc',x:2459,z:3383,locId:190,optionIndex:1,reason:'SDK'}]);
   expect(result.ok).toBe(true);
   expect(player.worldZ).toBe(3382);
- }finally{clearInterval(timer);}
+ }finally{timer();}
 });
 
 test('a run resumed in the Hazeel cave climbs its stairs before the bank walk; above ground nothing is clicked',async()=>{
@@ -1044,10 +1051,10 @@ test('a run resumed in the Hazeel cave climbs its stairs before the bank walk; a
  const s={sdk:{getState:()=>({player})},tick:()=>tick,
   onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
   direct:async(a:any)=>{clicks.push(a);return{success:true};}} as unknown as Session;
- const timer=setInterval(()=>{tick++;
+ const timer=startTickPump(()=>{tick++;
   const last=clicks[clicks.length-1];
   if(last?.locId===2853&&player.worldZ>9000)player={worldX:2587,worldZ:3237,level:0};
-  for(const cb of listeners)cb();},1);
+  for(const cb of listeners)cb();});
  try{
   const result=await leaveHazeelCave(s,async(to)=>{walks.push(to);const t=to[to.length-1]!;player={worldX:t.x,worldZ:t.z,level:t.level};return{ok:true};});
   expect(result).toEqual({ok:true});
@@ -1060,7 +1067,7 @@ test('a run resumed in the Hazeel cave climbs its stairs before the bank walk; a
   player={worldX:2606,worldZ:9692,level:0};
   const stuck=await leaveHazeelCave(s,async()=>({ok:true}));
   expect(stuck).toEqual({ok:false,detail:'hazeel cave stairs foot 2570,9682,0 unobserved at 2606,9692,0'});
- }finally{clearInterval(timer);}
+ }finally{timer();}
 });
 
 test('Mightyrod fortress box-room entry pushes the secret wall and descends the hall ladder before bank selection',async()=>{
@@ -1070,11 +1077,11 @@ test('Mightyrod fortress box-room entry pushes the secret wall and descends the 
  const s={sdk:{getState:()=>({player})},tick:()=>tick,
   onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
   direct:async(a:any)=>{clicks.push(a);return{success:true};}} as unknown as Session;
- const timer=setInterval(()=>{tick++;
+ const timer=startTickPump(()=>{tick++;
   const last=clicks[clicks.length-1];
   if(last?.locId===2341&&player.worldZ===3509)player={worldX:3030,worldZ:3510,level:1};
   if(last?.locId===1749&&player.level===1)player={worldX:3022,worldZ:3517,level:0};
-  for(const cb of listeners)cb();},1);
+  for(const cb of listeners)cb();});
  try{
   const result=await leaveFortress(s,async(to)=>{walks.push(to);const t=to[to.length-1]!;player={worldX:t.x,worldZ:t.z,level:t.level};return{ok:true};});
   expect(result).toEqual({ok:true});
@@ -1088,7 +1095,7 @@ test('Mightyrod fortress box-room entry pushes the secret wall and descends the 
   const stuck=await leaveFortress(s,async()=>({ok:true}));
   expect(stuck).toEqual({ok:false,detail:'fortress secret wall tile 3030,3509,1 unobserved at 3029,3505,1'});
   expect(clicks).toEqual([]);
- }finally{clearInterval(timer);}
+ }finally{timer();}
 });
 
 // Mightyrod.log (run-biohazard-mightyrod-proof-exit): START 2555 3324 0 in the Mourner HQ, every bank walk
@@ -1106,10 +1113,10 @@ test('Mightyrod in the Mourner HQ with no teleport runes leaves West Ardougne by
   bot:{talkTo:async(n:any)=>{talks.push(n.id);dialog={isOpen:true,isWaiting:false,options:[{text:'Yes I do.'},{text:'No thanks.'}]};return{success:true};}},
   tick:()=>tick,onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
   direct:async(a:any)=>{clicks.push(a);return{success:true};}} as unknown as Session;
- const timer=setInterval(()=>{tick++;
+ const timer=startTickPump(()=>{tick++;
   const last=clicks[clicks.length-1];
   if(last?.locId===2036&&player.worldX===2551&&player.worldZ===3321)player={worldX:2551,worldZ:3319,level:0};
-  for(const cb of listeners)cb();},1);
+  for(const cb of listeners)cb();});
  const approach=async(to:readonly any[])=>{walks.push(to.map(t=>[t.x,t.z,t.level]));const t=to[to.length-1]!;player={worldX:t.x,worldZ:t.z,level:t.level};return{ok:true};};
  try{
   const result=await leaveWestArdougne(s,{approach,walled:()=>true});
@@ -1124,7 +1131,7 @@ test('Mightyrod in the Mourner HQ with no teleport runes leaves West Ardougne by
   player={worldX:2662,worldZ:3301,level:0};
   expect(await leaveWestArdougne(s,{approach,walled:()=>true})).toEqual({ok:true});
   expect(clicks).toEqual([]);expect(walks).toEqual([]);expect(talks).toEqual([]);
- }finally{clearInterval(timer);}
+ }finally{timer();}
 });
 
 // KnightRider.log and mmsmk1232.log: START 2546 3325 0 in the stairs room with its door open (loc 1531 at 2547,3325,
@@ -1146,11 +1153,11 @@ test('KnightRider in the Mourner HQ stairs room shuts the open stairs door from 
   bot:{talkTo:async()=>{dialog={isOpen:true,isWaiting:false,options:[{text:'Yes I do.'}]};return{success:true};}},
   tick:()=>tick,onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
   direct:async(a:any)=>{clicks.push(a);return{success:true};}} as unknown as Session;
- const timer=setInterval(()=>{tick++;
+ const timer=startTickPump(()=>{tick++;
   const last=clicks[clicks.length-1];
   if(shuts&&last?.locId===1531&&player.worldX===2547)leafOpen=false;
   if(last?.locId===2036&&player.worldX===2551&&player.worldZ===3321)player={worldX:2551,worldZ:3319,level:0};
-  for(const cb of listeners)cb();},1);
+  for(const cb of listeners)cb();});
  // The client refuses the HQ door walk while the leaf is open, as live.
  const approach=async(to:readonly any[])=>{walks.push(to.map(t=>[t.x,t.z,t.level]));const t=to[to.length-1]!;
   if(leafOpen&&t.x===2551&&t.z===3321)return{ok:false};
@@ -1166,7 +1173,7 @@ test('KnightRider in the Mourner HQ stairs room shuts the open stairs door from 
   expect(stuck).toEqual({ok:false,detail:'west ardougne exit: stairs door shut unobserved at 2547,3325,0'});
   expect(walks).toEqual([[[2546,3325,0]],[[2547,3325,0]]]);
   expect(clicks.filter(c=>c.locId===1531)).toHaveLength(4);
- }finally{clearInterval(timer);}
+ }finally{timer();}
 });
 
 // task-db12662c: 'start walk failed to {"level":0,"x":2591,"z":3336}: precondition no route'. The walker has no route
@@ -1179,10 +1186,10 @@ const elenaSession=(opens:boolean)=>{
  const s={sdk:{getState:()=>({player:box.player,nearbyLocs:[door]})},tick:()=>box.tick,
   onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
   direct:async(a:any)=>{clicks.push(a);return{success:true};}} as unknown as Session;
- const timer=setInterval(()=>{box.tick++;
+ const timer=startTickPump(()=>{box.tick++;
   const last=clicks[clicks.length-1];
   if(opens&&last?.locId===2054&&box.player.worldZ===3339)box.player={worldX:2592,worldZ:3338,level:0};
-  for(const cb of listeners)cb();},1);
+  for(const cb of listeners)cb();});
  const approach=async(to:Tile)=>{walks.push(to);box.player={worldX:to.x,worldZ:to.z,level:to.level};return{ok:true};};
  return{s,box,clicks,walks,timer,approach};
 };
@@ -1199,7 +1206,7 @@ test('Biohazard start inside Elena\'s house: approach 2592,3339, open loc 2054 a
   clicks.length=0;walks.length=0;
   expect(await enterElenaHouse(s,{approach})).toEqual({ok:true});
   expect(clicks).toEqual([]);expect(walks).toEqual([]);
- }finally{clearInterval(timer);}
+ }finally{timer();}
 });
 test('Biohazard Elena door that never opens refuses after 4 clicks with the observed tile',async()=>{
  const {enterElenaHouse}=await import('../src/quest/sweep');
@@ -1208,7 +1215,7 @@ test('Biohazard Elena door that never opens refuses after 4 clicks with the obse
   expect(await enterElenaHouse(s,{approach})).toEqual({ok:false,detail:'elena door unobserved at 2592,3339,0'});
   expect(clicks.length).toBe(4);
   expect(clicks.every(c=>c.locId===2054)).toBe(true);
- }finally{clearInterval(timer);}
+ }finally{timer();}
 });
 
 // mightyrod.log: after the fortress exit and the Edgeville bank, QUEST_SWEEP_GATHER_PLAN planned 273 and 952 and left
@@ -2154,7 +2161,7 @@ test('Scorpion buys its missing Jiminua cure from Varrock, Yanille or Ardougne s
    return{ok:true,ticks:1};
   }) as typeof import('../../core/src/walk').walkRoute;
   const approach:typeof reachStart=(s,w,to,quest)=>reachStart(s,w,to,quest,async()=>deps,route);
-  const timer=setInterval(()=>{tick++;for(const cb of listeners)cb();},1);
+  const timer=startTickPump(()=>{tick++;for(const cb of listeners)cb();});
   try{
    expect(await buyFromShops(s,world,shop.buys,true,approach)).toBeNull();
    expect(bottle).toBe(true);expect(coins).toBe(1292-30-288);
@@ -2169,7 +2176,7 @@ test('Scorpion buys its missing Jiminua cure from Varrock, Yanille or Ardougne s
    coins=1292;land=false;
    await expect(buyFromShops(s,world,shop.buys,true,approach)).rejects.toThrow('arrival/fare unobserved');
    expect(bottle).toBe(false);
-  }finally{clearInterval(timer);}
+  }finally{timer();}
   // The exception is one cure at this keeper on these supported mainland entries.
   expect(fares(entry,[],undefined,[])).toBe(0);
   expect(fares(entry,[],undefined,[{...shop.buys[0]!,count:2}])).toBe(0);
@@ -2963,7 +2970,7 @@ test('a Magic Guild seller is entered by the nearest door at Magic 66 and refuse
  const s={sdk:{getState:()=>state},tick:()=>tick,onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
   bot:{openDoor:async(loc:{id:number;x:number})=>{opened.push(loc.id);if(through){player.worldX=loc.x===2584?2585:2596;player.worldZ=3087;}return{success:true};}}} as unknown as Session;
  const walk=async(_s:Session,_w:unknown,to:Tile)=>{walks.push(to);player.worldX=to.x;player.worldZ=to.z;return{ok:true};};
- const timer=setInterval(()=>{tick++;for(const cb of listeners)cb();},1);
+ const timer=startTickPump(()=>{tick++;for(const cb of listeners)cb();});
  try{
   // The observed ground-floor approach: the walk to the door's outer tile, the door, then the bot inside.
   const door=magicGuildApproach(owner,outside,70).door!;
@@ -2986,7 +2993,7 @@ test('a Magic Guild seller is entered by the nearest door at Magic 66 and refuse
   Object.defineProperty(state,'nearbyLocs',{get:()=>tick>=shutAt?closed:[],configurable:true});
   expect(await enterMagicGuild(s,{} as never,MAGIC_GUILD.doors[0]!,walk)).toEqual({ok:true});
   expect(opened).toEqual([1601]);
- }finally{clearInterval(timer);}
+ }finally{timer();}
 },30000);
 
 test('planTeleportRunes uses off-thread planning when available and skips routing without law runes', async () => {
@@ -3254,7 +3261,7 @@ test('OPT-022 sweep batching coalesces duplicate withdrawals, pre-stages shared 
  ];
  const worn: { id: number; count: number; slot: number }[] = [];
  const directs: unknown[] = [];
- const timer = setInterval(() => { tick++; for (const cb of [...cbs]) cb(); }, 1);
+ const timer = startTickPump(() => { tick++; for (const cb of [...cbs]) cb(); });
  try {
   const s = {
    tick: () => tick,
@@ -3271,7 +3278,7 @@ test('OPT-022 sweep batching coalesces duplicate withdrawals, pre-stages shared 
   expect(directs).toHaveLength(3);
   expect(tick).toBeLessThanOrEqual(2);
  } finally {
-  clearInterval(timer);
+  timer();
  }
 });
 
@@ -3281,7 +3288,7 @@ test('OPT-022 buyFromShops hops immediately to next reachable seller on empty sh
  const cbs = new Set<() => void>();
  let openNpc = 0;
  const inv: { id: number; count: number }[] = [{ id: 995, count: 500 }];
- const timer = setInterval(() => { tick++; for (const cb of [...cbs]) cb(); }, 1);
+ const timer = startTickPump(() => { tick++; for (const cb of [...cbs]) cb(); });
  const s: any = {
   tick: () => tick,
   onTick: (cb: () => void) => { cbs.add(cb); return () => cbs.delete(cb); },
@@ -3324,7 +3331,7 @@ test('OPT-022 buyFromShops hops immediately to next reachable seller on empty sh
   expect(err).toBeNull();
   expect(tick).toBeLessThan(20);
  } finally {
-  clearInterval(timer);
+  timer();
  }
 });
 
@@ -3699,21 +3706,21 @@ test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHo
         ended: new Promise(() => {}),
     } as any;
     let exitedPreDoor = false;
-    const timer = setInterval(() => {
+    const timer = startTickPump(() => {
         tick++;
         if (exitedPreDoor && player.worldX === 2509 && player.worldZ === 3636) {
             player.worldZ = 3635;
         }
         if (player.worldX === 2509 && player.worldZ === 3636) exitedPreDoor = true;
         for (const cb of callbacks) cb();
-    }, 5);
+    });
     try {
         const res = await leaveLighthouse(s);
         expect(res).toEqual({ ok: true });
         expect(sent.some((a) => a.type === 'interactLoc' && a.x === 2509 && a.z === 3636)).toBe(false);
         expect(sent.some((a) => a.type === 'interactLoc' && a.x === 2596 && a.z === 3608)).toBe(true);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -3784,7 +3791,7 @@ test('buyFromShops keeps buying subsequent items from an open alt shop instead o
             },
         } as any;
         const fakeWorld = { offThread: true, route: () => ({ ok: true, cost: 0, legs: [] }) } as any;
-        const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 2);
+        const timer = startTickPump(() => { tick++; for (const cb of callbacks) cb(); });
         try {
             const err = await buyFromShops(s, fakeWorld, [
                 {
@@ -3801,7 +3808,7 @@ test('buyFromShops keeps buying subsequent items from an open alt shop instead o
             expect(opens).toEqual([583, 461]);
             expect(isShopItemDrained(583, 557)).toBe(true);
         } finally {
-            clearInterval(timer);
+            timer();
         }
     } finally {
         resetDrainedShopsForTest();
@@ -3849,12 +3856,12 @@ test('inKoscheiArena and leaveKoscheiArena detect and exit level-2 Koschei arena
         },
         bot: { walkTo: async () => ({ success: true }) },
     } as any;
-    const timer = setInterval(() => { for (const cb of callbacks) cb(); }, 2);
+    const timer = startTickPump(() => { for (const cb of callbacks) cb(); });
     try {
         expect(await leaveKoscheiArena(s)).toEqual({ ok: true, moved: true });
         expect(await leaveKoscheiArena(s)).toEqual({ ok: true, moved: false });
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
@@ -3896,7 +3903,7 @@ test('inRellekkaTown and recoverLowHpInRellekka drink Longhall tankards, drop em
             return { success: true };
         },
     } as any;
-    const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 2);
+    const timer = startTickPump(() => { tick++; for (const cb of callbacks) cb(); });
     try {
         // Outside Rellekka: immediate no-op.
         expect(await recoverLowHpInRellekka(s)).toEqual({ ok: true });
@@ -3925,7 +3932,7 @@ test('inRellekkaTown and recoverLowHpInRellekka drink Longhall tankards, drop em
         expect(hp).toBe(RELLEKKA_EXIT_MIN_HP + 1);
         expect(inv).toEqual([]);
     } finally {
-        clearInterval(timer);
+        timer();
     }
 });
 
