@@ -20,7 +20,9 @@
 import { openQuest } from './quest-lib';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { dragonSailingMeals, DRAGON_GNOME_MEALS, elvargApproach } from '../../packages/workers/src/quest/sweep-plan';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
@@ -131,18 +133,36 @@ try {
         await q.step(label, () => { const g = ground(id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(id), 10, 3);
     };
     // Melee kill of the NPC with this config id; then its drop `drop` is picked up.
-    const kill = async (label: string, id: number, drop?: number, ticks = 200): Promise<void> => {
+    const kill = async (label: string, id: number, drop?: number, ticks = 200, flickBoss = false): Promise<void> => {
         if (drop && q.has(drop)) return;
         if (!npcId(id)) await q.waitUntil(() => !!npcId(id), 20);
         const n0 = npcId(id);
         if (!n0) await q.fail(`${label}: no npc ${id}`);
-        for (let t = 0; t < ticks; t++) {
-            await q.guard(label);
-            if (drop && ground(drop)) break;
-            const n = (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === n0.index);
-            if (!n || n.id !== id) break;
-            if (t % 4 === 0 && !q.engaged(n)) await attack(n);
-            await q.waitTicks(1);
+        const flick = flickBoss
+            ? createMeleeBossFlick({
+                tick: () => q.T(),
+                st: () => q.st() as any,
+                togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
+                holdPrayer: () => holdSessionPrayer(q.s.sdk),
+            })
+            : null;
+        try {
+            for (let t = 0; t < ticks; t++) {
+                await q.guard(label);
+                if (drop && ground(drop)) break;
+                const n = (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === n0.index);
+                if (!n || n.id !== id) break;
+                const dialog = q.dialogOpen();
+                if (dialog && flick) {
+                    const d: any = q.s.sdk.getDialog();
+                    if (!d?.isWaiting) void q.s.sdk.sendClickDialog(0);
+                }
+                const toggled = flick ? flick.tick(dialog) : false;
+                if (!dialog && (toggled || (t % 4 === 0 && !q.engaged(n)))) await attack(n);
+                await q.waitTicks(1);
+            }
+        } finally {
+            flick?.release();
         }
         if (drop) {
             await q.waitUntil(() => !!ground(drop), 6);
@@ -303,7 +323,12 @@ try {
             melzarPfm.release();
         }
         await keyDoor('magenta door', ITEM.magenta, 2929, 9652, { x: 2929, z: 9651 }, () => (q.pos()?.worldZ ?? 0) >= 9652);
-        await kill('demon', NPC.demon, ITEM.green);
+        const demonPfm = q.protectPrayer(PFM);
+        try {
+            await kill('demon', NPC.demon, ITEM.green, 200, true);
+        } finally {
+            demonPfm.release();
+        }
         await keyDoor('green door', ITEM.green, 2936, 9655, { x: 2936, z: 9655 }, () => (q.pos()?.worldZ ?? 0) >= 9656);
         await searchChest('maze chest', { x: 2935, z: 9657 }, ITEM.part1);
         await setPfm(false);
@@ -478,7 +503,7 @@ try {
                 await q.walk('Elvarg south contact', [{ ...contact, tol: 0 }]);
                 console.log('DRAGON_CONTACT south');
             }
-            await kill('elvarg', NPC.elvarg, undefined, 400);
+            await kill('elvarg', NPC.elvarg, undefined, 400, true);
         } finally { cover.release(); }
         // dragon_complete is a normal queue (elvarg.rs2:13-15): it waits while a level-up dialog is open, so close
         // dialogs until the quest completes (a partner below 99 Hitpoints levels up on the kill).

@@ -24,6 +24,8 @@ import {
     jailStagingWalkReady,
     demonOffencePrayers,
     kitePrayerOps,
+    meleeBossPrayerOps,
+    createMeleeBossFlick,
     battleWieldReady,
     inMonkeyCage,
     minderApproach,
@@ -566,4 +568,75 @@ test('demonOffencePrayers and kitePrayerOps keep <=4 prayer toggles per action t
         attackTick: true, retreatTick: false, keepOffence: false,
         protectOn: false, offenceOn: false, points: 36, offence: off, needFlick: true,
     })).toEqual({ toggles: [12], nextOffenceOn: false, flicked: false });
+});
+
+test('meleeBossPrayerOps and createMeleeBossFlick run zero-drain 3-prayer flicking and restore cleanly', () => {
+    const off = demonOffencePrayers(43);
+    // Missing PFM: turn on PFM immediately before any offensive prayers.
+    expect(meleeBossPrayerOps({ protectOn: false, activeOffence: [], offence: off, points: 40, needFlick: true }))
+        .toEqual({ toggles: [14], flicked: false });
+    // Flick tick with offence off: flick PFM off->on + enable Ultimate Strength & Incredible Reflexes (4 toggles).
+    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 40, needFlick: true }))
+        .toEqual({ toggles: [14, 14, 10, 11], flicked: true });
+    // Flick tick with offence on: turn off offence first then flick PFM off->on so prayer_drain clears to 0.
+    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: off, points: 40, needFlick: true }))
+        .toEqual({ toggles: [10, 11, 14, 14], flicked: true });
+    // Non-flick tick with offence off: re-enable offensive prayers.
+    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 40, needFlick: false }))
+        .toEqual({ toggles: [10, 11], flicked: false });
+    // Low prayer points (<=4): drop active offence and flick PFM only.
+    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: off, points: 4, needFlick: false }))
+        .toEqual({ toggles: [10, 11], flicked: false });
+    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 4, needFlick: true }))
+        .toEqual({ toggles: [14, 14], flicked: true });
+    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 0, needFlick: true }))
+        .toEqual({ toggles: [], flicked: false });
+
+    // Stateful controller: holds prayer-guard once, toggles <=4/tick, skips non-essential flick on dialog, releases cleanly.
+    let now = 100;
+    let released = 0;
+    let holds = 0;
+    const active = new Array<boolean>(20).fill(false);
+    active[14] = true;
+    const sent: number[] = [];
+    const flick = createMeleeBossFlick({
+        tick: () => now,
+        st: () => ({
+            skills: [{ name: 'Prayer', baseLevel: 43 }, { name: 'Strength', experience: 1000 }],
+            prayers: { activePrayers: active, prayerPoints: 40 },
+        }),
+        togglePrayer: (idx) => { sent.push(idx); active[idx] = !active[idx]; },
+        holdPrayer: () => { holds++; return { release() { released++; } }; },
+    });
+    // Tick 100: flicks PFM + turns on [10, 11].
+    expect(flick.tick(false)).toBe(true);
+    expect(holds).toBe(1);
+    expect(sent).toEqual([14, 14, 10, 11]);
+    expect(active[14]).toBe(true);
+    expect(active[10]).toBe(true);
+    expect(active[11]).toBe(true);
+    // Dialog open while PFM is already on: no toggles sent.
+    now = 104;
+    sent.length = 0;
+    expect(flick.tick(true)).toBe(false);
+    expect(sent).toEqual([]);
+    // Release turns off active offence prayers only (leaves PFM active for prayer-guard) and releases hold.
+    flick.release();
+    expect(sent).toEqual([10, 11]);
+    expect(active[14]).toBe(true);
+    expect(active[10]).toBe(false);
+    expect(active[11]).toBe(false);
+    expect(released).toBe(1);
+
+    // Below 43 Prayer: no-op, never acquires prayer hold.
+    let lowHolds = 0;
+    const lowFlick = createMeleeBossFlick({
+        tick: () => 10,
+        st: () => ({ skills: [{ name: 'Prayer', baseLevel: 37 }], prayers: { activePrayers: [], prayerPoints: 37 } }),
+        togglePrayer: () => { throw new Error('must not toggle below 43 Prayer'); },
+        holdPrayer: () => { lowHolds++; return { release() {} }; },
+    });
+    expect(lowFlick.tick(false)).toBe(false);
+    lowFlick.release();
+    expect(lowHolds).toBe(0);
 });
