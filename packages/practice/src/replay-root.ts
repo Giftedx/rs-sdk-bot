@@ -4,12 +4,14 @@ import {join} from 'node:path';
 
 export const SOURCE_COPY_SKIP=new Set(['node_modules','.git']);
 
-export function copySourceTree(from:string,to:string){
+export function copySourceTree(from:string,to:string,include?:ReadonlySet<string>,prefix=''){
  mkdirSync(to,{recursive:true});
  for(const entry of readdirSync(from,{withFileTypes:true})){
   if(SOURCE_COPY_SKIP.has(entry.name))continue;
   const a=join(from,entry.name),b=join(to,entry.name);
-  if(entry.isDirectory())copySourceTree(a,b);else if(entry.isFile())copyFileSync(a,b);
+  const path=prefix+entry.name;
+  if(entry.isDirectory())copySourceTree(a,b,include,path+'/');
+  else if(entry.isFile()&&(!include||include.has(path)))copyFileSync(a,b);
  }
 }
 export function linkSourceDirectory(target:string,path:string){
@@ -22,9 +24,9 @@ export function linkSourceDirectory(target:string,path:string){
 // a replay gets its own empty .practice with only the shared route caches linked. Source and data are copies,
 // because module paths resolve through links to the original folder.
 const REPLAY_COPY=['scripts','packages','knowledge','patches'],REPLAY_LINKS=['node_modules','vendor'];
-export function prepareReplayRoot(source:string,parent=tmpdir()):string{
+export function prepareReplayRoot(source:string,parent=tmpdir(),include?:ReadonlySet<string>):string{
  const root=mkdtempSync(join(parent,'replay-root-'));
- for(const dir of REPLAY_COPY)if(existsSync(join(source,dir)))copySourceTree(join(source,dir),join(root,dir));
+ for(const dir of REPLAY_COPY)if(existsSync(join(source,dir)))copySourceTree(join(source,dir),join(root,dir),include,dir+'/');
  for(const entry of readdirSync(source,{withFileTypes:true}))if(entry.isFile()&&!entry.name.startsWith('.workspace'))copyFileSync(join(source,entry.name),join(root,entry.name));
  for(const dir of REPLAY_LINKS)linkSourceDirectory(join(source,dir),join(root,dir));
  mkdirSync(join(root,'.practice'));linkSourceDirectory(join(source,'.practice','cache'),join(root,'.practice','cache'));
