@@ -479,7 +479,7 @@ function aggregateSupplyRequirements(
 }
 
 let cachedHaggisSchedule:
-    | { key: string; plannedTicks: number; rawSupplies: CampaignSupplyRequirement[] }
+    | { key: string; plannedTicks: number | undefined; rawSupplies: CampaignSupplyRequirement[] }
     | undefined;
 
 function buildHaggisCampaign(
@@ -499,11 +499,12 @@ function buildHaggisCampaign(
     const readinessData = readinessFile ? readJsonSafe(readinessFile) : undefined;
 
     const rawSupplies: CampaignSupplyRequirement[] = [];
-    let plannedTicks = 0;
+    let plannedTicks: number | undefined;
 
     const overallHit = findHiscoreBoard(snapshots, 'Overall', 0);
     const boardsStamp = overallHit ? fileStatStamp(boardsFile) : 'missing';
-    const travelStamp = overallHit ? fileStatStamp(join(root, 'packages', 'planner', 'src', 'haggis-travel.json')) : 'missing';
+    const travelFile = join(root, 'packages', 'planner', 'src', 'haggis-travel.json');
+    const travelStamp = overallHit ? fileStatStamp(travelFile) : 'missing';
     if (overallHit && boardsStamp !== 'missing') {
         const snapshotBoardsSig = (overallHit.snapshot.boards ?? [])
             .map((b) => {
@@ -518,13 +519,15 @@ function buildHaggisCampaign(
             rawSupplies.push(...cachedHaggisSchedule.rawSupplies);
         } else {
             try {
-                const activities = haggisActivities();
+                const activities = haggisActivities(boardsFile);
                 const boards = boardsFromSnapshot(overallHit.snapshot as Parameters<typeof boardsFromSnapshot>[0]);
-                const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel() };
+                const options = { mode: 'realistic' as const, tricks: new Set(TRICKS), travel: haggisTravel(boardsFile, travelStamp === 'missing' ? undefined : travelFile) };
                 const plan = scheduleOverall(boards, activities, options);
-                if (typeof plan.overallFinish === 'number' && Number.isFinite(plan.overallFinish) && plan.overallFinish > 0) {
+                // A priced subset can supply the selected route, but only a complete board can earn a margin.
+                const boundary = plan.overallFinish ?? plan.partialSkillFinish;
+                if (boundary !== undefined && Number.isFinite(boundary) && boundary > 0) {
                     const { supplies } = overallRequirementsFor(activities, options, plan);
-                    plannedTicks = Math.round(plan.overallFinish);
+                    if (plan.overallFinish !== null) plannedTicks = Math.round(plan.overallFinish);
                     for (const s of supplies) {
                         const count = Math.round(Number(s.count));
                         if (!Number.isSafeInteger(count) || count <= 0) continue;
@@ -538,44 +541,13 @@ function buildHaggisCampaign(
                         });
                     }
                     cachedHaggisSchedule = { key: haggisKey, plannedTicks, rawSupplies: [...rawSupplies] };
-                    clearHaggisBoardsCache();
                 }
             } catch {
-                // Fall back to static boardsFile aggregation below if snapshot scheduling fails.
-            }
-        }
-    }
-
-    const boardsData = plannedTicks === 0 ? readJsonOnce<unknown>(boardsFile) : undefined;
-    if (plannedTicks === 0 && isPlainRecord(boardsData) && Array.isArray(boardsData.activities)) {
-        for (const act of boardsData.activities) {
-            if (!isPlainRecord(act)) continue;
-            const ticksObj = isPlainRecord(act.ticks) ? act.ticks : undefined;
-            const realistic = typeof ticksObj?.realistic === 'number' && ticksObj.realistic > 0 ? ticksObj.realistic : 0;
-            const floor = typeof ticksObj?.floor === 'number' && ticksObj.floor > 0 ? ticksObj.floor : 0;
-            plannedTicks += realistic || floor;
-
-            const stage =
-                Array.isArray(act.serves) && typeof act.serves[0] === 'string' && act.serves[0].trim().length > 0
-                    ? act.serves[0].trim()
-                    : typeof act.id === 'string'
-                      ? act.id
-                      : undefined;
-
-            if (Array.isArray(act.supplies)) {
-                for (const s of act.supplies) {
-                    if (!isPlainRecord(s)) continue;
-                    const count = typeof s.count === 'number' && Number.isSafeInteger(s.count) ? s.count : Math.round(Number(s.count));
-                    if (!Number.isSafeInteger(count) || count <= 0) continue;
-                    const resolved = lookup.resolve(s.itemId, s.itemName ?? s.item);
-                    if (!resolved) continue;
-                    rawSupplies.push({
-                        itemId: resolved.itemId,
-                        itemName: resolved.itemName,
-                        count,
-                        ...(stage ? { stage } : {}),
-                    });
-                }
+                // Raw rows include alternative routes and omit supply ladders. They cannot replace a schedule.
+                plannedTicks = undefined;
+                rawSupplies.length = 0;
+            } finally {
+                clearHaggisBoardsCache();
             }
         }
     }
@@ -599,7 +571,7 @@ function buildHaggisCampaign(
     const hiscoreMargin = computeHiscoreMargin(
         'Overall',
         0,
-        plannedTicks > 0 ? plannedTicks : undefined,
+        plannedTicks,
         snapshots,
         now,
         false,

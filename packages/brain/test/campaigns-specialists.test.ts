@@ -582,6 +582,29 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         }
     });
 
+    test('unpriced Slayer keeps the chosen supply ladders without a fabricated Overall margin, including cache hits', () => {
+        const planner = join('packages', 'planner', 'src');
+        mkdirSync(join(tempRoot, planner), { recursive: true });
+        for (const file of ['haggis-boards.json', 'haggis-travel.json'])
+            copyFileSync(join(REPO_ROOT, planner, file), join(tempRoot, planner, file));
+        writeJson(join(tempRoot, 'research', 'hiscores-live.json'), {
+            takenAt: new Date(NOW - 30_000).toISOString(),
+            boards: [
+                { board: 'Overall', category: 0, rows: [{ rank: 1, name: 'rival', level: 1980, ticks: 5_022_396 }] },
+                { board: 'Slayer', category: 19, rows: [{ rank: 1, name: 'rival', level: 99, ticks: 5_022_396 }] },
+            ],
+        });
+        writeJson(join(tempRoot, '.practice', 'haggis-readiness.json'), { ready: true, go: true, at: NOW });
+        const read = () => loadCampaignManifests({ root: tempRoot, now: NOW, includeSpecialists: false })[0]!;
+        const first = read();
+        expect(first.hiscoreMargin).toBeNull();
+        expect(first.state).toBe('staging');
+        expect(first.requiredSupplies.find(s => s.itemName === 'Rune arrowtips')?.count).toBeGreaterThan(0);
+        expect(first.requiredSupplies.find(s => s.itemName === 'Uncut dragonstone')?.count).toBeGreaterThan(0);
+        expect(first.requiredSupplies.every(s => s.stage === 'Overall')).toBe(true);
+        expect(read()).toEqual(first);
+    });
+
     test('caches Haggis schedule across repeated loads while reflecting stop-file and hiscore changes', () => {
         const tempRoot = mkdtempSync(join(tmpdir(), 'campaigns-haggis-cache-'));
         try {
