@@ -208,6 +208,23 @@ const kinds = new Set(Object.keys({
   xp: true, inventory: true, move: true, anim: true, dialog: true, stun: true, idle: true,
 } satisfies Record<TickKind, boolean>));
 
+function checkPrayerGuards(log: string, traces: string[], group: string): void {
+  // Each login stops its own guard. Match the suffix from the worker to the actor
+  // in the trace so a second main report cannot stand in for a missing helper.
+  const expected = traces.map(f => f.split('-')[0]!.toLowerCase()).sort();
+  const reported: string[] = [];
+  for (const [line] of log.matchAll(/^PRAYER_GUARD\b.*$/gm)) {
+    const match = /^PRAYER_GUARD (\{.*\}) bot=(\S+)$/.exec(line);
+    ok(match, group + ' invalid prayer guard');
+    const actor = match[2]!.toLowerCase();
+    const guard = JSON.parse(match[1]!);
+    ok(Number.isSafeInteger(guard?.taken) && guard.taken >= 0, group + ' invalid damage for ' + actor);
+    eq(guard.protectableTaken, 0, group + ' protectableTaken for ' + actor);
+    reported.push(actor);
+  }
+  deepStrictEqual(reported.sort(), expected, group + ' prayer guard count by actor');
+}
+
 export function traceLength(text: string): number {
   let count = 0;
   for (let start = 0; start < text.length;) {
@@ -730,6 +747,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       deepStrictEqual(actors, new Set([account, ...(segment.companions ?? []).map(c => account + c.suffix.toLowerCase())]), name + ' trace identities');
       for (const f of traces) if (!files.includes(f)) traceLength(readFileSync(join(dir, f), 'utf8'));
       const frameAudit = auditSegmentFrames(dir, log, segment, name);
+      checkPrayerGuards(log, traces, name);
       for (const s of frameAudit.sessions) {
         ok(s.complete, `${name} incomplete packet evidence for ${s.actor}/${s.session}`);
       }
