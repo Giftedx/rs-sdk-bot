@@ -1468,7 +1468,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // Start with the gem at Turael, the route's mithril scimitar and no teleport stock.
     // Level thresholds force the last kill even on a maximum roll. A first kill cannot pass.
-    ...([['bears', 13, 41, 49, 13500], ['wolves', 9, 57, 64, 34500]] as const).map(([name, task, from, target, xp]): BenchCase => ({
+    ...([['bears', 13, 41, 49, 13500], ['wolves', 9, 57, 64, 34500], ['skeletons', 11, 35, 45, 12000]] as const).map(([name, task, from, target, xp]): BenchCase => ({
       key: 'extra:slayer-full-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=4800'], timeoutMs: 100_000,
       pass: (s: string) => ok(s) && s.split(/\r?\n/).includes('MILESTONE slayer task=' + name + ' credited=50 xp=' + xp) &&

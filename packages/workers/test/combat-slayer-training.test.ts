@@ -86,10 +86,24 @@ test('extra:slayer-port-sarim-rats targets the two giant rat spawns on the Druid
     expect(close).toHaveLength(2);
 });
 
-test('early skeleton assignments use the Taverley ladder cluster outside the Crandor quest gate', () => {
+test('extra:slayer-full-skeletons reaches six fast respawns without crossing the Wilderness or needing Crandor', () => {
     const site = SLAYER_CAMPS.skeletons;
-    expect(Math.max(Math.abs(site.x - 2884), Math.abs(site.z - 9797))).toBeLessThanOrEqual(26);
-    expect(site.ids).toContain(90);
+    const content = join(import.meta.dir, '../../../vendor/rs-sdk/server/content');
+    const config = readFileSync(join(content, 'scripts/_unpack/225/all.npc'), 'utf8').split('[skeleton_unagressive]')[1]!.split('[')[0]!;
+    expect(config).toContain('param=slayer_category,^slayer_skeleton');
+    expect(config).toContain('respawnrate=70');
+    expect(config).toContain('wanderrange=3');
+    expect(site.ids).toEqual([91]);
+    const section = readFileSync(join(content, 'maps/m48_154.jm2'), 'utf8').split('==== NPC ====')[1]!.split('==== OBJ ====')[0]!;
+    const spawns = [...section.matchAll(/^0 (\d+) (\d+): 91\r?$/gm)].map(m => ({ x: 48 * 64 + Number(m[1]), z: 154 * 64 + Number(m[2]) }));
+    expect(spawns).toHaveLength(6);
+    for (const n of spawns) {
+        expect(Math.max(Math.abs(n.x - site.x), Math.abs(n.z - site.z)) + 3).toBeLessThanOrEqual(15);
+        expect(inWilderness(n.x, n.z + 3)).toBe(false);
+        const path = findLongPath(0, 3096, 9867, n.x, n.z, 500)!;
+        expect(path.at(-1)).toMatchObject(n);
+        expect(path.every(t => !inWilderness(t.x, t.z))).toBe(true);
+    }
 });
 
 test('extra:slayer-edgeville-zombies uses four reachable spawns south of the Wilderness gate', () => {

@@ -40,8 +40,8 @@ export const SLAYER_CAMPS = {
     goblins: camp(2954, 3500, [298, 299]),
     // Six wolves on the same side of the battlefield, away from White Wolf Mountain's switchbacks.
     wolves: camp(2470, 3274, [95]),
-    // Taverley ladder works before Dragon Slayer opens the Crandor secret wall.
-    skeletons: camp(2885, 9822, [90, 92]),
+    // Six short-roaming skeletons south of the Edgeville Wilderness gate respawn in 70 ticks.
+    skeletons: camp(3096, 9900, [91]),
     'crawling hands': camp(3417, 3570, [1648, 1653, 1654]),
     banshees: camp(3433, 3552, [1612]),
     werewolves: camp(3485, 3489, [1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035]),
@@ -182,6 +182,7 @@ const near = (s: Session, goal: Point, radius: number) => {
 const CAVE = { x: 2796, z: 3615, level: 0 }, BURROW = { x: 3226, z: 3108, level: 0 };
 const CAVE_EXIT = { x: 2808, z: 10002, level: 0 }, BURROW_EXIT = { x: 3483, z: 9510, level: 2 };
 const EDGE_EXIT = { x: 3096, z: 3467, level: 0 };
+const EDGE_CAMPS: readonly Point[] = [SLAYER_CAMPS.zombies, SLAYER_CAMPS.skeletons];
 type Walk = (p: Point, tolerance: number) => Promise<void>;
 
 async function travel(s: Session, dest: Point, radius: number, stop: () => boolean) {
@@ -203,7 +204,7 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         }
         if (stop()) throw Error('Slayer travel stopped');
         if (near(s, dest, radius)) return;
-        if (dest === SLAYER_CAMPS.zombies || dest === EDGE_EXIT) {
+        if (EDGE_CAMPS.includes(dest) || dest === EDGE_EXIT) {
             // The Edgeville floor trapdoor requires the native combat crossing, including its reverse ladder.
             const { createEdgevilleTravel } = await import('./survivability');
             const walker = await sessionWalker(s);
@@ -238,7 +239,7 @@ async function passage(s: Session, walk: Walk, here: Point, there: Point, id: nu
 }
 
 async function leaveCamp(s: Session, walk: Walk) {
-    if (near(s, SLAYER_CAMPS.zombies, 18)) await walk(EDGE_EXIT, 2);
+    if (EDGE_CAMPS.some(site => near(s, site, 18))) await walk(EDGE_EXIT, 2);
     if (near(s, CAVE_EXIT, 50)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
     if (near(s, BURROW_EXIT, 35)) {
         await passage(s, walk, BURROW_EXIT, BURROW, 3829);
