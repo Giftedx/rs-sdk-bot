@@ -741,7 +741,10 @@ export function withPublicIronmanActivities(base: readonly IronmanActivity[], me
         relogs: { count: row.relogs, source: row.source, evidence: 'MEASURED' as const },
     });
     const list: IronmanActivity[] = [
-        ...base,
+        // The measured alchemy rate spends strung longbows once the iron platebodies run out.
+        ...base.map(a => a.id === 'magic-alch-lundail'
+            ? { ...a, requires: [...new Set([...(a.requires ?? []), 'fletch-willow'])] }
+            : a),
         {
             id: 'qp-fenkenstrain', label: 'Creature of Fenkenstrain', kind: 'quest', guideOrder: 57,
             place: 'morytania', requires: ['qp-morytania-chain'], minLevel: { crafting: 20, thieving: 25 },
