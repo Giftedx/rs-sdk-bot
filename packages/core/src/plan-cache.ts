@@ -57,6 +57,11 @@ const sortedEntries = (r: Readonly<Record<string, number>> | undefined, keep: (k
     Object.entries(r ?? {}).filter(([k, n]) => keep(k) && n !== 0).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
 export function planCacheKey(graph: RouteRightsGraph, items: ReadonlySet<string>, req: PlanCacheRequest): string {
+    return JSON.stringify(planKeyParts(graph, items, req));
+}
+
+// Only the first field differs for nearby starts. Compute the account and bank rights once per lookup or insert.
+function planKeyParts(graph: RouteRightsGraph, items: ReadonlySet<string>, req: PlanCacheRequest): unknown[] {
     const { from, to, acct, stock } = req;
     // Staffs cover runes (travel.ts staffCovers, findCoveringStaff): any staff in the pack or worn counts.
     const routeItem = (k: string) => items.has(k) || k.includes('staff');
@@ -67,7 +72,7 @@ export function planCacheKey(graph: RouteRightsGraph, items: ReadonlySet<string>
     const counts: Record<string, number> = { ...acct.counts };
     for (const [i, n] of banked) counts[i] = (counts[i] ?? 0) + Math.min(n, BANK_ITEM_CAP);
     const richer: Account = { ...acct, coins: held + take, counts, items: [...new Set([...acct.items, ...banked.map(([i]) => i)])] };
-    return JSON.stringify([
+    return [
         from, to,
         stock ? [stock.coins ?? 0, banked.length > 0, bankedRoute] : null,
         acct.coins ?? 0,
@@ -78,7 +83,7 @@ export function planCacheKey(graph: RouteRightsGraph, items: ReadonlySet<string>
         sortedEntries(acct.counts, routeItem),
         routeRightsKey(graph, acct, routeDangerAccountKey(acct)),
         stock ? routeRightsKey(graph, richer, routeDangerAccountKey(richer)) : null,
-    ]);
+    ];
 }
 
 // A kept plan as the route service saves it to disk (route-service.ts PLAN_CACHE_FILE): its key, its key without the
@@ -106,13 +111,13 @@ export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number
     const limit = opts.limit ?? PLAN_CACHE_LIMIT, ttlMs = opts.ttlMs ?? PLAN_CACHE_TTL_MS, now = opts.now ?? Date.now;
     const nearTiles = opts.nearTiles ?? PLAN_CACHE_NEAR_TILES;
     let graph = opts.graph, items: Set<string> | undefined;
-    const keyOf = (req: PlanCacheRequest): string => {
+    const partsOf = (req: PlanCacheRequest) => {
         graph ??= (() => {
             const nav = loadNavigationGraph();
             return { travel: nav.travel, transports: nav.transports as RouteRightsGraph['transports'], doors: getKnownDoorFacts() };
         })();
         items ??= routeItemNames(graph);
-        return planCacheKey(graph, items, req);
+        return planKeyParts(graph, items, req);
     };
     type Entry = { at: number; value: PlanCacheValue; rest: string; from: Tile };
     const entries = new Map<string, Entry>();
@@ -148,7 +153,7 @@ export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number
     };
     return {
         get(req) {
-            const key = keyOf(req), e = entries.get(key);
+            const parts = partsOf(req), key = JSON.stringify(parts), e = entries.get(key);
             if (e && now() - e.at >= ttlMs) drop(key);
             else if (e) {
                 touch(key, e);
@@ -156,7 +161,7 @@ export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number
                 return structuredClone(e.value);
             }
             if (nearTiles <= 0) return undefined;
-            const group = byRest.get(keyOf({ ...req, from: NO_START }));
+            const group = byRest.get(JSON.stringify(parts.with(0, NO_START)));
             let best: { key: string; e: Entry; tiles: number } | null = null;
             for (const k of [...(group ?? [])]) {
                 const n = entries.get(k);
@@ -176,7 +181,7 @@ export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number
         },
         put(req, value) {
             if (value.truncated || (!value.plan && value.reason === 'budget')) return;
-            const key = keyOf(req), rest = keyOf({ ...req, from: NO_START });
+            const parts = partsOf(req), key = JSON.stringify(parts), rest = JSON.stringify(parts.with(0, NO_START));
             drop(key);
             room();
             const { near: _near, ...kept } = value;
