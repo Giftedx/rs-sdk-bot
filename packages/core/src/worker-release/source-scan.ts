@@ -18,7 +18,7 @@ const sourceScanFile = (base: string) => join(base, '.practice', 'cache', 'relea
 // segment or escape characters inside a dot-prefixed string literal. Checking that before `ts.preProcessFile` avoids
 // loading the TypeScript compiler on cold runs while keeping false negatives impossible.
 const toolingNeedles = toolingRoots.map(r => r.split('/').filter(Boolean).at(-1)!.toLowerCase());
-const ESCAPED_DOT_LITERAL = /['"`](?:\.[^'"`\r\n]*\\|\\(?:[ux.\r\n\u2028\u2029]|[0-7]))/;
+const ESCAPED_DOT_LITERAL = /'(?:\.[^'\\\r\n]*\\|\\(?:[ux.\r\n\u2028\u2029]|[0-7]))|"(?:\.[^"\\\r\n]*\\|\\(?:[ux.\r\n\u2028\u2029]|[0-7]))|`(?:\.[^`\\]*\\|\\(?:[ux.\r\n\u2028\u2029]|[0-7]))/;
 function mayImportToolingRoot(text: string): boolean {
     const lower = text.toLowerCase();
     for (const needle of toolingNeedles) {

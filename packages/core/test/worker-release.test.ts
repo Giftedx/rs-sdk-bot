@@ -461,6 +461,10 @@ test('the whole-tree proof revision scans the imports of a file once for its byt
    "import '../packages/\\dashboard/server';",
    "import '\\x2e./packages/dashboard/server';",
    "import '../packages/dash\\\nboard/server';",
+   "import '../packages/a\"b/../\\u0064ashboard/server';",
+   'import "../packages/a\'b/../\\u0064ashboard/server";',
+   "import('../packages/a`b/../\\u0064ashboard/server');",
+   "import(`../packages/\n/../\\u0064ashboard/server`);",
   ]){
    writeFileSync(join(root,'scripts/worker.ts'),bad);
    for(let i=0;i<2;i++){forgetSourceScans();const before=sourceScans.count;expect(()=>workerSourceRevision(root),bad).toThrow('runtime imports non-runtime');expect(sourceScans.count-before,bad).toBe(1);}
