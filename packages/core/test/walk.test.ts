@@ -150,6 +150,16 @@ test('a loc travel leg with run.open opens a closed trapdoor before climbing dow
         expect(r2.ok).toBe(true);
         expect(ids2).toEqual([3433]);
     } finally { g2.stop(); }
+    // Aborted mid-open: reports aborted rather than timeout and does not climb down.
+    const g3 = fakeGame({ x: 3423, z: 3485, level: 0, nearbyLocs: [closed] });
+    const ac3 = new AbortController();
+    const ids3: number[] = [];
+    g3.quirks.onDirectLoc = (a: { locId: number }) => { ids3.push(a.locId); ac3.abort('stopped'); };
+    try {
+        const r3 = await walkRoute(g3 as any, [{ kind: 'travel', travel, at: travel.from, to: travel.to } as any], { signal: ac3.signal, maxRetriesPerLeg: 1, legTimeoutTicks: 20 });
+        expect(r3).toMatchObject({ ok: false, reason: 'aborted' });
+        expect(ids3).toEqual([3432]);
+    } finally { g3.stop(); }
 });
 
 test('a missing stair loc at the tile is reported, not clicked blindly', async () => {
