@@ -8,11 +8,11 @@
 // (railings.rs2:72-91); a cannon inspect or repair rolls stat_random(smithing, 80, 300) | stat_random(crafting, 80, 350)
 // (mcannon_broken_cannon.rs2:89-96). Each roll is retried until it lands.
 //   Falador teleport to Nulodion (154 tiles) and Camelot teleport back (265 tiles), or caller-provided travel hooks.
-import { openBot, finish } from '../../packages/core/src/bot';
+import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
-import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
+import { goTo, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -101,6 +101,17 @@ export const runeBankFor = (x: number, z: number, lawgof: { x: number; z: number
     if (d(at, lawgof) <= 60) return undefined;
     const detour = (b: { x: number; z: number }) => d(at, b) + d(b, lawgof) - d(at, lawgof);
     return RUNE_BANKS.filter(b => detour(b) <= RUNE_BANK_DETOUR).sort((a, b) => detour(a) - detour(b))[0];
+};
+// True when a level-0 goal needs multimodal world travel (ladders, ships or teleports) rather than a same-floor ground corridor.
+export const needsWorldRoute = (
+    p: { worldX: number; worldZ: number; level: number } | null | undefined,
+    goal: { x: number; z: number },
+): boolean => {
+    if (!p) return false;
+    if (p.level !== 0) return true;
+    const onKaramja = p.worldX >= 2700 && p.worldX <= 2965 && p.worldZ >= 2880 && p.worldZ <= 3260;
+    const goalOnKaramja = goal.x >= 2700 && goal.x <= 2965 && goal.z >= 2880 && goal.z <= 3260;
+    return onKaramja !== goalOnKaramja;
 };
 
 // The %mcannon stage that the journal shows (mcannon_journal.rs2), and whether the step of that stage is done: the six
@@ -321,19 +332,32 @@ try {
     const walk = async (label: string, pts: PathPoint[]): Promise<void> => {
         const goal = pts[pts.length - 1]!;
         const tol = goal.tol ?? 2;
-        for (let i = 0; i < 3 && !near(goal.x, goal.z, tol); i++) {
+        if (needsWorldRoute(pos(), goal)) {
+            await guard(label);
+            const tStart = T();
+            const gr = await goTo(s, await getWorld(), { x: goal.x, z: goal.z, level: 0 }, accountOf(s));
+            walkTicks += T() - tStart;
+            if (gr.ok && lvl() === 0 && near(goal.x, goal.z, tol + 1)) return;
+        }
+        for (let i = 0; i < 3 && (lvl() !== 0 || !near(goal.x, goal.z, tol)); i++) {
             await guard(label);
             const r = await walkPath(walker, i === 0 ? pts : [goal], {
                 ...(i > 0 ? { look: 8, reclickAt: 2 } : {}),
                 stop: () => halted() || T() > CAP,
             });
             walkTicks += r.ticks;
-            if (!r.ok && !near(goal.x, goal.z, tol)) {
+            if (!r.ok && (lvl() !== 0 || !near(goal.x, goal.z, tol))) {
+                if (i === 0 && (pos()?.worldZ ?? 0) < 9000 && goal.z < 9000) {
+                    const tStart = T();
+                    const gr = await goTo(s, await getWorld(), { x: goal.x, z: goal.z, level: 0 }, accountOf(s));
+                    walkTicks += T() - tStart;
+                    if (gr.ok && lvl() === 0 && near(goal.x, goal.z, tol + 1)) return;
+                }
                 await s.direct({ type: 'walkTo', x: goal.x, z: goal.z, running: true, reason: 'SDK' });
-                await waitUntil(s, () => near(goal.x, goal.z, tol) || halted(), { timeoutTicks: 20 });
+                await waitUntil(s, () => (lvl() === 0 && near(goal.x, goal.z, tol)) || halted(), { timeoutTicks: 20 });
             }
         }
-        if (!near(goal.x, goal.z, tol + 1)) await fail(`walk ${label}`);
+        if (lvl() !== 0 || !near(goal.x, goal.z, tol + 1)) await fail(`walk ${label}`);
     };
     const climb = async (label: string, l: { id: number; x: number; z: number }, re: RegExp, arrived: () => boolean): Promise<void> => {
         await step(label, () => {

@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {dwarfcannonJournal,GIVE_RAILINGS,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
+import {dwarfcannonJournal,GIVE_RAILINGS,needsWorldRoute,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
 
 test('the commander pages that end the first talk, for a new and a resumed account', () => {
  // lawgof2.rs2: the first talk, and the later talk of an account that took the railings in an earlier run.
@@ -72,4 +72,17 @@ test('each %mcannon journal names its stage and whether the step of that stage i
  ];
  for(const [parts,stage,done] of cases) expect([parts[0],dwarfcannonJournal(page(head,...parts))]).toEqual([parts[0],{stage,done}]);
  expect(dwarfcannonJournal('Dwarf Cannon')).toBeUndefined();
+});
+
+test('needsWorldRoute routes upstairs and cross-sea starts (s9 50686301666 Timfraku hut level 1 after tbwt) via goTo', () => {
+ const ardyBank = { x: 2615, z: 3332 };
+ const lawgof = { x: 2571, z: 3463 };
+ // Exact s9 failure state after plan-63-qp-mid-late (sweep tbwt ends upstairs in Timfraku hut on Karamja).
+ expect(needsWorldRoute({ worldX: 2778, worldZ: 3089, level: 1 }, ardyBank)).toBe(true);
+ // Karamja ground floor to mainland bank or commander still crosses the sea.
+ expect(needsWorldRoute({ worldX: 2782, worldZ: 3086, level: 0 }, ardyBank)).toBe(true);
+ expect(needsWorldRoute({ worldX: 2782, worldZ: 3086, level: 0 }, lawgof)).toBe(true);
+ // Mainland ground walks and Goblin cave walks stay on the fast walkPath corridor.
+ expect(needsWorldRoute({ worldX: 2615, worldZ: 3332, level: 0 }, lawgof)).toBe(false);
+ expect(needsWorldRoute({ worldX: 2620, worldZ: 9797, level: 0 }, { x: 2571, z: 9851 })).toBe(false);
 });
