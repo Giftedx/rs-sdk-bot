@@ -335,11 +335,11 @@ export interface StageEnd {
   relogs?: number;
   /** Cumulative server relogs at this stage's checkpoint snapshot (<= relogs). */
   checkpointRelogs?: number;
-  /** Exact first-logout save playtime publishing maxQp (only when no later relog occurred in the segment). */
+  /** First save publishing maxQp, only when the publication itself is observed. */
   publishPlaytime?: number;
-  /** Tight [min, max] playtime bracket for first save publication when later relogs occur in the same segment. */
+  /** Bounds on the first autosave or logout publishing maxQp. */
   publishPlaytimeRange?: [number, number];
-  /** First logout save relog count publishing maxQp (must equal transition relogs; LoginServer.ts:315 ignores later saves). */
+  /** Publication relogs match the transition because LoginServer ignores later equal scores. */
   publishRelogs?: number;
 }
 
@@ -484,7 +484,7 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
               stage + ' invalid QP publication clock');
             pubPlaytime = row.publishPlaytime;
           } else {
-            pubPlaytime = lo === hi ? lo : null;
+            pubPlaytime = null;
           }
         } else if (row.publishPlaytime !== undefined) {
           ok(Number.isSafeInteger(row.publishPlaytime) &&
@@ -492,14 +492,9 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
             stage + ' invalid QP publication clock');
           pubPlaytime = row.publishPlaytime;
           pubRange = [row.publishPlaytime, row.publishPlaytime];
-        } else if (questRelogs !== null && endR > questRelogs) {
-          // A relog occurred before stage end, so publication happened at an earlier logout in [questPoints, end].
-          const lo = questPoints ?? checkpoint;
-          pubPlaytime = null;
-          pubRange = [lo, end];
         } else {
-          pubPlaytime = end;
-          pubRange = [end, end];
+          pubPlaytime = null;
+          pubRange = [questPoints ?? start + 1, endR > pubRelogs ? end : totalClock];
         }
         const chargeableRelogs = pubRelogs + legacyOffset;
         questPublication = {
@@ -835,28 +830,18 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       });
     }
     if (segRelogs !== null) {
-      // Populate QP save publication bounds using all checkpoints of this segment:
-      // if no later relog occurred in the segment (segRelogs.relogs === transR), publication is at segment-end clock;
-      // if later relogs occurred, the first logout save happened before the next relog incremented (publishRelogs === transR).
-      for (let j = 0; j < segEnds.length; j++) {
-        const entry = segEnds[j]!;
+      // World can autosave from the transition onward. A checkpoint with unchanged
+      // relogs cannot rule out publication, even when the session ends without a relog.
+      for (const [j, entry] of segEnds.entries()) {
+        if (entry.qp !== (names === current ? publicBoards.maxQuestPoints : 145)) continue;
         const transR = entry.questClock?.relogs ?? entry.checkpointRelogs!;
+        const nextLogin = segEnds.find((e, idx) => idx >= j && e.checkpointRelogs! > transR);
+        const previous = segEnds[j - 1] ?? ends.at(-1);
         entry.publishRelogs = transR;
-        if (segRelogs.relogs === transR) {
-          entry.publishPlaytime = clock;
-          entry.publishPlaytimeRange = [clock, clock];
-        } else {
-          let lastSame = j;
-          while (lastSame + 1 < segEnds.length && segEnds[lastSame + 1]!.checkpointRelogs === transR) {
-            lastSame++;
-          }
-          const firstHigher = segEnds.findIndex((e, idx) => idx >= j && e.checkpointRelogs! > transR);
-          const lo = transR === entry.checkpointRelogs
-            ? Math.max(entry.questClock?.playtime ?? entry.checkpoint, segEnds[lastSame]!.checkpoint)
-            : (entry.questClock?.playtime ?? entry.checkpoint);
-          const hi = firstHigher >= 0 ? segEnds[firstHigher]!.checkpoint : clock;
-          entry.publishPlaytimeRange = [lo, hi];
-        }
+        entry.publishPlaytimeRange = [
+          entry.questClock?.playtime ?? (previous?.end ?? 0) + 1,
+          nextLogin?.checkpoint ?? clock,
+        ];
       }
     }
     ends.push(...segEnds);

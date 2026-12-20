@@ -337,6 +337,22 @@ test('Section 3 relog accounting: 11 open boards cost 66 board ticks and 6 route
     chargedRange: [26, 29],
   });
 
+  // Even a one-tick bracket does not identify an observed save.
+  for (const evidence of [{}, { publishPlaytimeRange: [25, 25] as [number, number] }]) {
+    const lastTick = scoreBoards(boards, [
+      { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, relogs: 0 },
+      {
+        stage: 's2', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills,
+        startRelogs: 1, relogs: 2,
+        questClock: { before: 145, qp: 147, playtime: 25, playtimeMs: 25 * LIVE_TICK_MS, relogs: 2 },
+        ...evidence,
+      },
+    ]);
+    expect(lastTick.relogAccounting!.questPublication).toMatchObject({
+      playtime: null, charged: null, playtimeRange: [25, 25], chargedRange: [37, 37],
+    });
+  }
+
   // Legacy account_relogs offset adds legacyOffset * 6 per board, kept separate from run relogs.
   const withLegacy = boardClocks(levels, ms, 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs, legacyOffset: 3 });
   const legacyScored = scoreBoards(withLegacy, [
@@ -782,9 +798,13 @@ test('known-good 80-stage qualification fixture passes verifyPractice + auditFra
     ]);
     expect(acc.runPenaltyBoardTicks).toBe(132);
     expect(acc.chargedScore).toBe(verified.boards.score! + 132);
-    expect(acc.questTransition!.playtime).toBeLessThan(acc.questPublication.playtime!);
+    // The segment save follows the transition. An autosave could publish the score before logout.
+    expect(acc.questTransition!.playtime).toBeLessThan(verified.clock);
+    expect(acc.questPublication.playtime).toBeNull();
+    expect(acc.questPublication.charged).toBeNull();
     expect(acc.questPublication.relogs).toBe(acc.questTransition!.relogs);
-    expect(acc.questPublication.playtimeRange).toEqual([acc.questPublication.playtime!, acc.questPublication.playtime!]);
+    expect(acc.questPublication.playtimeRange).toEqual([acc.questTransition!.playtime, verified.clock]);
+    expect(acc.questPublication.chargedRange).toEqual([acc.questTransition!.charged, verified.clock + 2 * RELOG_PENALTY_TICKS]);
     expect(auditFrames(fx.seedDir, { strict: true }).every(g => g.sessions.every(s => s.complete))).toBe(true);
 
     const reportPath = join(fx.seedDir, 'report.json');
@@ -1036,6 +1056,7 @@ test('multi-relog segment brackets questPublication at transition relogs and seg
     expect(acc.questPublication.relogs).toBe(2);
     expect(acc.questPublication.playtime).toBeNull();
     expect(acc.questPublication.playtimeRange[0]).toBeGreaterThanOrEqual(acc.questTransition!.playtime);
+    expect(acc.questPublication.playtimeRange[0]).toBe(acc.questTransition!.playtime);
     expect(acc.questPublication.playtimeRange[1]).toBe(verified.clock);
     expect(acc.questPublication.playtimeRange[0]).toBeLessThan(verified.clock);
     expect(acc.questPublication.charged).toBeNull();
