@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { playerKey } from './player-name';
 import { readFileSync } from 'node:fs';
-import { botPathOverlays, CLAIM_MAX_MS, contentionView, farmsView, hiscoreRows, lookupView, overtakeView, resolveBotDestination, rivalsView, rosterView, valueBoardRows, wildernessBandFor, wildernessInfo, wildernessOverlayData, wildernessView, WILDERNESS_BANDS, WILDERNESS_HOTSPOTS } from './world-view';
+import { botPathOverlays, CLAIM_MAX_MS, contentionView, farmsView, hiscoreRows, lookupView, overtakeView, parseHiscoresApiRows, resolveBotDestination, rivalsView, rosterView, valueBoardRows, wildernessBandFor, wildernessInfo, wildernessOverlayData, wildernessView, WILDERNESS_BANDS, WILDERNESS_HOTSPOTS } from './world-view';
 
 const now = 1_000_000;
 const roster = new Map([
@@ -224,4 +224,30 @@ test('wilderness danger bands, rev-289 hotspots and bot pathing overlays obey bo
         ['Roamer1', 'deep', 55, 'Mage Bank / Arena'],
     ]);
     expect(wildernessOverlayData().hotspots).toHaveLength(6);
+});
+
+test('parseHiscoresApiRows reads live /api/hiscores?ironman=1 rows payload and drops invalid entries', () => {
+    const payload = {
+        profile: 'main',
+        category: 0,
+        ironman: true,
+        total: 3,
+        offset: 0,
+        limit: 10,
+        rows: [
+            { rank: 1, username: 'cairn_carbon', level: 1882, playtime: 348274 },
+            { rank: 2, username: 'morehaggis', level: 1172, playtime: 31684 },
+            { rank: 'bad', username: 'skip_me', level: 10, playtime: 10 },
+            { rank: 3, username: null, level: 10, playtime: 10 },
+        ],
+    };
+    expect(parseHiscoresApiRows(payload)).toEqual([
+        { rank: 1, name: 'cairn_carbon', level: 1882, ticks: 348274 },
+        { rank: 2, name: 'morehaggis', level: 1172, ticks: 31684 },
+    ]);
+    expect(parseHiscoresApiRows({ entries: [{ rank: 1, username: 'legacy_im', level: 500, playtime: 1200 }] })).toEqual([
+        { rank: 1, name: 'legacy_im', level: 500, ticks: 1200 },
+    ]);
+    expect(parseHiscoresApiRows(null)).toEqual([]);
+    expect(parseHiscoresApiRows({})).toEqual([]);
 });
