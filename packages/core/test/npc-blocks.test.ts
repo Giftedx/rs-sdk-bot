@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { blockwalkNpcIds, installDoorPolicy, npcBlockTiles } from '../src/world';
+import { blockwalkNpcIds, installDoorPolicy, npcBlockTiles, withNpcBlocks } from '../src/world';
 
 const CRATE = 767; // kittens_mew, blockwalk=all (quest_fluffs.npc)
 const YARD_CRATES = [{ x: 3305, z: 3500 }, { x: 3310, z: 3499 }, { x: 3307, z: 3507 }, { x: 3303, z: 3506 }, { x: 3298, z: 3514 }, { x: 3311, z: 3511 }];
@@ -52,3 +52,19 @@ test('a walk out of the lumber yard from 3307,3508 goes round the crate at 3307,
     // The block lasts only for the query.
     expect(pf.isTileWalkable(0, 3307, 3507)).toBe(true);
 }, 60_000);
+
+test('withNpcBlocks skips tiles in unallocated zones so __set never allocates void zones', () => {
+    const writes: string[] = [];
+    const values = new Map<string, number>();
+    const k = (x: number, z: number, l: number) => `${l},${x},${z}`;
+    const grid = {
+        isZoneAllocated: (x: number, _z: number, _l: number) => x < 16,
+        isFlagged: (x: number, z: number, l: number, m: number) => !!((values.get(k(x, z, l)) ?? 0) & m),
+        __set: (x: number, z: number, l: number, m: number) => { writes.push(`${l},${x},${z}=${m}`); values.set(k(x, z, l), m); },
+    };
+    withNpcBlocks(grid, [{ x: 10, z: 10, level: 0 }, { x: 16, z: 10, level: 0 }], () => {
+        expect(grid.isFlagged(10, 10, 0, 256)).toBe(true);
+        expect(grid.isFlagged(16, 10, 0, 256)).toBe(false);
+    });
+    expect(writes).toEqual(['0,10,10=256', '0,10,10=0']);
+});

@@ -30,9 +30,11 @@ export function npcBlockTiles(npcs: readonly SeenNpc[], from: Tile, to: Tile, bl
 /** Runs a synchronous path query with the given tiles blocked, then restores their flags. */
 export function withNpcBlocks<T>(grid: FlagGrid, tiles: readonly Tile[], query: () => T): T {
     if (tiles.length === 0) return query();
+    const hasAlloc = typeof grid.isZoneAllocated === 'function';
     const saved: { t: Tile; mask: number }[] = [];
     try {
         for (const t of tiles) {
+            if (hasAlloc && !grid.isZoneAllocated!(t.x, t.z, t.level)) continue;
             if (grid.isFlagged(t.x, t.z, t.level, LOC)) continue;
             let mask = 0;
             for (let bit = 0; bit < 32; bit++) if (grid.isFlagged(t.x, t.z, t.level, 1 << bit)) mask |= 1 << bit;

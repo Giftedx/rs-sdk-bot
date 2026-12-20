@@ -54,7 +54,11 @@ export class PackedTileSet {
     }
 }
 
-export type FloorGrid = { isFlagged(x: number, z: number, level: number, mask: number): boolean; changeFloor(x: number, z: number, level: number, add: boolean): void };
+export type FloorGrid = {
+    isFlagged(x: number, z: number, level: number, mask: number): boolean;
+    changeFloor(x: number, z: number, level: number, add: boolean): void;
+    isZoneAllocated?(x: number, z: number, level: number): boolean;
+};
 const FLOOR = 2097152; // CollisionFlag.FLOOR
 // Runs a synchronous path query with the danger tiles blocked, then opens exactly the tiles it blocked.
 // The start and end tiles stay open, so a walk that starts or ends inside an area can still leave or arrive.
@@ -71,6 +75,17 @@ export function withDanger<T>(grid: FloorGrid, tiles: readonly Tile[] | Int32Arr
     for (let i = 0; i < keep.length; i++) { const t = keep[i]!; open.add(pack(t.level, t.x, t.z)); }
     const packed = tiles instanceof Int32Array ? tiles : Int32Array.from(tiles, t => pack(t.level, t.x, t.z));
     const added = new Int32Array(packed.length);
+    const hasAlloc = typeof grid.isZoneAllocated === 'function';
+    // rsmod.changeFloor calls allocateIfAbsent, which permanently turns an unallocated void zone
+    // into open walkable ground once the finally block clears FLOOR. Unallocated zones are already
+    // impassable, so never mutate them. Cache the last 8x8 zone across contiguous packed tiles.
+    let lastZone = -1, lastAlloc = true;
+    const allocated = (x: number, z: number, level: number): boolean => {
+        if (!hasAlloc) return true;
+        const zk = (level << 22) | ((x >>> 3) << 11) | (z >>> 3);
+        if (zk !== lastZone) { lastZone = zk; lastAlloc = grid.isZoneAllocated!(x, z, level); }
+        return lastAlloc;
+    };
     let n = 0;
     const scope: DangerScope = { key, kept, closed: added.subarray(0, 0), outer };
     active = scope;
@@ -78,6 +93,7 @@ export function withDanger<T>(grid: FloorGrid, tiles: readonly Tile[] | Int32Arr
         for (let i = 0; i < packed.length; i++) {
             const k = packed[i]!;
             const x = (k >>> 14) & 0x3fff, z = k & 0x3fff, level = k >>> 28;
+            if (!allocated(x, z, level)) continue;
             if (open.has(k)) kept.add(`${level},${x},${z}`);
             else if (!grid.isFlagged(x, z, level, FLOOR)) { grid.changeFloor(x, z, level, true); added[n++] = k; }
         }
@@ -101,22 +117,36 @@ const openedScopes = new WeakMap<DangerScope, Map<string, DangerScope>>();
 export function withOpened<T>(grid: FloorGrid, open: Int32Array, tag: string, query: () => T): T {
     const outer = active;
     if (!outer || !open.length) return query();
+    let opened = open;
+    if (typeof grid.isZoneAllocated === 'function') {
+        let filtered: number[] | null = null;
+        for (let i = 0; i < open.length; i++) {
+            const k = open[i]!;
+            if (!grid.isZoneAllocated((k >>> 14) & 0x3fff, k & 0x3fff, k >>> 28)) {
+                if (!filtered) { filtered = []; for (let j = 0; j < i; j++) filtered.push(open[j]!); }
+            } else if (filtered) filtered.push(k);
+        }
+        if (filtered) {
+            if (!filtered.length) return query();
+            opened = Int32Array.from(filtered);
+        }
+    }
     let byTag = openedScopes.get(outer);
     if (!byTag) openedScopes.set(outer, byTag = new Map());
     let top = byTag.get(tag);
     if (!top) {
         const kept = new Set(outer.kept);
-        for (let i = 0; i < open.length; i++) { const k = open[i]!; kept.add(`${k >>> 28},${(k >>> 14) & 0x3fff},${k & 0x3fff}`); }
-        byTag.set(tag, top = { key: `${outer.key}|open:${tag}`, kept, closed: new Int32Array(0), outer, opened: open });
+        for (let i = 0; i < opened.length; i++) { const k = opened[i]!; kept.add(`${k >>> 28},${(k >>> 14) & 0x3fff},${k & 0x3fff}`); }
+        byTag.set(tag, top = { key: `${outer.key}|open:${tag}`, kept, closed: new Int32Array(0), outer, opened });
     }
-    for (let i = 0; i < open.length; i++) { const k = open[i]!; grid.changeFloor((k >>> 14) & 0x3fff, k & 0x3fff, k >>> 28, false); }
+    for (let i = 0; i < opened.length; i++) { const k = opened[i]!; grid.changeFloor((k >>> 14) & 0x3fff, k & 0x3fff, k >>> 28, false); }
     active = top;
     try {
         const result = query();
         if (result && typeof (result as any).then === 'function') throw Error('Danger queries must be synchronous');
         return result;
     } finally {
-        for (let i = 0; i < open.length; i++) { const k = open[i]!; grid.changeFloor((k >>> 14) & 0x3fff, k & 0x3fff, k >>> 28, true); }
+        for (let i = 0; i < opened.length; i++) { const k = opened[i]!; grid.changeFloor((k >>> 14) & 0x3fff, k & 0x3fff, k >>> 28, true); }
         active = outer;
     }
 }

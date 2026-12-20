@@ -69,10 +69,11 @@ export function accountFromState(state:any,opts?:{skipVisibleLocs?:boolean}):Acc
     return {...(opts?.skipVisibleLocs?{}:{visibleLocs:visibleLocs(state)}),skills,baseSkills,...(combatLevel!==undefined?{combatLevel}:{}),coins,counts,items:held.map(identify).filter((s:unknown):s is string=>typeof s==='string'),packSlots:held.length,varps:{},...(worn?.every((s:unknown)=>typeof s==='string')?{worn:worn as string[]}:{}),...(Object.keys(doorStates).length?{doorStates}:{})};
 }
 
-export interface FlagGrid {isFlagged(x:number,z:number,level:number,mask:number):boolean;__set(x:number,z:number,level:number,mask:number):void;changeWall?(x:number,z:number,level:number,angle:number,shape:number,blockrange:boolean,route:boolean,add:boolean):void}
+export interface FlagGrid {isFlagged(x:number,z:number,level:number,mask:number):boolean;__set(x:number,z:number,level:number,mask:number):void;changeWall?(x:number,z:number,level:number,angle:number,shape:number,blockrange:boolean,route:boolean,add:boolean):void;isZoneAllocated?(x:number,z:number,level:number):boolean}
 // These are the exact native CollisionFlag wall aliases, not movement masks.
 const WALL=[128,2,8,32] as const;
 const DELTA=[[-1,0],[0,1],[1,0],[0,-1]] as const;
+const DIAG=[[-1,1],[1,1],[1,-1],[-1,-1]] as const;
 export function directionalMasks(blocks:readonly DoorBlock[]):{x:number;z:number;level:number;mask:number}[]{
     return blocks.flatMap(b=>{
         if(b.whenAxis===undefined||!Number.isInteger(b.angle)||b.angle!<0||b.angle!>3)return [];
@@ -84,14 +85,27 @@ export function directionalMasks(blocks:readonly DoorBlock[]):{x:number;z:number
 }
 export function withDoorPolicy<T>(grid:FlagGrid,blocks:readonly DoorBlock[],query:()=>T):T {
     const saved=new Map<string,{x:number;z:number;level:number;mask:number}>();
+    const hasAlloc=typeof grid.isZoneAllocated==='function';
+    // rsmod.__set and changeWall allocate unallocated zones, turning impassable void into walkable ground on restore.
+    const allocated=(x:number,z:number,level:number)=>!hasAlloc||grid.isZoneAllocated!(x,z,level);
+    const wallAllocated=(b:DoorBlock)=>{
+        if(!allocated(b.x,b.z,b.level))return false;
+        const a=b.angle!&3;
+        if(b.shape===0){const d=DELTA[a]!;return allocated(b.x+d[0],b.z+d[1],b.level);}
+        if(b.shape===1||b.shape===3){const d=DIAG[a]!;return allocated(b.x+d[0],b.z+d[1],b.level);}
+        if(b.shape===2){const d1=DELTA[a]!,d2=DELTA[(a+1)&3]!;return allocated(b.x+d1[0],b.z+d1[1],b.level)&&allocated(b.x+d2[0],b.z+d2[1],b.level);}
+        return true;
+    };
     const read=(x:number,z:number,level:number)=>{let mask=0;for(let bit=0;bit<32;bit++)if(grid.isFlagged(x,z,level,1<<bit))mask|=1<<bit;return mask;};
-    const save=(x:number,z:number,level:number)=>{const key=`${level},${x},${z}`;if(!saved.has(key))saved.set(key,{x,z,level,mask:read(x,z,level)});};
+    const save=(x:number,z:number,level:number)=>{if(!allocated(x,z,level))return;const key=`${level},${x},${z}`;if(!saved.has(key))saved.set(key,{x,z,level,mask:read(x,z,level)});};
     try {
         for(const b of blocks)if(b.whenAxis===undefined&&Number.isInteger(b.angle)&&Number.isInteger(b.shape)&&grid.changeWall){
+            if(!wallAllocated(b))continue;
             for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)save(b.x+dx,b.z+dz,b.level);
             grid.changeWall(b.x,b.z,b.level,b.angle!,b.shape!,!!b.blockrange,false,true);
         }
         for(const b of directionalMasks(blocks)){
+            if(!allocated(b.x,b.z,b.level))continue;
             save(b.x,b.z,b.level);
             grid.__set(b.x,b.z,b.level,read(b.x,b.z,b.level)|b.mask);
         }
