@@ -47,7 +47,7 @@ export function endsBlock(lines: readonly string[], at: number): boolean {
     }
     if (open.some(l => /\bwhile\b/.test(l))) return false;
     const after = lines[at]!.slice(lines[at]!.indexOf(');') + 2);
-    if (MAY_PAUSE.test(after)) return false;
+    if (MAY_PAUSE.test(after) || after.includes('{')) return false;
     let depth = 0;
     for (let i = at + 1; i < lines.length; i++) {
         const l = lines[i]!.trim();
@@ -55,8 +55,22 @@ export function endsBlock(lines: readonly string[], at: number): boolean {
         // it: skip them to the brace that closes the chain or the switch (quest_murder.rs2 [oploc2,quest_murder_beehive]
         // shows one mesbox in each branch of an if-else, then returns).
         if (depth <= 0 && (/^}\s*else\b/.test(l) || /^(?:case\b|default\b)/.test(l))) {
-            let d = /^}/.test(l) ? count(l, '{') - count(l, '}') + 1 : 1;
-            while (d > 0 && ++i < lines.length) d += count(lines[i]!, '{') - count(lines[i]!, '}');
+            let d = 1;
+            // A partial block or a statement after its closing brace cannot prove an early click safe.
+            for (; i < lines.length; i++) {
+                const line = lines[i]!.replace(/"(?:[^"\\]|\\.)*"/g, '');
+                for (let j = 0; j < line.length; j++) {
+                    if (line[j] === '{') d++;
+                    if (line[j] !== '}') continue;
+                    d--;
+                    if (d !== 0) continue;
+                    const tail = line.slice(j + 1).trim();
+                    if (!tail) break;
+                    if (!/^else\b[^{}]*\{/.test(tail)) return false;
+                }
+                if (d === 0) break;
+            }
+            if (d !== 0) return false;
             depth -= 1;
             continue;
         }
@@ -121,10 +135,11 @@ export function lastPages(blocks: readonly Block[]): Map<string, boolean> {
 }
 
 function rs2Files(dir: string, out: string[] = []): string[] {
-    for (const e of readdirSync(dir)) {
-        const p = join(dir, e);
-        if (statSync(p).isDirectory()) { if (e !== '_unpack' && e !== '_test') rs2Files(p, out); }
-        else if (e.endsWith('.rs2')) out.push(p);
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory() || (e.isSymbolicLink() && statSync(p).isDirectory())) {
+            if (e.name !== '_unpack' && e.name !== '_test') rs2Files(p, out);
+        } else if (e.name.endsWith('.rs2')) out.push(p);
     }
     return out;
 }

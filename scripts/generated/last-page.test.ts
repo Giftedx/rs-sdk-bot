@@ -166,3 +166,14 @@ if (%quest = 1) {
     expect(last.get('The stars are right tonight, traveller.')).toBe(false);
     expect(last.get('I will wait for the night sky then.')).toBe(true);
 });
+
+test('a skipped sibling never hides a pause after the closing brace or an incomplete branch', () => {
+    const branch = ['if (%quest = 1) {', '~mesbox("A long enough page.");', '} else {'];
+    expect(endsBlock([...branch, '} p_delay(2);'], 1)).toBe(false);
+    expect(endsBlock([...branch, '} if (~check()) {', 'return;', '}'], 1)).toBe(false);
+    expect(endsBlock([...branch, '~mesbox("An incomplete block.");'], 1)).toBe(false);
+    expect(endsBlock([...branch, '~mesbox("The opening brace { is literal.");', '}', '~chatnpc("More to say.");'], 1)).toBe(false);
+    expect(endsBlock([...branch, '}', '~chatnpc("More to say.");'], 1)).toBe(false);
+    expect(endsBlock(['switch_int (%quest) {', 'case 1: ~mesbox("First branch.");', 'case 2: ~mesbox("Second branch.");', '} p_delay(1);'], 1)).toBe(false);
+    expect(endsBlock(['~mesbox("Before the switch."); switch_int (%quest) {', 'case 1: ~mesbox("More to say.");', '}'], 0)).toBe(false);
+});

@@ -1629,9 +1629,7 @@ test('sendUntil sends again 2 ticks after a refused op, not at the end of its bo
  }
 });
 
-// Route chain 50378174471 seed 8, Goblin Diplomacy: "TALK_EARLY wartface 2 t1279", then the talk "wartface 3" sent no
-// click. The page of wartface 2 still read open, so the talk took it for its own, sent its plan into it and talked
-// again 2 ticks later (QUEST_RETRY attempt 1 at t1281).
+// Goblin Diplomacy, route chain 50378174471 seed 8. The last batch drains while the SDK still reports an open page.
 test('a talk after a talk plan returns early clicks the npc on that tick, not into the old page', async () => {
  const { openQuest } = await import('./quest-lib');
  let tick = 0;
@@ -1681,6 +1679,8 @@ test('a talk after a talk plan returns early clicks the npc on that tick, not in
   await q.talk('bentnoze', /bentnoze/i, [], () => talks.some(t => t.npc === 2 && tick >= t.openAt), { x: 2958, z: 3509 }, 15, true, R);
   const second = talks.find(t => t.npc === 2);
   expect(talks[0]!.closeAt - talks[0]!.openAt).toBeGreaterThan(1);
+  expect(early).toBe(talks[0]!.closeAt - 1);
+  expect(talks).toHaveLength(2);
   expect(second?.click).toBe(early);
   await q.dispose();
  } finally {
