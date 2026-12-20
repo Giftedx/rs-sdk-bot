@@ -78,6 +78,7 @@ const PACKET_WRITERS = ['p1', 'p3', 'p4', 'ip2', 'ip4', 'p8', 'pjstr', 'pdata', 
 export interface ShopBuyOp {
     slot: number;
     id: number;
+    amount: 1 | 5 | 10;
 }
 
 interface GateState {
@@ -186,6 +187,10 @@ export function installIronmanLossGate(
         g.shopApproval = null;
         if (!approval) return 'shop buy without an approval of the shop guard';
         if (approval.slot !== slot || approval.id !== id) return `shop approval names item ${approval.id} in slot ${approval.slot}`;
+        // LiteClient actions.shopBuy emits INV_BUTTON2/3/4 for Buy 1/5/10 respectively.
+        const expected = approval.amount === 1 ? ClientProt.INV_BUTTON2 :
+            approval.amount === 5 ? ClientProt.INV_BUTTON3 : approval.amount === 10 ? ClientProt.INV_BUTTON4 : null;
+        if (opcode !== expected) return 'shop buy quantity differs from approval';
         return null;
     };
 
