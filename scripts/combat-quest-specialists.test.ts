@@ -24,6 +24,7 @@ import {
     rankKeepRelogTanks,
     rubRingOfDueling,
     runSpecialistWaterfall,
+    specialistWaterfallSteps,
     walkCastleWarsNorth,
 } from './combat-quest-specialists';
 import { runQuestBall } from './generated/quest-ball';
@@ -116,6 +117,35 @@ describe('Combat-quest specialists: targets, kits, and saves', () => {
                 expect(tiles).not.toContainEqual({ x: 2434, z: 3117 });
                 expect(tiles.length).toBe(expandPath(start, findLongPath(0, start.x, start.z, goal.x, goal.z)).length);
             }
+        }
+    });
+
+    test('both Waterfall barrel rides wait for the river landing before any retry', async () => {
+        for (const arrival of [0, 4, 5, 6, 10]) {
+            let tick = 0;
+            const sent: number[] = [];
+            const listeners = new Set<() => void>();
+            const session = {
+                tick: () => tick,
+                onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+                sdk: { getState: () => ({ player: tick >= arrival
+                    ? { worldX: 2527, worldZ: 3413, level: 0 }
+                    : { worldX: 2511, worldZ: 3463, level: 0 } }) },
+                direct: async (action: unknown) => {
+                    expect(action).toEqual({ type: 'interactLoc', x: 2512, z: 3463, locId: 2022, optionIndex: 1, reason: 'SDK' });
+                    sent.push(tick);
+                },
+            } as unknown as Parameters<typeof specialistWaterfallSteps>[0];
+            const { rideBarrel } = specialistWaterfallSteps(session, () => false);
+            const ride = rideBarrel(arrival === 5 ? 'return barrel' : 'barrel');
+            for (; tick < arrival;) {
+                await Promise.resolve();
+                tick++;
+                for (const cb of [...listeners]) cb();
+            }
+            await ride;
+            expect(listeners.size).toBe(0);
+            expect(sent).toEqual(arrival === 0 ? [] : arrival <= 6 ? [0] : [0, 6]);
         }
     });
 
