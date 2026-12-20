@@ -60,6 +60,7 @@ test('planArrowsOwn accounts for partial supplies and exits cleanly when target 
     });
     expect(done.barsToSmith).toBe(0);
     expect(done.logsToCut).toBe(0);
+    expect(done.needsFeatherSupplies).toBe(false);
 
     const partial = planArrowsOwn({
         targetArrows: 1578,
@@ -86,6 +87,14 @@ test('a partial last batch made from owned parts needs no chicken or logging tri
     expect(planArrowsOwn({ ...stock, headlessArrows: 78, feathers: 0, arrowShafts: 0 })).toMatchObject({ feathersTotalTarget: 0, logsToCut: 0 });
     expect(planArrowsOwn({ ...stock, feathers: 77 }).feathersTotalTarget).toBeGreaterThan(77);
     expect(planArrowsOwn({ ...stock, arrowShafts: 77 }).logsToCut).toBe(1);
+});
+
+test('the feather supply trip counts finished and headless arrows only once', () => {
+    const stock = { targetArrows: 1809, ironArrows: 1510, ironTips: 1590, headlessArrows: 0, feathers: 39, arrowShafts: 540, normalLogs: 0 };
+    expect(planArrowsOwn(stock)).toMatchObject({ feathersTotalTarget: 300, needsFeatherSupplies: true });
+    expect(planArrowsOwn({ ...stock, headlessArrows: 200 })).toMatchObject({ feathersTotalTarget: 100, needsFeatherSupplies: true });
+    expect(planArrowsOwn({ ...stock, headlessArrows: 260 })).toMatchObject({ feathersTotalTarget: 39, needsFeatherSupplies: false });
+    expect(planArrowsOwn({ ...stock, feathers: 299 })).toMatchObject({ feathersTotalTarget: 299, needsFeatherSupplies: false });
 });
 
 test('planArrowsOwn plans one batch for the arrows that Lowe left short, not the spare tips', () => {

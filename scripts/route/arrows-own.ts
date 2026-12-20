@@ -86,6 +86,7 @@ export interface ArrowsOwnPlan {
     barsToSmith: number;
     headlessTargetTotal: number;
     feathersTotalTarget: number;
+    needsFeatherSupplies: boolean;
     shaftsTotalTarget: number;
     logsToCut: number;
 }
@@ -100,6 +101,7 @@ export function planArrowsOwn(stock: ArrowsOwnStock): ArrowsOwnPlan {
             barsToSmith: 0,
             headlessTargetTotal: 0,
             feathersTotalTarget: 0,
+            needsFeatherSupplies: false,
             shaftsTotalTarget: 0,
             logsToCut: 0,
         };
@@ -123,6 +125,7 @@ export function planArrowsOwn(stock: ArrowsOwnStock): ArrowsOwnPlan {
         barsToSmith,
         headlessTargetTotal: headlessNeeded,
         feathersTotalTarget,
+        needsFeatherSupplies: feathersTotalTarget > stock.feathers,
         shaftsTotalTarget,
         logsToCut,
     };
@@ -429,14 +432,12 @@ export async function makeArrowsOwn(
         if (!aRow) throw Error('arrows-own: no woodcutting axe in pack, worn, or bank');
         batchWithdraws.push({ id: aRow.id, amount: 1, name: aRow.name });
     }
-    const featherCoinReserve = Number(process.env.FEATHER_COIN_RESERVE ?? 1000);
-    if (plan.feathersTotalTarget > held(FEATHER) + held(HEADLESS) + held(IRON_ARROW)) {
+    let fastMeleeId: number | undefined;
+    if (plan.needsFeatherSupplies) {
+        const featherCoinReserve = Number(process.env.FEATHER_COIN_RESERVE ?? 1000);
         const cRow = bankItems().find(i => i.id === COINS);
         const spare = (cRow?.count ?? 0) - (Number.isSafeInteger(featherCoinReserve) ? featherCoinReserve : 1000);
         if (cRow && spare > 0) batchWithdraws.push({ id: COINS, amount: spare, name: cRow.name });
-    }
-    let fastMeleeId: number | undefined;
-    if (plan.feathersTotalTarget > held(FEATHER) + held(HEADLESS) + held(IRON_ARROW)) {
         const wRow = FAST_MELEE_DESC.map(id => bankItems().find(i => i.id === id && i.count > 0)).find(Boolean);
         if (wRow) {
             batchWithdraws.push({ id: wRow.id, amount: 1, name: wRow.name });
