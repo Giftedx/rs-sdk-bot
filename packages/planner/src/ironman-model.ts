@@ -1,10 +1,13 @@
 // Ironman schedule optimizer, FastSim, DAG relocation bounds, and optimization lever ranking.
 // Data loading and deterministic schedule simulation live in ./ironman-schedule so route stages do not load the optimizer.
 import { levelForXp, xpForLevel } from './curve';
-import { MAX_QP, RELOG_PENALTY_TICKS, SKILLS, XP99, type BoardId, type Mode, type Skill } from './haggis/model';
+import { RELOG_PENALTY_TICKS, SKILLS, XP99, type Mode } from './haggis/model';
 import {
     BLOCK_SIZES,
-    CLOCKED_BOARDS,
+    ironmanTarget,
+    publicBoardLevel,
+    RANKED_ROWS,
+    type IronmanSkill as Skill,
     FullHiscoreSnapshot,
     IronmanActivity,
     IronmanScheduleResult,
@@ -78,9 +81,9 @@ type ScheduleScore = Pick<IronmanScheduleResult, 'unfinishedBoards' | 'boardTick
 
 export function compareSchedule(a: ScheduleScore, b: ScheduleScore): number {
     if (a.unfinishedBoards !== b.unfinishedBoards) return a.unfinishedBoards - b.unfinishedBoards;
-    // The goal is the multi-hiscore speedrun (owner decision OD-1, AGENTS.md): each of the 21 boards is timed on its
+    // The goal is the multi-hiscore speedrun (owner decision OD-1, AGENTS.md): each board is timed on its
     // own, from the first login to the tick that board completes, and each logged-in tick counts on every open board.
-    // So the objective is the sum of the 21 board finish ticks (equal to the open-board count summed over every
+    // So the objective is the sum of the board finish ticks (equal to the open-board count summed over every
     // logged-in tick). Ranks are not the objective; the rank sum only breaks ties.
     if (a.boardTickSum !== b.boardTickSum) return a.boardTickSum - b.boardTickSum;
     if (a.rankSum !== b.rankSum) return a.rankSum - b.rankSum;
@@ -94,6 +97,7 @@ function smithScore(
     a: IronmanActivity,
     xp: Readonly<Record<Skill, number>>,
     qp: number,
+    maxQp: number,
     prevId: string | undefined,
     dependents: ReadonlyMap<string, number>,
     mode: Mode,
@@ -111,7 +115,7 @@ function smithScore(
     for (const [sk, amt] of Object.entries(gained) as [Skill, number][]) {
         if (xp[sk] < XP99 && xp[sk] + amt >= XP99) boardsCompleted++;
     }
-    if (qp < MAX_QP && qp + (a.qp ?? 0) >= MAX_QP) boardsCompleted++;
+    if (qp < maxQp && qp + (a.qp ?? 0) >= maxQp) boardsCompleted++;
 
     const unlockWeight = UNLOCK_WEIGHT_PER_DEP * (dependents.get(a.id) ?? 0) + (a.qp ?? 0) * UNLOCK_WEIGHT_PER_QP;
     return effectiveTicks / Math.max(MIN_ACTIVITY_VALUE, boardsCompleted + unlockWeight);
@@ -124,7 +128,9 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
     }
 
     const done = new Set<string>();
-    const spare = spareState(new Map(activities.map(a => [a.id, a])), done);
+    const byId = new Map(activities.map(a => [a.id, a]));
+    const { maxQp } = ironmanTarget(byId);
+    const spare = spareState(byId, done);
     const xp = createStartingXp();
     let qp = 0;
     let coins = START_COINS;
@@ -140,7 +146,7 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
             throw new Error(`No eligible activity left in greedy construction after ${out.length} steps`);
         }
 
-        const scored = eligible.map(a => ({ a, score: smithScore(a, xp, qp, prevId, dependents, mode, spare, stepCoins(a, xp, coinState).need, coinState.trained) }));
+        const scored = eligible.map(a => ({ a, score: smithScore(a, xp, qp, maxQp, prevId, dependents, mode, spare, stepCoins(a, xp, coinState).need, coinState.trained) }));
         scored.sort((x, y) => x.score - y.score || x.a.guideOrder - y.a.guideOrder);
 
         const chosen = scored[0]!.a;
@@ -452,32 +458,33 @@ function compileFastSim(
     live?: LiveStart,
 ) {
     const N = activities.length;
-    const S = SKILLS.length;
+    const { skills, boards, maxQp } = ironmanTarget(new Map(activities.map(a => [a.id, a])));
+    const S = skills.length;
     // LiveStart (trySimulate): the account's own XP, coins and laws replace the simulated ones before row liveAt.
     const liveAt = live ? live.at : -1;
     const liveXp = new Float64Array(S).fill(NaN);
-    if (live) for (let s = 0; s < S; s++) liveXp[s] = live.xp[SKILLS[s]!] ?? NaN;
+    if (live) for (let s = 0; s < S; s++) liveXp[s] = live.xp[skills[s]!] ?? NaN;
     const idToIdx = new Map<string, number>();
     for (let i = 0; i < N; i++) idToIdx.set(activities[i]!.id, i);
 
     const skillToIdx = new Map<Skill, number>();
-    for (let s = 0; s < S; s++) skillToIdx.set(SKILLS[s]!, s);
+    for (let s = 0; s < S; s++) skillToIdx.set(skills[s]!, s);
     const MAGIC_IDX = skillToIdx.get('magic')!;
     const MAGIC_TELE_XP = XP_LEVELS[TELEPORT_MAGIC_LEVEL]!;
     const MAGIC_EARLY_TELE_XP = XP_LEVELS[EARLY_TELEPORT_MAGIC_LEVEL]!;
 
     // Board thresholds
-    const boardCount = CLOCKED_BOARDS.length;
+    const boardCount = boards.length;
     const boardKind = new Int32Array(boardCount);
     const boardThresh: Float64Array[] = new Array(boardCount);
     for (let b = 0; b < boardCount; b++) {
-        const id = CLOCKED_BOARDS[b]!;
+        const id = boards[b]!;
         boardKind[b] = id === 'overall' ? -1 : id === 'questpoints' ? -2 : skillToIdx.get(id as Skill)!;
-        const rows = snapshot.boards.get(id);
+        const rows = snapshot.boards.get(id)?.slice(0, RANKED_ROWS);
         if (!rows || rows.length === 0) {
             boardThresh[b] = new Float64Array(0);
         } else {
-            let maxScore = 0;
+            let maxScore = skills.length > SKILLS.length ? publicBoardLevel(id) : 0;
             for (let i = 0; i < rows.length; i++) if (rows[i]!.level > maxScore) maxScore = rows[i]!.level;
             const th = new Float64Array(rows.length);
             for (let i = 0; i < rows.length; i++) {
@@ -799,7 +806,7 @@ function compileFastSim(
     }
 
     const startXp = new Float64Array(S);
-    for (let s = 0; s < S; s++) startXp[s] = STARTING_XP[SKILLS[s]!]!;
+    for (let s = 0; s < S; s++) startXp[s] = STARTING_XP[skills[s]!]!;
 
     // Preallocated checkpoint structure + simulation scratch workspace
     type FastCheckpoints = {
@@ -1224,7 +1231,7 @@ function compileFastSim(
                 const baseOff = currentPlace * P + actPlace;
                 const walkedTicks = walkTable[walkLevel * P * P + baseOff]!;
                 let travelTicks = walkedTicks;
-                const early = qp < MAX_QP;
+                const early = qp < maxQp;
                 if (laws > 0 && workXp[MAGIC_IDX]! >= (early ? MAGIC_EARLY_TELE_XP : MAGIC_TELE_XP)) {
                     const tTicks = (early ? earlyTicksTable : teleTicksTable)[baseOff]!;
                     const tLaws = (early ? earlyLawsTable : teleLawsTable)[baseOff]!;
@@ -1278,7 +1285,7 @@ function compileFastSim(
 
             const qpBefore = qp;
             qp += qpDelta;
-            if (qpBefore < MAX_QP && qp >= MAX_QP && qpFinish < 0) qpFinish = end;
+            if (qpBefore < maxQp && qp >= maxQp && qpFinish < 0) qpFinish = end;
 
             coins += coinGain + coinPerTick[u]! * actionTicks;
             if (coinFarm[u]!) { farmRate = coinFarmRate[u]!; farmPlace = actPlace; }
@@ -1333,7 +1340,7 @@ function compileFastSim(
             } else {
                 boardTickSum += finish;
                 const th = boardThresh[b]!;
-                let r = UNRANKED_PENALTY;
+                let r = th.length > 0 && th.length < RANKED_ROWS ? th.length + 1 : UNRANKED_PENALTY;
                 for (let i = 0; i < th.length; i++) {
                     if (finish < th[i]!) { r = i + 1; break; }
                 }
@@ -1710,7 +1717,7 @@ export function fastSimulateForTest(
 }
 
 /**
- * Minimize the 21-board tick sum, then the rank sum: seed orders improved by DAG-valid block relocation local search,
+ * Minimize the board tick sum, then the rank sum: seed orders improved by DAG-valid block relocation local search,
  * then the kick search from the best of them.
  */
 export function optimizeIronmanSchedule(
@@ -1810,7 +1817,7 @@ const COINS = 995, LAW_RUNE = 563;
  * law runes in its bank and pack, after its first `at` rows. A status that has not read the bank refuses: its coins are
  * not known.
  */
-export function liveStartFromStatus(status: unknown, at: number): LiveStart {
+export function liveStartFromStatus(status: unknown, at: number, skills: readonly Skill[] = SKILLS): LiveStart {
     const s = status as { skills?: { name?: unknown; xp?: unknown }[]; bank?: { id?: unknown; count?: unknown }[] | null; inventory?: { id?: unknown; count?: unknown }[] | null };
     if (!Number.isSafeInteger(at) || at < 0) throw new Error(`liveStartFromStatus: invalid row count ${at}`);
     if (!Array.isArray(s?.skills)) throw new Error('liveStartFromStatus: the status has no skills');
@@ -1818,9 +1825,9 @@ export function liveStartFromStatus(status: unknown, at: number): LiveStart {
     const xp: Partial<Record<Skill, number>> = {};
     for (const row of s.skills) {
         const name = String(row.name ?? '').toLowerCase() as Skill;
-        if ((SKILLS as readonly string[]).includes(name) && typeof row.xp === 'number' && Number.isFinite(row.xp)) xp[name] = row.xp;
+        if (skills.includes(name) && typeof row.xp === 'number' && Number.isFinite(row.xp)) xp[name] = row.xp;
     }
-    const missing = SKILLS.filter(k => xp[k] === undefined);
+    const missing = skills.filter(k => xp[k] === undefined);
     if (missing.length) throw new Error(`liveStartFromStatus: the status has no XP for ${missing.join(', ')}`);
     const held = (id: number) => [...s.bank!, ...(Array.isArray(s.inventory) ? s.inventory : [])]
         .reduce((n, i) => n + (i.id === id && typeof i.count === 'number' ? i.count : 0), 0);

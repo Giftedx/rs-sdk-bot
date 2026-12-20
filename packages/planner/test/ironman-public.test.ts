@@ -1,0 +1,72 @@
+import { expect, test } from 'bun:test';
+import { SKILLS, XP99 } from '../src/haggis/model';
+import {
+    fastSimulateForTest, guideStaticOrder, ironmanTarget, liveStartFromStatus,
+    loadIronmanActivities, optimizeIronmanSchedule, simulateIronmanSchedule, simulateResumed,
+    withPublicIronmanActivities, type FullHiscoreSnapshot, type PublicIronmanMeasurements,
+} from '../src/ironman-model';
+
+// Synthetic timings exercise the scoring contract. No practice record uses this fixture.
+const row = { source: 'fixture', coins: 50, relogs: { floor: 0, realistic: 1 } };
+const fixture: PublicIronmanMeasurements = {
+    slayer: { ...row, endPlace: 'falador', xpPerTick: { floor: 25, realistic: 20 }, side: { hitpoints: 1 } },
+    fenkenstrain: { ...row, ticks: { floor: 76, realistic: 101 } },
+};
+const snapshot: FullHiscoreSnapshot = {
+    takenAt: 'fixture', boards: new Map([
+        ['overall', [{ name: 'old', rank: 1, ticks: 1, level: 1881 }]],
+        ['questpoints', [{ name: 'old', rank: 1, ticks: 1, level: 145 }]],
+        ['slayer', [{ name: 'new', rank: 1, ticks: 1, level: 99 }]],
+    ]),
+};
+const legacy = loadIronmanActivities();
+const rows = withPublicIronmanActivities(legacy, fixture);
+
+test('public scoring changes the two finish gates without changing the historical schedule', () => {
+    const old = simulateIronmanSchedule(guideStaticOrder(legacy), legacy, snapshot, 'realistic');
+    expect(old.boards).toHaveLength(21);
+    expect(old.qp).toBe(145);
+    const ids = guideStaticOrder(rows);
+    const result = simulateIronmanSchedule(ids, rows, snapshot, 'realistic');
+    expect(result.boards).toHaveLength(22);
+    expect(result.unfinishedBoards).toBe(0);
+    expect(result.qp).toBe(147);
+    const [fenk, slayer] = result.order.slice(-2);
+    expect(fenk!.xpGained.thieving).toBe(25_000);
+    expect(result.qpFinish).toBe(fenk!.end);
+    expect(result.overallFinish).toBe(slayer!.end);
+    expect(result.skillsXp.slayer).toBe(XP99);
+    expect(slayer!.xpGained.hitpoints).toBe(XP99);
+    expect(slayer!.relogs).toBe(1);
+    expect(result.boards.find(b => b.id === 'slayer')!.projection.rank).toBe(2);
+    expect(result.boards.find(b => b.id === 'overall')!.projection.leaderTicks).toBeNull();
+    expect(result.boards.find(b => b.id === 'questpoints')!.projection.leaderTicks).toBeNull();
+    expect(result.boardTickSum).toBe(old.skillTickSum + fenk!.end + 2 * slayer!.end);
+    const swapped = [...ids.slice(0, -2), ...ids.slice(-2).reverse()];
+    const { boardTickSum, rankSum, overallFinish, qpFinish, endTick } = result;
+    expect(fastSimulateForTest(ids, rows, snapshot, 'realistic', swapped)).toMatchObject({
+        ok: true, boardTickSum, rankSum, overallFinish, qpFinish, endTick,
+    });
+    expect(simulateResumed(ids, swapped, rows, snapshot, 'realistic')).toMatchObject({ ok: true, result: { boardTickSum, rankSum } });
+});
+
+test('public optimization preserves prerequisites and charges the Slayer clock', () => {
+    const base = legacy.slice(0, 1).map(a => ({ ...a, id: 'qp-morytania-chain', qp: 145,
+        xp: Object.fromEntries(SKILLS.map(k => [k, XP99])), coins: { gain: 300, source: 'fixture' } }));
+    const small = withPublicIronmanActivities([...base, { ...base[0]!, id: 'monkey-madness', qp: 0 }], fixture);
+    const optimized = optimizeIronmanSchedule(small, snapshot, 'realistic');
+    const ids = optimized.order.map(s => s.id);
+    expect(ids.indexOf('qp-fenkenstrain')).toBeGreaterThan(ids.indexOf('qp-morytania-chain'));
+    expect(ids.indexOf('slayer-99')).toBeGreaterThan(ids.indexOf('monkey-madness'));
+    expect(optimized.unfinishedBoards).toBe(0);
+    expect(optimized.qpFinish!).toBeLessThan(optimized.overallFinish!);
+});
+
+test('public plan refuses incomplete evidence, missing Slayer XP and partial rows', () => {
+    expect(() => withPublicIronmanActivities(legacy, { ...fixture, slayer: { ...fixture.slayer, source: '' } })).toThrow(/source/);
+    expect(() => withPublicIronmanActivities(legacy, { ...fixture, fenkenstrain: { ...fixture.fenkenstrain, coins: 0 } })).toThrow(/50 coins/);
+    expect(() => simulateIronmanSchedule([], rows.slice(0, -1), snapshot, 'floor')).toThrow(/both/);
+    const { skills } = ironmanTarget(new Map(rows.map(a => [a.id, a])));
+    const status = { bank: [], skills: SKILLS.map(name => ({ name, xp: 0 })) };
+    expect(() => liveStartFromStatus(status, 0, skills)).toThrow(/slayer/);
+});

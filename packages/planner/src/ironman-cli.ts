@@ -1,4 +1,5 @@
-// Compare the static Ironman Master Guide order against the 21-board mathematically optimized schedule.
+// Compare the static Ironman Master Guide order against the optimized schedule.
+// --public-measurements=<file> adds Slayer and Creature of Fenkenstrain using PublicIronmanMeasurements.
 // Usage: bun packages/planner/src/ironman-cli.ts [snapshotPath] [--mode=realistic|floor] [--order] [--levers] [--json]
 //        [--no-seed] [--write-seed] [--candidates] [--account <name> --keep <n> [--status <file> | --from-new] | --next]
 //        [--write-account]
@@ -12,14 +13,15 @@
 // Ranks: MoreHaggis, the official Iron Man, is listed only on the Iron Man boards, so with no snapshot path the ranks
 // come from the swarm's Iron Man snapshot (ironman-hiscores.json beside the all-players hiscores.json), with a second
 // table on the all-players boards, where HaggisIron and IronKilt are listed. --all-players ranks on those boards only.
-// The objective, the 21-board tick sum, reads no snapshot; the ranks are only its tie-break.
+// The objective, the board tick sum, reads no snapshot; the ranks are only its tie-break.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { defaultHiscoresPath, LIVE_HISCORES_FILE, type Mode } from './haggis';
 import { IRONMAN_HISCORES_FILE } from './ironman-hiscores';
-import { RELOG_PENALTY_TICKS, type BoardId } from './haggis/model';
+import { RELOG_PENALTY_TICKS } from './haggis/model';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
+    withPublicIronmanActivities, ironmanTarget, type IronmanBoardId as BoardId,
     liveStartFromStatus, loadIronmanAccountOrder, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail,
     rankOptimizationLevers, writeIronmanAccountOrder, writeIronmanSeed, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
 } from './ironman-model';
@@ -28,7 +30,7 @@ const BOARD_SHORT: Partial<Record<BoardId, string>> = {
     attack: 'att', defence: 'def', strength: 'str', hitpoints: 'hp', ranged: 'rng', prayer: 'pray', magic: 'mag',
     cooking: 'cook', woodcutting: 'wc', fletching: 'fletch', fishing: 'fish', firemaking: 'fm', crafting: 'craft',
     smithing: 'smith', mining: 'mine', herblore: 'herb', agility: 'agil', thieving: 'thiev', runecraft: 'rc',
-    questpoints: 'qp',
+    questpoints: 'qp', slayer: 'slay',
 };
 
 const fmt = (n: number | null) => (n === null ? '-' : n.toLocaleString('en-US'));
@@ -88,13 +90,23 @@ if (import.meta.main) {
     if (withCandidates && args.includes('--write-seed')) {
         throw new Error('--write-seed refuses --candidates: no stage plays a candidate row (ironman-candidates.json)');
     }
-    const activities = withCandidates ? loadIronmanActivitiesWithCandidates() : loadIronmanActivities();
+    if (args.includes('--public-measurements')) throw new Error('Use --public-measurements=<file>');
+    const input = args.find(a => a.startsWith('--public-measurements='));
+    if (input && (args.includes('--write-seed') || args.includes('--write-account')))
+        throw new Error('Cannot store public rows in the practice seeds');
+    const measurements = input ? JSON.parse(readFileSync(input.slice('--public-measurements='.length), 'utf8')) : undefined;
+    const rows = (candidates: boolean) => {
+        const base = candidates ? loadIronmanActivitiesWithCandidates() : loadIronmanActivities();
+        return input ? withPublicIronmanActivities(base, measurements) : base;
+    };
+    const activities = rows(withCandidates);
+    const { maxQp, skills, boards } = ironmanTarget(new Map(activities.map(a => [a.id, a])));
     const snapshot = loadFullHiscoreBoards(snapPath);
     const guide = simulateIronmanSchedule(guideStaticOrder(activities), activities, snapshot, mode);
     const seeds = args.includes('--no-seed') ? [] : loadIronmanSeeds(mode);
     if (withCandidates) {
-        const base = optimizeIronmanSchedule(loadIronmanActivities(), snapshot, mode, seeds);
-        console.error(`Without candidates: 21-board tick sum ${base.boardTickSum.toLocaleString('en-US')}`);
+        const base = optimizeIronmanSchedule(rows(false), snapshot, mode, seeds);
+        console.error(`Without candidates: ${boards.length}-board tick sum ${base.boardTickSum.toLocaleString('en-US')}`);
         seeds.push(base.order.map(s => s.id));
     }
     // --account <name> --keep <n>: the account's order (ironman-seeds.json accounts) with its first n rows kept in place,
@@ -111,7 +123,7 @@ if (import.meta.main) {
             ? resolve(args[args.indexOf('--status') + 1] ?? '')
             : resolve(import.meta.dir, '..', '..', '..', '.practice', 'live', 'status', `${account}.json`);
         if (!existsSync(statusFile)) throw new Error(`No live status ${statusFile}: give --status <file>, or --from-new to search from a new account`);
-        live = liveStartFromStatus(JSON.parse(readFileSync(statusFile, 'utf8')), keep);
+        live = liveStartFromStatus(JSON.parse(readFileSync(statusFile, 'utf8')), keep, skills);
         console.error(`Live start: ${statusFile} after ${keep} rows: ${live.coins.toLocaleString('en-US')} coins, ${live.laws} laws`);
     }
     const optimized = account !== undefined
@@ -166,12 +178,12 @@ if (import.meta.main) {
     console.log('');
     console.log('| Metric | Guide Static | Multi-Board Optimized | Delta |');
     console.log('|---|---:|---:|---:|');
-    console.log(`| 21-Board Tick Sum (∑ T_b, the objective) | ${fmt(guide.boardTickSum)} | **${fmt(optimized.boardTickSum)}** | **${signedDelta(guide.boardTickSum, optimized.boardTickSum)}** |`);
+    console.log(`| ${boards.length}-Board Tick Sum (∑ T_b, the objective) | ${fmt(guide.boardTickSum)} | **${fmt(optimized.boardTickSum)}** | **${signedDelta(guide.boardTickSum, optimized.boardTickSum)}** |`);
     console.log(`| Rank Sum (tie-break; lower = higher ranks) | ${guide.rankSum} | ${optimized.rankSum} | ${signed(optimized.rankSum - guide.rankSum)} |`);
-    console.log(`| 19-Skill Tick Sum | ${fmt(guide.skillTickSum)} | ${fmt(optimized.skillTickSum)} | ${signedDelta(guide.skillTickSum, optimized.skillTickSum)} |`);
-    console.log(`| Overall (1,881) | ${fmt(guide.overallFinish)} (${rankStr(guide.boards.find(b => b.id === 'overall')!.projection)}) | ${fmt(optimized.overallFinish)} (${rankStr(optimized.boards.find(b => b.id === 'overall')!.projection)}) | ${signedDelta(guide.overallFinish, optimized.overallFinish)} |`);
-    console.log(`| Quest Points (145 QP) | ${fmt(guide.qpFinish)} (${rankStr(guide.boards.find(b => b.id === 'questpoints')!.projection)}) | ${fmt(optimized.qpFinish)} (${rankStr(optimized.boards.find(b => b.id === 'questpoints')!.projection)}) | ${signedDelta(guide.qpFinish, optimized.qpFinish)} |`);
-    console.log(`| Boards in Top 21 | ${guide.top21Count} / 21 | **${optimized.top21Count} / 21** | ${signed(optimized.top21Count - guide.top21Count)} |`);
+    console.log(`| ${skills.length}-Skill Tick Sum | ${fmt(guide.skillTickSum)} | ${fmt(optimized.skillTickSum)} | ${signedDelta(guide.skillTickSum, optimized.skillTickSum)} |`);
+    console.log(`| Overall (${fmt(skills.length * 99)}) | ${fmt(guide.overallFinish)} (${rankStr(guide.boards.find(b => b.id === 'overall')!.projection)}) | ${fmt(optimized.overallFinish)} (${rankStr(optimized.boards.find(b => b.id === 'overall')!.projection)}) | ${signedDelta(guide.overallFinish, optimized.overallFinish)} |`);
+    console.log(`| Quest Points (${maxQp} QP) | ${fmt(guide.qpFinish)} (${rankStr(guide.boards.find(b => b.id === 'questpoints')!.projection)}) | ${fmt(optimized.qpFinish)} (${rankStr(optimized.boards.find(b => b.id === 'questpoints')!.projection)}) | ${signedDelta(guide.qpFinish, optimized.qpFinish)} |`);
+    console.log(`| Boards in Top 21 | ${guide.top21Count} / ${boards.length} | **${optimized.top21Count} / ${boards.length}** | ${signed(optimized.top21Count - guide.top21Count)} |`);
     console.log(`| Region Travel / Absorbed | ${fmt(guide.travelTicks)} / ${fmt(guide.absorbedTicks)} | ${fmt(optimized.travelTicks)} / ${fmt(optimized.absorbedTicks)} | - |`);
     const ga = auditBoardRules(guide);
     const oa = auditBoardRules(optimized);
@@ -184,7 +196,7 @@ if (import.meta.main) {
     console.log(`| Unmeasured Steps (ESTIMATE / CODE-READ) | ${ga.unmeasured.length} | ${oa.unmeasured.length} | - |`);
     console.log(`| Steps Without a Strict Chain Run | ${ga.notStrict.length} | ${oa.notStrict.length} | - |`);
     console.log('');
-    console.log(`## All 21 Clocked Hiscore Boards (${paths.board})`);
+    console.log(`## All ${boards.length} Clocked Hiscore Boards (${paths.board})`);
     console.log('');
     console.log('| Board | #1 | #10 | #21 | Guide Finish (Rank) | Optimized Finish (Rank) | Delta |');
     console.log('|---|---:|---:|---:|---|---|---:|');
@@ -214,7 +226,7 @@ if (import.meta.main) {
             const tags = [
                 ...step.skillsCompletedHere.map(s => `${s}=99`),
                 ...(step.completedOverallHere ? ['OVERALL'] : []),
-                ...(step.completedQpHere ? ['145QP'] : []),
+                ...(step.completedQpHere ? [`${maxQp}QP`] : []),
             ].join(', ') || '-';
             const feeds = step.feeds.map(b => BOARD_SHORT[b] ?? b).join(' ') || '-';
             const unlocks = step.unlocks.join(' ') || '-';
@@ -226,7 +238,7 @@ if (import.meta.main) {
     }
 
     if (args.includes('--levers')) {
-        console.log('\n## Top Engineering Levers Ranked by 21-Board Leverage\n');
+        console.log(`\n## Top Engineering Levers Ranked by ${boards.length}-Board Leverage\n`);
         console.log('| Rank | Activity | Window | Foreground Ticks | Downstream Boards | 10% Speedup -> Board-Ticks Saved |');
         console.log('|---:|---|---|---:|---:|---:|');
         levers.forEach((lv, idx) => {
