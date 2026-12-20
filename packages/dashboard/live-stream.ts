@@ -2,7 +2,7 @@ import { gzipSync } from 'node:zlib';
 import { publicView } from './publish-relay';
 import type { PriceIdentity } from './item-prices';
 
-type Frame = {seq:number; version:unknown; fields:Map<string,string>; rows:string[]; bytes:Buffer};
+type Frame = {seq:number; version:unknown; fields:Map<string,string>; rows:string[]; bytes:Buffer<ArrayBuffer>};
 
 // Compare only the public JSON. Replacing a row also removes any fields that disappeared.
 export function liveFrame(state:any, previous?:Frame, drops:readonly (PriceIdentity|string)[]=[]):Frame {

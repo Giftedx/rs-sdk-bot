@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { affectedTests, failedFiles, parsePorcelainPaths, runShard, runWindowsPoolPart, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsDirectGitEnv, windowsPoolPart, testParts } from './test-shards';
+import { affectedTests, failedFiles, parsePorcelainPaths, runShard, runWindowsPoolPart, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsDedicatedChecksPart, windowsDirectGitEnv, windowsPoolPart, testParts } from './test-shards';
 import { WINDOWS_BATCH, auditedBatch, completeBatch, groupWindowsBatch } from './windows-test-batch';
 
 test('only the complete audited group moves together across Windows parts and worker queues', () => {
@@ -70,6 +70,9 @@ test('Windows runs each claim pool alone and gives compiler and nested Git check
     expect([...parts[2]!].sort()).toEqual([...checks].sort());
     expect(parts.filter(windowsPoolPart)).toEqual(parts.slice(0, 2));
     expect(windowsPoolPart(parts[2]!)).toBe(false);
+    expect(windowsDedicatedChecksPart(parts[2]!)).toBe(true);
+    expect(windowsDedicatedChecksPart([checks[0]!])).toBe(false);
+    expect(windowsDedicatedChecksPart([...checks, 'unrelated.test.ts'])).toBe(false);
     expect(windowsPoolPart([pools[0]!, 'unrelated.test.ts'])).toBe(false);
     expect(testParts([...files].reverse(), 12, {}, 'win32')).toEqual(parts);
     expect(testParts(files, 12, {}, 'linux')).toEqual(shard(files, 12));

@@ -70,6 +70,10 @@ const WINDOWS_DEDICATED_CHECKS = [
 export function windowsPoolPart(files: readonly string[]): boolean {
     return CLAIM_POOLS.some(pool => files[0] === pool[0] && files.every(f => pool.includes(f)));
 }
+/** True when `files` is the dedicated Windows compiler/nested-Git checks part (capped at 2 concurrent shards to avoid startup-timeout retries). */
+export function windowsDedicatedChecksPart(files: readonly string[]): boolean {
+    return files.length > 1 && files.every(f => WINDOWS_DEDICATED_CHECKS.includes(f));
+}
 /** Runs a Windows Git claim-pool head alone on all runner slots, then runs any tail checks concurrently. */
 export async function runWindowsPoolPart<T>(
     files: readonly string[],
@@ -601,8 +605,9 @@ if (import.meta.main) {
         process.env.FLEET_CLAIM_SLOTS = String(shards);
     }
     if (shards < count) console.log(`test-shards: ${shards} shards in place of ${count}: CPU capacity ${cpu}, memory allows ${memory} (${free.toFixed(1)} GiB free, ${floor} GiB floor; tools/heavy-admission.ts)`);
+    const effectiveShards = process.platform === 'win32' && part && windowsDedicatedChecksPart(files) ? Math.min(shards, 2) : shards;
     // The pool head owns every admitted slot alone; once it exits, its small tail runs concurrently within `shards`.
-    const work = serial ? [] : shard(files, shards, seconds);
+    const work = serial ? [] : shard(files, effectiveShards, seconds);
     const order = part && process.platform === 'win32' ? groupWindowsBatch(staggerWindowsStarts(work, seconds)) : work;
     const results = !files.length ? [] : serial ? await runWindowsPoolPart(files, runShard, shards, seconds) : await Promise.all(order.map(runShard));
     for (const r of results) process.stdout.write(r.output);
