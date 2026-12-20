@@ -291,13 +291,16 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
     expect(classifyJobLoop('linux (1, typecheck)')).toBe('linux (1)');
     expect(classifyJobLoop('linux (5, checks)')).toBe('linux (5, checks)');
     expect(classifyJobLoop('linux (8, checks)')).toBe('linux (5, checks)');
+    expect(classifyJobLoop('linux (10, checks)')).toBe('linux (5, checks)');
     expect(classifyJobLoop('linux (3, 2/3)')).toBe('linux (2..4)');
     expect(classifyJobLoop('linux (5, 4/6)')).toBe('linux (2..4)');
     expect(classifyJobLoop('linux (5, tests, 4/6)')).toBe('linux (2..4)');
     expect(classifyJobLoop('linux (7, tests, 6/6)')).toBe('linux (2..4)');
+    expect(classifyJobLoop('linux (9, tests, 8/8)')).toBe('linux (2..4)');
     expect(classifyJobLoop('windows (1, --checks --skip typecheck)')).toBe('windows (1)');
     expect(classifyJobLoop('windows (5, --no-checks --part 4/6)')).toBe('windows (2..7)');
     expect(classifyJobLoop('windows (9, --no-checks --part 8/8)')).toBe('windows (2..7)');
+    expect(classifyJobLoop('windows (21, --no-checks --part 20/20)')).toBe('windows (2..7)');
     expect(classifyJobLoop('route-probe s9')).toBe('route-probe');
     expect(classifyJobLoop('route-chain-guess ironman-plan-stages s7 1/4')).toBe('route-chain-guess');
     expect(classifyJobLoop('route-chain ironman-plan-stages s7')).toBe('route-chain:ironman-plan-stages');

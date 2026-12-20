@@ -856,7 +856,7 @@ jobs:
             .practice/deliveries/*/cases/*/checks.json
             .practice/deliveries/*/cases/*/session-check.json
   # The test files run in parts on several runners at once (tools/test-shards.ts --part); part 1 runs incremental
-  # typecheck alone while part 8 runs the non-typecheck checks in parallel.
+  # typecheck alone while part 10 runs the non-typecheck checks in parallel.
   linux:
     needs: changes
     if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true') || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')) }}
@@ -867,8 +867,9 @@ jobs:
     env:
       TEST_SHARDS_JUNIT: .practice/test-times/junit
       FAST_TSC_BUILDINFO: ${{ matrix.role == 'typecheck' && '.practice/cache/ci.tsbuildinfo' || '' }}
-    # Part 1 runs typecheck with a cached incremental tsbuildinfo; parts 2-7 each run a sixth of the test files
-    # (tools/test-shards.ts --part, split by tools/test-shards.times.json); part 8 runs the remaining checks in parallel.
+      CI_HEADLESS_TESTS: ${{ matrix.tests != '' }}
+    # Part 1 runs typecheck with a cached incremental tsbuildinfo; parts 2-9 each run an eighth of the test files
+    # (tools/test-shards.ts --part, split by tools/test-shards.times.json); part 10 runs the remaining checks in parallel.
     strategy:
       fail-fast: false
       matrix:
@@ -878,23 +879,29 @@ jobs:
             tests: ''
           - part: 2
             role: tests
-            tests: 1/6
+            tests: 1/8
           - part: 3
             role: tests
-            tests: 2/6
+            tests: 2/8
           - part: 4
             role: tests
-            tests: 3/6
+            tests: 3/8
           - part: 5
             role: tests
-            tests: 4/6
+            tests: 4/8
           - part: 6
             role: tests
-            tests: 5/6
+            tests: 5/8
           - part: 7
             role: tests
-            tests: 6/6
+            tests: 6/8
           - part: 8
+            role: tests
+            tests: 7/8
+          - part: 9
+            role: tests
+            tests: 8/8
+          - part: 10
             role: checks
             tests: ''
     steps:
@@ -1055,44 +1062,52 @@ jobs:
         shell: cmd
     strategy:
       fail-fast: false
-      # Part 1 runs the checks except tsc (Linux). Each claim pool has a runner,
-      # and the other fourteen test parts split the remaining files by measured cost.
+      # Part 1 runs the checks except tsc (Linux). Each claim pool has a solo runner, compiler/nested-Git checks
+      # share one dedicated runner, and the remaining seventeen parts split all other files by measured cost.
       matrix:
         include:
           - part: 1
             gate: --checks --skip typecheck
           - part: 2
-            gate: --no-checks --part 1/16
+            gate: --no-checks --part 1/20
           - part: 3
-            gate: --no-checks --part 2/16
+            gate: --no-checks --part 2/20
           - part: 4
-            gate: --no-checks --part 3/16
+            gate: --no-checks --part 3/20
           - part: 5
-            gate: --no-checks --part 4/16
+            gate: --no-checks --part 4/20
           - part: 6
-            gate: --no-checks --part 5/16
+            gate: --no-checks --part 5/20
           - part: 7
-            gate: --no-checks --part 6/16
+            gate: --no-checks --part 6/20
           - part: 8
-            gate: --no-checks --part 7/16
+            gate: --no-checks --part 7/20
           - part: 9
-            gate: --no-checks --part 8/16
+            gate: --no-checks --part 8/20
           - part: 10
-            gate: --no-checks --part 9/16
+            gate: --no-checks --part 9/20
           - part: 11
-            gate: --no-checks --part 10/16
+            gate: --no-checks --part 10/20
           - part: 12
-            gate: --no-checks --part 11/16
+            gate: --no-checks --part 11/20
           - part: 13
-            gate: --no-checks --part 12/16
+            gate: --no-checks --part 12/20
           - part: 14
-            gate: --no-checks --part 13/16
+            gate: --no-checks --part 13/20
           - part: 15
-            gate: --no-checks --part 14/16
+            gate: --no-checks --part 14/20
           - part: 16
-            gate: --no-checks --part 15/16
+            gate: --no-checks --part 15/20
           - part: 17
-            gate: --no-checks --part 16/16
+            gate: --no-checks --part 16/20
+          - part: 18
+            gate: --no-checks --part 17/20
+          - part: 19
+            gate: --no-checks --part 18/20
+          - part: 20
+            gate: --no-checks --part 19/20
+          - part: 21
+            gate: --no-checks --part 20/20
     # Git settings for every git process of the job, with no step.
     # core.autocrlf false keeps the SDK patch line endings. checkout.workers 0 writes files in parallel across CPUs.
     env:
