@@ -100,22 +100,21 @@ const ALL_AMMO_IDS: number[] = [...ARROW_IDS, ...THROWN_IDS];
 const MIN_SUSTAINABLE_KIT_AMMO = 25;
 
 const OUT: PathPoint[] = [
-    { x: 3280, z: 3429, tol: 2 },
-    { x: 3275, z: 3380, tol: 2 },
-    { x: 3260, z: 3335, tol: 2 },
+    { x: 3274, z: 3428, tol: 2 },
+    { x: 3268, z: 3365, tol: 2 },
+    { x: 3240, z: 3310, tol: 2 },
     { x: 3233, z: 3297, tol: 0 },
 ];
 const BACK: PathPoint[] = [
-    { x: 3260, z: 3335, tol: 2 },
-    { x: 3275, z: 3380, tol: 2 },
-    { x: 3280, z: 3429, tol: 2 },
+    { x: 3240, z: 3310, tol: 2 },
+    { x: 3268, z: 3365, tol: 2 },
+    { x: 3274, z: 3428, tol: 2 },
     { ...BANK, tol: 1 },
 ];
 const FOOD_OUT: PathPoint[] = [
-    { x: 3280, z: 3429, tol: 2 },
-    { x: 3275, z: 3380, tol: 2 },
-    { x: 3260, z: 3335, tol: 2 },
-    { x: 3239, z: 3306, tol: 2 },
+    { x: 3274, z: 3428, tol: 2 },
+    { x: 3268, z: 3365, tol: 2 },
+    { x: 3240, z: 3310, tol: 2 },
     { x: 3232, z: 3285, tol: 2 },
     { x: 3226, z: 3262, tol: 2 },
     { x: 3089, z: 3266, tol: 2 },
@@ -150,6 +149,40 @@ export function rangedAmmo(pack: readonly Item[] | undefined, equipment: readonl
 
 export const rangedCredit = (gone: boolean, xp: number, bones: number, chicken: number, elapsed = 0) =>
     gone && Number.isFinite(xp) && xp >= 300 && xp <= 500 && xp % 100 === 0 && elapsed >= 0 && elapsed <= 180 && bones >= 1 && chicken >= 1;
+
+export const RANGED_ARROW_EQUIP_LOW_QUIVER = 5;
+export const RANGED_ARROW_WIDE_LOOT_FLOOR = 12;
+
+export function shouldEquipRecoveredArrows(quiverCount: number, packCount: number): boolean {
+    return packCount > 0 && quiverCount < RANGED_ARROW_EQUIP_LOW_QUIVER;
+}
+
+export function selectRecoveredArrows<T extends { id: number; x: number; z: number; distance?: number }>(
+    groundItems: readonly T[],
+    arrowId: number,
+    killTile: { x: number; z: number },
+    totalAmmo: number,
+    lootedKillTile: boolean,
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+    canLoot: (item: T) => boolean,
+): T[] {
+    const wide = totalAmmo < RANGED_ARROW_WIDE_LOOT_FLOOR;
+    const eligible = groundItems.filter(i => {
+        if (i.id !== arrowId || i.x < bounds.minX || i.x > bounds.maxX || i.z < bounds.minZ || i.z > bounds.maxZ || !canLoot(i)) {
+            return false;
+        }
+        const dist = i.distance ?? Math.max(Math.abs(i.x - killTile.x), Math.abs(i.z - killTile.z));
+        if (i.x === killTile.x && i.z === killTile.z && (lootedKillTile || dist <= 1)) return true;
+        if (!wide && dist <= 1) return true;
+        return wide && dist <= 7;
+    });
+    eligible.sort((a, b) => {
+        const da = a.distance ?? Math.max(Math.abs(a.x - killTile.x), Math.abs(a.z - killTile.z));
+        const db = b.distance ?? Math.max(Math.abs(b.x - killTile.x), Math.abs(b.z - killTile.z));
+        return da - db;
+    });
+    return eligible.slice(0, wide ? 4 : 2);
+}
 
 export function selectRangedTarget(
     npcs: readonly NearbyNpc[],
@@ -355,7 +388,7 @@ export async function runRanged(
         },
     };
     const walk = async (points: PathPoint[]) => {
-        const r = await walkPath(guarded, points, { look: 4, maxTicks: 500, stop: over });
+        const r = await walkPath(guarded, points, { look: 16, maxTicks: 500, stop: over });
         if (!r.ok) throw Error('ranged route failed ' + r.detail);
     };
     const close = async () => {
@@ -968,7 +1001,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         },
     };
     const walk = async (points: PathPoint[]) => {
-        const r = await walkPath(guarded, points, { look: 4, maxTicks: 500, stop: over });
+        const r = await walkPath(guarded, points, { look: 16, maxTicks: 500, stop: over });
         if (!r.ok) throw Error('ranged-train route failed ' + r.detail);
     };
     const near = (t: { x: number; z: number }, tol: number) => {
@@ -1287,7 +1320,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             while (tripKills < o.killsPerTrip && lostTargets < 5 && level() < o.target && !over() && s.tick() - start < o.cap - 500) {
                 await heal();
                 if (held(arrow.id) + countPackItems(eq(), arrow.id) < 3) break;
-                if (held(arrow.id) > 0) await equip(arrow.id);
+                if (shouldEquipRecoveredArrows(countPackItems(eq(), arrow.id), held(arrow.id))) await equip(arrow.id);
                 const target = selectRangedTarget(st()?.nearbyNpcs ?? [], st()?.player?.level, penBounds);
                 if (!target) {
                     await trainPrayerFlicker.tick(false);
@@ -1427,9 +1460,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                                 budget: trainBudget,
                                 allowBoostPotions: true,
                                 allowBury: false,
-                                allowLoot: inv().length < 27,
-                                lootFilter: g => g.id === arrow.id && canSessionLootGroundItem(s, g),
-                                maxLootDistance: 1,
+                                allowLoot: false,
                                 cooldownState: trainCooldown,
                             });
                         }
@@ -1443,19 +1474,23 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                     lostTargets++;
                     continue;
                 }
+                let lootedKillTile = false;
                 if (o.loot === false && keepBonePickup(o.keepBones ?? 0, bonesPicked, inv().length)) {
                     bonesPicked += await pickup(BONES, x, z, false);
+                    lootedKillTile = true;
                 }
                 if (o.loot !== false) {
                     bonesPicked += await pickup(BONES, x, z, false);
                     chickenPicked += await pickup(CHICKEN, x, z, false);
+                    lootedKillTile = true;
                 }
                 kills++;
                 tripKills++;
                 lastProgress = s.tick();
                 penReturn = false;
                 if (o.loot !== false && ground().some(i => i.id === FEATHER && i.x === x && i.z === z)) await pickup(FEATHER, x, z, false);
-                for (const item of ground().filter(i => i.id === arrow.id && i.distance <= 7 && i.x >= penBounds.minX && i.x <= penBounds.maxX && i.z >= penBounds.minZ && i.z <= penBounds.maxZ && canSessionLootGroundItem(s, i)).slice(0, 4)) {
+                const totalAmmoNow = sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS);
+                for (const item of selectRecoveredArrows(ground(), arrow.id, { x, z }, totalAmmoNow, lootedKillTile, penBounds, i => canSessionLootGroundItem(s, i))) {
                     picked += await pickup(item.id, item.x, item.z, false);
                 }
                 console.log('RANGED_TRAIN_KILL ' + JSON.stringify({ kills, level: level(), xp: xp() - startXp, ammo: sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS), picked, hp: hp(), tick: s.tick() }));
@@ -1472,7 +1507,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             if (faladorSite) await travel(siteBank);
             else await walk(BACK);
             if (!near(siteBank, 4)) throw Error('ranged-train bank return unobserved');
-            await open();
+            if (level() < o.target && trips < o.maxTrips && !over()) await open();
         }
         if (level() >= o.target) stop = 'target-level';
         else if (o.stop?.()) stop = 'stop-file';
