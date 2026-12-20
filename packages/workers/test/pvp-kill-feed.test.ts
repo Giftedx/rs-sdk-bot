@@ -144,20 +144,76 @@ test('the pack gain counts only what the pack got', () => {
 
 // A process that opened a feed ends by itself once settleKillFeed has closed the socket, and stays alive while the socket is open.
 // The server is in this test process, so it stays up while the child ends or does not.
+async function waitMainDone(stream: ReadableStream<Uint8Array>, deadlineMs: number): Promise<boolean> {
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    const deadline = Date.now() + deadlineMs;
+    try {
+        while (true) {
+            const left = deadline - Date.now();
+            if (left <= 0) return false;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const next = await Promise.race([
+                reader.read(),
+                new Promise<{ value?: Uint8Array; done: true; timedOut: true }>(r => {
+                    timer = setTimeout(() => r({ done: true, timedOut: true }), left);
+                }),
+            ]);
+            if (timer) clearTimeout(timer);
+            if ('timedOut' in next) return false;
+            if (next.value) {
+                buf += decoder.decode(next.value, { stream: true });
+                if (/(?:^|\r?\n)MAIN_DONE(?:\r?\n|$)/.test(buf)) return true;
+            }
+            if (next.done) return /(?:^|\r?\n)MAIN_DONE(?:\r?\n|$)/.test(buf);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+async function waitExitWithin(exited: Promise<number>, ms: number): Promise<number | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            exited,
+            new Promise<null>(r => { timer = setTimeout(() => r(null), ms); }),
+        ]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
 async function feedProcess(settle: boolean): Promise<{ exited: boolean; ms: number }> {
     const server = Bun.serve({ port: 0, fetch(req, s) { return s.upgrade(req) ? undefined : new Response('no'); }, websocket: { message() {}, open() {} } });
     const code = `
         import { killFeed, settleKillFeed } from ${JSON.stringify(resolve(import.meta.dir, '../src/pvp/pk-kill-feed.ts'))};
         const feed = killFeed('127.0.0.1:' + ${server.port}, { KILL_FEED: '1' })!;
-        for (let i = 0; i < 100 && feed.state !== 'open'; i++) await new Promise(r => setTimeout(r, 50));
+        const openDeadline = Date.now() + 5000;
+        while (feed.state !== 'open' && Date.now() < openDeadline) await new Promise(r => setTimeout(r, 5));
         if (feed.state !== 'open') { console.log('NOT_OPEN'); process.exit(3); }
         ${settle ? 'await settleKillFeed();' : ''}
         console.log('MAIN_DONE');
     `;
     const start = Date.now(), child = Bun.spawn(['bun', '-e', code], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     try {
-        const exited = await Promise.race([child.exited.then(() => true), new Promise<boolean>(r => setTimeout(() => r(false), 6000))]);
-        if (!exited) child.kill();
+        const mainDone = await waitMainDone(child.stdout, 10_000);
+        if (!mainDone) {
+            child.kill();
+            const codeOut = await child.exited;
+            throw new Error(`feedProcess(settle=${settle}) never emitted MAIN_DONE (exit=${codeOut})`);
+        }
+        // Once MAIN_DONE prints as the final top-level line, a settled/unref'd process exits immediately,
+        // while an active open WebSocket holds the event loop alive past the post-MAIN_DONE window.
+        const exitCode = await waitExitWithin(child.exited, settle ? 6000 : 500);
+        const exited = exitCode !== null;
+        if (!exited) {
+            child.kill();
+            await child.exited;
+        } else if (exitCode !== 0) {
+            throw new Error(`feedProcess(settle=${settle}) exited with ${exitCode}`);
+        }
         return { exited, ms: Date.now() - start };
     } finally { server.stop(true); }
 }
