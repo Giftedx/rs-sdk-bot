@@ -247,6 +247,8 @@ export interface OwnKillLootGuard {
     recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex?: number, npcId?: number, seenKeysBefore?: Map<string, number> | Set<string>): void;
     /** The client got ObjReveal for this pile: another player's drop turned public on the tile. */
     noteRevealed?(id: number, x: number, z: number, level: number, tick: number): void;
+    /** A public addition, zone replay or change to a public stack cannot prove the shot belongs to this player. */
+    notePublicAmmo?(id: number, x: number, z: number, level: number, tick: number, self?: boolean): void;
     /** Iron Man: the account's death pile may be taken back only while it is the one pile of the item and none turned public there. */
     canTakeDeathPile?(st: any, item: { id: number; x: number; z: number }, nowTick: number): boolean;
     canLoot(
@@ -339,6 +341,9 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
     const spectres: { x: number; z: number; until: number }[] = [];
     const selfTiles: SelfCreatedTile[] = [];
     const firedAmmoSpots: FiredAmmoSpot[] = [];
+    // A contested target clears its shot history, but its arrows can still merge with public death drops.
+    const firedAmmoIds = new Set<number>();
+    const publicAmmoTiles = new Set<string>();
     const pendingDrops: { slot: number; itemId: number; count: number; level: number; tick: number }[] = [];
     const contestedDeaths: { minX: number; maxX: number; minZ: number; maxZ: number; level: number; killedAtTick: number; seenBefore: Map<string, number>; windowTicks?: number }[] = [];
     const dyingContested = new Map<number, { rec: TrackedNpcEngagement; diedAtTick: number }>();
@@ -389,6 +394,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
         const gx = npc.tileX ?? npc.x;
         const gz = npc.tileZ ?? npc.z;
         if (typeof gx !== 'number' || typeof gz !== 'number') return;
+        if (own) firedAmmoIds.add(ammoId);
         const size = Math.max(1, npc.size ?? 1);
         const existing = firedAmmoSpots.find(
             s => s.npcIndex === npcIndex && s.ammoId === ammoId && s.x === gx && s.z === gz && s.level === level,
@@ -613,6 +619,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 }
             }
             lastGround = groundNow;
+            for (const key of publicAmmoTiles) if (!groundNow.has(key)) publicAmmoTiles.delete(key);
             // aberrant_specter.rs2 adds up to three herbs in one server tick. Never extend
             // this to older stacks, later arrivals, a contested kill or a second drop wave.
             if (own) for (let i = spectres.length - 1; i >= 0; i--) {
@@ -701,6 +708,12 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             own?.markRevealed(x, z, id, tick);
         },
 
+        notePublicAmmo(id, x, z, level, tick, self) {
+            if (!own || !firedAmmoIds.has(id)) return;
+            if (self) publicAmmoTiles.add(groundPileKey({ id, x, z }, level));
+            else own.markRevealed(x, z, id, tick);
+        },
+
         canTakeDeathPile(st, item, nowTick): boolean {
             if (!own) return true;
             own.observe(st?.groundItems ?? [], nowTick, playerTile(st));
@@ -712,6 +725,9 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             const level = st?.player?.level ?? 0;
             if (own) {
                 own.observe(st?.groundItems ?? [], nowTick, playerTile(st));
+                // Another player can die on the public stack while we walk to it, before a count update reaches us.
+                if (publicAmmoTiles.size && publicAmmoTiles.has(groundPileKey(item, level))
+                    && st?.nearbyPlayers?.some((p: any) => p && (!p.name || p.name !== st.player?.name))) return false;
                 // A fixed spawn has no owner, but a pickup takes the first pile on the tile: with two piles of the item
                 // there, one may be another player's drop, unless the account's own script added them all.
                 // A pile that turned public on the spawn tile is another player's drop, even while the spawn is taken.
@@ -790,6 +806,8 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             spectres.length = 0;
             selfTiles.length = 0;
             firedAmmoSpots.length = 0;
+            firedAmmoIds.clear();
+            publicAmmoTiles.clear();
             pendingDrops.length = 0;
             contestedDeaths.length = 0;
             dyingContested.clear();
@@ -985,7 +1003,7 @@ export function attachOwnKillLootGuard(
 
     // Why an approved ground action may still not leave the client on an Iron Man account.
     const gateRefusal = (): string | null => gated && !revealLedgerInstalled()
-        ? 'the client does not record ObjReveal (headless-slim zone.ts rewrite missing), so another player\'s public drop cannot be told apart'
+        ? 'the client cannot identify public drops (headless-slim zone.ts or incoming.ts rewrite missing)'
         : null;
 
     const inspectAction = (action: unknown): { blocked: boolean; reason?: string; message?: string; approve?: { x: number; z: number; id: number; basis: string } } => {
@@ -1101,7 +1119,13 @@ export function attachOwnKillLootGuard(
         return ok ? null : 'not a pile of the account\'s own kill, drop or a fixed spawn';
     });
 
-    const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
+    const client = s.client as {
+        executeBotAction?: (action: unknown) => unknown;
+        onPublicGround?: (id: number, x: number, z: number, level: number, self?: boolean) => void;
+    } | undefined;
+    const onPublicGround = (id: number, x: number, z: number, level: number, self?: boolean) =>
+        guard.notePublicAmmo?.(id, x, z, level, s.tick(), self);
+    if (client && ironmanRules()) client.onPublicGround = onPublicGround;
     const origExec = client?.executeBotAction;
     const runApproved = (check: ReturnType<typeof inspectAction>, send: () => unknown): unknown => {
         if (!check.approve || !gated) return send();
@@ -1156,6 +1180,7 @@ export function attachOwnKillLootGuard(
         offTick();
         offDecider();
         sessionGuardDrains.delete(guard);
+        if (client?.onPublicGround === onPublicGround) delete client.onPublicGround;
         if (client && execWrapper && client.executeBotAction === execWrapper) {
             client.executeBotAction = origExec;
         }

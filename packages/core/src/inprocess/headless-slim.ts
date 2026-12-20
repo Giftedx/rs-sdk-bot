@@ -3,7 +3,7 @@
 // unused config tables, IfType rope strings, and per-bot array duplication.
 import { plugin } from 'bun';
 import { readFileSync } from 'node:fs';
-import { REVEAL_LEDGER_FLAG } from '../ironman-ground-gate';
+import { PUBLIC_GROUND_DECODER_FLAG, REVEAL_LEDGER_FLAG } from '../ironman-ground-gate';
 import { recordVendorRewriteMiss } from '../vendor-rewrite';
 import { vendor } from './transport';
 
@@ -1126,8 +1126,23 @@ export function slimReachSource(src: string): string {
 export function slimZoneSource(src: string): string {
     return replaceOrKeep(src, [
         [
+            'opcode: number): void {',
+            'opcode: number, enclosed = false): void {',
+        ],
+        [
             '            if (inArea) {\n                if (!c.groundObj[level][x][z]) {\n                    c.groundObj[level][x][z] = new LinkList();\n                }\n                c.groundObj[level][x][z]?.push(new ClientObj(type, count));\n            }',
-            '            if (inArea) {\n                const row = (c.groundObj[level][x] ??= new Array(BuildArea.SIZE).fill(null));\n                if (!row[z]) row[z] = new LinkList();\n                row[z]!.push(new ClientObj(type, count));\n                c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n            }',
+            `            if (inArea) {
+                const row = (c.groundObj[level][x] ??= new Array(BuildArea.SIZE).fill(null));
+                if (!row[z]) row[z] = new LinkList();
+                const obj = new ClientObj(type, count);
+                row[z]!.push(obj);
+                // Zone.addObj encloses public drops. A full zone replay sends both kinds as ordinary adds.
+                if (enclosed || (c as any).replayedZone === (c.zoneUpdateX << 8 | c.zoneUpdateZ)) {
+                    (obj as any).publicPile = true;
+                    (c as any).onPublicGround?.(type, c.mapBuildBaseX + x, c.mapBuildBaseZ + z, level);
+                }
+                c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;
+            }`,
         ],
         [
             '            if (inArea) {\n                const objs = c.groundObj[level][x][z];\n                if (objs) {\n                    for (let obj = objs.head(); obj !== null; obj = objs.next()) {\n                        if (obj.id === (type & 0x7fff)) {\n                            obj.unlink();\n                            break;\n                        }\n                    }\n                    if (objs.head() === null) {\n                        c.groundObj[level][x][z] = null;\n                    }\n                }\n            }',
@@ -1135,7 +1150,30 @@ export function slimZoneSource(src: string): string {
         ],
         [
             '            if (inArea) {\n                const objs = c.groundObj[level][x][z];',
-            '            if (inArea) {\n                c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n                const objs = c.groundObj[level][x]?.[z];',
+            `            if (inArea) {
+                c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;
+                const objs = c.groundObj[level][x]?.[z];
+                // World.addObj can mark the owner's public pile SHARED_OWNER on a count-only merge.
+                // The wire identifies a stack by its old count, so an equal-count collision is ambiguous.
+                if (objs && (c as any).onPublicGround) {
+                    for (let p = objs.head(); p !== null; p = objs.next()) {
+                        if (p.id === (type & 0x7fff) && p.count === oldCount && (p as any).publicPile) {
+                            (c as any).onPublicGround(p.id, c.mapBuildBaseX + x, c.mapBuildBaseZ + z, level);
+                            break;
+                        }
+                    }
+                }`,
+        ],
+        [
+            '            if (inArea && pid !== c.selfSlot) {',
+            `            if (inArea && pid === c.selfSlot) {
+                (c as any).onPublicGround?.(id, c.mapBuildBaseX + x, c.mapBuildBaseZ + z, level, true);
+                const objs = c.groundObj[level][x]?.[z];
+                if (objs) for (let p = objs.head(); p !== null; p = objs.next()) {
+                    if (p.id === id) (p as any).publicPile = true;
+                }
+            }
+            if (inArea && pid !== c.selfSlot) {`,
         ],
         [
             '            if (inArea && pid !== c.selfSlot) {\n                if (!c.groundObj[level][x][z]) {\n                    c.groundObj[level][x][z] = new LinkList();\n                }\n                c.groundObj[level][x][z]?.push(new ClientObj(id, count));\n            }',
@@ -1155,6 +1193,10 @@ export function slimZoneSource(src: string): string {
 
 export function slimIncomingSource(src: string): string {
     return replaceOrKeep(src, [
+        ['export function dispatch(', `(globalThis as any).${PUBLIC_GROUND_DECODER_FLAG} = true;\nexport function dispatch(`],
+        // NetworkPlayer.updateZones visits each zone once per tick, with its full replay before partial updates.
+        ['c.notifyGameTick();', '(c as any).replayedZone = undefined;\n            c.notifyGameTick();'],
+        ['zonePacket(c, buf, buf.g1());', 'zonePacket(c, buf, buf.g1(), true);'],
         [
             'export async function handlePacket(c: LiteClient): Promise<boolean> {',
             `export function handlePacketSync(c: LiteClient): boolean {
@@ -1417,7 +1459,7 @@ export async function handlePacket(c: LiteClient): Promise<boolean> {`,
         ],
         [
             '            c.world.clearZoneOverlay(c.minusedlevel, c.mapBuildBaseX + c.zoneUpdateX, c.mapBuildBaseZ + c.zoneUpdateZ);\n            return;',
-            '            c.world.clearZoneOverlay(c.minusedlevel, c.mapBuildBaseX + c.zoneUpdateX, c.mapBuildBaseZ + c.zoneUpdateZ);\n            c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n            return;',
+            '            c.world.clearZoneOverlay(c.minusedlevel, c.mapBuildBaseX + c.zoneUpdateX, c.mapBuildBaseZ + c.zoneUpdateZ);\n            (c as any).replayedZone = c.zoneUpdateX << 8 | c.zoneUpdateZ;\n            c.groundObjVersion = (c.groundObjVersion ?? 0) + 1;\n            return;',
         ],
         [
             `    for (let x = startTileX; x !== endTileX; x += dirX) {

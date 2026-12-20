@@ -57,9 +57,11 @@ export function isProtectedIronmanAccount(account: string | undefined, env: Read
  * guard approves no ground action for a protected account.
  */
 export const REVEAL_LEDGER_FLAG = '__rsSdkBotRevealLedger';
+export const PUBLIC_GROUND_DECODER_FLAG = '__rsSdkBotPublicGroundDecoder';
 
 export function revealLedgerInstalled(): boolean {
-    return (globalThis as Record<string, unknown>)[REVEAL_LEDGER_FLAG] === true;
+    const flags = globalThis as Record<string, unknown>;
+    return flags[REVEAL_LEDGER_FLAG] === true && flags[PUBLIC_GROUND_DECODER_FLAG] === true;
 }
 
 export interface RevealedPile {
