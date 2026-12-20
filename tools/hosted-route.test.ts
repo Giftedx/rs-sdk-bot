@@ -25,6 +25,11 @@ test('a hosted probe requires one successful uncached stage for each requested s
   for (const bad of [log + '\n' + log, log.replace('false','true'), log.replace('true','false'), log.split('\n')[0]!, 'ROUTE_CHAIN_RESULT {}'])
     expect(() => probeResults(bad, 7)).toThrow();
   expect(() => probeResults(log, 9)).toThrow();
+  const span = { ...row, id: 'tourist-trap..dig-site', rows: [{ row: 'tourist-trap', ticks: 120 }, { row: 'dig-site', ticks: 136 }] };
+  const grouped = log.replace(JSON.stringify(row), JSON.stringify(span)).replace('"stages":1', '"stages":2');
+  expect(probeResults(grouped, 7)).toEqual(span);
+  for (const bad of [grouped.replace('"stages":2', '"stages":1'), grouped.replace('120', '121'), grouped.replace('..dig-site', '..other')])
+    expect(() => probeResults(bad, 7)).toThrow();
 });
 
 describe('hosted route', () => {

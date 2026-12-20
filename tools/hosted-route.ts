@@ -115,10 +115,15 @@ export function parseProbeArgs(args: string) {
 export function probeResults(log: string, seed: number) {
   const entries = (tag: string) => [...log.matchAll(new RegExp(tag + ' (\\{.+\\})\\s*$', 'gm'))].map(m => JSON.parse(m[1]!));
   const rows = entries('AUDIT_STAGE'), reports = entries('AUDIT_RESULT');
-  const row = rows[0] as Segment | undefined;
+  const row = rows[0] as (Segment & { rows?: { row: string; ticks: number }[] }) | undefined;
+  const span = row?.id?.includes('..');
+  const stages = span && Array.isArray(row?.rows) ? row.rows : [];
   if (rows.length !== 1 || !row || row.seed !== seed || row.ok !== true || row.cached !== false || !row.id ||
       !Number.isSafeInteger(row.ticks) || row.ticks! < 0 || reports.length !== 1 || reports[0].seed !== seed ||
-      reports[0].stages !== 1 || !Array.isArray(reports[0].failed) || reports[0].failed.length)
+      reports[0].stages !== (span ? stages.length : 1) || !Array.isArray(reports[0].failed) || reports[0].failed.length ||
+      (span && (stages.length < 2 || stages[0]?.row + '..' + stages.at(-1)?.row !== row.id ||
+        stages.some(s => !s?.row || !Number.isSafeInteger(s.ticks) || s.ticks < 0) ||
+        new Set(stages.map(s => s.row)).size !== stages.length || stages.reduce((sum, s) => sum + s.ticks, 0) !== row.ticks)))
     throw Error('missing or failed stage probe for seed ' + seed);
   return row;
 }

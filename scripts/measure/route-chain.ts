@@ -1076,7 +1076,8 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
   if (audit) {
     const summary = {route: route.name, seed, ok: done, independent: true, ticks: null, failed: rows.find(r => !r.ok)?.key ?? null};
     writeFileSync(join(dir, 'audit.json'), JSON.stringify({ ...summary, rows }, null, 1));
-    console.log(`AUDIT_RESULT ${JSON.stringify({seed, stages: rows.length, failed: rows.filter(r => !r.ok).map(r => r.id), ...(opts.probeFile && {dir})})}`);
+    const stages = spanProbe ? rows[0]?.rows?.length ?? 0 : rows.length;
+    console.log(`AUDIT_RESULT ${JSON.stringify({seed, stages, failed: rows.filter(r => !r.ok).map(r => r.id), ...(opts.probeFile && {dir})})}`);
     return { summary, rows };
   }
   const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);
