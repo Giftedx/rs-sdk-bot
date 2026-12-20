@@ -13,13 +13,13 @@ import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent } from '../stop';
 import { reconcileCombatLoadout } from './gear';
 import { inMorytania, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
-import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, rechargeCombatAltarIfLow, withdrawFastOrBot } from './tick-combat';
+import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
 type Camp = Point & { ids: readonly number[] };
@@ -112,14 +112,34 @@ export function slayerCreditStalled(now: number, since: number, victim: number |
         e.damage > 0 && e.tick <= now && e.tick >= now - 12);
 }
 
-export function slayerTarget(s: Session, site: Camp): NearbyNpc | undefined {
+export function slayerTarget(s: Session, site: Camp, victim?: number, plan?: PathDeps['plan']): NearbyNpc | undefined {
     const st = s.sdk.getState();
     if (!st || st.player?.level !== site.level) return;
-    return st.nearbyNpcs.filter(n => site.ids.includes(n.id) && n.hp !== 0 && findAttackOp(n) !== undefined &&
-        !isNpcTargetingOtherPlayer(st, n) && (!n.inCombat || isNpcTargetingMe(st, n)) &&
-        Math.max(Math.abs((n.tileX ?? n.x) - site.x), Math.abs((n.tileZ ?? n.z) - site.z)) <= 15)
-        .sort((a,b) => Number(isNpcTargetingMe(st,b)) - Number(isNpcTargetingMe(st,a)) ||
-            Number(a.reachable === false) - Number(b.reachable === false) || a.distance - b.distance)[0];
+    const self = resolveSelfSlot(st, s.client);
+    const from = { x: st.player.worldX, z: st.player.worldZ };
+    const radius = 15;
+    return st.nearbyNpcs.flatMap(n => {
+        const defending = isNpcTargetingMe(st, n, self);
+        if (!site.ids.includes(n.id) || n.hp === 0 || findAttackOp(n) === undefined ||
+            isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending)) return [];
+        const to = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
+        // A worker can step beyond the camp boundary while the player closes. Finish a short pursuit
+        // within one camp diameter, but never start a new pull outside the original radius.
+        const pursuing = n.index === victim;
+        const limit = plan && (pursuing || defending) ? 2 * radius : radius;
+        if (Math.max(Math.abs(to.x - site.x), Math.abs(to.z - site.z)) > limit) return [];
+        let steps = n.distance;
+        if (plan && n.reachable !== false && (to.x !== from.x || to.z !== from.z)) {
+            // The client's reachable flag includes the 153-tile route through the Soldier tunnels.
+            const corners = plan(site.level, from, to);
+            const end = corners.at(-1);
+            if (!end || end.x !== to.x || end.z !== to.z) return [];
+            steps = expandPath(from, corners).length;
+            if (steps > 2 * radius) return [];
+        }
+        return [{ n, defending, pursuing, steps }];
+    }).sort((a,b) => Number(a.n.reachable === false) - Number(b.n.reachable === false) ||
+        Number(b.defending) - Number(a.defending) || Number(b.pursuing) - Number(a.pursuing) || a.steps - b.steps)[0]?.n;
 }
 
 const near = (s: Session, goal: Point, radius: number) => {
@@ -288,6 +308,7 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
     } else if (cave) safeUntil = await antipoison(s);
     if (burrow && !near(s, BURROW_EXIT, 35)) await passage(s, walk, BURROW, BURROW_EXIT, 3828);
     await walk(site, 4);
+    const plan = burrow ? (await sessionWalker(s)).plan : undefined;
     const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
     let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
     let repositioned = false;
@@ -317,7 +338,7 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
             } else if (!active || player.combat?.targetType !== 'npc' || player.combat.targetIndex !== victim) {
                 // A dying NPC loses its target before the server queues Slayer credit. Do not pull the next
                 // spawn across the last kill of a task.
-                const target = slayerTarget(s, site);
+                const target = slayerTarget(s, site, victim, plan);
                 if (victim !== undefined && !active) lostAt ??= s.tick();
                 const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
                 // A pursuit can end outside sight of the spawn cluster or inside a fenced enclosure.
