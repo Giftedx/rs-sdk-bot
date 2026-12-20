@@ -2852,6 +2852,9 @@ test('a base Prayer level that covers a fight quest restores drained points at t
  expect(prayerWanted('zanaris',81,false,true)).toBe(75);
  expect(prayerShort(67,81,prayerWanted('zanaris',81,false,true)!)).toBe(true);
  expect(prayerWanted('tbwt',81,false,true)).toBe(43);
+ expect(prayerWanted('grail',47,false,true)).toBe(10);
+ expect(prayerWanted('grail',42,false,true)).toBe(PRAYER_QUESTS.grail);
+ expect(prayerWanted('grail',47,false,false)).toBe(PRAYER_QUESTS.grail);
  expect(prayerWanted('merlin',1)).toBe(PRAYER_QUESTS.merlin);
 });
 test('a preset antipoison is a food row, never a need: Monkey Madness carries its superantipoison only when held', async () => {
@@ -3416,11 +3419,15 @@ test('a preset melee weapon the account does not own gives way to its best owned
     // Lost City's bronze axe (1351) chops Shamus's tree: an owned sword does not take its place.
     const axe = new Map([[1351, 1]]);
     expect([...withOwnedWeapon(axe, [{ id: 1277, count: 1 }], level, tradeable, 'zanaris')]).toEqual([[1351, 1]]);
-    // Holy Grail's Entrana step handles Excalibur and the rune scimitar only: an adamant scimitar (1331) does not
-    // replace the rune scimitar, and Excalibur does.
+    // Holy Grail's Entrana step drops and picks up Excalibur and speed-4 scimitars (1333/1331/1329): owned adamant or
+    // mithril scimitars replace the rune scimitar when wieldable, unlisted weapons (bronze sword 1277) do not, and
+    // Excalibur remains the fallback when no listed scimitar is owned.
     const grail = new Map([[1333, 1]]);
-    expect([...withOwnedWeapon(grail, [{ id: 1331, count: 1 }], level, tradeable, 'grail')]).toEqual([[1333, 1]]);
-    expect([...withOwnedWeapon(grail, [{ id: 1331, count: 1 }, { id: 35, count: 1 }], level, tradeable, 'grail')]).toEqual([[35, 1]]);
+    expect([...withOwnedWeapon(grail, [{ id: 1277, count: 1 }], level, tradeable, 'grail')]).toEqual([[1333, 1]]);
+    expect([...withOwnedWeapon(grail, [{ id: 1331, count: 1 }, { id: 35, count: 1 }], level, tradeable, 'grail')]).toEqual([[1331, 1]]);
+    expect([...withOwnedWeapon(grail, [{ id: 1329, count: 1 }, { id: 35, count: 1 }], level, tradeable, 'grail')]).toEqual([[1329, 1]]);
+    expect([...withOwnedWeapon(grail, [{ id: 1277, count: 1 }, { id: 35, count: 1 }], level, tradeable, 'grail')]).toEqual([[35, 1]]);
+    expect([...withOwnedWeapon(grail, [{ id: 1331, count: 1 }, { id: 35, count: 1 }], () => 20, tradeable, 'grail')]).toEqual([[35, 1]]);
 });
 
 test('a use row adds no slot when its ingredient is planned: a bucket filled at a sink holds one slot', async () => {

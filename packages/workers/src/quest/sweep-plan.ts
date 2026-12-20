@@ -1456,6 +1456,7 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 // which sees only the base level, asks for none. A melee fire quest (fireQuestMelee) uses PRAYER_USED_MELEE, the same
 // budget that removed its potions.
 export const prayerWanted = (quest: string, level: number, melee = false, guard = false): number | undefined => {
+    if (guard && quest === 'grail' && level >= 43) return 10;
     if (PRAYER_QUESTS[quest] !== undefined) return PRAYER_QUESTS[quest];
     if (!prayerCovers(quest, level, melee, guard)) return undefined;
     if (guard && quest === 'zanaris') return 75;
@@ -2236,10 +2237,10 @@ export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly 
 // 47509088364 stopped "missing 1333:1" with Excalibur in the pack. A quest weapon (not tradeable, such as Silverlight)
 // stays, and so does the preset's weapon when the account owns no melee weapon. A preset tool stays too: Lost City's
 // bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
-// Grail's Entrana step drops and picks up Excalibur and the rune scimitar only (quest-grail.ts), and the monk refuses
-// passage to an account that carries a weapon.
+// Grail's Entrana step drops and picks up Excalibur and speed-4 scimitars (1333/1331/1329, quest-grail.ts), and the
+// monk refuses passage to any other weapon.
 const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon|sickle)\b/i;
-export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [35], routequest: [] };
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1333, 1331, 1329, 35], routequest: [] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
     owned: readonly Item[],
@@ -2255,8 +2256,11 @@ export function withOwnedWeapon(
     };
     const wanted = [...out.keys()].find((id) => melee(id) && !WEAPON_TOOL.test(gearById!.get(id)!.name) && tradeable(id));
     if (wanted === undefined || countItems(owned, wanted) > 0) return out;
+    const levels = { attack: level('Attack'), strength: level('Strength'), defence: level('Defence'), ranged: level('Ranged'), magic: level('Magic'), slayer: level('Slayer') };
     const choices = QUEST_WEAPON_CHOICES[quest];
-    const best = choices ? choices.find((id) => countItems(owned, id) > 0) : fireMeleeWeapon(owned, level);
+    const best = choices
+        ? choices.find((id) => countItems(owned, id) > 0 && (!gearById!.get(id) || canWear(gearById!.get(id)!, levels, null)))
+        : fireMeleeWeapon(owned, level);
     if (best === undefined) return out;
     out.delete(wanted);
     out.set(best, Math.max(1, out.get(best) ?? 0));
