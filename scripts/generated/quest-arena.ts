@@ -24,6 +24,7 @@
 // spare keys (khazard_guard.rs2:78-83), so no brew.
 import { openQuest, type PlanToken } from './quest-lib';
 import {
+    canUseMeleeProtectFlick,
     findAttackerNpc,
     holdSessionPrayer,
     levelUpDialog,
@@ -283,7 +284,7 @@ try {
                     if (b === 'cast') casts++;
                     else {
                         blows++;
-                        if (casts === 0 && meleeOffence.length > 0 && points() > 4) {
+                        if (casts === 0 && canUseMeleeProtectFlick(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0, meleeOffence, points())) {
                             meleeHold = holdSessionPrayer(q.s.sdk);
                             lastFlick = q.T() - 3;
                         }

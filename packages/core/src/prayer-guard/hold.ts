@@ -32,6 +32,11 @@ export const protectSessionPrayer = (sdk: object, prayerIndex: number, mode?: 's
     sessionProtects.get(unwrapGuarded(sdk))?.(prayerIndex, mode) ?? { release() {} };
 
 export const MELEE_PROTECT_PRAYER = 14;
+export const MELEE_PROTECT_LEVEL = 43;
+
+export function canUseMeleeProtectFlick(prayerBaseLevel: number, offence: readonly number[], points: number): boolean {
+    return prayerBaseLevel >= MELEE_PROTECT_LEVEL && offence.length > 0 && points > 4;
+}
 
 export interface MeleeProtectPrayerInput {
     protectOn: boolean;

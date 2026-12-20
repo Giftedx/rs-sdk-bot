@@ -10,7 +10,7 @@
 // Non-melee hazard: Montai's catapult hits 0-3 near 2524,3238 (commander_montai.rs2:74-90).
 // TREE_FROM=<stage> starts later (debug presets with varp 111 set).
 import { openQuest } from './quest-lib';
-import { holdSessionPrayer, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
+import { canUseMeleeProtectFlick, holdSessionPrayer, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import type { Session } from '../../packages/core/src/inprocess';
 
@@ -257,7 +257,7 @@ try {
                         if (b === 'cast') casts++;
                         else if (b === 'melee') {
                             blows++;
-                            if (casts === 0 && meleeOffence.length > 0 && points() > 4) {
+                            if (casts === 0 && canUseMeleeProtectFlick(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0, meleeOffence, points())) {
                                 meleeHold = holdSessionPrayer(q.s.sdk);
                                 lastFlick = q.T() - 3;
                             }

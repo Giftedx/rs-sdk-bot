@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
+import { canUseMeleeProtectFlick, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
 import { arenaContactTick, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
 import { ARENA_RETRIGGER_TICKS, arenaPostKillDialog } from '../generated/quest-arena';
 import { bfsNextPlatform } from './tbwt-agility-potion';
@@ -81,6 +81,14 @@ test('meleeFlickDue prefers off-swing ticks at 3t and enforces a hard 4t ceiling
     expect(meleeFlickDue(3, 10, 13)).toBe(true);
     expect(meleeFlickDue(4, 10, 14)).toBe(true);
     expect(meleeFlickDue(3, undefined, 13)).toBe(true);
+});
+
+test('canUseMeleeProtectFlick requires Prayer >= 43, non-empty offence, and > 4 prayer points', () => {
+    expect(canUseMeleeProtectFlick(42, [10, 11], 42)).toBe(false);
+    expect(canUseMeleeProtectFlick(31, [10], 31)).toBe(false);
+    expect(canUseMeleeProtectFlick(43, [10, 11], 4)).toBe(false);
+    expect(canUseMeleeProtectFlick(43, [], 43)).toBe(false);
+    expect(canUseMeleeProtectFlick(43, [10, 11], 5)).toBe(true);
 });
 
 test('arenaPostKillDialog ignores Hitpoints level-up dialogs and ARENA_RETRIGGER_TICKS exceeds release cutscenes', () => {
