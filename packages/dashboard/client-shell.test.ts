@@ -2625,3 +2625,57 @@ test('partyCard displays em dash for unknown run energy and dashboard CSS enforc
  expect(opsCss).toContain('grid-template-columns:minmax(0,1fr)');
  expect(opsCss).toContain('.fl-icon i{position:absolute;right:0;bottom:0;');
 });
+
+test('rivalsPanel preserves ironman scope and renders ironmanSummaryBox standings and #1 gap',()=>{
+ const code=shell.slice(shell.indexOf('  function rivalsPanel('),shell.indexOf('  // Overtake planner:'));
+ const makePanel=(S:any,mode:string,board='Overall')=>new Function('S','window','E','safeName','nf','age','boardTime','whereIs','overtakeBox','LIVE_ROSTER',`let hiscoresMode='${mode}',rivalBoard='${board}';${code};return rivalsPanel();`)
+  (S,{atlasLiveRoster:()=>false},String,String,String,()=>'1m',(t:number)=>`${Math.round(t*0.4)}s`,()=>'Lumbridge',()=>'<div class="ot"></div>',{players:[]});
+ const leadLvl=makePanel({ironmanRivals:[
+  {board:'Overall',at:1,ours:{rank:1,name:'MoreHaggis',level:1200,ticks:1000},rows:[{rank:1,name:'MoreHaggis',level:1200,ticks:1000,fleet:true},{rank:2,name:'RivalA',level:1150,ticks:900}]},
+  {board:'Mining',at:1,ours:{rank:3,name:'MoreHaggis',level:80,ticks:500},rows:[{rank:1,name:'RivalB',level:99,ticks:400}]},
+ ]},'ironman','Overall');
+ expect(leadLvl).toContain('Overall · Iron Man');
+ expect(leadLvl).toContain('#1 on 1/2 · Ranked 2/2');
+ expect(leadLvl).toContain('Leading #2 RivalA by +50 lvl');
+ expect(leadLvl).not.toContain('class="ot"');
+
+ const leadTime=makePanel({ironmanRivals:[
+  {board:'Mining',at:1,ours:{rank:1,name:'MoreHaggis',level:99,ticks:1000},rows:[{rank:1,name:'MoreHaggis',level:99,ticks:1000,fleet:true},{rank:2,name:'RivalA',level:99,ticks:1100}]},
+ ]},'ironman','Mining');
+ expect(leadTime).toContain('Leading #2 RivalA by 40s');
+
+ const behindLvl=makePanel({ironmanRivals:[
+  {board:'Mining',at:1,ours:{rank:2,name:'MoreHaggis',level:85,ticks:1000},rows:[{rank:1,name:'RivalA',level:99,ticks:900},{rank:2,name:'MoreHaggis',level:85,ticks:1000,fleet:true}]},
+ ]},'ironman','Mining');
+ expect(behindLvl).toContain('-14 lvl behind #1 RivalA');
+
+ const behindTime=makePanel({ironmanRivals:[
+  {board:'Mining',at:1,ours:{rank:2,name:'MoreHaggis',level:99,ticks:1250},rows:[{rank:1,name:'RivalA',level:99,ticks:1000},{rank:2,name:'MoreHaggis',level:99,ticks:1250,fleet:true}]},
+ ]},'ironman','Mining');
+ expect(behindTime).toContain('+100s behind #1 RivalA');
+
+ const unranked=makePanel({ironmanRivals:[
+  {board:'Slayer',at:1,ours:null,rows:[{rank:1,name:'RivalA',level:72,ticks:2000}]},
+ ]},'ironman','Slayer');
+ expect(unranked).toContain('#1 on 0/1 · Ranked 0/1');
+ expect(unranked).toContain('Not in top 10 · #1 is RivalA (lvl 72)');
+
+ // All-players mode still uses overtakeBox and never renders ironmanSummaryBox.
+ const allMode=makePanel({rivals:[{board:'Mining',at:1,ours:null,rows:[{rank:1,name:'RivalA',level:99,ticks:900}]}]},'all','Mining');
+ expect(allMode).toContain('class="ot"');
+ expect(allMode).not.toContain('Iron Man standings');
+});
+
+test('Skill Calculator shows rev-289 Slayer Master unlock thresholds for Slayer',()=>{
+ const code=shell.slice(shell.indexOf('  // Skill Calculator (RuneLite\'s)'),shell.indexOf("  const XP_STORE='atlas-xp-baselines';"));
+ require('./xp-tracker.js');const X=(globalThis as any).atlasXp;
+ const t=new Function('window','asset','fetch','E','icon','nf','dur','skillEntry',`${code};return {calcBox,set:(s,t,a)=>{calcSkill=s;calcTarget=t;skillActions=a;}};`)({atlasXp:X},(n:string)=>n,()=>new Promise(()=>{}),String,(n:string)=>`[${n}]`,(n:number)=>String(n),(ms:number)=>Math.round(ms/60000)+'m',(list:any[],n:string)=>list?.find((s:any)=>s.name===n));
+ t.set('Slayer',50,{slayer:[]});
+ expect(t.calcBox({combat:10,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Turael</b> (Burthorpe) · next: Mazchna at 20 cmb');
+ expect(t.calcBox({combat:20,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Mazchna</b> (Canifis) · next: Vannaka at 40 cmb');
+ expect(t.calcBox({combat:40,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Vannaka</b> (Edgeville Dungeon) · next: Chaeldar at 70 cmb');
+ expect(t.calcBox({combat:70,skills:[{name:'Slayer',xp:X.xpForLevel(1)}]},null)).toContain('Slayer Master: <b>Chaeldar</b> (Zanaris) · next: Duradel at 100 cmb + 50 Slayer');
+ expect(t.calcBox({combat:100,skills:[{name:'Slayer',xp:X.xpForLevel(49)}]},null)).toContain('Slayer Master: <b>Chaeldar</b> (Zanaris) · next: Duradel at 100 cmb + 50 Slayer');
+ expect(t.calcBox({combat:100,skills:[{name:'Slayer',xp:X.xpForLevel(50)}]},null)).toContain('Slayer Master: <b>Duradel</b> (Shilo Village) · highest unlocked');
+ expect(t.calcBox({skills:[{name:'Slayer',xp:X.xpForLevel(20)}]},null)).toContain('Slayer Master: Turael–Duradel (combat level not reported)');
+});

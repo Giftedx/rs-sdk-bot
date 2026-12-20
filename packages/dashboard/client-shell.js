@@ -630,6 +630,21 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const bestSpotLine=(b,lvl)=>{const s=bestSpot(b,calcSkill,lvl);return s?'<div class="calc-best">Best now: <b>'+E(s.name)+'</b> (level '+s.level+')'+(gatherText(b,s.item,lvl,calcSkill)?' · '+E(gatherText(b,s.item,lvl,calcSkill)):'')+(s.near?' · nearest '+nf(s.near.d)+' tiles':'')+' <button class="xp-reset" data-best-pin="'+E(s.name)+'">'+(sourcePin?.key==='best|'+s.name?'Shown':'Show on map')+'</button></div>':'';};
   const guideText=g=>!g?'':(g.best?' · '+nf(g.best.count)+' × '+g.best.name+' to level':'')+(g.next.length?' · next: '+g.next[0].name+' at '+g.next[0].level:'');
   function calcBox(b,row){
+    const SLAYER_MASTERS=[['Turael',1,1,'Burthorpe'],['Mazchna',20,1,'Canifis'],['Vannaka',40,1,'Edgeville Dungeon'],['Chaeldar',70,1,'Zanaris'],['Duradel',100,50,'Shilo Village']];
+    const slayerMasterSummary=(combat,slayer)=>{
+      if(!Number.isFinite(combat))return null;
+      const s=Number.isFinite(slayer)?slayer:1;
+      let idx=0;
+      for(let i=0;i<SLAYER_MASTERS.length;i++){const m=SLAYER_MASTERS[i];if(combat>=m[1]&&s>=m[2])idx=i;}
+      const toObj=m=>({name:m[0],cmb:m[1],slay:m[2],where:m[3]});
+      return {current:toObj(SLAYER_MASTERS[idx]),next:idx+1<SLAYER_MASTERS.length?toObj(SLAYER_MASTERS[idx+1]):null};
+    };
+    const slayerMasterLine=(bot,lvl)=>{
+      if(!/^slayer$/i.test(calcSkill||''))return '';
+      const s=slayerMasterSummary(Number.isFinite(bot?.combat)?bot.combat:null,lvl);
+      if(!s)return '<div class="calc-best">Slayer Master: Turael–Duradel (combat level not reported)</div>';
+      return '<div class="calc-best">Slayer Master: <b>'+E(s.current.name)+'</b> ('+E(s.current.where)+')'+(s.next?' · next: '+E(s.next.name)+' at '+s.next.cmb+' cmb'+(s.next.slay>1?' + '+s.next.slay+' Slayer':''):' · highest unlocked')+'</div>';
+    };
     if(typeof loadSkillData==='function')loadSkillData();
     const X=window.atlasXp,k=skillEntry(b.skills,calcSkill);
     if(!calcSkill||!k||!Number.isFinite(k.xp))return '';
@@ -641,7 +656,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const list=acts.map(([name,level,xp,inputs,outputs])=>{const n=Math.ceil(left/xp),can=level<=lvl;return `<div class="calc-row${can?'':' calc-locked'}" title="${E(name+' · level '+level+' · '+xp+' xp each'+(inputs.length?' · uses '+inputText(inputs):''))}">${icon(outputs?.[0]||name,24)}<span class="calc-name">${E(name)}<small>Level ${level} · ${xp} xp${inputs.length?' · '+E(inputText(inputs)):''}</small></span><span class="calc-count">${nf(n)}</span></div>`;}).join('');
     const targetLabel=lvl>=99?'<span>Target <b>99 · complete</b></span>':`<label>Target <input type="number" min="${lvl+1}" max="99" value="${target}" data-calc-target aria-label="Target level"></label>`;
     const tickMs=(typeof S!=='undefined'&&S?.world?.tickMs)||400,ehpRem=X.remainingEhp?.(calcSkill,k.xp,target,tickMs);
-    return `<div class="xp-box calc" id="xp-calculator"><div class="xp-head"><span>Skill Calculator · ${E(calcSkill)}</span><button class="xp-reset" data-calc-close>Close</button></div><div class="calc-levels"><span>Current <b>${lvl}</b> <i class="xp-muted">${nf(k.xp)} xp</i></span>${targetLabel}</div>${bestSpotLine(b,lvl)}<div class="xp-meta"><span><b>${nf(left)}</b> xp left</span><span>${left&&rate?'TTL '+dur(left/rate*3.6e6)+' at '+nf(Math.round(rate))+'/hr':left?'no rate yet':'done'}</span></div>${ehpRem?`<div class="xp-meta"><span>EHP <b>${ehpRem.ehpHours.toFixed(2)}h</b> remaining</span><span>@${nf(Math.round(ehpRem.ehpRate))}/hr</span></div>`:''}${acts.length?'<div class="calc-list">'+list+'</div>':'<span class="xp-muted">The server has no action table for this skill.</span>'}</div>`;
+    return `<div class="xp-box calc" id="xp-calculator"><div class="xp-head"><span>Skill Calculator · ${E(calcSkill)}</span><button class="xp-reset" data-calc-close>Close</button></div><div class="calc-levels"><span>Current <b>${lvl}</b> <i class="xp-muted">${nf(k.xp)} xp</i></span>${targetLabel}</div>${bestSpotLine(b,lvl)}${slayerMasterLine(b,lvl)}<div class="xp-meta"><span><b>${nf(left)}</b> xp left</span><span>${left&&rate?'TTL '+dur(left/rate*3.6e6)+' at '+nf(Math.round(rate))+'/hr':left?'no rate yet':'done'}</span></div>${ehpRem?`<div class="xp-meta"><span>EHP <b>${ehpRem.ehpHours.toFixed(2)}h</b> remaining</span><span>@${nf(Math.round(ehpRem.ehpRate))}/hr</span></div>`:''}${acts.length?'<div class="calc-list">'+list+'</div>':'<span class="xp-muted">The server has no action table for this skill.</span>'}</div>`;
   }
   const XP_STORE='atlas-xp-baselines';
   let xpPointer=null,xpDeferred=null,xpReleaseFrame=0,xpStoreCache=null,xpStoreRaw=null;
@@ -749,7 +764,25 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const boardTime=t=>{const s=Math.round(t*0.4);return s>=3600?Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m':Math.floor(s/60)+'m '+s%60+'s';};
   // Rivals (Hiscores): each board's top 10 from the demo hiscores, who is ours, who is online now and where.
   let rivalBoard='Overall';
-  function rivalsPanel(scope='all'){
+  function rivalsPanel(scope=(typeof hiscoresMode!=='undefined'&&hiscoresMode==='ironman'?'ironman':'all')){
+    const ironmanSummaryBox=(list,b,rows)=>{
+      const firsts=list.filter(x=>x.ours?.rank===1).length,ranked=list.filter(x=>x.ours?.rank!=null).length,total=list.length;
+      const top=rows[0],second=rows[1],ours=rows.find(r=>r.fleet)||b.ours;
+      let gap;
+      if(!top)gap='No entries yet';
+      else if(ours&&ours.rank===1){
+        if(second){
+          if(ours.level>second.level)gap='Leading #'+second.rank+' '+safeName(second.name)+' by +'+(ours.level-second.level)+' lvl';
+          else if(second.ticks>ours.ticks)gap='Leading #'+second.rank+' '+safeName(second.name)+' by '+boardTime(second.ticks-ours.ticks);
+          else gap='Tied at #1 with '+safeName(second.name);
+        }else gap='Uncontested #1';
+      }else if(ours){
+        if(top.level>ours.level)gap='-'+(top.level-ours.level)+' lvl behind #1 '+safeName(top.name);
+        else if(ours.ticks>top.ticks)gap='+'+boardTime(ours.ticks-top.ticks)+' behind #1 '+safeName(top.name);
+        else gap='Level with #1 '+safeName(top.name);
+      }else gap='Not in top 10 · #1 is '+safeName(top.name)+' (lvl '+top.level+')';
+      return `<div class="xp-box"><div class="xp-head"><span>Iron Man standings</span><span class="xp-gain">#1 on ${firsts}/${total} · Ranked ${ranked}/${total}</span></div><div class="xp-meta"><span>${E(gap)}</span></div></div>`;
+    };
     const isIm=scope==='ironman',list=(isIm?S.ironmanRivals:S.rivals)||[];if(!list.length)return '<div class="xp-box"><span class="xp-muted">'+(isIm?'Official Iron Man board tops are not loaded yet. The server reads each board every 15 minutes.':'The board tops are not loaded yet. The server reads each board every 15 minutes.')+'</span></div>';
     const b=list.find(x=>x.board===rivalBoard)||list[0];rivalBoard=b.board;
     const direct=!!window.atlasLiveRoster?.(),now=Date.now(),hosted=Object.hasOwn(S,'hostedAge')?S.hostedAge:0;
@@ -761,7 +794,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const rows=b.rows.map(r=>{const p=seen.get(r.name.toLowerCase());return {...r,online:known?!!p:null,x:p?p[1]:null,z:p?p[2]:null};});
     return `<div class="xp-panel"><select id="rival-board" class="rl-search" aria-label="Board">${list.map(x=>`<option ${x.board===b.board?'selected':''}>${E(x.board)}</option>`).join('')}</select>`+
       `<div class="xp-box"><div class="xp-head"><span>${E(b.board)}${isIm?' · Iron Man':''}</span><span class="xp-gain">read ${age(b.at)} ago</span></div><div class="xp-stats"><span>Our best <b>${b.ours?'#'+nf(b.ours.rank)+' '+E(safeName(b.ours.name)):'not ranked'}</b></span><span>${known?'Online now <b>'+rows.filter(r=>r.online&&!r.fleet).length+' of '+rows.filter(r=>!r.fleet).length+'</b>':'Presence unknown'}</span></div></div>`+
-      (isIm?'':overtakeBox(b.board))+'<div class="rival-row rival-head"><span>Rank</span><span>Player</span><span>Lvl</span><span>Time</span><span>Where</span></div>'+
+      (isIm?ironmanSummaryBox(list,b,rows):overtakeBox(b.board))+'<div class="rival-row rival-head"><span>Rank</span><span>Player</span><span>Lvl</span><span>Time</span><span>Where</span></div>'+
       rows.map(r=>`<button class="rival-row${r.fleet?' rival-ours':''}" data-lookup="${E(r.name)}" title="${E(r.name)}: level ${r.level} in ${boardTime(r.ticks)}${r.online?', online '+whereIs(r.x,r.z):r.online===false?', offline':', presence unknown'}${r.fleet?' · our account':''}"><span>#${nf(r.rank)}</span><span>${E(safeName(r.name))}</span><span>${r.level}</span><span>${boardTime(r.ticks)}</span><span class="rival-where${r.online?' on':''}">${r.online?E(whereIs(r.x,r.z).replace(/^near /,'')||'online'):r.online==null?'unknown':''}</span></button>`).join('')+'</div>';
   }
   // Overtake planner: the fleet's best account on the board, and what it needs to pass the next rows of the top 10.
