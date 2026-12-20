@@ -3,7 +3,7 @@ import { closeSync, openSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { isLocalServer } from '../localserver';
-import { observeClientTransport, transportParts } from './transport';
+import { observeClientWrites, transportParts } from './transport';
 import type { ClientLike } from './types';
 
 export interface PacketCounts {
@@ -63,11 +63,11 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
         fd = openSync(join(dirname(env.SIM_ACK_FILE), `${prefix}packets-${randomUUID()}.jsonl`), 'wx', 0o600);
     } catch { return; }
     let failed = false, stopped = false, lines = '';
-    const write = (row: object, final = false) => {
+    const appendLine = (line: string, final = false) => {
         if (failed) return;
         try {
-            lines += JSON.stringify(row) + '\n';
-            if (final || lines.length >= 32768) {
+            lines += line;
+            if (final || lines.length >= 262144) {
                 writeFileSync(fd, lines);
                 lines = '';
             }
@@ -77,7 +77,9 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
     // Local sequence only. Writes record the last encoded ordinal and socket
     // outcome. They cannot prove which messages reached an engine handler.
     let ordinal = 0;
-    const opcodes: number[] = [], writes: [number, boolean][] = [];
+    const opcodes: number[] = [];
+    const writeOrdinals: number[] = [];
+    const writeOk: boolean[] = [];
     const own = Object.hasOwn(out, 'p1Enc');
     // Movement writes directly to the outbound packet, bypassing LiteClient.writeOpcode.
     const wrapped = function (this: unknown, opcode: number) {
@@ -88,7 +90,7 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
         if (opcode === ClientProt.NO_TIMEOUT) keepalives++;
         return result;
     };
-    let observer: ReturnType<typeof observeClientTransport>;
+    let observer: ReturnType<typeof observeClientWrites>;
     const restore = () => {
         if (out.p1Enc !== wrapped) return;
         if (own) out.p1Enc = encode;
@@ -96,13 +98,13 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
     };
     try {
         out.p1Enc = wrapped;
-        observer = observeClientTransport(client, row => {
-            const { kind, outcome, readyState } = row as { kind: string; outcome?: string; readyState?: number };
-            if (kind !== 'write') return;
-            writes.push([ordinal, outcome === 'returned' && readyState === 1]);
-            if (outcome === 'returned' && readyState === 1) socketReturns++;
+        observer = observeClientWrites(client, (returned, readyState) => {
+            const ok = returned && readyState === 1;
+            writeOrdinals.push(ordinal);
+            writeOk.push(ok);
+            if (ok) socketReturns++;
             else socketErrors++;
-        }, { limit: Number.MAX_SAFE_INTEGER });
+        });
     } catch {
         restore();
         closeSync(fd);
@@ -110,21 +112,43 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
     }
 
     let previous = client.packetsReceived, split = false;
-    write({ kind: 'start', version: 1, actor, at: Date.now(), priorReceived: previous });
+    appendLine(JSON.stringify({ kind: 'start', version: 1, actor, at: Date.now(), priorReceived: previous }) + '\n');
     function record(tick: number, published: number, interrupted: boolean, end: boolean) {
         const current = client.packetsReceived;
         const received = current == null || current < previous ? null : current - previous;
         if (!end && !published && received === 0 && !interrupted) return;
         const ambiguous = interrupted || split || received == null || received < published || socketErrors > 0 ||
             (encoded > 0 && !socketReturns) || (end ? received !== 0 : published !== 1);
-        write({ kind: end ? 'end' : 'drain', outputTick: tick, encoded, keepalives, socketReturns, socketErrors,
-            ...(encoded ? { first: ordinal - encoded + 1, opcodes } : {}),
-            ...(writes.length ? { writes } : {}),
-            published, inputTick: published === 1 && !ambiguous ? tick + 1 : null, received, ambiguous }, end);
+        const wLen = writeOrdinals.length;
+        let line: string;
+        if (!end && encoded === 1 && wLen === 1 && published === 1 && !ambiguous && received !== null && Number.isFinite(received)) {
+            line = `{"kind":"drain","outputTick":${tick},"encoded":1,"keepalives":${keepalives},"socketReturns":${socketReturns},"socketErrors":0,"first":${ordinal},"opcodes":[${opcodes[0]}],"writes":[[${writeOrdinals[0]},${writeOk[0]}]],"published":1,"inputTick":${tick + 1},"received":${received},"ambiguous":false}\n`;
+        } else {
+            line = `{"kind":"${end ? 'end' : 'drain'}","outputTick":${tick},"encoded":${encoded},"keepalives":${keepalives},"socketReturns":${socketReturns},"socketErrors":${socketErrors}`;
+            if (encoded) {
+                line += `,"first":${ordinal - encoded + 1},"opcodes":[${opcodes.length === 1 ? opcodes[0] : opcodes.join(',')}]`;
+            }
+            if (wLen) {
+                if (wLen === 1) {
+                    line += `,"writes":[[${writeOrdinals[0]},${writeOk[0]}]]`;
+                } else {
+                    line += ',"writes":[';
+                    for (let i = 0; i < wLen; i++) {
+                        if (i > 0) line += ',';
+                        line += `[${writeOrdinals[i]},${writeOk[i]}]`;
+                    }
+                    line += ']';
+                }
+            }
+            const inputTick = published === 1 && !ambiguous ? tick + 1 : null;
+            const recvJson = received == null || !Number.isFinite(received) ? 'null' : received;
+            line += `,"published":${published},"inputTick":${inputTick},"received":${recvJson},"ambiguous":${ambiguous}}\n`;
+        }
+        appendLine(line, end);
         split = !published || interrupted;
         previous = current ?? previous;
         encoded = keepalives = socketReturns = socketErrors = 0;
-        opcodes.length = writes.length = 0;
+        opcodes.length = writeOrdinals.length = writeOk.length = 0;
     }
     return {
         drain(tick, published, interrupted = false) {
