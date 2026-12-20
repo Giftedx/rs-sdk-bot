@@ -238,6 +238,9 @@ const bottle = antidotes.find(d => d.id === ANTIDOTE)!.cover;
 // Budget one crawler respawn cycle per credit plus passage in and out. Check again
 // between kills because a contested spawn or slow kill can run past this estimate.
 const crawlerBudget = (left: number) => 30 * left + 60;
+// extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
+// stop reserve and the ordinary assignment floor even on a short gem resume.
+export const crawlerPrayer = (left: number) => Math.max(12, 4 + Math.ceil(12 * left / 50));
 function antidoteWithdrawals(pack: Stock, bank: Stock, budget: number) {
     let missing = budget - cover(pack);
     const requests: {id: number; amount: number}[] = [];
@@ -494,6 +497,11 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         await provision(s, walk, stop);
         if (!s.sdk.getInventory().some(i => PLAIN_FOOD.includes(i.id))) throw Error('Slayer needs food');
         const task = await assignment(s, walk, stop, tasks === 0);
+        if (task.name === 'cave crawlers' && points() < crawlerPrayer(task.left)) {
+            await leaveCamp(s, walk);
+            await rechargeCombatAltarIfLow(s, { stop, label: 'Slayer crawlers' });
+            if (stop() || points() < crawlerPrayer(task.left)) throw Error('Slayer crawler Prayer reserve unavailable');
+        }
         const before = skill()!.experience;
         const count = await hunt(s, task, done, stop, walk);
         kills += count;

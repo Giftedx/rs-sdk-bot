@@ -6,7 +6,7 @@ import { inWilderness } from '../../core/src/danger';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
-import { parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals } from '../src/combat/slayer-training';
+import { crawlerPrayer, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -210,6 +210,13 @@ test('Slayer counts partial antidotes and ignores noted bottles and empty vials'
     expect(slayerWithdrawals([], bank.slice(0, 4))).toEqual([{ id: 185, amount: 1 }, { id: 179, amount: 1 }]);
     expect(slayerWithdrawals([{ id: 181, count: 1 }], bank)).toEqual([]);
     expect(slayerWithdrawals([], bank.slice(0, 2))).toEqual([]);
+});
+
+test('extra:slayer-crawlers-low-prayer preserves the stop reserve at the full roll and the short-task floor', () => {
+    expect(crawlerPrayer(50)).toBe(16);
+    expect(crawlerPrayer(34)).toBe(13);
+    expect(crawlerPrayer(33)).toBe(12);
+    expect(crawlerPrayer(1)).toBe(12);
 });
 
 test('extra:slayer-crawlers-full needs 50 credits and buys only the uncovered doses', async () => {
