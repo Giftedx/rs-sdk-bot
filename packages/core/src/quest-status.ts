@@ -52,11 +52,18 @@ export const VARP_FOLDER: Record<string, string> = {
 
 const defaultQuestRoot = resolve(import.meta.dir, '../../..');
 
+// Most questlist component keys match the content folder suffix. These two use display names.
+export function questFolder(key: string): string {
+    if (key === 'fortress') return 'quest_blackknight';
+    if (key === 'creatureoffenkenstrain') return 'quest_fenk';
+    return `quest_${key}`;
+}
+
 // Journal labels are the names emitted by questFlags, not varps or script names.
 export function questJournalNames(root = defaultQuestRoot): Map<string, string> {
     return new Map(
         parseConfigs(readFileSync(join(root, QUEST_SOURCE), 'utf8'), QUEST_SOURCE)
             .filter(b => b.props.buttontype?.[0] === 'normal' && b.props.text?.[0])
-            .map(b => [b.name === 'fortress' ? 'quest_blackknight' : `quest_${b.name}`, b.props.text![0]!]),
+            .map(b => [questFolder(b.name), b.props.text![0]!]),
     );
 }
