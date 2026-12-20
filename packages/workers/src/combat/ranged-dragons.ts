@@ -453,7 +453,8 @@ export async function recoverDroppedDragonLoot(
         }
         if (!shieldWorn()) return false;
         await waitDragonLootProtect(s, meleeProtect, danger);
-        for (const target of targets.slice(0, wantedIds.length)) {
+        const maxRecover = Math.max(wantedIds.length, 28 - s.sdk.getInventory().length);
+        for (const target of targets.slice(0, maxRecover)) {
             if (danger() || s.sdk.getInventory().length >= 28) break;
             const beforeCount = heldCount(s, target.id);
             const res = await s.sdk.sendPickup(target.x, target.z, target.id);
