@@ -8,7 +8,7 @@ import { createFetchHandler } from './server/routes';
 // Every JSON file that the page fetches from /client-assets/ must pass the server's asset allowlist.
 test('the asset route serves every JSON data file that the page asks for', () => {
     const server = readFileSync(new URL('./server/routes.ts', import.meta.url), 'utf8');
-    const allowed = server.match(/if\(!\[([^\]]*)\]\.includes\(name\)/)?.[1] ?? '';
+    const allowed = server.match(/CLIENT_JSON_ASSETS\s*=\s*new Set\(\[([^\]]*)\]\)/)?.[1] ?? server.match(/if\(!\[([^\]]*)\]\.includes\(name\)/)?.[1] ?? '';
     const page = ['client-shell.js', 'operations.js', 'index.html'].map(f => readFileSync(new URL('./' + f, import.meta.url), 'utf8')).join('\n');
     const asked = [...new Set([...page.matchAll(/(?:client-assets\/|asset\(')([a-z-]+\.json)/g)].map(m => m[1]!))];
     expect(asked).toEqual(expect.arrayContaining(['item-list.json', 'resources.json']));

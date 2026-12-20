@@ -632,4 +632,29 @@ describe('dashboard perf invariants', () => {
         writeFileSync(file, JSON.stringify({ version: 1, accounts: { WorkerA: { side: 'cloud', server: 'rs-sdk-demo.fly.dev' } } }));
         expect(cachedOwnerOf(dir)('workera')).toBe('cloud');
     });
+
+    test('routes.ts, build.ts, and client-shell.js retain zero-allocation and caching invariants', () => {
+        const routesSrc = readFileSync(new URL('./server/routes.ts', import.meta.url), 'utf8');
+        expect(routesSrc).toContain('const CLIENT_JSON_ASSETS = new Set([');
+        expect(routesSrc).toContain('if(!CLIENT_JSON_ASSETS.has(name)');
+        expect(routesSrc).toContain('let viewerStaticReal: string | null = null;');
+        expect(routesSrc).toContain('mapSquaresIndexCache');
+
+        const buildSrc = readFileSync(new URL('./server/state/build.ts', import.meta.url), 'utf8');
+        expect(buildSrc).toContain('const GOAL_RECEIPT_ENTRIES = Object.entries(GOAL_RECEIPTS)');
+        expect(buildSrc).toContain("every(5_000, 'pageVersion'");
+        expect(buildSrc).not.toContain('entry.rows.filter(');
+        expect(buildSrc).not.toContain('Math.max(0, ...[...liveTop.values()]');
+
+        const shellSrc = readFileSync(new URL('./client-shell.js', import.meta.url), 'utf8');
+        expect(shellSrc).toContain('const PLACE_SIDE_RE=/^(north|south|east|west) of /;');
+        const placeNearMatch = shellSrc.match(/function placeNear\(x,z\)\{[\s\S]*?\n  \}/);
+        expect(placeNearMatch).toBeTruthy();
+        const runPlaceNear = new Function('PLACES', `${placeNearMatch![0]}\nreturn placeNear;`);
+        const placeNear = runPlaceNear([['Lumbridge', 3222, 3218], ['Varrock', 3212, 3428], ['Rellekka', 2668, 3676]]);
+        expect(placeNear(3225, 3220)).toBe('Lumbridge');
+        expect(placeNear(3160, 3428)).toBe('west of Varrock');
+        expect(placeNear(2668, 3676)).toBe('Rellekka');
+        expect(placeNear(1000, 1000)).toBe('');
+    });
 });

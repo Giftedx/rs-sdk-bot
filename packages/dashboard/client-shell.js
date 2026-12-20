@@ -815,20 +815,21 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   }
   // The nearest named place within 128 tiles of a tile, with the side the tile is on when it is more than 48 tiles
   // away ("west of Ardougne"). Empty when no place is that near: a reader gets no bare coordinates.
+  const PLACE_SIDE_RE=/^(north|south|east|west) of /;
   function placeNear(x,z){
-    let best=null,bd=128*128;
-    for(const [n,px,pz] of (typeof PLACES!=='undefined'?PLACES:[])){const d=(px-x)**2+(pz-z)**2;if(d<bd){bd=d;best=[n,x-px,z-pz];}}
-    if(!best)return '';
-    const [n,dx,dz]=best;
-    return (bd>48*48?(Math.abs(dx)>Math.abs(dz)?(dx<0?'west of ':'east of '):(dz<0?'south of ':'north of ')):'')+n;
+    let bestName='',bestDx=0,bestDz=0,bd=128*128;
+    const list=typeof PLACES!=='undefined'?PLACES:[];
+    for(let i=0;i<list.length;i++){const e=list[i],dx=x-e[1],dz=z-e[2],d=dx*dx+dz*dz;if(d<bd){bd=d;bestName=e[0];bestDx=dx;bestDz=dz;}}
+    if(!bestName)return '';
+    return (bd>48*48?(Math.abs(bestDx)>Math.abs(bestDz)?(bestDx<0?'west of ':'east of '):(bestDz<0?'south of ':'north of ')):'')+bestName;
   }
   window.atlasPlaceNear=placeNear;
   // Where an online player is, in words: "near Varrock", "west of Ardougne", "under Edgeville" for a tile on the
   // dungeon plane (z of 6400 or more), or "underground". Empty when no place is near.
   function whereIs(x,z){
-    const p=placeNear(x,z),side=/^(north|south|east|west) of /;
-    if(p)return side.test(p)?p:'near '+p;
-    if(z>=6400){const u=placeNear(x,z-6400);return u?'under '+u.replace(side,''):'underground';}
+    const p=placeNear(x,z);
+    if(p)return PLACE_SIDE_RE.test(p)?p:'near '+p;
+    if(z>=6400){const u=placeNear(x,z-6400);return u?'under '+u.replace(PLACE_SIDE_RE,''):'underground';}
     return '';
   }
   // A spot's name: what the bots do there and where.

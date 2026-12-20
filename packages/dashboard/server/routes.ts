@@ -27,6 +27,10 @@ const viewerRoot=resolve(process.env.DASH_VIEWER_ROOT??join(root,'vendor','rs-wo
 const VIEWER_ISO={...ISO,'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Resource-Policy':'same-origin'};
 const SHELL_ASSETS = new Set(shellFiles.map(name => '/' + name));
 const LOOPBACK_ONLY_ROUTES = new Set(['/api/death-recap']);
+const CLIENT_JSON_ASSETS = new Set(['npc-names.json','item-stats.json','item-list.json','resources.json','multiway.json','skill-actions.json','pk-kits.json','agility.json','npc-spawns.json','npc-hunt.json','map-icons.json','item-sources.json','npc-drops.json','item-bonuses.json','spellbook.json','quest-rewards.json','item-alch.json','cooking.json','quest-reqs.json','thieving.json','gather-chance.json','runecraft.json','npc-defence.json','npc-loot.json','weapon-speed.json']);
+let viewerStaticReal: string | null = null;
+let viewerCachesReal: string | null = null;
+let mapSquaresIndexCache: { mtimeMs: number; json: string } | null = null;
 
 let manifestCache: { mtimeMs: number; size: number; valid: boolean; entry: { main: string; css: string } | null } | null = null;
 function viewerAvailable() {
@@ -65,11 +69,17 @@ function viewerAsset(pathname:string):Response|null {
     const route=viewerAssetRoute(pathname);
     if(route===null)return null;
     if(route==='bad')return new Response('bad viewer path',{status:400});
-    const base=route.root==='static'?join(viewerBuild,'static'):viewerCaches;
+    const isStatic=route.root==='static';
+    const base=isStatic?join(viewerBuild,'static'):viewerCaches;
     try {
-        const realBase=realpathSync(base),file=realpathSync(resolve(base,route.relative));
+        let realBase=isStatic?viewerStaticReal:viewerCachesReal;
+        if(!realBase){
+            realBase=realpathSync(base);
+            if(isStatic)viewerStaticReal=realBase;else viewerCachesReal=realBase;
+        }
+        const file=realpathSync(resolve(base,route.relative));
         if(!file.startsWith(realBase+sep)||!statSync(file).isFile())return new Response('not found',{status:404});
-        return new Response(Bun.file(file),{headers:{...VIEWER_ISO,'cache-control':route.root==='static'?'public,max-age=3600':'no-cache'}});
+        return new Response(Bun.file(file),{headers:{...VIEWER_ISO,'cache-control':isStatic?'public,max-age=3600':'no-cache'}});
     }catch{return new Response('not found',{status:404});}
 }
 
@@ -109,7 +119,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
         }
         if(url.pathname.startsWith('/client-assets/')) {
             const name=url.pathname.slice('/client-assets/'.length);
-            if(!['npc-names.json','item-stats.json','item-list.json','resources.json','multiway.json','skill-actions.json','pk-kits.json','agility.json','npc-spawns.json','npc-hunt.json','map-icons.json','item-sources.json','npc-drops.json','item-bonuses.json','spellbook.json','quest-rewards.json','item-alch.json','cooking.json','quest-reqs.json','thieving.json','gather-chance.json','runecraft.json','npc-defence.json','npc-loot.json','weapon-speed.json'].includes(name)&&!/^[a-zA-Z0-9_-]+\.(png|ttf|txt)$/.test(name))return new Response('Invalid asset',{status:400});
+            if(!CLIENT_JSON_ASSETS.has(name)&&!/^[a-zA-Z0-9_-]+\.(png|ttf|txt)$/.test(name))return new Response('Invalid asset',{status:400});
             const assetPath=join(dashboardDir,'client-assets',name);
             if(typeof existsSync==='function'&&!existsSync(assetPath))return new Response('not found',{status:404});
             const file=Bun.file(assetPath);
@@ -241,8 +251,13 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
         }
         if (url.pathname === '/map-squares/index.json') {
             const dir = join(dashboardDir, 'map-squares');
-            const names = existsSync(dir) ? readdirSync(dir).filter(n => /^\d{1,3}_\d{1,3}\.png$/.test(n)).map(n => n.slice(0,-4)) : [];
-            return Response.json(names, { headers: { 'cache-control': 'no-cache' } });
+            if (!existsSync(dir)) return new Response('[]', { headers: { 'content-type': 'application/json', 'cache-control': 'no-cache' } });
+            const mtimeMs = statSync(dir).mtimeMs;
+            if (!mapSquaresIndexCache || mapSquaresIndexCache.mtimeMs !== mtimeMs) {
+                const names = readdirSync(dir).filter(n => /^\d{1,3}_\d{1,3}\.png$/.test(n)).map(n => n.slice(0,-4));
+                mapSquaresIndexCache = { mtimeMs, json: JSON.stringify(names) };
+            }
+            return new Response(mapSquaresIndexCache.json, { headers: { 'content-type': 'application/json', 'cache-control': 'no-cache' } });
         }
         if (url.pathname === '/items.png') return new Response(Bun.file(join(dashboardDir, 'items.png')), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=86400' } });
         if (/^\/map-squares\/\d{1,3}_\d{1,3}\.png$/.test(url.pathname)) { const file = join(dashboardDir, 'map-squares', url.pathname.slice(13)); return existsSync(file) ? new Response(Bun.file(file), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=86400' } }) : new Response('no square', { status: 404 }); }
