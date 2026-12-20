@@ -72,6 +72,25 @@ export interface Stand {
     first: string;
 }
 
+function sameCoord(a: unknown, b: unknown): boolean {
+    if (a === b) return true;
+    return a !== a && b !== b;
+}
+
+function normPackVal(v: unknown): unknown {
+    if (typeof v === 'number') return Number.isFinite(v) ? (v === 0 ? 0 : v) : null;
+    if (v === undefined) return null;
+    return v;
+}
+
+function isSimplePackVal(v: unknown): boolean {
+    return v === null || v === undefined || typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean';
+}
+
+function serializePack(inv: readonly any[] | undefined): string {
+    return JSON.stringify(((inv ?? []) as any[]).map(i => i && [i.id, i.count]));
+}
+
 /**
  * Watches one session for a stand. Call `tick` with each published state, and `command` for each command that the
  * client answered (a command sent after the state of tick t belongs to tick t). `tick` returns the stand once, on the
@@ -79,10 +98,261 @@ export interface Stand {
  */
 export function createStandWatch(o: { limit?: number; commands?: number } = {}) {
     const limit = o.limit ?? STAND_TICKS, need = o.commands ?? STAND_COMMANDS;
-    let prev: StandView | null = null, seen = new Set<string>(), seenHits = new Set<string>();
+    let hasPrev = false;
+    let prevX: unknown = undefined, prevZ: unknown = undefined, prevLevel: unknown = undefined;
+    let prevXp = 0, prevTarget: unknown = -1, prevUnsets: unknown = 0;
+
+    // Reusable flat pack snapshot matching JSON.stringify(inv.map(i => i && [i.id, i.count])) without per-tick allocs.
+    let prevInvLen = 0;
+    const prevInvKind: number[] = [];
+    const prevInvId: unknown[] = [];
+    const prevInvCount: unknown[] = [];
+    let prevPackJson: string | null = null;
+
+    // Reusable flat message/hit snapshots; fall back to reused Sets only on same-tick/out-of-order/non-numeric changes.
+    let prevMsgLen = 0, prevMsgMaxTick = -Infinity, prevMsgAllNum = true;
+    const prevMsgTick: unknown[] = [];
+    const prevMsgText: unknown[] = [];
+    const prevMsgSet = new Set<string>();
+
+    let prevHitLen = 0, prevHitMaxTick = -Infinity, prevHitAllNum = true;
+    const prevHitTick: unknown[] = [];
+    const prevHitType: unknown[] = [];
+    const prevHitDmg: unknown[] = [];
+    const prevHitSet = new Set<string>();
+
     let since = -1, count = 0, first = '', fired = false;
-    let pending: { t: number; type: string; x?: number; z?: number }[] = [];
-    const reset = () => { since = -1; count = 0; first = ''; fired = false; pending = []; };
+    const pending: { t: number; type: string; x?: number; z?: number }[] = [];
+    const reset = () => { since = -1; count = 0; first = ''; fired = false; pending.length = 0; };
+
+    const updatePack = (inv: readonly any[] | undefined): boolean => {
+        const len = inv?.length ?? 0;
+        let simple = true;
+        for (let i = 0; i < len; i++) {
+            const item = inv![i];
+            if (item) {
+                if (!isSimplePackVal(item.id) || !isSimplePackVal(item.count)) { simple = false; break; }
+            } else if (!isSimplePackVal(item)) {
+                simple = false;
+                break;
+            }
+        }
+        if (!simple || prevPackJson !== null) {
+            const curJson = serializePack(inv);
+            let prevJson = prevPackJson;
+            if (prevJson === null && hasPrev) {
+                const arr: unknown[] = new Array(prevInvLen);
+                for (let i = 0; i < prevInvLen; i++) {
+                    arr[i] = prevInvKind[i] === 1 ? [prevInvId[i], prevInvCount[i]] : prevInvId[i];
+                }
+                prevJson = JSON.stringify(arr);
+            }
+            const changed = !hasPrev || curJson !== prevJson;
+            if (simple) {
+                prevPackJson = null;
+                prevInvLen = len;
+                prevInvKind.length = len;
+                prevInvId.length = len;
+                prevInvCount.length = len;
+                for (let i = 0; i < len; i++) {
+                    const item = inv![i];
+                    if (item) {
+                        prevInvKind[i] = 1;
+                        prevInvId[i] = normPackVal(item.id);
+                        prevInvCount[i] = normPackVal(item.count);
+                    } else {
+                        prevInvKind[i] = 0;
+                        prevInvId[i] = normPackVal(item);
+                        prevInvCount[i] = null;
+                    }
+                }
+            } else {
+                prevPackJson = curJson;
+                prevInvLen = 0;
+                prevInvKind.length = 0;
+                prevInvId.length = 0;
+                prevInvCount.length = 0;
+            }
+            return changed;
+        }
+        let changed = !hasPrev || len !== prevInvLen;
+        if (!changed) {
+            for (let i = 0; i < len; i++) {
+                const item = inv![i];
+                if (item) {
+                    if (prevInvKind[i] !== 1 || prevInvId[i] !== normPackVal(item.id) || prevInvCount[i] !== normPackVal(item.count)) {
+                        changed = true;
+                        break;
+                    }
+                } else if (prevInvKind[i] !== 0 || prevInvId[i] !== normPackVal(item)) {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (changed) {
+            prevInvLen = len;
+            prevInvKind.length = len;
+            prevInvId.length = len;
+            prevInvCount.length = len;
+            for (let i = 0; i < len; i++) {
+                const item = inv![i];
+                if (item) {
+                    prevInvKind[i] = 1;
+                    prevInvId[i] = normPackVal(item.id);
+                    prevInvCount[i] = normPackVal(item.count);
+                } else {
+                    prevInvKind[i] = 0;
+                    prevInvId[i] = normPackVal(item);
+                    prevInvCount[i] = null;
+                }
+            }
+        }
+        return changed;
+    };
+
+    const updateMessages = (msgs: readonly any[] | undefined): boolean => {
+        const len = msgs?.length ?? 0;
+        if (len === 0) {
+            if (prevMsgLen !== 0) {
+                prevMsgLen = 0;
+                prevMsgTick.length = 0;
+                prevMsgText.length = 0;
+                prevMsgMaxTick = -Infinity;
+                prevMsgAllNum = true;
+            }
+            return false;
+        }
+        if (hasPrev && len === prevMsgLen) {
+            let same = true;
+            for (let i = 0; i < len; i++) {
+                const m = msgs![i];
+                if (m?.tick !== prevMsgTick[i] || m?.text !== prevMsgText[i]) { same = false; break; }
+            }
+            if (same) return false;
+        }
+        const lastT = msgs![len - 1]?.tick;
+        if (prevMsgAllNum && typeof lastT === 'number' && Number.isFinite(lastT) && lastT > prevMsgMaxTick) {
+            let maxT = -Infinity;
+            let allNum = true;
+            prevMsgTick.length = len;
+            prevMsgText.length = len;
+            for (let i = 0; i < len; i++) {
+                const m = msgs![i];
+                const mt = m?.tick;
+                prevMsgTick[i] = mt;
+                prevMsgText[i] = m?.text;
+                if (typeof mt === 'number' && Number.isFinite(mt)) {
+                    if (mt > maxT) maxT = mt;
+                } else {
+                    allNum = false;
+                }
+            }
+            prevMsgLen = len;
+            prevMsgMaxTick = maxT;
+            prevMsgAllNum = allNum;
+            return true;
+        }
+        prevMsgSet.clear();
+        for (let i = 0; i < prevMsgLen; i++) prevMsgSet.add(`${prevMsgTick[i]}:${prevMsgText[i]}`);
+        let fresh = false;
+        let maxT = -Infinity;
+        let allNum = true;
+        prevMsgTick.length = len;
+        prevMsgText.length = len;
+        for (let i = 0; i < len; i++) {
+            const m = msgs![i];
+            const mt = m?.tick;
+            const txt = m?.text;
+            if (!fresh && !prevMsgSet.has(`${mt}:${txt}`)) fresh = true;
+            prevMsgTick[i] = mt;
+            prevMsgText[i] = txt;
+            if (typeof mt === 'number' && Number.isFinite(mt)) {
+                if (mt > maxT) maxT = mt;
+            } else {
+                allNum = false;
+            }
+        }
+        prevMsgLen = len;
+        prevMsgMaxTick = maxT;
+        prevMsgAllNum = allNum;
+        return fresh;
+    };
+
+    const updateHits = (events: readonly any[] | undefined): boolean => {
+        const len = events?.length ?? 0;
+        if (len === 0) {
+            if (prevHitLen !== 0) {
+                prevHitLen = 0;
+                prevHitTick.length = 0;
+                prevHitType.length = 0;
+                prevHitDmg.length = 0;
+                prevHitMaxTick = -Infinity;
+                prevHitAllNum = true;
+            }
+            return false;
+        }
+        if (hasPrev && len === prevHitLen) {
+            let same = true;
+            for (let i = 0; i < len; i++) {
+                const e = events![i];
+                if (e?.tick !== prevHitTick[i] || e?.type !== prevHitType[i] || e?.damage !== prevHitDmg[i]) { same = false; break; }
+            }
+            if (same) return false;
+        }
+        const lastT = events![len - 1]?.tick;
+        if (prevHitAllNum && typeof lastT === 'number' && Number.isFinite(lastT) && lastT > prevHitMaxTick) {
+            let maxT = -Infinity;
+            let allNum = true;
+            prevHitTick.length = len;
+            prevHitType.length = len;
+            prevHitDmg.length = len;
+            for (let i = 0; i < len; i++) {
+                const e = events![i];
+                const et = e?.tick;
+                prevHitTick[i] = et;
+                prevHitType[i] = e?.type;
+                prevHitDmg[i] = e?.damage;
+                if (typeof et === 'number' && Number.isFinite(et)) {
+                    if (et > maxT) maxT = et;
+                } else {
+                    allNum = false;
+                }
+            }
+            prevHitLen = len;
+            prevHitMaxTick = maxT;
+            prevHitAllNum = allNum;
+            return true;
+        }
+        prevHitSet.clear();
+        for (let i = 0; i < prevHitLen; i++) prevHitSet.add(`${prevHitTick[i]}:${prevHitType[i]}:${prevHitDmg[i]}`);
+        let hit = false;
+        let maxT = -Infinity;
+        let allNum = true;
+        prevHitTick.length = len;
+        prevHitType.length = len;
+        prevHitDmg.length = len;
+        for (let i = 0; i < len; i++) {
+            const e = events![i];
+            const et = e?.tick;
+            const ty = e?.type;
+            const dmg = e?.damage;
+            if (!hit && !prevHitSet.has(`${et}:${ty}:${dmg}`)) hit = true;
+            prevHitTick[i] = et;
+            prevHitType[i] = ty;
+            prevHitDmg[i] = dmg;
+            if (typeof et === 'number' && Number.isFinite(et)) {
+                if (et > maxT) maxT = et;
+            } else {
+                allNum = false;
+            }
+        }
+        prevHitLen = len;
+        prevHitMaxTick = maxT;
+        prevHitAllNum = allNum;
+        return hit;
+    };
+
     return {
         command(t: number, action: { type?: unknown; x?: unknown; z?: unknown }, ok: boolean): void {
             const type = String(action?.type ?? '');
@@ -90,25 +360,45 @@ export function createStandWatch(o: { limit?: number; commands?: number } = {}) 
             pending.push({ t, type, ...(typeof action.x === 'number' && typeof action.z === 'number' ? { x: action.x, z: action.z } : {}) });
         },
         tick(t: number, st: unknown): Stand | null {
-            const v = standView(st);
-            if (!v) return null;
-            const fresh = v.messages.some(m => !seen.has(m)), hit = v.hits.some(h => !seenHits.has(h));
-            seen = new Set(v.messages);
-            seenHits = new Set(v.hits);
-            const sign = !prev || v.tile !== prev.tile || v.moving || v.pack !== prev.pack || v.xp !== prev.xp || fresh || v.open
-                || hit || v.target !== prev.target || v.unsets !== prev.unsets;
-            prev = v;
+            const s = st as any;
+            const p = s?.player;
+            if (!p) return null;
+            const x = p.worldX, z = p.worldZ, level = p.level;
+            const moving = (p.animId ?? -1) > 0 || (p.spotanimId ?? -1) > 0 || !!p.isDead;
+            const target = p.combat?.targetIndex ?? -1;
+            const unsets = s.opFeedback?.mapFlagUnsetCount ?? 0;
+            const open = isAnyWindowOpen(s);
+            let xp = 0;
+            const skills = s.skills as any[] | undefined;
+            if (skills) for (let i = 0; i < skills.length; i++) xp += skills[i]?.experience ?? 0;
+
+            const packChanged = updatePack(s.inventory);
+            const fresh = updateMessages(s.gameMessages);
+            const hit = updateHits(s.combatEvents);
+            const tileChanged = !hasPrev || !sameCoord(x, prevX) || !sameCoord(z, prevZ) || !sameCoord(level, prevLevel);
+            const sign = !hasPrev || tileChanged || moving || packChanged || xp !== prevXp || fresh || open
+                || hit || target !== prevTarget || unsets !== prevUnsets;
+
+            hasPrev = true;
+            prevX = x;
+            prevZ = z;
+            prevLevel = level;
+            prevXp = xp;
+            prevTarget = target;
+            prevUnsets = unsets;
+
             if (sign) { reset(); return null; }
-            for (const c of pending) {
+            for (let i = 0; i < pending.length; i++) {
+                const c = pending[i]!;
                 // A walk to the player's own tile asks for nothing.
-                if (c.type === 'walkTo' && c.x === v.x && c.z === v.z) continue;
+                if (c.type === 'walkTo' && c.x === x && c.z === z) continue;
                 if (since < 0) { since = c.t; first = `${c.type}${c.x !== undefined ? `(${c.x},${c.z})` : ''}`; }
                 count++;
             }
-            pending = [];
+            pending.length = 0;
             if (fired || since < 0 || count < need || t - since < limit) return null;
             fired = true;
-            return { since, ticks: t - since, commands: count, tile: v.tile, first };
+            return { since, ticks: t - since, commands: count, tile: `${x},${z},${level}`, first };
         },
         /** The open stretch: its first command tick and accepted commands, or null after a sign of life. */
         current(): { since: number; commands: number; first: string } | null {
