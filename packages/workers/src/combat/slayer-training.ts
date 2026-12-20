@@ -15,7 +15,7 @@ import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
-import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
+import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent } from '../stop';
 import { reconcileCombatLoadout } from './gear';
 import { inMorytania, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
@@ -99,6 +99,15 @@ export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => b
         await waitTicks(s, 1);
     }
     throw Error('Slayer assignment not observed');
+}
+
+// A late respawn can put the last hit and the server's XP queue across the no-credit deadline.
+// Only positive player damage to this victim buys time. Repeated clicks and other combat do not.
+export function slayerCreditStalled(now: number, since: number, victim: number | undefined, events: readonly CombatEvent[] = []): boolean {
+    if (now - since < 85) return false;
+    return victim === undefined || now - since >= 125 || !events.some(e => e.type === 'damage_dealt' &&
+        e.sourceType === 'player' && e.targetType === 'npc' && e.targetIndex === victim &&
+        e.damage > 0 && e.tick <= now && e.tick >= now - 12);
 }
 
 export function slayerTarget(s: Session, site: Camp): NearbyNpc | undefined {
@@ -257,6 +266,7 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
     await walk(site, 4);
     const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
     let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
+    let repositioned = false;
     const prayer = protectSessionPrayer(s.sdk, PROTECT.melee);
     try {
         while (!stop()) {
@@ -266,12 +276,15 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
             if (xp() > last) {
                 last = xp();
                 since = s.tick();
+                repositioned = false;
                 credited++;
                 victim = undefined;
                 lostAt = undefined;
                 if (credited === task.left || done()) return credited;
             }
-            if (s.tick() - since >= 85) throw Error('no Slayer credit within 85 ticks on ' + task.name);
+            if (slayerCreditStalled(s.tick(), since, victim, state.combatEvents)) {
+                throw Error('no Slayer credit after ' + (s.tick() - since) + ' ticks on ' + task.name);
+            }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
             if (s.tick() >= safeUntil) safeUntil = await antipoison(s);
             const active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
@@ -282,7 +295,15 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
                 // spawn across the last kill of a task.
                 const target = slayerTarget(s, site);
                 if (victim !== undefined && !active) lostAt ??= s.tick();
-                if (target && (victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3)) {
+                const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
+                // A pursuit can end outside sight of the spawn cluster or inside a fenced enclosure.
+                // Use the door-aware walker once per kill, then wait for a reachable target without spamming OpNpc.
+                if (canPull && !repositioned && (!target || target.reachable === false) && !near(s, site, 2)) {
+                    repositioned = true;
+                    await walk(site, 2);
+                    continue;
+                }
+                if (target && target.reachable !== false && canPull) {
                     await applyOpenBoardStyle(s.sdk, 'Slayer');
                     if (stop() || done()) break;
                     const sentAt = s.tick();
