@@ -72,6 +72,9 @@ export interface World {
         // A lower bound of a route that takes a travel or passes a door that `richer` may and `acct` may not; Infinity
         // when there is none. A bank stop that takes neither gives no route the direct search lacks.
         gain?(): number;
+        // A lower bound of the post-bank leg (`bank -> to`) of any route that takes a bank-funded travel or door;
+        // Infinity when there is none. Prevents destination-adjacent banks (`toGoal ~ 0`) from outranking nearby banks.
+        gainToGoal?(): number;
     };
     // Set on the shared world (bot.ts getWorld): goTo plans in route-worker.ts so a long search never blocks the client.
     offThread?: boolean;
