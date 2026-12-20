@@ -553,7 +553,13 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         }
         if (!q.has(HERO_PREP_ITEMS.harralanderUnf)) await q.fail('failed to brew harralander potion (unf)');
 
-        bank = await openBankChecked(q, 'post harralander unf bank', needVialFill || needDruidsForHerb ? FALADOR_WEST_BANK : VARROCK_WEST_BANK);
+        bank = await openBankChecked(
+            q,
+            'post harralander unf bank',
+            needVialFill || needDruidsForHerb || (q.lvl() === 0 && q.cheb(FALADOR_WEST_BANK.x, FALADOR_WEST_BANK.z) <= 30)
+                ? FALADOR_WEST_BANK
+                : undefined,
+        );
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
