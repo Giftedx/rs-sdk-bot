@@ -15,7 +15,7 @@ const ITEM = { blanket: 90, water: 1937, logs: 1511 };
 
 const q = await openQuest({ cap: 1500, burst: true });
 // The varp stage to go on from (the sweep's resume, packages/workers/src/quest/resume.ts drunkmonkJournalStage).
-// Benches: extra:sweep-drunkmonk-resume-10, extra:sweep-drunkmonk-resume-50.
+// Benches: extra:sweep-drunkmonk-resume-10, extra:sweep-drunkmonk-resume-50, extra:sweep-drunkmonk-resume-60.
 const FROM = q.stageFrom('DRUNKMONK_FROM');
 try {
     let questDone = false;
@@ -69,7 +69,9 @@ try {
             await q.talk('cedric 1', cedric, [], () => q.sawText(/find me a jug of water/i), CEDRIC);
             q.milestone(40);
         }
-        await q.talk('cedric 2', cedric, [/yes, i'd be happy to/i], () => !q.has(ITEM.water) && (q.sawText(/i just need some wood/i) || !q.has(ITEM.logs)), CEDRIC, 60, true);
+        // Finish both cart pages before the log handoff. Stages 50 and 60 share a journal entry but open
+        // different pages, so answer the actual dialogue on resume instead of sending the water plan.
+        await q.talk(FROM >= 50 ? 'cedric resume' : 'cedric 2', cedric, [/yes, i'd be happy to/i], () => !q.has(ITEM.water) && (q.sawText(/i just need some wood/i) || !q.has(ITEM.logs)), CEDRIC);
         q.milestone(60);
         if (q.has(ITEM.logs)) await q.talk('cedric 3', cedric, [], () => !q.has(ITEM.logs), CEDRIC);
         q.milestone(70);
