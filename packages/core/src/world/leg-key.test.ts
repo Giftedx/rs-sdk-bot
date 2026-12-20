@@ -6,7 +6,7 @@ import { legCache, type LegCache } from '../leg-cache';
 import { loadPathfinding } from '../pathcache';
 import { createWorld, rsPathLength, type Account, type DoorBlock, type PathLength, type Tile, type World } from '../world';
 // A test beside the world submodules may import one of them; other files use the facade (world-structure.test.ts).
-import { boxKey, changeBuilder, hintLengths, legKey, withHint } from './leg-key';
+import { boxKey, changeBuilder, CHUNK_SHIFT, hintLengths, legKey, PATH_MARGIN, withHint, type ChangeTable } from './leg-key';
 
 test('a box key names the changes in the chunks the box touches, in any order, over several tables', () => {
     const one = changeBuilder(), other = changeBuilder();
@@ -51,6 +51,71 @@ test('the hint of a leg keeps its newest two exact lengths', () => {
     h = withHint(h, 7);
     expect(hintLengths(h)).toEqual([7, 30]);
     expect(hintLengths(withHint(undefined, 0))).toEqual([0]);
+});
+
+test('closed-form legKey matches brute-force chunk scan bit-for-bit across random and edge cases', () => {
+    const CHUNK = 1 << CHUNK_SHIFT;
+    const refLegKey = (tables: readonly ChangeTable[], from: Tile, to: Tile, len: number, span: number): string => {
+        let hasLevel = false;
+        for (let t = 0; t < tables.length; t++) if (tables[t]!.levels[from.level]) { hasLevel = true; break; }
+        if (!hasLevel) return '0.0';
+        const c = len + span + PATH_MARGIN;
+        const gx0 = to.x - 1, gx1 = to.x + span, gz0 = to.z - 1, gz1 = to.z + span;
+        const cx0 = (from.x - c) >> CHUNK_SHIFT, cx1 = (from.x + c) >> CHUNK_SHIFT, cz0 = (from.z - c) >> CHUNK_SHIFT, cz1 = (from.z + c) >> CHUNK_SHIFT;
+        let a = 0, b = 0;
+        for (let t = 0; t < tables.length; t++) {
+            const l = tables[t]!.levels[from.level];
+            if (!l) continue;
+            const s = l.h + 1, j0 = Math.max(cz0, l.cz), j1 = Math.min(cz1, l.cz + l.h - 1);
+            for (let j = j0; j <= j1; j++) {
+                const qz0 = j * CHUNK, qz1 = qz0 + CHUNK - 1;
+                const dzFrom = Math.max(qz0 - from.z, 0, from.z - qz1), dzGoal = Math.max(gz0 - qz1, 0, qz0 - gz1);
+                if (dzFrom + dzGoal > c) continue;
+                const i0 = Math.max(cx0, l.cx), i1 = Math.min(cx1, l.cx + l.w - 1);
+                for (let i = i0; i <= i1; i++) {
+                    const qx0 = i * CHUNK, qx1 = qx0 + CHUNK - 1;
+                    if (Math.max(qx0 - from.x, 0, from.x - qx1, dzFrom) + Math.max(gx0 - qx1, 0, qx0 - gx1, dzGoal) > c) continue;
+                    const ii = i - l.cx, jj = j - l.cz;
+                    a += l.a[(ii + 1) * s + jj + 1]! - l.a[ii * s + jj + 1]! - l.a[(ii + 1) * s + jj]! + l.a[ii * s + jj]!;
+                    b += l.b[(ii + 1) * s + jj + 1]! - l.b[ii * s + jj + 1]! - l.b[(ii + 1) * s + jj]! + l.b[ii * s + jj]!;
+                }
+            }
+        }
+        return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+    };
+    const b1 = changeBuilder(), b2 = changeBuilder(), b3 = changeBuilder();
+    let seed = 0x12345678;
+    const rng = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed; };
+    for (let i = 0; i < 400; i++) {
+        b1.add(0, 2400 + (rng() % 1200), 2800 + (rng() % 1000), 2);
+        b2.add(0, 2600 + (rng() % 800), 3000 + (rng() % 600), 0, rng() % 4, rng() % 22, rng() & 1);
+        b3.add(0, (rng() % 300) - 50, (rng() % 300) - 50, 3);
+    }
+    const t1 = b1.build(), t2 = b2.build(), t3 = b3.build(), empty = changeBuilder().build();
+    const sets = [[t1], [t1, t2], [empty, t1, t2], [t3]];
+    // Edge cases: len=0, len < dist, from===to, negative coords, chunk boundaries, spans 1..8
+    const cases: [readonly ChangeTable[], Tile, Tile, number, number][] = [
+        [[t1], { x: 2600, z: 3100, level: 0 }, { x: 2900, z: 3100, level: 0 }, 0, 1],
+        [[t1, t2], { x: 2600, z: 3100, level: 0 }, { x: 2900, z: 3100, level: 0 }, 50, 1],
+        [[t1, t2], { x: 2900, z: 3100, level: 0 }, { x: 2600, z: 3100, level: 0 }, 50, 4],
+        [[t1, t2], { x: 2800, z: 3200, level: 0 }, { x: 2800, z: 3200, level: 0 }, 0, 1],
+        [[t3], { x: -10, z: -10, level: 0 }, { x: 40, z: 50, level: 0 }, 80, 2],
+        [[t3], { x: 31, z: 32, level: 0 }, { x: 64, z: 63, level: 0 }, 40, 8],
+    ];
+    for (let k = 0; k < 2000; k++) {
+        const set = sets[k % sets.length]!;
+        const base = set[0] === t3 ? -40 : 2500;
+        const from = { x: base + (rng() % 900), z: (set[0] === t3 ? -40 : 2900) + (rng() % 800), level: 0 };
+        const dx = (rng() % 401) - 200, dz = (rng() % 401) - 200;
+        const to = { x: from.x + dx, z: from.z + dz, level: 0 };
+        const dist = Math.max(Math.abs(dx), Math.abs(dz));
+        const len = k % 10 === 0 ? Math.max(0, dist - 20) : dist + (rng() % 120);
+        const span = 1 + (rng() % 8);
+        cases.push([set, from, to, len, span]);
+    }
+    for (const [tables, from, to, len, span] of cases) {
+        expect(legKey(tables, from, to, len, span)).toBe(refLegKey(tables, from, to, len, span));
+    }
 });
 
 // Real map: two door policies share a leg far from the doors they differ in, and measure again a leg next to one.

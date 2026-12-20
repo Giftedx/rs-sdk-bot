@@ -126,8 +126,8 @@ export function legCache(file = LEG_CACHE_FILE, source?: string, opts: LegCacheO
         return Object.create(null);
     };
     const old = legacy(), fresh = new Map<string, number | null>();
-    const READ_MEMO_LIMIT = 32_768;
-    const READ_MEMO_EVICT = 256;
+    const READ_MEMO_LIMIT = 65_536;
+    const READ_MEMO_EVICT = 512;
     const readMemo = new Map<string, number | null>();
     type GetStmt = { get(namespace: string, key: string): { value: number | null } | null };
     let dbGetStmt: GetStmt | undefined;
@@ -137,7 +137,7 @@ export function legCache(file = LEG_CACHE_FILE, source?: string, opts: LegCacheO
         try {
             mkdirSync(dirname(file), { recursive: true });
             connection = new Database(file);
-            connection.exec(`PRAGMA busy_timeout=${busyTimeoutMs}; PRAGMA journal_mode=WAL; PRAGMA cache_size=-1024; PRAGMA mmap_size=0; CREATE TABLE IF NOT EXISTS legs (source TEXT, key TEXT, value INTEGER, PRIMARY KEY (source, key)) WITHOUT ROWID`);
+            connection.exec(`PRAGMA busy_timeout=${busyTimeoutMs}; PRAGMA journal_mode=WAL; PRAGMA cache_size=-8192; PRAGMA mmap_size=0; CREATE TABLE IF NOT EXISTS legs (source TEXT, key TEXT, value INTEGER, PRIMARY KEY (source, key)) WITHOUT ROWID`);
             return connection;
         } catch (error) {
             noteError('open', error);
@@ -189,8 +189,10 @@ export function legCache(file = LEG_CACHE_FILE, source?: string, opts: LegCacheO
         readMemo.set(key, value);
     };
     const get = (key: string) => {
-        if (fresh.has(key)) return fresh.get(key);
-        if (readMemo.has(key)) return readMemo.get(key);
+        const fv = fresh.get(key);
+        if (fv !== undefined) return fv;
+        const mv = readMemo.get(key);
+        if (mv !== undefined) return mv;
         try {
             if (db) {
                 if (!dbGetStmt) dbGetStmt = db.query<{ value: number | null }, [string, string]>('SELECT value FROM legs WHERE source = ? AND key = ?');
