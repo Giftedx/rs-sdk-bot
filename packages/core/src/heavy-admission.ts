@@ -6,7 +6,7 @@
 // swarm starts a bot only while that much memory is free, so a tool that takes it stops the fleet's starts.
 // On a machine with no swarm (a cloud container, a hosted runner) the floor is TOOL_FLOOR_GB.
 // This file is tooling. Runtime code does not import it, so a change here does not change a worker release.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import * as os from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { FREE_FLOOR_GB } from './memory';
@@ -81,6 +81,18 @@ export function cpuCapacity(options: { available?: number; platform?: NodeJS.Pla
 
 // The main checkout of this repository: a worktree has its own .practice folder, and the swarm writes in the main one.
 export function mainCheckout(root: string): string {
+    // Standalone inputs such as extracted build trees have no enclosing checkout.
+    // Keep Git authoritative for worktrees, bare repositories and environment overrides.
+    if (!process.env.GIT_DIR && !process.env.GIT_COMMON_DIR) {
+        try {
+            let dir = realpathSync(root);
+            while (!existsSync(join(dir, '.git')) && !existsSync(join(dir, 'HEAD'))) {
+                const parent = dirname(dir);
+                if (parent === dir) return root;
+                dir = parent;
+            }
+        } catch { /* Let Git resolve unusual paths. */ }
+    }
     const r = Bun.spawnSync(['git', '-C', root, 'rev-parse', '--git-common-dir'], { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
     return r.exitCode === 0 ? dirname(resolve(root, r.stdout.toString().trim())) : root;
 }

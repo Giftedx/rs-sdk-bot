@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
-import { MIN_HEAP_MB, SWARM_FRESH_MS, TEST_SHARD_GB, TOOL_FLOOR_GB, cpuCapacity, cpuQuota, floorGB, heapThatFits, sizedNote, swarmRuns, unitsThatFit } from './heavy-admission';
+import { MIN_HEAP_MB, SWARM_FRESH_MS, TEST_SHARD_GB, TOOL_FLOOR_GB, cpuCapacity, cpuQuota, floorGB, heapThatFits, mainCheckout, sizedNote, swarmRuns, unitsThatFit } from './heavy-admission';
+
+test('nested worktree tools see the same fleet checkout as their parent', () => {
+    const repo = join(import.meta.dir, '..');
+    const git = Bun.spawnSync(['git', '-C', repo, 'rev-parse', '--git-common-dir'], { windowsHide: true });
+    expect(mainCheckout(import.meta.dir)).toBe(git.exitCode === 0 ? mainCheckout(repo) : import.meta.dir);
+});
 
 test('CPU time quotas round down to whole capacity while permitting one process under a fractional quota', () => {
     expect(cpuQuota('400000 100000\n')).toBe(4);

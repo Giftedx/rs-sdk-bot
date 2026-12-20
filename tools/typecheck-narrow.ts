@@ -10,6 +10,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {existsSync,mkdirSync,readdirSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {dirname,join,posix,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {COLLISION_DATA_SUFFIX,runTypecheck} from './fast-tsc.mjs';
 import {DAEMON_PROTOCOL_VERSION,daemonScriptHash} from './tsc-daemon.mjs';
 import {floorGB,freeGB,heapThatFits,sizedNote} from './heavy-admission';
@@ -502,6 +503,7 @@ export async function shutdownWarmDaemon(cacheDir:string):Promise<void>{
 }
 
 function runColdFastTsc(opts:{
+    inProcess?:boolean;
     root:string;
     dir:string;
     files:string[];
@@ -517,6 +519,10 @@ function runColdFastTsc(opts:{
 
     try{
         writeFileSync(config,JSON.stringify(narrowConfig(opts.root,opts.files,join(opts.modules,'@types'),join(opts.dir,'tsconfig.tsbuildinfo')),null,1));
+        if(opts.inProcess){
+            const res=runTypecheck({tsconfigPath:config,targetFiles,modulesDir:opts.modules});
+            return {exitCode:res.exitCode,diagText:res.diagnosticsText,loadedFiles:res.loadedFiles};
+        }
         writeFileSync(targetsPath,JSON.stringify(targetFiles));
 
         let exitCode:number|null=null;
@@ -565,6 +571,8 @@ export type NarrowCheckResult={
 };
 
 export function runNarrowCheck(opts:{
+    /** For bounded fixtures. The CLI keeps its heap-limited compiler process. */
+    inProcess?:boolean;
     root:string;
     listed:readonly string[];
     modules:string;
@@ -599,7 +607,7 @@ export function runNarrowCheck(opts:{
 
     const heap=opts.heap??2560,free=freeGB(),floor=floorGB(opts.root),limit=heapThatFits(heap,free,floor);
     const admissionNote=limit<heap?sizedNote('typecheck-narrow',`a ${limit} MB heap`,`${heap} MB`,free,floor):undefined;
-    const {exitCode,diagText,loadedFiles}=runColdFastTsc({root:opts.root,dir,files,modules:opts.modules,limit});
+    const {exitCode,diagText,loadedFiles}=runColdFastTsc({root:opts.root,dir,files,modules:opts.modules,limit,inProcess:opts.inProcess});
 
     if(diagText)opts.onDiagnosticText?.(diagText);
     if(exitCode===0&&!opts.noCache&&loadedFiles.length){
@@ -642,7 +650,14 @@ export async function runNarrowCheckAsync(opts:{
         try{
             const project=narrowConfig(opts.root,files,join(opts.modules,'@types'));
             writeFileSync(config,JSON.stringify(project));
-            const result=Bun.spawnSync(['node',join(opts.modules,'typescript-native','bin','tsc'),'-p',config,'--pretty','false'],{
+            // Resolve the same binary as the package launcher without a second runtime.
+            const pkg=join(opts.modules,'typescript-native');
+            let compiler=['node',join(pkg,'bin','tsc')];
+            try{
+                const {default:getExePath}=await import(pathToFileURL(join(pkg,'lib','getExePath.js')).href);
+                compiler=[getExePath()];
+            }catch{/* Fall back to the package launcher for other layouts. */}
+            const result=Bun.spawnSync([...compiler,'-p',config,'--pretty','false'],{
                 cwd:opts.root,windowsHide:true,stdout:'pipe',stderr:'pipe',
                 env:{...process.env,GOMEMLIMIT:`${limit}MiB`},
             });
