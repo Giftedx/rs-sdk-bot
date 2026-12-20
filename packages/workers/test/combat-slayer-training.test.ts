@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { inWilderness } from '../../core/src/danger';
+import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals } from '../src/combat/slayer-training';
@@ -60,6 +61,21 @@ test('early skeleton assignments use the Taverley ladder cluster outside the Cra
     const site = SLAYER_CAMPS.skeletons;
     expect(Math.max(Math.abs(site.x - 2884), Math.abs(site.z - 9797))).toBeLessThanOrEqual(26);
     expect(site.ids).toContain(90);
+});
+
+test('extra:slayer-edgeville-zombies uses four reachable spawns south of the Wilderness gate', () => {
+    const site = SLAYER_CAMPS.zombies;
+    const map = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m48_154.jm2'), 'utf8');
+    const section = map.split('==== NPC ====')[1]!.split('==== OBJ ====')[0]!;
+    const spawns = [...section.matchAll(/^0 (\d+) (\d+): 75\r?$/gm)].map(m => ({ x: 48 * 64 + Number(m[1]), z: 154 * 64 + Number(m[2]) }));
+    expect(site.ids).toContain(75);
+    expect(spawns).toHaveLength(4);
+    expect(spawns.every(n => Math.max(Math.abs(n.x - site.x), Math.abs(n.z - site.z)) <= 6)).toBe(true);
+    for (const [from, to] of [[{ x: 3096, z: 9867 }, site], [site, { x: 3096, z: 9868 }]] as const) {
+        const path = findLongPath(0, from.x, from.z, to.x, to.z, 500)!;
+        expect(path.at(-1)).toMatchObject({ x: to.x, z: to.z });
+        expect(path.every(t => !inWilderness(t.x, t.z))).toBe(true);
+    }
 });
 
 test('all Turael camps avoid the Wilderness and have distinct task IDs', () => {
