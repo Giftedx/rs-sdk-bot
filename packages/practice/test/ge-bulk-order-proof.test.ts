@@ -32,9 +32,9 @@ const input={before:save([{id:995,count:2000}]),after:save([{id:995,count:1100},
  again:{code:0,log:line({ok:true,targetMet:true,conserved:true,banked:true,reserveKept:true,phase:'settled',offerId:7,newItemsThisSession:0,cashDeltaThisSession:0})}};
 
 test('elapsed verification delay alone does not invalidate same-source saved GE effects',()=>{
- const dir=mkdtempSync(join(tmpdir(),'ge-saved-age-')),at=1793520000000;
+ const dir=mkdtempSync(join(tmpdir(),'ge-saved-age-')),at=1793520000000,memo=new Map<string,unknown>();
  const p=geProofEndpoints({engine:28888,gateway:27780,management:28898,tcp:28899},'ge-saved-age');
- const meta={at,source:geProofRuntime(),server:p.server,endpoints:{ports:p.ports,instance:p.instance},buyer:request.actor,orderKey:request.goal,sellCode:0,buyCode:0,againCode:0};
+ const meta={at,source:geProofRuntime(memo),server:p.server,endpoints:{ports:p.ports,instance:p.instance},buyer:request.actor,orderKey:request.goal,sellCode:0,buyCode:0,againCode:0};
  const clock=spyOn(Date,'now').mockReturnValue(at);
  try{
   for(const label of ['before','after','repeat'] as const){const s=input[label];writeFileSync(join(dir,label+'.sav'),saveBytes(s.position,s.inventories));}
@@ -45,16 +45,16 @@ test('elapsed verification delay alone does not invalidate same-source saved GE 
   const immediate=verifyCase(dir);
   expect(immediate.ok).toBe(true);
   clock.mockReturnValue(at+86400000);
-  const delayed=verifyCase(dir);
+  const delayed=verifyCase(dir,false,memo);
   expect(delayed.ok).toBe(true);
   expect(delayed.checks).toEqual(immediate.checks);
   expect(delayed.ageMs).toBe(86400000);
-  for(const invalid of [null,'1793520000000',at+86400001]){metadata({at:invalid});expect(verifyCase(dir).ok).toBe(false);}
-  metadata({source:'different-source'});expect(verifyCase(dir).checks.source).toBe(false);
+  for(const invalid of [null,'1793520000000',at+86400001]){metadata({at:invalid});expect(verifyCase(dir,false,memo).ok).toBe(false);}
+  metadata({source:'different-source'});expect(verifyCase(dir,false,memo).checks.source).toBe(false);
   metadata();writeFileSync(join(dir,'buy.log'),input.buy.log.replace('LOGOUT logged-out','LOGOUT timeout'));
-  expect(verifyCase(dir).checks.logout).toBe(false);
+  expect(verifyCase(dir,false,memo).checks.logout).toBe(false);
  }finally{clock.mockRestore();rmSync(dir,{recursive:true,force:true});}
-},40_000); // Eight un-memoized closure hashes exceed 20 s on a loaded Windows PC
+},40_000);
 
 // --verify runs four saved checks against one source pin. A shared memo hashes the closure once, so the 30 s consumer check ends.
 test('saved verifications that share one memo reuse the worker closure hash and still pass',()=>{

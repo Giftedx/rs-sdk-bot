@@ -173,7 +173,6 @@
   "tryCloseBank",
   "tryOpenBank",
   "validatePotionCare",
-  "verify",
   "walk",
   "walkTarget",
   "walkWaypoints",
