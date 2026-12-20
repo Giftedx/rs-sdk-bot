@@ -1182,6 +1182,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:ironman-mm-garden', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s107', scriptArgs: ['mm', 'MM_FROM=107', 'MM_STOP=108', 'MM_TRACE=1'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_mm_s107!, skills: IRONMAN_MM_SKILLS },
       pass: (s: string) => ok(s) && /^NOTE child done /m.test(s) },
+    // From Awowogei to the zoo. Collect the monkey and get the minder to let the player out.
+    { key: 'extra:ironman-mm-zoo', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s115', scriptArgs: ['mm', 'MM_FROM=115', 'MM_STOP=117'], timeoutMs: 90_000,
+      presetConfig: { ...PRESETS.quest_mm_s115!, skills: IRONMAN_MM_SKILLS },
+      pass: (s: string) => ok(s) && /^MILESTONE zoo /m.test(s) && /stopped outside zoo cage/.test(s) },
     // The sigil beside Garkor (2805,2762) and the elder guards with the greegree worn and the staff in the pack: the bot
     // stays a monkey until the battle zone and wields the staff there.
     { key: 'extra:ironman-mm-sigil', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,

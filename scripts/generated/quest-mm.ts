@@ -27,9 +27,9 @@ import {
     jailDashBranch,
     jailPickBranch,
     jailStagingWalkReady,
-    minderRetryTile,
+    inMonkeyCage,
+    minderApproach,
     minderInSight,
-    MINDER_CALL_TILE,
     opClickDropped,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
@@ -1148,7 +1148,7 @@ try {
         tries = 4,
         must = true,
         shutMax = 6,
-        planOpts?: { plan?: readonly PlanToken[] | null; postWait?: number },
+        planOpts?: { plan?: readonly PlanToken[] | null; postWait?: number; approach?: () => Promise<void>; missed?: (npc: any) => void },
     ): Promise<void> => {
         for (let i = 0; i < tries && !ok(); i++) {
             await q.guard(label);
@@ -1156,9 +1156,13 @@ try {
             const find = (): any => typeof re === "function" ? re() : q.npc(re);
             let n = find();
             if (!n && home) { await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 3 }]); n = find(); }
-            if (!n && (label !== 'minder out' || !q.dialogOpen())) {
-                if (label === 'minder out') await q.waitUntil(() => !!find() || ok() || q.dialogOpen(), 6);
-                else await q.waitTicks(2);
+            if (!n && planOpts?.approach && !q.dialogOpen()) {
+                await planOpts.approach();
+                if (ok()) return;
+                n = find();
+            }
+            if (!n && (!planOpts?.approach || !q.dialogOpen())) {
+                if (!planOpts?.approach) await q.waitTicks(2);
                 continue;
             }
             if (!q.dialogOpen()) {
@@ -1168,13 +1172,8 @@ try {
                     // No page 5 ticks after Talk-to (practice extra:ironman-mm-garden: the child's first talk and the
                     // toy talk each stood 17 ticks with none): send it again.
                     console.log(`NOTE ${label} talk branch=resend at ${q.T()}`);
-                    if (label === 'minder out') {
-                        const p = q.pos();
-                        const tile = p && minderRetryTile(p.worldX, p.worldZ);
-                        if (tile) await walk('minder south gate', [tile]);
-                    }
+                    if (planOpts?.missed) { planOpts.missed(n); continue; }
                     const retry = find();
-                    if (!retry && label === 'minder out') continue;
                     if (!q.dialogOpen() && !ok()) await q.talkTo(retry ?? n);
                     await q.waitUntil(() => q.dialogOpen() || ok(), 15);
                 }
@@ -2210,7 +2209,7 @@ try {
         await talk1('elder leave', elder2, [/leave now/i], () => !inThrone() && !q.dialogOpen(), 20, undefined, 3, true, 6, { postWait: 8 });
     };
     // The minder's cage zones (mm_monkey_minder.rs2:7). He drops the bot on any walkable tile within 5 of him, and 2606,3275 is outside them.
-    const inCage = (): boolean => { const p = q.pos(); if (!p) return false; const cx = p.worldX, cz = p.worldZ; return (cx >= 2598 && cx <= 2600 && cz >= 3274 && cz <= 3278) || (cx >= 2600 && cx <= 2604 && cz >= 3276 && cz <= 3282) || (cx >= 2605 && cx <= 2606 && cz >= 3276 && cz <= 3281); };
+    const inCage = (): boolean => { const p = q.pos(); return !!p && inMonkeyCage({ x: p.worldX, z: p.worldZ }); };
 
     // 115. As a monkey: return via Varrock Teleport + Daero/Waydar/Lumdo before wearing greegree when >=2 laws remain
     // (else dungeon exit), then west gate, Garkor, Elder guard, Kruk over the watchtower bridge, and Awowogei.
@@ -2283,28 +2282,36 @@ try {
             .sort((a: any, b: any) => a.distance - b.distance)[0];
         await talk1('zoo monkey', zooMonkey, [], () => q.has(ITEM.backpackMonkey) && !q.dialogOpen(), 60);
         await unwearGreegree();
-        // Stand beside the south gate (near minder spawn 2602,3274) and target the nearest minder within apnpc1 range 5.
-        if (inCage() && !q.near(MINDER_CALL_TILE.x, MINDER_CALL_TILE.z, 0)) {
-            await walk('to minder gate', [{ ...MINDER_CALL_TILE, tol: 0 }]);
-        }
         // mm_monkey_minder.rs2:13-25: 3 'R' -> fade_out p_delay(3) -> p_telejump -> fade_in p_delay(4) -> L23 chatplayer;
         // wait for L23 to open (confirming p_delay(4) finished) then walk out immediately to skip L23-24.
-        // Talk only to a minder in sight of the call tile (mm-helpers minderInSight): a Talk-to with none in sight
-        // never fires, and its resends end in a stand. The wait sends no command.
-        const seenMinder = (): any => {
-            const p = q.pos();
-            const at = { x: p?.worldX ?? 0, z: p?.worldZ ?? 0 };
-            return (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monkey minder$/i.test(n.name) && minderInSight(at, n))
-                .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+        // From inside the cage use a visible minder on any side. The loaded client has the fence collision.
+        const { guardianLoadedSight } = await import('../../packages/workers/src/quest/clue-guardian-travel');
+        const ray = guardianLoadedSight(client);
+        pfAtoll.initPathfinding();
+        const blocked = new Set<string>();
+        type Tile = { x: number; z: number };
+        const here = (): Tile => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0 });
+        const line = (a: Tile, b: Tile) => `${a.x},${a.z}:${b.x},${b.z}`;
+        const clear = (a: Tile, b: Tile) => !blocked.has(line(a, b)) && ray({ ...a, level: 0 }, { x: b.x, z: b.z, size: 1 });
+        const minders = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monkey minder$/i.test(n.name))
+            .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99));
+        const seenMinder = () => minders().find((n: any) => minderInSight(here(), n) && clear(here(), n));
+        const approach = async () => {
+            const plan = () => minderApproach(here(), minders(), clear,
+                (a, dx, dz) => gridAtoll.canTravel(0, a.x, a.z, dx, dz, 1, 0, gridAtoll.CollisionType.NORMAL));
+            let best = plan();
+            if (!best) {
+                await q.waitUntil(() => !inCage() || q.dialogOpen() || !!(best = plan()), 6);
+                if (!best || !inCage() || q.dialogOpen()) return;
+            }
+            if (!q.near(best.tile.x, best.tile.z, 0)) await walk('minder sight', [{ ...best.tile, tol: 0 }]);
         };
-        if (inCage() && !seenMinder()) {
-            const w0 = q.T();
-            await q.waitUntil(() => !!seenMinder() || !inCage() || q.dialogOpen(), 60);
-            console.log(`NOTE minder sight wait ${q.T() - w0} t seen=${!!seenMinder()}`);
-        }
-        await talk1('minder out', seenMinder, [], () => !inCage(), 40, undefined, 20, true, 6, { postWait: 10 });
+        await talk1('minder out', seenMinder, [], () => !inCage(), 40, undefined, 20, true, 6, {
+            postWait: 10, approach, missed: n => blocked.add(line(here(), n)),
+        });
         await q.waitUntil(() => q.dialogOpen(), 6);
         q.milestone('zoo');
+        if (STOP <= 117) await q.end(true, 'stopped outside zoo cage');
         if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => q.cnt(id), q.cnt(ITEM.banana),
             (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) - q.hp());
         // The stronghold's south gate (gnome_areagate 190 at 2459,3383, gnome_gate.rs2) is not a door in the SDK

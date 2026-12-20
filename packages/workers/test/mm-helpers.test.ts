@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
+import { findLongPath, initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
+import * as grid from '../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
+import { guardianLoadedSight } from '../src/quest/clue-guardian-travel';
 import {
     dungeonStops,
     childTalkTicks,
@@ -18,7 +20,8 @@ import {
     jailDashBranch,
     jailPickBranch,
     jailStagingWalkReady,
-    minderRetryTile,
+    inMonkeyCage,
+    minderApproach,
     minderInSight,
     opClickDropped,
     planTempleEscape,
@@ -170,10 +173,41 @@ describe('Monkey Madness pure helpers', () => {
             expect([x, z]).toEqual(direction === 'inward' ? [2803, 9145] : [2763, 9104]);
         }
     });
-    test('a blocked minder approach leaves the west fence and never loops at the gate', () => {
-        expect(minderRetryTile(2600, 3276)).toEqual({ x: 2601, z: 3276, tol: 0 });
-        expect(minderRetryTile(2601, 3276)).toBeUndefined();
-        expect(minderRetryTile(2600, 3273)).toBeUndefined();
+    test('a blocked west approach moves to the gate and never loops or crosses the fence', () => {
+        initPathfinding();
+        const gate = { x: 2601, z: 3276 }, target = { x: 2602, z: 3274 };
+        const step = (p: typeof gate, dx: number, dz: number) => grid.canTravel(0, p.x, p.z, dx, dz, 1, 0, grid.CollisionType.NORMAL);
+        const visible = (p: typeof gate) => p.x === gate.x && p.z === gate.z;
+        expect(minderApproach({ x: 2600, z: 3276 }, [target], visible, step)).toEqual({ tile: gate, target });
+        expect(minderApproach(gate, [target], visible, step)?.tile).toBe(gate);
+        expect(minderApproach(gate, [target], () => false, step)).toBeUndefined();
+        expect(minderApproach({ x: 2600, z: 3273 }, [target], () => true, step)).toBeUndefined();
+        expect(inMonkeyCage({ x: 2606, z: 3275 })).toBe(false);
+    });
+    test('route chain 50615899962 seed 8 can reach the west minder without waiting for a southern spawn', () => {
+        initPathfinding();
+        const gate = { x: 2601, z: 3276 };
+        const west = { x: 2598, z: 3279 };
+        const minders = [west, { x: 2597, z: 3274 }, { x: 2608, z: 3282 }];
+        expect(minders.some(n => minderInSight(gate, n))).toBe(false);
+        const step = (p: typeof gate, dx: number, dz: number) => grid.canTravel(0, p.x, p.z, dx, dz, 1, 0, grid.CollisionType.NORMAL);
+        const sight = (a: typeof gate, b: typeof gate) => grid.hasLineOfSight(0, a.x, a.z, b.x, b.z, 1, 1, 1, 1, 0x100000);
+        const alt = minderApproach(gate, minders, sight, step);
+        expect(alt?.target).toBe(west);
+        expect(alt?.tile).not.toEqual(gate);
+        expect(step(gate, alt!.tile.x - gate.x, alt!.tile.z - gate.z)).toBe(true);
+        const monkey = { x: 2602, z: 3282 };
+        expect(minderApproach(monkey, minders, sight, step)).toEqual({ tile: monkey, target: west });
+    });
+    test('a blocked loaded ray cannot be replaced with a stale talk target', () => {
+        const flags = new Int32Array(104 * 104);
+        const ray = guardianLoadedSight({ mapBuildBaseX: 2560, mapBuildBaseZ: 3232, minusedlevel: 0, collision: [{ flags }], ensureCollision: () => {} });
+        const from = { x: 2601, z: 3276 }, south = { x: 2601, z: 3274 };
+        const sight = (a: typeof from, b: typeof from) => ray({ ...a, level: 0 }, { ...b, size: 1 });
+        expect(minderApproach(from, [south], sight, () => false)?.target).toBe(south);
+        flags[41 * 104 + 43] = 0x20000;
+        expect(minderApproach(from, [south], sight, () => false)).toBeUndefined();
+        expect(minderApproach(from, [from], sight, () => false)).toBeUndefined();
     });
     test('a loc click that moves nothing in 2 ticks was dropped by the server', () => {
         const door = { x: 2802, z: 2759 }, throne = { x: 2802, z: 2765 };

@@ -19,12 +19,6 @@ export function battleGuideApproach(
     return landing;
 }
 
-// The west fence can leave Talk-to queued without an approach step. The south gate has a clear tile.
-export function minderRetryTile(x: number, z: number): Point2D | undefined {
-    if (x >= 2598 && x <= 2600 && z >= 3274 && z <= 3278) return { x: 2601, z: 3276, tol: 0 };
-    return undefined;
-}
-
 // A loc op sent while a server script holds the player (a forcemove, p_delay) is dropped: "in OpLoc ok=false
 // delayed=true" at the hall door 2802,2759 after the elder guard's ~forcemove (route chain 50373523891 seed 8), and the
 // bot waited 14 t for its retry. A click on a loc out of reach moves the player on the next tick, so 2 ticks with no
@@ -49,8 +43,40 @@ export function opClickDropped(
 // chain 50374340598 seed 8 stood 25 t and failed). A Talk-to sent while no minder is in sight is a stand.
 export const MINDER_CALL_TILE: Point2D = { x: 2601, z: 3276 };
 export function minderInSight(player: { x: number; z: number }, minder: { x: number; z: number }): boolean {
+    const distance = Math.max(Math.abs(player.x - minder.x), Math.abs(player.z - minder.z));
+    if (!(distance > 0 && distance <= 5)) return false;
     if (player.x !== MINDER_CALL_TILE.x || player.z !== MINDER_CALL_TILE.z) return true;
     return minder.z >= 3271 && minder.z <= 3274 && Math.abs(minder.x - MINDER_CALL_TILE.x) <= 2;
+}
+
+// mm_monkey_minder.rs2:7. The landing outside can be close to the fence.
+export function inMonkeyCage({ x, z }: Point2D): boolean {
+    return (x >= 2598 && x <= 2600 && z >= 3274 && z <= 3278)
+        || (x >= 2600 && x <= 2604 && z >= 3276 && z <= 3282)
+        || (x >= 2605 && x <= 2606 && z >= 3276 && z <= 3281);
+}
+
+// The minders roam all sides. Search in walk distance from the monkey, never through the fence.
+// The caller checks the ray on the loaded map and rechecks it after walking.
+export function minderApproach<N extends Point2D>(
+    from: Point2D, minders: readonly N[],
+    sight: (tile: Point2D, target: N) => boolean,
+    canStep: (tile: Point2D, dx: number, dz: number) => boolean,
+): { tile: Point2D; target: N } | undefined {
+    if (!inMonkeyCage(from) || !minders.length) return undefined;
+    const queue = [from], seen = new Set([from.x * 16384 + from.z]);
+    for (const tile of queue) {
+        const target = minders.find(n => minderInSight(tile, n) && sight(tile, n));
+        if (target) return { tile, target };
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+            const next = { x: tile.x + dx, z: tile.z + dz };
+            const key = next.x * 16384 + next.z;
+            if (seen.has(key) || !inMonkeyCage(next) || !canStep(tile, dx, dz)) continue;
+            seen.add(key);
+            queue.push(next);
+        }
+    }
+    return undefined;
 }
 
 // An inventory click closes the Grand Tree shop and drops the rest of the
