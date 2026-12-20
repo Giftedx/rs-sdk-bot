@@ -1,4 +1,4 @@
-// Turael's task table, slayer_category and the corresponding server map NPC spawns.
+// Turael and Vannaka task tables, slayer_category and corresponding server map NPC spawns.
 // The master and gem dialogues expose the assignment. The two permanent Slayer varps do not transmit.
 import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
@@ -7,6 +7,7 @@ import { depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
+import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { wornWeaponStyle } from '../../../core/src/opponent';
 import { stopFilePaths } from '../../../core/src/practice-paths';
@@ -23,9 +24,24 @@ import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargeting
 
 type Point = { x: number; z: number; level: number };
 type Camp = Point & { ids: readonly number[] };
+type MasterKey = 'turael' | 'vannaka';
 const camp = (x: number, z: number, ids: number[], level = 0): Camp => ({ x, z, ids, level });
 const TURAEL = { x: 2931, z: 3536, level: 0 };
-const GEM = 4155, EARMUFFS = 4166, ROPE = 954, ANTIDOTE = 175;
+// Vannaka spawns at 3147,9914 (m49_154.jm2); stand at 3145,9914 inside survivability.ts inKnownEdgeDungeon (x<=3145).
+const VANNAKA = { x: 3145, z: 9914, level: 0 };
+const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
+    turael: { id: 70, name: 'Turael', pos: TURAEL },
+    vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
+};
+const GEM = 4155, EARMUFFS = 4166, MIRROR_SHIELD = 4156, ROPE = 954, ANTIDOTE = 175;
+const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
+const ADAMANT_SWORD = 1287, RUNE_SCIMITAR = 1333;
+const VARROCK_SWORDS = { x: 3205, z: 3399, level: 0 };
+const STRONG_MELEE_WEAPONS: ReadonlySet<number> = new Set([
+    1287, 1331, 1301, 1371, 1317, 1430, // adamant
+    1289, 1333, 1303, 1373, 1319, 1432, // rune
+    4170, 1305, 1377, 1434, 4151, 3204, 1215, 5698, 4587, // slayer staff / dragon / whip
+]);
 export const SLAYER_CAMPS = {
     monkeys: camp(2920, 3027, [132]),
     spiders: camp(3167, 3247, [59, 61]),
@@ -54,7 +70,59 @@ export const SLAYER_CAMPS = {
     zombies: camp(3124, 9861, [75]),
     'cave crawlers': camp(2784, 9998, [1600, 1601, 1602, 1603]),
 };
-type Task = { name: keyof typeof SLAYER_CAMPS; left: number };
+// Non-Turael Vannaka camps (all melee-protected, non-Wilderness, verified against server maps & combat scripts).
+// Pyrefiends and Jellies use damagetype=^magic_style for accuracy roll but playerhit_n_melee for prayer (Protect from Melee).
+export const VANNAKA_CAMPS = {
+    // Waterfall Dungeon west room (10 spawns, 111 HP, before giantDoor; shadow spiders cb 52 are passive at cb >= 105).
+    'fire giants': camp(2565, 9886, [110]),
+    'ice giants': camp(3059, 9568, [111]),
+    'ice warriors': camp(3051, 9574, [125]),
+    'lesser demons': camp(2838, 9559, [82]),
+    // Singular in task_name.enum: val=^slayer_mossgiant,Moss Giant.
+    'moss giant': camp(2555, 3405, [112]),
+    // Inside Edgeville Dungeon (same dungeon as Vannaka, 10 spawns, south of Wilderness gate).
+    'hill giants': camp(3112, 9837, [117]),
+    'ogres': camp(2507, 3097, [114, 115]),
+    'basilisks': camp(2742, 10009, [1616]),
+    'cockatrice': camp(2792, 10034, [1620]),
+    'pyrefiends': camp(2761, 10005, [1633, 1634, 1635, 1636]),
+    'jellies': camp(2705, 10028, [1637, 1638, 1639, 1640, 1641, 1642]),
+};
+export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
+// Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/spear/quest/thrower-gauntlet).
+const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
+    'rockslugs', 'trolls', 'hobgoblins', 'ghouls', 'green dragons', 'blue dragons', 'red dragons', 'black dragons',
+    'greater demons', 'black demons', 'hellhounds', 'shadow warriors', 'vampires', 'dagannoth', 'turoth',
+    'infernal mages', 'aberrant specters', 'abyssal demons', 'kurask', 'gargoyles', 'bloodveld', 'dust devils',
+    'nechryael', 'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
+]);
+const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies']);
+const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
+const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
+    'fire giants', 'ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves',
+]);
+export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
+type Task = { name: string; left: number };
+
+export function chooseSlayerMaster(remainingXp: number): MasterKey {
+    // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
+    return remainingXp > 3_000 ? 'vannaka' : 'turael';
+}
+
+export function shouldSkipSlayerTask(name: string, opts: { hasWaterfallAccess: boolean; hasMirrorShield: boolean; coins: number }): boolean {
+    if (Object.hasOwn(SLAYER_CAMPS, name)) return false; // Turael cannot skip his own table (~has_turael_task).
+    if (!Object.hasOwn(VANNAKA_CAMPS, name)) return true;
+    if (name === 'fire giants') return !opts.hasWaterfallAccess;
+    if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && opts.coins < 1_100;
+    return false;
+}
+
+export function shouldBuyAdamantSword(weaponId: number | undefined, remainingXp: number, totalCoins: number, ownedIds: ReadonlySet<number>): boolean {
+    if (remainingXp < 150_000 || totalCoins < 20_000) return false;
+    if (weaponId !== undefined && STRONG_MELEE_WEAPONS.has(weaponId)) return false;
+    for (const id of STRONG_MELEE_WEAPONS) if (ownedIds.has(id)) return false;
+    return true;
+}
 
 export function readSlayerTask(text: string): Task | 'unassigned' | undefined {
     const line = text.toLowerCase().replace(/(?:\||\\n|\s)+/g, ' ');
@@ -65,21 +133,33 @@ export function readSlayerTask(text: string): Task | 'unassigned' | undefined {
     const name = first?.[1] ?? next?.[2] ?? resume?.[1];
     if (!name) return;
     const left = Number(first?.[2] ?? next?.[1] ?? resume?.[2]);
-    if (!Object.hasOwn(SLAYER_CAMPS, name) || !Number.isSafeInteger(left) || left < 1) throw Error('unsupported Slayer assignment ' + name);
-    return { name: name as Task['name'], left };
+    if ((!Object.hasOwn(ALL_SLAYER_CAMPS, name) && !SKIPPABLE_SLAYER_TASKS.has(name)) || !Number.isSafeInteger(left) || left < 1) {
+        throw Error('unsupported Slayer assignment ' + name);
+    }
+    return { name, left };
 }
 
 const GEM_CHOICE = /^(how am i doing so far\?|that's all thanks\.?)$/i;
 const MASTER_CHOICE = /^(who are you\?|never heard of you\.*|wow, can you teach me\?|i need another assignment\.?|no that's okay, i'll take a task from you\.?|okay, great!)$/i;
+const SKIP_CHOICE = /^(i need another assignment\.?|yes, please\.?|no that's okay, i'll take a task from you\.?|okay, great!)$/i;
 
 const dialogueCursor = (s: Session) => Math.max(0, ...(s.sdk.getState()?.recentDialogs ?? []).map(d => d.observationId ?? 0));
 
 // StateCollector publishes the page text in recentDialogs, sometimes a tick after the options.
 // Read only pages that arrived after this interaction. A previous task can still be in the list.
-export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => boolean, cursor: number): Promise<Task | 'unassigned'> {
+export async function readSlayerDialogue(
+    s: Session,
+    gem: boolean,
+    stop: () => boolean,
+    cursor: number,
+    opts?: { skip?: boolean; master?: MasterKey },
+): Promise<Task | 'unassigned'> {
     let result: Task | 'unassigned' | undefined;
     let sent: string | undefined;
+    let blankHeld = false;
     let canRetryApproach = !gem;
+    const npcSpec = MASTERS[opts?.master ?? 'turael'];
+    const choiceRe = gem ? GEM_CHOICE : (opts?.skip ? SKIP_CHOICE : MASTER_CHOICE);
     const start = s.tick();
     while (!stop() && s.tick() - start < 65) {
         for (const entry of s.sdk.getState()?.recentDialogs ?? []) {
@@ -94,8 +174,12 @@ export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => b
             const text = [d.text, ...(d.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' ');
             result ??= readSlayerTask(text);
             const page = d.pageId ?? JSON.stringify([text, d.options]);
-            if (!d.isWaiting && sent !== page) {
-                const choice = d.options.find(o => (gem ? GEM_CHOICE : MASTER_CHOICE).test(o.text.trim()));
+            const streamingBlank = d.pageId == null && text === '' && d.options.length <= 1;
+            const holdBlank = streamingBlank && !blankHeld;
+            blankHeld = streamingBlank;
+            const canClick = !d.isWaiting && sent !== page && !holdBlank;
+            if (canClick) {
+                const choice = d.options.find(o => choiceRe.test(o.text.trim()));
                 if (!choice && (d.options.length > 1 || (d.options.length && !/continue/i.test(d.options[0]!.text)))) {
                     throw Error('unexpected Slayer dialogue choices');
                 }
@@ -106,10 +190,10 @@ export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => b
         } else if (result) {
             return result;
         } else if (canRetryApproach && s.tick() - start >= 6) {
-            // A moving Turael can keep the approach active without opening a page.
+            // A moving master can keep the approach active without opening a page.
             // Reacquire once, only before the first page, inside the original deadline.
-            const npc = s.sdk.getState()?.nearbyNpcs.find(n => n.id === 70 && n.name === 'Turael');
-            if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error('Turael approach lost');
+            const npc = s.sdk.getState()?.nearbyNpcs.find(n => n.id === npcSpec.id && n.name === npcSpec.name);
+            if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error(npcSpec.name + ' approach lost');
             canRetryApproach = false;
         }
         await waitTicks(s, 1);
@@ -119,9 +203,15 @@ export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => b
 
 // A late respawn can put the last hit and the server's XP queue across the no-credit deadline.
 // Only positive player damage to this victim buys time. Repeated clicks and other combat do not.
-export function slayerCreditStalled(now: number, since: number, victim: number | undefined, events: readonly CombatEvent[] = []): boolean {
-    if (now - since < 85) return false;
-    if (victim === undefined || now - since >= 125) return true;
+export function slayerStallBudget(name: string): { minTicks: number; maxTicks: number } {
+    if (name === 'fire giants') return { minTicks: 180, maxTicks: 260 };
+    if (HIGH_HP_TASKS.has(name)) return { minTicks: 140, maxTicks: 200 };
+    return { minTicks: 85, maxTicks: 125 };
+}
+
+export function slayerCreditStalled(now: number, since: number, victim: number | undefined, events: readonly CombatEvent[] = [], maxTicks = 125, minTicks = 85): boolean {
+    if (now - since < minTicks) return false;
+    if (victim === undefined || now - since >= maxTicks) return true;
     // Four missed swings can separate the last damaging hit from the kill. Allow
     // up to five 4t swings only with two distinct damage ticks in the last six.
     let first: number | undefined, latest = -Infinity;
@@ -182,8 +272,54 @@ const near = (s: Session, goal: Point, radius: number) => {
 const CAVE = { x: 2796, z: 3615, level: 0 }, BURROW = { x: 3226, z: 3108, level: 0 };
 const CAVE_EXIT = { x: 2808, z: 10002, level: 0 }, BURROW_EXIT = { x: 3483, z: 9510, level: 2 };
 const EDGE_EXIT = { x: 3096, z: 3467, level: 0 };
-const EDGE_CAMPS: readonly Point[] = [SLAYER_CAMPS.zombies, SLAYER_CAMPS.skeletons];
+const EDGE_POINTS: readonly Point[] = [SLAYER_CAMPS.zombies, SLAYER_CAMPS.skeletons, VANNAKA_CAMPS['hill giants'], VANNAKA];
+const ICE_SURFACE = { x: 3008, z: 3150, level: 0 }, ICE_CAVE = { x: 3008, z: 9550, level: 0 };
+const VOLCANO_SURFACE = { x: 2856, z: 3168, level: 0 }, VOLCANO_CAVE = { x: 2856, z: 9569, level: 0 };
+const SEERS_BANK = { x: 2724, z: 3493, level: 0 };
+const WF_RAFT_STAND = { x: 2511, z: 3494, level: 0 }, WF_RAFT = { id: 1987, x: 2509, z: 3493 };
+const WF_ROCK = { id: 1996, x: 2512, z: 3468 }, WF_TREE = { id: 2020, x: 2512, z: 3465 };
+const WF_LEDGE_DOOR = { id: 2010, x: 2511, z: 3464 }, WF_EXIT_DOOR = { id: 2000, x: 2575, z: 9861 };
+const WF_BARREL = { id: 2022, x: 2512, z: 3463 }, WF_RIVER_BANK = { x: 2527, z: 3413, level: 0 };
+const WF_TOMB_STAND = { x: 2557, z: 3444, level: 0 }, WF_TOMBSTONE = { id: 1992, x: 2558, z: 3444 };
+const WF_CHEST = { x: 2530, z: 9844, closed: 1994, open: 1995 };
+const inBox = (p: { worldX: number; worldZ: number; level: number } | null | undefined, x1: number, z1: number, x2: number, z2: number, level = 0) =>
+    !!p && p.level === level && p.worldX >= x1 && p.worldX <= x2 && p.worldZ >= z1 && p.worldZ <= z2;
+type Pos = { worldX: number; worldZ: number; level: number } | null | undefined;
+const inEdgeDungeon = (p: Pos) => inBox(p, 3070, 9825, 3155, 9919);
+const inFremCave = (p: Pos) => inBox(p, 2680, 9980, 2820, 10050);
+const inWaterfallDungeon = (p: Pos) => inBox(p, 2555, 9855, 2610, 9920);
+export const onWaterfallLedge = (p: Pos) => inBox(p, 2510, 3462, 2513, 3464);
+export const onWaterfallIsland = (p: Pos) => inBox(p, 2510, 3465, 2515, 3483);
+const inGlarialTomb = (p: Pos) => inBox(p, 2520, 9795, 2560, 9850);
+const inAsgarnianIce = (p: Pos) => inBox(p, 2985, 9535, 3075, 9600);
+const inKaramjaVolcano = (p: Pos) => inBox(p, 2815, 9540, 2875, 9615);
+const isEdgeDest = (dest: Point) => EDGE_POINTS.some(e => e.x === dest.x && e.z === dest.z && e.level === dest.level);
+
+// Edgeville Bank (3094,3492) <-> Dwarves/Goblins/Burthorpe (2920..3055, 3440..3545) takes a straight north
+// path across Level 1 Wilderness (3056..3072, 3520+). Route those pairs through EDGE_EXIT (3096,3467).
+export function safeEdgevilleWaypoint(from: Pos, to: Point): Point | undefined {
+    if (!from || from.level !== 0 || to.level !== 0 || from.worldZ >= 4000 || to.z >= 4000) return undefined;
+    const northEdge = (x: number, z: number) => x >= 3055 && x <= 3125 && z >= 3475 && z < 3520;
+    const westHigh = (x: number, z: number) => x >= 2920 && x <= 3055 && z >= 3440 && z <= 3545;
+    if ((northEdge(from.worldX, from.worldZ) && westHigh(to.x, to.z)) ||
+        (westHigh(from.worldX, from.worldZ) && northEdge(to.x, to.z))) {
+        return EDGE_EXIT;
+    }
+    return undefined;
+}
 type Walk = (p: Point, tolerance: number) => Promise<void>;
+
+async function walkLocal(s: Session, dest: Point, radius: number, stop: () => boolean, maxTicks = 220) {
+    if (near(s, dest, radius)) return;
+    const ac = new AbortController();
+    const off = s.onTick(() => { if (stop()) ac.abort(); });
+    try {
+        const walker = await sessionWalker(s);
+        const r = await walkPath(walker, [{ x: dest.x, z: dest.z, tol: radius }], { signal: ac.signal, maxTicks });
+        if (stop()) throw Error('Slayer travel stopped');
+        if (!r.ok && !near(s, dest, radius)) throw Error('Slayer local walk failed at ' + dest.x + ',' + dest.z + ': ' + (r.detail ?? ''));
+    } finally { off(); }
+}
 
 async function travel(s: Session, dest: Point, radius: number, stop: () => boolean) {
     if (stop()) throw Error('Slayer travel stopped');
@@ -194,6 +330,23 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         const world = await getWorld();
         const p = s.sdk.getState()?.player;
         if (!p) throw Error('Slayer travel needs player location');
+        // Fast local pathing inside enclosed dungeons avoids multi-hop planner detours.
+        if (inFremCave(p) && inBox({ worldX: dest.x, worldZ: dest.z, level: dest.level }, 2680, 9980, 2820, 10050)) {
+            await walkLocal(s, dest, radius, stop, 220);
+            return;
+        }
+        if (inWaterfallDungeon(p) && inBox({ worldX: dest.x, worldZ: dest.z, level: dest.level }, 2555, 9855, 2610, 9920)) {
+            await walkLocal(s, dest, radius, stop, 120);
+            return;
+        }
+        if (inAsgarnianIce(p) && inAsgarnianIce({ worldX: dest.x, worldZ: dest.z, level: dest.level })) {
+            await walkLocal(s, dest, radius, stop, 220);
+            return;
+        }
+        if (inKaramjaVolcano(p) && inKaramjaVolcano({ worldX: dest.x, worldZ: dest.z, level: dest.level })) {
+            await walkLocal(s, dest, radius, stop, 180);
+            return;
+        }
         const east = onMorytaniaSurface({ worldX: dest.x, worldZ: dest.z, level: dest.level });
         if (east && !onMorytaniaSurface(p)) {
             // Use the scripted barrier before the walker approaches the tower's double doors.
@@ -204,7 +357,20 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         }
         if (stop()) throw Error('Slayer travel stopped');
         if (near(s, dest, radius)) return;
-        if (EDGE_CAMPS.includes(dest) || dest === EDGE_EXIT) {
+        const edgeDest = isEdgeDest(dest);
+        const edgeExit = dest.x === EDGE_EXIT.x && dest.z === EDGE_EXIT.z && dest.level === EDGE_EXIT.level;
+        if (edgeDest || (edgeExit && inEdgeDungeon(s.sdk.getState()?.player))) {
+            const cur = s.sdk.getState()?.player;
+            // From distant surface camps (Ardougne/Waterfall/Karamja/Fremennik), use goTo (Spirit Tree/teleports) to reach Edgeville first.
+            if (edgeDest && !inEdgeDungeon(cur) && !near(s, EDGE_EXIT, 20)) {
+                const approach = await goTo(s, world, EDGE_EXIT, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
+                if (stop()) throw Error('Slayer travel stopped');
+                if (!approach.ok && !near(s, EDGE_EXIT, 20)) throw Error('Slayer Edgeville approach failed: ' + approach.reason + ' ' + (approach.detail ?? ''));
+            }
+            // Talking to Vannaka (3147,9914) can step east of survivability.ts inKnownEdgeDungeon (x<=3145). Step west before exiting.
+            if (edgeExit && (s.sdk.getState()?.player?.worldX ?? 0) > 3145) {
+                await walkLocal(s, { x: 3143, z: 9914, level: 0 }, 1, stop, 20);
+            }
             // The Edgeville floor trapdoor requires the native combat crossing, including its reverse ladder.
             const { createEdgevilleTravel } = await import('./survivability');
             const walker = await sessionWalker(s);
@@ -218,7 +384,13 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
                 return;
             } finally { edge.close(); }
         }
-        const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 120, signal: ac.signal });
+        const detour = safeEdgevilleWaypoint(s.sdk.getState()?.player, dest);
+        if (detour) {
+            const leg = await goTo(s, world, detour, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
+            if (stop()) throw Error('Slayer travel stopped');
+            if (!leg.ok && !near(s, detour, 4)) throw Error('Slayer Edgeville detour failed: ' + leg.reason + ' ' + (leg.detail ?? ''));
+        }
+        const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
         if (stop()) throw Error('Slayer travel stopped');
         if (!step.ok && !near(s, dest, radius)) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
     } finally { off(); }
@@ -238,9 +410,173 @@ async function passage(s: Session, walk: Walk, here: Point, there: Point, id: nu
         !await waitUntil(s, () => !!near(s, there, 3), { timeoutTicks: 10 })) throw Error('Slayer passage failed ' + id);
 }
 
-async function leaveCamp(s: Session, walk: Walk) {
-    if (EDGE_CAMPS.some(site => near(s, site, 18))) await walk(EDGE_EXIT, 2);
-    if (near(s, CAVE_EXIT, 50)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
+async function openWaterfallDoubleDoor(s: Session, stop: () => boolean) {
+    const closed = () => s.sdk.getState()?.nearbyLocs.find(l => (l.id === 1516 || l.id === 1519) && l.z === 9881 && Math.abs(l.x - 2564.5) <= 1);
+    for (let tries = 0; tries < 3 && closed() && !stop(); tries++) {
+        const door = closed()!;
+        const openOp = door.optionsWithIndex?.find(o => /^open$/i.test(o.text))?.opIndex ?? 1;
+        await s.sdk.sendInteractLoc(door.x, door.z, door.id, openOp);
+        if (await waitUntil(s, () => stop() || !closed(), { timeoutTicks: 10 })) return;
+    }
+}
+
+async function enterWaterfall(s: Session, walk: Walk, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    const useRopeOn = async (loc: { id: number; x: number; z: number }, arrived: () => boolean, label: string) => {
+        for (let tries = 0; tries < 3 && !arrived() && !stop(); tries++) {
+            const rope = s.sdk.getInventory().find(i => i.id === ROPE);
+            if (!rope) throw Error('Waterfall entry needs rope');
+            if ((await s.sdk.sendUseItemOnLoc(rope.slot, loc.x, loc.z, loc.id)).success) {
+                if (await waitUntil(s, () => stop() || arrived(), { timeoutTicks: 22 })) return;
+            }
+            await waitTicks(s, 1);
+        }
+        if (!arrived()) throw Error('Waterfall ' + label + ' failed');
+    };
+    const clickLoc = async (loc: { id: number; x: number; z: number }, arrived: () => boolean, label: string) => {
+        for (let tries = 0; tries < 3 && !arrived() && !stop(); tries++) {
+            if ((await s.sdk.sendInteractLoc(loc.x, loc.z, loc.id, 1)).success) {
+                if (await waitUntil(s, () => stop() || arrived(), { timeoutTicks: 22 })) return;
+            }
+            await waitTicks(s, 1);
+        }
+        if (!arrived()) throw Error('Waterfall ' + label + ' failed');
+    };
+    if (!inWaterfallDungeon(p())) {
+        if (!onWaterfallLedge(p()) && !onWaterfallIsland(p())) {
+            await walk(WF_RAFT_STAND, 1);
+            await clickLoc(WF_RAFT, () => onWaterfallIsland(p()), 'raft');
+            // quest_waterfall.rs2 runs two p_delay(2) calls after p_teleport(2512,3481).
+            await waitTicks(s, 5);
+        }
+        if (onWaterfallIsland(p()) && (p()?.worldZ ?? 0) >= 3473) {
+            await walkLocal(s, { x: 2512, z: 3477, level: 0 }, 0, stop, 20);
+            await useRopeOn(WF_ROCK, () => !!near(s, { x: 2513, z: 3468, level: 0 }, 0), 'rock');
+            await waitTicks(s, 1);
+        }
+        if (onWaterfallIsland(p())) {
+            await useRopeOn(WF_TREE, () => onWaterfallLedge(p()), 'tree');
+        }
+        if (onWaterfallLedge(p())) {
+            await clickLoc(WF_LEDGE_DOOR, () => inWaterfallDungeon(p()), 'ledge door');
+        }
+    }
+    if (!inWaterfallDungeon(p())) throw Error('Waterfall dungeon entry failed');
+    if ((p()?.worldZ ?? 0) < 9882) {
+        await walkLocal(s, { x: 2564, z: 9880, level: 0 }, 1, stop, 60);
+        await openWaterfallDoubleDoor(s, stop);
+    }
+}
+
+async function leaveWaterfall(s: Session, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (inWaterfallDungeon(p())) {
+        if ((p()?.worldZ ?? 0) >= 9882) {
+            await walkLocal(s, { x: 2564, z: 9882, level: 0 }, 1, stop, 60);
+            await openWaterfallDoubleDoor(s, stop);
+        }
+        await walkLocal(s, { x: 2575, z: 9863, level: 0 }, 1, stop, 80);
+        for (let tries = 0; tries < 3 && !onWaterfallLedge(p()) && !stop(); tries++) {
+            await s.sdk.sendInteractLoc(WF_EXIT_DOOR.x, WF_EXIT_DOOR.z, WF_EXIT_DOOR.id, 1);
+            if (await waitUntil(s, () => stop() || onWaterfallLedge(p()), { timeoutTicks: 15 })) break;
+        }
+        if (!onWaterfallLedge(p())) throw Error('Waterfall exit door failed');
+    }
+    if (onWaterfallLedge(p())) {
+        for (let tries = 0; tries < 3 && !near(s, WF_RIVER_BANK, 4) && !stop(); tries++) {
+            await s.sdk.sendInteractLoc(WF_BARREL.x, WF_BARREL.z, WF_BARREL.id, 1);
+            if (await waitUntil(s, () => stop() || !!near(s, WF_RIVER_BANK, 4), { timeoutTicks: 15 })) break;
+        }
+        if (!near(s, WF_RIVER_BANK, 4)) throw Error('Waterfall barrel exit failed');
+    } else if (onWaterfallIsland(p())) {
+        const loc = (p()?.worldZ ?? 0) >= 3473 ? WF_ROCK : WF_TREE;
+        await s.sdk.sendInteractLoc(loc.x, loc.z, loc.id, 1);
+        if (!await waitUntil(s, () => stop() || !!near(s, WF_RIVER_BANK, 4), { timeoutTicks: 20 })) throw Error('Waterfall island exit failed');
+    }
+}
+
+// One-time retrieval of Glarial's amulet (295) using Glarial's pebble (294) after Waterfall Quest.
+// Banks all worn & pack gear first so waterfall_can_enter_glarials_tomb() passes with zero ground drops.
+async function fetchGlarialAmulet(s: Session, walk: Walk, stop: () => boolean) {
+    await leaveCamp(s, walk, stop);
+    // Use Seers' Village Bank so Camelot teleports cover the cross-map leg before banking runes.
+    if (!s.sdk.getState()?.bank.isOpen) await walk(SEERS_BANK, 4);
+    if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Glarial amulet bank unavailable');
+    try {
+        // Coins, gem, rope and food are all permitted by quest_waterfall.rs2 waterfall_can_enter_glarials_tomb().
+        await depositPack(s, i => [995, GEM, ROPE].includes(i.id));
+        const worn = [...s.sdk.getEquipment()];
+        if (worn.length) {
+            await s.bot.closeBank();
+            for (const item of worn) {
+                if (stop() || !(await s.bot.unequipItem(item)).success) throw Error('Glarial tomb unequip failed ' + item.name);
+            }
+            if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Glarial amulet bank reopen failed');
+            await depositPack(s, i => [995, GEM, ROPE].includes(i.id));
+        }
+        const items = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+        if (countById(items, GLARIAL_AMULET) > 0) {
+            await withdrawFastOrBot(s, [{ id: GLARIAL_AMULET, amount: 1 }]);
+            return;
+        }
+        if (countById(items, GLARIAL_PEBBLE) < 1) throw Error('Glarial pebble missing from bank');
+        const foodId = [385, 373, 379, 365, 361, 329, ...PLAIN_FOOD].find(id => countById(items, id) > 0);
+        const reqs = [{ id: GLARIAL_PEBBLE, amount: 1 }, ...(foodId ? [{ id: foodId, amount: Math.min(2, countById(items, foodId)) }] : [])];
+        if (!(await withdrawFastOrBot(s, reqs)).ok || countById(s.sdk.getInventory(), GLARIAL_PEBBLE) < 1) {
+            throw Error('Glarial pebble withdrawal failed');
+        }
+    } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+    if (countById(s.sdk.getInventory(), GLARIAL_AMULET) > 0) return;
+    await walk(WF_TOMB_STAND, 1);
+    const pebble = s.sdk.getInventory().find(i => i.id === GLARIAL_PEBBLE);
+    if (!pebble) throw Error('Glarial pebble missing at tombstone');
+    const prayer = protectSessionPrayer(s.sdk, PROTECT.melee);
+    try {
+        for (let tries = 0; tries < 3 && !inGlarialTomb(s.sdk.getState()?.player) && !stop(); tries++) {
+            if ((await s.sdk.sendUseItemOnLoc(pebble.slot, WF_TOMBSTONE.x, WF_TOMBSTONE.z, WF_TOMBSTONE.id)).success) {
+                if (await waitUntil(s, () => stop() || inGlarialTomb(s.sdk.getState()?.player), { timeoutTicks: 22 })) break;
+            }
+            await waitTicks(s, 1);
+        }
+        if (!inGlarialTomb(s.sdk.getState()?.player)) throw Error('Glarial tomb entry failed');
+        await walkLocal(s, { x: WF_CHEST.x, z: WF_CHEST.z + 1, level: 0 }, 1, stop, 60);
+        for (let tries = 0; tries < 4 && countById(s.sdk.getInventory(), GLARIAL_AMULET) < 1 && !stop(); tries++) {
+            const shut = s.sdk.getState()?.nearbyLocs.find(l => l.id === WF_CHEST.closed && l.x === WF_CHEST.x && l.z === WF_CHEST.z);
+            if (shut) {
+                const op = shut.optionsWithIndex?.find(o => /open/i.test(o.text))?.opIndex ?? 1;
+                await s.sdk.sendInteractLoc(shut.x, shut.z, shut.id, op);
+                await waitUntil(s, () => stop() || !!s.sdk.getState()?.nearbyLocs.some(l => l.id === WF_CHEST.open && l.x === WF_CHEST.x && l.z === WF_CHEST.z), { timeoutTicks: 15 });
+            }
+            const open = s.sdk.getState()?.nearbyLocs.find(l => l.id === WF_CHEST.open && l.x === WF_CHEST.x && l.z === WF_CHEST.z);
+            if (open) {
+                const op = open.optionsWithIndex?.find(o => /search/i.test(o.text))?.opIndex ?? 1;
+                await s.sdk.sendInteractLoc(open.x, open.z, open.id, op);
+                if (await waitUntil(s, () => stop() || countById(s.sdk.getInventory(), GLARIAL_AMULET) > 0, { timeoutTicks: 10 })) break;
+            }
+            await waitTicks(s, 1);
+        }
+        if (countById(s.sdk.getInventory(), GLARIAL_AMULET) < 1) throw Error('Glarial amulet not found in chest');
+        await walkLocal(s, { x: 2555, z: 9844, level: 0 }, 1, stop, 60);
+        for (let tries = 0; tries < 3 && (s.sdk.getState()?.player?.worldZ ?? 9999) >= 4000 && !stop(); tries++) {
+            const ladder = s.sdk.getState()?.nearbyLocs.find(l => /ladder/i.test(l.name) && Math.abs(l.x - 2556) <= 3 && Math.abs(l.z - 9844) <= 3);
+            if (ladder) {
+                const op = ladder.optionsWithIndex?.find(o => /climb-up/i.test(o.text))?.opIndex ?? 1;
+                await s.sdk.sendInteractLoc(ladder.x, ladder.z, ladder.id, op);
+                if (await waitUntil(s, () => stop() || (s.sdk.getState()?.player?.worldZ ?? 9999) < 4000, { timeoutTicks: 15 })) break;
+            }
+            await waitTicks(s, 1);
+        }
+        if ((s.sdk.getState()?.player?.worldZ ?? 9999) >= 4000) throw Error('Glarial tomb ladder exit failed');
+    } finally { prayer.release(); }
+}
+
+async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => false, keepEdgeDungeon = false) {
+    const p = s.sdk.getState()?.player;
+    if (!keepEdgeDungeon && inEdgeDungeon(p)) await walk(EDGE_EXIT, 2);
+    if (inFremCave(s.sdk.getState()?.player)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
+    if (inWaterfallDungeon(s.sdk.getState()?.player) || onWaterfallLedge(s.sdk.getState()?.player) || onWaterfallIsland(s.sdk.getState()?.player)) {
+        await leaveWaterfall(s, stop);
+    }
     if (near(s, BURROW_EXIT, 35)) {
         await passage(s, walk, BURROW_EXIT, BURROW, 3829);
         // shantay_pass.rs2 oploc1 returns north free. The paid guard transport is southbound only.
@@ -251,9 +587,23 @@ async function leaveCamp(s: Session, walk: Walk) {
             throw Error('Slayer Shantay exit not confirmed');
         }
     }
+    if (inAsgarnianIce(s.sdk.getState()?.player)) await passage(s, walk, ICE_CAVE, ICE_SURFACE, 1755);
+    if (inKaramjaVolcano(s.sdk.getState()?.player)) await passage(s, walk, VOLCANO_CAVE, VOLCANO_SURFACE, 1764);
 }
 
-async function assignment(s: Session, walk: Walk, stop: () => boolean, resume: boolean): Promise<Task> {
+async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
+    const spec = MASTERS[masterKey];
+    await leaveCamp(s, walk, stop, masterKey === 'vannaka');
+    await walk(spec.pos, 3);
+    const master = s.sdk.getState()?.nearbyNpcs.find(n => n.id === spec.id && n.name === spec.name);
+    const cursor = dialogueCursor(s);
+    if (!master || !(await s.sdk.sendInteractNpc(master.index, 1)).success) throw Error(spec.name + ' unavailable');
+    const task = await readSlayerDialogue(s, false, stop, cursor, { skip, master: masterKey });
+    if (task === 'unassigned' || !s.sdk.getInventory().some(i => i.id === GEM)) throw Error('missing Slayer task or enchanted gem');
+    return task;
+}
+
+async function assignment(s: Session, walk: Walk, stop: () => boolean, resume: boolean, preferred: MasterKey): Promise<Task> {
     const gem = s.sdk.getInventory().find(i => i.id === GEM);
     if (resume && gem) {
         const cursor = dialogueCursor(s);
@@ -262,14 +612,7 @@ async function assignment(s: Session, walk: Walk, stop: () => boolean, resume: b
         if (active !== 'unassigned') return active;
     }
     if (!gem && s.sdk.getInventory().length >= 28) throw Error('reserve one slot for the enchanted gem');
-    await leaveCamp(s, walk);
-    await walk(TURAEL, 3);
-    const master = s.sdk.getState()?.nearbyNpcs.find(n => n.id === 70 && n.name === 'Turael');
-    const cursor = dialogueCursor(s);
-    if (!master || !(await s.sdk.sendInteractNpc(master.index, 1)).success) throw Error('Turael unavailable');
-    const task = await readSlayerDialogue(s, false, stop, cursor);
-    if (task === 'unassigned' || !s.sdk.getInventory().some(i => i.id === GEM)) throw Error('missing Slayer task or enchanted gem');
-    return task;
+    return await talkToMaster(s, preferred, walk, stop, false);
 }
 
 export function slayerGoal(skill: {baseLevel: number; experience: number} | null, target: number): boolean {
@@ -323,9 +666,11 @@ async function bankAntidotes(s: Session, walk: Walk, stop: () => boolean, budget
 }
 
 // The paid Shantay crossing requires a pass even if the rope is already in the pack.
-export async function slayerSupplies(s: Session, name: Task['name'], walk: Walk, stop: () => boolean, left = 12) {
+export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
-    const fromMaster = name === 'banshees' && !s.sdk.getEquipment().some(i => i.id === EARMUFFS) && !held(EARMUFFS);
+    const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
+    const fromMaster = name === 'banshees' && !worn(EARMUFFS) && !held(EARMUFFS);
+    const needMirror = MIRROR_TASKS.has(name) && !worn(MIRROR_SHIELD) && !held(MIRROR_SHIELD);
     const buy = async (shop: RegExp, where: Point, id: number, total: number) => {
         const amount = total - held(id);
         if (amount <= 0) return;
@@ -341,11 +686,28 @@ export async function slayerSupplies(s: Session, name: Task['name'], walk: Walk,
         } finally { await s.bot.closeShop(); }
     };
     if (fromMaster) await buy(/^Turael$/i, TURAEL, EARMUFFS, 1);
+    if (needMirror) {
+        if (countById(s.bankView?.() ?? [], MIRROR_SHIELD) > 0) {
+            await leaveCamp(s, walk, stop);
+            const p = s.sdk.getState()?.player;
+            if (!p) throw Error('Slayer mirror shield bank start unknown');
+            if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+            if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer mirror shield bank unavailable');
+            try {
+                await withdrawFastOrBot(s, [{ id: MIRROR_SHIELD, amount: 1 }]);
+            } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+        }
+        if (!held(MIRROR_SHIELD) && !worn(MIRROR_SHIELD)) {
+            // Buy from Vannaka right in place when in Edgeville Dungeon, else Turael (identical slayershop.inv).
+            const nearVannaka = inEdgeDungeon(s.sdk.getState()?.player);
+            await buy(nearVannaka ? /^Vannaka$/i : /^Turael$/i, nearVannaka ? VANNAKA : TURAEL, MIRROR_SHIELD, 1);
+        }
+    }
     if (name === 'cave crawlers') {
         const budget = crawlerBudget(left);
         const deficit = () => Math.ceil((budget - cover(s.sdk.getInventory())) / bottle);
         if (deficit() <= 0) return;
-        await leaveCamp(s, walk);
+        await leaveCamp(s, walk, stop);
         if (cover(s.bankView?.() ?? []) || s.sdk.getInventory().length + deficit() > 28) {
             await bankAntidotes(s, walk, stop, budget);
         }
@@ -353,8 +715,20 @@ export async function slayerSupplies(s: Session, name: Task['name'], walk: Walk,
         if (deficit() > 0) throw Error('Slayer antipoison shortage after resupply');
     }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
+        await leaveCamp(s, walk, stop);
         await buy(/^Arhein$/i, { x: 2803, z: 3430, level: 0 }, ROPE, 1);
         await buy(/^Shantay$/i, { x: 3304, z: 3123, level: 0 }, PASS, 1);
+    }
+    if (name === 'fire giants' && !inWaterfallDungeon(s.sdk.getState()?.player)) {
+        if (!held(GLARIAL_AMULET) && !worn(GLARIAL_AMULET)) {
+            await fetchGlarialAmulet(s, walk, stop);
+            await provision(s, walk, stop);
+            if (!held(GLARIAL_AMULET) && !worn(GLARIAL_AMULET)) throw Error('Glarial amulet unavailable after retrieval');
+        }
+        if (!held(ROPE)) {
+            await leaveCamp(s, walk, stop);
+            await buy(/^Arhein$/i, { x: 2803, z: 3430, level: 0 }, ROPE, 1);
+        }
     }
 }
 
@@ -364,44 +738,105 @@ async function antipoison(s: Session): Promise<number> {
     const potion = inv.find(i => i.id === dose?.id);
     const drink = potion?.optionsWithIndex.find(o => /^drink$/i.test(o.text));
     if (!dose || !potion || !drink) throw Error('Slayer needs antipoison');
-    const sent = s.tick();
     if (!(await s.sdk.sendUseItem(potion.slot, drink.opIndex)).success ||
         !await waitUntil(s, () => s.sdk.getInventory().some(i => i.slot === potion.slot && i.id === dose.next), { timeoutTicks: 6 })) {
         throw Error('Slayer antipoison dose unconfirmed');
     }
-    const expires = s.tick() + dose.duration;
-    // consume_effects.rs2 delays through the dose message. The slot changes before inputs resume.
-    const delay = sent + 3 - s.tick();
+    const drankAt = s.tick();
+    const expires = drankAt + dose.duration;
+    // consume_effects.rs2 runs inv_setslot then p_delay(2) on drankAt, blocking inputs through drankAt + 2.
+    const delay = drankAt + 3 - s.tick();
     if (delay > 0) await waitTicks(s, delay);
     return expires;
 }
 
-async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boolean, walk: Walk): Promise<number> {
-    const site = SLAYER_CAMPS[task.name];
-    const cave = task.name === 'cave crawlers';
+async function maybeUpgradeWeapon(s: Session, remainingXp: number, walk: Walk, stop: () => boolean) {
+    const eq = s.sdk.getEquipment();
+    const weaponId = eq.find(i => i.slot === 3)?.id;
+    const inv = s.sdk.getInventory();
+    const bank = s.bankView?.() ?? [];
+    const ownedIds = new Set([...eq.map(i => i.id), ...inv.map(i => i.id), ...bank.map(i => i.id)]);
+    const totalCoins = countById(inv, 995) + countById(bank, 995);
+    if (!shouldBuyAdamantSword(weaponId, remainingXp, totalCoins, ownedIds)) return;
+    if (countById(inv, 995) < 2_140 || inv.length >= 28) return;
+    await leaveCamp(s, walk, stop);
+    await walk(VARROCK_SWORDS, 3);
+    if (stop() || !(await s.bot.openShop(/^Shop (?:keeper|assistant)$/i)).success) return;
+    try {
+        const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === ADAMANT_SWORD);
+        const cash = countById(s.sdk.getInventory(), 995);
+        if (stop() || !item || item.count < 1 || item.buyPrice <= 0 || item.buyPrice > cash - 60) return;
+        await s.bot.buyFromShop(item, 1);
+        await waitUntil(s, () => countById(s.sdk.getInventory(), ADAMANT_SWORD) > 0, { timeoutTicks: 8 });
+    } finally { await s.bot.closeShop(); }
+    if (!stop() && countById(s.sdk.getInventory(), ADAMANT_SWORD) > 0) {
+        await equipBatchFastOrBot(s, [ADAMANT_SWORD], { stop });
+    }
+}
+
+async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk): Promise<number> {
+    const site = ALL_SLAYER_CAMPS[task.name];
+    const inCaveTask = FREMENNIK_CAVE_TASKS.has(task.name);
+    const crawlers = task.name === 'cave crawlers';
     const burrow = task.name === 'kalphite';
+    const waterfall = task.name === 'fire giants';
+    const iceTask = task.name === 'ice giants' || task.name === 'ice warriors';
+    const volcanoTask = task.name === 'lesser demons';
+    const mirror = MIRROR_TASKS.has(task.name);
+    const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left);
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
+    const mirrorWorn = () => s.sdk.getEquipment().some(i => i.id === MIRROR_SHIELD);
     if (task.name === 'banshees' && !muffs()) {
         if (!(await equipBatchFastOrBot(s, [EARMUFFS], { stop })).ok || !muffs()) throw Error('equip earmuffs before banshees');
     }
+    if (mirror && !mirrorWorn()) {
+        if (!(await equipBatchFastOrBot(s, [MIRROR_SHIELD], { stop })).ok || !mirrorWorn()) throw Error('equip mirror shield before ' + task.name);
+    }
     let safeUntil = Infinity;
-    const enterCave = async () => {
-        const inside = near(s, CAVE_EXIT, 50);
-        if (!inside) await walk(CAVE, 2);
-        safeUntil = await antipoison(s);
-        if (!inside && !stop()) await passage(s, walk, CAVE, CAVE_EXIT, 4499);
+    const enterSite = async () => {
+        if (inCaveTask) {
+            const inside = inFremCave(s.sdk.getState()?.player);
+            if (!inside) {
+                await leaveCamp(s, walk, stop);
+                await walk(CAVE, 2);
+            }
+            if (crawlers) safeUntil = await antipoison(s);
+            if (!inside && !stop()) await passage(s, walk, CAVE, CAVE_EXIT, 4499);
+        } else if (burrow) {
+            if (!near(s, BURROW_EXIT, 35)) {
+                await leaveCamp(s, walk, stop);
+                await passage(s, walk, BURROW, BURROW_EXIT, 3828);
+            }
+        } else if (waterfall) {
+            if (!inWaterfallDungeon(s.sdk.getState()?.player)) {
+                await leaveCamp(s, walk, stop);
+                await enterWaterfall(s, walk, stop);
+            }
+        } else if (iceTask) {
+            if (!inAsgarnianIce(s.sdk.getState()?.player)) {
+                await leaveCamp(s, walk, stop);
+                await passage(s, walk, ICE_SURFACE, ICE_CAVE, 1759);
+            }
+        } else if (volcanoTask) {
+            if (!inKaramjaVolcano(s.sdk.getState()?.player)) {
+                await leaveCamp(s, walk, stop);
+                await passage(s, walk, VOLCANO_SURFACE, VOLCANO_CAVE, 492);
+            }
+        } else {
+            await leaveCamp(s, walk, stop, isEdgeDest(site));
+        }
+        if (!stop()) await walk(site, 4);
     };
-    if (cave) await enterCave();
-    if (stop()) return 0;
-    if (burrow && !near(s, BURROW_EXIT, 35)) await passage(s, walk, BURROW, BURROW_EXIT, 3828);
-    await walk(site, 4);
-    const plan = burrow ? (await sessionWalker(s)).plan : undefined;
-    const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
-    let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
-    let repositioned = false;
     const prayer = protectSessionPrayer(s.sdk, PROTECT.melee);
     try {
+        await enterSite();
+        if (stop()) return 0;
+        const plan = burrow ? (await sessionWalker(s)).plan : undefined;
+        const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
+        let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
+        let repositioned = false;
+        let lastLevelClick = -99;
         while (!stop()) {
             const state = s.sdk.getState();
             const player = state?.player;
@@ -413,19 +848,39 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
                 credited++;
                 victim = undefined;
                 lostAt = undefined;
+                // Free Rune scimitar upgrade from own Fire Giant kill (loot-guard approved for Iron Man).
+                if (waterfall && !s.sdk.getEquipment().some(i => i.id === RUNE_SCIMITAR) && s.sdk.getInventory().length < 28) {
+                    const scim = (state.groundItems ?? []).find(g => g.id === RUNE_SCIMITAR && g.reachable !== false && g.distance <= 8 && canSessionLootGroundItem(s, g));
+                    if (scim) {
+                        const r = await s.bot.pickupItem(scim);
+                        if (r.success && countById(s.sdk.getInventory(), RUNE_SCIMITAR) > 0) {
+                            await equipBatchFastOrBot(s, [RUNE_SCIMITAR], { stop });
+                        }
+                    }
+                }
                 if (credited === task.left || done()) return credited;
-                if (cave && safeUntil - s.tick() < 100 && !cover(s.sdk.getInventory())) {
+                if (crawlers && safeUntil - s.tick() < 100 && !cover(s.sdk.getInventory())) {
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited);
-                    await enterCave();
-                    await walk(site, 4);
+                    await enterSite();
+                    since = s.tick();
+                    continue;
+                }
+                // Mid-task Prayer top-up for long high-HP tasks so we never abort at points < 4.
+                if ((state.prayers?.prayerPoints ?? 0) < 8 && !halted()) {
+                    const safeWalk: Walk = (dest, r) => travel(s, dest, r, halted);
+                    await leaveCamp(s, safeWalk, halted);
+                    await rechargeCombatAltarIfLow(s, { stop: halted, label: 'Slayer' });
+                    if (stop()) break;
+                    await enterSite();
                     since = s.tick();
                     continue;
                 }
             }
-            if (slayerCreditStalled(s.tick(), since, victim, state.combatEvents)) {
+            if (slayerCreditStalled(s.tick(), since, victim, state.combatEvents, maxStall, minStall)) {
                 throw Error('no Slayer credit after ' + (s.tick() - since) + ' ticks on ' + task.name);
             }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
+            if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (s.tick() >= safeUntil) {
                 safeUntil = await antipoison(s);
                 continue; // Refresh combat state after the drink delay.
@@ -444,8 +899,9 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
                 const target = canPull ? slayerTarget(s, site, victim, plan) : undefined;
                 // An attack clears the level-up modal. After kill credit the next valid pull
                 // does both jobs. Keep Continue for a camp with no eligible target.
-                if (levelUp && !target) {
+                if (levelUp && !target && !state.dialog?.isWaiting && s.tick() - lastLevelClick >= 2) {
                     const sentAt = s.tick();
+                    lastLevelClick = sentAt;
                     await s.sdk.sendClickDialog(0);
                     if (s.tick() !== sentAt) continue;
                 }
@@ -457,7 +913,11 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
                     continue;
                 }
                 if (target) {
-                    await applyOpenBoardStyle(s.sdk, 'Slayer', 'focus-last-melee');
+                    const picked = await applyOpenBoardStyle(s.sdk, 'Slayer', 'focus-last-melee');
+                    if (picked === undefined) {
+                        const agg = aggressiveFallbackStyle(s.sdk.getState()?.combatStyle, k => s.sdk.getSkill(k)?.baseLevel ?? 1);
+                        if (agg !== undefined) await s.sdk.sendSetCombatStyle(agg).catch(() => undefined);
+                    }
                     if (stop() || done()) break;
                     const sentAt = s.tick();
                     const hit = await attackNpcNonBlocking(s, target, { xp, stop });
@@ -476,6 +936,21 @@ export function slayerTrainSkill(level: (skill: string) => number) {
     return ['Attack', 'Strength', 'Defence'].sort((a, b) => level(a) - level(b))[0]!;
 }
 
+// Once Attack, Strength and Defence are all 99, openBoardStyle keeps whatever style was last used (often Defensive).
+// Switch to Aggressive (+3 invisible Strength) for higher max hit on Slayer kills; keep the first dedicated Strength
+// style (e.g. Lunge/Stab on shortswords, Slash on scimitars).
+export function aggressiveFallbackStyle(
+    tab: { known?: boolean; currentStyle: number; styles: readonly { index: number; trainsSkills: readonly string[] }[] } | null | undefined,
+    level: (skill: string) => number,
+): number | undefined {
+    if (!tab?.known) return undefined;
+    if (['Attack', 'Strength', 'Defence'].some(k => level(k) < 99)) return undefined;
+    const isAgg = (s: { trainsSkills: readonly string[] }) => s.trainsSkills.length === 1 && s.trainsSkills[0] === 'Strength';
+    const cur = tab.styles.find(s => s.index === tab.currentStyle);
+    if (cur && isAgg(cur)) return undefined;
+    return tab.styles.find(isAgg)?.index;
+}
+
 export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1) {
     const requests: {id: number; amount: number}[] = [];
     const take = (id: number, amount: number) => {
@@ -484,7 +959,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1) {
         return Math.max(n, 0);
     };
     take(995, 15_000 - countById(pack, 995));
-    for (const id of [GEM, ROPE, PASS, EARMUFFS]) take(id, 1 - countById(pack, id));
+    for (const id of [GEM, ROPE, PASS, EARMUFFS, MIRROR_SHIELD, GLARIAL_AMULET]) take(id, 1 - countById(pack, id));
     requests.push(...antidoteWithdrawals(pack, bank, 2 * bottle));
     // Camelot and Falador share the same law and air stacks. Load up to the
     // cook-catherby stock in one visit so later tasks need no bank stop per pair.
@@ -513,17 +988,17 @@ const armed = (s: Session) => {
     return !!weapon && wornWeaponStyle(weapon.id) === 'melee';
 };
 
-async function provision(s: Session, walk: Walk, stop: () => boolean) {
+async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false) {
     const inv = () => s.sdk.getInventory();
-    if (armed(s) && inv().some(i => PLAIN_FOOD.includes(i.id)) && inv().length <= 22 && countById(inv(), 995) >= 500) return;
-    await leaveCamp(s, walk);
+    if (!forceBank && armed(s) && inv().some(i => PLAIN_FOOD.includes(i.id)) && inv().length <= 22 && countById(inv(), 995) >= 500) return;
+    await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error('Slayer bank start unknown');
     const bank = findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level });
     if (!s.sdk.getState()?.bank.isOpen) await walk(bank.coord, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, ROPE, PASS].includes(i.id) || antidotes.some(d => d.id === i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, MIRROR_SHIELD, GLARIAL_AMULET, ROPE, PASS].includes(i.id) || antidotes.some(d => d.id === i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
@@ -548,7 +1023,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     };
     const stop = () => halted() || points() < 4;
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
-    let tasks = 0, kills = 0;
+    let tasks = 0, kills = 0, skips = 0, weaponChecked = false;
     while (!done()) {
         if (halted()) throw Error('Slayer stopped by health, budget or owner hold');
         if (!hasSessionPrayerGuard(s.sdk) ||
@@ -557,30 +1032,57 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             throw Error('Slayer needs combat 70, Attack and Strength 60, Prayer 43 with guard');
         }
         if (points() < 12) {
-            await leaveCamp(s, (dest, radius) => travel(s, dest, radius, halted));
+            await leaveCamp(s, (dest, radius) => travel(s, dest, radius, halted), halted);
             await rechargeCombatAltarIfLow(s, { stop: halted, label: 'Slayer' });
         }
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
-        await provision(s, walk, stop);
+        const remainingXp = Math.max(0, xpForLevel(target) - (skill()?.experience ?? 0));
+        // On full 1-99 runs, observe the bank once on start so pebble/amulet/shield/coins/runes are known.
+        const bankUnknown = tasks === 0 && remainingXp >= 150_000 && !(s.bankView?.()?.length);
+        await provision(s, walk, stop, bankUnknown);
         if (!s.sdk.getInventory().some(i => PLAIN_FOOD.includes(i.id))) throw Error('Slayer needs food');
-        const task = await assignment(s, walk, stop, tasks === 0);
-        if (task.name === 'cave crawlers' && points() < crawlerPrayer(task.left)) {
-            await leaveCamp(s, walk);
+        if (!weaponChecked) {
+            weaponChecked = true;
+            await maybeUpgradeWeapon(s, remainingXp, walk, stop);
+        }
+        const preferred = chooseSlayerMaster(remainingXp);
+        let task = await assignment(s, walk, stop, tasks === 0, preferred);
+        const eq = s.sdk.getEquipment();
+        const inv = s.sdk.getInventory();
+        const bank = s.bankView?.() ?? [];
+        const owned = (id: number) => eq.some(i => i.id === id) || countById(inv, id) > 0 || countById(bank, id) > 0;
+        const skipOpts = {
+            hasWaterfallAccess: owned(GLARIAL_AMULET) || owned(GLARIAL_PEBBLE),
+            hasMirrorShield: owned(MIRROR_SHIELD),
+            coins: countById(inv, 995),
+        };
+        if (shouldSkipSlayerTask(task.name, skipOpts)) {
+            skips++;
+            console.log('MILESTONE slayer skip=' + task.name + ' left=' + task.left);
+            task = await talkToMaster(s, 'turael', walk, stop, true);
+        }
+        if (!Object.hasOwn(ALL_SLAYER_CAMPS, task.name)) throw Error('unsupported Slayer assignment ' + task.name);
+        const activeName = task.name as SlayerTaskName;
+        if (activeName === 'cave crawlers' && points() < crawlerPrayer(task.left)) {
+            await leaveCamp(s, walk, stop);
             await rechargeCombatAltarIfLow(s, { stop, label: 'Slayer crawlers' });
             if (stop() || points() < crawlerPrayer(task.left)) throw Error('Slayer crawler Prayer reserve unavailable');
+        } else if (HIGH_HP_TASKS.has(activeName) && points() < Math.min(25, (s.sdk.getSkill('Prayer')?.baseLevel ?? 43) - 2)) {
+            await leaveCamp(s, walk, stop);
+            await rechargeCombatAltarIfLow(s, { stop, label: 'Slayer ' + activeName });
         }
         const before = skill()!.experience;
-        const count = await hunt(s, task, done, stop, walk);
+        const count = await hunt(s, { name: activeName, left: task.left }, done, stop, halted, walk);
         kills += count;
         tasks++;
-        console.log('MILESTONE slayer task=' + task.name + ' credited=' + count + ' xp=' + (skill()!.experience - before));
+        console.log('MILESTONE slayer task=' + activeName + ' credited=' + count + ' xp=' + (skill()!.experience - before));
     }
-    await leaveCamp(s, walk);
+    await leaveCamp(s, walk, stop);
     const meleeXp = Object.fromEntries(melee.map(({ name, startXp }) => {
         const endXp = s.sdk.getSkill(name)?.experience;
         return [name, startXp == null || endXp == null ? null : endXp - startXp];
     }));
-    return { tasks, kills, xp: skill()!.experience - initial!, level: skill()!.baseLevel, ticks: s.tick() - start, meleeXp };
+    return { tasks, kills, skips, xp: skill()!.experience - initial!, level: skill()!.baseLevel, ticks: s.tick() - start, meleeXp };
 }
 
 export function parseSlayerTrainingArgs(argv: readonly string[], envCap = process.env.CAP) {
