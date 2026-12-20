@@ -4,7 +4,7 @@ import {
     coinShelves, fastSimulateForTest, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities,
     loadIronmanActivitiesWithCandidates, loadIronmanSeeds, optimizeIronmanSchedule, shelfCostSpan, shelfUnitPrice,
     simulateIronmanSchedule, simulateResumed, slideToFeasible, stepCoins, newCoinState, createStartingXp, XP_LEVELS,
-    STARTING_XP, farmRelogs, supplyMissChance, supplyTries, validateIronmanActivities, type IronmanActivity,
+    STARTING_XP, farmRelogs, supplyMissChance, supplyTries, validateIronmanActivities, type FullHiscoreSnapshot, type IronmanActivity,
 } from '../src/ironman-model';
 import { MAX_QP, RELOG_PENALTY_TICKS } from '../src/haggis/model';
 
@@ -381,4 +381,42 @@ test('body-talisman: pray-finish giant kills supply it at 2 of 128 a kill, one k
     expect(supplyMissChance(row, id => (id === 'pray-finish' ? 83_446 : undefined))).toBeCloseTo((126 / 128) ** 108, 12);
     // pray-finish still needs its own rows first: ranged-dragons (the dragon bones) and the Prayer quests.
     expect(acts.find(a => a.id === 'pray-finish')!.requires).toEqual(expect.arrayContaining(['ranged-dragons', 'legends-quest', 'holy-grail', 'qp-morytania-chain']));
+});
+
+test('fast simulator breaks exact boardTickSum ties by rankSum and matches minCombat boundary', () => {
+    const base = { guideOrder: 1, evidence: 'ESTIMATE' as const, source: 'test' };
+    const quests: IronmanActivity = { ...base, id: 'quests', label: 'Quests', kind: 'quest', guideOrder: 1, qp: MAX_QP, ticks: { floor: 1, realistic: 1 } };
+    // Two equal-length 99s: order [quests, cook, fm] and [quests, fm, cook] tie on unfinishedBoards and boardTickSum,
+    // while tighter Cooking thresholds make finishing Cooking first strictly better on rankSum.
+    const cook: IronmanActivity = { ...base, id: 'cook', label: 'Cook', kind: 'skill', guideOrder: 2, requires: ['quests'],
+        train: { skill: 'cooking', toLevel: 99, xpPerTick: { floor: XP_LEVELS[99]! / 1000, realistic: XP_LEVELS[99]! / 1000 } } };
+    const fm: IronmanActivity = { ...base, id: 'fm', label: 'FM', kind: 'skill', guideOrder: 3, requires: ['quests'],
+        train: { skill: 'firemaking', toLevel: 99, xpPerTick: { floor: XP_LEVELS[99]! / 1000, realistic: XP_LEVELS[99]! / 1000 } } };
+    const tightRow = (ticks: number) => ({ rank: 1, name: 'p', level: 99, xp: XP_LEVELS[99]!, ticks });
+    const snapshot: FullHiscoreSnapshot = {
+        takenAt: 'test',
+        boards: new Map([
+            ['cooking', [tightRow(1500), tightRow(1600), tightRow(1700)]],
+            ['firemaking', [tightRow(500), tightRow(600), tightRow(700)]],
+        ]),
+    };
+    const acts = [quests, cook, fm];
+    // Seed starts in the worse tie-break order [quests, fm, cook]; optimizer must resolve lazy rankSum and flip to [quests, cook, fm].
+    const opt = optimizeIronmanSchedule(acts, snapshot, 'realistic', [['quests', 'fm', 'cook']]);
+    expect(opt.order.map(s => s.id)).toEqual(['quests', 'cook', 'fm']);
+    const refBest = simulateIronmanSchedule(['quests', 'cook', 'fm'], acts, snapshot, 'realistic');
+    const refWorse = simulateIronmanSchedule(['quests', 'fm', 'cook'], acts, snapshot, 'realistic');
+    expect(refBest.boardTickSum).toBe(refWorse.boardTickSum);
+    expect(refBest.rankSum).toBeLessThan(refWorse.rankSum);
+    expect(opt.rankSum).toBe(refBest.rankSum);
+
+    // minCombat boundary: Defence 8 + HP 10 + Attack 10 + Strength 10 + Prayer 1 => 0.25*18 + 0.325*20 = 11.00 (Defence 7 => 10.75 => 10).
+    const prepOk: IronmanActivity = { ...base, id: 'prep', label: 'Prep', kind: 'prep', ticks: { floor: 10, realistic: 10 },
+        xp: { defence: XP_LEVELS[8]!, attack: XP_LEVELS[10]!, strength: XP_LEVELS[10]! } };
+    const prepShort: IronmanActivity = { ...prepOk, xp: { defence: XP_LEVELS[8]! - 1, attack: XP_LEVELS[10]!, strength: XP_LEVELS[10]! } };
+    const gate: IronmanActivity = { ...base, id: 'gate', label: 'Gate', kind: 'quest', guideOrder: 2, qp: MAX_QP, minCombat: 11, ticks: { floor: 5, realistic: 5 } };
+    expect(fastSimulateForTest(['prep', 'gate'], [prepOk, gate], snapshot, 'realistic').ok).toBe(true);
+    expect(() => simulateIronmanSchedule(['prep', 'gate'], [prepOk, gate], snapshot, 'realistic')).not.toThrow();
+    expect(fastSimulateForTest(['prep', 'gate'], [prepShort, gate], snapshot, 'realistic').ok).toBe(false);
+    expect(() => simulateIronmanSchedule(['prep', 'gate'], [prepShort, gate], snapshot, 'realistic')).toThrow(/combat/);
 });
