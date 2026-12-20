@@ -8,7 +8,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
-import { STAGE_GUARDS } from './plan-stages';
+import { stageProfile, STAGE_GUARDS } from './plan-stages';
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
@@ -539,16 +539,18 @@ describe('planner row receipts', () => {
     });
 
     test('practice requires a passing receipt, matching guards and real logout without emergency stops', () => {
-        const ok = 'STAGE_RECEIPT {"stage":"plan-01-sheep-shearer","pass":true,"evaluation":{"pass":true,"missing":[]}}';
-        const log = `IRONMAN_STAGE_GUARDS ${JSON.stringify(STAGE_GUARDS)}\n  | LOGOUT logged-out\n${ok}\nLOGOUT logged-out\n`;
-        expect(planReceiptPassed(log, 'plan-01-sheep-shearer')).toBe(true);
+        const stage = planStages()[1]!;
+        const ok = 'STAGE_RECEIPT ' + JSON.stringify({ stage: stage.id, pass: true, evaluation: { pass: true, missing: [] } });
+        const done = 'PLAN_ROW_DONE ' + JSON.stringify({ stage: stage.id, ran: 0, workers: 0, profile: stageProfile(stage, {}) });
+        const log = `IRONMAN_STAGE_GUARDS ${JSON.stringify(STAGE_GUARDS)}\n  | LOGOUT logged-out\n${done}\n${ok}\nLOGOUT logged-out\n`;
+        expect(planReceiptPassed(log, stage.id)).toBe(true);
         expect(planReceiptPassed(log, 'plan-02-restless-ghost')).toBe(false);
-        expect(planReceiptPassed(log.replace('"pass":true,"evaluation"', '"pass":false,"evaluation"'), 'plan-01-sheep-shearer')).toBe(false);
+        expect(planReceiptPassed(log.replace('"pass":true,"evaluation"', '"pass":false,"evaluation"'), stage.id)).toBe(false);
         for (const bad of ['SESSION_HANDOFF deferred=1', 'LOGOUT timeout logged-out', 'HP_FLOOR escape hp=8/10\nLOGOUT logged-out']) {
-            expect(planReceiptPassed(log.replace(/^LOGOUT logged-out/m, bad), 'plan-01-sheep-shearer')).toBe(false);
+            expect(planReceiptPassed(log.replace(/^LOGOUT logged-out/m, bad), stage.id)).toBe(false);
         }
-        expect(planReceiptPassed(log.replace('"FLEE_GUARD":"1"', '"FLEE_GUARD":"0"'), 'plan-01-sheep-shearer')).toBe(false);
-        expect(planReceiptPassed('RESULT ok', 'plan-01-sheep-shearer')).toBe(false);
+        expect(planReceiptPassed(log.replace('"FLEE_GUARD":"1"', '"FLEE_GUARD":"0"'), stage.id)).toBe(false);
+        expect(planReceiptPassed('RESULT ok', stage.id)).toBe(false);
     });
 });
 

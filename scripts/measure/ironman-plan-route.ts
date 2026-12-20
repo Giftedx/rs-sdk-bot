@@ -9,7 +9,7 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { sessionGroups } from '../ironman-live-run/session-plan';
 import type { StageDef } from '../ironman-live-run/stage-receipt';
-import { PLAN_ROW_SCRIPT, PLAN_ROWS, assertStageGuards, planGaps, planRowInfo, planStages } from '../ironman-live-run/plan-stages';
+import { PLAN_ROW_SCRIPT, PLAN_ROWS, assertStageGuards, assertStageProfile, planGaps, planRowInfo, planStages, stageProfile } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
     id: string;
@@ -36,25 +36,33 @@ export const PARTNER_SUFFIXES = ['p', 'q'] as const;
 const flagValue = (args: readonly string[], flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
 
 /** The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line. */
-export function planReceiptPassed(stdout: string, stage: string, expected?: readonly string[]): boolean {
-    const profile = /^IRONMAN_STAGE_GUARDS (\{.+\})\r?$/m.exec(stdout)?.[1];
+export function planReceiptPassed(stdout: string, stage: string, expected: readonly string[] = [stage], opts: { staged?: boolean; eligible?: boolean } = {}): boolean {
+    const headers = stdout.match(/^IRONMAN_STAGE_GUARDS .*$/gm) ?? [];
     const logouts = stdout.match(/^LOGOUT .+$/gm) ?? [];
-    if (!profile || !logouts.length || logouts.some(line => !/^LOGOUT( logged-out)+$/.test(line.trim()))) return false;
+    if (headers.length !== 1 || !logouts.length || logouts.some(line => !/^LOGOUT( logged-out)+$/.test(line.trim()))) return false;
     if (/^(?:HP_FLOOR (?:escape|dead|stop) |WARN logout did not complete|EVENT flee_guard flee )/m.test(stdout)) return false;
-    const lines = stdout.match(/^STAGE_RECEIPT (\{.+\})\r?$/gm) ?? [];
-    const last = lines.at(-1)?.slice('STAGE_RECEIPT '.length);
-    if (!last) return false;
+    const lines = stdout.match(/^(?:PLAN_ROW_DONE|STAGE_RECEIPT) .*$/gm) ?? [];
+    if (!expected.length || lines.length !== expected.length * 2) return false;
     try {
-        assertStageGuards(JSON.parse(profile));
-        if (expected) {
-            if (lines.length !== expected.length) return false;
-            return lines.every((line, i) => {
-                const r = JSON.parse(line.slice('STAGE_RECEIPT '.length));
-                return r.stage === expected[i] && r.pass === true && r.evaluation?.pass === true;
+        assertStageGuards(JSON.parse(headers[0]!.slice('IRONMAN_STAGE_GUARDS '.length)));
+        const stages = new Map(planStages().map(s => [s.id, s]));
+        return expected.every((id, i) => {
+            const def = stages.get(id);
+            const done = lines[2 * i]!, receipt = lines[2 * i + 1]!;
+            if (!def || !done.startsWith('PLAN_ROW_DONE ') || !receipt.startsWith('STAGE_RECEIPT ')) return false;
+            const row = JSON.parse(done.slice('PLAN_ROW_DONE '.length));
+            if (row.stage !== id || !Number.isSafeInteger(row.ran) || row.ran < 0 ||
+                !Number.isSafeInteger(row.workers) || row.workers < row.ran) return false;
+            // A probe may opt into status protection independently of the full public route.
+            const profile = stageProfile(def, {
+                IRONMAN_ELIGIBLE: opts.eligible ? '1' : row.profile.IRONMAN_ELIGIBLE,
+                ARRAV_HELPER_READY: opts.staged ? '1' : undefined,
+                HERO_HELPER_ASSIST: opts.staged ? '1' : undefined,
             });
-        }
-        const r = JSON.parse(last) as { stage?: string; pass?: boolean; evaluation?: { pass?: boolean } };
-        return r.stage === stage && r.pass === true && r.evaluation?.pass === true;
+            assertStageProfile(profile, row.profile, id);
+            const r = JSON.parse(receipt.slice('STAGE_RECEIPT '.length));
+            return r.stage === id && r.pass === true && r.evaluation?.pass === true;
+        });
     } catch {
         return false;
     }
@@ -74,6 +82,7 @@ export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: stri
 
 export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment[] {
     const { perRow = false, staged = false } = opts;
+    const proof = { staged, eligible: staged && !perRow && !!process.env.IRONMAN_PUBLIC_PLAN };
     const firstGap = planGaps()[0]?.stage;
     const segments: PlanRouteSegment[] = [];
     const stages: StageDef[] = [];
@@ -91,7 +100,7 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
             rows: [row],
             script: 'scripts/ironman-live-run/run-module.ts',
             args: ['--script', PLAN_ROW_SCRIPT, '--row', row, ...(staged && partner ? ['--staged-helper', partner] : [])],
-            pass: s => planReceiptPassed(s, stage.id),
+            pass: s => planReceiptPassed(s, stage.id, [stage.id], proof),
             ...(checkSaves ? { checkSaves } : {}),
             timeoutMs: timeoutFor(stage.id),
             goal: `planner row ${row}: its stage receipt passes (${JSON.stringify(stage.outputs)})`,
@@ -130,7 +139,7 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
                 ...(partners.length ? ['--partners', partners.map((r, i) => `${r.id}=${PARTNER_SUFFIXES[i]}`).join(',')] : []),
                 ...(helpers.length ? ['--staged-helper', helpers.join(',')] : [])],
             ...(companions.length ? { companions } : {}),
-            pass: stdout => planReceiptPassed(stdout, ids.at(-1)!, ids),
+            pass: stdout => planReceiptPassed(stdout, ids.at(-1)!, ids, proof),
             goal: rows.map(r => r.goal).join(' / '),
             timeoutMs: rows.reduce((n, r) => n + r.timeoutMs, 0),
         };

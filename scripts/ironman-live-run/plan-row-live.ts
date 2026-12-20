@@ -53,7 +53,7 @@ import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, stageProfile, type RowStep } from './plan-stages';
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { HERO_RESUME_FARES, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
@@ -1133,6 +1133,7 @@ function installStepHost(): Map<string, StepHostInstance> {
 export async function runStepInProcess(opts: {
     account: string;
     step: Step;
+    profile?: ReturnType<typeof stageProfile>;
     open: typeof openBot;
     /** True when `open(name)` gives back a session that is online already (the row's pooled session). */
     online?: (name: string) => boolean;
@@ -1144,6 +1145,7 @@ export async function runStepInProcess(opts: {
     const registry = installStepHost();
     const out = opts.out ?? ((line: string) => RAW_CONSOLE.log(line));
     const env: Record<string, string | undefined> = { ...stripSensitiveEnv(process.env), ...opts.step.env };
+    if (opts.profile) assertStageProfile(opts.profile, env, opts.step.script);
     const id = `${opts.account}-step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const scriptAbs = resolve(root, opts.step.script);
     const lines: string[] = [];
@@ -1205,6 +1207,7 @@ export async function runStepInProcess(opts: {
         },
         async openBot(botName, o) {
             if (finished || inst.execution.signal.aborted || executionContext.getStore()?.signal.aborted) return never;
+            if (opts.profile) assertStageProfile(opts.profile, inst.env, opts.step.script);
             const runOpen = async () => {
                 const s = await opts.open(botName, {
                     record: { script: scriptAbs, argv: inst.argv.slice(2), env: inst.env },
@@ -1448,6 +1451,7 @@ export async function withOfflineTrip(
 
 export interface PlanRowRunOptions {
     row?: string;
+    profile?: ReturnType<typeof stageProfile>;
     session?: Session | null;
     onLine?: (line: string) => void;
     /** The caller reads the session after the row (a practice save snapshot): a row that skips every step still logs in. */
@@ -1470,6 +1474,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const info = stage ? planRowInfo(stage.id) : undefined;
     if (!stage || !info) throw new Error(`PLAN_ROW_UNKNOWN ${row}: not a row of the planner's optimized order`);
     if ('gap' in info.spec) throw new Error(`PLAN_ROW_GAP ${stage.id}: ${info.spec.gap}`);
+    const profile = opts.profile ?? (process.env.IRONMAN_LIVE_STAGE === '1' ? stageProfile(stage, process.env) : undefined);
+    if (profile) assertStageProfile(profile, process.env, stage.id);
+    let workers = 0;
 
     const emit = opts.onLine ?? ((line: string) => RAW_CONSOLE.log(line));
     const ABORT_FLAG = abortFlagPath(ctx.account);
@@ -1587,6 +1594,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             };
             const res = await runStepInProcess({
                 account: ctx.account,
+                profile,
                 step,
                 open: pooledOpen,
                 online: name => name.toLowerCase() === accountKey && activeSession !== null && !activeEnded,
@@ -1599,6 +1607,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     emit(line);
                 },
             });
+            workers++;
             if (borrowed && (borrowed as BorrowedSessionHandle).realEnded()) {
                 activeEnded = true;
             }
@@ -1907,7 +1916,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         // The started quest's steps were the row's last: the farm still funds the batch (price above).
         if (farmDeferred) await deferredFarm();
     }
-    emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped })}`);
+    emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped, workers, profile })}`);
     // Reuse the active session from the final worker to emit STAGE_STATE right before logout. A row that skipped every
     // step with no session open logs in nothing: the skips read the status file, so the receipt reads it too
     // (run-module.ts stageStateFromStatus). A login there cost a relog for 2 idle ticks (IronKilt rows 33-38).

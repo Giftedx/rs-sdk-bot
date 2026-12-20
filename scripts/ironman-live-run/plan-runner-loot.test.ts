@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
-import { assertStageGuards, STAGE_GUARDS } from './plan-stages';
+import { assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
 import { openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -510,6 +510,16 @@ describe('Track 2B: runStepInProcess', () => {
             ].join('\n'));
 
             const makeOpen = () => async () => makeFakeSession({ questJournalReady: true }).session;
+
+            const profile = stageProfile(planStageForRow('thieve-knights')!, { STALL_TICKS: '1800', IRONMAN_ELIGIBLE: '1' });
+            const worker = (env: Record<string, string>) => runStepInProcess({
+                account: 'IrnBru', profile, step: { script: 'finish-ok.ts', args: [], env },
+                open: makeOpen() as never, out: () => {}, root: tmpRoot,
+            });
+            const settings = JSON.parse(JSON.stringify(profile));
+            await expect(worker({ ...settings, FLEE_GUARD: '0' })).rejects.toThrow('FLEE_GUARD');
+            await expect(worker({ ...settings, IRONMAN_ELIGIBLE: '0' })).rejects.toThrow('IRONMAN_ELIGIBLE');
+            expect((await worker({ ...settings, TARGET_COINS: '123' })).code).toBe(0);
 
             const r1 = await runStepInProcess({
                 account: 'IrnBru',
