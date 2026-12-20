@@ -60,6 +60,39 @@ test('frame comparison preserves extra and missing tails, including an untermina
     expect(() => clientStream(head + '\n\n' + tail)).toThrow();
     expect(() => clientStream(head + '\n' + tail + '\n' + tail)).toThrow();
 });
+test('packet end ticks match each actor login, including helpers and reconnects', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ironman-frame-clock-'));
+    try {
+        const file = (name: string, data: string) => writeFileSync(join(dir, name), data);
+        const one = '[1,"idle","3222,3222","login",false,null,null]\n';
+        const two = one + '[2,"move","3223,3222",null,false,null,"walkTo"]\n';
+        const packet = (actor: string, at: number, outputTick: number) =>
+            [JSON.stringify({ ...first, actor, at }), JSON.stringify({ ...last, outputTick })].join('\n') + '\n';
+        file('a-9-1.ticks', one);
+        file('a-11-2.ticks', two);
+        file('ap-11-3.ticks', two);
+        file('packets-z.jsonl', packet('main', 8, 1));
+        file('packets-a.jsonl', packet('main', 10, 2));
+        file('partner-1-packets-b.jsonl', packet('partner-1', 10, 2));
+        file('seg.actions', [actions, actions.replaceAll(' a ', ' ap '), actions.replaceAll('session=1', 'session=2')].join('\n'));
+        const audit = () => auditSegmentFrames(dir, 'STAGE_STATE {"account":"a","stage":"row"}',
+            { id: 'row', companions: [{ suffix: 'p' }] }, 'seg');
+        expect(audit().complete).toBe(true);
+        file('ap-11-3.ticks', one);
+        expect(audit).toThrow('partner-1/1 outputTick mismatch');
+        file('ap-11-3.ticks', two);
+        file('packets-a.jsonl', packet('main', 10, 1));
+        expect(audit).toThrow('main/2 outputTick mismatch');
+        file('packets-z.jsonl', packet('main', 8, 2));
+        expect(audit).toThrow('main/1 outputTick mismatch');
+        file('packets-z.jsonl', packet('main', 8, 1));
+        file('packets-a.jsonl', packet('main', 10, 2));
+        expect(audit()).toMatchObject({ complete: true, mainTicks: 3 });
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 
 function buildFramesFixture(opts: { publicPlan?: string } = {}) {
     const prevPublic = process.env.IRONMAN_PUBLIC_PLAN;

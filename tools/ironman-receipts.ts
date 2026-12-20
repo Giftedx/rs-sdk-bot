@@ -9,7 +9,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
-import type { TickKind } from '../packages/core/src/ledger';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock } from '../packages/practice/src/save-endpoint';
@@ -23,8 +22,10 @@ import { buildRouteManifest, manifestMatches, ROUTE_MANIFEST_FILE, segmentSignat
 import { fileDigest, segmentDeps } from '../scripts/measure/dep-cache';
 import { chargedPlaytime, RELOG_PENALTY_TICKS } from '../vendor/rs-sdk/server/engine/src/util/Playtime';
 import { checkPin } from './check-pin';
-import { auditSegmentFrames, takeAccountArg } from './ironman-frames';
+import { auditSegmentFrames, takeAccountArg, traceLength } from './ironman-frames';
 import { ROOT, SKILLS } from './route-runs';
+
+export { traceLength };
 
 const route = 'ironman-plan-stages';
 const tick = String(LIVE_TICK_MS);
@@ -204,10 +205,6 @@ export function checkBenchIdentity(text: string, row: SegmentRow, seed: number) 
     [row.key, true, 1, 1, row.ticks, row.endPlaytime, row.endFingerprint, true], row.key + ' settled result');
 }
 
-const kinds = new Set(Object.keys({
-  xp: true, inventory: true, move: true, anim: true, dialog: true, stun: true, idle: true,
-} satisfies Record<TickKind, boolean>));
-
 function checkPrayerGuards(log: string, traces: string[], group: string): void {
   // Each login stops its own guard. Match the suffix from the worker to the actor
   // in the trace so a second main report cannot stand in for a missing helper.
@@ -223,21 +220,6 @@ function checkPrayerGuards(log: string, traces: string[], group: string): void {
     reported.push(actor);
   }
   deepStrictEqual(reported.sort(), expected, group + ' prayer guard count by actor');
-}
-
-export function traceLength(text: string): number {
-  let count = 0;
-  for (let start = 0; start < text.length;) {
-    const end = text.indexOf('\n', start);
-    ok(end > start, 'missing or truncated tick');
-    const row = JSON.parse(text.slice(start, end));
-    ok(Array.isArray(row) && row.length === 7 && kinds.has(row[1]) &&
-      typeof row[2] === 'string' && typeof row[4] === 'boolean', 'invalid tick record');
-    eq(row[0], ++count, 'missing, duplicate or unordered tick');
-    start = end + 1;
-  }
-  ok(count > 0, 'empty login');
-  return count;
 }
 
 // Saved pre-Slayer runs remain readable. Only the public schema can qualify a current run.
@@ -745,15 +727,16 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       const traces = entries.filter(f => f.endsWith('.ticks'));
       const actors = new Set(traces.map(f => f.split('-')[0]!.toLowerCase()));
       deepStrictEqual(actors, new Set([account, ...(segment.companions ?? []).map(c => account + c.suffix.toLowerCase())]), name + ' trace identities');
-      for (const f of traces) if (!files.includes(f)) traceLength(readFileSync(join(dir, f), 'utf8'));
       const frameAudit = auditSegmentFrames(dir, log, segment, name);
       checkPrayerGuards(log, traces, name);
       for (const s of frameAudit.sessions) {
         ok(s.complete, `${name} incomplete packet evidence for ${s.actor}/${s.session}`);
       }
+      clock += frameAudit.mainTicks;
+    } else {
+      for (const f of files) clock += traceLength(readFileSync(join(dir, f), 'utf8'));
     }
     ok(files.length, name + ' missing trace');
-    for (const f of files) clock += traceLength(readFileSync(join(dir, f), 'utf8'));
     logins += files.length;
     eq(row.ticks, clock - row.startPlaytime, name + ' trace length');
     eq(row.endPlaytime, clock);

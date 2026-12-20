@@ -3,6 +3,7 @@
 import { deepStrictEqual, ok, strictEqual as eq } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { TickKind } from '../packages/core/src/ledger';
 import { PLAN_ACCOUNT_ENV, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { planRouteSegments } from '../scripts/measure/ironman-plan-route';
 
@@ -10,6 +11,7 @@ type Incoming = { tick: number; opcode: number; kind: string; accepted: boolean;
 export type ClientFrameStream = {
     actor: string;
     at: number;
+    outputTick: number;
     frames: { tick: number; opcode: number }[];
     errors: number;
     writes: number;
@@ -25,16 +27,15 @@ export function clientStream(text: string): ClientFrameStream {
         head.kind === 'start' && head.version === 1 && typeof head.actor === 'string' && head.actor.length > 0 && Number.isSafeInteger(head.at),
         'invalid frame header',
     );
-    const stream: ClientFrameStream = { actor: head.actor, at: head.at, frames: [], errors: 0, writes: 0, lastWritten: 0 };
-    let previous = 0;
+    const stream: ClientFrameStream = { actor: head.actor, at: head.at, outputTick: 0, frames: [], errors: 0, writes: 0, lastWritten: 0 };
     let lastWriteOrdinal = 0;
     while (end >= 0) {
         const start = end + 1;
         end = input.indexOf('\n', start);
         const row = JSON.parse(input.slice(start, end < 0 ? input.length : end));
         eq(row.kind, end < 0 ? 'end' : 'drain');
-        ok(Number.isSafeInteger(row.outputTick) && row.outputTick >= previous, 'unordered output tick');
-        previous = row.outputTick;
+        ok(Number.isSafeInteger(row.outputTick) && row.outputTick >= stream.outputTick, 'unordered output tick');
+        stream.outputTick = row.outputTick;
         const codes = row.opcodes ?? [], writes = row.writes ?? [];
         ok(Array.isArray(codes) && Array.isArray(writes), 'invalid frame arrays');
         ok(Number.isSafeInteger(row.encoded) && row.encoded >= 0, 'invalid encoded count');
@@ -42,7 +43,7 @@ export function clientStream(text: string): ClientFrameStream {
         if (codes.length) eq(row.first, stream.frames.length + 1, 'client sequence gap');
         for (const opcode of codes) {
             ok(Number.isInteger(opcode) && opcode >= 0 && opcode < 256, 'invalid client opcode');
-            stream.frames.push({ tick: previous, opcode });
+            stream.frames.push({ tick: stream.outputTick, opcode });
         }
         let failures = 0;
         for (const entry of writes) {
@@ -117,10 +118,29 @@ export function compareFrames(actions: string, accounts: string[], streams: Clie
     }
     return Array.from(sessions.values(), ({ stream, session, matched, observed, keepalives, delayed, rejected, mismatch }) => {
         const complete = matched === stream.frames.length && matched === observed && stream.errors === 0 && matched > 0 && stream.lastWritten >= stream.frames.length;
-        return { actor: stream.actor, session, complete, encoded: stream.frames.length, observed,
+        return { actor: stream.actor, session, outputTick: stream.outputTick, complete, encoded: stream.frames.length, observed,
             matched, keepalives, delayed, rejected, writes: stream.writes, socketErrors: stream.errors,
             ...(!complete ? { firstUnmatched: matched + 1, client: stream.frames[matched], engine: mismatch } : {}) };
     });
+}
+
+const kinds = new Set(Object.keys({
+    xp: true, inventory: true, move: true, anim: true, dialog: true, stun: true, idle: true,
+} satisfies Record<TickKind, boolean>));
+
+export function traceLength(text: string): number {
+    let count = 0;
+    for (let start = 0; start < text.length;) {
+        const end = text.indexOf('\n', start);
+        ok(end > start, 'missing or truncated tick');
+        const row = JSON.parse(text.slice(start, end));
+        ok(Array.isArray(row) && row.length === 7 && kinds.has(row[1]) &&
+            typeof row[2] === 'string' && typeof row[4] === 'boolean', 'invalid tick record');
+        eq(row[0], ++count, 'missing, duplicate or unordered tick');
+        start = end + 1;
+    }
+    ok(count > 0, 'empty login');
+    return count;
 }
 
 export function auditSegmentFrames(
@@ -154,13 +174,26 @@ export function auditSegmentFrames(
         return stream;
     });
     const sessions = compareFrames(readFileSync(join(dir, actions[0]!), 'utf8'), accounts, streams);
+    let mainTicks = 0;
     for (const [idx, account] of accounts.entries()) {
         const actor = idx ? 'partner-' + idx : 'main';
-        const ticks = tickFiles.filter(f => f.toLowerCase().startsWith(account + '-'));
+        // The packet observer starts before the ledger. Pair by login order, not equal timestamps or packet UUIDs.
+        const ticks = tickFiles.filter(f => f.toLowerCase().startsWith(account + '-')).map(file => {
+            const m = /^(\d+)-\d+\.ticks$/.exec(file.slice(account.length + 1));
+            ok(m && Number.isSafeInteger(Number(m[1])), group + ' invalid tick filename ' + file);
+            return { file, at: Number(m[1]) };
+        }).sort((a, b) => a.at - b.at);
         ok(ticks.length > 0, group + ' missing ticks for ' + actor);
-        eq(sessions.filter(s => s.actor === actor).length, ticks.length, group + ' login count for ' + actor);
+        eq(new Set(ticks.map(t => t.at)).size, ticks.length, group + ' ambiguous tick order for ' + actor);
+        const logins = sessions.filter(s => s.actor === actor);
+        eq(logins.length, ticks.length, group + ' login count for ' + actor);
+        for (const [i, tick] of ticks.entries()) {
+            const length = traceLength(readFileSync(join(dir, tick.file), 'utf8'));
+            eq(logins[i]!.outputTick, length, `${group} ${actor}/${i + 1} outputTick mismatch in ${tick.file}`);
+            if (idx === 0) mainTicks += length;
+        }
     }
-    return { group, accounts, sessions, complete: sessions.every(s => s.complete) };
+    return { group, accounts, mainTicks, sessions, complete: sessions.every(s => s.complete) };
 }
 
 export function auditFrames(root: string, opts: { strict?: boolean } = {}) {
