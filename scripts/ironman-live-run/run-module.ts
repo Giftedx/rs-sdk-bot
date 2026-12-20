@@ -21,7 +21,7 @@ import { questFlags, questJournalNames } from '../../packages/core/src/quest-sta
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
 import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, STAGED_HELPER, stagedHelperEnv, stageGameplay, stageProfile, planStages, assertStageGuards } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
-import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageDef, type StageReceipt, type StageState } from './stage-receipt';
+import { buildReceipt, lastReceiptState, sourceRevisionAsync, stageDrift, stageForScript, type SourceRevision, type StageDef, type StageReceipt, type StageState } from './stage-receipt';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 
 export type { OpenQuestFn, OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
@@ -136,6 +136,11 @@ export interface RunStageModuleOptions {
     abortGraceMs?: number;
     /** Logs sessions out (default session-safety.ts safeSettleSessions). */
     settleSessions?: (sessions: Session[], ok: boolean, detail: string) => Promise<boolean>;
+    /**
+     * The source revision of the stage receipt. Default: read at the stage start without blocking the event loop
+     * (sourceRevisionAsync); the stage loads its modules then. A practice chain of one release reads it once.
+     */
+    source?: SourceRevision | Promise<SourceRevision>;
 }
 
 export interface RunStageModuleResult {
@@ -171,6 +176,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     if (!scriptArg) throw new Error('Missing --script <path>');
     const scriptPath = resolve(ROOT, scriptArg);
     if (!existsSync(scriptPath)) throw new Error(`Script not found: ${scriptPath}`);
+    const sourceAtStart: Promise<SourceRevision> = Promise.resolve(opts.source ?? sourceRevisionAsync(ROOT));
 
     // Ensure stage modules never touch local practice .sav files.
     if (!process.argv.includes('--resume-save')) process.argv.push('--resume-save');
@@ -442,7 +448,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         return q;
     };
 
-    const emitStageReceipt = (preferredSession?: Session | null, offline = false): StageReceipt | undefined => {
+    const emitStageReceipt = (source: SourceRevision, preferredSession?: Session | null, offline = false): StageReceipt | undefined => {
         const stage = stageForScript(ROOT, scriptArg, process.env, args, allStageTables());
         if (!stage) {
             emit(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in plan-stages.ts' })}`);
@@ -467,7 +473,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             if (state) emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, from: 'status', qp: state.qp, completedQuests: state.completedQuests, skills: state.skills, quests: state.quests, items: state.items })}`);
         }
         const receipt = buildReceipt({
-            stage, account, alt: alt ?? null, source: sourceRevision(ROOT), release: process.env.WORKER_RELEASE, exitCode: 0, state,
+            stage, account, alt: alt ?? null, source, release: process.env.WORKER_RELEASE, exitCode: 0, state,
         });
         emit(`STAGE_RECEIPT ${JSON.stringify(receipt)}`);
         if (!receipt.evaluation.pass) throw new Error(`stage ${stage.id} outputs not met: ${receipt.evaluation.missing.join('; ')}`);
@@ -534,7 +540,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             throw new Error(`LIVE_ANOMALY_ABORT: ${readAbortReason() ?? 'aborted during run'}`);
         }
         const preferredSession = rowOut?.session ?? opts.session ?? mainQuest?.s ?? trackedSessions.find(t => t.name === account) ?? trackedSessions[0] ?? null;
-        const receipt = emitStageReceipt(preferredSession, rowOut?.offline === true);
+        const receipt = emitStageReceipt(await sourceAtStart, preferredSession, rowOut?.offline === true);
         if (opts.beforeSettle) {
             if (!preferredSession) throw Error('Missing session at stage receipt');
             await opts.beforeSettle(preferredSession);
@@ -610,6 +616,8 @@ async function practiceSession(account: string, start: string, end: string, part
     let before = initial.length ? parsePracticeSave(initial) : null;
     let session: Session | null = null;
     let prev: StageDef | null = null, sessionUsedQuest = false, logins = 0;
+    // One release for the whole chain: read its revision once, before the first login.
+    const source = await sourceRevisionAsync(ROOT);
     for (const [i, stage] of group.entries()) {
         const info = planRowInfo(stage.id)!;
         // A practice chain runs one release: the live runner's release checks always match here.
@@ -635,7 +643,7 @@ async function practiceSession(account: string, start: string, end: string, part
         const partner = partners.get(stage.args![1]!);
         const result: RunStageModuleResult = await runStageModule({
             args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!, ...(partner ? ['--alt', account + partner] : [])],
-            session, keepSessionOpen: keepOpen, profile,
+            session, keepSessionOpen: keepOpen, profile, source,
             skipProcessHooks: true, onSession: s => { active.add(s); bindGrid(s); },
             beforeSettle: async s => {
                 const response = await fetch(`http://127.0.0.1:${port}/save/${account}`, { signal: AbortSignal.timeout(5000) });
