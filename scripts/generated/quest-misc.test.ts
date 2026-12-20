@@ -79,7 +79,7 @@ describe('quest-misc Flower Girl burst approval helpers', () => {
         expect(FLOWER_PURCHASE_PLAN).toEqual(['R', 'R', 'R', 2461, 'R']);
         expect(FLOWER_PURCHASE_PLAN).toHaveLength(5);
         expect(FLOWER_FALLBACK_PURCHASES).toBeGreaterThanOrEqual(140);
-        expect(MISC_BANK).toEqual({ x: 2622, z: 3895, level: 0 });
+        expect(MISC_BANK).toEqual({ x: 2619, z: 3895, level: 0 });
         expect(FLOWER_GIRL).toEqual({ x: 2514, z: 3866 });
 
         const src = readFileSync(join(import.meta.dir, 'quest-misc.ts'), 'utf8');

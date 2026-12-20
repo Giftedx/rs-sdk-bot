@@ -46,7 +46,7 @@ export const MISC_APPROVAL_VARP = 361;                      // misc_varbit_1 (tr
 export const MISC_APPROVAL_SHIFT = 18;                      // misc_approval bits 18..24 (quest_misc.varbit)
 export const MISC_APPROVAL_MASK = 0x7f;
 export const MISC_APPROVAL_TARGET = 96;                     // ^MISC_APPROVAL_75_PERCENT (quest_misc.constant)
-export const MISC_BANK = { x: 2622, z: 3895, level: 0 } as const; // misc_banker (1360) on Etceteria
+export const MISC_BANK = { x: 2619, z: 3895, level: 0 } as const; // inside Etceteria bank (2 tiles west of misc_banker 1360 at 2621,3895 across banktable 590)
 export const FLOWER_GIRL = { x: 2514, z: 3866 } as const;   // misc_flowergirl (1378), 10 tiles SE of STAIRS_N
 export const FLOWER_COST_GP = 15;                           // flower_girl.rs2:24-29 (50% +1 approval, 0 p_delay)
 export const FLOWER_MIN_COINS = 2250;                       // 150 purchases (~97% coverage for +64 approval)
@@ -308,7 +308,7 @@ try {
         if (bankChecked) return q.cnt(ITEM.coins) >= flowerApprovalCoinsMin(cur);
         bankChecked = true;
         await down();
-        await q.walk('to misc bank', [{ x: MISC_BANK.x, z: MISC_BANK.z, tol: 1 }]);
+        await q.walk('to misc bank', [{ x: MISC_BANK.x, z: MISC_BANK.z, tol: 0 }]);
         const opened = await ensureBankOpen(q.s, { targetBank: MISC_BANK, timeoutTicks: 10 });
         if (!opened.ok) return q.cnt(ITEM.coins) >= flowerApprovalCoinsMin(cur);
         const bankCoins = countById(q.st()?.bank?.items, ITEM.coins);
