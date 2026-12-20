@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsDirectGitEnv, windowsPoolPart, testParts } from './test-shards';
+import { affectedTests, failedFiles, parsePorcelainPaths, runShard, runWindowsPoolPart, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsDirectGitEnv, windowsPoolPart, testParts } from './test-shards';
 import { WINDOWS_BATCH, auditedBatch, completeBatch, groupWindowsBatch } from './windows-test-batch';
 
 test('only the complete audited group moves together across Windows parts and worker queues', () => {
@@ -77,6 +77,39 @@ test('Windows runs the compiler and nested Git checks serially after the claim p
         expect(partial).toHaveLength(12);
         expect(partial.flat().sort()).toEqual([...available].sort());
     }
+});
+
+test('runWindowsPoolPart isolates the pool head alone and runs tail checks concurrently once it exits', async () => {
+    const events: string[] = [];
+    let headDone = false;
+    let tailInFlight = 0;
+    let maxTailConcurrent = 0;
+    const out = await runWindowsPoolPart(['pool.test.ts', 'tail-a.test.ts', 'tail-b.test.ts'], async batch => {
+        events.push(`start:${batch.join(',')}`);
+        if (batch[0] === 'pool.test.ts') {
+            await Bun.sleep(10);
+            headDone = true;
+            events.push('end:pool.test.ts');
+            return 'head';
+        }
+        expect(headDone).toBe(true);
+        tailInFlight++;
+        maxTailConcurrent = Math.max(maxTailConcurrent, tailInFlight);
+        await Bun.sleep(15);
+        tailInFlight--;
+        return batch.join(',');
+    }, 4);
+    expect(out).toEqual(['head', 'tail-a.test.ts', 'tail-b.test.ts']);
+    expect(events[0]).toBe('start:pool.test.ts');
+    expect(events[1]).toBe('end:pool.test.ts');
+    expect(maxTailConcurrent).toBe(2);
+
+    const serialBatches: string[][] = [];
+    await runWindowsPoolPart(['pool.test.ts', 'tail-a.test.ts', 'tail-b.test.ts'], async batch => {
+        serialBatches.push(batch);
+        return batch;
+    }, 1);
+    expect(serialBatches).toEqual([['pool.test.ts'], ['tail-a.test.ts', 'tail-b.test.ts']]);
 });
 
 test('Windows starts heavy files at different times without changing shard membership or cost', () => {
