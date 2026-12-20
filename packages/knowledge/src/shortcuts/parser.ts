@@ -22,7 +22,7 @@ export function stripComments(text: string): string[] {
         return out;
     }
     const out: string[] = [];
-    let cur = '', segStart = 0, inStr = false, inBlock = false;
+    let cur = '', segStart = 0, inStr = false, inBlock = false, tagDepth = 0;
     const flush = (end: number) => {
         const line = cur ? (segStart < end ? cur + text.slice(segStart, end) : cur) : (segStart < end ? text.slice(segStart, end) : '');
         out.push(line.endsWith('\r') ? line.slice(0, -1).trim() : line.trim());
@@ -33,6 +33,7 @@ export function stripComments(text: string): string[] {
         if (code === 10 /* '\n' */) {
             flush(inBlock ? segStart : i);
             inStr = false;
+            tagDepth = 0;
             segStart = i + 1;
             continue;
         }
@@ -46,7 +47,14 @@ export function stripComments(text: string): string[] {
         }
         if (inStr) {
             if (code === 92 /* '\\' */) { i++; }
-            else if (code === 34 /* '"' */) { inStr = false; }
+            else if (tagDepth === 0 && code === 34 /* '"' */) { inStr = false; }
+            else if (code === 60 /* '<' */) { tagDepth++; }
+            else if (code === 62 /* '>' */ && tagDepth > 0) { tagDepth--; }
+            else if (tagDepth > 0 && code === 34 /* '"' */) {
+                i++;
+                while (i < total && text.charCodeAt(i) !== 34 && text.charCodeAt(i) !== 10) i += text.charCodeAt(i) === 92 ? 2 : 1;
+                if (i < total && text.charCodeAt(i) === 10) i--;
+            }
             continue;
         }
         if (code === 34 /* '"' */) { inStr = true; continue; }
@@ -120,7 +128,19 @@ function tokenize(body: Line[]): Tok[] {
             if (c === 32 || c === 9 || c === 13 || c === 10 || c === 12 || c === 11 || (c > 127 && /\s/.test(text[i]!))) { i++; continue; }
             if (c === 34 /* '"' */) {
                 let j = i + 1;
-                while (j < len && text.charCodeAt(j) !== 34) j += text.charCodeAt(j) === 92 ? 2 : 1;
+                let tagDepth = 0;
+                while (j < len) {
+                    const ch = text.charCodeAt(j);
+                    if (ch === 92 /* '\\' */) { j += 2; continue; }
+                    if (tagDepth === 0 && ch === 34 /* '"' */) break;
+                    if (ch === 60 /* '<' */) tagDepth++;
+                    else if (ch === 62 /* '>' */ && tagDepth > 0) tagDepth--;
+                    else if (tagDepth > 0 && ch === 34 /* '"' */) {
+                        j++;
+                        while (j < len && text.charCodeAt(j) !== 34) j += text.charCodeAt(j) === 92 ? 2 : 1;
+                    }
+                    j++;
+                }
                 if (j >= len) throw new Unsupported(`unterminated string at line ${line}`);
                 out.push({ k: 'str', v: text.slice(i + 1, j), line }); i = j + 1; continue;
             }

@@ -48,6 +48,9 @@ const MAX_STEPS = 50_000;
 const TRIGGERS: ReadonlyArray<[string, string]> = [
     ['oploc1', '1'], ['oploc2', '2'], ['oploc3', '3'], ['oploc4', '4'], ['oploc5', '5'], ['oplocu', 'u'], ['oploct', 't'],
 ];
+const NPC_TRIGGERS: ReadonlyArray<[string, string]> = [
+    ['opnpc1', '1'], ['opnpc2', '2'], ['opnpc3', '3'], ['opnpc4', '4'], ['opnpc5', '5'], ['opnpcu', 'u'], ['opnpct', 't'],
+];
 
 export interface TriggerRead { holds: { delay: number; src: string; dialog: boolean; at: string }[]; free: number; dialogFree: number; freeSrc: string[]; freeAt: string[]; unread: string | null }
 // A path's state: the src line of a move that no delay or pause has closed (m), whether a pause came before that move
@@ -300,10 +303,17 @@ export function buildMessageHolds(scripts: Map<string, Script>): { triggers: num
     return { triggers, messages };
 }
 
-// Builds the table from parsed scripts, loc configs and loc.pack. The key is `<loc id>:<op>`, the op 1-5, u (item on the
-// loc) or t (spell on the loc). A loc's own trigger wins over its category trigger, as in the engine. Of several holds on
-// a trigger's paths the table keeps the longest: a click held a tick too long costs a tick, a dropped one costs a retry.
-export function buildLandingHolds(scripts: Map<string, Script>, locConfigs: Map<string, ConfigBlock>, locPack: Map<number, string>): LandingHoldsOutput {
+// Builds the table from parsed scripts, loc/npc configs and loc.pack/npc.pack. Loc keys are `<loc id>:<op>`, NPC keys
+// are `npc:<npc id>:<op>`, with op 1-5, u (item on target) or t (spell on target). An entity's own trigger wins over
+// its category trigger, as in the engine. Of several holds on a trigger's paths the table keeps the longest: a click
+// held a tick too long costs a tick, a dropped one costs a retry.
+export function buildLandingHolds(
+    scripts: Map<string, Script>,
+    locConfigs: Map<string, ConfigBlock>,
+    locPack: Map<number, string>,
+    npcConfigs?: Map<string, ConfigBlock>,
+    npcPack?: Map<number, string>,
+): LandingHoldsOutput {
     const moving = movingScripts(scripts);
     const effects = scriptEffects(scripts);
     const holds: Record<string, LandingHold> = {};
@@ -315,28 +325,37 @@ export function buildLandingHolds(scripts: Map<string, Script>, locConfigs: Map<
         if (!r) { r = readTrigger(scripts, s, effects); cache.set(k, r); if (r.unread) unread++; }
         return r;
     };
-    for (const [id, name] of [...locPack].sort((a, b) => a[0] - b[0])) {
-        const category = locConfigs.get(name)?.props.category?.[0];
-        for (const [type, op] of TRIGGERS) {
-            const s = scripts.get(`${type},${name}`) ?? (category ? scripts.get(`${type},_${category}`) : undefined);
-            if (!s || !moving.has(`${s.type},${s.name}`)) continue;
-            const r = read(s);
-            if (r.unread || !r.holds.length) continue;
-            const top = r.holds.reduce((a, b) => (b.delay > a.delay ? b : a));
-            const h: LandingHold = { loc: name, src: `${s.file}:${s.line}`, delaySrc: top.src };
-            const direct = r.holds.filter(x => !x.dialog), dialog = r.holds.filter(x => x.dialog);
-            if (direct.length) h.delay = Math.max(...direct.map(x => x.delay));
-            if (r.free > 0) h.free = true;
-            if (dialog.length) h.dialogDelay = Math.max(...dialog.map(x => x.delay));
-            if (r.dialogFree > 0) h.dialogFree = true;
-            if (h.free || h.dialogFree) free++;
-            holds[`${id}:${op}`] = h;
+    const collect = (
+        pack: Map<number, string>,
+        configs: Map<string, ConfigBlock>,
+        triggers: ReadonlyArray<[string, string]>,
+        keyOf: (id: number, op: string) => string,
+    ) => {
+        for (const [id, name] of [...pack].sort((a, b) => a[0] - b[0])) {
+            const category = configs.get(name)?.props.category?.[0];
+            for (const [type, op] of triggers) {
+                const s = scripts.get(`${type},${name}`) ?? (category ? scripts.get(`${type},_${category}`) : undefined);
+                if (!s || !moving.has(`${s.type},${s.name}`)) continue;
+                const r = read(s);
+                if (r.unread || !r.holds.length) continue;
+                const top = r.holds.reduce((a, b) => (b.delay > a.delay ? b : a));
+                const h: LandingHold = { loc: name, src: `${s.file}:${s.line}`, delaySrc: top.src };
+                const direct = r.holds.filter(x => !x.dialog), dialog = r.holds.filter(x => x.dialog);
+                if (direct.length) h.delay = Math.max(...direct.map(x => x.delay));
+                if (r.free > 0) h.free = true;
+                if (dialog.length) h.dialogDelay = Math.max(...dialog.map(x => x.delay));
+                if (r.dialogFree > 0) h.dialogFree = true;
+                if (h.free || h.dialogFree) free++;
+                holds[keyOf(id, op)] = h;
+            }
         }
-    }
+    };
+    collect(locPack, locConfigs, TRIGGERS, (id, op) => `${id}:${op}`);
+    if (npcConfigs && npcPack) collect(npcPack, npcConfigs, NPC_TRIGGERS, (id, op) => `npc:${id}:${op}`);
     const msg = buildMessageHolds(scripts);
     return {
-        note: 'Generated by packages/knowledge/src/landing-holds.ts. The ticks the server keeps the player delayed after a loc op '
-            + 'moves it (p_teleport, p_telejump or p_exactmove, then p_delay(n)). Key: <loc id>:<op>. A click sent less than delay + 1 ticks after '
+        note: 'Generated by packages/knowledge/src/landing-holds.ts. The ticks the server keeps the player delayed after a loc or NPC op '
+            + 'moves it (p_teleport, p_telejump or p_exactmove, then p_delay(n)). Key: <loc id>:<op> or npc:<npc id>:<op>. A click sent less than delay + 1 ticks after '
             + 'the landing tick is dropped (OpLocHandler.ts:14). delay/free: paths with no dialogue before the last move; '
             + 'dialogDelay/dialogFree: paths with one. free: a path of that kind lands with no delay. messages: the same hold after '
             + 'a loc, item, obj or NPC op script prints its last game message (mes, then p_delay(n)). Key: the message text.',
@@ -346,24 +365,34 @@ export function buildLandingHolds(scripts: Map<string, Script>, locConfigs: Map<
     };
 }
 
-export function loadLandingHoldsInput(): { scripts: Map<string, Script>; locConfigs: Map<string, ConfigBlock>; locPack: Map<number, string> } {
+export function loadLandingHoldsInput(): {
+    scripts: Map<string, Script>;
+    locConfigs: Map<string, ConfigBlock>;
+    locPack: Map<number, string>;
+    npcConfigs: Map<string, ConfigBlock>;
+    npcPack: Map<number, string>;
+} {
     const root = contentRoot();
     const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
-    const files = listConfigFilesByExt(['.rs2', '.loc'], root);
+    const files = listConfigFilesByExt(['.rs2', '.loc', '.npc'], root);
     const locConfigs = new Map<string, ConfigBlock>();
     for (const f of files.get('.loc')!) for (const b of parseConfigs(read(f), f)) locConfigs.set(b.name, b);
+    const npcConfigs = new Map<string, ConfigBlock>();
+    for (const f of files.get('.npc')!) for (const b of parseConfigs(read(f), f)) npcConfigs.set(b.name, b);
     return {
         scripts: parseScripts(files.get('.rs2')!.map(f => ({ text: read(f), file: f }))),
         locConfigs,
         locPack: parsePack(read('pack/loc.pack')),
+        npcConfigs,
+        npcPack: parsePack(read('pack/npc.pack')),
     };
 }
 
 if (import.meta.main) {
-    const { scripts, locConfigs, locPack } = loadLandingHoldsInput();
-    const out = buildLandingHolds(scripts, locConfigs, locPack);
+    const { scripts, locConfigs, locPack, npcConfigs, npcPack } = loadLandingHoldsInput();
+    const out = buildLandingHolds(scripts, locConfigs, locPack, npcConfigs, npcPack);
     writeFileSync(join(knowledgeDir(), 'landing-holds.json'), JSON.stringify(out, null, 1) + '\n');
-    console.log(`landing-holds: ${out.counts.holds} loc ops hold the player after a move (${out.counts.free} also move with no hold); `
+    console.log(`landing-holds: ${out.counts.holds} loc/NPC ops hold the player after a move (${out.counts.free} also move with no hold); `
         + `${out.counts.triggers} moving triggers read, ${out.counts.unread} not read; ${out.counts.messages} messages hold the player `
         + `(${out.counts.messageTriggers} op triggers read)`);
 }
