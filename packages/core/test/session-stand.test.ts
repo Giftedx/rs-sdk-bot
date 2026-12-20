@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { createStandWatch, STAND_TICKS, standTicksNow, startStandWatch } from '../src/session-stand';
+import { createStandWatch, STAND_COMMANDS, STAND_TICKS, standTicksNow, standView, startStandWatch, type Stand, type StandView } from '../src/session-stand';
 
 type View = { x: number; z: number; level?: number; anim?: number; pack?: number; xp?: number; msgs?: string[]; dialog?: boolean; hits?: number[]; target?: number; unsets?: number };
 const state = (v: View) => ({
@@ -141,4 +141,123 @@ test('server data is a sign of life: a new hit, a combat target change or an uns
     expect(run(1726, quiet({ hits: [1740] }, 1740), walks)?.at).toBe(1740 + STAND_TICKS);
     expect(run(1726, quiet({ target: 6061 }, 1740), walks)?.at).toBe(1740 + STAND_TICKS);
     expect(run(1726, quiet({ unsets: 1 }, 1740), walks)?.at).toBe(1740 + STAND_TICKS);
+});
+
+// Reference oracle matching the pre-optimization standView()-based createStandWatch verbatim.
+function createReferenceStandWatch(o: { limit?: number; commands?: number } = {}) {
+    const limit = o.limit ?? STAND_TICKS, need = o.commands ?? STAND_COMMANDS;
+    const free = new Set(['togglePrayer', 'wait', 'none', 'scanNearbyLocs', 'scanGroundItems']);
+    let prev: StandView | null = null, seen = new Set<string>(), seenHits = new Set<string>();
+    let since = -1, count = 0, first = '', fired = false;
+    let pending: { t: number; type: string; x?: number; z?: number }[] = [];
+    const reset = () => { since = -1; count = 0; first = ''; fired = false; pending = []; };
+    return {
+        command(t: number, action: { type?: unknown; x?: unknown; z?: unknown }, ok: boolean): void {
+            const type = String(action?.type ?? '');
+            if (!ok || !type || free.has(type)) return;
+            pending.push({ t, type, ...(typeof action.x === 'number' && typeof action.z === 'number' ? { x: action.x, z: action.z } : {}) });
+        },
+        tick(t: number, st: unknown): Stand | null {
+            const v = standView(st);
+            if (!v) return null;
+            const fresh = v.messages.some(m => !seen.has(m)), hit = v.hits.some(h => !seenHits.has(h));
+            seen = new Set(v.messages);
+            seenHits = new Set(v.hits);
+            const sign = !prev || v.tile !== prev.tile || v.moving || v.pack !== prev.pack || v.xp !== prev.xp || fresh || v.open
+                || hit || v.target !== prev.target || v.unsets !== prev.unsets;
+            prev = v;
+            if (sign) { reset(); return null; }
+            for (const c of pending) {
+                if (c.type === 'walkTo' && c.x === v.x && c.z === v.z) continue;
+                if (since < 0) { since = c.t; first = `${c.type}${c.x !== undefined ? `(${c.x},${c.z})` : ''}`; }
+                count++;
+            }
+            pending = [];
+            if (fired || since < 0 || count < need || t - since < limit) return null;
+            fired = true;
+            return { since, ticks: t - since, commands: count, tile: v.tile, first };
+        },
+        current(): { since: number; commands: number; first: string } | null {
+            return since < 0 ? null : { since, commands: count, first };
+        },
+    };
+}
+
+test('createStandWatch matches standView reference identically across pack, message, hit, and edge-case transitions', () => {
+    const fast = createStandWatch({ limit: 4 });
+    const ref = createReferenceStandWatch({ limit: 4 });
+    let rng = 0x5eed1234;
+    const next = () => { rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0; return rng; };
+
+    // Edge-case transitions first: null player, NaN/undefined/non-numeric ticks, falsy/object pack slots, same-tick & shrinking lists.
+    const edgeStates: unknown[] = [
+        null,
+        { player: null },
+        { player: { worldX: 10, worldZ: 20, level: 0, animId: -1, spotanimId: -1, isDead: false }, inventory: [null, undefined, false, 0, '', { id: 995, count: 10 }], skills: [{ experience: 50 }], gameMessages: [{ tick: 1, text: 'a' }], combatEvents: [{ tick: 1, type: 'damage_dealt', damage: 2 }] },
+        { player: { worldX: 10, worldZ: 20, level: 0, animId: -1, spotanimId: -1, isDead: false }, inventory: [undefined, null, false, -0, '', { id: 995, count: 10 }], skills: [{ experience: 50 }], gameMessages: [{ tick: 1, text: 'a' }], combatEvents: [{ tick: 1, type: 'damage_dealt', damage: 2 }] },
+        { player: { worldX: 10, worldZ: 20, level: 0, animId: -1, spotanimId: -1, isDead: false }, inventory: [{ id: 995, count: NaN }, { id: undefined, count: 1 }], skills: [{ experience: 50 }], gameMessages: [{ tick: 1, text: 'a' }, { tick: 1, text: 'same-tick-second' }], combatEvents: [{ tick: 1, type: 'damage_dealt', damage: 2 }, { tick: 1, type: 'damage_taken', damage: 1 }] },
+        { player: { worldX: 10, worldZ: 20, level: 0, animId: -1, spotanimId: -1, isDead: false }, inventory: [{ id: 995, count: null }, { id: null, count: 1 }], skills: [{ experience: 50 }], gameMessages: [{ tick: 1, text: 'same-tick-second' }], combatEvents: [{ tick: 1, type: 'damage_taken', damage: 1 }] },
+        { player: { worldX: 10, worldZ: 20, level: 0, animId: -1, spotanimId: -1, isDead: false }, inventory: [{ id: { k: 1 }, count: 1 }], skills: [{ experience: 50 }], gameMessages: [{ tick: '1', text: 'same-tick-second' }], combatEvents: [{ tick: '1', type: 'damage_taken', damage: 1 }] },
+        { player: { worldX: 10, worldZ: 20, level: 0, animId: -1, spotanimId: -1, isDead: false }, inventory: [{ id: { k: 2 }, count: 1 }], skills: [{ experience: 50 }], gameMessages: [{ tick: NaN, text: 'nan' }], combatEvents: [{ tick: Infinity, type: 'x', damage: 0 }] },
+        { player: { worldX: 10, worldZ: 20, level: 0, animId: -1, spotanimId: -1, isDead: false }, inventory: [{ id: 995, count: 10 }], skills: [{ experience: 50 }], gameMessages: [{ tick: NaN, text: 'nan' }], combatEvents: [{ tick: Infinity, type: 'x', damage: 0 }] },
+        { player: { worldX: 10, worldZ: 20, level: 0, animId: -1, spotanimId: -1, isDead: false }, inventory: [{ id: 995, count: 10 }], skills: [{ experience: 50 }], gameMessages: [], combatEvents: [] },
+    ];
+    for (let i = 0; i < edgeStates.length; i++) {
+        expect(fast.tick(i, edgeStates[i])).toEqual(ref.tick(i, edgeStates[i]));
+        expect(fast.current()).toEqual(ref.current());
+        fast.command(i, { type: 'walkTo', x: 99, z: 99 }, true);
+        ref.command(i, { type: 'walkTo', x: 99, z: 99 }, true);
+    }
+
+    // Seeded 1,200-tick stateful fuzz mixing quiet stretches (firing stands) with every sign-of-life mutation.
+    let x = 3200, z = 3200, level = 0, xp = 1000, target = -1, unsets = 0;
+    let inv: any[] = [{ id: 995, count: 500 }, { id: 379, count: 1 }];
+    let msgs: { tick: number; text: string }[] = [];
+    let hits: { tick: number; type: string; damage: number }[] = [];
+    for (let t = 10; t < 1210; t++) {
+        const r = next() % 100;
+        let animId = -1, spotanimId = -1, isDead = false, dialogOpen = false;
+        if (r === 0) x += 1;
+        else if (r === 1) level = (level + 1) % 3;
+        else if (r === 2) animId = 875;
+        else if (r === 3) spotanimId = 100;
+        else if (r === 4) isDead = true;
+        else if (r === 5) dialogOpen = true;
+        else if (r === 6) xp += 25;
+        else if (r === 7) target = target === -1 ? 42 : -1;
+        else if (r === 8) unsets++;
+        else if (r === 9) inv = [...inv.map(i => ({ ...i })), { id: 526, count: 1 }];
+        else if (r === 10 && inv.length > 1) inv = inv.slice(0, inv.length - 1).map(i => ({ ...i }));
+        else if (r === 11 && inv.length > 0) inv = inv.map((i, k) => k === 0 ? { id: i.id, count: i.count + 1 } : { ...i });
+        else if (r === 12) { msgs = [...msgs.slice(-19), { tick: t, text: `msg-${t}` }]; }
+        else if (r === 13 && msgs.length > 0) { msgs = [...msgs.slice(-19), { tick: msgs[msgs.length - 1]!.tick, text: `dup-${next() % 3}` }]; }
+        else if (r === 14 && msgs.length > 1) { msgs = msgs.slice(1); }
+        else if (r === 15) { hits = [...hits.slice(-7), { tick: t, type: 'damage_dealt', damage: next() % 10 }]; }
+        else if (r === 16 && hits.length > 0) { hits = [...hits.slice(-7), { tick: hits[hits.length - 1]!.tick, type: 'damage_taken', damage: next() % 3 }]; }
+        else if (r === 17 && hits.length > 1) { hits = hits.slice(1); }
+
+        const st = {
+            player: { worldX: x, worldZ: z, level, animId, spotanimId, isDead, combat: { targetIndex: target } },
+            opFeedback: { mapFlagUnsetCount: unsets },
+            inventory: inv.map(i => ({ ...i })),
+            skills: [{ experience: xp }, { experience: 500 }],
+            gameMessages: msgs.map(m => ({ ...m })),
+            combatEvents: hits.map(h => ({ ...h })),
+            dialog: { isOpen: dialogOpen },
+            interface: { isOpen: false },
+        };
+        expect(fast.tick(t, st)).toEqual(ref.tick(t, st));
+        expect(fast.current()).toEqual(ref.current());
+
+        if (next() % 3 === 0) {
+            const cmd = next() % 5 === 0
+                ? { type: 'walkTo', x, z }
+                : next() % 4 === 0
+                    ? { type: 'togglePrayer' }
+                    : { type: 'interactLoc', x: x + 1, z };
+            const ok = next() % 7 !== 0;
+            fast.command(t, cmd, ok);
+            ref.command(t, cmd, ok);
+        }
+    }
 });
