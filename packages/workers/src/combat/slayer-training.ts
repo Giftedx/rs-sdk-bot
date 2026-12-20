@@ -13,7 +13,7 @@ import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { goTo } from '../../../core/src/walk';
+import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent } from '../stop';
@@ -47,7 +47,8 @@ export const SLAYER_CAMPS = {
     cows: camp(3029, 3305, [81]),
     birds: camp(3018, 3294, [41]),
     scorpions: camp(3292, 3297, [107]),
-    zombies: camp(2500, 3283, [73, 75]),
+    // West Ardougne needs a quest crossing. The four armed zombies in m48_154 are south of the Wilderness gate.
+    zombies: camp(3124, 9861, [75]),
     'cave crawlers': camp(2784, 9998, [1600, 1601, 1602, 1603]),
 };
 type Task = { name: keyof typeof SLAYER_CAMPS; left: number };
@@ -128,6 +129,7 @@ const near = (s: Session, goal: Point, radius: number) => {
 
 const CAVE = { x: 2796, z: 3615, level: 0 }, BURROW = { x: 3226, z: 3108, level: 0 };
 const CAVE_EXIT = { x: 2808, z: 10002, level: 0 }, BURROW_EXIT = { x: 3483, z: 9510, level: 2 };
+const EDGE_EXIT = { x: 3096, z: 3467, level: 0 };
 type Walk = (p: Point, tolerance: number) => Promise<void>;
 
 async function travel(s: Session, dest: Point, radius: number, stop: () => boolean) {
@@ -149,6 +151,20 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         }
         if (stop()) throw Error('Slayer travel stopped');
         if (near(s, dest, radius)) return;
+        if (dest === SLAYER_CAMPS.zombies || dest === EDGE_EXIT) {
+            // The Edgeville floor trapdoor requires the native combat crossing, including its reverse ladder.
+            const { createEdgevilleTravel } = await import('./survivability');
+            const walker = await sessionWalker(s);
+            const edge = createEdgevilleTravel(s);
+            try {
+                const ground = async (x: number, z: number, tol: number) => {
+                    if (near(s, { x, z, level: 0 }, tol)) return true;
+                    return (await walkPath(walker, [{ x, z, tol }], { signal: ac.signal, maxTicks: 180 })).ok;
+                };
+                if (!await edge.walk(s, 'giant', dest, ground, stop, radius)) throw Error('Slayer Edgeville crossing failed');
+                return;
+            } finally { edge.close(); }
+        }
         const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 120, signal: ac.signal });
         if (stop()) throw Error('Slayer travel stopped');
         if (!step.ok && !near(s, dest, radius)) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
@@ -170,6 +186,7 @@ async function passage(s: Session, walk: Walk, here: Point, there: Point, id: nu
 }
 
 async function leaveCamp(s: Session, walk: Walk) {
+    if (near(s, SLAYER_CAMPS.zombies, 18)) await walk(EDGE_EXIT, 2);
     if (near(s, CAVE_EXIT, 50)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
     if (near(s, BURROW_EXIT, 35)) {
         await passage(s, walk, BURROW_EXIT, BURROW, 3829);
