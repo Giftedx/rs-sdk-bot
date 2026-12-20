@@ -306,19 +306,20 @@ export async function walkWaypoints(
     }
 }
 
-// The Castle Wars west bank ends at 2434,3117 across the river from the north road.
-// Keep long-distance re-plans on the east side by completing the bridge leg first.
+// m38_48: the double doors at 2445,3089/3090 lead to a two-tile bridge.
+// walkPath clicks ahead across intermediate points. End the first click sequence
+// on the east bank so a re-plan cannot cut north inside the castle.
 export async function walkCastleWarsNorth(
     s: Session, goal: Point, maxTicks: number, stop: StopFn, label: string,
     onTickExtra: () => void, walk = walkWaypoints,
 ): Promise<void> {
     const deadline = s.tick() + maxTicks;
     const opts = { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true, onTickExtra };
-    await walk(s, [{ x: 2453, z: 3090 }, { x: 2454, z: 3110, tol: 1 }], maxTicks, stop, label + ' bridge', opts);
+    await walk(s, [{ x: 2453, z: 3090, tol: 0 }], maxTicks, stop, label + ' bridge', opts);
     const remaining = deadline - s.tick();
     if (stop()) throw Error(`walk failed (${label}): stopped`);
     if (remaining <= 0) throw Error(`walk failed (${label}): budget exhausted`);
-    await walk(s, [goal], remaining, stop, label, opts);
+    await walk(s, [{ x: 2454, z: 3110, tol: 1 }, goal], remaining, stop, label, opts);
 }
 
 export async function mazeWalkWaypoints(

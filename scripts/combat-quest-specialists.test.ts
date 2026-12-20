@@ -82,7 +82,10 @@ describe('Combat-quest specialists: targets, kits, and saves', () => {
     test('Castle Wars north exit crosses the east bridge before the long walk without adding route tiles', async () => {
         const { findLongPath } = await import('../vendor/rs-sdk/sdk/pathfinding');
         const { expandPath } = await import('../packages/core/src/walk');
-        const starts = [{ x: 2438, z: 3091 }, { x: 2439, z: 3089 }, { x: 2441, z: 3088 }];
+        const starts = [
+            { x: 2438, z: 3091 }, { x: 2439, z: 3089 }, { x: 2441, z: 3088 },
+            { x: 2439, z: 3090 }, { x: 2442, z: 3090 }, { x: 2439, z: 3091 },
+        ];
         for (const goal of [{ x: 2522, z: 3494, tol: 1 }, { x: 2557, z: 3444, tol: 2 }]) {
             for (const start of starts) {
                 let at = start, elapsed = 0, calls = 0;
@@ -93,7 +96,12 @@ describe('Combat-quest specialists: targets, kits, and saves', () => {
                     async (_, points, budget, _stop, _label, opts) => {
                         expect(opts?.onTickExtra).toBe(extra);
                         expect(budget).toBe(300 - elapsed);
-                        if (calls++ === 1) expect(at).toMatchObject({ x: 2454, z: 3110 });
+                        if (calls++ === 0) {
+                            expect(points).toEqual([{ x: 2453, z: 3090, tol: 0 }]);
+                        } else {
+                            expect(at).toMatchObject({ x: 2453, z: 3090 });
+                            expect(points[0]).toMatchObject({ x: 2454, z: 3110 });
+                        }
                         for (const p of points) {
                             const leg = expandPath(at, findLongPath(0, at.x, at.z, p.x, p.z));
                             expect(leg.length).toBeGreaterThan(0);
