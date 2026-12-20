@@ -8,6 +8,8 @@
 // Server truth: areas/area_mausoleum/scripts/drezel.rs2:1-19,138-147,160-332, holy_barrier.rs2, quests/quest_druidspirit/
 // scripts/quest_druidspirit.rs2, filliman.rs2, ghast.rs2, swamp_decay.rs2.
 import { openQuest } from './quest-lib';
+import { guardProtectsMelee } from '../../packages/core/src/danger';
+import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
 
 // NS_FROM=<stage> (or the quest sweep's journal stage, packages/workers/src/quest/resume.ts druidspiritJournalStage)
@@ -271,32 +273,40 @@ try {
         if (harvest() < 3) await q.fail('harvest');
         reach(85);
     }
-    if (S < 90) {
-        await q.step('fill pouch', () => useItem(ITEM.pouchEmpty, 1), () => q.has(ITEM.pouch), 6, 4);
-        reach(90);
-    }
-    // 11. Three ghasts: a ghast that attacks while the pouch holds a charge turns visible (ghast.rs2:24-26,204-216), or
-    // the pouch used on one nearby; the visible ghast is attacked until it dies (95, 100, 105, ghast.rs2:131-142).
-    const killed = S >= 90 && S < 105 ? (S - 90) / 5 : 0;
-    const kills = () => killed + q.msgCount(/that's one ghast|that's two ghasts|that's all three ghasts/i);
-    if (S >= 85 && S < 105) await q.walk('to ghasts', [{ x: BLOOM.x, z: BLOOM.z, tol: 2 }]);
-    const visible = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^ghast$/i.test(n.name) && n.combatLevel > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
-    const hidden = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^ghast$/i.test(n.name) && !(n.combatLevel > 0) && n.distance <= 6).sort((a: any, b: any) => a.distance - b.distance)[0];
-    for (let i = 0; i < 180 && S < 105 && kills() < 3; i++) {
-        await q.guard('ghasts');
-        const v = visible();
-        if (v) {
-            const k0 = kills();
-            const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === v.index;
-            if (!engaged) await q.attack(v);
-            await q.waitUntil(() => kills() > k0 || !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === v.index && m.combatLevel > 0), 8);
-            continue;
+    // A charged pouch can turn a hidden ghast into a melee attacker on contact (ghast.rs2).
+    // Ask the session guard before filling it or walking back into range on a resume.
+    const cover = S < 105 && guardProtectsMelee(q.st()) ? q.protectPrayer(PROTECT.melee) : null;
+    try {
+        if (cover && !await q.waitUntil(() => !!q.st()?.prayers?.activePrayers?.[PROTECT.melee], 4)) {
+            throw Error('ghast melee protection unavailable');
         }
-        const h = hidden();
-        if (h && q.has(ITEM.pouch)) { await q.useOnNpc(ITEM.pouch, h); await q.waitUntil(() => !!visible(), 4); continue; }
-        await q.waitTicks(2);
-    }
-    if (S < 105 && kills() < 3) await q.fail('ghasts');
+        if (S < 90) {
+            await q.step('fill pouch', () => useItem(ITEM.pouchEmpty, 1), () => q.has(ITEM.pouch), 6, 4);
+            reach(90);
+        }
+        // 11. Three ghasts: a ghast that attacks while the pouch holds a charge turns visible (ghast.rs2:24-26,204-216), or
+        // the pouch used on one nearby; the visible ghast is attacked until it dies (95, 100, 105, ghast.rs2:131-142).
+        const killed = S >= 90 && S < 105 ? (S - 90) / 5 : 0;
+        const kills = () => killed + q.msgCount(/that's one ghast|that's two ghasts|that's all three ghasts/i);
+        if (S >= 85 && S < 105) await q.walk('to ghasts', [{ x: BLOOM.x, z: BLOOM.z, tol: 2 }]);
+        const visible = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^ghast$/i.test(n.name) && n.combatLevel > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
+        const hidden = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^ghast$/i.test(n.name) && !(n.combatLevel > 0) && n.distance <= 6).sort((a: any, b: any) => a.distance - b.distance)[0];
+        for (let i = 0; i < 180 && S < 105 && kills() < 3; i++) {
+            await q.guard('ghasts');
+            const v = visible();
+            if (v) {
+                const k0 = kills();
+                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === v.index;
+                if (!engaged) await q.attack(v);
+                await q.waitUntil(() => kills() > k0 || !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === v.index && m.combatLevel > 0), 8);
+                continue;
+            }
+            const h = hidden();
+            if (h && q.has(ITEM.pouch)) { await q.useOnNpc(ITEM.pouch, h); await q.waitUntil(() => !!visible(), 4); continue; }
+            await q.waitTicks(2);
+        }
+        if (S < 105 && kills() < 3) await q.fail('ghasts');
+    } finally { cover?.release(); }
     reach(105);
     // 12. Back in the grotto: the Nature Spirit queues the completion (filliman.rs2:129-160).
     if (!inCamp()) await jump('camp 4', true);
