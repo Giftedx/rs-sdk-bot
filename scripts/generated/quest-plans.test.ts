@@ -37,10 +37,16 @@ describe('talk-plans.json integrity', () => {
         }
     });
 
-    test("Monk's Friend stops at the ring directions and the wood request, after the quest advances", () => {
+    test("Monk's Friend closes the ring directions before the door click and reaches Cedric's wood request", () => {
         const monk = plans['quest-drunkmonk']!;
-        expect(monk['omad 1']).toEqual(['R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R']);
-        expect(monk['cedric 2']).toEqual(['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2462, 'R']);
+        expect(monk['omad 1']).toEqual(['R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R']);
+        expect(monk['cedric 2']!.slice(0, 10)).toEqual(['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2462, 'R']);
+    });
+
+    test("Monk's Friend drains the two cart pages before Cedric's next talk", () => {
+        const monk = plans['quest-drunkmonk']!;
+        expect(monk['cedric 2']!.slice(10)).toEqual(['R', 'R']);
+        expect(monk['cedric 3']).toEqual(['R', 'R', 'R', 'R', 'R']);
     });
 
     test('quest-mm holds verified Rev 289 plans for all planned talks and locOps', () => {
