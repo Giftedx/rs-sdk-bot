@@ -4,8 +4,14 @@ import {
     WATCHTOWER_PREP_ITEMS,
     goldOreStop,
     missingWatchtowerSupplies,
+    watchtowerAemadShopItems,
+    watchtowerArdyTeleportRunes,
+    watchtowerCanRunEastGold,
+    watchtowerCanRunEastGuam,
     watchtowerFastLocalOnly,
+    watchtowerJatixWithdraw,
     watchtowerPackRequest,
+    watchtowerShopFitsStagingPack,
 } from '../src/quest/watchtower-prep';
 
 describe('watchtower-prep planners', () => {
@@ -117,5 +123,104 @@ describe('watchtower-prep planners', () => {
         const { [WATCHTOWER_PREP_ITEMS.groundBatBones]: _ground, ...unground } = all;
         expect(watchtowerFastLocalOnly(missingWatchtowerSupplies({ ...unground, [WATCHTOWER_PREP_ITEMS.batBones]: 1 }))).toBe(false);
         expect(watchtowerFastLocalOnly(missingWatchtowerSupplies({ ...unground, [WATCHTOWER_PREP_ITEMS.batBones]: 1, [WATCHTOWER_PREP_ITEMS.pestle]: 1 }))).toBe(true);
+    });
+
+    test('watchtowerJatixWithdraw brings coins for Jatix and banked bat bones for on-site grinding', () => {
+        expect(watchtowerJatixWithdraw({
+            [WATCHTOWER_PREP_ITEMS.coins]: 20_000,
+            [WATCHTOWER_PREP_ITEMS.batBones]: 1,
+        })).toEqual([
+            { id: WATCHTOWER_PREP_ITEMS.coins, amount: 50 },
+            { id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 },
+        ]);
+        expect(watchtowerJatixWithdraw({
+            [WATCHTOWER_PREP_ITEMS.coins]: 12,
+            [WATCHTOWER_PREP_ITEMS.batBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.groundBatBones]: 1,
+        })).toEqual([{ id: WATCHTOWER_PREP_ITEMS.coins, amount: 12 }]);
+        expect(watchtowerJatixWithdraw({})).toEqual([]);
+    });
+
+    test('watchtowerArdyTeleportRunes respects Plague City, Magic 51, distance, and WALK_RESERVE_COUNTS', () => {
+        const bank = {
+            [WATCHTOWER_PREP_ITEMS.lawRune]: 41,
+            [WATCHTOWER_PREP_ITEMS.waterRune]: 76,
+        };
+        expect(watchtowerArdyTeleportRunes({
+            bank, magicLevel: 99, plagueCityComplete: true, distToArdy: 291, reserve: { lawrune: 27 },
+        })).toEqual([
+            { id: WATCHTOWER_PREP_ITEMS.lawRune, amount: 2 },
+            { id: WATCHTOWER_PREP_ITEMS.waterRune, amount: 2 },
+        ]);
+        // Never dip into reserved laws (28 - 27 = 1 < 2).
+        expect(watchtowerArdyTeleportRunes({
+            bank: { ...bank, [WATCHTOWER_PREP_ITEMS.lawRune]: 28 },
+            magicLevel: 99, plagueCityComplete: true, distToArdy: 291, reserve: { lawrune: 27 },
+        })).toEqual([]);
+        expect(watchtowerArdyTeleportRunes({
+            bank, magicLevel: 50, plagueCityComplete: true, distToArdy: 291,
+        })).toEqual([]);
+        expect(watchtowerArdyTeleportRunes({
+            bank, magicLevel: 99, plagueCityComplete: false, distToArdy: 291,
+        })).toEqual([]);
+        expect(watchtowerArdyTeleportRunes({
+            bank, magicLevel: 99, plagueCityComplete: true, distToArdy: 40,
+        })).toEqual([]);
+    });
+
+    test('watchtowerAemadShopItems targets 2 total ropes in staging pack and watchtowerShopFitsStagingPack guards overflow', () => {
+        const missOneRope = missingWatchtowerSupplies({
+            [WATCHTOWER_PREP_ITEMS.goldBar]: 1,
+            [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.guam]: 1,
+            [WATCHTOWER_PREP_ITEMS.groundBatBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.deathRune]: 1,
+            [WATCHTOWER_PREP_ITEMS.litBlackCandle]: 1,
+            [WATCHTOWER_PREP_ITEMS.rope]: 1,
+            1265: 1,
+            329: 20,
+        });
+        expect(missOneRope.needRopes).toBe(1);
+        expect(watchtowerAemadShopItems(missOneRope, true)).toEqual([
+            { id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 },
+            { id: WATCHTOWER_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: 2 },
+        ]);
+        expect(watchtowerAemadShopItems(missOneRope, false)).toEqual([
+            { id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 },
+            { id: WATCHTOWER_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 },
+        ]);
+
+        const normalPack = watchtowerPackRequest({
+            [WATCHTOWER_PREP_ITEMS.coins]: 5000,
+            [WATCHTOWER_PREP_ITEMS.rope]: 1,
+            [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.goldBar]: 1,
+            [WATCHTOWER_PREP_ITEMS.deathRune]: 1,
+            [WATCHTOWER_PREP_ITEMS.guam]: 1,
+            [WATCHTOWER_PREP_ITEMS.groundBatBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.litBlackCandle]: 1,
+            1265: 1,
+            329: 20,
+        });
+        expect(watchtowerShopFitsStagingPack(normalPack, missOneRope)).toBe(true);
+
+        const crowdedPack = [
+            ...normalPack,
+            { id: 2378, amount: 1 }, { id: 2377, amount: 1 }, { id: 2393, amount: 1 },
+            { id: 2373, amount: 1 }, { id: 2374, amount: 1 }, { id: 2375, amount: 1 },
+            { id: 2372, amount: 1 }, { id: 2376, amount: 1 },
+        ];
+        expect(watchtowerShopFitsStagingPack(crowdedPack, missOneRope)).toBe(false);
+    });
+
+    test('East gold mining and Chaos Druids defer until pickaxe / food prerequisites exist in bank', () => {
+        expect(watchtowerCanRunEastGold({})).toBe(false);
+        expect(watchtowerCanRunEastGold({ 1265: 1 })).toBe(true);
+        expect(watchtowerCanRunEastGold({ 1265: 1, [WATCHTOWER_PREP_ITEMS.goldBar]: 1 })).toBe(false);
+
+        expect(watchtowerCanRunEastGuam({})).toBe(false);
+        expect(watchtowerCanRunEastGuam({ 329: 9 })).toBe(false);
+        expect(watchtowerCanRunEastGuam({ 329: 10 })).toBe(true);
+        expect(watchtowerCanRunEastGuam({ 329: 10, [WATCHTOWER_PREP_ITEMS.guam]: 1 })).toBe(false);
     });
 });
