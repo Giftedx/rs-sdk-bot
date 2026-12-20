@@ -15,6 +15,7 @@ import {
     chooseDruidSite,
     chooseTeleportSpellForLeg,
     cleanDropJunkItems,
+    planDruidCooldownPackActions,
     cleanableDirtyIds,
     druidLowHpStep,
     faladorChainedSecondary,
@@ -136,6 +137,17 @@ describe('herblore-recipes strict extensions', () => {
 });
 
 describe('herblore-druids planner & site selection', () => {
+    test('cooldown inputs identify before dropping, reserve Tarromin and stop at the target', () => {
+        const inv = [199, 201, 249, 251, 253, 253, ...Array(12).fill(257)].map((id, slot) => ({ id, slot }));
+        const opts = { curXp: 800_000, targetXp: 1_000_000, dropJunk: true, bankedTarromin: 0 };
+        expect(planDruidCooldownPackActions(inv, opts)).toEqual({ cleanSlots: [0, 1], dropSlots: [2, 3] });
+        const clean = inv.map(item => item.id < 249 ? { ...item, id: 257 } : item);
+        expect(planDruidCooldownPackActions(clean, opts).dropSlots).toEqual([2, 3]);
+        expect(planDruidCooldownPackActions(clean, { ...opts, bankedTarromin: 2 }).dropSlots).toEqual([2, 3, 4, 5]);
+        expect(planDruidCooldownPackActions(inv, { ...opts, dropJunk: false }).dropSlots).toEqual([]);
+        expect(planDruidCooldownPackActions(inv, { ...opts, targetXp: 800_001 })).toEqual({ cleanSlots: [0], dropSlots: [] });
+        expect(planDruidCooldownPackActions(inv, { ...opts, targetXp: 800_000 })).toEqual({ cleanSlots: [], dropSlots: [] });
+    });
     test('chooseDruidSite picks yanille at 57+ agility & 82+ thieving, ardougne at 46+ thieving, taverley otherwise', () => {
         expect(chooseDruidSite({ agility: 60, thieving: 85, hasLockpick: true })).toBe('yanille');
         expect(chooseDruidSite({ agility: 40, thieving: 99, hasLockpick: false })).toBe('ardougne');

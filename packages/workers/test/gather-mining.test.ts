@@ -3244,6 +3244,21 @@ test('distentor session exits and enters Wizards Guild East door (2597, 3088) di
     }
 });
 
+test('rotation setup requests one usable pickaxe upgrade without duplicating worn tools', async () => {
+    const { rotationPickaxeRequest } = await import('../src/gather/mining');
+    const rune = { id: 1275, count: 1, slot: 3 };
+    const bronze = { id: 1265, count: 1, slot: 3 };
+    const worn = [bronze];
+    let mining = 99;
+    const s: any = { sdk: { getSkill: () => ({ level: mining }), getInventory: () => [], getEquipment: () => worn } };
+    expect(rotationPickaxeRequest(s, [rune, bronze])).toEqual([{ id: rune.id, amount: 1 }]);
+    mining = 1;
+    expect(rotationPickaxeRequest(s, [rune])).toEqual([]);
+    worn.length = 0;
+    expect(() => rotationPickaxeRequest(s, [rune])).toThrow('no usable pickaxe');
+    expect(rotationPickaxeRequest(s, [rune, bronze])).toEqual([{ id: bronze.id, amount: 1 }]);
+});
+
 test('banked rotation mining does not count a bankedId item held at the start as new output', async () => {
     const { initialBankedCount } = await import('../src/gather/mining');
     expect(initialBankedCount(5)).toBe(5);
