@@ -35,6 +35,7 @@ import {
     planTempleEscape,
     ropeExitMove,
     childTalkTicks,
+    narnodeOpeningPage,
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     templeEscapePath,
@@ -310,7 +311,10 @@ try {
                 if (!q.dialogOpen() && !ok() && refused()) await q.waitUntil(() => q.dialogOpen() || ok(), 2);
             }
             if (ok()) return;
-            if (i === 0 && q.dialogOpen()) {
+            // Grand Tree can queue level-up pages before the King speaks. Advance those singly,
+            // keeping the opening plan available until the King's own greeting is on screen.
+            let opening = i === 0 && label === 'narnode start' ? q.planFor(label) : undefined;
+            if (i === 0 && !opening && q.dialogOpen()) {
                 const phases = planOpts?.phases
                     ?? (planOpts?.plan === null ? undefined : (planOpts?.plan ? [planOpts.plan] : (q.planFor(label) ? [q.planFor(label)!] : undefined)));
                 if (phases?.length) {
@@ -335,6 +339,12 @@ try {
                 const d: any = q.s.sdk.getDialog();
                 const opts: string[] = (d?.options ?? []).map((o: any) => String(o.text ?? ''));
                 if (d?.isOpen && !d.isWaiting) {
+                    if (opening && q.dialogOpen() && narnodeOpeningPage(d)) {
+                        const plan = opening;
+                        opening = undefined;
+                        await q.converse([], ok, 0, true, plan);
+                        continue;
+                    }
                     const real = opts.some(o => !/click here to continue/i.test(o));
                     const k = real ? choose(opts) : -1;
                     if (real && k < 0) console.log(`WARN ${label} no choice: ${opts.join(' | ')}`);

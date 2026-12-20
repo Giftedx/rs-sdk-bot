@@ -7,6 +7,18 @@ export interface Point2D {
     tol?: number;
 }
 
+// Only the opening greeting in mm_narnode.rs2 leads through all sixteen pages to choice 2461.
+// Use current components only. A previous conversation in recentDialogs cannot authorize a burst.
+export function narnodeOpeningPage(page: {
+    isOpen: boolean; isWaiting: boolean; text?: string;
+    allComponents?: readonly { text?: string }[];
+    options: readonly { text: string }[];
+}): boolean {
+    if (!page.isOpen || page.isWaiting || page.options.some(o => !/click here to continue/i.test(o.text))) return false;
+    const text = [page.text, ...(page.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' ');
+    return /Adventurer!\s+It is good to see you again\./i.test(text);
+}
+
 // mm_demon.rs2 places the squad within five tiles of the sigil landing. Garkor can
 // select a wandering Zooknock at the fifteen-tile view boundary.
 export function battleGuideApproach(

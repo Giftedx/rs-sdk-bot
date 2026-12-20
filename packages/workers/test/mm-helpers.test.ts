@@ -5,6 +5,7 @@ import * as grid from '../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
 import { guardianLoadedSight } from '../src/quest/clue-guardian-travel';
 import {
     dungeonStops,
+    narnodeOpeningPage,
     childTalkTicks,
     sigilEntryHp,
     gardenEntryHp,
@@ -40,6 +41,18 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('extra:mm-narnode-handoff waits for the King after three queued Grand Tree rewards', () => {
+        const page = { isOpen: true, isWaiting: false, options: [{ text: 'Click here to continue' }] };
+        const greeting = { ...page, allComponents: [{ text: 'Adventurer! It is good to' }, { text: 'see you again.' }] };
+        for (const skill of ['Agility', 'Attack', 'Magic']) {
+            expect(narnodeOpeningPage({ ...page, text: '@dbl@Congratulations, you just advanced ' + skill })).toBe(false);
+        }
+        expect(narnodeOpeningPage(greeting)).toBe(true);
+        expect(narnodeOpeningPage({ ...greeting, isWaiting: true })).toBe(false);
+        expect(narnodeOpeningPage({ ...greeting, isOpen: false })).toBe(false);
+        expect(narnodeOpeningPage({ ...greeting, options: [{ text: 'Yes' }, { text: 'No' }] })).toBe(false);
+        expect(narnodeOpeningPage({ ...page, text: 'Are you ready to investigate the shipyard for me?' })).toBe(false);
+    });
     // Guard tiles one tick after the eastern rope landing, from hosted runs 50269333298, 50293320617, 50295358473.
     test('ropeExitMove holds the door shut only for guards outside it', () => {
         // Seed 7 of 50269333298: four guards outside the south door; opening it was the jail.
