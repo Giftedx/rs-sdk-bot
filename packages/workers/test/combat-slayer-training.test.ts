@@ -117,7 +117,7 @@ test('target by config and attack op, never by display name or foreign engagemen
     expect(Object.is(slayerTarget(session, SLAYER_CAMPS.goblins), goblin)).toBe(true);
 });
 
-test('Kalphite pursuit finishes at the camp edge instead of crossing the Soldier tunnels', async () => {
+test('extra:slayer-kalphite-pursuit finishes at the camp edge instead of crossing the Soldier tunnels', async () => {
     const { findLongPath } = await import('../../../vendor/rs-sdk/sdk/pathfinding');
     const { expandPath } = await import('../../core/src/walk');
     const site = SLAYER_CAMPS.kalphite;
