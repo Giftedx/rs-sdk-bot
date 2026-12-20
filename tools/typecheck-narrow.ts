@@ -225,10 +225,14 @@ export function expandWithReverseImporters(
     const candidates=candidateFiles??projectTsFiles(root);
     const specMap=readImportSpecs(root,candidates,graphCachePath);
 
-    // Build reverse adjacency for both all imports and barrel re-exports in one pass.
+    // The queue only visits changed paths and files with re-exports. Don't allocate
+    // adjacency sets for every possible extension of every other import.
+    const reachable=new Set(base);
+    for(const [rel,entry] of specMap)if(entry.reExportSpecs.length)reachable.add(rel);
     const revAll=new Map<string,Set<string>>();
     const revReExport=new Map<string,Set<string>>();
     const addEdge=(map:Map<string,Set<string>>,target:string,importer:string)=>{
+        if(!reachable.has(target))return;
         let s=map.get(target);
         if(!s){s=new Set();map.set(target,s);}
         s.add(importer);
@@ -315,10 +319,10 @@ export function narrowConfig(root:string,files:string[],typeRoot:string,buildInf
     };
 }
 
-export function compilerModules(root:string,mainRoot:()=>string):string|undefined{
+export async function compilerModules(root:string,mainRoot:()=>string|Promise<string>):Promise<string|undefined>{
     const local=join(root,'node_modules');
     if(existsSync(join(local,'typescript','lib','tsc.js')))return local;
-    const main=join(mainRoot(),'node_modules');
+    const main=join(await mainRoot(),'node_modules');
     return existsSync(join(main,'typescript','lib','tsc.js'))?main:undefined;
 }
 
@@ -706,6 +710,7 @@ export async function runNarrowCheckAsync(opts:{
 }
 
 if(import.meta.main){
+    const started=performance.now();
     const root=join(import.meta.dir,'..'),argv=process.argv.slice(2);
     if(argv.includes('--help')||argv.includes('-h')){console.log('Usage: bun tools/typecheck-narrow.ts [--native] [--heap MB] [--no-cache] [--no-daemon] [file ...]');process.exit(0);}
     const nativeIdx=argv.indexOf('--native');
@@ -718,16 +723,19 @@ if(import.meta.main){
     const noDaemonIdx=argv.indexOf('--no-daemon');
     const noDaemon=noDaemonIdx>=0?(argv.splice(noDaemonIdx,1),true):false;
     // A git command that fails must stop the check. An empty file list from a failed command reads as "nothing to check".
-    const git=(...a:string[])=>{
-        const r=Bun.spawnSync(['git','-C',root,...a],{stdout:'pipe',stderr:'pipe',windowsHide:true});
-        if(r.exitCode!==0){console.error(`typecheck-narrow: git ${a.join(' ')} failed: ${r.stderr.toString().trim()}\nFetch origin/master (git fetch origin master), or name the files to check.`);process.exit(2);}
-        return r.stdout.toString();
+    const git=async(...a:string[])=>{
+        const r=Bun.spawn(['git','-C',root,...a],{stdout:'pipe',stderr:'pipe',windowsHide:true});
+        const [stdout,stderr,code]=await Promise.all([new Response(r.stdout).text(),new Response(r.stderr).text(),r.exited]);
+        if(code!==0){console.error(`typecheck-narrow: git ${a.join(' ')} failed: ${stderr.trim()}\nFetch origin/master (git fetch origin master), or name the files to check.`);process.exit(2);}
+        return stdout;
     };
-    const base=argv.length?'':git('merge-base','origin/master','HEAD').trim();
     // --no-renames lists a rename as the deleted old path and the added new path, so importers of the old path are checked.
-    const listed=argv.length?argv:[...git('diff','--name-only','--no-renames',base).split('\n'),...git('ls-files','--others','--exclude-standard').split('\n')];
+    const listed=argv.length?argv:(await Promise.all([
+        git('diff','-z','--name-only','--no-renames','--merge-base','origin/master'),
+        git('ls-files','-z','--others','--exclude-standard'),
+    ])).flatMap(paths=>paths.split('\0'));
     // A worktree with no install uses the compiler of the main checkout.
-    const modules=compilerModules(root,()=>dirname(resolve(root,git('rev-parse','--git-common-dir').trim())));
+    const modules=await compilerModules(root,async()=>dirname(resolve(root,(await git('rev-parse','--git-common-dir')).trim())));
     if(!modules){console.error(`typecheck-narrow: node_modules/typescript is missing in ${root} and its main checkout. Run bun install.`);process.exit(2);}
     const out=await runNarrowCheckAsync({
         root,
@@ -741,7 +749,8 @@ if(import.meta.main){
     });
     if(!out.files.length){console.log(`typecheck-narrow: no changed .ts file${out.deleted.length?` and no importer of ${out.deleted.length} deleted`:''}, nothing to check`);process.exit(0);}
     if(out.admissionNote)console.log(out.admissionNote);
-    const secs=out.cached?'0':(out.elapsedMs<1000?`${Math.round(out.elapsedMs)} ms`:`${(out.elapsedMs/1000).toFixed(1)} s`);
+    const elapsed=performance.now()-started;
+    const secs=elapsed<1000?`${Math.round(elapsed)} ms`:`${(elapsed/1000).toFixed(2)} s`;
     const tag=out.cached?', cached':out.daemon?', warm-daemon':'';
     console.log(`typecheck-narrow: ${out.changed.length} changed + ${out.deleted.length?`${out.deleted.length} deleted + `:''}${out.files.length-out.changed.length} reverse importers (${out.files.length} total${tag}), exit ${out.exitCode}, ${secs}`);
     process.exit(out.exitCode);

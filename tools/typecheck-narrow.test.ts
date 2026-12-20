@@ -4,6 +4,20 @@ import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 
+test('a deleted file reaches mixed barrel and direct consumers but not consumers of unrelated imports',()=>{
+    const root=mkdtempSync(join(tmpdir(),'narrow-edges-'));
+    try{
+        writeFileSync(join(root,'bridge.ts'),"import { y } from './other'; export { x } from './gone.js';");
+        writeFileSync(join(root,'other.ts'),"export { z } from './initial';");
+        writeFileSync(join(root,'view.ts'),"import { x } from './bridge';");
+        writeFileSync(join(root,'direct.ts'),"import { x } from './gone';");
+        writeFileSync(join(root,'indirect.ts'),"import './direct';");
+        const files=['bridge.ts','other.ts','view.ts','direct.ts','indirect.ts'];
+        expect(expandWithReverseImporters(['gone.ts'],root,files)).toEqual(['bridge.ts','direct.ts','gone.ts','view.ts']);
+        expect(expandWithReverseImporters(['initial.ts'],root,files)).toEqual(['bridge.ts','initial.ts','other.ts']);
+    }finally{rmSync(root,{recursive:true,force:true});}
+});
+
 test('native checks report real diagnostics and recheck repaired files independently of JS cache',async()=>{
     const root=mkdtempSync(join(tmpdir(),'native-ts-'));
     try{
@@ -23,23 +37,23 @@ test('native checks report real diagnostics and recheck repaired files independe
     }finally{rmSync(root,{recursive:true,force:true});}
 });
 
-test('explicit-file workspace uses its installed compiler without Git metadata', () => {
+test('explicit-file workspace uses its installed compiler without Git metadata', async () => {
     const root=mkdtempSync(join(tmpdir(),'narrow-no-git-'));
     try{
         const modules=join(root,'node_modules');
         mkdirSync(join(modules,'typescript','lib'),{recursive:true});
         writeFileSync(join(modules,'typescript','lib','tsc.js'),'');
-        expect(compilerModules(root,()=>{throw Error('workspace has no .git');})).toBe(modules);
+        expect(await compilerModules(root,()=>{throw Error('workspace has no .git');})).toBe(modules);
     }finally{rmSync(root,{recursive:true,force:true});}
 });
 
-test('worktree without a compiler uses the main checkout compiler', () => {
+test('worktree without a compiler uses the main checkout compiler', async () => {
     const root=mkdtempSync(join(tmpdir(),'narrow-main-'));
     try{
         const main=join(root,'main'),modules=join(main,'node_modules');
         mkdirSync(join(modules,'typescript','lib'),{recursive:true});
         writeFileSync(join(modules,'typescript','lib','tsc.js'),'');
-        expect(compilerModules(join(root,'worktree'),()=>main)).toBe(modules);
+        expect(await compilerModules(join(root,'worktree'),async()=>main)).toBe(modules);
     }finally{rmSync(root,{recursive:true,force:true});}
 });
 
