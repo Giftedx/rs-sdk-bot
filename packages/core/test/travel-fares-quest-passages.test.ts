@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { isFreeQuestEdge } from '../../knowledge/src/free-quest';
-import { npcTravel, ROLLED_QUEST_PASSAGES, shortcutTravel, travelAllowed, UNGATED_QUEST_PASSAGES } from '../src/travel';
+import { loadTravel, npcTravel, PATERDOMUS_TRAPDOOR_TRAVEL, ROLLED_QUEST_PASSAGES, shortcutTravel, SKIP_SHORTCUT_TRAPS, travelAllowed, UNGATED_QUEST_PASSAGES } from '../src/travel';
 import { createWorld, rsPathLength, type Account } from '../src/world';
 
 const npcRecords = JSON.parse(readFileSync('knowledge/npc-travel.json', 'utf8')).records as any[];
@@ -43,6 +43,12 @@ test('the lumber yard fence is a walker edge, and quest-kind trap rows stay out'
     for (const gate of [{ requires: { items: [{ item: 'rope', op: '>', count: 0 }] } }, { fee: 10 }, { choices: ['Yes'] }, { conditions: ['npc_find'] }, { exact: false }]) {
         expect(shortcutTravel([{ ...free, ...gate }])).toEqual([]);
     }
+    // Damaging quest traps (upass_swampbubbles1 15% HP crevasse trap, ikov_traplever 20 dmg) never become travel edges,
+    // including the 14 decorative Morytania swamp placements of upass_swampbubbles1.
+    for (const trap of SKIP_SHORTCUT_TRAPS) {
+        expect(shortcutTravel(cutRows.filter(e => e.locName === trap))).toEqual([]);
+    }
+    expect(shortcutTravel([{ ...free, damage: ['20'] }])).toEqual([]);
 });
 
 test('a route out of the lumber yard crosses the fence', async () => {
@@ -51,4 +57,22 @@ test('a route out of the lumber yard crosses the fence', async () => {
     const route = world.route({ x: 3313, z: 3509, level: 0 }, { x: 3182, z: 3440, level: 0 }, account());
     expect(route.ok).toBe(true);
     if (route.ok) expect(route.legs.some(l => l.kind === 'travel' && l.travel.run.how === 'loc' && l.travel.run.loc === 'gertrudefence')).toBe(true);
+}, 60_000);
+
+test('a route from Fenkenstrain castle to Varrock exits Morytania via Paterdomus trapdoor, never swamp bubbles', async () => {
+    const travel = loadTravel('');
+    expect(travel.some(t => t.id.includes('upass_swampbubbles1'))).toBe(false);
+    expect(PATERDOMUS_TRAPDOOR_TRAVEL.length).toBeGreaterThan(0);
+    const world = createWorld({ travel, pathLength: await rsPathLength() });
+    const route = world.route(
+        { x: 3552, z: 3548, level: 0 },
+        { x: 3254, z: 3420, level: 0 },
+        account({ unlocks: ['complete:priestperil'] }),
+    );
+    expect(route.ok).toBe(true);
+    if (route.ok) {
+        expect(route.legs.some(l => l.kind === 'travel' && l.travel.run.how === 'loc' && l.travel.run.loc === 'pipeastsidetrapdoor_open')).toBe(true);
+        expect(route.legs.some(l => l.kind === 'transport' && l.loc === 'ladder_from_cellar')).toBe(true);
+        expect(route.legs.some(l => l.kind === 'travel' && l.travel.id.includes('upass_swampbubbles1'))).toBe(false);
+    }
 }, 60_000);

@@ -31,7 +31,8 @@ export type TravelRun =
     | { how: 'spell'; component: string }
     | { how: 'rub'; items: string[]; option: string | null; op?: number }
     // unlisted: the state's loc list never shows this loc, so the walker sends the op by id and tile.
-    | { how: 'loc'; loc: string; op: number; option: string | null; id?: number; at?: Tile; unlisted?: true }
+    // open: closed loc that changes into `loc` when operated first (e.g. pipeastsidetrapdoor -> pipeastsidetrapdoor_open).
+    | { how: 'loc'; loc: string; op: number; option: string | null; id?: number; at?: Tile; unlisted?: true; open?: { loc: string; id: number; op: number } }
     | { how: 'gate'; loc: string; action: string; at: Tile; choices: string[] };
 export interface Travel {
     id: string; kind: string; name: string;
@@ -154,6 +155,21 @@ export const MAGIC_GUILD_PORTAL_TRAVEL: readonly Travel[] = [
         run: { how: 'loc', loc: 'thormacportal', op: 1, option: null, id: 2158, at: { x: 2585, z: 3087, level: 2 }, unlisted: true },
         cost: 5,
     },
+];
+
+// Paterdomus east trapdoor out of Morytania (areas/area_mausoleum/scripts/holy_barrier.rs2:11-21, maps/m53_54.jm2:4718):
+// op1 on pipeastsidetrapdoor (3432) opens it to pipeastsidetrapdoor_open (3433), whose op1 telejumps to 3440,9887,0 in
+// the Paterdomus cellar (where the Priest in Peril gates pip_underground_door2/1 and ladder_from_cellar lead to the
+// mainland). shortcuts.json omits `via` edges from shortcutTravel, so this edge connects the Morytania surface west.
+const paterdomusTrapdoor = (from: Tile): Travel => ({
+    id: `loc:pipeastsidetrapdoor_open@3422,3485,0>3440,9887<${from.x},${from.z}`, kind: 'passage', name: 'pipeastsidetrapdoor_open op1',
+    from, to: ground(3440, 9887), coins: 0, needs: [], runes: [],
+    run: { how: 'loc', loc: 'pipeastsidetrapdoor_open', op: 1, option: null, id: 3433, at: ground(3422, 3485), open: { loc: 'pipeastsidetrapdoor', id: 3432, op: 1 } },
+    cost: 6,
+});
+export const PATERDOMUS_TRAPDOOR_TRAVEL: readonly Travel[] = [
+    paterdomusTrapdoor(ground(3422, 3484)),
+    paterdomusTrapdoor(ground(3423, 3485)),
 ];
 
 const TELEPORT_COST = 5, NPC_COST = 15, BOAT_COST = 40;
@@ -288,7 +304,7 @@ export function pocketExitTravel(records: TeleRecord[]): Travel[] {
 }
 
 type ShortcutItemReq = { item: string; op: string; count: number; src?: string };
-type ShortcutRecord = { kind: string; locName: string; id: number; option: string; from: Tile; starts?: Tile[]; to: Tile; exact: boolean; bridged?: true; via?: unknown; failure?: { damage?: string[]; to?: Tile }; side?: string[];
+type ShortcutRecord = { kind: string; locName: string; id: number; option: string; from: Tile; starts?: Tile[]; to: Tile; exact: boolean; bridged?: true; via?: unknown; damage?: string[]; failure?: { damage?: string[]; to?: Tile }; side?: string[];
     requires?: { skills?: { name: string; level: number }[]; varps?: { varp: string; op: string; value: number }[]; items?: ShortcutItemReq[]; useItem?: unknown; coins?: number | null };
     conditions?: string[] };
 function parseShortcutItems(locName: string, items: readonly ShortcutItemReq[] | undefined, conditions: readonly string[] | undefined): TravelNeed[] | null {
@@ -355,6 +371,12 @@ export const ROLLED_QUEST_PASSAGES: Record<string, { percent: number; plus: numb
     troll_mountain_shortcut_climbingrocks2: { percent: 5, plus: 1 },
 };
 export const SKIP_SHORTCUT_PORTALS: ReadonlySet<string> = new Set(['wiztowerportal', 'darkwizportal', 'thormacportal']);
+// Unconditional damaging quest traps whose handler has no failure roll (so shortcuts.json had no `failure` field):
+// - upass_swampbubbles1: upass_obstacles.rs2:33-48 deals 15% HP and teleports to Underground Pass crevasse (2485,9649);
+//   the same loc id (3263) is also placed 14 times as unreachable swamp scenery in Morytania (maps/m56_54.jm2), which
+//   otherwise pulls routes leaving Fenkenstrain's Castle into unreachable swamp water at 3586,3508.
+// - ikov_traplever: ikov_dungeon.rs2:133 deals 20 fixed damage.
+export const SKIP_SHORTCUT_TRAPS: ReadonlySet<string> = new Set(['upass_swampbubbles1', 'ikov_traplever']);
 // A shortcut row that moves the player more than this many tiles is a map jump (p_teleport or p_telejump): rune altar
 // exit portals, trapdoors, cave openings, watchladderdown. The longest walked shortcut is barbarian_log_balance
 // (9 tiles); the shortest jump is magearena_waterportal1 (32 tiles). A jump costs TELEPORT_COST, as a teleports.json
@@ -383,7 +405,7 @@ export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
     const out: Travel[] = [];
     const seen = new Set<string>();
     for (const e of edges) {
-        if (SKIP_SHORTCUT_PORTALS.has(e.locName)) continue;
+        if (SKIP_SHORTCUT_PORTALS.has(e.locName) || SKIP_SHORTCUT_TRAPS.has(e.locName)) continue;
         const rolled = e.kind === 'quest' ? ROLLED_QUEST_PASSAGES[e.locName] : undefined;
         const failureAllowed = !!rolled || e.kind === 'shortcut';
         const quest = e.kind === 'quest' && (UNGATED_QUEST_PASSAGES.has(e.locName) || rolled || isFreeQuestEdge(e));
@@ -474,9 +496,10 @@ export function fareCrossings(records: readonly CrossingRecord[] = loadCrossings
 export const fareCrossingAt = (level: number, at: { x: number; z: number }, list: readonly FareCrossing[] = fareCrossings()): FareCrossing | undefined =>
     list.find(c => c.level === level && c.x === at.x && c.z === at.z);
 
-// The stamps cover the data files only: change this name when a builder above changes its output.
+// The stamps cover the data files only: bump TRAVEL_CACHE_VERSION when a builder above changes its output.
 const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v8.json');
-type TravelCache = { v: 1; stamps: [string, string][]; staffs: { rune: string; staffs: string[] }[]; travel: Travel[] };
+const TRAVEL_CACHE_VERSION = 2;
+type TravelCache = { v: number; stamps: [string, string][]; staffs: { rune: string; staffs: string[] }[]; travel: Travel[] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
 };
@@ -492,7 +515,7 @@ export function loadTravel(cacheFile = TRAVEL_CACHE_FILE): Travel[] {
     if (cacheFile) {
         try {
             const parsed = JSON.parse(readFileSync(cacheFile, 'utf8')) as TravelCache;
-            if (parsed?.v === 1 && Array.isArray(parsed.stamps) && Array.isArray(parsed.travel) && Array.isArray(parsed.staffs)
+            if (parsed?.v === TRAVEL_CACHE_VERSION && Array.isArray(parsed.stamps) && Array.isArray(parsed.travel) && Array.isArray(parsed.staffs)
                 && parsed.stamps.length >= 4
                 && parsed.stamps[0]![0] === 'npc' && parsed.stamps[0]![1] === npcStamp
                 && parsed.stamps[1]![0] === 'tele' && parsed.stamps[1]![1] === teleStamp
@@ -518,7 +541,7 @@ export function loadTravel(cacheFile = TRAVEL_CACHE_FILE): Travel[] {
     const cuts = JSON.parse(readFileSync(cutsFile, 'utf8')) as { edges: ShortcutRecord[] };
     const doors = JSON.parse(readFileSync(doorsFile, 'utf8')) as { x: number; z: number; level: number; kind: string }[];
     const shutDoors = new Set(doors.filter(d => d.kind !== 'open').map(d => `${d.x},${d.z},${d.level}`));
-    const built = [...npcTravel(npc.records), ...teleportTravel(tele.teleports, shutDoors), ...pocketExitTravel(tele.teleports), ...shortcutTravel(cuts.edges), ...SECRET_DOOR_TRAVEL, ...MAGIC_GUILD_PORTAL_TRAVEL];
+    const built = [...npcTravel(npc.records), ...teleportTravel(tele.teleports, shutDoors), ...pocketExitTravel(tele.teleports), ...shortcutTravel(cuts.edges), ...SECRET_DOOR_TRAVEL, ...MAGIC_GUILD_PORTAL_TRAVEL, ...PATERDOMUS_TRAPDOOR_TRAVEL];
     if (cacheFile) {
         const stamps: [string, string][] = [['npc', npcStamp], ['tele', teleStamp], ['cuts', cutsStamp], ['doors', doorsStamp]];
         const seenMap = new Set<string>();
@@ -529,7 +552,7 @@ export function loadTravel(cacheFile = TRAVEL_CACHE_FILE): Travel[] {
             const rel = m?.[1];
             if (rel && !seenMap.has(rel)) { seenMap.add(rel); stamps.push([rel, fileStamp(join(content, rel))]); }
         }
-        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 1, stamps, staffs, travel: built }), { ensureDir: true }); }
+        try { writeAtomicFile(cacheFile, JSON.stringify({ v: TRAVEL_CACHE_VERSION, stamps, staffs, travel: built }), { ensureDir: true }); }
         catch { /* optional cache */ }
     }
     if (isDefault) all = built;

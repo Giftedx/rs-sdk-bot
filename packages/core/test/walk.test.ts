@@ -118,6 +118,40 @@ test('a climb that never changes level fails after its retries, as timeout', asy
     expect(g.calls.filter(c => c.startsWith('interact')).length).toBe(2);
 });
 
+test('a loc travel leg with run.open opens a closed trapdoor before climbing down', async () => {
+    const closed = { id: 3432, name: 'Trapdoor', x: 3422, z: 3485, level: 0, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] };
+    const opened = { id: 3433, name: 'Trapdoor', x: 3422, z: 3485, level: 0, optionsWithIndex: [{ text: 'Climb-down', opIndex: 1 }] };
+    const travel = {
+        id: 'loc:pipeastsidetrapdoor_open@3422,3485,0>3440,9887<3423,3485', kind: 'passage', name: 'pipeastsidetrapdoor_open op1',
+        from: { x: 3423, z: 3485, level: 0 }, to: { x: 3440, z: 9887, level: 0 }, coins: 0, needs: [], runes: [], cost: 6,
+        run: { how: 'loc', loc: 'pipeastsidetrapdoor_open', op: 1, option: null, id: 3433, at: { x: 3422, z: 3485, level: 0 }, open: { loc: 'pipeastsidetrapdoor', id: 3432, op: 1 } },
+    };
+    const g = fakeGame({ x: 3423, z: 3485, level: 0, nearbyLocs: [closed] });
+    const ids: number[] = [];
+    g.quirks.onDirectLoc = (a: { locId: number }) => {
+        ids.push(a.locId);
+        if (a.locId === 3432) g.state.nearbyLocs = [opened];
+        else if (a.locId === 3433) { g.state.player.worldX = 3440; g.state.player.worldZ = 9887; }
+    };
+    try {
+        const r = await walkRoute(g as any, [{ kind: 'travel', travel, at: travel.from, to: travel.to } as any], { maxRetriesPerLeg: 1, legTimeoutTicks: 20 });
+        expect(r.ok).toBe(true);
+        expect(ids).toEqual([3432, 3433]);
+    } finally { g.stop(); }
+    // Already open: climbs down in one interaction without touching the closed id.
+    const g2 = fakeGame({ x: 3423, z: 3485, level: 0, nearbyLocs: [opened] });
+    const ids2: number[] = [];
+    g2.quirks.onDirectLoc = (a: { locId: number }) => {
+        ids2.push(a.locId);
+        if (a.locId === 3433) { g2.state.player.worldX = 3440; g2.state.player.worldZ = 9887; }
+    };
+    try {
+        const r2 = await walkRoute(g2 as any, [{ kind: 'travel', travel, at: travel.from, to: travel.to } as any], { maxRetriesPerLeg: 1, legTimeoutTicks: 20 });
+        expect(r2.ok).toBe(true);
+        expect(ids2).toEqual([3433]);
+    } finally { g2.stop(); }
+});
+
 test('a missing stair loc at the tile is reported, not clicked blindly', async () => {
     const g = fakeGame({ x: 0, z: 0, level: 0 });
     const r = await walkRoute(g as any, [{ kind: 'transport', loc: 'stairs', option: 'op1', at: { x: 5, z: 5, level: 0 }, to: { x: 5, z: 7, level: 1 }, exact: true }], { maxRetriesPerLeg: 1, legTimeoutTicks: 3 });

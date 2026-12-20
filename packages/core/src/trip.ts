@@ -103,11 +103,20 @@ export function runesSpent(legs: readonly Leg[], worn?: readonly string[], heldI
     return out;
 }
 
-// The bank stand tiles from knowledge/banks.json (or haggis-travel.json fallback). Only open banks count: a record
-// whose every requirement set is non-empty (Fishing Guild, Zanaris, Canifis, ...) needs a skill, quest or item that
-// these callers do not check, and a walk there fails or wastes a route search.
+// The bank stand tiles from knowledge/banks.json (or haggis-travel.json fallback). Only open banks count by default:
+// a record whose every requirement set is non-empty (Fishing Guild, Zanaris, Canifis, ...) needs a skill, quest or
+// item that callers outside that area do not check, and a walk there fails or wastes a route search.
+// Standing on the Morytania surface already implies Priest in Peril access, so knownBankRecordsFor / knownBanksFor
+// include Canifis Bank (bank:canifis-bank:0) for departures from Morytania surface.
+export const isMorytaniaSurfaceTile = (t: Tile): boolean =>
+    t.level === 0 && ((t.x >= 3423 && t.x <= 3720 && t.z >= 3150 && t.z <= 3600) ||
+        // The ground floor of the Slayer Tower extends west of the Paterdomus exit (m53_55.jm2).
+        (t.x >= 3408 && t.x < 3423 && t.z >= 3536 && t.z <= 3579));
 let bankRecordsCache: Array<Tile & { site?: string }> | undefined;
+let bankRecordsWithCanifisCache: Array<Tile & { site?: string }> | undefined;
+let canifisBankCache: (Tile & { site?: string }) | null | undefined;
 let banks: Tile[] | undefined;
+let banksWithCanifis: Tile[] | undefined;
 type BankRecordRow = Tile & { site?: string; requires?: unknown };
 const openBank = (b: BankRecordRow) => !Array.isArray(b.requires) || b.requires.some(r => Array.isArray(r) && r.length === 0);
 export function knownBankRecords(): Array<Tile & { site?: string }> {
@@ -117,12 +126,26 @@ export function knownBankRecords(): Array<Tile & { site?: string }> {
         const parsed = JSON.parse(readFileSync(dedicated, 'utf8')) as unknown;
         const inner = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? (parsed as { banks?: unknown }).banks ?? parsed : undefined;
         const rows = Array.isArray(inner) ? inner as BankRecordRow[] : inner && typeof inner === 'object' ? Object.values(inner as Record<string, BankRecordRow>) : undefined;
-        if (rows) return bankRecordsCache = rows.filter(openBank);
+        if (rows) {
+            canifisBankCache = rows.find(r => r.site === 'bank:canifis-bank:0') ?? null;
+            return bankRecordsCache = rows.filter(openBank);
+        }
     }
+    canifisBankCache = null;
     return bankRecordsCache = Object.values((JSON.parse(readFileSync(join(repoRoot, 'packages', 'planner', 'src', 'haggis-travel.json'), 'utf8')) as { banks: Record<string, Tile & { site?: string }> }).banks);
+}
+export function knownBankRecordsFor(from?: Tile): Array<Tile & { site?: string }> {
+    const open = knownBankRecords();
+    if (!from || !isMorytaniaSurfaceTile(from) || !canifisBankCache) return open;
+    return bankRecordsWithCanifisCache ??= [...open, canifisBankCache];
 }
 export function knownBanks(): Tile[] {
     return banks ??= knownBankRecords().map(b => ({ x: b.x, z: b.z, level: b.level }));
+}
+export function knownBanksFor(from?: Tile): Tile[] {
+    const open = knownBanks();
+    if (!from || !isMorytaniaSurfaceTile(from) || !canifisBankCache) return open;
+    return banksWithCanifis ??= [...open, { x: canifisBankCache.x, z: canifisBankCache.z, level: canifisBankCache.level }];
 }
 
 export type PlanFailureReason = 'no_route' | 'budget';
@@ -130,7 +153,7 @@ export type PlanFailureReason = 'no_route' | 'budget';
 // plan is not known to be the cheapest.
 export type PlanTripOutcome = { plan: TripPlan; reason?: undefined; truncated?: true } | { plan: null; reason: PlanFailureReason };
 
-export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanks(), nearest = 3, routeOpts?: RouteOptions): PlanTripOutcome {
+export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanksFor(from), nearest = 3, routeOpts?: RouteOptions): PlanTripOutcome {
     const held = acct.coins ?? 0, take = Math.min(stock?.coins ?? 0, Math.max(0, TRIP_COINS - held));
     const banked = Object.entries(stock?.items ?? {}).filter(([, n]) => n > 0);
     const directOnly = (): PlanTripOutcome => {
@@ -274,7 +297,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     return { plan: null, reason: budgetHit ? 'budget' : 'no_route' };
 }
 
-export function planTrip(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanks(), nearest = 3, routeOpts?: RouteOptions): TripPlan | null {
+export function planTrip(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanksFor(from), nearest = 3, routeOpts?: RouteOptions): TripPlan | null {
     return planTripOutcome(world, from, to, acct, stock, bankTiles, nearest, routeOpts).plan;
 }
 

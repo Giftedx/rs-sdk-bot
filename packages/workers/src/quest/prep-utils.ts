@@ -101,8 +101,8 @@ export async function openBankChecked(q: QuestPrepHandle, label: string, targetB
         if (!hasNearbyBank) {
             const p = q.pos();
             if (p) {
-                const { knownBankRecords } = await import('../../../core/src/trip');
-                resolvedTarget = nearestBankRecord(openableBankRecords(knownBankRecords()), p);
+                const { knownBankRecordsFor } = await import('../../../core/src/trip');
+                resolvedTarget = nearestBankRecord(openableBankRecords(knownBankRecordsFor({ x: p.worldX, z: p.worldZ, level: p.level })), p);
             }
         }
     }
@@ -123,8 +123,9 @@ export async function openBankChecked(q: QuestPrepHandle, label: string, targetB
     if (resolvedTarget) await reach(resolvedTarget);
     let res = await open(resolvedTarget);
     if (!res.ok) {
-        const { knownBankRecords } = await import('../../../core/src/trip');
-        const retry = bankRetryTarget(resolvedTarget, knownBankRecords(), q.pos());
+        const { knownBankRecordsFor } = await import('../../../core/src/trip');
+        const p = q.pos();
+        const retry = bankRetryTarget(resolvedTarget, knownBankRecordsFor(p ? { x: p.worldX, z: p.worldZ, level: p.level } : undefined), p);
         if (retry) {
             await reach(retry);
             res = await open(retry);
