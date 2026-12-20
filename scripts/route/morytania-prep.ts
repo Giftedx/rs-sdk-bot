@@ -1,7 +1,8 @@
 // Prepare Morytania chain quest inputs: Silver sickle (2961, Nature Spirit), 30x Steel nails (1539, Myreque),
 // Death/Air runes + Haunted Mine / Mort'ton / Myreque shop supplies stocked along the Varrock -> Al Kharid -> Falador
 // loop, and fallback Catherby sharks only when banked meals are low.
-// Usage: bun scripts/route/morytania-prep.ts <account> [exit]
+// Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar]
+// fenk combines the conductor bar with sickle production. fenk-bar tops up only that bar on resume.
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -153,26 +154,35 @@ async function ensurePickaxeEquippedOrHeld(s: Session): Promise<void> {
     }
 }
 
-async function mineOneSilver(s: Session): Promise<void> {
+// Leave any spare bar banked. Withdraw only what the sickle and the remaining smelts consume.
+export function silverTrip(count: (id: number) => number, sickle: boolean, conductor: boolean) {
+    const stocked = count(SILVER_BAR);
+    const bar = sickle && stocked > 0 ? 1 : 0;
+    const smelts = Math.max(0, Number(sickle) + Number(conductor) - stocked);
+    const ore = Math.min(smelts, count(SILVER_ORE));
+    const rows = [{ id: SILVER_BAR, amount: bar }, { id: SILVER_ORE, amount: ore }].filter(r => r.amount > 0);
+    return { rows, smelts, mine: smelts - ore };
+}
+
+async function mineSilver(s: Session, target: number): Promise<void> {
     await walk(s, AL_KHARID_MINE, 'Al Kharid silver mine');
-    for (let tries = 0; tries < 24 && held(s, SILVER_ORE) === 0; tries++) {
+    for (let tries = 0; tries < 24 && held(s, SILVER_ORE) < target; tries++) {
         const dlg = s.sdk.getDialog();
         if (dlg?.isOpen && !dlg.isWaiting) await s.sdk.sendClickDialog(0).catch(() => undefined);
         const rock = s.sdk.getState()?.nearbyLocs
             ?.filter(l => SILVER_ROCK_IDS.has(l.id) && Math.abs(l.x - AL_KHARID_MINE.x) <= 8 && Math.abs(l.z - AL_KHARID_MINE.z) <= 8)
             .sort((a, b) => a.distance - b.distance)[0];
         if (!rock) { await waitTicks(s, 3); continue; }
+        const before = held(s, SILVER_ORE);
         const r = await s.sdk.sendInteractLoc(rock.x, rock.z, rock.id, 1);
-        if (r.success) await waitUntil(s, () => held(s, SILVER_ORE) > 0, { timeoutTicks: 10 });
+        if (r.success) await waitUntil(s, () => held(s, SILVER_ORE) > before, { timeoutTicks: 10 });
         else await waitTicks(s, 2);
     }
-    if (held(s, SILVER_ORE) === 0) throw Error('failed to mine silver ore');
+    if (held(s, SILVER_ORE) < target) throw Error('failed to mine silver ore');
 }
 
-async function craftSilverSickleFromHeldOrRoad(s: Session, opts: { needMould: boolean; haveBar: boolean; haveOre: boolean }): Promise<void> {
-    if (!opts.haveBar && !opts.haveOre && held(s, SILVER_BAR) === 0 && held(s, SILVER_ORE) === 0) {
-        await mineOneSilver(s);
-    }
+async function prepareSilver(s: Session, opts: { needMould: boolean; sickle: boolean; smelts: number }): Promise<void> {
+    if (held(s, SILVER_ORE) < opts.smelts) await mineSilver(s, opts.smelts);
     if (opts.needMould && held(s, SICKLE_MOULD) === 0) {
         await walk(s, DOMMIK_STAND, 'Dommik crafting store');
         if (!(await openNearestShop(s, /^dommik$/i, 12))) throw Error('Dommik shop did not open');
@@ -181,7 +191,8 @@ async function craftSilverSickleFromHeldOrRoad(s: Session, opts: { needMould: bo
         await s.bot.closeInterface();
     }
     await walk(s, AL_KHARID_FURNACE_STAND, 'Al Kharid furnace');
-    if (held(s, SILVER_BAR) === 0) await smelt(s, 'silver', SILVER_ORE, 1, SILVER_BAR);
+    if (opts.smelts && await smelt(s, 'silver', SILVER_ORE, opts.smelts, SILVER_BAR) !== opts.smelts) throw Error('silver smelts short');
+    if (!opts.sickle) return;
     if (held(s, SILVER_BAR) === 0) throw Error('failed to smelt silver bar');
 
     const makeSickleBtn = componentId('skill_multi3:make1_c');
@@ -1080,7 +1091,9 @@ export function prepCheckBank(p: { worldX: number; worldZ: number; level: number
  * their own runes. Otherwise it returns null, out of Morytania by Paterdomus, the way the account came: the walker has
  * no link west of the Salve (the trapdoors are scripted steps), so a walk to Varrock from Morytania finds no route.
  */
-async function prepStays(s: Session, start: number): Promise<{ craftedSickle: boolean; nails: number; stayed: true; ticks: number } | null> {
+type SilverMode = 'fenk' | 'fenk-bar' | undefined;
+
+async function prepStays(s: Session, start: number, mode: SilverMode): Promise<{ craftedSickle: boolean; nails: number; stayed: true; ticks: number } | null> {
     const here = () => s.sdk.getState()?.player;
     let p = here();
     if (p && inMorytania(p) && !onMorytaniaSurface(p)) {
@@ -1103,7 +1116,8 @@ async function prepStays(s: Session, start: number): Promise<{ craftedSickle: bo
         (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
     );
-    const work = morytaniaPrepTrip(plan);
+    const work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
+    if (mode && !journal.names.has('creature of fenkenstrain') && !countOf(SILVER_BAR)) work.push('conductor bar');
     const nails = countOf(STEEL_NAILS);
     await s.bot.closeBank();
     console.log(`MORYTANIA_PREP_CHECK ${JSON.stringify({ bank, work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);
@@ -1116,9 +1130,9 @@ async function prepStays(s: Session, start: number): Promise<{ craftedSickle: bo
     return null;
 }
 
-export async function morytaniaPrep(s: Session) {
+export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     const start = s.tick();
-    const stayed = await prepStays(s, start);
+    const stayed = await prepStays(s, start, mode);
     if (stayed) return stayed;
     await walk(s, VARROCK_EAST_BANK, 'Varrock east bank entry');
     if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
@@ -1129,6 +1143,17 @@ export async function morytaniaPrep(s: Session) {
     const journal = await waitForCompleteQuests(s, s.name);
     if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
     const done = journal.names;
+    const conductor = !!mode && !done.has('creature of fenkenstrain');
+    if (mode === 'fenk-bar') {
+        const silver = silverTrip(id => bankCount(s, id), false, conductor);
+        if (silver.rows.length && !(await withdrawBatchFast(s as any, silver.rows, undefined, { requireObservation: true })).ok) {
+            throw Error('conductor ore withdrawal unobserved');
+        }
+        if (silver.mine) await ensurePickaxeEquippedOrHeld(s);
+        await s.bot.closeBank();
+        if (silver.smelts) await prepareSilver(s, { needMould: false, sickle: false, smelts: silver.smelts });
+        return { craftedSickle: false, smelted: silver.smelts, ticks: s.tick() - start };
+    }
     console.log(`MORYTANIA_PREP_DONE ${JSON.stringify({ source: journal.source, done: MORYTANIA_PREP_QUESTS.filter(q => done.has(q)) })}`);
     let tarrominReady = done.has('shades of mortton') || morttonTableAvailable(done)
         || await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
@@ -1142,7 +1167,7 @@ export async function morytaniaPrep(s: Session) {
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
     );
     const {
-        haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
+        haveSickle, needSickleMould, needNails,
         needFireStaff, needChisel, needTinder, needLongsword, needSwords, needDagger, needMace,
         smithWarhammer, needVials,
         needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks,
@@ -1209,13 +1234,10 @@ export async function morytaniaPrep(s: Session) {
             const mRow = s.sdk.getState()?.bank?.items.find(i => i.id === SICKLE_MOULD);
             if (mRow && !(await s.bot.withdrawItem(mRow, 1)).success) throw Error('mould withdraw refused');
         }
-        if (sickleHaveBar) {
-            const bRow = s.sdk.getState()?.bank?.items.find(i => i.id === SILVER_BAR)!;
-            await s.bot.withdrawItem(bRow, 1);
-        } else if (sickleHaveOre) {
-            const oRow = s.sdk.getState()?.bank?.items.find(i => i.id === SILVER_ORE)!;
-            await s.bot.withdrawItem(oRow, 1);
-        }
+    }
+    const silver = silverTrip(id => bankCount(s, id), !haveSickle, conductor);
+    if (silver.rows.length && !(await withdrawBatchFast(s as any, silver.rows, undefined, { requireObservation: true })).ok) {
+        throw Error('silver withdrawal unobserved');
     }
     const axeId = logsToChop > 0 ? AXES.find(id => bankCount(s, id) > 0) : undefined;
     if (axeId !== undefined) {
@@ -1225,12 +1247,12 @@ export async function morytaniaPrep(s: Session) {
         }
     }
     // Equipping the pickaxe can close the bank. Collect the woodcutting kit first.
-    if (!haveSickle || needNails || smithWarhammer) await ensurePickaxeEquippedOrHeld(s);
+    if (silver.mine || needNails || smithWarhammer) await ensurePickaxeEquippedOrHeld(s);
     await s.bot.closeBank();
 
     // 2. Al Kharid silver sickle (no Al Kharid Bank trips: mine on road south -> Dommik -> furnace -> straight west).
-    if (!haveSickle) {
-        await craftSilverSickleFromHeldOrRoad(s, { needMould: needSickleMould, haveBar: sickleHaveBar, haveOre: sickleHaveOre });
+    if (!haveSickle || silver.smelts) {
+        await prepareSilver(s, { needMould: needSickleMould, sickle: !haveSickle, smelts: silver.smelts });
     }
 
     // 3. Chop normal logs at Draynor (1 for 3t Dwarven mining + up to 3 for Mort'ton fuel/ashes without spawn waits).
@@ -1283,12 +1305,12 @@ export async function morytaniaExit(s: Session) {
 if (import.meta.main) {
     const [name, mode] = process.argv.slice(2);
     if (!name) {
-        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit]');
+        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
-        const receipt = mode === 'exit' ? await morytaniaExit(s) : await morytaniaPrep(s);
+        const receipt = mode === 'exit' ? await morytaniaExit(s) : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' ? mode : undefined);
         const label = mode === 'exit' ? 'morytania-exit' : 'morytania-prep';
         const ok = await settle([s], true, `${label} ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} ${label} ${JSON.stringify(receipt)}`);

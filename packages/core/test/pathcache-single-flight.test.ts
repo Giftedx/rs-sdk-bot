@@ -98,7 +98,7 @@ test('a lock whose file is not written yet is not stale, and a release removes o
     expect(existsSync(`${second}.lock`)).toBe(true);
 });
 
-// The real cold path: three processes start together on an empty cache. One builds the grid (rsmod allocates 136,704
+// The real cold path: three processes start together on an empty cache. One builds the grid (rsmod allocates 138,752
 // zones and logs it); the others restore the snapshot that it writes.
 test('three processes that start together build the grid once', async () => {
     const probe = join(import.meta.dir, 'fixtures', 'pathcache-probe.ts');
@@ -110,7 +110,7 @@ test('three processes that start together build the grid once', async () => {
         await child.exited;
         const line = out.split(/\r?\n/).find(l => l.startsWith('PROBE '));
         if (!line) throw new Error(`no PROBE line: ${out.slice(-400)}`);
-        return { ...JSON.parse(line.slice(6)) as { restored: boolean; paths: string[] }, built: /136704 zones/.test(out) };
+        return { ...JSON.parse(line.slice(6)) as { restored: boolean; paths: string[] }, built: /138752 zones/.test(out) };
     }));
     expect(results.filter(r => r.built)).toHaveLength(1);
     expect(results.filter(r => r.restored)).toHaveLength(2);

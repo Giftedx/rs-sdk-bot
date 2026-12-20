@@ -188,6 +188,7 @@ function buildWearLevels(acct: AccountState, acctCache?: AccountLookupCache): Pa
         defence: cachedAccountSkillLevel(acct, 'Defence', acctCache),
         ranged: cachedAccountSkillLevel(acct, 'Ranged', acctCache),
         magic: cachedAccountSkillLevel(acct, 'Magic', acctCache),
+        slayer: cachedAccountSkillLevel(acct, 'Slayer', acctCache),
     };
 }
 

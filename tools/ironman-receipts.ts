@@ -45,6 +45,9 @@ const profile = {
   BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick,
 };
 const sets = Object.entries(profile).map(([k, v]) => k + '=' + v);
+// The workflow passes the route through job env, outside the explicit --set arguments.
+const caseEnvironment = process.env.IRONMAN_PUBLIC_PLAN
+  ? { ...profile, IRONMAN_PUBLIC_PLAN: process.env.IRONMAN_PUBLIC_PLAN } : profile;
 const patched = ['vendor/rs-sdk'];
 
 // Reconstruct hosted Linux checkout bytes only for SDK files Git reports as LF in
@@ -98,12 +101,12 @@ async function qualification(sha: string): Promise<(seed: number) => Target> {
       () => entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']), entryClosureFiles);
   };
   return (seed: number) => ({
-    sdk: pin.actual, route, seed, sets, env: Object.entries(profile), segmentSignatures, harnessFiles,
+    sdk: pin.actual, route, seed, sets, env: Object.entries(caseEnvironment), segmentSignatures, harnessFiles,
     sdkPatchFiles, vendorTreeDigest, digestOf, modules,
     caseHashes: segments.map((s, i) => caseHashPrefix({
       key: segmentSignatures[i]!.key, script: s.script, scriptArgs: s.args, preset: 'fresh_lumbridge',
       pass: s.pass, timeoutMs: s.timeoutMs, companions: s.companions,
-    }, { seed, runs: 1, timeout: 600000, env: profile, setKeys: [], presets: PRESETS, sharedJobFiles: BENCH_JOB_FILES },
+    }, { seed, runs: 1, timeout: 600000, env: caseEnvironment, setKeys: [], presets: PRESETS, sharedJobFiles: BENCH_JOB_FILES },
     harness, sdkDigest).digest('hex').slice(0, 32)),
   });
 }
@@ -385,6 +388,7 @@ if (import.meta.main) {
   const start = performance.now();
   const args = process.argv.slice(2);
   const strict = args.at(-1) === '--qualify';
+  if (strict && process.env.IRONMAN_PUBLIC_PLAN === 'trial') throw Error('Unpriced trial orders cannot qualify');
   if (strict) args.pop();
   ok(args.length <= 3, 'unexpected arguments');
   const [folder, sha, list = '7,8,9'] = args;

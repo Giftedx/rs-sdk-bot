@@ -53,11 +53,12 @@ test('public scoring changes the two finish gates without changing the historica
 test('public optimization preserves prerequisites and charges the Slayer clock', () => {
     const base = legacy.slice(0, 1).map(a => ({ ...a, id: 'qp-morytania-chain', qp: 145,
         xp: Object.fromEntries(SKILLS.map(k => [k, XP99])), coins: { gain: 300, source: 'fixture' } }));
-    const small = withPublicIronmanActivities([...base, { ...base[0]!, id: 'monkey-madness', qp: 0 }], fixture);
+    const small = withPublicIronmanActivities([...base, ...['monkey-madness', 'cook-catherby'].map(id => ({ ...base[0]!, id, qp: 0 }))], fixture);
     const optimized = optimizeIronmanSchedule(small, snapshot, 'realistic');
     const ids = optimized.order.map(s => s.id);
     expect(ids.indexOf('qp-fenkenstrain')).toBeGreaterThan(ids.indexOf('qp-morytania-chain'));
     expect(ids.indexOf('slayer-99')).toBeGreaterThan(ids.indexOf('monkey-madness'));
+    expect(ids.indexOf('slayer-99')).toBeGreaterThan(ids.indexOf('cook-catherby'));
     expect(optimized.unfinishedBoards).toBe(0);
     expect(optimized.qpFinish!).toBeLessThan(optimized.overallFinish!);
 });

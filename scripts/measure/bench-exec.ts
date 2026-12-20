@@ -68,6 +68,7 @@ const EPHEMERAL_HASH_ENV_KEYS = new Set([
 ]);
 
 const BEHAVIORAL_ENV_KEYS = new Set<string>([
+  'IRONMAN_PUBLIC_PLAN', 'NODE_SLAYER_XPRATE',
   ...FORWARDED_HASH_ENV_KEYS,
   'CAP',
   'TICKS',

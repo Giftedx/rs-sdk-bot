@@ -1397,7 +1397,7 @@
      "item": "silver_bar",
      "id": 2355,
      "perAction": 1,
-     "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:337"
+     "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:348"
     }
    ],
    "locs": [
@@ -1450,7 +1450,7 @@
      "item": "silver_bar",
      "id": 2355,
      "perAction": 1,
-     "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:337"
+     "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:348"
     }
    ],
    "locs": [
@@ -4175,10 +4175,47 @@
    "items": [],
    "consumed": [],
    "locs": [],
-   "conditions": [],
+   "conditions": [
+    {
+     "text": "if (inv_total(worn, ring_of_charos) > 0) {",
+     "src": "scripts/skill_agility/scripts/werewolf_course.rs2:7"
+    },
+    {
+     "text": "if (inv_total(inv, waa_stick) > 0) {",
+     "src": "scripts/skill_agility/scripts/werewolf_course.rs2:58"
+    },
+    {
+     "text": "def_int $sticks = inv_total(inv, waa_stick);",
+     "src": "scripts/skill_agility/scripts/werewolf_course.rs2:66"
+    },
+    {
+     "text": "if (inv_total(inv, waa_stick) > 0) {",
+     "src": "scripts/skill_agility/scripts/werewolf_course.rs2:89"
+    },
+    {
+     "text": "inv_del(inv, waa_stick, inv_total(inv, waa_stick));",
+     "src": "scripts/skill_agility/scripts/werewolf_course.rs2:91"
+    },
+    {
+     "text": "if (inv_total(inv, waa_stick) > 0) {",
+     "src": "scripts/skill_agility/scripts/werewolf_course.rs2:205"
+    },
+    {
+     "text": "if (inv_total(inv, waa_stick) > 0) {",
+     "src": "scripts/skill_agility/scripts/werewolf_course.rs2:226"
+    },
+    {
+     "text": "if (inv_total(inv, waa_stick) > 0) {",
+     "src": "scripts/skill_agility/scripts/werewolf_course.rs2:277"
+    },
+    {
+     "text": "if (inv_getobj(worn, ^wearpos_hat) ! null) {",
+     "src": "scripts/skill_agility/scripts/werewolf_course.rs2:296"
+    }
+   ],
    "gaps": [],
    "src": "scripts/skill_agility/scripts",
-   "note": "scan of 5 script file(s) found no inv or worn item check"
+   "note": "scan of 7 script file(s) found the item checks in conditions; none is a tool gate for this method"
   },
   {
    "id": "prayer/bury",

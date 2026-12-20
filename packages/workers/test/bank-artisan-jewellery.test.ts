@@ -1,8 +1,18 @@
 import {test,expect} from 'bun:test';
 import {jewelleryRecipes,jewelleryMenu,jewellerySnapshot,runJewellery,productionEffect,type JewelleryDriver} from '../src/bank-artisan';
 import type {BotWorldState} from '../../../vendor/rs-sdk/sdk/types';
-test('all 23 native jewellery struct rows have exact mould, level and conversion contract',()=>{
- const recipes=jewelleryRecipes();expect(recipes.length).toBe(23);
+test('all 24 native jewellery struct rows have exact mould, level and conversion contract',()=>{
+ const recipes=jewelleryRecipes();expect(recipes.length).toBe(24);
+ const conductor=recipes.find(r=>r.name==='fenk_conductor')!,sickle=recipes.find(r=>r.name==='silver_sickle')!;
+ expect(conductor.bar).toBe(2355);
+ expect(conductor.product).toBe(4201);
+ const moulds={[conductor.tools[0]!]:1,[sickle.tools[0]!]:1};
+ expect(jewelleryMenu(conductor,{[conductor.tools[0]!]:1},true)).toMatchObject({component:'skill_multi3:make1_c'});
+ expect(jewelleryMenu(conductor,moulds,true).component).toBe('skill_multi4:make1_d');
+ expect(jewelleryMenu(sickle,moulds,true).component).toBe('skill_multi4:make1_c');
+ expect(()=>jewelleryMenu(conductor,moulds,false)).toThrow('lightning mould');
+ expect(()=>jewelleryMenu(conductor,{[sickle.tools[0]!]:1},true)).toThrow('lightning mould');
+ expect(()=>jewelleryMenu(sickle,{[conductor.tools[0]!]:1},true)).toThrow('sickle mould');
  for(const r of recipes){expect(r.tools.length).toBe(1);expect(r.level).toBeGreaterThan(0);const before={items:Object.fromEntries([...r.inputs.map(i=>[i.id,i.units]),...r.tools.map(id=>[id,1])]),xp:0},after=structuredClone(before);for(const input of r.inputs)after.items[input.id]!-=input.units;after.items[r.product]=(after.items[r.product]??0)+1;after.xp=1;expect(productionEffect(r,before,after)).toBe('made');}
  const ruby=recipes.find(r=>r.name==='ruby_ring')!;expect(jewelleryMenu(ruby,{},true)).toEqual({component:'crafting_jewelry:rings_inv',slot:3,option:1});
  const perfect=recipes.find(r=>r.name==='perfect_ring')!;expect(perfect.bar).not.toBe(ruby.bar);expect(perfect.product).not.toBe(ruby.product);

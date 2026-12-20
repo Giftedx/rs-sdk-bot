@@ -12,7 +12,7 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
@@ -130,7 +130,7 @@ const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 13
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
  * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
  */
-export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99']);
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'slayer-99', 'qp-fenkenstrain']);
 /**
  * Fire Bolts from Magic 66 to 99 on the Ardougne cows: 897,683 XP at the measured 767.8 XP a cast (ironman-candidates.json
  * magic-firebolt-shop-99, hosted run 47428632535) is 1,170 casts. With a worn staff of fire a cast costs 1 chaos and 3 air.
@@ -365,7 +365,7 @@ export const MITHRIL_SCIMITAR = 1329;
 /** Melee weapons that fireMeleeWeapon ranks at or above the mithril scimitar (held equal by a test). */
 export const FIRE_MELEE_WEAPON_IDS: readonly number[] = [
     MITHRIL_SCIMITAR, 1213, 1215, 1229, 1231, 1249, 1263, 1287, 1289, 1303, 1305, 1319, 1331, 1333, 1347, 1373, 1377, 1432, 1434,
-    3100, 3101, 3176, 3202, 3204, 3757,
+    3100, 3101, 3176, 3202, 3204, 3757, 4151, 4153, 4158,
 ];
 export const FIRE_MELEE_WEAPON_STEP: RowStep = {
     text: 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500',
@@ -843,6 +843,19 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:watchtower-strict-after-dragon via watchtower-prep and quest-itwatchtower',
     },
     'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
+    'slayer-99': {
+        steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
+        evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-training-goblins checks resume credit. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. Full progression needs the fish from cook-catherby.',
+    },
+    'qp-fenkenstrain': {
+        steps: [
+            { text: 'scripts/route/bronze-wire.ts 3', quest: 'Creature of Fenkenstrain', skipIfOwnedIds: [1794], skipIfOwnedMin: 3 },
+            { text: 'scripts/route/morytania-prep.ts fenk-bar', quest: 'Creature of Fenkenstrain', skipIfOwnedIds: [2355] },
+            { ...threadOrder(5), quest: 'Creature of Fenkenstrain' },
+            sweep('fenk', 'Creature of Fenkenstrain'),
+        ],
+        evidence: 'extra:sweep-fenk checks the journal and Ring of Charos. extra:fenk-graves, extra:fenk-garden and extra:fenk-roof isolate resumptions. Route supplies must also pass from the preceding save.',
+    },
     'qp-morytania-chain': {
         steps: [
             { text: 'scripts/route/morytania-prep.ts' },
@@ -991,6 +1004,26 @@ const gameSkill = (skill: Skill | string): string => skill.charAt(0).toUpperCase
  *  each stage process inherits it. Unset (route chains, benches, tools), the plan uses the shared order. */
 export const PLAN_ACCOUNT_ENV = 'IRONMAN_PLAN_ACCOUNT';
 
+// The first rehearsal has no timing observations. Keep its two new rows unpriced.
+// Subsequent rehearsals take the publicPlan field from the planner's --json output.
+function practicePlan() {
+    const value = process.env.IRONMAN_PUBLIC_PLAN;
+    if (!value || value === 'trial') return undefined;
+    const input = JSON.parse(value) as { order: string[]; measurements: PublicIronmanMeasurements };
+    const activities = withPublicIronmanActivities(loadIronmanActivities(), input.measurements);
+    const ids = new Set(input.order);
+    if (!Array.isArray(input.order) || ids.size !== input.order.length || activities.length !== ids.size || activities.some(a => !ids.has(a.id)))
+        throw Error('Public practice needs every activity exactly once');
+    return { order: input.order, activities };
+}
+
+function rehearsalOrder(order: string[]) {
+    if (process.env.IRONMAN_PUBLIC_PLAN !== 'trial') return order;
+    const after = Math.max(order.indexOf('monkey-madness'), order.indexOf('cook-catherby'));
+    return order.flatMap((id, i) => i === after ? [id, 'slayer-99']
+        : id === 'qp-morytania-chain' ? [id, 'qp-fenkenstrain'] : [id]);
+}
+
 /** The planner's optimized realistic order: the account's own order (ironman-seeds.json accounts) when
  *  IRONMAN_PLAN_ACCOUNT names one, else the stored best order, which the optimizer also searches. */
 export function planOrder(): string[] {
@@ -999,11 +1032,13 @@ export function planOrder(): string[] {
 
 /** planOrder of `account` (its own order when ironman-seeds.json accounts has one), without IRONMAN_PLAN_ACCOUNT. */
 export function planOrderFor(account: string | undefined): string[] {
+    const measured = practicePlan();
+    if (measured) return measured.order;
     const own = account ? loadIronmanAccountOrder(account) : undefined;
-    if (own) return own;
+    if (own) return rehearsalOrder(own);
     const order = loadIronmanSeeds('realistic')[0];
     if (!order) throw new Error('packages/planner/src/ironman-seeds.json has no realistic order');
-    return order;
+    return rehearsalOrder(order);
 }
 
 /** Make this process and the stage processes it starts play `account`'s own order. Call it before the first stage read. */
@@ -1013,7 +1048,7 @@ export function usePlanAccount(account: string): void {
 
 // The caches below hold the plan of one account (planCacheKey); a change of IRONMAN_PLAN_ACCOUNT rebuilds them.
 let cachedFor: string | undefined;
-const planCacheKey = () => process.env[PLAN_ACCOUNT_ENV] ?? '';
+const planCacheKey = () => JSON.stringify([process.env[PLAN_ACCOUNT_ENV], process.env.IRONMAN_PUBLIC_PLAN]);
 function checkPlanCache(): void {
     if (cachedFor === planCacheKey()) return;
     cachedFor = planCacheKey();
@@ -1024,10 +1059,18 @@ function checkPlanCache(): void {
 }
 
 let cachedSchedule: IronmanScheduleResult | undefined;
+function scheduleFor(account: string | undefined) {
+    const measured = practicePlan();
+    const activities = measured?.activities ?? loadIronmanActivities();
+    const order = measured?.order ?? planOrderFor(account).filter(id => id !== 'slayer-99' && id !== 'qp-fenkenstrain');
+    const result = simulateIronmanSchedule(order, activities, { takenAt: 'none', boards: new Map() }, 'realistic');
+    if (measured && (result.unfinishedBoards || result.boards.length !== 22)) throw Error('Incomplete public schedule');
+    return result;
+}
 /** The planner's schedule of planOrder(); outputs do not depend on the hiscore snapshot, so none is read. */
 export function planSchedule(): IronmanScheduleResult {
     checkPlanCache();
-    cachedSchedule ??= simulateIronmanSchedule(planOrder(), loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
+    cachedSchedule ??= scheduleFor(process.env[PLAN_ACCOUNT_ENV]);
     return cachedSchedule;
 }
 
@@ -1038,7 +1081,7 @@ export function accountPlanSchedule(account: string): IronmanScheduleResult {
     checkPlanCache();
     let schedule = accountSchedules.get(account);
     if (!schedule) {
-        schedule = simulateIronmanSchedule(planOrderFor(account), loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
+        schedule = scheduleFor(account);
         accountSchedules.set(account, schedule);
     }
     return schedule;
@@ -1125,12 +1168,21 @@ export function planStages(): readonly StageDef[] {
     checkPlanCache();
     if (cachedStages) return cachedStages;
     const schedule = planSchedule();
-    const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
+    const byId = new Map((practicePlan()?.activities ?? loadIronmanActivities()).map(a => [a.id, a]));
+    const order = planOrder();
+    const batchWire = !!process.env.IRONMAN_PUBLIC_PLAN && order.indexOf('shilo-village') < order.indexOf('qp-fenkenstrain');
     const stages: StageDef[] = [];
     const info = new Map<string, PlanRowInfo>();
     const add = (index: number, row: string, outputs: StageDef['outputs'], train?: PlanRowInfo['train'], coinCost = 0) => {
-        const spec = PLAN_ROWS[row];
+        let spec = PLAN_ROWS[row];
         if (!spec) throw new Error(`plan row ${row} has no entry in PLAN_ROWS`);
+        if (process.env.IRONMAN_PUBLIC_PLAN && 'steps' in spec && (row === 'qp-morytania-chain' || (row === 'shilo-village' && batchWire))) {
+            spec = { ...spec, steps: spec.steps.map(step => {
+                if (step.text === 'scripts/route/morytania-prep.ts') return { ...step, text: step.text + ' fenk' };
+                if (step.text === 'scripts/route/bronze-wire.ts') return { ...step, text: step.text + ' 4' };
+                return step;
+            }) };
+        }
         const id = stageIdFor(index, row);
         stages.push({
             id, kind: 'module', script: PLAN_ROW_SCRIPT, args: ['--row', row], outputs,
@@ -1144,12 +1196,17 @@ export function planStages(): readonly StageDef[] {
     add(0, START_ROW, { qpAtLeast: 0 });
     let qp = 0;
     const at99 = new Set<string>();
-    schedule.order.forEach((step, i) => {
+    const placed = new Map(schedule.order.map(step => [step.id, step]));
+    order.forEach((id, i) => {
+        const step = placed.get(id) ?? (id === 'slayer-99' ? { id, qpGained: 0, skillsCompletedHere: ['slayer'] }
+            : id === 'qp-fenkenstrain' ? { id, qpGained: 2, skillsCompletedHere: [] } : undefined);
+        if (!step) throw Error(`No placement for ${id}`);
         qp += step.qpGained;
         for (const s of step.skillsCompletedHere) at99.add(gameSkill(s));
         const act = byId.get(step.id);
         const spec = PLAN_ROWS[step.id];
-        const train = act?.train ? { skill: gameSkill(act.train.skill), level: act.train.toLevel } : undefined;
+        const train = act?.train ? { skill: gameSkill(act.train.skill), level: act.train.toLevel }
+            : id === 'slayer-99' ? { skill: 'Slayer', level: 99 } : undefined;
         const quests = spec && 'steps' in spec ? [...new Set(spec.steps.flatMap(s => (s.quest ? [s.quest] : [])))] : [];
         const items = spec && 'steps' in spec ? spec.items ?? [] : [];
         const skipLevels = spec && 'steps' in spec ? spec.steps.map(s => s.skipAtLevel) : [];
@@ -1161,7 +1218,7 @@ export function planStages(): readonly StageDef[] {
             ...(quests.length ? { questsComplete: quests } : {}),
             ...(train && train.level < 99 ? { levelsAtLeast: { [train.skill]: train.level } } : {}),
             ...(items.length ? { itemsHeld: items, ...(itemsUnlessLevel ? { itemsUnlessLevel } : {}) } : {}),
-        }, train, act?.coins?.cost ?? 0);
+        }, train, act?.coins?.cost ?? (id === 'qp-fenkenstrain' ? 50 : 0));
     });
     cachedStages = stages;
     cachedInfo = info;

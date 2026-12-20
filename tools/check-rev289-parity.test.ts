@@ -23,17 +23,17 @@ import {
 const repoRoot = resolve(import.meta.dir, '..');
 const baseline = loadRev289Baseline(repoRoot);
 
-test('loadRev289Baseline parses authoritative Lost City Jan 17, 2005 counts', () => {
-    expect(baseline.maxObjId).toBe(4088);
-    expect(baseline.objById.size).toBe(4089);
-    expect(baseline.maxNpcId).toBe(1596);
-    expect(baseline.npcById.size).toBe(1597);
-    expect(baseline.maxLocId).toBe(5116);
-    expect(baseline.locById.size).toBe(5117);
-    expect(baseline.skills.size).toBe(19);
+test('loadRev289Baseline parses authoritative SDK content counts', () => {
+    expect(baseline.maxObjId).toBe(4204);
+    expect(baseline.objById.size).toBe(4205);
+    expect(baseline.maxNpcId).toBe(1679);
+    expect(baseline.npcById.size).toBe(1680);
+    expect(baseline.maxLocId).toBe(5248);
+    expect(baseline.locById.size).toBe(5249);
+    expect(baseline.skills.size).toBe(20);
     expect(baseline.prayers.size).toBe(15);
-    expect(baseline.spells.size).toBe(52);
-    expect(baseline.skills.has('slayer')).toBe(false);
+    expect(baseline.spells.size).toBe(53);
+    expect(baseline.skills.has('slayer')).toBe(true);
     expect(baseline.prayers.has('smite')).toBe(false);
     expect(baseline.spells.has('teleblock')).toBe(false);
 });
@@ -41,10 +41,18 @@ test('loadRev289Baseline parses authoritative Lost City Jan 17, 2005 counts', ()
 test('public hiscore display data cannot enable Slayer gameplay or a substitute icon in the practice pack', () => {
     expect(isPublicSkillIcon('skill-slayer.png', new Uint8Array([1]))).toBe(false);
     const path = 'packages/planner/src/scout.ts';
+    const oldPack = { ...baseline, skills: new Set([...baseline.skills].filter(s => s !== 'slayer')) };
+    expect(findScriptParityIssues(path, "train('Slayer');", baseline, 'planner')).toEqual([]);
     const invalid = "export const HISCORE_SKILLS: readonly (string | null)[] = ['Slayer', 'Runecraft'];";
-    expect(findScriptParityIssues(path, invalid, baseline, 'planner')).toHaveLength(1);
-    expect(findScriptParityIssues(path, "train('Slayer');", baseline, 'planner')).toHaveLength(1);
-    expect(checkSkillsList(['Slayer'], baseline, path, 'practice')).toHaveLength(1);
+    expect(findScriptParityIssues(path, invalid, oldPack, 'planner')).toHaveLength(1);
+    expect(findScriptParityIssues(path, "train('Slayer');", oldPack, 'planner')).toHaveLength(1);
+    expect(checkSkillsList(['Slayer'], oldPack, path, 'practice')).toHaveLength(1);
+});
+
+test('a newly imported weapon must match the SDK id and name', () => {
+    const weapons = 'const gear = [4151, 4153];';
+    expect(findScriptParityIssues('scripts/gear.ts', weapons, baseline)).toEqual([]);
+    expect(findScriptParityIssues('scripts/gear.ts', weapons, { ...baseline, objNameById: new Map([[4151, 'Other']]) })).toHaveLength(2);
 });
 
 test('knowledge/ passes strict Rev 289 parity', () => {
@@ -107,7 +115,6 @@ test('--strict mode passes with zero errors and zero warnings on the repo and fa
 
 test('detectors catch post-rev-289 items, skills, prayers, spells, and OSRS quest leaks while preserving native Market/GE', () => {
     expect(checkSkillsList(['Attack', 'Runecraft', 'Slayer', 'Farming', 'Sailing'], baseline, 'x.ts', 'scripts').map(i => i.detail)).toEqual([
-        'non-rev-289 skill "Slayer"',
         'non-rev-289 skill "Farming"',
         'non-rev-289 skill "Sailing"',
     ]);
@@ -139,7 +146,7 @@ test('detectors catch post-rev-289 items, skills, prayers, spells, and OSRS ques
     const geText = `// Grand Exchange seller via MarketClient\nconst COINS = 995;\nconst SHARK = 385;\n`;
     expect(findScriptParityIssues('scripts/ge-ok.ts', geText, baseline)).toEqual([]);
 
-    const badScript = `const PURE_ESSENCE = 7936;\nconst skill = 'Slayer';\nconst spell = 'Teleblock';\nconst prayer = 'Smite';\nconst mine = 'Mine pure essence';\nconst protectSet = new Set([995, 13204]);\nconst hasPe = sum(before, 7936);\n`;
+    const badScript = `const PURE_ESSENCE = 7936;\nconst skill = 'Farming';\nconst spell = 'Teleblock';\nconst prayer = 'Smite';\nconst mine = 'Mine pure essence';\nconst protectSet = new Set([995, 13204]);\nconst hasPe = sum(before, 7936);\n`;
     expect(findScriptParityIssues('scripts/bad.ts', badScript, baseline).length).toBe(7);
 
     // Negative comments explaining rev-289 absences must remain allowed.

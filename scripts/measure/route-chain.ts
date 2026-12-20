@@ -198,6 +198,7 @@ type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; end
 
 // The bench environment of a chain, and the bench modules it reads, loaded once.
 async function chainTools(seed: number, sets: readonly string[]) {
+  if (process.env.IRONMAN_PUBLIC_PLAN === '') delete process.env.IRONMAN_PUBLIC_PLAN;
   process.env.BENCH_SEED = String(seed);
   process.env.BENCH_LOCKSTEP = '1';
   process.env.BENCH_ALL = '1';

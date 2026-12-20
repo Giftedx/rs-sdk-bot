@@ -10,7 +10,7 @@ export const BONUS_PARAMS = {
 } as const;
 export type Bonus = (typeof BONUS_PARAMS)[keyof typeof BONUS_PARAMS];
 export const BONUSES = Object.values(BONUS_PARAMS) as Bonus[];
-export type Skill = 'attack' | 'strength' | 'defence' | 'ranged' | 'magic';
+export type Skill = 'attack' | 'strength' | 'defence' | 'ranged' | 'magic' | 'slayer';
 
 export interface Gear {
     id: number;
@@ -46,7 +46,9 @@ export function parseStaffItems(files: readonly { text: string }[]): Set<string>
 const QUESTS: Record<string, string> = {
     zanaris: 'Lost City', heroes: "Hero's Quest", regicide: 'Regicide', legends: "Legends Quest", dragon_slayer: 'Dragon Slayer', viking: 'The Fremennik Trials',
 };
-const SKILLS: readonly Skill[] = ['attack', 'strength', 'defence', 'ranged', 'magic'];
+// The token "slayer" in levelrequire_dragon_slayer_quest_defence belongs to the quest.
+const LABEL_SKILLS: readonly Skill[] = ['attack', 'strength', 'defence', 'ranged', 'magic'];
+const WIELD_SKILLS: ReadonlySet<string> = new Set([...LABEL_SKILLS, 'slayer']);
 
 // `[opheld2,<item>] @levelrequire_<label>(<levels...>, last_slot);` -> the levels in the order the label names its skills.
 export function parseRequirements(files: readonly { text: string; file: string }[]): Map<string, Gear['requires']> {
@@ -60,7 +62,21 @@ export function parseRequirements(files: readonly { text: string; file: string }
                 // The block form: `[opheld2,<item>]`, then `if (%<varp> < ^<quest>_complete) { ... return; }`, then the call on its own line.
                 const head = /^\[opheld2,(\w+)\]\s*$/.exec(line);
                 if (!head) return;
+                const inline: Gear['requires'] = { skills: {} };
                 for (let j = i + 1; j < lines.length && !lines[j]!.startsWith('['); j++) {
+                    // Some handlers reject low stats directly, then equip without a levelrequire label.
+                    if (/^\s*if\s*\(stat_base\(/.test(lines[j]!)) {
+                        for (const gate of lines[j]!.matchAll(/stat_base\((\w+)\)\s*<\s*(\d+)/g)) {
+                            if (!WIELD_SKILLS.has(gate[1]!)) throw Error(`Unknown wield skill at ${file}:${j + 1}`);
+                            inline.skills[gate[1] as Skill] = Number(gate[2]);
+                            inline.src ??= `${file}:${j + 1}`;
+                        }
+                    }
+                    if (inline.src && /^\s*~equip\(last_slot\);/.test(lines[j]!)) {
+                        if (quest) inline.quest = quest;
+                        out.set(head[1]!, inline);
+                        return;
+                    }
                     const gate = /^\s*if\s*\(%(\w+)\s*<\s*\^\w+_complete\)/.exec(lines[j]!);
                     if (gate) quest = QUESTS[gate[1]!];
                     const call = /^\s*@levelrequire_(\w+)\(([^)]*)\)/.exec(lines[j]!);
@@ -73,7 +89,7 @@ export function parseRequirements(files: readonly { text: string; file: string }
             const src = `${file}:${at + 1}`;
             if (label === 'iban_staff') { out.set(item!, { skills: { magic: 50, attack: 50 }, note: 'Iban staff', src }); return; }
             const questKey = Object.keys(QUESTS).find(k => label!.startsWith(`${k}_quest`) || (k === 'viking' && label!.startsWith('viking_quest')));
-            const parsedSkills = label!.split('_').filter((t): t is Skill => (SKILLS as readonly string[]).includes(t));
+            const parsedSkills = label!.split('_').filter((t): t is Skill => (LABEL_SKILLS as readonly string[]).includes(t));
             // levelrequire_viking_quest_helm delegates to levelrequire_defence($level); levelrequire_defence_and_strength passes one $level for both skills.
             const skills: Skill[] = label === 'viking_quest_helm' ? ['defence'] : parsedSkills;
             const req: Gear['requires'] = { skills: {}, src };
@@ -86,9 +102,10 @@ export function parseRequirements(files: readonly { text: string; file: string }
     return out;
 }
 
-// The weapons with a case in pvp_special_attack.rs2's switch_obj.
+// The maul checks the worn weapon before the action delay, outside the switch.
 export function parsePvpSpecials(text: string): Set<string> {
     const out = new Set<string>();
+    for (const m of text.matchAll(/if\s*\(\$weapon\s*=\s*(\w+)\)\s*\{\s*@pvp_\w+_sa;/g)) out.add(m[1]!);
     for (const m of text.matchAll(/case ([\w, ]+) : @/g)) for (const n of m[1]!.split(',')) out.add(n.trim());
     return out;
 }

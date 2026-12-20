@@ -544,12 +544,12 @@
    {
     "skill": "attack",
     "xp": 13750,
-    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:491"
+    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:492"
    },
    {
     "skill": "strength",
     "xp": 13750,
-    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:492"
+    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:493"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:188",
@@ -1666,6 +1666,40 @@
   "giveSlots": 12
  },
  {
+  "varp": "fenk_quest",
+  "folder": "quest_fenk",
+  "complete": 8,
+  "questPoints": 2,
+  "xp": [
+   {
+    "skill": "thieving",
+    "xp": 1000,
+    "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:37"
+   }
+  ],
+  "src": "scripts/general/scripts/quests.rs2:290",
+  "takes": [
+   1733,
+   1734,
+   1794,
+   4183,
+   4184,
+   4185,
+   4186,
+   4187,
+   4188,
+   4189,
+   4194,
+   4195,
+   4196,
+   4197,
+   4198,
+   4199,
+   4201
+  ],
+  "giveSlots": 13
+ },
+ {
   "varp": "eadgar_quest",
   "folder": "quest_eadgar",
   "complete": 110,
@@ -1677,7 +1711,7 @@
     "src": "scripts/quests/quest_eadgar/scripts/quest_eadgar.rs2:595"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:290",
+  "src": "scripts/general/scripts/quests.rs2:293",
   "takes": [
    1947,
    2116,
@@ -1697,7 +1731,7 @@
   "complete": 9,
   "questPoints": 3,
   "xp": [],
-  "src": "scripts/general/scripts/quests.rs2:293",
+  "src": "scripts/general/scripts/quests.rs2:296",
   "takes": [
    1759,
    1963,
@@ -1744,7 +1778,7 @@
     "src": "scripts/quests/quest_routequest/scripts/quest_routequest.rs2:30"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:296",
+  "src": "scripts/general/scripts/quests.rs2:299",
   "takes": [
    960,
    1207,
@@ -1768,7 +1802,7 @@
     "src": "scripts/quests/quest_hauntedmine/scripts/hauntedmine_crystals.rs2:54"
    }
   ],
-  "src": "scripts/general/scripts/quests.rs2:299",
+  "src": "scripts/general/scripts/quests.rs2:302",
   "takes": [
    590,
    1759,

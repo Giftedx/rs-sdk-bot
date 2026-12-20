@@ -671,7 +671,7 @@ test('generic combat rejects malformed optional kill targets before login',()=>{
  for(const maximum of ['0','-1','NaN','1.5']){const name='max'+crypto.randomUUID().slice(0,8),r=Bun.spawnSync([process.execPath,'--smol',resolve(import.meta.dir,'../../../scripts/aio-fighter.ts'),name,'giant','1800'],{env:{...process.env,MAX_KILLS:maximum},windowsHide:true,stdout:'pipe',stderr:'pipe',timeout:10000}),text=r.stdout.toString()+r.stderr.toString();expect(r.exitCode).toBe(1);expect(text).toContain('finite positive MAX_KILLS required');expect(text).not.toContain('bot.env');}
 });
 
-test('generic combat binds native Giant117 and Chaos druid181 rather than donor names',()=>{const types=JSON.parse(readFileSync(resolve(import.meta.dir,'../../../knowledge/npcs.json'),'utf8')) as {id:number;name:string}[];expect(types.find(n=>n.id===117)?.name).toBe('Giant');const giant={id:117,name:'Giant',distance:3,reachable:true,inCombat:false,targetIndex:-1},druid={...giant,id:181,name:'Chaos druid'},warrior={...giant,id:193,name:'Chaos druid warrior',distance:1};expect(genericCombatNpc('giant',[warrior,giant,druid])).toBe(giant);expect(genericCombatNpc('druid',[warrior,giant,druid])).toBe(druid);});
+test('generic combat binds native Hill giant 117 and Chaos druid181 rather than donor names',()=>{const types=JSON.parse(readFileSync(resolve(import.meta.dir,'../../../knowledge/npcs.json'),'utf8')) as {id:number;name:string}[];expect(types.find(n=>n.id===117)?.name).toBe('Hill giant');const giant={id:117,name:'Hill giant',distance:3,reachable:true,inCombat:false,targetIndex:-1},druid={...giant,id:181,name:'Chaos druid'},warrior={...giant,id:193,name:'Chaos druid warrior',distance:1};expect(genericCombatNpc('giant',[warrior,giant,druid])).toBe(giant);expect(genericCombatNpc('druid',[warrior,giant,druid])).toBe(druid);});
 test('generic combat rejects foreign, unreachable, unknown or out-of-leash targets',()=>{const base={id:117,distance:3,reachable:true,inCombat:false,targetIndex:-1};for(const bad of [{...base,inCombat:true},{...base,targetIndex:32770},{...base,reachable:false},{...base,distance:16},{...base,distance:NaN},{...base,distance:-1},{...base,targetIndex:undefined}])expect(genericCombatNpc('giant',[bad])).toBeUndefined();expect(genericCombatNpc('unknown',[base])).toBeUndefined();});
 
 test('combat bank return requires fresh bank and paired loot debit/credit before success',async()=>{
@@ -1189,7 +1189,7 @@ test('non-Wilderness mainland supply configs resolve valid targets, guard Wilder
     const blackId = npcsJson.find(n => n.name === 'Black dragon')!.id;
     expect(genericCombatNpc('taverley_blue_dragon', [{ ...base, id: blueId }])?.id).toBe(blueId);
     expect(genericCombatNpc('taverley_black_dragon', [{ ...base, id: blackId }])?.id).toBe(blackId);
-    const giantId = npcsJson.find(n => n.name === 'Giant')!.id;
+    const giantId = npcsJson.find(n => n.name === 'Hill giant')!.id;
     expect(genericCombatNpc('taverley_giant', [{ ...base, id: giantId }])?.id).toBe(giantId);
 
     const travel = createTaverleyTravel();

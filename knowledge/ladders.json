@@ -47,10 +47,10 @@
    "withGaps": 0
   },
   "magic": {
-   "methods": 52,
+   "methods": 53,
    "withWorker": 6,
-   "withXp": 52,
-   "withTicks": 52,
+   "withXp": 53,
+   "withTicks": 53,
    "withGaps": 0
   },
   "cooking": {
@@ -188,8 +188,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1947",
-    "xpNote": "XP per kill: hitpoints 32 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1954",
+    "xpNote": "XP per kill: hitpoints 32 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -214,7 +214,7 @@
     "kind": "target",
     "label": "fight Giant bat (combat 27)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1934",
+    "src": "scripts/_unpack/225/all.npc:1941",
     "combat": 27,
     "spawns": 90,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -260,8 +260,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:4255",
-    "xpNote": "XP per kill: hitpoints 20 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:4309",
+    "xpNote": "XP per kill: hitpoints 20 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -288,7 +288,7 @@
     "kind": "target",
     "label": "fight Chaos druid (combat 13)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:4231",
+    "src": "scripts/_unpack/225/all.npc:4285",
     "combat": 13,
     "spawns": 32,
     "targetBasis": "named by a combat worker"
@@ -335,7 +335,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/_unpack/225/all.npc:1035",
-    "xpNote": "XP per kill: hitpoints 3 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 3 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -408,8 +408,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1983",
-    "xpNote": "XP per kill: hitpoints 8 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1991",
+    "xpNote": "XP per kill: hitpoints 8 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -436,7 +436,7 @@
     "kind": "target",
     "label": "fight Cow (combat 2)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1966",
+    "src": "scripts/_unpack/225/all.npc:1974",
     "combat": 2,
     "spawns": 52,
     "targetBasis": "named by a combat worker"
@@ -482,8 +482,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1626",
-    "xpNote": "XP per kill: hitpoints 35 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1642",
+    "xpNote": "XP per kill: hitpoints 35 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -508,7 +508,7 @@
     "kind": "target",
     "label": "fight Deadly red spider (combat 34)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1612",
+    "src": "scripts/_unpack/225/all.npc:1628",
     "combat": 34,
     "spawns": 60,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -526,25 +526,25 @@
      "tiles": [
       {
        "npc": "giant",
-       "spawns": 27,
+       "spawns": 39,
        "sample": [
         {
-         "x": 2507,
-         "z": 3149,
+         "x": 2369,
+         "z": 3394,
          "level": 0,
-         "src": "maps/m39_49.jm2:6805"
+         "src": "maps/m37_53.jm2:6829"
         },
         {
-         "x": 2545,
-         "z": 3144,
+         "x": 2369,
+         "z": 3401,
          "level": 0,
-         "src": "maps/m39_49.jm2:6843"
+         "src": "maps/m37_53.jm2:6830"
         },
         {
-         "x": 2548,
-         "z": 3147,
+         "x": 2369,
+         "z": 3404,
          "level": 0,
-         "src": "maps/m39_49.jm2:6844"
+         "src": "maps/m37_53.jm2:6831"
         }
        ]
       }
@@ -554,8 +554,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2982",
-    "xpNote": "XP per kill: hitpoints 35 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3019",
+    "xpNote": "XP per kill: hitpoints 35 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -580,12 +580,84 @@
     "skill": "attack",
     "level": 1,
     "kind": "target",
-    "label": "fight Giant (combat 28)",
+    "label": "fight Hill giant (combat 28)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2968",
+    "src": "scripts/_unpack/225/all.npc:3005",
     "combat": 28,
-    "spawns": 27,
+    "spawns": 39,
     "targetBasis": "named by a combat worker"
+   },
+   {
+    "xpPerAction": 464,
+    "inputs": [],
+    "outputs": [],
+    "requires": [],
+    "where": {
+     "locs": [],
+     "npcs": [
+      "hellhound"
+     ],
+     "tiles": [
+      {
+       "npc": "hellhound",
+       "spawns": 20,
+       "sample": [
+        {
+         "x": 2734,
+         "z": 9688,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7891"
+        },
+        {
+         "x": 2734,
+         "z": 9693,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7892"
+        },
+        {
+         "x": 2851,
+         "z": 9849,
+         "level": 0,
+         "src": "maps/m44_153.jm2:9363"
+        }
+       ]
+      }
+     ]
+    },
+    "inputsBuyable": null,
+    "members": null,
+    "quest": null,
+    "tools": [],
+    "xpSrc": "scripts/_unpack/225/all.npc:1276",
+    "xpNote": "XP per kill: hitpoints 116 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "ticksPerAction": null,
+    "timing": null,
+    "modelXpPerTick": null,
+    "modelXpPerTick99": null,
+    "modelBands": [],
+    "enables": {
+     "feeds": [],
+     "teleport": null
+    },
+    "xpPerTick": null,
+    "rateMethod": null,
+    "worker": null,
+    "workers": [],
+    "workerEvidence": null,
+    "pendingCapability": null,
+    "gaps": [
+     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
+    ],
+    "id": "attack/target-hellhound",
+    "skill": "attack",
+    "level": 1,
+    "kind": "target",
+    "label": "fight Hellhound (combat 122)",
+    "source": "knowledge/npcs.json",
+    "src": "scripts/_unpack/225/all.npc:1263",
+    "combat": 122,
+    "spawns": 20,
+    "targetBasis": "most spawns in its 10-level combat band"
    },
    {
     "xpPerAction": 200,
@@ -628,8 +700,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1594",
-    "xpNote": "XP per kill: hitpoints 50 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1609",
+    "xpNote": "XP per kill: hitpoints 50 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -654,7 +726,7 @@
     "kind": "target",
     "label": "fight Jungle spider (combat 44)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1579",
+    "src": "scripts/_unpack/225/all.npc:1594",
     "combat": 44,
     "spawns": 78,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -700,8 +772,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2015",
-    "xpNote": "XP per kill: hitpoints 79 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2024",
+    "xpNote": "XP per kill: hitpoints 79 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -726,81 +798,9 @@
     "kind": "target",
     "label": "fight Lesser demon (combat 82)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2001",
+    "src": "scripts/_unpack/225/all.npc:2010",
     "combat": 82,
     "spawns": 33,
-    "targetBasis": "most spawns in its 10-level combat band"
-   },
-   {
-    "xpPerAction": 440,
-    "inputs": [],
-    "outputs": [],
-    "requires": [],
-    "where": {
-     "locs": [],
-     "npcs": [
-      "mm_skeleton"
-     ],
-     "tiles": [
-      {
-       "npc": "mm_skeleton",
-       "spawns": 17,
-       "sample": [
-        {
-         "x": 2704,
-         "z": 9109,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11046"
-        },
-        {
-         "x": 2707,
-         "z": 9112,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11047"
-        },
-        {
-         "x": 2708,
-         "z": 9103,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11048"
-        }
-       ]
-      }
-     ]
-    },
-    "inputsBuyable": null,
-    "members": null,
-    "quest": null,
-    "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1450",
-    "xpNote": "XP per kill: hitpoints 110 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
-    "ticksPerAction": null,
-    "timing": null,
-    "modelXpPerTick": null,
-    "modelXpPerTick99": null,
-    "modelBands": [],
-    "enables": {
-     "feeds": [],
-     "teleport": null
-    },
-    "xpPerTick": null,
-    "rateMethod": null,
-    "worker": null,
-    "workers": [],
-    "workerEvidence": null,
-    "pendingCapability": null,
-    "gaps": [
-     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
-    ],
-    "id": "attack/target-mm_skeleton",
-    "skill": "attack",
-    "level": 1,
-    "kind": "target",
-    "label": "fight Skeleton (combat 142)",
-    "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1434",
-    "combat": 142,
-    "spawns": 17,
     "targetBasis": "most spawns in its 10-level combat band"
    },
    {
@@ -844,8 +844,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1266",
-    "xpNote": "XP per kill: hitpoints 60 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1272",
+    "xpNote": "XP per kill: hitpoints 60 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -870,7 +870,7 @@
     "kind": "target",
     "label": "fight Monkey Zombie (combat 98)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1243",
+    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1249",
     "combat": 98,
     "spawns": 35,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -917,7 +917,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/areas/area_yanille/configs/ogre.npc:16",
-    "xpNote": "XP per kill: hitpoints 60 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 60 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -988,8 +988,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:3488",
-    "xpNote": "XP per kill: hitpoints 64 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3537",
+    "xpNote": "XP per kill: hitpoints 64 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -1014,7 +1014,7 @@
     "kind": "target",
     "label": "fight Poison spider (combat 64)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:3476",
+    "src": "scripts/_unpack/225/all.npc:3525",
     "combat": 64,
     "spawns": 103,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -1060,8 +1060,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1207",
-    "xpNote": "XP per kill: hitpoints 2 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1211",
+    "xpNote": "XP per kill: hitpoints 2 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -1086,7 +1086,7 @@
     "kind": "target",
     "label": "fight Rat (combat 1)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1197",
+    "src": "scripts/_unpack/225/all.npc:1201",
     "combat": 1,
     "spawns": 410,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -1132,8 +1132,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2721",
-    "xpNote": "XP per kill: hitpoints 17 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2752",
+    "xpNote": "XP per kill: hitpoints 17 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -1158,7 +1158,7 @@
     "kind": "target",
     "label": "fight Scorpion (combat 14)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2708",
+    "src": "scripts/_unpack/225/all.npc:2739",
     "combat": 14,
     "spawns": 62,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -1182,19 +1182,19 @@
          "x": 2870,
          "z": 2954,
          "level": 0,
-         "src": "maps/m44_46.jm2:9687"
+         "src": "maps/m44_46.jm2:9689"
         },
         {
          "x": 2873,
          "z": 2951,
          "level": 0,
-         "src": "maps/m44_46.jm2:9691"
+         "src": "maps/m44_46.jm2:9693"
         },
         {
          "x": 2876,
          "z": 2947,
          "level": 0,
-         "src": "maps/m44_46.jm2:9692"
+         "src": "maps/m44_46.jm2:9694"
         }
        ]
       }
@@ -1204,8 +1204,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:179",
-    "xpNote": "XP per kill: hitpoints 59 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:146) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:182",
+    "xpNote": "XP per kill: hitpoints 59 x accurate style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:147) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -1230,7 +1230,7 @@
     "kind": "target",
     "label": "fight Undead One (combat 73)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:154",
+    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:157",
     "combat": 73,
     "spawns": 27,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -1638,8 +1638,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1947",
-    "xpNote": "XP per kill: hitpoints 32 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1954",
+    "xpNote": "XP per kill: hitpoints 32 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -1664,7 +1664,7 @@
     "kind": "target",
     "label": "fight Giant bat (combat 27)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1934",
+    "src": "scripts/_unpack/225/all.npc:1941",
     "combat": 27,
     "spawns": 90,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -1710,8 +1710,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:4255",
-    "xpNote": "XP per kill: hitpoints 20 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:4309",
+    "xpNote": "XP per kill: hitpoints 20 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -1738,7 +1738,7 @@
     "kind": "target",
     "label": "fight Chaos druid (combat 13)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:4231",
+    "src": "scripts/_unpack/225/all.npc:4285",
     "combat": 13,
     "spawns": 32,
     "targetBasis": "named by a combat worker"
@@ -1785,7 +1785,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/_unpack/225/all.npc:1035",
-    "xpNote": "XP per kill: hitpoints 3 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 3 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -1858,8 +1858,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1983",
-    "xpNote": "XP per kill: hitpoints 8 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1991",
+    "xpNote": "XP per kill: hitpoints 8 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -1886,7 +1886,7 @@
     "kind": "target",
     "label": "fight Cow (combat 2)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1966",
+    "src": "scripts/_unpack/225/all.npc:1974",
     "combat": 2,
     "spawns": 52,
     "targetBasis": "named by a combat worker"
@@ -1932,8 +1932,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1626",
-    "xpNote": "XP per kill: hitpoints 35 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1642",
+    "xpNote": "XP per kill: hitpoints 35 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -1958,7 +1958,7 @@
     "kind": "target",
     "label": "fight Deadly red spider (combat 34)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1612",
+    "src": "scripts/_unpack/225/all.npc:1628",
     "combat": 34,
     "spawns": 60,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -1976,25 +1976,25 @@
      "tiles": [
       {
        "npc": "giant",
-       "spawns": 27,
+       "spawns": 39,
        "sample": [
         {
-         "x": 2507,
-         "z": 3149,
+         "x": 2369,
+         "z": 3394,
          "level": 0,
-         "src": "maps/m39_49.jm2:6805"
+         "src": "maps/m37_53.jm2:6829"
         },
         {
-         "x": 2545,
-         "z": 3144,
+         "x": 2369,
+         "z": 3401,
          "level": 0,
-         "src": "maps/m39_49.jm2:6843"
+         "src": "maps/m37_53.jm2:6830"
         },
         {
-         "x": 2548,
-         "z": 3147,
+         "x": 2369,
+         "z": 3404,
          "level": 0,
-         "src": "maps/m39_49.jm2:6844"
+         "src": "maps/m37_53.jm2:6831"
         }
        ]
       }
@@ -2004,8 +2004,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2982",
-    "xpNote": "XP per kill: hitpoints 35 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3019",
+    "xpNote": "XP per kill: hitpoints 35 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2030,12 +2030,84 @@
     "skill": "defence",
     "level": 1,
     "kind": "target",
-    "label": "fight Giant (combat 28)",
+    "label": "fight Hill giant (combat 28)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2968",
+    "src": "scripts/_unpack/225/all.npc:3005",
     "combat": 28,
-    "spawns": 27,
+    "spawns": 39,
     "targetBasis": "named by a combat worker"
+   },
+   {
+    "xpPerAction": 464,
+    "inputs": [],
+    "outputs": [],
+    "requires": [],
+    "where": {
+     "locs": [],
+     "npcs": [
+      "hellhound"
+     ],
+     "tiles": [
+      {
+       "npc": "hellhound",
+       "spawns": 20,
+       "sample": [
+        {
+         "x": 2734,
+         "z": 9688,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7891"
+        },
+        {
+         "x": 2734,
+         "z": 9693,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7892"
+        },
+        {
+         "x": 2851,
+         "z": 9849,
+         "level": 0,
+         "src": "maps/m44_153.jm2:9363"
+        }
+       ]
+      }
+     ]
+    },
+    "inputsBuyable": null,
+    "members": null,
+    "quest": null,
+    "tools": [],
+    "xpSrc": "scripts/_unpack/225/all.npc:1276",
+    "xpNote": "XP per kill: hitpoints 116 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "ticksPerAction": null,
+    "timing": null,
+    "modelXpPerTick": null,
+    "modelXpPerTick99": null,
+    "modelBands": [],
+    "enables": {
+     "feeds": [],
+     "teleport": null
+    },
+    "xpPerTick": null,
+    "rateMethod": null,
+    "worker": null,
+    "workers": [],
+    "workerEvidence": null,
+    "pendingCapability": null,
+    "gaps": [
+     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
+    ],
+    "id": "defence/target-hellhound",
+    "skill": "defence",
+    "level": 1,
+    "kind": "target",
+    "label": "fight Hellhound (combat 122)",
+    "source": "knowledge/npcs.json",
+    "src": "scripts/_unpack/225/all.npc:1263",
+    "combat": 122,
+    "spawns": 20,
+    "targetBasis": "most spawns in its 10-level combat band"
    },
    {
     "xpPerAction": 200,
@@ -2078,8 +2150,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1594",
-    "xpNote": "XP per kill: hitpoints 50 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1609",
+    "xpNote": "XP per kill: hitpoints 50 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2104,7 +2176,7 @@
     "kind": "target",
     "label": "fight Jungle spider (combat 44)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1579",
+    "src": "scripts/_unpack/225/all.npc:1594",
     "combat": 44,
     "spawns": 78,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -2150,8 +2222,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2015",
-    "xpNote": "XP per kill: hitpoints 79 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2024",
+    "xpNote": "XP per kill: hitpoints 79 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2176,81 +2248,9 @@
     "kind": "target",
     "label": "fight Lesser demon (combat 82)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2001",
+    "src": "scripts/_unpack/225/all.npc:2010",
     "combat": 82,
     "spawns": 33,
-    "targetBasis": "most spawns in its 10-level combat band"
-   },
-   {
-    "xpPerAction": 440,
-    "inputs": [],
-    "outputs": [],
-    "requires": [],
-    "where": {
-     "locs": [],
-     "npcs": [
-      "mm_skeleton"
-     ],
-     "tiles": [
-      {
-       "npc": "mm_skeleton",
-       "spawns": 17,
-       "sample": [
-        {
-         "x": 2704,
-         "z": 9109,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11046"
-        },
-        {
-         "x": 2707,
-         "z": 9112,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11047"
-        },
-        {
-         "x": 2708,
-         "z": 9103,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11048"
-        }
-       ]
-      }
-     ]
-    },
-    "inputsBuyable": null,
-    "members": null,
-    "quest": null,
-    "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1450",
-    "xpNote": "XP per kill: hitpoints 110 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
-    "ticksPerAction": null,
-    "timing": null,
-    "modelXpPerTick": null,
-    "modelXpPerTick99": null,
-    "modelBands": [],
-    "enables": {
-     "feeds": [],
-     "teleport": null
-    },
-    "xpPerTick": null,
-    "rateMethod": null,
-    "worker": null,
-    "workers": [],
-    "workerEvidence": null,
-    "pendingCapability": null,
-    "gaps": [
-     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
-    ],
-    "id": "defence/target-mm_skeleton",
-    "skill": "defence",
-    "level": 1,
-    "kind": "target",
-    "label": "fight Skeleton (combat 142)",
-    "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1434",
-    "combat": 142,
-    "spawns": 17,
     "targetBasis": "most spawns in its 10-level combat band"
    },
    {
@@ -2294,8 +2294,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1266",
-    "xpNote": "XP per kill: hitpoints 60 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1272",
+    "xpNote": "XP per kill: hitpoints 60 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2320,7 +2320,7 @@
     "kind": "target",
     "label": "fight Monkey Zombie (combat 98)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1243",
+    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1249",
     "combat": 98,
     "spawns": 35,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -2367,7 +2367,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/areas/area_yanille/configs/ogre.npc:16",
-    "xpNote": "XP per kill: hitpoints 60 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 60 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2438,8 +2438,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:3488",
-    "xpNote": "XP per kill: hitpoints 64 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3537",
+    "xpNote": "XP per kill: hitpoints 64 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2464,7 +2464,7 @@
     "kind": "target",
     "label": "fight Poison spider (combat 64)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:3476",
+    "src": "scripts/_unpack/225/all.npc:3525",
     "combat": 64,
     "spawns": 103,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -2510,8 +2510,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1207",
-    "xpNote": "XP per kill: hitpoints 2 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1211",
+    "xpNote": "XP per kill: hitpoints 2 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2536,7 +2536,7 @@
     "kind": "target",
     "label": "fight Rat (combat 1)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1197",
+    "src": "scripts/_unpack/225/all.npc:1201",
     "combat": 1,
     "spawns": 410,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -2582,8 +2582,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2721",
-    "xpNote": "XP per kill: hitpoints 17 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2752",
+    "xpNote": "XP per kill: hitpoints 17 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2608,7 +2608,7 @@
     "kind": "target",
     "label": "fight Scorpion (combat 14)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2708",
+    "src": "scripts/_unpack/225/all.npc:2739",
     "combat": 14,
     "spawns": 62,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -2632,19 +2632,19 @@
          "x": 2870,
          "z": 2954,
          "level": 0,
-         "src": "maps/m44_46.jm2:9687"
+         "src": "maps/m44_46.jm2:9689"
         },
         {
          "x": 2873,
          "z": 2951,
          "level": 0,
-         "src": "maps/m44_46.jm2:9691"
+         "src": "maps/m44_46.jm2:9693"
         },
         {
          "x": 2876,
          "z": 2947,
          "level": 0,
-         "src": "maps/m44_46.jm2:9692"
+         "src": "maps/m44_46.jm2:9694"
         }
        ]
       }
@@ -2654,8 +2654,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:179",
-    "xpNote": "XP per kill: hitpoints 59 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:150) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:182",
+    "xpNote": "XP per kill: hitpoints 59 x defensive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:151) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2680,7 +2680,7 @@
     "kind": "target",
     "label": "fight Undead One (combat 73)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:154",
+    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:157",
     "combat": 73,
     "spawns": 27,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -2944,8 +2944,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1947",
-    "xpNote": "XP per kill: hitpoints 32 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1954",
+    "xpNote": "XP per kill: hitpoints 32 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -2970,7 +2970,7 @@
     "kind": "target",
     "label": "fight Giant bat (combat 27)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1934",
+    "src": "scripts/_unpack/225/all.npc:1941",
     "combat": 27,
     "spawns": 90,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -3016,8 +3016,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:4255",
-    "xpNote": "XP per kill: hitpoints 20 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:4309",
+    "xpNote": "XP per kill: hitpoints 20 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3044,7 +3044,7 @@
     "kind": "target",
     "label": "fight Chaos druid (combat 13)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:4231",
+    "src": "scripts/_unpack/225/all.npc:4285",
     "combat": 13,
     "spawns": 32,
     "targetBasis": "named by a combat worker"
@@ -3091,7 +3091,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/_unpack/225/all.npc:1035",
-    "xpNote": "XP per kill: hitpoints 3 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 3 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3164,8 +3164,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1983",
-    "xpNote": "XP per kill: hitpoints 8 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1991",
+    "xpNote": "XP per kill: hitpoints 8 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3192,7 +3192,7 @@
     "kind": "target",
     "label": "fight Cow (combat 2)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1966",
+    "src": "scripts/_unpack/225/all.npc:1974",
     "combat": 2,
     "spawns": 52,
     "targetBasis": "named by a combat worker",
@@ -3249,8 +3249,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1626",
-    "xpNote": "XP per kill: hitpoints 35 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1642",
+    "xpNote": "XP per kill: hitpoints 35 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3275,7 +3275,7 @@
     "kind": "target",
     "label": "fight Deadly red spider (combat 34)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1612",
+    "src": "scripts/_unpack/225/all.npc:1628",
     "combat": 34,
     "spawns": 60,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -3293,25 +3293,25 @@
      "tiles": [
       {
        "npc": "giant",
-       "spawns": 27,
+       "spawns": 39,
        "sample": [
         {
-         "x": 2507,
-         "z": 3149,
+         "x": 2369,
+         "z": 3394,
          "level": 0,
-         "src": "maps/m39_49.jm2:6805"
+         "src": "maps/m37_53.jm2:6829"
         },
         {
-         "x": 2545,
-         "z": 3144,
+         "x": 2369,
+         "z": 3401,
          "level": 0,
-         "src": "maps/m39_49.jm2:6843"
+         "src": "maps/m37_53.jm2:6830"
         },
         {
-         "x": 2548,
-         "z": 3147,
+         "x": 2369,
+         "z": 3404,
          "level": 0,
-         "src": "maps/m39_49.jm2:6844"
+         "src": "maps/m37_53.jm2:6831"
         }
        ]
       }
@@ -3321,8 +3321,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2982",
-    "xpNote": "XP per kill: hitpoints 35 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3019",
+    "xpNote": "XP per kill: hitpoints 35 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3347,12 +3347,84 @@
     "skill": "strength",
     "level": 1,
     "kind": "target",
-    "label": "fight Giant (combat 28)",
+    "label": "fight Hill giant (combat 28)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2968",
+    "src": "scripts/_unpack/225/all.npc:3005",
     "combat": 28,
-    "spawns": 27,
+    "spawns": 39,
     "targetBasis": "named by a combat worker"
+   },
+   {
+    "xpPerAction": 464,
+    "inputs": [],
+    "outputs": [],
+    "requires": [],
+    "where": {
+     "locs": [],
+     "npcs": [
+      "hellhound"
+     ],
+     "tiles": [
+      {
+       "npc": "hellhound",
+       "spawns": 20,
+       "sample": [
+        {
+         "x": 2734,
+         "z": 9688,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7891"
+        },
+        {
+         "x": 2734,
+         "z": 9693,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7892"
+        },
+        {
+         "x": 2851,
+         "z": 9849,
+         "level": 0,
+         "src": "maps/m44_153.jm2:9363"
+        }
+       ]
+      }
+     ]
+    },
+    "inputsBuyable": null,
+    "members": null,
+    "quest": null,
+    "tools": [],
+    "xpSrc": "scripts/_unpack/225/all.npc:1276",
+    "xpNote": "XP per kill: hitpoints 116 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "ticksPerAction": null,
+    "timing": null,
+    "modelXpPerTick": null,
+    "modelXpPerTick99": null,
+    "modelBands": [],
+    "enables": {
+     "feeds": [],
+     "teleport": null
+    },
+    "xpPerTick": null,
+    "rateMethod": null,
+    "worker": null,
+    "workers": [],
+    "workerEvidence": null,
+    "pendingCapability": null,
+    "gaps": [
+     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
+    ],
+    "id": "strength/target-hellhound",
+    "skill": "strength",
+    "level": 1,
+    "kind": "target",
+    "label": "fight Hellhound (combat 122)",
+    "source": "knowledge/npcs.json",
+    "src": "scripts/_unpack/225/all.npc:1263",
+    "combat": 122,
+    "spawns": 20,
+    "targetBasis": "most spawns in its 10-level combat band"
    },
    {
     "xpPerAction": 200,
@@ -3395,8 +3467,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1594",
-    "xpNote": "XP per kill: hitpoints 50 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1609",
+    "xpNote": "XP per kill: hitpoints 50 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3421,7 +3493,7 @@
     "kind": "target",
     "label": "fight Jungle spider (combat 44)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1579",
+    "src": "scripts/_unpack/225/all.npc:1594",
     "combat": 44,
     "spawns": 78,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -3467,8 +3539,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2015",
-    "xpNote": "XP per kill: hitpoints 79 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2024",
+    "xpNote": "XP per kill: hitpoints 79 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3493,81 +3565,9 @@
     "kind": "target",
     "label": "fight Lesser demon (combat 82)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2001",
+    "src": "scripts/_unpack/225/all.npc:2010",
     "combat": 82,
     "spawns": 33,
-    "targetBasis": "most spawns in its 10-level combat band"
-   },
-   {
-    "xpPerAction": 440,
-    "inputs": [],
-    "outputs": [],
-    "requires": [],
-    "where": {
-     "locs": [],
-     "npcs": [
-      "mm_skeleton"
-     ],
-     "tiles": [
-      {
-       "npc": "mm_skeleton",
-       "spawns": 17,
-       "sample": [
-        {
-         "x": 2704,
-         "z": 9109,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11046"
-        },
-        {
-         "x": 2707,
-         "z": 9112,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11047"
-        },
-        {
-         "x": 2708,
-         "z": 9103,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11048"
-        }
-       ]
-      }
-     ]
-    },
-    "inputsBuyable": null,
-    "members": null,
-    "quest": null,
-    "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1450",
-    "xpNote": "XP per kill: hitpoints 110 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
-    "ticksPerAction": null,
-    "timing": null,
-    "modelXpPerTick": null,
-    "modelXpPerTick99": null,
-    "modelBands": [],
-    "enables": {
-     "feeds": [],
-     "teleport": null
-    },
-    "xpPerTick": null,
-    "rateMethod": null,
-    "worker": null,
-    "workers": [],
-    "workerEvidence": null,
-    "pendingCapability": null,
-    "gaps": [
-     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
-    ],
-    "id": "strength/target-mm_skeleton",
-    "skill": "strength",
-    "level": 1,
-    "kind": "target",
-    "label": "fight Skeleton (combat 142)",
-    "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1434",
-    "combat": 142,
-    "spawns": 17,
     "targetBasis": "most spawns in its 10-level combat band"
    },
    {
@@ -3611,8 +3611,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1266",
-    "xpNote": "XP per kill: hitpoints 60 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1272",
+    "xpNote": "XP per kill: hitpoints 60 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3637,7 +3637,7 @@
     "kind": "target",
     "label": "fight Monkey Zombie (combat 98)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1243",
+    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1249",
     "combat": 98,
     "spawns": 35,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -3684,7 +3684,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/areas/area_yanille/configs/ogre.npc:16",
-    "xpNote": "XP per kill: hitpoints 60 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 60 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3755,8 +3755,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:3488",
-    "xpNote": "XP per kill: hitpoints 64 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3537",
+    "xpNote": "XP per kill: hitpoints 64 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3781,7 +3781,7 @@
     "kind": "target",
     "label": "fight Poison spider (combat 64)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:3476",
+    "src": "scripts/_unpack/225/all.npc:3525",
     "combat": 64,
     "spawns": 103,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -3827,8 +3827,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1207",
-    "xpNote": "XP per kill: hitpoints 2 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1211",
+    "xpNote": "XP per kill: hitpoints 2 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3853,7 +3853,7 @@
     "kind": "target",
     "label": "fight Rat (combat 1)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1197",
+    "src": "scripts/_unpack/225/all.npc:1201",
     "combat": 1,
     "spawns": 410,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -3899,8 +3899,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2721",
-    "xpNote": "XP per kill: hitpoints 17 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2752",
+    "xpNote": "XP per kill: hitpoints 17 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3925,7 +3925,7 @@
     "kind": "target",
     "label": "fight Scorpion (combat 14)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2708",
+    "src": "scripts/_unpack/225/all.npc:2739",
     "combat": 14,
     "spawns": 62,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -3949,19 +3949,19 @@
          "x": 2870,
          "z": 2954,
          "level": 0,
-         "src": "maps/m44_46.jm2:9687"
+         "src": "maps/m44_46.jm2:9689"
         },
         {
          "x": 2873,
          "z": 2951,
          "level": 0,
-         "src": "maps/m44_46.jm2:9691"
+         "src": "maps/m44_46.jm2:9693"
         },
         {
          "x": 2876,
          "z": 2947,
          "level": 0,
-         "src": "maps/m44_46.jm2:9692"
+         "src": "maps/m44_46.jm2:9694"
         }
        ]
       }
@@ -3971,8 +3971,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:179",
-    "xpNote": "XP per kill: hitpoints 59 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:148) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:182",
+    "xpNote": "XP per kill: hitpoints 59 x aggressive style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:149) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -3997,7 +3997,7 @@
     "kind": "target",
     "label": "fight Undead One (combat 73)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:154",
+    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:157",
     "combat": 73,
     "spawns": 27,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -4045,8 +4045,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1947",
-    "xpNote": "XP per kill: hitpoints 32 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1954",
+    "xpNote": "XP per kill: hitpoints 32 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4071,7 +4071,7 @@
     "kind": "target",
     "label": "fight Giant bat (combat 27)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1934",
+    "src": "scripts/_unpack/225/all.npc:1941",
     "combat": 27,
     "spawns": 90,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -4117,8 +4117,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:4255",
-    "xpNote": "XP per kill: hitpoints 20 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:4309",
+    "xpNote": "XP per kill: hitpoints 20 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4145,7 +4145,7 @@
     "kind": "target",
     "label": "fight Chaos druid (combat 13)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:4231",
+    "src": "scripts/_unpack/225/all.npc:4285",
     "combat": 13,
     "spawns": 32,
     "targetBasis": "named by a combat worker"
@@ -4192,7 +4192,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/_unpack/225/all.npc:1035",
-    "xpNote": "XP per kill: hitpoints 3 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 3 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4266,8 +4266,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1983",
-    "xpNote": "XP per kill: hitpoints 8 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1991",
+    "xpNote": "XP per kill: hitpoints 8 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4294,7 +4294,7 @@
     "kind": "target",
     "label": "fight Cow (combat 2)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1966",
+    "src": "scripts/_unpack/225/all.npc:1974",
     "combat": 2,
     "spawns": 52,
     "targetBasis": "named by a combat worker",
@@ -4351,8 +4351,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1626",
-    "xpNote": "XP per kill: hitpoints 35 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1642",
+    "xpNote": "XP per kill: hitpoints 35 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4377,7 +4377,7 @@
     "kind": "target",
     "label": "fight Deadly red spider (combat 34)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1612",
+    "src": "scripts/_unpack/225/all.npc:1628",
     "combat": 34,
     "spawns": 60,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -4395,25 +4395,25 @@
      "tiles": [
       {
        "npc": "giant",
-       "spawns": 27,
+       "spawns": 39,
        "sample": [
         {
-         "x": 2507,
-         "z": 3149,
+         "x": 2369,
+         "z": 3394,
          "level": 0,
-         "src": "maps/m39_49.jm2:6805"
+         "src": "maps/m37_53.jm2:6829"
         },
         {
-         "x": 2545,
-         "z": 3144,
+         "x": 2369,
+         "z": 3401,
          "level": 0,
-         "src": "maps/m39_49.jm2:6843"
+         "src": "maps/m37_53.jm2:6830"
         },
         {
-         "x": 2548,
-         "z": 3147,
+         "x": 2369,
+         "z": 3404,
          "level": 0,
-         "src": "maps/m39_49.jm2:6844"
+         "src": "maps/m37_53.jm2:6831"
         }
        ]
       }
@@ -4423,8 +4423,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2982",
-    "xpNote": "XP per kill: hitpoints 35 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3019",
+    "xpNote": "XP per kill: hitpoints 35 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4449,12 +4449,84 @@
     "skill": "hitpoints",
     "level": 1,
     "kind": "target",
-    "label": "fight Giant (combat 28)",
+    "label": "fight Hill giant (combat 28)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2968",
+    "src": "scripts/_unpack/225/all.npc:3005",
     "combat": 28,
-    "spawns": 27,
+    "spawns": 39,
     "targetBasis": "named by a combat worker"
+   },
+   {
+    "xpPerAction": 154.3,
+    "inputs": [],
+    "outputs": [],
+    "requires": [],
+    "where": {
+     "locs": [],
+     "npcs": [
+      "hellhound"
+     ],
+     "tiles": [
+      {
+       "npc": "hellhound",
+       "spawns": 20,
+       "sample": [
+        {
+         "x": 2734,
+         "z": 9688,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7891"
+        },
+        {
+         "x": 2734,
+         "z": 9693,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7892"
+        },
+        {
+         "x": 2851,
+         "z": 9849,
+         "level": 0,
+         "src": "maps/m44_153.jm2:9363"
+        }
+       ]
+      }
+     ]
+    },
+    "inputsBuyable": null,
+    "members": null,
+    "quest": null,
+    "tools": [],
+    "xpSrc": "scripts/_unpack/225/all.npc:1276",
+    "xpNote": "XP per kill: hitpoints 116 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "ticksPerAction": null,
+    "timing": null,
+    "modelXpPerTick": null,
+    "modelXpPerTick99": null,
+    "modelBands": [],
+    "enables": {
+     "feeds": [],
+     "teleport": null
+    },
+    "xpPerTick": null,
+    "rateMethod": null,
+    "worker": null,
+    "workers": [],
+    "workerEvidence": null,
+    "pendingCapability": null,
+    "gaps": [
+     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
+    ],
+    "id": "hitpoints/target-hellhound",
+    "skill": "hitpoints",
+    "level": 1,
+    "kind": "target",
+    "label": "fight Hellhound (combat 122)",
+    "source": "knowledge/npcs.json",
+    "src": "scripts/_unpack/225/all.npc:1263",
+    "combat": 122,
+    "spawns": 20,
+    "targetBasis": "most spawns in its 10-level combat band"
    },
    {
     "xpPerAction": 66.5,
@@ -4497,8 +4569,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1594",
-    "xpNote": "XP per kill: hitpoints 50 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1609",
+    "xpNote": "XP per kill: hitpoints 50 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4523,7 +4595,7 @@
     "kind": "target",
     "label": "fight Jungle spider (combat 44)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1579",
+    "src": "scripts/_unpack/225/all.npc:1594",
     "combat": 44,
     "spawns": 78,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -4569,8 +4641,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2015",
-    "xpNote": "XP per kill: hitpoints 79 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2024",
+    "xpNote": "XP per kill: hitpoints 79 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4595,81 +4667,9 @@
     "kind": "target",
     "label": "fight Lesser demon (combat 82)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2001",
+    "src": "scripts/_unpack/225/all.npc:2010",
     "combat": 82,
     "spawns": 33,
-    "targetBasis": "most spawns in its 10-level combat band"
-   },
-   {
-    "xpPerAction": 146.3,
-    "inputs": [],
-    "outputs": [],
-    "requires": [],
-    "where": {
-     "locs": [],
-     "npcs": [
-      "mm_skeleton"
-     ],
-     "tiles": [
-      {
-       "npc": "mm_skeleton",
-       "spawns": 17,
-       "sample": [
-        {
-         "x": 2704,
-         "z": 9109,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11046"
-        },
-        {
-         "x": 2707,
-         "z": 9112,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11047"
-        },
-        {
-         "x": 2708,
-         "z": 9103,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11048"
-        }
-       ]
-      }
-     ]
-    },
-    "inputsBuyable": null,
-    "members": null,
-    "quest": null,
-    "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1450",
-    "xpNote": "XP per kill: hitpoints 110 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
-    "ticksPerAction": null,
-    "timing": null,
-    "modelXpPerTick": null,
-    "modelXpPerTick99": null,
-    "modelBands": [],
-    "enables": {
-     "feeds": [],
-     "teleport": null
-    },
-    "xpPerTick": null,
-    "rateMethod": null,
-    "worker": null,
-    "workers": [],
-    "workerEvidence": null,
-    "pendingCapability": null,
-    "gaps": [
-     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
-    ],
-    "id": "hitpoints/target-mm_skeleton",
-    "skill": "hitpoints",
-    "level": 1,
-    "kind": "target",
-    "label": "fight Skeleton (combat 142)",
-    "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1434",
-    "combat": 142,
-    "spawns": 17,
     "targetBasis": "most spawns in its 10-level combat band"
    },
    {
@@ -4713,8 +4713,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1266",
-    "xpNote": "XP per kill: hitpoints 60 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1272",
+    "xpNote": "XP per kill: hitpoints 60 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4739,7 +4739,7 @@
     "kind": "target",
     "label": "fight Monkey Zombie (combat 98)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1243",
+    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1249",
     "combat": 98,
     "spawns": 35,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -4786,7 +4786,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/areas/area_yanille/configs/ogre.npc:16",
-    "xpNote": "XP per kill: hitpoints 60 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 60 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4857,8 +4857,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:3488",
-    "xpNote": "XP per kill: hitpoints 64 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3537",
+    "xpNote": "XP per kill: hitpoints 64 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4883,7 +4883,7 @@
     "kind": "target",
     "label": "fight Poison spider (combat 64)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:3476",
+    "src": "scripts/_unpack/225/all.npc:3525",
     "combat": 64,
     "spawns": 103,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -4929,8 +4929,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1207",
-    "xpNote": "XP per kill: hitpoints 2 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1211",
+    "xpNote": "XP per kill: hitpoints 2 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -4955,7 +4955,7 @@
     "kind": "target",
     "label": "fight Rat (combat 1)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1197",
+    "src": "scripts/_unpack/225/all.npc:1201",
     "combat": 1,
     "spawns": 410,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -5001,8 +5001,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2721",
-    "xpNote": "XP per kill: hitpoints 17 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2752",
+    "xpNote": "XP per kill: hitpoints 17 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5027,7 +5027,7 @@
     "kind": "target",
     "label": "fight Scorpion (combat 14)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2708",
+    "src": "scripts/_unpack/225/all.npc:2739",
     "combat": 14,
     "spawns": 62,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -5051,19 +5051,19 @@
          "x": 2870,
          "z": 2954,
          "level": 0,
-         "src": "maps/m44_46.jm2:9687"
+         "src": "maps/m44_46.jm2:9689"
         },
         {
          "x": 2873,
          "z": 2951,
          "level": 0,
-         "src": "maps/m44_46.jm2:9691"
+         "src": "maps/m44_46.jm2:9693"
         },
         {
          "x": 2876,
          "z": 2947,
          "level": 0,
-         "src": "maps/m44_46.jm2:9692"
+         "src": "maps/m44_46.jm2:9694"
         }
        ]
       }
@@ -5073,8 +5073,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:179",
-    "xpNote": "XP per kill: hitpoints 59 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:167) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:182",
+    "xpNote": "XP per kill: hitpoints 59 x any style, 1.33 XP per damage (scripts/skill_combat/scripts/combat.rs2:168) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5099,7 +5099,7 @@
     "kind": "target",
     "label": "fight Undead One (combat 73)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:154",
+    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:157",
     "combat": 73,
     "spawns": 27,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -5222,8 +5222,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1947",
-    "xpNote": "XP per kill: hitpoints 32 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1954",
+    "xpNote": "XP per kill: hitpoints 32 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5248,7 +5248,7 @@
     "kind": "target",
     "label": "fight Giant bat (combat 27)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1934",
+    "src": "scripts/_unpack/225/all.npc:1941",
     "combat": 27,
     "spawns": 90,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -5294,8 +5294,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:4255",
-    "xpNote": "XP per kill: hitpoints 20 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:4309",
+    "xpNote": "XP per kill: hitpoints 20 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5320,7 +5320,7 @@
     "kind": "target",
     "label": "fight Chaos druid (combat 13)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:4231",
+    "src": "scripts/_unpack/225/all.npc:4285",
     "combat": 13,
     "spawns": 32,
     "targetBasis": "named by a combat worker"
@@ -5367,7 +5367,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/_unpack/225/all.npc:1035",
-    "xpNote": "XP per kill: hitpoints 3 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 3 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5441,8 +5441,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1983",
-    "xpNote": "XP per kill: hitpoints 8 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1991",
+    "xpNote": "XP per kill: hitpoints 8 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5467,7 +5467,7 @@
     "kind": "target",
     "label": "fight Cow (combat 2)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1966",
+    "src": "scripts/_unpack/225/all.npc:1974",
     "combat": 2,
     "spawns": 52,
     "targetBasis": "named by a combat worker"
@@ -5513,8 +5513,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1626",
-    "xpNote": "XP per kill: hitpoints 35 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1642",
+    "xpNote": "XP per kill: hitpoints 35 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5539,7 +5539,7 @@
     "kind": "target",
     "label": "fight Deadly red spider (combat 34)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1612",
+    "src": "scripts/_unpack/225/all.npc:1628",
     "combat": 34,
     "spawns": 60,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -5557,25 +5557,25 @@
      "tiles": [
       {
        "npc": "giant",
-       "spawns": 27,
+       "spawns": 39,
        "sample": [
         {
-         "x": 2507,
-         "z": 3149,
+         "x": 2369,
+         "z": 3394,
          "level": 0,
-         "src": "maps/m39_49.jm2:6805"
+         "src": "maps/m37_53.jm2:6829"
         },
         {
-         "x": 2545,
-         "z": 3144,
+         "x": 2369,
+         "z": 3401,
          "level": 0,
-         "src": "maps/m39_49.jm2:6843"
+         "src": "maps/m37_53.jm2:6830"
         },
         {
-         "x": 2548,
-         "z": 3147,
+         "x": 2369,
+         "z": 3404,
          "level": 0,
-         "src": "maps/m39_49.jm2:6844"
+         "src": "maps/m37_53.jm2:6831"
         }
        ]
       }
@@ -5585,8 +5585,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2982",
-    "xpNote": "XP per kill: hitpoints 35 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3019",
+    "xpNote": "XP per kill: hitpoints 35 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5609,12 +5609,84 @@
     "skill": "ranged",
     "level": 1,
     "kind": "target",
-    "label": "fight Giant (combat 28)",
+    "label": "fight Hill giant (combat 28)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2968",
+    "src": "scripts/_unpack/225/all.npc:3005",
     "combat": 28,
-    "spawns": 27,
+    "spawns": 39,
     "targetBasis": "named by a combat worker"
+   },
+   {
+    "xpPerAction": 464,
+    "inputs": [],
+    "outputs": [],
+    "requires": [],
+    "where": {
+     "locs": [],
+     "npcs": [
+      "hellhound"
+     ],
+     "tiles": [
+      {
+       "npc": "hellhound",
+       "spawns": 20,
+       "sample": [
+        {
+         "x": 2734,
+         "z": 9688,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7891"
+        },
+        {
+         "x": 2734,
+         "z": 9693,
+         "level": 0,
+         "src": "maps/m42_151.jm2:7892"
+        },
+        {
+         "x": 2851,
+         "z": 9849,
+         "level": 0,
+         "src": "maps/m44_153.jm2:9363"
+        }
+       ]
+      }
+     ]
+    },
+    "inputsBuyable": null,
+    "members": null,
+    "quest": null,
+    "tools": [],
+    "xpSrc": "scripts/_unpack/225/all.npc:1276",
+    "xpNote": "XP per kill: hitpoints 116 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "ticksPerAction": null,
+    "timing": null,
+    "modelXpPerTick": null,
+    "modelXpPerTick99": null,
+    "modelBands": [],
+    "enables": {
+     "feeds": [],
+     "teleport": null
+    },
+    "xpPerTick": null,
+    "rateMethod": null,
+    "worker": null,
+    "workers": [],
+    "workerEvidence": null,
+    "pendingCapability": null,
+    "gaps": [
+     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
+    ],
+    "id": "ranged/target-hellhound",
+    "skill": "ranged",
+    "level": 1,
+    "kind": "target",
+    "label": "fight Hellhound (combat 122)",
+    "source": "knowledge/npcs.json",
+    "src": "scripts/_unpack/225/all.npc:1263",
+    "combat": 122,
+    "spawns": 20,
+    "targetBasis": "most spawns in its 10-level combat band"
    },
    {
     "xpPerAction": 200,
@@ -5657,8 +5729,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1594",
-    "xpNote": "XP per kill: hitpoints 50 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1609",
+    "xpNote": "XP per kill: hitpoints 50 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5683,7 +5755,7 @@
     "kind": "target",
     "label": "fight Jungle spider (combat 44)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1579",
+    "src": "scripts/_unpack/225/all.npc:1594",
     "combat": 44,
     "spawns": 78,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -5729,8 +5801,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2015",
-    "xpNote": "XP per kill: hitpoints 79 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2024",
+    "xpNote": "XP per kill: hitpoints 79 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5755,81 +5827,9 @@
     "kind": "target",
     "label": "fight Lesser demon (combat 82)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2001",
+    "src": "scripts/_unpack/225/all.npc:2010",
     "combat": 82,
     "spawns": 33,
-    "targetBasis": "most spawns in its 10-level combat band"
-   },
-   {
-    "xpPerAction": 440,
-    "inputs": [],
-    "outputs": [],
-    "requires": [],
-    "where": {
-     "locs": [],
-     "npcs": [
-      "mm_skeleton"
-     ],
-     "tiles": [
-      {
-       "npc": "mm_skeleton",
-       "spawns": 17,
-       "sample": [
-        {
-         "x": 2704,
-         "z": 9109,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11046"
-        },
-        {
-         "x": 2707,
-         "z": 9112,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11047"
-        },
-        {
-         "x": 2708,
-         "z": 9103,
-         "level": 0,
-         "src": "maps/m42_142.jm2:11048"
-        }
-       ]
-      }
-     ]
-    },
-    "inputsBuyable": null,
-    "members": null,
-    "quest": null,
-    "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1450",
-    "xpNote": "XP per kill: hitpoints 110 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
-    "ticksPerAction": null,
-    "timing": null,
-    "modelXpPerTick": null,
-    "modelXpPerTick99": null,
-    "modelBands": [],
-    "enables": {
-     "feeds": [],
-     "teleport": null
-    },
-    "xpPerTick": null,
-    "rateMethod": null,
-    "worker": null,
-    "workers": [],
-    "workerEvidence": null,
-    "pendingCapability": null,
-    "gaps": [
-     "ticks per kill unknown: they need max hit and hit chance (player_melee.rs2, player_ranged.rs2), which depend on levels and gear"
-    ],
-    "id": "ranged/target-mm_skeleton",
-    "skill": "ranged",
-    "level": 1,
-    "kind": "target",
-    "label": "fight Skeleton (combat 142)",
-    "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1434",
-    "combat": 142,
-    "spawns": 17,
     "targetBasis": "most spawns in its 10-level combat band"
    },
    {
@@ -5873,8 +5873,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1266",
-    "xpNote": "XP per kill: hitpoints 60 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_mm/configs/quest_mm.npc:1272",
+    "xpNote": "XP per kill: hitpoints 60 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -5899,7 +5899,7 @@
     "kind": "target",
     "label": "fight Monkey Zombie (combat 98)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1243",
+    "src": "scripts/quests/quest_mm/configs/quest_mm.npc:1249",
     "combat": 98,
     "spawns": 35,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -5946,7 +5946,7 @@
     "quest": null,
     "tools": [],
     "xpSrc": "scripts/areas/area_yanille/configs/ogre.npc:16",
-    "xpNote": "XP per kill: hitpoints 60 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpNote": "XP per kill: hitpoints 60 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -6017,8 +6017,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:3488",
-    "xpNote": "XP per kill: hitpoints 64 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:3537",
+    "xpNote": "XP per kill: hitpoints 64 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -6043,7 +6043,7 @@
     "kind": "target",
     "label": "fight Poison spider (combat 64)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:3476",
+    "src": "scripts/_unpack/225/all.npc:3525",
     "combat": 64,
     "spawns": 103,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -6089,8 +6089,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:1207",
-    "xpNote": "XP per kill: hitpoints 2 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:1211",
+    "xpNote": "XP per kill: hitpoints 2 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -6115,7 +6115,7 @@
     "kind": "target",
     "label": "fight Rat (combat 1)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:1197",
+    "src": "scripts/_unpack/225/all.npc:1201",
     "combat": 1,
     "spawns": 410,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -6161,8 +6161,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/_unpack/225/all.npc:2721",
-    "xpNote": "XP per kill: hitpoints 17 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/_unpack/225/all.npc:2752",
+    "xpNote": "XP per kill: hitpoints 17 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -6187,7 +6187,7 @@
     "kind": "target",
     "label": "fight Scorpion (combat 14)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/_unpack/225/all.npc:2708",
+    "src": "scripts/_unpack/225/all.npc:2739",
     "combat": 14,
     "spawns": 62,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -6211,19 +6211,19 @@
          "x": 2870,
          "z": 2954,
          "level": 0,
-         "src": "maps/m44_46.jm2:9687"
+         "src": "maps/m44_46.jm2:9689"
         },
         {
          "x": 2873,
          "z": 2951,
          "level": 0,
-         "src": "maps/m44_46.jm2:9691"
+         "src": "maps/m44_46.jm2:9693"
         },
         {
          "x": 2876,
          "z": 2947,
          "level": 0,
-         "src": "maps/m44_46.jm2:9692"
+         "src": "maps/m44_46.jm2:9694"
         }
        ]
       }
@@ -6233,8 +6233,8 @@
     "members": null,
     "quest": null,
     "tools": [],
-    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:179",
-    "xpNote": "XP per kill: hitpoints 59 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:156) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
+    "xpSrc": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:182",
+    "xpNote": "XP per kill: hitpoints 59 x accurate or rapid style, 4 XP per damage (scripts/skill_combat/scripts/combat.rs2:157) x multiplier 1000/1000 (scripts/skill_combat/configs/combat.param:167)",
     "ticksPerAction": null,
     "timing": null,
     "modelXpPerTick": null,
@@ -6259,7 +6259,7 @@
     "kind": "target",
     "label": "fight Undead One (combat 73)",
     "source": "knowledge/npcs.json",
-    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:154",
+    "src": "scripts/quests/quest_zombiequeen/configs/quest_zombiequeen.npc:157",
     "combat": 73,
     "spawns": 27,
     "targetBasis": "most spawns in its 10-level combat band"
@@ -6847,6 +6847,8 @@
      "locs": [],
      "npcs": [
       "jogre",
+      "label:bloodveld_drop_table",
+      "_slayer_kurask",
       "_macro_event_zombie",
       "skeleton_hellhound"
      ],
@@ -6942,6 +6944,7 @@
      "npcs": [
       "jogre",
       "jonny_the_beard",
+      "label:bloodveld_drop_table",
       "_macro_event_zombie",
       "grandtree_foreman",
       "label:defeat_warlord"
@@ -7845,7 +7848,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 27.5,
@@ -7938,7 +7941,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 65,
@@ -8029,7 +8032,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 37.5,
@@ -8198,7 +8201,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 47.5,
@@ -8289,7 +8292,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 105,
@@ -8380,7 +8383,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 57.5,
@@ -8548,7 +8551,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 67.5,
@@ -8639,7 +8642,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 145,
@@ -8728,7 +8731,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 150,
@@ -8896,7 +8899,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 82.5,
@@ -9162,7 +9165,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 97.5,
@@ -9429,7 +9432,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 112.5,
@@ -9617,7 +9620,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 122.5,
@@ -9695,7 +9698,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 127.5,
@@ -9947,7 +9950,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 142.5,
@@ -10111,7 +10114,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 150,
@@ -10143,6 +10146,93 @@
     "label": "magic spell iban blast",
     "source": "knowledge/skills.json",
     "src": "scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:532"
+   },
+   {
+    "xpPerAction": 30,
+    "inputs": [
+     {
+      "id": 560,
+      "debugname": "deathrune",
+      "name": "Death rune",
+      "count": 1,
+      "shops": [
+       "magearena_runeshop",
+       "magicshop",
+       "runeshop",
+       "magicguildshop"
+      ]
+     },
+     {
+      "id": 558,
+      "debugname": "mindrune",
+      "name": "Mind rune",
+      "count": 4,
+      "shops": [
+       "magearena_runeshop",
+       "magicshop",
+       "runeshop",
+       "magicguildshop"
+      ]
+     }
+    ],
+    "outputs": [],
+    "requires": [
+     {
+      "id": 4170,
+      "debugname": "slayer_staff",
+      "name": "Slayer's staff",
+      "count": null,
+      "shops": [
+       "slayershop"
+      ]
+     }
+    ],
+    "where": null,
+    "inputsBuyable": true,
+    "members": true,
+    "quest": null,
+    "tools": [],
+    "xpSrc": "scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:624",
+    "xpNote": "base cast XP; damage XP not counted",
+    "ticksPerAction": 5,
+    "timing": {
+     "basis": "p_delay",
+     "ticksPerTry": 5,
+     "rolls": [],
+     "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
+     "src": [
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
+     ]
+    },
+    "modelXpPerTick": 150,
+    "modelXpPerTick99": 150,
+    "modelBands": [
+     {
+      "from": 50,
+      "to": 99,
+      "tool": null,
+      "xpPerTickFrom": 150,
+      "xpPerTickTo": 150
+     }
+    ],
+    "enables": {
+     "feeds": [],
+     "teleport": null
+    },
+    "xpPerTick": null,
+    "rateMethod": null,
+    "worker": null,
+    "workers": [],
+    "workerEvidence": null,
+    "pendingCapability": null,
+    "gaps": [],
+    "id": "magic/magic_spell_magic_dart",
+    "skill": "magic",
+    "level": 50,
+    "kind": "magic_spell_table",
+    "label": "magic spell magic dart",
+    "source": "knowledge/skills.json",
+    "src": "scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:614"
    },
    {
     "xpPerAction": 60,
@@ -10200,7 +10290,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 300,
@@ -10375,7 +10465,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 157.5,
@@ -10781,7 +10871,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 172.5,
@@ -10955,7 +11045,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 175,
@@ -11053,7 +11143,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 175,
@@ -11151,7 +11241,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 175,
@@ -11310,7 +11400,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 180,
@@ -11474,7 +11564,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 187.5,
@@ -11638,7 +11728,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 380,
@@ -11817,7 +11907,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 200,
@@ -11905,7 +11995,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 415,
@@ -11993,7 +12083,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 212.5,
@@ -12082,7 +12172,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 445,
@@ -12259,7 +12349,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:185"
      ]
     },
     "modelXpPerTick": 450,
@@ -17507,7 +17597,7 @@
     "kind": "wine",
     "label": "Wine",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:857"
+    "src": "scripts/player/configs/skill_guide.dbrow:862"
    },
    {
     "xpPerAction": 180,
@@ -24878,7 +24968,7 @@
     "kind": "catch",
     "label": "Shrimp",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:701"
+    "src": "scripts/player/configs/skill_guide.dbrow:706"
    },
    {
     "xpPerAction": 5,
@@ -25031,7 +25121,7 @@
     "kind": "catch",
     "label": "Karambwanji",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:703"
+    "src": "scripts/player/configs/skill_guide.dbrow:708"
    },
    {
     "xpPerAction": 20,
@@ -25207,7 +25297,7 @@
     "kind": "catch",
     "label": "Sardine",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:702"
+    "src": "scripts/player/configs/skill_guide.dbrow:707"
    },
    {
     "xpPerAction": 30,
@@ -25376,7 +25466,7 @@
     "kind": "catch",
     "label": "Herring",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:704"
+    "src": "scripts/player/configs/skill_guide.dbrow:709"
    },
    {
     "xpPerAction": 40,
@@ -25528,7 +25618,7 @@
     "kind": "catch",
     "label": "Anchovies",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:705"
+    "src": "scripts/player/configs/skill_guide.dbrow:710"
    },
    {
     "xpPerAction": 10,
@@ -25671,7 +25761,7 @@
     "kind": "catch",
     "label": "Caskets",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:708"
+    "src": "scripts/player/configs/skill_guide.dbrow:713"
    },
    {
     "xpPerAction": 20,
@@ -25822,7 +25912,7 @@
     "kind": "catch",
     "label": "Mackerel",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:706"
+    "src": "scripts/player/configs/skill_guide.dbrow:711"
    },
    {
     "xpPerAction": 10,
@@ -25965,7 +26055,7 @@
     "kind": "catch",
     "label": "Oyster",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:707"
+    "src": "scripts/player/configs/skill_guide.dbrow:712"
    },
    {
     "xpPerAction": 50,
@@ -26129,7 +26219,7 @@
     "kind": "catch",
     "label": "Trout",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:710"
+    "src": "scripts/player/configs/skill_guide.dbrow:715"
    },
    {
     "xpPerAction": 45,
@@ -26273,7 +26363,7 @@
     "kind": "catch",
     "label": "Cod",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:711"
+    "src": "scripts/player/configs/skill_guide.dbrow:716"
    },
    {
     "xpPerAction": 60,
@@ -26436,7 +26526,7 @@
     "kind": "catch",
     "label": "Pike",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:712"
+    "src": "scripts/player/configs/skill_guide.dbrow:717"
    },
    {
     "xpPerAction": 65,
@@ -26592,7 +26682,7 @@
     "kind": "catch",
     "label": "Slimey Eel",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:713"
+    "src": "scripts/player/configs/skill_guide.dbrow:718"
    },
    {
     "xpPerAction": 70,
@@ -26749,7 +26839,7 @@
     "kind": "catch",
     "label": "Salmon",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:714"
+    "src": "scripts/player/configs/skill_guide.dbrow:719"
    },
    {
     "xpPerAction": 80,
@@ -26890,7 +26980,7 @@
     "kind": "catch",
     "label": "Tuna",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:715"
+    "src": "scripts/player/configs/skill_guide.dbrow:720"
    },
    {
     "xpPerAction": 90,
@@ -27024,7 +27114,7 @@
     "kind": "catch",
     "label": "Lobster",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:716"
+    "src": "scripts/player/configs/skill_guide.dbrow:721"
    },
    {
     "xpPerAction": 100,
@@ -27154,7 +27244,7 @@
     "kind": "catch",
     "label": "Bass",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:717"
+    "src": "scripts/player/configs/skill_guide.dbrow:722"
    },
    {
     "xpPerAction": 100,
@@ -27281,7 +27371,7 @@
     "kind": "catch",
     "label": "Swordfish",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:718"
+    "src": "scripts/player/configs/skill_guide.dbrow:723"
    },
    {
     "xpPerAction": 105,
@@ -27390,7 +27480,7 @@
     "kind": "catch",
     "label": "Karambwan",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:719"
+    "src": "scripts/player/configs/skill_guide.dbrow:724"
    },
    {
     "xpPerAction": 110,
@@ -27503,7 +27593,7 @@
     "kind": "catch",
     "label": "Shark",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:720"
+    "src": "scripts/player/configs/skill_guide.dbrow:725"
    },
    {
     "xpPerAction": 57,
@@ -27551,7 +27641,7 @@
     "kind": "catch",
     "label": "Sea turtle",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:722"
+    "src": "scripts/player/configs/skill_guide.dbrow:727"
    },
    {
     "xpPerAction": 69,
@@ -27599,7 +27689,7 @@
     "kind": "catch",
     "label": "Manta ray",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:723"
+    "src": "scripts/player/configs/skill_guide.dbrow:728"
    }
   ],
   "firemaking": [
@@ -27775,7 +27865,7 @@
     "kind": "burn",
     "label": "Normal logs",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:878"
+    "src": "scripts/player/configs/skill_guide.dbrow:883"
    },
    {
     "xpPerAction": 60,
@@ -27940,7 +28030,7 @@
     "kind": "burn",
     "label": "Oak logs",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:879"
+    "src": "scripts/player/configs/skill_guide.dbrow:884"
    },
    {
     "xpPerAction": 90,
@@ -28091,7 +28181,7 @@
     "kind": "burn",
     "label": "Willow logs",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:880"
+    "src": "scripts/player/configs/skill_guide.dbrow:885"
    },
    {
     "xpPerAction": 135,
@@ -28235,7 +28325,7 @@
     "kind": "burn",
     "label": "Maple logs",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:881"
+    "src": "scripts/player/configs/skill_guide.dbrow:886"
    },
    {
     "xpPerAction": 202.5,
@@ -28365,7 +28455,7 @@
     "kind": "burn",
     "label": "Yew logs",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:882"
+    "src": "scripts/player/configs/skill_guide.dbrow:887"
    },
    {
     "xpPerAction": 303.8,
@@ -28488,7 +28578,7 @@
     "kind": "burn",
     "label": "Magic logs",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:883"
+    "src": "scripts/player/configs/skill_guide.dbrow:888"
    }
   ],
   "crafting": [
@@ -28854,7 +28944,7 @@
     "kind": "glass",
     "label": "Beer glass",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:329"
+    "src": "scripts/player/configs/skill_guide.dbrow:334"
    },
    {
     "xpPerAction": 12.6,
@@ -29027,7 +29117,7 @@
     "kind": "pottery",
     "label": "Pot",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:320"
+    "src": "scripts/player/configs/skill_guide.dbrow:325"
    },
    {
     "xpPerAction": 2.5,
@@ -29101,7 +29191,7 @@
     "kind": "spin",
     "label": "Wool",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:312"
+    "src": "scripts/player/configs/skill_guide.dbrow:317"
    },
    {
     "xpPerAction": 15,
@@ -29174,7 +29264,7 @@
     "kind": "jewellery",
     "label": "Gold ring",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:339"
+    "src": "scripts/player/configs/skill_guide.dbrow:344"
    },
    {
     "xpPerAction": 20,
@@ -29247,7 +29337,7 @@
     "kind": "jewellery",
     "label": "Gold necklace",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:340"
+    "src": "scripts/player/configs/skill_guide.dbrow:345"
    },
    {
     "xpPerAction": 16.3,
@@ -29501,7 +29591,7 @@
     "kind": "pottery",
     "label": "Pie dish",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:321"
+    "src": "scripts/player/configs/skill_guide.dbrow:326"
    },
    {
     "xpPerAction": 30,
@@ -29572,7 +29662,7 @@
     "kind": "jewellery",
     "label": "Gold amulet",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:341"
+    "src": "scripts/player/configs/skill_guide.dbrow:346"
    },
    {
     "xpPerAction": 33,
@@ -29722,7 +29812,7 @@
     "kind": "pottery",
     "label": "Bowl",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:322"
+    "src": "scripts/player/configs/skill_guide.dbrow:327"
    },
    {
     "xpPerAction": 18.5,
@@ -29895,7 +29985,7 @@
     "kind": "spin",
     "label": "Flax into bow strings",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:313"
+    "src": "scripts/player/configs/skill_guide.dbrow:318"
    },
    {
     "xpPerAction": 22,
@@ -30504,7 +30594,7 @@
      "rolls": [],
      "note": "make-X loop re-queues with delay 2: 3 ticks per item. Silver items.",
      "src": [
-      "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:325",
+      "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:336",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -30536,7 +30626,7 @@
     "kind": "jewellery",
     "label": "Holy symbol",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:343"
+    "src": "scripts/player/configs/skill_guide.dbrow:348"
    },
    {
     "xpPerAction": 50,
@@ -30584,7 +30674,7 @@
      "rolls": [],
      "note": "make-X loop re-queues with delay 2: 3 ticks per item. Silver items.",
      "src": [
-      "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:325",
+      "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:336",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -30616,7 +30706,7 @@
     "kind": "jewellery",
     "label": "Unholy symbol",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:345"
+    "src": "scripts/player/configs/skill_guide.dbrow:350"
    },
    {
     "xpPerAction": 27,
@@ -30921,7 +31011,7 @@
     "kind": "jewellery",
     "label": "Sapphire ring",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:347"
+    "src": "scripts/player/configs/skill_guide.dbrow:352"
    },
    {
     "xpPerAction": 55,
@@ -31005,7 +31095,7 @@
     "kind": "jewellery",
     "label": "Sapphire necklace",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:348"
+    "src": "scripts/player/configs/skill_guide.dbrow:353"
    },
    {
     "xpPerAction": 65,
@@ -31087,7 +31177,7 @@
     "kind": "jewellery",
     "label": "Sapphire amulet",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:349"
+    "src": "scripts/player/configs/skill_guide.dbrow:354"
    },
    {
     "xpPerAction": 67.5,
@@ -31290,7 +31380,7 @@
     "kind": "jewellery",
     "label": "Emerald ring",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:351"
+    "src": "scripts/player/configs/skill_guide.dbrow:356"
    },
    {
     "xpPerAction": 35,
@@ -31476,7 +31566,7 @@
     "kind": "jewellery",
     "label": "Emerald necklace",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:352"
+    "src": "scripts/player/configs/skill_guide.dbrow:357"
    },
    {
     "xpPerAction": 70,
@@ -31558,7 +31648,7 @@
     "kind": "jewellery",
     "label": "Emerald amulet",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:353"
+    "src": "scripts/player/configs/skill_guide.dbrow:358"
    },
    {
     "xpPerAction": 35,
@@ -31643,7 +31733,7 @@
     "kind": "glass",
     "label": "Vial",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:330"
+    "src": "scripts/player/configs/skill_guide.dbrow:335"
    },
    {
     "xpPerAction": 85,
@@ -31847,7 +31937,7 @@
     "kind": "jewellery",
     "label": "Ruby ring",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:355"
+    "src": "scripts/player/configs/skill_guide.dbrow:360"
    },
    {
     "xpPerAction": 37,
@@ -32034,7 +32124,7 @@
     "kind": "jewellery",
     "label": "Ruby necklace",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:356"
+    "src": "scripts/player/configs/skill_guide.dbrow:361"
    },
    {
     "xpPerAction": 107.5,
@@ -32237,7 +32327,7 @@
     "kind": "jewellery",
     "label": "Diamond ring",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:358"
+    "src": "scripts/player/configs/skill_guide.dbrow:363"
    },
    {
     "xpPerAction": 52.5,
@@ -32314,7 +32404,7 @@
     "kind": "glass",
     "label": "Glass orb",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:331"
+    "src": "scripts/player/configs/skill_guide.dbrow:336"
    },
    {
     "xpPerAction": 85,
@@ -32396,7 +32486,7 @@
     "kind": "jewellery",
     "label": "Ruby amulet",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:359"
+    "src": "scripts/player/configs/skill_guide.dbrow:364"
    },
    {
     "xpPerAction": 100,
@@ -32475,7 +32565,7 @@
     "kind": "staff",
     "label": "Water battlestaff",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:372"
+    "src": "scripts/player/configs/skill_guide.dbrow:377"
    },
    {
     "xpPerAction": 137.5,
@@ -32676,7 +32766,7 @@
     "kind": "jewellery",
     "label": "Dragonstone ring",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:361"
+    "src": "scripts/player/configs/skill_guide.dbrow:366"
    },
    {
     "xpPerAction": 90,
@@ -32760,7 +32850,7 @@
     "kind": "jewellery",
     "label": "Diamond necklace",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:362"
+    "src": "scripts/player/configs/skill_guide.dbrow:367"
    },
    {
     "xpPerAction": 62,
@@ -32941,7 +33031,7 @@
     "kind": "staff",
     "label": "Earth battlestaff",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:373"
+    "src": "scripts/player/configs/skill_guide.dbrow:378"
    },
    {
     "xpPerAction": 124,
@@ -33122,7 +33212,7 @@
     "kind": "staff",
     "label": "Fire battlestaff",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:374"
+    "src": "scripts/player/configs/skill_guide.dbrow:379"
    },
    {
     "xpPerAction": 186,
@@ -33403,7 +33493,7 @@
     "kind": "staff",
     "label": "Air battlestaff",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:375"
+    "src": "scripts/player/configs/skill_guide.dbrow:380"
    },
    {
     "xpPerAction": 140,
@@ -33585,7 +33675,7 @@
     "kind": "jewellery",
     "label": "Diamond amulet",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:363"
+    "src": "scripts/player/configs/skill_guide.dbrow:368"
    },
    {
     "xpPerAction": 210,
@@ -33763,7 +33853,7 @@
     "kind": "jewellery",
     "label": "Dragonstone necklace",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:364"
+    "src": "scripts/player/configs/skill_guide.dbrow:369"
    },
    {
     "xpPerAction": 78,
@@ -34241,7 +34331,7 @@
     "kind": "jewellery",
     "label": "Dragonstone amulet",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:365"
+    "src": "scripts/player/configs/skill_guide.dbrow:370"
    },
    {
     "xpPerAction": 172,
@@ -34555,7 +34645,7 @@
     "kind": "smelt",
     "label": "Bronze",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:487"
+    "src": "scripts/player/configs/skill_guide.dbrow:492"
    },
    {
     "xpPerAction": 12.5,
@@ -36830,7 +36920,7 @@
     "kind": "smelt",
     "label": "Iron",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:488"
+    "src": "scripts/player/configs/skill_guide.dbrow:493"
    },
    {
     "xpPerAction": 25,
@@ -37900,7 +37990,7 @@
     "kind": "smelt",
     "label": "Silver",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:490"
+    "src": "scripts/player/configs/skill_guide.dbrow:495"
    },
    {
     "xpPerAction": 25,
@@ -39300,7 +39390,7 @@
     "kind": "smelt",
     "label": "Steel",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:491"
+    "src": "scripts/player/configs/skill_guide.dbrow:496"
    },
    {
     "xpPerAction": 37.5,
@@ -41304,7 +41394,7 @@
     "kind": "smelt",
     "label": "Gold",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:492"
+    "src": "scripts/player/configs/skill_guide.dbrow:497"
    },
    {
     "xpPerAction": 112.5,
@@ -42253,7 +42343,7 @@
     "kind": "smelt",
     "label": "Mithril",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:493"
+    "src": "scripts/player/configs/skill_guide.dbrow:498"
    },
    {
     "xpPerAction": 50,
@@ -44577,7 +44667,7 @@
     "kind": "smelt",
     "label": "Adamant",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:495"
+    "src": "scripts/player/configs/skill_guide.dbrow:500"
    },
    {
     "xpPerAction": 62.5,
@@ -46574,7 +46664,7 @@
     "kind": "smelt",
     "label": "Runite",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:496"
+    "src": "scripts/player/configs/skill_guide.dbrow:501"
    },
    {
     "xpPerAction": 75,
@@ -50029,7 +50119,7 @@
     "quest": {
      "name": "Rune Mysteries",
      "varp": "runemysteries",
-     "src": "scripts/player/configs/skill_guide.dbrow:443"
+     "src": "scripts/player/configs/skill_guide.dbrow:448"
     },
     "tools": [
      {
@@ -53802,7 +53892,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:17",
@@ -53846,7 +53936,7 @@
     "kind": "identify",
     "label": "Guam leaf",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:201"
+    "src": "scripts/player/configs/skill_guide.dbrow:206"
    },
    {
     "xpPerAction": 2.5,
@@ -53875,7 +53965,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:336",
@@ -53919,7 +54009,7 @@
     "kind": "identify",
     "label": "Rogue's purse",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:202"
+    "src": "scripts/player/configs/skill_guide.dbrow:207"
    },
    {
     "xpPerAction": 2.5,
@@ -53948,7 +54038,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:258",
@@ -53992,7 +54082,7 @@
     "kind": "identify",
     "label": "Snake weed",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:203"
+    "src": "scripts/player/configs/skill_guide.dbrow:208"
    },
    {
     "xpPerAction": 25,
@@ -54035,7 +54125,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:87",
@@ -54079,7 +54169,7 @@
     "kind": "potion",
     "label": "Attack potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:224"
+    "src": "scripts/player/configs/skill_guide.dbrow:229"
    },
    {
     "xpPerAction": 3.8,
@@ -54108,7 +54198,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:39",
@@ -54152,7 +54242,7 @@
     "kind": "identify",
     "label": "Marrentill",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:204"
+    "src": "scripts/player/configs/skill_guide.dbrow:209"
    },
    {
     "xpPerAction": 37.5,
@@ -54190,7 +54280,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:144",
@@ -54234,7 +54324,7 @@
     "kind": "potion",
     "label": "Anti-poison potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:225"
+    "src": "scripts/player/configs/skill_guide.dbrow:230"
    },
    {
     "xpPerAction": 5,
@@ -54263,7 +54353,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:61",
@@ -54307,7 +54397,7 @@
     "kind": "identify",
     "label": "Tarromin",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:205"
+    "src": "scripts/player/configs/skill_guide.dbrow:210"
    },
    {
     "xpPerAction": 50,
@@ -54343,7 +54433,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:112",
@@ -54387,7 +54477,7 @@
     "kind": "potion",
     "label": "Strength potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:226"
+    "src": "scripts/player/configs/skill_guide.dbrow:231"
    },
    {
     "xpPerAction": 6.3,
@@ -54416,7 +54506,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:84",
@@ -54460,7 +54550,7 @@
     "kind": "identify",
     "label": "Harralander",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:206"
+    "src": "scripts/player/configs/skill_guide.dbrow:211"
    },
    {
     "xpPerAction": 62.5,
@@ -54496,7 +54586,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:103",
@@ -54540,7 +54630,7 @@
     "kind": "potion",
     "label": "Stat restore potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:227"
+    "src": "scripts/player/configs/skill_guide.dbrow:232"
    },
    {
     "xpPerAction": 7.5,
@@ -54569,7 +54659,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:106",
@@ -54613,7 +54703,7 @@
     "kind": "identify",
     "label": "Ranarr weed",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:207"
+    "src": "scripts/player/configs/skill_guide.dbrow:212"
    },
    {
     "xpPerAction": 67.5,
@@ -54652,7 +54742,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:264",
@@ -54698,7 +54788,7 @@
     "kind": "potion",
     "label": "Energy potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:228"
+    "src": "scripts/player/configs/skill_guide.dbrow:233"
    },
    {
     "xpPerAction": 8,
@@ -54727,7 +54817,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:375",
@@ -54771,7 +54861,7 @@
     "kind": "identify",
     "label": "Toadflax",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:208"
+    "src": "scripts/player/configs/skill_guide.dbrow:213"
    },
    {
     "xpPerAction": 75,
@@ -54807,7 +54897,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:162",
@@ -54851,7 +54941,7 @@
     "kind": "potion",
     "label": "Defence potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:229"
+    "src": "scripts/player/configs/skill_guide.dbrow:234"
    },
    {
     "xpPerAction": 80,
@@ -54887,7 +54977,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:246",
@@ -54931,7 +55021,7 @@
     "kind": "potion",
     "label": "Agility potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:230"
+    "src": "scripts/player/configs/skill_guide.dbrow:235"
    },
    {
     "xpPerAction": 87.5,
@@ -54967,7 +55057,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:128",
@@ -55013,7 +55103,7 @@
     "kind": "potion",
     "label": "Prayer restore potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:231"
+    "src": "scripts/player/configs/skill_guide.dbrow:236"
    },
    {
     "xpPerAction": 8.8,
@@ -55042,7 +55132,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:128",
@@ -55086,7 +55176,7 @@
     "kind": "identify",
     "label": "Irit leaf",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:209"
+    "src": "scripts/player/configs/skill_guide.dbrow:214"
    },
    {
     "xpPerAction": 100,
@@ -55127,7 +55217,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:95",
@@ -55173,7 +55263,7 @@
     "kind": "potion",
     "label": "Super Attack potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:233"
+    "src": "scripts/player/configs/skill_guide.dbrow:238"
    },
    {
     "xpPerAction": 10,
@@ -55202,7 +55292,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:150",
@@ -55246,7 +55336,7 @@
     "kind": "identify",
     "label": "Avantoe",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:210"
+    "src": "scripts/player/configs/skill_guide.dbrow:215"
    },
    {
     "xpPerAction": 106.3,
@@ -55282,7 +55372,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:153",
@@ -55326,7 +55416,7 @@
     "kind": "potion",
     "label": "Super anti-poison potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:234"
+    "src": "scripts/player/configs/skill_guide.dbrow:239"
    },
    {
     "xpPerAction": 112.5,
@@ -55362,7 +55452,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:136",
@@ -55406,7 +55496,7 @@
     "kind": "potion",
     "label": "Fishing potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:235"
+    "src": "scripts/player/configs/skill_guide.dbrow:240"
    },
    {
     "xpPerAction": 117.5,
@@ -55442,7 +55532,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:272",
@@ -55486,7 +55576,7 @@
     "kind": "potion",
     "label": "Super energy potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:236"
+    "src": "scripts/player/configs/skill_guide.dbrow:241"
    },
    {
     "xpPerAction": 11.3,
@@ -55515,7 +55605,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:172",
@@ -55559,7 +55649,7 @@
     "kind": "identify",
     "label": "Kwuarm",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:211"
+    "src": "scripts/player/configs/skill_guide.dbrow:216"
    },
    {
     "xpPerAction": 125,
@@ -55595,7 +55685,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:120",
@@ -55641,7 +55731,7 @@
     "kind": "potion",
     "label": "Super Strength potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:238"
+    "src": "scripts/player/configs/skill_guide.dbrow:243"
    },
    {
     "xpPerAction": 11.8,
@@ -55670,7 +55760,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:396",
@@ -55714,7 +55804,7 @@
     "kind": "identify",
     "label": "Snapdragon",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:212"
+    "src": "scripts/player/configs/skill_guide.dbrow:217"
    },
    {
     "xpPerAction": 137.5,
@@ -55750,7 +55840,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:178",
@@ -55794,7 +55884,7 @@
     "kind": "potion",
     "label": "Weapon poison",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:239"
+    "src": "scripts/player/configs/skill_guide.dbrow:244"
    },
    {
     "xpPerAction": 142.5,
@@ -55830,7 +55920,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:254",
@@ -55874,7 +55964,7 @@
     "kind": "potion",
     "label": "Super restore potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:240"
+    "src": "scripts/player/configs/skill_guide.dbrow:245"
    },
    {
     "xpPerAction": 12.5,
@@ -55903,7 +55993,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:194",
@@ -55947,7 +56037,7 @@
     "kind": "identify",
     "label": "Cadantine",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:213"
+    "src": "scripts/player/configs/skill_guide.dbrow:218"
    },
    {
     "xpPerAction": 150,
@@ -55983,7 +56073,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:170",
@@ -56029,7 +56119,7 @@
     "kind": "potion",
     "label": "Super Defence potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:242"
+    "src": "scripts/player/configs/skill_guide.dbrow:247"
    },
    {
     "xpPerAction": 13.1,
@@ -56058,7 +56148,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:354",
@@ -56102,7 +56192,7 @@
     "kind": "identify",
     "label": "Lantadyme",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:214"
+    "src": "scripts/player/configs/skill_guide.dbrow:219"
    },
    {
     "xpPerAction": 157.5,
@@ -56138,7 +56228,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:186",
@@ -56182,7 +56272,7 @@
     "kind": "potion",
     "label": "Anti-firebreath potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:243"
+    "src": "scripts/player/configs/skill_guide.dbrow:248"
    },
    {
     "xpPerAction": 13.8,
@@ -56211,7 +56301,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:215",
@@ -56255,7 +56345,7 @@
     "kind": "identify",
     "label": "Dwarf weed",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:215"
+    "src": "scripts/player/configs/skill_guide.dbrow:220"
    },
    {
     "xpPerAction": 162.5,
@@ -56291,7 +56381,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:194",
@@ -56335,7 +56425,7 @@
     "kind": "potion",
     "label": "Ranging potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:244"
+    "src": "scripts/player/configs/skill_guide.dbrow:249"
    },
    {
     "xpPerAction": 15,
@@ -56364,7 +56454,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:200"
+     "src": "scripts/player/configs/skill_guide.dbrow:205"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/herbs.obj:236",
@@ -56408,7 +56498,7 @@
     "kind": "identify",
     "label": "Torstol",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:216"
+    "src": "scripts/player/configs/skill_guide.dbrow:221"
    },
    {
     "xpPerAction": 172.5,
@@ -56444,7 +56534,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:281",
@@ -56488,7 +56578,7 @@
     "kind": "potion",
     "label": "Magic potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:245"
+    "src": "scripts/player/configs/skill_guide.dbrow:250"
    },
    {
     "xpPerAction": 175,
@@ -56524,7 +56614,7 @@
     "quest": {
      "name": "Druidic Ritual",
      "varp": null,
-     "src": "scripts/player/configs/skill_guide.dbrow:223"
+     "src": "scripts/player/configs/skill_guide.dbrow:228"
     },
     "tools": [],
     "xpSrc": "scripts/skill_herblore/configs/brewing/brew_potion.struct:203",
@@ -56568,7 +56658,7 @@
     "kind": "potion",
     "label": "Zamorak potion",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:246"
+    "src": "scripts/player/configs/skill_guide.dbrow:251"
    }
   ],
   "agility": [
@@ -56610,7 +56700,7 @@
     "kind": "course",
     "label": "Gnome Stronghold agility course",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:179",
+    "src": "scripts/player/configs/skill_guide.dbrow:184",
     "measuredRate": {
      "method": "agility_gnome_course",
      "skill": "agility",
@@ -56659,7 +56749,7 @@
     "kind": "course",
     "label": "Gnomeball game",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:180"
+    "src": "scripts/player/configs/skill_guide.dbrow:185"
    },
    {
     "xpPerAction": null,
@@ -56697,7 +56787,7 @@
     "kind": "course",
     "label": "Low level agility arena obstacles",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:181"
+    "src": "scripts/player/configs/skill_guide.dbrow:186"
    },
    {
     "xpPerAction": null,
@@ -56735,7 +56825,7 @@
     "kind": "course",
     "label": "Medium level agility arena obstacles",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:182"
+    "src": "scripts/player/configs/skill_guide.dbrow:187"
    },
    {
     "xpPerAction": 114.5,
@@ -56775,7 +56865,7 @@
     "kind": "course",
     "label": "Barbarian Outpost agility course",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:183",
+    "src": "scripts/player/configs/skill_guide.dbrow:188",
     "measuredRate": {
      "method": "agility_barbarian_course",
      "skill": "agility",
@@ -56824,7 +56914,7 @@
     "kind": "course",
     "label": "High level agility arena obstacles",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:184"
+    "src": "scripts/player/configs/skill_guide.dbrow:189"
    },
    {
     "xpPerAction": 571.4,
@@ -56864,7 +56954,7 @@
     "kind": "course",
     "label": "Wilderness course",
     "source": "knowledge/dbtables.json#skill_guides",
-    "src": "scripts/player/configs/skill_guide.dbrow:185",
+    "src": "scripts/player/configs/skill_guide.dbrow:190",
     "measuredRate": {
      "method": "agility_wilderness_course",
      "skill": "agility",
@@ -57230,7 +57320,7 @@
          "x": 2970,
          "z": 3389,
          "level": 0,
-         "src": "maps/m46_52.jm2:11967"
+         "src": "maps/m46_52.jm2:11968"
         },
         {
          "x": 3231,
@@ -60447,13 +60537,13 @@
          "x": 2383,
          "z": 3452,
          "level": 0,
-         "src": "maps/m37_53.jm2:6848"
+         "src": "maps/m37_53.jm2:6853"
         },
         {
          "x": 2401,
          "z": 3417,
          "level": 0,
-         "src": "maps/m37_53.jm2:6866"
+         "src": "maps/m37_53.jm2:6871"
         }
        ]
       },
@@ -60471,13 +60561,13 @@
          "x": 2377,
          "z": 3442,
          "level": 0,
-         "src": "maps/m37_53.jm2:6833"
+         "src": "maps/m37_53.jm2:6838"
         },
         {
          "x": 2380,
          "z": 3425,
          "level": 0,
-         "src": "maps/m37_53.jm2:6840"
+         "src": "maps/m37_53.jm2:6845"
         }
        ]
       },
@@ -60495,13 +60585,13 @@
          "x": 2378,
          "z": 3423,
          "level": 0,
-         "src": "maps/m37_53.jm2:6835"
+         "src": "maps/m37_53.jm2:6840"
         },
         {
          "x": 2393,
          "z": 3435,
          "level": 0,
-         "src": "maps/m37_53.jm2:6858"
+         "src": "maps/m37_53.jm2:6863"
         }
        ]
       },
@@ -60513,19 +60603,19 @@
          "x": 2413,
          "z": 3445,
          "level": 1,
-         "src": "maps/m37_53.jm2:6901"
+         "src": "maps/m37_53.jm2:6906"
         },
         {
          "x": 2415,
          "z": 3435,
          "level": 1,
-         "src": "maps/m37_53.jm2:6904"
+         "src": "maps/m37_53.jm2:6909"
         },
         {
          "x": 2416,
          "z": 3416,
          "level": 1,
-         "src": "maps/m37_53.jm2:6905"
+         "src": "maps/m37_53.jm2:6910"
         }
        ]
       },
@@ -60537,7 +60627,7 @@
          "x": 2424,
          "z": 3430,
          "level": 1,
-         "src": "maps/m37_53.jm2:6908"
+         "src": "maps/m37_53.jm2:6913"
         },
         {
          "x": 2474,
@@ -60555,7 +60645,7 @@
          "x": 2409,
          "z": 3436,
          "level": 1,
-         "src": "maps/m37_53.jm2:6900"
+         "src": "maps/m37_53.jm2:6905"
         },
         {
          "x": 2484,
@@ -60573,13 +60663,13 @@
          "x": 2398,
          "z": 3451,
          "level": 1,
-         "src": "maps/m37_53.jm2:6898"
+         "src": "maps/m37_53.jm2:6903"
         },
         {
          "x": 2414,
          "z": 3447,
          "level": 1,
-         "src": "maps/m37_53.jm2:6902"
+         "src": "maps/m37_53.jm2:6907"
         },
         {
          "x": 2379,
@@ -60597,19 +60687,19 @@
          "x": 2392,
          "z": 3450,
          "level": 1,
-         "src": "maps/m37_53.jm2:6896"
+         "src": "maps/m37_53.jm2:6901"
         },
         {
          "x": 2415,
          "z": 3415,
          "level": 1,
-         "src": "maps/m37_53.jm2:6903"
+         "src": "maps/m37_53.jm2:6908"
         },
         {
          "x": 2416,
          "z": 3434,
          "level": 1,
-         "src": "maps/m37_53.jm2:6906"
+         "src": "maps/m37_53.jm2:6911"
         }
        ]
       }
@@ -60978,6 +61068,7 @@
       "magic/magic_spell_fire_wave",
       "magic/magic_spell_flames_of_zamorak",
       "magic/magic_spell_iban_blast",
+      "magic/magic_spell_magic_dart",
       "magic/magic_spell_saradomin_strike",
       "magic/magic_spell_water_blast",
       "magic/magic_spell_water_wave",
@@ -61197,6 +61288,7 @@
      "feeds": [
       "magic/magic_spell_earth_strike",
       "magic/magic_spell_fire_strike",
+      "magic/magic_spell_magic_dart",
       "magic/magic_spell_water_strike",
       "magic/magic_spell_wind_strike"
      ],
@@ -62033,6 +62125,7 @@
       "magic/magic_spell_earth_blast",
       "magic/magic_spell_fire_blast",
       "magic/magic_spell_iban_blast",
+      "magic/magic_spell_magic_dart",
       "magic/magic_spell_water_blast",
       "magic/magic_spell_wind_blast"
      ],

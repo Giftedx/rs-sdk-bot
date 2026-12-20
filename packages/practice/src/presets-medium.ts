@@ -35,6 +35,11 @@ function hauntedmine(position: { x: number; z: number }, items: Array<number | [
 const MORTTON = medium({ x: 3482, z: 3279 }, [2347, 590, 1511, 253, 227, 592, 3410, 3410], 2, 30000, { 107: 5, 302: 61, 307: 110 });
 
 export const MEDIUM_PRESETS: Record<string, SaveConfig> = {
+    // Creature of Fenkenstrain. Enter from the south with both prerequisite quests complete.
+    quest_fenk: {
+        ...medium({ x: 3548, z: 3534 }, [952, 1733, [1734, 5], 1794, 1794, 1794, 2355], 4, 50, { 107: 5, 302: 61 }),
+        equipment: [...RUNE_SET, { id: 552, count: 1, slot: 2 }],
+    },
     // Pirate's Treasure: on the Port Sarim jetty beside Redbeard Frank (spawn 3053,3250, maps/m47_50.jm2); 10 bananas
     // (1963) for Luthas's crate, white apron (1005) for Wydin, spade (952), 200 coins (two boat fares, the rum), runes
     // for a Varrock and a Falador teleport (2 law 563, 6 air 556, 1 fire 554, 1 water 555). The rum, the key and the

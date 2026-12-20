@@ -751,7 +751,8 @@ export function withPublicIronmanActivities(base: readonly IronmanActivity[], me
         {
             id: publicTraining.slayer, label: 'Slayer to 99', kind: 'skill', guideOrder: 58, place: 'falador',
             endPlace: slayer.endPlace === 'falador' ? undefined : slayer.endPlace,
-            requires: ['monkey-madness'], minCombat: 70, minLevel: { attack: 60, strength: 60, prayer: 43 },
+            // The Slayer guard can eat the cooked Shilo fish, not the cakes kept for quest fights.
+            requires: ['monkey-madness', 'cook-catherby'], minCombat: 70, minLevel: { attack: 60, strength: 60, prayer: 43 },
             train: { skill: publicSkillFor(publicTraining.slayer), toLevel: 99, xpPerTick: slayer.xpPerTick, side: slayer.side }, ...measured(slayer),
         },
     ];

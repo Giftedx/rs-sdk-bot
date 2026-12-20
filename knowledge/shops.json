@@ -6784,6 +6784,43 @@
   ]
  },
  {
+  "inv": "magicguildshop2",
+  "file": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv",
+  "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv:33",
+  "stock": [
+   {
+    "item": "mystic_hat",
+    "count": 1000,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv:43"
+   },
+   {
+    "item": "mystic_robe_top",
+    "count": 1000,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv:44"
+   },
+   {
+    "item": "mystic_robe_bottom",
+    "count": 1000,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv:45"
+   },
+   {
+    "item": "mystic_gloves",
+    "count": 1000,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv:46"
+   },
+   {
+    "item": "mystic_boots",
+    "count": 1000,
+    "restockTicks": 100,
+    "src": "scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv:47"
+   }
+  ]
+ },
+ {
   "inv": "cookeryshop",
   "file": "scripts/areas/area_yanille/configs/yanille.inv",
   "src": "scripts/areas/area_yanille/configs/yanille.inv:1",
@@ -7574,6 +7611,73 @@
     "count": 0,
     "restockTicks": 2900,
     "src": "scripts/skill_fishing/configs/fishing_guild/fishing_guild.inv:23"
+   }
+  ]
+ },
+ {
+  "inv": "slayershop",
+  "file": "scripts/skill_slayer/configs/slayershop.inv",
+  "src": "scripts/skill_slayer/configs/slayershop.inv:2",
+  "stock": [
+   {
+    "item": "slayer_gem",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:8"
+   },
+   {
+    "item": "slayer_mirror_shield",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:9"
+   },
+   {
+    "item": "slayer_leafbladed_spear",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:10"
+   },
+   {
+    "item": "slayer_broad_arrows",
+    "count": 50000,
+    "restockTicks": 5,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:11"
+   },
+   {
+    "item": "slayer_bag_of_salt",
+    "count": 5000,
+    "restockTicks": 5,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:12"
+   },
+   {
+    "item": "slayer_rock_hammer",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:13"
+   },
+   {
+    "item": "slayer_facemask",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:14"
+   },
+   {
+    "item": "slayer_earmuffs",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:15"
+   },
+   {
+    "item": "slayer_nosepeg",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:16"
+   },
+   {
+    "item": "slayer_staff",
+    "count": 50,
+    "restockTicks": 100,
+    "src": "scripts/skill_slayer/configs/slayershop.inv:17"
    }
   ]
  }

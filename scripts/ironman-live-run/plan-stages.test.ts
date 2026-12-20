@@ -107,6 +107,43 @@ describe('the optimized-order stage plan', () => {
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
     });
 
+    test('public practice connects both rows, prices only measured schedules and isolates the live seed', () => {
+        const before = process.env.IRONMAN_PUBLIC_PLAN;
+        try {
+            delete process.env.IRONMAN_PUBLIC_PLAN;
+            const base = planOrder();
+            process.env.IRONMAN_PUBLIC_PLAN = 'trial';
+            const order = planOrder();
+            expect(order.length).toBe(base.length + 2);
+            expect(order[order.indexOf('cook-catherby') + 1]).toBe('slayer-99');
+            expect(order.indexOf('slayer-99')).toBeGreaterThan(order.indexOf('monkey-madness'));
+            expect(order[order.indexOf('qp-morytania-chain') + 1]).toBe('qp-fenkenstrain');
+            expect(planRowTicks('slayer-99')).toBeUndefined();
+            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(147);
+            expect(planStages().at(-1)?.outputs.skillsAt99).toContain('Slayer');
+            expect(planRowInfo(planStageForRow('slayer-99')!.id)?.train).toEqual({ skill: 'Slayer', level: 99 });
+            const spec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;
+            expect('steps' in spec && spec.steps[0]!.text).toBe('scripts/route/morytania-prep.ts fenk');
+            const cost = { source: 'fixture', coins: 50, relogs: { floor: 0, realistic: 0 } };
+            const measurements = {
+                slayer: { ...cost, endPlace: 'falador', xpPerTick: { floor: 25, realistic: 20 }, side: { hitpoints: 1 } },
+                fenkenstrain: { ...cost, ticks: { floor: 76, realistic: 101 } },
+            };
+            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order, measurements });
+            expect(planSchedule().boards.length).toBe(22);
+            expect(planSchedule().unfinishedBoards).toBe(0);
+            expect(planRowTicks('qp-fenkenstrain')).toBeGreaterThanOrEqual(101);
+            expect(planStages().slice(1).map(s => s.args?.[1])).toEqual(order);
+            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: [...order, 'slayer-99'], measurements });
+            expect(() => planStages()).toThrow('every activity exactly once');
+            delete process.env.IRONMAN_PUBLIC_PLAN;
+            expect(planStages().slice(1).map(s => s.args?.[1])).toEqual(base);
+        } finally {
+            if (before === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
+            else process.env.IRONMAN_PUBLIC_PLAN = before;
+        }
+    });
+
     test('IRONMAN_PLAN_ACCOUNT picks the account order; unset, the plan uses the shared order', () => {
         const before = process.env[PLAN_ACCOUNT_ENV];
         try {
@@ -1370,6 +1407,9 @@ test('the tourist-trap row buys the mithril scimitar unless a weapon fireMeleeWe
     expect(FIRE_MELEE_WEAPON_STEP.text).toContain('shop-buy zeke');
     const level = () => 99;
     const atLeast = loadGear().map(g => g.id).filter(id => id === MITHRIL_SCIMITAR || fireMeleeWeapon([{ id: MITHRIL_SCIMITAR, count: 1 }, { id, count: 1 }], level) === id);
+    const spear = [{ id: 4158, count: 1 }];
+    expect(fireMeleeWeapon(spear, s => s === 'Slayer' ? 54 : 99)).toBeUndefined();
+    expect(fireMeleeWeapon(spear, s => s === 'Slayer' ? 55 : 99)).toBe(4158);
     expect([...FIRE_MELEE_WEAPON_IDS].sort((a, b) => a - b)).toEqual([...new Set(atLeast)].sort((a, b) => a - b));
     expect(fireMeleeWeapon([{ id: 1277, count: 1 }, { id: MITHRIL_SCIMITAR, count: 1 }], level)).toBe(MITHRIL_SCIMITAR);
     const owns = (id: number) => parseStatusView({ name: 'Iron', bank: [{ id, name: 'Weapon', count: 1 }] }, 'Iron');

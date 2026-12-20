@@ -829,19 +829,23 @@ export function jewelleryMenu(r: JewelleryRecipe, items: Record<number, number>,
                   : 1;
         return { component, slot: r.slot, option };
     }
-    const count = members && (items[objIdByName('sickle_mould')] ?? 0) > 0 ? 3 : 2;
-    if (r.silverLetter === 'c' && count !== 3) throw Error('silver sickle needs members and sickle mould');
+    const sickle = members && (items[objIdByName('sickle_mould')] ?? 0) > 0;
+    const lightning = members && (items[objIdByName('fenk_lightning_mould')] ?? 0) > 0;
+    const count = 2 + Number(sickle) + Number(lightning);
+    if (r.name === 'fenk_conductor' && !lightning) throw Error('conductor needs members and lightning mould');
+    const letter = r.name === 'fenk_conductor' && sickle ? 'd' : r.silverLetter;
+    if (r.name === 'silver_sickle' && !sickle) throw Error('silver sickle needs members and sickle mould');
     if (quantity <= 1) {
-        return { component: `skill_multi${count}:make1_${r.silverLetter}`, slot: undefined, option: undefined };
+        return { component: `skill_multi${count}:make1_${letter}`, slot: undefined, option: undefined };
     }
     const held = items[r.bar] ?? 0;
     if (quantity === 10 || (quantity > 5 && quantity < 10 && held > 0 && quantity === held)) {
-        return { component: `skill_multi${count}:make10_${r.silverLetter}`, slot: undefined, option: undefined, count: quantity };
+        return { component: `skill_multi${count}:make10_${letter}`, slot: undefined, option: undefined, count: quantity };
     }
     if (quantity === 5 || (quantity >= 2 && quantity < 5 && held > 0 && quantity === held)) {
-        return { component: `skill_multi${count}:make5_${r.silverLetter}`, slot: undefined, option: undefined, count: quantity };
+        return { component: `skill_multi${count}:make5_${letter}`, slot: undefined, option: undefined, count: quantity };
     }
-    return { component: `skill_multi${count}:makex_${r.silverLetter}`, slot: undefined, option: undefined, count: quantity };
+    return { component: `skill_multi${count}:makex_${letter}`, slot: undefined, option: undefined, count: quantity };
 }
 
 export const jewellerySnapshot = (s: BotWorldState): ProductionSnapshot => ({
@@ -1397,10 +1401,12 @@ export async function runJewelleryOrder(
     const cut = gem && invRecipes.find(r => r.name.startsWith('cut-') && r.product === gem.id && !r.lossProduct);
     const string = o.stringAmulet && invRecipes.find(r => r.name.startsWith('string-') && r.inputs.some(i => i.id === recipe.product));
     const productionItems = new Set([recipe, ...(cut ? [cut] : []), ...(string ? [string] : [])].flatMap(r => [...r.inputs.map(i => i.id), ...r.tools]));
-    const sickle = jewelleryRecipes().find(r => r.name === 'silver_sickle')?.tools[0];
+    const sickle = objIdByName('sickle_mould');
+    const lightning = objIdByName('fenk_lightning_mould');
     const tools = Object.fromEntries(recipe.tools.map(id => [id, 1]));
     const paidComponents = new Set(
-        [jewelleryMenu(recipe, tools, o.members), jewelleryMenu(recipe, { ...tools, ...(sickle === undefined ? {} : { [sickle]: 1 }) }, o.members)].map(m => componentId(m.component)),
+        [tools, { ...tools, [sickle]: 1 }, { ...tools, [lightning]: 1 }, { ...tools, [sickle]: 1, [lightning]: 1 }]
+            .map(items => componentId(jewelleryMenu(recipe, items, o.members).component)),
     );
     for (const r of [cut, string]) if (r && r.menu) paidComponents.add(componentId(r.menu));
     const newProduction = (key: PropertyKey, args: unknown[]): boolean => {

@@ -6070,6 +6070,130 @@
    }
   ]
  },
+ "quest_fenk": {
+  "position": {
+   "level": 0,
+   "x": 3548,
+   "z": 3534
+  },
+  "skills": {
+   "Attack": 99,
+   "Strength": 99,
+   "Defence": 99,
+   "Hitpoints": 99,
+   "Ranged": 99,
+   "Prayer": 99,
+   "Magic": 99,
+   "Cooking": 99,
+   "Woodcutting": 99,
+   "Fletching": 99,
+   "Fishing": 99,
+   "Firemaking": 99,
+   "Crafting": 99,
+   "Smithing": 99,
+   "Mining": 99,
+   "Herblore": 99,
+   "Agility": 99,
+   "Thieving": 99,
+   "Runecraft": 99
+  },
+  "equipment": [
+   {
+    "id": 1163,
+    "count": 1,
+    "slot": 0
+   },
+   {
+    "id": 1333,
+    "count": 1,
+    "slot": 3
+   },
+   {
+    "id": 1127,
+    "count": 1,
+    "slot": 4
+   },
+   {
+    "id": 1079,
+    "count": 1,
+    "slot": 7
+   },
+   {
+    "id": 552,
+    "count": 1,
+    "slot": 2
+   }
+  ],
+  "varps": {
+   "0": 11,
+   "14": 7,
+   "29": 2,
+   "32": 3,
+   "60": 3,
+   "62": 6,
+   "65": 10,
+   "80": 4,
+   "107": 5,
+   "111": 9,
+   "130": 4,
+   "131": 9,
+   "144": 100,
+   "148": 11,
+   "150": 160,
+   "159": 12,
+   "176": 10,
+   "226": 7,
+   "273": 110,
+   "302": 61
+  },
+  "inventory": [
+   {
+    "id": 952,
+    "count": 1
+   },
+   {
+    "id": 1733,
+    "count": 1
+   },
+   {
+    "id": 1734,
+    "count": 5
+   },
+   {
+    "id": 1794,
+    "count": 1
+   },
+   {
+    "id": 1794,
+    "count": 1
+   },
+   {
+    "id": 1794,
+    "count": 1
+   },
+   {
+    "id": 2355,
+    "count": 1
+   },
+   {
+    "id": 379,
+    "count": 1
+   },
+   {
+    "id": 379,
+    "count": 1
+   },
+   {
+    "id": 379,
+    "count": 1
+   },
+   {
+    "id": 379,
+    "count": 1
+   }
+  ],
+  "coins": 50
+ },
  "quest_fishingcompo": {
   "position": {
    "level": 0,

@@ -225,7 +225,7 @@ test('counter parsing is capped at16KiB of UTF8 and drops a truncated numeric to
  const name=`QuestStatus${process.pid}`,file=resolve(import.meta.dir,'../../../.practice/sim/status',`${name}.json`);
  const s:any={name,sdk:{getState:()=>({skills:[],inventory:[]})},tick:()=>1,onTick:()=>()=>{},client:{ingame:true,ifType:(id:number)=>({colour:id===7333?0x00f800:0xff0000})}};
  const status=startStatus(s,'localhost:8888');
- try {const doc=JSON.parse(readFileSync(file,'utf8'));expect(doc.quests).toHaveLength(68);expect(doc.quests.filter((q:any)=>q.state==='complete')).toEqual([{id:7333,name:"Cook's Assistant",state:'complete'}]);expect(doc.quests.filter((q:any)=>q.state==='unknown')).toHaveLength(67);}
+ try {const doc=JSON.parse(readFileSync(file,'utf8'));expect(doc.quests).toHaveLength(69);expect(doc.quests.filter((q:any)=>q.state==='complete')).toEqual([{id:7333,name:"Cook's Assistant",state:'complete'}]);expect(doc.quests.filter((q:any)=>q.state==='unknown')).toHaveLength(68);}
  finally{status.stop();rmSync(file,{force:true});rmSync(file+'.tmp',{force:true});}
 });
 

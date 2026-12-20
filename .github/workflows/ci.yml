@@ -61,6 +61,11 @@ on:
         type: string
         required: false
         default: ''
+      public_plan:
+        description: Practice only. Use trial for unpriced Slayer and Fenkenstrain or pass the planner publicPlan JSON
+        type: string
+        required: false
+        default: ''
       plan_account:
         description: Run the ironman-plan-stages route on this live account's order of packages/planner/src/ironman-seeds.json (IRONMAN_PLAN_ACCOUNT; empty is the shared order)
         type: string
@@ -399,6 +404,7 @@ jobs:
     env:
       SEED: ${{ matrix.seed }}
       IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
+      IRONMAN_PUBLIC_PLAN: ${{ inputs.public_plan }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -459,6 +465,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
+      IRONMAN_PUBLIC_PLAN: ${{ inputs.public_plan }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -526,6 +533,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
+      IRONMAN_PUBLIC_PLAN: ${{ inputs.public_plan }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -610,6 +618,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
+      IRONMAN_PUBLIC_PLAN: ${{ inputs.public_plan }}
     timeout-minutes: 180
     permissions:
       contents: read

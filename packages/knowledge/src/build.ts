@@ -41,7 +41,8 @@ const objPack = pack('obj');
 const objBlocks = blocksOf('.obj');
 const items = buildItems(objBlocks, objPack);
 const certs = [...objPack.values()].filter(n => n.startsWith('cert_')).length;
-const requireFiles = scriptFiles.filter(s => s.file.includes('/levelrequire/'));
+const requireFiles = scriptFiles.filter(s => s.file.includes('/levelrequire/')
+    || (s.text.includes('[opheld2,') && s.text.includes('stat_base(') && s.text.includes('~equip(')));
 const pvpSpecialFile = 'scripts/skill_combat/scripts/pvp/pvp_special_attack.rs2';
 const gear = buildGear(objBlocks, objPack, parseRequirements(requireFiles), parsePvpSpecials(readScript(pvpSpecialFile)), paramDefaults(blocksOf('.param')), parseStaffItems(scriptFiles));
 

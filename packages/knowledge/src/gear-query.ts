@@ -4,7 +4,17 @@ import { BONUSES } from './gear';
 import { loadGearCatalog } from './runtime-catalog';
 
 export const loadGear = (): Gear[] => loadGearCatalog() as Gear[];
-export const MAXED: Record<Skill, number> = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99 };
+export const MAXED: Record<Skill, number> = { attack: 99, strength: 99, defence: 99, ranged: 99, magic: 99, slayer: 99 };
+
+// combat.dbrow lists spear (controlled, defensive), polearm (no accurate) and whip (no aggressive) styles.
+export function weaponSupportsTrainSkill(item: Gear, trainSkill?: string): boolean {
+    if (!trainSkill || item.slot !== 'righthand') return true;
+    const target = trainSkill.trim().toLowerCase();
+    if (/\bspear\b/i.test(item.name)) return target !== 'attack' && target !== 'strength' && target !== 'all-melee';
+    if (/\bhalberd\b/i.test(item.name)) return target !== 'attack' && target !== 'all-melee';
+    if (item.debugname === 'abyssal_whip') return target !== 'strength' && target !== 'all-melee';
+    return true;
+}
 
 export function canWear(g: Gear, levels: Partial<Record<Skill, number>>, quests: ReadonlySet<string> | null): boolean {
     for (const [s, n] of Object.entries(g.requires.skills)) if ((levels[s as Skill] ?? 1) < n!) return false;

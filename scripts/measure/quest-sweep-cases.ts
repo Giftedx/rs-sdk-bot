@@ -385,6 +385,24 @@ export function buildQuestSweepCases(): BenchCase[] {
         ...(points === 'low' ? { current: { Prayer: 6 } } : {}) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":5,.*"inPlace":true/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s)
         && (points === 'low') === /^WATERFALL_RECHARGE .*why=resume/m.test(s) } as BenchCase)),
+    { key: 'extra:sweep-fenk', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'fenk', ...STRICT_SWEEP_CASE_ENV],
+      pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s) },
+    // Direct worker checkpoints exercise later interactions without repeating the bank sweep. Only sweep-fenk
+    // covers the full quest. Bits 0..7 are the four parts, needle and five threads, 8 the coffin and 21/22 the locks.
+    ...([
+      ['graves', 1, 0, [4183]],
+      ['garden', 3, 0xbf | (1 << 8) | (1 << 21), [1794, 1794, 1794, 2355]],
+      ['roof', 3, 0xbf | (1 << 8) | (1 << 21) | (1 << 22), [4193, 4200, 4201]],
+    ] as const).map(([name, stage, flags, kit]) => ({
+      key: `extra:fenk-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_fenk', timeoutMs: 600_000,
+      scriptArgs: ['fenk', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3548, z: 3549, level: 0 },
+        varps: { ...PRESETS.quest_fenk!.varps, 399: stage, 400: flags },
+        coins: stage === 1 ? 50 : 0,
+        inventory: [...PRESETS.quest_fenk!.inventory!.filter(i => stage === 1 || i.id === 379), ...kit.map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s),
+    } as BenchCase)),
     // In Search of the Myreque from a started journal (resume.ts routequestJournalStage), %routequest is varp 387,
     // %routequestmulti 388 (bits 20-22 the fixed bridge rungs, quest_routequest.varbit), %routequest_myreque_bits 389.
     // Each case starts at the Canifis inn. Below 52 the bot takes Cyreg's boat back to the Hollows; from 52 it walks

@@ -167,6 +167,7 @@ if (import.meta.main) {
                 boards: allPlayers.result.boards.map(b => ({ id: b.id, optimizedFinish: b.finish, optimizedRank: b.projection.rank, top1: b.projection.leaderTicks, top21: b.projection.top21Ticks })),
             },
             order: optimized.order,
+            ...(input && !withCandidates ? { publicPlan: { measurements, order: optimized.order.map(step => step.id) } } : {}),
             audit: { guide: auditBoardRules(guide), optimized: auditBoardRules(optimized) },
             levers,
         }, null, 2));

@@ -74,7 +74,7 @@ test('skill, quest and drop facts are checked against their source lines', () =>
 test('every generated quest, drop roll item, and clean shop passes spotcheck', () => {
     const load = (n: string) => JSON.parse(readFileSync(join(knowledgeDir(), n), 'utf8'));
     const quests = load('quests.json');
-    expect(quests.length).toBe(68);
+    expect(quests.length).toBe(69);
     expect(checkFacts(quests.map((record: unknown) => ({ kind: 'quest', record })) as any[]).wrong).toEqual([]);
 });
 

@@ -1,5 +1,5 @@
 import { BONUSES, type Bonus, type Gear, type Skill } from '../../../knowledge/src/gear';
-import { canWear, loadGear } from '../../../knowledge/src/gear-query';
+import { canWear, loadGear, weaponSupportsTrainSkill } from '../../../knowledge/src/gear-query';
 import { itemsByDebugname, loadShops, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
 import { SHOP_GATES } from '../../../knowledge/src/shops';
 import type { SessionCore as Session } from '../contracts';
@@ -115,8 +115,6 @@ const STANDARD_ARROW_RE = /^(bronze|iron|steel|mithril|adamant|rune)_arrow(_p)?$
 const STANDARD_BOW_RE = /^(shortbow|longbow|oak_shortbow|oak_longbow|willow_shortbow|willow_longbow|maple_shortbow|maple_longbow|yew_shortbow|yew_longbow|magic_shortbow|magic_longbow)$/;
 const ELEMENTAL_STAFF_RE = /^staff_of_(air|water|earth|fire)$|^(air|water|earth|fire|lava)_battlestaff$|^mystic_(air|water|earth|fire|lava)_staff$/;
 const DIGITS_ONLY_RE = /^\d+$/;
-const SPEAR_RE = /\bspear\b/i;
-const HALBERD_RE = /\bhalberd\b/i;
 const RANGED_NAME_RE = /bow|dart|knife|javelin|thrown/i;
 const STAFF_NAME_RE = /\b(?:staff|battlestaff)\b/i;
 const GLORY_NAME_RE = /^Amulet of glory/i;
@@ -300,7 +298,7 @@ export function normalizeCompletedQuests(quests?: QuestInput): Set<string> {
 
 export function readSkillLevels(
     getSkill: (name: string) => { level?: number; baseLevel?: number } | null | undefined,
-    names: readonly string[] = ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic', 'Hitpoints', 'Prayer'],
+    names: readonly string[] = ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic', 'Slayer', 'Hitpoints', 'Prayer'],
 ): Record<string, number> {
     const out: Record<string, number> = {};
     for (const n of names) {
@@ -319,14 +317,7 @@ export function canWearGear(item: Gear, levels?: GearSkillLevels, quests?: Quest
     return canWear(item, normalizeSkills(levels) as Partial<Record<Skill, number>>, normalizeCompletedQuests(quests));
 }
 
-export function weaponSupportsTrainSkill(item: Gear, trainSkill?: string): boolean {
-    if (!trainSkill || item.slot !== 'righthand') return true;
-    const target = trainSkill.trim().toLowerCase();
-    if (target === 'hitpoints' || target === 'defence' || target === 'ranged' || target === 'magic') return true;
-    if (SPEAR_RE.test(item.name)) return target !== 'attack' && target !== 'strength' && target !== 'all-melee';
-    if (HALBERD_RE.test(item.name)) return target !== 'attack' && target !== 'all-melee';
-    return true;
-}
+export { weaponSupportsTrainSkill };
 
 export function isRangedWeapon(g: Gear): boolean {
     return g.slot === 'righthand' && (

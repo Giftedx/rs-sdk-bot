@@ -112,17 +112,7 @@ export function canWearGear(item: Gear, levels?: GearSkillLevels, quests?: Quest
     return canWear(item, skillMap as Partial<Record<Skill, number>>, done);
 }
 
-// Weapon attack-style availability from combat.dbrow:
-// - spears (weapon_spear_table) have only controlled and defensive styles.
-// - halberds (weapon_polearm_table) have controlled, aggressive, and defensive (no single-skill Attack).
-export function weaponSupportsTrainSkill(item: Gear, trainSkill?: string): boolean {
-    if (!trainSkill || item.slot !== 'righthand') return true;
-    const target = trainSkill.trim().toLowerCase();
-    if (target === 'hitpoints' || target === 'defence' || target === 'ranged' || target === 'magic') return true;
-    if (/\bspear\b/i.test(item.name)) return target !== 'attack' && target !== 'strength' && target !== 'all-melee';
-    if (/\bhalberd\b/i.test(item.name)) return target !== 'attack' && target !== 'all-melee';
-    return true;
-}
+export { weaponSupportsTrainSkill } from '../../../knowledge/src/gear-query';
 
 /** True when the account can buy at the shop: its quest, skill and quest-point gates. Unknown quest points count as 0. */
 export function shopAccessible(

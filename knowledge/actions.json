@@ -1357,6 +1357,13 @@
  },
  {
   "domain": "area/desert",
+  "trigger": "opnpc1",
+  "subject": "bedabin_fighter",
+  "name": "Bedabin Nomad Fighter",
+  "src": "scripts/areas/area_desert/scripts/bedabin_nomad.rs2:33"
+ },
+ {
+  "domain": "area/desert",
   "trigger": "oplocu",
   "subject": "desert_cactus_full",
   "name": "Kharidian cactus (Healthy)",
@@ -4373,6 +4380,76 @@
   "src": "scripts/areas/area_shilo/scripts/yohnus.rs2:39"
  },
  {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "slayer_dungeon_entrance",
+  "src": "scripts/areas/area_slayer/scripts/slayer_dungeon.rs2:1"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "slayer_dungeon_exit",
+  "src": "scripts/areas/area_slayer/scripts/slayer_dungeon.rs2:5"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "slayertower_door_open",
+  "name": "Door",
+  "src": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:10"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "slayertower_door_open_mirror",
+  "name": "Door",
+  "src": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:14"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "slayertower_door",
+  "name": "Door",
+  "src": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:2"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "loc_4493",
+  "src": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:29"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "loc_4494",
+  "src": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:33"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "loc_4495",
+  "src": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:37"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "loc_4496",
+  "src": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:41"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "loc_5127",
+  "src": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:45"
+ },
+ {
+  "domain": "area/slayer",
+  "trigger": "oploc1",
+  "subject": "slayertower_door_mirror",
+  "name": "Door",
+  "src": "scripts/areas/area_slayer/scripts/slayer_tower.rs2:6"
+ },
+ {
   "domain": "area/taverly",
   "trigger": "oploc1",
   "subject": "dungeonjail",
@@ -5535,7 +5612,7 @@
   "domain": "area/wilderness",
   "trigger": "opnpc1",
   "subject": "fat_tony",
-  "name": "Fat tony",
+  "name": "Fat Tony",
   "src": "scripts/areas/area_wilderness/scripts/fat_tony.rs2:1"
  },
  {
@@ -6097,6 +6174,13 @@
   "subject": "magic_store_owner",
   "name": "Magic Store owner",
   "src": "scripts/areas/area_yanille/scripts/magic_store_owner.rs2:1"
+ },
+ {
+  "domain": "area/yanille",
+  "trigger": "opnpc1",
+  "subject": "magic_store_owner2",
+  "name": "Robe Store owner",
+  "src": "scripts/areas/area_yanille/scripts/magic_store_owner.rs2:2"
  },
  {
   "domain": "area/yanille",
@@ -9198,7 +9282,7 @@
   "domain": "minigame/managing_miscellania",
   "trigger": "if_button",
   "subject": "misc_both_manage:com_89",
-  "src": "scripts/minigames/game_managing_miscellania/scripts/managing_miscellania.rs2:112"
+  "src": "scripts/minigames/game_managing_miscellania/scripts/managing_miscellania.rs2:113"
  },
  {
   "domain": "minigame/managing_miscellania",
@@ -9289,28 +9373,28 @@
   "trigger": "oploc1",
   "subject": "templefire_altar_nofire",
   "name": "Fire altar",
-  "src": "scripts/minigames/game_mortton/scripts/flamtaer_temple.rs2:167"
+  "src": "scripts/minigames/game_mortton/scripts/flamtaer_temple.rs2:155"
  },
  {
   "domain": "minigame/mortton",
   "trigger": "oplocu",
   "subject": "templefire_altar_nofire",
   "name": "Fire altar",
-  "src": "scripts/minigames/game_mortton/scripts/flamtaer_temple.rs2:192"
+  "src": "scripts/minigames/game_mortton/scripts/flamtaer_temple.rs2:180"
  },
  {
   "domain": "minigame/mortton",
   "trigger": "oploc3",
   "subject": "templefire_altar_nofire",
   "name": "Fire altar",
-  "src": "scripts/minigames/game_mortton/scripts/flamtaer_temple.rs2:216"
+  "src": "scripts/minigames/game_mortton/scripts/flamtaer_temple.rs2:204"
  },
  {
   "domain": "minigame/mortton",
   "trigger": "oplocu",
   "subject": "templefire_altar",
   "name": "Flaming Fire altar",
-  "src": "scripts/minigames/game_mortton/scripts/flamtaer_temple.rs2:280"
+  "src": "scripts/minigames/game_mortton/scripts/flamtaer_temple.rs2:268"
  },
  {
   "domain": "minigame/mortton",
@@ -10492,6 +10576,12 @@
  },
  {
   "domain": "quest/arena",
+  "trigger": "oploc2",
+  "subject": "arena_guard_chest_open",
+  "src": "scripts/quests/quest_arena/scripts/quest_arena.rs2:276"
+ },
+ {
+  "domain": "quest/arena",
   "trigger": "oploc1",
   "subject": "fightarena_door1",
   "src": "scripts/quests/quest_arena/scripts/quest_arena.rs2:32"
@@ -10584,21 +10674,21 @@
   "trigger": "oploc1",
   "subject": "jewellersdoor",
   "name": "Door",
-  "src": "scripts/quests/quest_arthur/scripts/quest_arthur.rs2:210"
+  "src": "scripts/quests/quest_arthur/scripts/quest_arthur.rs2:209"
  },
  {
   "domain": "quest/arthur",
   "trigger": "oploc1",
   "subject": "jewellersladder",
   "name": "Ladder",
-  "src": "scripts/quests/quest_arthur/scripts/quest_arthur.rs2:225"
+  "src": "scripts/quests/quest_arthur/scripts/quest_arthur.rs2:224"
  },
  {
   "domain": "quest/arthur",
   "trigger": "oplocu",
   "subject": "merlins_crystal",
   "name": "Giant crystal",
-  "src": "scripts/quests/quest_arthur/scripts/quest_arthur.rs2:239"
+  "src": "scripts/quests/quest_arthur/scripts/quest_arthur.rs2:238"
  },
  {
   "domain": "quest/arthur",
@@ -10656,31 +10746,31 @@
   "trigger": "opnpcu",
   "subject": "witchrat",
   "name": "Mouse",
-  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:102"
+  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:101"
  },
  {
   "domain": "quest/ball",
   "trigger": "oploc1",
   "subject": "witchbackdoor",
-  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:119"
+  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:118"
  },
  {
   "domain": "quest/ball",
   "trigger": "oploc1",
   "subject": "witchsheddoor",
-  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:127"
+  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:126"
  },
  {
   "domain": "quest/ball",
   "trigger": "oplocu",
   "subject": "witchsheddoor",
-  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:134"
+  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:133"
  },
  {
   "domain": "quest/ball",
   "trigger": "oploc2",
   "subject": "witchfountain",
-  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:162"
+  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:161"
  },
  {
   "domain": "quest/ball",
@@ -10693,7 +10783,7 @@
   "trigger": "opobj3",
   "subject": "ball",
   "name": "Ball",
-  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:171"
+  "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:170"
  },
  {
   "domain": "quest/ball",
@@ -11347,7 +11437,7 @@
   "trigger": "oplocu",
   "subject": "cooksquestrange",
   "name": "Cooking range",
-  "src": "scripts/quests/quest_cook/scripts/quest_cook.rs2:93"
+  "src": "scripts/quests/quest_cook/scripts/quest_cook.rs2:94"
  },
  {
   "domain": "quest/crest",
@@ -13509,6 +13599,376 @@
   "src": "scripts/quests/quest_elena/scripts/sewerpipe.rs2:19"
  },
  {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_stairs_lv1",
+  "name": "Staircase",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:115"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_stairs_lv1_top",
+  "name": "Staircase",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:119"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_bridgebroken",
+  "name": "Bridge",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:125"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_bridgesurface",
+  "name": "Bridge",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:126"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_bookcase",
+  "name": "Bookcase",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:139"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opobj3",
+  "subject": "fenk_brain",
+  "name": "Pickled brain",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:14"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opheldu",
+  "subject": "fenk_marble_amulet",
+  "name": "Marble amulet",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:201"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_clock",
+  "name": "Clock",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:213"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opheld1",
+  "subject": "fenk_letter",
+  "name": "Letter",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:222"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_broomcupboard",
+  "name": "Cupboard",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:243"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc3",
+  "subject": "fenk_broomcupboard_open",
+  "name": "Open Cupboard",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:250"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc2",
+  "subject": "fenk_broomcupboard_open",
+  "name": "Open Cupboard",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:257"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_canepile",
+  "name": "Pile of canes",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:265"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opheldu",
+  "subject": "fenk_brush0",
+  "name": "Garden brush",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:273"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opheldu",
+  "subject": "fenk_brush1",
+  "name": "Extended brush",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:274"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opheldu",
+  "subject": "fenk_brush2",
+  "name": "Extended brush",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:275"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opheldu",
+  "subject": "fenk_brush3",
+  "name": "Extended brush",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:276"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_signpost",
+  "name": "Signpost",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:3"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oplocu",
+  "subject": "fenk_fireplace",
+  "name": "Fireplace",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:304"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oplocu",
+  "subject": "fenk_fireplace_left",
+  "name": "Fireplace surround",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:305"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oplocu",
+  "subject": "fenk_fireplace_right",
+  "name": "Fireplace surround",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:306"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_conductor_broken",
+  "name": "Lightning conductor",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:325"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oplocu",
+  "subject": "fenk_conductor_broken",
+  "name": "Lightning conductor",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:326"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_shed_door",
+  "name": "Door",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:52"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_tower_door",
+  "name": "Door",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:64"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_door",
+  "name": "Door",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:77"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_door_mirror",
+  "name": "Door",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_castle.rs2:86"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpc1",
+  "subject": "fenk_creature",
+  "name": "Fenkenstrain's Monster",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_creature.rs2:1"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpc1",
+  "subject": "fenk_creature_released",
+  "name": "Lord Rologarth",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_creature.rs2:40"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpc1",
+  "subject": "fenk_fenkenstrain_in_tower",
+  "name": "Dr Fenkenstrain",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:14"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpcu",
+  "subject": "fenk_fenkenstrain",
+  "name": "Dr Fenkenstrain",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:184"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpc3",
+  "subject": "fenk_fenkenstrain",
+  "name": "Dr Fenkenstrain",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:19"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpc1",
+  "subject": "fenk_fenkenstrain",
+  "name": "Dr Fenkenstrain",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:3"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpc3",
+  "subject": "fenk_fenkenstrain_in_tower",
+  "name": "Dr Fenkenstrain",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_fenkenstrain.rs2:42"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpc1",
+  "subject": "fenk_gardener_multi_2",
+  "name": "Gardener Ghost",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_gardener.rs2:4"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpc1",
+  "subject": "fenk_gardener_multi",
+  "name": "Gardener Ghost",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_gardener.rs2:97"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc2",
+  "subject": "fenk_coffin",
+  "name": "Memorial",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:112"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oplocu",
+  "subject": "fenk_coffin",
+  "name": "Memorial",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:121"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opnpc2",
+  "subject": "fenk_experiment_1",
+  "name": "Experiment",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:132"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "apnpc2",
+  "subject": "fenk_experiment_1",
+  "name": "Experiment",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:136"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_mausoleum_door",
+  "name": "Door",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:159"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_chest_open",
+  "name": "Chest",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:171"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc2",
+  "subject": "fenk_chest_open",
+  "name": "Chest",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:179"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_chest_closed",
+  "name": "Chest",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:186"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_grave_poor",
+  "name": "Grave",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:2"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_grave",
+  "name": "Grave",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:3"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc2",
+  "subject": "fenk_grave_poor",
+  "name": "Grave",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:36"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc2",
+  "subject": "fenk_grave",
+  "name": "Grave",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:37"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oplocu",
+  "subject": "fenk_grave_poor",
+  "name": "Grave",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:38"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oplocu",
+  "subject": "fenk_grave",
+  "name": "Grave",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:39"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "opheldu",
+  "subject": "fenk_head_empty",
+  "name": "Decapitated head",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:84"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "oploc1",
+  "subject": "fenk_coffin",
+  "name": "Memorial",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_graves.rs2:96"
+ },
+ {
+  "domain": "quest/fenk",
+  "trigger": "if_button",
+  "subject": "questlist:creatureoffenkenstrain",
+  "src": "scripts/quests/quest_fenk/scripts/fenk_journal.rs2:2"
+ },
+ {
   "domain": "quest/fishingcompo",
   "trigger": "if_button",
   "subject": "questlist:fishingcompo",
@@ -14921,6 +15381,20 @@
  },
  {
   "domain": "quest/hero",
+  "trigger": "oploc2",
+  "subject": "opencandlechest",
+  "name": "Chest",
+  "src": "scripts/quests/quest_hero/scripts/locs/brimhaven_scarface_mansion.rs2:95"
+ },
+ {
+  "domain": "quest/hero",
+  "trigger": "oploc2",
+  "subject": "gripcbopen",
+  "name": "Cupboard",
+  "src": "scripts/quests/quest_hero/scripts/locs/brimhaven_scarface_mansion.rs2:97"
+ },
+ {
+  "domain": "quest/hero",
   "trigger": "opnpc1",
   "subject": "charlie_the_cook",
   "name": "Charlie the cook",
@@ -15222,6 +15696,27 @@
   "subject": "guthixbook_complete",
   "name": "Book of balance",
   "src": "scripts/quests/quest_horror/scripts/horror_godbook.rs2:441"
+ },
+ {
+  "domain": "quest/horror",
+  "trigger": "opheld3",
+  "subject": "unfinished_saradominbook",
+  "name": "Damaged book",
+  "src": "scripts/quests/quest_horror/scripts/horror_godbook.rs2:507"
+ },
+ {
+  "domain": "quest/horror",
+  "trigger": "opheld3",
+  "subject": "unfinished_zamorakbook",
+  "name": "Damaged book",
+  "src": "scripts/quests/quest_horror/scripts/horror_godbook.rs2:508"
+ },
+ {
+  "domain": "quest/horror",
+  "trigger": "opheld3",
+  "subject": "unfinished_guthixbook",
+  "name": "Damaged book",
+  "src": "scripts/quests/quest_horror/scripts/horror_godbook.rs2:509"
  },
  {
   "domain": "quest/horror",
@@ -15938,6 +16433,18 @@
   "trigger": "oploc1",
   "subject": "digcentresign",
   "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:895"
+ },
+ {
+  "domain": "quest/itexam",
+  "trigger": "oploc1",
+  "subject": "digsitesackkey",
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:898"
+ },
+ {
+  "domain": "quest/itexam",
+  "trigger": "oploc2",
+  "subject": "digchestopen",
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:902"
  },
  {
   "domain": "quest/itexam",
@@ -16821,6 +17328,18 @@
   "subject": "watchtowerspell",
   "name": "Spell scroll",
   "src": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:554"
+ },
+ {
+  "domain": "quest/itwatchtower",
+  "trigger": "oploc1",
+  "subject": "darkcaverock2",
+  "src": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:566"
+ },
+ {
+  "domain": "quest/itwatchtower",
+  "trigger": "oploc1",
+  "subject": "darkcaverock3",
+  "src": "scripts/quests/quest_itwatchtower/scripts/quest_itwatchtower.rs2:570"
  },
  {
   "domain": "quest/itwatchtower",
@@ -18332,7 +18851,7 @@
   "domain": "quest/mcannon",
   "trigger": "opheld1",
   "subject": "nulodions_notes",
-  "name": "Nulodion's notes.",
+  "name": "Nulodion's notes",
   "src": "scripts/quests/quest_mcannon/scripts/objs/nulodions_notes.rs2:1"
  },
  {
@@ -21671,7 +22190,7 @@
   "trigger": "opheld2",
   "subject": "trollromance_toboggon_waxed",
   "name": "Sled",
-  "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:128"
+  "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:129"
  },
  {
   "domain": "quest/troll_love",
@@ -21905,91 +22424,91 @@
   "trigger": "oploc1",
   "subject": "cave_well",
   "name": "Well",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:119"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:120"
  },
  {
   "domain": "quest/upass",
   "trigger": "oplocu",
   "subject": "cave_well",
   "name": "Well",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:139"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:140"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "mudpile_upass",
   "name": "Rockpile",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:149"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:150"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc3",
   "subject": "caveorb_vis",
   "name": "Orb of Light",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:156"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:157"
  },
  {
   "domain": "quest/upass",
   "trigger": "opobj3",
   "subject": "caveorb1",
   "name": "Orb of light",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:158"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:159"
  },
  {
   "domain": "quest/upass",
   "trigger": "opobj3",
   "subject": "caveorb2",
   "name": "Orb of light",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:165"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:166"
  },
  {
   "domain": "quest/upass",
   "trigger": "opobj3",
   "subject": "caveorb3",
   "name": "Orb of light",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:172"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:173"
  },
  {
   "domain": "quest/upass",
   "trigger": "opobj3",
   "subject": "caveorb4",
   "name": "Orb of light",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:179"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:180"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "cavefood1",
   "name": "Crate",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:198"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:199"
  },
  {
   "domain": "quest/upass",
   "trigger": "oplocu",
   "subject": "upass_mud",
   "name": "Mud",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:210"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:211"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "cave_railings2",
   "name": "Cage",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:226"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:227"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc2",
   "subject": "cave_railings2",
   "name": "Cage",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:242"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:243"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "cave_railings5",
   "name": "Cage",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:247"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:248"
  },
  {
   "domain": "quest/upass",
@@ -22008,7 +22527,7 @@
   "trigger": "oploc2",
   "subject": "cave_railings5",
   "name": "Cage",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:268"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:269"
  },
  {
   "domain": "quest/upass",
@@ -22021,14 +22540,14 @@
   "trigger": "opnpc1",
   "subject": "boulder_upass",
   "name": "Boulder",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:273"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:274"
  },
  {
   "domain": "quest/upass",
   "trigger": "opnpcu",
   "subject": "boulder_upass",
   "name": "Boulder",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:278"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:279"
  },
  {
   "domain": "quest/upass",
@@ -22047,7 +22566,7 @@
   "trigger": "oploc2",
   "subject": "cave_railings3",
   "name": "Cage",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:290"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:291"
  },
  {
   "domain": "quest/upass",
@@ -22060,7 +22579,7 @@
   "trigger": "oploc1",
   "subject": "unicorncage_destroyed_upass",
   "name": "Smashed cage",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:300"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:301"
  },
  {
   "domain": "quest/upass",
@@ -22073,14 +22592,14 @@
   "trigger": "oploc1",
   "subject": "upass_unicorn_doorr",
   "name": "Tunnel",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:315"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:316"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "upass_unicorn_doorl",
   "name": "Tunnel",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:316"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:317"
  },
  {
   "domain": "quest/upass",
@@ -22090,23 +22609,23 @@
  },
  {
   "domain": "quest/upass",
-  "trigger": "oploc1",
-  "subject": "bloodwell_upass",
-  "name": "Well",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:329"
- },
- {
-  "domain": "quest/upass",
   "trigger": "zone",
   "subject": "0_37_151_16_48",
   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:33"
  },
  {
   "domain": "quest/upass",
+  "trigger": "oploc1",
+  "subject": "bloodwell_upass",
+  "name": "Well",
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:330"
+ },
+ {
+  "domain": "quest/upass",
   "trigger": "oplocu",
   "subject": "bloodwell_upass",
   "name": "Well",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:348"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:349"
  },
  {
   "domain": "quest/upass",
@@ -22143,14 +22662,14 @@
   "trigger": "oploc1",
   "subject": "cavetempledoor2l",
   "name": "Door",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:390"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:391"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "cavetempledoor2r",
   "name": "Door",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:391"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:392"
  },
  {
   "domain": "quest/upass",
@@ -22163,14 +22682,14 @@
   "trigger": "oploc1",
   "subject": "cavewalltunnel_upass_down",
   "name": "Cave Stairs",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:407"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:408"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "cavewalltunnel_upass_up",
   "name": "Cave Stairs",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:417"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:418"
  },
  {
   "domain": "quest/upass",
@@ -22183,7 +22702,7 @@
   "trigger": "oplocu",
   "subject": "upassdwarfbrewbarrel",
   "name": "Barrel",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:421"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:422"
  },
  {
   "domain": "quest/upass",
@@ -22195,7 +22714,7 @@
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "_ibantomb",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:431"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:432"
  },
  {
   "domain": "quest/upass",
@@ -22207,7 +22726,7 @@
   "domain": "quest/upass",
   "trigger": "oplocu",
   "subject": "_ibantomb",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:446"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:447"
  },
  {
   "domain": "quest/upass",
@@ -22244,14 +22763,14 @@
   "trigger": "aploc1",
   "subject": "upass_cage_dummy",
   "name": "Cage",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:492"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:493"
  },
  {
   "domain": "quest/upass",
   "trigger": "aploc1",
   "subject": "upass_cage_dummy_dummy",
   "name": "Cage",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:493"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:494"
  },
  {
   "domain": "quest/upass",
@@ -22276,7 +22795,7 @@
   "trigger": "oploc1",
   "subject": "upassshutchest1",
   "name": "Chest",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:524"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:525"
  },
  {
   "domain": "quest/upass",
@@ -22289,7 +22808,7 @@
   "trigger": "opheldu",
   "subject": "ibandoll",
   "name": "Doll of iban",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:547"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:548"
  },
  {
   "domain": "quest/upass",
@@ -22314,14 +22833,14 @@
   "trigger": "oploc1",
   "subject": "upass_templedoor_closed_right",
   "name": "Door",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:571"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:572"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "upass_templedoor_closed_left",
   "name": "Door",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:572"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:573"
  },
  {
   "domain": "quest/upass",
@@ -22358,28 +22877,28 @@
   "trigger": "opheld1",
   "subject": "ibandoll",
   "name": "Doll of iban",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:634"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:635"
  },
  {
   "domain": "quest/upass",
   "trigger": "oplocu",
   "subject": "cave_temple_altar",
   "name": "Well",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:649"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:650"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "upass_last_out",
   "name": "Cave",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:701"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:702"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "stone_tablet1_upass",
   "name": "Stone tablet",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:706"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:707"
  },
  {
   "domain": "quest/upass",
@@ -22398,7 +22917,7 @@
   "trigger": "oploc1",
   "subject": "stone_tablet2_upass",
   "name": "Stone tablet",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:724"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:725"
  },
  {
   "domain": "quest/upass",
@@ -22417,21 +22936,21 @@
   "trigger": "oploc1",
   "subject": "stone_tablet3_upass",
   "name": "Stone tablet",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:742"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:743"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "stone_tablet4_upass",
   "name": "Stone tablet",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:761"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:762"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "stone_tablet5_upass",
   "name": "Stone tablet",
-  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:780"
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:781"
  },
  {
   "domain": "quest/upass",
@@ -22439,6 +22958,13 @@
   "subject": "upass_caveentrance2",
   "name": "Cave entrance",
   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:80"
+ },
+ {
+  "domain": "quest/upass",
+  "trigger": "oploc1",
+  "subject": "cavewalltunnel_upass_tocells",
+  "name": "Cave",
+  "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:808"
  },
  {
   "domain": "quest/upass",
@@ -22562,7 +23088,7 @@
   "trigger": "oploc1",
   "subject": "walkway_upass_narrow_mid_top",
   "name": "Stone bridge",
-  "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:295"
+  "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:296"
  },
  {
   "domain": "quest/upass",
@@ -22576,21 +23102,21 @@
   "trigger": "oploc1",
   "subject": "upass_pipe6",
   "name": "Obstacle pipe",
-  "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:330"
+  "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:331"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "bridgecollapsed1",
   "name": "Bridge",
-  "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:368"
+  "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:369"
  },
  {
   "domain": "quest/upass",
   "trigger": "oploc1",
   "subject": "bridgecollapsed2",
   "name": "Bridge",
-  "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:369"
+  "src": "scripts/quests/quest_upass/scripts/upass_obstacles.rs2:370"
  },
  {
   "domain": "quest/upass",
@@ -23732,14 +24258,14 @@
   "trigger": "oploc3",
   "subject": "viking_warrior_ladder",
   "name": "Ladder",
-  "src": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:429"
+  "src": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:438"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "viking_warrior_ladder_down",
   "name": "Ladder",
-  "src": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:432"
+  "src": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:441"
  },
  {
   "domain": "quest/viking",
@@ -23823,94 +24349,94 @@
   "trigger": "oplocu",
   "subject": "glarials_tombstone_waterfall_quest",
   "name": "Tombstone of glarial",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:102"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:103"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "glarials_tomb_waterfall_quest",
   "name": "Tomb of glarial",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:125"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:126"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "glarials_chest_closed_waterfall_quest",
   "name": "Closed chest",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:140"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:141"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc2",
   "subject": "glarials_chest_open_waterfall_quest",
   "name": "Open chest",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:142"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:143"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "glarials_chest_open_waterfall_quest",
   "name": "Open chest",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:145"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:146"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "lograft_waterfall_quest",
   "name": "Log raft",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:154"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:155"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "aploc1",
   "subject": "crossing_rock_waterfall_quest",
   "name": "Rock",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:187"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:188"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "aplocu",
   "subject": "crossing_rock_waterfall_quest",
   "name": "Rock",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:213"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:214"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "overhanging_tree1_waterfall_quest",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:244"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:245"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oplocu",
   "subject": "overhanging_tree1_waterfall_quest",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:254"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:255"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "waterfall_ledge_door",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:264"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:265"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "baxtorian_door_waterfall_quest",
   "name": "Door",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:287"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:288"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "barrel_waterfall_quest",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:291"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:292"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "bookcase_waterfall_quest",
   "name": "Bookcase",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:300"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:301"
  },
  {
   "domain": "quest/waterfall",
@@ -23924,61 +24450,61 @@
   "trigger": "oploc1",
   "subject": "golrie_crate_waterfall_quest",
   "name": "Crate",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:315"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:316"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "golrie_gate_waterfall_quest",
   "name": "Door",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:331"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:332"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oplocu",
   "subject": "golrie_gate_waterfall_quest",
   "name": "Door",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:351"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:352"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "baxtorian_crate_waterfall_quest",
   "name": "Crate",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:369"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:370"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "baxtorian_door_2_waterfall_quest",
   "name": "Door",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:380"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oplocu",
   "subject": "baxtorian_door_2_waterfall_quest",
   "name": "Door",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:392"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:393"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oplocu",
   "subject": "statue_queen_waterfall_quest",
   "name": "Statue of Glarial",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:411"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:412"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oploc1",
   "subject": "baxtorian_chalice_waterfall_quest",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:441"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:442"
  },
  {
   "domain": "quest/waterfall",
   "trigger": "oplocu",
   "subject": "baxtorian_chalice_waterfall_quest",
-  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:460"
+  "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:461"
  },
  {
   "domain": "quest/waterfall",
@@ -24055,327 +24581,327 @@
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "_shilo_woodengate",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:101"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:103"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1069"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1071"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1082"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1084"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "zqdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1123"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1125"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqberviriusscroll2",
   "name": "Bervirius notes",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1154"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1156"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqboneshard",
   "name": "Bone shard",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1162"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1164"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqbevsword",
   "name": "Sword pommel",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1165"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1167"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqcrystal",
   "name": "Locating crystal",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1169"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1171"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqberviriusscroll2",
   "name": "Bervirius notes",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1181"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1183"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqboneshard",
   "name": "Bone shard",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1185"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1187"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqbonebeads",
   "name": "Bone beads",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1196"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1198"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqdeadbeads",
   "name": "Beads of the dead",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1200"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1202"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqcrystal",
   "name": "Locating crystal",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1210"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1212"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheldu",
   "subject": "zqbevsword",
   "name": "Sword pommel",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1249"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1251"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheldu",
   "subject": "zqbonebeads",
   "name": "Bone beads",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1266"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1268"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheldu",
   "subject": "zqboneshard",
   "name": "Bone shard",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1286"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1288"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqbonekey",
   "name": "Bone key",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1305"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1307"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqhandholds",
   "name": "Climbing rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1316"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1318"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opobj3",
   "subject": "fake_coins",
   "name": "Coins",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1337"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1339"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "_zqtombdoor",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "_zqtombdoor",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1379"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1381"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqquest_hidytree",
   "name": "Palm tree",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:138"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:140"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "_zqtombdoor",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1402"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1404"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zq_rashrocks",
   "name": "Rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1460"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1462"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqrashdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1507"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1509"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqrashdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1508"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc1",
-  "subject": "_rashiliyia_tomb_door_closed",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:158"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1510"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opobj3",
   "subject": "zqcorpse",
   "name": "Rashiliya corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1582"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1584"
+ },
+ {
+  "domain": "quest/zombiequeen",
+  "trigger": "oploc1",
+  "subject": "_rashiliyia_tomb_door_closed",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:160"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqcorpse",
   "name": "Rashiliya corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1601"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1603"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "_rashiliyia_tomb_door_closed",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:164"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:166"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "_rashiliyia_tomb_door_closed",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:171"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:173"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "_rashiliyia_tomb_door_opened",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:180"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:182"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "_rashiliyia_tomb_door_opened",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:181"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:183"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "hillsideexitclosedl",
   "name": "Tomb exit",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:204"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:206"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "hillsideexitclosedr",
-  "name": "Tomb exit",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:205"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
-  "subject": "hillsideexitclosedl",
   "name": "Tomb exit",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:207"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
-  "subject": "hillsideexitclosedr",
+  "subject": "hillsideexitclosedl",
   "name": "Tomb exit",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:208"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:209"
  },
  {
   "domain": "quest/zombiequeen",
-  "trigger": "oplocu",
-  "subject": "hillsideexitclosedl",
+  "trigger": "oploc2",
+  "subject": "hillsideexitclosedr",
   "name": "Tomb exit",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:210"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
+  "subject": "hillsideexitclosedl",
+  "name": "Tomb exit",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:212"
+ },
+ {
+  "domain": "quest/zombiequeen",
+  "trigger": "oplocu",
   "subject": "hillsideexitclosedr",
   "name": "Tomb exit",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:211"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:213"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zombiequeengateclosedl",
   "name": "Ancient metal gate",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:249"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:251"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zombiequeengateclosedr",
-  "name": "Ancient metal gate",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:250"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
-  "subject": "zombiequeengateclosedl",
   "name": "Ancient metal gate",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:252"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
+  "subject": "zombiequeengateclosedl",
+  "name": "Ancient metal gate",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:254"
+ },
+ {
+  "domain": "quest/zombiequeen",
+  "trigger": "oploc2",
   "subject": "zombiequeengateclosedr",
   "name": "Ancient metal gate",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:253"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:255"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "_shilo_metalgate",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:29"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:31"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "ahzarhoon_entrance",
   "name": "Mound of earth",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:317"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:319"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "ahzarhoon_entrance",
   "name": "Mound of earth",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:332"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:334"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "ahzarhoon_entrance_fissure",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:349"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:351"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "ahzarhoon_entrance_fissure",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:362"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:364"
  },
  {
   "domain": "quest/zombiequeen",
@@ -24389,202 +24915,202 @@
   "trigger": "oplocu",
   "subject": "ahzarhoon_entrance",
   "name": "Mound of earth",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:411"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:413"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "ahzarhoon_entrance_fissure",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:448"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:450"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "ahzarhoon_entrance_fissure_withrope",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:488"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:490"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "ahzarhoon_entrance_fissure_withrope",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:500"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:502"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "ahzarhoon_entrance_fissure_withrope",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:513"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:515"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqclimbingrocks",
   "name": "Rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:522"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:524"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "zone",
   "subject": "0_43_46_24_32",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:564"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:566"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqrocks",
   "name": "Well stacked rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:613"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:615"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqrocks",
   "name": "Well stacked rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:616"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:618"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqtableraft",
   "name": "Smashed table",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:654"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:656"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqtableraft",
   "name": "Smashed table",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:657"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqsecretstone",
   "name": "Strange looking stone",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:772"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:774"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqsecretstone",
   "name": "Strange looking stone",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:779"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:781"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "zqsecretstone",
   "name": "Strange looking stone",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:786"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:788"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqplaque",
   "name": "Stone-plaque",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:811"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:813"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqplaque",
   "name": "Stone-plaque",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:818"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:820"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "secretrubble",
   "name": "Cave in",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:829"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:831"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "secretrubblebook",
   "name": "Loose rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:840"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:842"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqberviriusscroll",
   "name": "Tattered scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:865"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:867"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqberviriusscroll",
   "name": "Tattered scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:874"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:876"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqsacks",
   "name": "Old sacks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:885"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:887"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqrashiliyiascroll",
   "name": "Crumpled scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:897"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:899"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqrashiliyiascroll",
   "name": "Crumpled scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:906"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:908"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqgallows",
   "name": "Ancient gallows",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:917"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:919"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqgallows",
   "name": "Ancient gallows",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:925"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:927"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqzadimusbones",
   "name": "Zadimus corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:948"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:950"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqzadimusbones",
   "name": "Zadimus corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:949"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:951"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqwaterfallrocks",
   "name": "Waterfall rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:977"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:979"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqwaterfallrocks",
   "name": "Waterfall rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:980"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982"
  },
  {
   "domain": "quest/zombiequeen",
@@ -24757,6 +25283,174 @@
  },
  {
   "domain": "skill/agility",
+  "trigger": "opnpc1",
+  "subject": "waa_werewolf_guard",
+  "name": "Werewolf",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:14"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "aploc1",
+  "subject": "loc_5138",
+  "name": "Stepping stone",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:156"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "loc_5138",
+  "name": "Stepping stone",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:157"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "opobj3",
+  "subject": "waa_stick",
+  "name": "Stick",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:225"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "werewolf_hurdle_mid",
+  "name": "Hurdle",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:232"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "werewolf_hurdle_end",
+  "name": "Hurdle",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:233"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "werewolf_hurdle_end_mirror",
+  "name": "Hurdle",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:234"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "waa_pipe",
+  "name": "Pipe",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:250"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "werewolf_skull_climb_1",
+  "name": "Skull slope",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:268"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "werewolf_slide_center",
+  "name": "Zip line",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:288"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "loc_5140",
+  "name": "Zip line",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:289"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "werewolf_slide_side_mirror",
+  "name": "Zip line",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:290"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "waa_trapdoor",
+  "name": "Trapdoor",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:31"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "waa_trapdoor_open",
+  "name": "Trapdoor",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:41"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc2",
+  "subject": "waa_trapdoor_open",
+  "name": "Trapdoor",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:48"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "oploc1",
+  "subject": "waa_ladder",
+  "name": "ladder",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:56"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "opnpc1",
+  "subject": "werewolf_trainer_start",
+  "name": "Agility Boss",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:73"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "opnpc1",
+  "subject": "werewolf_trainer_stick",
+  "name": "Agility Trainer",
+  "src": "scripts/skill_agility/scripts/werewolf_course.rs2:84"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "opnpc1",
+  "subject": "waa_skullball",
+  "name": "Skullball",
+  "src": "scripts/skill_agility/scripts/werewolf_skullball.rs2:111"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "opnpc3",
+  "subject": "waa_skullball",
+  "name": "Skullball",
+  "src": "scripts/skill_agility/scripts/werewolf_skullball.rs2:112"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "opnpc4",
+  "subject": "waa_skullball",
+  "name": "Skullball",
+  "src": "scripts/skill_agility/scripts/werewolf_skullball.rs2:113"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "opnpc5",
+  "subject": "waa_skullball",
+  "name": "Skullball",
+  "src": "scripts/skill_agility/scripts/werewolf_skullball.rs2:146"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "opnpc1",
+  "subject": "werewolf_trainer_1",
+  "name": "Skullball Trainer",
+  "src": "scripts/skill_agility/scripts/werewolf_skullball.rs2:45"
+ },
+ {
+  "domain": "skill/agility",
+  "trigger": "opnpc1",
+  "subject": "werewolf_skullballboss",
+  "name": "Skullball Boss",
+  "src": "scripts/skill_agility/scripts/werewolf_skullball.rs2:7"
+ },
+ {
+  "domain": "skill/agility",
   "trigger": "oploc1",
   "subject": "loc_2309",
   "name": "Door",
@@ -24874,8 +25568,38 @@
  {
   "domain": "skill/combat",
   "trigger": "if_button",
-  "subject": "staff_spells:cancelspell",
-  "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:27"
+  "subject": "slayer_staff_spells:magic_dart",
+  "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:20"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "slayer_staff_spells:crumble_undead",
+  "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:21"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "slayer_staff_spells:wind_wave",
+  "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:22"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "slayer_staff_spells:water_wave",
+  "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:23"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "slayer_staff_spells:earth_wave",
+  "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:24"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "slayer_staff_spells:fire_wave",
+  "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:25"
  },
  {
   "domain": "skill/combat",
@@ -24886,8 +25610,20 @@
  {
   "domain": "skill/combat",
   "trigger": "if_button",
+  "subject": "slayer_staff_spells:cancelspell",
+  "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:39"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
   "subject": "staff_spells:ssb2",
   "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:4"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "staff_spells:cancelspell",
+  "src": "scripts/skill_combat/scripts/player/auto_cast.rs2:40"
  },
  {
   "domain": "skill/combat",
@@ -25258,14 +25994,32 @@
  {
   "domain": "skill/combat",
   "trigger": "if_button",
-  "subject": "combat_staff_2:auto_toggle",
+  "subject": "combat_whip:whip0",
   "src": "scripts/skill_combat/scripts/player/player_attackstyles.rs2:78"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "combat_whip:whip1",
+  "src": "scripts/skill_combat/scripts/player/player_attackstyles.rs2:79"
  },
  {
   "domain": "skill/combat",
   "trigger": "if_button",
   "subject": "combat_heavysword:heavy3",
   "src": "scripts/skill_combat/scripts/player/player_attackstyles.rs2:8"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "combat_whip:whip2",
+  "src": "scripts/skill_combat/scripts/player/player_attackstyles.rs2:80"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "combat_staff_2:auto_toggle",
+  "src": "scripts/skill_combat/scripts/player/player_attackstyles.rs2:82"
  },
  {
   "domain": "skill/combat",
@@ -25326,6 +26080,12 @@
   "trigger": "if_button",
   "subject": "combat_polearm:specbar",
   "src": "scripts/skill_combat/scripts/player/specwep.rs2:115"
+ },
+ {
+  "domain": "skill/combat",
+  "trigger": "if_button",
+  "subject": "combat_whip:specbar",
+  "src": "scripts/skill_combat/scripts/player/specwep.rs2:116"
  },
  {
   "domain": "skill/combat",
@@ -28690,7 +29450,7 @@
   "domain": "system/general",
   "trigger": "if_button",
   "subject": "book:com_86",
-  "src": "scripts/general/scripts/book.rs2:31"
+  "src": "scripts/general/scripts/book.rs2:32"
  },
  {
   "domain": "system/general",
@@ -28846,8 +29606,14 @@
  {
   "domain": "system/general",
   "trigger": "if_button",
+  "subject": "xplamp:slayer",
+  "src": "scripts/general/scripts/xplamp/xplamp.rs2:24"
+ },
+ {
+  "domain": "system/general",
+  "trigger": "if_button",
   "subject": "xplamp:confirm",
-  "src": "scripts/general/scripts/xplamp/xplamp.rs2:25"
+  "src": "scripts/general/scripts/xplamp/xplamp.rs2:26"
  },
  {
   "domain": "system/general",
@@ -30212,252 +30978,252 @@
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "spookystairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:106"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:104"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "spookystairstop",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:116"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:114"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "stairs_cellar",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:127"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:125"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "loc_1734",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:140"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:138"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "loc_1736",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:153"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:151"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "outdoorstairs_wooden_bottom",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:167"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:165"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "spiralstairs",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:181"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:179"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "spiralstairsmiddle",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:239"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:237"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc2",
   "subject": "spiralstairsmiddle",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:255"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:253"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc3",
   "subject": "spiralstairsmiddle",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:271"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:269"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "spiralstairstop",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:287"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:285"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "spiralstairs_wooden",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:345"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:343"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "spiralstairstop_wooden",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:355"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:353"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "spiralstairsmiddle_wooden",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:365"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:363"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc2",
   "subject": "spiralstairsmiddle_wooden",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:375"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:373"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc3",
   "subject": "spiralstairsmiddle_wooden",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:386"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:384"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "balance40up",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:397"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:395"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "cryptstairsdown",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:408"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:406"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "cryptstairsup",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:419"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:417"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "woodenstairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:427"
- },
- {
-  "domain": "system/ladders+stairs",
-  "trigger": "oploc1",
-  "subject": "woodenstairstop",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:442"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:425"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "stairstop",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:45"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:44"
+ },
+ {
+  "domain": "system/ladders+stairs",
+  "trigger": "oploc1",
+  "subject": "woodenstairstop",
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:440"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "board_game_stairs_top",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:457"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:455"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "board_game_stairs_top2",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:465"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:463"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "board_game_stairs_base",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:471"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:469"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "board_game_stairs_base2",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:479"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:477"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "board_game_stairs_grey_all",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:485"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:483"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "board_game_stairs_grey_top",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:495"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:493"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "board_game_stairs_grey_base",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:502"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:500"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "board_game_stairs_grey_base2",
   "name": "Stairs",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:509"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:507"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "castlewars_topstair",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:549"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:547"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "castlewars_topstair_linked",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:561"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:559"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "castlewars_outsidestairs_saradomin",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:565"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:563"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "castlewars_outsidestairs_zamorak",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:574"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:572"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "castlewars_outsidestairs_saradomin_linked",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:583"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:581"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "castlewars_outsidestairs_zamorak_linked",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:602"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:600"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "yanillestairsdown",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:90"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:88"
  },
  {
   "domain": "system/ladders+stairs",
   "trigger": "oploc1",
   "subject": "yanillestairsup",
   "name": "Staircase",
-  "src": "scripts/ladders+stairs/scripts/stairs.rs2:98"
+  "src": "scripts/ladders+stairs/scripts/stairs.rs2:96"
  },
  {
   "domain": "system/levelrequire",
@@ -31218,6 +31984,13 @@
  {
   "domain": "system/levelrequire",
   "trigger": "opheld2",
+  "subject": "black_armoured_boots",
+  "name": "Black boots",
+  "src": "scripts/levelrequire/scripts/tier10.rs2:43"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
   "subject": "black_mace",
   "name": "Black mace",
   "src": "scripts/levelrequire/scripts/tier10.rs2:5"
@@ -31480,6 +32253,13 @@
   "subject": "boots_wizard",
   "name": "Wizard's boots",
   "src": "scripts/levelrequire/scripts/tier20.rs2:45"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mithril_armoured_boots",
+  "name": "Mithril boots",
+  "src": "scripts/levelrequire/scripts/tier20.rs2:47"
  },
  {
   "domain": "system/levelrequire",
@@ -31883,6 +32663,13 @@
  {
   "domain": "system/levelrequire",
   "trigger": "opheld2",
+  "subject": "adamant_armoured_boots",
+  "name": "Adamant boots",
+  "src": "scripts/levelrequire/scripts/tier30.rs2:81"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
   "subject": "adamant_longsword",
   "name": "Adamant longsword",
   "src": "scripts/levelrequire/scripts/tier30.rs2:9"
@@ -31893,6 +32680,48 @@
   "subject": "rune_warhammer",
   "name": "Rune warhammer",
   "src": "scripts/levelrequire/scripts/tier40.rs2:10"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_gloves_dark",
+  "name": "Mystic gloves",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:100"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_gloves_light",
+  "name": "Mystic gloves",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:101"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_boots",
+  "name": "Mystic boots",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:102"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_boots_dark",
+  "name": "Mystic boots",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:103"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_boots_light",
+  "name": "Mystic boots",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:104"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "rune_armoured_boots",
+  "name": "Rune boots",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:106"
  },
  {
   "domain": "system/levelrequire",
@@ -32436,6 +33265,76 @@
  {
   "domain": "system/levelrequire",
   "trigger": "opheld2",
+  "subject": "mystic_hat",
+  "name": "Mystic hat",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:90"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_hat_dark",
+  "name": "Mystic hat",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:91"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_hat_light",
+  "name": "Mystic hat",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:92"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_robe_top",
+  "name": "Mystic robe top",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:93"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_robe_top_dark",
+  "name": "Mystic robe top",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:94"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_robe_top_light",
+  "name": "Mystic robe top",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:95"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_robe_bottom",
+  "name": "Mystic robe bottom",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:96"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_robe_bottom_dark",
+  "name": "Mystic robe bottom",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:97"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_robe_bottom_light",
+  "name": "Mystic robe bottom",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:98"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "mystic_gloves",
+  "name": "Mystic gloves",
+  "src": "scripts/levelrequire/scripts/tier40.rs2:99"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
   "subject": "viking_helmet_crush",
   "name": "Berserker helm",
   "src": "scripts/levelrequire/scripts/tier45.rs2:1"
@@ -32660,6 +33559,13 @@
  {
   "domain": "system/levelrequire",
   "trigger": "opheld2",
+  "subject": "steel_armoured_boots",
+  "name": "Steel boots",
+  "src": "scripts/levelrequire/scripts/tier5.rs2:40"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
   "subject": "steel_pickaxe",
   "name": "Steel pickaxe",
   "src": "scripts/levelrequire/scripts/tier5.rs2:5"
@@ -32698,6 +33604,13 @@
   "subject": "ibanstaff",
   "name": "Staff of iban",
   "src": "scripts/levelrequire/scripts/tier50.rs2:12"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
+  "subject": "granite_maul",
+  "name": "Granite maul",
+  "src": "scripts/levelrequire/scripts/tier50.rs2:14"
  },
  {
   "domain": "system/levelrequire",
@@ -32856,6 +33769,13 @@
  {
   "domain": "system/levelrequire",
   "trigger": "opheld2",
+  "subject": "abyssal_whip",
+  "name": "Abyssal whip",
+  "src": "scripts/levelrequire/scripts/tier70.rs2:10"
+ },
+ {
+  "domain": "system/levelrequire",
+  "trigger": "opheld2",
   "subject": "black_dragon_vambraces",
   "name": "Dragon vambraces",
   "src": "scripts/levelrequire/scripts/tier70.rs2:4"
@@ -32878,7 +33798,7 @@
   "domain": "system/login_logout",
   "trigger": "if_button",
   "subject": "logout:try_logout",
-  "src": "scripts/login_logout/logout.rs2:11"
+  "src": "scripts/login_logout/logout.rs2:12"
  },
  {
   "domain": "system/macro_events",
@@ -35057,13 +35977,13 @@
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_52_47",
-  "src": "scripts/music/scripts/move.rs2:694"
+  "src": "scripts/music/scripts/move.rs2:695"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_52_48",
-  "src": "scripts/music/scripts/move.rs2:698"
+  "src": "scripts/music/scripts/move.rs2:699"
  },
  {
   "domain": "system/music",
@@ -35081,43 +36001,37 @@
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_52_49",
-  "src": "scripts/music/scripts/move.rs2:702"
- },
- {
-  "domain": "system/music",
-  "trigger": "mapzone",
-  "subject": "0_52_50",
   "src": "scripts/music/scripts/move.rs2:703"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_52_51",
+  "subject": "0_52_50",
   "src": "scripts/music/scripts/move.rs2:704"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_52_52",
+  "subject": "0_52_51",
   "src": "scripts/music/scripts/move.rs2:705"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_52_53",
+  "subject": "0_52_52",
   "src": "scripts/music/scripts/move.rs2:706"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_52_54",
+  "subject": "0_52_53",
   "src": "scripts/music/scripts/move.rs2:707"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_52_55",
-  "src": "scripts/music/scripts/move.rs2:709"
+  "subject": "0_52_54",
+  "src": "scripts/music/scripts/move.rs2:708"
  },
  {
   "domain": "system/music",
@@ -35128,8 +36042,14 @@
  {
   "domain": "system/music",
   "trigger": "mapzone",
+  "subject": "0_52_55",
+  "src": "scripts/music/scripts/move.rs2:710"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
   "subject": "0_52_56",
-  "src": "scripts/music/scripts/move.rs2:716"
+  "src": "scripts/music/scripts/move.rs2:717"
  },
  {
   "domain": "system/music",
@@ -35141,13 +36061,13 @@
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_52_57",
-  "src": "scripts/music/scripts/move.rs2:723"
+  "src": "scripts/music/scripts/move.rs2:724"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_52_58",
-  "src": "scripts/music/scripts/move.rs2:727"
+  "src": "scripts/music/scripts/move.rs2:728"
  },
  {
   "domain": "system/music",
@@ -35159,7 +36079,7 @@
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_52_59",
-  "src": "scripts/music/scripts/move.rs2:734"
+  "src": "scripts/music/scripts/move.rs2:735"
  },
  {
   "domain": "system/music",
@@ -35171,13 +36091,13 @@
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_52_60",
-  "src": "scripts/music/scripts/move.rs2:741"
+  "src": "scripts/music/scripts/move.rs2:742"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_52_61",
-  "src": "scripts/music/scripts/move.rs2:748"
+  "src": "scripts/music/scripts/move.rs2:749"
  },
  {
   "domain": "system/music",
@@ -35189,30 +36109,24 @@
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_52_152",
-  "src": "scripts/music/scripts/move.rs2:755"
- },
- {
-  "domain": "system/music",
-  "trigger": "mapzone",
-  "subject": "0_52_153",
   "src": "scripts/music/scripts/move.rs2:756"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_53_49",
+  "subject": "0_52_153",
   "src": "scripts/music/scripts/move.rs2:757"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_53_50",
+  "subject": "0_53_49",
   "src": "scripts/music/scripts/move.rs2:758"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_53_51",
+  "subject": "0_53_50",
   "src": "scripts/music/scripts/move.rs2:759"
  },
  {
@@ -35224,20 +36138,20 @@
  {
   "domain": "system/music",
   "trigger": "mapzone",
+  "subject": "0_53_51",
+  "src": "scripts/music/scripts/move.rs2:760"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
   "subject": "0_53_52",
-  "src": "scripts/music/scripts/move.rs2:761"
+  "src": "scripts/music/scripts/move.rs2:762"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_53_53",
-  "src": "scripts/music/scripts/move.rs2:765"
- },
- {
-  "domain": "system/music",
-  "trigger": "mapzone",
-  "subject": "0_53_54",
-  "src": "scripts/music/scripts/move.rs2:769"
+  "src": "scripts/music/scripts/move.rs2:766"
  },
  {
   "domain": "system/music",
@@ -35248,38 +36162,44 @@
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_53_150",
+  "subject": "0_53_54",
   "src": "scripts/music/scripts/move.rs2:770"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_53_152",
+  "subject": "0_53_150",
   "src": "scripts/music/scripts/move.rs2:771"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_53_154",
+  "subject": "0_53_152",
   "src": "scripts/music/scripts/move.rs2:772"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_54_51",
+  "subject": "0_53_154",
   "src": "scripts/music/scripts/move.rs2:773"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_54_151",
+  "subject": "0_54_51",
   "src": "scripts/music/scripts/move.rs2:774"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
+  "subject": "0_54_151",
+  "src": "scripts/music/scripts/move.rs2:775"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
   "subject": "0_54_52",
-  "src": "scripts/music/scripts/move.rs2:776"
+  "src": "scripts/music/scripts/move.rs2:777"
  },
  {
   "domain": "system/music",
@@ -35291,43 +36211,91 @@
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_54_53",
-  "src": "scripts/music/scripts/move.rs2:780"
+  "src": "scripts/music/scripts/move.rs2:781"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_54_54",
-  "src": "scripts/music/scripts/move.rs2:784"
- },
- {
-  "domain": "system/music",
-  "trigger": "mapzone",
-  "subject": "0_54_148",
   "src": "scripts/music/scripts/move.rs2:785"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_54_153",
+  "subject": "0_54_148",
   "src": "scripts/music/scripts/move.rs2:786"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_55_54",
+  "subject": "0_54_153",
   "src": "scripts/music/scripts/move.rs2:787"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
-  "subject": "0_56_54",
+  "subject": "0_55_54",
   "src": "scripts/music/scripts/move.rs2:788"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
+  "subject": "0_56_54",
+  "src": "scripts/music/scripts/move.rs2:789"
  },
  {
   "domain": "system/music",
   "trigger": "mapzone",
   "subject": "0_38_150",
   "src": "scripts/music/scripts/move.rs2:79"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
+  "subject": "0_53_55",
+  "src": "scripts/music/scripts/move.rs2:790"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
+  "subject": "0_54_55",
+  "src": "scripts/music/scripts/move.rs2:791"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
+  "subject": "0_55_55",
+  "src": "scripts/music/scripts/move.rs2:792"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
+  "subject": "0_42_156",
+  "src": "scripts/music/scripts/move.rs2:793"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
+  "subject": "0_43_156",
+  "src": "scripts/music/scripts/move.rs2:794"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
+  "subject": "0_54_155",
+  "src": "scripts/music/scripts/move.rs2:795"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
+  "subject": "0_55_155",
+  "src": "scripts/music/scripts/move.rs2:796"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "mapzone",
+  "subject": "0_55_154",
+  "src": "scripts/music/scripts/move.rs2:797"
  },
  {
   "domain": "system/music",
@@ -36658,8 +37626,44 @@
  {
   "domain": "system/music",
   "trigger": "if_button",
-  "subject": "music:zealot",
+  "subject": "music:the_slayer",
   "src": "scripts/music/scripts/musicplayer.rs2:304"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "if_button",
+  "subject": "music:the_terrible_tower",
+  "src": "scripts/music/scripts/musicplayer.rs2:305"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "if_button",
+  "subject": "music:fenkenstrains_refrain",
+  "src": "scripts/music/scripts/musicplayer.rs2:306"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "if_button",
+  "subject": "music:zealot",
+  "src": "scripts/music/scripts/musicplayer.rs2:307"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "if_button",
+  "subject": "music:masquerade",
+  "src": "scripts/music/scripts/musicplayer.rs2:308"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "if_button",
+  "subject": "music:body_parts",
+  "src": "scripts/music/scripts/musicplayer.rs2:309"
+ },
+ {
+  "domain": "system/music",
+  "trigger": "if_button",
+  "subject": "music:barking_mad",
+  "src": "scripts/music/scripts/musicplayer.rs2:310"
  },
  {
   "domain": "system/music",
@@ -37057,77 +38061,78 @@
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "macro_triffidfruit",
-  "name": "Strange fruit",
-  "src": "scripts/player/scripts/consumption/consume.rs2:109"
+  "subject": "cooked_chompy",
+  "name": "Cooked chompy",
+  "src": "scripts/player/scripts/consumption/consume.rs2:11"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "pineapple",
-  "name": "Pineapple",
-  "src": "scripts/player/scripts/consumption/consume.rs2:11"
+  "subject": "macro_triffidfruit",
+  "name": "Strange fruit",
+  "src": "scripts/player/scripts/consumption/consume.rs2:110"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "keg_of_beer",
   "name": "Keg of beer",
-  "src": "scripts/player/scripts/consumption/consume.rs2:111"
+  "src": "scripts/player/scripts/consumption/consume.rs2:112"
+ },
+ {
+  "domain": "system/player",
+  "trigger": "opheld1",
+  "subject": "pineapple",
+  "name": "Pineapple",
+  "src": "scripts/player/scripts/consumption/consume.rs2:12"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "_alcoholic_drinks",
-  "src": "scripts/player/scripts/consumption/consume.rs2:13"
+  "src": "scripts/player/scripts/consumption/consume.rs2:14"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "kebab",
   "name": "Kebab",
-  "src": "scripts/player/scripts/consumption/consume.rs2:16"
+  "src": "scripts/player/scripts/consumption/consume.rs2:17"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "ugthanki_kebab_bad",
   "name": "Ugthanki kebab",
-  "src": "scripts/player/scripts/consumption/consume.rs2:17"
+  "src": "scripts/player/scripts/consumption/consume.rs2:18"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "ugthanki_kebab",
   "name": "Ugthanki kebab",
-  "src": "scripts/player/scripts/consumption/consume.rs2:18"
+  "src": "scripts/player/scripts/consumption/consume.rs2:19"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "mort_slimey_eel_cooked",
   "name": "Cooked slimey eel",
-  "src": "scripts/player/scripts/consumption/consume.rs2:21"
+  "src": "scripts/player/scripts/consumption/consume.rs2:22"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "curry",
   "name": "Curry",
-  "src": "scripts/player/scripts/consumption/consume.rs2:24"
+  "src": "scripts/player/scripts/consumption/consume.rs2:25"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "stew",
   "name": "Stew",
-  "src": "scripts/player/scripts/consumption/consume.rs2:25"
- },
- {
-  "domain": "system/player",
-  "trigger": "opheld1",
-  "subject": "_gnome_crunchies",
-  "src": "scripts/player/scripts/consumption/consume.rs2:29"
+  "src": "scripts/player/scripts/consumption/consume.rs2:26"
  },
  {
   "domain": "system/player",
@@ -37138,51 +38143,50 @@
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "_gnome_unf_odd_crunchies",
+  "subject": "_gnome_crunchies",
   "src": "scripts/player/scripts/consumption/consume.rs2:30"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "_gnome_batta",
+  "subject": "_gnome_unf_odd_crunchies",
   "src": "scripts/player/scripts/consumption/consume.rs2:31"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "_gnome_unf_odd_batta",
+  "subject": "_gnome_batta",
   "src": "scripts/player/scripts/consumption/consume.rs2:32"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "_gnome_bowl",
+  "subject": "_gnome_unf_odd_batta",
   "src": "scripts/player/scripts/consumption/consume.rs2:33"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "_gnome_unf_odd_bowl",
+  "subject": "_gnome_bowl",
   "src": "scripts/player/scripts/consumption/consume.rs2:34"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "_gnome_premade_and_toadlegs_kingworm",
+  "subject": "_gnome_unf_odd_bowl",
   "src": "scripts/player/scripts/consumption/consume.rs2:35"
+ },
+ {
+  "domain": "system/player",
+  "trigger": "opheld1",
+  "subject": "_gnome_premade_and_toadlegs_kingworm",
+  "src": "scripts/player/scripts/consumption/consume.rs2:36"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "tbwt_cooked_karambwan",
   "name": "Cooked karambwan",
-  "src": "scripts/player/scripts/consumption/consume.rs2:38"
- },
- {
-  "domain": "system/player",
-  "trigger": "opheld1",
-  "subject": "tbwt_cooked_karambwanji",
-  "name": "Karambwanji",
   "src": "scripts/player/scripts/consumption/consume.rs2:39"
  },
  {
@@ -37194,43 +38198,43 @@
  {
   "domain": "system/player",
   "trigger": "opheld1",
+  "subject": "tbwt_cooked_karambwanji",
+  "name": "Karambwanji",
+  "src": "scripts/player/scripts/consumption/consume.rs2:40"
+ },
+ {
+  "domain": "system/player",
+  "trigger": "opheld1",
   "subject": "tbwt_poorly_cooked_karambwan",
   "name": "Cooked karambwan",
-  "src": "scripts/player/scripts/consumption/consume.rs2:40"
+  "src": "scripts/player/scripts/consumption/consume.rs2:41"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "snail_corpse_cooked1",
   "name": "Thin snail meat",
-  "src": "scripts/player/scripts/consumption/consume.rs2:43"
+  "src": "scripts/player/scripts/consumption/consume.rs2:44"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "snail_corpse_cooked2",
   "name": "Lean snail meat",
-  "src": "scripts/player/scripts/consumption/consume.rs2:44"
+  "src": "scripts/player/scripts/consumption/consume.rs2:45"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "snail_corpse_cooked3",
   "name": "Fat snail meat",
-  "src": "scripts/player/scripts/consumption/consume.rs2:45"
+  "src": "scripts/player/scripts/consumption/consume.rs2:46"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "mm_monkey_nuts",
   "name": "Monkey nuts",
-  "src": "scripts/player/scripts/consumption/consume.rs2:48"
- },
- {
-  "domain": "system/player",
-  "trigger": "opheld1",
-  "subject": "mm_monkey_bar",
-  "name": "Monkey bar",
   "src": "scripts/player/scripts/consumption/consume.rs2:49"
  },
  {
@@ -37242,21 +38246,22 @@
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "mm_banana_stew",
-  "name": "Banana stew",
+  "subject": "mm_monkey_bar",
+  "name": "Monkey bar",
   "src": "scripts/player/scripts/consumption/consume.rs2:50"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "_gnome_cocktail",
-  "src": "scripts/player/scripts/consumption/consume.rs2:54"
+  "subject": "mm_banana_stew",
+  "name": "Banana stew",
+  "src": "scripts/player/scripts/consumption/consume.rs2:51"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
-  "subject": "_gnome_unf_odd_cocktail",
-  "src": "scripts/player/scripts/consumption/consume.rs2:59"
+  "subject": "_gnome_cocktail",
+  "src": "scripts/player/scripts/consumption/consume.rs2:55"
  },
  {
   "domain": "system/player",
@@ -37266,9 +38271,15 @@
  },
  {
   "domain": "system/player",
+  "trigger": "opheld1",
+  "subject": "_gnome_unf_odd_cocktail",
+  "src": "scripts/player/scripts/consumption/consume.rs2:60"
+ },
+ {
+  "domain": "system/player",
   "trigger": "opheld3",
   "subject": "_gnome_unf_odd_cocktail",
-  "src": "scripts/player/scripts/consumption/consume.rs2:67"
+  "src": "scripts/player/scripts/consumption/consume.rs2:68"
  },
  {
   "domain": "system/player",
@@ -37281,13 +38292,13 @@
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "_category_129",
-  "src": "scripts/player/scripts/consumption/consume.rs2:70"
+  "src": "scripts/player/scripts/consumption/consume.rs2:71"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "_category_130",
-  "src": "scripts/player/scripts/consumption/consume.rs2:78"
+  "src": "scripts/player/scripts/consumption/consume.rs2:79"
  },
  {
   "domain": "system/player",
@@ -37300,7 +38311,7 @@
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "_category_132",
-  "src": "scripts/player/scripts/consumption/consume.rs2:86"
+  "src": "scripts/player/scripts/consumption/consume.rs2:87"
  },
  {
   "domain": "system/player",
@@ -37313,27 +38324,27 @@
   "trigger": "opheld1",
   "subject": "jangerberries",
   "name": "Jangerberries",
-  "src": "scripts/player/scripts/consumption/consume.rs2:94"
+  "src": "scripts/player/scripts/consumption/consume.rs2:95"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "poison_chalice",
   "name": "Poison chalice",
-  "src": "scripts/player/scripts/consumption/consume.rs2:95"
+  "src": "scripts/player/scripts/consumption/consume.rs2:96"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "cup_of_tea",
   "name": "Cup of tea",
-  "src": "scripts/player/scripts/consumption/consume.rs2:96"
+  "src": "scripts/player/scripts/consumption/consume.rs2:97"
  },
  {
   "domain": "system/player",
   "trigger": "opheld1",
   "subject": "_potion",
-  "src": "scripts/player/scripts/consumption/consume.rs2:97"
+  "src": "scripts/player/scripts/consumption/consume.rs2:98"
  },
  {
   "domain": "system/player",
@@ -37454,62 +38465,68 @@
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op1",
-  "src": "scripts/player/scripts/skill_guide.rs2:235"
+  "subject": "stats:slayer",
+  "src": "scripts/player/scripts/skill_guide.rs2:20"
  },
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op2",
+  "subject": "skill_guide:op1",
   "src": "scripts/player/scripts/skill_guide.rs2:236"
  },
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op3",
+  "subject": "skill_guide:op2",
   "src": "scripts/player/scripts/skill_guide.rs2:237"
  },
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op4",
+  "subject": "skill_guide:op3",
   "src": "scripts/player/scripts/skill_guide.rs2:238"
  },
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op5",
+  "subject": "skill_guide:op4",
   "src": "scripts/player/scripts/skill_guide.rs2:239"
  },
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op6",
+  "subject": "skill_guide:op5",
   "src": "scripts/player/scripts/skill_guide.rs2:240"
  },
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op7",
+  "subject": "skill_guide:op6",
   "src": "scripts/player/scripts/skill_guide.rs2:241"
  },
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op8",
+  "subject": "skill_guide:op7",
   "src": "scripts/player/scripts/skill_guide.rs2:242"
  },
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op9",
+  "subject": "skill_guide:op8",
   "src": "scripts/player/scripts/skill_guide.rs2:243"
  },
  {
   "domain": "system/player",
   "trigger": "if_button",
-  "subject": "skill_guide:op10",
+  "subject": "skill_guide:op9",
   "src": "scripts/player/scripts/skill_guide.rs2:244"
+ },
+ {
+  "domain": "system/player",
+  "trigger": "if_button",
+  "subject": "skill_guide:op10",
+  "src": "scripts/player/scripts/skill_guide.rs2:245"
  },
  {
   "domain": "system/player",
@@ -37703,37 +38720,37 @@
   "domain": "system/shop",
   "trigger": "inv_button2",
   "subject": "shop_template_side:inv",
-  "src": "scripts/shop/scripts/shop.rs2:163"
+  "src": "scripts/shop/scripts/shop.rs2:169"
  },
  {
   "domain": "system/shop",
   "trigger": "inv_button3",
   "subject": "shop_template_side:inv",
-  "src": "scripts/shop/scripts/shop.rs2:164"
+  "src": "scripts/shop/scripts/shop.rs2:170"
  },
  {
   "domain": "system/shop",
   "trigger": "inv_button4",
   "subject": "shop_template_side:inv",
-  "src": "scripts/shop/scripts/shop.rs2:165"
+  "src": "scripts/shop/scripts/shop.rs2:171"
  },
  {
   "domain": "system/shop",
   "trigger": "inv_button2",
   "subject": "shop_template:inv",
-  "src": "scripts/shop/scripts/shop.rs2:168"
+  "src": "scripts/shop/scripts/shop.rs2:174"
  },
  {
   "domain": "system/shop",
   "trigger": "inv_button3",
   "subject": "shop_template:inv",
-  "src": "scripts/shop/scripts/shop.rs2:169"
+  "src": "scripts/shop/scripts/shop.rs2:175"
  },
  {
   "domain": "system/shop",
   "trigger": "inv_button4",
   "subject": "shop_template:inv",
-  "src": "scripts/shop/scripts/shop.rs2:170"
+  "src": "scripts/shop/scripts/shop.rs2:176"
  },
  {
   "domain": "system/shop",
@@ -37746,6 +38763,88 @@
   "trigger": "inv_button1",
   "subject": "shop_template:inv",
   "src": "scripts/shop/scripts/shop.rs2:52"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opnpcu",
+  "subject": "slayer_gargoyle",
+  "name": "Gargoyle",
+  "src": "scripts/skill_slayer/scripts/npcs/gargoyle.rs2:4"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opnpcu",
+  "subject": "slayer_rockslug",
+  "name": "Rockslug",
+  "src": "scripts/skill_slayer/scripts/npcs/rockslug.rs2:46"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opheld2",
+  "subject": "slayer_leafbladed_spear",
+  "name": "Leaf-bladed spear",
+  "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:1"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opheld2",
+  "subject": "slayer_staff",
+  "name": "Slayer's staff",
+  "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:16"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opheld2",
+  "subject": "slayer_mirror_shield",
+  "name": "Mirror shield",
+  "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:23"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opheld2",
+  "subject": "slayer_earmuffs",
+  "name": "Earmuffs",
+  "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:33"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opheld2",
+  "subject": "slayer_nosepeg",
+  "name": "Nose peg",
+  "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:40"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opheld2",
+  "subject": "slayer_facemask",
+  "name": "Facemask",
+  "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:47"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opheld2",
+  "subject": "slayer_broad_arrows",
+  "name": "Broad arrows",
+  "src": "scripts/skill_slayer/scripts/slayer_equipment.rs2:9"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opheld1",
+  "subject": "slayer_gem",
+  "name": "Enchanted gem",
+  "src": "scripts/skill_slayer/scripts/slayer_gem.rs2:27"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opnpc1",
+  "subject": "_slayer_master",
+  "src": "scripts/skill_slayer/scripts/slayer_master.rs2:1"
+ },
+ {
+  "domain": "system/skill_slayer",
+  "trigger": "opnpc4",
+  "subject": "_slayer_master",
+  "src": "scripts/skill_slayer/scripts/slayer_master.rs2:8"
  },
  {
   "domain": "system/tutorial",

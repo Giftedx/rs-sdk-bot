@@ -5996,6 +5996,21 @@
  {
   "skill": "magic",
   "table": "magic_spell_table",
+  "row": "magic_spell_magic_dart",
+  "level": 50,
+  "xp": 30,
+  "inputs": [],
+  "outputs": [],
+  "at": {},
+  "src": {
+   "level": "scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:620",
+   "xp": "scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:624",
+   "row": "scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:614"
+  }
+ },
+ {
+  "skill": "magic",
+  "table": "magic_spell_table",
   "row": "magic_spell_enchant_level1",
   "level": 7,
   "xp": 17.5,

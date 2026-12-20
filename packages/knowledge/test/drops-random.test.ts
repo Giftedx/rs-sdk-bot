@@ -18,7 +18,8 @@ test('actual pinned dragon bolt drops retain their source-bound amount range',()
     for(const [name,min,max] of [['bronze_dragon',1,12],['iron_dragon',2,12],['steel_dragon',2,12]] as const){
         const path=join(root,`${name}.rs2`);
         const rows=parseDrops(readFileSync(path,'utf8'),`${name}.rs2`);
-        const bolt=rows.flatMap(t=>t.rolls).find(r=>r.item==='bolts');
+        const bolt=rows.flatMap(t=>t.rolls).find(r=>r.item==='bolt');
+        expect(rows.flatMap(t=>t.rolls).some(r=>r.item==='bolts')).toBe(false);
         expect(bolt).toBeDefined();
         expect([bolt!.count,bolt!.countMax]).toEqual([min,max]);
         expect(readFileSync(path,'utf8').split(/\r?\n/)[Number(bolt!.src.split(':').at(-1))-1]).toContain('calc(random(');
