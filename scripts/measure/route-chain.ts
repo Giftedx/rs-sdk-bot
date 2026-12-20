@@ -32,6 +32,8 @@ import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-adm
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
+import { probeSetsOk } from './route-probe';
+export { PROBE_SETS, probeSetsOk } from './route-probe';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
 import { planStages } from '../ironman-live-run/plan-stages';
 import { chainRoute, ROUTES, routeCases, segmentKey, segmentOfRow, type Route } from './route-cases';
@@ -342,10 +344,6 @@ export const shouldUseWarmSegments = (traceDir: string | null, env: Readonly<Rec
   !traceDir && env.ROUTE_CHAIN_WARM_REUSE !== '0';
 
 // Bound the whole independent replay. The case's own (possibly shorter) timer still applies.
-/** The case settings a probe accepts: the Iron Man guards and a live plan latency (route-plan.ts planDelayMs). */
-export const PROBE_SETS = /^(?:IRONMAN_ELIGIBLE=1|ROUTE_PLAN_DELAY_MS=\d{1,5})$/;
-export const probeSetsOk = (sets: readonly string[]) => sets.every(s => PROBE_SETS.test(s));
-
 export function probeDeadline(start: number, limit = '90000'): number {
   const ms = Number(limit);
   if (!Number.isSafeInteger(ms) || ms <= 0) throw Error('Invalid probe BENCH_TIMEOUT_MS');

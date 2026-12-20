@@ -18,6 +18,17 @@ test('a hosted probe requires a stage and a prior run, with no chain modifiers',
     expect(() => parseProbeArgs(invalid)).toThrow();
 });
 
+test('hosted probes reject unsupported case settings before dispatch', () => {
+  const routes = { 'ironman-plan-stages': { segments: [{ id: 'slayer-99' }, { id: 'merlins-crystal' }] } };
+  const args = '--probe slayer-99..merlins-crystal --hydrate-run 50665195448 --set IRONMAN_ELIGIBLE=1';
+  const check = (extra: string) => routeArgsError('ironman-plan-stages', args + extra, routes);
+  expect(check(' --set ROUTE_PLAN_DELAY_MS=2500')).toBeNull();
+  for (const extra of ['RANDOM_EVENTS=0 --set BENCH_PACKET_COUNTS=1', 'BENCH_PACKET_COUNTS=1',
+    'SIM_NPC_NEAR=96', 'BENCH_TICK_MS=400', 'IRONMAN_ELIGIBLE=0', 'ROUTE_PLAN_DELAY_MS=100000']) {
+    expect(() => check(' --set ' + extra)).toThrow(/probe.*IRONMAN_ELIGIBLE=1.*ROUTE_PLAN_DELAY_MS/);
+  }
+});
+
 test('a hosted probe requires one successful uncached stage for each requested seed', () => {
   const row = { seed: 7, i: 1, ledger: null, result: null, id: 'cooks-assistant', ok: true, cached: false, ticks: 256 };
   const log = 'time AUDIT_STAGE ' + JSON.stringify(row) + '\ntime AUDIT_RESULT {"seed":7,"stages":1,"failed":[]}';

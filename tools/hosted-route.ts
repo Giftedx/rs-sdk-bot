@@ -7,6 +7,8 @@
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
+import { parseHostedProbe, parseProbeArgs } from '../scripts/measure/route-probe';
+export { parseProbeArgs } from '../scripts/measure/route-probe';
 
 type Segment = { seed: number; i: number; id: string; ok: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
 export type SpeculateSegment = { seed: number; i: number; id: string; ok: boolean; guessed: boolean; ticks?: number | null; wallMs: number };
@@ -104,13 +106,6 @@ export function isRouteRun(jobNames: string[], route: string, seeds?: readonly n
   return want.length === have.length && want.every((s, i) => s === have[i]);
 }
 
-// A probe may add case settings (`--set IRONMAN_ELIGIBLE=1`). The pattern keeps each one a single shell word.
-export function parseProbeArgs(args: string) {
-  const match = /^--probe ([a-z0-9-]+(?:\.\.[a-z0-9-]+)?) --hydrate-run ([1-9]\d{0,11})((?: --set [A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]+)*)$/.exec(args.trim());
-  if (!match) throw Error('expected --probe <stage> --hydrate-run <traced run id> [--set KEY=value ...]');
-  return { id: match[1]!, run: match[2]!, sets: match[3]!.split(' --set ').filter(Boolean) };
-}
-
 // Separate log markers keep an independent replay out of chain totals and route-impact comparisons.
 export function probeResults(log: string, seed: number) {
   const entries = (tag: string) => [...log.matchAll(new RegExp(tag + ' (\\{.+\\})\\s*$', 'gm'))].map(m => JSON.parse(m[1]!));
@@ -140,7 +135,7 @@ export function routeArgsError(route: string, args: string, routes: Readonly<Rec
   const ids = r.segments.map(s => s.id);
   const tokens = args.trim().split(/\s+/).filter(Boolean);
   if (args.includes('--probe')) {
-    const { id } = parseProbeArgs(args);
+    const { id } = parseHostedProbe(args);
     const [first, last] = id.split('..');
     const rows = r.segments.flatMap(s => (s as { rows?: string[] }).rows ?? [s.id]);
     if (route !== 'ironman-plan-stages' || !rows.includes(first!) ||
@@ -328,8 +323,8 @@ if (import.meta.main) {
   if (!run) {
     if (argv.length) throw Error('unexpected arguments: ' + argv.join(' '));
     if (effectiveArgs.includes('--probe')) {
-      parseProbeArgs(effectiveArgs);
-      if (parallelCheckpoints || route !== 'ironman-plan-stages') throw Error('a stage probe requires the Ironman route alone');
+      if (parallelCheckpoints || fastSim || route !== 'ironman-plan-stages') throw Error('a stage probe requires the Ironman route alone');
+      parseHostedProbe(effectiveArgs);
     }
     const table = await routesAt(ref);
     if (typeof table === 'string') console.error(`hosted-route: route check skipped: ${table}`);

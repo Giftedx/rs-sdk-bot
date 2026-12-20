@@ -77,6 +77,8 @@ test('ci.yml wires route-chain-plan -> conditional dynamic route-chain-guess -> 
   expect(yml).toContain('route_mode:');
   const probe = yml.split('\n  route-probe:')[1]!.split('\n  route-chain-plan:')[0]!;
   expect(probe).toContain('IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}');
+  expect(probe).toContain('parseHostedProbe(process.env.ROUTE_ARGS)');
+  expect(probe.indexOf('parseHostedProbe(')).toBeLessThan(probe.indexOf('actions/runs/$run/artifacts'));
   expect(probe).toContain('run-id: ${{ steps.source.outputs.run }}');
   expect(probe).toContain('inputs="probe-inputs-ironman-plan-stages-s$SEED-$sha"');
   expect(probe).toContain('actions/runs/$run/artifacts?name=$inputs');
