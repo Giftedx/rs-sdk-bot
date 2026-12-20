@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Session } from '../inprocess';
-import { ironmanGroundRules, OwnGroundPiles, OWN_DROP_WINDOW_TICKS } from '../ironman-ground';
+import { type GroundPile, ironmanGroundRules, OwnGroundPiles, OWN_DROP_WINDOW_TICKS } from '../ironman-ground';
 import {
     approveGroundOp,
     clearGroundApproval,
@@ -169,6 +169,9 @@ export interface TrackedNpcEngagement {
     seenGroundCountsBefore: Map<string, number>;
 }
 
+// shared_droptables.rs2 randomherb, including Lantadyme and excluding Torstol.
+const SPECTRE_HERBS = new Set([199, 201, 203, 205, 207, 209, 211, 213, 215, 217, 2485]);
+
 export interface OwnKillSpot {
     npcIndex: number;
     npcId: number;
@@ -333,6 +336,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
         own?.expectArea({ minX: k.minX ?? k.x, maxX: k.maxX ?? k.x + k.size - 1, minZ: k.minZ ?? k.z, maxZ: k.maxZ ?? k.z + k.size - 1 }, tick);
     const engaged = new Map<number, TrackedNpcEngagement>();
     const killSpots: OwnKillSpot[] = [];
+    const spectres: { x: number; z: number; until: number }[] = [];
     const selfTiles: SelfCreatedTile[] = [];
     const firedAmmoSpots: FiredAmmoSpot[] = [];
     const pendingDrops: { slot: number; itemId: number; count: number; level: number; tick: number }[] = [];
@@ -419,6 +423,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             const level = st.player.level ?? 0;
             if (level !== lastLevel) {
                 engaged.clear();
+                spectres.length = 0;
                 lastLevel = level;
             }
             prune(nowTick);
@@ -525,6 +530,10 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                             dyingContested.set(idx, { rec, diedAtTick: nowTick });
                         } else {
                             expectKill(rec, nowTick);
+                            // Only a witnessed, uncontested death can open the multi-herb exception.
+                            if (own && rec.level === level && rec.id >= 1604 && rec.id <= 1607 && cur.id === rec.id) {
+                                spectres.push({ x: rec.x, z: rec.z, until: nowTick + OWN_DROP_WINDOW_TICKS });
+                            }
                             killSpots.push({
                                 npcIndex: rec.index,
                                 npcId: rec.id,
@@ -602,6 +611,24 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 }
             }
             lastGround = groundNow;
+            // aberrant_specter.rs2 adds up to three herbs in one server tick. Never extend
+            // this to older stacks, later arrivals, a contested kill or a second drop wave.
+            if (own) for (let i = spectres.length - 1; i >= 0; i--) {
+                const { x, z, until } = spectres[i]!;
+                const herbs: GroundPile[] = (st.groundItems ?? []).filter((p: GroundPile) =>
+                    p.x === x && p.z === z && SPECTRE_HERBS.has(p.id));
+                if (nowTick <= until && !herbs.length) continue;
+                spectres.splice(i, 1);
+                if (nowTick > until || herbs.length < 2 || herbs.length > 3 ||
+                    herbs.some(p => own.pilesAt(p) || own.isRevealed(p))) continue;
+                for (const p of herbs) {
+                    const count = herbs.filter(h => h.id === p.id).length;
+                    if (count > 1) {
+                        own.expectArea({ minX: x, maxX: x, minZ: z, maxZ: z }, nowTick, [p.id], 0, count);
+                        break;
+                    }
+                }
+            }
             own?.observe(st.groundItems ?? [], nowTick, playerTile(st));
         },
 
@@ -758,6 +785,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
         reset(): void {
             engaged.clear();
             killSpots.length = 0;
+            spectres.length = 0;
             selfTiles.length = 0;
             firedAmmoSpots.length = 0;
             pendingDrops.length = 0;

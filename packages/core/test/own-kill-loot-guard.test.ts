@@ -451,6 +451,32 @@ describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s 
     });
     const pile = (id = 314, x = 3230, z = 3299) => ({ id, x, z, reachable: true, distance: 2 });
 
+    test('Spectre duplicates need one fresh server batch at a witnessed death', () => {
+        const loot = (ids: number[], before: number[], npc = 1604, reveal = false, contest = false) => {
+            const g = createOwnKillLootGuard({ ironman: true });
+            const state = (hp: number, items: number[]) => {
+                const s = st(hp, items.map(id => pile(id)));
+                for (const n of s.nearbyNpcs) n.id = npc;
+                return { ...s, nearbyPlayers: contest ? [{ name: 'Other', combatTargetType: 'npc', combatTargetIndex: 7 }] : [] };
+            };
+            g.observe(state(10, []), 100);
+            g.observe(state(0, before), 101);
+            if (reveal) g.noteRevealed?.(ids[0]!, 3230, 3299, 0, 102);
+            const end = state(-1, ids);
+            g.observe(end, 102);
+            return g.canLoot(end, pile(ids[0]), 102);
+        };
+        expect(loot([199, 199], [])).toBe(true);
+        expect(loot([2485, 2485, 2485], [], 1607)).toBe(true);
+        expect(loot([207, 211, 207], [], 1606)).toBe(true);
+        expect(loot([199, 199, 199, 199], [])).toBe(false);
+        expect(loot([199, 199], [199])).toBe(false);
+        expect(loot([199, 199], [], 1604, true)).toBe(false);
+        expect(loot([199, 199], [], 1604, false, true)).toBe(false);
+        expect(loot([199, 199], [], 41)).toBe(false);
+        expect(loot([219, 219], [])).toBe(false);
+    });
+
     test('a pile that appears on the own kill tile at the kill is the account\'s own', () => {
         const guard = createOwnKillLootGuard({ ironman: true });
         guard.observe(st(3, []), 100);
