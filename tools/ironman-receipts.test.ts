@@ -584,6 +584,7 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
         writeFileSync(join(traceDir, `${actorInfo.name}-1000-2.ticks`), '[1,"idle","3222,3222","login",false,null,null]\n');
       }
       for (let sNum = 1; sNum <= actorInfo.sessions; sNum++) {
+        logLines.push(`PRAYER_GUARD {"taken":3,"protectableTaken":0} bot=${actorInfo.name}`);
         const pktText = [
           JSON.stringify({ kind: 'start', version: 1, actor: actorInfo.actor, at: 1000 + i * 100 + aIdx * 10 + sNum }),
           JSON.stringify({ kind: 'end', encoded: 2, first: 1, opcodes: [3, 181], outputTick: 1, socketErrors: 0, socketReturns: 1, writes: [[2, true]] }),
@@ -816,6 +817,14 @@ test('known-good 80-stage qualification fixture passes verifyPractice + auditFra
     const seg2Log = join(fx.seedDir, seg2Name + '.log');
     const seg0Bench = join(fx.seedDir, seg0Name + '.bench.log');
     const seg0Mods = join(fx.seedDir, seg0Name + '.modules.json');
+
+    // Require a clean report for every actor login. Other damage stays visible.
+    mutateFile(seg0Log, t => t.replace('"protectableTaken":0', '"protectableTaken":1'), /protectableTaken/);
+    mutateFile(seg0Log, t => t.replace(',"protectableTaken":0', ''), /protectableTaken/);
+    mutateFile(seg0Log, t => t.replace(/^PRAYER_GUARD .+\n/m, ''), /prayer guard count/);
+    mutateFile(seg2Log, t => t.replace(/^(PRAYER_GUARD .+ bot=aiobf)p$/m, '$1q'), /prayer guard count/);
+    mutateFile(seg2Log, t => t + t.match(/^PRAYER_GUARD .+\n/m)![0], /prayer guard count/);
+    mutateFile(seg0Log, t => t.replace(/^PRAYER_GUARD .+$/m, 'PRAYER_GUARD broken'), /invalid prayer guard/);
 
     // 1. Route identity: 78-stage baseline rejected dynamically (no module-load freeze)
     delete process.env.IRONMAN_PUBLIC_PLAN;
