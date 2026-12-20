@@ -157,10 +157,7 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (!through()) await q.walk(`${label} approach`, [{ x: 2465, z: inside ? 3490 : 3494, tol: 1 }]);
         await q.step(label, () => { const d = q.findLoc(l => (l.id === 1967 || l.id === 1968) && l.z === 3492); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, through, 8, 4);
     };
-    // Blurberry: the Stronghold gate, the Grand Tree ladder, upstairs (2480,3490,1). The walk to the next bar starts
-    // there: the world router takes the ladders, the tree door and the gate itself. A fixed way out (ladder down, tree
-    // door, gate) went south to the gate, and the route to the Jolly Boar then came back in by the same gate and climbed
-    // the same tree: route chain 50378174471 seed 8, Blurberry signed at t5150, the bot on the tree's level 3 at t5317.
+    // Route from Blurberry upstairs. Forcing the Stronghold exit would double back on upper-floor transports.
     const blurberryIn = async (): Promise<void> => {
         await gate('gnome gate in', true);
         await treeDoor('tree door in', true);

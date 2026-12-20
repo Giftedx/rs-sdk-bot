@@ -676,9 +676,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     // build area that it last sent, no loc of that id, or a delayed player) and sends UNSET_MAP_FLAG. It
                     // still takes the move packet sent with the open, so the bot walks to the door and stands there. A walk
                     // that ends unsets the flag too, beside the door. An unset with the bot more than a tile from the door
-                    // is the refusal: send the open again at once, twice at most, outside the count of 3 opens. Route chain
-                    // 50378174471 seed 8, qp-mid-skilling: the open of the Port Sarim church door (1519 at 2998,3178) went
-                    // out 14 tiles away, at the edge of the server's build area. The bot stood beside the door for 6 ticks.
+                    // signals a refusal. Retry at most twice outside the count of three normal opens.
                     const flags = d.flags === undefined ? undefined : deps.mapFlagUnsets?.();
                     const key = doorKey(d.loc);
                     if (d.acked && d.flags !== undefined && typeof flags === 'number' && flags > d.flags && d8(p, d.loc) > 1 && (doorRefusals.get(key) ?? 0) < 2) {

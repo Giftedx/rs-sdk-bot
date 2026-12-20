@@ -846,9 +846,7 @@ test('a walk to the tile the bot stands still on is not sent while the player is
     expect(skipped.plans).toBe(sent.plans);
 });
 
-// Route chain 50378174471 seed 8, qp-mid-skilling: the server refused the open of the Port Sarim church door (1519 at
-// 2998,3178), sent 14 tiles away at the edge of its build area (OpLocHandler), and sent UNSET_MAP_FLAG. It took the
-// move packet, so the bot walked to the door and stood there 6 ticks before the walk opened it again.
+// OpLocHandler can reject the open while accepting its accompanying move.
 test('a door open that the server refused (map flag unset short of the door) goes out again at once', async () => {
     const walk = async (refuse: boolean) => {
         const w = road({ doorX: 3030, openDelay: 1 });
