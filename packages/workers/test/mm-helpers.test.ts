@@ -20,7 +20,10 @@ import {
     JAIL_FALLBACK_ITER,
     jailDashBranch,
     jailPickBranch,
+    jailStagingTile,
     jailStagingWalkReady,
+    demonOffencePrayers,
+    kitePrayerOps,
     battleWieldReady,
     inMonkeyCage,
     minderApproach,
@@ -458,6 +461,8 @@ describe('Monkey Madness pure helpers', () => {
         expect(jailPickBranch([{ x: 2770, z: 2800 }, REST], 0)).toBe('wait');
         // The other guard off the rest room (it is the active one): no pick.
         expect(jailPickBranch([{ x: 2770, z: 2800, prevX: 2770, prevZ: 2801 }, { x: 2768, z: 2799, prevX: 2768, prevZ: 2800 }], 0)).toBe('wait');
+        // Stepping west off stop 11 (2770,2798 -> 2769,2798) still leaves the lane clear while the other rests.
+        expect(jailPickBranch([{ x: 2769, z: 2798, prevX: 2770, prevZ: 2798 }, REST], 0)).toBe('outbound');
         // Fallback after JAIL_FALLBACK_ITER loops: no guard within 4 tiles of 2771,2796.
         expect(jailPickBranch([{ x: 2772, z: 2801, prevX: 2772, prevZ: 2800 }, REST], JAIL_FALLBACK_ITER)).toBe('fallback');
         expect(jailPickBranch([{ x: 2772, z: 2797, prevX: 2772, prevZ: 2798 }, REST], JAIL_FALLBACK_ITER)).toBe('wait');
@@ -516,4 +521,49 @@ test('childTalkTicks: a planned stage takes its burst time, a fallback stage 2 t
     expect(childTalkTicks(12, false)).toBe(24);
     // The aunt's window for stage 2 from the child's corner (auntNeed: 0 in, 4 out): 11 ticks, not 28.
     expect(childTalkTicks(12, true) + 4).toBeLessThanOrEqual(24);
+});
+
+test('jailStagingTile stands on the door tile 2771,2795 only while all guards are clear of the south lane', () => {
+    expect(jailStagingTile([{ x: 2772, z: 2801 }, { x: 2768, z: 2803 }])).toEqual({ x: 2771, z: 2795 });
+    expect(jailStagingTile([{ x: 2770, z: 2798 }, { x: 2768, z: 2803 }])).toEqual({ x: 2771, z: 2795 });
+    expect(jailStagingTile([{ x: 2772, z: 2797 }, { x: 2768, z: 2803 }])).toEqual({ x: 2771, z: 2794 });
+    expect(jailStagingTile([{ x: 2771, z: 2796 }, { x: 2768, z: 2803 }])).toEqual({ x: 2771, z: 2794 });
+    expect(jailStagingTile([{ x: 2772, z: 2796 }, { x: 2768, z: 2803 }])).toEqual({ x: 2771, z: 2794 });
+});
+
+test('demonOffencePrayers and kitePrayerOps keep <=4 prayer toggles per action tick with zero-drain flicks', () => {
+    expect(demonOffencePrayers(43)).toEqual([10, 11]);
+    expect(demonOffencePrayers(31)).toEqual([10, 5]);
+    expect(demonOffencePrayers(1)).toEqual([]);
+
+    const off = demonOffencePrayers(43);
+    // Attack tick: flick Protect from Magic off->on + enable Ultimate Strength & Incredible Reflexes (+1 attack = 5 inputs).
+    expect(kitePrayerOps({
+        attackTick: true, retreatTick: false, keepOffence: false,
+        protectOn: true, offenceOn: false, points: 36, offence: off, needFlick: true,
+    })).toEqual({ toggles: [12, 12, 10, 11], nextOffenceOn: true, flicked: true });
+
+    // Tick+1 (hit resolution tick): keep offensive prayers active, 0 toggles.
+    expect(kitePrayerOps({
+        attackTick: false, retreatTick: false, keepOffence: true,
+        protectOn: true, offenceOn: true, points: 36, offence: off, needFlick: false,
+    })).toEqual({ toggles: [], nextOffenceOn: true, flicked: false });
+
+    // Retreat tick (tick+2): disable offensive prayers so tick+4 flick clears prayer_drain cleanly.
+    expect(kitePrayerOps({
+        attackTick: false, retreatTick: true, keepOffence: false,
+        protectOn: true, offenceOn: true, points: 36, offence: off, needFlick: false,
+    })).toEqual({ toggles: [10, 11], nextOffenceOn: false, flicked: false });
+
+    // Low prayer points (<=4): never risk Protect from Magic; flick 12 only.
+    expect(kitePrayerOps({
+        attackTick: true, retreatTick: false, keepOffence: false,
+        protectOn: true, offenceOn: false, points: 4, offence: off, needFlick: true,
+    })).toEqual({ toggles: [12, 12], nextOffenceOn: false, flicked: true });
+
+    // Missing Protect from Magic: restore 12 immediately above everything else.
+    expect(kitePrayerOps({
+        attackTick: true, retreatTick: false, keepOffence: false,
+        protectOn: false, offenceOn: false, points: 36, offence: off, needFlick: true,
+    })).toEqual({ toggles: [12], nextOffenceOn: false, flicked: false });
 });

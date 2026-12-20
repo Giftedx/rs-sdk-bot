@@ -8,8 +8,10 @@ import {
     installHeadlessClientSlim,
     releaseSessionClient,
     slimCacheSource,
+    slimClientEntitySource,
     slimClientStreamSource,
     slimCollisionBuilderSource,
+    slimEntitiesSource,
     slimIfTypeSource,
     slimIncomingSource,
     slimInterfacesSource,
@@ -18,6 +20,7 @@ import {
     slimLoad,
     slimLruCacheSource,
     slimModelSource,
+    slimPacketSource,
     slimPix3dSource,
     slimReachSource,
     slimSceneLiteSource,
@@ -40,6 +43,8 @@ const readVendor = (rel: string) => readFileSync(vendor(rel), 'utf8').replace(/\
 test('every headless-slim transform matches its pinned vendor source and falls back cleanly on unknown source', () => {
     const cases: [string, (s: string) => string][] = [
         ['server/webclient/src/io/ClientStream.ts', slimClientStreamSource],
+        ['server/webclient/src/io/Packet.ts', slimPacketSource],
+        ['server/webclient/src/dash3d/ClientEntity.ts', slimClientEntitySource],
         ['server/webclient/src/datastruct/LruCache.ts', slimLruCacheSource],
         ['server/webclient/src/dash3d/Model.ts', slimModelSource],
         ['server/webclient/src/dash3d/Pix3D.ts', slimPix3dSource],
@@ -54,6 +59,7 @@ test('every headless-slim transform matches its pinned vendor source and falls b
         ['server/webclient/src/lite/world/LocIndex.ts', slimLocIndexSource],
         ['server/webclient/src/lite/world/SceneLite.ts', slimSceneLiteSource],
         ['server/webclient/src/lite/protocol/zone.ts', slimZoneSource],
+        ['server/webclient/src/lite/protocol/entities.ts', slimEntitiesSource],
         ['server/webclient/src/lite/protocol/incoming.ts', slimIncomingSource],
         ['server/webclient/src/lite/world/CollisionBuilder.ts', slimCollisionBuilderSource],
     ];
@@ -1450,5 +1456,165 @@ test('incremental buildCollision patch matches full buildCollisionInto bit-for-b
         expect(scene.colVersions[25]).toBe(vCol25);
     } finally {
         LocType.list = origLocList;
+    }
+});
+
+test('slimmed Packet, ClientStream, ClientEntity, drainPacketsSync, and tickCycles match reference decoding bit-for-bit', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const Packet = (await import(vendor('server/webclient/src/io/Packet.ts'))).default as any;
+    const ClientStream = (await import(vendor('server/webclient/src/io/ClientStream.ts'))).default as any;
+    const ClientNpc = (await import(vendor('server/webclient/src/dash3d/ClientNpc.ts'))).default as any;
+    const ClientPlayer = (await import(vendor('server/webclient/src/dash3d/ClientPlayer.ts'))).default as any;
+    const Isaac = (await import(vendor('server/webclient/src/io/Isaac.ts'))).default as any;
+    const SeqType = (await import(vendor('server/webclient/src/config/SeqType.ts'))).default as any;
+    const { ServerProtSizes } = await import(vendor('server/webclient/src/io/ServerProt.ts'));
+    const { LiteClient } = await import(vendor('server/webclient/src/lite/LiteClient.ts'));
+
+    // 1. Packet direct Uint8Array decoding matches DataView bit-for-bit across signed/unsigned/smart/bits/gjstr.
+    const raw = new Uint8Array([
+        0x80, 0x7f, 0xff, 0x00,
+        0x80, 0x01, 0x7f, 0xff,
+        0x12, 0x34, 0x56,
+        0xde, 0xad, 0xbe, 0xef,
+        0x3f, 0x80, 0x81,
+        0x3f, 0x80, 0x81,
+        0x48, 0x69, 0x0a,
+        0xaa, 0x55, 0xf0, 0x0f, 0x99,
+    ]);
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const pkt = new Packet(raw.slice());
+    expect(pkt.g1()).toBe(dv.getUint8(0));
+    expect(pkt.g1b()).toBe(dv.getInt8(1));
+    expect(pkt.g1b()).toBe(dv.getInt8(2));
+    expect(pkt.g1b()).toBe(dv.getInt8(3));
+    expect(pkt.g2()).toBe(dv.getUint16(4));
+    expect(pkt.g2b()).toBe(dv.getInt16(6));
+    expect(pkt.g3()).toBe((dv.getUint8(8) << 16) | dv.getUint16(9));
+    expect(pkt.g4()).toBe(dv.getInt32(11));
+    expect(pkt.gsmart()).toBe(0x3f);
+    expect(pkt.gsmart()).toBe(0x8081 - 0x8000);
+    expect(pkt.gsmarts()).toBe(0x3f - 0x40);
+    expect(pkt.gsmarts()).toBe(0x8081 - 0xc000);
+    expect(pkt.gjstr()).toBe('Hi');
+    pkt.gBitStart();
+    const widths = [1, 2, 3, 5, 8, 11, 1, 9];
+    const bitStart = 24 * 8;
+    let refBit = bitStart;
+    for (const w of widths) {
+        let expected = 0;
+        for (let b = 0; b < w; b++) {
+            const p = refBit++;
+            expected = (expected << 1) | ((raw[p >>> 3]! >>> (7 - (p & 7))) & 1);
+        }
+        expect(pkt.gBit(w)).toBe(expected);
+    }
+    pkt.gBitEnd();
+    expect(pkt.pos).toBe(29);
+    // gjstr without trailing newline stops before reading past buffer end.
+    const noNl = new Packet(new Uint8Array([65, 66, 67]));
+    expect(noNl.gjstr()).toBe('AB');
+    expect(noNl.pos).toBe(3);
+
+    // 2. ClientStream readByteSync / readU16Sync / readBytesSync handle cross-frame splits & >64B copies identically.
+    const fakeWs: any = { readyState: 1, bufferedAmount: 0, binaryType: 'arraybuffer', onmessage: null, onclose: null, onerror: null, send() {}, close() {} };
+    const stream = new ClientStream(fakeWs);
+    const payload = new Uint8Array(100);
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 37 + 11) & 0xff;
+    // Deliver across 1B + 1B + 5B + 93B split frames to exercise multi-event readU16Sync and >64B readBytesSync.
+    fakeWs.onmessage({ data: payload.slice(0, 1).buffer });
+    fakeWs.onmessage({ data: payload.slice(1, 2).buffer });
+    fakeWs.onmessage({ data: payload.slice(2, 7).buffer });
+    fakeWs.onmessage({ data: payload.slice(7).buffer });
+    expect(stream.available).toBe(100);
+    expect(stream.readByteSync()).toBe(payload[0]);
+    expect(stream.readU16Sync()).toBe((payload[1]! << 8) | payload[2]!);
+    const outSmall = new Uint8Array(4);
+    expect(stream.readBytesSync(outSmall, 0, 4)).toBe(true);
+    expect(outSmall).toEqual(payload.slice(3, 7));
+    const outLarge = new Uint8Array(93);
+    expect(stream.readBytesSync(outLarge, 0, 93)).toBe(true);
+    expect(outLarge).toEqual(payload.slice(7));
+    expect(stream.available).toBe(0);
+    expect(stream.readByteSync()).toBe(-1);
+    // Next frame on idle reader exercises reusableEvent fast path.
+    fakeWs.onmessage({ data: new Uint8Array([0x12, 0x34, 0x56]).buffer });
+    expect(stream.readU16Sync()).toBe(0x1234);
+    expect(stream.readByteSync()).toBe(0x56);
+
+    // 3. ClientEntity.moveCode matches all 8 directions & out-of-range without shifting unused route history.
+    const npc = new ClientNpc();
+    npc.teleport(true, 50, 50);
+    const dirs: [number, number, number][] = [
+        [0, -1, 1], [1, 0, 1], [2, 1, 1], [3, -1, 0], [4, 1, 0], [5, -1, -1], [6, 0, -1], [7, 1, -1], [8, 0, 0],
+    ];
+    for (const [d, dx, dz] of dirs) {
+        const x0 = npc.routeX[0], z0 = npc.routeZ[0];
+        npc.moveCode(d % 2 === 1, d);
+        expect(npc.routeX[0]).toBe(x0 + dx);
+        expect(npc.routeZ[0]).toBe(z0 + dz);
+    }
+
+    // 4. LiteClient.pumpPackets (drainPacketsSync) + tickCycles(30) match per-cycle tickCycle() & chunk splits.
+    const origSeq = SeqType.list;
+    try {
+        SeqType.list = [];
+        SeqType.list[881] = { numFrames: 3, loops: -1, maxloops: 99, priority: 5, duplicatebehaviour: 1, getDelay: () => 5 };
+        const makeClient = () => {
+            const ws: any = { readyState: 1, bufferedAmount: 0, binaryType: 'arraybuffer', onmessage: null, onclose: null, onerror: null, send() {}, close() {} };
+            const cs = new ClientStream(ws);
+            const c: any = Object.create(LiteClient.prototype);
+            Object.assign(c, {
+                conn: { stream: cs, in: new Packet(new Uint8Array(4096)), out: new Packet(new Uint8Array(256)), randomIn: new Isaac(new Int32Array([9, 8, 7, 6])), isClosed: false, close() {} },
+                loggedOut: false, ingame: true, ptype: -1, psize: 0, ptype0: -1, ptype1: -1, ptype2: -1,
+                packetsReceived: 0, cycle: { value: 0 }, tickSpeedMultiplier: 1.4, lastTickTime: 0, measuredTickInterval: 300,
+                _fixedTickSpeed: true, onGameTickCallback: null,
+                localPlayer: new ClientPlayer(), players: [], playerAppearanceBuffer: [], playerIds: new Int32Array(16), playerCount: 0,
+                npc: [], npcIds: new Int32Array(16), npcCount: 0,
+                entityUpdateIds: new Int32Array(16), entityRemovalIds: new Int32Array(16), entityUpdateCount: 0, entityRemovalCount: 0,
+                statEffectiveLevel: new Int32Array(24), statBaseLevel: new Int32Array(24), statXP: new Int32Array(24),
+                var: new Int32Array(2048), varServ: new Int32Array(2048),
+                minusedlevel: 0, mapBuildBaseX: 2600, mapBuildBaseZ: 3250, zoneUpdateX: 0, zoneUpdateZ: 0, groundObj: [[], [], [], []],
+                interfaces: { activate() {} }, activate() {}, ifMutable() { return undefined; }, addChat() {},
+                recordDispatchError(_op: number, err: unknown) { throw err; },
+            });
+            c.localPlayer.teleport(true, 40, 40);
+            c.players[2047] = c.localPlayer;
+            return { c, ws };
+        };
+        const { c: fast, ws: wsFast } = makeClient();
+        const { c: ref, ws: wsRef } = makeClient();
+        const enc = new Isaac(new Int32Array([9, 8, 7, 6]));
+        const frame = new Uint8Array([
+            (ServerProt.VARP_SMALL + enc.nextInt) & 0xff, 0x00, 0x65, 0x2a,
+            (ServerProt.UPDATE_STAT + enc.nextInt) & 0xff, 17, 0x00, 0x01, 0x86, 0xa0, 55,
+        ]);
+        expect(ServerProtSizes[ServerProt.VARP_SMALL]).toBe(3);
+        expect(ServerProtSizes[ServerProt.UPDATE_STAT]).toBe(6);
+        // Feed fast in 1-byte trickles to verify partial-packet state machine parity.
+        for (let i = 0; i < frame.length; i++) {
+            wsFast.onmessage({ data: frame.slice(i, i + 1).buffer });
+            await fast.pumpPackets();
+        }
+        wsRef.onmessage({ data: frame.buffer });
+        await ref.pumpPackets();
+        expect(fast.var[101]).toBe(42);
+        expect(fast.var[101]).toBe(ref.var[101]);
+        expect(fast.statXP[17]).toBe(100000);
+        expect(fast.statXP[17]).toBe(ref.statXP[17]);
+        expect(fast.packetsReceived).toBe(2);
+
+        // Compare tickCycles(30) vs 30x tickCycle() with active animation retiring mid-batch.
+        fast.localPlayer.primaryAnim = 881;
+        ref.localPlayer.primaryAnim = 881;
+        fast.tickCycles(30);
+        for (let k = 0; k < 30; k++) ref.tickCycle();
+        expect(fast.cycle.value).toBe(ref.cycle.value);
+        expect(fast.localPlayer.primaryAnim).toBe(ref.localPlayer.primaryAnim);
+        expect(fast.localPlayer.primaryAnimFrame).toBe(ref.localPlayer.primaryAnimFrame);
+        expect(fast.localPlayer.primaryAnimCycle).toBe(ref.localPlayer.primaryAnimCycle);
+        expect(fast.localPlayer.primaryAnimDelay).toBe(ref.localPlayer.primaryAnimDelay);
+    } finally {
+        SeqType.list = origSeq;
     }
 });

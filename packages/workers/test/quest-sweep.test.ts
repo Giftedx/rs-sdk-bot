@@ -390,8 +390,27 @@ test('resuming pie supplies credits two packed buckets once and preserves the th
  const reduced=creditSpawnInputs([bucket,bucket],new Map([[2325,1]]),have);
  expect(reduced.remaining).toEqual([{...bucket,count:1},bucket]);
  expect(reduced.keep.has(1925)).toBe(true);
+ expect(reduced.withdraw).toEqual([]);
  expect(creditSpawnInputs([bucket],new Map([[1925,5]]),have).remaining).toEqual([bucket]);
  expect(creditSpawnInputs([bucket],new Map(),[{id:1925,count:3}]).remaining).toEqual([]);
+});
+
+test('open-bank creditSpawnInputs withdraws banked nested spawn inputs once without double-spending questWithdraw',()=>{
+ const bucket={id:1925,count:1,how:'spawn' as const};
+ const repellent={id:28,count:1,how:'spawn' as const};
+ const clay={id:434,count:1,how:'mine' as const};
+ // Dragon Slayer / Troll Romance: banked Bucket (1925) and Insect repellent (28) skip ground-spawn detours.
+ const banked=creditSpawnInputs([clay,bucket,repellent],new Map([[1791,1],[30,1]]),[],[{id:1925,count:11},{id:28,count:1}],[]);
+ expect(banked.remaining).toEqual([clay]);
+ expect(banked.withdraw).toEqual([{id:1925,count:1},{id:28,count:1}]);
+ expect(banked.keep.has(1925)).toBe(true);
+ expect(banked.keep.has(28)).toBe(true);
+ // Respects items already reserved in questWithdraw and combines pack + bank cleanly.
+ const tight=creditSpawnInputs([{id:1925,count:3,how:'spawn' as const},{id:1925,count:2,how:'spawn' as const}],new Map([[1791,1]]),[{id:1925,count:1}],[{id:1925,count:3}],[{id:1925,count:1}]);
+ expect(tight.remaining).toEqual([{id:1925,count:2,how:'spawn'}]);
+ expect(tight.withdraw).toEqual([{id:1925,count:2}]);
+ // Top-level quest needs are still untouched even when banked.
+ expect(creditSpawnInputs([bucket],new Map([[1925,1]]),[],[{id:1925,count:5}],[]).withdraw).toEqual([]);
 });
 import {nearestSeller,sellersByDistance} from '../../core/src/shop-index';
 import {hasJulietMessage,rjJournalStage,readRjStage} from '../../../scripts/generated/quest-rj';
@@ -4053,4 +4072,37 @@ test('the staging tour puts each buy where the gather tour passes it, keeps gath
  const split=stageTour(near,gathers,start,end,sets,new Set<number>());
  expect(split.split-split.joint).toBeLessThan(20);
  expect(names(split.steps)).toEqual(['B:Tostig,Harry','G:960,434,1791']);
+ const {shouldUseStageTour,stageTourInputs}=await import('../src/quest/sweep');
+ expect(shouldUseStageTour(tour)).toBe(true);
+ expect(shouldUseStageTour(split)).toBe(false);
+ expect(shouldUseStageTour(null)).toBe(false);
+ // 2-step gathers-first tours (Dragon Slayer from Falador, Jungle Potion from Falador) save hundreds of tiles and MUST be used.
+ const dragonTwoStep=stageTour(
+  [buy(1907,'Tostig',t(2906,3537)),buy(950,'Thessalia',t(3204,3417))],
+  [{id:960,count:3,how:'spawn' as const},{id:301,count:1,how:'spawn' as const}],
+  t(2945,3368),
+  t(3190,3358),
+  [[t(2556,3573)],[t(2608,3397)]],
+  new Set<number>(),
+ );
+ expect(names(dragonTwoStep.steps)).toEqual(['G:960,301','B:Tostig,Thessalia']);
+ expect(dragonTwoStep.split-dragonTwoStep.joint).toBeGreaterThanOrEqual(20);
+ expect(shouldUseStageTour(dragonTwoStep)).toBe(true);
+ const jungleTwoStep=stageTour(
+  [buy(952,'Jiminua',t(2767,3122)),buy(1755,'Jiminua',t(2767,3122)),buy(2309,'Jiminua',t(2767,3122))],
+  [{id:33,count:1,how:'spawn' as const},{id:526,count:3,how:'kill' as const}],
+  t(2945,3368),
+  t(2808,3086),
+  [[t(2598,3211)],[t(2700,3315)]],
+  new Set<number>(),
+ );
+ expect(names(jungleTwoStep.steps)).toEqual(['G:526,33','B:Jiminua,Jiminua,Jiminua']);
+ expect(jungleTwoStep.split-jungleTwoStep.joint).toBeGreaterThanOrEqual(20);
+ expect(shouldUseStageTour(jungleTwoStep)).toBe(true);
+ // stageTourInputs pins recipe inputs of gathers (even if also a top-level buy omitted from subStill) before gathers.
+ const pinned=stageTourInputs([{id:1929,count:1,how:'use' as const},{id:1761,count:1,how:'combine' as const}],new Set([1265]));
+ expect(pinned.has(1265)).toBe(true);
+ expect(pinned.has(1925)).toBe(true);
+ expect(pinned.has(434)).toBe(true);
+ expect(pinned.has(1929)).toBe(true);
 });
