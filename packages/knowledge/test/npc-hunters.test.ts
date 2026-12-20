@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildNpcHunters, npcHunters } from '../src/npc-hunters';
 import { parsePack } from '../src/pack';
 import { contentRoot } from '../src/paths';
+import { pruneStaleTableFiles } from '../src/table-cache';
 
 const ids = new Map([...parsePack(readFileSync(join(contentRoot(), 'pack/npc.pack'), 'utf8'))].map(([id, name]) => [name, id] as const));
 const of = (name: string) => npcHunters().get(ids.get(name)!);
@@ -34,4 +36,25 @@ test('each row has a hunt range above 0 and finite numbers', () => {
 
 test('the kept table is the built table', () => {
     expect([...npcHunters()]).toEqual([...buildNpcHunters()]);
+});
+
+test('pruneStaleTableFiles removes old schema/version copies for one table without touching sibling tables', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'table-cache-prune-'));
+    try {
+        for (const f of [
+            'npc-1-aaaa1111aaaa1111.json',
+            'npc-2-bbbb2222bbbb2222.json',
+            'npc-2-cccc3333cccc3333.json',
+            'npc-hunters-2-dddd4444dddd4444.json',
+            'npc-2-cccc3333cccc3333.json.999.part',
+        ]) writeFileSync(join(dir, f), '[]');
+        pruneStaleTableFiles(dir, 'npc', 'npc-2-cccc3333cccc3333.json');
+        expect(readdirSync(dir).sort()).toEqual([
+            'npc-2-cccc3333cccc3333.json',
+            'npc-2-cccc3333cccc3333.json.999.part',
+            'npc-hunters-2-dddd4444dddd4444.json',
+        ]);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

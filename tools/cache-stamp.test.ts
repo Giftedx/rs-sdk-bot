@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { folderDigest, folderSnapshot, shouldSaveCache } from './cache-stamp';
+import { folderDigest, folderSnapshot, RELEASE_BATCH_BYTES, REV289_BATCH_FILES, rollingCacheGroup, selectSupersededCaches, shouldSaveCache, type ActionsCacheEntry } from './cache-stamp';
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'cache-stamp-')); mkdirSync(join(dir, 'c', 'sub'), { recursive: true }); });
@@ -46,26 +46,98 @@ test('only portable TypeScript digests and import records trigger a release cach
   expect(Object.keys(folderSnapshot(c, new Set(['legs.sqlite'])).hashes ?? {})).toEqual([]);
 });
 
-test('only small increases to existing portable release indexes can skip a test cache upload', () => {
+test('only small increases to existing portable release indexes and modest rev289 AST drift can skip a test cache upload', () => {
   const c = join(dir, 'c'), release = join(c, 'release');
   mkdirSync(release);
   const links = join(release, 'links.json'), digests = join(release, 'digests.json');
-  writeFileSync(links, 'a');
-  writeFileSync(digests, 'b');
+  writeFileSync(links, 'aa');
+  writeFileSync(digests, 'bb');
   const before = folderSnapshot(c);
   const save = () => shouldSaveCache(before, folderSnapshot(c), { batchRelease: true });
+  // Equal-size rewrite (e.g. key reordering) defers; shrinking forces a save.
+  writeFileSync(links, 'xx');
+  expect(save()).toBe(false);
   writeFileSync(links, 'x');
   expect(save()).toBe(true);
-  writeFileSync(links, 'a'.repeat(8193));
-  writeFileSync(digests, 'b'.repeat(8192));
+  const half = Math.floor(RELEASE_BATCH_BYTES / 2);
+  writeFileSync(links, 'a'.repeat(2 + half));
+  writeFileSync(digests, 'b'.repeat(2 + RELEASE_BATCH_BYTES - half - 1));
   expect(shouldSaveCache(before, folderSnapshot(c))).toBe(true);
   expect(save()).toBe(false);
-  writeFileSync(digests, 'b'.repeat(8193));
+  writeFileSync(digests, 'b'.repeat(2 + RELEASE_BATCH_BYTES - half));
   expect(save()).toBe(true);
-  writeFileSync(digests, 'bb');
+  writeFileSync(digests, 'bbb');
   writeFileSync(join(c, 'route-legs-v3.sqlite-wal'), 'frame');
   expect(save()).toBe(true);
   expect(shouldSaveCache(null, folderSnapshot(c), { batchRelease: true })).toBe(true);
+});
+
+test('rev289-names-v1.json defers uploads below REV289_BATCH_FILES changed entries and saves on cold/corrupt/large drift', () => {
+  const c = join(dir, 'c'), revFile = join(c, 'rev289-names-v1.json');
+  const makeRev = (count: number, mut = 0) => JSON.stringify({
+    version: 1,
+    tsVersion: '5.9',
+    files: Object.fromEntries(Array.from({ length: count }, (_, i) => [
+      `src/f${i}.ts`,
+      { sha256: (i < mut ? 'b' : 'a').repeat(64) },
+    ])),
+  });
+  // Cold creation must save immediately.
+  const cold = folderSnapshot(c);
+  writeFileSync(revFile, makeRev(100, 0));
+  expect(shouldSaveCache(cold, folderSnapshot(c), { batchRelease: true })).toBe(true);
+
+  const warm = folderSnapshot(c);
+  // Modest drift (< REV289_BATCH_FILES) defers upload.
+  writeFileSync(revFile, makeRev(100, REV289_BATCH_FILES - 1));
+  expect(shouldSaveCache(warm, folderSnapshot(c), { batchRelease: true })).toBe(false);
+  // Reaching REV289_BATCH_FILES triggers a fresh upload.
+  writeFileSync(revFile, makeRev(100, REV289_BATCH_FILES));
+  expect(shouldSaveCache(warm, folderSnapshot(c), { batchRelease: true })).toBe(true);
+  // TypeScript or schema version bump forces an immediate save even with 0 file drift.
+  writeFileSync(revFile, JSON.stringify({ ...JSON.parse(makeRev(100, 0)), tsVersion: '6.0' }));
+  expect(shouldSaveCache(warm, folderSnapshot(c), { batchRelease: true })).toBe(true);
+  // Unparseable JSON falls back to saving.
+  writeFileSync(revFile, '{broken');
+  expect(shouldSaveCache(warm, folderSnapshot(c), { batchRelease: true })).toBe(true);
+});
+
+test('selectSupersededCaches prunes only old rolling entries while keeping newest copies and untouched non-rolling keys', () => {
+  expect(rollingCacheGroup('practice-cache-v2-Linux-part2-a567aa-50650360857-1')).toBe('practice-cache-v2-Linux-part2');
+  expect(rollingCacheGroup('practice-cache-v2-Windows-part11-f17550-50644403529-1')).toBe('practice-cache-v2-Windows-part11');
+  expect(rollingCacheGroup('tsc-buildinfo-Linux-7e0f27-102b309da8')).toBe('tsc-buildinfo-Linux');
+  expect(rollingCacheGroup('route-legs-v3-Linux-a76ece-50644421306-0')).toBe('route-legs-v3-Linux');
+  expect(rollingCacheGroup('route-legs-v3-Linux-a76ece-50644421306-prep')).toBe('route-legs-v3-Linux');
+  // Static and shared caches must never match a rolling group.
+  for (const keep of ['bun-cache-Linux-3a489b', 'engine-pack-v3-Linux-cdeb9e', 'route-static-v1-Linux-a76ece', 'route-chain-ironman-plan-stages-s8-50068']) {
+    expect(rollingCacheGroup(keep)).toBeNull();
+  }
+  const nowMs = Date.parse('2026-12-20T18:00:00Z');
+  const mk = (id: number, key: string, minsAgo: number, ref = 'refs/heads/master'): ActionsCacheEntry => ({
+    id, key, ref, size_in_bytes: 10_000_000, created_at: new Date(nowMs - minsAgo * 60_000).toISOString(),
+  });
+  const entries: ActionsCacheEntry[] = [
+    mk(1, 'practice-cache-v2-Linux-part2-aaa-100-1', 120),
+    mk(2, 'practice-cache-v2-Linux-part2-bbb-101-1', 60),
+    mk(3, 'practice-cache-v2-Linux-part2-bbb-102-1', 20),
+    mk(4, 'practice-cache-v2-Linux-part2-bbb-103-1', 5), // newest #2 on master (kept)
+    mk(5, 'practice-cache-v2-Linux-part2-bbb-104-1', 3), // newest #1 on master (kept)
+    mk(6, 'practice-cache-v2-Windows-part6-aaa-100-1', 10), // only 10m old (< 15m minAgeMs)
+    mk(7, 'practice-cache-v2-Windows-part6-aaa-101-1', 4),
+    mk(8, 'practice-cache-v2-Windows-part6-aaa-102-1', 2),
+    mk(9, 'bun-cache-Linux-3a489b', 500),
+    mk(10, 'engine-pack-v3-Linux-cdeb9e', 500),
+    mk(11, 'tsc-buildinfo-Linux-7e0f-aaa', 90),
+    mk(12, 'tsc-buildinfo-Linux-7e0f-bbb', 40),
+    mk(13, 'tsc-buildinfo-Linux-7e0f-ccc', 20),
+    // Newer feature-branch dispatch entries must never evict master's latest entries.
+    mk(14, 'tsc-buildinfo-Linux-7e0f-ddd', 2, 'refs/heads/codex/feature'),
+    mk(15, 'tsc-buildinfo-Linux-7e0f-eee', 1, 'refs/heads/codex/feature'),
+  ];
+  const victims = selectSupersededCaches(entries, { keep: 2, minAgeMs: 15 * 60_000, maxDeletes: 10, nowMs });
+  // Part2 keeps ids 5 and 4, prunes 1, 2, 3 (all >=15m old). Part6 keeps 8,7 and skips 6 (<15m). tsc master keeps 13,12 and prunes 11.
+  expect(victims.map(v => v.id)).toEqual([1, 11, 2, 3]);
+  expect(selectSupersededCaches(entries, { keep: 2, minAgeMs: 15 * 60_000, maxDeletes: 2, nowMs }).map(v => v.id)).toEqual([1, 11]);
 });
 
 test('SQLite WAL checkpointing keeps read-only digests stable and detects real row writes', () => {
@@ -152,4 +224,9 @@ test('ci.yml: test parts save caches only on master/dispatch when changed with m
     expect(at('cache-stamp.ts .practice/cache --compare')).toBeGreaterThan(at(name === 'linux' ? 'bun tools/test-shards.ts --part' : 'bun tools/ci-gate.ts --full'));
     expect(at('Save the content-keyed caches')).toBeGreaterThan(at('cache-stamp.ts .practice/cache --compare'));
   }
+  const telemetry = /\n  feedback-telemetry:[\s\S]*$/.exec(yml)?.[0] ?? '';
+  expect(telemetry).toContain("github.event_name == 'push'");
+  expect(telemetry).toContain('actions: write');
+  expect(telemetry).toContain('bun tools/cache-stamp.ts --prune-superseded');
+  expect(telemetry).toContain('continue-on-error: true');
 });
