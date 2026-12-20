@@ -408,21 +408,42 @@ test('lockstep onTick abort guard still catches an abort flag after the throttle
     ].join('\n'));
     openHooks.set(account.toLowerCase(), async () => fake);
     try {
+        // Keep abortPollMs >> abortTickMinMs (250 ms cap under SIM_LOCKSTEP=1) so only onTick triggers the abort,
+        // and attach the rejection reader immediately so the promise can never reject unhandled before assertions.
         const run = runStageModule({
             args: [account, '--script', join(dir, 'stage.ts')],
             keepSessionOpen: true,
             skipProcessHooks: true,
             abortFlagPath: flag,
-            abortPollMs: 40,
+            abortPollMs: 60_000,
             abortGraceMs: 40,
+            source: { sha: 'test', dirty: [] },
             onLine: () => {},
         });
-        for (let i = 0; i < 40 && cbs.length === 0; i++) await Bun.sleep(10);
+        let settledErr: unknown;
+        let isSettled = false;
+        const settled = run.then(
+            () => { isSettled = true; return null; },
+            (err: unknown) => { isSettled = true; settledErr = err; return err; },
+        );
+        for (let i = 0; i < 500 && cbs.length === 0 && !isSettled; i++) await Bun.sleep(10);
+        expect(cbs.length).toBeGreaterThan(0);
+        const tFirstCheck = Date.now();
         for (let i = 0; i < 10; i++) for (const cb of [...cbs]) cb();
         writeFileSync(flag, 'lockstep test abort\n');
-        await Bun.sleep(50);
+        // Immediately after the previous check, onTick is throttled (no abort yet).
         for (let i = 0; i < 2; i++) for (const cb of [...cbs]) cb();
-        await expect(run).rejects.toThrow(/LIVE_ANOMALY_ABORT: lockstep test abort/);
+        const afterThrottledTick = Date.now();
+        await Bun.sleep(80);
+        if (afterThrottledTick - tFirstCheck < 240) expect(isSettled).toBe(false);
+        // Past the 250 ms lockstep throttle window (still far below abortPollMs = 60 s), onTick catches the flag.
+        const remaining = 270 - (Date.now() - tFirstCheck);
+        if (remaining > 0) await Bun.sleep(remaining);
+        for (let i = 0; i < 2; i++) for (const cb of [...cbs]) cb();
+        const err = await settled;
+        expect(err).toBe(settledErr);
+        expect(err).toBeInstanceOf(Error);
+        expect((err as Error).message).toMatch(/LIVE_ANOMALY_ABORT: lockstep test abort/);
     } finally {
         openHooks.delete(account.toLowerCase());
         if (prevLockstep === undefined) delete process.env.SIM_LOCKSTEP;
@@ -431,4 +452,4 @@ test('lockstep onTick abort guard still catches an abort flag after the throttle
         else process.env.OWN_KILL_LOOT_GUARD = prevGuard;
         rmSync(dir, { recursive: true, force: true });
     }
-});
+}, 15_000);

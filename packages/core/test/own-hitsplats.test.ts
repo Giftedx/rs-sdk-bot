@@ -21,5 +21,10 @@ test('splatReader marks a read of only new poison splats as poison, and gives ea
     c.localPlayer.damageTypes[1] = 1; c.localPlayer.damageCycles[1] = 200;
     c.localPlayer.damageTypes[2] = POISON_HITMARK; c.localPlayer.damageCycles[2] = 200;
     expect(r.fresh(c)?.poisonOnly).toBe(false);
+    // Out-of-order end cycles in the same read both count once (slot 0 higher than slot 1)
+    const r2 = splatReader();
+    const c2 = { localPlayer: { damageTypes: [POISON_HITMARK, 1, 0, 0], damageCycles: [250, 210, 0, 0] }, getClientCycle: () => 100 };
+    expect(r2.fresh(c2)).toEqual({ splats: [{ type: POISON_HITMARK, end: 250 }, { type: 1, end: 210 }], poisonOnly: false });
+    expect(r2.fresh(c2)).toEqual({ splats: [], poisonOnly: false });
     expect(splatReader().fresh({})).toBeNull();
 });

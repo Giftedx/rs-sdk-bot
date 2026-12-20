@@ -26,7 +26,7 @@ import {
     pickupFastOrBot,
     weaveCooldownTick,
 } from '../combat/tick-combat';
-import { createYanilleTravel, inYanilleDungeon, runGenericCombatSession } from '../combat/melee-gather';
+import { combatEntryNoFood, combatFoodHeld, createYanilleTravel, inYanilleDungeon, runGenericCombatSession, withdrawCombatFood } from '../combat/melee-gather';
 import { createEdgevilleTravel, fleetNames } from '../combat/survivability';
 import { ARDY_DRUID_STAND, ardyDruidRoomWalk, pickpocketProfiles, runPickpockets } from '../gather/thieving';
 import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
@@ -1097,6 +1097,30 @@ async function depositPackFastOrBot(s: Session, stop: () => boolean, keepIds: Re
         if (stop()) break;
         const item = s.sdk.getInventory().find(i => i.id === id);
         if (item) await s.bot.depositItem(item, -1);
+    }
+}
+
+export async function prepareSecondaryBank(
+    s: Session, bank: { x: number; z: number; level: number }, target: string, stop: () => boolean,
+): Promise<void> {
+    // The combat guard checks the pack before its own bank trip. Goutweed can leave HP below the eat level.
+    const refusal = () => {
+        const hp = s.sdk.getSkill('Hitpoints');
+        return combatEntryNoFood(target, hp?.level ?? 0, hp?.baseLevel ?? 0, combatFoodHeld(s.sdk.getInventory()), 1);
+    };
+    const deposit = held(s, STAFF_OF_WATER_ID) > 0;
+    if (stop() || (!deposit && !refusal())) return;
+    await openBankAt(s, bank, 'secondary supplies', stop);
+    try {
+        if (deposit && !stop()) await depositPackFastOrBot(s, stop);
+        if (!stop() && refusal()) {
+            await withdrawCombatFood(s, 1);
+            const reason = refusal();
+            if (reason) throw Error(reason);
+        }
+        captureOpenBank(s);
+    } finally {
+        await s.bot.closeBank();
     }
 }
 
@@ -3366,12 +3390,8 @@ export async function runHerbloreDruids(
                 const combatTarget = method === 'limpwurt' ? 'giant' : method === 'scales' ? 'taverley_scales' : 'unicorn';
                 const combatBank = method === 'scales' ? FALADOR_WEST_BANK : EDGEVILLE_BANK;
                 await walkToTile(s, combatBank, `secondary ${combatTarget} bank`, stop, 4);
-                if (held(s, STAFF_OF_WATER_ID) > 0) {
-                    await openBankAt(s, combatBank, 'deposit water staff', stop);
-                    await depositPackFastOrBot(s, stop);
-                    captureOpenBank(s);
-                    await s.bot.closeBank();
-                }
+                await prepareSecondaryBank(s, combatBank, combatTarget, stop);
+                if (stop()) return;
                 const prevBotAttack = s.bot.attack;
                 let gRes: Awaited<ReturnType<typeof runGenericCombatSession>>;
                 try {

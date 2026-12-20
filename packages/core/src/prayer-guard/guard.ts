@@ -388,7 +388,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         let refused = false;
         if (msgs?.length) {
             for (let i = 0; i < msgs.length; i++) {
-                const m = msgs[i], t = m.tick ?? -1, text = isGameText(m) ? m.text ?? '' : '';
+                const m = msgs[i], t = m.tick ?? -1;
+                if (t <= refusedSeen && t <= spiderDrainSeen) continue;
+                const text = isGameText(m) ? m.text ?? '' : '';
                 if (t > refusedSeen) {
                     if (!refused && /^I'm already under attack/.test(text)) refused = true;
                     refusedSeen = t;
@@ -411,17 +413,19 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (!koscheiForm4) stats.spent += drop - spiderCut;
         }
         pointsFirst ??= prayers.prayerPoints; pointsLast = prayers.prayerPoints;
-        traceTick(st, p, now, pending, lastEvent);
+        if (o.trace) traceTick(st, p, now, pending, lastEvent);
 
         // A hit on the player has the player as its target: a hit of another player on an NPC is `damage_taken` too.
         const selfSlot = (s.client as any)?.selfSlot;
         const wornNow = activeProtectionIndex(prayers.activePrayers as boolean[]);
         quietHunters.update(st, p, o.hunters, now);
-        const protectsNow = protectsActiveThreat(st, selfSlot, wornNow, threatOpts);
+        const protectsNow = wornNow >= 12 ? protectsActiveThreat(st, selfSlot, wornNow, threatOpts) : false;
         let newest = lastEvent, hit = false;
         const freshSplats = splats.fresh(s.client);
-        for (const t of poisonTicks) if (now - t > 20) poisonTicks.delete(t);
-        for (const e of st.combatEvents ?? []) {
+        if (poisonTicks.size > 0) for (const t of poisonTicks) if (now - t > 20) poisonTicks.delete(t);
+        const events = st.combatEvents;
+        if (events?.length) for (let ei = 0; ei < events.length; ei++) {
+            const e = events[ei];
             if (e.type === 'damage_taken' && e.targetType === 'player') {
                 const stunned = e.tick >= pickpocketFailTick - 1 && e.tick <= pickpocketFailTick + 4;
                 // A new event whose new splats are all poison splats. A tick with a poison splat and another splat counts as a hit.
@@ -507,7 +511,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             // An auto-retaliate fight: keep targeting the active NPC, or recover lastEngagedNpcIndex when a prayer
             // toggle briefly cleared player.combat.targetIndex to -1 while still in combat.
             if (p.combat?.targetType === 'npc' && typeof p.combat.targetIndex === 'number' && p.combat.targetIndex >= 0) {
-                const attack = autoAttackOf((st.nearbyNpcs ?? []).find((n: any) => n.index === p.combat.targetIndex), st, selfSlot);
+                const npcs = st.nearbyNpcs;
+                let targetNpc: any;
+                if (npcs) for (let i = 0; i < npcs.length; i++) if (npcs[i].index === p.combat.targetIndex) { targetNpc = npcs[i]; break; }
+                const attack = autoAttackOf(targetNpc, st, selfSlot);
                 if (attack) retaliate = { action: attack, at: now };
             } else if (p.combat?.inCombat === true && (p.combat?.targetIndex ?? -1) === -1 && lastEngagedNpcIndex !== null && now - lastEngagedAt <= calm) {
                 const n = (st.nearbyNpcs ?? []).find((npc: any) => npc.index === lastEngagedNpcIndex);

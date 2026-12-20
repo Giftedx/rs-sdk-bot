@@ -524,3 +524,51 @@ test('STAGE_LEDGER gives each stage of a carried session its own ticks (MoreHagg
     const line22 = JSON.parse(stageLedgerLine('plan-22-grand-tree', 'MoreHaggis', end21, end22).slice('STAGE_LEDGER '.length));
     expect(line22).toMatchObject({ ticks: 175, idle: 50, idlePct: 28.6, counts: { move: 100, dialog: 20, idle: 50, xp: 5 }, idleBy: { combat: 50 } });
 });
+
+test('startLedger slot-swap inventory parity and trace formatting match JSON.stringify byte-for-byte', () => {
+    let t = 0;
+    let phase: string | null = 'route-plan';
+    let lastAct: string | null = 'interactNpc';
+    let st: any = {
+        tick: 0,
+        player: { worldX: 3200, worldZ: 3200, level: 0, animId: -1 },
+        skills: [{ name: 'Attack', experience: 100 }],
+        inventory: [{ slot: 0, id: 995, count: 50 }, { slot: 1, id: 379, count: 1 }],
+        dialog: { isOpen: false },
+        gameMessages: [],
+    };
+    let onTickCb: (() => void) | null = null;
+    const s = {
+        sdk: { getState: () => st },
+        direct: (_a: any) => Promise.resolve({ success: true }),
+        onTick: (cb: () => void) => { onTickCb = cb; return () => { onTickCb = null; }; },
+        tick: () => t,
+    };
+    const blocks: string[] = [];
+    const led = startLedger(s, () => lastAct, 128, { phase: () => phase, trace: b => blocks.push(b) });
+    const step = (next: any, nextPhase: string | null, nextAct: string | null) => {
+        t++; st = { ...st, ...next, tick: t }; phase = nextPhase; lastAct = nextAct;
+        onTickCb!();
+    };
+    // Unchanged inventory -> idle
+    step({}, 'route-plan', 'interactNpc');
+    // Slot swap with identical totals -> still idle (NOT inventory)
+    step({ inventory: [{ slot: 0, id: 379, count: 1 }, { slot: 1, id: 995, count: 50 }] }, 'trade "quoted"', 'interactNpc');
+    // Count change -> inventory (direct action updates effectiveAction)
+    void s.direct({ type: 'walkTo' });
+    step({ inventory: [{ slot: 0, id: 379, count: 1 }, { slot: 1, id: 995, count: 75 }] }, null, 'walkTo');
+    // Dialog open -> dialogTicks in trace column 3
+    step({ dialog: { isOpen: true, text: 'Hello' } }, 'route-plan', 'walkTo');
+    led.logout();
+    step({ dialog: { isOpen: false } }, null, null);
+    led.stop();
+    expect(led.rows.map(r => r.kind)).toEqual(['idle', 'idle', 'inventory', 'dialog', 'idle']);
+    const lines = blocks.join('').trim().split('\n');
+    expect(lines).toEqual([
+        JSON.stringify([1, 'idle', '3200,3200', 'after:interactNpc', false, 'route-plan', 'interactNpc']),
+        JSON.stringify([2, 'idle', '3200,3200', 'after:interactNpc', false, 'trade "quoted"', 'interactNpc']),
+        JSON.stringify([3, 'inventory', '3200,3200', null, false, null, 'walkTo']),
+        JSON.stringify([4, 'dialog', '3200,3200', 1, false, 'route-plan', 'walkTo']),
+        JSON.stringify([5, 'idle', '3200,3200', 'logout', true, null, 'walkTo']),
+    ]);
+});

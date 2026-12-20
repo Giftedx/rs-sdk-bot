@@ -348,6 +348,17 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         log(line);
         if (!localServer) appendDeathAlert(repoRoot, deathAlert(name, line, Date.now()));
     };
+    // Read at each check: a session that the live runner carries into the next stage takes that stage's limit
+    // (plan-stages.ts stageGameplay; a partner stage waits on its partner longer than a solo stage may stand).
+    const stopCheckOpts = {
+        died: false,
+        stopTicks: 0,
+        stallTicks: stallLimit,
+        stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
+        leaseLost: () => !localServer && !fleetLeaseAllowsWorker!(repoRoot),
+        stalled: () => stalled(led.rows, stallTicksNow()),
+    };
+    const continueAfterDeath = opts.continueAfterDeath === true;
     // Every shop open prints its whole shelf and joins the shop's open record (shop-seen.ts), stocked or not.
     const shopSeen = shopSeenWatcher(name);
     s.onTick(() => {
@@ -357,44 +368,63 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             log(`SHOP_SEEN ${JSON.stringify(seen)}`);
             try { appendShopSeen(server, seen, repoRoot); } catch { /* the record is advice; a full disk must not stop the bot */ }
         }
-        lastLife = life(st?.player) ?? lastLife;
-        const step = deathStep(born, lastLife, opts.continueAfterDeath === true, deathSeen), died = step.died;
-        born = step.born; deathSeen = step.seen;
+        const pNow = st?.player;
+        if (pNow) {
+            if (!lastLife || lastLife.isDead !== pNow.isDead || lastLife.respawnCount !== pNow.respawnCount || lastLife.lifeId !== pNow.lifeId) {
+                lastLife = { isDead: pNow.isDead, respawnCount: pNow.respawnCount, lifeId: pNow.lifeId };
+            }
+        }
+        let died = false;
+        let announce = false;
+        if (sessionDied(born, lastLife)) {
+            const step = deathStep(born, lastLife, continueAfterDeath, deathSeen);
+            died = step.died;
+            born = step.born;
+            deathSeen = step.seen;
+            announce = step.announce;
+        } else {
+            deathSeen = false;
+        }
         damage.read(st);
-        if (step.announce) logDeath();
-        if (!died) {
-            const pNow = st?.player;
-            if (pNow && !pNow.isDead) {
-                lastHpVal = pNow.hp;
-                lastMaxHpVal = pNow.maxHp;
-                const pack = deathOn && lastAlive && samePackSnapshot(lastAlive.pack, st.inventory)
-                    ? lastAlive.pack
-                    : (deathOn ? (st.inventory ?? []).filter(Boolean).map((i: any) => ({ id: i.id, count: i.count ?? 1 })) : []);
-                const worn = deathOn && lastAlive && sameWornSnapshot(lastAlive.worn, st.equipment)
-                    ? lastAlive.worn
-                    : (deathOn ? (st.equipment ?? []).filter(Boolean).map((i: any) => i.id) : []);
+        if (announce) logDeath();
+        if (!died && pNow && !pNow.isDead) {
+            lastHpVal = pNow.hp;
+            lastMaxHpVal = pNow.maxHp;
+            if (lastAlive) {
+                lastAlive.tick = st.tick ?? 0;
+                lastAlive.at.x = pNow.worldX;
+                lastAlive.at.z = pNow.worldZ;
+                lastAlive.at.level = pNow.level ?? 0;
+                lastAlive.lifeId = pNow.lifeId;
+                if (deathOn) {
+                    if (!samePackSnapshot(lastAlive.pack, st.inventory)) {
+                        lastAlive.pack = (st.inventory ?? []).filter(Boolean).map((i: any) => ({ id: i.id, count: i.count ?? 1 }));
+                    }
+                    if (!sameWornSnapshot(lastAlive.worn, st.equipment)) {
+                        lastAlive.worn = (st.equipment ?? []).filter(Boolean).map((i: any) => i.id);
+                    }
+                }
+            } else {
                 lastAlive = {
                     tick: st.tick ?? 0,
                     at: { x: pNow.worldX, z: pNow.worldZ, level: pNow.level ?? 0 },
                     lifeId: pNow.lifeId,
-                    pack,
-                    worn,
+                    pack: deathOn ? (st.inventory ?? []).filter(Boolean).map((i: any) => ({ id: i.id, count: i.count ?? 1 })) : [],
+                    worn: deathOn ? (st.equipment ?? []).filter(Boolean).map((i: any) => i.id) : [],
                 };
             }
         }
         stopTicks += died ? 0 : 1;
-        const reason = stopReasonOf({
-            died, stopTicks, stallTicks: stallLimit,
-            stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
-            leaseLost: () => !localServer && !fleetLeaseAllowsWorker!(repoRoot),
-            // Read at each check: a session that the live runner carries into the next stage takes that stage's limit
-            // (plan-stages.ts stageGameplay; a partner stage waits on its partner longer than a solo stage may stand).
-            stalled: () => stalled(led.rows, stallTicksNow()),
-        });
+        let reason: string | null = null;
+        if (died || stopTicks % 25 === 0) {
+            stopCheckOpts.died = died;
+            stopCheckOpts.stopTicks = stopTicks;
+            reason = stopReasonOf(stopCheckOpts);
+        }
         if (!stopping && !settling.has(s) && reason) {
             stopping = true;
             if (reason === 'died') logDeath();
-            const watch = randomEvents.get(s), at = lastAlive;
+            const watch = randomEvents.get(s), at = lastAlive ? { ...lastAlive, at: { ...lastAlive.at } } : null;
             if (reason !== 'died' || !deathOn || !watch || !at) { stop(reason); return; }
             // The walker's world loads during the respawn wait, not after it.
             const worldReady = getWorld();

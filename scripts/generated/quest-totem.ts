@@ -7,7 +7,7 @@
 // (wizard_cromperty.rs2:66-81); the combination KURT (quest_totem.rs2:35-47), the stairs trap found with Search
 // (:142-154), the chest on level 1 (:156-170); Kangai Mau takes the totem and queues completion (kangai_mau.rs2:66-74).
 import { openQuest, teleportRefusal } from './quest-lib';
-import { BARNABY_BRIMHAVEN, onKaramja, TOTEM_BUTTONS, TOTEM_REPLY_TICKS, totemTravel } from '../tribal-totem-route';
+import { BARNABY_BRIMHAVEN, crompertyTalkPlan, onKaramja, TOTEM_BUTTONS, TOTEM_REPLY_TICKS, totemTravel } from '../tribal-totem-route';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
@@ -165,9 +165,10 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
     }
 
     // 3. Wizard Cromperty: "So what have you invented?", "Can I be teleported please?", "Yes, that sounds good."
+    const runeMysteries = questFlags(q.s.client)?.find(f => f.name === 'Rune Mysteries Quest')?.state ?? 'unknown';
     await q.walk('to cromperty', [{ x: CROMPERTY.x, z: CROMPERTY.z - 1, tol: 2 }]);
     await q.talk('cromperty', /^wizard cromperty$/i, [/so what have you invented/i, /can i be teleported please/i, /yes, that sounds good/i],
-        () => q.sawText(/okey dokey/i) || q.near(ARRIVE.x, ARRIVE.z, 2), CROMPERTY, 60);
+        () => q.sawText(/okey dokey/i) || q.near(ARRIVE.x, ARRIVE.z, 2), CROMPERTY, 60, false, crompertyTalkPlan(runeMysteries));
     // The teleport closes the dialog and runs p_delay(4) (wizard_cromperty.rs2:66-81); a talk retry in it found no NPC.
     await q.waitUntil(() => q.near(ARRIVE.x, ARRIVE.z, 2), 12);
     if (!q.near(ARRIVE.x, ARRIVE.z, 2)) await q.fail('cromperty teleport');
