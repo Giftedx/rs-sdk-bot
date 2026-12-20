@@ -129,8 +129,16 @@ test('Kalphite pursuit finishes at the camp edge instead of crossing the Soldier
     const plan: NonNullable<Parameters<typeof slayerTarget>[3]> = (level, from, to) => findLongPath(level, from.x, from.z, to.x, to.z);
     const start = { x: player.worldX, z: player.worldZ };
     expect(expandPath(start, plan(2, start, { x: 3505, z: 9503 }))).toHaveLength(153);
-    expect(slayerTarget(session, site, worker.index, plan)?.index).toBe(worker.index);
+    let searches = 0;
+    expect(slayerTarget(session, site, worker.index, (...args) => {
+        searches++;
+        return plan(...args);
+    })?.index).toBe(worker.index);
+    expect(searches).toBe(1);
     expect(slayerTarget(session, site, undefined, plan)).toBeUndefined();
+    worker.reachable = distant.reachable = false;
+    expect(slayerTarget(session, site, worker.index, () => { throw Error('unreachable target must not be planned'); })).toBeUndefined();
+    worker.reachable = distant.reachable = true;
     expect(slayerTarget(session, site, worker.index, () => [{ x: 3507, z: 9518 }])).toBeUndefined();
     Object.assign(worker, { inCombat: true, targetIndex: 32769 });
     expect(slayerTarget(session, site, undefined, plan)?.index).toBe(worker.index);
