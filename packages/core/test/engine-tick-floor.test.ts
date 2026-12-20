@@ -153,13 +153,15 @@ test('GameMap.ts caches warm maps-server.zip entries behind PRACTICE_SAVE_PORT a
     expect(gm).toContain('rsmod.collisionFlags.freezeBaseline();');
 });
 
-test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5/6 fast-paths', () => {
+test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5/6/7 fast-paths', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('const observed = rsbuf.getObservedNpcIds();');
     expect(worldSrc).toContain('this.syncPlayerInfoBox(');
     expect(worldSrc).toContain('rsbuf.evictNpcZone(');
     expect(worldSrc).toContain('this.dirtyCleanupNpcsA');
     expect(worldSrc).toContain('hasPlayerNear(');
+    expect(worldSrc).toContain('processNpcsFastAll');
+    expect(worldSrc).toContain('this.soa');
 
     const infoSrc = engineSrc('network/rsbuf/info.ts');
     expect(infoSrc).toContain('decNpcObservers');
@@ -168,6 +170,14 @@ test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps W
     expect(pathingSrc).toContain('step1x1NormalAndOcc');
     expect(pathingSrc).toContain('step1x1StrategyAndOcc');
     expect(pathingSrc).toContain('step2x2NormalAndOcc');
+
+    const ceSrc = engineSrc('engine/routefinder/CollisionEngine.ts');
+    expect(ceSrc).toContain('zoneEpochs');
+    expect(ceSrc).toContain('step1x1NormalInZone');
+    expect(ceSrc).toContain('step2x2NormalInZone');
+
+    const simSrc = engineSrc('simseed.ts');
+    expect(simSrc).toContain('simRandState');
 
     const npcSrc = engineSrc('engine/entity/Npc.ts');
     expect(npcSrc).toContain('this.cachedHuntIsPlayer');
