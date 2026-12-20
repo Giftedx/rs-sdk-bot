@@ -154,7 +154,12 @@ describe('talk-plans.json integrity', () => {
         // clearPendingAction) and the jump waited 14 t on every seed.
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
         expect(src).toContain('const mealSentSince = (t: number): boolean => nextBite - EAT_TICKS >= t;');
-        expect(src).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt), 15);');
+        const waitStart = src.indexOf('await q.waitUntil(() => {', src.indexOf('let dropped = false;'));
+        const wait = src.slice(waitStart, src.indexOf('} finally {', waitStart));
+        expect(wait.trim()).toStartWith('await q.waitUntil(() => {');
+        expect(wait).toContain('if (q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt)) return true;');
+        expect(wait.indexOf('dropped = opClickDropped(')).toBeGreaterThan(wait.indexOf('mealSentSince(sentAt)'));
+        expect(wait.trim()).toEndWith('}, 15);');
         expect(src).toMatch(/if \(mealSentSince\(sentAt\) && !q\.dialogOpen\(\) && cleared < 4\) \{\s+cleared\+\+;\s+i--;/);
         // Every meal path stamps nextBite when it sends the eat.
         expect(src.match(/nextBite = q\.T\(\) \+ EAT_TICKS/g)?.length).toBe(3);
@@ -174,7 +179,7 @@ describe('talk-plans.json integrity', () => {
         expect(src.match(/if \(mealBusy\(\) \|\| locOpPending\) return;/g)?.length).toBe(2);
         // locOp: no meal in flight before the op; the hold ends with the op's wait, also on a throw.
         // The hold starts before mealFree, so a quest meal cannot keep the op waiting (route chain 50293320617 seed 7).
-        expect(src).toMatch(/locOpPending = true;\s+let sentAt = q\.T\(\);\s+try \{\s+await mealFree\(\);\s+sentAt = q\.T\(\);\s+await q\.opLoc/);
+        expect(src).toMatch(/locOpPending = true;\s+let sentAt = q\.T\(\);\s+let dropped = false;\s+try \{\s+await mealFree\(\);\s+sentAt = q\.T\(\);\s+const p0 = q\.pos\(\);\s+const from = \{ x: p0\?\.worldX \?\? 0, z: p0\?\.worldZ \?\? 0 \};\s+await q\.opLoc/);
         const cleared = src.slice(src.indexOf('if (mealSentSince(sentAt) && !q.dialogOpen() && cleared < 4) {'));
         expect(cleared.slice(0, cleared.indexOf('continue;'))).not.toContain('waitTicks(1)');
         // sprintLoc: an op goes out only with no meal in flight, and the hold covers the whole sprint.
