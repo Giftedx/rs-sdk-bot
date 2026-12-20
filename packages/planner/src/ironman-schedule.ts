@@ -3,11 +3,25 @@ import { join } from 'node:path';
 import { levelForXp, xpForLevel } from './curve';
 import { defaultHiscoresPath } from './haggis/boards';
 import {
-    MAX_QP, RELOG_PENALTY_TICKS, SKILLS, XP99, type BoardId, type Evidence, type Mode, type Range, type Skill,
+    MAX_QP, RELOG_PENALTY_TICKS, SKILLS, XP99, type Evidence, type Mode, type Range,
 } from './haggis/model';
+import publicHiscores from './public-hiscores.json';
 
+export type IronmanSkill = typeof SKILLS[number] | 'slayer';
+export type IronmanBoardId = IronmanSkill | 'overall' | 'questpoints';
+type Skill = IronmanSkill;
+type BoardId = IronmanBoardId;
 export const IRONMAN_BOARDS_FILE = join(import.meta.dir, 'ironman-boards.json');
 export const CLOCKED_BOARDS: readonly BoardId[] = [...SKILLS, 'overall', 'questpoints'];
+const publicSkills: readonly Skill[] = [...SKILLS, 'slayer'];
+const publicBoards: readonly BoardId[] = [...publicSkills, 'overall', 'questpoints'];
+const historical = { skills: SKILLS, boards: CLOCKED_BOARDS, maxQp: MAX_QP };
+const expanded = { skills: publicSkills, boards: publicBoards, maxQp: publicHiscores.maxQuestPoints };
+
+// A snapshot changes rank projections only. The rows decide which clocks actually run.
+export function ironmanTarget(byId: ReadonlyMap<string, IronmanActivity>) {
+    return byId.has('slayer-99') ? expanded : historical;
+}
 
 // Travel between two places: the world planner's walked tiles between the place hubs (ironman-travel.json, written by
 // tools/ironman-travel.ts) times the measured ticks a tile, plus its fixed transport ticks. A place outside that file (a
@@ -461,7 +475,7 @@ export interface OptimizationLever {
 }
 
 const SNAPSHOT_BOARD_MAP = new Map<string, BoardId>([
-    ...SKILLS.map(s => [`${s[0]!.toUpperCase()}${s.slice(1)}`, s] as const),
+    ...publicSkills.map(s => [`${s[0]!.toUpperCase()}${s.slice(1)}`, s] as const),
     ['Overall', 'overall'],
     ['Quest Points', 'questpoints'],
 ]);
@@ -483,8 +497,8 @@ function fastLevelForXp(xp: number): number {
 }
 
 /** The combat level of an account with `xpOf` XP in each skill (Player.ts getCombatLevel). */
-export function combatLevel(xpOf: (s: Skill) => number): number {
-    const lv = (s: Skill) => fastLevelForXp(xpOf(s));
+export function combatLevel(xpOf: (s: typeof sideSkills[number]) => number): number {
+    const lv = (s: typeof sideSkills[number]) => fastLevelForXp(xpOf(s));
     const base = 0.25 * (lv('defence') + lv('hitpoints') + Math.floor(lv('prayer') / 2));
     const melee = 0.325 * (lv('attack') + lv('strength'));
     const range = 0.325 * (Math.floor(lv('ranged') / 2) + lv('ranged'));
@@ -497,8 +511,8 @@ export function combatLevel(xpOf: (s: Skill) => number): number {
 export const START_COINS = 25;
 
 // Fresh characters spawn with Hitpoints 10 (XP_LEVELS[10]), matching server player initialization.
-export const STARTING_XP: Readonly<Record<Skill, number>> = { ...(Object.fromEntries(SKILLS.map(s => [s, 0])) as Record<Skill, number>), hitpoints: XP_LEVELS[10]! };
-const NO_SKILL_FINISH: Readonly<Record<Skill, number | null>> = Object.fromEntries(SKILLS.map(s => [s, null])) as Record<Skill, number | null>;
+export const STARTING_XP: Readonly<Record<Skill, number>> = { ...(Object.fromEntries(publicSkills.map(s => [s, 0])) as Record<Skill, number>), hitpoints: XP_LEVELS[10]! };
+const NO_SKILL_FINISH: Readonly<Record<Skill, number | null>> = Object.fromEntries(publicSkills.map(s => [s, null])) as Record<Skill, number | null>;
 
 export function createStartingXp(): Record<Skill, number> {
     return { ...STARTING_XP };
@@ -656,8 +670,14 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
             if (!ids.has(r)) throw new Error(`Activity ${a.id} references unknown tool row ${r}`);
         }
     }
-    if (totalQp !== MAX_QP) {
-        throw new Error(`Ironman quest QP sum ${totalQp} does not equal ${MAX_QP}`);
+    const { maxQp } = ironmanTarget(byId);
+    if (ids.has('slayer-99') !== ids.has('qp-fenkenstrain')) throw new Error('Public Ironman requires both Slayer and Creature of Fenkenstrain');
+    if (ids.has('slayer-99')) {
+        const train = byId.get('slayer-99')!.train;
+        if (train?.skill !== 'slayer' || train.toLevel !== 99 || byId.get('qp-fenkenstrain')!.qp !== 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
+    }
+    if (totalQp !== maxQp) {
+        throw new Error(`Ironman quest QP sum ${totalQp} does not equal ${maxQp}`);
     }
 }
 
@@ -666,6 +686,64 @@ export function loadIronmanActivities(path = IRONMAN_BOARDS_FILE): IronmanActivi
     const raw = JSON.parse(readFileSync(path, 'utf8')) as { activities?: IronmanActivity[] };
     const list = raw.activities ?? [];
     validateIronmanActivities(list, path);
+    return list;
+}
+
+// Include task changes, equipment and travel inside each row. The planner adds hub travel and relog charges.
+type RowMeasurement = { source: string; coins: number; relogs: Range };
+const sideSkills = ['attack', 'strength', 'defence', 'hitpoints', 'ranged', 'magic', 'prayer'] as const;
+export type PublicIronmanMeasurements = {
+    fenkenstrain: RowMeasurement & { ticks: Range };
+    slayer: RowMeasurement & {
+        xpPerTick: Range;
+        endPlace: string;
+        /** Combat XP earned per point of Slayer XP, both after the server multipliers. */
+        side?: Partial<Record<typeof sideSkills[number], number>>;
+    };
+};
+
+/** Add the two public rows without overwriting the stored practice table or its seeds. */
+export function withPublicIronmanActivities(base: readonly IronmanActivity[], measurements: PublicIronmanMeasurements): IronmanActivity[] {
+    const { fenkenstrain, slayer } = measurements;
+    for (const [id, row] of Object.entries({ fenkenstrain, slayer })) {
+        if (typeof row?.source !== 'string' || !row.source.trim() || !Number.isSafeInteger(row.coins) || row.coins < 0)
+            throw new Error(`Missing source or invalid coin cost for ${id}`);
+        for (const mode of ['floor', 'realistic'] as const) {
+            const n = row.relogs?.[mode];
+            if (!Number.isSafeInteger(n) || n < 0) throw new Error(`Invalid ${id} relogs.${mode}`);
+        }
+    }
+    if (fenkenstrain.coins < 50) throw new Error('Fenkenstrain needs at least 50 coins for the brain');
+    for (const n of [fenkenstrain.ticks?.floor, fenkenstrain.ticks?.realistic]) {
+        if (!Number.isSafeInteger(n) || n <= 0) throw new Error('Missing or invalid Fenkenstrain ticks');
+    }
+    if (!slayer.xpPerTick) throw new Error('Missing Slayer XP rate');
+    if (typeof slayer.endPlace !== 'string' || !Object.hasOwn(loadTravel().tiles, slayer.endPlace))
+        throw new Error('Slayer needs a measured end region in the travel matrix');
+    for (const [key, value] of Object.entries(slayer.side ?? {})) {
+        if (!sideSkills.some(s => s === key) || !Number.isFinite(value) || value < 0)
+            throw new Error(`Invalid Slayer side XP for ${key}`);
+    }
+    const measured = (row: RowMeasurement) => ({
+        source: row.source, evidence: 'MEASURED' as const, coins: { cost: row.coins, source: row.source },
+        relogs: { count: row.relogs, source: row.source, evidence: 'MEASURED' as const },
+    });
+    const list: IronmanActivity[] = [
+        ...base,
+        {
+            id: 'qp-fenkenstrain', label: 'Creature of Fenkenstrain', kind: 'quest', guideOrder: 57,
+            place: 'morytania', requires: ['qp-morytania-chain'], minLevel: { crafting: 20, thieving: 25 },
+            // fenk_fenkenstrain.rs2 grants 10,000 tenths of Thieving XP at 25x.
+            qp: 2, xp: { thieving: 25_000 }, lump: true, ticks: fenkenstrain.ticks, ...measured(fenkenstrain),
+        },
+        {
+            id: 'slayer-99', label: 'Slayer to 99', kind: 'skill', guideOrder: 58, place: 'falador',
+            endPlace: slayer.endPlace === 'falador' ? undefined : slayer.endPlace,
+            requires: ['monkey-madness'], minCombat: 70, minLevel: { attack: 60, strength: 60, prayer: 43 },
+            train: { skill: 'slayer', toLevel: 99, xpPerTick: slayer.xpPerTick, side: slayer.side }, ...measured(slayer),
+        },
+    ];
+    validateIronmanActivities(list);
     return list;
 }
 
@@ -759,11 +837,16 @@ export function loadFullHiscoreBoards(snapshotPath = defaultHiscoresPath()): Ful
 }
 
 /** The ranks a projection counts: the all-players snapshot holds the top 21 of a board, the Iron Man one every row. */
-const RANKED_ROWS = 21;
+export const RANKED_ROWS = 21;
+
+// The public target can exceed every row in a pre-expansion snapshot.
+export function publicBoardLevel(id: BoardId): number {
+    return id === 'overall' ? publicSkills.length * 99 : id === 'questpoints' ? expanded.maxQp : 99;
+}
 
 /** Project where `finishTicks` at max level/QP places against a board's top-21 rows. A board of fewer than 21 rows
  *  ranks a finish after all of them just below them, inside the top 21. */
-export function projectedBoardRank(allRows: readonly HiscoreEntry[] | undefined, finishTicks: number | null): ProjectedRank {
+export function projectedBoardRank(allRows: readonly HiscoreEntry[] | undefined, finishTicks: number | null, targetLevel?: number): ProjectedRank {
     const rows = allRows?.slice(0, RANKED_ROWS);
     if (!rows || rows.length === 0 || finishTicks === null) {
         return {
@@ -777,10 +860,10 @@ export function projectedBoardRank(allRows: readonly HiscoreEntry[] | undefined,
             gapTo21: null,
         };
     }
-    const maxScore = rows.reduce((m, r) => Math.max(m, r.level), 0);
-    const leaderTicks = rows[0]?.ticks ?? null;
+    const maxScore = targetLevel ?? rows.reduce((m, r) => Math.max(m, r.level), 0);
     // A row below the board's top level is an account still training: its ticks are not a finish time.
     const finished = (row: HiscoreEntry | undefined) => (row && row.level === maxScore ? row : undefined);
+    const leaderTicks = finished(rows[0])?.ticks ?? null;
     const top10Row = finished(rows[9]);
     const top21Row = finished(rows[RANKED_ROWS - 1]);
     let rank: number | null = null;
@@ -1057,6 +1140,7 @@ function unlockedBy(
 }
 
 function computeBoardMetrics(
+    target: ReturnType<typeof ironmanTarget>,
     skillFinish: Readonly<Record<Skill, number | null>>,
     overallFinish: number | null,
     qpFinish: number | null,
@@ -1072,9 +1156,9 @@ function computeBoardMetrics(
     let rank1Count = 0;
     let rankSum = 0;
 
-    for (const id of CLOCKED_BOARDS) {
+    for (const id of target.boards) {
         const finish = id === 'overall' ? overallFinish : id === 'questpoints' ? qpFinish : skillFinish[id as Skill];
-        const projection = projectedBoardRank(snapshot.boards.get(id), finish);
+        const projection = projectedBoardRank(snapshot.boards.get(id), finish, target === expanded ? publicBoardLevel(id) : undefined);
         boards.push({ id, label: BOARD_DISPLAY_MAP.get(id) ?? id, finish, projection });
         if (finish === null) {
             unfinishedBoards++;
@@ -1140,7 +1224,7 @@ export interface SimCheckpoints {
 // often closes later, when a train step for that skill brings both runs to the same target.
 const wholeTicks = (s: SimState) => Number.isInteger(s.t) && Number.isInteger(s.totalTravel) && Number.isInteger(s.totalAbsorbed)
     && Number.isInteger(s.travelLegs) && Number.isInteger(s.idleTicks) && (s.prevStep === null || Number.isInteger(s.prevStep.start))
-    && (s.qpFinish === null || Number.isInteger(s.qpFinish)) && SKILLS.every(sk => s.skillFinish[sk] === null || Number.isInteger(s.skillFinish[sk]));
+    && (s.qpFinish === null || Number.isInteger(s.qpFinish)) && publicSkills.every(sk => s.skillFinish[sk] === null || Number.isInteger(s.skillFinish[sk]));
 export const checkpointsOf = (order: readonly string[], states: readonly SimState[]): SimCheckpoints =>
     ({ order, states, whole: states.every(wholeTicks) });
 function sameMap(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
@@ -1183,6 +1267,8 @@ export function trySimulate(
     live?: LiveStart,
 ): { ok: true; result: IronmanScheduleResult } | { ok: false; reason: string } {
     const all = annotate ? [...byId.values()] : [];
+    const target = ironmanTarget(byId);
+    const { skills, maxQp } = target;
     if (orderedIds.length !== byId.size) {
         return { ok: false, reason: `Expected ${byId.size} activities, got ${orderedIds.length}` };
     }
@@ -1240,14 +1326,14 @@ export function trySimulate(
         if (farm.rate !== b.farmRate || farm.place !== b.farmPlace || (qpFinish === null) !== (b.qpFinish === null)) return false;
         if ((prevStep === null) !== (b.prevStep === null)) return false;
         if (prevStep && (prevStep.id !== b.prevStep!.id || prevStep.workTicks !== b.prevStep!.workTicks || prevStep.start - b.prevStep!.start !== shift)) return false;
-        for (const sk of SKILLS) if (xp[sk] !== b.xp[sk] || (skillFinish[sk] === null) !== (b.skillFinish[sk] === null)) return false;
+        for (const sk of skills) if (xp[sk] !== b.xp[sk] || (skillFinish[sk] === null) !== (b.skillFinish[sk] === null)) return false;
         if (coinState.restockAt.size !== b.restockAt.size) return false;
         for (const [id, at] of coinState.restockAt) if (b.restockAt.get(id) !== at - shift) return false;
         return sameMap(spare.units, b.spareUnits) && sameMap(coinState.sold, b.sold) && sameMap(coinState.trained, b.trained);
     };
     let joined: SimState | undefined;
     const applyLive = (l: LiveStart) => {
-        for (const sk of SKILLS) {
+        for (const sk of skills) {
             const v = l.xp[sk];
             if (v === undefined) continue;
             xp[sk] = v;
@@ -1313,7 +1399,7 @@ export function trySimulate(
         let travelTicks = 0;
         if (needsMove) {
             const walked = walk(currentPlace!, a.place!);
-            const early = qp < MAX_QP;
+            const early = qp < maxQp;
             const canCast = laws > 0 && levelForXp(xp.magic) >= (early ? EARLY_TELEPORT_MAGIC_LEVEL : TELEPORT_MAGIC_LEVEL);
             const tele = canCast ? regionTravel(currentPlace!, a.place!, mode, true, undefined, early) : walked;
             const teleCoins = tele.laws * TELEPORT_SHOP_COINS_PER_LAW;
@@ -1372,11 +1458,11 @@ export function trySimulate(
         const qpDelta = a.qp ?? 0;
         qp += qpDelta;
         let completedQpHere = false;
-        if (qpBefore < MAX_QP && qp >= MAX_QP && qpFinish === null) {
+        if (qpBefore < maxQp && qp >= maxQp && qpFinish === null) {
             qpFinish = end;
             completedQpHere = true;
         }
-        if (qpDelta > 0 && qpBefore < MAX_QP) feeds.push('questpoints');
+        if (qpDelta > 0 && qpBefore < maxQp) feeds.push('questpoints');
         const unlocks = annotate
             ? unlockedBy(a, all.filter(p => !done.has(p.id)), xpBefore, xp, qpBefore, qp)
             : [];
@@ -1421,7 +1507,7 @@ export function trySimulate(
     if (joined) {
         // The rest of the checkpointed run, shifted: its finishes after the join move by the shift, its sums add on.
         const end = tail!.states[n]!, shift = t - joined.t;
-        for (const sk of SKILLS) {
+        for (const sk of skills) {
             const f = end.skillFinish[sk];
             if (skillFinish[sk] === null && f !== null) skillFinish[sk] = f + shift;
             xp[sk] = end.xp[sk];
@@ -1437,8 +1523,8 @@ export function trySimulate(
     }
     idleTicks += prevHostDead;
 
-    const overallFinish = SKILLS.every(sk => skillFinish[sk] !== null)
-        ? Math.max(...SKILLS.map(sk => skillFinish[sk]!))
+    const overallFinish = skills.every(sk => skillFinish[sk] !== null)
+        ? Math.max(...skills.map(sk => skillFinish[sk]!))
         : null;
 
     if (overallFinish !== null) {
@@ -1451,7 +1537,7 @@ export function trySimulate(
         }
     }
 
-    const metrics = computeBoardMetrics(skillFinish, overallFinish, qpFinish, snapshot);
+    const metrics = computeBoardMetrics(target, skillFinish, overallFinish, qpFinish, snapshot);
     const finiteFinishes = metrics.boards.map(b => b.finish).filter((f): f is number => f !== null);
     const order: PlacedIronmanStep[] = !annotate ? [] : rawOrder.map(step => ({
         ...step,
