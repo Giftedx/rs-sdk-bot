@@ -17,7 +17,8 @@ const transpile=(source:string)=>new Bun.Transpiler({loader:'ts'}).transformSync
 test('the asset route serves the NPC table requested by opponent information',async()=>{
  const start=routes.indexOf("if(url.pathname.startsWith('/client-assets/'))"),end=routes.indexOf("if (url.pathname === '/api/player')",start);
  // Bind the real dashboard directory without importing the long-running server.
- const run=new Function('url','Bun','join','dashboardDir','req',transpile(routes.slice(start,end)));
+ const allowLine=routes.match(/const CLIENT_JSON_ASSETS = new Set\(\[[^\]]*\]\);/)?.[0]??'';
+ const run=new Function('url','Bun','join','dashboardDir','req',`${allowLine}\n${transpile(routes.slice(start,end))}`);
  const response=run(new URL('http://localhost/client-assets/npc-names.json'),Bun,join,import.meta.dir,new Request('http://localhost/'));
  expect(response.status).toBe(200);expect(Array.isArray(await response.json())).toBe(true);
  expect(run(new URL('http://localhost/client-assets/private.env'),Bun,join,import.meta.dir,new Request('http://localhost/')).status).toBe(400);
@@ -124,7 +125,8 @@ test('market holdings keep different item IDs with the same display name separat
 
 test('the asset route serves the item effect table that the item tooltip reads',()=>{
  const start=routes.indexOf("if(url.pathname.startsWith('/client-assets/'))"),end=routes.indexOf("if (url.pathname === '/api/player')",start);
- const run=new Function('url','Bun','join','dashboardDir','req',transpile(routes.slice(start,end)));
+ const allowLine=routes.match(/const CLIENT_JSON_ASSETS = new Set\(\[[^\]]*\]\);/)?.[0]??'';
+ const run=new Function('url','Bun','join','dashboardDir','req',`${allowLine}\n${transpile(routes.slice(start,end))}`);
  const first=run(new URL('http://localhost/client-assets/item-stats.json'),Bun,join,import.meta.dir,new Request('http://localhost/'));
  expect(first.status).toBe(200);expect(first.headers.get('cache-control')).toBe('no-cache');
  // The same ETag back gets a 304 with no body; an image keeps the hour.

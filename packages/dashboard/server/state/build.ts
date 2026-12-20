@@ -27,6 +27,7 @@ const PAGE_VERSION_FILES = [
     PAGE_FILE,
     ...shellFiles.map(f => join(dashboardDir, f)),
 ];
+const GOAL_RECEIPT_ENTRIES = Object.entries(GOAL_RECEIPTS).map(([key, path]) => [key, join(root, path)] as const);
 const XP_FOR_LEVEL_CACHE = new Map<number, number>();
 function cachedXpForLevel(level: number): number {
     let v = XP_FOR_LEVEL_CACHE.get(level);
@@ -162,7 +163,9 @@ function buildState() {
     // The other sides' accounts (Codex cloud, Claude cloud): snapshot items and levels, world-feed position, hiscore ranks.
     const local = new Set(bots.map(b => b.name.toLowerCase()));
     for (const r of remoteBots(snapshots, local, roster, firstSeen, now, side, fleetList(join(FILES.fleet, 'plans')), ownerOf)) {
-        const im = ironmanByAccount.get(r.name.toLowerCase());
+        const key = r.name.toLowerCase();
+        local.add(key);
+        const im = ironmanByAccount.get(key);
         (bots as any[]).push({ ...r, ...(im ? { ironman: im } : {}), ranksAt: ranks.get(r.name)?.at ?? null, ranks: [...(ranks.get(r.name)?.rows ?? []).map(x => ({ ...x, ...rankDelta(r.name, x.board) })), ...valueRanks(r.name)], spark: [], rateSkill: 'all skills' });
     }
     for (const bot of bots as any[]) { bot.questPoints=questPointObservation(bot,now); Object.assign(bot,healthObservation(bot,now)); }
@@ -278,7 +281,14 @@ function buildState() {
         items:compactItemsCatalog(),
         quests:cached<any[]>(join(root,'knowledge/quests.json'),JSON.parse,[]),
         questConstants:cached(join(root,'vendor/rs-sdk/server/content/scripts/general/configs/quest.constant'),text=>text,''),
-        receipts:Object.fromEntries(Object.entries(GOAL_RECEIPTS).map(([key,path])=>[key,cached<any>(join(root,path),JSON.parse,null)]))};
+        receipts: (() => {
+            const out: Record<string, any> = {};
+            for (let i = 0; i < GOAL_RECEIPT_ENTRIES.length; i++) {
+                const [key, fullPath] = GOAL_RECEIPT_ENTRIES[i]!;
+                out[key] = cached<any>(fullPath, JSON.parse, null);
+            }
+            return out;
+        })()};
     const progress=goalProgress({now,bots,boards,collection,objectives,race:currentRace,gates:currentGates,scoreboard:currentScoreboard},goalInputs);
     // The quest journals travel as one list and each bot's finished and started ids (quest-pack.ts); the page expands them.
     const packedQuests = packQuests(bots as any[]);
@@ -363,7 +373,7 @@ function buildState() {
         // An open page reloads itself when index.html changes, so a deploy reaches the owner's tab.
         viewerTimings: viewerTimings.slice(0, 20),
         race: currentRace, gates: currentGates, chain: foodChain(st, now), gapHistory: gapHistory.slice(-120).map(g => ({ at: g.at, gap: g.gap, floorGap: g.floorGap ?? null })), economy,
-        pageVersion: (() => {
+        pageVersion: every(5_000, 'pageVersion', () => {
             let maxMt = 0;
             for (const f of PAGE_VERSION_FILES) {
                 try {
@@ -372,16 +382,22 @@ function buildState() {
                 } catch { /* missing */ }
             }
             return maxMt;
-        })(),
+        }),
         ...(() => {
             // Other players: the roster, each board's rivals, who stands at our claimed spots.
-            const fleet = new Set(bots.map(b => b.name.toLowerCase()));
+            const fleet = local;
             const best = new Map(SKILL_BOARDS.map(b => [b, bestOverallByBoard.get(b) ?? null] as const));
             const rivals = rivalsView(boardTops, roster, fleet, best, now);
             const ironmanBest = new Map<string, { rank: number; name: string } | null>();
             for (const [board, entry] of ironmanTops) {
-                const ours = entry.rows.filter(r => fleet.has(r.name.toLowerCase())).sort((a, b) => a.rank - b.rank)[0];
-                ironmanBest.set(board, ours ? { rank: ours.rank, name: ours.name } : null);
+                let ours: { rank: number; name: string } | null = null;
+                for (let i = 0; i < entry.rows.length; i++) {
+                    const r = entry.rows[i]!;
+                    if (fleet.has(r.name.toLowerCase()) && (!ours || r.rank < ours.rank)) {
+                        ours = { rank: r.rank, name: r.name };
+                    }
+                }
+                ironmanBest.set(board, ours);
             }
             const ironmanRivals = rivalsView(ironmanTops, roster, fleet, ironmanBest, now);
             const contention = contentionView(fleetList(join(FILES.fleet, 'claims')), roster, fleet, now);
@@ -391,7 +407,7 @@ function buildState() {
         scoreboard:currentScoreboard, fleetSides:fleetSides(now, snapshots),
         wildernessOverlay: wildernessOverlayData(),
         diagnostics:fleetDiagnostics(now),
-        icons, vault: v, collection, map: { ...MAP, ready: !!getMapBytes() }, sys, snapshotAt: snapshot?.takenAt ?? null, liveTopsAt: Math.max(0, ...[...liveTop.values()].map(t => t.at)), liveTops: liveTop.size,
+        icons, vault: v, collection, map: { ...MAP, ready: !!getMapBytes() }, sys, snapshotAt: snapshot?.takenAt ?? null, liveTopsAt: (() => { let m = 0; for (const t of liveTop.values()) if (t.at > m) m = t.at; return m; })(), liveTops: liveTop.size,
     };
 }
 
