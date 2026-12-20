@@ -4,7 +4,7 @@ import {planAutoFighterBand} from './aio-fighter';
 import {giantTraining,cowTraining} from '../packages/workers/src/combat';
 import {QUEST_NAMES} from '../packages/workers/src/quest/chain';
 
-const maxed = Object.fromEntries(['Attack','Strength','Defence','Hitpoints','Ranged','Magic','Prayer','Cooking','Woodcutting','Fletching','Fishing','Firemaking','Crafting','Smithing','Mining','Herblore','Agility','Thieving','Runecraft'].map(skill => [skill,99]));
+const maxed = Object.fromEntries(['Attack','Strength','Defence','Hitpoints','Ranged','Magic','Prayer','Cooking','Woodcutting','Fletching','Fishing','Firemaking','Crafting','Smithing','Mining','Herblore','Agility','Thieving','Runecraft','Slayer'].map(skill => [skill,99]));
 const account = (skills = maxed, ownedItems: Record<number,number> = {}) => ({name:'Progress',skills,ownedItems});
 
 test('fresh melee transitions use supported worker styles and stage cows before travelling', () => {
