@@ -147,6 +147,162 @@ export function planCrateWalk(o: {
 }): CratePlan | null {
     const step = o.step ?? 2, horizon = o.horizon ?? 60;
     const box = o.box ?? { x0: SQUARE.x + 24, x1: SQUARE.x + 56, z0: SQUARE.z + 20, z1: SQUARE.z + 50 };
+    const { x0, x1, z0, z1 } = box;
+    const w = x1 - x0 + 1, h = z1 - z0 + 1;
+    const inBox = (x: number, z: number) => x >= x0 && x <= x1 && z >= z0 && z <= z1;
+
+    // Fast flat-grid BFS when from and goal lie within a bounded box (standard storeroom is 33x31 = 1,023 cells).
+    // Preserves exact insertion/tie-breaking order and never caches canStep across separate calls.
+    if (w > 0 && h > 0 && w * h <= 65536 && horizon >= 0 && (horizon + 1) * w * h <= 4_000_000 && inBox(o.from.x, o.from.z) && inBox(o.goal.x, o.goal.z)) {
+        const cells = w * h;
+        const fromIdx = (o.from.x - x0) + (o.from.z - z0) * w;
+        const goalIdx = (o.goal.x - x0) + (o.goal.z - z0) * w;
+
+        const dangerGrids: (Uint8Array | undefined)[] = new Array(horizon + 2);
+        const getDanger = (j: number): Uint8Array => {
+            let g = dangerGrids[j];
+            if (g) return g;
+            g = new Uint8Array(cells);
+            const mark = (mx: number, mz: number) => {
+                if (mx >= x0 && mx <= x1 && mz >= z0 && mz <= z1) g![(mx - x0) + (mz - z0) * w] = 1;
+            };
+            for (let gi = 0; gi < o.guards.length; gi++) {
+                const guard = o.guards[gi]!;
+                const loop = guard.loop, n = loop.length, pts = guard.points, phases = guard.phases;
+                for (let pi = 0; pi < phases.length; pi++) {
+                    const e = loop[(phases[pi]! + j) % n]!;
+                    const d = pts[e.dest]!;
+                    const onPoint = e.x === d.x && e.z === d.z;
+                    const dir = onPoint ? e.dir : coordDirection(e, d);
+                    const vx = dir === 1 ? 1 : dir === 3 ? -1 : 0;
+                    const vz = dir === 0 ? 1 : dir === 2 ? -1 : 0;
+                    mark(e.x, e.z);
+                    mark(e.x + vx, e.z + vz);
+                    if (!onPoint) mark(e.x + 2 * vx, e.z + 2 * vz);
+                }
+            }
+            dangerGrids[j] = g;
+            return g;
+        };
+
+        if (getDanger(0)[fromIdx]!) return null;
+
+        const noViaLen = o.noVia?.size ?? 0;
+        const noViaX = noViaLen ? new Int32Array(noViaLen) : null;
+        const noViaZ = noViaLen ? new Int32Array(noViaLen) : null;
+        if (o.noVia && noViaLen > 0) {
+            let vi = 0;
+            for (const v of o.noVia) { noViaX![vi] = Math.floor(v / 65536); noViaZ![vi] = v % 65536; vi++; }
+        }
+        const blockedByNoVia = (ax: number, az: number, bx: number, bz: number): boolean => {
+            if (!noViaLen) return false;
+            const dx = ax > bx ? ax - bx : bx - ax;
+            const dz = az > bz ? az - bz : bz - az;
+            if (dx < 2 && dz < 2) return false;
+            for (let vi = 0; vi < noViaLen; vi++) {
+                const vx = noViaX![vi]!, vz = noViaZ![vi]!;
+                const adx = ax > vx ? ax - vx : vx - ax, adz = az > vz ? az - vz : vz - az;
+                if ((adx === 1 && adz <= 1) || (adz === 1 && adx <= 1)) {
+                    const bdx = bx > vx ? bx - vx : vx - bx, bdz = bz > vz ? bz - vz : vz - bz;
+                    if ((bdx === 1 && bdz <= 1) || (bdz === 1 && bdx <= 1)) return true;
+                }
+            }
+            return false;
+        };
+
+        // Cache per-cell reachable destinations (after step-bounded collision flood and noVia filter) for this call.
+        const reachCache: (Int32Array | undefined)[] = new Array(cells);
+        const reachStamp = new Uint32Array(cells);
+        const reachList = new Int32Array(cells);
+        let frontA = new Int32Array(cells);
+        let frontB = new Int32Array(cells);
+        let reachGen = 0;
+
+        const getReach = (cell: number): Int32Array => {
+            const cached = reachCache[cell];
+            if (cached) return cached;
+            const gen = ++reachGen;
+            reachStamp[cell] = gen;
+            let rLen = 0;
+            reachList[rLen++] = cell;
+            frontA[0] = cell;
+            let fLen = 1;
+            const sx0 = x0 + (cell % w), sz0 = z0 + ((cell / w) | 0);
+            for (let s = 0; s < step && fLen > 0; s++) {
+                let nfLen = 0;
+                for (let fi = 0; fi < fLen; fi++) {
+                    const fc = frontA[fi]!;
+                    const fx = x0 + (fc % w), fz = z0 + ((fc / w) | 0);
+                    for (let ddx = -1; ddx <= 1; ddx++) {
+                        const nx = fx + ddx;
+                        if (nx < x0 || nx > x1) continue;
+                        for (let ddz = -1; ddz <= 1; ddz++) {
+                            if (!ddx && !ddz) continue;
+                            const nz = fz + ddz;
+                            if (nz < z0 || nz > z1) continue;
+                            const nc = (nx - x0) + (nz - z0) * w;
+                            if (reachStamp[nc] === gen) continue;
+                            if (!o.canStep(fx, fz, ddx, ddz)) continue;
+                            reachStamp[nc] = gen;
+                            frontB[nfLen++] = nc;
+                            if (!noViaLen || !blockedByNoVia(sx0, sz0, nx, nz)) reachList[rLen++] = nc;
+                        }
+                    }
+                }
+                const tmp = frontA; frontA = frontB; frontB = tmp;
+                fLen = nfLen;
+            }
+            const out = reachList.slice(0, rLen);
+            reachCache[cell] = out;
+            return out;
+        };
+
+        const visitedLayer = new Int32Array(cells);
+        const parent = new Int32Array((horizon + 1) * cells);
+        let curLayer = new Int32Array(cells);
+        let nextLayer = new Int32Array(cells);
+
+        for (let pass = 0; pass < 2; pass++) {
+            const robust = pass === 0;
+            visitedLayer.fill(-1);
+            visitedLayer[fromIdx] = 0;
+            parent[fromIdx] = -1;
+            curLayer[0] = fromIdx;
+            let curLen = 1;
+            for (let j = 1; j <= horizon; j++) {
+                const dj = getDanger(j);
+                const dj1 = robust ? getDanger(j + 1) : null;
+                const pOff = j * cells;
+                let nextLen = 0;
+                for (let li = 0; li < curLen; li++) {
+                    const k = curLayer[li]!;
+                    const reach = getReach(k);
+                    for (let ri = 0; ri < reach.length; ri++) {
+                        const nk = reach[ri]!;
+                        if (visitedLayer[nk] === j || dj[nk]!) continue;
+                        if (dj1 && nk !== goalIdx && dj1[nk]!) continue;
+                        visitedLayer[nk] = j;
+                        parent[pOff + nk] = k;
+                        if (nk === goalIdx) {
+                            const tiles: Tile[] = new Array(j + 1);
+                            let at = goalIdx;
+                            for (let i = j; i >= 0; i--) {
+                                tiles[i] = { x: x0 + (at % w), z: z0 + ((at / w) | 0) };
+                                at = parent[i * cells + at]!;
+                            }
+                            return { tiles, ticks: j, robust };
+                        }
+                        nextLayer[nextLen++] = nk;
+                    }
+                }
+                if (nextLen === 0) break;
+                const tmp = curLayer; curLayer = nextLayer; nextLayer = tmp;
+                curLen = nextLen;
+            }
+        }
+        return null;
+    }
+
     const danger: Set<number>[] = [];
     const dz = (j: number) => danger[j] ?? (danger[j] = dangerAt(o.guards, j));
     const key = (t: Tile) => t.x * 65536 + t.z;
