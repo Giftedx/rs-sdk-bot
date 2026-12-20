@@ -44,6 +44,25 @@ const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 } as const;
 export const SHILO_BANK = { x: 2852, z: 2955, level: 0 } as const;
 export const BRIMHAVEN_SHIP_FARE = 30;
+// agilityarena_zones.rs2:135-146 (spikes), :175-186 (pressurepad), :225-236 (sawblades) run
+// ~agility_exactmove(..., delay=0) followed by p_delay(0) before stat_advance(agility, ...), leaving
+// player.delayed=true for 2 ticks after landing on the destination tile (1 tick for poisondarts :283-285).
+export const BRIMHAVEN_TRAP_SETTLE_TICKS = 2;
+
+export function brimhavenTrapSettled(xpBefore: number, xpNow: number, level: number): boolean {
+    return xpNow > xpBefore || level < 3;
+}
+
+export async function settleBrimhavenTrapLanding(
+    s: Session,
+    xpBefore: number,
+    wait: typeof waitUntil = waitUntil,
+): Promise<boolean> {
+    const curXp = () => s.sdk.getSkill('Agility')?.experience ?? xpBefore;
+    const curLevel = () => s.sdk.getState()?.player?.level ?? 3;
+    if (brimhavenTrapSettled(xpBefore, curXp(), curLevel())) return true;
+    return wait(s, () => brimhavenTrapSettled(xpBefore, curXp(), curLevel()), { timeoutTicks: BRIMHAVEN_TRAP_SETTLE_TICKS });
+}
 const ARDY_PORT = { x: 2683, z: 3275, level: 0 } as const;
 const BRIMHAVEN_PORT = { x: 2772, z: 3234, level: 0 } as const;
 const GNOME_GATE_SOUTH = { x: 2461, z: 3381, level: 0 } as const;
@@ -452,6 +471,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 const walkTargetX = trig ? trig.x : ncx - dx * 2;
                 const walkTargetZ = trig ? trig.z : ncz - dz * 2;
                 const pTrap0 = s.sdk.getState()!.player!;
+                const trapXp0 = s.sdk.getSkill('Agility')?.experience ?? 0;
                 await s.direct({ type: 'walkTo', x: walkTargetX, z: walkTargetZ, running: true, reason: 'SDK' });
                 const tTrap0 = s.tick();
                 let trapMovedTick = tTrap0;
@@ -480,6 +500,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 const pAfter = s.sdk.getState()!.player!;
                 if (crossed && pAfter.level === 3) {
                     edgeCooldownUntil.delete(curEdge);
+                    await settleBrimhavenTrapLanding(s, trapXp0);
                 } else if (pAfter.level === 3) {
                     if (pAfter.animId !== -1) {
                         await waitUntil(s, () => {
@@ -489,6 +510,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                     }
                     if (reachedDest(s.sdk.getState()!.player!, nx, nz, dx, dz)) {
                         edgeCooldownUntil.delete(curEdge);
+                        await settleBrimhavenTrapLanding(s, trapXp0);
                     } else {
                         edgeCooldownUntil.set(curEdge, s.tick() + 35);
                     }

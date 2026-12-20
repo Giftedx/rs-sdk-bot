@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BRIMHAVEN_SHIP_FARE, chooseTbwtInitialBank, onKaramjaIsland, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
+import { BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenTrapSettled, chooseTbwtInitialBank, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
 
 // Journal lines from tbwt_journal.rs2, one component each.
 const TIADECHE = '@dre@Tiadeche:| @dbl@He will only return to the village once he has caught a|@dre@Karambwan@dbl@.||';
@@ -46,5 +46,38 @@ describe('chooseTbwtInitialBank', () => {
         const plan = chooseTbwtInitialBank({ worldX: 3201, worldZ: 3169, level: 0 }, 0, true);
         expect(plan.sailToMainlandFirst).toBe(false);
         expect(plan.bank).toEqual({ x: 3092, z: 3243, level: 0 });
+    });
+});
+
+describe('settleBrimhavenTrapLanding', () => {
+    test('skips waiting when Agility XP already landed or player fell to pit', async () => {
+        expect(brimhavenTrapSettled(1000, 1000, 3)).toBe(false);
+        expect(brimhavenTrapSettled(1000, 1240, 3)).toBe(true);
+        expect(brimhavenTrapSettled(1000, 1000, 0)).toBe(true);
+        let waitCalled = false;
+        const s = { sdk: { getSkill: () => ({ experience: 1240 }), getState: () => ({ player: { level: 3 } }) } } as any;
+        const ok = await settleBrimhavenTrapLanding(s, 1000, (async () => { waitCalled = true; return true; }) as any);
+        expect(ok).toBe(true);
+        expect(waitCalled).toBe(false);
+    });
+
+    test('waits up to BRIMHAVEN_TRAP_SETTLE_TICKS (2) until trap Agility XP arrives', async () => {
+        let xp = 1000;
+        let seenTimeout = 0;
+        let polls = 0;
+        const s = { sdk: { getSkill: () => ({ experience: xp }), getState: () => ({ player: { level: 3 } }) } } as any;
+        const fakeWait = (async (_s: any, pred: () => boolean, opts?: { timeoutTicks?: number }) => {
+            seenTimeout = opts?.timeoutTicks ?? 0;
+            for (let t = 1; t <= seenTimeout; t++) {
+                polls++;
+                if (t === 2) xp = 1240; // spikes/pressurepad/sawblades award XP 2 ticks after exactMove landing
+                if (pred()) return true;
+            }
+            return false;
+        }) as any;
+        const ok = await settleBrimhavenTrapLanding(s, 1000, fakeWait);
+        expect(ok).toBe(true);
+        expect(seenTimeout).toBe(BRIMHAVEN_TRAP_SETTLE_TICKS);
+        expect(polls).toBe(2);
     });
 });
