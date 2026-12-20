@@ -108,9 +108,8 @@ export function place(m: TravelModel, id: string): Place {
     return p;
 }
 
-function walkTicks(m: TravelModel, a: string, b: string): number {
+function walkTicksResolved(m: TravelModel, a: string, b: string, pa: Place, pb: Place): number {
     if (a === b) return 0;
-    const pa = place(m, a), pb = place(m, b);
     const nb = m.cache.nearestBank[a];
     if (nb && nb.bank === b) return Math.ceil(nb.runTicks) + START_TICKS;
     const c = m.cache.legs[m.cache.directed ? `${a}>${b}` : key(a, b)];
@@ -118,10 +117,16 @@ function walkTicks(m: TravelModel, a: string, b: string): number {
     return Math.ceil(cheb(pa, pb) * RUN_TICKS_PER_TILE) + START_TICKS;
 }
 
+function walkTicks(m: TravelModel, a: string, b: string): number {
+    if (a === b) return 0;
+    return walkTicksResolved(m, a, b, place(m, a), place(m, b));
+}
+
 export function legTicks(m: TravelModel, a: string, b: string): number {
     if (b === ANYWHERE || a === b) return 0;
-    const ia = place(m, a).island, ib = place(m, b).island;
-    if (ia?.id === ib?.id) return walkTicks(m, a, b);
+    const pa = place(m, a), pb = place(m, b);
+    const ia = pa.island, ib = pb.island;
+    if (ia?.id === ib?.id) return walkTicksResolved(m, a, b, pa, pb);
     let ticks = 0;
     let cur = a;
     if (ia) { ticks += walkTicks(m, cur, ia.landing) + ia.boatTicks; cur = ia.port; }

@@ -1,6 +1,6 @@
 // Haggis travel model loader and teleport, spirit-tree, gnome-glider, and Wilderness lever leg routing.
 import { readFileSync, statSync } from 'node:fs';
-import { leg, legTicks, loadTravel, type Place, type TravelModel } from '../travel';
+import { BANK, leg, legTicks, loadTravel, resolve, type Place, type TravelModel } from '../travel';
 import { BOARDS_FILE, type Mode } from './model';
 
 interface TeleportSite {
@@ -37,12 +37,37 @@ const GLIDER_OUTPOSTS = ['glider-digsite', 'glider-al-kharid', 'glider-karamja']
 const GLIDER_TICKS = 6;
 const HAGGIS_TRAVEL_MODELS = new WeakSet<TravelModel>();
 const HAGGIS_LEG_CACHES = new WeakMap<TravelModel, HaggisLegCache>();
+export type HaggisTargetLeg = { to: string; leg: { ticks: number; method: string } };
+type HaggisTargetCache = Array<Map<string, Map<string, HaggisTargetLeg>> | undefined>;
+const HAGGIS_TARGET_CACHES = new WeakMap<HaggisLegCache, HaggisTargetCache>();
+const TELEPORT_BANKS = [
+    'bank:edgeville-bank:0',
+    'bank:draynor-bank:0',
+    'bank:al-kharid-bank:0',
+    'bank:varrock-west-bank:0',
+] as const;
 const inDeepWilderness = (p: Place | undefined) => !!p && p.x >= 2944 && p.x <= 3391 && p.z >= 3680 && p.z <= 3967;
 
 export type HaggisLegCache = Array<Map<string, Map<string, { ticks: number; method: string }>> | undefined>;
 
 export function createHaggisLegCache(): HaggisLegCache {
     return new Array(512);
+}
+
+function targetCacheFor(legCache: HaggisLegCache | undefined): HaggisTargetCache | undefined {
+    if (!legCache) return undefined;
+    let tc = HAGGIS_TARGET_CACHES.get(legCache);
+    if (!tc) {
+        tc = new Array(200);
+        HAGGIS_TARGET_CACHES.set(legCache, tc);
+    }
+    return tc;
+}
+
+export function haggisLegStateKey(magicLevel: number, doneMask: number, disableTeleports: boolean, mode: Mode): number {
+    if (disableTeleports) return mode === 'realistic' ? 193 : 192;
+    const magicTier = magicLevel >= 51 ? 5 : magicLevel >= 45 ? 4 : magicLevel >= 37 ? 3 : magicLevel >= 31 ? 2 : magicLevel >= 25 ? 1 : 0;
+    return (magicTier << 5) | (mode === 'realistic' ? 16 : 0) | (doneMask & 15);
 }
 
 /** Shared leg cache bound to a TravelModel returned by haggisTravel(). */
@@ -79,39 +104,23 @@ export function haggisTravel(path = BOARDS_FILE, cachePath?: string): TravelMode
     return model;
 }
 
-/** Picks the fastest travel leg between two places using unlocked teleports, spirit trees, gliders, and the wildy lever. */
-export function bestHaggisLeg(
+export function bestHaggisLegByMask(
     m: TravelModel,
     from: string,
     to: string,
     magicLevel: number,
-    doneAt: ReadonlyMap<string, number>,
+    doneMask: number,
     disableTeleports: boolean,
-    legCache?: HaggisLegCache,
-    mode: Mode = 'floor',
+    legCache: HaggisLegCache | undefined,
+    mode: Mode,
 ): { ticks: number; method: string } {
     if (!HAGGIS_TRAVEL_MODELS.has(m) || from === to) return leg(m, from, to);
-    if (disableTeleports) {
-        const direct = leg(m, from, to);
-        return mode === 'realistic' ? { ticks: realisticSpread(direct.ticks, direct.method), method: direct.method } : direct;
-    }
-
-    const hasPlagueCity = doneAt.has('plague-city');
-    const hasTradeStart = doneAt.has('trade-start');
-    const hasTree = doneAt.has('tree');
-    const hasGrandtree = doneAt.has('grandtree');
 
     let stateKey = 0;
     let byFrom: Map<string, { ticks: number; method: string }> | undefined;
     let stateMap: Map<string, Map<string, { ticks: number; method: string }>> | undefined;
     if (legCache) {
-        const magicTier = magicLevel >= 51 ? 5 : magicLevel >= 45 ? 4 : magicLevel >= 37 ? 3 : magicLevel >= 31 ? 2 : magicLevel >= 25 ? 1 : 0;
-        stateKey = (magicTier << 5)
-            | (mode === 'realistic' ? 16 : 0)
-            | (hasPlagueCity ? 1 : 0)
-            | (hasTradeStart ? 2 : 0)
-            | (hasTree ? 4 : 0)
-            | (hasGrandtree ? 8 : 0);
+        stateKey = haggisLegStateKey(magicLevel, doneMask, disableTeleports, mode);
         stateMap = legCache[stateKey];
         if (stateMap) {
             byFrom = stateMap.get(from);
@@ -119,6 +128,28 @@ export function bestHaggisLeg(
             if (hit) return hit;
         }
     }
+
+    if (disableTeleports) {
+        const direct = leg(m, from, to);
+        const res = mode === 'realistic' ? { ticks: realisticSpread(direct.ticks, direct.method), method: direct.method } : direct;
+        if (legCache) {
+            if (!stateMap) {
+                stateMap = new Map();
+                legCache[stateKey] = stateMap;
+            }
+            if (!byFrom) {
+                byFrom = new Map();
+                stateMap.set(from, byFrom);
+            }
+            byFrom.set(to, res);
+        }
+        return res;
+    }
+
+    const hasPlagueCity = (doneMask & 1) !== 0;
+    const hasTradeStart = (doneMask & 2) !== 0;
+    const hasTree = (doneMask & 4) !== 0;
+    const hasGrandtree = (doneMask & 8) !== 0;
 
     const direct = leg(m, from, to);
     let bestTicks = direct.ticks;
@@ -163,9 +194,11 @@ export function bestHaggisLeg(
             const ticks = tp.castTicks + legTicks(m, tp.place, to);
             if (ticks < bestTicks) { bestTicks = ticks; bestMethod = `teleport:${tp.id}`; }
         }
+        const toTreeHub: number[] = [];
         for (let hi = 0; hi < treeHubs.length; hi++) {
             const hub = treeHubs[hi]!;
             const toHub = minFromWithTp(from, hub);
+            toTreeHub.push(toHub);
             for (let di = 0; di < treeDests.length; di++) {
                 const dest = treeDests[di]!;
                 if (dest === hub) continue;
@@ -178,7 +211,7 @@ export function bestHaggisLeg(
             if (treeHubs.length > 0) {
                 const strongholdToGlider = legTicks(m, 'spirit-tree-stronghold', 'glider-grandtree');
                 for (let hi = 0; hi < treeHubs.length; hi++) {
-                    const t = minFromWithTp(from, treeHubs[hi]!) + SPIRIT_TREE_TICKS + strongholdToGlider;
+                    const t = toTreeHub[hi]! + SPIRIT_TREE_TICKS + strongholdToGlider;
                     if (t < toTree) toTree = t;
                 }
             }
@@ -235,6 +268,77 @@ export function bestHaggisLeg(
             stateMap.set(from, byFrom);
         }
         byFrom.set(to, res);
+    }
+    return res;
+}
+
+/** Picks the fastest travel leg between two places using unlocked teleports, spirit trees, gliders, and the wildy lever. */
+export function bestHaggisLeg(
+    m: TravelModel,
+    from: string,
+    to: string,
+    magicLevel: number,
+    doneAt: ReadonlyMap<string, number>,
+    disableTeleports: boolean,
+    legCache?: HaggisLegCache,
+    mode: Mode = 'floor',
+): { ticks: number; method: string } {
+    const doneMask = (doneAt.has('plague-city') ? 1 : 0)
+        | (doneAt.has('trade-start') ? 2 : 0)
+        | (doneAt.has('tree') ? 4 : 0)
+        | (doneAt.has('grandtree') ? 8 : 0);
+    return bestHaggisLegByMask(m, from, to, magicLevel, doneMask, disableTeleports, legCache, mode);
+}
+
+/** Cached target-resolution wrapper over bestHaggisLeg (handles 'bank' + teleport-bank selection in one cache lookup). */
+export function bestHaggisTargetLeg(
+    m: TravelModel,
+    from: string,
+    at: string,
+    magicLevel: number,
+    doneMask: number,
+    disableTeleports: boolean,
+    legCache: HaggisLegCache | undefined,
+    mode: Mode = 'floor',
+): HaggisTargetLeg {
+    const tc = HAGGIS_TRAVEL_MODELS.has(m) ? targetCacheFor(legCache) : undefined;
+    let stateKey = 0;
+    let stateMap: Map<string, Map<string, HaggisTargetLeg>> | undefined;
+    let byFrom: Map<string, HaggisTargetLeg> | undefined;
+    if (tc) {
+        stateKey = haggisLegStateKey(magicLevel, doneMask, disableTeleports, mode);
+        stateMap = tc[stateKey];
+        if (stateMap) {
+            byFrom = stateMap.get(from);
+            const hit = byFrom?.get(at);
+            if (hit) return hit;
+        }
+    }
+    const nearest = at === BANK ? resolve(m, from, at) : at;
+    let bestLegRes = bestHaggisLegByMask(m, from, nearest, magicLevel, doneMask, disableTeleports, legCache, mode);
+    let bestTo = nearest;
+    if (at === BANK && !disableTeleports) {
+        for (let i = 0; i < TELEPORT_BANKS.length; i++) {
+            const bankId = TELEPORT_BANKS[i]!;
+            if (bankId === nearest || !m.cache.banks[bankId]) continue;
+            const cand = bestHaggisLegByMask(m, from, bankId, magicLevel, doneMask, disableTeleports, legCache, mode);
+            if (cand.ticks < bestLegRes.ticks) {
+                bestLegRes = cand;
+                bestTo = bankId;
+            }
+        }
+    }
+    const res: HaggisTargetLeg = { to: bestTo, leg: bestLegRes };
+    if (tc) {
+        if (!stateMap) {
+            stateMap = new Map();
+            tc[stateKey] = stateMap;
+        }
+        if (!byFrom) {
+            byFrom = new Map();
+            stateMap.set(from, byFrom);
+        }
+        byFrom.set(at, res);
     }
     return res;
 }

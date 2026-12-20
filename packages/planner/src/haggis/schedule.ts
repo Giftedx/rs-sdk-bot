@@ -1,6 +1,6 @@
 // Earliest-deadline-first scheduler with dead-tick guest absorption, route selection, and Moore-Hodgson optimization.
 import { levelForXp, xpForLevel } from '../curve';
-import { ANYWHERE, BANK, bankTrips, resolve, type TravelModel } from '../travel';
+import { ANYWHERE, BANK, bankTrips, type TravelModel } from '../travel';
 import { qpSpecialistActivities } from './boards';
 import {
     MAX_QP, RELOG_PENALTY_TICKS, SKILLS, XP99, applyLevers, baseRelogs, chooseVariants, pick, rawRoute, roughTicks, speed,
@@ -8,12 +8,70 @@ import {
     type Activity, type Board, type BoardId, type BoardResult, type Placed, type ScheduleOptions,
     type ScheduleResult, type Skill,
 } from './model';
-import { bestHaggisLeg, legCacheFor, type HaggisLegCache } from './travel';
+import { bestHaggisLegByMask, bestHaggisTargetLeg, legCacheFor, type HaggisLegCache } from './travel';
 
 // At most this many combinations are searched exhaustively; above it, coordinate descent per group.
 const ROUTE_EXHAUSTIVE_MAX = 64;
 const SKILL_INDEX = new Map<Skill, number>(SKILLS.map((s, i) => [s, i]));
+const MAGIC_SKILL_IDX = SKILL_INDEX.get('magic')!;
 const XP_CURVE = Array.from({ length: 100 }, (_, i) => xpForLevel(i));
+
+interface CompiledActivity {
+    minLevels: readonly { skill: number; level: number; minXp: number }[];
+    xpEntries: readonly { skill: number; amount: number | 'to99' }[];
+    trainBase: { skill: number; targetXp: number; side: readonly { skill: number; k: number }[] } | null;
+}
+const COMPILED_ACTIVITIES = new WeakMap<Activity, CompiledActivity>();
+
+function compileActivity(a: Activity): CompiledActivity {
+    let hit = COMPILED_ACTIVITIES.get(a);
+    if (hit) return hit;
+    const minLevels: { skill: number; level: number; minXp: number }[] = [];
+    if (a.minLevel) {
+        for (const s in a.minLevel) {
+            const lvl = a.minLevel[s as Skill];
+            const sIdx = SKILL_INDEX.get(s as Skill);
+            if (lvl !== undefined && sIdx !== undefined) {
+                const minXp = lvl <= 1 ? -Infinity : lvl > 99 ? Infinity : XP_CURVE[lvl]!;
+                minLevels.push({ skill: sIdx, level: lvl, minXp });
+            }
+        }
+    }
+    const xpEntries: { skill: number; amount: number | 'to99' }[] = [];
+    if (a.xp) {
+        for (const s in a.xp) {
+            const v = a.xp[s as Skill];
+            const sIdx = SKILL_INDEX.get(s as Skill);
+            if (v !== undefined && sIdx !== undefined) xpEntries.push({ skill: sIdx, amount: v });
+        }
+    }
+    let trainBase: CompiledActivity['trainBase'] = null;
+    if (a.train) {
+        const side: { skill: number; k: number }[] = [];
+        if (a.train.side) {
+            for (const s in a.train.side) {
+                const k = a.train.side[s as Skill];
+                const sIdx = SKILL_INDEX.get(s as Skill);
+                if (k !== undefined && sIdx !== undefined) side.push({ skill: sIdx, k });
+            }
+        }
+        trainBase = {
+            skill: SKILL_INDEX.get(a.train.skill)!,
+            targetXp: XP_CURVE[Math.min(a.train.toLevel, 99)] ?? xpForLevel(a.train.toLevel),
+            side,
+        };
+    }
+    hit = { minLevels, xpEntries, trainBase };
+    COMPILED_ACTIVITIES.set(a, hit);
+    return hit;
+}
+
+// Reusable scratch buffers for synchronous Held-Karp TSP tie-breaking (k <= 8).
+const HK_END_AT: string[] = new Array(8);
+const HK_START_COST = new Float64Array(8);
+const HK_EXIT_COST = new Float64Array(8);
+const HK_PAIR_COST = new Float64Array(64);
+const HK_BACK_DP = new Float64Array(256 * 8);
 
 interface SkillXpEvent { start: number; end: number; lump: boolean; amount: number }
 
@@ -46,8 +104,9 @@ function chooseRouteCore(
     opts: ScheduleOptions,
     prerequisiteFirst = false,
     legCache?: HaggisLegCache,
+    leversAlreadyApplied = false,
 ): { route: Record<string, string>; evaluated: number; result?: ScheduleResult } {
-    const leverApplied = applyLevers(activities, opts);
+    const leverApplied = leversAlreadyApplied ? activities : applyLevers(activities, opts);
     const groups = variantGroups(leverApplied, opts);
     const start = rawRoute(groups, opts);
     const multi = [...groups].filter(([, o]) => o.size > 1).map(([g, o]) => ({ group: g, options: [...o.keys()] }));
@@ -175,11 +234,11 @@ function boardDeadline(b: Board, sacrificed: ReadonlySet<BoardId>, overallDeadli
 }
 
 // Schedule with the route of opts.route (default: the earliest Overall finish, chooseRoute).
-export function schedule(boards: Board[], allActivities: Activity[], opts: ScheduleOptions, legCache?: HaggisLegCache): ScheduleResult {
+export function schedule(boards: Board[], allActivities: Activity[], opts: ScheduleOptions, legCache?: HaggisLegCache, leversAlreadyApplied = false): ScheduleResult {
     const cache = legCache ?? legCacheFor(opts.travel);
-    if (opts.route === 'ticks') return scheduleRoute(boards, allActivities, opts, false, cache);
-    const choice = chooseRouteCore(boards, allActivities, opts, false, cache);
-    return choice.result ?? scheduleRoute(boards, allActivities, { ...opts, force: { ...opts.force, ...choice.route } }, false, cache);
+    if (opts.route === 'ticks') return scheduleRoute(boards, allActivities, opts, false, cache, leversAlreadyApplied);
+    const choice = chooseRouteCore(boards, allActivities, opts, false, cache, leversAlreadyApplied);
+    return choice.result ?? scheduleRoute(boards, allActivities, { ...opts, force: { ...opts.force, ...choice.route } }, false, cache, leversAlreadyApplied);
 }
 
 // Candidate from the deadline search in research/haggis-run.md. Relaxed deadlines
@@ -202,16 +261,17 @@ const OVERALL_TRAVEL_DEADLINES: ReadonlySet<BoardId> = new Set([
 
 export function scheduleOverall(boards: Board[], activities: Activity[], opts: ScheduleOptions): ScheduleResult {
     const cache = legCacheFor(opts.travel);
-    const baseline = schedule(boards, activities, opts, cache);
+    const leverApplied = applyLevers(activities, opts);
+    const baseline = schedule(boards, leverApplied, opts, cache, true);
     if (opts.sacrificed !== undefined) return baseline;
-    const relaxed = schedule(boards, activities, { ...opts, sacrificed: OVERALL_RELAXED_DEADLINES }, cache);
+    const relaxed = schedule(boards, leverApplied, { ...opts, sacrificed: OVERALL_RELAXED_DEADLINES }, cache, true);
     const finish = (plan: ScheduleResult) => plan.overallFinish ?? plan.partialSkillFinish ?? Infinity;
     const useRelaxed = finish(relaxed) < finish(baseline);
     let best = useRelaxed ? relaxed : baseline;
     if (!opts.travel) return best;
     const candidates: ScheduleResult[] = [best];
     const travelOpts = { ...opts, sacrificed: OVERALL_TRAVEL_DEADLINES };
-    const travelChoice = chooseRouteCore(boards, activities, travelOpts, true, cache);
+    const travelChoice = chooseRouteCore(boards, leverApplied, travelOpts, true, cache, true);
     const travelChosen = travelChoice.route;
     const routeKey = (m: Record<string, string>) => Object.keys(m).sort().map(k => `${k}=${m[k]}`).join('\0');
     const seen = new Set<string>();
@@ -233,16 +293,16 @@ export function scheduleOverall(boards: Board[], activities: Activity[], opts: S
         seen.add(key);
         if (precomputed) { candidates.push(precomputed); return; }
         const fixed = { ...opts, force: { ...opts.force, ...routeMap } };
-        candidates.push(scheduleRoute(boards, activities, { ...fixed, sacrificed: dlSet }, prereqFirst, cache, false, tieOverallWalk, clusterWildy));
+        candidates.push(scheduleRoute(boards, leverApplied, { ...fixed, sacrificed: dlSet }, prereqFirst, cache, true, tieOverallWalk, clusterWildy));
     };
     pushIfNew(best.route, useRelaxed ? OVERALL_RELAXED_DEADLINES : undefined);
     pushIfNew(best.route, OVERALL_TRAVEL_DEADLINES);
     pushIfNew(travelChosen, OVERALL_TRAVEL_DEADLINES, false, travelChoice.result);
     pushIfNew(best.route, OVERALL_RELAXED_DEADLINES, true);
     pushIfNew(best.route, OVERALL_ALL_NON_WINNERS, true);
-    const nonWinChoice = chooseRouteCore(boards, activities, { ...opts, sacrificed: OVERALL_ALL_NON_WINNERS }, false, cache);
+    const nonWinChoice = chooseRouteCore(boards, leverApplied, { ...opts, sacrificed: OVERALL_ALL_NON_WINNERS }, false, cache, true);
     pushIfNew(nonWinChoice.route, OVERALL_ALL_NON_WINNERS, true);
-    const allSkillsChoice = chooseRouteCore(boards, activities, { ...opts, sacrificed: OVERALL_ALL_SKILLS }, false, cache);
+    const allSkillsChoice = chooseRouteCore(boards, leverApplied, { ...opts, sacrificed: OVERALL_ALL_SKILLS }, false, cache, true);
     pushIfNew(allSkillsChoice.route, OVERALL_ALL_SKILLS, false, allSkillsChoice.result, false, false);
     pushIfNew(allSkillsChoice.route, OVERALL_ALL_SKILLS, false, undefined, true, false);
     pushIfNew(allSkillsChoice.route, OVERALL_ALL_SKILLS, false);
@@ -273,13 +333,6 @@ export function scheduleSpecialist(boards: Board[], activities: Activity[], targ
     disable.add('pvp-relog-combat');
     return schedule(boards, activities, { ...opts, sacrificed, disable }, legCacheFor(opts.travel));
 }
-
-const TELEPORT_BANKS = [
-    'bank:edgeville-bank:0',
-    'bank:draynor-bank:0',
-    'bank:al-kharid-bank:0',
-    'bank:varrock-west-bank:0',
-] as const;
 
 const DEEP_WILDY_PLACES: ReadonlySet<string> = new Set([
     'deserted-keep-lever',
@@ -329,12 +382,10 @@ function scheduleRoute(
 
     const n = activities.length;
     const idToIdx = new Map<string, number>();
-    const activityById = new Map<string, Activity>();
     const trainersBySkill: number[][] = Array.from({ length: SKILLS.length }, () => []);
     for (let i = 0; i < n; i++) {
         const a = activities[i]!;
         idToIdx.set(a.id, i);
-        activityById.set(a.id, a);
         if (a.inside === undefined && a.train) {
             const sIdx = SKILL_INDEX.get(a.train.skill);
             if (sIdx !== undefined) trainersBySkill[sIdx]!.push(i);
@@ -342,10 +393,13 @@ function scheduleRoute(
     }
 
     const insideIdx = new Int32Array(n).fill(-1);
+    const guestsOf: (number[] | null)[] = new Array(n).fill(null);
     const reqIdx: number[][] = new Array(n);
-    const minLevels: { skill: number; level: number; minXp: number }[][] = new Array(n);
-    const xpEntries: { skill: number; amount: number | 'to99' }[][] = new Array(n);
-    const trainMeta: ({ skill: number; targetXp: number; rate: number; side: { skill: number; k: number }[] } | null)[] = new Array(n);
+    const dependentsOf: (number[] | null)[] = new Array(n).fill(null);
+    const unplacedReqs = new Int32Array(n);
+    const minLevels: (readonly { skill: number; level: number; minXp: number }[])[] = new Array(n);
+    const xpEntries: (readonly { skill: number; amount: number | 'to99' }[])[] = new Array(n);
+    const trainMeta: ({ skill: number; targetXp: number; rate: number; side: readonly { skill: number; k: number }[] } | null)[] = new Array(n);
     const ticksArr = new Float64Array(n);
     const bgArr = new Float64Array(n);
     const deadArr = new Float64Array(n);
@@ -357,7 +411,11 @@ function scheduleRoute(
         const a = activities[i]!;
         if (a.inside !== undefined) {
             const h = idToIdx.get(a.inside);
-            if (h !== undefined) insideIdx[i] = h;
+            if (h !== undefined) {
+                insideIdx[i] = h;
+                const gl = guestsOf[h];
+                if (gl) gl.push(i); else guestsOf[h] = [i];
+            }
         }
         const reqs: number[] = [];
         if (a.requires) {
@@ -365,51 +423,19 @@ function scheduleRoute(
                 const idx = idToIdx.get(a.requires[j]!);
                 if (idx === undefined) continue;
                 reqs.push(idx);
+                const dlList = dependentsOf[idx];
+                if (dlList) dlList.push(i); else dependentsOf[idx] = [i];
             }
         }
         reqIdx[i] = reqs;
+        unplacedReqs[i] = reqs.length;
 
-        const mls: { skill: number; level: number; minXp: number }[] = [];
-        if (a.minLevel) {
-            for (const s in a.minLevel) {
-                const lvl = a.minLevel[s as Skill];
-                const sIdx = SKILL_INDEX.get(s as Skill);
-                if (lvl !== undefined && sIdx !== undefined) {
-                    const minXp = lvl <= 1 ? 0 : lvl > 99 ? Infinity : XP_CURVE[lvl]!;
-                    mls.push({ skill: sIdx, level: lvl, minXp });
-                }
-            }
-        }
-        minLevels[i] = mls;
-
-        const xps: { skill: number; amount: number | 'to99' }[] = [];
-        if (a.xp) {
-            for (const s in a.xp) {
-                const v = a.xp[s as Skill];
-                const sIdx = SKILL_INDEX.get(s as Skill);
-                if (v !== undefined && sIdx !== undefined) xps.push({ skill: sIdx, amount: v });
-            }
-        }
-        xpEntries[i] = xps;
-
-        if (a.train) {
-            const side: { skill: number; k: number }[] = [];
-            if (a.train.side) {
-                for (const s in a.train.side) {
-                    const k = a.train.side[s as Skill];
-                    const sIdx = SKILL_INDEX.get(s as Skill);
-                    if (k !== undefined && sIdx !== undefined) side.push({ skill: sIdx, k });
-                }
-            }
-            trainMeta[i] = {
-                skill: SKILL_INDEX.get(a.train.skill)!,
-                targetXp: XP_CURVE[Math.min(a.train.toLevel, 99)] ?? xpForLevel(a.train.toLevel),
-                rate: pick(a.train.xpPerTick, mode),
-                side,
-            };
-        } else {
-            trainMeta[i] = null;
-        }
+        const comp = compileActivity(a);
+        minLevels[i] = comp.minLevels;
+        xpEntries[i] = comp.xpEntries;
+        trainMeta[i] = comp.trainBase
+            ? { skill: comp.trainBase.skill, targetXp: comp.trainBase.targetXp, rate: pick(a.train!.xpPerTick, mode), side: comp.trainBase.side }
+            : null;
 
         ticksArr[i] = a.ticks ? pick(a.ticks, mode) : 0;
         bgArr[i] = a.background ? pick(a.background, mode) : -1;
@@ -585,35 +611,27 @@ function scheduleRoute(
     let relogTotal = 0;
     const disableTeleports = !!opts.disable?.has('magic-teleports');
     const cache = legCache ?? legCacheFor(opts.travel);
-    const bestLeg = (m: TravelModel, from: string, to: string, magicLvl: number) =>
-        bestHaggisLeg(m, from, to, magicLvl, doneAtMap, disableTeleports, cache, mode);
-    // Keep doneAtMap synced only for the 4 quest keys bestHaggisLeg reads ('plague-city', 'trade-start', 'tree', 'grandtree').
-    const doneAtMap = new Map<string, number>();
+    // 4-bit unlock mask for the 4 quests bestHaggisLeg reads ('plague-city', 'trade-start', 'tree', 'grandtree').
+    let doneMask = 0;
+    let maxLandsAt = 0;
+    const unplaced: number[] = new Array(n);
+    for (let i = 0; i < n; i++) unplaced[i] = i;
+    const orderActIdx: number[] = [];
     const markDone = (idx: number, at: number) => {
         doneAt[idx] = at;
         placed[idx] = 1;
+        if (at > maxLandsAt) maxLandsAt = at;
+        const deps = dependentsOf[idx];
+        if (deps) for (let j = 0; j < deps.length; j++) unplacedReqs[deps[j]!]!--;
         const id = activities[idx]!.id;
-        if (id === 'plague-city' || id === 'trade-start' || id === 'tree' || id === 'grandtree') {
-            doneAtMap.set(id, at);
-        }
+        if (id === 'plague-city') doneMask |= 1;
+        else if (id === 'trade-start') doneMask |= 2;
+        else if (id === 'tree') doneMask |= 4;
+        else if (id === 'grandtree') doneMask |= 8;
     };
 
-    const bestTargetLeg = (m: TravelModel, from: string, at: string, magicLvl: number): { to: string; leg: { ticks: number; method: string } } => {
-        const nearest = resolve(m, from, at);
-        let bestLegRes = bestLeg(m, from, nearest, magicLvl);
-        let bestTo = nearest;
-        if (at === BANK && !disableTeleports) {
-            for (const bankId of TELEPORT_BANKS) {
-                if (bankId === nearest || !m.cache.banks[bankId]) continue;
-                const cand = bestLeg(m, from, bankId, magicLvl);
-                if (cand.ticks < bestLegRes.ticks) {
-                    bestLegRes = cand;
-                    bestTo = bankId;
-                }
-            }
-        }
-        return { to: bestTo, leg: bestLegRes };
-    };
+    const bestTargetLeg = (m: TravelModel, from: string, at: string, magicLvl: number) =>
+        bestHaggisTargetLeg(m, from, at, magicLvl, doneMask, disableTeleports, cache, mode);
 
     const move = (idx: number): { walk: number; inner: number; from?: string; to?: string; method?: string } => {
         const m = opts.travel;
@@ -626,26 +644,34 @@ function scheduleRoute(
         }
         if (here === BANK) return { walk: 0, inner: 0 };
         const from = here;
-        const magicLvl = levelAtClock(6 /* magic */, clock);
+        const magicLvl = levelAtClock(MAGIC_SKILL_IDX, clock);
         const { to, leg: l } = bestTargetLeg(m, from, a.at, magicLvl);
         let inner = 0;
         let cur = to;
-        for (const v of a.via ?? []) { inner += bestLeg(m, cur, v, magicLvl).ticks; cur = v; }
+        if (a.via) {
+            for (let vi = 0; vi < a.via.length; vi++) {
+                const v = a.via[vi]!;
+                inner += bestHaggisLegByMask(m, cur, v, magicLvl, doneMask, disableTeleports, cache, mode).ticks;
+                cur = v;
+            }
+        }
         if (a.bankTrips) inner += Math.ceil(bankTrips(m, to, a.bankTrips).ticks * (mode === 'realistic' ? 1.05 : 1));
         here = a.endAt ?? cur;
         return { walk: l.ticks, inner, from, to, method: l.method };
     };
 
     const canStartClock = (idx: number, t: number): boolean => {
-        const reqs = reqIdx[idx]!;
-        for (let j = 0; j < reqs.length; j++) {
-            const d = doneAt[reqs[j]!]!;
-            if (d < 0 || d > t) return false;
+        if (unplacedReqs[idx]! > 0) return false;
+        if (t < maxLandsAt) {
+            const reqs = reqIdx[idx]!;
+            for (let j = 0; j < reqs.length; j++) {
+                if (doneAt[reqs[j]!]! > t) return false;
+            }
         }
         const mls = minLevels[idx]!;
         for (let j = 0; j < mls.length; j++) {
             const ml = mls[j]!;
-            if (levelAtClock(ml.skill, t) < ml.level) return false;
+            if (xpAtClock(ml.skill, t) < ml.minXp) return false;
         }
         const minQp = activities[idx]!.minQp;
         if (minQp !== undefined && qpAtClock(t) < minQp) return false;
@@ -665,7 +691,7 @@ function scheduleRoute(
         const mls = minLevels[idx]!;
         for (let j = 0; j < mls.length; j++) {
             const ml = mls[j]!;
-            if (levelForXp(xpAtClock(ml.skill, t) + extra[ml.skill]!) < ml.level) return false;
+            if (xpAtClock(ml.skill, t) + extra[ml.skill]! < ml.minXp) return false;
         }
         const minQp = activities[idx]!.minQp;
         if (minQp !== undefined && qpAtClock(t) < minQp) return false;
@@ -675,12 +701,6 @@ function scheduleRoute(
     const costAt = (idx: number, start: number, extra?: Float64Array) => {
         let fg = ticksArr[idx]!;
         const xps: { skill: number; v: number }[] = [];
-        const addXp = (sIdx: number, amount: number) => {
-            for (let k = 0; k < xps.length; k++) {
-                if (xps[k]!.skill === sIdx) { xps[k]!.v += amount; return; }
-            }
-            xps.push({ skill: sIdx, v: amount });
-        };
         const tr = trainMeta[idx];
         let trainXp = 0;
         if (tr) {
@@ -689,10 +709,14 @@ function scheduleRoute(
             trainXp = need;
             if (need > 0) {
                 fg += Math.ceil(need / tr.rate);
-                addXp(tr.skill, need);
+                xps.push({ skill: tr.skill, v: need });
                 for (let k = 0; k < tr.side.length; k++) {
                     const sd = tr.side[k]!;
-                    addXp(sd.skill, need * sd.k);
+                    let merged = false;
+                    for (let m = 0; m < xps.length; m++) {
+                        if (xps[m]!.skill === sd.skill) { xps[m]!.v += need * sd.k; merged = true; break; }
+                    }
+                    if (!merged) xps.push({ skill: sd.skill, v: need * sd.k });
                 }
             }
         }
@@ -702,7 +726,11 @@ function scheduleRoute(
             const amount = entry.amount === 'to99'
                 ? Math.max(0, XP99 - (xpAtClock(entry.skill, start) + (extra ? extra[entry.skill]! : 0)))
                 : entry.amount;
-            addXp(entry.skill, amount);
+            let merged = false;
+            for (let m = 0; m < xps.length; m++) {
+                if (xps[m]!.skill === entry.skill) { xps[m]!.v += amount; merged = true; break; }
+            }
+            if (!merged) xps.push({ skill: entry.skill, v: amount });
         }
         const relogs = baseRelogs(activities[idx]!, mode, trainXp);
         fg += relogs * RELOG_PENALTY_TICKS;
@@ -711,17 +739,17 @@ function scheduleRoute(
 
     const walkCostStamp = new Int32Array(n);
     const walkCostVal = new Float64Array(n);
+    const walkEndPlace = new Array<string>(n);
+    const ties: number[] = [];
+    const travelM = opts.travel;
     let stepEpoch = 0;
-    const magicIdx = SKILL_INDEX.get('magic')!;
 
     while (remaining > 0) {
         stepEpoch++;
         let bestI = -1;
         let readyCount = 0;
         let magicLvlCache = -1;
-        const travelM = opts.travel;
         const canTieWalk = !!(travelM && here);
-        const walkEndPlace = new Array<string>(n);
         const getWalkCost = (idx: number): number => {
             if (walkCostStamp[idx] === stepEpoch) return walkCostVal[idx]!;
             walkCostStamp[idx] = stepEpoch;
@@ -730,7 +758,7 @@ function scheduleRoute(
             let val = 0;
             let endP = here!;
             if (at !== undefined && at !== ANYWHERE) {
-                if (magicLvlCache < 0) magicLvlCache = levelAtClock(magicIdx, clock);
+                if (magicLvlCache < 0) magicLvlCache = levelAtClock(MAGIC_SKILL_IDX, clock);
                 const res = bestTargetLeg(travelM!, here!, at, magicLvlCache);
                 val = res.leg.ticks;
                 endP = a.endAt ?? res.to;
@@ -741,9 +769,12 @@ function scheduleRoute(
             return val;
         };
 
-        const ties: number[] = [];
-        for (let i = 0; i < n; i++) {
+        ties.length = 0;
+        let writeU = 0;
+        for (let u = 0; u < unplaced.length; u++) {
+            const i = unplaced[u]!;
             if (placed[i]) continue;
+            unplaced[writeU++] = i;
             const host = insideIdx[i]!;
             if (host >= 0 && !placed[host]) continue;
             if (!canStartClock(i, clock)) continue;
@@ -767,26 +798,29 @@ function scheduleRoute(
             }
             ties.push(i);
         }
+        unplaced.length = writeU;
 
         if (ties.length > 1 && canTieWalk) {
             const eb = eff[bestI]!;
             const tieCutoff = clusterWildy ? overallDeadline - 1 : overallDeadline;
             const tieWalkHit = tieOverallWalk ? eb >= tieCutoff : eb > overallDeadline;
             if (tieWalkHit || prerequisiteFirst) {
-                if (magicLvlCache < 0) magicLvlCache = levelAtClock(magicIdx, clock);
+                if (magicLvlCache < 0) magicLvlCache = levelAtClock(MAGIC_SKILL_IDX, clock);
                 const k = ties.length;
                 if (tieOverallWalk && k >= 3 && k <= 8) {
                     // Exact Held-Karp TSP over same-deadline ready places, terminating at the nearest next-deadline place.
                     for (let aIdx = 0; aIdx < k; aIdx++) getWalkCost(ties[aIdx]!);
                     let nextMinEff = Infinity;
-                    for (let j = 0; j < n; j++) {
-                        if (!placed[j] && eff[j]! > eb && eff[j]! < nextMinEff) nextMinEff = eff[j]!;
+                    for (let u = 0; u < unplaced.length; u++) {
+                        const j = unplaced[u]!;
+                        if (eff[j]! > eb && eff[j]! < nextMinEff) nextMinEff = eff[j]!;
                     }
                     const exitPlaces: string[] = [];
                     if (Number.isFinite(nextMinEff) && nextMinEff <= overallDeadline) {
                         const seenExit = new Set<string>();
-                        for (let j = 0; j < n; j++) {
-                            if (placed[j] || eff[j]! !== nextMinEff) continue;
+                        for (let u = 0; u < unplaced.length; u++) {
+                            const j = unplaced[u]!;
+                            if (eff[j]! !== nextMinEff) continue;
                             const at = activities[j]!.at;
                             if (at && at !== ANYWHERE && at !== BANK && !seenExit.has(at)) {
                                 seenExit.add(at);
@@ -794,55 +828,61 @@ function scheduleRoute(
                             }
                         }
                     }
-                    const endAt = new Array<string>(k);
-                    const startCost = new Float64Array(k);
-                    const exitCost = new Float64Array(k);
-                    const pairCost = new Float64Array(k * k);
                     for (let i = 0; i < k; i++) {
                         const ti = ties[i]!;
-                        startCost[i] = walkCostVal[ti]!;
+                        HK_START_COST[i] = walkCostVal[ti]!;
                         const ep = walkEndPlace[ti]!;
-                        endAt[i] = ep;
+                        HK_END_AT[i] = ep;
                         let bestEx = exitPlaces.length > 0 ? Infinity : 0;
                         for (let ei = 0; ei < exitPlaces.length; ei++) {
                             const c = bestTargetLeg(travelM!, ep, exitPlaces[ei]!, magicLvlCache).leg.ticks;
                             if (c < bestEx) bestEx = c;
                         }
-                        exitCost[i] = bestEx;
+                        HK_EXIT_COST[i] = bestEx;
                     }
                     for (let i = 0; i < k; i++) {
-                        const ep = endAt[i]!;
+                        const ep = HK_END_AT[i]!;
+                        const rowBase = i * k;
                         for (let j = 0; j < k; j++) {
                             if (i === j) continue;
                             const aj = activities[ties[j]!]!;
-                            pairCost[i * k + j] = (aj.at === undefined || aj.at === ANYWHERE)
+                            HK_PAIR_COST[rowBase + j] = (aj.at === undefined || aj.at === ANYWHERE)
                                 ? 0
                                 : bestTargetLeg(travelM!, ep, aj.at, magicLvlCache).leg.ticks;
                         }
                     }
                     const states = 1 << k;
                     const fullMask = states - 1;
-                    // Single backward Held-Karp DP pass: min remaining travel ticks from (visitedMask, cur) through fullMask + exitCost.
-                    const backDp = new Float64Array(states * k).fill(Infinity);
-                    for (let cur = 0; cur < k; cur++) backDp[fullMask * k + cur] = exitCost[cur]!;
+                    const fullOff = fullMask * k;
+                    // Single backward Held-Karp DP pass over set/unset bitmasks (no zero-fill needed).
+                    for (let cur = 0; cur < k; cur++) HK_BACK_DP[fullOff + cur] = HK_EXIT_COST[cur]!;
                     for (let mask = fullMask - 1; mask >= 1; mask--) {
-                        for (let cur = 0; cur < k; cur++) {
-                            if (!(mask & (1 << cur))) continue;
+                        const rowOff = mask * k;
+                        const unvisited = fullMask ^ mask;
+                        let mCur = mask;
+                        while (mCur) {
+                            const lsbCur = mCur & -mCur;
+                            const cur = 31 - Math.clz32(lsbCur);
+                            mCur ^= lsbCur;
+                            const pairRow = cur * k;
                             let best = Infinity;
-                            for (let nxt = 0; nxt < k; nxt++) {
-                                if (mask & (1 << nxt)) continue;
-                                const cand = pairCost[cur * k + nxt]! + backDp[(mask | (1 << nxt)) * k + nxt]!;
+                            let mNxt = unvisited;
+                            while (mNxt) {
+                                const lsbNxt = mNxt & -mNxt;
+                                const nxt = 31 - Math.clz32(lsbNxt);
+                                mNxt ^= lsbNxt;
+                                const cand = HK_PAIR_COST[pairRow + nxt]! + HK_BACK_DP[(mask | lsbNxt) * k + nxt]!;
                                 if (cand < best) best = cand;
                             }
-                            backDp[mask * k + cur] = best;
+                            HK_BACK_DP[rowOff + cur] = best;
                         }
                     }
                     let bestFirstCost = Infinity;
                     let bestFirstWalk = Infinity;
                     for (let first = 0; first < k; first++) {
-                        const minTotal = startCost[first]! + backDp[(1 << first) * k + first]!;
+                        const minTotal = HK_START_COST[first]! + HK_BACK_DP[(1 << first) * k + first]!;
                         const fi = ties[first]!;
-                        const wi = startCost[first]!;
+                        const wi = HK_START_COST[first]!;
                         if (minTotal < bestFirstCost
                             || (minTotal === bestFirstCost && wi < bestFirstWalk)
                             || (minTotal === bestFirstCost && wi === bestFirstWalk && wi === 0 && (
@@ -870,7 +910,10 @@ function scheduleRoute(
                                 const nextW = (b.at === undefined || b.at === ANYWHERE)
                                     ? 0
                                     : bestTargetLeg(travelM!, fromEnd, b.at, magicLvlCache).leg.ticks;
-                                if (nextW < minNext) minNext = nextW;
+                                if (nextW < minNext) {
+                                    minNext = nextW;
+                                    if (minNext === 0) break;
+                                }
                             }
                             if (minNext < Infinity) score += minNext;
                         }
@@ -905,7 +948,9 @@ function scheduleRoute(
         remaining--;
 
         // A train row with nothing left to do (an earlier lump reached its level) does not walk.
-        const mv = trainMeta[idx] && costAt(idx, clock).fg === 0 ? { walk: 0, inner: 0 } as ReturnType<typeof move> : move(idx);
+        const trIdx = trainMeta[idx];
+        const zeroTrain = trIdx !== null && ticksArr[idx] === 0 && xpAtClock(trIdx.skill, clock) >= trIdx.targetXp && baseRelogs(a, mode, 0) === 0;
+        const mv = zeroTrain ? { walk: 0, inner: 0 } as ReturnType<typeof move> : move(idx);
         clock += mv.walk;
         travelTotal += mv.walk + mv.inner;
         const start = clock;
@@ -916,28 +961,32 @@ function scheduleRoute(
         let cap = deadArr[idx]!;
         const guests: number[] = [];
         const guestCosts: { fg: number; xps: { skill: number; v: number }[]; relogs: number }[] = [];
-        const extraXp = new Float64Array(SKILLS.length);
-        let usedCap = 0;
+        const hostGuests = guestsOf[idx];
         let absorbable = 0;
-        for (let added = true; added;) {
-            added = false;
-            for (let g = 0; g < n; g++) {
-                if (placed[g] || insideIdx[g] !== idx) continue;
-                let already = false;
-                for (let k = 0; k < guests.length; k++) if (guests[k] === g) { already = true; break; }
-                if (already || !canStartGuest(g, start, extraXp, guests)) continue;
-                const gc = costAt(g, start, extraXp);
-                guests.push(g);
-                guestCosts.push(gc);
-                absorbable += gc.fg;
-                if (usedCap + gc.fg <= cap) {
-                    usedCap += gc.fg;
-                    for (let k = 0; k < gc.xps.length; k++) {
-                        const x = gc.xps[k]!;
-                        extraXp[x.skill] = extraXp[x.skill]! + x.v;
+        if (hostGuests) {
+            const extraXp = new Float64Array(SKILLS.length);
+            let usedCap = 0;
+            for (let added = true; added;) {
+                added = false;
+                for (let gi = 0; gi < hostGuests.length; gi++) {
+                    const g = hostGuests[gi]!;
+                    if (placed[g]) continue;
+                    let already = false;
+                    for (let k = 0; k < guests.length; k++) if (guests[k] === g) { already = true; break; }
+                    if (already || !canStartGuest(g, start, extraXp, guests)) continue;
+                    const gc = costAt(g, start, extraXp);
+                    guests.push(g);
+                    guestCosts.push(gc);
+                    absorbable += gc.fg;
+                    if (usedCap + gc.fg <= cap) {
+                        usedCap += gc.fg;
+                        for (let k = 0; k < gc.xps.length; k++) {
+                            const x = gc.xps[k]!;
+                            extraXp[x.skill] = extraXp[x.skill]! + x.v;
+                        }
                     }
+                    added = true;
                 }
-                added = true;
             }
         }
         // A speedup trick (stun relog) removes the dead ticks and charges its relogs. Use it only if it saves more
@@ -966,6 +1015,7 @@ function scheduleRoute(
         if (a.qp) { qpEvents.push({ at: landsAt, qp: a.qp }); cachedQpClock = -1; }
         markDone(idx, landsAt);
         order.push({ id: a.id, label: a.label, start, end, landsAt, ticks: fg, deadline: eff[idx]!, ...(mv.walk || mv.inner ? { travel: mv.walk, from: mv.from, to: mv.to, method: mv.method, inner: mv.inner } : {}), ...(relogs ? { relogs } : {}) });
+        orderActIdx.push(idx);
         clock = end;
 
         for (let gi = 0; gi < guests.length; gi++) {
@@ -995,6 +1045,7 @@ function scheduleRoute(
             markDone(gIdx, gEnd);
             remaining--;
             order.push({ id: g.id, label: `${g.label} (inside ${a.id}: ${absorbed} ticks absorbed)`, start: gStart, end: gEnd, landsAt: gEnd, ticks: rest, deadline: eff[gIdx]!, ...(gc.relogs ? { relogs: gc.relogs } : {}) });
+            orderActIdx.push(gIdx);
             relogTotal += gc.relogs;
             clock += rest;
         }
@@ -1055,9 +1106,9 @@ function scheduleRoute(
         }
         let finish: number | null = null;
         for (let k = 0; k < order.length; k++) {
-            const p = order[k]!;
-            if (activityById.get(p.id)!.serves.includes(b.id)) {
-                if (finish === null || p.landsAt > finish) finish = p.landsAt;
+            if (activities[orderActIdx[k]!]!.serves.includes(b.id)) {
+                const la = order[k]!.landsAt;
+                if (finish === null || la > finish) finish = la;
             }
         }
         return { id: b.id, label: b.label, deadline: null, finish, slack: null, status: finish === null ? 'NEVER' : 'NO-CLOCK', sacrificed: sac };
@@ -1087,7 +1138,7 @@ export function bestSet(boards: Board[], activities: Activity[], opts: ScheduleO
     const boardById = new Map(boards.map(b => [b.id, b]));
     const leverApplied = applyLevers(activities, opts);
     for (let i = 0; i <= boards.length; i++) {
-        const result = schedule(boards, activities, { ...opts, sacrificed }, cache);
+        const result = schedule(boards, leverApplied, { ...opts, sacrificed }, cache, true);
         const chosen = chooseVariants(leverApplied, { ...opts, force: { ...opts.force, ...result.route } }, true);
         const chosenById = new Map(chosen.map(a => [a.id, a]));
         const late = result.boards
@@ -1105,7 +1156,7 @@ export function bestSet(boards: Board[], activities: Activity[], opts: ScheduleO
             .sort((x, y) => (ownTicks.get(y.id) ?? 0) - (ownTicks.get(x.id) ?? 0) || y.deadline! - x.deadline!);
         sacrificed.add(candidates[0]!.id);
     }
-    return { result: schedule(boards, activities, { ...opts, sacrificed }, cache), sacrificed: [...sacrificed] };
+    return { result: schedule(boards, leverApplied, { ...opts, sacrificed }, cache, true), sacrificed: [...sacrificed] };
 }
 
 function primary(a: Activity, boardById: ReadonlyMap<BoardId, Board>): BoardId {
