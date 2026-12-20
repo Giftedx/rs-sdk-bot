@@ -1,6 +1,7 @@
 // Direct Uint32 WASM memory reader for rsmod's CollisionFlagMap, replacing per-tile JS<->WASM calls in flood searches.
 
 // Native rsmod CollisionFlag bitmasks (vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod-pathfinder.js).
+const WALK_BLOCKED = 2359552;
 const BLOCK_WEST = 2359560;
 const BLOCK_EAST = 2359680;
 const BLOCK_SOUTH = 2359554;
@@ -42,6 +43,7 @@ function verifyCandidate(grid: GridLike, mem: Uint32Array, baseWord: number): bo
     const normal = grid.CollisionType?.NORMAL ?? 0;
     const cf = grid.CollisionFlag;
     if (cf && (
+        cf.WALK_BLOCKED !== WALK_BLOCKED ||
         cf.BLOCK_WEST !== BLOCK_WEST || cf.BLOCK_EAST !== BLOCK_EAST ||
         cf.BLOCK_SOUTH !== BLOCK_SOUTH || cf.BLOCK_NORTH !== BLOCK_NORTH ||
         cf.BLOCK_SOUTH_WEST !== BLOCK_SOUTH_WEST || cf.BLOCK_SOUTH_EAST !== BLOCK_SOUTH_EAST ||
@@ -59,7 +61,7 @@ function verifyCandidate(grid: GridLike, mem: Uint32Array, baseWord: number): bo
         [0, 0, 0],
     ];
     let allocatedSeen = 0;
-    const bitMasks = [1, 2, 4, 8, 16, 32, 64, 128, 256, 2097152];
+    const bitMasks = [1, 2, 4, 8, 16, 32, 64, 128, 256, 2097152, WALK_BLOCKED];
     for (const [l, x, z] of probes) {
         const zp = mem[baseWord + ((l << 22) | ((z >> 3) << 11) | (x >> 3))]!;
         if (zp !== 0) allocatedSeen++;
@@ -161,6 +163,15 @@ export function readCollisionFlagDirect(direct: DirectCollisionGrid, level: numb
     return readRawFlag(direct.mem(), direct.baseWord, level, x, z);
 }
 
+/** Matches `!grid.isFlagged(x, z, level, CollisionFlag.WALK_BLOCKED)` directly against WASM memory. */
+export function isTileWalkableDirect(direct: DirectCollisionGrid, level: number, x: number, z: number): boolean {
+    if (level < 0 || level > 3 || x < 0 || x >= MAX_COORD || z < 0 || z >= MAX_COORD) return true;
+    const mem = direct.mem();
+    const zp = mem[direct.baseWord + ((level << 22) | ((z >> 3) << 11) | (x >> 3))]!;
+    if (!zp) return true;
+    return (mem[(zp >>> 2) + ((x & 7) | ((z & 7) << 3))]! & WALK_BLOCKED) === 0;
+}
+
 /** Matches `grid.canTravel(level, x, z, dx, dz, 1, 0, CollisionType.NORMAL)` directly against WASM memory. */
 export function canTravelDirect(direct: DirectCollisionGrid, level: number, x: number, z: number, dx: number, dz: number): boolean {
     return canTravelMem(direct.mem(), direct.baseWord, level, x, z, dx, dz);
@@ -215,6 +226,7 @@ export function fillCollisionBox(
 }
 
 export const DIRECT_COLLISION_MASKS = {
+    WALK_BLOCKED,
     BLOCK_WEST,
     BLOCK_EAST,
     BLOCK_SOUTH,

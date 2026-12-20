@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { renameRetry } from './atomic-file';
 import { openDiagonalDoors, pathfindingDataKey } from './pathcache';
+import { DIRECT_COLLISION_MASKS, resolveDirectCollisionGrid, type DirectCollisionGrid } from './wasm-grid';
 
 // Labels hold one flat array of 64 labels for each zone (cells, in the order of zoneKeys; 0xffff in a Uint16Array, or -1 in an
 // Int32Array, for a tile that is not walkable) and an open-addressing table from a zone key to the place of its labels.
@@ -14,25 +15,21 @@ import { openDiagonalDoors, pathfindingDataKey } from './pathcache';
 export type Labels = { area(level: number, x: number, z: number): number; areas: number; tiles: number; zones: { size: number; keys(): IterableIterator<number> }; cells: Uint16Array | Int32Array; zoneKeys: Int32Array };
 const zoneKey = (l: number, x: number, z: number) => (l << 28) | ((x >> 3) << 14) | (z >> 3);
 const cell = (x: number, z: number) => ((x & 7) << 3) | (z & 7);
-// area(): >= 0 an area id; -1 not walkable or not labelled; -2 outside the loaded map.
-// zones: [level, origin x, origin z] of each 8x8 zone, in tiles.
-// Allocates cells directly as Uint16Array (promoting to Int32Array only if areas reach 0xffff) to avoid a 35 MB
-// temporary Int32Array peak during scope labelling.
-export function labelAreas(zones: Iterable<[number, number, number]>, walkable: (l: number, x: number, z: number) => boolean,
-    canStep: (l: number, x: number, z: number, dx: number, dz: number) => boolean, opts: { shared?: boolean } = {}): Labels {
-    const shared = opts.shared !== false;
+type ZoneIndex = {
+    n: number;
+    keys: Int32Array;
+    bits: number;
+    slotKey: Int32Array;
+    slotAt: Int32Array;
+    adj: Int32Array;
+    lookupZone: (l: number, x: number, z: number) => number;
+};
+
+const cachedPlainZoneIndex = new WeakMap<Int32Array, ZoneIndex>();
+
+function makeZoneIndexFromKeys(keys: Int32Array, shared: boolean): ZoneIndex {
     const allocInt32 = (len: number) => shared ? makeInt32(len) : new Int32Array(len);
-    const allocUint16 = (len: number) => shared ? makeUint16(len) : new Uint16Array(len);
-    const uniqueKeys: number[] = [];
-    const seenZone = new Set<number>();
-    for (const [l, zx, zz] of zones) {
-        const k = zoneKey(l, zx, zz);
-        if (!seenZone.has(k)) { seenZone.add(k); uniqueKeys.push(k); }
-    }
-    seenZone.clear();
-    const n = uniqueKeys.length;
-    const keys = allocInt32(n);
-    for (let i = 0; i < n; i++) keys[i] = uniqueKeys[i]!;
+    const n = keys.length;
     const bits = Math.max(4, 32 - Math.clz32(Math.max(1, n) * 2 - 1)), shift = 32 - bits, mask = (1 << bits) - 1;
     const slotKey = allocInt32(1 << bits), slotAt = allocInt32(1 << bits).fill(-1);
     for (let i = 0; i < n; i++) {
@@ -42,6 +39,68 @@ export function labelAreas(zones: Iterable<[number, number, number]>, walkable: 
         slotKey[s] = k;
         slotAt[s] = i;
     }
+    const lookupZone = (l: number, x: number, z: number): number => {
+        const k = zoneKey(l, x, z);
+        let s = Math.imul(k, 0x9e3779b1) >>> shift;
+        for (;;) {
+            const at = slotAt[s]!;
+            if (at < 0) return -1;
+            if (slotKey[s] === k) return at;
+            s = (s + 1) & mask;
+        }
+    };
+    // Precompute the 4 cardinal neighbor zone indices (E, W, N, S) once per zone instead of hashing per tile step.
+    const adj = new Int32Array(n * 4);
+    for (let zi = 0; zi < n; zi++) {
+        const key = keys[zi]!;
+        const l = key >>> 28, zx = ((key >>> 14) & 0x3fff) << 3, zz = (key & 0x3fff) << 3;
+        const base = zi << 2;
+        adj[base] = lookupZone(l, zx + 8, zz);
+        adj[base + 1] = zx >= 8 ? lookupZone(l, zx - 8, zz) : -1;
+        adj[base + 2] = lookupZone(l, zx, zz + 8);
+        adj[base + 3] = zz >= 8 ? lookupZone(l, zx, zz - 8) : -1;
+    }
+    return { n, keys, bits, slotKey, slotAt, adj, lookupZone };
+}
+
+function buildZoneIndex(zones: Int32Array | Iterable<[number, number, number]>, shared: boolean) {
+    const allocInt32 = (len: number) => shared ? makeInt32(len) : new Int32Array(len);
+    const allocUint16 = (len: number) => shared ? makeUint16(len) : new Uint16Array(len);
+    if (zones instanceof Int32Array) {
+        if (!shared) {
+            let cached = cachedPlainZoneIndex.get(zones);
+            if (!cached) {
+                const copy = new Int32Array(zones.length);
+                copy.set(zones);
+                cached = makeZoneIndexFromKeys(copy, false);
+                cachedPlainZoneIndex.set(zones, cached);
+            }
+            return { ...cached, allocInt32, allocUint16 };
+        }
+        const copy = allocInt32(zones.length);
+        copy.set(zones);
+        return { ...makeZoneIndexFromKeys(copy, true), allocInt32, allocUint16 };
+    }
+    const uniqueKeys: number[] = [];
+    const seenZone = new Set<number>();
+    for (const [l, zx, zz] of zones) {
+        const k = zoneKey(l, zx, zz);
+        if (!seenZone.has(k)) { seenZone.add(k); uniqueKeys.push(k); }
+    }
+    seenZone.clear();
+    const keys = allocInt32(uniqueKeys.length);
+    for (let i = 0; i < uniqueKeys.length; i++) keys[i] = uniqueKeys[i]!;
+    return { ...makeZoneIndexFromKeys(keys, shared), allocInt32, allocUint16 };
+}
+
+// area(): >= 0 an area id; -1 not walkable or not labelled; -2 outside the loaded map.
+// zones: [level, origin x, origin z] of each 8x8 zone, in tiles.
+// Allocates cells directly as Uint16Array (promoting to Int32Array only if areas reach 0xffff) to avoid a 35 MB
+// temporary Int32Array peak during scope labelling.
+export function labelAreas(zones: Iterable<[number, number, number]>, walkable: (l: number, x: number, z: number) => boolean,
+    canStep: (l: number, x: number, z: number, dx: number, dz: number) => boolean, opts: { shared?: boolean } = {}): Labels {
+    const shared = opts.shared !== false;
+    const { n, keys, bits, slotKey, slotAt, adj, allocInt32, allocUint16 } = buildZoneIndex(zones, shared);
     let cells: Uint16Array | Int32Array = allocUint16(n * 64).fill(0xffff);
     let none = 0xffff;
     const promoteCells = () => {
@@ -53,61 +112,322 @@ export function labelAreas(zones: Iterable<[number, number, number]>, walkable: 
         cells = wide;
         none = -1;
     };
-    const lookupZone = (l: number, x: number, z: number): number => {
-        const k = zoneKey(l, x, z);
-        let s = Math.imul(k, 0x9e3779b1) >>> shift;
-        for (;;) {
-            const at = slotAt[s]!;
-            if (at < 0) return -1;
-            if (slotKey[s] === k) return at;
-            s = (s + 1) & mask;
+    let stack = new Int32Array(Math.max(256, Math.min(65536, n * 4)));
+    const push = (sp: number, idx: number): number => {
+        if (sp >= stack.length) {
+            const next = new Int32Array(stack.length * 2);
+            next.set(stack);
+            stack = next;
         }
+        stack[sp] = idx;
+        return sp + 1;
     };
-    const dirsX = [1, -1, 0, 0], dirsZ = [0, 0, 1, -1];
-    let stackCap = Math.max(256, Math.min(65536, n * 4));
-    let stackX = new Uint16Array(stackCap);
-    let stackZ = new Uint16Array(stackCap);
     let areas = 0, tiles = 0;
     for (let zi = 0; zi < n; zi++) {
         const key = keys[zi]!;
         const l = key >>> 28, zx = ((key >>> 14) & 0x3fff) << 3, zz = (key & 0x3fff) << 3;
-        const zoneBase = zi * 64;
+        const zoneBase = zi << 6;
         for (let dx = 0; dx < 8; dx++) for (let dz = 0; dz < 8; dz++) {
             const c0 = (dx << 3) | dz;
-            const x0 = zx + dx, z0 = zz + dz;
-            if (cells[zoneBase + c0] !== none || !walkable(l, x0, z0)) continue;
+            const idx0 = zoneBase | c0;
+            if (cells[idx0] !== none || !walkable(l, zx + dx, zz + dz)) continue;
             if (areas === 0xffff && none === 0xffff) promoteCells();
             const id = areas++;
-            cells[zoneBase + c0] = id;
+            cells[idx0] = id;
             let sp = 1;
-            stackX[0] = x0;
-            stackZ[0] = z0;
+            stack[0] = idx0;
             while (sp > 0) {
-                sp--;
-                const cx = stackX[sp]!, cz = stackZ[sp]!;
+                const cIdx = stack[--sp]!;
                 tiles++;
-                for (let d = 0; d < 4; d++) {
-                    const ox = dirsX[d]!, oz = dirsZ[d]!;
-                    const nx = cx + ox, nz = cz + oz;
-                    const nzi = lookupZone(l, nx, nz);
-                    if (nzi < 0) continue;
-                    const nIdx = nzi * 64 + cell(nx, nz);
-                    if (cells[nIdx] !== none || !canStep(l, cx, cz, ox, oz)) continue;
-                    cells[nIdx] = id;
-                    if (sp >= stackCap) {
-                        stackCap *= 2;
-                        const nextX = new Uint16Array(stackCap), nextZ = new Uint16Array(stackCap);
-                        nextX.set(stackX); nextZ.set(stackZ);
-                        stackX = nextX; stackZ = nextZ;
-                    }
-                    stackX[sp] = nx;
-                    stackZ[sp] = nz;
-                    sp++;
+                const czi = cIdx >>> 6, c = cIdx & 63, lx = c >>> 3, lz = c & 7;
+                const ck = keys[czi]!;
+                const cx = (((ck >>> 14) & 0x3fff) << 3) + lx, cz = ((ck & 0x3fff) << 3) + lz;
+                const adjBase = czi << 2;
+                const ezi = lx < 7 ? czi : adj[adjBase]!;
+                if (ezi >= 0) {
+                    const eIdx = (ezi << 6) | (lx < 7 ? c + 8 : lz);
+                    if (cells[eIdx] === none && canStep(l, cx, cz, 1, 0)) { cells[eIdx] = id; sp = push(sp, eIdx); }
+                }
+                const wzi = lx > 0 ? czi : adj[adjBase + 1]!;
+                if (wzi >= 0) {
+                    const wIdx = (wzi << 6) | (lx > 0 ? c - 8 : 56 | lz);
+                    if (cells[wIdx] === none && canStep(l, cx, cz, -1, 0)) { cells[wIdx] = id; sp = push(sp, wIdx); }
+                }
+                const nzi = lz < 7 ? czi : adj[adjBase + 2]!;
+                if (nzi >= 0) {
+                    const nIdx = (nzi << 6) | (lz < 7 ? c + 1 : lx << 3);
+                    if (cells[nIdx] === none && canStep(l, cx, cz, 0, 1)) { cells[nIdx] = id; sp = push(sp, nIdx); }
+                }
+                const szi = lz > 0 ? czi : adj[adjBase + 3]!;
+                if (szi >= 0) {
+                    const sIdx = (szi << 6) | (lz > 0 ? c - 1 : (lx << 3) | 7);
+                    if (cells[sIdx] === none && canStep(l, cx, cz, 0, -1)) { cells[sIdx] = id; sp = push(sp, sIdx); }
                 }
             }
         }
     }
     return buildLookup(keys, cells, slotKey, slotAt, bits, areas, tiles);
+}
+
+const OW_BIT = 0x40000000;
+const WORD_MASK = 0x3fffffff;
+
+function floodDirectPlain(
+    n: number,
+    adj: Int32Array,
+    zoneWord: Int32Array,
+    mem: Uint32Array,
+    cells: Uint16Array | Int32Array,
+    none: number,
+    startZi: number,
+    startAreas: number,
+    startTiles: number,
+    canPromote: boolean,
+): { areas: number; tiles: number; stoppedAt: number } {
+    const { WALK_BLOCKED, BLOCK_EAST, BLOCK_WEST, BLOCK_NORTH, BLOCK_SOUTH } = DIRECT_COLLISION_MASKS;
+    let stack = new Int32Array(Math.max(256, Math.min(65536, n * 4)));
+    let areas = startAreas, tiles = startTiles;
+    for (let zi = startZi; zi < n; zi++) {
+        const zw = zoneWord[zi]!;
+        const zoneBase = zi << 6;
+        for (let dx = 0; dx < 8; dx++) for (let dz = 0; dz < 8; dz++) {
+            const idx0 = zoneBase | (dx << 3) | dz;
+            if (cells[idx0] !== none) continue;
+            if (zw !== 0 && (mem[zw + (dx | (dz << 3))]! & WALK_BLOCKED) !== 0) continue;
+            if (canPromote && areas === 0xffff) return { areas, tiles, stoppedAt: zi };
+            const id = areas++;
+            cells[idx0] = id;
+            let sp = 1;
+            stack[0] = idx0;
+            while (sp > 0) {
+                const cIdx = stack[--sp]!;
+                tiles++;
+                const czi = cIdx >>> 6, c = cIdx & 63, lx = c >>> 3, lz = c & 7;
+                const czw = zoneWord[czi]!;
+                const adjBase = czi << 2;
+
+                const ezi = lx < 7 ? czi : adj[adjBase]!;
+                if (ezi >= 0) {
+                    const elx = lx < 7 ? lx + 1 : 0;
+                    const eIdx = (ezi << 6) | (elx << 3) | lz;
+                    if (cells[eIdx] === none) {
+                        const ezw = ezi === czi ? czw : zoneWord[ezi]!;
+                        if (ezw !== 0 && (mem[ezw + (elx | (lz << 3))]! & BLOCK_EAST) === 0) {
+                            cells[eIdx] = id;
+                            if (sp >= stack.length) { const next = new Int32Array(stack.length * 2); next.set(stack); stack = next; }
+                            stack[sp++] = eIdx;
+                        }
+                    }
+                }
+
+                const wzi = lx > 0 ? czi : adj[adjBase + 1]!;
+                if (wzi >= 0) {
+                    const wlx = lx > 0 ? lx - 1 : 7;
+                    const wIdx = (wzi << 6) | (wlx << 3) | lz;
+                    if (cells[wIdx] === none) {
+                        const wzw = wzi === czi ? czw : zoneWord[wzi]!;
+                        if (wzw !== 0 && (mem[wzw + (wlx | (lz << 3))]! & BLOCK_WEST) === 0) {
+                            cells[wIdx] = id;
+                            if (sp >= stack.length) { const next = new Int32Array(stack.length * 2); next.set(stack); stack = next; }
+                            stack[sp++] = wIdx;
+                        }
+                    }
+                }
+
+                const nzi = lz < 7 ? czi : adj[adjBase + 2]!;
+                if (nzi >= 0) {
+                    const nlz = lz < 7 ? lz + 1 : 0;
+                    const nIdx = (nzi << 6) | (lx << 3) | nlz;
+                    if (cells[nIdx] === none) {
+                        const nzw = nzi === czi ? czw : zoneWord[nzi]!;
+                        if (nzw !== 0 && (mem[nzw + (lx | (nlz << 3))]! & BLOCK_NORTH) === 0) {
+                            cells[nIdx] = id;
+                            if (sp >= stack.length) { const next = new Int32Array(stack.length * 2); next.set(stack); stack = next; }
+                            stack[sp++] = nIdx;
+                        }
+                    }
+                }
+
+                const szi = lz > 0 ? czi : adj[adjBase + 3]!;
+                if (szi >= 0) {
+                    const slz = lz > 0 ? lz - 1 : 7;
+                    const sIdx = (szi << 6) | (lx << 3) | slz;
+                    if (cells[sIdx] === none) {
+                        const szw = szi === czi ? czw : zoneWord[szi]!;
+                        if (szw !== 0 && (mem[szw + (lx | (slz << 3))]! & BLOCK_SOUTH) === 0) {
+                            cells[sIdx] = id;
+                            if (sp >= stack.length) { const next = new Int32Array(stack.length * 2); next.set(stack); stack = next; }
+                            stack[sp++] = sIdx;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return { areas, tiles, stoppedAt: n };
+}
+
+function floodDirectOneWay(
+    n: number,
+    adj: Int32Array,
+    zoneWord: Int32Array,
+    mem: Uint32Array,
+    cells: Uint16Array | Int32Array,
+    none: number,
+    oneWayCells: ReadonlySet<number>,
+    startZi: number,
+    startAreas: number,
+    startTiles: number,
+    canPromote: boolean,
+): { areas: number; tiles: number; stoppedAt: number } {
+    const { WALK_BLOCKED, BLOCK_EAST, BLOCK_WEST, BLOCK_NORTH, BLOCK_SOUTH } = DIRECT_COLLISION_MASKS;
+    let stack = new Int32Array(Math.max(256, Math.min(65536, n * 4)));
+    let areas = startAreas, tiles = startTiles;
+    for (let zi = startZi; zi < n; zi++) {
+        const zw = zoneWord[zi]! & WORD_MASK;
+        const zoneBase = zi << 6;
+        for (let dx = 0; dx < 8; dx++) for (let dz = 0; dz < 8; dz++) {
+            const idx0 = zoneBase | (dx << 3) | dz;
+            if (cells[idx0] !== none) continue;
+            if (zw !== 0 && (mem[zw + (dx | (dz << 3))]! & WALK_BLOCKED) !== 0) continue;
+            if (canPromote && areas === 0xffff) return { areas, tiles, stoppedAt: zi };
+            const id = areas++;
+            cells[idx0] = id;
+            let sp = 1;
+            stack[0] = idx0;
+            while (sp > 0) {
+                const cIdx = stack[--sp]!;
+                tiles++;
+                const czi = cIdx >>> 6, c = cIdx & 63, lx = c >>> 3, lz = c & 7;
+                const cRaw = zoneWord[czi]!, czw = cRaw & WORD_MASK;
+                const adjBase = czi << 2;
+
+                const ezi = lx < 7 ? czi : adj[adjBase]!;
+                if (ezi >= 0) {
+                    const elx = lx < 7 ? lx + 1 : 0;
+                    const eIdx = (ezi << 6) | (elx << 3) | lz;
+                    if (cells[eIdx] === none) {
+                        const eRaw = ezi === czi ? cRaw : zoneWord[ezi]!, ezw = eRaw & WORD_MASK;
+                        const dstFlag = ezw !== 0 ? mem[ezw + (elx | (lz << 3))]! : -1;
+                        let ok = ezw !== 0 && (dstFlag & BLOCK_EAST) === 0;
+                        if (!ok && ((cRaw | eRaw) & OW_BIT) !== 0 && (oneWayCells.has(cIdx) || oneWayCells.has(eIdx))) {
+                            ok = (ezw === 0 || (dstFlag & WALK_BLOCKED) === 0) && czw !== 0 && (mem[czw + (lx | (lz << 3))]! & BLOCK_WEST) === 0;
+                        }
+                        if (ok) {
+                            cells[eIdx] = id;
+                            if (sp >= stack.length) { const next = new Int32Array(stack.length * 2); next.set(stack); stack = next; }
+                            stack[sp++] = eIdx;
+                        }
+                    }
+                }
+
+                const wzi = lx > 0 ? czi : adj[adjBase + 1]!;
+                if (wzi >= 0) {
+                    const wlx = lx > 0 ? lx - 1 : 7;
+                    const wIdx = (wzi << 6) | (wlx << 3) | lz;
+                    if (cells[wIdx] === none) {
+                        const wRaw = wzi === czi ? cRaw : zoneWord[wzi]!, wzw = wRaw & WORD_MASK;
+                        const dstFlag = wzw !== 0 ? mem[wzw + (wlx | (lz << 3))]! : -1;
+                        let ok = wzw !== 0 && (dstFlag & BLOCK_WEST) === 0;
+                        if (!ok && ((cRaw | wRaw) & OW_BIT) !== 0 && (oneWayCells.has(cIdx) || oneWayCells.has(wIdx))) {
+                            ok = (wzw === 0 || (dstFlag & WALK_BLOCKED) === 0) && czw !== 0 && (mem[czw + (lx | (lz << 3))]! & BLOCK_EAST) === 0;
+                        }
+                        if (ok) {
+                            cells[wIdx] = id;
+                            if (sp >= stack.length) { const next = new Int32Array(stack.length * 2); next.set(stack); stack = next; }
+                            stack[sp++] = wIdx;
+                        }
+                    }
+                }
+
+                const nzi = lz < 7 ? czi : adj[adjBase + 2]!;
+                if (nzi >= 0) {
+                    const nlz = lz < 7 ? lz + 1 : 0;
+                    const nIdx = (nzi << 6) | (lx << 3) | nlz;
+                    if (cells[nIdx] === none) {
+                        const nRaw = nzi === czi ? cRaw : zoneWord[nzi]!, nzw = nRaw & WORD_MASK;
+                        const dstFlag = nzw !== 0 ? mem[nzw + (lx | (nlz << 3))]! : -1;
+                        let ok = nzw !== 0 && (dstFlag & BLOCK_NORTH) === 0;
+                        if (!ok && ((cRaw | nRaw) & OW_BIT) !== 0 && (oneWayCells.has(cIdx) || oneWayCells.has(nIdx))) {
+                            ok = (nzw === 0 || (dstFlag & WALK_BLOCKED) === 0) && czw !== 0 && (mem[czw + (lx | (lz << 3))]! & BLOCK_SOUTH) === 0;
+                        }
+                        if (ok) {
+                            cells[nIdx] = id;
+                            if (sp >= stack.length) { const next = new Int32Array(stack.length * 2); next.set(stack); stack = next; }
+                            stack[sp++] = nIdx;
+                        }
+                    }
+                }
+
+                const szi = lz > 0 ? czi : adj[adjBase + 3]!;
+                if (szi >= 0) {
+                    const slz = lz > 0 ? lz - 1 : 7;
+                    const sIdx = (szi << 6) | (lx << 3) | slz;
+                    if (cells[sIdx] === none) {
+                        const sRaw = szi === czi ? cRaw : zoneWord[szi]!, szw = sRaw & WORD_MASK;
+                        const dstFlag = szw !== 0 ? mem[szw + (lx | (slz << 3))]! : -1;
+                        let ok = szw !== 0 && (dstFlag & BLOCK_SOUTH) === 0;
+                        if (!ok && ((cRaw | sRaw) & OW_BIT) !== 0 && (oneWayCells.has(cIdx) || oneWayCells.has(sIdx))) {
+                            ok = (szw === 0 || (dstFlag & WALK_BLOCKED) === 0) && czw !== 0 && (mem[czw + (lx | (lz << 3))]! & BLOCK_NORTH) === 0;
+                        }
+                        if (ok) {
+                            cells[sIdx] = id;
+                            if (sp >= stack.length) { const next = new Int32Array(stack.length * 2); next.set(stack); stack = next; }
+                            stack[sp++] = sIdx;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return { areas, tiles, stoppedAt: n };
+}
+
+/**
+ * Direct WASM-memory fast path for `labelAreas`, reading `CollisionFlagMap` flags directly without per-tile
+ * JS<->WASM calls or zone hash lookups. Produces bit-identical `zoneKeys`, `cells`, `areas`, and `tiles`.
+ */
+export function labelAreasDirect(
+    zones: Int32Array | Iterable<[number, number, number]>,
+    direct: DirectCollisionGrid,
+    opts: { shared?: boolean; oneWay?: Iterable<{ level: number; x: number; z: number }> } = {},
+): Labels {
+    const shared = opts.shared !== false;
+    const { n, keys, bits, slotKey, slotAt, adj, lookupZone, allocInt32, allocUint16 } = buildZoneIndex(zones, shared);
+    const mem = direct.mem(), baseWord = direct.baseWord;
+    const zoneWord = new Int32Array(n);
+    for (let zi = 0; zi < n; zi++) {
+        const k = keys[zi]!;
+        const l = k >>> 28, zxc = (k >>> 14) & 0x3fff, zzc = k & 0x3fff;
+        const zp = l <= 3 && zxc < 2048 && zzc < 2048 ? mem[baseWord + ((l << 22) | (zzc << 11) | zxc)]! : 0;
+        zoneWord[zi] = zp >>> 2;
+    }
+    let oneWayCells: Set<number> | null = null;
+    if (opts.oneWay) {
+        for (const t of opts.oneWay) {
+            const zi = lookupZone(t.level, t.x, t.z);
+            if (zi < 0) continue;
+            if (!oneWayCells) oneWayCells = new Set<number>();
+            zoneWord[zi] = zoneWord[zi]! | OW_BIT;
+            oneWayCells.add((zi << 6) | cell(t.x, t.z));
+        }
+    }
+    const u16 = allocUint16(n * 64).fill(0xffff);
+    const first = oneWayCells
+        ? floodDirectOneWay(n, adj, zoneWord, mem, u16, 0xffff, oneWayCells, 0, 0, 0, true)
+        : floodDirectPlain(n, adj, zoneWord, mem, u16, 0xffff, 0, 0, 0, true);
+    if (first.stoppedAt >= n) {
+        return buildLookup(keys, u16, slotKey, slotAt, bits, first.areas, first.tiles);
+    }
+    const wide = allocInt32(n * 64);
+    for (let i = 0; i < u16.length; i++) {
+        const v = u16[i]!;
+        wide[i] = v === 0xffff ? -1 : v;
+    }
+    const rest = oneWayCells
+        ? floodDirectOneWay(n, adj, zoneWord, mem, wide, -1, oneWayCells, first.stoppedAt, first.areas, first.tiles, false)
+        : floodDirectPlain(n, adj, zoneWord, mem, wide, -1, first.stoppedAt, first.areas, first.tiles, false);
+    return buildLookup(keys, wide, slotKey, slotAt, bits, rest.areas, rest.tiles);
 }
 
 const useSab = typeof SharedArrayBuffer !== 'undefined';
@@ -360,8 +680,11 @@ export function mapAreas(pf: any, grid: any, repoRoot: string): Labels {
     // Zones are given by their origin tile, as pathfinding.ts allocates them; the same mainland fill follows.
     const zones: [number, number, number][] = [...rawZones];
     for (let x = 2304; x <= 3392; x += 8) for (let z = 2944; z <= 3584; z += 8) zones.push([0, x, z]);
-    const labels = labelAreas(zones, (l, x, z) => pf.isTileWalkable(l, x, z),
-        (l, x, z, dx, dz) => grid.canTravel(l, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL));
+    const direct = resolveDirectCollisionGrid(grid);
+    const labels = direct
+        ? labelAreasDirect(zones, direct)
+        : labelAreas(zones, (l, x, z) => pf.isTileWalkable(l, x, z),
+            (l, x, z, dx, dz) => grid.canTravel(l, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL));
     if (labels.areas < 0xffff) {
         try { writeLabels(file, source, labels); } catch { /* optional cache */ }
     }
