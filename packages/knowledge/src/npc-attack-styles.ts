@@ -24,14 +24,16 @@ const RANGED = /npc_rangeattack|playerhit_n_ranged|npc_ranged_attack_roll|npc_ra
 const MELEE = /npc_meleeattack|playerhit_n_melee|npc_default_attack|npc_melee_/;
 // A spell that binds or drains, in a procedure that checks Protect from Magic.
 const BINDS = /npc_stat_change_effect|freeze_player/, MAGIC_PRAYER = /check_protect_prayer\(\^magic_style\)/;
-// Shared combat procedures: their names give the style, so the reader does not follow them.
-const SHARED = /^(npc_cast|npc_spell|npc_range|npc_melee|npc_default|playerhit|npc_magic|npc_ranged|npc_combat|npc_projectile)/;
+// Read the style at the call site. The shared roll switches over all attack types, including unrelated ones.
+// A roll identifies accuracy only. An aberrant spectre can bypass the roll when the player lacks a nosepeg.
+const HIT_ROLL = /~npc_player_hit_roll\s*\(\s*\^(magic|ranged|stab|slash|crush)_style\s*\)/g;
+const SHARED = /^(npc_player_hit_roll$|npc_cast|npc_spell|npc_range|npc_melee|npc_default|playerhit|npc_magic|npc_ranged|npc_combat|npc_projectile)/;
 
 let cached: ReadonlyMap<number, readonly AttackStyle[]> | undefined;
 
 // The table, from the kept file when the content version has one (table-cache.ts).
 export function npcAttackStyles(): ReadonlyMap<number, readonly AttackStyle[]> {
-    return cached ??= new Map(cachedRows('npc-attack-styles', 2, () => [...buildNpcAttackStyles()]));
+    return cached ??= new Map(cachedRows('npc-attack-styles', 3, () => [...buildNpcAttackStyles()]));
 }
 
 export function buildNpcAttackStyles(): Map<number, AttackStyle[]> {
@@ -47,6 +49,9 @@ export function buildNpcAttackStyles(): Map<number, AttackStyle[]> {
         }
     }
     const styles = (body: string, depth: number, seen: Set<string>, out: Set<AttackStyle | 'binds'>) => {
+        for (const [, style] of body.matchAll(HIT_ROLL)) {
+            out.add(style === 'magic' || style === 'ranged' ? style : 'melee');
+        }
         if (MAGIC.test(body)) out.add('magic');
         if (BINDS.test(body) && MAGIC_PRAYER.test(body)) out.add('binds');
         if (RANGED.test(body)) out.add('ranged');
