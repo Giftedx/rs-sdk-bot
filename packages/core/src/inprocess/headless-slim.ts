@@ -2923,11 +2923,9 @@ const _LAZY_SKILLS_DESC = _makeLazyDesc('skills', (ctx) => {
     if (ctx.statVer !== undefined) {
         col._skillsVer = ctx.statVer;
         col._skillsCache = res;
-        if (ctx.rec) {
-            col._skillsTok = ++_scTokSeq;
-            return _tagSc(_cloneSkills(res, ctx.directShim), col._skillsTok);
-        }
-        return _cloneSkills(res, ctx.directShim);
+        col._skillsTok = ++_scTokSeq;
+        const out = _cloneSkills(res, ctx.directShim);
+        return ctx.rec ? _tagSc(out, col._skillsTok) : out;
     }
     return ctx.directShim ? _cloneSkills(res, true) : res;
 });
@@ -2939,11 +2937,9 @@ const _LAZY_INV_DESC = _makeLazyDesc('inventory', (ctx) => {
     if (ctx.invVer !== undefined) {
         col._invVer = ctx.invVer;
         col._invCache = res;
-        if (ctx.rec) {
-            col._invTok = ++_scTokSeq;
-            return _tagSc(res.slice(), col._invTok);
-        }
-        return res.slice();
+        col._invTok = ++_scTokSeq;
+        const out = res.slice();
+        return ctx.rec ? _tagSc(out, col._invTok) : out;
     }
     return res;
 });
@@ -2955,11 +2951,9 @@ const _LAZY_EQUIP_DESC = _makeLazyDesc('equipment', (ctx) => {
     if (ctx.invVer !== undefined) {
         col._equipVer = ctx.invVer;
         col._equipCache = res;
-        if (ctx.rec) {
-            col._equipTok = ++_scTokSeq;
-            return _tagSc(res.slice(), col._equipTok);
-        }
-        return res.slice();
+        col._equipTok = ++_scTokSeq;
+        const out = res.slice();
+        return ctx.rec ? _tagSc(out, col._equipTok) : out;
     }
     return res;
 });
@@ -3036,11 +3030,9 @@ const _LAZY_PRAYERS_DESC = _makeLazyDesc('prayers', (ctx) => {
         col._prayerPts = ctx.prayerPts;
         col._prayerLvl = ctx.prayerLvl;
         col._prayerCache = res;
-        if (ctx.rec) {
-            col._prayerTok = ++_scTokSeq;
-            return _tagSc({ activePrayers: res.activePrayers.slice(), prayerPoints: res.prayerPoints, prayerLevel: res.prayerLevel }, col._prayerTok);
-        }
-        return { activePrayers: res.activePrayers.slice(), prayerPoints: res.prayerPoints, prayerLevel: res.prayerLevel };
+        col._prayerTok = ++_scTokSeq;
+        const out = { activePrayers: res.activePrayers.slice(), prayerPoints: res.prayerPoints, prayerLevel: res.prayerLevel };
+        return ctx.rec ? _tagSc(out, col._prayerTok) : out;
     }
     return res;
 });
@@ -3403,7 +3395,7 @@ export class BotStateCollector implements ScanProvider {`,
     private _npcFastSafe = false;
     private _npcBuckets: NearbyNpc[][] = Array.from({ length: 33 }, () => []);
     private _npcMetaBuckets: CachedNpcMeta[][] = Array.from({ length: 33 }, () => []);
-    private _chatJsons: string[] = [];
+    private _chatJsons: string[] | null = null;
     private _pName = '';
     private _pNameJson = '""';
     private _pLast: PlayerState | null = null;
@@ -3701,10 +3693,10 @@ export class BotStateCollector implements ScanProvider {`,
         this._dlgLast = rawLast;
         this._dlgPub = publish;
         this._dlgCache = dialogs;
+        this._dlgTok = ++_scTokSeq;
         if ((this.client as { _scNoRecord?: boolean })._scNoRecord === true) {
             return dialogs.length === 0 ? [] : dialogs.slice();
         }
-        this._dlgTok = ++_scTokSeq;
         return _tagSc(dialogs.slice(), this._dlgTok);`,
         ],
         [
@@ -4771,11 +4763,11 @@ export class BotStateCollector implements ScanProvider {`,
         const ownRaw = String(c.localPlayer?.name ?? '');
         const _recChat = c._scNoRecord !== true;
         if (hasChatSeq && chatSeq === this._chatSeq && ownRaw === this._chatOwn && (!publish || this._chatPub)
-            && (!_recChat || this._chatJsons.length === this._chatMsgs.length)) {
+            && (!_recChat || this._chatJsons !== null)) {
             const out = this._chatMsgs.length === 0 ? [] : this._chatMsgs.slice();
             if (!_recChat) return out;
             _tagSc(out, this._chatTok);
-            const cj = this._chatJsons;
+            const cj = this._chatJsons!;
             _tagFastJson(out, () => '[' + cj.join(',') + ']');
             return out;
         }
@@ -4892,9 +4884,12 @@ export class BotStateCollector implements ScanProvider {`,
             this._chatOwn = ownRaw;
             this._chatPub = publish;
             this._chatMsgs = messages;
-            if (!_recChat) return messages.length === 0 ? [] : messages.slice();
-            this._chatJsons = _msgJsons;
             this._chatTok = ++_scTokSeq;
+            if (!_recChat) {
+                this._chatJsons = null;
+                return messages.length === 0 ? [] : messages.slice();
+            }
+            this._chatJsons = _msgJsons;
             const out = _tagSc(messages.slice(), this._chatTok);
             _tagFastJson(out, () => '[' + _msgJsons.join(',') + ']');
             return out;

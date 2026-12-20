@@ -636,6 +636,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         record(next) {
             if (recorder && recorder !== next) recorder.end(tick, 'record replaced');
             recorder = stopped ? null : next;
+            if (!stopped) scClient._scNoRecord = !recorder;
             if (recorder && !taps) taps = opcodeTap(client) ?? null;
             if (recorder) recorder.publish(tick, client.collectBotState(tick), 'p');
         },

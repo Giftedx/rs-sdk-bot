@@ -1713,7 +1713,12 @@ test('direct-shim StateCollector skips tagging when unrecorded, exposes Standard
         client._onTick();
         expect(sdk.state.nearbyNpcs[0].reachable).toBe(false);
 
-        // Reusing the same collector from _scNoRecord=true to _scNoRecord=false at the same chatSeq rebuilds _chatJsons cleanly.
+        // shim.record(next) / shim.record(null) must toggle _scNoRecord and keep cache tokens + _chatJsons fresh across transitions.
+        const published: any[] = [];
+        const fakeRec: any = {
+            publish(_t: number, st: any) { published.push(st); },
+            action() {}, result() {}, packets() {}, mark() {}, end() {}, stats: () => ({ ticks: 0, rawBytes: 0, cpuMs: 0, cut: false }),
+        };
         client.chatText[0] = 'Hello';
         client.chatUsername[0] = '';
         client.messageTick[0] = 1;
@@ -1721,10 +1726,35 @@ test('direct-shim StateCollector skips tagging when unrecorded, exposes Standard
         client.nextMessageSequence = 1;
         client._onTick();
         expect(sdk.state.gameMessages.length).toBe(1);
-        client._scNoRecord = false;
+        expect(client._scNoRecord).toBe(true);
+        // Attach recorder mid-session: _scNoRecord flips false, cache tokens + _chatJsons rebuild cleanly.
+        shim.record(fakeRec);
+        expect(client._scNoRecord).toBe(false);
+        expect(published.length).toBe(1);
+        expect(published[0].gameMessages.length).toBe(1);
+        expect((collector as any)._chatJsons).toHaveLength(1);
+        const skillsTokBefore = (collector as any)._skillsTok;
+        const chatTokBefore = (collector as any)._chatTok;
+        // Detach recorder, mutate chat (same length 1 -> 1) and skills while unrecorded, then re-attach recorder.
+        shim.record(null);
+        expect(client._scNoRecord).toBe(true);
+        client.chatText[0] = 'Updated';
+        client.messageSequence[0] = 2;
+        client.nextMessageSequence = 2;
+        client.statXP[0] = 9999;
+        client.statVersion = 2;
         client._onTick();
-        expect(sdk.state.gameMessages.length).toBe(1);
-        expect((collector as any)._chatJsons.length).toBe(1);
+        expect(sdk.state.skills[0].experience).toBe(9999);
+        expect((collector as any)._chatJsons).toBeNull();
+        expect((collector as any)._skillsTok).toBeGreaterThan(skillsTokBefore);
+        expect((collector as any)._chatTok).toBeGreaterThan(chatTokBefore);
+        shim.record(fakeRec);
+        expect(client._scNoRecord).toBe(false);
+        expect((collector as any)._chatJsons).toHaveLength(1);
+        expect((collector as any)._chatJsons[0]).toContain('"Updated"');
+        expect(published[1].skills[0].experience).toBe(9999);
+        shim.record(null);
+        expect(client._scNoRecord).toBe(true);
 
         // Synthetic non-collector state delivered via shim still receives fallback normalization.
         client.collectBotState = () => ({ nearbyPlayers: [{ x: 3201, z: 3202 }], trade: { myOffer: [{ id: 995, count: 12 }], theirOffer: [] }, skills: Array.from({ length: 21 }, (_, i) => ({ name: st1.skills[i].name, level: 1, baseLevel: 1, experience: 0 })) });
