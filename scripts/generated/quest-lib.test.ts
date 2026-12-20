@@ -2127,3 +2127,40 @@ test('talk does not mistake an unrelated mesbox for a fresh dialog after rejecte
   clearInterval(timer);
  }
 });
+
+test('openQuest waits for an already-open bank modal to close after auto-retaliate IfButton 151', async () => {
+ // Probe 50692463477 s7/s8: inspectFundingBank left Varrock East Bank open before lundail-laws.ts called openQuest;
+ // clickComponent(151) closed the bank asynchronously on the server while openBankChecked saw stale isOpen=true.
+ const { openQuest } = await import('./quest-lib');
+ let tick = 1, bankOpen = true, clickAt = -1;
+ const callbacks = new Set<() => void>();
+ const state = () => ({
+  inGame: true,
+  player: { lifeId: 1, respawnCount: 0, worldX: 3252, worldZ: 3420, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+  skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+  inventory: [],
+  equipment: [],
+  bank: { isOpen: bankOpen, items: bankOpen ? [{ id: 995, count: 39653 }] : [] },
+  nearbyNpcs: [], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+ });
+ const session: any = {
+  name: 'test_bank_handoff',
+  tick: () => tick,
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: { getState: state, getInventory: () => [], getDialog: () => null, getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0 },
+  direct: async (a: any) => { if (a?.type === 'clickComponent' && a.componentId === 151) clickAt = tick; return { success: true }; },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (clickAt >= 0 && tick >= clickAt + 2) bankOpen = false;
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  expect(clickAt).toBeGreaterThan(0);
+  expect(q.st()?.bank?.isOpen).toBe(false);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
