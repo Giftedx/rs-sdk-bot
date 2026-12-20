@@ -291,11 +291,14 @@ export function boardClocks(
   const overall = Math.max(...Object.values(skills));
   const base: BoardClocksResult = { skills, overall, afterOverall: clock - overall };
   if (relogData === undefined) return base;
-  // Both playtime and relogs are monotonic in time, so an earlier level-up cannot have a higher relog stamp.
+  // Both playtime and relogs are monotonic in time, so an earlier level-up cannot have a higher relog stamp,
+  // and two skills reaching 99 on the same tick cannot have different relog counts (World.ts:495-534, 797).
   for (const a of skillNames) {
     for (const b of skillNames) {
       if (skills[a]! < skills[b]!) {
         ok(skillRelogs[a]! <= skillRelogs[b]!, `non-monotonic levelRelogs between ${a} and ${b}`);
+      } else if (skills[a]! === skills[b]!) {
+        eq(skillRelogs[a]!, skillRelogs[b]!, `same-tick levelRelogs mismatch between ${a} and ${b}`);
       }
     }
   }
@@ -326,13 +329,17 @@ export interface StageEnd {
   qp: number;
   completedQuests: number;
   questClock?: QuestClock | null;
+  /** Minimum cumulative server relogs at the start of this stage (prevSegRelogs + 1 on stage 0 of segments > 0). */
+  startRelogs?: number;
   /** Cumulative server relogs from relogsOfSave at the end of this stage's span. */
   relogs?: number;
   /** Cumulative server relogs at this stage's checkpoint snapshot (<= relogs). */
   checkpointRelogs?: number;
-  /** First logout save playtime that publishes maxQp to LoginServer hiscores. */
+  /** Exact first-logout save playtime publishing maxQp (only when no later relog occurred in the segment). */
   publishPlaytime?: number;
-  /** First logout save relog count that publishes maxQp to LoginServer hiscores. */
+  /** Tight [min, max] playtime bracket for first save publication when later relogs occur in the same segment. */
+  publishPlaytimeRange?: [number, number];
+  /** First logout save relog count publishing maxQp (must equal transition relogs; LoginServer.ts:315 ignores later saves). */
   publishRelogs?: number;
 }
 
@@ -350,6 +357,15 @@ export interface QuestClockRecord {
   charged: number;
 }
 
+export interface QuestPublicationRecord {
+  playtime: number | null;
+  playtimeRange: [number, number];
+  relogs: number;
+  chargeableRelogs: number;
+  charged: number | null;
+  chargedRange: [number, number];
+}
+
 export interface RelogAccounting {
   penaltyPerRelog: typeof RELOG_PENALTY_TICKS;
   totalRelogs: number;
@@ -363,7 +379,7 @@ export interface RelogAccounting {
   chargedScore: number | null;
   questTransition: QuestClockRecord | null;
   questRelogRange: [number, number] | null;
-  questPublication: QuestClockRecord;
+  questPublication: QuestPublicationRecord;
   events: RelogEventCost[] | null;
   stages: { stage: string; relogs: number; boardTicks: number | null }[];
 }
@@ -383,7 +399,7 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
   let questPoints: number | null = null;
   let questRelogs: number | null = null;
   let questRelogRange: [number, number] | null = null;
-  let questPublication: QuestClockRecord | undefined;
+  let questPublication: QuestPublicationRecord | undefined;
   let range: [number, number] | undefined;
   const stages = [];
   const stageRelogSpans: { stage: string; prev: number; end: number }[] = [];
@@ -392,13 +408,15 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
     const { stage, end, checkpoint, questClock } = row;
     ok(Number.isSafeInteger(checkpoint) && Number.isSafeInteger(end) &&
       start <= checkpoint && checkpoint <= end, stage + ' clock outside session');
+    let minR = prevRelogs;
     let endR = prevRelogs;
     let cpR = prevRelogs;
     if (hasRelogs) {
+      minR = row.startRelogs ?? prevRelogs;
       endR = row.relogs ?? prevRelogs;
       cpR = row.checkpointRelogs ?? endR;
-      ok(Number.isSafeInteger(cpR) && Number.isSafeInteger(endR) &&
-        prevRelogs <= cpR && cpR <= endR && endR <= boards.relogs!.total, stage + ' relogs outside session');
+      ok(Number.isSafeInteger(minR) && Number.isSafeInteger(cpR) && Number.isSafeInteger(endR) &&
+        prevRelogs <= minR && minR <= cpR && cpR <= endR && endR <= boards.relogs!.total, stage + ' relogs outside session');
     }
     for (const [skill, at] of Object.entries(boards.skills)) {
       ok(Number.isFinite(row.skills[skill]), stage + ' missing ' + skill);
@@ -407,7 +425,7 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
       if (hasRelogs && done) {
         const stamped = boards.relogs!.skills[skill]!;
         if (!doneSkills.has(skill)) {
-          ok(prevRelogs <= stamped && stamped <= cpR, stage + ' relog stamp mismatch for ' + skill);
+          ok(minR <= stamped && stamped <= cpR, stage + ' relog stamp mismatch for ' + skill);
           doneSkills.add(skill);
         } else {
           ok(stamped <= cpR, stage + ' relog stamp mismatch for ' + skill);
@@ -431,7 +449,7 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
         questPoints = at;
         if (hasRelogs) {
           if (questClock.relogs !== undefined) {
-            ok(Number.isSafeInteger(questClock.relogs) && prevRelogs <= questClock.relogs && questClock.relogs <= cpR,
+            ok(Number.isSafeInteger(questClock.relogs) && minR <= questClock.relogs && questClock.relogs <= cpR,
               stage + ' invalid QP relog stamp');
             questRelogs = questClock.relogs;
           } else {
@@ -441,21 +459,59 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
           questRelogRange = [questRelogs, questRelogs];
         }
       } else if (hasRelogs) {
-        questRelogRange = [prevRelogs, cpR];
+        questRelogRange = [minR, cpR];
       }
       if (hasRelogs) {
-        const pubPlaytime = row.publishPlaytime ?? end;
-        const pubRelogs = row.publishRelogs ?? endR;
+        // Under World.ts:528,1324 + LoginServer.ts:308-325, the first logout/autosave after reaching max QP publishes
+        // the hiscore BEFORE any subsequent login increments player.relogs, and later saves return early on existing.level === qp.
+        const pubRelogs: number = row.publishRelogs ?? (questRelogs !== null ? questRelogs : cpR);
+        if (questRelogs !== null) {
+          eq(pubRelogs, questRelogs, stage + ' QP publication relogs must match transition relogs');
+        } else {
+          ok(Number.isSafeInteger(pubRelogs) && minR <= pubRelogs && pubRelogs <= cpR,
+            stage + ' invalid QP publication relogs');
+        }
         const totalClock = boards.overall + boards.afterOverall;
-        ok(Number.isSafeInteger(pubPlaytime) && (questPoints === null || questPoints <= pubPlaytime) && pubPlaytime <= totalClock,
-          stage + ' invalid QP publication clock');
-        ok(Number.isSafeInteger(pubRelogs) && (questRelogs === null || questRelogs <= pubRelogs) && pubRelogs <= boards.relogs!.total,
-          stage + ' invalid QP publication relogs');
+        let pubPlaytime: number | null;
+        let pubRange: [number, number];
+        if (row.publishPlaytimeRange !== undefined) {
+          const [lo, hi] = row.publishPlaytimeRange;
+          ok(Number.isSafeInteger(lo) && Number.isSafeInteger(hi) && lo <= hi && hi <= totalClock &&
+            (questPoints === null || questPoints <= lo), stage + ' invalid QP publication range');
+          pubRange = [lo, hi];
+          if (row.publishPlaytime !== undefined) {
+            ok(Number.isSafeInteger(row.publishPlaytime) && lo <= row.publishPlaytime && row.publishPlaytime <= hi,
+              stage + ' invalid QP publication clock');
+            pubPlaytime = row.publishPlaytime;
+          } else {
+            pubPlaytime = lo === hi ? lo : null;
+          }
+        } else if (row.publishPlaytime !== undefined) {
+          ok(Number.isSafeInteger(row.publishPlaytime) &&
+            (questPoints === null || questPoints <= row.publishPlaytime) && row.publishPlaytime <= totalClock,
+            stage + ' invalid QP publication clock');
+          pubPlaytime = row.publishPlaytime;
+          pubRange = [row.publishPlaytime, row.publishPlaytime];
+        } else if (questRelogs !== null && endR > questRelogs) {
+          // A relog occurred before stage end, so publication happened at an earlier logout in [questPoints, end].
+          const lo = questPoints ?? checkpoint;
+          pubPlaytime = null;
+          pubRange = [lo, end];
+        } else {
+          pubPlaytime = end;
+          pubRange = [end, end];
+        }
+        const chargeableRelogs = pubRelogs + legacyOffset;
         questPublication = {
           playtime: pubPlaytime,
+          playtimeRange: pubRange,
           relogs: pubRelogs,
-          chargeableRelogs: pubRelogs + legacyOffset,
-          charged: chargedPlaytime({ playtime: pubPlaytime, relogs: pubRelogs + legacyOffset }),
+          chargeableRelogs,
+          charged: pubPlaytime !== null ? chargedPlaytime({ playtime: pubPlaytime, relogs: chargeableRelogs }) : null,
+          chargedRange: [
+            chargedPlaytime({ playtime: pubRange[0], relogs: chargeableRelogs }),
+            chargedPlaytime({ playtime: pubRange[1], relogs: chargeableRelogs }),
+          ],
         };
       }
       range = questPoints === null ? [start + 1, checkpoint] : [questPoints, questPoints];
@@ -569,6 +625,7 @@ export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
 
 export function verifyPractice(folder: string, sha: string, seed: number, target?: Target, workflowSha: string = sha) {
   ok(SHA40.test(sha) && SHA40.test(workflowSha) && Number.isSafeInteger(seed) && seed >= 0, 'invalid commit or seed');
+  if (target?.workflowSha !== undefined) eq(workflowSha, target.workflowSha, 'workflow SHA mismatch');
   return verifyPracticeSeed(join(folder, `route-chain-${route}-s${seed}-${workflowSha}`, 'seed-' + seed), sha, seed, target);
 }
 
@@ -708,7 +765,9 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     }
     const checkpoints = records('SESSION_CHECKPOINT');
     if (ids.length > 1 || checkpoints.length) deepStrictEqual(checkpoints.map(c => c.stage), ids);
-    let prevCpRelogs = prevSegRelogs;
+    // For segments after segment 0, entering the segment logs into a save with playtime > 0, so relogs >= prevSegRelogs + 1 before stage 0 runs.
+    let prevCpRelogs = i === 0 ? 0 : prevSegRelogs + 1;
+    const segEnds: StageEnd[] = [];
     for (const [j, stage] of ids.entries()) {
       const state = states[j], point = checkpoints[j];
       const last = j === ids.length - 1;
@@ -727,9 +786,10 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       const auditMeta = last ? meta : saveMetaOf(audit)!;
       const cpRelogs = last ? segRelogs : relogsOfSave(snapshot);
       if (target) ok(cpRelogs !== null, stage + ' missing checkpoint relog block');
+      const stageStartRelogs = prevCpRelogs;
       if (segRelogs !== null) {
         ok(cpRelogs !== null, stage + ' missing checkpoint relog block');
-        ok(prevCpRelogs <= cpRelogs.relogs && cpRelogs.relogs <= segRelogs.relogs, stage + ' checkpoint relogs out of order');
+        ok(stageStartRelogs <= cpRelogs.relogs && cpRelogs.relogs <= segRelogs.relogs, stage + ' checkpoint relogs out of order');
         prevCpRelogs = cpRelogs.relogs;
       }
       eq(audit.vars[101] ?? 0, state.qp, stage + ' saved QP');
@@ -759,7 +819,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
           }
         }
       }
-      ends.push({
+      segEnds.push({
         stage,
         end: last ? clock : point.playtime,
         checkpoint: point?.playtime ?? clock,
@@ -768,13 +828,38 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
         completedQuests: state.completedQuests,
         questClock: point?.questClock,
         ...(segRelogs !== null ? {
+          startRelogs: stageStartRelogs,
           relogs: last ? segRelogs.relogs : cpRelogs!.relogs,
           checkpointRelogs: cpRelogs!.relogs,
-          publishPlaytime: clock,
-          publishRelogs: segRelogs.relogs,
         } : {}),
       });
     }
+    if (segRelogs !== null) {
+      // Populate QP save publication bounds using all checkpoints of this segment:
+      // if no later relog occurred in the segment (segRelogs.relogs === transR), publication is at segment-end clock;
+      // if later relogs occurred, the first logout save happened before the next relog incremented (publishRelogs === transR).
+      for (let j = 0; j < segEnds.length; j++) {
+        const entry = segEnds[j]!;
+        const transR = entry.questClock?.relogs ?? entry.checkpointRelogs!;
+        entry.publishRelogs = transR;
+        if (segRelogs.relogs === transR) {
+          entry.publishPlaytime = clock;
+          entry.publishPlaytimeRange = [clock, clock];
+        } else {
+          let lastSame = j;
+          while (lastSame + 1 < segEnds.length && segEnds[lastSame + 1]!.checkpointRelogs === transR) {
+            lastSame++;
+          }
+          const firstHigher = segEnds.findIndex((e, idx) => idx >= j && e.checkpointRelogs! > transR);
+          const lo = transR === entry.checkpointRelogs
+            ? Math.max(entry.questClock?.playtime ?? entry.checkpoint, segEnds[lastSame]!.checkpoint)
+            : (entry.questClock?.playtime ?? entry.checkpoint);
+          const hi = firstHigher >= 0 ? segEnds[firstHigher]!.checkpoint : clock;
+          entry.publishPlaytimeRange = [lo, hi];
+        }
+      }
+    }
+    ends.push(...segEnds);
     if (segRelogs !== null) prevSegRelogs = segRelogs.relogs;
     eq(saved.playtime, clock, name + ' saved clock');
     eq(meta.playtimeMs, BigInt(clock) * BigInt(LIVE_TICK_MS), name + ' saved milliseconds');

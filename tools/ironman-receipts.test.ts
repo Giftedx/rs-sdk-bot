@@ -268,14 +268,14 @@ test('Section 3 relog accounting: 11 open boards cost 66 board ticks and 6 route
     stage2Skills[name] = xpForLevel(99);
   }
   const scored = scoreBoards(boards, [
-    { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, relogs: 0, checkpointRelogs: 0 },
+    { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, startRelogs: 0, relogs: 0, checkpointRelogs: 0 },
     {
       stage: 's2', end: 20, checkpoint: 20, qp: 147, completedQuests: 69, skills: stage2Skills,
-      relogs: 1, checkpointRelogs: 1,
+      startRelogs: 1, relogs: 1, checkpointRelogs: 1,
       questClock: { before: 145, qp: 147, playtime: 18, playtimeMs: 18 * LIVE_TICK_MS, relogs: 1 },
-      publishPlaytime: 25, publishRelogs: 2,
+      publishPlaytime: 20, publishRelogs: 1,
     },
-    { stage: 's3-after-close', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills, relogs: 2, checkpointRelogs: 2 },
+    { stage: 's3-after-close', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills, startRelogs: 2, relogs: 2, checkpointRelogs: 2 },
   ]);
 
   const rawExpected = 11 * 10 + 9 * 20 + 20 + 18; // 328
@@ -296,28 +296,91 @@ test('Section 3 relog accounting: 11 open boards cost 66 board ticks and 6 route
     { stage: 's3-after-close', relogs: 1, boardTicks: 0 },
   ]);
   expect(acc.questTransition).toEqual({ playtime: 18, relogs: 1, chargeableRelogs: 1, charged: 24 });
-  expect(acc.questPublication).toEqual({ playtime: 25, relogs: 2, chargeableRelogs: 2, charged: 37 });
+  expect(acc.questPublication).toEqual({
+    playtime: 20,
+    playtimeRange: [20, 20],
+    relogs: 1,
+    chargeableRelogs: 1,
+    charged: 26,
+    chargedRange: [26, 26],
+  });
+
+  // Impossible questPublication with publishRelogs > questClock.relogs is rejected (LoginServer publishes on first logout before next relog increments).
+  expect(() => scoreBoards(boards, [
+    { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, startRelogs: 0, relogs: 0, checkpointRelogs: 0 },
+    {
+      stage: 's2', end: 20, checkpoint: 20, qp: 147, completedQuests: 69, skills: stage2Skills,
+      startRelogs: 1, relogs: 1, checkpointRelogs: 1,
+      questClock: { before: 145, qp: 147, playtime: 18, playtimeMs: 18 * LIVE_TICK_MS, relogs: 1 },
+      publishPlaytime: 25, publishRelogs: 2,
+    },
+    { stage: 's3-after-close', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills, startRelogs: 2, relogs: 2, checkpointRelogs: 2 },
+  ])).toThrow('QP publication relogs must match transition relogs');
+
+  // When later relogs happen in the same segment, questPublication keeps relogs === transition relogs and brackets playtime.
+  const bracketed = scoreBoards(boards, [
+    { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, startRelogs: 0, relogs: 0, checkpointRelogs: 0 },
+    {
+      stage: 's2', end: 20, checkpoint: 20, qp: 147, completedQuests: 69, skills: stage2Skills,
+      startRelogs: 1, relogs: 1, checkpointRelogs: 1,
+      questClock: { before: 145, qp: 147, playtime: 18, playtimeMs: 18 * LIVE_TICK_MS, relogs: 1 },
+      publishPlaytimeRange: [20, 23], publishRelogs: 1,
+    },
+    { stage: 's3-after-close', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills, startRelogs: 2, relogs: 2, checkpointRelogs: 2 },
+  ]);
+  expect(bracketed.relogAccounting!.questPublication).toEqual({
+    playtime: null,
+    playtimeRange: [20, 23],
+    relogs: 1,
+    chargeableRelogs: 1,
+    charged: null,
+    chargedRange: [26, 29],
+  });
 
   // Legacy account_relogs offset adds legacyOffset * 6 per board, kept separate from run relogs.
   const withLegacy = boardClocks(levels, ms, 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs, legacyOffset: 3 });
   const legacyScored = scoreBoards(withLegacy, [
-    { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, relogs: 0, checkpointRelogs: 0 },
+    { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, startRelogs: 0, relogs: 0, checkpointRelogs: 0 },
     {
       stage: 's2', end: 20, checkpoint: 20, qp: 147, completedQuests: 69, skills: stage2Skills,
-      relogs: 1, checkpointRelogs: 1,
+      startRelogs: 1, relogs: 1, checkpointRelogs: 1,
       questClock: { before: 145, qp: 147, playtime: 18, playtimeMs: 18 * LIVE_TICK_MS, relogs: 1 },
       publishPlaytime: 20, publishRelogs: 1,
     },
-    { stage: 's3', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills, relogs: 2, checkpointRelogs: 2 },
+    { stage: 's3', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills, startRelogs: 2, relogs: 2, checkpointRelogs: 2 },
   ]);
   expect(legacyScored.relogAccounting!.runPenaltyBoardTicks).toBe(66);
   expect(legacyScored.relogAccounting!.legacyPenaltyBoardTicks).toBe(22 * 3 * 6);
   expect(legacyScored.relogAccounting!.chargedScore).toBe(rawExpected + 66 + 22 * 3 * 6);
 
+  // Segment-start under-stamping: a skill reaching 99 in a stage with startRelogs=1 cannot carry levelRelogs=0.
+  const underLevels = [...levels];
+  const underRelogs = [...levelRelogs];
+  underLevels[11] = 15;
+  underRelogs[11] = 0; // monotonic with earlier skills (10 -> 0) and later skills (20 -> 1), but below stage s2 startRelogs=1!
+  const underBoards = boardClocks(underLevels, underLevels.map(t => BigInt(t * LIVE_TICK_MS)), 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs: underRelogs });
+  expect(() => scoreBoards(underBoards, [
+    { stage: 's1', end: 10, checkpoint: 10, qp: 100, completedQuests: 50, skills: stage1Skills, startRelogs: 0, relogs: 0, checkpointRelogs: 0 },
+    {
+      stage: 's2', end: 20, checkpoint: 20, qp: 147, completedQuests: 69, skills: stage2Skills,
+      startRelogs: 1, relogs: 1, checkpointRelogs: 1,
+      questClock: { before: 145, qp: 147, playtime: 18, playtimeMs: 18 * LIVE_TICK_MS, relogs: 1 },
+      publishPlaytime: 20, publishRelogs: 1,
+    },
+    { stage: 's3', end: 25, checkpoint: 25, qp: 147, completedQuests: 69, skills: stage2Skills, startRelogs: 2, relogs: 2, checkpointRelogs: 2 },
+  ])).toThrow('relog stamp mismatch');
+
+  const badLevels = [...levels];
+  badLevels[0] = 9; // strictly earlier tick than other skills at 10..20, with higher relogs (2)
   const badRelogs = [...levelRelogs];
   badRelogs[0] = 2;
-  expect(() => boardClocks(levels, ms, 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs: badRelogs }))
+  expect(() => boardClocks(badLevels, badLevels.map(t => BigInt(t * LIVE_TICK_MS)), 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs: badRelogs }))
     .toThrow('non-monotonic levelRelogs');
+  // Same-tick tie with different levelRelogs is impossible (World.ts:495-534, 797) and must be rejected.
+  const tieRelogs = [...levelRelogs];
+  tieRelogs[0] = 1; // index 0 and index 1 both have levelPlaytime === 10, but levelRelogs differ (1 vs 0)
+  expect(() => boardClocks(levels, ms, 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs: tieRelogs }))
+    .toThrow('same-tick levelRelogs mismatch');
   const overRelogs = [...levelRelogs];
   overRelogs[20] = 3;
   expect(() => boardClocks(levels, ms, 25, publicBoards.categoriesAfterOverall, { relogs: 2, levelRelogs: overRelogs }))
@@ -408,7 +471,7 @@ function makeMeasuredPublicPlanJson(): string {
   });
 }
 
-function buildKnownGood80StageFixture() {
+function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill99?: boolean } = {}) {
   const prevPublic = process.env.IRONMAN_PUBLIC_PLAN;
   const prevAccount = process.env.IRONMAN_PLAN_ACCOUNT;
   const measuredPlan = makeMeasuredPublicPlanJson();
@@ -542,8 +605,18 @@ function buildKnownGood80StageFixture() {
           playtimeMs: transitionTick * LIVE_TICK_MS, relogs: segRelogsCount,
         };
       }
+      if (opts.seg1Skill99 && i === 1 && j === 0) {
+        const s11 = enabledIndices[11]!;
+        skillsXp[s11.idx] = xpForLevel(99);
+        levelPlaytime[s11.idx] = stageEndClock;
+        levelRelogs[s11.idx] = segRelogsCount;
+      }
+      if (opts.seg2LateRelog && globalStageIdx === finalGlobalIdx) {
+        // Simulate a fresh relog happening between qpFinishGlobalIdx and finalGlobalIdx inside segment 2.
+        segRelogsCount += 1;
+      }
       if (globalStageIdx === finalGlobalIdx) {
-        for (const s of enabledIndices.slice(11)) {
+        for (const s of enabledIndices.slice(opts.seg1Skill99 ? 12 : 11)) {
           skillsXp[s.idx] = xpForLevel(99);
           levelPlaytime[s.idx] = stageEndClock;
           levelRelogs[s.idx] = segRelogsCount;
@@ -709,7 +782,9 @@ test('known-good 80-stage qualification fixture passes verifyPractice + auditFra
     ]);
     expect(acc.runPenaltyBoardTicks).toBe(132);
     expect(acc.chargedScore).toBe(verified.boards.score! + 132);
-    expect(acc.questTransition!.playtime).toBeLessThan(acc.questPublication.playtime);
+    expect(acc.questTransition!.playtime).toBeLessThan(acc.questPublication.playtime!);
+    expect(acc.questPublication.relogs).toBe(acc.questTransition!.relogs);
+    expect(acc.questPublication.playtimeRange).toEqual([acc.questPublication.playtime!, acc.questPublication.playtime!]);
     expect(auditFrames(fx.seedDir, { strict: true }).every(g => g.sessions.every(s => s.complete))).toBe(true);
 
     const reportPath = join(fx.seedDir, 'report.json');
@@ -937,9 +1012,87 @@ test('known-good 80-stage qualification fixture passes verifyPractice + auditFra
       writeFileSync(reportPath, origReportText);
     }
 
+    // 29. Mismatched workflowSha vs target.workflowSha rejected in verifyPractice
+    expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, '4'.repeat(40)))
+      .toThrow('workflow SHA mismatch');
+
     // Positive control passes again once every mutation is restored.
     expect(verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha).receipts).toBe(80);
   } finally {
     fx.cleanup();
+  }
+});
+
+test('multi-relog segment brackets questPublication at transition relogs and segment-start under-stamping is rejected', () => {
+  const fxMulti = buildKnownGood80StageFixture({ seg2LateRelog: true });
+  try {
+    const verified = verifyPractice(fxMulti.parent, fxMulti.testedSha, fxMulti.seed, fxMulti.target, fxMulti.workflowSha);
+    expect(verified.logins).toBe(4);
+    expect(verified.relogs).toBe(3); // 1 (seg 1) + 1 (seg 2 start) + 1 (late seg 2 relog after max QP)
+    expect(verified.reconnectOrTakeoverLogins).toBe(0);
+    const acc = verified.boards.relogAccounting!;
+    // QP closed at relog 2; relog 3 happened afterwards in the same segment so QP publication relogs MUST stay 2 and playtime is bracketed (never segment-end clock!).
+    expect(acc.questTransition!.relogs).toBe(2);
+    expect(acc.questPublication.relogs).toBe(2);
+    expect(acc.questPublication.playtime).toBeNull();
+    expect(acc.questPublication.playtimeRange[0]).toBeGreaterThanOrEqual(acc.questTransition!.playtime);
+    expect(acc.questPublication.playtimeRange[1]).toBe(verified.clock);
+    expect(acc.questPublication.playtimeRange[0]).toBeLessThan(verified.clock);
+    expect(acc.questPublication.charged).toBeNull();
+    expect(acc.questPublication.chargedRange).toEqual([
+      acc.questPublication.playtimeRange[0] + 2 * RELOG_PENALTY_TICKS,
+      acc.questPublication.playtimeRange[1] + 2 * RELOG_PENALTY_TICKS,
+    ]);
+  } finally {
+    fxMulti.cleanup();
+  }
+
+  const fxSeg1 = buildKnownGood80StageFixture({ seg1Skill99: true });
+  try {
+    // Positive control: skill 11 reaches 99 in segment 1 stage 0 with levelRelogs=1 (>= startRelogs=1).
+    expect(verifyPractice(fxSeg1.parent, fxSeg1.testedSha, fxSeg1.seed, fxSeg1.target, fxSeg1.workflowSha).receipts).toBe(80);
+    // Corrupt skill 11's levelRelogs to 0 (prevSegRelogs) in BOTH seg1 and seg2 saves (and re-sign fingerprints) so only segment-start under-stamping catches it.
+    const seg1Path = join(fxSeg1.seedDir, '01-' + fxSeg1.segments[1]!.id + '.sav');
+    const seg2Path = join(fxSeg1.seedDir, '02-' + fxSeg1.segments[2]!.id + '.sav');
+    const reportPath = join(fxSeg1.seedDir, 'report.json');
+    const skill11Idx = publicBoards.categoriesAfterOverall.map((n, idx) => (n ? idx : -1)).filter(i => i >= 0)[11]!;
+    const tagBuf = Buffer.alloc(4);
+    tagBuf.writeUInt32BE(RELOG_SAVE_TAG, 0);
+    const rewriteSkill11Relog = (file: string) => {
+      const raw = readFileSync(file);
+      const body = Buffer.from(raw.subarray(0, raw.length - 4));
+      const tagOff = body.indexOf(tagBuf);
+      expect(tagOff).toBeGreaterThan(0);
+      body.writeInt32BE(0, tagOff + 8 + skill11Idx * 4);
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(Bun.hash.crc32(body) >>> 0, 0);
+      const out = Buffer.concat([body, crc]);
+      writeFileSync(file, out);
+      return saveFingerprint(parsePracticeSave(out), saveClock(out).energy);
+    };
+    const fp1 = rewriteSkill11Relog(seg1Path);
+    const fp2 = rewriteSkill11Relog(seg2Path);
+    // Update seg2 checkpoint saves' skill11 levelRelogs too so frozen99 does not trip first!
+    const seg2TraceDir = join(fxSeg1.seedDir, 'trace', '02-' + fxSeg1.segments[2]!.id);
+    const seg2LogPath = join(fxSeg1.seedDir, '02-' + fxSeg1.segments[2]!.id + '.log');
+    const newLogLines = readFileSync(seg2LogPath, 'utf8').split('\n').map(line => {
+      if (!line.startsWith('SESSION_CHECKPOINT ')) return line;
+      const cp = JSON.parse(line.slice('SESSION_CHECKPOINT '.length));
+      if (!cp.sha256) return line;
+      const cpSav = join(seg2TraceDir, cp.stage + '.sav');
+      rewriteSkill11Relog(cpSav);
+      cp.sha256 = createHash('sha256').update(readFileSync(cpSav)).digest('hex');
+      return 'SESSION_CHECKPOINT ' + JSON.stringify(cp);
+    });
+    writeFileSync(seg2LogPath, newLogLines.join('\n'));
+    const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+    report.rows[1].endFingerprint = fp1;
+    report.rows[2].startFingerprint = fp1;
+    report.rows[2].endFingerprint = fp2;
+    writeFileSync(reportPath, JSON.stringify(report, null, 2));
+    expect(() => verifyPractice(fxSeg1.parent, fxSeg1.testedSha, fxSeg1.seed, fxSeg1.target, fxSeg1.workflowSha))
+      .toThrow(/relog stamp mismatch/);
+  } finally {
+    fxSeg1.cleanup();
   }
 });
