@@ -1,22 +1,33 @@
-import { test, expect } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { activeAccounts, carriedPrior, ensureWorktree, keepPublished, planView, pullFleetData, reattach, restoreAutostashes, sideCapacity, sideCard, snapshot, worktreeProblem } from '../packages/fleet/src/fleet-sync';
-import { SWARM_STOP } from '../packages/fleet/src/swarm';
-import { CLAIM_MAX_AGE_MS } from '../packages/fleet/src/trade-plan';
-import { runBrainCycle } from '../packages/fleet/src/brain-runtime';
-import { brainPlannedJobs } from '../packages/fleet/src/fleet-sync';
-import { validateFleetState } from '../packages/brain/src/contracts';
-import { observedStock } from '../packages/planner/src/supply-bill';
-import { canonicalRows } from '../packages/core/src/fleet-snapshots';
-import { remoteBots } from '../packages/dashboard/fleet-view';
-import { publicView } from '../packages/dashboard/publish-relay';
+import { activeAccounts, brainPlannedJobs, carriedPrior, ensureWorktree, keepPublished, planView, pullFleetData, reattach, restoreAutostashes, sideCapacity, sideCard, snapshot, worktreeProblem } from '../packages/fleet/src/fleet-sync';
+import { gitDirOf } from '../packages/fleet/src/fleet-worktree';
 
 const syncChildCase = process.env.FLEET_SYNC_CASE;
 
 if (!syncChildCase) {
+const [
+    { SWARM_STOP },
+    { CLAIM_MAX_AGE_MS },
+    { runBrainCycle },
+    { validateFleetState },
+    { observedStock },
+    { canonicalRows },
+    { remoteBots },
+    { publicView },
+] = await Promise.all([
+    import('../packages/fleet/src/swarm'),
+    import('../packages/fleet/src/trade-plan'),
+    import('../packages/fleet/src/brain-runtime'),
+    import('../packages/brain/src/contracts'),
+    import('../packages/planner/src/supply-bill'),
+    import('../packages/core/src/fleet-snapshots'),
+    import('../packages/dashboard/fleet-view'),
+    import('../packages/dashboard/publish-relay'),
+]);
 test('a Brain-planned active chain appears in the view without duplicating owner jobs in swarm.json', () => {
     const base = mkdtempSync(join(tmpdir(), 'fleet-sync-brain-'));
     try {
@@ -446,17 +457,58 @@ test('an adopted account keeps its last row from the side that ran it; a row thi
 test('a side card lists its accounts whose last end was a death', () => {
     expect(sideCard('local', 4, ['Fatstack', 'Kilo'], () => undefined, ['fatstack', 'Stranger']).died).toEqual(['fatstack']);
 });
+
+test('gitDirOf resolves repo directories, linked worktree pointers, and non-git directories cleanly', () => {
+    const base = mkdtempSync(join(tmpdir(), 'fleet-gitdir-'));
+    try {
+        expect(gitDirOf(base)).toBeNull();
+        const repo = join(base, 'repo'), wt = join(base, 'wt'), target = join(repo, '.git', 'worktrees', 'wt');
+        mkdirSync(target, { recursive: true });
+        mkdirSync(wt, { recursive: true });
+        writeFileSync(join(wt, '.git'), `gitdir: ${target}\n`);
+        expect(gitDirOf(repo)).toBe(resolve(repo, '.git'));
+        expect(gitDirOf(wt)).toBe(resolve(target));
+        mkdirSync(join(target, 'rebase-merge'));
+        expect(worktreeProblem(wt, 0)).toBe('it has an unfinished rebase or merge');
+    } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test.skipIf(process.platform !== 'win32')('a Windows long-path configuration failure refuses even an existing worktree', () => {
+    const base = mkdtempSync(join(tmpdir(), 'fleet-wt-config-'));
+    try {
+        execFileSync('git', ['-c', 'init.templateDir=', 'init', '-q', base], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true });
+        writeFileSync(join(base, '.git', 'config.lock'), 'owned lock\n');
+        expect(() => ensureWorktree(base, base)).toThrow('cannot enable core.longpaths for Windows');
+        expect(readFileSync(join(base, '.git', 'config.lock'), 'utf8')).toBe('owned lock\n');
+    } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('planView publishes the accounts that the army roster rule admits beside the listed army, never a held or foreign one', () => {
+    const owners = new Map([['maxed', { side: 'local', server: 's' }], ['held', { side: 'local', server: 's' }], ['low', { side: 'local', server: 's' }], ['theirs', { side: 'cloud', server: 's' }], ['listed', { side: 'local', server: 's' }]]);
+    const row = (name: string, level: number) => ({ name, skills: ['Attack', 'Strength', 'Defence'].map(n => ({ name: n, level })) });
+    const jobs = [{ account: 'Held', script: 'scripts/goldfarm.ts', enabled: true }];
+    const view = planView(jobs, 'local', owners as any, 7, { army: ['Listed'], observed: [row('Maxed', 99), row('Held', 99), row('Low', 89), row('Theirs', 99), row('Listed', 99)] });
+    expect(view.army).toEqual(['Listed', 'maxed']);
+    expect(planView(jobs, 'local', owners as any, 7, { observed: [row('Low', 89)] }).army).toBeUndefined();
+});
 }
 
 const syncGit = (cwd: string, ...args: string[]) => execFileSync('git', [
     '-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false',
-    '-c', 'init.templateDir=', '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args,
+    '-c', 'init.templateDir=', '-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args,
 ], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true }).trim();
 
 const disableBareAutoGc = (bare: string) =>
     appendFileSync(join(bare, 'config'), '\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
 const disableRepoAutoGc = (...repos: string[]) => {
     for (const repo of repos) appendFileSync(join(repo, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+};
+const initOriginBranch = (base: string, remote: string, here: string, branch = 'fleet-data') => {
+    syncGit(base, 'init', '-q', '-b', branch, here);
+    appendFileSync(
+        join(here, '.git', 'config'),
+        `\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n[remote "origin"]\n\turl = ${remote.replace(/\\/g, '/')}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`,
+    );
 };
 
 const FLEET_SYNC_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void }> = [
@@ -474,8 +526,7 @@ const FLEET_SYNC_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => 
             try {
                 const remote = join(base, 'remote.git'), here = join(base, 'here');
                 g(base, 'init', '--bare', '-b', 'fleet-data', remote); disableBareAutoGc(remote);
-                g(base, 'clone', '-q', remote, here); disableRepoAutoGc(here);
-                g(here, 'checkout', '-q', '-b', 'fleet-data');
+                initOriginBranch(base, remote, here);
                 mkdirSync(join(here, 'fleet', 'receipts'), { recursive: true });
                 const settled = join(here, 'fleet', 'receipts', 'xfer-1795731762768-1.from.json'), newer = join(here, 'fleet', 'receipts', 'xfer-1795731766838-1.from.json');
                 const gone = join(here, 'fleet', 'orders', 'xfer-withdrawn.json');
@@ -490,7 +541,7 @@ const FLEET_SYNC_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => 
                 g(here, 'stash', 'store', '-m', 'autostash', g(here, 'stash', 'create'));
                 g(here, 'reset', '-q', '--hard');
                 // A later sync commits a newer receipt of the second order.
-                writeFileSync(newer, '{"state":"failed"}\n'); g(here, 'add', '.'); g(here, 'commit', '-qm', 'sync 2'); g(here, 'push', '-q', 'origin', 'fleet-data');
+                writeFileSync(newer, '{"state":"failed"}\n'); g(here, 'commit', '-qam', 'sync 2'); g(here, 'push', '-q', 'origin', 'fleet-data');
                 expect(readFileSync(settled, 'utf8').replace(/\r/g, '')).toBe('{"state":"prepared"}\n');
                 expect(pullFleetData(here).sort()).toEqual(['fleet/orders/xfer-withdrawn.json', 'fleet/receipts/xfer-1795731762768-1.from.json']);
                 expect(readFileSync(settled, 'utf8').replace(/\r/g, '')).toBe('{"state":"settled"}\n');
@@ -505,7 +556,7 @@ const FLEET_SYNC_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => 
                 const other = join(base, 'other');
                 g(base, 'clone', '-q', '--branch', 'fleet-data', remote, other); disableRepoAutoGc(other);
                 writeFileSync(join(other, 'fleet', 'receipts', 'xfer-1795731766838-1.from.json'), '{"state":"settled"}\n');
-                g(other, 'add', '.'); g(other, 'commit', '-qm', 'other side'); g(other, 'push', '-q', 'origin', 'fleet-data');
+                g(other, 'commit', '-qam', 'other side'); g(other, 'push', '-q', 'origin', 'fleet-data');
                 writeFileSync(newer, '{"state":"reconcile"}\n');
                 expect(pullFleetData(here)).toEqual([]);
                 expect(g(here, 'log', '--format=%s', '-1')).toBe('other side');
@@ -529,8 +580,7 @@ const FLEET_SYNC_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => 
             try {
                 const remote = join(base, 'remote.git'), here = join(base, 'here'), other = join(base, 'other');
                 g(base, 'init', '--bare', '-b', 'fleet-data', remote); disableBareAutoGc(remote);
-                g(base, 'clone', '-q', remote, here); disableRepoAutoGc(here);
-                g(here, 'checkout', '-q', '-b', 'fleet-data');
+                initOriginBranch(base, remote, here);
                 writeFileSync(join(here, 'receipt.json'), '{"phase":"waiting"}\n'); writeFileSync(join(here, 'order.json'), '{}\n');
                 g(here, 'add', '.'); g(here, 'commit', '-qm', 'sync'); g(here, 'push', '-q', 'origin', 'fleet-data');
                 g(base, 'clone', '-q', '--branch', 'fleet-data', remote, other); disableRepoAutoGc(other);
@@ -548,7 +598,7 @@ const FLEET_SYNC_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => 
                 // The path is outside fleet/, so no autostash restore touches it.
                 g(here, 'add', '.'); g(here, 'commit', '-qm', 'sync 2'); g(here, 'push', '-q', 'origin', 'fleet-data');
                 g(other, 'pull', '-q', '--rebase', 'origin', 'fleet-data');
-                writeFileSync(join(other, 'receipt.json'), '{"phase":"settled"}\n'); g(other, 'add', '.'); g(other, 'commit', '-qm', 'other side 2'); g(other, 'push', '-q', 'origin', 'fleet-data');
+                writeFileSync(join(other, 'receipt.json'), '{"phase":"settled"}\n'); g(other, 'commit', '-qam', 'other side 2'); g(other, 'push', '-q', 'origin', 'fleet-data');
                 writeFileSync(join(here, 'receipt.json'), '{"phase":"reconcile"}\n');
                 expect(() => pullFleetData(here)).toThrow('local changes conflict with the fetched fleet data in receipt.json');
             } finally {
@@ -566,17 +616,17 @@ const FLEET_SYNC_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => 
             try {
                 const remote = join(base, 'remote.git'), seed = join(base, 'seed'), clone = join(base, 'clone');
                 g(base, 'init', '--bare', remote); disableBareAutoGc(remote);
-                g(base, 'init', '-b', 'master', seed); disableRepoAutoGc(seed);
+                initOriginBranch(base, remote, seed, 'master');
+                appendFileSync(join(seed, '.git', 'config'), '[core]\n\tlongpaths = true\n');
                 writeFileSync(join(seed, 'code.ts'), 'code\n'); g(seed, 'add', '.'); g(seed, 'commit', '-qm', 'code');
                 g(seed, 'checkout', '-q', '--orphan', 'fleet-data'); g(seed, 'rm', '-rq', '--cached', '.');
-                g(seed, 'config', '--local', 'core.longpaths', 'true');
                 const proof = join('fleet', 'evidence', 'cloud-controller-live', 'a'.repeat(40), 'recovery-20261116t101433z', 'controller',
                     'session-recovery', 'accounts', 'fullload', '0f16b62e-3898-4909-82d5-81d6c3dcef5f', 'retained-producer',
                     'attempts', '1794807014059-0000010716-0000000001', 'receipt.json');
                 expect(proof.length).toBeGreaterThan(260);
                 mkdirSync(dirname(join(seed, proof)), { recursive: true }); writeFileSync(join(seed, proof), 'retained proof\n');
                 writeFileSync(join(seed, 'owners.json'), '{}\n'); g(seed, 'add', 'owners.json', proof); g(seed, 'commit', '-qm', 'fleet data');
-                g(seed, 'remote', 'add', 'origin', remote); g(seed, 'push', '-q', 'origin', 'master', 'fleet-data');
+                g(seed, 'push', '-q', 'origin', 'master', 'fleet-data');
                 // A Codex checkout: master only, so `git fetch origin fleet-data` alone leaves origin/fleet-data missing.
                 g(base, 'clone', '-q', '--single-branch', '--branch', 'master', remote, clone); disableRepoAutoGc(clone);
                 g(clone, 'config', '--local', 'core.longpaths', 'false');
@@ -621,14 +671,13 @@ const FLEET_SYNC_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => 
             try {
                 const remote = join(base, 'remote.git'), here = join(base, 'here'), other = join(base, 'other');
                 g(base, 'init', '--bare', '-b', 'fleet-data', remote); disableBareAutoGc(remote);
-                g(base, 'clone', '-q', remote, here); disableRepoAutoGc(here);
-                g(here, 'checkout', '-q', '-b', 'fleet-data');
+                initOriginBranch(base, remote, here);
                 mkdirSync(join(here, 'fleet'), { recursive: true });
                 const owners = join(here, 'fleet', 'owners.json'), receipt = join(here, 'fleet', 'receipt.json');
                 writeFileSync(owners, '{"Alpha":"local"}\n'); writeFileSync(receipt, '{"phase":"waiting"}\n');
                 g(here, 'add', '.'); g(here, 'commit', '-qm', 'sync'); g(here, 'push', '-q', 'origin', 'fleet-data');
                 g(base, 'clone', '-q', '--branch', 'fleet-data', remote, other); disableRepoAutoGc(other);
-                writeFileSync(join(other, 'fleet', 'owners.json'), '{"Alpha":"cloud"}\n'); g(other, 'add', '.'); g(other, 'commit', '-qm', 'other side'); g(other, 'push', '-q', 'origin', 'fleet-data');
+                writeFileSync(join(other, 'fleet', 'owners.json'), '{"Alpha":"cloud"}\n'); g(other, 'commit', '-qam', 'other side'); g(other, 'push', '-q', 'origin', 'fleet-data');
                 // An unpushed local commit (a failed push) changes the same path, and an uncommitted receipt waits beside it.
                 writeFileSync(owners, '{"Alpha":"claude-cloud"}\n'); g(here, 'commit', '-qam', 'handback');
                 const local = g(here, 'rev-parse', 'HEAD');
@@ -682,51 +731,68 @@ if (syncChildCase) {
     if (!entry) throw new Error(`Unknown FLEET_SYNC_CASE=${syncChildCase}`);
     test(entry.name, entry.fn, 30_000);
 } else if (process.platform === 'win32') {
+    const WIN_CHILD_CONCURRENCY = 4;
     let active = 0;
     const waiting: Array<() => void> = [];
-    const runBounded = async (id: string) => {
-        if (active >= 4) await new Promise<void>(r => waiting.push(r));
-        active++;
+    const activeChildren = new Set<ReturnType<typeof Bun.spawn>>();
+    const prelaunched = new Map<string, Promise<{ code: number; combined: string }>>();
+    const hasNameFilter = process.argv.some(a => a === '-t' || a === '--test-name-pattern' || a.startsWith('-t=') || a.startsWith('--test-name-pattern='));
+
+    const runBounded = async (id: string): Promise<{ code: number; combined: string }> => {
+        if (active >= WIN_CHILD_CONCURRENCY) await new Promise<void>(r => waiting.push(r));
+        else active++;
         const child = Bun.spawn([process.execPath, 'test', '--timeout', '30000', import.meta.path], {
             cwd: resolve(import.meta.dir, '..'),
             env: { ...process.env, FLEET_SYNC_CASE: id },
             stdout: 'pipe', stderr: 'pipe', windowsHide: true,
         });
-        const timer = setTimeout(() => child.kill(), 30_000);
+        activeChildren.add(child);
+        const timer = setTimeout(() => { try { child.kill(); } catch {} }, 30_000);
         try {
             const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-            const combined = out + err;
+            return { code, combined: out + err };
+        } finally {
+            clearTimeout(timer);
+            activeChildren.delete(child);
+            const next = waiting.shift();
+            if (next) next();
+            else active--;
+        }
+    };
+
+    const launchCase = (id: string) => {
+        let p = prelaunched.get(id);
+        if (!p) {
+            p = runBounded(id);
+            prelaunched.set(id, p);
+        }
+        return p;
+    };
+
+    // Start the isolated Git child processes before the synchronous parent tests (reattach + brain cycle)
+    // so parent work and Windows Git subprocess startup overlap completely.
+    beforeAll(() => {
+        if (hasNameFilter) return;
+        for (const id of ['autostash-settled', 'clone-master', 'pull-rewrite', 'rebase-conflict', 'autostash-two']) {
+            launchCase(id);
+        }
+    });
+
+    afterAll(() => {
+        for (const child of activeChildren) {
+            try { child.kill(); } catch {}
+        }
+        activeChildren.clear();
+    });
+
+    for (const entry of FLEET_SYNC_GIT_CASES) {
+        test.concurrent(entry.name, async () => {
+            const { code, combined } = await launchCase(entry.id);
             expect({ code, output: code ? combined : '' }).toEqual({ code: 0, output: '' });
             expect(combined).toMatch(/\b1 pass\b/);
             expect(combined).toMatch(/\b0 fail\b/);
-        } finally {
-            clearTimeout(timer);
-            active--;
-            waiting.shift()?.();
-        }
-    };
-    for (const entry of FLEET_SYNC_GIT_CASES) test.concurrent(entry.name, () => runBounded(entry.id), 60_000);
+        }, 60_000);
+    }
 } else {
     for (const entry of FLEET_SYNC_GIT_CASES) test(entry.name, entry.fn, 30_000);
-}
-
-if (!syncChildCase) {
-test.skipIf(process.platform !== 'win32')('a Windows long-path configuration failure refuses even an existing worktree', () => {
-    const base = mkdtempSync(join(tmpdir(), 'fleet-wt-config-'));
-    try {
-        execFileSync('git', ['-c', 'init.templateDir=', 'init', '-q', base], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000, windowsHide: true });
-        writeFileSync(join(base, '.git', 'config.lock'), 'owned lock\n');
-        expect(() => ensureWorktree(base, base)).toThrow('cannot enable core.longpaths for Windows');
-        expect(readFileSync(join(base, '.git', 'config.lock'), 'utf8')).toBe('owned lock\n');
-    } finally { rmSync(base, { recursive: true, force: true }); }
-});
-
-test('planView publishes the accounts that the army roster rule admits beside the listed army, never a held or foreign one', () => {
-    const owners = new Map([['maxed', { side: 'local', server: 's' }], ['held', { side: 'local', server: 's' }], ['low', { side: 'local', server: 's' }], ['theirs', { side: 'cloud', server: 's' }], ['listed', { side: 'local', server: 's' }]]);
-    const row = (name: string, level: number) => ({ name, skills: ['Attack', 'Strength', 'Defence'].map(n => ({ name: n, level })) });
-    const jobs = [{ account: 'Held', script: 'scripts/goldfarm.ts', enabled: true }];
-    const view = planView(jobs, 'local', owners as any, 7, { army: ['Listed'], observed: [row('Maxed', 99), row('Held', 99), row('Low', 89), row('Theirs', 99), row('Listed', 99)] });
-    expect(view.army).toEqual(['Listed', 'maxed']);
-    expect(planView(jobs, 'local', owners as any, 7, { observed: [row('Low', 89)] }).army).toBeUndefined();
-});
 }
