@@ -35,6 +35,7 @@ import { guardGatedSession } from '../../packages/core/src/loot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 import { writeOpObjU, type OpObjUClient } from '../../packages/core/src/op-obj-u';
+import { delayedModalTable } from '../../packages/core/src/landing-hold';
 import { isLastPage, warmLastPages } from './last-page';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
@@ -746,6 +747,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         if (lite && typeof lite.chatModalId === 'number' && lite.chatModalId === -1 && !lite.dialogInputOpen) return false;
         return !!s.sdk.getDialog()?.isOpen || pagePending();
     };
+    const delayedModals = delayedModalTable();
+    const delayedModalOpen = (): boolean => {
+        const id = typeof lite?.mainModalId === 'number' ? lite.mainModalId : st()?.modalInterface;
+        return typeof id === 'number' && id >= 0 && delayedModals.has(id);
+    };
     // Dialog text seen so far: getDialog().text is often empty and recentDialogs keeps few pages, so every tick's page
     // text (text plus allComponents[].text) is kept here (last 400 pages).
     const pages: string[] = [];
@@ -1428,7 +1434,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
             overflow.arm(8 * 25 + maxTicks);
-            for (let k = 0; k < 8 && !dialogOpen() && !done() && !stats.died; k++) {
+            for (let k = 0; k < 8 && !dialogOpen() && !delayedModalOpen() && !done() && !stats.died; k++) {
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
                 const beforeTalk = startedMessage ? msgCount(startedMessage) : 0;
@@ -1456,7 +1462,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 // The client sends nothing for a target with no route, so no message comes back; the reachable flag says the same.
                 if (!dialogOpen() && (msgCount(/can't reach that/i) > blocked0 || npc(re)?.reachable === false)) await openDoorNear(npc(re) ?? n, label);
             }
-            if (!dialogOpen()) { const m: any = npc(re); const p = pos(); console.log(`WARN talk ${label} no dialog: npc ${m?.x},${m?.z} d=${m?.distance} me ${p?.worldX},${p?.worldZ} op=${JSON.stringify(st()?.opFeedback ?? {})}`); }
+            if (!dialogOpen() && !delayedModalOpen()) { const m: any = npc(re); const p = pos(); console.log(`WARN talk ${label} no dialog: npc ${m?.x},${m?.z} d=${m?.distance} me ${p?.worldX},${p?.worldZ} op=${JSON.stringify(st()?.opFeedback ?? {})}`); }
             // The plan goes out once, on the first open page; converse() answers whatever it leaves. A label uses its
             // recorded plan the first time it runs: a later talk with the same label can be at another stage.
             const first = i === 0 && !plannedLabels.has(label);
@@ -1484,11 +1490,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             }
             if (done()) { activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
-            if (dialogOpen() || ok()) {
+            if (dialogOpen() || delayedModalOpen() || ok()) {
                 let shut = 0;
                 try {
                     await converse(pats, () => {
-                        shut = dialogOpen() ? 0 : shut + 1;
+                        shut = (dialogOpen() || delayedModalOpen()) ? 0 : shut + 1;
                         // A fresh acknowledgement can also arrive between pages. The server owns
                         // the intervening delay. Restart only an unconfirmed talk or a timed-out one.
                         return done() || (shut >= 3 && (!startedMessage || msgCount(startedMessage) === messagesAtStart));

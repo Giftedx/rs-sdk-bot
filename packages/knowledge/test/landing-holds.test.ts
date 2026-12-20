@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { MES_ANCHOR, buildLandingHolds, buildMessageHolds, readTrigger, scriptEffects } from '../src/landing-holds';
+import { MES_ANCHOR, buildDelayedModals, buildLandingHolds, buildMessageHolds, readTrigger, scriptEffects } from '../src/landing-holds';
 import { parseScripts } from '../src/shortcuts';
 import type { ConfigBlock } from '../src/config';
 
@@ -229,4 +229,37 @@ p_pausebutton;
     );
     expect(out.holds['2438:1']).toMatchObject({ loc: 'grandtree_fencegate_l', dialogDelay: 0 });
     expect(out.holds['npc:925:1']).toMatchObject({ loc: 'borderguard1', dialogDelay: 0 });
+});
+
+test('buildDelayedModals includes non-interactive delaying cutscenes and excludes button or open-ended modals', () => {
+    const s = scripts(`
+[proc,sail_entrana]
+if_openmain(ship_journey);
+p_delay(12);
+if_close;
+[proc,sail_misc]
+if_openmain(misc_shipjourney);
+p_telejump(0_40_60_20_5);
+p_delay(6);
+if_close;
+[proc,chapter_screen]
+if_openmain(inter_199);
+[proc,map_screen]
+if_openmain(world_map);
+p_delay(1);
+if_close;
+[if_button,world_map:close]
+if_close;
+`);
+    const ifacePack = new Map<number, string>([
+        [3281, 'ship_journey'],
+        [3282, 'ship_journey:com_0'],
+        [11092, 'misc_shipjourney'],
+        [11104, 'inter_199'],
+        [9999, 'world_map'],
+    ]);
+    const modals = buildDelayedModals(s, ifacePack);
+    expect(Object.keys(modals)).toEqual(['3281', '11092']);
+    expect(modals['3281']).toMatchObject({ modal: 'ship_journey' });
+    expect(modals['11092']).toMatchObject({ modal: 'misc_shipjourney' });
 });

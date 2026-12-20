@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { createLandingHold, landingHoldTable, locOpKey, messageHoldTable, messageMatchers, npcOpKey } from '../src/landing-hold';
+import { createLandingHold, delayedModalTable, landingHoldTable, locOpKey, messageHoldTable, messageMatchers, npcOpKey } from '../src/landing-hold';
 
 const TABLE = {
     '2893:1': { delay: 0, dialogFree: true as const },
@@ -107,7 +107,7 @@ test('the committed table matches the holds seen in the live tick records', () =
     expect(t['1747:1']).toBeUndefined(); // ladder: p_delay(0) comes before p_telejump (ladders.rs2 climb_ladder)
 });
 
-function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dialogOpen?: () => boolean; statXP?: number[] }) {
+function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dialogOpen?: () => boolean; statXP?: number[]; mainModalId?: () => number }) {
     let pos = { worldX: 2816, worldZ: 2936, level: 0 };
     let onTick: (() => void) | null = null;
     const sent: [number, string][] = [];
@@ -117,6 +117,7 @@ function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dial
         localPlayer,
         npc: opts?.npc ?? {},
         ...(opts?.statXP ? { statXP: opts.statXP } : {}),
+        get mainModalId() { return opts?.mainModalId ? opts.mainModalId() : -1; },
         flush() {},
         writeOpcode() { acks.push(shim.tick()); },
         collectBotState: (tick: number) => ({
@@ -329,5 +330,34 @@ test('telegrab holds delayed actions for p_delay(1) (2 ticks) once Magic XP arri
         f.tick(); // tick 6: p_delay(1) cleared -> walkTo leaves now
         await walk;
         expect(f.sent).toEqual([[0, 'spellOnGroundItem'], [6, 'walkTo']]);
+    } finally { f.shim.stop('fixture-ended'); }
+});
+
+test('delayed cutscene main modals (ship_journey, misc_shipjourney) hold world ops until if_close', async () => {
+    // Run 50670547089 s7: misc_sailor.rs2 teleports then opens misc_shipjourney (11092) + p_delay(6) + if_close;
+    // walkTo sent while mainModalId=11092 emitted 12 refused MoveClick|delayed across Miscellania/Rellekka.
+    // Committed table includes the three non-interactive delaying sailing modals and excludes open-ended modals (inter_199).
+    const modals = delayedModalTable();
+    expect(modals.has(3281)).toBe(true);
+    expect(modals.has(11092)).toBe(true);
+    expect(modals.has(11902)).toBe(true);
+    expect(modals.has(11104)).toBe(false);
+    let modal = 11092;
+    const f = fixture({ mainModalId: () => modal });
+    try {
+        f.tick(); // tick 1: mainModalId=11092 active
+        const walk = f.shim.direct({ type: 'walkTo', x: 2629, z: 3686, running: true, reason: 'test' } as any);
+        await Promise.resolve();
+        expect(f.sent).toEqual([]);
+        // Non-delayed inputs (prayers, dialogs) still pass through immediately while modal is open.
+        await f.shim.direct({ type: 'togglePrayer', prayerIndex: 14, reason: 'test' } as any);
+        expect(f.sent).toEqual([[1, 'togglePrayer']]);
+        f.tick(); // tick 2: still sailing
+        await Promise.resolve();
+        expect(f.sent).toEqual([[1, 'togglePrayer']]);
+        modal = -1;
+        f.tick(); // tick 3: if_close cleared mainModalId -> walkTo releases immediately
+        await walk;
+        expect(f.sent).toEqual([[1, 'togglePrayer'], [3, 'walkTo']]);
     } finally { f.shim.stop('fixture-ended'); }
 });
