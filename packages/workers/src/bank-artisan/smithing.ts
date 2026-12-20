@@ -28,9 +28,10 @@ import {
     trySingleTickBankTurnaround,
     withdrawItemsBatchFast,
 } from './burst';
-import { FIRE_STAVES, runWalkWeaveSuperheat } from './magic';
+import { FIRE_STAVES, runItemMagicBanked, runWalkWeaveSuperheat } from './magic';
 import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, SMITH_BANK as CATALOG_SMITH_BANK, smeltEntryRoute, smithStageRoute } from './catalog';
-import { SMELT_BAR_TYPES, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
+import { SMELT_BAR_TYPES, itemMagicRecipe, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
+import { shopUnitPrice } from '../market/shop-price';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
 import type { Session } from './types';
 import { countById } from '../../../core/src/inventory-count';
@@ -2866,6 +2867,73 @@ const STEEL_BAR = 2353;
 const IRON_PLATEBODY = 1115;
 const IRON_ARROWHEADS = 40, IRON_ARROWS = 884;
 const STEEL_PLATEBODY = 1119;
+const RING_OF_FORGING = 2568;
+const RUBY_RING = 1641;
+const COSMIC_RUNE = 564;
+const FIRE_RUNE = 554;
+const DRAMEN_STAFF = 772;
+const DIAMOND = 1601;
+export const RING_OF_FORGING_CHARGES = 140;
+export const IRKSOL_RUBY_RING_STOCK = 5;
+export const IRKSOL_RUBY_RING_BOUND = shopUnitPrice(2025, 500, 10, 1, IRKSOL_RUBY_RING_STOCK);
+export const FORGING_MIN_BARS = 140;
+export const FORGING_DIAMOND_RESERVE = 1;
+
+export interface ForgingRingsInput {
+    barType: 'iron' | 'steel';
+    ironBarsToSmelt: number;
+    members: boolean;
+    lostCityDone: boolean;
+    magicLevel: number;
+    forgingHave: number;
+    rubyRingsHave: number;
+    cosmicsHave: number;
+    fireRunesHave: number;
+    hasFireStaff: boolean;
+    dramenStaffHave: number;
+    diamondsHave: number;
+    coinsHave: number;
+}
+
+export interface ForgingRingsPlan {
+    use: boolean;
+    ringsNeeded: number;
+    buyRubyRings: number;
+    enchantRings: number;
+    /** Actual Irksol shelf cost for `buyRubyRings` (lostcity.inv stock=5, sell=500, delta=10). */
+    irksolCoins: number;
+    /** Guarded shop-buy spend cap / float authorizing `buyRubyRings` at Irksol's content unit bound. */
+    irksolSpendCap: number;
+}
+
+/** Price `count` Ruby rings from Irksol's full shelf (lostcity.inv cheapringshop stock1=ruby_ring,5,500; sell=500, delta=10). */
+export function irksolRubyRingCost(count: number): number {
+    let total = 0;
+    const n = Math.max(0, Math.min(IRKSOL_RUBY_RING_STOCK, Math.floor(count)));
+    for (let k = 0; k < n; k++) total += shopUnitPrice(2025, 500, 10, IRKSOL_RUBY_RING_STOCK - k, IRKSOL_RUBY_RING_STOCK);
+    return total;
+}
+
+/** Plan Ring of Forging (2568) usage for iron furnace smelting (140 guaranteed iron bars/ring, ring_of_forging.rs2). */
+export function forgingRingsPlan(input: ForgingRingsInput): ForgingRingsPlan {
+    const off: ForgingRingsPlan = { use: false, ringsNeeded: 0, buyRubyRings: 0, enchantRings: 0, irksolCoins: 0, irksolSpendCap: 0 };
+    if (input.barType !== 'iron' || !input.members || input.ironBarsToSmelt < FORGING_MIN_BARS) return off;
+    const ringsNeeded = Math.ceil(input.ironBarsToSmelt / RING_OF_FORGING_CHARGES);
+    if (ringsNeeded > IRKSOL_RUBY_RING_STOCK) return off;
+    const shortRings = Math.max(0, ringsNeeded - input.forgingHave);
+    if (shortRings === 0) return { use: true, ringsNeeded, buyRubyRings: 0, enchantRings: 0, irksolCoins: 0, irksolSpendCap: 0 };
+    if (input.magicLevel < 49) return off;
+    if (input.cosmicsHave < shortRings) return off;
+    if (!input.hasFireStaff && input.fireRunesHave < shortRings * 5) return off;
+    const buyRubyRings = Math.max(0, shortRings - input.rubyRingsHave);
+    const irksolCoins = irksolRubyRingCost(buyRubyRings);
+    const irksolSpendCap = buyRubyRings > 0 ? buyRubyRings * IRKSOL_RUBY_RING_BOUND + 200 : 0;
+    if (buyRubyRings > 0) {
+        if (!input.lostCityDone || input.dramenStaffHave < 1 || input.diamondsHave < FORGING_DIAMOND_RESERVE + 1) return off;
+        if (input.coinsHave < irksolSpendCap) return off;
+    }
+    return { use: true, ringsNeeded, buyRubyRings, enchantRings: shortRings, irksolCoins, irksolSpendCap };
+}
 const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
 const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 } as const;
@@ -3085,23 +3153,29 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         if (!opened.ok) throw Error(`smith-furnace bank ${target.x},${target.z} failed: ${opened.message ?? 'unknown'}`);
         return target;
     };
-    const inspectTotals = async (fallbackBank: { x: number; z: number; level: number }, depositIds: readonly number[] = []) => {
-        await openNearestOrTargetBank(fallbackBank);
-        if (depositIds.length) await split.time('bank', async () => {
-            const toDep = [...new Set(depositIds.filter(id => held(id) > 0 && id !== 995))];
-            if (toDep.length) {
-                if (hasDirectChannel(s)) {
-                    await depositItemsBatchFast(s, toDep.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 8 });
-                } else {
-                    for (const id of toDep) {
-                        const row = inv().find(i => i.id === id);
-                        if (row) await s.bot.depositItem(row, -1);
-                    }
+    const depositPackIds = async (ids: readonly number[], includeCoins = false) => {
+        const toDep = [...new Set(ids.filter(id => held(id) > 0 && id !== 995))];
+        if (toDep.length) {
+            if (hasDirectChannel(s)) {
+                await depositItemsBatchFast(s, toDep.map(id => ({ id, amount: -1 })), { stop: over, timeoutTicks: 8 });
+            } else {
+                for (const id of toDep) {
+                    const row = inv().find(i => i.id === id);
+                    if (row) await s.bot.depositItem(row, -1);
                 }
             }
-        });
+        }
+        if (includeCoins) {
+            const coinRow = inv().find(i => i.id === 995);
+            if (coinRow) await depositObserved(s, coinRow);
+        }
+    };
+    const inspectTotals = async (fallbackBank: { x: number; z: number; level: number }, depositIds: readonly number[] = []) => {
+        await openNearestOrTargetBank(fallbackBank);
+        if (depositIds.length) await split.time('bank', () => depositPackIds(depositIds));
         const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
-        const total = (id: number) => held(id) + countById(bankItems, id);
+        const wornItems = (s.sdk.getEquipment?.() ?? []).filter(Boolean);
+        const total = (id: number) => held(id) + countById(bankItems, id) + countById(wornItems, id);
         const snap = {
             ironTips: total(IRON_ARROWHEADS),
             ironArrows: total(IRON_ARROWS),
@@ -3111,6 +3185,13 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             coal: total(COAL_ID),
             hammer: total(HAMMER),
             coins: total(995),
+            forgingRings: total(RING_OF_FORGING),
+            rubyRings: total(RUBY_RING),
+            cosmics: total(COSMIC_RUNE),
+            fireRunes: total(FIRE_RUNE),
+            dramenStaff: total(DRAMEN_STAFF),
+            diamonds: total(DIAMOND),
+            hasFireStaff: selectSuperheatFireStaff(wornItems.map(e => e.id), inv(), bankItems).id !== undefined,
         };
         await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
         return snap;
@@ -3163,12 +3244,30 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const tollCoins = princeAliDone() ? 0 : 10;
 
     const mineKeep = superheat ? [NATURE_RUNE] : tollCoins > 0 ? [995] : [];
-    // A furnace smelt fails half the time, so the furnace loop mines a margin; a Superheat bar takes exactly one ore.
+    // A furnace smelt fails half the time, so the furnace loop mines a margin; a Superheat or Ring of Forging bar takes one ore.
     const furnaceOres = (p: typeof plan) =>
         barType === 'iron' && p.ironOresNeeded > 0 && p.ironBarsToSmelt >= 50
             ? p.ironOresNeeded + Math.min(84, Math.ceil(Math.sqrt(p.ironBarsToSmelt) * 3))
             : p.ironOresNeeded;
-    const ironMineTarget = superheat ? plan.ironOresNeeded : furnaceOres(plan);
+    const isMembers = () => (s.client as { membersAccount?: number } | null)?.membersAccount === 1;
+    const lostCityDone = () => questFlags(s.client)?.some(q => /^lost city$/i.test(q.name) && q.state === 'complete') ?? false;
+    const evaluateForging = (snap: typeof snap0, p: typeof plan) => forgingRingsPlan({
+        barType,
+        ironBarsToSmelt: p.ironBarsToSmelt,
+        members: isMembers() && equipmentObserved(s.client as object),
+        lostCityDone: lostCityDone(),
+        magicLevel: s.sdk.getSkill('Magic')?.level ?? 1,
+        forgingHave: snap.forgingRings,
+        rubyRingsHave: snap.rubyRings,
+        cosmicsHave: snap.cosmics,
+        fireRunesHave: snap.fireRunes,
+        hasFireStaff: snap.hasFireStaff,
+        dramenStaffHave: snap.dramenStaff,
+        diamondsHave: snap.diamonds,
+        coinsHave: snap.coins,
+    });
+    let forging = superheat ? forgingRingsPlan({ barType, ironBarsToSmelt: 0, members: false, lostCityDone: false, magicLevel: 1, forgingHave: 0, rubyRingsHave: 0, cosmicsHave: 0, fireRunesHave: 0, hasFireStaff: false, dramenStaffHave: 0, diamondsHave: 0, coinsHave: 0 }) : evaluateForging(snap0, plan);
+    const ironMineTarget = superheat ? plan.ironOresNeeded : forging.use ? Math.max(0, plan.ironBarsToSmelt - snap0.ironOres) : furnaceOres(plan);
     // A short nature shelf, missing fire staff, or Magic < 43 does not stop the row: Superheat what is castable,
     // then smelt the rest at the furnace (plan-stages.ts: without a staff, smelt every bar at the furnace).
     let superheatBars = superheat ? ironMineTarget : 0;
@@ -3235,8 +3334,11 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     }
     if (superheat && superheatBars < ironMineTarget && !over()) {
         superheat = false;
-        plan = planFrom(await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS), s.sdk.getSkillXp('Smithing') ?? xp0);
-        const ores = furnaceOres(plan);
+        const snapMid = await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS);
+        plan = planFrom(snapMid, s.sdk.getSkillXp('Smithing') ?? xp0);
+        forging = evaluateForging(snapMid, plan);
+        const ores = forging.use ? Math.max(0, plan.ironBarsToSmelt - snapMid.ironOres) : furnaceOres(plan);
+        if (forging.use) console.log(`SMITH_FORGING_PLAN ${JSON.stringify({ bars: plan.ironBarsToSmelt, ores, ...forging })}`);
         if (ores > 0 && !over()) await mineIron(ores, false);
     }
 
@@ -3263,8 +3365,65 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const shiloMaxEntries = Math.ceil((Math.max(1, plan.ironBarsToSmelt) * 2 + 120) / 27) + 8;
     const shiloCoinReserve = 200;
     const needFurnace = !superheat && (plan.ironBarsToSmelt > 0 || plan.steelBarsToSmelt > 0);
+    let forgingRingsReady = 0;
+    if (needFurnace && forging.use && !over()) {
+        let snapForging = await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS);
+        const buyNeed = Math.max(0, forging.ringsNeeded - snapForging.forgingRings - snapForging.rubyRings);
+        if (buyNeed > 0 && !over()) {
+            const p = s.sdk.getState()?.player;
+            if (p && p.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Zanaris');
+            const spendCap = buyNeed * IRKSOL_RUBY_RING_BOUND + 200;
+            const { runShopBuy } = await import('../market/shop-buy');
+            const shopRes = await split.time('walk', () => runShopBuy(s as any, {
+                mode: 'shop-buy',
+                profile: 'irksol',
+                cap: Math.min(left(), 1200),
+                items: '^Ruby ring$',
+                stockTarget: snapForging.rubyRings + buyNeed,
+                maxItems: buyNeed,
+                maxSpend: spendCap,
+                float: spendCap,
+                coinReserve: 0,
+                bankPack: true,
+                stopAtTarget: true,
+                noBuyTicks: 20,
+            }, over));
+            leg('forging-buy', shopRes.boughtTotal);
+            snapForging = await inspectTotals(AL_KHARID_BANK);
+        }
+        const toEnchant = Math.min(Math.max(0, forging.ringsNeeded - snapForging.forgingRings), snapForging.rubyRings, snapForging.cosmics);
+        if (toEnchant > 0 && !over()) {
+            if (!near(AL_KHARID_BANK, 5)) {
+                const p = s.sdk.getState()?.player;
+                if (p && p.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint');
+                await walkTo(AL_KHARID_BANK, 'Al Kharid bank');
+            }
+            await openNearestOrTargetBank(AL_KHARID_BANK);
+            await split.time('bank', () => depositPackIds(inv().map(i => i.id), true));
+            const bankRows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+            if (countById(bankRows, FIRE_RUNE) < toEnchant * 5) {
+                const staff = selectSuperheatFireStaff(wornEquipmentIds(), inv(), bankRows);
+                if (staff.id !== undefined && !staff.worn && held(staff.id) === 0) {
+                    await withdrawItemsBatchFast(s, [{ id: staff.id, amount: 1 }], { stop: over, timeoutTicks: 8 });
+                }
+            }
+            await s.bot.closeBank().catch(() => undefined);
+            const ench = await split.time('bank', () => runItemMagicBanked(s, itemMagicRecipe('enchant:ruby_ring'), {
+                count: toEnchant,
+                cap: Math.min(left(), 200),
+                members: true,
+                stop: over,
+            }));
+            await waitTicks(s, 3);
+            leg('forging-enchant', ench.casts);
+            snapForging = await inspectTotals(AL_KHARID_BANK, inv().map(i => i.id));
+        }
+        forgingRingsReady = snapForging.forgingRings;
+    }
+    const useForgingSmelt = needFurnace && barType === 'iron' && forgingRingsReady > 0 && isMembers() && equipmentObserved(s.client as object);
     const useShiloSmelt =
         needFurnace &&
+        !useForgingSmelt &&
         barType === 'iron' &&
         plan.ironBarsToSmelt >= 100 &&
         shiloUnlocked &&
@@ -3305,7 +3464,9 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     if (!superheat && plan.ironBarsToSmelt > 0 && !over()) {
         let smeltGoal = plan.ironBarsToSmelt;
         for (let round = 0; round < 4 && smeltGoal > 0 && !over(); round++) {
+            const forgingRound = useForgingSmelt && round === 0;
             const shiloRound = useShiloSmelt && round === 0;
+            const smeltXpRate = Number(process.env.SMELT_XP_RATE ?? 25);
             const res = await split.time('smelt', () => runSmeltBatch(s, {
                 bar: 'iron',
                 cap: left(),
@@ -3313,6 +3474,16 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                 reserve: 0,
                 mode: 'best-effort',
                 depositExtraIds: smeltDepositClutter,
+                ...(forgingRound
+                    ? {
+                          bonusGear: {
+                              kind: 'forging' as const,
+                              xpRate: Number.isSafeInteger(smeltXpRate) && smeltXpRate >= 1 && smeltXpRate <= 1000 ? smeltXpRate : 25,
+                              maximumRings: forgingRingsReady,
+                              ringReserve: 0,
+                          },
+                      }
+                    : {}),
                 ...(shiloRound
                     ? {
                           route: {

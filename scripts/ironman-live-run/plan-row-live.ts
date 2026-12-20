@@ -63,7 +63,7 @@ import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
-import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
+import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -291,6 +291,64 @@ export function superheatLundailLeaveNow(view: AccountView): number {
     return superheatLundailLeave(view.skills.Magic ?? 0, planSchedule().order.map(s => s.id), 'smith-superheat-shop-99', planRowTicks);
 }
 
+/** Ring of Forging (2568) supply for furnace bars left after Lundail Superheat natures in smith-superheat-shop-99. */
+export function forgingSupplyForRow(
+    view: AccountView,
+    leave: (view: AccountView) => number = superheatLundailLeaveNow,
+): {
+    use: boolean;
+    ringsNeeded: number;
+    shortRings: number;
+    buyRubyRings: number;
+    needCosmics: number;
+    needFire: number;
+    irksolSpendCap: number;
+    runeCoins: number;
+} {
+    const off = { use: false, ringsNeeded: 0, shortRings: 0, buyRubyRings: 0, needCosmics: 0, needFire: 0, irksolSpendCap: 0, runeCoins: 0 };
+    const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    const totalBars = superheatNatures(view);
+    const shortNatures = Math.max(0, totalBars - have(NATURE_RUNE));
+    const room = Math.max(0, LUNDAIL_SHELF[NATURE_RUNE]!.base - leave(view));
+    const boughtNatures = room >= LUNDAIL_TOPUP_MIN ? Math.min(shortNatures, room) : 0;
+    const hasStaff = FIRE_STAVES.some(id => have(id) > 0) || have(NATURE_RUNE) + boughtNatures >= LUNDAIL_TOPUP_MIN;
+    const magicLevel = levelForXp(view.skills.Magic ?? 0);
+    const superheatBars = hasStaff && magicLevel >= 43 ? Math.min(totalBars, have(NATURE_RUNE) + boughtNatures) : 0;
+    const furnaceBars = Math.max(0, totalBars - superheatBars);
+    const base = forgingRingsPlan({
+        barType: 'iron',
+        ironBarsToSmelt: furnaceBars,
+        members: true,
+        lostCityDone: view.completeQuests.has('lost city'),
+        magicLevel,
+        forgingHave: have(2568),
+        rubyRingsHave: have(1641),
+        cosmicsHave: IRKSOL_RUBY_RING_STOCK,
+        fireRunesHave: IRKSOL_RUBY_RING_STOCK * 5,
+        hasFireStaff: hasStaff,
+        dramenStaffHave: have(772),
+        diamondsHave: have(1601),
+        coinsHave: Number.MAX_SAFE_INTEGER,
+    });
+    if (!base.use) return off;
+    const shortRings = base.enchantRings;
+    const needCosmics = shortRings;
+    const needFire = hasStaff ? 0 : shortRings * 5;
+    const cosmicShort = Math.max(0, needCosmics - have(564));
+    const fireShort = Math.max(0, needFire - have(554));
+    const runeCoins = (cosmicShort > 0 ? lundailShelfCost(564, cosmicShort) : 0) + (fireShort > 0 ? lundailShelfCost(554, fireShort) : 0);
+    return {
+        use: true,
+        ringsNeeded: base.ringsNeeded,
+        shortRings,
+        buyRubyRings: base.buyRubyRings,
+        needCosmics,
+        needFire,
+        irksolSpendCap: base.irksolSpendCap,
+        runeCoins,
+    };
+}
+
 /**
  * The Superheat row's Lundail nature buy, sized from the bank (superheatNatures). The buy leaves `leave` on the shelf it
  * finds for the alch row. Without a bank read the step leaves the whole shelf and buys none.
@@ -298,12 +356,22 @@ export function superheatLundailLeaveNow(view: AccountView): number {
 export function superheatNatureStep(row: string, step: RowStep, view: AccountView | null, leave: (view: AccountView) => number = superheatLundailLeaveNow): RowStep {
     if (row !== 'smith-superheat-shop-99' || !view?.bankObserved || !/\bNATURES_TOTAL=\d+/.test(step.text)) return step;
     const n = superheatNatures(view);
-    return {
-        ...step,
-        text: step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_LEAVE=\d+/, `NATURES_LEAVE=${leave(view)}`),
-        skipIfOwnedIds: [NATURE_RUNE],
-        skipIfOwnedMin: Math.max(2, n - LUNDAIL_TOPUP_MIN + 1),
-    };
+    const forging = forgingSupplyForRow(view, leave);
+    const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    const needRunes: string[] = [];
+    if (forging.use && forging.needCosmics > 0) needRunes.push(`564:${forging.needCosmics}`);
+    if (forging.use && forging.needFire > 0) needRunes.push(`554:${forging.needFire}`);
+    const runesShort = forging.use && (have(564) < forging.needCosmics || have(554) < forging.needFire);
+    const baseText = step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_LEAVE=\d+/, `NATURES_LEAVE=${leave(view)}`);
+    const text = needRunes.length ? `${baseText} RUNES_HELD=${needRunes.join(',')}` : baseText;
+    return runesShort
+        ? { ...step, text }
+        : {
+              ...step,
+              text,
+              skipIfOwnedIds: [NATURE_RUNE],
+              skipIfOwnedMin: Math.max(2, n - LUNDAIL_TOPUP_MIN + 1),
+          };
 }
 
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
@@ -437,12 +505,19 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         return Math.max(cost, laws + runes);
     }
     if (row === 'smith-superheat-shop-99' && view?.bankObserved) {
-        // Zaff's staff of fire and the Lundail natures short, up to a full shelf less what the alch row needs (delta 30).
+        // Zaff's staff of fire, Lundail natures short (leaving what alch needs), and Ring of Forging supplies when active.
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : ZAFF_FIRE_STAFF_PRICE;
         const short = Math.max(0, superheatNatures(view) - have(NATURE_RUNE));
         const room = Math.max(0, LUNDAIL_SHELF[NATURE_RUNE]!.base - superheatLundailLeaveNow(view));
-        return Math.max(cost, staff + lundailShelfCost(NATURE_RUNE, Math.min(short, room)));
+        const forging = forgingSupplyForRow(view);
+        const natureCoins = lundailShelfCost(NATURE_RUNE, Math.min(short, room));
+        if (forging.use) {
+            const boughtNatures = room >= LUNDAIL_TOPUP_MIN ? Math.min(short, room) : 0;
+            const staff = FIRE_STAVES.some(id => have(id) > 0) || have(NATURE_RUNE) + boughtNatures < LUNDAIL_TOPUP_MIN ? 0 : ZAFF_FIRE_STAFF_PRICE;
+            return Math.max(cost, staff + natureCoins + forging.irksolSpendCap + forging.runeCoins + 100);
+        }
+        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : ZAFF_FIRE_STAFF_PRICE;
+        return Math.max(cost, staff + natureCoins);
     }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
         // The planner pays this row's staff and natures from its own coin balance (coins.shelf), and its laws and held

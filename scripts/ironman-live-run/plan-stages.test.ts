@@ -12,7 +12,7 @@ import { stageProfile, STAGE_GUARDS } from './plan-stages';
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -351,6 +351,34 @@ describe('the optimized-order stage plan', () => {
         // The step skips once the bank holds all but fewer than LUNDAIL_TOPUP_MIN of the natures.
         expect(top.skipIfOwnedIds).toEqual([561]);
         expect(top.skipIfOwnedMin).toBe(n - LUNDAIL_TOPUP_MIN + 1);
+    });
+
+    test('smith-superheat-shop-99 budgets Irksol rings and Lundail enchant runes when Ring of Forging applies', () => {
+        const v = parseStatusView({
+            name: 'Solo',
+            skills: [{ name: 'Smithing', xp: 629_997 }, { name: 'Magic', xp: 192_062 }, { name: 'Thieving', xp: XP_99 }],
+            quests: [{ name: 'Lost City', state: 'complete' }],
+            bank: [
+                { id: 995, name: 'Coins', count: 124 },
+                { id: 772, name: 'Dramen staff', count: 1 },
+                { id: 1601, name: 'Diamond', count: 5 },
+                { id: 554, name: 'Fire rune', count: 3 },
+                { id: 946, name: 'Knife', count: 1 },
+            ],
+        }, 'Solo')!;
+        const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: RowStep[] };
+        const sup = forgingSupplyForRow(v, () => 250);
+        expect(sup).toMatchObject({ use: true, ringsNeeded: 4, shortRings: 4, buyRubyRings: 4, needCosmics: 4, needFire: 20, irksolSpendCap: 4 * 1093 + 200 });
+        expect(sup.runeCoins).toBe(lundailShelfCost(564, 4) + lundailShelfCost(554, 17));
+        const step = superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v, () => 250);
+        expect(parseStep(step.text).env).toMatchObject({ NATURES_LEAVE: '250', RUNES_HELD: '564:4,554:20' });
+        expect(step.skipIfOwnedIds).toBeUndefined();
+        // Once cosmics + fire runes are already owned, Lundail keeps its normal skip rule.
+        v.ownedCounts!.set(564, 4);
+        v.ownedCounts!.set(554, 20);
+        const stepOwned = superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v, () => 250);
+        expect(stepOwned.skipIfOwnedIds).toEqual([561]);
+        expect(forgingSupplyForRow(v, () => 250).runeCoins).toBe(0);
     });
 
     test('every stage runs the row module and declares an output; quest points rise to 145', () => {

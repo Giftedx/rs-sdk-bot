@@ -330,13 +330,15 @@ test('the ladder talk continues each line and takes the leave choice', () => {
 });
 
 test('Jakut realms exclude non-Zanaris dungeons such as Dwarven Mine', () => {
-    for (const profile of [PROFILES.jukat!, PROFILES.jukat_dagger!]) {
+    for (const profile of [PROFILES.jukat!, PROFILES.jukat_dagger!, PROFILES.irksol!]) {
         expect(profile.realm!.inside({ worldX: 3152, worldZ: 9578 })).toBe(true);
         expect(profile.realm!.inside({ worldX: 3252, worldZ: 9572 })).toBe(true);
         expect(profile.realm!.inside({ worldX: 3077, worldZ: 9774 })).toBe(false);
         expect(profile.realm!.inside({ worldX: 3115, worldZ: 9928 })).toBe(false);
         expect(profile.realm!.inside({ worldX: 3201, worldZ: 3169 })).toBe(false);
     }
+    expect(PROFILES.irksol!.npc.test('Irksol')).toBe(true);
+    expect(PROFILES.irksol!.items.find(i => i.re.test('Ruby ring'))?.shelf).toBe(5);
 });
 
 test('a blind request needs room for one more unit than the requests still open', () => {

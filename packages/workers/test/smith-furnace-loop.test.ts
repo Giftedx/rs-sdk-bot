@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ironOreTopUp, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
@@ -186,4 +186,45 @@ test('selectSuperheatFireStaff finds any FIRE_STAVES variant across equipment, i
     expect(selectSuperheatFireStaff([], [{ id: 1401, count: 1 }], [{ id: 1387, count: 1 }])).toEqual({ worn: false, id: 1401 });
     expect(selectSuperheatFireStaff([], [], [{ id: 1387, count: 1 }, { id: 1393, count: 1 }])).toEqual({ worn: false, id: 1387 });
     expect(selectSuperheatFireStaff([], [], [{ id: 1393, count: 1 }])).toEqual({ worn: false, id: 1393 });
+});
+
+test('forgingRingsPlan sizes Irksol ruby rings and Lvl-3 Enchant eligibility safely', () => {
+    const base = {
+        barType: 'iron' as const,
+        ironBarsToSmelt: 470,
+        members: true,
+        lostCityDone: true,
+        magicLevel: 56,
+        forgingHave: 0,
+        rubyRingsHave: 0,
+        cosmicsHave: 4,
+        fireRunesHave: 20,
+        hasFireStaff: false,
+        dramenStaffHave: 1,
+        diamondsHave: 5,
+        coinsHave: 5000,
+    };
+    expect(irksolRubyRingCost(4)).toBe(4170);
+    expect(IRKSOL_RUBY_RING_BOUND).toBe(1093);
+    expect(forgingRingsPlan(base)).toEqual({
+        use: true,
+        ringsNeeded: 4,
+        buyRubyRings: 4,
+        enchantRings: 4,
+        irksolCoins: 4170,
+        irksolSpendCap: 4 * 1093 + 200,
+    });
+    expect(forgingRingsPlan({ ...base, lostCityDone: false, magicLevel: 1, cosmicsHave: 0, fireRunesHave: 0, diamondsHave: 0, coinsHave: 0, forgingHave: 4 }))
+        .toEqual({ use: true, ringsNeeded: 4, buyRubyRings: 0, enchantRings: 0, irksolCoins: 0, irksolSpendCap: 0 });
+    expect(forgingRingsPlan({ ...base, fireRunesHave: 0, hasFireStaff: true }).use).toBe(true);
+    expect(forgingRingsPlan({ ...base, ironBarsToSmelt: 139 }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, ironBarsToSmelt: 701 }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, magicLevel: 48 }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, lostCityDone: false }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, dramenStaffHave: 0 }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, diamondsHave: 1 }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, cosmicsHave: 3 }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, coinsHave: 4 * 1093 + 199 }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, barType: 'steel' }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, members: false }).use).toBe(false);
 });
