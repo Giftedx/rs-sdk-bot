@@ -170,6 +170,37 @@ test('keepFreeSlots leaves pack slots free at each withdrawal (the wait filler k
             expect(r).toMatchObject({ok:true,buried:60,heldBones:0});expect(most).toBe(28-keep);}finally{f.dispose();}
     }
 });
+test('a messenger replacing the first cleanup bank click still leaves the unused bone banked',async()=>{
+    const f=fixture({bones:3,rawXp:196875,stopAfter:1});
+    const s=f.s as any, state=s.sdk.getState, open=s.bot.openBank;
+    const booth={id:2213,name:'Bank booth',x:2655,z:3282,level:0,distance:1,optionsWithIndex:[{text:'Use-quickly',opIndex:2}]};
+    const cleanup:number[]=[];
+    s.directBurst=true;
+    s.sdk.getState=()=>({...state(),nearbyLocs:[booth]});
+    s.sdk.sendInteractLoc=async()=>{
+        // The server accepts the booth op but the same-tick NPC op replaces it before the bank opens.
+        if(f.stop() && cleanup.push(s.tick())===1)return {success:true};
+        return open();
+    };
+    s.bot.openBank=async()=>{
+        if(f.stop())throw Error('unbounded SDK bank wait during cleanup');
+        return open();
+    };
+    s.direct=async(a:any)=>{
+        if(a.type==='bankWithdraw')return s.bot.withdrawItem(f.bank[0],a.amount);
+        if(a.type==='walkTo')return s.bot.closeBank();
+        if(a.type==='useInventoryItem')return s.sdk.sendUseItem(a.slot,a.optionIndex);
+        if(a.type==='bankDeposit')return s.bot.depositItem(f.inventory.find(i=>i.slot===a.slot),a.amount);
+        throw Error('unexpected action '+a.type);
+    };
+    try{
+        const r=await runPrayer(f.s,{target:99,cap:100,maximum:1000,reserve:1,held:true,keepFreeSlots:1,stop:f.stop});
+        expect(r).toMatchObject({ok:false,stop:'stop-file',buried:1,attempts:1,consumed:1,heldBones:0,boneBank:2,preserved:true});
+        expect(cleanup).toHaveLength(2);
+        expect(cleanup[1]!).toBeGreaterThan(cleanup[0]!);
+        expect(r.ticks).toBeLessThan(30);
+    }finally{f.dispose();}
+});
 test('the wait filler bury runner buries every bone above the reserve and is ok, with a free slot kept',async()=>{
     const f=fixture({bones:60,rawXp:196875});
     try{const r=await buryRunner(f.s,{task:'prayer-bury',skill:'Prayer',id:526,count:54,keep:6},{stop:()=>false,cap:5000,freeSlots:1});
