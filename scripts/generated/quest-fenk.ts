@@ -3,7 +3,7 @@
 import { componentId } from '../../packages/core/src/logout';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { castleStairs } from '../../packages/workers/src/quest/fenk';
+import { castleStairs, crossLibraries } from '../../packages/workers/src/quest/fenk';
 import { openQuest, type Loc } from './quest-lib';
 
 const q = await openQuest({ cap: 4500, food: [379, 385], burst: true });
@@ -47,12 +47,17 @@ async function select(label: string, send: () => unknown, choice: RegExp, done: 
 async function getStar() {
     if (flag(8) || q.has(4183)) return;
     if (!q.has(4187) || !q.has(4188)) {
-        await westUp();
+        const eastOnly = q.has(4187);
+        await castleStairs(stairIO, true, eastOnly);
         if (!q.has(4187)) await select('marble amulet', () => q.opLoc(loc(5166, 3542, 3558)), /joy of gravedigging/i, () => q.has(4187));
-        if (!q.has(4188)) await select('obsidian amulet', () => q.opLoc(loc(5166, 3555, 3558)), /maggot avoidance/i, () => q.has(4188));
+        if (!q.has(4188)) {
+            if (!eastOnly) await crossLibraries(q);
+            await select('obsidian amulet', () => q.opLoc(loc(5166, 3555, 3558)), /maggot avoidance/i, () => q.has(4188));
+        }
         await down(x() > 3548);
     }
     await use('star amulet', 4188, 4187, 4183);
+    await closePage();
 }
 
 async function key() {
@@ -114,10 +119,11 @@ async function parts() {
     }
     if (!flag(3) && !q.has(4198)) {
         if (!q.has(4199)) {
-            await q.travel('Canifis inn', { x: 3493, z: 3475 });
+            await q.travel('Canifis inn', { x: 3493, z: 3474 });
             await select('buy brain', () => q.s.direct({ type: 'pickupItem', x: 3492, z: 3474, itemId: 4199, reason: 'SDK' }), /buy one/i, () => q.has(4199));
         }
         await use('fill head', 4199, 4197, 4198);
+        await closePage();
     }
     if (z() < 3544) {
         await q.travel('return to castle', { x: 3548, z: 3534 });
@@ -170,26 +176,27 @@ async function conductor() {
         await q.travel('castle gate', { x: 3548, z: 3534 });
         await front(true);
     }
-    await westUp();
+    await castleStairs(stairIO, true, false, false);
     const balcony = loc(5186, 3548, 3543);
     await operate('balcony', balcony, () => z() < 3543);
     await climb(loc(1747, 3548, 3539), 2);
     await operate('repair conductor', loc(5176, 3548, 3536), () => stage() === 4);
+    await closePage();
     await climb(loc(1746, 3548, 3539), 1);
     await operate('leave balcony', balcony, () => z() >= 3543);
-    await down();
+    await castleStairs(stairIO, false, false, false);
 }
 
 async function tower() {
     if (!q.has(4185) && !flag(20)) await q.talk('lost tower key', doc, [], () => q.has(4185), lab);
-    await westUp();
+    await castleStairs(stairIO, true, false, false);
     const door = loc(5172, 3548, 3551);
     await operate('enter tower', door, () => z() > 3551 && x() >= 3546 && x() <= 3551);
     await climb(loc(1747, 3548, 3554), 2);
     await q.talk('convince creature', /Fenkenstrain.s Monster/i, [], () => stage() === 6, { x: 3547, z: 3555 }, 75, true);
     await climb(loc(1746, 3548, 3554), 1);
     await operate('leave tower', door, () => z() <= 3551);
-    await down();
+    await castleStairs(stairIO, false, false, false);
 }
 
 try {

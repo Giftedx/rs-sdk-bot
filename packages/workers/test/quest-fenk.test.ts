@@ -2,7 +2,23 @@ import { expect, test } from 'bun:test';
 import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
-import { castleStairs } from '../src/quest/fenk';
+import { castleStairs, crossLibraries } from '../src/quest/fenk';
+
+test('the east library door is out of scan range from the marble bookcase until the gallery crossing', async () => {
+    let x = 3542, z = 3557;
+    const path: string[] = [];
+    await crossLibraries({
+        async openDoor(_, dx, dz) {
+            expect(Math.max(Math.abs(x - dx), Math.abs(z - dz))).toBeLessThanOrEqual(15);
+            path.push(`open ${dx},${dz}`);
+        },
+        async dash(_, dx, dz) {
+            x = dx; z = dz;
+            path.push(`walk ${x},${z}`);
+        },
+    });
+    expect(path).toEqual(['open 3539,3554', 'walk 3555,3549', 'open 3558,3554']);
+});
 
 test('both castle stairs cross each closed door in order and come back through the lab passage', async () => {
     for (const east of [false, true]) {
