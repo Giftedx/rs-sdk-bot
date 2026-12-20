@@ -245,7 +245,8 @@ test('a gem resume spends one attack on the assigned mob and exits on confirmed 
                     { observationId: 18, text: ['Your new task is to kill 41 Dwarves.'] },
                 ],
                 nearbyNpcs: [goblin], prayers: { prayerPoints: 20 } }),
-            getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 70 },
+            getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } :
+                name === 'Defence' ? { baseLevel: 70, experience: 150000 + xp * 10 } : { baseLevel: 70 },
             getEquipment: () => [{ slot: 3, id: 1333 }],
             getInventory: () => [{ slot: 1, id: 4155 }, { slot: 0, id: 385 }, { slot: 2, id: 995, count: 1100 }],
             sendUseItem: async (slot: number, op: number) => ({ success: slot === 1 && op === 1 }),
@@ -262,7 +263,9 @@ test('a gem resume spends one attack on the assigned mob and exits on confirmed 
     } as unknown as Session;
     const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
     try {
-        expect(await runSlayerTraining(session, 2, 20, () => false)).toMatchObject({ level: 2, kills: 1, xp: 120 });
+        expect(await runSlayerTraining(session, 2, 20, () => false)).toMatchObject({
+            level: 2, kills: 1, xp: 120, meleeXp: { Attack: null, Strength: null, Defence: 1200 },
+        });
         expect(clicks).toEqual(['How am I doing so far?', 0, "That's all thanks."]);
         expect(attacks).toBe(1);
     } finally { guard.stop(); }

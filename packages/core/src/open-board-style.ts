@@ -36,7 +36,8 @@ export function openBoardFocus(
 // skill with the lowest level wins, and of those the style that trains the fewest skills, so all its XP goes to that
 // board. A bow's tab therefore takes Rapid while Ranged is open, and Longrange when only Defence is. Rapid wins over
 // Accurate for the same skills: the same XP per damage, one tick less a shot (player_ranged.rs2).
-export function openBoardStyle(tab: StyleTab | null | undefined, level: (skill: string) => number): number | undefined {
+type StylePolicy = 'keep-open' | 'focus-last-melee';
+export function openBoardStyle(tab: StyleTab | null | undefined, level: (skill: string) => number, policy: StylePolicy = 'keep-open'): number | undefined {
     if (!tab?.known) return undefined;
     const open = (skill: string) => STYLE_SKILLS.includes(skill) && level(skill) < BOARD_DONE;
     const trainsOpen = (s: StyleTab['styles'][number]) => s.trainsSkills.some(open);
@@ -44,6 +45,14 @@ export function openBoardStyle(tab: StyleTab | null | undefined, level: (skill: 
     const sameSkills = (a: StyleTab['styles'][number], b: StyleTab['styles'][number]) =>
         a.trainsSkills.length === b.trainsSkills.length && a.trainsSkills.every((skill) => b.trainsSkills.includes(skill));
     if (current && trainsOpen(current)) {
+        // A long controlled assignment can split two thirds of its XP into completed boards.
+        // Keep the existing style if the weapon has no dedicated style for the remaining skill.
+        if (policy === 'focus-last-melee' && MELEE.every(skill => current.trainsSkills.includes(skill))) {
+            const remaining = MELEE.filter(open);
+            if (remaining.length === 1) {
+                return tab.styles.find(s => s.trainsSkills.length === 1 && s.trainsSkills[0] === remaining[0])?.index;
+            }
+        }
         const rapid = current.type === 'Rapid' ? undefined : tab.styles.find((s) => s.type === 'Rapid' && sameSkills(s, current));
         return rapid?.index;
     }
@@ -62,8 +71,8 @@ type StyleSdk = {
 };
 
 // Sets the open-board style on the account's current weapon. Returns the index set, or undefined when it kept the style.
-export async function applyOpenBoardStyle(sdk: StyleSdk, reason: string): Promise<number | undefined> {
-    const style = openBoardStyle(sdk.getState()?.combatStyle, (skill) => sdk.getSkill(skill)?.baseLevel ?? 1);
+export async function applyOpenBoardStyle(sdk: StyleSdk, reason: string, policy: StylePolicy = 'keep-open'): Promise<number | undefined> {
+    const style = openBoardStyle(sdk.getState()?.combatStyle, (skill) => sdk.getSkill(skill)?.baseLevel ?? 1, policy);
     if (style === undefined) return undefined;
     await sdk.sendSetCombatStyle(style).catch(() => undefined);
     console.log(`OPEN_BOARD_STYLE ${JSON.stringify({ style, reason })}`);

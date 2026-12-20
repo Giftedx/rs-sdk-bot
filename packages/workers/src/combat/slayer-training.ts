@@ -454,7 +454,7 @@ async function hunt(s: Session, task: Task, done: () => boolean, stop: () => boo
                     continue;
                 }
                 if (target) {
-                    await applyOpenBoardStyle(s.sdk, 'Slayer');
+                    await applyOpenBoardStyle(s.sdk, 'Slayer', 'focus-last-melee');
                     if (stop() || done()) break;
                     const sentAt = s.tick();
                     const hit = await attackNpcNonBlocking(s, target, { xp, stop });
