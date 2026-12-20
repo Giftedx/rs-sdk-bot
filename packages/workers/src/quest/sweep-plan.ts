@@ -1271,6 +1271,16 @@ export function plannedWalkFirst(planCost: number, travel: boolean, from: Tile, 
 export const UNDERGROUND = 6400;
 export const surfaceOf = (t: Tile): Tile => (t.z >= UNDERGROUND ? { ...t, z: t.z - UNDERGROUND } : t);
 
+// Crossing White Wolf Mountain between the Kandarin coast (x <= 2845) and Taverley/Asgarnia (x >= 2875)
+// adds ~190 walk tiles over Chebyshev distance (Taverley 2924,3485 -> Catherby Bank 2809,3441 is 115 cheb
+// but 304 actual path tiles, whereas Falador West Bank 2947,3368 is 117 cheb and ~120 path tiles).
+export const WHITE_WOLF_MOUNTAIN_PENALTY = 190;
+export function crossesWhiteWolfMountain(from: Tile, to: Tile): boolean {
+    if (from.level !== 0 || to.level !== 0) return false;
+    if (from.z < 3270 || from.z >= 4000 || to.z < 3270 || to.z >= 4000) return false;
+    return (from.x >= 2875 && to.x <= 2845) || (from.x <= 2845 && to.x >= 2875);
+}
+
 export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[]): Tile[] {
     const here = surfaceOf(at);
     // An upstairs quest finish can have no bank on that floor, or only a bank in a
@@ -1279,7 +1289,8 @@ export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[
     const a = here.level !== 0 && !BANKS.some(b => b.level === here.level && cheb(here, b) <= 40)
         ? { ...here, level: 0 } : here;
     const landings = actor ? (edges ?? loadTravel()).filter((t) => t.from === null && t.to.level === a.level && travelAllowed(t, actor)) : [];
-    const score = (bank: Tile) => Math.min(cheb(a, bank), ...landings.map((t) => t.cost + cheb(t.to, bank)));
+    const walkDist = (from: Tile, to: Tile) => cheb(from, to) + (crossesWhiteWolfMountain(from, to) ? WHITE_WOLF_MOUNTAIN_PENALTY : 0);
+    const score = (bank: Tile) => Math.min(walkDist(a, bank), ...landings.map((t) => t.cost + walkDist(t.to, bank)));
     const pool = isMorytaniaSurfaceTile(at) ? knownBankRecordsFor(at) : BANKS;
     return pool.filter((b) => b.level === a.level).sort((x, y) => score(x) - score(y));
 }
@@ -1341,7 +1352,7 @@ export function nearestBank(at: Tile): Tile {
     for (let i = 0; i < BANKS.length; i++) {
         const b = BANKS[i]!;
         if (b.level !== at.level) continue;
-        const d = Math.max(Math.abs(b.x - at.x), Math.abs(b.z - at.z));
+        const d = Math.max(Math.abs(b.x - at.x), Math.abs(b.z - at.z)) + (crossesWhiteWolfMountain(at, b) ? WHITE_WOLF_MOUNTAIN_PENALTY : 0);
         if (d < bestDist) {
             bestDist = d;
             best = b;
@@ -1874,14 +1885,6 @@ export function stageTour(
         }
     }
     return { steps, split, joint };
-}
-
-// stageTour returns the split tour [{ buys }, { gathers }] when joint saves under STAGE_TOUR_MIN_GAIN tiles.
-// A winning joint tour still has 2 steps when every gather precedes every buy ([{ gathers }, { buys }]):
-// e.g. Dragon Slayer (-618 tiles) and Jungle Potion (-148 tiles, skipping an extra Karamja boat crossing).
-export function shouldUseStageTour(tour: { steps: readonly StageStep[]; split: number; joint: number } | null | undefined): boolean {
-    if (!tour || tour.split - tour.joint < STAGE_TOUR_MIN_GAIN || tour.steps.length < 2) return false;
-    return tour.steps.length > 2 || 'gathers' in tour.steps[0]!;
 }
 
 // Every item consumed by a gather step (tools, nested recipe inputs, and top-level items referenced by a gather's
