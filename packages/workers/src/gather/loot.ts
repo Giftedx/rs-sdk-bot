@@ -84,16 +84,19 @@ export async function runVisibleGroundLoot(d: LootDriver, p: LootPolicy) {
     let progress = start;
     const acquired: Record<number, number> = {};
     const kit = JSON.stringify(initial.equipment.map(i => ({ id: i.id, slot: i.slot, count: i.count })).sort((a, b) => a.slot - b.slot));
+    let safeHp = hp(initial);
     const state = () => {
         const s = d.state();
         if (!s?.player) throw Error('ground-loot session ended');
         if (d.stop()) throw Error('ground-loot stopped');
         if (d.tick() - start >= p.cap) throw Error('ground-loot cap');
+        const curHp = hp(s);
+        if (curHp > safeHp) safeHp = curHp;
         if (
             s.player.lifeId !== initial.player!.lifeId
             || s.player.level !== initial.player!.level
             || s.player.isDead
-            || hp(s) !== hp(initial)
+            || curHp < safeHp
             || Math.max(Math.abs(s.player.worldX - initial.player!.worldX), Math.abs(s.player.worldZ - initial.player!.worldZ)) > p.radius
         ) {
             throw Error('ground-loot health, life or area changed');

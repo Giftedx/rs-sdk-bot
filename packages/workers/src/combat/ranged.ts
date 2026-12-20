@@ -2794,6 +2794,20 @@ export async function runRangedCamp(
         const key = `${i.id}:${i.x}:${i.z}`;
         ground0.set(key, (ground0.get(key) ?? 0) + i.count);
     }
+    // Lower pre-kill ground baselines when an older pile despawns during the fight or death animation so a
+    // fresh drop onto the same tile still registers as a positive count delta instead of matching ground0.
+    const lowerGround0 = () => {
+        if (ground0.size === 0) return;
+        const cur = new Map<string, number>();
+        for (const i of st()?.groundItems ?? []) {
+            const key = `${i.id}:${i.x}:${i.z}`;
+            cur.set(key, (cur.get(key) ?? 0) + i.count);
+        }
+        for (const [key, prev] of ground0) {
+            const now = cur.get(key) ?? 0;
+            if (now < prev) ground0.set(key, now);
+        }
+    };
     let ended = false;
     let foreign = false;
     let witness = false;
@@ -2803,6 +2817,7 @@ export async function runRangedCamp(
     let leftover = false;
     let failure = '';
     let targetIndex: number | undefined;
+    const engagedIndices = new Set<number>();
     let death: { x: number; z: number } | undefined;
     void s.ended.then(() => {
         ended = true;
@@ -2836,20 +2851,23 @@ export async function runRangedCamp(
     const xpHistory: number[] = [xp()];
     const aim = (n: NearbyNpc) => {
         targetIndex = n.index;
+        engagedIndices.add(n.index);
         tracked = campDamageBaseline(n, p, o.claims, xpHistory[0] ?? xp());
         excessTicks = 0;
     };
     const off = s.onTick(() => {
         xpHistory.push(xp());
         if (xpHistory.length > 5) xpHistory.shift();
+        if (!witness) lowerGround0();
         injured ||= !witness && unsafe();
         if (xp() > claimXp) {
             claimXp = xp();
             if (targetIndex !== undefined) o.claims?.add(targetIndex);
         }
         if (!o.shareCamp) foreign ||= otherPlayers();
+        const npcs = st()?.nearbyNpcs ?? [];
         if (targetIndex !== undefined) {
-            const n = st()?.nearbyNpcs.find(npc => npc.index === targetIndex && npc.id === p.npc);
+            const n = npcs.find(npc => npc.index === targetIndex && npc.id === p.npc);
             if (n && o.shareCamp && typeof n.hp === 'number') {
                 if (tracked?.index !== n.index) {
                     tracked = campDamageBaseline(n, p, o.claims, xpHistory[0] ?? xp());
@@ -2872,6 +2890,18 @@ export async function runRangedCamp(
                 if (n.hp === 0 || n.animId === p.deathAnim) {
                     witness = true;
                     death = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
+                }
+            }
+        }
+        // If we switched targetIndex mid-fight while a previously aimed dragon still held combat and died
+        // (e.g. finished by an in-flight arrow or guard re-attack), witness and loot its death instead of orphaning it.
+        if (!witness && engagedIndices.size > 1) {
+            for (const n of npcs) {
+                if (n.id !== p.npc || !engagedIndices.has(n.index) || n.index === targetIndex) continue;
+                if ((n.hp === 0 || n.animId === p.deathAnim) && (!campOwnershipConflict(n, own!) || n.targetIndex === -1)) {
+                    witness = true;
+                    death = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
+                    break;
                 }
             }
         }
@@ -3061,7 +3091,10 @@ export async function runRangedCamp(
         if (over() || !witness || !death) throw Error('camp death not observed inside budget');
         const countAtDeath = (id: number) =>
             countWhere(s.sdk.getGroundItems(), i => i.id === id && i.x === death!.x && i.z === death!.z);
-        if (!(await waitUntil(s, () => requiredLoot.every(id => countAtDeath(id) > (ground0.get(`${id}:${death!.x}:${death!.z}`) ?? 0)), { timeoutTicks: 12 }))) {
+        if (!(await waitUntil(s, () => {
+            lowerGround0();
+            return requiredLoot.every(id => countAtDeath(id) > (ground0.get(`${id}:${death!.x}:${death!.z}`) ?? 0));
+        }, { timeoutTicks: 12 }))) {
             throw Error('camp guaranteed loot missing');
         }
         const allAtDeath = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && i.id !== activeAmmoId);
