@@ -107,9 +107,12 @@ export function planArrowsOwn(stock: ArrowsOwnStock): ArrowsOwnPlan {
     const tipShort = Math.max(0, needArrows - stock.ironTips);
     const barsToSmith = Math.ceil(tipShort / 15);
     const usableTips = stock.ironTips + barsToSmith * 15;
-    // The arrows short in batches of 15 (1,590 for a 1,578 target from scratch), never the spare tips: after Lowe's
-    // arrows 2 short with 1,230 tips held, the feathers are one batch, not 1,230 from the chickens.
-    const arrowsBatch = Math.min(usableTips, Math.ceil(needArrows / 15) * 15);
+    // arrows.rs2 accepts a partial last batch. Round only when more supplies must be gathered.
+    const yieldFromParts = ownedArrowYield({
+        arrows: stock.ironArrows, tips: stock.ironTips, headless: stock.headlessArrows,
+        feathers: stock.feathers, shafts: stock.arrowShafts,
+    });
+    const arrowsBatch = yieldFromParts >= targetArrows ? needArrows : Math.min(usableTips, Math.ceil(needArrows / 15) * 15);
     const headlessNeeded = Math.max(0, arrowsBatch - stock.headlessArrows);
     const feathersTotalTarget = Math.max(stock.feathers, headlessNeeded);
     const shaftsTotalTarget = Math.max(stock.arrowShafts, headlessNeeded);

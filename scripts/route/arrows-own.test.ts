@@ -77,6 +77,17 @@ test('planArrowsOwn accounts for partial supplies and exits cleanly when target 
     expect(partial.logsToCut).toBe(Math.ceil((1200 - 150) / 15));
 });
 
+test('a partial last batch made from owned parts needs no chicken or logging trip', () => {
+    const stock = { targetArrows: 1578, ironArrows: 1500, ironTips: 1590, headlessArrows: 0, feathers: 78, arrowShafts: 90, normalLogs: 0 };
+    expect(planArrowsOwn(stock)).toMatchObject({ targetTotalArrows: 1578, feathersTotalTarget: 78, logsToCut: 0 });
+    expect(planArrowsOwn({ ...stock, targetArrows: 1542, ironArrows: 1510, feathers: 32 }))
+        .toMatchObject({ targetTotalArrows: 1542, feathersTotalTarget: 32, logsToCut: 0 });
+    expect(planArrowsOwn({ ...stock, arrowShafts: 78 })).toMatchObject({ targetTotalArrows: 1578, logsToCut: 0 });
+    expect(planArrowsOwn({ ...stock, headlessArrows: 78, feathers: 0, arrowShafts: 0 })).toMatchObject({ feathersTotalTarget: 0, logsToCut: 0 });
+    expect(planArrowsOwn({ ...stock, feathers: 77 }).feathersTotalTarget).toBeGreaterThan(77);
+    expect(planArrowsOwn({ ...stock, arrowShafts: 77 }).logsToCut).toBe(1);
+});
+
 test('planArrowsOwn plans one batch for the arrows that Lowe left short, not the spare tips', () => {
     // Live HaggisIron after the Lowe buy with every coin: 1,576 arrows, 1,230 tips, 225 shafts, no feathers.
     const left = planArrowsOwn({ targetArrows: 1578, ironArrows: 1576, ironTips: 1230, headlessArrows: 0, feathers: 0, arrowShafts: 225, normalLogs: 0 });
