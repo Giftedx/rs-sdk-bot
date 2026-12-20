@@ -57,6 +57,37 @@ test('first assignment and repeat assignment both use observed text and send a s
     }
 });
 
+test('a silent approach can reacquire Turael once without repeating any dialogue page', async () => {
+    let tick = 0;
+    const calls: number[] = [];
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        sdk: {
+            getState: () => ({ nearbyNpcs: [{ id: 70, name: 'Turael', index: 45 }], recentDialogs:
+                tick < 15 ? [] : [{ observationId: 11, text: ['Your new task is to kill 18 Rats.'] }] }),
+            getDialog: () => null,
+            sendInteractNpc: async (index: number, op: number) => { calls.push(tick, index, op); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(session, false, () => false, 10)).toEqual({ name: 'rats', left: 18 });
+    expect(calls).toEqual([6, 45, 1]);
+});
+
+test('the Rimmington rat camp has both task variants on the surface and a path from Turael', () => {
+    const site = SLAYER_CAMPS.rats;
+    expect(site.ids).toEqual([87, 47]);
+    const path = findLongPath(0, 2934, 3535, site.x, site.z, 650)!;
+    expect(path?.at(-1)).toMatchObject({ x: site.x, z: site.z });
+    const map = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m45_50.jm2'), 'utf8');
+    const section = map.split('==== NPC ====')[1]!.split('==== OBJ ====')[0]!;
+    for (const id of site.ids) {
+        const close = [...section.matchAll(/^0 (\d+) (\d+): (\d+)\r?$/gm)].filter(m => Number(m[3]) === id &&
+            Math.max(Math.abs(45 * 64 + Number(m[1]) - site.x), Math.abs(50 * 64 + Number(m[2]) - site.z)) <= 10);
+        expect(close.length).toBeGreaterThanOrEqual(5);
+    }
+});
+
 test('early skeleton assignments use the Taverley ladder cluster outside the Crandor quest gate', () => {
     const site = SLAYER_CAMPS.skeletons;
     expect(Math.max(Math.abs(site.x - 2884), Math.abs(site.z - 9797))).toBeLessThanOrEqual(26);

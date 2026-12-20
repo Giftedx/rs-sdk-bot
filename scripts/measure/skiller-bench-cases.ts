@@ -1427,6 +1427,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: arrow, count: 600 }, { id: 1590, count: 1 }, { id: 385, count: 4 }] },
     })),
+    // Resume at the last observed tile of the master's rat assignment. Require actual server XP.
+    { key: 'extra:slayer-rimmington-rats', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['2', 'CAP=800'], timeoutMs: 60_000,
+      pass: (s: string) => ok(s) && /MILESTONE slayer task=rats credited=[1-9]\d* xp=[1-9]\d*/.test(s) && /"level":2\b/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2934, z: 3535, level: 0 }, skills: { Attack: 75, Strength: 75, Defence: 70, Hitpoints: 75, Prayer: 60, Slayer: 1 },
+        varps: { 394: 18, 395: 3 }, inventory: [{ id: 4155, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 1 }],
+        equipment: [{ id: 1333, count: 1, slot: 3 }] } },
     // A fresh task from Turael with no Ardougne quest flags. Credit and climb out of the dungeon.
     { key: 'extra:slayer-edgeville-zombies', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['2', 'CAP=1200'], timeoutMs: 80_000,
