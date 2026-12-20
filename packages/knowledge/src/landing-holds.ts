@@ -57,9 +57,9 @@ export interface TriggerRead { holds: { delay: number; src: string; dialog: bool
 // (mp), whether the path has paused (d), the delay chain that closed the path's last move (h, `<n>|<mp>|<src>`), and
 // whether a later p_delay still adds to that chain (c: no pause since), and the count of moves on the path (n).
 // A move is the path's anchor: the event the bot sees, after which the hold counts.
-interface St { m: string | null; mp: boolean; d: boolean; h: string | null; c: boolean; n: number }
+interface St { m: string | null; mp: boolean; d: boolean; h: string | null; c: boolean; n: number; dest?: string | null }
 type K = (p: St) => void;
-const stKey = (p: St, trackN = true) => `${p.mp ? 1 : 0}${p.d ? 1 : 0}${p.c ? 1 : 0}${trackN ? p.n : 0}${p.m ?? ''}|${p.h ?? ''}`;
+const stKey = (p: St, trackN = true) => `${p.mp ? 1 : 0}${p.d ? 1 : 0}${p.c ? 1 : 0}${trackN ? p.n : 0}${p.m ?? ''}|${p.h ?? ''}|${trackN ? (p.dest ?? '') : ''}`;
 // Procs whose moves are not the loc's own: the ring of life teleport (ring_of_life.rs2), which ~damage_self runs only for a
 // worn ring of life at low hitpoints.
 const RARE_PROCS = new Set(['ring_of_life_check']);
@@ -239,9 +239,9 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
         freed(p, at);
         if (anchor.all && p.m === null) {
             recordHold(p.h);
-            return { m: null, mp: false, d: true, h: null, c: false, n: p.n };
+            return { m: null, mp: false, d: true, h: null, c: false, n: p.n, dest: null };
         }
-        return { m: null, mp: false, d: true, h: p.m === null ? p.h : null, c: false, n: p.n };
+        return { m: null, mp: false, d: true, h: p.m === null ? p.h : null, c: false, n: p.n, dest: null };
     };
     let steps = 0;
     const stop = (why: string): never => { out.unread ??= why; throw new Stop(why); };
@@ -262,16 +262,32 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
     };
     const labelOf = (a: Expr | undefined, env: Env): string | undefined => {
         if (a?.k === 'id') return a.n;
-        if (a?.k === 'var') { const v = env.get(a.n.replace(/^\$/, '')); return typeof v === 'string' ? v : undefined; }
+        if (a?.k === 'var') {
+            const v = env.get(a.n.replace(/^\$/, ''));
+            return typeof v === 'string' && !v.startsWith('lit:') && !v.startsWith('var:') ? v : undefined;
+        }
         return undefined;
     };
-    const bind = (s: Script, args: Expr[], env: Env): Env => {
+    const coordOf = (a: Expr | undefined, env: Env, depth: number): string | null => {
+        if (a?.k === 'coord') return `lit:${a.v}`;
+        if (a?.k === 'var') {
+            const name = a.n.replace(/^\$/, '');
+            const v = env.get(name);
+            if (typeof v === 'string' && (v.startsWith('lit:') || v.startsWith('var:'))) return v;
+            return `var:${depth}:${name}`;
+        }
+        return null;
+    };
+    const bind = (s: Script, args: Expr[], env: Env, depth: number): Env => {
         const out = new Map<string, number | string>();
         s.params.forEach((q, i) => {
             const key = q.name.replace(/^\$/, '');
             if (q.type === 'label') {
                 const l = labelOf(args[i], env);
                 if (l !== undefined) out.set(key, l);
+            } else if (q.type === 'coord') {
+                const c = coordOf(args[i], env, depth);
+                if (c !== null) out.set(key, c);
             } else {
                 const v = numOf(args[i], env);
                 if (v !== undefined) out.set(key, v);
@@ -288,20 +304,30 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
             if (e.n === 'jump') {
                 const target = labelOf(e.args[0], env);
                 const label = target ? scripts.get(`label,${target}`) : undefined;
-                return label ? body(label, p, depth, endScript, stack, bind(label, [], env)) : endScript(p);
+                return label ? body(label, p, depth, endScript, stack, bind(label, [], env, depth)) : endScript(p);
             }
             const at = anchor.at(e, s);
             if (at !== null) {
+                if (anchor.must && MOVES.has(e.n)) {
+                    const dest = coordOf(e.n === 'p_exactmove' ? e.args[1] : e.args[0], env, depth);
+                    // A trailing p_teleport($end) immediately after p_exactmove($start, $end) + p_delay(n)
+                    // (e.g. fence.rs2:27-28 mournerstewfence) lands on the same tile already sent by p_exactmove,
+                    // so the client's landing tick was the p_exactmove tick and the delay still holds after it.
+                    if ((e.n === 'p_teleport' || e.n === 'p_telejump') && dest !== null && p.dest === dest && p.m === null && p.h !== null) {
+                        return next(p);
+                    }
+                    return next({ m: at, mp: p.d, d: p.d, h: null, c: false, n: p.n + 1, dest });
+                }
                 if (anchor.all) {
                     if (p.m !== null) freed(p, at || `${s.file}:${e.line}`);
                     else recordHold(p.h);
                 }
-                return next({ m: at, mp: p.d, d: p.d, h: null, c: false, n: p.n + 1 });
+                return next({ m: at, mp: p.d, d: p.d, h: null, c: false, n: p.n + 1, dest: null });
             }
             if (e.n === 'p_delay' && p.m !== null) {
                 const v = numOf(e.args[0], env);
                 if (v === undefined) return stop(`p_delay(${e.args[0]?.k}) at ${s.file}:${e.line}`);
-                return next({ m: null, mp: false, d: p.d, h: [v, p.mp ? 1 : 0, `${s.file}:${e.line}`, p.m].join(SEP), c: true, n: p.n });
+                return next({ m: null, mp: false, d: p.d, h: [v, p.mp ? 1 : 0, `${s.file}:${e.line}`, p.m].join(SEP), c: true, n: p.n, dest: p.dest ?? null });
             }
             if (e.n === 'p_delay' && p.c && p.h !== null) {
                 const v = numOf(e.args[0], env);
@@ -316,11 +342,11 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
         if (!proc || RARE_PROCS.has(e.n)) return next(p);
         const fx = effects.get(`proc,${e.n}`);
         if (fx && !fx.move && !fx.delay) return next(fx.pause ? paused(p, `~${e.n} at ${s.file}:${e.line}`) : p);
-        if (!fx?.move) return body(proc, p, depth + 1, next, stack, bind(proc, e.args, env));
+        if (!fx?.move) return body(proc, p, depth + 1, next, stack, bind(proc, e.args, env, depth));
         // A proc that can move the player is called to move it: ~forcemove's agility_walk returns at once only for a walk
         // of 0 tiles. Its paths that do not move go on only when none of its paths moves.
         const back: St[] = [];
-        body(proc, p, depth + 1, q => { back.push(q); }, stack, bind(proc, e.args, env));
+        body(proc, p, depth + 1, q => { back.push(q); }, stack, bind(proc, e.args, env, depth));
         const moved = anchor.must ? back.filter(q => q.n > p.n) : [];
         for (const q of moved.length ? moved : back) next(q);
         return;
@@ -347,12 +373,18 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
         const next: K = once(q => list(stmts, i + 1, q, s, depth, k, ret, stack, env));
         switch (st.k) {
             case 'expr': return calls(callsOf(st.e), 0, p, s, depth, next, stack, env);
-            case 'def': return st.e ? calls(callsOf(st.e), 0, p, s, depth, next, stack, env) : next(p);
-            case 'assign': return calls(callsOf(st.e), 0, p, s, depth, next, stack, env);
+            case 'def': {
+                const after: K = q => next(q.dest === `var:${depth}:${st.n.replace(/^\$/, '')}` ? { ...q, dest: null } : q);
+                return st.e ? calls(callsOf(st.e), 0, p, s, depth, after, stack, env) : after(p);
+            }
+            case 'assign': {
+                const after: K = q => next(q.dest && st.targets.some(t => t.local && q.dest === `var:${depth}:${t.n.replace(/^\$/, '')}`) ? { ...q, dest: null } : q);
+                return calls(callsOf(st.e), 0, p, s, depth, after, stack, env);
+            }
             case 'return': return calls(st.es.flatMap(e => callsOf(e)), 0, p, s, depth, ret, stack, env);
             case 'jump': {
                 const label = scripts.get(`label,${st.n}`);
-                const to: K = q => (label ? body(label, q, depth + 1, endScript, stack, bind(label, st.args, env)) : endScript(q));
+                const to: K = q => (label ? body(label, q, depth + 1, endScript, stack, bind(label, st.args, env, depth)) : endScript(q));
                 return calls(st.args.flatMap(e => callsOf(e)), 0, p, s, depth, to, stack, env);
             }
             case 'if':
