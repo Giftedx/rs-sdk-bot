@@ -12,7 +12,7 @@
 //  - Regions (theirs, from the collision map): the hill (tower, Og, caves 1-5, Toban's cave, the enclave exit) is one walk
 //    region; the west city, the east pocket, the jump pocket, the city-guard ledge, Toban's plateau and Grew's island are
 //    closed pockets reached only by their scripted crossings. The two Gu'Tanoth gates are walls for the walk planner.
-import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest, readQuestJournalStage } from './quest-lib';
+import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest, readQuestJournalStage, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { itwatchtowerDirectFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, type WatchtowerOgreTasks } from '../../packages/workers/src/quest/resume';
 import {
@@ -48,6 +48,9 @@ const L = {
 // The gate leaves (getDoorAt geometry: the west edge of x2504 z3062-3063, the south edge of x2549-2550 z3028).
 const GATES = [[2504, 3062], [2504, 3063], [2549, 3028], [2550, 3028]] as const;
 
+const g = globalThis as { QUEST_SCRIPT_ID?: string };
+const prevScriptId = g.QUEST_SCRIPT_ID;
+g.QUEST_SCRIPT_ID = 'quest-itwatchtower';
 const q = await openQuest({ cap: 9000, eatAt: 60, burst: true });
 // WT_FROM, or the quest sweep's start for a started journal (packages/workers/src/quest/resume.ts): 1 goes on from the
 // fingernails, 2 from the ogre tasks, 11 (the wizard holds all four crystals) from the lever. A direct run with no stage
@@ -146,8 +149,8 @@ try {
     const npcOf = (id: number): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
     const locOf = (l: L): any => q.findLoc((k: any) => k.id === l.id && k.x === l.x && k.z === l.z) ?? l;
     const go = async (label: string, tx: number, tz: number, tol = 2) => { if (q.cheb(tx, tz) > tol) await q.walk(label, [{ x: tx, z: tz, tol }]); };
-    // A loc op that answers any dialogue it opens, until done().
-    const opLocUntil = async (label: string, l: L, done: () => boolean, o: { op?: number; pats?: RegExp[]; tries?: number; ticks?: number } = {}) => {
+    // A loc op that answers any dialogue it opens, bursting its verified plan on try 0, until done().
+    const opLocUntil = async (label: string, l: L, done: () => boolean, o: { op?: number; pats?: RegExp[]; tries?: number; ticks?: number; plan?: readonly PlanToken[] } = {}) => {
         for (let i = 0; i < (o.tries ?? 5) && !done(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
@@ -155,8 +158,10 @@ try {
                 await q.opLoc(locOf(l), o.op ?? 1);
                 await q.waitUntil(() => q.dialogOpen() || done(), o.ticks ?? 20);
             }
+            if (done() && !q.dialogOpen()) break;
+            const planned = i === 0 ? (o.plan ?? q.planFor(label)) : undefined;
             let shut = 0;
-            await q.converse(o.pats ?? [], () => { shut = q.dialogOpen() ? 0 : shut + 1; return (done() && !q.dialogOpen()) || shut >= 3; }, 60);
+            await q.converse(o.pats ?? [], () => { shut = q.dialogOpen() ? 0 : shut + 1; return (done() && !q.dialogOpen()) || shut >= 3; }, 60, true, planned);
         }
         if (!done()) await q.fail(`loc ${label}`);
     };
@@ -195,8 +200,8 @@ try {
         }
         await protectMelee(false);
     };
-    // Talk to the nearest npc of an id, answering with pats, until ok().
-    const talk = async (label: string, id: number, pats: RegExp[], ok: () => boolean, maxTicks = 80) => {
+    // Talk to the nearest npc of an id, bursting its verified plan on try 0, until ok().
+    const talk = async (label: string, id: number, pats: RegExp[], ok: () => boolean, maxTicks = 80, plan?: readonly PlanToken[]) => {
         for (let i = 0; i < 4 && !ok(); i++) {
             await clearFoes(label);
             await q.guard(label);
@@ -206,14 +211,16 @@ try {
             const n = npcOf(id);
             if (!n) await q.fail(`${label}: no npc ${id}`);
             if (!q.dialogOpen()) { await q.talkTo(n); await q.waitUntil(() => q.dialogOpen() || ok(), 25); }
+            if (ok() && !q.dialogOpen()) break;
+            const planned = i === 0 ? (plan ?? q.planFor(label)) : undefined;
             let shut = 0;
-            await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return (ok() && !q.dialogOpen()) || shut >= 3; }, maxTicks);
+            await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return (ok() && !q.dialogOpen()) || shut >= 3; }, maxTicks, true, planned);
         }
         await protectMelee(false);
         if (!ok()) await q.fail(`talk ${label}`);
     };
-    // Use an item on the nearest npc of an id, answering its dialogue, until ok().
-    const give = async (label: string, item: number, id: number, ok: () => boolean, pats: RegExp[] = [], tries = 4) => {
+    // Use an item on the nearest npc of an id, bursting its verified plan on try 0, until ok().
+    const give = async (label: string, item: number, id: number, ok: () => boolean, pats: RegExp[] = [], tries = 4, plan?: readonly PlanToken[]) => {
         for (let i = 0; i < tries && !ok(); i++) {
             await clearFoes(label);
             await q.guard(label);
@@ -225,8 +232,10 @@ try {
                 await q.useOnNpc(item, n);
                 await q.waitUntil(() => q.dialogOpen() || ok(), 20);
             }
+            if (ok() && !q.dialogOpen()) break;
+            const planned = i === 0 ? (plan ?? q.planFor(label)) : undefined;
             let shut = 0;
-            await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return (ok() && !q.dialogOpen()) || shut >= 3; }, 60);
+            await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return (ok() && !q.dialogOpen()) || shut >= 3; }, 60, true, planned);
             // The enclave guard closes the chat, then moves the bot 2 ticks later (enclave_guard.rs2:39-42): no early retry.
             await q.waitUntil(ok, 6);
         }
@@ -368,7 +377,12 @@ try {
         // 9. The three parts on the wizard -> the ogre relic (=3).
         if (FROM < 3) {
             await toTop();
-            for (const p of [O.part1, O.part2, O.part3]) if (q.has(p)) await give(`part ${p}`, p, N.wizard, () => !q.has(p));
+            const parts = [O.part1, O.part2, O.part3].filter(p => q.has(p));
+            for (let idx = 0; idx < parts.length; idx++) {
+                const p = parts[idx]!;
+                const planKey = idx === parts.length - 1 ? 'relic part final' : 'relic part';
+                await give(`part ${p}`, p, N.wizard, () => !q.has(p), [], 4, q.planFor(planKey));
+            }
             if (!(await q.waitUntil(() => q.has(O.relic), 20))) await q.fail('ogre relic');
             q.milestone(3);
         }
@@ -406,7 +420,13 @@ try {
                 if (!q.has(O.cake)) await q.fail('rock cake');
             }
             await go('battlement', 2506, 3011, 0);
-            await opLocUntil('battlement', L.battlement, () => jumpPocket(), { pats: [/but I am a friend to ogres/i], tries: 8 });
+            if (FROM < 4) {
+                const mb = mark();
+                await opLocUntil('battlement 1', L.battlement, () => jumpPocket() || seen(/surprise us/i, mb), { pats: [/but I am a friend to ogres/i], tries: 4 });
+            }
+            if (!jumpPocket()) {
+                await opLocUntil('battlement 2', L.battlement, () => jumpPocket(), { pats: [/but I am a friend to ogres/i], tries: 6 });
+            }
             // 12. The chasm jump (guard4 within 8: "Okay, I'll pay it.", 20 gp) -> the ledge; a death rune on the city guard -> map.
             await go('chasm', 2531, 3026, 0);
             await opLocUntil('chasm jump', L.jump1, () => ledgeBox(), { pats: [/okay, I'll pay it/i], tries: 8 });
@@ -449,12 +469,12 @@ try {
             for (let k = 0; k < 3 && !ePocket(); k++) {
                 await go('east gate', 2549, 3031, 3);
                 const m0 = mark();
-                await give('gold to guard1', O.goldBar, N.guard1, () => ePocket() || seen(/pushes you outside/i, m0), [], 3);
+                const goldPlan = k === 0 ? q.planFor('gold guard 1') : k === 1 ? q.planFor('gold guard 2') : undefined;
+                await give('gold to guard1', O.goldBar, N.guard1, () => ePocket() || seen(/pushes you outside/i, m0), [], 3, goldPlan);
                 if (!ePocket()) await q.waitTicks(2);
             }
             if (!ePocket()) await q.fail('east gate (gold bar)');
-            // 16. Cave 6: the mad skavid's line is random(3); "Ar cur" -> Gor, "Bidith ig" -> Cur, "Cur tanath" -> Bidith. A wrong
-            // answer costs nothing: talk again.
+            // 16. Cave 6: the mad skavid's line is random(3); "Ar cur" -> Gor (2498), "Bidith ig" -> Cur (2494), "Cur tanath" -> Bidith (2496).
             await go('cave6 entry', 2528, 3012, 1);
             await opLocUntil('cave6 in', L.cave6, () => inCaves(), { ticks: 25 });
             for (let k = 0; k < 8 && !q.has(O.c2); k++) {
@@ -464,20 +484,28 @@ try {
                 if (!n) await q.fail('no mad skavid');
                 await q.talkTo(n);
                 await q.waitUntil(() => q.dialogOpen(), 25);
-                for (let w = 0; w < 40 && !q.has(O.c2); w++) {
-                    await q.guard('mad skavid');
-                    const d: any = q.s.sdk.getDialog();
-                    if (!d?.isOpen) { if (w > 3) break; await q.waitTicks(1); continue; }
-                    if (d.isWaiting) { await q.waitTicks(1); continue; }
-                    const opts = (d.options ?? []).filter((o: any) => !/click here to continue/i.test(o.text));
-                    if (opts.length) {
-                        const want = seen(/ar cur/i, m0) ? /^gor\.$/i : seen(/bidith ig/i, m0) ? /^cur\.$/i : seen(/cur tanath/i, m0) ? /^bidith\.$/i : /^gor\.$/i;
-                        const o = opts.find((e: any) => want.test(e.text)) ?? opts[0];
-                        await q.s.sdk.sendClickDialog(o.index);
-                    } else await q.s.sdk.sendClickDialog(0);
-                    await q.waitTicks(1);
+                const d0: any = q.s.sdk.getDialog();
+                const d0Text = d0?.isOpen ? [d0.text ?? '', ...(d0.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ') : '';
+                const madHas = (re: RegExp) => re.test(d0Text) || seen(re, m0);
+                const madChoice = madHas(/ar cur/i) ? 2498 : madHas(/bidith ig/i) ? 2494 : madHas(/cur tanath/i) ? 2496 : undefined;
+                if (madChoice && q.dialogOpen()) {
+                    await q.converse([], () => q.has(O.c2) && !q.dialogOpen(), 15, true, ['R', madChoice, 'R', 'R', 'R']);
+                } else {
+                    for (let w = 0; w < 40 && !q.has(O.c2); w++) {
+                        await q.guard('mad skavid');
+                        const d: any = q.s.sdk.getDialog();
+                        if (!d?.isOpen) { if (w > 3) break; await q.waitTicks(1); continue; }
+                        if (d.isWaiting) { await q.waitTicks(1); continue; }
+                        const opts = (d.options ?? []).filter((o: any) => !/click here to continue/i.test(o.text));
+                        if (opts.length) {
+                            const want = seen(/ar cur/i, m0) ? /^gor\.$/i : seen(/bidith ig/i, m0) ? /^cur\.$/i : seen(/cur tanath/i, m0) ? /^bidith\.$/i : /^gor\.$/i;
+                            const o = opts.find((e: any) => want.test(e.text)) ?? opts[0];
+                            await q.s.sdk.sendClickDialog(o.index);
+                        } else await q.s.sdk.sendClickDialog(0);
+                        await q.waitTicks(1);
+                    }
+                    await q.converse([], () => !q.dialogOpen(), 10);
                 }
-                await q.converse([], () => !q.dialogOpen(), 10);
                 console.log(`NOTE mad skavid try ${k + 1}: ${q.has(O.c2) ? 'crystal' : 'wrong'}`);
             }
             if (!q.has(O.c2)) await q.fail('mad skavid crystal');
@@ -651,7 +679,7 @@ try {
                 const reply: any = await q.s.direct({ type: 'useInventoryItem', slot: s2.slot, optionIndex: 1, reason: 'SDK' });
                 if (reply?.reason === 'progression_replan' && questDone) { blockedByComplete = true; return; }
             }
-            await q.converse([], () => !q.dialogOpen() && !q.has(O.scroll), 15);
+            await q.converse([], () => !q.dialogOpen() && !q.has(O.scroll), 15, true, q.planFor('read scroll'));
         }, () => blockedByComplete || !q.has(O.scroll), 20, 3);
         await clearUi();
     }
@@ -660,4 +688,6 @@ try {
     await q.end(questDone, 'qp=4');
 } catch (e) {
     await q.fail(`error ${(e as Error).message}`);
+} finally {
+    if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId;
 }
