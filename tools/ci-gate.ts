@@ -11,6 +11,7 @@
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {isPortUnbound} from './now';
+import {windowsDirectGitEnv} from './test-shards';
 
 export type Step={name:string;cmd:string[];env:Record<string,string>};
 
@@ -118,13 +119,14 @@ export function postScopeProblem(post:boolean,part:string|undefined):string|null
     return null;
 }
 
-const sh=(cmd:string[],env?:Record<string,string>)=>Bun.spawnSync(cmd,{stdout:'pipe',stderr:'pipe',env:{...process.env,...env},windowsHide:true});
+const baseEnv=()=>process.platform==='win32'&&process.arch==='x64'?windowsDirectGitEnv(process.env,Bun.which('git')):process.env;
+const sh=(cmd:string[],env?:Record<string,string>)=>Bun.spawnSync(cmd,{stdout:'pipe',stderr:'pipe',env:{...baseEnv(),...env},windowsHide:true});
 
 if(import.meta.main){
     if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/ci-gate.ts [--post] [--force] [--full] [--part i/n] [--checks | --no-checks] [--skip <text>]');process.exit(0);}
     const root=join(import.meta.dir,'..'),post=process.argv.includes('--post'),force=process.argv.includes('--force');
     for(const need of ['vendor/rs-sdk/package.json','node_modules'])if(!existsSync(join(root,need))){console.error(`gate: ${need} is missing in ${root}. Init the submodule and install, or link them from the main checkout.`);process.exit(2);}
-    const porcelain=sh(['git','-C',root,'status','--porcelain','--untracked-files=normal','--ignore-submodules=dirty']).stdout.toString();
+    const porcelain=post?sh(['git','-C',root,'status','--porcelain','--untracked-files=normal','--ignore-submodules=dirty']).stdout.toString():'';
     const patched=sh(['git','-C',join(root,'vendor','rs-sdk'),'apply','--check','-R',join(root,'patches','rs-sdk-working.patch')]).exitCode===0;
     const partAt=process.argv.indexOf('--part'),part=partAt>=0?process.argv[partAt+1]:undefined;
     if(partAt>=0&&!/^\d+\/\d+$/.test(part??'')){console.error(`gate: --part needs i/n, not ${part}`);process.exit(2);}
@@ -132,7 +134,7 @@ if(import.meta.main){
     if(post&&(checks!=='all'||skipArgs(process.argv.slice(2)).length)){console.error('gate: --post needs every check on this PC, so it cannot run with --checks, --no-checks or --skip');process.exit(2);}
     const problem=postScopeProblem(post,part)??checkoutProblem(porcelain,patched,post);
     if(problem){console.error('gate: '+problem);process.exit(2);}
-    if(!isPortUnbound(3100))try{const s=await (await fetch('http://127.0.0.1:3100/api/state',{signal:AbortSignal.timeout(3000)})).json() as any;const active=s?.capacity?.active;
+    if(!force&&process.env.CI!=='true'&&!isPortUnbound(3100))try{const s=await (await fetch('http://127.0.0.1:3100/api/state',{signal:AbortSignal.timeout(3000)})).json() as any;const active=s?.capacity?.active;
         if(active>0&&!force){console.error(`gate: ${active} bots run now; tsc and the suites slow their clients. Rerun with --force to run anyway.`);process.exit(2);}}catch{/* no local dashboard: no swarm load to read */}
     const steps=skipSteps(partSteps(localSteps(gateSteps(readFileSync(join(root,'.github','workflows','ci.yml'),'utf8')),process.argv.includes('--full')),part,checks),skipArgs(process.argv.slice(2))),results:{name:string;ok:boolean;s:number}[]=[];
     for(const step of steps){

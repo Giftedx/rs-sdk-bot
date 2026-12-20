@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { needsSdkRuntime, parseSubmoduleUrl, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
+import { checkoutSdk, needsSdkRuntime, parseSubmoduleUrl, resolveSuperGitDir, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
 
 test('only headless shards can omit the SDK CLI packages and new runtime dependencies restore the install', () => {
   const dependencies = { '@inquirer/prompts': '9', '@modelcontextprotocol/sdk': '1', open: '11' };
@@ -27,5 +28,38 @@ test('sparsePatterns keeps everything except pure binary client media folders an
   expect(rules).toContain('!/server/content/songs/');
   for (const keep of ['maps', 'scripts', 'pack', 'engine', 'webclient', 'sdk']) {
     expect(SPARSE_MEDIA_EXCLUDES.some(d => d.includes(keep))).toBe(false);
+  }
+});
+
+test('resolveSuperGitDir uses .git directory directly and checkoutSdk sparse checkout excludes media without init', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'checkout-sdk-'));
+  const git = (cwd: string, args: string[]) => {
+    const r = Bun.spawnSync(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString()}`);
+    return r.stdout.toString().trim();
+  };
+  try {
+    const upstream = join(dir, 'upstream');
+    const superRepo = join(dir, 'super');
+    mkdirSync(join(upstream, 'server', 'content', 'models'), { recursive: true });
+    mkdirSync(join(upstream, 'sdk'), { recursive: true });
+    mkdirSync(join(superRepo, '.git'), { recursive: true });
+    expect(resolveSuperGitDir(superRepo)).toBe(join(superRepo, '.git'));
+
+    git(upstream, ['init', '-q']);
+    git(upstream, ['config', 'user.email', 'test@example.com']);
+    git(upstream, ['config', 'user.name', 'Test']);
+    writeFileSync(join(upstream, 'sdk', 'pathfinding.ts'), 'export const ok = 1;\n');
+    writeFileSync(join(upstream, 'server', 'content', 'models', 'mesh.dat'), 'binary');
+    git(upstream, ['add', '.']);
+    git(upstream, ['commit', '-q', '-m', 'init']);
+    const sha = git(upstream, ['rev-parse', 'HEAD']);
+
+    await checkoutSdk({ repoRoot: superRepo, sparse: true, url: upstream, sha });
+    expect(existsSync(join(superRepo, 'vendor', 'rs-sdk', 'sdk', 'pathfinding.ts'))).toBe(true);
+    expect(existsSync(join(superRepo, 'vendor', 'rs-sdk', 'server', 'content', 'models', 'mesh.dat'))).toBe(false);
+    expect(readFileSync(join(superRepo, 'vendor', 'rs-sdk', '.git'), 'utf8')).toContain('modules/vendor/rs-sdk');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

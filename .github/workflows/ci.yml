@@ -378,11 +378,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
+          submodules: false
           persist-credentials: false
-      - uses: ./.github/actions/setup-practice
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bench: 'false'
+          bun-version: 1.4.5
+      - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
+        run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
+      - name: Restore static route caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .practice/cache/rsmod-pathfinding.snap
+            .practice/cache/route-areas.bin
+          key: route-static-v1-${{ runner.os }}-${{ hashFiles('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod_bg.wasm', 'vendor/rs-sdk/sdk/collision-data.json', 'vendor/rs-sdk/sdk/pathfinding.ts', 'knowledge/doors.json', 'knowledge/npcs.json') }}
+          restore-keys: |
+            route-static-v1-${{ runner.os }}-
+            route-caches-v3-${{ runner.os }}-
       - name: Plan each trip alone and with shared walk lengths
         timeout-minutes: 15
         run: |
@@ -935,7 +947,7 @@ jobs:
             practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-
             practice-cache-v2-${{ runner.os }}-
       - name: Stamp the restored caches
-        if: matrix.tests != ''
+        if: matrix.tests != '' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch')
         run: bun tools/cache-stamp.ts .practice/cache --save .practice/cache-stamp.txt
       - run: bun run check-pin
         if: matrix.role == 'checks'
@@ -992,7 +1004,7 @@ jobs:
           TEST_PART: ${{ matrix.tests }}
       - name: Check whether the tests changed the caches
         id: cache-changed
-        if: ${{ !cancelled() && matrix.tests != '' }}
+        if: ${{ !cancelled() && matrix.tests != '' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt --batch-release
       - name: Save the content-keyed caches
         if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
@@ -1037,6 +1049,10 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true') || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')) }}
     runs-on: windows-latest
     timeout-minutes: 20
+    # Avoid ~500 ms pwsh.EXE startup per run step; all Windows gate steps are plain commands.
+    defaults:
+      run:
+        shell: cmd
     strategy:
       fail-fast: false
       # Part 1 runs the checks except tsc (Linux). Each claim pool has a runner,
@@ -1079,10 +1095,25 @@ jobs:
       GIT_CONFIG_VALUE_1: '0'
       WINDOWS_HEADLESS_TESTS: ${{ contains(matrix.gate, '--part') }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: false
-          persist-credentials: false
+      # Direct shallow fetch avoids actions/checkout's ~8s Windows auth + `git submodule foreach` wrapper overhead
+      # and post-job cleanup while persisting zero credentials and verifying HEAD === GITHUB_SHA.
+      - name: Prepare repository checkout
+        run: |
+          if exist "C:\Program Files\Git\mingw64\bin\git.exe" (
+            set "PATH=C:\Program Files\Git\mingw64\bin;%PATH%"
+            >>"%GITHUB_PATH%" echo C:\Program Files\Git\mingw64\bin
+          )
+          if not exist .git (git init -q || exit /b 1)
+          git remote set-url origin "%GITHUB_SERVER_URL%/%GITHUB_REPOSITORY%.git" 2>nul || git remote add origin "%GITHUB_SERVER_URL%/%GITHUB_REPOSITORY%.git" || exit /b 1
+          git config --local gc.auto 0 || exit /b 1
+          (git -c protocol.version=2 fetch --no-tags --depth=1 origin "%GITHUB_SHA%" || git -c protocol.version=2 fetch --no-tags --depth=1 origin "%GITHUB_REF%") || exit /b 1
+          git checkout -q --force FETCH_HEAD || exit /b 1
+          set "ACTUAL_SHA="
+          for /f "delims=" %%H in ('git rev-parse HEAD') do set "ACTUAL_SHA=%%H"
+          if /I not "%ACTUAL_SHA%"=="%GITHUB_SHA%" (
+            echo Checkout mismatch: expected %GITHUB_SHA%, got %ACTUAL_SHA%
+            exit /b 1
+          )
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
@@ -1115,7 +1146,7 @@ jobs:
             practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-
             practice-cache-v2-${{ runner.os }}-
       - name: Stamp the restored caches
-        if: contains(matrix.gate, '--part')
+        if: contains(matrix.gate, '--part') && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch')
         run: bun tools/cache-stamp.ts .practice/cache --save .practice/cache-stamp.txt
       - name: Full Windows gate, one part
         run: bun tools/ci-gate.ts --full ${{ matrix.gate }}
@@ -1123,7 +1154,7 @@ jobs:
           TEST_SHARDS_JUNIT: .practice/test-times/junit
       - name: Check whether the tests changed the caches
         id: cache-changed
-        if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
+        if: ${{ !cancelled() && contains(matrix.gate, '--part') && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         run: bun tools/cache-stamp.ts .practice/cache --compare .practice/cache-stamp.txt --batch-release
       - name: Save the content-keyed caches
         if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
@@ -1150,7 +1181,7 @@ jobs:
         if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
         run: bun tools/test-budget.ts .practice/test-times
       - name: Retain the test times
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-times-${{ runner.os }}-${{ matrix.part }}
