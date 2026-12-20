@@ -1117,3 +1117,166 @@ test('Wave 8 column loc cache, connected-component reach cache, NPC value-diff, 
         LocType.list = origLocList; NpcType.list = origNpcList; ObjType.list = origObjList; IfType.list = origIfList;
     }
 });
+
+test('collisionDirty door-open invalidates groundItems/nearbyLocs caches before ensureCollision, refreshes activeMapVer after prepareFill, and invalidates dialog page even when state.dialog was unread', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const LocType = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as any;
+    const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
+    const IfType = (await import(vendor('server/webclient/src/config/IfType.ts'))).default as any;
+    const { getDialogPageId } = await import(vendor('server/webclient/src/bot/dialog-page.ts'));
+    const { LocIndex } = await import(`${vendor('server/webclient/src/lite/world/LocIndex.ts')}?slimw8r=1`);
+    const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimw8r=1`);
+    const { BotStateCollector } = await import(`${vendor('server/webclient/src/bot/StateCollector.ts')}?slimw8r=1`);
+
+    const origLocList = LocType.list, origObjList = ObjType.list, origIfList = IfType.list;
+    try {
+        LocType.list = (id: number) => ({
+            id,
+            name: id === 1516 ? 'Door' : 'Crate',
+            active: true,
+            width: 1,
+            length: 1,
+            forceapproach: 0,
+            op: [id === 1516 ? 'Open' : 'Search', null, null, null, null],
+        });
+        ObjType.list = (id: number) => ({ id, name: `Item${id}`, cost: 1, iop: [null, null, null, null, 'Drop'] });
+        IfType.list = [];
+        IfType.list[4882] = { id: 4882, text: 'Hello hero', buttonText: 'Click here to continue', buttonType: 0, hide: false, children: null };
+
+        const packKey = (l: number, x: number, z: number) => ((l & 0x3) << 28) | ((x & 0x3fff) << 14) | (z & 0x3fff);
+        const packVal = (id: number, shape: number, angle: number) => (id << 7) | ((shape & 0x1f) << 2) | (angle & 0x3);
+        const layers = Array.from({ length: 5 }, (_, s) => {
+            if (s === 0) return { keys: Int32Array.of(packKey(0, 3211, 3210)), values: Int32Array.of(packVal(1516, 0, 1)) };
+            if (s === 2) return { keys: Int32Array.of(packKey(0, 3212, 3210)), values: Int32Array.of(packVal(354, 10, 0)) };
+            return { keys: new Int32Array(0), values: new Int32Array(0) };
+        });
+        const scene = new SceneLite(new (LocIndex as any)(layers));
+        scene.setBase(3200, 3200);
+
+        // Room around (12, 10): sealed on N/S/E, and West entrance (11, 10) blocked while doorClosed is true.
+        let doorClosed = true;
+        const buildMap = () => {
+            const m = new CollisionMap();
+            m.blockGround(12, 9);
+            m.blockGround(12, 11);
+            m.blockGround(13, 10);
+            m.blockGround(11, 9);
+            m.blockGround(11, 11);
+            if (doorClosed) m.blockGround(11, 10);
+            return m;
+        };
+        const groundRow: any[] = [];
+        groundRow[10] = { head: () => ({ id: 995, count: 10 }), next: () => null };
+        const groundLevel: any[] = [];
+        groundLevel[12] = groundRow;
+
+        const client: any = {
+            world: scene,
+            collision: [buildMap(), null, null, null],
+            minusedlevel: 0,
+            mapBuildBaseX: 3200,
+            mapBuildBaseZ: 3200,
+            ingame: true,
+            mainModalId: -1,
+            chatModalId: -1,
+            sideIcon: [2423],
+            npcCount: 0,
+            npcIds: new Int32Array(8),
+            npc: [],
+            playerCount: 0,
+            playerIds: new Int32Array(8),
+            players: [],
+            groundObj: [groundLevel, [], [], []],
+            groundObjVersion: 1,
+            statEffectiveLevel: new Int32Array(21).fill(10),
+            statBaseLevel: new Int32Array(21).fill(10),
+            statXP: new Int32Array(21),
+            statVersion: 1,
+            invVersion: 1,
+            var: new Int32Array(2048),
+            varVersion: 1,
+            chatText: [],
+            chatUsername: [],
+            chatType: [],
+            messageTick: [],
+            messageSequence: [],
+            nextMessageSequence: 0,
+            menuNumEntries: 0,
+            resumedPauseButton: false,
+            mapFlagUnsetCount: 0,
+            localPlayer: { name: 'Hero', x: 10 * 128, z: 10 * 128, routeX: Int32Array.of(10), routeZ: Int32Array.of(10), primaryAnim: -1, spotanimId: -1 },
+            getClientCycle: () => 50,
+            locSceneInfo: (sx: number, sz: number, id: number) => scene.locShapeAngle(0, sx, sz, id),
+            getDialogHistory: () => [],
+            isShopOpen: () => false,
+            isBankOpen: () => false,
+            ensureCollision() {
+                if (!scene.collisionDirty) return;
+                // Mirrors buildCollision(): replaces collision[0] (or bumps its version) when clearing collisionDirty.
+                client.collision[0] = buildMap();
+                scene.collisionDirty = false;
+            },
+        };
+
+        const collector: any = new BotStateCollector(client);
+
+        // Tick 1: door closed -> ground item and crate behind door are unreachable; open dialog without reading state.dialog.
+        client.chatModalId = 4882;
+        const page1 = getDialogPageId(client);
+        expect(page1).toBeDefined();
+        const st1 = collector.collectState(1, true);
+        expect(st1.groundItems[0]?.reachable).toBe(false);
+        expect(st1.nearbyLocs.find((l: any) => l.id === 354)?.reachable).toBe(false);
+
+        // Tick 2: door opens (scene.collisionDirty = true, groundObjVersion unchanged, player stationary) and dialog closes.
+        // Client does NOT run ensureCollision() until ReachProbe.fill() runs!
+        doorClosed = false;
+        scene.delLoc(0, 3211, 3210, 0);
+        expect(scene.collisionDirty).toBe(true);
+        client.chatModalId = -1;
+        const st2 = collector.collectState(2, true);
+        // P1 #1: groundItems MUST NOT return stale cached reachable:false before ensureCollision()!
+        expect(st2.groundItems[0]?.reachable).toBe(true);
+        // P1 #2: nearbyLocs MUST record the post-ensureCollision() CollisionMap + version!
+        expect(st2.nearbyLocs.find((l: any) => l.id === 354)?.reachable).toBe(true);
+        expect(collector._locCacheMap).toBe(client.collision[0]);
+        expect(collector._locCacheMapVer).toBe(client.collision[0].version);
+        const locTokAfterOpen = collector._locTok;
+
+        // Tick 3: stationary tick after door-open MUST hit _locCache (no rebuild of _locTok),
+        // AND P2 #3: reopening the same chatModalId must yield a fresh dialog pageId (not stale page1)!
+        client.chatModalId = 4882;
+        const page2 = getDialogPageId(client);
+        expect(page2).toBeDefined();
+        expect(page2).not.toBe(page1);
+        const st3 = collector.collectState(3, true);
+        expect(st3.nearbyLocs.find((l: any) => l.id === 354)?.reachable).toBe(true);
+        expect(collector._locTok).toBe(locTokAfterOpen);
+
+        // Tick 4: close the door again and read nearbyLocs FIRST (so ensureCollision runs inside probe.prepareFill()
+        // and mutates client.collision[0].version in-place!). Exercises P1 #2 directly.
+        doorClosed = true;
+        client.ensureCollision = () => {
+            if (!scene.collisionDirty) return;
+            client.collision[0].blockGround(11, 10); // bumps existing map.version in place!
+            scene.collisionDirty = false;
+        };
+        scene.addLoc(0, 3211, 3210, 1516, 0, 1);
+        expect(scene.collisionDirty).toBe(true);
+        const st4 = collector.collectState(4, true);
+        expect(st4.nearbyLocs.find((l: any) => l.id === 354)?.reachable).toBe(false);
+        expect(collector._locCacheMap).toBe(client.collision[0]);
+        expect(collector._locCacheMapVer).toBe(client.collision[0].version);
+        expect(st4.groundItems[0]?.reachable).toBe(false);
+        const locTokAfterClose = collector._locTok;
+
+        // Tick 5: stationary after close MUST hit _locCache (no rebuild of _locTok) and keep reachable:false.
+        const st5 = collector.collectState(5, true);
+        expect(st5.nearbyLocs.find((l: any) => l.id === 354)?.reachable).toBe(false);
+        expect(collector._locTok).toBe(locTokAfterClose);
+    } finally {
+        LocType.list = origLocList; ObjType.list = origObjList; IfType.list = origIfList;
+    }
+});

@@ -2087,6 +2087,12 @@ export class BotStateCollector implements ScanProvider {`,
         const activateIf = () => { (c as { interfaces?: { activate?: () => void } }).interfaces?.activate?.(); };
         const mainModalId: number = c.mainModalId ?? -1;
         const chatModalId: number = c.chatModalId ?? -1;
+        if (chatModalId !== -1) {
+            this._dlgWasOpen = true;
+        } else if (this._dlgWasOpen) {
+            this._dlgWasOpen = false;
+            getDialogPageId(c);
+        }
         const playerState = this.collectPlayerState(currentTick, clientCycle);
         if (playerState) {
             if (playerState.name !== this._pName) {
@@ -2105,6 +2111,7 @@ export class BotStateCollector implements ScanProvider {`,
         const curMap = c.collision?.[curLevel] ?? null;
         const curMapVer = curMap?.version ?? -1;
         const reachWanted = this.reachabilityEnabled;
+        const collisionDirty = Boolean(reachWanted && world?.collisionDirty);
         const baseX = c.mapBuildBaseX || 0;
         const baseZ = c.mapBuildBaseZ || 0;
         const playerTileX = lp ? ((lp.x || 0) >> 7) : -1;
@@ -2123,6 +2130,7 @@ export class BotStateCollector implements ScanProvider {`,
         const npcsEmpty = !lp || (c.npcCount || 0) === 0;
         const playersEmpty = !lp || (c.playerCount || 0) === 0 || (c.playerCount === 1 && c.players?.[c.playerIds?.[0]] === lp);
         const locCacheHit = Boolean(lp && world)
+            && !collisionDirty
             && typeof world.version === 'number'
             && (!reachWanted || typeof curMap?.version === 'number')
             && this._locCache !== null
@@ -2140,6 +2148,7 @@ export class BotStateCollector implements ScanProvider {`,
         const groundLevelRows = c.groundObj?.[curLevel];
         const groundEmpty = !lp || !c.groundObj || !groundLevelRows || groundLevelRows.length === 0;
         const groundCacheHit = !groundEmpty
+            && !collisionDirty
             && c.groundObjVersion !== undefined
             && (!reachWanted || typeof curMap?.version === 'number')
             && this._groundCache !== null
@@ -2157,7 +2166,7 @@ export class BotStateCollector implements ScanProvider {`,
         const bankClosed = mainModalId === -1;
         const tradeClosed = mainModalId !== TRADE_MAIN_ID && mainModalId !== TRADE_CONFIRM_ID;
         const geClosed = mainModalId < 0;
-        const dialogClosed = chatModalId === -1 && !c.resumedPauseButton && !this._dlgWasOpen;
+        const dialogClosed = chatModalId === -1 && !c.resumedPauseButton;
         const ifaceClosed = mainModalId === -1;
         const prayerPts = c.statEffectiveLevel?.[5] ?? 0;
         const prayerLvl = c.statBaseLevel?.[5] ?? 0;
@@ -2838,7 +2847,8 @@ export class BotStateCollector implements ScanProvider {`,
         const curMap = c.collision?.[currentLevel] ?? null;
         const curMapVer = curMap?.version ?? -1;
         const reachWanted = this.reachabilityEnabled;
-        const canMemo = radius === undefined && typeof world.version === 'number' && (!reachWanted || typeof curMap?.version === 'number');
+        const collisionDirty = Boolean(reachWanted && world.collisionDirty);
+        const canMemo = radius === undefined && !collisionDirty && typeof world.version === 'number' && (!reachWanted || typeof curMap?.version === 'number');
         if (canMemo
             && this._locCache !== null
             && this._locCacheWorld === world
@@ -2878,18 +2888,22 @@ export class BotStateCollector implements ScanProvider {`,
             };
             const probe: any = this.reachProbe;
             const reachMap = reachWanted
-                ? (typeof probe.prepareFill === 'function' ? probe.prepareFill() : (this.reachProbeReady() ? (curMap ?? true) : null))
+                ? (typeof probe.prepareFill === 'function' ? probe.prepareFill() : (this.reachProbeReady() ? (c.collision?.[currentLevel] ?? true) : null))
                 : null;
+            // Re-read after prepareFill()/reachProbeReady() because ensureCollision() -> buildCollision() may replace
+            // c.collision[currentLevel] or bump its version when clearing world.collisionDirty.
+            const activeMap = (reachMap && typeof reachMap === 'object' ? reachMap : c.collision?.[currentLevel]) ?? null;
+            const activeMapVer = activeMap?.version ?? -1;
             const hasDirectTest = reachMap !== null && typeof probe.testLocShapeDirect === 'function';
             const hasDirectReach = reachMap !== null && typeof probe.canReachLocShape === 'function';
             const reachGen: number = reachMap !== null && typeof probe.getFillStamp === 'function' ? probe.getFillStamp() : -1;
-            const canCacheReach = reachMap !== null && typeof curMap?.version === 'number' && reachGen > 0;
+            const canCacheReach = reachMap !== null && typeof activeMap?.version === 'number' && reachGen > 0;
             const useBuckets = scanRadius <= 32;
             const minX = Math.max(0, playerTileX - scanRadius);
             const maxX = Math.min(103, playerTileX + scanRadius);
             const minZ = Math.max(0, playerTileZ - scanRadius);
             const maxZ = Math.min(103, playerTileZ + scanRadius);
-            const canUseColCache = minX <= maxX && minZ <= maxZ && typeof world.version === 'number' && (!reachWanted || typeof curMap?.version === 'number');
+            const canUseColCache = minX <= maxX && minZ <= maxZ && typeof world.version === 'number' && (!reachWanted || typeof activeMap?.version === 'number');
             let locRefs: CachedSceneLoc[] | null = null;
 
             if (canUseColCache) {
@@ -3064,7 +3078,7 @@ export class BotStateCollector implements ScanProvider {`,
                         let reachable: boolean | undefined;
                         if (reachMap === null) {
                             reachable = undefined;
-                        } else if (canCacheReach && e.reachMap === reachMap && e.reachMapVer === curMapVer && e.reachGen === reachGen) {
+                        } else if (canCacheReach && e.reachMap === reachMap && e.reachMapVer === activeMapVer && e.reachGen === reachGen) {
                             reachable = e.reachVal;
                         } else {
                             const val = hasDirectTest
@@ -3075,7 +3089,7 @@ export class BotStateCollector implements ScanProvider {`,
                             reachable = val;
                             if (canCacheReach && typeof val === 'boolean') {
                                 e.reachMap = reachMap;
-                                e.reachMapVer = curMapVer;
+                                e.reachMapVer = activeMapVer;
                                 e.reachGen = reachGen;
                                 e.reachVal = val;
                             }
@@ -3256,7 +3270,10 @@ export class BotStateCollector implements ScanProvider {`,
                     locs.sort((a, b) => a.distance - b.distance);
                 }
             }
-            if (canMemo && (!hasMultiLoc || typeof c.varVersion === 'number')) {
+            const canMemoAfter = radius === undefined
+                && typeof world.version === 'number'
+                && (!reachWanted || (typeof activeMap?.version === 'number' && !world.collisionDirty));
+            if (canMemoAfter && (!hasMultiLoc || typeof c.varVersion === 'number')) {
                 this._locCacheWorld = world;
                 this._locCacheWorldVer = world.version;
                 this._locCacheVarVer = hasMultiLoc ? c.varVersion : null;
@@ -3266,8 +3283,8 @@ export class BotStateCollector implements ScanProvider {`,
                 this._locCacheTileX = playerTileX;
                 this._locCacheTileZ = playerTileZ;
                 this._locCacheProbeReady = reachWanted;
-                this._locCacheMap = curMap;
-                this._locCacheMapVer = curMapVer;
+                this._locCacheMap = activeMap;
+                this._locCacheMapVer = activeMapVer;
                 this._locCache = locs;
                 this._locRefsCache = locRefs;
                 this._locTok = ++_scTokSeq;
@@ -3325,7 +3342,8 @@ export class BotStateCollector implements ScanProvider {`,
         const gVer = c.groundObjVersion;
         const curMap = c.collision?.[currentLevel] ?? null;
         const curMapVer = (curMap as { version?: number } | null)?.version;
-        const canMemoGround = radius === undefined && gVer !== undefined && (!this.reachabilityEnabled || curMapVer !== undefined);
+        const collisionDirty = Boolean(this.reachabilityEnabled && c.world?.collisionDirty);
+        const canMemoGround = radius === undefined && !collisionDirty && gVer !== undefined && (!this.reachabilityEnabled || curMapVer !== undefined);
         if (canMemoGround
             && this._groundCache !== null
             && this._groundVer === gVer
@@ -3520,7 +3538,7 @@ export class BotStateCollector implements ScanProvider {`,
             `        items.sort((a, b) => a.distance - b.distance);
         if (radius === undefined
             && c.groundObjVersion !== undefined
-            && (!this.reachabilityEnabled || (c.collision?.[c.minusedlevel || 0] as { version?: number } | null)?.version !== undefined)) {
+            && (!this.reachabilityEnabled || (!c.world?.collisionDirty && (c.collision?.[c.minusedlevel || 0] as { version?: number } | null)?.version !== undefined))) {
             this._groundVer = c.groundObjVersion;
             this._groundLevel = c.minusedlevel || 0;
             this._groundTileX = (player.x || 0) >> 7;
