@@ -10,6 +10,35 @@ import { createTickRecorder, markRecords, readRecord, tickRecorder } from '../sr
 
 const meta = { account: 'Marker', server: 'localhost:8888', script: 'scripts/fixture.ts', argv: [], startedAt: 1 };
 
+test('traced practice retains compressed history and flushes late actions, ordinary records keep the raw bound', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'trace-budget-'));
+    try {
+        for (const trace of [true, false]) {
+            const rec = createTickRecorder(meta, {
+                root, maxBytes: 256 * 1024,
+                env: { TICK_RECORD_DIR: join(root, String(trace)), ...(trace ? { BENCH_TRACE: root } : {}) },
+            })!;
+            for (let t = 1; t <= 12; t++) {
+                rec.publish(t, { tick: t, text: String(t).repeat(65_536) }, 's');
+                await new Promise<void>(resolve => setTimeout(resolve, 5));
+            }
+            rec.mark('slayer-99');
+            rec.action(12, 1, { type: 'walkTo' }, false);
+            rec.packets(12, [1, 2]);
+            rec.result(12, 1, { success: true });
+            rec.end(12, 'logged-out');
+            await rec.flushed;
+            const lines = readRecord(rec.file);
+            expect(rec.stats().cut).toBe(!trace);
+            expect(lines.at(-1)).toMatchObject({ k: 'end', ticks: 12 });
+            if (trace) {
+                expect(lines.filter(l => l.k === 's').map(l => l.t)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+                expect(lines.slice(-5).map(l => l.k)).toEqual(['m', 'a', 'n', 'r', 'end']);
+            } else expect(lines.at(-2).k).toBe('cut');
+        }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a record writes the opcodes of a tick and a row mark at the last published tick', () => {
     const lines: any[] = [];
     const r = tickRecorder(meta, { write: l => lines.push(JSON.parse(l)), close() {} });

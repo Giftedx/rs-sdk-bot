@@ -12,7 +12,7 @@
 //   {k:'n',t,ops}   the client packet opcodes encoded in tick t, in send order (inprocess/packet-counts.ts opcodeTap)
 //   {k:'m',t,row,step?}  a plan row, or a step of it, starts at tick t (markRecords); meta.row names the row open when
 //                   the record starts
-//   {k:'cut',t,rawBytes}  raw size limit reached; nothing after this line
+//   {k:'cut',t,rawBytes}  size limit reached; only the session footer follows
 //   {k:'end',t,reason,ticks,rawBytes,cpuMs}
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
@@ -137,22 +137,23 @@ export function applyDelta(state: Record<string, unknown>, line: { d?: Record<st
 }
 
 // `sink` receives each line; createTickRecorder wires it to a gzip file. Tests pass an array sink.
-export function tickRecorder(meta: RecordMeta, sink: { write(line: string): void; close(): void }, opts: { maxRawBytes?: number; now?: () => number } = {}): TickRecorder {
+export function tickRecorder(meta: RecordMeta, sink: { write(line: string, bytes: number): void; close(): void; retainedBytes?(): number }, opts: { maxRawBytes?: number; now?: () => number } = {}): TickRecorder {
     const max = opts.maxRawBytes ?? RECORD_MAX_RAW_BYTES;
     const clock = opts.now ?? (() => performance.now());
     const previous = new Map<string, string>();
     let rawBytes = 0, cpuMs = 0, ticks = 0, cut = false, ended = false, lastTick = 0;
     const writeLine = (line: string, tick: number) => {
         if (cut || ended) return;
-        if (rawBytes + line.length > max) {
+        const bytes = sink.retainedBytes ? Buffer.byteLength(line) : line.length;
+        if ((sink.retainedBytes?.() ?? rawBytes) + bytes > max) {
             cut = true;
             const mark = JSON.stringify({ k: 'cut', t: tick, rawBytes }) + '\n';
             rawBytes += mark.length;
-            sink.write(mark);
+            sink.write(mark, mark.length);
             return;
         }
         rawBytes += line.length;
-        sink.write(line);
+        sink.write(line, bytes);
     };
     const write = (row: object, tick: number) => {
         if (cut || ended) return;
@@ -172,7 +173,7 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string): void
             timed(() => {
                 const line = JSON.stringify({ k: 'end', t: tick, reason, ticks, rawBytes, cpuMs: Math.round(cpuMs * 10) / 10 }) + '\n';
                 rawBytes += line.length;
-                sink.write(line);
+                sink.write(line, sink.retainedBytes ? Buffer.byteLength(line) : line.length);
             });
             ended = true;
             sink.close();
@@ -188,7 +189,7 @@ export const scriptKey = (script: string) => basename(script).replace(/\.[cm]?[j
 // One record per session. Local/sim sessions record unless TICK_RECORD=0; live sessions stay off unless TICK_RECORD=1.
 // Returns null when disabled or when the folder cannot be written.
 // `flushed` resolves when the file is complete after end(); a process that exits before it loses the gzip trailer.
-export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?: Record<string, string | undefined> } = {}): (TickRecorder & { file: string; flushed: Promise<void> }) | null {
+export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?: Record<string, string | undefined>; maxBytes?: number } = {}): (TickRecorder & { file: string; flushed: Promise<void> }) | null {
     const env = opts.env ?? process.env;
     if (env.TICK_RECORD === '0') return null;
     if (!isLocalServer(meta.server) && env.TICK_RECORD !== '1') return null;
@@ -222,7 +223,31 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
         // A repo-relative script, so a replay in a build workspace runs that workspace's copy.
         const rel = relative(opts.root ?? repoRoot, meta.script);
         const script = isAbsolute(meta.script) && !rel.startsWith('..') && !isAbsolute(rel) ? rel.replace(/\\/g, '/') : meta.script;
-        const recorder = tickRecorder({ ...meta, script, ...(currentRow && !meta.row ? { row: currentRow } : {}) }, { write: l => { gzip.write(l); }, close: () => { gzip.end(); } });
+        // Long local route traces use the streaming reader. Count compressed output
+        // and outstanding input against the same limit. Regular replay and live
+        // records must still fit in memory as one uncompressed document.
+        const trace = !!env.BENCH_TRACE && !!env.TICK_RECORD_DIR && isLocalServer(meta.server);
+        let pending = '', pendingBytes = 0, buffered = 0, compressed = 0;
+        if (trace) gzip.on('data', (chunk: Buffer) => { compressed += chunk.length; });
+        const flush = () => {
+            if (!pending) return;
+            const data = pending;
+            pending = '';
+            const n = pendingBytes;
+            pendingBytes = 0;
+            buffered += n;
+            gzip.write(data, () => { buffered -= n; });
+        };
+        const recorder = tickRecorder({ ...meta, script, ...(currentRow && !meta.row ? { row: currentRow } : {}) }, {
+            retainedBytes: trace ? () => compressed + buffered + pendingBytes : undefined,
+            write(line, bytes) {
+                if (!trace) { gzip.write(line); return; }
+                pending += line;
+                pendingBytes += bytes;
+                if (pendingBytes >= 64 * 1024) flush();
+            },
+            close() { flush(); gzip.end(); },
+        }, { maxRawBytes: Math.min(RECORD_MAX_RAW_BYTES, opts.maxBytes ?? RECORD_MAX_RAW_BYTES) });
         return { file, flushed, ...recorder };
     } catch {
         return null;
