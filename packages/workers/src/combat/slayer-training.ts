@@ -121,9 +121,19 @@ export async function readSlayerDialogue(s: Session, gem: boolean, stop: () => b
 // Only positive player damage to this victim buys time. Repeated clicks and other combat do not.
 export function slayerCreditStalled(now: number, since: number, victim: number | undefined, events: readonly CombatEvent[] = []): boolean {
     if (now - since < 85) return false;
-    return victim === undefined || now - since >= 125 || !events.some(e => e.type === 'damage_dealt' &&
-        e.sourceType === 'player' && e.targetType === 'npc' && e.targetIndex === victim &&
-        e.damage > 0 && e.tick <= now && e.tick >= now - 12);
+    if (victim === undefined || now - since >= 125) return true;
+    // Four missed swings can separate the last damaging hit from the kill. Allow
+    // up to five 4t swings only with two distinct damage ticks in the last six.
+    let first: number | undefined, latest = -Infinity;
+    for (const e of events) {
+        if (e.type !== 'damage_dealt' || e.sourceType !== 'player' || e.targetType !== 'npc' ||
+            e.targetIndex !== victim || !(e.damage > 0 && e.tick <= now && e.tick >= now - 24)) continue;
+        if (now - e.tick <= 12) return false;
+        first ??= e.tick;
+        latest = Math.max(latest, e.tick);
+        if (first !== e.tick && now - latest <= 20) return false;
+    }
+    return true;
 }
 
 export function slayerTarget(s: Session, site: Camp, victim?: number, plan?: PathDeps['plan']): NearbyNpc | undefined {

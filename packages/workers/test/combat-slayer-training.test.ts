@@ -201,6 +201,18 @@ test('a wolf hit at the deadline gets its queued credit without extending stale,
     expect(slayerCreditStalled(34262, 34137, 2201, [{ ...hit, tick: 34261 }])).toBe(true);
 });
 
+test('a burst of confirmed hits can bridge a dry streak, without counting stale or duplicate splats', () => {
+    const hit = { type: 'damage_dealt', damage: 7, sourceType: 'player', sourceIndex: -1, targetType: 'npc', targetIndex: 2201 } as const;
+    const events = [37838, 37842, 37850, 37854].map(tick => ({ ...hit, tick }));
+    const stalled = (tick: number, hits: Parameters<typeof slayerCreditStalled>[3] = events) => slayerCreditStalled(tick, 37784, 2201, hits);
+    expect(stalled(37869)).toBe(false);
+    expect(stalled(37871)).toBe(false);
+    expect(stalled(37875)).toBe(true);
+    expect(stalled(37869, [events[3]!, events[3]!])).toBe(true);
+    expect(stalled(37869, [events[3]!, { ...events[2]!, targetIndex: 9 }])).toBe(true);
+    expect(stalled(37869, [events[3]!, { ...events[2]!, sourceType: 'other_player' }])).toBe(true);
+});
+
 test('a gem resume spends one attack on the assigned mob and exits on confirmed Slayer XP', async () => {
     let tick = 0, xp = 0, attacks = 0;
     const pages = [
