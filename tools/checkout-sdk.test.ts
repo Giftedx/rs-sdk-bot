@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkoutSdk, needsSdkRuntime, parseSubmoduleUrl, resolveSuperGitDir, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
+import { checkoutSdk, githubAuthFetchEnv, needsSdkRuntime, parseSubmoduleUrl, resolveSuperGitDir, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
 
 test('only headless shards can omit the SDK CLI packages and new runtime dependencies restore the install', () => {
   const dependencies = { '@inquirer/prompts': '9', '@modelcontextprotocol/sdk': '1', open: '11' };
@@ -13,6 +13,18 @@ test('only headless shards can omit the SDK CLI packages and new runtime depende
   expect(needsSdkRuntime({ dependencies: { ...dependencies, newRuntime: '1' } }, true)).toBe(true);
   expect(needsSdkRuntime({ dependencies, optionalDependencies: { native: '1' } }, true)).toBe(true);
   expect(needsSdkRuntime({ dependencies, peerDependencies: { newPeer: '1' } }, true)).toBe(true);
+});
+
+test('githubAuthFetchEnv appends in-memory Basic header only for github.com HTTPS URLs and preserves existing GIT_CONFIG_COUNT', () => {
+  const plain = { PATH: '/usr/bin' };
+  expect(githubAuthFetchEnv(plain, 'https://github.com/Giftedx/rs-sdk.git')).toBe(plain);
+  const withTok = { GITHUB_TOKEN: 'secret-tok', GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.autocrlf' };
+  expect(githubAuthFetchEnv(withTok, '/tmp/local-upstream')).toBe(withTok);
+  const authed = githubAuthFetchEnv(withTok, 'https://github.com/Giftedx/rs-sdk.git');
+  expect(authed.GIT_CONFIG_COUNT).toBe('3');
+  expect(authed.GIT_CONFIG_KEY_0).toBe('core.autocrlf');
+  expect(authed.GIT_CONFIG_KEY_2).toBe('http.https://github.com/.extraheader');
+  expect(authed.GIT_CONFIG_VALUE_2).toBe(`AUTHORIZATION: basic ${Buffer.from('x-access-token:secret-tok').toString('base64')}`);
 });
 
 test('parseSubmoduleUrl extracts vendor/rs-sdk URL from .gitmodules', () => {
