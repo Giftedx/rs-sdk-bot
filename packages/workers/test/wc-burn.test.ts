@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { loadCollision } from '../../knowledge/src/loc-reach';
 import { contentRoot } from '../../knowledge/src/paths';
 import { xpForLevel } from '../../planner/src/curve';
-import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile } from '../src/gather/wc-burn';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, shouldCollectQuestAsh, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt } from '../src/gather/wc-burn';
 
 test('a fresh light preserves the previous ash window on that tile without extending it', async () => {
     const {passAsh, recordQuestFire} = await import('../src/gather/wc-burn');
@@ -94,4 +94,47 @@ test('burnNow burns a full pack up to the need, or the last logs once they make 
     expect(burnNow({ burnable: 6, need: 7, packFull: false })).toBe(0);
     expect(burnNow({ burnable: 25, need: 0, packFull: true })).toBe(0);
     expect(burnNow({ burnable: 0, need: 9, packFull: true })).toBe(0);
+});
+
+test('wcPackFullAt uses all 28 slots once knife and normal log are held, and 27 otherwise', () => {
+    expect(wcPackFullAt(true)).toBe(28);
+    expect(wcPackFullAt(false)).toBe(27);
+});
+
+test('shouldCollectQuestAsh defers ash pickup until the final two burn passes', () => {
+    expect(shouldCollectQuestAsh({ saveAsh: true, ashTaken: 0, burnNeed: 300, packSize: 24 })).toBe(false);
+    expect(shouldCollectQuestAsh({ saveAsh: true, ashTaken: 0, burnNeed: 51, packSize: 24 })).toBe(false);
+    expect(shouldCollectQuestAsh({ saveAsh: true, ashTaken: 0, burnNeed: 50, packSize: 24 })).toBe(true);
+    expect(shouldCollectQuestAsh({ saveAsh: true, ashTaken: 2, burnNeed: 0, packSize: 24 })).toBe(true);
+    expect(shouldCollectQuestAsh({ saveAsh: true, ashTaken: 3, burnNeed: 0, packSize: 24 })).toBe(false);
+    expect(shouldCollectQuestAsh({ saveAsh: false, ashTaken: 0, burnNeed: 0, packSize: 24 })).toBe(false);
+});
+
+test('shouldDeferStartBank skips the pre-Lumbridge bank visit only when observed bank proves no knife or steel+ axe', () => {
+    const axeTiers = ['bronze', 'iron', 'steel', 'black', 'mithril', 'adamant', 'rune'] as const;
+    const base = {
+        observedBank: [{ name: 'Bronze axe', count: 1 }, { name: 'Tinderbox', count: 1 }],
+        hasKnife: false,
+        bestAxeTier: -1,
+        steelTier: 2,
+        coins: 20_011,
+        targetNeedAxe: true,
+        offGroundOrFarFromBank: true,
+        axeTiers,
+    };
+    expect(shouldDeferStartBank(base)).toBe(true);
+    expect(shouldDeferStartBank({ ...base, observedBank: null })).toBe(false);
+    expect(shouldDeferStartBank({ ...base, observedBank: [] })).toBe(false);
+    expect(shouldDeferStartBank({ ...base, observedBank: [...base.observedBank, { name: 'Knife', count: 1 }] })).toBe(false);
+    expect(shouldDeferStartBank({ ...base, observedBank: [...base.observedBank, { name: 'Mithril axe', count: 1 }] })).toBe(false);
+    expect(shouldDeferStartBank({ ...base, observedBank: [...base.observedBank, { name: 'Rune axe', count: 1 }] })).toBe(false);
+    expect(shouldDeferStartBank({ ...base, coins: 199 })).toBe(false);
+    expect(shouldDeferStartBank({ ...base, offGroundOrFarFromBank: false })).toBe(false);
+});
+
+test('shouldWieldBestAxe swaps over an existing weapon when carrying full log packs and Attack allows', () => {
+    expect(shouldWieldBestAxe({ hasWeapon: true, carryLogs: true, attackLevel: 50, axeAttackReq: 5 })).toBe(true);
+    expect(shouldWieldBestAxe({ hasWeapon: true, carryLogs: false, attackLevel: 50, axeAttackReq: 5 })).toBe(false);
+    expect(shouldWieldBestAxe({ hasWeapon: false, carryLogs: false, attackLevel: 5, axeAttackReq: 5 })).toBe(true);
+    expect(shouldWieldBestAxe({ hasWeapon: false, carryLogs: true, attackLevel: 4, axeAttackReq: 5 })).toBe(false);
 });

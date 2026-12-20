@@ -121,3 +121,57 @@ export function burnNow(o: { burnable: number; need: number; packFull: boolean }
     if (o.packFull || o.burnable >= o.need) return Math.min(o.burnable, o.need);
     return 0;
 }
+
+// Once the pack already holds the knife and its normal log, slot 28 can hold one more willow log before burning or
+// banking (woodcut.rs2 checks inv_freespace > 0 on the roll; cut_logs.rs2 needs no free slot).
+export function wcPackFullAt(knifeAndLog: boolean): number {
+    return knifeAndLog ? 28 : 27;
+}
+
+// Defer collecting the 3 quest ashes until the final ~2 burn passes so they do not occupy 3 pack slots across 15-20
+// burn passes while fires from the preceding pass already supply nearby ash piles.
+export function shouldCollectQuestAsh(o: {
+    saveAsh: boolean;
+    ashTaken: number;
+    burnNeed: number;
+    packSize: number;
+}): boolean {
+    if (!o.saveAsh || o.ashTaken >= QUEST_ASH_TARGET) return false;
+    return o.burnNeed <= Math.max(50, o.packSize * 2);
+}
+
+// Skip the pre-Lumbridge site bank visit when an existing bank observation already proves the bank holds neither a
+// knife nor an axe of steel+ tier and the account already carries 200+ coins to buy a steel axe at Bob's: go straight
+// to Lumbridge (knife + Bob) and visit the site bank once afterwards to deposit clutter and take the tinderbox.
+export function shouldDeferStartBank(o: {
+    observedBank: readonly { name?: string; count: number }[] | null | undefined;
+    hasKnife: boolean;
+    bestAxeTier: number;
+    steelTier: number;
+    coins: number;
+    targetNeedAxe: boolean;
+    offGroundOrFarFromBank: boolean;
+    axeTiers: readonly string[];
+}): boolean {
+    if (!o.offGroundOrFarFromBank || o.hasKnife || o.bestAxeTier >= o.steelTier || !o.targetNeedAxe || o.coins < 200) {
+        return false;
+    }
+    if (!o.observedBank || o.observedBank.length === 0) return false;
+    if (o.observedBank.some(i => /^knife$/i.test(i.name ?? '') && i.count > 0)) return false;
+    for (let k = o.steelTier; k < o.axeTiers.length; k++) {
+        const re = new RegExp(`^${o.axeTiers[k]} axe$`, 'i');
+        if (o.observedBank.some(i => re.test(i.name ?? '') && i.count > 0)) return false;
+    }
+    return true;
+}
+
+// Equip the best axe in the pack when Attack allows, swapping out an existing weapon (e.g. Bronze sword) when the run
+// carries full packs of logs so the swapped weapon can be banked instead of costing a pack slot.
+export function shouldWieldBestAxe(o: {
+    hasWeapon: boolean;
+    carryLogs: boolean;
+    attackLevel: number;
+    axeAttackReq: number;
+}): boolean {
+    return o.attackLevel >= o.axeAttackReq && (!o.hasWeapon || o.carryLogs);
+}

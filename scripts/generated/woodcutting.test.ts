@@ -82,3 +82,16 @@ test('readFletchBankCounts subtracts FLETCH_STRING_RESERVE (default 1) from bank
     expect(reader).toContain('countById(itemsList, 1777)');
     expect(reader).toContain('- FLETCH_STRING_RESERVE');
 });
+
+test('wc-3t-draynor uses 28-slot packs, defers quest ashes, closes burn level-up dialogs immediately, and guards ground relights', () => {
+    expect(source).toContain('wcPackFullAt(knifeAndLog)');
+    expect(source).toContain('shouldCollectQuestAsh(');
+    expect(source).toContain('shouldDeferStartBank(');
+    expect(source).toContain('shouldWieldBestAxe(');
+    const burnBlock = source.slice(source.indexOf('const burnPass = async'), source.indexOf('const heldId ='));
+    const dlgClose = burnBlock.indexOf('s.sdk.getDialog()?.isOpen || st()?.modalOpen');
+    const modSix = burnBlock.indexOf('if (k % 6 === 0)');
+    expect(dlgClose).toBeGreaterThan(0);
+    expect(modSix).toBeGreaterThan(dlgClose);
+    expect(burnBlock).toContain('if (canSessionLootGroundItem(s, g))');
+});
