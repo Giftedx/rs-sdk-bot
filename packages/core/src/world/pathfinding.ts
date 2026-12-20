@@ -200,12 +200,31 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     const getPf = () => pfMod ?? (pfMod = ensureRsPathSync());
     const getGrid = () => gridMod ?? (gridMod = ensureRsGridSync());
     const owner = {};
+    const EMPTY_DOORS: DoorBlock[] = [];
+    const POLICY_KEY_CACHE_LIMIT = 64;
     const resolvedCache = new WeakMap<DoorBlock[], DoorBlock[]>();
+    const resolvedByKey = new Map<string, DoorBlock[]>();
+    const policyKeys = new WeakMap<DoorBlock[], string>(), dangerKeys = new WeakMap<object, string>(), interactionKeys = new WeakMap<object, string>();
+    const blockedKeyOf = (blocked: DoorBlock[]): string => {
+        if (!blocked.length) return '0';
+        let shut = policyKeys.get(blocked);
+        if (shut === undefined) { shut = getCache().hash(blocked); policyKeys.set(blocked, shut); }
+        return shut;
+    };
     const resolved = (blocked: DoorBlock[]): DoorBlock[] => {
+        if (!blocked.length) return EMPTY_DOORS;
         let out = resolvedCache.get(blocked);
         if (out) return out;
+        const bk = blockedKeyOf(blocked);
+        const byKey = resolvedByKey.get(bk);
+        if (byKey) {
+            resolvedCache.set(blocked, byKey);
+            return byKey;
+        }
         const pf = getPf();
         out = blocked.map(b => b.whenAxis === undefined ? { ...b, ...pf.getDoorAt(b.level, b.x, b.z) } : b);
+        if (resolvedByKey.size >= POLICY_KEY_CACHE_LIMIT) resolvedByKey.delete(resolvedByKey.keys().next().value!);
+        resolvedByKey.set(bk, out);
         resolvedCache.set(blocked, out);
         return out;
     };
@@ -226,7 +245,6 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     // When lazyLabels is set (route-service mode), defer opening SQLite until a local query actually runs.
     let cache: LegCache | undefined = opts.legs ?? (opts.lazyLabels ? undefined : legCache());
     const getCache = (): LegCache => cache ??= legCache();
-    const policyKeys = new WeakMap<DoorBlock[], string>(), dangerKeys = new WeakMap<object, string>(), interactionKeys = new WeakMap<object, string>();
     // With lazyLabels, a process whose plans go to the route service (route-plan.ts) and that never asks this world
     // for a length holds no map labels.
     let mapLabels: Labels | null = null;
@@ -345,7 +363,8 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         return interactionAreasScope || (interactionAreasScope = `kept:${lastShut}${lastDk}`);
     };
     // The changes of a scope as tables (leg-key.ts): the walls of its shut doors and the tiles its danger rule closed.
-    const doorTables = new WeakMap<DoorBlock[], ChangeTable>(), dangerTables = new WeakMap<DangerScope, ChangeTable>(), openedTables = new WeakMap<DangerScope, ChangeTable>();
+    const doorTables = new WeakMap<DoorBlock[], ChangeTable>(), doorTablesByKey = new Map<string, ChangeTable>();
+    const dangerTables = new WeakMap<DangerScope, ChangeTable>(), openedTables = new WeakMap<DangerScope, ChangeTable>();
     let tablesBlocked: DoorBlock[] | undefined, tablesDanger: DangerScope | null | undefined, tables: ChangeTable[] = [NO_CHANGES, NO_CHANGES];
     const doorChanges = (blocked: DoorBlock[]): ChangeTable => {
         initPathfindingGuarded(getPf() as any, 'rsPathLength.doorChanges');
@@ -382,7 +401,19 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         const d = activeDanger();
         if (blocked === tablesBlocked && d === tablesDanger) return tables;
         let doors = doorTables.get(blocked);
-        if (!doors) { doors = blocked.length ? doorChanges(blocked) : NO_CHANGES; doorTables.set(blocked, doors); }
+        if (!doors) {
+            if (!blocked.length) doors = NO_CHANGES;
+            else {
+                const bk = blockedKeyOf(blocked);
+                doors = doorTablesByKey.get(bk);
+                if (!doors) {
+                    doors = doorChanges(blocked);
+                    if (doorTablesByKey.size >= POLICY_KEY_CACHE_LIMIT) doorTablesByKey.delete(doorTablesByKey.keys().next().value!);
+                    doorTablesByKey.set(bk, doors);
+                }
+            }
+            doorTables.set(blocked, doors);
+        }
         // A scope that opened tiles for a walk from a landing (danger/tiles.ts withOpened) shares the table of the scope
         // under it and adds a table of the tiles it opened, so keys differ from both the shut and the plain grid.
         const base = d?.opened ? d.outer : d;
@@ -460,7 +491,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     const NEAR_RING_COUNT = [1, 3, 6];
     // Set when floodLength read a walk's length from a ring beside its goal: the walk does not end on its goal.
     let floodNear = false;
-    type Flood = { keys: Int32Array; dists: Uint16Array; complete: boolean; targets: number };
+    type Flood = { keys: Int32Array; dists: Uint16Array; complete: boolean; targets: number; minX: number; maxX: number; minZ: number; maxZ: number };
     const floods = new Map<string, Flood>(), floodMisses = new Map<string, number>();
     const revFloods = new Map<string, Flood>(), revFloodMisses = new Map<string, number>();
     let floodsBuilt = 0;
@@ -487,9 +518,45 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         reachedTilesCache.set(k, hit);
         return hit;
     };
-    const scopeIds = new WeakMap<object, number>(), noDanger = {};
+    // Content-keyed flood scope ID: each world.route() allocates fresh `blocked` arrays and `DangerScope` objects,
+    // so keying floods by object identity prevented all cross-search reuse. Key by shut-door hash + full danger-scope
+    // chain (falling back to object identity for unnamed `'?'` scopes) so identical scopes reuse cached floods safely.
+    const scopeIds = new WeakMap<object, number>(), floodDangerIds = new WeakMap<DangerScope, string>();
     let nextScopeId = 0;
     const idOf = (o: object) => { let id = scopeIds.get(o); if (id === undefined) scopeIds.set(o, id = ++nextScopeId); return id; };
+    const dangerFloodId = (d: DangerScope | null): string => {
+        if (!d) return '0';
+        const cached = floodDangerIds.get(d);
+        if (cached !== undefined) return cached;
+        let out: string;
+        if (!d.outer && d.key === 'none' && d.closed.length === 0 && !d.opened?.length) {
+            out = '0';
+        } else if (!d.outer && d.key && d.key !== '?' && d.kept.size === 0 && !d.opened?.length) {
+            out = `k:${d.key}`;
+        } else {
+            let unnamed = false;
+            const layers: [string, string[] | null, number[] | null][] = [];
+            for (let s: DangerScope | null = d; s; s = s.outer) {
+                if (!s.key || s.key === '?') { unnamed = true; break; }
+                layers.push([
+                    s.key,
+                    s.kept.size ? [...s.kept].sort() : null,
+                    s.opened?.length ? Array.from(s.opened) : null,
+                ]);
+            }
+            out = unnamed ? `u:${idOf(d)}` : `h:${getCache().hash(layers)}`;
+        }
+        floodDangerIds.set(d, out);
+        return out;
+    };
+    let lastFloodBlocked: DoorBlock[] | undefined, lastFloodDanger: DangerScope | null | undefined, lastFloodScopeId = '';
+    const floodScopeId = (blocked: DoorBlock[]): string => {
+        const d = activeDanger();
+        if (blocked === lastFloodBlocked && d === lastFloodDanger) return lastFloodScopeId;
+        lastFloodBlocked = blocked;
+        lastFloodDanger = d;
+        return lastFloodScopeId = `${blockedKeyOf(blocked)}:${dangerFloodId(d)}`;
+    };
     // The tiles a flood keeps: route graph tiles in 64-tile buckets. Static graph waypoints are always kept;
     // dynamic per-route endpoints are bounded so long-lived workers do not grow targetSet/floods unboundedly.
     const targetSet = new Map<number, number>(), targetBuckets = new Map<number, number[]>();
@@ -519,85 +586,127 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         }
         return undefined;
     };
-    let seen: Uint16Array | null = null, qx: Uint16Array | null = null, qz: Uint16Array | null = null;
+    let seen: Uint16Array | null = null, qBuf: Uint32Array | null = null, extractBuf: Float64Array | null = null;
     const { BLOCK_WEST, BLOCK_EAST, BLOCK_SOUTH, BLOCK_NORTH, BLOCK_SOUTH_WEST, BLOCK_SOUTH_EAST, BLOCK_NORTH_WEST, BLOCK_NORTH_EAST } = DIRECT_COLLISION_MASKS;
     const floodFrom = (from: Tile): Flood => {
         const grid = getGrid();
         const direct = resolveDirectCollisionGrid(grid);
         const sBuf = seen ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
-        const xBuf = qx ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
-        const zBuf = qz ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
+        const q = qBuf ??= new Uint32Array(FLOOD_SIDE * FLOOD_SIDE);
         const x0 = from.x - FLOOD_R, z0 = from.z - FLOOD_R, lvl = from.level;
         let head = 0, tail = 0, complete = true;
-        xBuf[tail] = FLOOD_R; zBuf[tail++] = FLOOD_R; sBuf[FLOOD_R * FLOOD_SIDE + FLOOD_R] = 1;
+        q[tail++] = (FLOOD_R << 10) | FLOOD_R;
+        sBuf[FLOOD_R * FLOOD_SIDE + FLOOD_R] = 1;
         if (direct) {
             const mem = direct.mem(), validLvl = lvl >= 0 && lvl <= 3, lvlBase = direct.baseWord + (lvl << 22);
+            const inBounds = validLvl && x0 >= 1 && x0 + FLOOD_SIDE < 16384 && z0 >= 1 && z0 + FLOOD_SIDE < 16384;
             const rf = (x: number, z: number): number => {
                 if (!validLvl || (x | z) < 0 || x >= 16384 || z >= 16384) return -1;
                 const zp = mem[lvlBase + ((z >> 3) << 11) + (x >> 3)]!;
                 return zp ? (mem[(zp >>> 2) + ((x & 7) | ((z & 7) << 3))]! | 0) : -1;
             };
             while (head < tail) {
-                const rx = xBuf[head]!, rz = zBuf[head++]!;
+                const pq = q[head++]!;
+                const rx = pq >>> 10, rz = pq & 1023;
                 const si = rx * FLOOD_SIDE + rz, d = sBuf[si]! + 1;
                 const x = x0 + rx, z = z0 + rz;
-                const wOk = (rf(x - 1, z) & BLOCK_WEST) === 0;
-                const eOk = (rf(x + 1, z) & BLOCK_EAST) === 0;
-                const sOk = (rf(x, z - 1) & BLOCK_SOUTH) === 0;
-                const nOk = (rf(x, z + 1) & BLOCK_NORTH) === 0;
                 if (rx > 0 && rx < FLOOD_SIDE - 1 && rz > 0 && rz < FLOOD_SIDE - 1) {
-                    if (wOk) {
-                        const i = si - FLOOD_SIDE;
-                        if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz; }
-                        if (sOk && !sBuf[i - 1] && (rf(x - 1, z - 1) & BLOCK_SOUTH_WEST) === 0) { sBuf[i - 1] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz - 1; }
-                        if (nOk && !sBuf[i + 1] && (rf(x - 1, z + 1) & BLOCK_NORTH_WEST) === 0) { sBuf[i + 1] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz + 1; }
+                    const wIdx = si - FLOOD_SIDE, eIdx = si + FLOOD_SIDE;
+                    const uW = sBuf[wIdx] === 0, uSW = sBuf[wIdx - 1] === 0, uNW = sBuf[wIdx + 1] === 0;
+                    const uE = sBuf[eIdx] === 0, uSE = sBuf[eIdx - 1] === 0, uNE = sBuf[eIdx + 1] === 0;
+                    const uS = sBuf[si - 1] === 0, uN = sBuf[si + 1] === 0;
+                    const needW = uW || uSW || uNW;
+                    const needE = uE || uSE || uNE;
+                    const needS = uS || uSW || uSE;
+                    const needN = uN || uNW || uNE;
+                    if (!needW && !needE && !needS && !needN) continue;
+                    const lx = x & 7, lz = z & 7;
+                    if (inBounds && lx >= 1 && lx <= 6 && lz >= 1 && lz <= 6) {
+                        // All 8 neighbors lie inside the same 8x8 WASM collision zone (single zone pointer load).
+                        const zp = mem[lvlBase + ((z >> 3) << 11) + (x >> 3)]!;
+                        if (!zp) continue;
+                        const zw = (zp >>> 2) + (lx | (lz << 3));
+                        const wOk = needW && (mem[zw - 1]! & BLOCK_WEST) === 0;
+                        const eOk = needE && (mem[zw + 1]! & BLOCK_EAST) === 0;
+                        const sOk = needS && (mem[zw - 8]! & BLOCK_SOUTH) === 0;
+                        const nOk = needN && (mem[zw + 8]! & BLOCK_NORTH) === 0;
+                        if (wOk) {
+                            const wrx = (rx - 1) << 10;
+                            if (uW) { sBuf[wIdx] = d; q[tail++] = wrx | rz; }
+                            if (sOk && uSW && (mem[zw - 9]! & BLOCK_SOUTH_WEST) === 0) { sBuf[wIdx - 1] = d; q[tail++] = wrx | (rz - 1); }
+                            if (nOk && uNW && (mem[zw + 7]! & BLOCK_NORTH_WEST) === 0) { sBuf[wIdx + 1] = d; q[tail++] = wrx | (rz + 1); }
+                        }
+                        if (eOk) {
+                            const erx = (rx + 1) << 10;
+                            if (uE) { sBuf[eIdx] = d; q[tail++] = erx | rz; }
+                            if (sOk && uSE && (mem[zw - 7]! & BLOCK_SOUTH_EAST) === 0) { sBuf[eIdx - 1] = d; q[tail++] = erx | (rz - 1); }
+                            if (nOk && uNE && (mem[zw + 9]! & BLOCK_NORTH_EAST) === 0) { sBuf[eIdx + 1] = d; q[tail++] = erx | (rz + 1); }
+                        }
+                        if (sOk && uS) { sBuf[si - 1] = d; q[tail++] = (rx << 10) | (rz - 1); }
+                        if (nOk && uN) { sBuf[si + 1] = d; q[tail++] = (rx << 10) | (rz + 1); }
+                    } else {
+                        const wOk = needW && (rf(x - 1, z) & BLOCK_WEST) === 0;
+                        const eOk = needE && (rf(x + 1, z) & BLOCK_EAST) === 0;
+                        const sOk = needS && (rf(x, z - 1) & BLOCK_SOUTH) === 0;
+                        const nOk = needN && (rf(x, z + 1) & BLOCK_NORTH) === 0;
+                        if (wOk) {
+                            const wrx = (rx - 1) << 10;
+                            if (uW) { sBuf[wIdx] = d; q[tail++] = wrx | rz; }
+                            if (sOk && uSW && (rf(x - 1, z - 1) & BLOCK_SOUTH_WEST) === 0) { sBuf[wIdx - 1] = d; q[tail++] = wrx | (rz - 1); }
+                            if (nOk && uNW && (rf(x - 1, z + 1) & BLOCK_NORTH_WEST) === 0) { sBuf[wIdx + 1] = d; q[tail++] = wrx | (rz + 1); }
+                        }
+                        if (eOk) {
+                            const erx = (rx + 1) << 10;
+                            if (uE) { sBuf[eIdx] = d; q[tail++] = erx | rz; }
+                            if (sOk && uSE && (rf(x + 1, z - 1) & BLOCK_SOUTH_EAST) === 0) { sBuf[eIdx - 1] = d; q[tail++] = erx | (rz - 1); }
+                            if (nOk && uNE && (rf(x + 1, z + 1) & BLOCK_NORTH_EAST) === 0) { sBuf[eIdx + 1] = d; q[tail++] = erx | (rz + 1); }
+                        }
+                        if (sOk && uS) { sBuf[si - 1] = d; q[tail++] = (rx << 10) | (rz - 1); }
+                        if (nOk && uN) { sBuf[si + 1] = d; q[tail++] = (rx << 10) | (rz + 1); }
                     }
-                    if (eOk) {
-                        const i = si + FLOOD_SIDE;
-                        if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz; }
-                        if (sOk && !sBuf[i - 1] && (rf(x + 1, z - 1) & BLOCK_SOUTH_EAST) === 0) { sBuf[i - 1] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz - 1; }
-                        if (nOk && !sBuf[i + 1] && (rf(x + 1, z + 1) & BLOCK_NORTH_EAST) === 0) { sBuf[i + 1] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz + 1; }
-                    }
-                    if (sOk && !sBuf[si - 1]) { sBuf[si - 1] = d; xBuf[tail] = rx; zBuf[tail++] = rz - 1; }
-                    if (nOk && !sBuf[si + 1]) { sBuf[si + 1] = d; xBuf[tail] = rx; zBuf[tail++] = rz + 1; }
                 } else {
+                    const wOk = (rf(x - 1, z) & BLOCK_WEST) === 0;
+                    const eOk = (rf(x + 1, z) & BLOCK_EAST) === 0;
+                    const sOk = (rf(x, z - 1) & BLOCK_SOUTH) === 0;
+                    const nOk = (rf(x, z + 1) & BLOCK_NORTH) === 0;
                     if (wOk) {
                         if (rx === 0) { complete = false; }
-                        else { const i = si - FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz; } }
+                        else { const i = si - FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx - 1) << 10) | rz; } }
                         if (sOk && (rf(x - 1, z - 1) & BLOCK_SOUTH_WEST) === 0) {
                             if (rx === 0 || rz === 0) { complete = false; }
-                            else { const i2 = si - FLOOD_SIDE - 1; if (!sBuf[i2]) { sBuf[i2] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz - 1; } }
+                            else { const i2 = si - FLOOD_SIDE - 1; if (!sBuf[i2]) { sBuf[i2] = d; q[tail++] = ((rx - 1) << 10) | (rz - 1); } }
                         }
                         if (nOk && (rf(x - 1, z + 1) & BLOCK_NORTH_WEST) === 0) {
                             if (rx === 0 || rz === FLOOD_SIDE - 1) { complete = false; }
-                            else { const i2 = si - FLOOD_SIDE + 1; if (!sBuf[i2]) { sBuf[i2] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz + 1; } }
+                            else { const i2 = si - FLOOD_SIDE + 1; if (!sBuf[i2]) { sBuf[i2] = d; q[tail++] = ((rx - 1) << 10) | (rz + 1); } }
                         }
                     }
                     if (eOk) {
                         if (rx === FLOOD_SIDE - 1) { complete = false; }
-                        else { const i = si + FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz; } }
+                        else { const i = si + FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx + 1) << 10) | rz; } }
                         if (sOk && (rf(x + 1, z - 1) & BLOCK_SOUTH_EAST) === 0) {
                             if (rx === FLOOD_SIDE - 1 || rz === 0) { complete = false; }
-                            else { const i2 = si + FLOOD_SIDE - 1; if (!sBuf[i2]) { sBuf[i2] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz - 1; } }
+                            else { const i2 = si + FLOOD_SIDE - 1; if (!sBuf[i2]) { sBuf[i2] = d; q[tail++] = ((rx + 1) << 10) | (rz - 1); } }
                         }
                         if (nOk && (rf(x + 1, z + 1) & BLOCK_NORTH_EAST) === 0) {
                             if (rx === FLOOD_SIDE - 1 || rz === FLOOD_SIDE - 1) { complete = false; }
-                            else { const i2 = si + FLOOD_SIDE + 1; if (!sBuf[i2]) { sBuf[i2] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz + 1; } }
+                            else { const i2 = si + FLOOD_SIDE + 1; if (!sBuf[i2]) { sBuf[i2] = d; q[tail++] = ((rx + 1) << 10) | (rz + 1); } }
                         }
                     }
                     if (sOk) {
                         if (rz === 0) { complete = false; }
-                        else { const i = si - 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx; zBuf[tail++] = rz - 1; } }
+                        else { const i = si - 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = (rx << 10) | (rz - 1); } }
                     }
                     if (nOk) {
                         if (rz === FLOOD_SIDE - 1) { complete = false; }
-                        else { const i = si + 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx; zBuf[tail++] = rz + 1; } }
+                        else { const i = si + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = (rx << 10) | (rz + 1); } }
                     }
                 }
             }
         } else {
             while (head < tail) {
-                const rx = xBuf[head]!, rz = zBuf[head++]!;
+                const pq = q[head++]!;
+                const rx = pq >>> 10, rz = pq & 1023;
                 const x = x0 + rx, z = z0 + rz, d = sBuf[rx * FLOOD_SIDE + rz]! + 1;
                 for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
                     if (!dx && !dz) continue;
@@ -605,38 +714,71 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                     if (nrx < 0 || nrz < 0 || nrx >= FLOOD_SIDE || nrz >= FLOOD_SIDE) { if (complete && grid.canTravel(lvl, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL)) complete = false; continue; }
                     const i = nrx * FLOOD_SIDE + nrz;
                     if (sBuf[i] || !grid.canTravel(lvl, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL)) continue;
-                    sBuf[i] = d; xBuf[tail] = nrx; zBuf[tail++] = nrz;
+                    sBuf[i] = d; q[tail++] = (nrx << 10) | nrz;
                 }
             }
         }
-        return extractFlood(x0, z0, lvl, sBuf, xBuf, zBuf, tail, complete);
+        return extractFlood(x0, z0, lvl, sBuf, q, tail, complete);
     };
-    const extractFlood = (x0: number, z0: number, lvl: number, sBuf: Uint16Array, xBuf: Uint16Array, zBuf: Uint16Array, tail: number, complete: boolean): Flood => {
-        const pairs: [number, number][] = [];
-        for (let bx = x0 >> 6; bx <= (x0 + FLOOD_SIDE - 1) >> 6; bx++) for (let bz = z0 >> 6; bz <= (z0 + FLOOD_SIDE - 1) >> 6; bz++) {
-            for (const k of targetBuckets.get(bucketOf(lvl, bx << 6, bz << 6)) ?? []) {
+    const extractFlood = (x0: number, z0: number, lvl: number, sBuf: Uint16Array, q: Uint32Array, tail: number, complete: boolean): Flood => {
+        let eBuf = extractBuf ??= new Float64Array(4096);
+        let count = 0;
+        const xHi = x0 + FLOOD_SIDE, zHi = z0 + FLOOD_SIDE;
+        for (let bx = x0 >> 6; bx <= (xHi - 1) >> 6; bx++) for (let bz = z0 >> 6; bz <= (zHi - 1) >> 6; bz++) {
+            const list = targetBuckets.get(bucketOf(lvl, bx << 6, bz << 6));
+            if (!list) continue;
+            for (let li = 0; li < list.length; li++) {
+                const k = list[li]!;
                 const x = (k >>> 14) & 0x3fff, z = k & 0x3fff;
-                if (x < x0 || z < z0 || x >= x0 + FLOOD_SIDE || z >= z0 + FLOOD_SIDE) continue;
+                if (x < x0 || z < z0 || x >= xHi || z >= zHi) continue;
                 const d = sBuf[(x - x0) * FLOOD_SIDE + (z - z0)]!;
-                if (d) pairs.push([k, d - 1]);
+                if (d) {
+                    if (count >= eBuf.length) {
+                        const grown = new Float64Array(eBuf.length * 2);
+                        grown.set(eBuf);
+                        eBuf = extractBuf = grown;
+                    }
+                    eBuf[count++] = k * 65536 + (d - 1);
+                }
             }
         }
-        for (let i = 0; i < tail; i++) sBuf[xBuf[i]! * FLOOD_SIDE + zBuf[i]!] = 0;
-        pairs.sort((a, b) => a[0] - b[0]);
-        const keys = new Int32Array(pairs.length), dists = new Uint16Array(pairs.length);
-        for (let i = 0; i < pairs.length; i++) {
-            const pair = pairs[i]!;
-            keys[i] = pair[0];
-            dists[i] = pair[1];
+        let minRx = FLOOD_SIDE, maxRx = -1, minRz = FLOOD_SIDE, maxRz = -1;
+        if (complete) {
+            for (let i = 0; i < tail; i++) {
+                const p = q[i]!, rx = p >>> 10, rz = p & 1023;
+                sBuf[rx * FLOOD_SIDE + rz] = 0;
+                if (rx < minRx) minRx = rx;
+                if (rx > maxRx) maxRx = rx;
+                if (rz < minRz) minRz = rz;
+                if (rz > maxRz) maxRz = rz;
+            }
+        } else {
+            for (let i = 0; i < tail; i++) {
+                const p = q[i]!;
+                sBuf[(p >>> 10) * FLOOD_SIDE + (p & 1023)] = 0;
+            }
         }
-        return { keys, dists, complete, targets: targetSet.size };
+        if (count > 1) eBuf.subarray(0, count).sort();
+        const keys = new Int32Array(count), dists = new Uint16Array(count);
+        for (let i = 0; i < count; i++) {
+            const v = eBuf[i]!;
+            const k = Math.floor(v / 65536);
+            keys[i] = k;
+            dists[i] = v - k * 65536;
+        }
+        return {
+            keys, dists, complete, targets: targetSet.size,
+            minX: complete ? x0 + minRx : 0,
+            maxX: complete ? x0 + maxRx : -1,
+            minZ: complete ? z0 + minRz : 0,
+            maxZ: complete ? z0 + maxRz : -1,
+        };
     };
     const reverseFloodFrom = (center: Tile, seeds: readonly [number, number][]): Flood => {
         const grid = getGrid();
         const direct = resolveDirectCollisionGrid(grid);
         const sBuf = seen ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
-        const xBuf = qx ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
-        const zBuf = qz ??= new Uint16Array(FLOOD_SIDE * FLOOD_SIDE);
+        const q = qBuf ??= new Uint32Array(FLOOD_SIDE * FLOOD_SIDE);
         const x0 = center.x - FLOOD_R, z0 = center.z - FLOOD_R, lvl = center.level;
         let head = 0, tail = 0, complete = true;
         for (let i = 0; i < seeds.length; i++) {
@@ -647,80 +789,111 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             const si = rx * FLOOD_SIDE + rz;
             if (sBuf[si]) continue;
             sBuf[si] = 1;
-            xBuf[tail] = rx;
-            zBuf[tail++] = rz;
+            q[tail++] = (rx << 10) | rz;
         }
         if (direct) {
             const mem = direct.mem(), validLvl = lvl >= 0 && lvl <= 3, lvlBase = direct.baseWord + (lvl << 22);
+            const inBounds = validLvl && x0 >= 1 && x0 + FLOOD_SIDE < 16384 && z0 >= 1 && z0 + FLOOD_SIDE < 16384;
             const rf = (x: number, z: number): number => {
                 if (!validLvl || (x | z) < 0 || x >= 16384 || z >= 16384) return -1;
                 const zp = mem[lvlBase + ((z >> 3) << 11) + (x >> 3)]!;
                 return zp ? (mem[(zp >>> 2) + ((x & 7) | ((z & 7) << 3))]! | 0) : -1;
             };
             while (head < tail) {
-                const rx = xBuf[head]!, rz = zBuf[head++]!;
+                const pq = q[head++]!;
+                const rx = pq >>> 10, rz = pq & 1023;
                 const si = rx * FLOOD_SIDE + rz, d = sBuf[si]! + 1;
                 const x = x0 + rx, z = z0 + rz;
-                const cur = rf(x, z);
-                const fromWOk = (cur & BLOCK_EAST) === 0;
-                const fromEOk = (cur & BLOCK_WEST) === 0;
-                const fromSOk = (cur & BLOCK_NORTH) === 0;
-                const fromNOk = (cur & BLOCK_SOUTH) === 0;
                 if (rx > 0 && rx < FLOOD_SIDE - 1 && rz > 0 && rz < FLOOD_SIDE - 1 && x > 0 && x < 16383 && z > 0 && z < 16383) {
-                    if (fromWOk && !sBuf[si - FLOOD_SIDE]) { sBuf[si - FLOOD_SIDE] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz; }
-                    if (fromEOk && !sBuf[si + FLOOD_SIDE]) { sBuf[si + FLOOD_SIDE] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz; }
-                    if (fromSOk && !sBuf[si - 1]) { sBuf[si - 1] = d; xBuf[tail] = rx; zBuf[tail++] = rz - 1; }
-                    if (fromNOk && !sBuf[si + 1]) { sBuf[si + 1] = d; xBuf[tail] = rx; zBuf[tail++] = rz + 1; }
-                    if ((cur & BLOCK_NORTH_EAST) === 0 && !sBuf[si - FLOOD_SIDE - 1] && (rf(x, z - 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_NORTH) === 0) {
-                        sBuf[si - FLOOD_SIDE - 1] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz - 1;
-                    }
-                    if ((cur & BLOCK_NORTH_WEST) === 0 && !sBuf[si + FLOOD_SIDE - 1] && (rf(x, z - 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_NORTH) === 0) {
-                        sBuf[si + FLOOD_SIDE - 1] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz - 1;
-                    }
-                    if ((cur & BLOCK_SOUTH_EAST) === 0 && !sBuf[si - FLOOD_SIDE + 1] && (rf(x, z + 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_SOUTH) === 0) {
-                        sBuf[si - FLOOD_SIDE + 1] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz + 1;
-                    }
-                    if ((cur & BLOCK_SOUTH_WEST) === 0 && !sBuf[si + FLOOD_SIDE + 1] && (rf(x, z + 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_SOUTH) === 0) {
-                        sBuf[si + FLOOD_SIDE + 1] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz + 1;
+                    const wIdx = si - FLOOD_SIDE, eIdx = si + FLOOD_SIDE;
+                    const uW = sBuf[wIdx] === 0, uE = sBuf[eIdx] === 0, uS = sBuf[si - 1] === 0, uN = sBuf[si + 1] === 0;
+                    const uSW = sBuf[wIdx - 1] === 0, uSE = sBuf[eIdx - 1] === 0, uNW = sBuf[wIdx + 1] === 0, uNE = sBuf[eIdx + 1] === 0;
+                    if (!uW && !uE && !uS && !uN && !uSW && !uSE && !uNW && !uNE) continue;
+                    const lx = x & 7, lz = z & 7;
+                    if (inBounds && lx >= 1 && lx <= 6 && lz >= 1 && lz <= 6) {
+                        const zp = mem[lvlBase + ((z >> 3) << 11) + (x >> 3)]!;
+                        if (!zp) continue;
+                        const zw = (zp >>> 2) + (lx | (lz << 3));
+                        const cur = mem[zw]!;
+                        if (uW && (cur & BLOCK_EAST) === 0) { sBuf[wIdx] = d; q[tail++] = ((rx - 1) << 10) | rz; }
+                        if (uE && (cur & BLOCK_WEST) === 0) { sBuf[eIdx] = d; q[tail++] = ((rx + 1) << 10) | rz; }
+                        if (uS && (cur & BLOCK_NORTH) === 0) { sBuf[si - 1] = d; q[tail++] = (rx << 10) | (rz - 1); }
+                        if (uN && (cur & BLOCK_SOUTH) === 0) { sBuf[si + 1] = d; q[tail++] = (rx << 10) | (rz + 1); }
+                        if (uSW && (cur & BLOCK_NORTH_EAST) === 0 && (mem[zw - 8]! & BLOCK_EAST) === 0 && (mem[zw - 1]! & BLOCK_NORTH) === 0) {
+                            sBuf[wIdx - 1] = d; q[tail++] = ((rx - 1) << 10) | (rz - 1);
+                        }
+                        if (uSE && (cur & BLOCK_NORTH_WEST) === 0 && (mem[zw - 8]! & BLOCK_WEST) === 0 && (mem[zw + 1]! & BLOCK_NORTH) === 0) {
+                            sBuf[eIdx - 1] = d; q[tail++] = ((rx + 1) << 10) | (rz - 1);
+                        }
+                        if (uNW && (cur & BLOCK_SOUTH_EAST) === 0 && (mem[zw + 8]! & BLOCK_EAST) === 0 && (mem[zw - 1]! & BLOCK_SOUTH) === 0) {
+                            sBuf[wIdx + 1] = d; q[tail++] = ((rx - 1) << 10) | (rz + 1);
+                        }
+                        if (uNE && (cur & BLOCK_SOUTH_WEST) === 0 && (mem[zw + 8]! & BLOCK_WEST) === 0 && (mem[zw + 1]! & BLOCK_SOUTH) === 0) {
+                            sBuf[eIdx + 1] = d; q[tail++] = ((rx + 1) << 10) | (rz + 1);
+                        }
+                    } else {
+                        const cur = rf(x, z);
+                        if (uW && (cur & BLOCK_EAST) === 0) { sBuf[wIdx] = d; q[tail++] = ((rx - 1) << 10) | rz; }
+                        if (uE && (cur & BLOCK_WEST) === 0) { sBuf[eIdx] = d; q[tail++] = ((rx + 1) << 10) | rz; }
+                        if (uS && (cur & BLOCK_NORTH) === 0) { sBuf[si - 1] = d; q[tail++] = (rx << 10) | (rz - 1); }
+                        if (uN && (cur & BLOCK_SOUTH) === 0) { sBuf[si + 1] = d; q[tail++] = (rx << 10) | (rz + 1); }
+                        if (uSW && (cur & BLOCK_NORTH_EAST) === 0 && (rf(x, z - 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_NORTH) === 0) {
+                            sBuf[wIdx - 1] = d; q[tail++] = ((rx - 1) << 10) | (rz - 1);
+                        }
+                        if (uSE && (cur & BLOCK_NORTH_WEST) === 0 && (rf(x, z - 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_NORTH) === 0) {
+                            sBuf[eIdx - 1] = d; q[tail++] = ((rx + 1) << 10) | (rz - 1);
+                        }
+                        if (uNW && (cur & BLOCK_SOUTH_EAST) === 0 && (rf(x, z + 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_SOUTH) === 0) {
+                            sBuf[wIdx + 1] = d; q[tail++] = ((rx - 1) << 10) | (rz + 1);
+                        }
+                        if (uNE && (cur & BLOCK_SOUTH_WEST) === 0 && (rf(x, z + 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_SOUTH) === 0) {
+                            sBuf[eIdx + 1] = d; q[tail++] = ((rx + 1) << 10) | (rz + 1);
+                        }
                     }
                 } else {
+                    const cur = rf(x, z);
+                    const fromWOk = (cur & BLOCK_EAST) === 0;
+                    const fromEOk = (cur & BLOCK_WEST) === 0;
+                    const fromSOk = (cur & BLOCK_NORTH) === 0;
+                    const fromNOk = (cur & BLOCK_SOUTH) === 0;
                     if (x > 0 && fromWOk) {
                         if (rx === 0) { complete = false; }
-                        else { const i = si - FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz; } }
+                        else { const i = si - FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx - 1) << 10) | rz; } }
                     }
                     if (x < 16383 && fromEOk) {
                         if (rx === FLOOD_SIDE - 1) { complete = false; }
-                        else { const i = si + FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz; } }
+                        else { const i = si + FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx + 1) << 10) | rz; } }
                     }
                     if (z > 0 && fromSOk) {
                         if (rz === 0) { complete = false; }
-                        else { const i = si - 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx; zBuf[tail++] = rz - 1; } }
+                        else { const i = si - 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = (rx << 10) | (rz - 1); } }
                     }
                     if (z < 16383 && fromNOk) {
                         if (rz === FLOOD_SIDE - 1) { complete = false; }
-                        else { const i = si + 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx; zBuf[tail++] = rz + 1; } }
+                        else { const i = si + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = (rx << 10) | (rz + 1); } }
                     }
                     if (x > 0 && z > 0 && (cur & BLOCK_NORTH_EAST) === 0 && (rf(x, z - 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_NORTH) === 0) {
                         if (rx === 0 || rz === 0) { complete = false; }
-                        else { const i = si - FLOOD_SIDE - 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz - 1; } }
+                        else { const i = si - FLOOD_SIDE - 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx - 1) << 10) | (rz - 1); } }
                     }
                     if (x < 16383 && z > 0 && (cur & BLOCK_NORTH_WEST) === 0 && (rf(x, z - 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_NORTH) === 0) {
                         if (rx === FLOOD_SIDE - 1 || rz === 0) { complete = false; }
-                        else { const i = si + FLOOD_SIDE - 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz - 1; } }
+                        else { const i = si + FLOOD_SIDE - 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx + 1) << 10) | (rz - 1); } }
                     }
                     if (x > 0 && z < 16383 && (cur & BLOCK_SOUTH_EAST) === 0 && (rf(x, z + 1) & BLOCK_EAST) === 0 && (rf(x - 1, z) & BLOCK_SOUTH) === 0) {
                         if (rx === 0 || rz === FLOOD_SIDE - 1) { complete = false; }
-                        else { const i = si - FLOOD_SIDE + 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx - 1; zBuf[tail++] = rz + 1; } }
+                        else { const i = si - FLOOD_SIDE + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx - 1) << 10) | (rz + 1); } }
                     }
                     if (x < 16383 && z < 16383 && (cur & BLOCK_SOUTH_WEST) === 0 && (rf(x, z + 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_SOUTH) === 0) {
                         if (rx === FLOOD_SIDE - 1 || rz === FLOOD_SIDE - 1) { complete = false; }
-                        else { const i = si + FLOOD_SIDE + 1; if (!sBuf[i]) { sBuf[i] = d; xBuf[tail] = rx + 1; zBuf[tail++] = rz + 1; } }
+                        else { const i = si + FLOOD_SIDE + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx + 1) << 10) | (rz + 1); } }
                     }
                 }
             }
         } else {
             while (head < tail) {
-                const rx = xBuf[head]!, rz = zBuf[head++]!;
+                const pq = q[head++]!;
+                const rx = pq >>> 10, rz = pq & 1023;
                 const x = x0 + rx, z = z0 + rz, d = sBuf[rx * FLOOD_SIDE + rz]! + 1;
                 for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
                     if (!dx && !dz) continue;
@@ -733,11 +906,11 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                     }
                     const i = nrx * FLOOD_SIDE + nrz;
                     if (sBuf[i] || !grid.canTravel(lvl, nx, nz, -dx, -dz, 1, 0, grid.CollisionType.NORMAL)) continue;
-                    sBuf[i] = d; xBuf[tail] = nrx; zBuf[tail++] = nrz;
+                    sBuf[i] = d; q[tail++] = (nrx << 10) | nrz;
                 }
             }
         }
-        return extractFlood(x0, z0, lvl, sBuf, xBuf, zBuf, tail, complete);
+        return extractFlood(x0, z0, lvl, sBuf, q, tail, complete);
     };
     // The length of a walk read from the flood of its start (or reverse flood of its goal), null when the walk has no
     // path, or undefined when the flood does not decide it (the walk then goes to findLongPath). A path that leaves the
@@ -762,14 +935,26 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     };
     const floodLength = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number): number | null | undefined => {
         if (from.level !== to.level) return undefined;
+        const scopeId = floodScopeId(blocked);
+        const fKey = `${scopeId}:${from.level},${from.x},${from.z}`;
+        const rKey = `${scopeId}:0:${to.level},${to.x},${to.z}`;
+        const existingFwd = floods.get(fKey);
+        // A complete flood visited the entire connected component of its seed: any tile outside its bounding box
+        // is provably unreachable regardless of distance or dynamic target registration order.
+        if (tol === 0 && existingFwd?.complete && (to.x < existingFwd.minX || to.x > existingFwd.maxX || to.z < existingFwd.minZ || to.z > existingFwd.maxZ)) {
+            cacheFloodHit(floods, fKey, existingFwd);
+            return null;
+        }
+        const existingRev = revFloods.get(rKey);
+        if (tol === 0 && existingRev?.complete && (from.x < existingRev.minX || from.x > existingRev.maxX || from.z < existingRev.minZ || from.z > existingRev.maxZ)) {
+            cacheFloodHit(revFloods, rKey, existingRev);
+            return null;
+        }
         const c = cheb(from, to);
         if (c > FLOOD_R) return undefined;
         const goal = pack(to.level, to.x, to.z), startKey = pack(from.level, from.x, from.z);
         const goalTid = targetSet.get(goal), startTid = tol < NEAR_RING_COUNT.length ? targetSet.get(startKey) : undefined;
         if (goalTid === undefined && startTid === undefined) return undefined;
-        const scopeId = `${blocked.length ? idOf(blocked) : 0}:${idOf(activeDanger() ?? noDanger)}`;
-        const fKey = `${scopeId}:${from.level},${from.x},${from.z}`;
-        const rKey = `${scopeId}:0:${to.level},${to.x},${to.z}`;
         const readFwd = (f: Flood): number | null | undefined => {
             if (goalTid === undefined || goalTid >= f.targets) return undefined;
             const d = lookupFloodDist(f, goal);
@@ -782,6 +967,18 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - c ? d : undefined;
             return rf.complete ? null : undefined;
         };
+        let fwdRead = false;
+        if (existingFwd && goalTid !== undefined && goalTid < existingFwd.targets) {
+            cacheFloodHit(floods, fKey, existingFwd);
+            const v = readFwd(existingFwd);
+            if (v !== undefined) return v;
+            fwdRead = true;
+        }
+        if (tol === 0 && existingRev && startTid !== undefined && startTid < existingRev.targets) {
+            cacheFloodHit(revFloods, rKey, existingRev);
+            const v = readRev(existingRev);
+            if (v !== undefined) return v;
+        }
         // The rings beside the goal, nearest first (NEAR_RINGS). The goal's own flood (ring 0, the flood of a walk with
         // no tolerance) waits for its second miss like every flood; the rings of a goal that has it are built at once.
         const nearLength = (): number | null | undefined => {
@@ -790,6 +987,10 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                 let rf = revFloods.get(key);
                 if (rf && startTid! < rf.targets) cacheFloodHit(revFloods, key, rf);
                 else {
+                    // When an existing reverse flood already covers earlier/static starts and missed only because
+                    // `from` is a newer dynamic start without a forward flood yet, defer to building one forward flood
+                    // from `from` instead of rebuilding reverse ring floods for every static target.
+                    if (g === 0 && rf !== undefined && goalTid !== undefined && !existingFwd) return undefined;
                     if (g === 0 && !noteMiss(revFloodMisses, key)) return undefined;
                     const seeds = NEAR_RINGS[g]!.map(([dx, dz]) => [to.x + dx, to.z + dz] as [number, number]);
                     rf = scoped(blocked, () => reverseFloodFrom(to, seeds));
@@ -807,31 +1008,21 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             }
             return null;
         };
-        let fwdRead = false;
-        if (goalTid !== undefined) {
-            const f = floods.get(fKey);
-            if (f && goalTid < f.targets) {
-                cacheFloodHit(floods, fKey, f);
-                const v = readFwd(f);
-                if (v !== undefined || tol === 0) return v;
-                fwdRead = true;
-            }
-        }
-        if (tol === 0 && startTid !== undefined) {
-            const rf = revFloods.get(rKey);
-            if (rf && startTid < rf.targets) { cacheFloodHit(revFloods, rKey, rf); return readRev(rf); }
-        }
         if (tol > 0 && startTid !== undefined) {
             const v = nearLength();
             if (v !== undefined) return v;
         }
-        if (!fwdRead && goalTid !== undefined && noteMiss(floodMisses, fKey)) {
+        // Do not rebuild an already-cached forward flood (which already covers static targets) solely for a newer
+        // dynamic goal when a single reverse flood from `to` can serve all static starts.
+        const deferFwdToRev = existingFwd !== undefined && startTid !== undefined && existingRev === undefined && tol === 0;
+        if (!fwdRead && !deferFwdToRev && goalTid !== undefined && noteMiss(floodMisses, fKey)) {
             const f = scoped(blocked, () => floodFrom(from));
             floodsBuilt++;
             cacheFloodPut(floods, fKey, f);
             return readFwd(f);
         }
-        if (tol === 0 && startTid !== undefined && noteMiss(revFloodMisses, rKey)) {
+        const deferRevToFwd = existingRev !== undefined && goalTid !== undefined && existingFwd === undefined;
+        if (tol === 0 && !deferRevToFwd && startTid !== undefined && noteMiss(revFloodMisses, rKey)) {
             const rf = scoped(blocked, () => reverseFloodFrom(to, [[to.x, to.z]]));
             floodsBuilt++;
             cacheFloodPut(revFloods, rKey, rf);
@@ -843,6 +1034,14 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         if (from.level !== to.level) return undefined;
         const span = Math.max(q.width, q.height);
         if (span < 1 || span > 8) return undefined;
+        const scopeId = floodScopeId(blocked);
+        const fKey = `${scopeId}:${from.level},${from.x},${from.z}`;
+        const rKey = `${scopeId}:1:${to.level},${to.x},${to.z}:${interactionKey(q)}`;
+        const existingRev = revFloods.get(rKey);
+        if (existingRev?.complete && (from.x < existingRev.minX || from.x > existingRev.maxX || from.z < existingRev.minZ || from.z > existingRev.maxZ)) {
+            cacheFloodHit(revFloods, rKey, existingRev);
+            return null;
+        }
         const maxC = cheb(from, to) + span + 1;
         if (maxC > FLOOD_R) return undefined;
         const reached = reachedTilesOf(to, blocked, q);
@@ -850,9 +1049,6 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         const startKey = pack(from.level, from.x, from.z);
         if (cheb(from, to) <= span && reached.includes(startKey)) return 0;
         const startTid = targetSet.get(startKey);
-        const scopeId = `${blocked.length ? idOf(blocked) : 0}:${idOf(activeDanger() ?? noDanger)}`;
-        const fKey = `${scopeId}:${from.level},${from.x},${from.z}`;
-        const rKey = `${scopeId}:1:${to.level},${to.x},${to.z}:${interactionKey(q)}`;
         const readFwd = (f: Flood): number | null | undefined => {
             let minD = Infinity;
             for (let i = 0; i < reached.length; i++) {
@@ -871,14 +1067,31 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - maxC && d < WAYPOINT_LIMIT ? d : undefined;
             return rf.complete ? null : undefined;
         };
-        if (startTid !== undefined) {
-            const rf = revFloods.get(rKey);
-            if (rf && startTid < rf.targets) { cacheFloodHit(revFloods, rKey, rf); return readRev(rf); }
+        if (existingRev && startTid !== undefined && startTid < existingRev.targets) {
+            cacheFloodHit(revFloods, rKey, existingRev);
+            const v = readRev(existingRev);
+            if (v !== undefined) return v;
         }
-        const f = floods.get(fKey);
-        if (f) {
-            const v = readFwd(f);
-            if (v !== undefined) { cacheFloodHit(floods, fKey, f); return v; }
+        const existingFwd = floods.get(fKey);
+        if (existingFwd) {
+            const v = readFwd(existingFwd);
+            if (v !== undefined) { cacheFloodHit(floods, fKey, existingFwd); return v; }
+        }
+        let allReachedTargeted = true;
+        for (let i = 0; i < reached.length; i++) {
+            if (!targetSet.has(reached[i]!)) { allReachedTargeted = false; break; }
+        }
+        const dynamicStart = staticTargetCount > 0 && startTid !== undefined && startTid >= staticTargetCount;
+        // For a dynamic start querying many static interactions, build one forward flood from `from` instead of
+        // building/rebuilding a reverse flood for every interaction target.
+        if (allReachedTargeted && (existingRev !== undefined || dynamicStart)) {
+            if (!existingFwd && noteMiss(floodMisses, fKey)) {
+                const f = scoped(blocked, () => floodFrom(from));
+                floodsBuilt++;
+                cacheFloodPut(floods, fKey, f);
+                return readFwd(f);
+            }
+            if (existingRev !== undefined) return undefined;
         }
         if (startTid !== undefined && noteMiss(revFloodMisses, rKey)) {
             const seeds: [number, number][] = new Array(reached.length);
@@ -891,11 +1104,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             cacheFloodPut(revFloods, rKey, rf);
             return readRev(rf);
         }
-        let allReachedTargeted = true;
-        for (let i = 0; i < reached.length; i++) {
-            if (!targetSet.has(reached[i]!)) { allReachedTargeted = false; break; }
-        }
-        if (allReachedTargeted && noteMiss(floodMisses, fKey)) {
+        if (allReachedTargeted && !existingFwd && noteMiss(floodMisses, fKey)) {
             const f = scoped(blocked, () => floodFrom(from));
             floodsBuilt++;
             cacheFloodPut(floods, fKey, f);
@@ -1107,9 +1316,12 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                 tablesBlocked = undefined;
                 tablesDanger = undefined;
                 tables = [NO_CHANGES, NO_CHANGES];
+                lastFloodBlocked = undefined;
+                lastFloodDanger = undefined;
+                lastFloodScopeId = '';
                 seen = null;
-                qx = null;
-                qz = null;
+                qBuf = null;
+                extractBuf = null;
             }
         }
     };

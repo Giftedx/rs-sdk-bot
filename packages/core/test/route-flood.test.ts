@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { legCache, type LegCache } from '../src/leg-cache';
 import { loadPathfinding } from '../src/pathcache';
+import { withDanger } from '../src/danger';
+import { withDoorPolicy } from '../src/door-policy';
 import { doorBlock, getKnownDoorFacts, loadTransports, rsPathLength, type PathLength, type Tile } from '../src/world';
 import { canTravelDirect, DIRECT_COLLISION_MASKS, fillCollisionBox, resolveDirectCollisionGrid } from '../src/wasm-grid';
 
@@ -72,6 +74,9 @@ function collisionGrid() {
         CollisionType: { NORMAL: number };
         canTravel(level: number, x: number, z: number, dx: number, dz: number, size: number, extraFlag: number, type: number): boolean;
         changeFloor(x: number, z: number, level: number, add: boolean): void;
+        isFlagged(x: number, z: number, level: number, mask: number): boolean;
+        isZoneAllocated(x: number, z: number, level: number): boolean;
+        set(x: number, z: number, level: number, flag: number): void;
     };
 }
 
@@ -321,3 +326,124 @@ test('reverse floods match findLongPath across 100+ starts on plain, interaction
         revPlainStore.close();
     }
 }, 120_000);
+
+test('flood cache reuses identical content scopes across fresh blocked/DangerScope objects and isolates differing/anonymous scopes', async () => {
+    const grid = collisionGrid();
+    const storeA = legCache(join(dir, 'scope-reuse.sqlite'), 'route-flood-scope-reuse');
+    const storeB = legCache(join(dir, 'scope-reuse-plain.sqlite'), 'route-flood-scope-reuse-plain');
+    try {
+        const pl = await rsPathLength({ legs: storeA, scopeLabelDir: null });
+        const plPlain = await rsPathLength({ legs: storeB, scopeLabelDir: null });
+        const start: Tile = { x: 3222, z: 3218, level: 0 };
+        const targets: Tile[] = [
+            { x: 3226, z: 3218, level: 0 },
+            { x: 3230, z: 3218, level: 0 },
+            { x: 3234, z: 3218, level: 0 },
+            { x: 3238, z: 3218, level: 0 },
+        ];
+        pl.addTargets!([start, ...targets]);
+
+        const doors = getKnownDoorFacts().filter(d => d.level === 0 && d.need?.whenAxis !== undefined).slice(0, 5);
+        const blocked1 = doors.map(doorBlock);
+        const blocked2 = doors.map(doorBlock); // distinct Array reference with identical contents
+
+        const f0 = pl.floodCount!();
+        // Search 1: builds 1 forward flood for `start` under fresh `blocked1` + fresh `DangerScope(key='none')`.
+        withDanger(grid, [], [], () => {
+            expect(pl(start, targets[0]!, blocked1, 0)).not.toBeNull();
+            expect(pl(start, targets[1]!, blocked1, 0)).not.toBeNull();
+        }, 'none');
+        expect(pl.floodCount!() - f0).toBe(1);
+
+        // Search 2: distinct `blocked2` array + distinct `DangerScope(key='none')` + distinct target -> must reuse the cached flood (0 new floods).
+        const f1 = pl.floodCount!();
+        withDanger(grid, [], [], () => {
+            expect(pl(start, targets[2]!, blocked2, 0)).not.toBeNull();
+            expect(pl(start, targets[3]!, blocked2, 0)).not.toBeNull();
+        }, 'none');
+        expect(pl.floodCount!()).toBe(f1);
+
+        // Anonymous withDanger (default key='?') must never alias across distinct blocked tile sets.
+        const probe: Tile = { x: 3222, z: 3230, level: 0 };
+        const ring: Tile[] = [];
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+            if (dx || dz) ring.push({ x: probe.x + dx, z: probe.z + dz, level: 0 });
+        }
+        pl.addTargets!([probe]);
+        const openAnon = withDanger(grid, [], [], () => pl(start, probe, [], 0));
+        expect(openAnon).not.toBeNull();
+        const closedAnon = withDanger(grid, ring, [], () => pl(start, probe, [], 0));
+        expect(closedAnon).toBeNull();
+
+        // Named scope with differing `kept` tiles must never alias: enclosing `probe` vs keeping an entry tile open.
+        const keepEntry: Tile = { x: probe.x, z: probe.z - 1, level: 0 };
+        const closedNamed = withDanger(grid, ring, [], () => pl(start, probe, [], 0), 'ring-test');
+        const openNamed = withDanger(grid, ring, [keepEntry], () => pl(start, probe, [], 0), 'ring-test');
+        expect(closedNamed).toBeNull();
+        expect(openNamed).not.toBeNull();
+
+        // Complete reverse flood bounding-box exclusion: once `probe` is enclosed in a named scope and reverse-flooded,
+        // a brand-new dynamic start outside the box returns null with 0 new floods even when `startTid >= rf.targets`.
+        const sA: Tile = { x: 3218, z: 3218, level: 0 };
+        const sB: Tile = { x: 3219, z: 3218, level: 0 };
+        const sDyn: Tile = { x: 3215, z: 3218, level: 0 };
+        pl.addTargets!([sA, sB]);
+        withDanger(grid, ring, [], () => {
+            expect(pl(sA, probe, [], 0)).toBeNull();
+            expect(pl(sB, probe, [], 0)).toBeNull();
+        }, 'ring-bbox-test');
+        // Register sDyn AFTER the complete reverse flood of `probe` was built (`startTid >= rf.targets`).
+        pl.addTargets!([sDyn]);
+        const fBeforeDyn = pl.floodCount!();
+        const saved = process.env.ROUTE_FLOOD;
+        process.env.ROUTE_FLOOD = '0';
+        let expectedDyn: number | null;
+        try { expectedDyn = withDanger(grid, ring, [], () => plPlain(sDyn, probe, [], 0), 'ring-bbox-test'); }
+        finally { if (saved === undefined) delete process.env.ROUTE_FLOOD; else process.env.ROUTE_FLOOD = saved; }
+        const gotDyn = withDanger(grid, ring, [], () => pl(sDyn, probe, [], 0), 'ring-bbox-test');
+        expect(gotDyn).toBeNull();
+        expect(gotDyn).toEqual(expectedDyn);
+        expect(pl.floodCount!()).toBe(fBeforeDyn);
+    } finally {
+        storeA.close();
+        storeB.close();
+    }
+}, 120_000);
+
+test('withDoorPolicy direct WASM flag read preserves exact 32-bit collision flags on real rsmod grid', () => {
+    const grid = collisionGrid() as any;
+    const direct = resolveDirectCollisionGrid(grid);
+    expect(direct).not.toBeNull();
+    const pf = require('../../../vendor/rs-sdk/sdk/pathfinding.ts');
+    pf.initPathfinding();
+    const sampleDoors = getKnownDoorFacts()
+        .filter(d => d.level === 0)
+        .slice(0, 30)
+        .map(d => {
+            const b = doorBlock(d);
+            return b.whenAxis === undefined ? { ...b, ...pf.getDoorAt(b.level, b.x, b.z) } : b;
+        });
+    const readSlow = (x: number, z: number, l: number) => {
+        let mask = 0;
+        for (let bit = 0; bit < 32; bit++) if (grid.isFlagged(x, z, l, 1 << bit)) mask |= 1 << bit;
+        return mask;
+    };
+    const tiles: [number, number, number][] = [];
+    for (const d of sampleDoors) {
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+            const x = d.x + dx, z = d.z + dz;
+            if (grid.isZoneAllocated(x, z, d.level)) tiles.push([x, z, d.level]);
+        }
+    }
+    const before = tiles.map(([x, z, l]) => readSlow(x, z, l));
+    let changedInside = 0;
+    withDoorPolicy(grid, sampleDoors, () => {
+        for (let i = 0; i < tiles.length; i++) {
+            const [x, z, l] = tiles[i]!;
+            if (readSlow(x, z, l) !== before[i]) changedInside++;
+        }
+    });
+    expect(changedInside).toBeGreaterThan(0);
+    const after = tiles.map(([x, z, l]) => readSlow(x, z, l));
+    expect(after).toEqual(before);
+});
