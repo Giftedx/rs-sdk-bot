@@ -34,6 +34,17 @@ export function tagStateCache<T extends object>(value: T, token: number): T {
     stateCacheTokens.set(value, token);
     return value;
 }
+
+// Optional exact-JSON serializer for freshly-built BotState snapshots (set by headless-slim.ts).
+// Callers MUST produce output character-for-character identical to JSON.stringify(value).
+const STATE_FAST_JSON_KEY = Symbol.for('rs-sdk-bot.stateFastJson');
+export const stateFastJson: WeakMap<object, () => string> =
+    ((globalThis as Record<symbol, unknown>)[STATE_FAST_JSON_KEY] as WeakMap<object, () => string> | undefined) ??
+    (((globalThis as Record<symbol, unknown>)[STATE_FAST_JSON_KEY] = new WeakMap<object, () => string>()) as WeakMap<object, () => string>);
+export function tagStateFastJson<T extends object>(value: T, serialize: () => string): T {
+    stateFastJson.set(value, serialize);
+    return value;
+}
 // A synthetic skilling run (tick-record-measure.ts) writes about 84 MB of raw JSON and 2.2-2.4 MB of gzip per
 // 6,000 ticks, at 0.23-0.25 ms of process CPU per tick. The cap bounds one record to about 36,000 such ticks.
 export const RECORD_MAX_RAW_BYTES = 512 * 2 ** 20;
@@ -117,7 +128,7 @@ function serializeStateDeltaLine(
     state: unknown,
 ): string {
     const obj = (state && typeof state === 'object' ? state : {}) as Record<string, unknown>;
-    const changed: string[] = [];
+    let dBody = '';
     const prevSize = previous.size;
     let existing = 0;
     let skippedNonJson = false;
@@ -140,8 +151,8 @@ function serializeStateDeltaLine(
             if (prev !== text) {
                 previous.set(key, text);
                 let ek = encodedKeys.get(key);
-                if (ek === undefined) { ek = JSON.stringify(key); encodedKeys.set(key, ek); }
-                changed.push(`${ek}:${text}`);
+                if (ek === undefined) { ek = JSON.stringify(key) + ':'; encodedKeys.set(key, ek); }
+                dBody += (dBody ? ',' : '') + ek + text;
             }
             continue;
         }
@@ -150,7 +161,8 @@ function serializeStateDeltaLine(
             existing++;
             continue;
         }
-        const text = JSON.stringify(value);
+        const fast = type === 'object' ? stateFastJson.get(value as object) : undefined;
+        const text = fast ? fast() : JSON.stringify(value);
         if (text === undefined) { skippedNonJson = true; continue; }
         const prev = previous.get(key);
         if (prev !== undefined) existing++;
@@ -160,8 +172,8 @@ function serializeStateDeltaLine(
         if (prev !== text) {
             previous.set(key, text);
             let ek = encodedKeys.get(key);
-            if (ek === undefined) { ek = JSON.stringify(key); encodedKeys.set(key, ek); }
-            changed.push(`${ek}:${text}`);
+            if (ek === undefined) { ek = JSON.stringify(key) + ':'; encodedKeys.set(key, ek); }
+            dBody += (dBody ? ',' : '') + ek + text;
         }
     }
     let removedSuffix = '';
@@ -183,7 +195,7 @@ function serializeStateDeltaLine(
         }
     }
     const tickJson = Number.isFinite(tick) ? tick : 'null';
-    return `{"k":"${kind}","t":${tickJson},"d":{${changed.join(',')}}${removedSuffix}}\n`;
+    return '{"k":"' + kind + '","t":' + tickJson + ',"d":{' + dBody + '}' + removedSuffix + '}\n';
 }
 
 export function applyDelta(state: Record<string, unknown>, line: { d?: Record<string, unknown>; x?: string[] }): Record<string, unknown> {
@@ -286,22 +298,25 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
         // and outstanding input against the same limit. Regular replay and live
         // records must still fit in memory as one uncompressed document.
         const trace = !!env.BENCH_TRACE && !!env.TICK_RECORD_DIR && isLocalServer(meta.server);
-        let pending = '', pendingBytes = 0, buffered = 0, compressed = 0;
+        let pending: string[] = [], pendingBytes = 0, buffered = 0, compressed = 0;
         if (trace) gzip.on('data', (chunk: Buffer) => { compressed += chunk.length; });
         const flush = () => {
-            if (!pending) return;
-            const data = pending;
-            pending = '';
+            if (pending.length === 0) return;
+            const buf = Buffer.from(pending.join(''), 'utf8');
+            pending = [];
             const n = pendingBytes;
             pendingBytes = 0;
-            buffered += n;
-            gzip.write(data, () => { buffered -= n; });
+            if (trace) {
+                buffered += n;
+                gzip.write(buf, () => { buffered -= n; });
+            } else {
+                gzip.write(buf);
+            }
         };
         const recorder = tickRecorder({ ...meta, script, ...(currentRow && !meta.row ? { row: currentRow } : {}) }, {
             retainedBytes: trace ? () => compressed + buffered + pendingBytes : undefined,
             write(line, bytes) {
-                if (!trace) { gzip.write(line); return; }
-                pending += line;
+                pending.push(line);
                 pendingBytes += bytes;
                 if (pendingBytes >= 64 * 1024) flush();
             },

@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
-import { createTickRecorder, markRecords, readRecord, stateDelta, tagStateCache, tickRecorder } from '../src/tick-record';
+import { createTickRecorder, markRecords, readRecord, stateDelta, tagStateCache, tagStateFastJson, tickRecorder } from '../src/tick-record';
 
 const meta = { account: 'Marker', server: 'localhost:8888', script: 'scripts/fixture.ts', argv: [], startedAt: 1 };
 
@@ -114,4 +114,61 @@ test('tickRecorder cache-token and primitive fast paths match stateDelta across 
     expect(actual).toEqual(expected);
     // tracked (tok 201) was stringified on tick 1 and tick 5 (after primitive swap), skipped on ticks 2 and 3.
     expect(stringifyCalls).toBe(2);
+});
+
+test('tickRecorder tagStateFastJson and batched createTickRecorder flush match stateDelta byte-for-byte', async () => {
+    let fastCalls = 0;
+    const makeFast = (items: { id: number; name: string; reachable?: boolean }[], tok?: number) => {
+        const arr = items.map(x => ({ ...x }));
+        if (tok !== undefined) tagStateCache(arr, tok);
+        return tagStateFastJson(arr, () => {
+            fastCalls++;
+            return '[' + arr.map(x =>
+                `{"id":${x.id},"name":${JSON.stringify(x.name)}${x.reachable === undefined ? '' : `,"reachable":${x.reachable}`}}`,
+            ).join(',') + ']';
+        });
+    };
+
+    const states = [
+        { tick: 1, locs: makeFast([{ id: 1, name: 'Tree "Oak" \\ 1', reachable: true }, { id: 2, name: 'Door' }], 10) },
+        { tick: 2, locs: makeFast([{ id: 1, name: 'Tree "Oak" \\ 1', reachable: true }, { id: 2, name: 'Door' }], 10) },
+        { tick: 3, locs: makeFast([{ id: 1, name: 'Tree "Oak" \\ 1', reachable: false }], 11) },
+        { tick: 4 },
+        { tick: 5, locs: makeFast([{ id: 1, name: 'Tree "Oak" \\ 1', reachable: false }], 11) },
+    ];
+    const recorded: string[] = [];
+    const expected: string[] = [];
+    const refPrev = new Map<string, string>();
+    const rec = tickRecorder(meta, { write: l => recorded.push(l), close() {} });
+    for (let i = 0; i < states.length; i++) {
+        const t = i + 1;
+        const st = states[i]!;
+        rec.publish(t, st, 's');
+        const delta = stateDelta(refPrev, st);
+        expected.push(JSON.stringify({ k: 's', t, d: delta.d, ...(delta.x ? { x: delta.x } : {}) }) + '\n');
+    }
+    rec.end(states.length, 'done');
+    expect(recorded.filter(l => l.startsWith('{"k":"s"'))).toEqual(expected);
+    // Called on ticks 1, 3, and 5 (after removal); skipped on tick 2 via token 10.
+    expect(fastCalls).toBe(3);
+
+    // Verify batched gzip flushing for both plain (trace=false) and multi-chunk (>64 KiB) records.
+    const root = mkdtempSync(join(tmpdir(), 'tick-batch-'));
+    try {
+        const plainRec = createTickRecorder(meta, { root, env: { TICK_RECORD: '1' } })!;
+        const pad = 'x'.repeat(2048);
+        for (let t = 1; t <= 45; t++) {
+            plainRec.publish(t, { tick: t, payload: `${pad}-${t}` }, 's');
+        }
+        plainRec.end(45, 'done');
+        await plainRec.flushed;
+        const rows = readRecord(plainRec.file);
+        const sRows = rows.filter(r => r.k === 's');
+        expect(sRows).toHaveLength(45);
+        expect(sRows[0].d.payload).toBe(`${pad}-1`);
+        expect(sRows[44].d.payload).toBe(`${pad}-45`);
+        expect(rows[rows.length - 1]).toMatchObject({ k: 'end', t: 45, ticks: 45 });
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
