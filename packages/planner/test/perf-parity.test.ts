@@ -6,7 +6,7 @@ import { priceSteps, type CairnStep } from '../src/cairn-cli';
 import {
     bestSet, haggisActivities, haggisTravel, haggisUnsourceable, loadSnapshot, schedule, scheduleOverall, scheduleQpSpecialist, TRICKS,
 } from '../src/haggis';
-import { bestHaggisLeg, createHaggisLegCache, legCacheFor } from '../src/haggis/travel';
+import { bestHaggisLeg, bestHaggisTargetLeg, createHaggisLegCache, legCacheFor } from '../src/haggis/travel';
 import {
     bestElementalStaffForRunes, bestMiningPickaxe, bestWoodcuttingAxe, meleeWeaponSlot, planToolShopUpgrade, selectProgressiveLoadout,
 } from '../src/gear-progression';
@@ -36,6 +36,22 @@ test('legCacheFor binds a dedicated cache per haggisTravel model and skips non-H
     expect(legCacheFor(undefined)).toBeUndefined();
     expect(legCacheFor(custom)).toBeUndefined();
     expect(bestHaggisLeg(custom, 'a', 'b', 99, new Map(), false, c1)).toEqual({ ticks: 14, method: 'estimate' });
+    expect(bestHaggisTargetLeg(custom, 'a', 'b', 99, 0, false, c1, 'floor')).toEqual({ to: 'b', leg: { ticks: 14, method: 'estimate' } });
+
+    // disableTeleports legs (floor & realistic) and BANK target legs cache per model and match uncached results identically.
+    const noTpFloor1 = bestHaggisLeg(m1, 'lumbridge-spawn', 'bank:varrock-west-bank:0', 99, new Map(), true, c1, 'floor');
+    const noTpFloor2 = bestHaggisLeg(m1, 'lumbridge-spawn', 'bank:varrock-west-bank:0', 99, new Map(), true, c1, 'floor');
+    const noTpFloorUncached = bestHaggisLeg(m2, 'lumbridge-spawn', 'bank:varrock-west-bank:0', 99, new Map(), true, undefined, 'floor');
+    expect(noTpFloor1).toEqual(noTpFloorUncached);
+    expect(noTpFloor2).toBe(noTpFloor1);
+    const noTpReal1 = bestHaggisLeg(m1, 'lumbridge-spawn', 'bank:varrock-west-bank:0', 99, new Map(), true, c1, 'realistic');
+    const noTpRealUncached = bestHaggisLeg(m2, 'lumbridge-spawn', 'bank:varrock-west-bank:0', 99, new Map(), true, undefined, 'realistic');
+    expect(noTpReal1).toEqual(noTpRealUncached);
+    const bankCached1 = bestHaggisTargetLeg(m1, 'lumbridge-spawn', 'bank', 99, 15, false, c1, 'realistic');
+    const bankCached2 = bestHaggisTargetLeg(m1, 'lumbridge-spawn', 'bank', 99, 15, false, c1, 'realistic');
+    const bankUncached = bestHaggisTargetLeg(m2, 'lumbridge-spawn', 'bank', 99, 15, false, undefined, 'realistic');
+    expect(bankCached1).toEqual(bankUncached);
+    expect(bankCached2).toBe(bankCached1);
 });
 
 test('Haggis schedule, scheduleOverall, bestSet, and scheduleQpSpecialist match fresh uncached travel models identically', () => {
