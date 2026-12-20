@@ -240,18 +240,29 @@ for(const overlayRun of ['task-ammo-own','task-ammo-other'])test('main reads swa
 test('planned distant entry transfers exactly after travel; refusal, deadline and pause move nothing and log out',async()=>{
  const untouched={donor:{bank:90,pack:0},receiver:{bank:0,pack:0},sends:0};
  const holdings=(root:string)=>JSON.parse(readFileSync(join(root,'holdings.json'),'utf8'));
- const f=cliFixture();try{
-  // Travel outlasts the transfer deadline, which starts only after arrival.
-  const a=f.start('approach-slow',{FIXTURE_FAR:'Donor',FIXTURE_ARGS:'--approach-ms=5000 --request-ms=1000 --timeout-ms=1000'});
-  expect(await a.done).toBe(0);
-  expect(a.output()).toContain('PLANNED Donor 3253,3421,0');expect(a.output()).not.toContain('PLANNED Receiver');expect(a.output()).toContain('IDLE RESET Donor true');
-  expect(a.output()).toContain('LOCAL Receiver');expect(a.output().match(/LOGOUT /g)?.length).toBe(2);
-  expect(holdings(f.root)).toEqual({donor:{bank:0,pack:0},receiver:{bank:90,pack:0},sends:1});
- }finally{await f.cleanup();}
+ // Start each independent transfer only after the other child is waiting on its real guard timer.
+ const transfer=async(planned:boolean)=>{
+  const f=cliFixture();try{
+   // Travel outlasts the transfer deadline, which starts only after arrival.
+   const a=planned?f.start('approach-slow',{FIXTURE_FAR:'Donor',FIXTURE_ARGS:'--approach-ms=5000 --request-ms=1000 --timeout-ms=1000'}):f.start('',{FIXTURE_FAR:'Donor'});
+   expect(await a.done).toBe(0);
+   if(planned){
+    expect(a.output()).toContain('PLANNED Donor 3253,3421,0');expect(a.output()).not.toContain('PLANNED Receiver');expect(a.output()).toContain('IDLE RESET Donor true');
+   }else{
+    expect(a.output()).toContain('LOCAL Donor');expect(a.output()).not.toContain('PLANNED ');
+   }
+   expect(a.output()).toContain('LOCAL Receiver');expect(a.output().match(/LOGOUT /g)?.length).toBe(2);
+   expect(holdings(f.root)).toEqual({donor:{bank:0,pack:0},receiver:{bank:90,pack:0},sends:1});
+  }finally{await f.cleanup();}
+ };
  for(const stage of ['approach-refused','approach','pause']){
   const g=cliFixture();try{
    const p=g.start(stage==='pause'?'approach':stage,{FIXTURE_FAR:'Donor,Receiver',FIXTURE_ARGS:'--approach-ms='+(stage==='pause'?5000:1000)});
-   if(stage==='pause'){await p.hold();writeFileSync(join(g.root,'.practice/stop-Receiver'),'');}
+   if(stage!=='approach-refused'){
+    await p.hold();
+    if(stage==='pause')writeFileSync(join(g.root,'.practice/stop-Receiver'),'');
+    await transfer(stage==='approach');
+   }
    expect(await p.done).toBe(1);
    expect(p.output()).toContain({'approach-refused':'handoff planned approach failed: Donor',approach:'handoff approach deadline',pause:'existing stop-Receiver'}[stage]!);
    expect(p.output()).toContain('PLANNED Receiver');expect(p.output()).not.toContain('LOCAL ');
@@ -259,11 +270,6 @@ test('planned distant entry transfers exactly after travel; refusal, deadline an
    expect(existsSync(join(g.root,'.practice/account-leases/donor.lock'))).toBe(false);
   }finally{await g.cleanup();}
  }
- // Without the option a distant participant keeps the local approach.
- const h=cliFixture();try{
-  const p=h.start('',{FIXTURE_FAR:'Donor'});expect(await p.done).toBe(0);
-  expect(p.output()).toContain('LOCAL Donor');expect(p.output()).not.toContain('PLANNED ');
- }finally{await h.cleanup();}
 },20000);
 
 test('Varrock West approach decomposes the failed Port Sarim final leg before the exact transfer',async()=>{
