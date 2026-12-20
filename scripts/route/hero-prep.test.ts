@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildHeroPrepPackRequests, HERO_COIN_RESERVE, HERO_PREP_ITEMS, planHeroArmourCoins, gerrantEarlyBuy } from './hero-prep';
+import { buildHeroPrepPackRequests, HERO_COIN_RESERVE, HERO_PREP_ITEMS, heroAuburyRuneBuy, heroStartTeleRunes, planHeroArmourCoins, gerrantEarlyBuy } from './hero-prep';
 
 test('buildHeroPrepPackRequests keeps <=23 inventory slots while staging dusty key, runes, and 8 food', () => {
     const bank: Record<number, number> = {
@@ -88,4 +88,60 @@ test('a start near Port Sarim buys the rod and bait at Gerrant with the 94 pack 
     expect(gerrantEarlyBuy(30, true, 10)).toEqual({ rod: false, baitTotal: 17 });
     // Coins for fewer than 15 bait: the bank pass buys them later.
     expect(gerrantEarlyBuy(50, false, 0)).toBeUndefined();
+});
+
+test('heroAuburyRuneBuy buys Water + Fire runes within live coins left after Horvik while preserving Valaine + Gerrant + Barnaby', () => {
+    // 40-heroes-quest s7: started with 7,939 gp, spent 3,840 on Black platebody -> 4,099 gp left before Aubury.
+    // Valaine exact = 1,372 + 2,496 = 3,868 gp; reserve = 135 gp -> 96 gp rune budget -> buys 15 Water (60) + 7 Fire (28).
+    const have = {
+        [HERO_PREP_ITEMS.lawRune]: 49,
+        [HERO_PREP_ITEMS.airRune]: 87,
+        [HERO_PREP_ITEMS.waterRune]: 0,
+        [HERO_PREP_ITEMS.fireRune]: 3,
+    };
+    const buy = heroAuburyRuneBuy(have, {}, 4099, { helm: true, legs: true, tinder: false });
+    expect(buy).toEqual([
+        { id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, wantTotal: 15 },
+        { id: HERO_PREP_ITEMS.fireRune, pattern: /^fire rune$/i, wantTotal: 7 },
+    ]);
+    // Tight budget (only 52 gp over Valaine + reserve): prioritizes 13 Water runes (52 gp) first, skips Fire.
+    const tight = heroAuburyRuneBuy(have, {}, 3868 + 135 + 52, { helm: true, legs: true, tinder: false });
+    expect(tight).toEqual([
+        { id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, wantTotal: 13 },
+    ]);
+    // No spare budget above Valaine + reserve: buys nothing (never risks running short at Valaine/Gerrant/Barnaby).
+    expect(heroAuburyRuneBuy(have, {}, 3868 + 135, { helm: true, legs: true, tinder: false })).toEqual([]);
+    // Already holding 15 Water, 10 Fire, 45 Air: buys nothing.
+    expect(heroAuburyRuneBuy({ ...have, [HERO_PREP_ITEMS.waterRune]: 15, [HERO_PREP_ITEMS.fireRune]: 10 }, {}, 6000, { helm: true, legs: true, tinder: false })).toEqual([]);
+});
+
+test('heroStartTeleRunes carries Varrock + Falador tele runes from nearest start bank when slots allow', () => {
+    const bank = {
+        [HERO_PREP_ITEMS.lawRune]: 50,
+        [HERO_PREP_ITEMS.airRune]: 90,
+        [HERO_PREP_ITEMS.fireRune]: 4,
+        [HERO_PREP_ITEMS.waterRune]: 0,
+    };
+    // Far from Varrock (Ardougne) with Water planned at Aubury: withdraws 2 law, 6 air, 1 fire.
+    expect(heroStartTeleRunes(bank, 55, false, true, 0)).toEqual({
+        varrock: true,
+        falador: true,
+        withdraw: [
+            { id: HERO_PREP_ITEMS.lawRune, amount: 2 },
+            { id: HERO_PREP_ITEMS.airRune, amount: 6 },
+            { id: HERO_PREP_ITEMS.fireRune, amount: 1 },
+        ],
+    });
+    // Already near Varrock with Water banked: withdraws Falador Tele only (1 law, 3 air, 1 water).
+    expect(heroStartTeleRunes({ ...bank, [HERO_PREP_ITEMS.waterRune]: 5 }, 55, true, false, 0)).toEqual({
+        varrock: false,
+        falador: true,
+        withdraw: [
+            { id: HERO_PREP_ITEMS.lawRune, amount: 1 },
+            { id: HERO_PREP_ITEMS.airRune, amount: 3 },
+            { id: HERO_PREP_ITEMS.waterRune, amount: 1 },
+        ],
+    });
+    // Heavy armour sale fills pack: skips carrying tele runes so pack never overflows.
+    expect(heroStartTeleRunes(bank, 55, false, true, 16)).toEqual({ varrock: false, falador: false, withdraw: [] });
 });

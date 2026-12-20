@@ -321,7 +321,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         }
         if (routePlanMod && typeof routePlanMod.queryRouteOffThread === 'function') {
             try {
-                const { stateWalkProfile } = await import('../danger');
+                const { stateWalkProfile, walkDangerAccount } = await import('../danger');
                 const stNow = s.sdk.getState();
                 const corners = await routePlanMod.queryRouteOffThread<PathTile[]>({
                     kind: 'walk-plan',
@@ -330,7 +330,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
                     to: { x: to.x, z: to.z },
                     blocks: applyKnownDoorBlocks(s.sdk, from.level, from, to),
                     tempDoors,
-                    acct: JSON.parse(JSON.stringify(acct)),
+                    acct: walkDangerAccount(acct),
                     profile: stateWalkProfile(acct, stNow?.player, stNow?.prayers),
                 }, { timeoutMs: Math.min(ironStage ? (recover ? 1900 : 500) : 5_000, budgetMs) });
                 if (Array.isArray(corners) && corners.length > 0) {

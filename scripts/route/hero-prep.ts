@@ -3,8 +3,10 @@
 // are stocked and staged at Achietties (2904,3510) with zero Entrana-restricted gear worn.
 // Usage: bun scripts/route/hero-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
+import { componentId } from '../../packages/core/src/logout';
 import { waitOfflineText } from '../../packages/core/src/wait-offline';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
+import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import {
     bankCounts,
     buyFromNpcShop,
@@ -45,6 +47,8 @@ export const HERO_PREP_ITEMS = {
 } as const;
 
 const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
+const VARROCK_TELE_LAND = { x: 3212, z: 3424 } as const;
+const FALADOR_TELE_LAND = { x: 2965, z: 3378 } as const;
 const VARROCK_GEN_STORE = { x: 3217, z: 3415, level: 0 } as const;
 const AUBURY_RUNE_SHOP = { x: 3253, z: 3401, level: 0 } as const;
 const PORT_SARIM_GERRANT = { x: 3013, z: 3225, level: 0 } as const;
@@ -121,6 +125,90 @@ export interface HeroArmourCoinPlan {
     shortfall: number;
     buyTeleRunes: boolean;
     sell: Array<{ id: number; amount: number }>;
+}
+
+// Valaine sells at shop_sell_multiplier=1300 (champions_guild.npc:27): black full helm 1,372 + black platelegs 2,496.
+const VALAINE_HELM_PRICE = Math.floor((ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackHelm] ?? 0) * 1.3);
+const VALAINE_LEGS_PRICE = Math.floor((ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackLegs] ?? 0) * 1.3);
+// Post-armour coin floor: Gerrant rod (5..7) + 25 bait (75..80) + Barnaby ship (30) + buffer (25), plus 30 for customs if no laws.
+const POST_ARMOUR_MIN_COINS = 135;
+const AUBURY_RUNE_UNIT = 4;
+
+/** Exact runes to buy at Aubury within live coins left after Horvik, keeping Valaine + Gerrant + Barnaby covered. */
+export function heroAuburyRuneBuy(
+    have: Readonly<Record<number, number>>,
+    pack: Readonly<Record<number, number>>,
+    liveCoins: number,
+    opts: { helm: boolean; legs: boolean; tinder: boolean; forceFull?: boolean },
+): Array<{ id: number; pattern: RegExp; wantTotal: number }> {
+    if ((have[HERO_PREP_ITEMS.lawRune] ?? 0) < 1) return [];
+    const valaineExact = (opts.helm ? VALAINE_HELM_PRICE : 0) + (opts.legs ? VALAINE_LEGS_PRICE : 0) + (opts.tinder ? 2 : 0);
+    const postReserve = POST_ARMOUR_MIN_COINS + ((have[HERO_PREP_ITEMS.lawRune] ?? 0) < 3 ? 30 : 0);
+    let budget = liveCoins - valaineExact - postReserve;
+    if (budget < AUBURY_RUNE_UNIT) return [];
+    // Prioritize Water (unlocks all 5 Falador/Ardougne teleports), then Fire (Varrock teleports), then Air.
+    const targets: ReadonlyArray<{ id: number; pattern: RegExp; want: number }> = opts.forceFull
+        ? [
+            { id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, want: 15 },
+            { id: HERO_PREP_ITEMS.fireRune, pattern: /^fire rune$/i, want: 15 },
+            { id: HERO_PREP_ITEMS.airRune, pattern: /^air rune$/i, want: 50 },
+        ]
+        : [
+            { id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, want: 15 },
+            { id: HERO_PREP_ITEMS.fireRune, pattern: /^fire rune$/i, want: 10 },
+            { id: HERO_PREP_ITEMS.airRune, pattern: /^air rune$/i, want: 45 },
+        ];
+    const out: Array<{ id: number; pattern: RegExp; wantTotal: number }> = [];
+    for (const t of targets) {
+        const deficit = Math.max(0, t.want - (have[t.id] ?? 0));
+        if (deficit <= 0) continue;
+        const affordable = Math.min(deficit, Math.floor(budget / AUBURY_RUNE_UNIT));
+        if (affordable <= 0) continue;
+        out.push({ id: t.id, pattern: t.pattern, wantTotal: (pack[t.id] ?? 0) + affordable });
+        budget -= affordable * AUBURY_RUNE_UNIT;
+    }
+    return out;
+}
+
+/** Teleport runes to carry out of the start bank for Varrock Tele (into Horvik) and Falador Tele (out of Valaine). */
+export function heroStartTeleRunes(
+    bank: Readonly<Record<number, number>>,
+    magicLvl: number,
+    nearVarrock: boolean,
+    willBuyWater: boolean,
+    sellSlots: number,
+): { varrock: boolean; falador: boolean; withdraw: Array<{ id: number; amount: number }> } {
+    if (sellSlots > 28 - ARMOUR_BUY_SLOTS - 4) return { varrock: false, falador: false, withdraw: [] };
+    const laws = bank[HERO_PREP_ITEMS.lawRune] ?? 0;
+    const airs = bank[HERO_PREP_ITEMS.airRune] ?? 0;
+    const fires = bank[HERO_PREP_ITEMS.fireRune] ?? 0;
+    const waters = bank[HERO_PREP_ITEMS.waterRune] ?? 0;
+    const varrock = !nearVarrock && magicLvl >= 25 && laws >= 1 && airs >= 3 && fires >= 1;
+    const falador = magicLvl >= 37
+        && laws >= (varrock ? 2 : 1)
+        && airs >= (varrock ? 6 : 3)
+        && (waters >= 1 || willBuyWater);
+    const withdraw: Array<{ id: number; amount: number }> = [];
+    const needLaw = (varrock ? 1 : 0) + (falador ? 1 : 0);
+    const needAir = (varrock ? 3 : 0) + (falador ? 3 : 0);
+    if (needLaw > 0) withdraw.push({ id: HERO_PREP_ITEMS.lawRune, amount: needLaw });
+    if (needAir > 0) withdraw.push({ id: HERO_PREP_ITEMS.airRune, amount: needAir });
+    if (varrock) withdraw.push({ id: HERO_PREP_ITEMS.fireRune, amount: 1 });
+    if (falador && waters >= 1) withdraw.push({ id: HERO_PREP_ITEMS.waterRune, amount: 1 });
+    return { varrock, falador, withdraw };
+}
+
+async function castHeroTeleport(
+    q: QuestPrepHandle,
+    comp: 'magic:varrock_teleport' | 'magic:falador_teleport',
+    dest: { x: number; z: number },
+): Promise<boolean> {
+    if (q.lvl() === 0 && q.cheb(dest.x, dest.z) <= 25) return true;
+    const magicLvl = q.s.sdk.getSkill('Magic')?.level ?? 1;
+    const worn = (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number');
+    if (!castable(comp, id => q.cnt(id), worn, magicLvl)) return false;
+    await q.s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: `hero-prep ${comp}` });
+    return q.waitUntil(() => q.lvl() === 0 && q.cheb(dest.x, dest.z) <= 20, 10);
 }
 
 /** Budgets the Black armour, tinderbox and optional teleport runes against banked coins; plans Horvik sales for a shortfall. */
@@ -273,11 +361,12 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         ]);
     }
 
-    let bank = await openBankChecked(q, 'hero prep varrock bank', VARROCK_WEST_BANK);
+    let bank = await openBankChecked(q, 'hero prep start bank');
     await unequipAll(q);
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
 
+    const magicLvl = q.s.sdk.getSkill('Magic')?.level ?? 1;
     const needBody = (bank[HERO_PREP_ITEMS.blackBody] ?? 0) === 0;
     const needHelm = (bank[HERO_PREP_ITEMS.blackHelm] ?? 0) === 0;
     const needLegs = (bank[HERO_PREP_ITEMS.blackLegs] ?? 0) === 0;
@@ -288,12 +377,25 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     const wantTeleRunes = (bank[HERO_PREP_ITEMS.lawRune] ?? 0) > 0 && (needAirRunes || needWaterRunes || needFireRunes);
     const coinPlan = planHeroArmourCoins(bank, { body: needBody, helm: needHelm, legs: needLegs, tinder: needTinder, teleRunes: wantTeleRunes });
     const needTeleRunes = coinPlan.buyTeleRunes;
-    if (needBody || needHelm || needLegs || needTinder || needTeleRunes) {
-        console.log(`HERO_PREP_COINS ${JSON.stringify({ coins: bank[HERO_PREP_ITEMS.coins] ?? 0, ...coinPlan })}`);
+    const estimatedAfterHorvik = (bank[HERO_PREP_ITEMS.coins] ?? 0) - (needBody ? (ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackBody] ?? 0) : 0);
+    const mayBuyAubury = wantTeleRunes && (
+        needTeleRunes
+        || heroAuburyRuneBuy(bank, {}, estimatedAfterHorvik, { helm: needHelm, legs: needLegs, tinder: needTinder }).length > 0
+    );
+    if (needBody || needHelm || needLegs || needTinder || mayBuyAubury) {
+        console.log(`HERO_PREP_COINS ${JSON.stringify({ coins: bank[HERO_PREP_ITEMS.coins] ?? 0, ...coinPlan, mayBuyAubury })}`);
+        const nearVarrock = q.lvl() === 0 && q.cheb(VARROCK_TELE_LAND.x, VARROCK_TELE_LAND.z) <= 80;
+        const sellSlots = coinPlan.sell.reduce((n, s) => n + s.amount, 0);
+        const startTele = heroStartTeleRunes(bank, magicLvl, nearVarrock, mayBuyAubury && needWaterRunes, sellSlots);
         await withdrawIdsChecked(q, [
             { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 10_000) },
             ...coinPlan.sell,
+            ...startTele.withdraw,
         ]);
+        if (startTele.varrock) {
+            await closeBankChecked(q);
+            await castHeroTeleport(q, 'magic:varrock_teleport', VARROCK_TELE_LAND);
+        }
         if (needBody || coinPlan.sell.length) {
             await fromBank(q, () => q.travel('to horvik', { x: 3229, z: 3438, tol: 2 }));
             await sellArmourToHorvik(q, coinPlan.estimatedCost);
@@ -304,13 +406,26 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /shop keeper|shop assistant/i, [{ id: HERO_PREP_ITEMS.tinderbox, pattern: /^tinderbox$/i, wantTotal: 1 }]);
             needTinder = false;
         }
-        if (needTeleRunes) {
+        const postStartHave: Record<number, number> = {
+            ...bank,
+            [HERO_PREP_ITEMS.lawRune]: Math.max(0, (bank[HERO_PREP_ITEMS.lawRune] ?? 0) - (startTele.varrock ? 1 : 0)),
+            [HERO_PREP_ITEMS.airRune]: Math.max(0, (bank[HERO_PREP_ITEMS.airRune] ?? 0) - (startTele.varrock ? 3 : 0)),
+            [HERO_PREP_ITEMS.fireRune]: Math.max(0, (bank[HERO_PREP_ITEMS.fireRune] ?? 0) - (startTele.varrock ? 1 : 0)),
+        };
+        const packRunes: Record<number, number> = {
+            [HERO_PREP_ITEMS.waterRune]: q.cnt(HERO_PREP_ITEMS.waterRune),
+            [HERO_PREP_ITEMS.fireRune]: q.cnt(HERO_PREP_ITEMS.fireRune),
+            [HERO_PREP_ITEMS.airRune]: q.cnt(HERO_PREP_ITEMS.airRune),
+        };
+        const auburyBuy = heroAuburyRuneBuy(postStartHave, packRunes, q.cnt(HERO_PREP_ITEMS.coins), {
+            helm: needHelm,
+            legs: needLegs,
+            tinder: false,
+            forceFull: needTeleRunes,
+        });
+        if (auburyBuy.length > 0) {
             await fromBank(q, () => q.travel('to aubury runes', { x: AUBURY_RUNE_SHOP.x, z: AUBURY_RUNE_SHOP.z, tol: 2 }));
-            await buyFromNpcShop(q, /^aubury$/i, [
-                ...(needAirRunes ? [{ id: HERO_PREP_ITEMS.airRune, pattern: /^air rune$/i, wantTotal: 50 }] : []),
-                ...(needWaterRunes ? [{ id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, wantTotal: 15 }] : []),
-                ...(needFireRunes ? [{ id: HERO_PREP_ITEMS.fireRune, pattern: /^fire rune$/i, wantTotal: 15 }] : []),
-            ]);
+            await buyFromNpcShop(q, /^aubury$/i, auburyBuy);
         }
         await closeBankChecked(q);
         if (needHelm || needLegs) {
@@ -320,7 +435,8 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             await q.travel('to louie legs', { x: 3316, z: 3175, tol: 2 });
             await buyFromNpcShop(q, /^louie legs$/i, [{ id: HERO_PREP_ITEMS.blackLegs, pattern: /^black platelegs$/i, wantTotal: 1 }]);
         }
-        bank = await openBankChecked(q, 'post black armour bank', VARROCK_WEST_BANK);
+        const fallyTeleOk = await castHeroTeleport(q, 'magic:falador_teleport', FALADOR_TELE_LAND);
+        bank = await openBankChecked(q, 'post black armour bank', fallyTeleOk ? FALADOR_WEST_BANK : VARROCK_WEST_BANK);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
@@ -335,18 +451,20 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
 
     if ((bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0) {
         if (needDruidsForHerb) {
-            const magicLvl = q.s.sdk.getSkill('Magic')?.level ?? 1;
-            if (magicLvl >= 37 && (bank[HERO_PREP_ITEMS.lawRune] ?? 0) >= 5 && (bank[HERO_PREP_ITEMS.airRune] ?? 0) >= 3 && (bank[HERO_PREP_ITEMS.waterRune] ?? 0) >= 1) {
-                await withdrawIdsChecked(q, [
-                    { id: HERO_PREP_ITEMS.lawRune, amount: 1 },
-                    { id: HERO_PREP_ITEMS.airRune, amount: 3 },
-                    { id: HERO_PREP_ITEMS.waterRune, amount: 1 },
-                ]);
-                await closeBankChecked(q);
+            if (q.lvl() !== 0 || q.cheb(FALADOR_WEST_BANK.x, FALADOR_WEST_BANK.z) > 10) {
+                if (magicLvl >= 37 && (bank[HERO_PREP_ITEMS.lawRune] ?? 0) >= 5 && (bank[HERO_PREP_ITEMS.airRune] ?? 0) >= 3 && (bank[HERO_PREP_ITEMS.waterRune] ?? 0) >= 1) {
+                    await withdrawIdsChecked(q, [
+                        { id: HERO_PREP_ITEMS.lawRune, amount: 1 },
+                        { id: HERO_PREP_ITEMS.airRune, amount: 3 },
+                        { id: HERO_PREP_ITEMS.waterRune, amount: 1 },
+                    ]);
+                    await closeBankChecked(q);
+                    await castHeroTeleport(q, 'magic:falador_teleport', FALADOR_TELE_LAND);
+                }
+                bank = await openBankChecked(q, 'falador druid prep bank', FALADOR_WEST_BANK);
+                await depositAllExcept(q, new Set());
+                bank = bankCounts(q.s);
             }
-            bank = await openBankChecked(q, 'falador druid prep bank', FALADOR_WEST_BANK);
-            await depositAllExcept(q, new Set());
-            bank = bankCounts(q.s);
             const melee = prepMeleeTier(q, bank);
             const wep = melee.find(id => (bank[id] ?? 0) > 0);
             const hasVialWater = (bank[HERO_PREP_ITEMS.vialWater] ?? 0) > 0;
@@ -435,7 +553,13 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         }
         if (!q.has(HERO_PREP_ITEMS.harralanderUnf)) await q.fail('failed to brew harralander potion (unf)');
 
-        bank = await openBankChecked(q, 'post harralander unf bank', needVialFill || needDruidsForHerb ? FALADOR_WEST_BANK : VARROCK_WEST_BANK);
+        bank = await openBankChecked(
+            q,
+            'post harralander unf bank',
+            needVialFill || needDruidsForHerb || (q.lvl() === 0 && q.cheb(FALADOR_WEST_BANK.x, FALADOR_WEST_BANK.z) <= 30)
+                ? FALADOR_WEST_BANK
+                : undefined,
+        );
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
@@ -447,9 +571,21 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     const needLogs = (bank[HERO_PREP_ITEMS.logs] ?? 0) === 0;
     if (needRod || needBait || needPick || needTinder || needLogs) {
         const axe = needLogs ? AXES.find(id => (bank[id] ?? 0) > 0) : undefined;
+        const canTeleBackFromSupplies = (needRod || needBait || needPick)
+            && magicLvl >= 37
+            && (bank[HERO_PREP_ITEMS.lawRune] ?? 0) >= 1
+            && (bank[HERO_PREP_ITEMS.airRune] ?? 0) >= 3
+            && (bank[HERO_PREP_ITEMS.waterRune] ?? 0) >= 1;
         await withdrawIdsChecked(q, [
             { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 500) },
             ...(axe ? [{ id: axe, amount: 1 }] : []),
+            ...(canTeleBackFromSupplies
+                ? [
+                    { id: HERO_PREP_ITEMS.lawRune, amount: 1 },
+                    { id: HERO_PREP_ITEMS.airRune, amount: 3 },
+                    { id: HERO_PREP_ITEMS.waterRune, amount: 1 },
+                ]
+                : []),
         ]);
         if (needPick) {
             await fromBank(q, () => q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 }));
@@ -461,6 +597,10 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                 ...(needRod ? [{ id: HERO_PREP_ITEMS.rod, pattern: /^fishing rod$/i, wantTotal: 1 }] : []),
                 ...(needBait ? [{ id: HERO_PREP_ITEMS.bait, pattern: /^fishing bait$/i, wantTotal: 25 }] : []),
             ]);
+        }
+        if (canTeleBackFromSupplies && q.cheb(FALADOR_WEST_BANK.x, FALADOR_WEST_BANK.z) > 60) {
+            await closeBankChecked(q);
+            await castHeroTeleport(q, 'magic:falador_teleport', FALADOR_TELE_LAND);
         }
         if (needTinder) {
             await fromBank(q, () => q.travel('to falador general store', { x: 2958, z: 3388, tol: 2 }));

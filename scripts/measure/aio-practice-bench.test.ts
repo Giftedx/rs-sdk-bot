@@ -312,7 +312,19 @@ describe('benchCases lazy cache invariants', () => {
 
       writeFileSync(dep, 'export const v = 2;\n');
       utimesSync(dep, 1_700_000_010, 1_700_000_010);
-      expect(computeCaseHash(sampleCase)).not.toBe(h1);
+      const h2 = computeCaseHash(sampleCase);
+      expect(h2).not.toBe(h1);
+
+      const dep2 = join(dir, 'dep2.ts');
+      writeFileSync(dep2, 'export const w = 3;\n');
+      utimesSync(dep2, 1_700_000_020, 1_700_000_020);
+      writeFileSync(entry, "import { v } from './dep';\nimport { w } from './dep2';\nexport const out = v + w;\n");
+      utimesSync(entry, 1_700_000_020, 1_700_000_020);
+      const h3 = computeCaseHash(sampleCase);
+      expect(h3).not.toBe(h2);
+      writeFileSync(dep2, 'export const w = 4;\n');
+      utimesSync(dep2, 1_700_000_030, 1_700_000_030);
+      expect(computeCaseHash(sampleCase)).not.toBe(h3);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

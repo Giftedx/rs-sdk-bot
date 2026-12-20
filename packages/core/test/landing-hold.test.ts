@@ -397,3 +397,13 @@ test('queue cutscene message holds arm even >LANDING_ARM_TICKS after the last op
     opOnly.tick(100, false, false, false, ['The pigeons fly towards the watch tower']);
     expect(opOnly.readyAt({ type: 'walkTo' }, 100)).toBe(100);
 });
+
+test('multi-menu jump(label) holds Dwarf Cannon repairs and excludes shared consume_messages.dbrow strings', () => {
+    expect(messageHoldDelay('You use your tool kit and attempt to fix the pipe...')).toBe(2);
+    expect(messageHoldDelay('After some tinkering you manage to fix it.')).toBe(2);
+    expect(messageHoldDelay("It's too hard you fail to fix it.")).toBe(0);
+    expect(messageHoldDelay('Oh dear you are...')).toBe(4);
+    expect(messageHoldDelay('You eat the Karambwan.')).toBeUndefined();
+    expect(messageHoldDelay('You drink the cocktail.')).toBeUndefined();
+    expect(landingHoldTable()['npc:1407:1']).toMatchObject({ loc: 'mm_daero', dialogDelay: 4 });
+});

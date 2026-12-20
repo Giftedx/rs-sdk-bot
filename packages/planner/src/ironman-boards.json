@@ -3413,8 +3413,8 @@
         "qp-troll-chain"
       ],
       "coins": {
-        "source": "The plan stage takes its herbs from goutweed (HERB_SOURCE=goutweed: the storeroom crate of Eadgar's Ruse, row qp-troll-chain, and Sanfew). Its first step buys the trip runes at Lundail (plan-stages.ts GOUTWEED_RUNES_STEP: 60 law, 60 air, 40 fire, 20 water): 4,991 coins at the base shelf price less the runes held (plan-row-needs.test.ts stepSpend), so 5,000.",
-        "cost": 5000
+        "source": "The plan stage takes its herbs from goutweed (HERB_SOURCE=goutweed: the storeroom crate of Eadgar's Ruse, row qp-troll-chain, and Sanfew). Its first step buys the trip runes at Lundail (plan-stages.ts GOUTWEED_RUNES_STEP: 75 law, 75 air, 50 fire, 25 water): 7,034 coins at the base shelf price less the runes held (plan-row-needs.test.ts stepSpend), so 7,100.",
+        "cost": 7100
       },
       "minLevel": {
         "magic": 61

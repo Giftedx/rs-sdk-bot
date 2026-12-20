@@ -1,6 +1,6 @@
 // Session-bound PathDeps adapter and door-policy masking for in-process bot walks.
 import { blockedDoorsNear, installDoorPolicy, type Account, type Door, type DoorBlock } from '../world';
-import { inWilderness as isInWilderness } from '../danger';
+import { inWilderness as isInWilderness, walkDangerAccount } from '../danger';
 import { accountForSdk, withDoorPolicy } from '../door-policy';
 import { offThreadRouteWanted, queryRouteOffThread } from '../route-query';
 import type { WalkDangerResult } from '../route-worker';
@@ -118,7 +118,7 @@ export async function sessionWalker(s: {
                     ...(avoid?.length ? { avoid: [...avoid] } : {}),
                     blocks,
                     tempDoors,
-                    acct: JSON.parse(JSON.stringify(acct)),
+                    acct: walkDangerAccount(acct),
                     profile: stateWalkProfile(acct, st?.player, st?.prayers),
                 });
             }

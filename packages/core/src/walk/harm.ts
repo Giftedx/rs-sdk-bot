@@ -39,7 +39,7 @@ const legsOf = (t: TripPlan) => [...t.legs, ...(t.bank?.then ?? [])];
 // the account with avoidHarm naming the zones that make the open route unsafe (danger/exposure.ts harmSpawns;
 // danger/guard.ts guardRoute closes their squares).
 export async function routeHarm(s: Walker, from: Tile, to: Tile, acct: Account, r: TripPlan, replan: (a: Account) => Promise<TripPlan | null>): Promise<RouteHarm> {
-    const { dangerSummary, guardWalk, harmSpawns, huntersNear, npcReach, planAroundHarm, routeDanger, routeExposure, setDangerDoorAt, stateWalkProfile } = await import('../danger');
+    const { dangerSummary, guardWalk, harmSpawns, huntersNear, npcReach, planAroundHarm, routeDanger, routeExposure, setDangerDoorAt, stateWalkProfile, walkDangerAccount } = await import('../danger');
     const st = s.sdk.getState();
     const p = stateWalkProfile(acct, st?.player, st?.prayers);
     // No hunter of this account near any walk leg: nothing to price, and no path search.
@@ -53,7 +53,7 @@ export async function routeHarm(s: Walker, from: Tile, to: Tile, acct: Account, 
     let localEnv: { pf: any; grid: any; reach: ReturnType<typeof npcReach> } | null = null;
     const measureExposure = async (legs: ReturnType<typeof legsOf>) => {
         if (offThreadRouteWanted()) {
-            return queryRouteOffThread<import('../danger').WalkExposure>({ kind: 'route-exposure', from, legs, profile: p, acct: JSON.parse(JSON.stringify(acct)) });
+            return queryRouteOffThread<import('../danger').WalkExposure>({ kind: 'route-exposure', from, legs, profile: p, acct: walkDangerAccount(acct) });
         }
         if (!localEnv) {
             const [pf, grid] = await Promise.all([

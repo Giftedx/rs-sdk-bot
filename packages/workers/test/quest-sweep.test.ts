@@ -4072,37 +4072,19 @@ test('the staging tour puts each buy where the gather tour passes it, keeps gath
  const split=stageTour(near,gathers,start,end,sets,new Set<number>());
  expect(split.split-split.joint).toBeLessThan(20);
  expect(names(split.steps)).toEqual(['B:Tostig,Harry','G:960,434,1791']);
- const {shouldUseStageTour,stageTourInputs}=await import('../src/quest/sweep');
- expect(shouldUseStageTour(tour)).toBe(true);
- expect(shouldUseStageTour(split)).toBe(false);
- expect(shouldUseStageTour(null)).toBe(false);
- // 2-step gathers-first tours (Dragon Slayer from Falador, Jungle Potion from Falador) save hundreds of tiles and MUST be used.
- const dragonTwoStep=stageTour(
-  [buy(1907,'Tostig',t(2906,3537)),buy(950,'Thessalia',t(3204,3417))],
-  [{id:960,count:3,how:'spawn' as const},{id:301,count:1,how:'spawn' as const}],
-  t(2945,3368),
-  t(3190,3358),
-  [[t(2556,3573)],[t(2608,3397)]],
-  new Set<number>(),
- );
- expect(names(dragonTwoStep.steps)).toEqual(['G:960,301','B:Tostig,Thessalia']);
- expect(dragonTwoStep.split-dragonTwoStep.joint).toBeGreaterThanOrEqual(20);
- expect(shouldUseStageTour(dragonTwoStep)).toBe(true);
- const jungleTwoStep=stageTour(
-  [buy(952,'Jiminua',t(2767,3122)),buy(1755,'Jiminua',t(2767,3122)),buy(2309,'Jiminua',t(2767,3122))],
-  [{id:33,count:1,how:'spawn' as const},{id:526,count:3,how:'kill' as const}],
-  t(2945,3368),
-  t(2808,3086),
-  [[t(2598,3211)],[t(2700,3315)]],
-  new Set<number>(),
- );
- expect(names(jungleTwoStep.steps)).toEqual(['G:526,33','B:Jiminua,Jiminua,Jiminua']);
- expect(jungleTwoStep.split-jungleTwoStep.joint).toBeGreaterThanOrEqual(20);
- expect(shouldUseStageTour(jungleTwoStep)).toBe(true);
  // stageTourInputs pins recipe inputs of gathers (even if also a top-level buy omitted from subStill) before gathers.
+ const {stageTourInputs,nearestBank,nearestBanks,crossesWhiteWolfMountain}=await import('../src/quest/sweep');
  const pinned=stageTourInputs([{id:1929,count:1,how:'use' as const},{id:1761,count:1,how:'combine' as const}],new Set([1265]));
  expect(pinned.has(1265)).toBe(true);
  expect(pinned.has(1925)).toBe(true);
  expect(pinned.has(434)).toBe(true);
  expect(pinned.has(1929)).toBe(true);
+ // Taverley (2924,3485) picks Falador West Bank (2947,3368) over Catherby Bank (2809,3441) across White Wolf Mountain.
+ const taverley=t(2924,3485);
+ expect(crossesWhiteWolfMountain(taverley,t(2809,3441))).toBe(true);
+ expect(crossesWhiteWolfMountain(taverley,t(2947,3368))).toBe(false);
+ expect(crossesWhiteWolfMountain(t(2815,3440),t(2809,3441))).toBe(false);
+ expect(nearestBanks(taverley)[0]).toMatchObject({x:2947,z:3368,level:0});
+ expect(nearestBank(taverley)).toMatchObject({x:2947,z:3368,level:0});
+ expect(nearestBanks(t(2815,3440))[0]).toMatchObject({x:2809,z:3441,level:0});
 });

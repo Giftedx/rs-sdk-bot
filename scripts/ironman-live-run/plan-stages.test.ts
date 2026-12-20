@@ -1525,16 +1525,21 @@ test('the goutweed rune step buys laws only when the account owns fewer than the
     const runes = GOUTWEED_RUNES_STEP;
     expect((PLAN_ROWS['herb-druids'] as { steps: RowStep[] }).steps[0]).toBe(GOUTWEED_RUNES_STEP);
     expect(parseStep(runes.text).script).toBe('scripts/route/lundail-laws.ts');
+    expect(runes.text).toContain('lundail-laws.ts 75 RUNES_HELD=556:75,554:50,555:25');
     const at = (xp: number, laws: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Herblore', xp }], bank: [{ id: 563, name: 'Law rune', count: laws }] }, 'Iron');
-    // Live HaggisIron at the plan-69 restart: Herblore 458,370 XP, 52 laws. The Lundail walk bought 8 of them.
-    const left = XP_99 - 458_370;
-    const need = Math.ceil(left * 3 / (24 * 1580)) + 6;
-    expect(need).toBeLessThanOrEqual(52);
-    expect(stepDecision(runes, at(458_370, 52)).run).toBe(false);
-    expect(stepDecision(runes, at(458_370, need - 1)).run).toBe(true);
-    expect(stepDecision(runes, at(458_370, need)).run).toBe(false);
-    // Near 99 the 6 spare laws (2 trips) are enough.
-    expect(stepDecision(runes, at(XP_99 - 20_000, 8)).run).toBe(false);
-    expect(stepDecision(runes, at(XP_99 - 20_000, 7)).run).toBe(true);
+    // Qual #6 (50690109447 s7/s8) entered plan-70-herb-druids at Herblore 92 (639,755 XP, 358,703 XP left) and ran out
+    // of 60 laws at trip 18 (~854 XP/herb + ~9 laws spent on secondary/shop teleports). Conservative 800 XP/herb + 12 spare
+    // requires 69 laws so 60 laws triggers a top-up to 75, while 69 skips.
+    const left = XP_99 - 639_755;
+    const need = Math.ceil(left * 3 / (24 * 800)) + 12;
+    expect(need).toBeGreaterThan(60);
+    expect(need).toBeLessThanOrEqual(75);
+    expect(stepDecision(runes, at(639_755, 60)).run).toBe(true);
+    expect(stepDecision(runes, at(639_755, need - 1)).run).toBe(true);
+    expect(stepDecision(runes, at(639_755, need)).run).toBe(false);
+    // Near 99 the 12 spare laws plus remaining trips skip cleanly.
+    const nearNeed = Math.ceil(20_000 * 3 / (24 * 800)) + 12;
+    expect(stepDecision(runes, at(XP_99 - 20_000, nearNeed)).run).toBe(false);
+    expect(stepDecision(runes, at(XP_99 - 20_000, nearNeed - 1)).run).toBe(true);
     expect(stepDecision(runes, at(XP_99, 0)).run).toBe(false);
 });
