@@ -1,0 +1,113 @@
+import { expect, test } from 'bun:test';
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Session } from '../../core/src/inprocess';
+import { inWilderness } from '../../core/src/danger';
+import { registerSessionPrayer, unregisterSessionPrayer } from '../../core/src/prayer-guard/hold';
+import { readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerGoal, slayerSupplies, slayerTarget, slayerWithdrawals } from '../src/combat/slayer-training';
+
+test('assignment lines cover first, repeat and gem recovery with wrapped names', () => {
+    expect(readSlayerTask("We'll start you off hunting Crawling|Hands, you'll need to kill 48 of them.")).toEqual({ name: 'crawling hands', left: 48 });
+    expect(readSlayerTask("Excellent, you're doing great. Your new task is to kill 12 Kalphite.")).toEqual({ name: 'kalphite', left: 12 });
+    expect(readSlayerTask("You're currently assigned to kill cave crawlers; only 8 more to go.")).toEqual({ name: 'cave crawlers', left: 8 });
+    expect(readSlayerTask('You need something new to hunt.')).toBe('unassigned');
+    expect(readSlayerTask('I need another assignment.')).toBeUndefined();
+    expect(() => readSlayerTask('Your new task is to kill 18 Dragons.')).toThrow('unsupported');
+    expect(() => readSlayerTask('Your new task is to kill 0 Bears.')).toThrow('unsupported');
+});
+
+test('all Turael camps avoid the Wilderness and have distinct task IDs', () => {
+    const rows = Object.values(SLAYER_CAMPS);
+    expect(rows).toHaveLength(20);
+    expect(rows.every(c => c.ids.length > 0 && !inWilderness(c.x, c.z))).toBe(true);
+    const ids = rows.flatMap(c => c.ids);
+    expect(new Set(ids).size).toBe(ids.length);
+    const base = join(process.env.SLAYER_TEST_SDK ?? join(import.meta.dir, '../../../vendor/rs-sdk'), 'server/content/scripts/skill_slayer/configs');
+    if (!process.env.SLAYER_TEST_SDK && !existsSync(base)) return; // the 19-skill practice pack
+    const read = (file: string) => readFileSync(join(base, file), 'utf8');
+    const keys = [...read('slayer_master_tasks.dbrow').matchAll(/^data=task,(turael_\w+)/gm)].map(m => m[1]!);
+    const tasks = new Map([...read('slayer_tasks.dbrow').matchAll(/^\[(turael_\w+)\]\s+table=slayer_master_task\s+data=task,\^(\w+)/gm)].map(m => [m[1], m[2]]));
+    const names = new Map([...read('task_name.enum').matchAll(/^val=\^(\w+),([^\r\n]+)/gm)].map(m => [m[1], m[2]!.toLowerCase()]));
+    expect(keys.map(k => names.get(tasks.get(k)!)).sort()).toEqual(Object.keys(SLAYER_CAMPS).sort());
+    const varps = read('../../../pack/varp.pack');
+    expect(varps).toMatch(/^394=slayer_count\r?$/m);
+    expect(varps).toMatch(/^395=slayer_target\r?$/m);
+    expect(read('slayer.constant')).toMatch(/^\^slayer_goblin\s*=\s*2\r?$/m);
+    expect(names.get(tasks.get('turael_goblins')!)).toBe('goblins');
+});
+
+test('a missing skill, boost or partial XP cannot close Slayer', async () => {
+    expect(() => slayerGoal(null, 99)).toThrow('unavailable');
+    expect(slayerGoal({ baseLevel: 98, experience: 998458 }, 99)).toBe(false);
+    expect(slayerGoal({ baseLevel: 99, experience: 998457 }, 99)).toBe(false);
+    expect(slayerGoal({ baseLevel: 99, experience: 998458 }, 99)).toBe(true);
+    await expect(runSlayerTrainingCli(['test', '100'])).rejects.toThrow('Usage');
+});
+
+const goblin = { id: 298, index: 17, x: 2954, z: 3500, distance: 4, hp: null, targetIndex: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+test('target by config and attack op, never by display name or foreign engagement', () => {
+    const nearbyNpcs = [
+        { ...goblin, distance: 1, id: 745 }, { ...goblin, distance: 1, hp: 0 },
+        { ...goblin, distance: 1, inCombat: true }, { ...goblin, distance: 1, optionsWithIndex: [] },
+        { ...goblin, distance: 1, x: 3000 }, goblin,
+    ];
+    const session = { sdk: { getState: () => ({ player: { level: 0 }, nearbyNpcs }) } } as unknown as Session;
+    expect(Object.is(slayerTarget(session, SLAYER_CAMPS.goblins), goblin)).toBe(true);
+});
+
+test('a gem resume spends one attack on the assigned mob and exits on confirmed Slayer XP', async () => {
+    let tick = 0, xp = 0, attacks = 0;
+    const pages = [
+        { text: '', options: [{ index: 4, text: 'How am I doing so far?' }, { index: 7, text: 'Who are you?' }] },
+        { text: "You're currently assigned to kill goblins; only 15 more to go.", options: [{ index: 0, text: 'Continue' }] },
+        { text: '', options: [{ index: 6, text: "That's all thanks." }] },
+    ];
+    const clicks: (string | number)[] = [];
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        sdk: {
+            getState: () => ({ player: { combatLevel: 88, hp: 72, worldX: 2954, worldZ: 3500, level: 0 },
+                nearbyNpcs: [goblin], prayers: { prayerPoints: 20 } }),
+            getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 70 },
+            getEquipment: () => [{ slot: 3, id: 1333 }],
+            getInventory: () => [{ slot: 1, id: 4155 }, { slot: 0, id: 385 }, { slot: 2, id: 995, count: 1100 }],
+            sendUseItem: async (slot: number, op: number) => ({ success: slot === 1 && op === 1 }),
+            getDialog: () => pages[tick] ? { ...pages[tick], isOpen: true, pageId: String(tick) } : null,
+            clickDialogByText: async (text: string) => { clicks.push(text); return { success: true }; },
+            sendClickDialog: async (index: number) => { clicks.push(index); return { success: true }; },
+        },
+        bot: { attack: async (target: typeof goblin) => {
+            expect(target.index).toBe(17);
+            attacks++;
+            xp = 120;
+            return { success: true };
+        } },
+    } as unknown as Session;
+    const release = () => ({ release() {} });
+    registerSessionPrayer(session.sdk, release, release);
+    try {
+        expect(await runSlayerTraining(session, 2, 20, () => false)).toMatchObject({ level: 2, kills: 1, xp: 120 });
+        expect(clicks).toEqual(['How am I doing so far?', 0, "That's all thanks."]);
+        expect(attacks).toBe(1);
+    } finally { unregisterSessionPrayer(session.sdk); }
+});
+
+test('bank supplies preserve the gem, spend high-heal stock first and batch shortages only', () => {
+    expect(slayerWithdrawals([{ id: 4155, count: 1 }, { id: 995, count: 14000 }], [
+        { id: 995, count: 2000 }, { id: 4155, count: 1 }, { id: 175, count: 3 }, { id: 329, count: 7 }, { id: 385, count: 3 },
+    ])).toEqual([{ id: 995, amount: 1000 }, { id: 175, amount: 2 }, { id: 385, amount: 3 }, { id: 329, amount: 3 }]);
+});
+
+test('an owned kit skips the supply shop and a missing item needs observed stock', async () => {
+    let walks = 0;
+    const walk = async () => { walks++; };
+    const inventory = [{ id: 4166, count: 1 }, { id: 995, count: 810 }];
+    const session = { sdk: { getEquipment: () => [], getInventory: () => inventory, getState: () => ({ shop: { shopItems: [] } }) },
+        bot: { openShop: async () => ({ success: true }), closeShop: async () => {} } } as unknown as Session;
+    await slayerSupplies(session, 'banshees', walk, () => false);
+    expect(walks).toBe(0);
+    inventory.shift();
+    await expect(slayerSupplies(session, 'banshees', walk, () => false)).rejects.toThrow('stock');
+    expect(walks).toBe(1);
+});
