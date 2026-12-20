@@ -1043,6 +1043,16 @@ async function runInspect(mode: string, requireBank = true) {
     return { f, result: await work };
 }
 
+test('a visible bank with a fresh payload needs no idle tick before the strict read', async () => {
+    const f = inspectFixture('fresh');
+    const work = inspectFleetState(f.s, { requireBank: true, afterLoginAt: 2000, log: line => f.lines.push(line) });
+    await Promise.resolve();
+    expect(f.counts().opens).toBe(1);
+    expect((await work)?.generation).toBe(8);
+    expect(f.s.tick()).toBe(0);
+    expect(f.listeners()).toBe(0);
+});
+
 for (const mode of ['fresh', 'delayed', 'refreshed-open']) {
     test(`strict bank observation accepts a fresh generation: ${mode}`, async () => {
         const { f, result } = await runInspect(mode);

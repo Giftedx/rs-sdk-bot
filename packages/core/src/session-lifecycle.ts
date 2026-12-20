@@ -187,6 +187,8 @@ function validReceipt(r: any): r is AttemptReceipt {
 export function attemptOutcome(r: AttemptReceipt): { confirmed: true; at: number } | { confirmed: false; reason: string } {
     const end = r.events.find(e => e.kind === 'ended');
     if (end?.detail === 'logged-out') return { confirmed: true, at: end.at };
+    if (end?.detail === 'stopped' && r.events.some(e => e.kind === 'logout' && e.detail === 'timeout' && e.at <= end.at))
+        return { confirmed: false, reason: 'ended stopped after logout timeout' };
     if (end) return { confirmed: false, reason: `ended ${end.detail ?? 'unknown'}` };
     const failed = r.events.find(e => e.kind === 'connect-failed');
     if (failed) return { confirmed: false, reason: 'connect failed without an observed end' };
