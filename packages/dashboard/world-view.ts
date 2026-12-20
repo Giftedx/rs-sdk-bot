@@ -111,6 +111,18 @@ const NAMED_SPOT_TILES: Readonly<Record<string, { x: number; z: number; level?: 
     'essence-mine': { x: 2910, z: 4832 },
     'khazard-troopers': { x: 2525, z: 3242 },
     'taverley-black-dragons': { x: 2835, z: 9824 },
+    'catherby-sharks': { x: 2838, z: 3431 },
+    'catherby-harpoon': { x: 2838, z: 3431 },
+    'barbarian-fishing': { x: 3106, z: 3433 },
+    'varrock-se-mine': { x: 3286, z: 3368 },
+    'agility-courses': { x: 2474, z: 3438 },
+    'blood-chest': { x: 2584, z: 3337 },
+    'nature-chest': { x: 2671, z: 3301, level: 1 },
+    'seers-magic-trees': { x: 2692, z: 3425 },
+    'karambwanji-lake': { x: 2801, z: 3009 },
+    'karambwan-point': { x: 2901, z: 3113 },
+    'ardougne-cows': { x: 2664, z: 3345 },
+    'ardougne-knights': { x: 2662, z: 3305 },
 };
 
 export function wildernessInfo(pos: { x: number; z: number; level?: number } | null | undefined, combat?: number | null) {

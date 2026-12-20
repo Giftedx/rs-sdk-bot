@@ -2679,3 +2679,18 @@ test('Skill Calculator shows rev-289 Slayer Master unlock thresholds for Slayer'
  expect(t.calcBox({combat:100,skills:[{name:'Slayer',xp:X.xpForLevel(50)}]},null)).toContain('Slayer Master: <b>Duradel</b> (Shilo Village) · highest unlocked');
  expect(t.calcBox({skills:[{name:'Slayer',xp:X.xpForLevel(20)}]},null)).toContain('Slayer Master: Turael–Duradel (combat level not reported)');
 });
+
+test('lookupCard formats board time from time, ticks fallback, or em dash without undefined',()=>{
+ const code=shell.slice(shell.indexOf('  function lookupCard(l){'),shell.indexOf('  function refreshWorldLookup(){'));
+ const render=(l:any)=>new Function('window','S','Date','E','safeName','nf','age','whereIs','skills','skillEntry','skillFile','asset','icon','l',`${code};return lookupCard(l);`)
+  ({atlasLiveRoster:()=>false},{now:100_000,bots:[]},{now:()=>100_000},String,String,String,()=>'1m',()=>'Lumbridge',['Attack','Defence','Strength'],()=>null,String,String,()=>'',l);
+ const html=render({name:'Zezima',rows:[
+  {board:'Attack',rank:1,level:99,time:'12m 34s'},
+  {board:'Defence',rank:2,level:90,ticks:9150},
+  {board:'Strength',rank:3,level:80},
+ ]});
+ expect(html).toContain('Time: 12m 34s');
+ expect(html).toContain('Time: 1h 1m');
+ expect(html).toContain('Time: —');
+ expect(html).not.toContain('Time: undefined');
+});
