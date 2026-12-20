@@ -27,6 +27,7 @@ import {
     createTrainingPicker,
     decideKharaziBeltStep,
     KHARAZI_JUNGLE_RECLICK_TICKS,
+    LEGENDS_BOULDER_RECLICK_TICKS,
     quietBullroarerSpot,
     watchGujuoMeditation,
     legendsGateLanding,
@@ -184,7 +185,7 @@ try {
                         }
                     } else await q.s.sdk.sendClickDialog(0);
                 }
-            } else if (start && tick() - last >= every) { last = tick(); await start(); }
+            } else if (start && tick() - last >= every) { last = tick(); await start(); last = tick(); if (ok()) return true; }
             await q.waitTicks(1);
         }
         return ok();
@@ -444,7 +445,7 @@ try {
         await opUntil('bookcase', LOC.bookcase, 2, () => x() >= 2799, [/^Yes please!$/], 90, 6);
         await walk('lock gate', { x: 2809, z: 9333 }, 1);
         await opUntil('lock gate', LOC.lockGate, 2, () => z() <= 9331 && !open(), [], 200, 8);
-        for (const [b, zz] of [[LOC.boulder1, 9326], [LOC.boulder2, 9322], [LOC.boulder3, 9318]] as Array<[L, number]>) await opUntil('boulder', b, 1, () => z() <= zz, [], 60, 6);
+        for (const [b, zz] of [[LOC.boulder1, 9326], [LOC.boulder2, 9322], [LOC.boulder3, 9318]] as Array<[L, number]>) await opUntil('boulder', b, 1, () => z() <= zz, [], 80, LEGENDS_BOULDER_RECLICK_TICKS);
         await opUntil('strength gate', LOC.strGate, 1, () => z() <= 9313 && !open(), [/^Yes, I'm very strong, I'll force them open\.$/, /^Yes, I'll try to push through\.$/], 120, 8);
         await walk('jagged wall', { x: 2790, z: 9295 }, 0);
         await opUntil('jagged wall', LOC.jagged, 2, () => z() >= 9296, [], 40, 8);
@@ -659,7 +660,7 @@ try {
             await drive('str gate back', [/^Yes, I'm very strong, I'll force them open\.$/], () => (z() >= 9314 && !open()) || (gateWings().length > 0 && !open()), 40, () => opL(leaf, 1), 8);
         }
         if (z() < 9314) await q.fail('str gate back');
-        for (const [b, zz] of [[LOC.boulder3, 9321], [LOC.boulder2, 9325], [LOC.boulder1, 9329]] as Array<[L, number]>) await opUntil('boulder back', b, 1, () => z() >= zz, [/^Yes, I'll try to climb out\.$/], 60, 6);
+        for (const [b, zz] of [[LOC.boulder3, 9321], [LOC.boulder2, 9325], [LOC.boulder1, 9329]] as Array<[L, number]>) await opUntil('boulder back', b, 1, () => z() >= zz, [/^Yes, I'll try to climb out\.$/], 80, LEGENDS_BOULDER_RECLICK_TICKS);
         await walk('lock back', { x: 2810, z: 9331 }, 1);
         await opUntil('lock back', LOC.lockGateL, 1, () => z() >= 9332 && !open(), [], 60, 8);
         await walk('crevice', { x: 2800, z: 9340 }, 1);

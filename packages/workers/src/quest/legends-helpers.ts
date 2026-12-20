@@ -286,6 +286,14 @@ export const KHARAZI_JUNGLE_DEPLETED_IDS = [2888, 2891, 2894] as const;
  * where it was. Hosted run 50285529406: a plant stood for 6 rolls, 973 to 1005, with the click every 14 ticks.
  */
 export const KHARAZI_JUNGLE_RECLICK_TICKS = 4;
+
+/**
+ * Ticks between two clicks on a Legends mining-trial boulder (quest_legends.rs2:544-553).
+ * From the previous boulder's landing tile (2 tiles away), a crossing takes 2 walk ticks + p_teleport(loc_coord) +
+ * p_delay(2) (3 ticks) + p_teleport(dest) + p_delay(2) (3 ticks) = 8 ticks. Re-clicking earlier queues a second OpLoc
+ * inside landing-hold that fires after the far-side landing and teleports the player back north ($move = 2).
+ */
+export const LEGENDS_BOULDER_RECLICK_TICKS = 10;
 const KHARAZI_JUNGLE_SET: ReadonlySet<number> = new Set(KHARAZI_JUNGLE_IDS);
 const KHARAZI_DEPLETED_SET: ReadonlySet<number> = new Set(KHARAZI_JUNGLE_DEPLETED_IDS);
 

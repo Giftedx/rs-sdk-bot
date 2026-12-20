@@ -14,6 +14,7 @@ import {
     createTrainingPicker,
     decideKharaziBeltStep,
     KHARAZI_JUNGLE_RECLICK_TICKS,
+    LEGENDS_BOULDER_RECLICK_TICKS,
     guildLawTarget,
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
@@ -1011,6 +1012,21 @@ test('a click on a Kharazi jungle plant every KHARAZI_JUNGLE_RECLICK_TICKS makes
     // Hosted run 50285529406 clicked every 14 ticks: the plant at 2816,2939 rolled at 977, 982 and 987 (5 apart).
     expect(jungleRolls(14, 4)).toEqual([3, 8, 13, 17]);
     expect(jungleRolls(KHARAZI_JUNGLE_RECLICK_TICKS, 4)).toEqual([3, 7, 11, 15]);
+});
+
+test('LEGENDS_BOULDER_RECLICK_TICKS exceeds walk + two-stage boulder delay so landing-hold never bounces north', () => {
+    // Probe 50680385222 s7 & s9 failed boulder2 (z=9323): boulder1 landed at z=9326 with 3t landing-hold, then
+    // boulder2 walked 2t (9326->9324) + p_teleport(9323) p_delay(2) (3t) + p_teleport(9322) p_delay(2) (3t) = 8t.
+    // Re-clicking at every=6 queued a second OpLoc that fired on tick 14 from z=9322 (< 9323) and ran $move=2 -> 9325.
+    const priorHold = 3;
+    const walkTicks = 2;
+    const midDelay = 3; // p_delay(2) after p_teleport(loc_coord)
+    const farDelay = 3; // p_delay(2) after p_teleport(dest)
+    const crossDuration = walkTicks + midDelay + farDelay;
+    // With last recorded after start() (post-hold dispatch), no second click fires before the far-side landing clears.
+    expect(LEGENDS_BOULDER_RECLICK_TICKS).toBeGreaterThan(crossDuration);
+    // Pre-fix every=6 fired inside [priorHold + walkTicks, priorHold + walkTicks + midDelay] -> mid-crossing bounce.
+    expect(6).toBeLessThan(priorHold + walkTicks + midDelay);
 });
 
 describe('Legends journal', () => {
