@@ -5,6 +5,7 @@ import {completedQuestUnlocks,guildActorFacts} from './guild-facts';
 import {equipmentObserved} from './container-observation';
 import {unwrapGuarded} from './worker-execution';
 import { countWhere } from './inventory-count';
+import { readCollisionFlagDirect, resolveDirectCollisionGrid } from './wasm-grid';
 const clients=new WeakMap<object,unknown>();
 export function registerRouteActor(sdk:object,client:unknown):void {if(client&&typeof client==='object')clients.set(unwrapGuarded(sdk),client);}
 export function accountForSdk(sdk:any):Account {
@@ -96,7 +97,8 @@ export function withDoorPolicy<T>(grid:FlagGrid,blocks:readonly DoorBlock[],quer
         if(b.shape===2){const d1=DELTA[a]!,d2=DELTA[(a+1)&3]!;return allocated(b.x+d1[0],b.z+d1[1],b.level)&&allocated(b.x+d2[0],b.z+d2[1],b.level);}
         return true;
     };
-    const read=(x:number,z:number,level:number)=>{let mask=0;for(let bit=0;bit<32;bit++)if(grid.isFlagged(x,z,level,1<<bit))mask|=1<<bit;return mask;};
+    const direct=resolveDirectCollisionGrid(grid);
+    const read=(x:number,z:number,level:number)=>{if(direct){const raw=readCollisionFlagDirect(direct,level,x,z);if(raw!==-1)return raw;}let mask=0;for(let bit=0;bit<32;bit++)if(grid.isFlagged(x,z,level,1<<bit))mask|=1<<bit;return mask;};
     const save=(x:number,z:number,level:number)=>{if(!allocated(x,z,level))return;const key=`${level},${x},${z}`;if(!saved.has(key))saved.set(key,{x,z,level,mask:read(x,z,level)});};
     try {
         for(const b of blocks)if(b.whenAxis===undefined&&Number.isInteger(b.angle)&&Number.isInteger(b.shape)&&grid.changeWall){
