@@ -147,42 +147,88 @@ type Tile = { x: number; z: number; level: number };
 // cheb(from, d) + cheb(d, goal) <= len + span + PATH_MARGIN, where the goal is the `span`-tile square at `to` and the
 // tiles next to it (a walk ends on the goal tile, or next to a loc).
 // The lower bound of the region test over a chunk is convex along a row of chunks, so the chunks of a row that pass
-// are one run; `runs` holds the first and last chunk column of each row (rows cz0.., an empty row as 1, 0).
-let runs = new Int32Array(256);
+// form a single closed-form interval [lo, hi] obtained by intersecting the four linear Chebyshev inequalities on i:
+//   dxFrom <= c - dzGoal, dxGoal <= c - dzFrom, and dxFrom + dxGoal <= c (plus the i-independent cross-term checks).
 export function legKey(tables: readonly ChangeTable[], from: Tile, to: Tile, len: number, span: number): string {
-    let hasLevel = false;
-    for (let t = 0; t < tables.length; t++) if (tables[t]!.levels[from.level]) { hasLevel = true; break; }
-    if (!hasLevel) return '0.0';
-    const c = len + span + PATH_MARGIN;
-    const gx0 = to.x - 1, gx1 = to.x + span, gz0 = to.z - 1, gz1 = to.z + span;
-    const cx0 = (from.x - c) >> CHUNK_SHIFT, cx1 = (from.x + c) >> CHUNK_SHIFT, cz0 = (from.z - c) >> CHUNK_SHIFT, cz1 = (from.z + c) >> CHUNK_SHIFT;
-    if (runs.length < 2 * (cz1 - cz0 + 1)) runs = new Int32Array(4 * (cz1 - cz0 + 1));
-    const passes = (i: number, dzFrom: number, dzGoal: number): boolean => {
-        const qx0 = i * CHUNK, qx1 = qx0 + CHUNK - 1;
-        return Math.max(qx0 - from.x, 0, from.x - qx1, dzFrom) + Math.max(gx0 - qx1, 0, qx0 - gx1, dzGoal) <= c;
-    };
-    for (let j = cz0; j <= cz1; j++) {
-        const qz0 = j * CHUNK, qz1 = qz0 + CHUNK - 1, r = 2 * (j - cz0);
-        const dzFrom = Math.max(qz0 - from.z, 0, from.z - qz1), dzGoal = Math.max(gz0 - qz1, 0, qz0 - gz1);
-        runs[r] = 1; runs[r + 1] = 0;
-        if (dzFrom + dzGoal > c) continue;
-        let lo = cx0, hi = cx1;
-        while (lo <= hi && !passes(lo, dzFrom, dzGoal)) lo++;
-        while (hi >= lo && !passes(hi, dzFrom, dzGoal)) hi--;
-        if (lo <= hi) { runs[r] = lo; runs[r + 1] = hi; }
-    }
-    let a = 0, b = 0;
-    for (let t = 0; t < tables.length; t++) {
-        const l = tables[t]!.levels[from.level];
+    const level = from.level;
+    const tCount = tables.length;
+    let firstActive = -1, activeCount = 0;
+    let minCz = 0x7fffffff, maxCz = -0x7fffffff;
+    for (let t = 0; t < tCount; t++) {
+        const l = tables[t]!.levels[level];
         if (!l) continue;
-        const s = l.h + 1, j0 = Math.max(cz0, l.cz), j1 = Math.min(cz1, l.cz + l.h - 1);
-        for (let j = j0; j <= j1; j++) {
-            const r = 2 * (j - cz0), i0 = Math.max(runs[r]!, l.cx), i1 = Math.min(runs[r + 1]!, l.cx + l.w - 1);
+        if (firstActive < 0) firstActive = t;
+        activeCount++;
+        if (l.cz < minCz) minCz = l.cz;
+        const hiZ = l.cz + l.h - 1;
+        if (hiZ > maxCz) maxCz = hiZ;
+    }
+    if (activeCount === 0) return '0.0';
+    const c = len + span + PATH_MARGIN;
+    const fx = from.x, fz = from.z;
+    const gx0 = to.x - 1, gx1 = to.x + span, gz0 = to.z - 1, gz1 = to.z + span;
+    if (c < 0 || gx0 - fx - (CHUNK - 1) > c || fx - gx1 - (CHUNK - 1) > c || gz0 - fz - (CHUNK - 1) > c || fz - gz1 - (CHUNK - 1) > c) return '0.0';
+    const cz0 = (fz - c) >> CHUNK_SHIFT, cz1 = (fz + c) >> CHUNK_SHIFT;
+    const jStart = cz0 > minCz ? cz0 : minCz;
+    const jEnd = cz1 < maxCz ? cz1 : maxCz;
+    if (jStart > jEnd) return '0.0';
+    // Fixed i-bounds from dxFrom + dxGoal <= c (independent of row j).
+    const xBothLo = (fx + gx0 - c + 1) >> (CHUNK_SHIFT + 1);
+    const xBothHi = (fx + gx1 + c) >> (CHUNK_SHIFT + 1);
+    if (xBothLo > xBothHi) return '0.0';
+
+    let a = 0, b = 0;
+    if (activeCount === 1) {
+        const l = tables[firstActive]!.levels[level]!;
+        const s = l.h + 1, lCx = l.cx, lCxMax = l.cx + l.w - 1, lCz = l.cz, la = l.a, lb = l.b;
+        for (let j = jStart; j <= jEnd; j++) {
+            const qz0 = j << CHUNK_SHIFT, qz1 = qz0 + (CHUNK - 1);
+            const dzFrom = qz0 > fz ? qz0 - fz : fz > qz1 ? fz - qz1 : 0;
+            const dzGoal = gz0 > qz1 ? gz0 - qz1 : qz0 > gz1 ? qz0 - gz1 : 0;
+            if (dzFrom + dzGoal > c) continue;
+            const rF = c - dzGoal, rG = c - dzFrom;
+            let lo = (fx - rF) >> CHUNK_SHIFT;
+            const gLo = (gx0 - rG) >> CHUNK_SHIFT;
+            if (gLo > lo) lo = gLo;
+            if (xBothLo > lo) lo = xBothLo;
+            if (lCx > lo) lo = lCx;
+            let hi = (fx + rF) >> CHUNK_SHIFT;
+            const gHi = (gx1 + rG) >> CHUNK_SHIFT;
+            if (gHi < hi) hi = gHi;
+            if (xBothHi < hi) hi = xBothHi;
+            if (lCxMax < hi) hi = lCxMax;
+            if (lo > hi) continue;
+            const ii0 = (lo - lCx) * s, ii1 = (hi - lCx + 1) * s, jj = j - lCz;
+            a += la[ii1 + jj + 1]! - la[ii0 + jj + 1]! - la[ii1 + jj]! + la[ii0 + jj]!;
+            b += lb[ii1 + jj + 1]! - lb[ii0 + jj + 1]! - lb[ii1 + jj]! + lb[ii0 + jj]!;
+        }
+        return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+    }
+    for (let j = jStart; j <= jEnd; j++) {
+        const qz0 = j << CHUNK_SHIFT, qz1 = qz0 + (CHUNK - 1);
+        const dzFrom = qz0 > fz ? qz0 - fz : fz > qz1 ? fz - qz1 : 0;
+        const dzGoal = gz0 > qz1 ? gz0 - qz1 : qz0 > gz1 ? qz0 - gz1 : 0;
+        if (dzFrom + dzGoal > c) continue;
+        const rF = c - dzGoal, rG = c - dzFrom;
+        let lo = (fx - rF) >> CHUNK_SHIFT;
+        const gLo = (gx0 - rG) >> CHUNK_SHIFT;
+        if (gLo > lo) lo = gLo;
+        if (xBothLo > lo) lo = xBothLo;
+        let hi = (fx + rF) >> CHUNK_SHIFT;
+        const gHi = (gx1 + rG) >> CHUNK_SHIFT;
+        if (gHi < hi) hi = gHi;
+        if (xBothHi < hi) hi = xBothHi;
+        if (lo > hi) continue;
+        for (let t = firstActive; t < tCount; t++) {
+            const l = tables[t]!.levels[level];
+            if (!l || j < l.cz || j >= l.cz + l.h) continue;
+            const i0 = lo > l.cx ? lo : l.cx;
+            const lCxMax = l.cx + l.w - 1;
+            const i1 = hi < lCxMax ? hi : lCxMax;
             if (i0 > i1) continue;
-            // The chunks i0..i1 of row j.
-            const ii0 = i0 - l.cx, ii1 = i1 - l.cx + 1, jj = j - l.cz;
-            a += l.a[ii1 * s + jj + 1]! - l.a[ii0 * s + jj + 1]! - l.a[ii1 * s + jj]! + l.a[ii0 * s + jj]!;
-            b += l.b[ii1 * s + jj + 1]! - l.b[ii0 * s + jj + 1]! - l.b[ii1 * s + jj]! + l.b[ii0 * s + jj]!;
+            const s = l.h + 1, ii0 = (i0 - l.cx) * s, ii1 = (i1 - l.cx + 1) * s, jj = j - l.cz;
+            a += l.a[ii1 + jj + 1]! - l.a[ii0 + jj + 1]! - l.a[ii1 + jj]! + l.a[ii0 + jj]!;
+            b += l.b[ii1 + jj + 1]! - l.b[ii0 + jj + 1]! - l.b[ii1 + jj]! + l.b[ii0 + jj]!;
         }
     }
     return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
