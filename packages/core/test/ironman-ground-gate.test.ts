@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
     GROUND_ITEM_OPCODES,
     REVEAL_LEDGER_FLAG,
+    PUBLIC_GROUND_DECODER_FLAG,
     installIronmanGroundGate,
     isProtectedIronmanAccount,
 } from '../src/ironman-ground-gate';
@@ -52,11 +53,15 @@ const law = { id: 563, x: 2936, z: 9846, count: 1, reachable: true, distance: 1 
 const druid = (hp: number) => ({ index: 7, id: 181, tileX: 2936, tileZ: 9846, x: 2936, z: 9846, size: 1, hp });
 
 let ledgerBefore: unknown;
+let decoderBefore: unknown;
 beforeEach(() => {
+    decoderBefore = (globalThis as any)[PUBLIC_GROUND_DECODER_FLAG];
+    (globalThis as any)[PUBLIC_GROUND_DECODER_FLAG] = true;
     ledgerBefore = (globalThis as any)[REVEAL_LEDGER_FLAG];
     (globalThis as any)[REVEAL_LEDGER_FLAG] = true;
 });
 afterEach(() => {
+    (globalThis as any)[PUBLIC_GROUND_DECODER_FLAG] = decoderBefore;
     (globalThis as any)[REVEAL_LEDGER_FLAG] = ledgerBefore;
 });
 
@@ -135,8 +140,8 @@ describe('Iron Man ground gate', () => {
         expect(t.written).toEqual([]);
     });
 
-    test('with no reveal ledger in the client the gated guard approves nothing', async () => {
-        (globalThis as any)[REVEAL_LEDGER_FLAG] = false;
+    for (const flag of [REVEAL_LEDGER_FLAG, PUBLIC_GROUND_DECODER_FLAG]) test(`without ${flag} the gated guard approves nothing`, async () => {
+        (globalThis as any)[flag] = false;
         const state: any = { player: { ...me }, nearbyNpcs: [], nearbyPlayers: [], groundItems: [], inventory: [] };
         const t = makeGatedSession(state);
         attachOwnKillLootGuard(t.session, { log: () => {} });

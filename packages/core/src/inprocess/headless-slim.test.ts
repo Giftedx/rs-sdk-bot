@@ -28,7 +28,10 @@ import {
 } from './headless-slim';
 import { createShim } from './shim';
 import { vendor } from './transport';
-import { REVEAL_LEDGER_FLAG } from '../ironman-ground-gate';
+import { installIronmanGroundGate, REVEAL_LEDGER_FLAG } from '../ironman-ground-gate';
+import { attachOwnKillLootGuard, canSessionLootGroundItem } from '../loot';
+import { ServerProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ServerProt';
+import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { stateDelta, tickRecorder } from '../tick-record';
 import { SKILL_NAMES } from '../../../../vendor/rs-sdk/server/webclient/src/bot/types';
 
@@ -895,6 +898,80 @@ test('the pinned vendor file rewrites without a miss, so live logins pass', () =
     expect(vendorRewriteMisses()).toEqual([]);
     expect(() => assertVendorRewritesApplied(true)).not.toThrow();
 }));
+
+for (const source of ['private', 'public', 'merge', 'contested merge', 'reload', 'bystander'] as const) {
+    test(`fired arrows on a shared tile: ${source} goes through the zone decoder and pickup gate`, async () => {
+        installHeadlessClientSlim();
+        await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+        const { dispatch } = await import(vendor('server/webclient/src/lite/protocol/incoming.ts'));
+        const Packet = (await import(vendor('server/webclient/src/io/Packet.ts'))).default;
+        const arrow = { id: 884, x: 2936, z: 9846, count: 1, reachable: true, distance: 1 };
+        const druid = (hp: number) => ({ index: 7, id: 181, tileX: arrow.x, tileZ: arrow.z, x: arrow.x, z: arrow.z, size: 1, hp });
+        const me = { name: 'Solo', worldX: arrow.x - 1, worldZ: arrow.z, level: 0 };
+        const state: any = {
+            player: { ...me, combat: { targetType: 'npc', targetIndex: 7 } },
+            equipment: [{ slot: 13, id: arrow.id, count: 300 }], nearbyNpcs: [druid(20)],
+            nearbyPlayers: [], groundItems: [], inventory: [],
+        };
+        const written: number[] = [];
+        const client: any = {
+            writeOpcode(op: number) { written.push(op); },
+            pickupGroundItem() { this.writeOpcode(ClientProt.OPOBJ3); return { success: true }; },
+            executeBotAction(a: any) { return this.pickupGroundItem(a.x, a.z, a.itemId); },
+            selfSlot: 27, activate() {}, minusedlevel: 0, zoneUpdateX: 0, zoneUpdateZ: 0,
+            mapBuildBaseX: arrow.x, mapBuildBaseZ: arrow.z, groundObj: [[]], world: { clearZoneOverlay() {} },
+        };
+        installIronmanGroundGate(client, { account: me.name, log: () => {} });
+        let tick = 100, observe = () => {};
+        const session: any = {
+            client, tick: () => tick, sdk: { getState: () => ({ ...state, tick }) },
+            onTick(cb: () => void) { observe = cb; return () => {}; },
+            step(t: number) { tick = t; observe(); },
+            direct: (action: unknown) => client.executeBotAction(action),
+        };
+        const { stop } = attachOwnKillLootGuard(session, { log: () => {} });
+        const send = (op: number, ...bytes: number[]) => dispatch(client, op, new Packet(Uint8Array.from(bytes)), bytes.length);
+        const step = (tick: number) => {
+            const list = client.groundObj[0][0][0];
+            state.groundItems = [];
+            for (let p = list.head(); p; p = list.next()) state.groundItems.push({ ...arrow, id: p.id, count: p.count });
+            session.step(tick);
+        };
+        session.step(100);
+        const pile = [0, arrow.id >> 8, arrow.id & 255];
+        send(ServerProt.OBJ_ADD, ...pile, 0, 18);
+        step(104);
+        expect(canSessionLootGroundItem(session, arrow)).toBe(true);
+        if (source === 'public') {
+            // An immediately public player-death drop arrives without an ObjReveal.
+            send(ServerProt.UPDATE_ZONE_PARTIAL_ENCLOSED, 0, 0, ServerProt.OBJ_ADD, ...pile, 0, 6);
+        } else if (source === 'reload') {
+            send(ServerProt.UPDATE_ZONE_FULL_FOLLOWS, 0, 0);
+            send(ServerProt.UPDATE_ZONE_PARTIAL_FOLLOWS, 0, 0);
+            send(ServerProt.OBJ_ADD, ...pile, 0, 18);
+            send(ServerProt.OBJ_ADD, ...pile, 0, 6);
+        } else {
+            for (let t = 110; t <= 200; t += 10) step(t);
+            send(ServerProt.UPDATE_ZONE_PARTIAL_ENCLOSED, 0, 0, ServerProt.OBJ_REVEAL, ...pile, 0, 18, 0, client.selfSlot);
+            if (source === 'contested merge') {
+                state.nearbyPlayers = [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 7 }];
+                step(204);
+                state.nearbyPlayers = [];
+                state.nearbyNpcs = [{ ...druid(20), index: 8 }];
+                state.player.combat.targetIndex = 8;
+            }
+            if (source === 'bystander') state.nearbyPlayers = [{ name: 'Rival', worldX: arrow.x, worldZ: arrow.z }];
+            if (source === 'private' || source === 'bystander') send(ServerProt.OBJ_ADD, ...pile, 0, 6);
+            else send(ServerProt.OBJ_COUNT, ...pile, 0, 18, 0, 24);
+        }
+        step(source === 'public' || source === 'reload' ? 107 : 205);
+        expect(state.groundItems.map((p: any) => p.count)).toEqual(source.endsWith('merge') ? [24] : [18, 6]);
+        const result = await session.direct({ type: 'pickupItem', x: arrow.x, z: arrow.z, itemId: arrow.id });
+        expect(written).toEqual(source === 'private' ? [ClientProt.OPOBJ3] : []);
+        expect(result.success).toBe(source === 'private');
+        stop();
+    });
+}
 
 test('the zone.ts rewrite records the reveal of another player and sets the reveal ledger flag', () => {
     const out = slimZoneSource(readVendor('server/webclient/src/lite/protocol/zone.ts'));
