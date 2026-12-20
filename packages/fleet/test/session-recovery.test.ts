@@ -35,7 +35,8 @@ import {
     NEVER_RECOVERED,
 } from '../src/session-recovery';
 import { liveRoot } from '../../core/src/practice-paths';
-import { beginSessionAttempt } from '../../core/src/session-lifecycle';
+import { beginSessionAttempt, lifecycleOwner } from '../../core/src/session-lifecycle';
+import { snapshot } from '../src/fleet-sync';
 
 const dirs: string[] = [];
 const scratch = () => {
@@ -739,6 +740,7 @@ describe('fleet standalone session recovery', () => {
 
         expect(assessRecoveryEligibility({
             proof: { ...stoppedProof, reason: 'session active or outcome unknown' },
+            now: priorEnd.at + END_SETTLE_MS - 1,
             claim: releasedTrade,
             end: priorEnd,
             stopText: undefined,
@@ -864,6 +866,51 @@ test('queues no session recovery for an Iron Man run account: its live-runner jo
 // Live mmtha0205: MoreHaggis named it --arrav-alt, and a Fleet Brain flax job (pid 8836) held its claim. The swarm now
 // refuses that start (swarm.test.ts). A claim that such a job left, or that the live-runner's own partner session left,
 // is recovered with no person, and never while a process of the run holds it.
+test('local unlisted receipts require a matching swarm claim for snapshots and never grant login authority', async () => {
+    const root = scratch(), server = 'rs-sdk-demo.fly.dev', account = 'Worker1', host = 'fixture-host';
+    const now = Date.now(), at = now - END_SETTLE_MS - 1000;
+    const claim = { account, host, pid: 888, side: 'local', server, kind: 'swarm' as const, phase: 'held' as const, nonce: 'fixture', at, checkout: root };
+    const attempt = beginSessionAttempt({ account, server }, { root: join(liveRoot(root), 'session-lifecycle'), now: () => at,
+        owner: { ...lifecycleOwner(), pid: claim.pid, sharedClaimNonce: claim.nonce } });
+    attempt.record('ready');
+    attempt.record('logout', 'timeout');
+    attempt.record('ended', 'stopped');
+    const row = { name: account, server, sessionAttemptId: attempt.attemptId, at, result: 'fail stopped' };
+    mkdirSync(join(liveRoot(root), 'status'), { recursive: true });
+    writeFileSync(join(liveRoot(root), 'status', account + '.json'), JSON.stringify(row));
+    writeFileSync(join(root, '.practice/swarm-deaths.json'), JSON.stringify({ [account]: { at, reason: 'stopped after 1 runs' } }));
+    const local = { base: root, host, claims: () => new Map([['worker1', claim]]) };
+    const owners = new Map();
+    expect(snapshot([row], 'local', owners, now, [], local).accounts.map(s => s.name)).toEqual([account]);
+    expect(snapshot([{ ...row, sessionAttemptId: 'old' }], 'local', owners, now, [], local).accounts).toEqual([]);
+    expect(snapshot([row], 'cloud', owners, now, [], local).accounts).toEqual([]);
+    expect(snapshot([row], 'local', new Map([['worker1', { server, side: 'cloud' }]]), now, [], local).accounts).toEqual([]);
+    const settings = { root, side: 'local', server, owners, dry: true, host, now: () => now, pidAlive: () => false, log: () => {} };
+    const audit = await runStandaloneRecoveryPass({ ...settings, readClaim: () => claim });
+    expect(audit.targets).toEqual([]);
+    expect(audit.skipped).toEqual([{ account: 'worker1', endedAt: at, reason: 'local swarm session has no listed owner: ended stopped after logout timeout' }]);
+    expect(owners.size).toBe(0);
+    const orphan = beginSessionAttempt({ account: 'Silent', server }, { root: join(liveRoot(root), 'session-lifecycle'), now: () => at });
+    orphan.record('ready');
+    const silent = await runStandaloneRecoveryPass({ ...settings, account: 'Silent', readClaim: () => null });
+    expect(silent.targets).toEqual([]);
+    expect(silent.skipped[0]?.reason).toContain('ownership unverified');
+    const cloud = await runStandaloneRecoveryPass({ ...settings, side: 'cloud', readClaim: () => { throw Error('must not query local claims'); } });
+    expect(cloud.targets).toEqual([]);
+    expect(cloud.skipped).toEqual([]);
+    for (const mismatch of [{ nonce: 'other' }, { host: 'remote' }, { side: 'cloud' }, { pid: 999 }]) {
+        const other = { ...claim, ...mismatch };
+        const result = await runStandaloneRecoveryPass({ ...settings, readClaim: () => other });
+        expect(result.targets).toEqual([]);
+        expect(result.skipped[0]?.reason).toContain('ownership unverified');
+        expect(snapshot([row], 'local', owners, now, [], { ...local, claims: () => new Map([['worker1', other]]) }).accounts).toEqual([]);
+    }
+    const missing = { proof: { state: 'held' as const, account, server, domain: 'live' as const, attemptId: attempt.attemptId, reason: 'ended stopped' },
+        end: { at, reason: 'stopped' }, claim: null, stopText: undefined, pidAlive: () => false, host };
+    expect(assessRecoveryEligibility({ ...missing, now: at + END_SETTLE_MS })).toMatchObject({ eligible: false, log: true });
+    expect(assessRecoveryEligibility({ ...missing, now: at + END_SETTLE_MS - 1 })).toMatchObject({ eligible: false, log: false });
+});
+
 test('recovers a held Iron Man partner claim, and waits while its run uses the partner', async () => {
     const { hostname } = await import('node:os');
     const root = scratch(), server = 'rs-sdk-demo.fly.dev', lRoot = join(liveRoot(root), 'session-lifecycle');
@@ -877,6 +924,10 @@ test('recovers a held Iron Man partner claim, and waits while its run uses the p
     // A held logout proof: the session of each account started before the ends below.
     for (const account of ['mmtha0205', 'billionaire']) beginSessionAttempt({ account, server }, { root: lRoot, now: () => endedAt - 2_000 }).record('ready');
     const owners = new Map(['mmtha0205', 'billionaire'].map(a => [a, { side: 'local', server }]));
+    writeFileSync(join(liveRoot(root), 'swarm-owner.json'), JSON.stringify({ pid: process.pid }));
+    const heartbeat = (state: string) => writeFileSync(join(root, '.practice/swarm-state.json'), JSON.stringify({ at: now, controllerPid: process.pid,
+        jobs: [{ account: 'MoreHaggis', state: 'ended' }, { account: 'HaggisIron', state }] }));
+    heartbeat('ended');
     let holder = 0;
     const claim = (account: string) => ({ phase: 'held' as const, kind: 'swarm', pid: account === 'mmtha0205' ? 8836 : 9100, host: hostname(), at: endedAt - 2_000 });
     const pass = async () => (await runStandaloneRecoveryPass({
@@ -895,5 +946,13 @@ test('recovers a held Iron Man partner claim, and waits while its run uses the p
     // HaggisIron's run ended after the partner session: the partner has no end of its own, and its run's end decides.
     deaths({ mmtha0205: { at: endedAt, reason: 'stopped after 1 runs' }, haggisiron: { at: endedAt, reason: 'gave-up after 1 runs' } });
     expect(await pass()).toEqual(['billionaire', 'mmtha0205']);
+    heartbeat('running');
+    expect(await pass()).toEqual(['mmtha0205']);
+    for (const failure of ['stage-failure', 'repeat-failure']) {
+        heartbeat('held: ' + failure + ' at quest');
+        expect(await pass()).toEqual(['billionaire', 'mmtha0205']);
+    }
+    heartbeat('held: owner');
+    expect(await pass()).toEqual(['mmtha0205']);
     expect(NEVER_RECOVERED).not.toContain('mmtha0205');
 });

@@ -6,7 +6,8 @@ import { ownerPlanPath } from '../plan-lock';
 import { fleetStateFile, liveRoot, statusReadDirs } from '../practice-paths';
 import { processMatchesRecent } from '../proc';
 import { listAttempts, readLogoutProof } from '../session-lifecycle';
-import { missionSignature, RECOVERABLE_END, successfulEnd } from '../session-mission';
+import { missionSignature, RECOVERABLE_END, recoveryEndOf, successfulEnd } from '../session-mission';
+import { ironmanPartners } from '../ironman-accounts';
 import { savedProcessAlive } from '../session-takeover';
 import { cachedLaunchRevision, cachedReleaseFor } from '../worker-release';
 import { assertFleetResolved, evidence, verifyNativeRecoveryProof } from './qualification';
@@ -54,6 +55,28 @@ function scriptFromRecoverySpec(spec: any): string | undefined {
     return typeof spec?.script === 'string' && /^scripts\/[A-Za-z0-9_/-]+\.ts$/.test(spec.script) ? spec.script : undefined;
 }
 
+// Only an idle, explicitly named partner may use a blank quest reservation for logout cleanup.
+// Recheck the runner stop files and controller heartbeat at dispatch, issue, bind and connection time.
+export function checkRecoveryAssignments(base: string, account: string, plan: any, runners: readonly string[],
+    now: () => number, controllerPid?: number, reads?: RecoveryPermitChecks['fleetReads']): any[] {
+    const assignments = (plan.jobs ?? []).filter((j: any) => (j.accounts ?? [j.account]).some((a: any) => same(a, account)));
+    const reserved = assignments.some((j: any) => j.enabled || !j.script || /fresh.clock|24 boards|main simultaneous/i.test(j.goal ?? ''));
+    if (reserved) {
+        const j = assignments[0];
+        if (!runners.length || assignments.length !== 1 || !same(j.account, account) || j.accounts || j.host || j.orchestrate
+            || j.enabled !== false || j.script !== '' || j.role !== 'quest' || /fresh.clock|24 boards|main simultaneous/i.test(j.goal ?? ''))
+            throw Error('recovery assignment is active or reserved');
+    }
+    for (const runner of runners) {
+        assertRecoveryNotStopped(runner, base);
+        const state = join(base, '.practice/swarm-state.json');
+        const pid = controllerPid ?? json(join(liveRoot(base), 'swarm-owner.json')).pid;
+        if (!Number.isSafeInteger(pid) || pid < 1) throw Error('recovery controller owner changed');
+        assertFleetResolved(state, runner, pid, now, reads, true);
+    }
+    return assignments;
+}
+
 function authority(r: ControlledRecoveryRequest, base: string, options: RecoveryPermitChecks, issuing = false, ownedChild = false) {
     validateRecoveryRequest(r); if (r.kind !== 'session-recovery') throw Error('not a controlled recovery request');
     if (options.nativeFixture) assertNativeFixtureRoot(base, r.server);
@@ -76,12 +99,13 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
     const slotLeasePath = join(base, '.practice', 'swarm-repair-slots', `${r.account.toLowerCase()}.json.lease`);
     const requestLease = json(existsSync(slotLeasePath) ? slotLeasePath : join(base, '.practice/swarm-repair.json.lease'));
     if (requestLease.pid !== taskOwner.pid || requestLease.runId !== r.runId || requestLease.nonce !== r.nonce) throw Error('recovery request lease changed');
-    const end = Object.entries(json(join(base, '.practice/swarm-deaths.json'))).find(([a]) => same(a, r.account))?.[1] as any;
+    const plan = json(ownerPlanPath(base)), partners = ironmanPartners(plan), runners = partners.get(r.account.toLowerCase()) ?? [];
+    const ends = new Map(Object.entries(json(join(base, '.practice/swarm-deaths.json')) as Record<string, any>).map(([a, end]) => [a.toLowerCase(), end]));
+    const end = recoveryEndOf(r.account, ends, partners);
     const completed = successfulEnd(end?.reason ?? '');
     if (end?.at !== r.endedAt || !completed && !/^died\b/.test(end.reason ?? '') && !RECOVERABLE_END.test(end.reason ?? '')) throw Error('recovery exact failure changed');
-    const planJobs = (json(ownerPlanPath(base)).jobs ?? []) as any[];
-    const assignments = planJobs.filter((j: any) => (j.accounts ?? [j.account]).some((a: any) => same(a, r.account)));
-    if (assignments.some((j: any) => j.enabled || !j.script || /fresh.clock|24 boards|main simultaneous/i.test(j.goal ?? ''))) throw Error('recovery assignment is active or reserved');
+    const assignments = checkRecoveryAssignments(base, r.account, plan, runners, options.now ?? Date.now, owner.pid, options.fleetReads);
+    if (runners.length && (completed || !RECOVERABLE_END.test(end.reason))) throw Error('recovery exact failure changed');
     const brainState = readFleetState(base);
     if (brainState) {
         for (const [k, row] of Object.entries(brainState.accounts as Record<string, any>)) {
@@ -122,6 +146,7 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
                     && observedAt - brainDoc.emittedAt <= FLEET_HEARTBEAT_MAX_MS
                 ) {
                     assertFleetResolved(brainStatePath, r.account, owner.pid, () => observedAt);
+                    for (const runner of runners) assertFleetResolved(brainStatePath, runner, owner.pid, () => observedAt);
                 }
             } catch (error) {
                 if (error instanceof Error && error.message.startsWith('recovery fleet ownership unresolved:')) throw error;
@@ -154,6 +179,7 @@ function authority(r: ControlledRecoveryRequest, base: string, options: Recovery
         && status.sessionAttemptId === (latest.state === 'held' ? latest.attemptId : '');
     if (status && !ownStatus && status.server === r.server && !status.result && (!Number.isFinite(status.at) || now - status.at < 30000)) throw Error('recovery account has an active external observation');
     if (latest.state === 'invalid') throw Error('recovery lifecycle ownership malformed');
+    if (runners.length && !ownedChild && latest.state !== 'held') throw Error('recovery orphan owner unknown');
     if (latest.state === 'none' && status?.server === r.server && !status.result) throw Error('recovery orphan owner unknown');
     if (latest.state === 'held') {
         const attempt = listAttempts(r.account, r.server, { root: lifecycleRoot }).find(a => a.attemptId === latest.attemptId)?.receipt;

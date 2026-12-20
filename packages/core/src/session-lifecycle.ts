@@ -4,6 +4,7 @@ import { access, readdir, readFile } from 'node:fs/promises';
 import { isAbsolute,relative,join,resolve } from 'node:path';
 import { sleepSync } from './atomic-file';
 import { isLocalServer } from './localserver';
+import { isLiveWorld } from './websocket-proxy';
 import { lifecycleReadRoots, lifecycleRootForServer, liveLifecycleRoot, practiceRoot, repoRoot, simLifecycleRoot } from './practice-paths';
 
 // Per-account session lifecycle receipts. The in-process session producer (inprocess.ts connectInProcess) writes
@@ -34,9 +35,13 @@ const SERVER = /^[A-Za-z0-9.:[\]-]{1,253}$/;
 const ATTEMPT = /^\d{13}-\d{1,10}-\d{1,10}$/;
 export const domainOf = (server: string): LifecycleDomain => isLocalServer(server) ? 'practice' : 'live';
 const serverKey = (server: string) => server.trim().toLowerCase().replace(/[^a-z0-9.-]/g, '_');
+export function lifecycleServerDir(server: string, root: string): string {
+    if (!SERVER.test(server)) throw new Error('invalid lifecycle identity');
+    return join(root, domainOf(server), serverKey(server));
+}
 export function accountDir(account: string, server: string, root = lifecycleRootForServer(server, repoRoot)): string {
-    if (!ACCOUNT.test(account) || !SERVER.test(server)) throw new Error('invalid lifecycle identity');
-    return join(root, domainOf(server), serverKey(server), account.toLowerCase().replace(/ /g, '_'));
+    if (!ACCOUNT.test(account)) throw new Error('invalid lifecycle identity');
+    return join(lifecycleServerDir(server, root), account.toLowerCase().replace(/ /g, '_'));
 }
 
 function writeAtomic(path: string, text: string, exclusive = false): void {
@@ -393,6 +398,22 @@ function readLatestAttemptReceiptAt(
         receipt,
         sha256: createHash('sha256').update(raw).digest('hex'),
     };
+}
+
+// A local observation can corroborate a snapshot or diagnose an omitted owner. It cannot grant a login.
+export function localSwarmObservation(base: string, status: any, claim: any, host: string): boolean {
+    if (!status || status.practice === true || !isLiveWorld(status.server) || typeof status.name !== 'string'
+        || !claim || claim.kind !== 'swarm' || claim.side !== 'local' || claim.host !== host
+        || (claim.phase !== 'held' && claim.phase !== 'released') || claim.server !== status.server
+        || typeof claim.account !== 'string' || claim.account.toLowerCase() !== status.name.toLowerCase()
+        || typeof claim.nonce !== 'string' || !claim.nonce || !Number.isSafeInteger(claim.pid) || claim.pid <= 0) return false;
+    const root = resolveLifecycleRoot(status.name, status.server, base);
+    const latest = readLatestAttemptReceipt(status.name, status.server, { root });
+    if (!latest || latest.attemptId !== status.sessionAttemptId || latest.receipt.owner.sharedClaimNonce !== claim.nonce
+        || latest.receipt.owner.pid !== claim.pid || !Number.isFinite(status.at) || status.at < latest.receipt.createdAt) return false;
+    const proof = readLogoutProof(status.name, status.server, { root });
+    return (proof.state === 'confirmed' || proof.state === 'held' && !proof.reason.startsWith('newer attempt '))
+        && proof.attemptId === latest.attemptId;
 }
 
 // O(1) lookup of the latest attempt receipt referenced by latest.json without scanning historical attempts.

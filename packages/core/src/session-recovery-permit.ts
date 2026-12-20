@@ -18,7 +18,7 @@ export {
     assertFleetResolved,
     verifyNativeRecoveryProof,
 } from './session-recovery-permit/qualification';
-export { bindRecoveryChild, issueRecoveryPermit } from './session-recovery-permit/authority';
+export { bindRecoveryChild, checkRecoveryAssignments, issueRecoveryPermit } from './session-recovery-permit/authority';
 export type { RecoveryConnectionAdmission } from './session-recovery-permit/connection';
 export {
     STALE_HEARTBEAT_WAIT_MS,

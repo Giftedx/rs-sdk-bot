@@ -15,7 +15,8 @@ import { readAllFleetAccountClaims, readHeldFleetTradeClaims, releaseFleetTradeC
 import { terminalTradeReceipt, validOrder, type TradeReceipt } from '../../core/src/fleet-trade-settlement';
 import { hasCredential } from '../../core/src/fleet-vault';
 import { fleetStateFile, lifecycleReadRoots, lifecycleRootForRead, liveRoot, practiceRoot, readStopFile, repoRoot, statusReadDirs, stopFilePaths } from '../../core/src/practice-paths';
-import { listAttempts, readLogoutProof } from '../../core/src/session-lifecycle';
+import { listAttempts, localSwarmObservation, readLogoutProof } from '../../core/src/session-lifecycle';
+import { isLiveWorld } from '../../core/src/websocket-proxy';
 import { savedProcessAlive } from '../../core/src/session-takeover';
 import { FETCH_FLEET_DATA, FLEET_DATA_BRANCH, STRAY_COMMITS, worktreeProblem } from './fleet-worktree';
 import { selectBrainDispatchStep } from './swarm';
@@ -66,7 +67,8 @@ function durableGuildFacts(raw: any) {
     } : undefined;
 }
 
-export function snapshot(statuses: readonly any[], side = mySide(), owners = loadOwners(), now = Date.now(), prior: readonly any[] = []) {
+export function snapshot(statuses: readonly any[], side = mySide(), owners = loadOwners(), now = Date.now(), prior: readonly any[] = [],
+    local?: { base: string; host: string; claims: () => ReturnType<typeof readAllFleetAccountClaims> }) {
     const isMine = (s: any, lower: string): boolean => {
         const own = owners.get(lower);
         return !!own && own.side === side && own.server === String(s.server).toLowerCase();
@@ -82,7 +84,8 @@ export function snapshot(statuses: readonly any[], side = mySide(), owners = loa
         const s = statuses[i];
         if (typeof s?.name !== 'string') continue;
         const lower = s.name.toLowerCase();
-        if (!isMine(s, lower)) continue;
+        if (!isMine(s, lower) && !(side === 'local' && !owners.has(lower) && local && isLiveWorld(s.server)
+            && s.sessionAttemptId && localSwarmObservation(local.base, s, local.claims().get(lower), local.host))) continue;
         const kept = by.get(lower);
         if (kept && Number.isFinite(kept.at) && !(Number(s.at) >= kept.at)) continue;
         const incomingBank = rows(s.bank), bank = incomingBank ?? rows(kept?.bank), equipment = rows(s.equipment, 'equipment'), inventory = rows(s.inventory, 'inventory'), p = s.pos;
@@ -725,7 +728,10 @@ export function runSync(push = true, base = root): string {
     mkdirSync(join(dir, 'fleet', 'snapshots'), { recursive: true });
     const file = join(dir, 'fleet', 'snapshots', `${mySide()}.json`);
     const prior: any[] = (() => { try { const a = JSON.parse(readFileSync(file, 'utf8')).accounts; return Array.isArray(a) ? a : []; } catch { return []; } })();
-    const snap = snapshot(statuses, mySide(), owners, Date.now(), carriedPrior(prior, readSnapshotFiles(join(dir, 'fleet', 'snapshots')), mySide(), owners));
+    // Read the authoritative claims once, and only if a local status lacks a listed owner.
+    let claims: ReturnType<typeof readAllFleetAccountClaims> | undefined;
+    const snap = snapshot(statuses, mySide(), owners, Date.now(), carriedPrior(prior, readSnapshotFiles(join(dir, 'fleet', 'snapshots')), mySide(), owners),
+        { base, host: thisHost(), claims: () => claims ??= readAllFleetAccountClaims(fleetGitWindow(base)) });
     if (JSON.stringify(prior) !== JSON.stringify(snap.accounts)) writeFileSync(file, JSON.stringify(snap) + '\n');
 
     const planFile = resolve(process.env.SWARM_PLAN ?? join(base, 'swarm.json'));
