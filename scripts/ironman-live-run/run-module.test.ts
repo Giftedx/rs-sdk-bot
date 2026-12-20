@@ -14,6 +14,8 @@ import { planStageForRow } from './plan-stages';
 import { offlineResultLine, runStageModule, stageStateFromStatus } from './run-module';
 import { XP_99, evaluateStage } from './stage-receipt';
 
+const SKILLS = SDK_SKILLS.filter(name => !/^Stat\d+$/.test(name));
+
 describe('runStageModule', () => {
     test('reports a session it opens to onSession before the stage returns', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'run-module-'));
@@ -180,9 +182,6 @@ describe('runStageModule', () => {
 });
 
 describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => {
-    const SKILL_NAMES = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
-        'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
-
     test('logs in nothing and passes its receipt from the status file under a temporary root', async () => {
         const root = mkdtempSync(join(tmpdir(), 'run-module-offline-'));
         const account = `RunModOff${Date.now().toString(36)}`;
@@ -192,7 +191,7 @@ describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => 
         // magic-66-curse trains Magic to 66: at Magic 99 its one step skips (stepDecision), and the row ends offline.
         // The receipt needs the row's 99s, Magic 66 and 74 QP: every skill at 99 and every quest complete.
         const quests = [...questJournalNames(join(import.meta.dir, '..', '..')).values()].map(name => ({ name, state: 'complete' }));
-        writeFileSync(statusPath, JSON.stringify({ name: account, skills: SKILL_NAMES.map(name => ({ name, xp: XP_99 })), quests, inventory: [], equipment: [], bank: [] }));
+        writeFileSync(statusPath, JSON.stringify({ name: account, skills: SKILLS.map(name => ({ name, xp: XP_99 })), quests, inventory: [], equipment: [], bank: [] }));
         let logins = 0;
         // A login (a mutant) gets a session whose journal is ready, so the row and the receipt end without a wait.
         openHooks.set(account.toLowerCase(), async () => {
@@ -234,7 +233,7 @@ describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => 
             mkdirSync(dirname(statusPath), { recursive: true });
             const quests = [...questJournalNames(join(import.meta.dir, '..', '..')).values()].map(name => ({ name, state: 'complete' }));
             writeFileSync(statusPath, JSON.stringify({
-                name: account, skills: SKILL_NAMES.map(name => ({ name, xp: XP_99 })), quests,
+                name: account, skills: SKILLS.map(name => ({ name, xp: XP_99 })), quests,
                 inventory: [{ id: 995, name: 'Coins', count: 43 }], equipment: [],
                 bank: [{ id: 2351, name: 'Iron bar', count: 119 }, { id: 40, name: 'Iron arrowtips', count: tips }, { id: 314, name: 'Feather', count: 90 }],
             }));
@@ -275,7 +274,6 @@ describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => 
 });
 
 describe('the state of a row that logged in nothing', () => {
-    const SKILLS = SDK_SKILLS.filter(name => !/^Stat\d+$/.test(name));
     const status = (o: Record<string, unknown> = {}) => ({
         name: 'IronKilt',
         skills: [...SKILLS.map(name => ({ name, xp: name === 'Crafting' ? XP_99 : 1000 })), { name: 'Stat18', xp: 0 }],
@@ -304,7 +302,10 @@ describe('the state of a row that logged in nothing', () => {
 
     test('refuses a status of another account or with a skill missing', () => {
         expect(stageStateFromStatus(status(), 'HaggisIron', qp)).toBeUndefined();
-        expect(stageStateFromStatus(status({ skills: SKILLS.slice(1).map(name => ({ name, xp: 1 })) }), 'IronKilt', qp)).toBeUndefined();
+        for (const missing of SKILLS) {
+            const skills = SKILLS.filter(name => name !== missing).map(name => ({ name, xp: 1 }));
+            expect(stageStateFromStatus(status({ skills }), 'IronKilt', qp)).toBeUndefined();
+        }
         expect(stageStateFromStatus(null, 'IronKilt', qp)).toBeUndefined();
     });
 });
