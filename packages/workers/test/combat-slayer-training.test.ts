@@ -4,7 +4,15 @@ import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { inWilderness } from '../../core/src/danger';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
+import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, SLAYER_CAMPS, slayerGoal, slayerSupplies, slayerTarget, slayerWithdrawals } from '../src/combat/slayer-training';
+
+test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
+    const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
+        onMorytaniaSurface({ worldX: site.x, worldZ: site.z, level: site.level }));
+    expect(east.map(([name]) => name).sort()).toEqual(['banshees', 'crawling hands', 'werewolves']);
+    expect(onMorytaniaSurface({ worldX: 3405, worldZ: 3506, level: 0 })).toBe(false);
+});
 
 test('hosted bench passes its tick cap after the Slayer target', () => {
     expect(parseSlayerTrainingArgs(['test', '2', 'CAP=800'], '5000')).toEqual({ account: 'test', cap: 800, target: 2 });

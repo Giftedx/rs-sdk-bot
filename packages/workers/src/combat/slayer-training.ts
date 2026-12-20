@@ -18,6 +18,7 @@ import { xpForLevel } from '../../../core/src/xp-curve';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent } from '../stop';
 import { reconcileCombatLoadout } from './gear';
+import { inMorytania, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, rechargeCombatAltarIfLow, withdrawFastOrBot } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
@@ -123,7 +124,20 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
     const ac = new AbortController();
     const off = s.onTick(() => { if (stop()) ac.abort(); });
     try {
-        const step = await goTo(s, await getWorld(), dest, accountOf(s), { legTimeoutTicks: 120, signal: ac.signal });
+        const world = await getWorld();
+        const p = s.sdk.getState()?.player;
+        if (!p) throw Error('Slayer travel needs player location');
+        const east = onMorytaniaSurface({ worldX: dest.x, worldZ: dest.z, level: dest.level });
+        if (east && !onMorytaniaSurface(p)) {
+            // Use the scripted barrier before the walker approaches the tower's double doors.
+            await reachStart(s, world, dest.z >= 3536 ? { x: 3428, z: 3534, level: 0 } : dest);
+        } else if (!east && inMorytania(p)) {
+            const exit = await leaveMorytania(s);
+            if (!exit.ok) throw Error(exit.detail ?? 'Slayer Paterdomus exit failed');
+        }
+        if (stop()) throw Error('Slayer travel stopped');
+        if (near(s, dest, radius)) return;
+        const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 120, signal: ac.signal });
         if (stop() || (!step.ok && !near(s, dest, radius))) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z);
     } finally { off(); }
 }
