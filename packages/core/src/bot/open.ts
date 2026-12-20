@@ -48,20 +48,23 @@ const LIVE_GC_INTERVAL_MS = 10 * 60 * 1000;
 let liveGcTimer: ReturnType<typeof setInterval> | null = null;
 let cachedProtectByStyle: ReturnType<typeof import('../prayer-guard').protectByStyle> | null = null;
 let cachedNpcHunters: ReturnType<typeof import('../../../knowledge/src/npc-hunters').npcHunters> | null = null;
+let cachedNpcThreats: ReturnType<typeof import('../../../knowledge/src/npc-threat').npcThreats> | null = null;
 let cachedSharedLootTables: ReturnType<typeof import('../loot').sharedLootTables> | null = null;
 let cachedDanger: ReturnType<typeof import('../randomevents').loadDanger> | null = null;
 
 /** Preloads static JSON/content tables once per supervisor/pool process so individual bot logins do not stall. */
 export async function warmStaticBotTables(): Promise<void> {
-    const [prayerMod, attackStylesMod, huntersMod, { sharedLootTables }, randomEventsMod] = await Promise.all([
+    const [prayerMod, attackStylesMod, huntersMod, threatsMod, { sharedLootTables }, randomEventsMod] = await Promise.all([
         import('../prayer-guard'),
         import('../../../knowledge/src/npc-attack-styles'),
         import('../../../knowledge/src/npc-hunters'),
+        import('../../../knowledge/src/npc-threat'),
         import('../loot'),
         import('../randomevents'),
     ]);
     cachedProtectByStyle ??= prayerMod.protectByStyle(attackStylesMod.npcAttackStyles());
     cachedNpcHunters ??= huntersMod.npcHunters();
+    cachedNpcThreats ??= threatsMod.npcThreats();
     cachedSharedLootTables ??= sharedLootTables();
     cachedDanger ??= randomEventsMod.loadDanger();
 }
@@ -200,7 +203,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         ? {
             protect: (cachedProtectByStyle ??= prayerMod!.protectByStyle(attackStylesMod!.npcAttackStyles())),
             hunters: (cachedNpcHunters ??= huntersMod!.npcHunters()),
-            npcThreats: threatsMod!.npcThreats(),
+            npcThreats: (cachedNpcThreats ??= threatsMod!.npcThreats()),
         }
         : null;
     // The loot job reads the item tables and the hunting NPCs: read them here too, for the same reason.

@@ -85,6 +85,19 @@ function replaceFile(from: string, to: string): void {
     }
 }
 let sequence = 0;
+function writeReceipt(path: string, text: string, exclusive: boolean, directPractice: boolean): void {
+    if (directPractice) {
+        writeFileSync(path, text, exclusive ? { flag: 'wx' } : undefined);
+        return;
+    }
+    writeAtomic(path, text, exclusive);
+}
+const knownAttemptDirs = new Set<string>();
+function ensureAttemptsDir(attempts: string): void {
+    if (knownAttemptDirs.has(attempts)) return;
+    mkdirSync(attempts, { recursive: true });
+    knownAttemptDirs.add(attempts);
+}
 let lastAt = 0;
 const lastAtByRoot = new Map<string, number>();
 
@@ -129,7 +142,11 @@ export function beginSessionAttempt(identity: { account: string; server: string;
     const rootKey = resolve(root);
     const usesWallClock = !opts.now || opts.now === Date.now;
     const dir = accountDir(identity.account, identity.server, root), attempts = join(dir, 'attempts');
-    mkdirSync(attempts, { recursive: true });
+    ensureAttemptsDir(attempts);
+    const domain = domainOf(identity.server);
+    // Live receipts and non-lockstep tests always use temp+link/rename atomic writes.
+    // Single-owner local lockstep practice writes the same paths directly (wx for exclusive create).
+    const directPractice = domain === 'practice' && process.env.SIM_LOCKSTEP === '1';
     // Only wall-clock callers share the process-wide monotonic floor so custom test clocks never shift later wall-clock attempts.
     const floor = Math.max(usesWallClock ? lastAt : 0, lastAtByRoot.get(rootKey) ?? 0);
     const createdAt = Math.max(now(), floor);
@@ -137,12 +154,23 @@ export function beginSessionAttempt(identity: { account: string; server: string;
     lastAtByRoot.set(rootKey, createdAt);
     // Fixed-width parts: file-name order is (time, pid, sequence) order.
     const attemptId = `${String(createdAt).padStart(13, '0')}-${String(process.pid).padStart(10, '0')}-${String(++sequence).padStart(10, '0')}`;
-    const receipt: AttemptReceipt = { schema: LIFECYCLE_SCHEMA, attemptId, account: identity.account, server: identity.server, domain: domainOf(identity.server),
+    const receipt: AttemptReceipt = { schema: LIFECYCLE_SCHEMA, attemptId, account: identity.account, server: identity.server, domain,
         owner: opts.owner ?? lifecycleOwner(), config: { members: identity.members ?? null }, createdAt, updatedAt: createdAt, events: [{ at: createdAt, kind: 'connecting' }] };
     const file = join(attempts, `${attemptId}.json`);
-    writeAtomic(file, JSON.stringify(receipt), true);
+    const receiptText = JSON.stringify(receipt);
+    try {
+        writeReceipt(file, receiptText, true, directPractice);
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') {
+            knownAttemptDirs.delete(attempts);
+            ensureAttemptsDir(attempts);
+            writeReceipt(file, receiptText, true, directPractice);
+        } else {
+            throw e;
+        }
+    }
     const pointer: LatestPointer = { schema: LIFECYCLE_SCHEMA, account: identity.account, server: identity.server, domain: receipt.domain, attemptId, at: createdAt };
-    try { writeAtomic(join(dir, 'latest.json'), JSON.stringify(pointer)); }
+    try { writeReceipt(join(dir, 'latest.json'), JSON.stringify(pointer), false, directPractice); }
     catch (e) { try { unlinkSync(file); } catch { /* the reader then reports the unpointed attempt as inconsistent */ } throw e; }
     let ended = false;
     return {
@@ -156,7 +184,7 @@ export function beginSessionAttempt(identity: { account: string; server: string;
             receipt.events.push({ at, kind, ...(detail !== undefined ? { detail: clean(detail, identity.secret) } : {}) });
             receipt.updatedAt = at;
             try {
-                writeAtomic(file, JSON.stringify(receipt));
+                writeReceipt(file, JSON.stringify(receipt), false, directPractice);
                 if (kind === 'ended') {
                     ended = true;
                     if (detail === 'logged-out') pruneSupersededAttempts(dir, ATTEMPT_KEEP_CONFIRMED, receipt.attemptId, receipt.owner.coordinatorRunId);
@@ -268,11 +296,17 @@ export function pruneSupersededAttempts(
     maxRemove = 8,
 ): number {
     const attempts = join(dir, 'attempts');
-    if (!existsSync(attempts) || keep < 1 || maxRemove <= 0) return 0;
-    let names: string[];
-    try { names = readdirSync(attempts).filter(n => n.endsWith('.json')).sort(); }
+    if (keep < 1 || maxRemove <= 0) return 0;
+    let rawNames: string[];
+    try { rawNames = readdirSync(attempts); }
     catch { return 0; }
+    const names: string[] = [];
+    for (let i = 0; i < rawNames.length; i++) {
+        const n = rawNames[i]!;
+        if (n.endsWith('.json')) names.push(n);
+    }
     if (names.length <= keep) return 0;
+    names.sort();
     let pointerId = newestConfirmedId ?? '';
     if (!pointerId) {
         try {
