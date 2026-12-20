@@ -272,6 +272,8 @@ const near = (s: Session, goal: Point, radius: number) => {
 const CAVE = { x: 2796, z: 3615, level: 0 }, BURROW = { x: 3226, z: 3108, level: 0 };
 const CAVE_EXIT = { x: 2808, z: 10002, level: 0 }, BURROW_EXIT = { x: 3483, z: 9510, level: 2 };
 const EDGE_EXIT = { x: 3096, z: 3467, level: 0 };
+// Inside the Edgeville trapdoor yard (z >= 3468, north of the ruins wall) so goTo does not stop at 3096,3467 south of the fence.
+const EDGE_APPROACH = { x: 3095, z: 3469, level: 0 };
 const EDGE_POINTS: readonly Point[] = [SLAYER_CAMPS.zombies, SLAYER_CAMPS.skeletons, VANNAKA_CAMPS['hill giants'], VANNAKA];
 const ICE_SURFACE = { x: 3008, z: 3150, level: 0 }, ICE_CAVE = { x: 3008, z: 9550, level: 0 };
 const VOLCANO_SURFACE = { x: 2856, z: 3168, level: 0 }, VOLCANO_CAVE = { x: 2856, z: 9569, level: 0 };
@@ -348,11 +350,11 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         const edgeExit = dest.x === EDGE_EXIT.x && dest.z === EDGE_EXIT.z && dest.level === EDGE_EXIT.level;
         if (edgeDest || (edgeExit && inEdgeDungeon(s.sdk.getState()?.player))) {
             const cur = s.sdk.getState()?.player;
-            // From distant surface camps (Ardougne/Waterfall/Karamja/Fremennik), use goTo (Spirit Tree/teleports) to reach Edgeville first.
-            if (edgeDest && !inEdgeDungeon(cur) && !near(s, EDGE_EXIT, 20)) {
-                const approach = await goTo(s, world, EDGE_EXIT, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
+            // From distant surface camps (Ardougne/Waterfall/Karamja/Fremennik), use goTo (Spirit Tree/teleports) to reach the trapdoor yard first.
+            if (edgeDest && !inEdgeDungeon(cur) && !near(s, EDGE_APPROACH, 1)) {
+                const approach = await goTo(s, world, EDGE_APPROACH, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
                 if (stop()) throw Error('Slayer travel stopped');
-                if (!approach.ok && !near(s, EDGE_EXIT, 20)) throw Error('Slayer Edgeville approach failed: ' + approach.reason + ' ' + (approach.detail ?? ''));
+                if (!approach.ok && !near(s, EDGE_APPROACH, 3)) throw Error('Slayer Edgeville approach failed: ' + approach.reason + ' ' + (approach.detail ?? ''));
             }
             // Talking to Vannaka (3147,9914) can step east of survivability.ts inKnownEdgeDungeon (x<=3145). Step west before exiting.
             if (edgeExit && (s.sdk.getState()?.player?.worldX ?? 0) > 3145) {
