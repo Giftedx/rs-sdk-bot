@@ -23,6 +23,16 @@ test('a style that trains an open board stays', () => {
     expect(openBoardStyle(sword(2), levels({ Attack: 99, Strength: 99, Defence: 70 }))).toBeUndefined();
 });
 
+test('Slayer concentrates controlled XP on the last melee board only if a dedicated style exists', () => {
+    const defence = levels({ Attack: 99, Strength: 99, Defence: 90 });
+    expect(openBoardStyle(sword(2), defence, 'focus-last-melee')).toBe(3);
+    expect(openBoardStyle(sword(3), defence, 'focus-last-melee')).toBeUndefined();
+    expect(openBoardStyle(sword(2), levels({ Attack: 99, Strength: 90, Defence: 90 }), 'focus-last-melee')).toBeUndefined();
+    expect(openBoardStyle(sword(2), levels({ Attack: 99, Strength: 99, Defence: 99 }), 'focus-last-melee')).toBeUndefined();
+    const noStrength = { ...sword(2), styles: sword(2).styles.filter(s => s.index !== 1) };
+    expect(openBoardStyle(noStrength, levels({ Attack: 99, Strength: 80, Defence: 99 }), 'focus-last-melee')).toBeUndefined();
+});
+
 test('no open melee board, or an unknown tab, keeps the style', () => {
     expect(openBoardStyle(sword(0), levels({ Attack: 99, Strength: 99, Defence: 99, Hitpoints: 80 }))).toBeUndefined();
     expect(openBoardStyle({ ...sword(0), known: false }, levels({ Attack: 99 }))).toBeUndefined();
