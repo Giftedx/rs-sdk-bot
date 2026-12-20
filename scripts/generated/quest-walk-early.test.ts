@@ -20,7 +20,7 @@ test('a quest walk walks its corridor while a slow plan searches; a travel plan 
  const callbacks = new Set();
  const step = () => { tick++; for (const cb of callbacks) cb(); };
  let player = { lifeId: 1, respawnCount: 0, worldX: 3109, worldZ: 3167, level: 0 };
- let planMs = 0, planTravel = false, planCost = 40, stepMs = 5, stride = 1, planDone = 0, blocked = false;
+ let planMs = 0, planUntil = null, planTravel = false, planCost = 40, stepMs = 2, stride = 1, planDone = 0, blocked = false;
  const walkFarTargets = [], walkFarFromX = [], walkStarts = [];
  const logs = [];
  const log = console.log;
@@ -29,7 +29,11 @@ test('a quest walk walks its corridor while a slow plan searches; a travel plan 
  mock.module(travelUrl, () => ({
   ...actualTravel,
   sweepPlan: async (_w, from, to) => {
-   await new Promise(r => setTimeout(r, planMs));
+   if (planUntil) {
+    while (!planUntil()) await new Promise(r => setTimeout(r, 5));
+   } else {
+    await new Promise(r => setTimeout(r, planMs));
+   }
    planDone = performance.now();
    return { cost: planCost, legs: planTravel ? [{ kind: 'travel', at: null, to, travel: { kind: 'teleport', name: 'Test Teleport' } }] : [{ kind: 'walk', to }] };
   },
@@ -37,6 +41,7 @@ test('a quest walk walks its corridor while a slow plan searches; a travel plan 
  }));
  mock.module(walkUrl, () => ({
   ...actualWalk,
+  EARLY_WALK_GRACE_MS: 80,
   sessionWalker: async () => ({}),
   walkPath: async (_w, points, opts = {}) => {
    walkStarts.push(performance.now());
@@ -70,46 +75,46 @@ test('a quest walk walks its corridor while a slow plan searches; a travel plan 
   direct: async () => ({ success: true }),
  };
  const timer = setInterval(step, 1);
- const reset = (x, z) => { player = { ...player, worldX: x, worldZ: z, level: 0 }; walkFarTargets.length = 0; walkFarFromX.length = 0; walkStarts.length = 0; logs.length = 0; planDone = 0; blocked = false; planCost = 40; stride = 1; };
+ const reset = (x, z) => { player = { ...player, worldX: x, worldZ: z, level: 0 }; walkFarTargets.length = 0; walkFarFromX.length = 0; walkStarts.length = 0; logs.length = 0; planDone = 0; planUntil = null; blocked = false; planCost = 40; stride = 1; };
  try {
   const q = await openQuest({ session, burst: false, lumbridgeOk: true, cap: 1_000_000 });
-  // A: a 3 s plan with no travel leg. The corridor starts after the grace, before the plan comes, and arrives.
-  reset(3109, 3167); planMs = 1600; planTravel = false; stepMs = 5;
+  // A: a slow plan with no travel leg. The corridor starts after the grace, before the plan comes, and arrives.
+  reset(3109, 3167); planMs = 800; planTravel = false; stepMs = 2; stride = 5;
   await q.walk('to goal', [{ x: 3179, z: 3167, tol: 2 }]);
   assert.ok(walkStarts.length > 0 && walkStarts[0] < (planDone || Infinity), 'walked before the plan came');
   assert.ok(logs.some(l => l.startsWith('QUEST_WALK_EARLY ')), logs.join(' | '));
   assert.ok(logs.some(l => l.startsWith('QUEST_WALK_EARLY_END ') && l.includes('"ok":true')), logs.join(' | '));
   assert.ok(!logs.some(l => l.startsWith('QUEST_WALK_MULTIMODAL_SKIP ')), logs.join(' | '));
   assert.deepEqual(walkFarTargets, []);
-  // B: a 1.4 s plan with a travel leg, while a slow corridor walk is still near the start: the plan takes over.
-  reset(3109, 3167); planMs = 1400; planTravel = true; stepMs = 100;
+  // B: a slow plan with a travel leg, while a slow corridor walk is still near the start: the plan takes over.
+  reset(3109, 3167); planUntil = () => walkStarts.length > 0 && player.worldX > 3109; planTravel = true; stepMs = 40;
   await q.walk('to far goal', [{ x: 3179, z: 3167, tol: 2 }]);
   assert.deepEqual(walkFarTargets, [{ x: 3179, z: 3167, level: 0 }], logs.join(' | '));
   assert.ok(logs.some(l => l.startsWith('QUEST_WALK_MULTIMODAL ') && l.includes('"spliced":true')), logs.join(' | '));
   assert.ok(walkFarFromX[0] <= 3109 + 10, 'the corridor stopped near the start: ' + walkFarFromX[0]);
   // E: a travel plan that comes when the corridor walk is past SPLICE_NEAR_TILES still takes over while it costs less
   // than the straight line left. Live-like: a 2.5 s plan to a goal 816 tiles away walked all of it on foot.
-  reset(3109, 3167); planMs = 1500; planTravel = true; stepMs = 5; stride = 10;
+  reset(3109, 3167); planUntil = () => player.worldX > 3109 + 80; planTravel = true; stepMs = 2; stride = 25;
   await q.walk('to very far goal', [{ x: 7109, z: 3167, tol: 2 }]);
   assert.deepEqual(walkFarTargets, [{ x: 7109, z: 3167, level: 0 }], logs.join(' | '));
   assert.ok(walkFarFromX[0] > 3109 + 64 && walkFarFromX[0] < 7109 - 1000, 'spliced far from the start: ' + walkFarFromX[0]);
   // F: far from the start, a travel plan that costs more than the straight line left does not stop the walk.
-  reset(3109, 3167); planMs = 1400; planTravel = true; planCost = 1500; stepMs = 5; stride = 10;
+  reset(3109, 3167); planUntil = () => player.worldX > 3109 + 80; planTravel = true; planCost = 1500; stepMs = 2; stride = 25;
   await q.walk('to far goal on foot', [{ x: 3909, z: 3167, tol: 2 }]);
   assert.deepEqual(walkFarTargets, [], logs.join(' | '));
   assert.equal(player.worldX, 3909);
   // C: an underground start waits for the plan: the corridor walk cannot climb out.
-  reset(3109, 9567); planMs = 1400; planTravel = false; stepMs = 5;
+  reset(3109, 9567); planMs = 150; planTravel = false; stepMs = 2;
   await q.walk('out of the dungeon', [{ x: 3179, z: 3167, tol: 2 }]);
   assert.ok(!logs.some(l => l.startsWith('QUEST_WALK_EARLY')), logs.join(' | '));
   assert.deepEqual(walkFarTargets, [{ x: 3179, z: 3167, level: 0 }], logs.join(' | '));
   await q.dispose();
   // D: a corridor walk that fails while the plan searches fails the walk once: it is not walked again.
   const q2 = await openQuest({ session, burst: false, lumbridgeOk: true, cap: 1_000_000, keepAlive: true });
-  reset(3109, 3167); planMs = 1600; planTravel = false; stepMs = 5;
+  reset(3109, 3167); planMs = 800; planTravel = false; stepMs = 2;
   // A short walk first: the first walk of a quest may route to its corridor start once (restartStart).
   await q2.walk('first', [{ x: 3112, z: 3167, tol: 1 }]);
-  reset(3109, 3167); blocked = true;
+  reset(3109, 3167); planMs = 800; blocked = true;
   await assert.rejects(q2.walk('to blocked goal', [{ x: 3179, z: 3167, tol: 2 }]), /walk to blocked goal/);
   // walkQuestCorridor's 3 tries, once: a second corridor walk would make 6.
   assert.equal(walkStarts.length, 3, logs.join(' | '));
