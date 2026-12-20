@@ -59,6 +59,19 @@ export function willowLogsForBankStrings(
     return spareStrings + Math.ceil((afterBase - doubleMaxXp) / WILLOW_LONGBOW_CUT_XP);
 }
 
+/** Whether cut longbows still need banking for later stringing, or can drop at zero extra ticks. */
+export function shouldBankFletchedLongbows(o: {
+    fletchBank: boolean;
+    useBankStrings: boolean;
+    bankRead: boolean;
+    bankStrings: number;
+    bankUnstrung: number;
+}): boolean {
+    if (!o.fletchBank) return false;
+    if (!o.useBankStrings || !o.bankRead) return true;
+    return o.bankUnstrung < o.bankStrings;
+}
+
 export function fletchLogMenuOption(
     iface: 'skill_multi2' | 'skill_multi3',
     slot: 'a' | 'b' | 'c',

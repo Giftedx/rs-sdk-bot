@@ -12,6 +12,7 @@ import {
     runInventoryBank,
     runSpinBowstrings,
     shaftLogsNeeded,
+    shouldBankFletchedLongbows,
     willowLogsForBankStrings,
 } from '../src/bank-artisan';
 
@@ -35,6 +36,16 @@ test('willowLogsForBankStrings credits banked bow strings and existing unstrung 
     expect(uncutOnly - with348).toBe(348);
     // Mixed: 100 strings, 50 unstrung already banked -> 50 guaranteed string XP + 50 spare double-XP pairs + rest cut-only.
     expect(willowLogsForBankStrings(0, 50 * 1037.5 + 50 * 2075 + 10 * 1037.5, 100, 50)).toBe(60);
+});
+
+test('shouldBankFletchedLongbows stops banking once banked unstrung bows cover banked strings', () => {
+    expect(shouldBankFletchedLongbows({ fletchBank: false, useBankStrings: true, bankRead: true, bankStrings: 346, bankUnstrung: 0 })).toBe(false);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: false, bankRead: true, bankStrings: 346, bankUnstrung: 500 })).toBe(true);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: false, bankStrings: 0, bankUnstrung: 0 })).toBe(true);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: 346, bankUnstrung: 345 })).toBe(true);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: 346, bankUnstrung: 346 })).toBe(false);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: 346, bankUnstrung: 357 })).toBe(false);
+    expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: 0, bankUnstrung: 0 })).toBe(false);
 });
 
 test('glass takes the upstairs Gnome bank handoff but requires ground level for island stops', () => {
