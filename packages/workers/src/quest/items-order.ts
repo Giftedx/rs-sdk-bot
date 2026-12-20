@@ -419,10 +419,14 @@ export async function gatherQuestItems(
         await observe(() => cnt(1957) === held + 1, 'onion pick');
     };
     const bank = async () => {
-        if (s.sdk.getState()?.player?.level !== 0) await walk(3166, 3304, 0);
-        const fromEast = (s.sdk.getState()?.player?.worldX ?? 0) > 3150;
-        const bankTile = fromEast ? { x: 3092, z: 3245 } : { x: 3092, z: 3243 };
-        if (fromEast) {
+        const start = s.sdk.getState()?.player;
+        const upstairs = start?.level !== 0;
+        const north = upstairs || (start?.worldX ?? 0) > 3150;
+        const bankTile = { x: 3092, z: north ? 3245 : 3243 };
+        if (upstairs) {
+            // goTo plans the stairs and the whole ground leg. The mill belongs only to the flour trip.
+            await walk(bankTile.x, bankTile.z);
+        } else if (north) {
             // One planned leg first to the open north booth (3091,3245 is loc 2213); the corridor stays for starts
             // whose planned leg crosses a refused travel leg (a stile).
             try {
@@ -433,7 +437,7 @@ export async function gatherQuestItems(
             }
         }
         const cur = s.sdk.getState()?.player;
-        if (!fromEast || !cur || cur.level !== 0 || Math.max(Math.abs(cur.worldX - bankTile.x), Math.abs(cur.worldZ - bankTile.z)) > 1) {
+        if (!north || !cur || cur.level !== 0 || Math.max(Math.abs(cur.worldX - bankTile.x), Math.abs(cur.worldZ - bankTile.z)) > 1) {
             await walk(bankTile.x, bankTile.z);
         }
         const generation = s.bankObservation?.()?.generation ?? 0;
