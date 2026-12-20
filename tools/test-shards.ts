@@ -54,13 +54,27 @@ export function parsePart(text: string | undefined): Part {
     if (!m || count < 1 || index < 1 || index > count) throw new Error(`--part needs i/n with 1 <= i <= n, not ${text}`);
     return { index, count };
 }
-// These files already schedule a pool of subprocesses. Sharing a Windows runner with other
-// shards makes both pools wait on Git process startup. Keep selection independent of host load.
-const CLAIM_POOLS = ['packages/core/test/fleet-trade-claim.test.ts', 'packages/core/test/fleet-trade-claim-2.test.ts'];
+// These two Git pools need the whole runner. Once the pool exits, use that runner's
+// spare time for compiler and Git checks that hit startup timeouts in parallel shards.
+const CLAIM_POOLS = [
+    ['packages/core/test/fleet-trade-claim.test.ts', 'tools/typecheck-narrow-daemon.test.ts', 'packages/core/test/fleet-swarm-claim-refusal.test.ts'],
+    ['packages/core/test/fleet-trade-claim-2.test.ts', 'tools/fast-tsc.test.ts', 'tools/typecheck-narrow.test.ts'],
+];
+export function windowsPoolPart(files: readonly string[]): boolean {
+    return CLAIM_POOLS.some(pool => files[0] === pool[0] && files.every(f => pool.includes(f)));
+}
 export function testParts(files: readonly string[], count: number, seconds: Readonly<Record<string, number>>, platform: string): string[][] {
-    const solo = platform === 'win32' && count > CLAIM_POOLS.length ? CLAIM_POOLS.filter(f => files.includes(f)) : [];
+    const solo = platform === 'win32' && count > CLAIM_POOLS.length ? CLAIM_POOLS.filter(pool => files.includes(pool[0]!)) : [];
     if (!solo.length || files.length <= count) return shard(files, count, seconds);
-    return [...solo.map(f => [f]), ...groupWindowsBatch(shard(files.filter(f => !solo.includes(f)), count - solo.length, seconds))];
+    // Small selections must leave at least one file for each remaining part.
+    let spare = files.length - count;
+    const serial = solo.map(pool => {
+        const tail = pool.slice(1).filter(f => files.includes(f)).slice(0, spare);
+        spare -= tail.length;
+        return [pool[0]!, ...tail];
+    });
+    const assigned = new Set(serial.flat());
+    return [...serial, ...groupWindowsBatch(shard(files.filter(f => !assigned.has(f)), count - serial.length, seconds))];
 }
 
 export function partFiles(files: readonly string[], part: Part, seconds: Readonly<Record<string, number>> = {}, platform: string = process.platform): string[] {
@@ -511,11 +525,13 @@ if (import.meta.main) {
     // Both CPU and memory constrain the same requested upper bound; one process remains possible below the floor.
     const free = freeGB(), floor = floorGB(root), cpu = cpuCapacity(), memory = unitsThatFit(count, TEST_SHARD_GB, free, floor);
     const shards = shardCount(count, free, floor, cpu);
-    if (process.platform === 'win32' && part && files.length === 1 && CLAIM_POOLS.includes(files[0]!)) {
+    const serial = process.platform === 'win32' && part && windowsPoolPart(files);
+    if (serial) {
         process.env.FLEET_CLAIM_SLOTS = String(shards);
     }
     if (shards < count) console.log(`test-shards: ${shards} shards in place of ${count}: CPU capacity ${cpu}, memory allows ${memory} (${free.toFixed(1)} GiB free, ${floor} GiB floor; tools/heavy-admission.ts)`);
-    const work = shard(files, shards, seconds);
+    // runShard awaits each Windows child in order. The pool itself keeps every admitted slot.
+    const work = serial ? [files] : shard(files, shards, seconds);
     const order = part && process.platform === 'win32' ? groupWindowsBatch(staggerWindowsStarts(work, seconds)) : work;
     const results = files.length ? await Promise.all(order.map(runShard)) : [];
     for (const r of results) process.stdout.write(r.output);
@@ -527,6 +543,6 @@ if (import.meta.main) {
         process.stdout.write(`\n--- alone: ${file}\n${r.output}`);
         if (r.code !== 0) failed.push(file);
     }
-    console.log(`\ntest-shards: ${files.length} files in ${shards} shards, ${again.length} run again alone, ${failed.length} failed, ${Math.round((Date.now() - start) / 1000)} s`);
+    console.log(`\ntest-shards: ${files.length} files in ${order.length} shards, ${again.length} run again alone, ${failed.length} failed, ${Math.round((Date.now() - start) / 1000)} s`);
     if (failed.length) { console.log(`failed: ${failed.join(', ')}`); process.exit(1); }
 }
