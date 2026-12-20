@@ -40,6 +40,58 @@ export function opHeldInputDelayTicks(itemId:number,kind?:'food'|'potion'|'bury'
  return 0;
 }
 
+let consumeDelays:ReadonlyMap<number,number>|undefined;
+// Server-verified p_delay(n) unlock offsets (n + 2 ticks) from consume_messages.dbrow (consume_effects.rs2:125,167).
+export function consumeInputDelayMap():ReadonlyMap<number,number>{
+ if(consumeDelays)return consumeDelays;
+ const out=new Map<number,number>();
+ for(const id of COMBO_FOOD_IDS)out.set(id,KARAMBWAN_INPUT_DELAY);
+ for(const id of ANTIPOISON_IDS)out.set(id,POTION_INPUT_DELAY);
+ try{
+  const ids=objPackIds();
+  const raw=readFileSync(resolve(contentDir(),'scripts/player/configs/consumption/consume_messages.dbrow'),'utf8');
+  let items:string[]=[];
+  let delay:number|undefined;
+  const flush=()=>{
+   if(delay!==undefined&&delay>=0){
+    const ticks=delay+2;
+    for(const name of items){
+     const id=ids.get(name);
+     if(id!==undefined)out.set(id,Math.max(out.get(id)??0,ticks));
+    }
+   }
+   items=[];delay=undefined;
+  };
+  for(const line of raw.split(/\r?\n/)){
+   const s=line.trim();
+   if(!s||s.startsWith('//'))continue;
+   if(s.startsWith('[')){flush();continue;}
+   const cm=/^data=consumable,([^\s,]+)/.exec(s);
+   if(cm){items.push(cm[1]!);continue;}
+   const dm=/^data=message_delay,(\d+)/.exec(s);
+   if(dm)delay=Number(dm[1]);
+  }
+  flush();
+ }catch{}
+ consumeDelays=out;
+ return out;
+}
+
+// Returns the OpHeld p_delay unlock offset in ticks for a useInventoryItem action (0 when the action does not p_delay).
+export function opHeldActionInputDelay(
+ action:{type?:string;slot?:unknown;optionIndex?:unknown}|null|undefined,
+ state:{inventory?:readonly {id:number;slot:number;optionsWithIndex?:readonly {text:string;opIndex:number}[]}[]}|null|undefined,
+):number{
+ if(!action||action.type!=='useInventoryItem'||typeof action.slot!=='number')return 0;
+ const item=state?.inventory?.find(i=>i.slot===action.slot);
+ if(!item)return 0;
+ const op=typeof action.optionIndex==='number'?action.optionIndex:1;
+ const optText=item.optionsWithIndex?.find(o=>o.opIndex===op)?.text;
+ if(optText&&/^bury$/i.test(optText))return BONE_BURY_INPUT_DELAY;
+ if(op===1&&(!optText||/^(?:eat|drink)$/i.test(optText)))return consumeInputDelayMap().get(item.id)??0;
+ return 0;
+}
+
 type OpHeldDelayState={
  delayedUntilInputTick:number;
  pending?:{dueTick:number;action:{type:string;[k:string]:unknown};cancel:()=>void};
@@ -500,6 +552,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
    if(anti){
     lastCureTick=s.tick();cure={id:anti.id,before:count(state,anti.id)};
     const op=anti.optionsWithIndex?.find(o=>/drink/i.test(o.text))?.opIndex??1;
+    recordOpHeldInputDelay(s,lastCureTick,POTION_INPUT_DELAY);
     try{void s.direct({type:'useInventoryItem',slot:anti.slot,optionIndex:op,reason:'SDK antipoison'}).catch(()=>{});}catch{}
    }
   }

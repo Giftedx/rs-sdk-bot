@@ -19,6 +19,7 @@ import {
     IDLE_TICKS,
     isDyingAttackClick,
     isPickpocketAction,
+    levelUpDialog,
     LOCAL_NEUTRAL,
     NEUTRAL,
     PICKUP_IDLE_TICKS,
@@ -28,7 +29,7 @@ import {
 } from './interactions';
 import { isGameText } from '../game-messages';
 import { splatReader } from '../own-hitsplats';
-import { isInputDelayed, postDelayActionInTick, postDelayActionPending } from '../sustain';
+import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDelayActionPending, recordOpHeldInputDelay } from '../sustain';
 import { markGuardAttackSent, registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat, QuietHunters } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
@@ -134,18 +135,29 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
     // Sent in order: the server reads the inputs of one tick in the order they arrive.
     // The inputs the guard sent in the current tick: with the script's input they must not pass TICK_INPUTS.
-    let sentAt = -1, sent = 0;
+    let sentAt = -1, sent = 0, levelUpClosedAt = -1;
     const send = (a: Action) => { const t = s.tick(); if (sentAt !== t) { sentAt = t; sent = 0; } sent += actionInputCost(a, s.sdk.getState()); own.add(a); if (a.type === 'interactNpc') markGuardAttackSent(s.sdk, t); holdWrites(); try { void Promise.resolve(s.direct(a)).catch(() => {}); } catch { /* session ended */ } };
     let why = '';
-    const toggle = (prayerIndex: number) => { o.trace?.(`GUARD t=${s.tick()} prayer=${prayerIndex} ${why}`); send({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }); };
+    const toggle = (prayerIndex: number) => {
+        const now = s.tick();
+        const usedNow = (sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0);
+        // Every [if_button,prayer:*] runs if_close on line 2, closing a level-up modal in the same server tick.
+        if (usedNow < TICK_INPUTS && levelUpDialog(s.sdk.getState(), dialogOpenedAt, client)) levelUpClosedAt = now;
+        o.trace?.(`GUARD t=${now} prayer=${prayerIndex} ${why}`);
+        send({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
+    };
     const fights = (now: number): boolean => pending.kind === 'attack' || (pending.kind === 'none' && !!retaliate && now - retaliate.at <= 1);
     const gameFight = (now: number): boolean => !!retaliate && now - retaliate.at <= 1 && (pending.kind === 'none' || (pending.kind === 'attack' && attackerIndex !== null));
     const resend = (st: any) => {
         const now = s.tick();
         if (resentAt === now) return;
-        // OpNpc cannot pass an OpHeld delay. Keep flicking, but leave the unlock tick to the combat scheduler.
+        // OpNpc cannot pass an OpHeld delay. Keep flicking; defer to unlock unless a post-delay scheduler owns it.
         if ((gameFight(now) || (pending.kind === 'attack' && pending.action.type === 'interactNpc'))
-            && (isInputDelayed(s, now) || postDelayActionInTick(s, now))) return;
+            && (isInputDelayed(s, now) || postDelayActionInTick(s, now))) {
+            pendingResend = isInputDelayed(s, now) && !postDelayActionPending(s);
+            return;
+        }
+        pendingResend = false;
         if (gameFight(now) && retaliate) {
             const n = (st?.nearbyNpcs ?? []).find((n: any) => n.index === retaliate!.action.npcIndex);
             if (n && !npcDead(n, st)) { resentAt = now; send({ ...retaliate.action }); stats.resends++; }
@@ -248,10 +260,19 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
         // A held guard keeps no attack to send again after the hold.
         if (holders > 0) { pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null; return; }
-        // The scheduler owns this re-attack, including cancellation on retreat. Drop the pre-item target.
-        if (a.type === 'useInventoryItem' && pending.kind === 'attack' && pending.action.type === 'interactNpc'
-            && isInputDelayed(s, now) && postDelayActionPending(s)) {
-            pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null;
+        // Record server OpHeld p_delay (potions, bones, karambwan/gnome food), accounting for 5-input tick carryover.
+        if (a.type === 'useInventoryItem') {
+            const delay = opHeldActionInputDelay(a, s.sdk.getState());
+            if (delay > 0) {
+                const usedBefore = inputs + (sentAt === now ? sent : 0);
+                const carry = Math.floor(usedBefore / TICK_INPUTS);
+                recordOpHeldInputDelay(s, now + carry, delay);
+            }
+            // The scheduler owns this re-attack, including cancellation on retreat. Drop the pre-item target.
+            if (pending.kind === 'attack' && pending.action.type === 'interactNpc'
+                && isInputDelayed(s, now) && postDelayActionPending(s)) {
+                pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null;
+            }
         }
         // A click on a dialog option or level-up/dying NPC starts no world interaction that a prayer toggle could cancel.
         if (NEUTRAL.has(a.type) || a.type === 'clickDialogOption') { if (!LOCAL_NEUTRAL.has(a.type)) inputs++; return; }
@@ -282,6 +303,22 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
     const original = client?.executeBotAction;
     const observer = typeof original === 'function' ? function (this: unknown, action: unknown) {
+        const a = action as Action | null;
+        // If a prayer IfButton already ran if_close on a level-up dialog this tick, skip the redundant
+        // same-tick ResumePauseButton (166) that the server would refuse with !activeScript.
+        if (!stopped && a && typeof a === 'object' && !own.has(a)
+            && a.type === 'clickDialogOption'
+            && (a.optionIndex === undefined || a.optionIndex === 0)
+            && levelUpClosedAt === s.tick()) {
+            const st = s.sdk.getState();
+            const opts = st?.dialog?.options;
+            if (levelUpDialog(st, dialogOpenedAt, client) && (!Array.isArray(opts) || opts.length <= 1)) {
+                if (client && typeof client === 'object' && 'resumedPauseButton' in client) {
+                    (client as { resumedPauseButton?: boolean }).resumedPauseButton = true;
+                }
+                return { success: true, message: 'Level-up dialog closed by prayer toggle' };
+            }
+        }
         note(action);
         const noted = pending;
         const result = original.call(this, action);
@@ -540,7 +577,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (resume.length) {
             if (!safe) return;
             finish(now);
-            resend(st);
+            const rCostResume = fights(now) ? (gameFight(now) && retaliate ? actionInputCost(retaliate.action, st) : pending.kind === 'attack' ? actionInputCost(pending.action, st) : 1) : 0;
+            if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + rCostResume <= TICK_INPUTS) resend(st);
+            else if (fights(now)) pendingResend = true;
             return;
         }
         // A new threat needs its overhead on the next input. Waiting for confirmation of the
@@ -587,14 +626,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     if (kept.length === 0) flickAt = now;
                     expect = [...missing]; expectAt = now;
                 }
-                resend(st);
+                if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + rCostRepair <= TICK_INPUTS) resend(st);
+                else if (fights(now)) pendingResend = true;
                 return;
             }
-        }
-        if (pendingResend && safe) {
-            pendingResend = false;
-            const rCostPrev = fights(now) ? (gameFight(now) && retaliate ? actionInputCost(retaliate.action, st) : pending.kind === 'attack' ? actionInputCost(pending.action, st) : 1) : 0;
-            if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + rCostPrev <= TICK_INPUTS) resend(st);
         }
         // Without a prayer toggle the original interaction is still queued on the server.
         if (pending.kind === 'other' && !active.length) return;
@@ -696,8 +731,26 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         expect = active; expectAt = now; flickAt = now;
         stats.flicks++;
         if (used + order.length + Math.min(now1, order.length) + attack <= TICK_INPUTS) resend(st);
+        else if (fights(now)) pendingResend = true;
     };
-    const off = s.onTick(() => { tickBody(); resendLost(); resendWatched(); });
+    // Flush a deferred combat resend strictly after tickBody() so no same-tick prayer toggle can cancel it via
+    // p_clearpendingaction, and keep pendingResend set if the tick's TICK_INPUTS budget is full.
+    const flushPendingResend = () => {
+        if (!pendingResend || stopped || stats.yielded || holders > 0) return;
+        const st = s.sdk.getState(), p = st?.player;
+        if (!p || p.isDead) { pendingResend = false; return; }
+        const now = s.tick();
+        if (resentAt === now || !fights(now)) { pendingResend = false; return; }
+        if (windowOpen(st, dialogOpenedAt, client) || pending.kind === 'other') return;
+        if (isInputDelayed(s, now)) return;
+        if (postDelayActionInTick(s, now) || postDelayActionPending(s)) { pendingResend = false; return; }
+        const rCost = gameFight(now) && retaliate
+            ? actionInputCost(retaliate.action, st)
+            : pending.kind === 'attack' ? actionInputCost(pending.action, st) : 1;
+        if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + rCost > TICK_INPUTS) return;
+        resend(st);
+    };
+    const off = s.onTick(() => { tickBody(); flushPendingResend(); resendLost(); resendWatched(); });
 
     const stop = () => {
         if (stopped) return;
@@ -727,7 +780,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // progress ends here, and the loop turns its prayers that are off on again.
     const holdGuard = () => {
         holders++;
-        resume = []; expect = null; owned.clear(); pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null;
+        resume = []; expect = null; owned.clear(); pending = { kind: 'none' }; pendingResend = false; retaliate = null; lastEngagedNpcIndex = null;
         let held = true;
         return { release: () => { if (held) { held = false; holders--; } } };
     };
