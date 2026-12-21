@@ -31,9 +31,39 @@ export const GUARD_PATROLS: Readonly<Record<number, readonly Tile[]>> = {
     1148: [local(42, 28), local(42, 34), local(39, 34), local(39, 28)],
     1149: [local(48, 37), local(48, 32), local(45, 29), local(44, 29), local(47, 32), local(45, 32), local(45, 37)],
 };
-/** The two goutweed crates (oploc1 eadgar_crate_goutweed) and the tile north of the west one, where the take is. */
+/** The two goutweed crates (oploc1 eadgar_crate_goutweed, m44_157.jm2) and their adjacent stand tiles. */
 export const GOUTWEED_CRATE = { id: 3822, x: 2856, z: 10074 };
+export const GOUTWEED_CRATE_EAST = { id: 3822, x: 2857, z: 10074 };
 export const CRATE_TILE: Tile = { x: 2856, z: 10075 };
+export interface CrateTarget {
+    tile: Tile;
+    crate: { id: number; x: number; z: number };
+    /** True when standing on `tile` interacts on arrival via 1-tick running OpLoc without touching SLEEPING_GUARD. */
+    preClick?: boolean;
+}
+/** Reachable tiles adjacent to either goutweed crate (0-step immediate take). */
+export const GOUTWEED_CRATE_TARGETS: readonly CrateTarget[] = [
+    { tile: { x: 2858, z: 10074 }, crate: GOUTWEED_CRATE_EAST },
+    { tile: CRATE_TILE, crate: GOUTWEED_CRATE },
+    { tile: { x: 2855, z: 10074 }, crate: GOUTWEED_CRATE },
+];
+/**
+ * Tiles within one running tick (<=2 steps) of a crate-adjacent tile where client `routeToLoc` cannot pick
+ * SLEEPING_GUARD (2857,10075): West crate (2856,10074) has no guard-adjacent cardinal side, and East crate
+ * (2857,10074) from x>=2858, z<=10074 is strictly closer in Manhattan distance to (2858,10074) than (2857,10075).
+ */
+export const GOUTWEED_PRECLICK_TARGETS: readonly CrateTarget[] = [
+    ...GOUTWEED_CRATE_TARGETS,
+    { tile: { x: 2859, z: 10074 }, crate: GOUTWEED_CRATE_EAST, preClick: true },
+    { tile: { x: 2860, z: 10074 }, crate: GOUTWEED_CRATE_EAST, preClick: true },
+    { tile: { x: 2856, z: 10076 }, crate: GOUTWEED_CRATE, preClick: true },
+    { tile: { x: 2855, z: 10076 }, crate: GOUTWEED_CRATE, preClick: true },
+    { tile: { x: 2855, z: 10077 }, crate: GOUTWEED_CRATE, preClick: true },
+    { tile: { x: 2855, z: 10075 }, crate: GOUTWEED_CRATE, preClick: true },
+    { tile: { x: 2854, z: 10075 }, crate: GOUTWEED_CRATE, preClick: true },
+    { tile: { x: 2854, z: 10074 }, crate: GOUTWEED_CRATE, preClick: true },
+    { tile: { x: 2853, z: 10074 }, crate: GOUTWEED_CRATE, preClick: true },
+];
 /** Where troll_guard_teleport puts a knocked-out player (0_44_157_49_40). */
 export const KNOCKOUT_TILE: Tile = local(49, 40);
 
@@ -137,7 +167,7 @@ export interface CratePlan { tiles: Tile[]; ticks: number; robust: boolean }
  * no walk within `horizon` ticks is safe.
  */
 export function planCrateWalk(o: {
-    from: Tile; goal: Tile; guards: readonly TrackedGuard[]; canStep: CanStep; step?: number; horizon?: number;
+    from: Tile; goal?: Tile; goals?: readonly Tile[]; guards: readonly TrackedGuard[]; canStep: CanStep; step?: number; horizon?: number;
     box?: { x0: number; x1: number; z0: number; z1: number };
     /**
      * NPC tiles (x*65536+z) that no tick may pass through: a 2-tile move whose middle tile could be one of them is
@@ -145,18 +175,24 @@ export function planCrateWalk(o: {
      */
     noVia?: ReadonlySet<number>;
 }): CratePlan | null {
+    const goalList = o.goals?.length ? o.goals : o.goal ? [o.goal] : [];
+    if (!goalList.length) return null;
     const step = o.step ?? 2, horizon = o.horizon ?? 60;
     const box = o.box ?? { x0: SQUARE.x + 24, x1: SQUARE.x + 56, z0: SQUARE.z + 20, z1: SQUARE.z + 50 };
     const { x0, x1, z0, z1 } = box;
     const w = x1 - x0 + 1, h = z1 - z0 + 1;
     const inBox = (x: number, z: number) => x >= x0 && x <= x1 && z >= z0 && z <= z1;
 
-    // Fast flat-grid BFS when from and goal lie within a bounded box (standard storeroom is 33x31 = 1,023 cells).
+    // Fast flat-grid BFS when from and all goals lie within a bounded box (standard storeroom is 33x31 = 1,023 cells).
     // Preserves exact insertion/tie-breaking order and never caches canStep across separate calls.
-    if (w > 0 && h > 0 && w * h <= 65536 && horizon >= 0 && (horizon + 1) * w * h <= 4_000_000 && inBox(o.from.x, o.from.z) && inBox(o.goal.x, o.goal.z)) {
+    if (w > 0 && h > 0 && w * h <= 65536 && horizon >= 0 && (horizon + 1) * w * h <= 4_000_000 && inBox(o.from.x, o.from.z) && goalList.every(g => inBox(g.x, g.z))) {
         const cells = w * h;
         const fromIdx = (o.from.x - x0) + (o.from.z - z0) * w;
-        const goalIdx = (o.goal.x - x0) + (o.goal.z - z0) * w;
+        const isGoal = new Uint8Array(cells);
+        for (let gi = 0; gi < goalList.length; gi++) {
+            const g = goalList[gi]!;
+            isGoal[(g.x - x0) + (g.z - z0) * w] = 1;
+        }
 
         const dangerGrids: (Uint8Array | undefined)[] = new Array(horizon + 2);
         const getDanger = (j: number): Uint8Array => {
@@ -280,12 +316,12 @@ export function planCrateWalk(o: {
                     for (let ri = 0; ri < reach.length; ri++) {
                         const nk = reach[ri]!;
                         if (visitedLayer[nk] === j || dj[nk]!) continue;
-                        if (dj1 && nk !== goalIdx && dj1[nk]!) continue;
+                        if (dj1 && !isGoal[nk] && dj1[nk]!) continue;
                         visitedLayer[nk] = j;
                         parent[pOff + nk] = k;
-                        if (nk === goalIdx) {
+                        if (isGoal[nk]) {
                             const tiles: Tile[] = new Array(j + 1);
-                            let at = goalIdx;
+                            let at = nk;
                             for (let i = j; i >= 0; i--) {
                                 tiles[i] = { x: x0 + (at % w), z: z0 + ((at / w) | 0) };
                                 at = parent[i * cells + at]!;
@@ -306,6 +342,7 @@ export function planCrateWalk(o: {
     const danger: Set<number>[] = [];
     const dz = (j: number) => danger[j] ?? (danger[j] = dangerAt(o.guards, j));
     const key = (t: Tile) => t.x * 65536 + t.z;
+    const goalKeys = new Set(goalList.map(key));
     for (const robust of [true, false]) {
         if (dz(0).has(key(o.from))) return null;
         let layer = new Map<number, number>([[key(o.from), -1]]);
@@ -332,15 +369,17 @@ export function planCrateWalk(o: {
                 for (const nk of reach) {
                     if (next.has(nk) || dz(j).has(nk)) continue;
                     if (o.noVia?.size && passesNear(k, nk, o.noVia)) continue;
-                    const goal = nk === key(o.goal);
+                    const goal = goalKeys.has(nk);
                     if (robust && !goal && dz(j + 1).has(nk)) continue;
                     next.set(nk, k);
                 }
             }
             back.push(next);
-            if (next.has(key(o.goal))) {
+            let hitGoal = -1;
+            for (const gk of goalKeys) { if (next.has(gk)) { hitGoal = gk; break; } }
+            if (hitGoal >= 0) {
                 const tiles: Tile[] = [];
-                let at = key(o.goal);
+                let at = hitGoal;
                 for (let i = j; i >= 0; i--) {
                     tiles.unshift({ x: Math.floor(at / 65536), z: at % 65536 });
                     at = back[i]!.get(at)!;

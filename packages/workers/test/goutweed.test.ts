@@ -2,12 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    CRATE_TILE, GUARD_PATROLS, KNOCKOUT_TILE, coordDirection, dangerOf, patrolLoop, phasesOf, planCrateWalk,
+    CRATE_TILE, GOUTWEED_CRATE, GOUTWEED_CRATE_EAST, GOUTWEED_CRATE_TARGETS, GOUTWEED_PRECLICK_TARGETS,
+    GUARD_PATROLS, KNOCKOUT_TILE, coordDirection, dangerOf, patrolLoop, phasesOf, planCrateWalk,
     type CanStep, type Tile,
 } from '../src/bank-artisan/goutweed-guards';
 import {
     GOUTWEED_ID, GOUTWEED_NO_PLAN_TICKS, GOUTWEED_TRIP_XP, KNOCKOUT_MAX_HIT, MIN_TAKE_HP, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked,
-    goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedReplenishPlan, goutweedReturnFaladorRunes, goutweedSupplyFaladorRunes, goutweedTripRunes, goutweedTripsRemaining, goutweedTripWant, hasFaladorTeleportRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
+    goutweedCrateTargetAt, goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedReplenishPlan, goutweedReturnFaladorRunes, goutweedSupplyFaladorRunes, goutweedSupplyVarrockRunes, goutweedTripRunes, goutweedTripsRemaining, goutweedTripWant, hasFaladorTeleportRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
     type GoutweedTripDeps,
 } from '../src/bank-artisan/goutweed';
 import { parseHerbloreDruidsOptions } from '../src/bank-artisan/herblore-druids';
@@ -124,7 +125,7 @@ function storeroom(seed: number, o: { hp?: number; food?: { id: number; count: n
         return { id: Number(id), index: 100 + g, pts, loop, k: (seed * (g + 5) * 11) % loop.length };
     });
     let tick = 0, player: Tile = { ...(o.start ?? KNOCKOUT_TILE) }, goutweed = 0, dialog = false;
-    let target: { t: Tile; run: boolean } | null = null, op = false, teleportAt = -1, immuneUntil = -1;
+    let target: { t: Tile; run: boolean } | null = null, op: { x: number; z: number } | null = null, teleportAt = -1, immuneUntil = -1;
     let hits = 0, energy = 10000;
     // HP: each take's knock-out does random(7) damage (a seeded stream); an eat heals the food's amount up to 99.
     let hp = o.hp ?? 99, hpMin = hp, rng = seed * 7919 + 17, eatReadyAt = 0;
@@ -164,7 +165,7 @@ function storeroom(seed: number, o: { hp?: number; food?: { id: number; count: n
                 ...(goutweed ? [{ id: GOUTWEED_ID, count: goutweed, slot: 0 }] : []),
                 ...food.map((id, i) => ({ id, count: 1, slot: 1 + i })),
             ],
-            sendInteractLoc: async () => { op = true; return { success: true }; },
+            sendInteractLoc: async (x: number, z: number) => { op = { x, z }; return { success: true }; },
         },
         direct: async (a: any) => {
             if (a.type === 'walkTo') target = { t: { x: a.x, z: a.z }, run: a.running !== false };
@@ -185,13 +186,29 @@ function storeroom(seed: number, o: { hp?: number; food?: { id: number; count: n
             l.k = (l.k + 1) % l.loop.length;
         }
         if (teleportAt === tick) { player = { ...KNOCKOUT_TILE }; target = null; teleportAt = -1; }
-        if (op && player.x === CRATE_TILE.x && player.z === CRATE_TILE.z && tick > immuneUntil) {
-            goutweed++; dialog = true; immuneUntil = tick + 5; teleportAt = tick + 4; target = null;
-            hp -= roll();
-            hpMin = Math.min(hpMin, hp);
-        }
-        op = false;
-        if (target && !dialog) {
+        const crateOp = op;
+        op = null;
+        if (crateOp && !dialog) {
+            // Player.ts processInteraction: move up to 2 tiles (running) toward an adjacent crate tile, then interact on arrival.
+            const adjTiles = GOUTWEED_CRATE_TARGETS
+                .filter(ct => ct.crate.x === crateOp.x && ct.crate.z === crateOp.z)
+                .map(ct => ct.tile);
+            const bestAdj = adjTiles.sort((a, b) =>
+                (Math.abs(a.x - player.x) + Math.abs(a.z - player.z)) - (Math.abs(b.x - player.x) + Math.abs(b.z - player.z)),
+            )[0];
+            if (bestAdj && (player.x !== bestAdj.x || player.z !== bestAdj.z)) {
+                const run = energy >= 100;
+                const before = player;
+                player = route(player, bestAdj, run ? 2 : 1);
+                const moved = Math.max(Math.abs(player.x - before.x), Math.abs(player.z - before.z));
+                energy = moved >= 2 ? Math.max(0, energy - 67) : Math.min(10000, energy + 24);
+            }
+            if (bestAdj && player.x === bestAdj.x && player.z === bestAdj.z && tick > immuneUntil) {
+                goutweed++; dialog = true; immuneUntil = tick + 5; teleportAt = tick + 4; target = null;
+                hp -= roll();
+                hpMin = Math.min(hpMin, hp);
+            }
+        } else if (target && !dialog) {
             const run = target.run && energy >= 100;
             const before = player;
             player = route(player, target.t, run ? 2 : 1);
@@ -604,5 +621,89 @@ test('createGoutweedDeps closes open bank synchronously before Trollheim telepor
         expect(ops).toEqual(['moveClose', 'clickComponent']);
     } finally {
         clearInterval(timer);
+    }
+});
+
+test('multi-crate goals and pre-click targets cut walk ticks vs single CRATE_TILE and respect sleeping guard', () => {
+    const blocked = new Set([SLEEPING_GUARD.x * 65536 + SLEEPING_GUARD.z]);
+    const canStep = withBlocked(realStep, blocked);
+    const single = planCrateWalk({ from: KNOCKOUT_TILE, goal: CRATE_TILE, guards: [], canStep, step: 2, noVia: blocked })!;
+    const multi = planCrateWalk({
+        from: KNOCKOUT_TILE,
+        goals: GOUTWEED_PRECLICK_TARGETS.map(t => t.tile),
+        guards: [],
+        canStep,
+        step: 2,
+        noVia: blocked,
+    })!;
+    expect(multi.ticks).toBeLessThan(single.ticks);
+    // East crate target (2858,10074) maps to east crate (2857,10074); pre-click tiles only activate when running is allowed.
+    expect(goutweedCrateTargetAt({ x: 2858, z: 10074 }, false)?.crate).toEqual(GOUTWEED_CRATE_EAST);
+    expect(goutweedCrateTargetAt({ x: 2855, z: 10076 }, false)).toBeUndefined();
+    expect(goutweedCrateTargetAt({ x: 2855, z: 10076 }, true)?.crate).toEqual(GOUTWEED_CRATE);
+    // Outbound Varrock teleport runes protect forward trips + return teleport law reserve.
+    expect(goutweedSupplyVarrockRunes(undefined, { 563: 142, 556: 234, 554: 78 }, 360_000, 1))
+        .toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 }]);
+    expect(goutweedSupplyVarrockRunes(undefined, { 563: 97, 556: 234, 554: 78 }, 360_000, 1)).toEqual([]);
+});
+
+test('runGoutweedTrip skips Sanfew trailing dialog pages before casting return Falador Teleport', async () => {
+    let tick = 0;
+    let at = { x: 2865, z: 3800, level: 0 };
+    const inv = [{ id: GOUTWEED_ID, count: 5, slot: 0 }, { id: 563, count: 1, slot: 1 }, { id: 556, count: 3, slot: 2 }, { id: 555, count: 1, slot: 3 }];
+    let dialog: { isOpen: boolean; isWaiting: boolean; options: { index: number; text: string }[] } | null = null;
+    const calls: string[] = [];
+    const listeners = new Set<() => void>();
+    const s: any = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        ended: new Promise(() => {}),
+        sdk: {
+            getState: () => ({ player: { worldX: at.x, worldZ: at.z, level: at.level, hp: 99, maxHp: 99, runEnergy: 100 }, nearbyNpcs: [], nearbyLocs: [] }),
+            getInventory: () => inv.filter(i => i.count > 0),
+            getEquipment: () => [],
+            getBankItems: () => [],
+            getDialog: () => dialog,
+            sendClickDialog: async (i: number) => {
+                calls.push(`dialog:${i}`);
+                if (i === 1) {
+                    inv[0]!.count = 0;
+                    for (let k = 0; k < 5; k++) inv.push({ id: 207, count: 1, slot: inv.length });
+                    dialog = { isOpen: true, isWaiting: false, options: [] };
+                } else {
+                    dialog = null;
+                }
+                return { success: true };
+            },
+            sendInteractLoc: async () => ({ success: true }),
+        },
+        direct: async (a: any) => {
+            calls.push(`direct:${a.type}`);
+            if (a.type === 'walkTo') dialog = null;
+            return { success: true };
+        },
+        bot: {
+            talkTo: async () => {
+                calls.push('talk');
+                dialog = { isOpen: true, isWaiting: false, options: [{ index: 1, text: 'I have some more goutweed for you.' }] };
+                return { success: true };
+            },
+        },
+    };
+    const stopTimer = startTickPump(() => { tick++; for (const cb of [...listeners]) cb(); });
+    const deps: GoutweedTripDeps = {
+        openBank: async () => {},
+        withdraw: async () => {},
+        leaveBank: async () => {},
+        walk: async to => { at = { ...to }; },
+        teleport: async spell => { calls.push(`tele:${spell}`); at = { x: 2965, z: 3378, level: 0 }; return true; },
+    };
+    try {
+        const r = await runGoutweedTrip(s, deps, { bank: { x: 2946, z: 3368, level: 0 }, stop: () => false, log: () => {}, tripsLeft: 5 });
+        expect(r.herbs).toBe(5);
+        // Exactly one dialog click (the swap choice), then same-tick walkTo clears trailing chat before Falador Teleport.
+        expect(calls).toEqual(['tele:falador', 'talk', 'dialog:1', 'direct:walkTo', 'tele:falador']);
+    } finally {
+        stopTimer();
     }
 });
