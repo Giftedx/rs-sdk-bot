@@ -7,7 +7,7 @@ import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -420,7 +420,7 @@ for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Sl
 
 test('all Vannaka camps avoid the Wilderness, have real server spawns, and every Vannaka task parses cleanly', () => {
     const entries = Object.entries(VANNAKA_CAMPS);
-    expect(entries.length).toBe(14);
+    expect(entries.length).toBe(16);
     for (const [, site] of entries) {
         expect(site.ids.length).toBeGreaterThan(0);
         expect(inWilderness(site.x, site.z)).toBe(false);
@@ -468,8 +468,15 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     for (const kept of ['ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'hill giants', 'ogres', 'pyrefiends', 'jellies']) {
         expect(shouldSkipSlayerTask(kept, { hasWaterfallAccess: false, hasMirrorShield: false, coins: 0 })).toBe(false);
     }
-    for (const skipped of ['blue dragons', 'bronze dragons', 'green dragons', 'earth warriors', 'hellhounds', 'rockslugs', 'turoth', 'kurask']) {
+    for (const skipped of ['bronze dragons', 'green dragons', 'earth warriors', 'rockslugs', 'turoth', 'kurask']) {
         expect(shouldSkipSlayerTask(skipped, rich)).toBe(true);
+    }
+    // Taverley camps (Baby blue dragons & Hellhounds) require both Dusty key and Anti-dragon shield.
+    for (const tav of ['blue dragons', 'hellhounds']) {
+        expect(shouldSkipSlayerTask(tav, rich)).toBe(true);
+        expect(shouldSkipSlayerTask(tav, { ...rich, hasDustyKey: true })).toBe(true);
+        expect(shouldSkipSlayerTask(tav, { ...rich, hasAntiDragonShield: true })).toBe(true);
+        expect(shouldSkipSlayerTask(tav, { ...rich, hasDustyKey: true, hasAntiDragonShield: true })).toBe(false);
     }
     // Bloodveld requires Slayer 60 + Nose peg (or 300 gp); Shadow warriors requires Legends' Quest; Trolls requires Trollheim tele.
     expect(shouldSkipSlayerTask('bloodveld', rich)).toBe(true);
@@ -499,7 +506,25 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(inLegendsBasement({ worldX: 2728, worldZ: 3348, level: 0 })).toBe(false);
     expect(inLegendsYard({ worldX: 2728, worldZ: 3350, level: 0 })).toBe(true);
     expect(inLegendsYard({ worldX: 2728, worldZ: 3349, level: 0 })).toBe(false);
+    expect(inTaverleyDungeon({ worldX: 2896, worldZ: 9766, level: 0 })).toBe(true);
+    expect(inTaverleyDungeon({ worldX: 2860, worldZ: 9840, level: 0 })).toBe(true);
+    expect(inTaverleyDungeon({ worldX: 2884, worldZ: 3397, level: 0 })).toBe(false);
+    expect(behindTaverleyDustyGate({ worldX: 2924, worldZ: 9803, level: 0 })).toBe(false);
+    expect(behindTaverleyDustyGate({ worldX: 2923, worldZ: 9803, level: 0 })).toBe(true);
+    expect(behindTaverleyDustyGate({ worldX: 2895, worldZ: 9792, level: 0 })).toBe(true);
+    expect(behindTaverleyDustyGate({ worldX: 2893, worldZ: 9777, level: 0 })).toBe(true);
+    expect(behindTaverleyDustyGate({ worldX: 2885, worldZ: 9769, level: 0 })).toBe(true);
+    expect(behindTaverleyDustyGate({ worldX: 2877, worldZ: 9788, level: 0 })).toBe(true);
+    expect(behindTaverleyDustyGate({ worldX: 2896, worldZ: 9766, level: 0 })).toBe(true);
+    expect(behindTaverleyDustyGate({ worldX: 2860, worldZ: 9840, level: 0 })).toBe(true);
+    expect(behindTaverleyDustyGate({ worldX: 2884, worldZ: 9798, level: 0 })).toBe(false);
+    expect(behindTaverleyDustyGate({ worldX: 2886, worldZ: 9817, level: 0 })).toBe(false);
+    expect(behindTaverleyDustyGate({ worldX: 2910, worldZ: 9830, level: 0 })).toBe(false);
+    expect(behindTaverleyDustyGate({ worldX: 2701, worldZ: 9775, level: 0 })).toBe(false); // Legends' Guild Basement
     expect(slayerStallBudget('bloodveld')).toEqual({ minTicks: 180, maxTicks: 260 });
+    expect(slayerStallBudget('hellhounds')).toEqual({ minTicks: 180, maxTicks: 260 });
+    expect(slayerStallBudget('werewolves')).toEqual({ minTicks: 140, maxTicks: 200 });
+    expect(slayerStallBudget('shadow warriors')).toEqual({ minTicks: 140, maxTicks: 200 });
     expect(slayerStallBudget('trolls')).toEqual({ minTicks: 140, maxTicks: 200 });
 
     // Fire Altar pocket (2584,4840,0 after rc-fire-yanille) skips unreachable Mage Arena Bank and ranks Duel Arena / Al Kharid via exit portal.
