@@ -19,7 +19,7 @@
 import { openQuest } from './quest-lib';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
-import { chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../../packages/workers/src/quest/prep-utils';
+import { CHOMPY_ROAST_POST_COOK_DELAY_TICKS, CHOMPY_TOAD_PUSH_DELAY_TICKS, chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../../packages/workers/src/quest/prep-utils';
 
 const ITEM = {
     knife: 946, chisel: 1755, log: 2862, bones: 2859, feather: 314, shaft: 2864, headless: 2865, tips: 2861, arrow: 2866,
@@ -372,8 +372,10 @@ try {
                 const c0 = q.cnt(ITEM.toad);
                 await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.toad)!, optionIndex: 1, reason: 'SDK' });
                 await q.waitUntil(() => q.cnt(ITEM.toad) < c0, 4);
-                if (q.cnt(ITEM.toad) < c0) console.log(`MILESTONE toad placed ${q.T()}`);
-                else {
+                if (q.cnt(ITEM.toad) < c0) {
+                    console.log(`MILESTONE toad placed ${q.T()}`);
+                    await q.waitTicks(CHOMPY_TOAD_PUSH_DELAY_TICKS);
+                } else {
                     const spot = CLEARING_SPOTS.find(s => !npcs(/^bloated toad$/i).some(n => n.x === s.x && n.z === s.z)) ?? CLEARING;
                     await q.dash('toad spot', spot.x, spot.z, 1, 8);
                     continue;
@@ -525,7 +527,9 @@ try {
         await q.walk('to spit', [{ x: SPIT.x, z: SPIT.z - 1, tol: 1 }]);
         const before = Object.fromEntries(Object.entries(SEASON).map(([k, id]) => [k, q.cnt(id)]));
         await q.step('spit roast', () => q.useOnLoc(ITEM.raw, q.locAt(SPIT.x, SPIT.z) ?? SPIT), () => q.has(ITEM.cooked) || q.has(2880), 16, 3);
+        const roastHadDialog = q.dialogOpen();
         await q.converse([], () => questDone || !q.dialogOpen(), 40);
+        if (!roastHadDialog && (q.has(ITEM.cooked) || q.has(2880))) await q.waitTicks(CHOMPY_ROAST_POST_COOK_DELAY_TICKS);
         const used = Object.entries(SEASON).filter(([k, id]) => q.cnt(id) < before[k]!).map(([k]) => k);
         console.log(`MILESTONE cooked with ${used.join(', ')} (asked ${want.join(', ')}) ${q.T()}`);
         if (used.sort().join() !== [...want].sort().join()) await q.fail(`seasonings used ${used} asked ${want}`);
