@@ -14,6 +14,7 @@ import { openQuest } from './quest-lib';
 import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/danger';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
+import { isMyrequeCutsceneLevel } from '../../packages/workers/src/quest/prep-utils';
 
 const VANSTROM = { x: 3503, z: 3477 };
 const BLOOM = { x: 3430, z: 3330 };                        // the Nature Spirit bloom spot (log 3429,3331, bush 3431,3329)
@@ -43,11 +44,11 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     // One dialog page per tick; on an option page the option matching the LAST pattern in `pats` that matches any
     // option is taken (so a later step beats an earlier one on a page that offers both).
-    const chat = async (pats: RegExp[], ok: () => boolean, maxTicks: number, pick?: (opts: string[]) => number | undefined): Promise<boolean> => {
+    const chat = async (pats: RegExp[], ok: () => boolean, maxTicks: number, pick?: (opts: string[]) => number | undefined, skipClick?: () => boolean): Promise<boolean> => {
         for (let i = 0; i < maxTicks && !q.stats.died; i++) {
             if (ok()) return true;
             const d: any = q.s.sdk.getDialog();
-            if (d?.isOpen && !d.isWaiting) {
+            if (d?.isOpen && !d.isWaiting && !skipClick?.()) {
                 const opts: any[] = d.options ?? [];
                 let idx: number | undefined;
                 if (pick) idx = pick(opts.map(o => o.text));
@@ -239,8 +240,8 @@ try {
             await talkChat('veliaf cutscene', /^veliaf hurtz$/i, [], () => q.lvl() !== 3 || !!q.npc(/^skeleton hellhound$/i), { x: 3506, z: 9838 }, 40);
         }
         if (FROM < 80) {
-            // The cutscene runs on its own; its pages are clicked through until the hellhound appears (route_cutscene.rs2:183-189).
-            await chat([], () => q.lvl() === 0 && !!q.npc(/^skeleton hellhound$/i), 200);
+            // The cutscene runs on level 1/2 using ~chatnc_cutscene + p_delay with zero pause buttons (route_cutscene.rs2:39-189).
+            await chat([], () => q.lvl() === 0 && !!q.npc(/^skeleton hellhound$/i), 200, undefined, () => isMyrequeCutsceneLevel(q.lvl()));
             q.milestone(80);
         }
         // 9. The hellhound (85, routequest_myreque.rs2:584-616).

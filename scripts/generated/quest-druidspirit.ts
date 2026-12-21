@@ -11,6 +11,7 @@ import { openQuest } from './quest-lib';
 import { guardProtectsMelee } from '../../packages/core/src/danger';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { druidBridgeJumpSettled } from '../../packages/workers/src/quest/prep-utils';
 
 // NS_FROM=<stage> (or the quest sweep's journal stage, packages/workers/src/quest/resume.ts druidspiritJournalStage)
 // skips each block that the stage shows done. A started run begins in the mausoleum beside Drezel. Benches:
@@ -57,10 +58,11 @@ try {
         await q.step(label, () => {
             const g = (q.st()?.groundItems ?? []).find((o: any) => o.id === id);
             return q.s.direct({ type: 'pickupItem', x: g?.x ?? at.x, z: g?.z ?? at.z, itemId: id, reason: 'SDK' });
-        }, () => q.has(id), 10, 4);
+        }, () => q.has(id), 10, 6);
     };
     const useItem = (id: number, op: number) => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: op, reason: 'SDK' });
     const closeDialog = async (): Promise<void> => { await q.converse([/^ok,? thanks/i], () => !q.dialogOpen(), 30); };
+    const agiXp = () => q.st()?.skills?.find((k: any) => k.name === 'Agility')?.experience ?? 0;
 
     // The bridge jump: Agility 99 fails about 1 in 64 (stat_random(agility, 60, 252), quest_druidspirit.rs2:38); a fall
     // leaves the bot on the same side, so it jumps again.
@@ -74,8 +76,15 @@ try {
             // from the camp on the far end).
             const bz = north ? BRIDGE.z : BRIDGE.z + 2;
             const b = q.findLoc(l => l.id === BRIDGE.id && l.x === BRIDGE.x && l.z === bz) ?? { ...BRIDGE, z: bz };
+            const xp0 = agiXp();
+            let landedTick: number | undefined;
+            const settled = () => {
+                const ok = across();
+                if (ok && landedTick === undefined) landedTick = q.T();
+                return druidBridgeJumpSettled({ across: ok, agilityXp: agiXp(), startAgilityXp: xp0, tick: q.T(), landedTick });
+            };
             await q.opLoc(b, q.opIndex(b, /jump/i));
-            await q.waitUntil(across, 14);
+            await q.waitUntil(settled, 20);
         }
         if (!across()) await q.fail(`jump ${label}`);
     };

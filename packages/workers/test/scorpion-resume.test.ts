@@ -7,7 +7,18 @@ import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CHOMPY_ROAST_POST_COOK_DELAY_TICKS, CHOMPY_TOAD_PUSH_DELAY_TICKS, chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../src/quest/prep-utils';
+import {
+    CHOMPY_ROAST_POST_COOK_DELAY_TICKS,
+    CHOMPY_TOAD_PUSH_DELAY_TICKS,
+    DRUID_BRIDGE_POST_LAND_FALLBACK_TICKS,
+    MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS,
+    chompyNeedArrows,
+    chompyWolfPrayerOps,
+    chompyWolfWeaponId,
+    druidBridgeJumpSettled,
+    isMyrequeCutsceneLevel,
+    pickChompyWolf,
+} from '../src/quest/prep-utils';
 
 // Live HaggisIron after plan-37: bars 1-8 signed, the Dragon Inn and the Foresters Arms left, 9 coins in the pack.
 const HAGGIS_SIGNED = new Set<BarcrawlBar>(['blurberry', 'jollyboar', 'bluemoon', 'risingsun', 'rustyanchor', 'zambo', 'deadman', 'flyinghorse']);
@@ -165,4 +176,33 @@ test('Big Chompy Bird Hunting crafts 12 arrows when feathers allow, picks Attack
     const chompySrc = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-chompybird.ts'), 'utf8');
     expect(chompySrc).toContain('await q.waitTicks(CHOMPY_TOAD_PUSH_DELAY_TICKS)');
     expect(chompySrc).toContain('await q.waitTicks(CHOMPY_ROAST_POST_COOK_DELAY_TICKS)');
+});
+
+test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_arrivedelay, and Myreque cutscene refusals', () => {
+    // Nature Spirit bridge (quest_druidspirit.rs2:60-61): exactmove updates coord ~5-6t before Agility XP lands & delayed clears.
+    expect(druidBridgeJumpSettled({ across: false, agilityXp: 1000, startAgilityXp: 1000, tick: 100, landedTick: undefined })).toBe(false);
+    // Failed jump awards 20 XP while staying on the same side: never considered settled.
+    expect(druidBridgeJumpSettled({ across: false, agilityXp: 1020, startAgilityXp: 1000, tick: 105, landedTick: undefined })).toBe(false);
+    // Landed on far side while exactmove p_delay still runs (XP not awarded yet): waits.
+    expect(druidBridgeJumpSettled({ across: true, agilityXp: 1000, startAgilityXp: 1000, tick: 107, landedTick: 107 })).toBe(false);
+    expect(druidBridgeJumpSettled({ across: true, agilityXp: 1000, startAgilityXp: 1000, tick: 112, landedTick: 107 })).toBe(false);
+    // Exact tick stat_advance(agility, 150) lands: settles immediately (0 wasted ticks).
+    expect(druidBridgeJumpSettled({ across: true, agilityXp: 1150, startAgilityXp: 1000, tick: 112, landedTick: 107 })).toBe(true);
+    // Fallback if already at 200M XP cap: settles after DRUID_BRIDGE_POST_LAND_FALLBACK_TICKS (6t).
+    expect(DRUID_BRIDGE_POST_LAND_FALLBACK_TICKS).toBe(6);
+    expect(druidBridgeJumpSettled({ across: true, agilityXp: 1000, startAgilityXp: 1000, tick: 113, landedTick: 107 })).toBe(true);
+
+    // Shades of Mort'ton temple repair (flamtaer_temple.rs2:2): p_arrivedelay needs 3t grace.
+    expect(MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS).toBe(3);
+
+    // In Search of the Myreque cutscene (route_cutscene.rs2:39,208-213): levels 1 & 2 are no-button cutscenes; 0 & 3 are live.
+    expect(isMyrequeCutsceneLevel(1)).toBe(true);
+    expect(isMyrequeCutsceneLevel(2)).toBe(true);
+    expect(isMyrequeCutsceneLevel(0)).toBe(false);
+    expect(isMyrequeCutsceneLevel(3)).toBe(false);
+
+    // Source wiring checks.
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-druidspirit.ts'), 'utf8')).toContain('druidBridgeJumpSettled(');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mortton.ts'), 'utf8')).toContain('MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8')).toContain('isMyrequeCutsceneLevel(');
 });

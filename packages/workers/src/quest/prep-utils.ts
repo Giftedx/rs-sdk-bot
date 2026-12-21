@@ -466,3 +466,29 @@ export function chompyWolfPrayerOps(i: ChompyWolfPrayerInput): { toggles: number
 export const CHOMPY_TOAD_PUSH_DELAY_TICKS = 2;
 // Quest chompy spit-roast (raw_chompy.rs2:204-207, 217-218) runs p_delay(1) (2 ticks) after inv_add(cooked/ruined_chompy).
 export const CHOMPY_ROAST_POST_COOK_DELAY_TICKS = 2;
+
+// quest_druidspirit.rs2:60-61: ~agility_exactmove updates coord to $dest_coord ~5-6 ticks before its p_delay clears,
+// then stat_advance(agility, 150) runs on the final tick as delayed clears. Wait until Agility XP advances (or 6 ticks
+// after landing as a fallback) so post-jump moves/pickups fire on the first delayed=false tick (0 extra ticks).
+export const DRUID_BRIDGE_POST_LAND_FALLBACK_TICKS = 6;
+export function druidBridgeJumpSettled(i: {
+    across: boolean;
+    agilityXp: number;
+    startAgilityXp: number;
+    tick: number;
+    landedTick: number | undefined;
+}): boolean {
+    if (!i.across) return false;
+    if (i.agilityXp > i.startAgilityXp) return true;
+    return i.landedTick !== undefined && i.tick - i.landedTick >= DRUID_BRIDGE_POST_LAND_FALLBACK_TICKS;
+}
+
+// flamtaer_temple.rs2:2 runs p_arrivedelay (1t delayed) before anim(human_pickuptable, 0) on line 29; 3 ticks of
+// actionInterrupted grace avoids firing a refused duplicate OpLoc into p_arrivedelay on wall arrival.
+export const MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS = 3;
+
+// route_cutscene.rs2:39,208-213 teleports the player to roomnum 1..4 on level 1 or 2 and plays ~chatnc_cutscene +
+// p_delay(3..4) captions with zero pause buttons until bailout_route_cutscene returns to level 0.
+export function isMyrequeCutsceneLevel(level: number): boolean {
+    return level === 1 || level === 2;
+}
