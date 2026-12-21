@@ -1,5 +1,19 @@
 type Loc = { id: number; x: number; z: number };
 
+/** Dad's spawn coordinate in Troll Arena (`quest_troll.rs2:85` `0_45_56_32_29`), 15 tiles east of `ARENA_IN` (viewport edge). */
+export const TROLL_DAD_ARENA = { x: 2912, z: 3613 } as const;
+
+/** Decide whether a missing target in Troll Stronghold combat should walk to `home` or wait a tick (avoiding 0-tick spin when already at `home`). */
+export function trollMissingTargetAction(
+    pos: { worldX: number; worldZ: number } | undefined,
+    home: { x: number; z: number } | undefined,
+    tol = 4,
+): 'walk' | 'wait' {
+    if (!home) return 'wait';
+    if (!pos) return 'walk';
+    return Math.max(Math.abs(pos.worldX - home.x), Math.abs(pos.worldZ - home.z)) > tol ? 'walk' : 'wait';
+}
+
 /** 4-tick one-handed melee weapons for Troll Stronghold (Dad, Troll General) & Troll Romance (Arrg), Attack-level-gated. */
 export const TROLL_MELEE_WEAPONS: readonly [number, number][] = [
     [4587, 60], // Dragon scimitar

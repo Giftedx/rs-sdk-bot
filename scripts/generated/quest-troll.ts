@@ -9,7 +9,7 @@
 // 300), so at level 99 a climb fails at most 1 time in 256 and a pickpocket never fails.
 // Server truth: quests/quest_troll/scripts/*.rs2, quests/quest_death/scripts/death_ig_commander.rs2, death_smithy.rs2.
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { trollLocationStep, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
+import { TROLL_DAD_ARENA, trollLocationStep, trollMissingTargetAction, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
 import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
 import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { guardAttackSentAt, holdSessionPrayer } from '../../packages/core/src/prayer-guard';
@@ -94,7 +94,12 @@ try {
                 await q.guard(label);
                 if (q.dialogOpen()) { flick.release(); await closeDlg(); continue; }
                 const n = q.npc(re);
-                if (!n) { flick.release(); if (home) await q.walk(`${label} home`, [{ ...home, tol: 4 }]); else await q.waitTicks(1); continue; }
+                if (!n) {
+                    flick.release();
+                    if (home && trollMissingTargetAction(q.pos(), home) === 'walk') await q.walk(`${label} home`, [{ ...home, tol: 4 }]);
+                    else await q.waitTicks(1);
+                    continue;
+                }
                 const isDad = label === 'dad';
                 const knockback = isDad && q.pos()?.animId === 1157;
                 const delay = trollAttackDelay(isDad, q.pos(), n.index, guardAttackSentAt(q.s.sdk) === q.s.tick());
@@ -157,7 +162,7 @@ try {
                 await closeDlg();
             }
             await pfm(true);
-            await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400);
+            await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA);
             await q.converse([/i'll be going now/i], () => !q.dialogOpen(), 12);
             await pfm(false);
             q.milestone(20);
