@@ -18,6 +18,13 @@
 import { openQuest, fireSpell as resolveFireSpell } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
+import {
+    canUseMeleeProtectFlick,
+    holdSessionPrayer,
+    meleeFlickDue,
+    meleeProtectPrayerOps,
+} from '../../packages/core/src/prayer-guard';
+import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 
 const BOY = { x: 2928, z: 3456 };
 const POT = { id: 2867, x: 2900, z: 3474 };               // witchpot: the door key (quest_ball.rs2:1-8)
@@ -318,6 +325,12 @@ try {
         // 6. The 4 forms: each death spawns the next, which attacks (witches_experiement.rs2:37-81).
         if (FROM < 6) {
             const experimentPfm = wantPfm ? q.protectPrayer(PFM) : null;
+            const prayLevel = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+            const meleeOffence = demonOffencePrayers(prayLevel);
+            const meleeXp = (): number => (q.st()?.skills ?? [])
+                .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+                .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
+            let meleeHold: { release(): void } | undefined;
             try {
             const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
             const hasStaff = () => q.has(1387) || q.s.sdk.getEquipment().some((e: any) => e.id === 1387);
@@ -334,10 +347,15 @@ try {
             let lastTarget = -1;
             let lastCast = -99;
             let lastPrayerPot = -10;
+            let lastFlick = q.T();
+            let lastHitTick: number | undefined;
+            let prevMeleeXp = meleeXp();
             const PRAY_POTS = [2434, 139, 141, 143];
             for (let t = 0; t < 600 && !killed; t++) {
                 await q.guard('experiment');
                 if (q.msgCount(/kill the shapeshifter once and for all/i) > 0) { killed = true; break; }
+                const curMeleeXp = meleeXp();
+                if (curMeleeXp > prevMeleeXp) { prevMeleeXp = curMeleeXp; lastHitTick = q.T(); }
                 if (wantPfm) {
                     const pts = q.st()?.prayers?.prayerPoints ?? 0;
                     if (pts <= 6 && t - lastPrayerPot >= 4) {
@@ -347,7 +365,7 @@ try {
                             await q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' });
                         }
                     }
-                    if (!q.prayerGuardOn() && (q.st()?.prayers?.prayerPoints ?? 0) > 0 && !pfmOn()) {
+                    if (!meleeHold && !q.prayerGuardOn() && (q.st()?.prayers?.prayerPoints ?? 0) > 0 && !pfmOn()) {
                         await q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
                     }
                 }
@@ -366,9 +384,35 @@ try {
                             reason: 'SDK',
                         });
                     }
-                } else if (n && (n.index !== lastTarget || t % 6 === 0) && !q.engaged(n)) {
-                    await attack(n);
-                    lastTarget = n.index;
+                } else {
+                    const pts = q.st()?.prayers?.prayerPoints ?? 0;
+                    const wantFlick = wantPfm && canUseMeleeProtectFlick(prayLevel, meleeOffence, pts);
+                    if (wantFlick && n) {
+                        meleeHold ??= holdSessionPrayer(q.s.sdk);
+                        const active = q.st()?.prayers?.activePrayers;
+                        const activeOffence = meleeOffence.filter(idx => !!active?.[idx]);
+                        const due = meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T());
+                        const ops = meleeProtectPrayerOps({
+                            protectOn: !!active?.[PFM],
+                            activeOffence,
+                            offence: meleeOffence,
+                            points: pts,
+                            needFlick: due,
+                        });
+                        for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                        if (ops.flicked) lastFlick = q.T();
+                    } else if (meleeHold && !wantFlick) {
+                        const active = q.st()?.prayers?.activePrayers;
+                        for (const idx of meleeOffence) {
+                            if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                        }
+                        meleeHold.release();
+                        meleeHold = undefined;
+                    }
+                    if (n && (n.index !== lastTarget || t % 6 === 0) && !q.engaged(n)) {
+                        await attack(n);
+                        lastTarget = n.index;
+                    }
                 }
                 await q.waitTicks(1);
             }
@@ -377,6 +421,14 @@ try {
             q.milestone(6);
             if (wantPfm) await setPfm(false);
         } finally {
+            if (meleeHold) {
+                const active = q.st()?.prayers?.activePrayers;
+                for (const idx of meleeOffence) {
+                    if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                }
+                meleeHold.release();
+                meleeHold = undefined;
+            }
             experimentPfm?.release();
         }
         }
