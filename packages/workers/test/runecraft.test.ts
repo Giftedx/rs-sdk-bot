@@ -4203,7 +4203,7 @@ test('runStrictFireRunecraft mines gold ores, smelts via single-ore oplocu, and 
                 getSkill: (n: string) =>
                     n === 'Runecraft'
                         ? { baseLevel: rcLevel, level: rcLevel, experience: rcXp }
-                        : n === 'Mining' || n === 'Crafting' || n === 'Magic'
+                        : n === 'Mining' || n === 'Smithing' || n === 'Crafting' || n === 'Magic'
                             ? { baseLevel: 66, level: 66, experience: 500_000 }
                             : { baseLevel: 1, level: 1, experience: 0 },
                 getSkillXp: (n: string) => (n === 'Runecraft' ? rcXp : 0),
@@ -4554,4 +4554,236 @@ test('hasDuelingGoldSource and runStrictFireRunecraft mine Al Kharid gold for Ri
     } finally {
         stopTimer();
     }
+});
+
+test('planDuelingPrep scales MoreHaggis to 7 rings via Ardy Gem Stall (Diamond self-fund) + Brimhaven 10-rock gold + Al Kharid Gem Trader', async () => {
+    const { planDuelingPrep } = await import('../src/runecraft/strict-fire');
+    const baseBank = [
+        { id: 1592, count: 1 }, // Ring mould
+        { id: 1755, count: 1 }, // Chisel
+        { id: 1275, count: 1 }, // Rune pickaxe
+        { id: 1605, count: 1 }, // Cut emerald
+        { id: 1621, count: 3 }, // Uncut emerald
+        { id: 1601, count: 3 }, // Diamond
+        { id: 564, count: 7 },  // Cosmic runes
+        { id: 556, count: 90 }, // Air runes
+        { id: 563, count: 46 }, // Law runes
+        { id: 555, count: 30 }, // Water runes
+        { id: 557, count: 82 }, // Earth runes
+        { id: 995, count: 80 }, // Coins
+    ];
+    const plan7 = planDuelingPrep({
+        bankItems: baseBank,
+        miningLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(plan7).toMatchObject({
+        targetRings: 7,
+        useArdyRoute: true,
+        usesRimmington: false,
+        buyArdyEmerald: true,
+        buyAlKharidCut: true,
+        buyAlKharidUncut: true,
+        sellDiamondAt: 'ardy',
+        oresNeededToMine: 7,
+        takeCutEmeralds: 1,
+        takeUncutEmeralds: 3,
+        needsChisel: true,
+        pickaxeId: 1275,
+        takeCoins: 80,
+        airRunes: 24,
+        lawRunes: 3,
+        waterRunes: 2,
+        earthRunes: 1,
+    });
+
+    // With 1 cosmic, stays on fast Al Kharid 2-rock mine with 0 travel runes and no Diamond sold.
+    const plan1 = planDuelingPrep({
+        bankItems: baseBank.map(i => (i.id === 564 ? { ...i, count: 1 } : i)),
+        miningLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(plan1).toMatchObject({
+        targetRings: 1,
+        useArdyRoute: false,
+        usesRimmington: false,
+        buyArdyEmerald: false,
+        buyAlKharidCut: false,
+        buyAlKharidUncut: false,
+        sellDiamondAt: null,
+        oresNeededToMine: 1,
+        lawRunes: 0,
+        waterRunes: 0,
+        earthRunes: 0,
+        takeCoins: 0,
+    });
+
+    // With 4 cosmics and 80gp, uses Brimhaven 10-rock gold without selling a Diamond (40gp fare).
+    const plan4 = planDuelingPrep({
+        bankItems: baseBank.map(i => (i.id === 564 ? { ...i, count: 4 } : i)),
+        miningLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(plan4).toMatchObject({
+        targetRings: 4,
+        useArdyRoute: true,
+        buyArdyEmerald: false,
+        buyAlKharidCut: false,
+        buyAlKharidUncut: false,
+        sellDiamondAt: null,
+        takeCoins: 40,
+        oresNeededToMine: 4,
+    });
+
+    // Without Plague City scroll (canArdyTele=false), falls back cleanly to Al Kharid + Rimmington (4 rings).
+    const planNoArdy = planDuelingPrep({
+        bankItems: baseBank,
+        miningLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: false,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planNoArdy).toMatchObject({
+        targetRings: 4,
+        useArdyRoute: false,
+        usesRimmington: true,
+        buyArdyEmerald: false,
+        sellDiamondAt: null,
+        oresNeededToMine: 4,
+    });
+
+    // Without Diamonds and only 80gp, scales down cleanly to 4 banked-emerald rings (no unaffordable shop buys).
+    const planNoDiamond = planDuelingPrep({
+        bankItems: baseBank.filter(i => i.id !== 1601),
+        miningLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planNoDiamond).toMatchObject({
+        targetRings: 4,
+        useArdyRoute: true,
+        buyArdyEmerald: false,
+        buyAlKharidCut: false,
+        buyAlKharidUncut: false,
+        sellDiamondAt: null,
+        takeCoins: 40,
+    });
+
+    // With 10 cosmics and 10 banked cut emeralds, enforces 28-slot peak budget cleanly (max 10 rings fit).
+    const plan10 = planDuelingPrep({
+        bankItems: [
+            { id: 1592, count: 1 },
+            { id: 1275, count: 1 },
+            { id: 1605, count: 10 },
+            { id: 564, count: 10 },
+            { id: 556, count: 50 },
+            { id: 563, count: 10 },
+            { id: 555, count: 10 },
+            { id: 557, count: 10 },
+            { id: 995, count: 100 },
+        ],
+        miningLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(plan10).not.toBeNull();
+    expect(plan10!.targetRings).toBeLessThanOrEqual(10);
+    expect(plan10!.targetRings).toBeGreaterThanOrEqual(9);
+
+    // Below Smithing 40 with 0 gold bars, refuses gold-ore mining/smelting cleanly instead of failing at the furnace.
+    const planLowSmith = planDuelingPrep({
+        bankItems: baseBank,
+        miningLevel: 99,
+        smithingLevel: 39,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planLowSmith).toBeNull();
+
+    // Low-combat accounts (combatLevel <= 40) skip Brimhaven lvl-20 poison scorpions -> Rimmington fallback (4 rings),
+    // while combatLevel >= 41 uses Brimhaven (7 rings) and combatLevel <= 40 with banked gold bars (0 mining) still allows Ardy Gem Stall.
+    const planCb40 = planDuelingPrep({
+        bankItems: baseBank,
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 40,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planCb40).toMatchObject({
+        targetRings: 4,
+        useArdyRoute: false,
+        usesRimmington: true,
+        buyArdyEmerald: false,
+        oresNeededToMine: 4,
+    });
+    const planCb41 = planDuelingPrep({
+        bankItems: baseBank,
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 41,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planCb41).toMatchObject({
+        targetRings: 7,
+        useArdyRoute: true,
+        oresNeededToMine: 7,
+    });
+    const planCb40Bars = planDuelingPrep({
+        bankItems: [...baseBank, { id: 2357, count: 7 }],
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 40,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planCb40Bars).toMatchObject({
+        targetRings: 7,
+        useArdyRoute: true,
+        buyArdyEmerald: true,
+        oresNeededToMine: 0,
+    });
 });
