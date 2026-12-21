@@ -40,7 +40,7 @@ export function inLumbridgeCastleFloor1(p: { worldX: number; worldZ: number; lev
     return !!p && p.level === 1 && p.worldX >= 3202 && p.worldX <= 3217 && p.worldZ >= 3205 && p.worldZ <= 3231;
 }
 
-const LUMBRIDGE_BANK = { x: 3208, z: 3219, level: 2 } as const;
+const DRAYNOR_BANK = { x: 3092, z: 3243, tol: 2 } as const;
 const RUNE_MYSTERIES_TELE_SPELLS = [
     { comp: 'magic:varrock_teleport', minMagic: 25 },
     { comp: 'magic:lumbridge_teleport', minMagic: 31 },
@@ -52,7 +52,7 @@ export interface RuneMysteriesTeleWithdraw {
 }
 
 /**
- * Whether climbing one flight from Duke Horacio (level 1) to Lumbridge Castle Bank (level 2) can supply missing
+ * Whether a brief Draynor Bank stop on the Lumbridge -> Wizards' Tower road can supply missing
  * Varrock / Lumbridge teleport runes to cut the ~386-tick Sedridor <-> Aubury round-trip walk.
  */
 export function needsRuneMysteriesTeleBank(
@@ -309,16 +309,28 @@ export async function executeRuneMysteries(
         await ensureRunOn();
         await q.openDoor('duke door leave', 3207, 3222);
         if (!stairsDown()) await q.walk('to stairs', [{ x: 3206, z: 3210, tol: 1 }]);
+        await q.climb('castle stairs down', stairsDown, /climb-down/i, levelIs(0));
+        q.milestone('castle');
+    }
+
+    if (options.dukeCheckpoint) {
+        if (q.lvl() !== 0 || !q.has(ITEM.talisman) || questDone() || q.stats.died) throw Error('Duke checkpoint unobserved');
+        return { ok: true, alreadyComplete: false, reward: true, eats: q.stats.eats };
+    }
+
+    if (q.has(ITEM.talisman) && !q.has(ITEM.pack) && !q.has(ITEM.notes)) {
         const wornNow = (q.st()?.equipment ?? []).filter((i: any) => i.count > 0).map((i: any) => i.id);
         const freeSlots = Math.max(0, 28 - q.inv().length);
+        let withdrewFromBank = false;
         if (
-            typeof q.s.bot?.openBank === 'function'
+            !inBasement()
+            && typeof q.s.bot?.openBank === 'function'
             && needsRuneMysteriesTeleBank(magicLevel(), q.cnt, wornNow, freeSlots, { dukeCheckpoint: options.dukeCheckpoint })
         ) {
-            await q.climb('bank stairs up', stairsUp, /climb-up/i, levelIs(2));
-            await q.walk('to lumbridge bank', [{ x: LUMBRIDGE_BANK.x, z: LUMBRIDGE_BANK.z, tol: 2, level: LUMBRIDGE_BANK.level }]);
+            await walkOrTravel('to draynor bank', DRAYNOR_BANK);
             const opened: any = await q.s.bot.openBank();
             if (opened?.success) {
+                withdrewFromBank = true;
                 await q.waitUntil(() => (q.st()?.bank?.items?.length ?? 0) > 0, 10);
                 const bankMap: Record<number, number> = {};
                 const bankRows = (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
@@ -346,20 +358,12 @@ export async function executeRuneMysteries(
                     }
                 }
             }
-            await walkFromBank(q.s, () => q.walk('bank to stairs', [{ x: 3206, z: 3210, tol: 1, level: 2 }]));
-            await q.climb('bank stairs down', stairsDown, /climb-down/i, levelIs(1));
         }
-        await q.climb('castle stairs down', stairsDown, /climb-down/i, levelIs(0));
-        q.milestone('castle');
-    }
-
-    if (options.dukeCheckpoint) {
-        if (q.lvl() !== 0 || !q.has(ITEM.talisman) || questDone() || q.stats.died) throw Error('Duke checkpoint unobserved');
-        return { ok: true, alreadyComplete: false, reward: true, eats: q.stats.eats };
-    }
-
-    if (q.has(ITEM.talisman) && !q.has(ITEM.pack) && !q.has(ITEM.notes)) {
-        await toSedridor('sed 1');
+        if (withdrewFromBank) {
+            await walkFromBank(q.s, () => toSedridor('sed 1'));
+        } else {
+            await toSedridor('sed 1');
+        }
         q.milestone('basement');
 
         // 4. Sedridor: "I'm looking for the head wizard.", "Ok, here you are.", "Yes, certainly." gives the package (2, 3).

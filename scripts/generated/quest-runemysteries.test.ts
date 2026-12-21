@@ -523,7 +523,7 @@ test('runeMysteriesTeleWithdraw plans Varrock + Lumbridge runes, respects worn s
     })).toEqual([]);
 });
 
-test('executeRuneMysteries climbs to Lumbridge Castle Level 2 Bank after Duke to withdraw Varrock + Lumbridge runes', async () => {
+test('executeRuneMysteries stops at Draynor Bank on the way to Wizards Tower to withdraw Varrock + Lumbridge runes', async () => {
     const rmId = questDefinitions().find(q => q.name === 'Rune Mysteries Quest')!.id;
     const dragonId = questDefinitions().find(q => q.name === 'Dragon Slayer')!.id;
     let rmColour = 0xf80000;
@@ -537,9 +537,8 @@ test('executeRuneMysteries climbs to Lumbridge Castle Level 2 Bank after Duke to
     ];
     let bankOpen = false;
     let dialogOpen = false;
-    const climbs: string[] = [];
+    const travels: string[] = [];
     const teleports: string[] = [];
-    const walks: string[] = [];
 
     const fakeQ: any = {
         s: {
@@ -593,24 +592,22 @@ test('executeRuneMysteries climbs to Lumbridge Castle Level 2 Bank after Duke to
         locAt: () => ({ id: 2147, x: 3104, z: 3162 }),
         findLoc: (pred: (l: any) => boolean) => {
             const stair = {
-                id: pos.level === 0 ? 1738 : pos.level === 1 ? 1739 : 1740,
+                id: pos.level === 0 ? 1738 : 1739,
                 name: 'Staircase',
                 x: 3204,
                 z: 3207,
-                optionsWithIndex: pos.level === 2
-                    ? [{ text: 'Climb-down', opIndex: 1 }]
-                    : [{ text: 'Climb-up', opIndex: 2 }, { text: 'Climb-down', opIndex: 3 }],
+                optionsWithIndex: [{ text: 'Climb-up', opIndex: 2 }, { text: 'Climb-down', opIndex: 3 }],
             };
             return pred(stair) ? stair : undefined;
         },
         npc: () => undefined,
         talkTo: async () => ({ success: true }),
-        walk: async (label: string, pts: { x: number; z: number; level?: number }[]) => {
-            walks.push(label);
+        walk: async (_label: string, pts: { x: number; z: number; level?: number }[]) => {
             pos = { ...pos, worldX: pts[0]!.x, worldZ: pts[0]!.z, level: pts[0]!.level ?? pos.level };
         },
         travel: async (label: string, to: { x: number; z: number }) => {
             if (label.startsWith('walk fallback')) throw Error(`unexpected ${label}`);
+            travels.push(label);
             pos = { ...pos, worldX: to.x, worldZ: to.z, level: 0 };
         },
         dash: async (_label: string, x: number, z: number) => {
@@ -618,9 +615,6 @@ test('executeRuneMysteries climbs to Lumbridge Castle Level 2 Bank after Duke to
         },
         openDoor: async () => {},
         climb: async (label: string) => {
-            climbs.push(label);
-            if (label === 'bank stairs up') pos = { ...pos, worldX: 3205, worldZ: 3209, level: 2 };
-            if (label === 'bank stairs down') pos = { ...pos, worldX: 3205, worldZ: 3209, level: 1 };
             if (label === 'castle stairs down') pos = { ...pos, worldX: 3205, worldZ: 3209, level: 0 };
             if (label.includes('ladder down')) pos = { ...pos, worldX: 3104, worldZ: 9576, level: 0 };
             if (label.includes('ladder up')) pos = { ...pos, worldX: 3104, worldZ: 3162, level: 0 };
@@ -646,10 +640,8 @@ test('executeRuneMysteries climbs to Lumbridge Castle Level 2 Bank after Duke to
 
     const res = await executeRuneMysteries(fakeQ);
     expect(res.ok).toBe(true);
-    expect(climbs).toContain('bank stairs up');
-    expect(climbs).toContain('bank stairs down');
-    expect(walks).toContain('to lumbridge bank');
-    expect(walks).toContain('bank to stairs');
+    expect(travels).toContain('to draynor bank');
+    expect(travels).toContain('sed 1 tower');
     expect(teleports).toEqual(['magic:varrock_teleport', 'magic:lumbridge_teleport']);
     expect(bankOpen).toBe(false);
     // Worn Staff of fire avoided withdrawing Fire rune (554).
