@@ -356,14 +356,14 @@ describe('goutweed trip', () => {
         expect(goutweedTripsRemaining(358_863)).toBe(30);
         const base = goutweedTripRunes(undefined);
         const fullBank = [{ id: 563, count: 142 }, { id: 554, count: 78 }, { id: 556, count: 234 }, { id: 555, count: 78 }];
-        // With 44-law return reserve (Watchtower vials + secondary teleports): at 30 trips needs 4 + 3*29 + 44 = 135 <= 142.
+        // With 20-law return reserve (secondary + Watchtower teleports): at 30 trips needs 4 + 3*29 + 20 = 111 <= 142.
         expect(goutweedReturnFaladorRunes(undefined, fullBank, base, () => 0, 30)).toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }]);
         expect(goutweedReturnFaladorRunes(1381, fullBank, goutweedTripRunes(1381), () => 0, 30)).toEqual([{ id: 563, amount: 1 }, { id: 555, amount: 1 }]);
         // Regression (MoreHaggis s7/s8 50732493264): old 100-law / 132-air bank at 26 trips skips return teleports cleanly;
-        // 130 laws at 30 trips (130 - 4 = 126 < 3*29 + 44 = 131) also skips return teleports to protect supply laws.
+        // 106 laws at 30 trips (106 - 4 = 102 < 3*29 + 20 = 107) also skips return teleports to protect supply laws.
         const oldS7Bank = [{ id: 563, count: 100 }, { id: 554, count: 70 }, { id: 556, count: 132 }, { id: 555, count: 44 }];
         expect(goutweedReturnFaladorRunes(undefined, oldS7Bank, base, () => 0, 26)).toEqual([]);
-        expect(goutweedReturnFaladorRunes(undefined, [{ id: 563, count: 130 }, { id: 554, count: 78 }, { id: 556, count: 234 }, { id: 555, count: 78 }], base, () => 0, 30)).toEqual([]);
+        expect(goutweedReturnFaladorRunes(undefined, [{ id: 563, count: 106 }, { id: 554, count: 78 }, { id: 556, count: 234 }, { id: 555, count: 78 }], base, () => 0, 30)).toEqual([]);
         const tightAirBank = [{ id: 563, count: 142 }, { id: 554, count: 78 }, { id: 556, count: 130 }, { id: 555, count: 78 }];
         expect(goutweedReturnFaladorRunes(undefined, tightAirBank, base, () => 0, 26)).toEqual([]);
         expect(hasFaladorTeleportRunes(undefined, id => (id === 563 ? 1 : id === 556 ? 3 : id === 555 ? 1 : 0))).toBe(true);

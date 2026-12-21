@@ -103,6 +103,16 @@ test('the long druid row tops up only the missing supply and leaves empty shelve
     expect(druidSupplyOrder('betty', stock, 34, 540000)).toBeUndefined();
     expect(druidSupplyOrder('ardy', { ...stock, 259: 4 }, 98, 69000)).toBeUndefined();
     expect(druidSupplyOrder('ardy', stock, 98, 69000)).toMatchObject({ stockTarget: 28, maxItems: 16 });
+    // Regression (MoreHaggis plan-70-herb-druids post-#3141): goutweed has ~2,837 gp left after Lundail and never
+    // buys Varrock druid gear, so it must still order 162 vials from Aemad and 27 eyes from Betty without a 3k reserve.
+    const postLundail = { 995: 2837, 227: 0, 221: 0 };
+    expect(druidSupplyOrder('ardy', postLundail, 92, 360_000, { herbSource: 'goutweed' })).toMatchObject({
+        items: '^vial of water$', stockTarget: 162, maxItems: 162, noBuyTicks: 1, maxSpend: 1000,
+    });
+    expect(druidSupplyOrder('betty', { 995: 2100, 227: 162, 221: 0 }, 92, 360_000, { herbSource: 'goutweed' })).toMatchObject({
+        items: '^eye of newt$', stockTarget: 27, maxItems: 27, bankPack: true, noBuyTicks: 1, maxSpend: 250,
+    });
+    expect(druidSupplyOrder('ardy', { 995: 999 }, 92, 360_000, { herbSource: 'goutweed' })).toBeUndefined();
 });
 
 test('a supply seller camped or seen short is skipped only while held stock or guild vials serve', () => {
