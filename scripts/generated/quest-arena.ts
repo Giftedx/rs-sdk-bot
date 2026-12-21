@@ -23,9 +23,38 @@
 // searches the chest again (it gives back what the player lacks, quest_arena.rs2:5-28); at 5 the drunk guard gives
 // spare keys (khazard_guard.rs2:78-83), so no brew.
 import { openQuest, type PlanToken } from './quest-lib';
-import { findAttackerNpc, levelUpDialog, npcDead, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
+import {
+    canUseMeleeProtectFlick,
+    findAttackerNpc,
+    holdSessionPrayer,
+    levelUpDialog,
+    meleeFlickDue,
+    meleeProtectPrayerOps,
+    npcDead,
+    protectSessionPrayer,
+} from '../../packages/core/src/prayer-guard';
 import { arenaContactTick, arenaReleaseTicks } from '../../packages/workers/src/quest/helpers';
+import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import type { Session } from '../../packages/core/src/inprocess';
+
+// Only a non-level-up dialog signals Khazard's post-kill cutscene; a Hitpoints level-up on the
+// killing blow must be dismissed in place rather than exiting fight() early (leaving Khazard's
+// subsequent summon dialog unclicked until Jeremy's fallback timer).
+export function arenaPostKillDialog(dialogOpen: boolean, isLevelUp: boolean): boolean {
+    return dialogOpen && !isLevelUp;
+}
+
+// @arena_release_scorp / @arena_release_bouncer release the NPC west of x=2606 within 4-6 ticks
+// of dialog close; waiting 12 ticks avoids interrupting a live cutscene while cutting missed-cutscene
+// waits before re-triggering via Jeremy (jeremy_servil.rs2:39-44).
+export const ARENA_RETRIGGER_TICKS = 12;
+
+// Toggling a prayer executes if_close on the server (skill_prayer/scripts/prayers/*.rs2),
+// which cancels Khazard's post-kill cutscene dialog if sent when a boss dies. Defer offence
+// cleanup until after the cutscene dialog completes when the target was seen or a dialog is open.
+export function arenaCanClearOffenceNow(dialogOpen: boolean, seenTarget: boolean): boolean {
+    return !dialogOpen && !seenTarget;
+}
 
 const SERVIL = { x: 2566, z: 3199 };
 const CHEST = { x: 2613, z: 3189 };                         // arena_guard_chest_shut (75), forceapproach north
@@ -49,6 +78,7 @@ const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.ca
 let offDone: (() => void) | undefined;
 let cover: { release(): void } | undefined;
 let entryCover: { release(): void } | undefined;
+let clearMeleeOffence: (() => void) | undefined;
 try {
     const FROM = q.stageFrom('ARENA_FROM');
     console.log(`ARENA_FROM ${FROM}`);
@@ -138,6 +168,26 @@ try {
         const foe = attacker();
         return foe ?? all.find(n => (n.tileX ?? n.x) <= 2605);
     };
+    const meleeOffence = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
+    clearMeleeOffence = (): void => {
+        if (q.dialogOpen() || !meleeOffence.length) return;
+        const active = prayers()?.activePrayers;
+        const on = meleeOffence.filter(idx => !!active?.[idx]);
+        if (!on.length) return;
+        try {
+            const hold = holdSessionPrayer(q.s.sdk);
+            try {
+                for (const idx of on) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+            } finally {
+                hold.release();
+            }
+        } catch {
+            // Session already closed during teardown.
+        }
+    };
+    const meleeXp = (): number => (q.st()?.skills ?? [])
+        .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+        .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
     const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks = 600, retrigger = false): Promise<void> => {
         const t0 = q.T();
         const runes0 = lastMsg(/do not have enough/i);
@@ -150,11 +200,18 @@ try {
         let levelUpAt = -1;
         let release: { index: number; tick: number } | undefined;
         let waiting = 0;
+        let meleeHold: { release(): void } | undefined;
+        let lastFlick = q.T();
+        let lastHitTick: number | undefined;
+        let prevMeleeXp = meleeXp();
+        try {
         for (let t = 0; t < maxTicks && !done(); t++) {
             await q.guard(label);
             if (entryCover && combatXp() > xp0) { entryCover.release(); entryCover = undefined; }
             await keepPrayer();
-            if (!pfmOn() && points() > 0) await setPfm(true);
+            const curMeleeXp = meleeXp();
+            if (curMeleeXp > prevMeleeXp) { prevMeleeXp = curMeleeXp; lastHitTick = q.T(); }
+            if (!meleeHold && !pfmOn() && points() > 0) await setPfm(true);
             const ua = lastMsg(/already under attack/i);
             if (ua > blocked) {
                 blocked = ua;
@@ -164,21 +221,42 @@ try {
             if (lastTarget >= 0) contact = arenaContactTick(q.st()?.combatEvents ?? [], lastTarget, contact, q.T(), q.s.tick());
             if (combatXp() > lastXp) { lastXp = combatXp(); contact = q.T(); }
             const n = target(re);
+            const isLevelUp = q.dialogOpen() && levelUpDialog(q.st(), q.s.tick(), q.s.client);
             if (!n) {
                 // Exit immediately when the post-kill cutscene dialog opens so the caller bursts it cleanly.
-                if (seen && q.dialogOpen()) break;
-                if (seen && ++gone >= 4) break;
-                // No fighter out after 20 ticks: Jeremy's talk at stages 9 and 10 runs the cage release again
-                // (jeremy_servil.rs2:39-44; the scorpion stayed in its cage for 300 ticks in proof run r3).
-                if (!seen && retrigger && ++waiting % 20 === 0 && waiting <= 60) {
+                // Never exit on a level-up dialog from the killing blow: click it and wait for Khazard's page.
+                if (seen && arenaPostKillDialog(q.dialogOpen(), isLevelUp)) break;
+                if (q.dialogOpen()) {
+                    const d = q.s.sdk.getDialog();
+                    if (d && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
+                }
+                if (meleeHold && (!seen || !prayers()?.activePrayers?.[PFM])) {
+                    const active = prayers()?.activePrayers;
+                    const activeOffence = meleeOffence.filter(p => !!active?.[p]);
+                    const ops = meleeProtectPrayerOps({
+                        protectOn: !!active?.[PFM],
+                        activeOffence,
+                        offence: meleeOffence,
+                        points: points(),
+                        needFlick: !seen && !q.dialogOpen() && meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T()),
+                    });
+                    if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
+                        for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                        if (ops.flicked) lastFlick = q.T();
+                    }
+                }
+                if (seen && !isLevelUp && ++gone >= 4) break;
+                // No fighter out after ARENA_RETRIGGER_TICKS: Jeremy's talk at stages 9 and 10 runs the cage release
+                // again (jeremy_servil.rs2:39-44; the scorpion stayed in its cage for 300 ticks in proof run r3).
+                if (!seen && !q.dialogOpen() && retrigger && ++waiting % ARENA_RETRIGGER_TICKS === 0 && waiting <= ARENA_RETRIGGER_TICKS * 4) {
                     const j = q.npc(/^jeremy servil$/i);
                     console.log(`WARN ${label}: none out at ${q.T()}, talking to Jeremy (${j ? `${j.x},${j.z}` : 'not seen'})`);
-                    if (j) { await q.talkTo(j); await q.waitUntil(() => q.dialogOpen(), 15); await q.converse([], () => !q.dialogOpen(), 20); }
+                    if (j) { await q.talkTo(j); await q.waitUntil(() => q.dialogOpen(), 15); await q.converse([], () => !q.dialogOpen(), 20, true, ['R', 'R']); }
                 }
                 await q.waitTicks(1); continue;
             }
             gone = 0;
-            const levelUp = q.dialogOpen() && q.prayerGuardOn() && points() > 0 && levelUpDialog(q.st(), q.s.tick(), q.s.client);
+            const levelUp = isLevelUp && q.prayerGuardOn() && points() > 0 && !meleeHold;
             // A flick or the next attack clears a level-up. Only answer a page that survives both.
             if (!levelUp) levelUpAt = -1;
             else if (levelUpAt < 0) levelUpAt = q.T();
@@ -187,23 +265,70 @@ try {
                 const d = q.s.sdk.getDialog();
                 if (d && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
             }
-            if (dismiss || !q.dialogOpen()) {
-                // Keep polling guards and dialogue during the cutscene. A different attacker needs immediate cover.
-                if (!seen && re.test(n.name)) {
-                    release ??= { index: n.index, tick: q.T() + arenaReleaseTicks(label, n) };
-                    if (release.index === n.index && q.T() < release.tick) { await q.waitTicks(1); continue; }
+            const canAct = dismiss || !q.dialogOpen();
+            let locked = false;
+            if (canAct && !seen && re.test(n.name)) {
+                release ??= { index: n.index, tick: q.T() + arenaReleaseTicks(label, n) };
+                if (release.index === n.index && q.T() < release.tick) locked = true;
+            }
+            if (meleeHold) {
+                const active = prayers()?.activePrayers;
+                const activeOffence = meleeOffence.filter(p => !!active?.[p]);
+                const ops = meleeProtectPrayerOps({
+                    protectOn: !!active?.[PFM],
+                    activeOffence,
+                    offence: meleeOffence,
+                    points: points(),
+                    needFlick: !q.dialogOpen() && meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T()),
+                });
+                if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
+                    for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                    if (ops.flicked) lastFlick = q.T();
+                    if (canAct && !locked) {
+                        const op = (n as any).optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
+                        void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op, reason: 'SDK' });
+                        if (re.test(n.name)) seen = true;
+                        lastTarget = n.index; if (contact < 0) contact = q.T();
+                        blows++;
+                    }
+                } else if (canAct && !locked) {
+                    const b = await q.fireBlow(n);
+                    if (b) {
+                        if (re.test(n.name)) seen = true;
+                        lastTarget = n.index; if (contact < 0) contact = q.T();
+                        if (b === 'cast') casts++; else blows++;
+                    }
                 }
+            } else if (canAct && !locked) {
                 const b = await q.fireBlow(n);
                 if (b) {
                     // A stray fighter can engage before the quest target. Its death does not advance the journal.
                     if (re.test(n.name)) seen = true;
                     lastTarget = n.index; if (contact < 0) contact = q.T();
-                    if (b === 'cast') casts++; else blows++;
+                    if (b === 'cast') casts++;
+                    else {
+                        blows++;
+                        if (casts === 0 && canUseMeleeProtectFlick(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0, meleeOffence, points())) {
+                            meleeHold = holdSessionPrayer(q.s.sdk);
+                            lastFlick = q.T() - 3;
+                        }
+                    }
                 }
             }
             if (contact >= 0 && q.T() - contact > 60) await q.fail(`${label}: no blow landed`);
             if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
             await q.waitTicks(1);
+        }
+        } finally {
+            if (meleeHold) {
+                if (arenaCanClearOffenceNow(q.dialogOpen(), seen)) {
+                    const active = prayers()?.activePrayers;
+                    for (const idx of meleeOffence) {
+                        if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                    }
+                }
+                meleeHold.release();
+            }
         }
         console.log(`NOTE ${label} ${q.T() - t0} ticks casts=${casts} melee=${blows} prayer=${points()} potions=${potions} hp=${q.hp()}`);
         if (!done() && (target(re) || !seen)) await q.fail(`${label}: not dead`);
@@ -329,6 +454,7 @@ try {
         // Wait for the cell guard's final page (general_khazard.rs2:79) and close it so prayer toggle clears protect.
         await q.waitUntil(() => q.dialogOpen(), 15);
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10, true, ['R']);
+        clearMeleeOffence();
         q.milestone(9);
     }
 
@@ -348,14 +474,26 @@ try {
         await q.waitUntil(() => !!target(/^khazard scorpion$/i), 20);
         await fight('scorpion', /^khazard scorpion$/i, () => false, 600, true);
         q.milestone(10);
-        await q.waitUntil(() => q.dialogOpen() || !!target(/^bouncer$/i), 15);
-        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20, true, ['R', 'R']);
-        await q.waitUntil(() => !!target(/^bouncer$/i), 20);
+        // Dismiss any trailing Hitpoints level-up dialog, then burst Khazard's 2-page Bouncer summon
+        // (general_khazard.rs2:81-84) and enter fight('bouncer') immediately so no dialog stalls the spawn.
+        for (let t = 0; t < 15 && !target(/^bouncer$/i); t++) {
+            if (q.dialogOpen()) {
+                if (levelUpDialog(q.st(), q.s.tick(), q.s.client)) {
+                    const d = q.s.sdk.getDialog();
+                    if (d && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
+                } else {
+                    await q.converse([], () => !q.dialogOpen(), 20, true, ['R', 'R']);
+                    break;
+                }
+            }
+            await q.waitTicks(1);
+        }
         await fight('bouncer', /^bouncer$/i, () => false, 600, true);
         q.milestone(11);
         // Khazard's 5 pages (general_khazard.rs2:87-91, 101-103) free the Servils (12) and start his attack.
         await q.waitUntil(() => q.dialogOpen() || q.sawText(/at least have the pleasure of killing you/i), 15);
         await q.converse([], () => q.sawText(/at least have the pleasure of killing you/i) && !q.dialogOpen(), 40, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R'] : undefined);
+        clearMeleeOffence();
         console.log(`NOTE arena fights ${q.T() - t0} ticks`);
         q.milestone(12);
     }
@@ -391,8 +529,8 @@ try {
     await q.end(questDone, detail);
     return { ok: questDone, detail };
 
-} catch (e) { if (opts.session) { await q.dispose(); throw e; } await q.fail(String(e)); return { ok: false, detail: String(e) }; }
-finally { entryCover?.release(); cover?.release(); offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
+} catch (e) { clearMeleeOffence?.(); if (opts.session) { await q.dispose(); throw e; } await q.fail(String(e)); return { ok: false, detail: String(e) }; }
+finally { clearMeleeOffence?.(); entryCover?.release(); cover?.release(); offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
 }
 
 if (import.meta.main || !!(globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION) await runQuestArena();

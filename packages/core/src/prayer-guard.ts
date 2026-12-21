@@ -29,4 +29,16 @@ export { assessThreat, attackTarget, findAttackerNpc, meleeGap, npcDead, QUIET_M
 export { afterToggle, areExclusivePrayers, believedPrayers, chooseWantedPrayers, intendToggle, PROTECT, protectByStyle, weakNpc } from './prayer-guard/choice';
 export { IDLE_TICKS, NEUTRAL, levelUpDialog } from './prayer-guard/interactions';
 export { startPrayerGuard } from './prayer-guard/guard';
-export { guardAttackSentAt, hasSessionPrayerGuard, markGuardAttackSent, holdSessionPrayer, protectSessionPrayer } from './prayer-guard/hold';
+export type { MeleeProtectPrayerInput } from './prayer-guard/hold';
+export {
+    canUseMeleeProtectFlick,
+    guardAttackSentAt,
+    hasSessionPrayerGuard,
+    holdSessionPrayer,
+    markGuardAttackSent,
+    MELEE_PROTECT_LEVEL,
+    MELEE_PROTECT_PRAYER,
+    meleeFlickDue,
+    meleeProtectPrayerOps,
+    protectSessionPrayer,
+} from './prayer-guard/hold';

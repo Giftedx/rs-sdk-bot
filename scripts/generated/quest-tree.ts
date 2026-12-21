@@ -10,6 +10,8 @@
 // Non-melee hazard: Montai's catapult hits 0-3 near 2524,3238 (commander_montai.rs2:74-90).
 // TREE_FROM=<stage> starts later (debug presets with varp 111 set).
 import { openQuest } from './quest-lib';
+import { canUseMeleeProtectFlick, holdSessionPrayer, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
+import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const BOLREN = { x: 2542, z: 3169 };
@@ -208,16 +210,73 @@ try {
         // A cast every 5 ticks (spell attack delay), or melee with no cast runes (quest-lib fireBlow). A level-up page
         // blocks the blow: it is clicked first, and the blow goes the tick after it closes, not at the next fixed 5-tick
         // slot (one test run lost about 300 ticks to that). Melee needs more ticks than a cast, so the loop allows 1,200.
+        const meleeOffence = demonOffencePrayers(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
+        const meleeXp = (): number => (q.st()?.skills ?? [])
+            .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+            .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
+        let meleeHold: { release(): void } | undefined;
+        let lastFlick = q.T();
+        let lastHitTick: number | undefined;
+        let prevXp = meleeXp();
         let casts = 0, blows = 0;
-        for (let t = 0; t < 1200 && !q.has(ITEM.orbs); t++) {
-            await q.guard('warlord');
-            if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
-            await keepPrayer();
-            if (!pfmOn() && points() > 0) await setPfm(true);
-            const n = wl();
-            if (n && !q.dialogOpen()) { const b = await q.fireBlow(n); if (b === 'cast') casts++; else if (b === 'melee') blows++; }
-            if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
-            await q.waitTicks(1);
+        try {
+            for (let t = 0; t < 1200 && !q.has(ITEM.orbs); t++) {
+                await q.guard('warlord');
+                if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
+                await keepPrayer();
+                const curXp = meleeXp();
+                if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
+                const n = wl();
+                if (meleeHold) {
+                    const active = prayers()?.activePrayers;
+                    const activeOffence = meleeOffence.filter(p => !!active?.[p]);
+                    const ops = meleeProtectPrayerOps({
+                        protectOn: !!active?.[PFM],
+                        activeOffence,
+                        offence: meleeOffence,
+                        points: points(),
+                        needFlick: !q.dialogOpen() && meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T()),
+                    });
+                    if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
+                        for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                        if (ops.flicked) lastFlick = q.T();
+                        if (n && !q.dialogOpen()) {
+                            const op = (n as any).optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
+                            void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op, reason: 'SDK' });
+                            blows++;
+                        }
+                    } else if (n && !q.dialogOpen()) {
+                        const b = await q.fireBlow(n);
+                        if (b === 'cast') casts++;
+                        else if (b === 'melee') blows++;
+                    }
+                } else {
+                    if (!pfmOn() && points() > 0) await setPfm(true);
+                    if (n && !q.dialogOpen()) {
+                        const b = await q.fireBlow(n);
+                        if (b === 'cast') casts++;
+                        else if (b === 'melee') {
+                            blows++;
+                            if (casts === 0 && canUseMeleeProtectFlick(q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0, meleeOffence, points())) {
+                                meleeHold = holdSessionPrayer(q.s.sdk);
+                                lastFlick = q.T() - 3;
+                            }
+                        }
+                    }
+                }
+                if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
+                await q.waitTicks(1);
+            }
+        } finally {
+            if (meleeHold) {
+                if (!q.dialogOpen()) {
+                    const active = prayers()?.activePrayers;
+                    for (const idx of meleeOffence) {
+                        if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                    }
+                }
+                meleeHold.release();
+            }
         }
         if (!q.has(ITEM.orbs)) await q.fail('warlord: no orbs');
         console.log(`NOTE warlord down at ${q.T()} casts=${casts} melee=${blows} prayer=${points()} potions=${potions}`);
