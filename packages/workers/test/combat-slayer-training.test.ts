@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldFireSlayerSpec, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldFireSlayerSpec, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -954,4 +954,25 @@ test('rechargeSlayerPrayer removes the 60-cost cap so Taverley/Edgeville exits w
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
     expect(slayerSrc.match(/await rechargeSlayerPrayer\(/g)?.length).toBe(4);
     expect(slayerSrc.match(/await rechargeCombatAltarIfLow\(/g)).toBeNull();
+});
+
+test('slayerMinCoinReserve drops from 500 to 100 once Dragon dagger and Mirror shield are owned (fixes 50766252742 s8 468 gp crash)', () => {
+    // Before buying Tier-1 weapon + Mirror shield, keep the 500 gp startup reserve.
+    expect(slayerMinCoinReserve(new Set())).toBe(500);
+    expect(slayerMinCoinReserve(new Set([1215]))).toBe(500); // DDS without Mirror shield
+    expect(slayerMinCoinReserve(new Set([4156]))).toBe(500); // Mirror shield without Tier-1 weapon
+    expect(slayerMinCoinReserve(new Set([1329, 4156]))).toBe(500); // Mithril scimitar + Mirror shield (not Tier-1 yet)
+
+    // Once both Tier-1 weapon (DDS/Dragon scimitar/etc.) and Mirror shield are owned, 100 gp suffices for fares.
+    expect(slayerMinCoinReserve(new Set([1215, 4156]))).toBe(100);
+    expect(slayerMinCoinReserve(new Set([4587, 4156]))).toBe(100);
+    expect(468 >= slayerMinCoinReserve(new Set([1215, 4156]))).toBe(true);
+
+    // provision() uses slayerMinCoinReserve instead of a hardcoded 500 gp floor, and slayer-99 carries >= 40k coin budget.
+    const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
+    expect(slayerSrc).toContain('countById(inv(), 995) >= slayerMinCoinReserve(');
+    expect(slayerSrc).toContain('countById(inv(), 995) < slayerMinCoinReserve(');
+    const boards = JSON.parse(readFileSync(join(import.meta.dir, '../../planner/src/ironman-boards.json'), 'utf8'));
+    const slayerRow = boards.activities.find((a: { id: string }) => a.id === 'slayer-99');
+    expect(slayerRow?.coins?.cost).toBeGreaterThanOrEqual(40_000);
 });

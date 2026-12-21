@@ -3873,8 +3873,8 @@
         }
       },
       "coins": {
-        "cost": 37000,
-        "source": "30000 gp Dragon dagger (1215) at Jakut in Zanaris + 5000 gp Mirror shield (slayer.obj:864) + 2000 gp Slayer supply buffer"
+        "cost": 40000,
+        "source": "30000 gp Dragon dagger (1215) at Jakut in Zanaris + 5000 gp Mirror shield (slayer.obj:864) + 5000 gp Slayer supplies, fares and multi-task Jiminua antipoison buffer"
       },
       "relogs": {
         "count": {
