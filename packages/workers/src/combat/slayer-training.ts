@@ -12,17 +12,15 @@ import { componentId } from '../../../core/src/logout';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { wornWeaponStyle } from '../../../core/src/opponent';
 import { stopFilePaths } from '../../../core/src/practice-paths';
-import { hasSessionPrayerGuard, holdSessionPrayer, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
-import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
-import { createMeleeBossFlick } from '../quest/mm-helpers';
 import { reconcileCombatLoadout } from './gear';
 import { inMorytania, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { TAVERLEY_ROUTE } from './melee-gather';
@@ -1363,17 +1361,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
     let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, PROTECT.melee);
     const weaponNow = () => s.sdk.getEquipment().find(i => i.slot === 3);
-    const makeFlick = () => hasSessionPrayerGuard(s.sdk) && typeof s.direct === 'function'
-        ? createMeleeBossFlick({
-            tick: () => s.tick(),
-            st: () => s.sdk.getState(),
-            togglePrayer: (prayerIndex) => s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
-            holdPrayer: () => holdSessionPrayer(s.sdk),
-            protectIndex: PROTECT.melee,
-            attackSpeed: inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
-        })
-        : null;
-    let flick = makeFlick();
     let lastSpecAt = -99;
     try {
         await enterSite();
@@ -1389,7 +1376,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             const player = state?.player;
             if (!state || !player || xp() < last) throw Error('Slayer state lost');
             if (xp() > last) {
-                flick?.release();
                 last = xp();
                 since = s.tick();
                 repositioned = false;
@@ -1404,7 +1390,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         const r = await s.bot.pickupItem(scim);
                         if (r.success && countById(s.sdk.getInventory(), RUNE_SCIMITAR) > 0) {
                             await equipBatchFastOrBot(s, [RUNE_SCIMITAR], { stop });
-                            flick = makeFlick();
                         }
                     }
                 }
@@ -1436,19 +1421,16 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
             if (s.tick() >= safeUntil) {
-                flick?.release();
                 safeUntil = await antipoison(s);
                 continue; // Refresh combat state after the drink delay.
             }
             const active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
             const levelUp = isLevelUpDialog(state);
             if (levelUp && active) {
-                flick?.release();
                 const sentAt = s.tick();
                 await attackNpcNonBlocking(s, active, { xp, stop });
                 if (s.tick() !== sentAt) continue;
             } else if (!active || player.combat?.targetType !== 'npc' || player.combat.targetIndex !== victim) {
-                flick?.release();
                 // A dying NPC loses its target before the server queues Slayer credit. Do not pull the next
                 // spawn across the last kill of a task.
                 if (victim !== undefined && !active) lostAt ??= s.tick();
@@ -1481,23 +1463,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     if (hit.success) { victim = target.index; lostAt = undefined; }
                     if (s.tick() !== sentAt) continue;
                 }
-            } else {
-                const dialogOpen = !!state.dialog?.isOpen;
-                const toggled = flick ? flick.tick(dialogOpen) : false;
-                if (toggled) {
-                    void s.direct({ type: 'interactNpc', npcIndex: active.index, optionIndex: findAttackOp(active) ?? 2, reason: 'SDK' });
-                } else if (!dialogOpen) {
-                    const specBar = shouldFireSlayerSpec(weaponNow()?.id, state.specialEnergy, state.specialActive, active.hp, s.tick(), lastSpecAt);
-                    if (specBar) {
-                        lastSpecAt = s.tick();
-                        void s.direct({ type: 'clickComponent', componentId: componentId(specBar), reason: 'SDK' });
-                    }
+            } else if (!state.dialog?.isOpen && typeof s.direct === 'function') {
+                const specBar = shouldFireSlayerSpec(weaponNow()?.id, state.specialEnergy, state.specialActive, active.hp, s.tick(), lastSpecAt);
+                if (specBar) {
+                    lastSpecAt = s.tick();
+                    void s.direct({ type: 'clickComponent', componentId: componentId(specBar), reason: 'SDK' });
                 }
             }
             await waitTicks(s, 1);
         }
         throw Error('Slayer hunt stopped');
-    } finally { flick?.release(); prayer?.release(); }
+    } finally { prayer?.release(); }
 }
 
 type Stock = readonly {id: number; count: number}[];

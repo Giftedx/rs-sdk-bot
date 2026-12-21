@@ -661,11 +661,9 @@ test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and miss
     expect(onWaterfallIsland({ worldX: 2511, worldZ: 3463, level: 0 })).toBe(false);
 });
 
-test('engaged hunt flicks 3 melee prayers with same-tick re-attack, fires DDS spec on non-flick ticks, and releases offence on credit', async () => {
+test('engaged hunt fires Dragon dagger special attack cleanly without touching prayer guard toggles', async () => {
     let tick = 0, xp = 0, specActive = false;
-    const activePrayers: boolean[] = Array(15).fill(false);
-    activePrayers[14] = true; // PFM on from prayer guard
-    const opsByTick = new Map<number, string[]>();
+    const ops: { type: string; componentId?: number }[] = [];
     const pages = [
         { text: '', options: [{ index: 4, text: 'How am I doing so far?' }] },
         { options: [{ index: 0, text: 'Continue' }] },
@@ -675,19 +673,12 @@ test('engaged hunt flicks 3 melee prayers with same-tick re-attack, fires DDS sp
     const session = {
         tick: () => tick,
         onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
-        direct: async (a: { type: string; prayerIndex?: number; npcIndex?: number; componentId?: number }) => {
-            const list = opsByTick.get(tick) ?? [];
-            if (a.type === 'togglePrayer' && a.prayerIndex !== undefined) {
-                activePrayers[a.prayerIndex] = !activePrayers[a.prayerIndex];
-                list.push(`pray:${a.prayerIndex}`);
-            } else if (a.type === 'interactNpc') {
-                list.push(`atk:${a.npcIndex}`);
-            } else if (a.type === 'clickComponent') {
+        direct: async (a: { type: string; componentId?: number }) => {
+            ops.push(a);
+            if (a.type === 'clickComponent') {
                 specActive = true;
-                list.push(`spec:${a.componentId}`);
+                xp = 120;
             }
-            opsByTick.set(tick, list);
-            if (tick >= 8) xp = 120;
             return { success: true };
         },
         sdk: {
@@ -696,17 +687,11 @@ test('engaged hunt flicks 3 melee prayers with same-tick re-attack, fires DDS sp
                     combatLevel: 100, hp: 99, worldX: 2954, worldZ: 3500, level: 0,
                     combat: tick >= 4 ? { targetType: 'npc', targetIndex: 17 } : undefined,
                 },
-                skills: [
-                    { name: 'Prayer', baseLevel: 99, level: 99, experience: 1_000_000 },
-                    { name: 'Attack', baseLevel: 99, level: 99, experience: 1_000_000 },
-                    { name: 'Strength', baseLevel: 99, level: 99, experience: 1_000_000 },
-                    { name: 'Defence', baseLevel: 99, level: 99, experience: 1_000_000 },
-                ],
                 specialEnergy: 100,
                 specialActive: specActive,
                 recentDialogs: tick >= 2 ? [{ observationId: 22, text: ["You're currently assigned to kill goblins; only 15 more to go."] }] : [],
                 nearbyNpcs: [targetGoblin],
-                prayers: { prayerPoints: 99, activePrayers: [...activePrayers] },
+                prayers: { prayerPoints: 99 },
             }),
             getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 99, experience: 1_000_000 },
             getEquipment: () => [{ slot: 3, id: 1215, name: 'Dragon dagger' }],
@@ -722,11 +707,7 @@ test('engaged hunt flicks 3 melee prayers with same-tick re-attack, fires DDS sp
     try {
         const res = await runSlayerTraining(session, 2, 20, () => false);
         expect(res.kills).toBe(1);
-        const allTicks = [...opsByTick.values()];
-        expect(allTicks.some(ops => ops.includes('pray:10') && ops.includes('pray:11') && ops.includes('atk:17') && ops.length <= 5)).toBe(true);
-        expect(allTicks.some(ops => ops.some(o => o.startsWith('spec:')) && !ops.some(o => o.startsWith('pray:')))).toBe(true);
-        expect(activePrayers[10]).toBe(false);
-        expect(activePrayers[11]).toBe(false);
-        expect(activePrayers[14]).toBe(true);
+        expect(ops.filter(o => o.type === 'clickComponent')).toHaveLength(1);
+        expect(ops.some(o => o.type === 'togglePrayer')).toBe(false);
     } finally { guard.stop(); }
 });
