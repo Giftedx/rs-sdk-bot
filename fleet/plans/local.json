@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797848373149,
+ "at": 1797869708798,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -123,7 +123,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-39-heroes-quest"
+    "plan-49-ranged-dragons"
    ],
    "enabled": true,
    "repeat": false,
