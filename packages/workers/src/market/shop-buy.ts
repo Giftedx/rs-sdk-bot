@@ -26,6 +26,8 @@ import type { BuySwordConfig, EarthShopConfig, ShopBuyConfig, ShopProfile, ShopP
 import { ferryWalk, walkTargetPersist } from './walk';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { countById, countWhere } from '../../../core/src/inventory-count';
+import { envReserveCounts } from '../../../core/src/walk-leg';
+import { elementalStaffRunes, hasNoTeleportCargo, spellLevel, spellRunes } from '../quest/teleport-runes';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { statusDirForServer } from '../../../core/src/practice-paths';
@@ -88,6 +90,122 @@ export function pickStartupShopBank(
     return knownBanks()
         .filter(b => b.level === level && Math.max(Math.abs(b.x - start.worldX), Math.abs(b.z - start.worldZ)) <= 24)
         .sort((a, b) => Math.max(Math.abs(a.x - start.worldX), Math.abs(a.z - start.worldZ)) - Math.max(Math.abs(b.x - start.worldX), Math.abs(b.z - start.worldZ)))[0];
+}
+
+const SHOP_TELE_RUNE_KEYS: Readonly<Record<number, string>> = {
+    554: 'firerune',
+    555: 'waterrune',
+    556: 'airrune',
+    557: 'earthrune',
+    563: 'lawrune',
+};
+
+const SHOP_STANDARD_TELEPORTS: ReadonlyArray<{
+    comp: string;
+    x: number;
+    z: number;
+    members: boolean;
+    needsPlagueCity?: boolean;
+}> = [
+    { comp: 'magic:varrock_teleport', x: 3213, z: 3424, members: false },
+    { comp: 'magic:lumbridge_teleport', x: 3221, z: 3218, members: false },
+    { comp: 'magic:falador_teleport', x: 2965, z: 3378, members: false },
+    { comp: 'magic:camelot_teleport', x: 2757, z: 3478, members: true },
+    { comp: 'magic:ardougne_teleport', x: 2661, z: 3301, members: true, needsPlagueCity: true },
+];
+
+export interface ShopStartupTeleportPlan {
+    comp: string;
+    casts: 1 | 2;
+    runes: Array<{ id: number; amount: number }>;
+    runeIds: number[];
+}
+
+/**
+ * Choose standard-spellbook teleport runes to withdraw at an already-open startup bank when the shop's area
+ * is far (>100 tiles) away (e.g. Ardougne -> Falador/Dwarven Mine Nurmof). When buying a bounded load inside
+ * an underground shop (z > 6400) with BANK_PACK=1 and a teleport landing within 55 tiles of conf.bankSpot,
+ * stages 2 casts so both the outbound approach and underground-exit bank return teleport via goTo.
+ * Respects worn elemental staves, Magic level, members/Plague City gates, cargo blocks, pack room, and WALK_RESERVE_COUNTS.
+ */
+export function planShopStartupTeleport(o: {
+    from: { worldX: number; worldZ: number; level?: number } | null | undefined;
+    bankSpot: { x: number; z: number };
+    npcSpot: { x: number; z: number; level?: number };
+    hasRealm: boolean;
+    hasVia?: boolean;
+    magicLevel: number;
+    members?: boolean;
+    ardougneUnlocked?: boolean;
+    bank: Readonly<Record<number, number>>;
+    inv?: Readonly<Record<number, number>>;
+    wornIds?: readonly number[];
+    reserve?: Readonly<Record<string, number>>;
+    freeSlots: number;
+    maxItems: number;
+    stopAtTarget: boolean;
+    bankPack: boolean;
+}): ShopStartupTeleportPlan | null {
+    if (!o.from || (o.from.level ?? 0) !== 0 || o.hasRealm || o.hasVia) return null;
+    const inv = o.inv ?? {};
+    if (hasNoTeleportCargo(id => inv[id] ?? 0)) return null;
+    const startDist = Math.max(Math.abs(o.from.worldX - o.bankSpot.x), Math.abs(o.from.worldZ - o.bankSpot.z));
+    if (startDist <= 100) return null;
+    const infinite = new Set<number>();
+    if (o.wornIds?.length) {
+        const staffMap = elementalStaffRunes();
+        for (const id of o.wornIds) {
+            for (const runeId of staffMap.get(id) ?? []) infinite.add(runeId);
+        }
+    }
+    const candidates = SHOP_STANDARD_TELEPORTS
+        .map(t => {
+            if (t.members && o.members === false) return null;
+            if (t.needsPlagueCity && o.ardougneUnlocked !== true) return null;
+            const req = spellLevel(t.comp);
+            if (req === null || o.magicLevel < req) return null;
+            const landDist = Math.max(Math.abs(t.x - o.bankSpot.x), Math.abs(t.z - o.bankSpot.z));
+            if (landDist + 40 >= startDist) return null;
+            const cost = spellRunes(t.comp);
+            if (!cost) return null;
+            return { t, landDist, cost, laws: cost[563] ?? 0 };
+        })
+        .filter((c): c is NonNullable<typeof c> => c !== null)
+        .sort((a, b) => a.landDist - b.landDist || a.laws - b.laws);
+    const minBuySlots = Number.isFinite(o.maxItems) && o.maxItems > 0 ? Math.min(o.maxItems, 16) : 16;
+    for (const c of candidates) {
+        const wantReturnCast = o.stopAtTarget
+            && o.bankPack
+            && Number.isFinite(o.maxItems)
+            && o.maxItems > 0
+            && o.maxItems <= 20
+            && o.npcSpot.z > 6400
+            && c.landDist <= 55;
+        for (const casts of wantReturnCast ? ([2, 1] as const) : ([1] as const)) {
+            const runes: Array<{ id: number; amount: number }> = [];
+            const runeIds: number[] = [];
+            let newSlots = 0;
+            let ok = true;
+            for (const [idStr, perCast] of Object.entries(c.cost)) {
+                const id = Number(idStr);
+                if (infinite.has(id)) continue;
+                runeIds.push(id);
+                const held = inv[id] ?? 0;
+                const missing = Math.max(0, perCast * casts - held);
+                if (missing > 0) {
+                    const key = SHOP_TELE_RUNE_KEYS[id];
+                    const freeBank = (o.bank[id] ?? 0) - (key ? (o.reserve?.[key] ?? 0) : 0);
+                    if (freeBank < missing) { ok = false; break; }
+                    if (held === 0) newSlots++;
+                    runes.push({ id, amount: missing });
+                }
+            }
+            if (ok && o.freeSlots - newSlots >= minBuySlots) {
+                return { comp: c.t.comp, casts, runes, runeIds };
+            }
+        }
+    }
+    return null;
 }
 
 export function planShopPurchases(
@@ -629,6 +747,8 @@ export async function runShopBuy(
             wrapped.restore();
         }
     };
+    const stagedTeleRuneIds = new Set<number>();
+    let bankedAfterStaging: Record<string, number> | undefined;
     const runGoTo = async (tile: { x: number; z: number; level: number }, planBudgetMs?: number) => {
         if (over()) return { ok: false as const, reason: 'aborted' as const, detail: 'stopped', ticks: 0 };
         const ac = new AbortController();
@@ -637,6 +757,7 @@ export async function runShopBuy(
             return await goTo(s, await getWorld(), tile, accountOf(s), {
                 legTimeoutTicks: 100,
                 signal: ac.signal,
+                ...(bankedAfterStaging ? { bankedAfterStaging } : {}),
                 ...(planBudgetMs !== undefined ? { planBudgetMs } : {}),
             });
         } finally {
@@ -717,11 +838,14 @@ export async function runShopBuy(
         }
     };
 
-    const bank = async (loadFloat = true, opts?: { targetSpot?: { x: number; z: number; level?: number }; clearPack?: boolean }) => {
+    const bank = async (loadFloat = true, opts?: { targetSpot?: { x: number; z: number; level?: number }; clearPack?: boolean; stageTele?: boolean }) => {
         if (over()) return;
         await blindSettle();
         if (over()) return;
-        if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeInterface();
+        if (s.sdk.getState()?.shop?.isOpen) {
+            if (typeof s.bot.closeShop === 'function') await s.bot.closeShop();
+            else await s.bot.closeInterface();
+        }
         await passDoor(false);
         if (over()) return;
         const spot = opts?.targetSpot ?? (conf.realm && !conf.realm.inside(pos() ?? { worldX: 0, worldZ: 0 }) ? conf.realm.outBank : conf.bankSpot);
@@ -773,6 +897,61 @@ export async function runShopBuy(
             }
         }
         await bankCargo(s, conf.items.map(i => i.re));
+        if (!opts?.stageTele && stagedTeleRuneIds.size > 0) {
+            const leftoverTeleIds = [...new Set(
+                s.sdk.getInventory()
+                    .filter(i => stagedTeleRuneIds.has(i.id) && !conf.items.some(t => t.re.test(i.name)))
+                    .map(i => i.id),
+            )];
+            if (leftoverTeleIds.length > 0 && hasFastBankDirect(s)) {
+                await depositBatchFast(s, leftoverTeleIds.map(id => ({ id, amount: -1 })), fastBankWaitUntil(s), { timeoutTicks: 10 });
+            }
+            stagedTeleRuneIds.clear();
+            bankedAfterStaging = undefined;
+        }
+        if (opts?.stageTele && !over() && hasFastBankDirect(s)) {
+            const bankItems = s.sdk.getState()?.bank?.items ?? [];
+            const bankCounts: Record<number, number> = {};
+            for (const item of bankItems) bankCounts[item.id] = (bankCounts[item.id] ?? 0) + item.count;
+            const invCounts: Record<number, number> = {};
+            for (const item of s.sdk.getInventory()) invCounts[item.id] = (invCounts[item.id] ?? 0) + item.count;
+            const wornIds = (s.sdk.getEquipment?.() ?? []).map(e => e.id);
+            const magicLevel = s.sdk.getSkill?.('Magic')?.level ?? 1;
+            const members = (s.client as { membersAccount?: number } | undefined)?.membersAccount !== 0;
+            const ardougneUnlocked = s.client ? (accountOf(s).questStages?.elenaquest ?? 0) >= 30 : false;
+            const telePlan = planShopStartupTeleport({
+                from: pos(),
+                bankSpot: conf.bankSpot,
+                npcSpot: conf.npcSpot,
+                hasRealm: !!conf.realm,
+                hasVia: !!conf.via?.length,
+                magicLevel,
+                members,
+                ardougneUnlocked,
+                bank: bankCounts,
+                inv: invCounts,
+                wornIds,
+                reserve: envReserveCounts(process.env),
+                freeSlots: Math.max(0, 28 - s.sdk.getInventory().length),
+                maxItems: MAX_ITEMS,
+                stopAtTarget: STOP_AT_TARGET,
+                bankPack: BANK_PACK,
+            });
+            if (telePlan) {
+                const staged = telePlan.runes.length === 0
+                    || (await withdrawBatchFast(s, telePlan.runes, fastBankWaitUntil(s), { timeoutTicks: 10, asNote: false })).ok;
+                if (staged) {
+                    for (const id of telePlan.runeIds) stagedTeleRuneIds.add(id);
+                    const remainingBank = s.sdk.getState()?.bank?.items ?? [];
+                    const after: Record<string, number> = {};
+                    for (const [idStr, key] of Object.entries(SHOP_TELE_RUNE_KEYS)) {
+                        after[key] = countById(remainingBank, Number(idStr));
+                    }
+                    bankedAfterStaging = after;
+                    console.log(`SHOP_STARTUP_TELE ${JSON.stringify({ comp: telePlan.comp, casts: telePlan.casts, runes: telePlan.runes })}`);
+                }
+            }
+        }
         if (loadFloat && conf.realm && inRealm() && hasFastBankDirect(s) && s.sdk.getInventory().length < 28 && !s.sdk.getInventory().some(i => conf.realm!.toll.item.test(i.name))) {
             const tollRow = s.sdk.getState()?.bank?.items?.find((i: any) => conf.realm!.toll.item.test(i.name));
             if (tollRow) {
@@ -781,7 +960,8 @@ export async function runShopBuy(
         }
         stock.clear();
         for (const item of s.sdk.getState()?.bank?.items ?? []) stock.set(item.name.toLowerCase(), item.count);
-        await s.bot.closeInterface();
+        if (typeof s.bot.closeBank === 'function') await s.bot.closeBank();
+        else await s.bot.closeInterface();
         bankTrips++;
         console.log(`MILESTONE bank t=${used()} boughtTotal=${boughtTotal} bankTrips=${bankTrips}`);
     };
@@ -903,7 +1083,7 @@ export async function runShopBuy(
     }
     await enterRealm();
     if (!preFundedStackable || needsPackClear) {
-        await bank(true, { targetSpot: nearStartBank, clearPack: needsPackClear });
+        await bank(true, { targetSpot: nearStartBank, clearPack: needsPackClear, stageTele: Boolean(nearStartBank) });
         // A nearby map bank may have no booth or banker (Shantay chest). Fall back to the
         // shop's bank before treating the coins left in the pack as the entire budget.
         if (nearStartBank && bankTrips === 0 && !over()) await bank(true, { clearPack: needsPackClear });
@@ -949,7 +1129,7 @@ export async function runShopBuy(
         }
 
         const inv = s.sdk.getInventory();
-        const nonCoinCount = countWhere(inv, i => !/^coins$/i.test(i.name));
+        const nonCoinCount = countWhere(inv, i => !/^coins$/i.test(i.name) && (!stagedTeleRuneIds.has(i.id) || conf.items.some(t => t.re.test(i.name))));
         if (inv.length >= 27 || (BANK_AT > 0 && nonCoinCount >= BANK_AT)) {
             await bank();
             if (s.sdk.getInventory().length >= 27) {
