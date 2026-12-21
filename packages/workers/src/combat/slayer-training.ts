@@ -21,6 +21,7 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent } from '../stop';
 import { reconcileCombatLoadout } from './gear';
 import { inMorytania, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
+import { TAVERLEY_ROUTE } from './melee-gather';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
@@ -36,6 +37,7 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
 };
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, ROPE = 954, ANTIDOTE = 175;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
+const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
 const ADAMANT_SWORD = 1287, RUNE_SCIMITAR = 1333;
 const VARROCK_SWORDS = { x: 3205, z: 3399, level: 0 };
 const AUBURY_RUNES = { x: 3253, z: 3401, level: 0 };
@@ -95,19 +97,24 @@ export const VANNAKA_CAMPS = {
     'shadow warriors': camp(2701, 9775, [158]),
     // Trollheim plateau (8 Mountain Troll spawns on m44_57, 90 HP, 40 def, pure melee, zero Thrower Trolls; entered via Trollheim teleport).
     'trolls': camp(2848, 3678, [1106, 1107, 1108, 1109, 1110, 1111, 1112]),
+    // Taverley Dungeon south baby-dragon room (3 isolated pure-melee Baby blue dragon spawns on m45_152, 50 HP, zero dragonfire; Dusty key + Anti-dragon shield for crossing).
+    'blue dragons': camp(2896, 9766, [52]),
+    // Taverley Dungeon NW chamber (13 pure-melee Hellhound spawns on m44_153, 116 HP; Dusty key + Anti-dragon shield for crossing).
+    'hellhounds': camp(2860, 9840, [49]),
 };
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
 // Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/spear/quest/ranged-multi).
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
-    'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'blue dragons', 'red dragons', 'black dragons',
-    'greater demons', 'black demons', 'hellhounds', 'vampires', 'dagannoth', 'turoth',
+    'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'red dragons', 'black dragons',
+    'greater demons', 'black demons', 'vampires', 'dagannoth', 'turoth',
     'infernal mages', 'aberrant specters', 'abyssal demons', 'kurask', 'gargoyles', 'dust devils',
     'nechryael', 'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
 ]);
 const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies']);
+const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds']);
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
-    'fire giants', 'bloodveld', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves',
+    'fire giants', 'bloodveld', 'hellhounds', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves',
 ]);
 export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
@@ -127,6 +134,8 @@ export function shouldSkipSlayerTask(
         hasNosePeg?: boolean;
         hasLegendsAccess?: boolean;
         hasTrollheimTele?: boolean;
+        hasDustyKey?: boolean;
+        hasAntiDragonShield?: boolean;
     },
 ): boolean {
     if (Object.hasOwn(SLAYER_CAMPS, name)) return false; // Turael cannot skip his own table (~has_turael_task).
@@ -135,6 +144,7 @@ export function shouldSkipSlayerTask(
     if (name === 'bloodveld') return (opts.slayerLevel ?? 1) < 60 || (!opts.hasNosePeg && opts.coins < 300);
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
     if (name === 'trolls') return !opts.hasTrollheimTele;
+    if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && opts.coins < 1_100;
     return false;
 }
@@ -251,7 +261,7 @@ export async function readSlayerDialogue(
 // A late respawn can put the last hit and the server's XP queue across the no-credit deadline.
 // Only positive player damage to this victim buys time. Repeated clicks and other combat do not.
 export function slayerStallBudget(name: string): { minTicks: number; maxTicks: number } {
-    if (name === 'fire giants' || name === 'bloodveld') return { minTicks: 180, maxTicks: 260 };
+    if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds') return { minTicks: 180, maxTicks: 260 };
     if (HIGH_HP_TASKS.has(name)) return { minTicks: 140, maxTicks: 200 };
     return { minTicks: 85, maxTicks: 125 };
 }
@@ -351,6 +361,13 @@ export const inSlayerTowerUpper = (p: Pos) => inBox(p, 3404, 3530, 3455, 3585, 1
 export const inLegendsBasement = (p: Pos) => inBox(p, 2685, 9755, 2740, 9795);
 export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
 const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
+export const inTaverleyDungeon = (p: Pos) => inBox(p, 2816, 9664, 2960, 9860);
+export const behindTaverleyDustyGate = (p: Pos) =>
+    !!p && p.level === 0 && (
+        (p.worldX >= 2892 && p.worldX < TAVERLEY_ROUTE.DUSTY_GATE.x && p.worldZ >= 9750 && p.worldZ <= 9818)
+        || (p.worldX >= 2875 && p.worldX < 2895 && p.worldZ >= 9760 && p.worldZ <= 9791)
+        || (p.worldX < 2880 && p.worldZ >= 9760 && p.worldZ <= 9860)
+    );
 const isEdgeDest = (dest: Point) => EDGE_POINTS.some(e => e.x === dest.x && e.z === dest.z && e.level === dest.level);
 type Walk = (p: Point, tolerance: number) => Promise<void>;
 
@@ -398,6 +415,11 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         }
         if (inLegendsBasement(p) && inLegendsBasement({ worldX: dest.x, worldZ: dest.z, level: dest.level })) {
             await walkLocal(s, dest, radius, stop, 120);
+            return;
+        }
+        const destPos = { worldX: dest.x, worldZ: dest.z, level: dest.level };
+        if (inTaverleyDungeon(p) && inTaverleyDungeon(destPos) && behindTaverleyDustyGate(p) === behindTaverleyDustyGate(destPos)) {
+            await walkLocal(s, dest, radius, stop, 220);
             return;
         }
         const east = onMorytaniaSurface({ worldX: dest.x, worldZ: dest.z, level: dest.level });
@@ -683,15 +705,74 @@ async function leaveLegendsBasement(s: Session, stop: () => boolean) {
     }
 }
 
+async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (!inTaverleyDungeon(p())) {
+        await leaveCamp(s, walk, stop, false, true);
+        await walk({ x: TAVERLEY_ROUTE.LADDER_DOWN.x, z: TAVERLEY_ROUTE.LADDER_DOWN.z, level: 0 }, 2);
+        await clickLocUntil(s, TAVERLEY_ROUTE.LADDER_DOWN, () => inTaverleyDungeon(p()), stop, 'Taverley ladder down');
+    }
+    if (!behindTaverleyDustyGate(p())) {
+        if ((p()?.worldX ?? 0) < TAVERLEY_ROUTE.DUSTY_GATE.x) {
+            for (const wp of TAVERLEY_ROUTE.GATE_CORRIDOR) {
+                await walkLocal(s, { ...wp, level: 0 }, 4, stop, 160);
+            }
+        }
+        await walkLocal(s, { x: TAVERLEY_ROUTE.DUSTY_GATE.x, z: TAVERLEY_ROUTE.DUSTY_GATE.z, level: 0 }, 1, stop, 220);
+        const key = s.sdk.getInventory().find(i => i.id === DUSTY_KEY);
+        if (!key) throw Error('Taverley gate needs Dusty key');
+        for (let tries = 0; tries < 3 && !behindTaverleyDustyGate(p()) && !stop(); tries++) {
+            const gate = s.sdk.getState()?.nearbyLocs.find(l => l.id === TAVERLEY_ROUTE.DUSTY_GATE.id);
+            if (gate && (await s.sdk.sendUseItemOnLoc(key.slot, gate.x, gate.z, gate.id)).success) {
+                if (await waitUntil(s, () => stop() || behindTaverleyDustyGate(p()), { timeoutTicks: 15 })) break;
+            }
+            await waitTicks(s, 1);
+        }
+        if (!behindTaverleyDustyGate(p())) throw Error('Taverley Dusty gate entry failed');
+    }
+    if (dest.z < 9780) {
+        if ((p()?.worldZ ?? 9999) > 9780) {
+            await walkLocal(s, { x: 2895, z: 9792, level: 0 }, 4, stop, 120);
+        }
+    } else if ((p()?.worldX ?? 9999) >= 2880 || (p()?.worldZ ?? 0) < 9810) {
+        for (const wp of TAVERLEY_ROUTE.BLACK_CORRIDOR.slice(0, 5)) {
+            await walkLocal(s, { ...wp, level: 0 }, 4, stop, 120);
+        }
+    }
+}
+
+async function leaveTaverleyDungeon(s: Session, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (behindTaverleyDustyGate(p())) {
+        if ((p()?.worldX ?? 9999) < 2880) {
+            for (const wp of [...TAVERLEY_ROUTE.BLACK_CORRIDOR.slice(0, 5)].reverse()) {
+                await walkLocal(s, { ...wp, level: 0 }, 4, stop, 120);
+            }
+        } else if ((p()?.worldZ ?? 9999) < 9785) {
+            await walkLocal(s, { x: 2895, z: 9792, level: 0 }, 4, stop, 120);
+        }
+        await walkLocal(s, { x: TAVERLEY_ROUTE.DUSTY_GATE.x - 1, z: TAVERLEY_ROUTE.DUSTY_GATE.z, level: 0 }, 1, stop, 120);
+        // jail_doors.rs2 oploc1 opens deepdungeondoor from the west ($entering = false) without needing the key op.
+        await clickLocUntil(s, TAVERLEY_ROUTE.DUSTY_GATE, () => !behindTaverleyDustyGate(p()), stop, 'Taverley Dusty gate exit');
+    }
+    if (inTaverleyDungeon(p())) {
+        for (const wp of [...TAVERLEY_ROUTE.GATE_CORRIDOR].reverse()) {
+            await walkLocal(s, { ...wp, level: 0 }, 4, stop, 220);
+        }
+        await walkLocal(s, { x: TAVERLEY_ROUTE.LADDER_UP.x, z: TAVERLEY_ROUTE.LADDER_UP.z, level: 0 }, 2, stop, 120);
+        await clickLocUntil(s, TAVERLEY_ROUTE.LADDER_UP, () => !inTaverleyDungeon(p()), stop, 'Taverley ladder up');
+    }
+}
+
 async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => false, keepEdgeDungeon = false, allowTeleExit = false) {
     const p = s.sdk.getState()?.player;
     const canTele = allowTeleExit && canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
-    if (!keepEdgeDungeon && inEdgeDungeon(p)) await walk(EDGE_EXIT, 2);
-    if (inFremCave(s.sdk.getState()?.player)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
-    if (inWaterfallDungeon(s.sdk.getState()?.player) || onWaterfallLedge(s.sdk.getState()?.player) || onWaterfallIsland(s.sdk.getState()?.player)) {
+    if (!canTele && !keepEdgeDungeon && inEdgeDungeon(p)) await walk(EDGE_EXIT, 2);
+    if (!canTele && inFremCave(s.sdk.getState()?.player)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
+    if (!canTele && (inWaterfallDungeon(s.sdk.getState()?.player) || onWaterfallLedge(s.sdk.getState()?.player) || onWaterfallIsland(s.sdk.getState()?.player))) {
         await leaveWaterfall(s, stop);
     }
-    if (near(s, BURROW_EXIT, 35)) {
+    if (!canTele && near(s, BURROW_EXIT, 35)) {
         await passage(s, walk, BURROW_EXIT, BURROW, 3829);
         // shantay_pass.rs2 oploc1 returns north free. The paid guard transport is southbound only.
         await walk({ x: 3304, z: 3115, level: 0 }, 1);
@@ -701,8 +782,9 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
             throw Error('Slayer Shantay exit not confirmed');
         }
     }
-    if (inAsgarnianIce(s.sdk.getState()?.player)) await passage(s, walk, ICE_CAVE, ICE_SURFACE, 1755);
-    if (inKaramjaVolcano(s.sdk.getState()?.player)) await passage(s, walk, VOLCANO_CAVE, VOLCANO_SURFACE, 1764);
+    if (!canTele && inAsgarnianIce(s.sdk.getState()?.player)) await passage(s, walk, ICE_CAVE, ICE_SURFACE, 1755);
+    if (!canTele && inKaramjaVolcano(s.sdk.getState()?.player)) await passage(s, walk, VOLCANO_CAVE, VOLCANO_SURFACE, 1764);
+    if (!canTele && inTaverleyDungeon(s.sdk.getState()?.player)) await leaveTaverleyDungeon(s, stop);
     if (!canTele && inSlayerTowerUpper(s.sdk.getState()?.player)) await leaveSlayerTowerUpper(s, stop);
     if (!canTele && (inLegendsBasement(s.sdk.getState()?.player) || inLegendsHall(s.sdk.getState()?.player) || inLegendsYard(s.sdk.getState()?.player))) {
         await leaveLegendsBasement(s, stop);
@@ -865,6 +947,26 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await buy(/^Arhein$/i, { x: 2803, z: 3430, level: 0 }, ROPE, 1);
         }
     }
+    if (TAVERLEY_TASKS.has(name)) {
+        const needKey = !held(DUSTY_KEY);
+        const needShield = !held(ANTI_DRAGON_SHIELD) && !worn(ANTI_DRAGON_SHIELD);
+        if (needKey || needShield) {
+            await leaveCamp(s, walk, stop);
+            const p = s.sdk.getState()?.player;
+            if (!p) throw Error('Slayer Taverley bank start unknown');
+            if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+            if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer Taverley bank unavailable');
+            try {
+                const reqs: { id: number; amount: number }[] = [];
+                if (needKey) reqs.push({ id: DUSTY_KEY, amount: 1 });
+                if (needShield) reqs.push({ id: ANTI_DRAGON_SHIELD, amount: 1 });
+                await withdrawFastOrBot(s, reqs);
+            } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+        }
+        if (!held(DUSTY_KEY) || (!held(ANTI_DRAGON_SHIELD) && !worn(ANTI_DRAGON_SHIELD))) {
+            throw Error('Slayer Taverley kit (Dusty key + Anti-dragon shield) unavailable');
+        }
+    }
 }
 
 async function antipoison(s: Session): Promise<number> {
@@ -948,6 +1050,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const bloodveld = task.name === 'bloodveld';
     const trolls = task.name === 'trolls';
     const shadowWarriors = task.name === 'shadow warriors';
+    const taverleyTask = TAVERLEY_TASKS.has(task.name);
     const deferProtect = bloodveld || trolls;
     const mirror = MIRROR_TASKS.has(task.name);
     const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name);
@@ -955,6 +1058,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
     const nosePegWorn = () => s.sdk.getEquipment().some(i => i.id === NOSE_PEG);
     const mirrorWorn = () => s.sdk.getEquipment().some(i => i.id === MIRROR_SHIELD);
+    const antiDragonWorn = () => s.sdk.getEquipment().some(i => i.id === ANTI_DRAGON_SHIELD);
     if (task.name === 'banshees' && !muffs()) {
         if (!(await equipBatchFastOrBot(s, [EARMUFFS], { stop })).ok || !muffs()) throw Error('equip earmuffs before banshees');
     }
@@ -964,34 +1068,37 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     if (mirror && !mirrorWorn()) {
         if (!(await equipBatchFastOrBot(s, [MIRROR_SHIELD], { stop })).ok || !mirrorWorn()) throw Error('equip mirror shield before ' + task.name);
     }
+    if (taverleyTask && !antiDragonWorn()) {
+        if (!(await equipBatchFastOrBot(s, [ANTI_DRAGON_SHIELD], { stop })).ok || !antiDragonWorn()) throw Error('equip anti-dragon shield before ' + task.name);
+    }
     let safeUntil = Infinity;
     const enterSite = async () => {
         if (inCaveTask) {
             const inside = inFremCave(s.sdk.getState()?.player);
             if (!inside) {
-                await leaveCamp(s, walk, stop);
+                await leaveCamp(s, walk, stop, false, true);
                 await walk(CAVE, 2);
             }
             if (crawlers) safeUntil = await antipoison(s);
             if (!inside && !stop()) await passage(s, walk, CAVE, CAVE_EXIT, 4499);
         } else if (burrow) {
             if (!near(s, BURROW_EXIT, 35)) {
-                await leaveCamp(s, walk, stop);
+                await leaveCamp(s, walk, stop, false, true);
                 await passage(s, walk, BURROW, BURROW_EXIT, 3828);
             }
         } else if (waterfall) {
             if (!inWaterfallDungeon(s.sdk.getState()?.player)) {
-                await leaveCamp(s, walk, stop);
+                await leaveCamp(s, walk, stop, false, true);
                 await enterWaterfall(s, walk, stop);
             }
         } else if (iceTask) {
             if (!inAsgarnianIce(s.sdk.getState()?.player)) {
-                await leaveCamp(s, walk, stop);
+                await leaveCamp(s, walk, stop, false, true);
                 await passage(s, walk, ICE_SURFACE, ICE_CAVE, 1759);
             }
         } else if (volcanoTask) {
             if (!inKaramjaVolcano(s.sdk.getState()?.player)) {
-                await leaveCamp(s, walk, stop);
+                await leaveCamp(s, walk, stop, false, true);
                 await passage(s, walk, VOLCANO_SURFACE, VOLCANO_CAVE, 492);
             }
         } else if (bloodveld) {
@@ -1002,8 +1109,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (!inLegendsBasement(s.sdk.getState()?.player)) {
                 await enterLegendsBasement(s, walk, stop);
             }
+        } else if (taverleyTask) {
+            await enterTaverleyCamp(s, site, walk, stop);
         } else {
-            await leaveCamp(s, walk, stop, isEdgeDest(site));
+            await leaveCamp(s, walk, stop, isEdgeDest(site), true);
         }
         if (!stop()) await walk(site, 4);
     };
@@ -1066,6 +1175,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
             if (bloodveld && !nosePegWorn()) throw Error('nose peg missing');
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
+            if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
             if (s.tick() >= safeUntil) {
                 safeUntil = await antipoison(s);
                 continue; // Refresh combat state after the drink delay.
@@ -1183,7 +1293,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!s.sdk.getState()?.bank.isOpen) await walk(bank.coord, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
@@ -1252,6 +1362,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             hasLegendsAccess: questDone(/^legends/i),
             hasTrollheimTele: questDone(/eadgar/i) && magicLevel >= 61
                 && countById(inv, 563) >= 6 && countById(inv, 554) >= 6 && countById(inv, 556) >= 6,
+            hasDustyKey: owned(DUSTY_KEY),
+            hasAntiDragonShield: owned(ANTI_DRAGON_SHIELD),
         };
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;
