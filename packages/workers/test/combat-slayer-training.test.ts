@@ -6,7 +6,8 @@ import { inWilderness } from '../../core/src/danger';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, chooseSlayerMaster, crawlerPrayer, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { nearestBanks } from '../src/quest/sweep-plan';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -18,6 +19,8 @@ test('the three Priest in Peril gated camps need the Salve crossing, including t
 test('hosted bench passes its tick cap after the Slayer target', () => {
     expect(parseSlayerTrainingArgs(['test', '2', 'CAP=800'], '5000')).toEqual({ account: 'test', cap: 800, target: 2 });
     expect(parseSlayerTrainingArgs(['test'], '2000')).toEqual({ account: 'test', cap: 2000, target: 99 });
+    // Entry shim must pass process.argv.slice(2) so plan-row-live host-rewrite injects step argv instead of outer CLI args.
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/route/slayer-training.ts'), 'utf8')).toContain('runSlayerTrainingCli(process.argv.slice(2))');
     expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=0'])).toThrow('Usage');
     expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=60', 'CAP=90'])).toThrow('Usage');
 });
@@ -417,7 +420,7 @@ for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Sl
 
 test('all Vannaka camps avoid the Wilderness, have real server spawns, and every Vannaka task parses cleanly', () => {
     const entries = Object.entries(VANNAKA_CAMPS);
-    expect(entries.length).toBe(11);
+    expect(entries.length).toBe(14);
     for (const [, site] of entries) {
         expect(site.ids.length).toBeGreaterThan(0);
         expect(inWilderness(site.x, site.z)).toBe(false);
@@ -465,9 +468,45 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     for (const kept of ['ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'hill giants', 'ogres', 'pyrefiends', 'jellies']) {
         expect(shouldSkipSlayerTask(kept, { hasWaterfallAccess: false, hasMirrorShield: false, coins: 0 })).toBe(false);
     }
-    for (const skipped of ['blue dragons', 'bronze dragons', 'green dragons', 'earth warriors', 'hellhounds', 'trolls', 'rockslugs', 'turoth', 'kurask']) {
+    for (const skipped of ['blue dragons', 'bronze dragons', 'green dragons', 'earth warriors', 'hellhounds', 'rockslugs', 'turoth', 'kurask']) {
         expect(shouldSkipSlayerTask(skipped, rich)).toBe(true);
     }
+    // Bloodveld requires Slayer 60 + Nose peg (or 300 gp); Shadow warriors requires Legends' Quest; Trolls requires Trollheim tele.
+    expect(shouldSkipSlayerTask('bloodveld', rich)).toBe(true);
+    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 59, hasNosePeg: true })).toBe(true);
+    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: false, coins: 200 })).toBe(true);
+    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: false, coins: 300 })).toBe(false);
+    expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: true, coins: 0 })).toBe(false);
+    expect(shouldSkipSlayerTask('shadow warriors', rich)).toBe(true);
+    expect(shouldSkipSlayerTask('shadow warriors', { ...rich, hasLegendsAccess: true })).toBe(false);
+    expect(shouldSkipSlayerTask('trolls', rich)).toBe(true);
+    expect(shouldSkipSlayerTask('trolls', { ...rich, hasTrollheimTele: true })).toBe(false);
+
+    // One-time Air/Water rune top-up & Morytania teleport exit gating.
+    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 10_000)).toEqual({ air: 140, water: 15 });
+    expect(shouldBuyTeleportRunes(998_458, 99, 30, 160, 25, 10_000)).toBeNull();
+    expect(shouldBuyTeleportRunes(34_500, 99, 30, 25, 10, 10_000)).toBeNull();
+    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 6_000)).toBeNull();
+    expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }], 25)).toBe(true);
+    expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 5 }], 45)).toBe(false); // Camelot-only not east
+    expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 2 }, { id: 554, count: 1 }], 99)).toBe(false);
+    expect(slayerWithdrawals([], [{ id: 4168, count: 1 }, { id: 563, count: 30 }, { id: 556, count: 150 }, { id: 554, count: 30 }], 62, 30))
+        .toEqual([{ id: 4168, amount: 1 }, { id: 563, amount: 30 }, { id: 556, amount: 150 }, { id: 554, amount: 30 }]);
+
+    expect(inSlayerTowerUpper({ worldX: 3417, worldZ: 3565, level: 1 })).toBe(true);
+    expect(inSlayerTowerUpper({ worldX: 3417, worldZ: 3565, level: 0 })).toBe(false);
+    expect(inLegendsBasement({ worldX: 2701, worldZ: 9775, level: 0 })).toBe(true);
+    expect(inLegendsBasement({ worldX: 2728, worldZ: 3348, level: 0 })).toBe(false);
+    expect(inLegendsYard({ worldX: 2728, worldZ: 3350, level: 0 })).toBe(true);
+    expect(inLegendsYard({ worldX: 2728, worldZ: 3349, level: 0 })).toBe(false);
+    expect(slayerStallBudget('bloodveld')).toEqual({ minTicks: 180, maxTicks: 260 });
+    expect(slayerStallBudget('trolls')).toEqual({ minTicks: 140, maxTicks: 200 });
+
+    // Fire Altar pocket (2584,4840,0 after rc-fire-yanille) skips unreachable Mage Arena Bank and ranks Duel Arena / Al Kharid via exit portal.
+    const fireBanks = nearestBanks({ x: 2584, z: 4840, level: 0 });
+    expect(fireBanks[0]).toMatchObject({ x: 3381, z: 3268, level: 0 });
+    expect(fireBanks.some(b => b.x === 2534 && b.z === 4714)).toBe(false);
+    expect(nearestBanks({ x: 2538, z: 4716, level: 0 })[0]).toMatchObject({ x: 2534, z: 4714, level: 0 });
 
     expect(shouldBuyAdamantSword(1329, 998_458, 21_700, new Set([1329]))).toBe(true);
     expect(shouldBuyAdamantSword(1329, 34_500, 21_700, new Set([1329]))).toBe(false); // single-task wolf bench

@@ -1288,17 +1288,24 @@ export function crossesWhiteWolfMountain(from: Tile, to: Tile): boolean {
 }
 
 export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[]): Tile[] {
-    const here = surfaceOf(at);
+    const inPocket = at.z >= 4000 && at.z < UNDERGROUND;
+    const travelEdges = actor || inPocket ? (edges ?? loadTravel()) : [];
+    // An isolated instance pocket (e.g. Fire Altar 2584,4840 after rc-fire-yanille) has no local bank;
+    // rank surface banks from its exit portal rather than an unreachable z>=4000 cellar like Mage Arena Bank.
+    const pocketExit = inPocket && !BANKS.some(b => b.level === at.level && cheb(at, b) <= 64)
+        ? travelEdges.find(t => t.from && t.from.level === at.level && cheb(at, t.from) <= 40 && t.to.z < 4000)?.to
+        : undefined;
+    const here = pocketExit ?? surfaceOf(at);
     // An upstairs quest finish can have no bank on that floor, or only a bank in a
     // different building across the map. Keep local upstairs banks, otherwise rank
     // surface destinations. The guarded walker still starts at the actual level.
     const a = here.level !== 0 && !BANKS.some(b => b.level === here.level && cheb(here, b) <= 40)
         ? { ...here, level: 0 } : here;
-    const landings = actor ? (edges ?? loadTravel()).filter((t) => t.from === null && t.to.level === a.level && travelAllowed(t, actor)) : [];
+    const landings = actor ? travelEdges.filter((t) => t.from === null && t.to.level === a.level && travelAllowed(t, actor)) : [];
     const walkDist = (from: Tile, to: Tile) => cheb(from, to) + (crossesWhiteWolfMountain(from, to) ? WHITE_WOLF_MOUNTAIN_PENALTY : 0);
     const score = (bank: Tile) => Math.min(walkDist(a, bank), ...landings.map((t) => t.cost + walkDist(t.to, bank)));
     const pool = isMorytaniaSurfaceTile(at) ? knownBankRecordsFor(at) : BANKS;
-    return pool.filter((b) => b.level === a.level).sort((x, y) => score(x) - score(y));
+    return pool.filter((b) => b.level === a.level && (b.z < 4000 || cheb(at, b) <= 64)).sort((x, y) => score(x) - score(y));
 }
 
 export function eatAtFor(maxHp: number): number {

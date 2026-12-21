@@ -12,6 +12,7 @@ import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { wornWeaponStyle } from '../../../core/src/opponent';
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { questFlags } from '../../../core/src/quest-status';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
@@ -33,10 +34,11 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     turael: { id: 70, name: 'Turael', pos: TURAEL },
     vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
 };
-const GEM = 4155, EARMUFFS = 4166, MIRROR_SHIELD = 4156, ROPE = 954, ANTIDOTE = 175;
+const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, ROPE = 954, ANTIDOTE = 175;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const ADAMANT_SWORD = 1287, RUNE_SCIMITAR = 1333;
 const VARROCK_SWORDS = { x: 3205, z: 3399, level: 0 };
+const AUBURY_RUNES = { x: 3253, z: 3401, level: 0 };
 const STRONG_MELEE_WEAPONS: ReadonlySet<number> = new Set([
     1287, 1331, 1301, 1371, 1317, 1430, // adamant
     1289, 1333, 1303, 1373, 1319, 1432, // rune
@@ -87,19 +89,25 @@ export const VANNAKA_CAMPS = {
     'cockatrice': camp(2792, 10034, [1620]),
     'pyrefiends': camp(2761, 10005, [1633, 1634, 1635, 1636]),
     'jellies': camp(2705, 10028, [1637, 1638, 1639, 1640, 1641, 1642]),
+    // Slayer Tower level 1 NW room (7 spawns, 120 HP, 30 def, magic_style accuracy / Protect from Melee; Nose peg worn past L1 Spectres).
+    'bloodveld': camp(3417, 3565, [1618, 1619], 1),
+    // Legends' Guild basement (11 spawns, 67 HP, 36 def, pure melee, zero hostile bystanders; requires Legends' Quest).
+    'shadow warriors': camp(2701, 9775, [158]),
+    // Trollheim plateau (8 Mountain Troll spawns on m44_57, 90 HP, 40 def, pure melee, zero Thrower Trolls; entered via Trollheim teleport).
+    'trolls': camp(2848, 3678, [1106, 1107, 1108, 1109, 1110, 1111, 1112]),
 };
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
-// Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/spear/quest/thrower-gauntlet).
+// Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/spear/quest/ranged-multi).
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
-    'rockslugs', 'trolls', 'hobgoblins', 'ghouls', 'green dragons', 'blue dragons', 'red dragons', 'black dragons',
-    'greater demons', 'black demons', 'hellhounds', 'shadow warriors', 'vampires', 'dagannoth', 'turoth',
-    'infernal mages', 'aberrant specters', 'abyssal demons', 'kurask', 'gargoyles', 'bloodveld', 'dust devils',
+    'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'blue dragons', 'red dragons', 'black dragons',
+    'greater demons', 'black demons', 'hellhounds', 'vampires', 'dagannoth', 'turoth',
+    'infernal mages', 'aberrant specters', 'abyssal demons', 'kurask', 'gargoyles', 'dust devils',
     'nechryael', 'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
 ]);
 const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies']);
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
-    'fire giants', 'ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves',
+    'fire giants', 'bloodveld', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves',
 ]);
 export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
@@ -109,12 +117,51 @@ export function chooseSlayerMaster(remainingXp: number): MasterKey {
     return remainingXp > 3_000 ? 'vannaka' : 'turael';
 }
 
-export function shouldSkipSlayerTask(name: string, opts: { hasWaterfallAccess: boolean; hasMirrorShield: boolean; coins: number }): boolean {
+export function shouldSkipSlayerTask(
+    name: string,
+    opts: {
+        hasWaterfallAccess: boolean;
+        hasMirrorShield: boolean;
+        coins: number;
+        slayerLevel?: number;
+        hasNosePeg?: boolean;
+        hasLegendsAccess?: boolean;
+        hasTrollheimTele?: boolean;
+    },
+): boolean {
     if (Object.hasOwn(SLAYER_CAMPS, name)) return false; // Turael cannot skip his own table (~has_turael_task).
     if (!Object.hasOwn(VANNAKA_CAMPS, name)) return true;
     if (name === 'fire giants') return !opts.hasWaterfallAccess;
+    if (name === 'bloodveld') return (opts.slayerLevel ?? 1) < 60 || (!opts.hasNosePeg && opts.coins < 300);
+    if (name === 'shadow warriors') return !opts.hasLegendsAccess;
+    if (name === 'trolls') return !opts.hasTrollheimTele;
     if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && opts.coins < 1_100;
     return false;
+}
+
+export function shouldBuyTeleportRunes(
+    remainingXp: number,
+    magic: number,
+    laws: number,
+    airs: number,
+    waters: number,
+    coins: number,
+): { air: number; water: number } | null {
+    if (remainingXp < 150_000 || magic < 45 || laws < 8 || coins < 7_000) return null;
+    const targetAirs = Math.min(160, laws * 5);
+    if (airs >= targetAirs) return null;
+    const air = Math.min(200, targetAirs - airs + 15);
+    const targetWaters = Math.min(25, laws);
+    const water = waters < targetWaters ? Math.min(30, targetWaters - waters) : 0;
+    return { air, water };
+}
+
+export function canTeleportOutOfMorytania(inv: Stock, magic: number): boolean {
+    const law = countById(inv, 563), air = countById(inv, 556);
+    if (law < 1 || air < 3) return false;
+    return (magic >= 25 && countById(inv, 554) >= 1)
+        || (magic >= 31 && countById(inv, 557) >= 1)
+        || (magic >= 37 && countById(inv, 555) >= 1);
 }
 
 export function shouldBuyAdamantSword(weaponId: number | undefined, remainingXp: number, totalCoins: number, ownedIds: ReadonlySet<number>): boolean {
@@ -204,7 +251,7 @@ export async function readSlayerDialogue(
 // A late respawn can put the last hit and the server's XP queue across the no-credit deadline.
 // Only positive player damage to this victim buys time. Repeated clicks and other combat do not.
 export function slayerStallBudget(name: string): { minTicks: number; maxTicks: number } {
-    if (name === 'fire giants') return { minTicks: 180, maxTicks: 260 };
+    if (name === 'fire giants' || name === 'bloodveld') return { minTicks: 180, maxTicks: 260 };
     if (HIGH_HP_TASKS.has(name)) return { minTicks: 140, maxTicks: 200 };
     return { minTicks: 85, maxTicks: 125 };
 }
@@ -284,6 +331,11 @@ const WF_LEDGE_DOOR = { id: 2010, x: 2511, z: 3464 }, WF_EXIT_DOOR = { id: 2000,
 const WF_BARREL = { id: 2022, x: 2512, z: 3463 }, WF_RIVER_BANK = { x: 2527, z: 3413, level: 0 };
 const WF_TOMB_STAND = { x: 2557, z: 3444, level: 0 }, WF_TOMBSTONE = { id: 1992, x: 2558, z: 3444 };
 const WF_CHEST = { x: 2530, z: 9844, closed: 1994, open: 1995 };
+const SLAYER_TOWER_L0_STAIRS = { x: 3438, z: 3538, level: 0 }, SLAYER_TOWER_L1_STAIRS = { x: 3433, z: 3538, level: 1 };
+const SLAYER_TOWER_UP = { id: 4493, x: 3434, z: 3537 }, SLAYER_TOWER_DOWN = { id: 4494, x: 3434, z: 3537 };
+const LEGENDS_OUTSIDE = { x: 2728, z: 3348, level: 0 };
+const LEGENDS_GATE = { id: 2391, x: 2728, z: 3349 }, LEGENDS_DOOR = { id: 2896, x: 2728, z: 3373 };
+const LEGENDS_STAIRS_DOWN = { id: 1733, x: 2724, z: 3374 }, LEGENDS_STAIRS_UP = { id: 1734, x: 2724, z: 9774 };
 const inBox = (p: { worldX: number; worldZ: number; level: number } | null | undefined, x1: number, z1: number, x2: number, z2: number, level = 0) =>
     !!p && p.level === level && p.worldX >= x1 && p.worldX <= x2 && p.worldZ >= z1 && p.worldZ <= z2;
 type Pos = { worldX: number; worldZ: number; level: number } | null | undefined;
@@ -295,6 +347,10 @@ export const onWaterfallIsland = (p: Pos) => inBox(p, 2510, 3465, 2515, 3483);
 const inGlarialTomb = (p: Pos) => inBox(p, 2520, 9795, 2560, 9850);
 const inAsgarnianIce = (p: Pos) => inBox(p, 2985, 9535, 3075, 9600);
 const inKaramjaVolcano = (p: Pos) => inBox(p, 2815, 9540, 2875, 9615);
+export const inSlayerTowerUpper = (p: Pos) => inBox(p, 3404, 3530, 3455, 3585, 1);
+export const inLegendsBasement = (p: Pos) => inBox(p, 2685, 9755, 2740, 9795);
+export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
+const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
 const isEdgeDest = (dest: Point) => EDGE_POINTS.some(e => e.x === dest.x && e.z === dest.z && e.level === dest.level);
 type Walk = (p: Point, tolerance: number) => Promise<void>;
 
@@ -336,11 +392,19 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
             await walkLocal(s, dest, radius, stop, 180);
             return;
         }
+        if (inSlayerTowerUpper(p) && inSlayerTowerUpper({ worldX: dest.x, worldZ: dest.z, level: dest.level })) {
+            await walkLocal(s, dest, radius, stop, 120);
+            return;
+        }
+        if (inLegendsBasement(p) && inLegendsBasement({ worldX: dest.x, worldZ: dest.z, level: dest.level })) {
+            await walkLocal(s, dest, radius, stop, 120);
+            return;
+        }
         const east = onMorytaniaSurface({ worldX: dest.x, worldZ: dest.z, level: dest.level });
         if (east && !onMorytaniaSurface(p)) {
             // Use the scripted barrier before the walker approaches the tower's double doors.
             await reachStart(s, world, dest.z >= 3536 ? { x: 3428, z: 3534, level: 0 } : dest);
-        } else if (!east && inMorytania(p)) {
+        } else if (!east && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
             const exit = await leaveMorytania(s);
             if (!exit.ok) throw Error(exit.detail ?? 'Slayer Paterdomus exit failed');
         }
@@ -553,8 +617,75 @@ async function fetchGlarialAmulet(s: Session, walk: Walk, stop: () => boolean) {
     } finally { prayer.release(); }
 }
 
-async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => false, keepEdgeDungeon = false) {
+async function clickLocUntil(
+    s: Session,
+    loc: { id: number; x: number; z: number },
+    arrived: () => boolean,
+    stop: () => boolean,
+    label: string,
+    op = 1,
+    timeoutTicks = 15,
+) {
+    for (let tries = 0; tries < 3 && !arrived() && !stop(); tries++) {
+        if ((await s.sdk.sendInteractLoc(loc.x, loc.z, loc.id, op)).success) {
+            if (await waitUntil(s, () => stop() || arrived(), { timeoutTicks })) return;
+        }
+        await waitTicks(s, 1);
+    }
+    if (!arrived()) throw Error('Slayer ' + label + ' failed');
+}
+
+async function enterSlayerTowerUpper(s: Session, walk: Walk, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (inSlayerTowerUpper(p())) return;
+    await leaveCamp(s, walk, stop);
+    await walk(SLAYER_TOWER_L0_STAIRS, 2);
+    await clickLocUntil(s, SLAYER_TOWER_UP, () => inSlayerTowerUpper(p()), stop, 'Slayer Tower stairs up');
+}
+
+async function leaveSlayerTowerUpper(s: Session, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (!inSlayerTowerUpper(p())) return;
+    await walkLocal(s, SLAYER_TOWER_L1_STAIRS, 2, stop, 120);
+    await clickLocUntil(s, SLAYER_TOWER_DOWN, () => !inSlayerTowerUpper(p()), stop, 'Slayer Tower stairs down');
+}
+
+async function enterLegendsBasement(s: Session, walk: Walk, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (inLegendsBasement(p())) return;
+    if (!inLegendsHall(p())) {
+        if (!inLegendsYard(p())) {
+            await leaveCamp(s, walk, stop);
+            await walk(LEGENDS_OUTSIDE, 1);
+            await clickLocUntil(s, LEGENDS_GATE, () => inLegendsYard(p()), stop, 'Legends gate enter');
+        }
+        await walkLocal(s, { x: 2728, z: 3372, level: 0 }, 1, stop, 40);
+        await clickLocUntil(s, LEGENDS_DOOR, () => inLegendsHall(p()), stop, 'Legends door enter');
+    }
+    await walkLocal(s, { x: 2723, z: 3374, level: 0 }, 1, stop, 30);
+    await clickLocUntil(s, LEGENDS_STAIRS_DOWN, () => inLegendsBasement(p()), stop, 'Legends cellar down');
+}
+
+async function leaveLegendsBasement(s: Session, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (inLegendsBasement(p())) {
+        await walkLocal(s, { x: 2727, z: 9774, level: 0 }, 2, stop, 80);
+        await clickLocUntil(s, LEGENDS_STAIRS_UP, () => inLegendsHall(p()), stop, 'Legends cellar up');
+    }
+    if (inLegendsHall(p())) {
+        await walkLocal(s, { x: 2728, z: 3374, level: 0 }, 1, stop, 30);
+        await clickLocUntil(s, LEGENDS_DOOR, () => inLegendsYard(p()), stop, 'Legends door exit');
+    }
+    if (inLegendsYard(p())) {
+        await walkLocal(s, { x: 2728, z: 3350, level: 0 }, 1, stop, 40);
+        // legends_gate.rs2 ~open_and_close_double_door3 steps 1 tile south onto (2728,3349) (!inLegendsYard).
+        await clickLocUntil(s, LEGENDS_GATE, () => !inLegendsYard(p()), stop, 'Legends gate exit');
+    }
+}
+
+async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => false, keepEdgeDungeon = false, allowTeleExit = false) {
     const p = s.sdk.getState()?.player;
+    const canTele = allowTeleExit && canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
     if (!keepEdgeDungeon && inEdgeDungeon(p)) await walk(EDGE_EXIT, 2);
     if (inFremCave(s.sdk.getState()?.player)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
     if (inWaterfallDungeon(s.sdk.getState()?.player) || onWaterfallLedge(s.sdk.getState()?.player) || onWaterfallIsland(s.sdk.getState()?.player)) {
@@ -572,11 +703,15 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
     }
     if (inAsgarnianIce(s.sdk.getState()?.player)) await passage(s, walk, ICE_CAVE, ICE_SURFACE, 1755);
     if (inKaramjaVolcano(s.sdk.getState()?.player)) await passage(s, walk, VOLCANO_CAVE, VOLCANO_SURFACE, 1764);
+    if (!canTele && inSlayerTowerUpper(s.sdk.getState()?.player)) await leaveSlayerTowerUpper(s, stop);
+    if (!canTele && (inLegendsBasement(s.sdk.getState()?.player) || inLegendsHall(s.sdk.getState()?.player) || inLegendsYard(s.sdk.getState()?.player))) {
+        await leaveLegendsBasement(s, stop);
+    }
 }
 
 async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
     const spec = MASTERS[masterKey];
-    await leaveCamp(s, walk, stop, masterKey === 'vannaka');
+    await leaveCamp(s, walk, stop, masterKey === 'vannaka', true);
     await walk(spec.pos, 3);
     const master = s.sdk.getState()?.nearbyNpcs.find(n => n.id === spec.id && n.name === spec.name);
     const cursor = dialogueCursor(s);
@@ -653,6 +788,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
     const fromMaster = name === 'banshees' && !worn(EARMUFFS) && !held(EARMUFFS);
+    const needNosePeg = name === 'bloodveld' && !worn(NOSE_PEG) && !held(NOSE_PEG);
     const needMirror = MIRROR_TASKS.has(name) && !worn(MIRROR_SHIELD) && !held(MIRROR_SHIELD);
     const buy = async (shop: RegExp, where: Point, id: number, total: number) => {
         const amount = total - held(id);
@@ -669,6 +805,22 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         } finally { await s.bot.closeShop(); }
     };
     if (fromMaster) await buy(/^Turael$/i, TURAEL, EARMUFFS, 1);
+    if (needNosePeg) {
+        if (countById(s.bankView?.() ?? [], NOSE_PEG) > 0) {
+            await leaveCamp(s, walk, stop);
+            const p = s.sdk.getState()?.player;
+            if (!p) throw Error('Slayer nose peg bank start unknown');
+            if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+            if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer nose peg bank unavailable');
+            try {
+                await withdrawFastOrBot(s, [{ id: NOSE_PEG, amount: 1 }]);
+            } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+        }
+        if (!held(NOSE_PEG) && !worn(NOSE_PEG)) {
+            const nearVannaka = inEdgeDungeon(s.sdk.getState()?.player);
+            await buy(nearVannaka ? /^Vannaka$/i : /^Turael$/i, nearVannaka ? VANNAKA : TURAEL, NOSE_PEG, 1);
+        }
+    }
     if (needMirror) {
         if (countById(s.bankView?.() ?? [], MIRROR_SHIELD) > 0) {
             await leaveCamp(s, walk, stop);
@@ -705,7 +857,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     if (name === 'fire giants' && !inWaterfallDungeon(s.sdk.getState()?.player)) {
         if (!held(GLARIAL_AMULET) && !worn(GLARIAL_AMULET)) {
             await fetchGlarialAmulet(s, walk, stop);
-            await provision(s, walk, stop);
+            await provision(s, walk, stop, false, 30);
             if (!held(GLARIAL_AMULET) && !worn(GLARIAL_AMULET)) throw Error('Glarial amulet unavailable after retrieval');
         }
         if (!held(ROPE)) {
@@ -757,6 +909,34 @@ async function maybeUpgradeWeapon(s: Session, remainingXp: number, walk: Walk, s
     }
 }
 
+// One-time Air/Water rune top-up at Aubury so banked Law runes fund cross-map teleports across the full 1-99 grind.
+async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
+    const inv = s.sdk.getInventory();
+    const bank = s.bankView?.() ?? [];
+    const magic = s.sdk.getSkill('Magic')?.level ?? 1;
+    const owned = (id: number) => countById(inv, id) + countById(bank, id);
+    const plan = shouldBuyTeleportRunes(remainingXp, magic, owned(563), owned(556), owned(555), owned(995));
+    if (!plan || countById(inv, 995) < 1_500) return false;
+    const extraSlots = (plan.air > 0 && countById(inv, 556) === 0 ? 1 : 0) + (plan.water > 0 && countById(inv, 555) === 0 ? 1 : 0);
+    if (inv.length + extraSlots > 28) return false;
+    await leaveCamp(s, walk, stop);
+    await walk(AUBURY_RUNES, 3);
+    if (stop() || !(await s.bot.openShop(/^Aubury$/i)).success) return false;
+    let bought = false;
+    try {
+        for (const [id, want] of [[556, plan.air], [555, plan.water]] as const) {
+            if (want <= 0 || stop()) continue;
+            const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
+            const cash = countById(s.sdk.getInventory(), 995);
+            if (!item || item.count < want || item.buyPrice <= 0 || item.buyPrice * want > cash - 1_000) continue;
+            const before = countById(s.sdk.getInventory(), id);
+            await s.bot.buyFromShop(item, want);
+            if (await waitUntil(s, () => countById(s.sdk.getInventory(), id) >= before + want, { timeoutTicks: 8 })) bought = true;
+        }
+    } finally { await s.bot.closeShop(); }
+    return bought;
+}
+
 async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk): Promise<number> {
     const site = ALL_SLAYER_CAMPS[task.name];
     const inCaveTask = FREMENNIK_CAVE_TASKS.has(task.name);
@@ -765,13 +945,21 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const waterfall = task.name === 'fire giants';
     const iceTask = task.name === 'ice giants' || task.name === 'ice warriors';
     const volcanoTask = task.name === 'lesser demons';
+    const bloodveld = task.name === 'bloodveld';
+    const trolls = task.name === 'trolls';
+    const shadowWarriors = task.name === 'shadow warriors';
+    const deferProtect = bloodveld || trolls;
     const mirror = MIRROR_TASKS.has(task.name);
     const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left);
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
+    const nosePegWorn = () => s.sdk.getEquipment().some(i => i.id === NOSE_PEG);
     const mirrorWorn = () => s.sdk.getEquipment().some(i => i.id === MIRROR_SHIELD);
     if (task.name === 'banshees' && !muffs()) {
         if (!(await equipBatchFastOrBot(s, [EARMUFFS], { stop })).ok || !muffs()) throw Error('equip earmuffs before banshees');
+    }
+    if (bloodveld && !nosePegWorn()) {
+        if (!(await equipBatchFastOrBot(s, [NOSE_PEG], { stop })).ok || !nosePegWorn()) throw Error('equip nose peg before bloodveld');
     }
     if (mirror && !mirrorWorn()) {
         if (!(await equipBatchFastOrBot(s, [MIRROR_SHIELD], { stop })).ok || !mirrorWorn()) throw Error('equip mirror shield before ' + task.name);
@@ -806,15 +994,26 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await leaveCamp(s, walk, stop);
                 await passage(s, walk, VOLCANO_SURFACE, VOLCANO_CAVE, 492);
             }
+        } else if (bloodveld) {
+            if (!inSlayerTowerUpper(s.sdk.getState()?.player)) {
+                await enterSlayerTowerUpper(s, walk, stop);
+            }
+        } else if (shadowWarriors) {
+            if (!inLegendsBasement(s.sdk.getState()?.player)) {
+                await enterLegendsBasement(s, walk, stop);
+            }
         } else {
             await leaveCamp(s, walk, stop, isEdgeDest(site));
         }
         if (!stop()) await walk(site, 4);
     };
-    const prayer = protectSessionPrayer(s.sdk, PROTECT.melee);
+    // Leave PRAYER_GUARD unforced during travel for Slayer Tower L1 (auto-prays Magic past Aberrant Spectres) and
+    // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
+    let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, PROTECT.melee);
     try {
         await enterSite();
         if (stop()) return 0;
+        prayer ??= protectSessionPrayer(s.sdk, PROTECT.melee);
         const plan = burrow ? (await sessionWalker(s)).plan : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
@@ -850,11 +1049,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 }
                 // Mid-task Prayer top-up for long high-HP tasks so we never abort at points < 4.
                 if ((state.prayers?.prayerPoints ?? 0) < 8 && !halted()) {
+                    if (deferProtect) { prayer?.release(); prayer = null; }
                     const safeWalk: Walk = (dest, r) => travel(s, dest, r, halted);
                     await leaveCamp(s, safeWalk, halted);
                     await rechargeCombatAltarIfLow(s, { stop: halted, label: 'Slayer' });
                     if (stop()) break;
                     await enterSite();
+                    if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, PROTECT.melee);
                     since = s.tick();
                     continue;
                 }
@@ -863,6 +1064,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 throw Error('no Slayer credit after ' + (s.tick() - since) + ' ticks on ' + task.name);
             }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
+            if (bloodveld && !nosePegWorn()) throw Error('nose peg missing');
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (s.tick() >= safeUntil) {
                 safeUntil = await antipoison(s);
@@ -911,7 +1113,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             await waitTicks(s, 1);
         }
         throw Error('Slayer hunt stopped');
-    } finally { prayer.release(); }
+    } finally { prayer?.release(); }
 }
 
 type Stock = readonly {id: number; count: number}[];
@@ -934,7 +1136,7 @@ export function aggressiveFallbackStyle(
     return tab.styles.find(isAgg)?.index;
 }
 
-export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1) {
+export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts = 15) {
     const requests: {id: number; amount: number}[] = [];
     const take = (id: number, amount: number) => {
         const n = Math.min(amount, countById(bank, id));
@@ -942,14 +1144,14 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1) {
         return Math.max(n, 0);
     };
     take(995, 15_000 - countById(pack, 995));
-    for (const id of [GEM, ROPE, PASS, EARMUFFS, MIRROR_SHIELD, GLARIAL_AMULET]) take(id, 1 - countById(pack, id));
+    for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET]) take(id, 1 - countById(pack, id));
     requests.push(...antidoteWithdrawals(pack, bank, 2 * bottle));
-    // Camelot and Falador share the same law and air stacks. Load up to the
-    // cook-catherby stock in one visit so later tasks need no bank stop per pair.
+    // Camelot and Falador share the same law and air stacks. Load up to maxCasts
+    // in one visit so later tasks need no bank stop per pair.
     const have = (id: number) => countById(pack, id);
     const owned = (id: number) => have(id) + countById(bank, id);
     const pair = Math.min(2, owned(563), Math.floor(owned(556) / 3));
-    const casts = magic >= 45 ? Math.max(pair, Math.min(15, owned(563), Math.floor(owned(556) / 5))) : pair;
+    const casts = magic >= 45 ? Math.max(pair, Math.min(maxCasts, owned(563), Math.floor(owned(556) / 5))) : pair;
     if (magic >= 25 && casts && (owned(554) || (magic >= 31 && owned(557)) ||
         (magic >= 37 && owned(555)) || (magic >= 45 && owned(556) >= 5))) {
         take(563, casts - have(563));
@@ -971,7 +1173,7 @@ const armed = (s: Session) => {
     return !!weapon && wornWeaponStyle(weapon.id) === 'melee';
 };
 
-async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false) {
+async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15) {
     const inv = () => s.sdk.getInventory();
     if (!forceBank && armed(s) && inv().some(i => PLAIN_FOOD.includes(i.id)) && inv().length <= 22 && countById(inv(), 995) >= 500) return;
     await leaveCamp(s, walk, stop);
@@ -981,12 +1183,12 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!s.sdk.getState()?.bank.isOpen) await walk(bank.coord, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, MIRROR_SHIELD, GLARIAL_AMULET, ROPE, PASS].includes(i.id) || antidotes.some(d => d.id === i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
         if (!armed(s) || stop()) throw Error('Slayer melee kit unavailable');
-        const requests = slayerWithdrawals(inv(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], s.sdk.getSkill('Magic')?.level);
+        const requests = slayerWithdrawals(inv(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], s.sdk.getSkill('Magic')?.level, maxCasts);
         if (requests.length && !(await withdrawFastOrBot(s, requests)).ok) throw Error('Slayer bank withdrawal failed');
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     if (countById(inv(), 995) < 500) throw Error('Slayer bank lacks fare and supply reserve');
@@ -1020,13 +1222,17 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         }
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
         const remainingXp = Math.max(0, xpForLevel(target) - (skill()?.experience ?? 0));
+        const maxCasts = remainingXp >= 150_000 ? 30 : 15;
         // On full 1-99 runs, observe the bank once on start so pebble/amulet/shield/coins/runes are known.
         const bankUnknown = tasks === 0 && remainingXp >= 150_000 && !(s.bankView?.()?.length);
-        await provision(s, walk, stop, bankUnknown);
+        await provision(s, walk, stop, bankUnknown, maxCasts);
         if (!s.sdk.getInventory().some(i => PLAIN_FOOD.includes(i.id))) throw Error('Slayer needs food');
         if (!weaponChecked) {
             weaponChecked = true;
             await maybeUpgradeWeapon(s, remainingXp, walk, stop);
+            if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop)) {
+                await provision(s, walk, stop, true, maxCasts);
+            }
         }
         const preferred = chooseSlayerMaster(remainingXp);
         let task = await assignment(s, walk, stop, tasks === 0, preferred);
@@ -1034,10 +1240,18 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const inv = s.sdk.getInventory();
         const bank = s.bankView?.() ?? [];
         const owned = (id: number) => eq.some(i => i.id === id) || countById(inv, id) > 0 || countById(bank, id) > 0;
+        const flags = questFlags(s.client) ?? [];
+        const questDone = (re: RegExp) => flags.some(f => re.test(f.name) && f.state === 'complete');
+        const magicLevel = s.sdk.getSkill('Magic')?.level ?? 1;
         const skipOpts = {
             hasWaterfallAccess: owned(GLARIAL_AMULET) || owned(GLARIAL_PEBBLE),
             hasMirrorShield: owned(MIRROR_SHIELD),
             coins: countById(inv, 995),
+            slayerLevel: skill()?.baseLevel ?? 1,
+            hasNosePeg: owned(NOSE_PEG),
+            hasLegendsAccess: questDone(/^legends/i),
+            hasTrollheimTele: questDone(/eadgar/i) && magicLevel >= 61
+                && countById(inv, 563) >= 6 && countById(inv, 554) >= 6 && countById(inv, 556) >= 6,
         };
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;
