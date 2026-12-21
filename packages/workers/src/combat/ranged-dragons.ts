@@ -701,7 +701,7 @@ export function planEmergencyDargaudArrowRestock(o: {
     let thieveCoinsNeeded = 0;
     if (remainingShort > 0) {
         if (!canThieveKnights) return null;
-        thieveCoinsNeeded = Math.min(4000, Math.ceil((remainingShort + 150) / 50) * 50);
+        thieveCoinsNeeded = Math.min(5000, Math.ceil((remainingShort * 1.5 + 300) / 50) * 50);
     }
 
     return {
@@ -1982,7 +1982,7 @@ export async function runRangedDragons(
 
     const startXp = currentXp();
     let emergencyArrowRestocks = 0;
-    const MAX_EMERGENCY_ARROW_RESTOCKS = 3;
+    const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
     const runEmergencyArrowRestock = async (restockPlan: EmergencyDargaudRestockPlan): Promise<boolean> => {
         const t0 = s.tick();
         const homeRunes = TRIP_HOMES[opts.home].runes;
@@ -2045,12 +2045,13 @@ export async function runRangedDragons(
                     const knight = pickpocketProfiles().find(p => p.name === 'knight_of_ardougne');
                     const coinGoal = restockPlan.coinsToWithdraw + restockPlan.thieveCoinsNeeded;
                     if (knightWalk.ok && knight) {
-                        for (let round = 0; round < 8 && !stop() && heldCount(s, COINS_ID) < coinGoal && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 30; round++) {
+                        const tKnight0 = s.tick();
+                        for (let round = 0; round < 40 && s.tick() - tKnight0 < 600 && !stop() && heldCount(s, COINS_ID) < coinGoal && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 30; round++) {
                             const nearby = (s.sdk.getState()?.nearbyNpcs ?? [])
                                 .filter(n => knight.npcs.includes(n.id) && n.reachable !== false && !n.inCombat)
                                 .sort((a, b) => a.distance - b.distance);
                             const target = nearby[0];
-                            if (!target || target.distance > 5) {
+                            if (!target || target.distance > 3) {
                                 const wp = target
                                     ? { x: target.tileX ?? target.x, z: target.tileZ ?? target.z, level: 0 }
                                     : { ...KNIGHT_PATROL_WAYPOINTS[round % KNIGHT_PATROL_WAYPOINTS.length]!, level: 0 };

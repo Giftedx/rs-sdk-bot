@@ -2639,8 +2639,17 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(plan!.bowsToSell).toBe(0);
         expect(plan!.oakBowsToSell).toBe(10);
         expect(plan!.thieveCoinsNeeded).toBeGreaterThan(0);
+        expect(plan!.thieveCoinsNeeded).toBeLessThanOrEqual(5000);
         expect(plan!.buy.qty).toBeGreaterThanOrEqual(300);
         expect(plan!.buy.qty + 96).toBeGreaterThanOrEqual(396);
+        const remainingShort = Math.max(
+            0,
+            plan!.plannedArrowCost
+                - plan!.coinsToWithdraw
+                - dargaudWillowSellProceeds(plan!.bowsToSell)
+                - dargaudOakSellProceeds(plan!.oakBowsToSell),
+        );
+        expect(plan!.thieveCoinsNeeded).toBeGreaterThanOrEqual(Math.min(5000, Math.ceil(remainingShort * 1.5)));
         const totalFunding = plan!.coinsToWithdraw
             + dargaudWillowSellProceeds(plan!.bowsToSell)
             + dargaudOakSellProceeds(plan!.oakBowsToSell)

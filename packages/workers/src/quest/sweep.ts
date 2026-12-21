@@ -1583,6 +1583,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (entry.kind === 'refuse') return fail(entry.reason);
             if (entry.kind === 'resume') {
                 const r = entry.resume;
+                if (s.sdk?.getDialog?.()?.isOpen) {
+                    await s.bot?.dismissBlockingUI?.().catch(() => undefined);
+                    await waitUntil(s, () => !s.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
+                }
                 const stage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
                 if (arenaCover && canResumeArenaOgre(stage, arenaFloor(st()?.player),
                     [...(st()?.inventory ?? []), ...s.sdk.getEquipment()], prayerCovers('arena', st()?.prayers?.prayerPoints ?? 0, true, true))) {
