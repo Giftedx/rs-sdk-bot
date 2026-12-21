@@ -143,3 +143,73 @@ test('a 3-tick mining series with no ore by its 30-tick bound clicks the rock ag
  const gaps=clicks.slice(1).map((t,i)=>t-clicks[i]!);
  expect(Math.max(...gaps)).toBeLessThanOrEqual(4);
 });
+
+test('stepUse opens multi-door vestibules (East Ardougne 2648,3297) and doors up to 8 tiles away (Seers 2715,3476) without retrying locked doors', async () => {
+ const SEAWEED = 401, SODA_ASH = 1781;
+ for (const scenario of ['two-door-ardy', 'radius7-seers', 'locked-door'] as const) {
+  let tick = 0;
+  let at = scenario === 'radius7-seers' ? { x: 2717, z: 3474 } : { x: 2649, z: 3297 };
+  const range = scenario === 'radius7-seers' ? { x: 2715, z: 3476 } : { x: 2648, z: 3297 };
+  const openSet = new Set<string>();
+  const opened: string[] = [];
+  const walks: { x: number; z: number }[] = [];
+  const inv: { id: number; count: number; slot: number }[] = [{ id: SEAWEED, count: 1, slot: 0 }];
+  const required = scenario === 'two-door-ardy' ? ['2650,3297', '2648,3299']
+   : scenario === 'radius7-seers' ? ['2713,3483']
+   : ['never'];
+  const doors = scenario === 'two-door-ardy'
+   ? [{ id: 1530, name: 'Door', x: 2650, z: 3297, reachable: true }, { id: 1530, name: 'Door', x: 2648, z: 3299, reachable: true }]
+   : scenario === 'radius7-seers'
+   ? [{ id: 1530, name: 'Door', x: 2716, z: 3472, reachable: true }, { id: 1530, name: 'Door', x: 2713, z: 3483, reachable: true }]
+   : [{ id: 1530, name: 'Door', x: 2648, z: 3299, reachable: true }];
+  const rangeReachable = () => required.every(k => openSet.has(k));
+  const s = {
+   sdk: {
+    getState: () => ({
+     inventory: inv,
+     player: { worldX: at.x, worldZ: at.z, level: 0 },
+     interface: { isOpen: false },
+     nearbyLocs: [
+      { id: 2728, name: 'Range', x: range.x, z: range.z, reachable: rangeReachable(), optionsWithIndex: [{ text: 'Cook', opIndex: 1 }] },
+      ...doors.filter(d => !openSet.has(`${d.x},${d.z}`)).map(d => ({ ...d, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] })),
+     ],
+    }),
+    getDialog: () => ({ isOpen: false }),
+    getEquipment: () => [],
+    getSkill: () => ({ level: 99 }),
+   },
+   tick: () => tick,
+   onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(timer); },
+   bot: {
+    interactLoc: async (loc: { x: number; z: number }) => {
+     const k = `${loc.x},${loc.z}`;
+     opened.push(k);
+     if (scenario !== 'locked-door') openSet.add(k);
+     return { success: true };
+    },
+    useItemOnLoc: async (_item: unknown, loc: { x: number; z: number }) => {
+     if (loc.x !== range.x || loc.z !== range.z || !rangeReachable()) {
+      return { success: false, reason: 'cant_reach', message: 'Cannot reach Range' };
+     }
+     inv.splice(0, inv.length, { id: SODA_ASH, count: 1, slot: 0 });
+     return { success: true };
+    },
+   },
+  } as unknown as Session;
+  const walk = async (to: { x: number; z: number }) => { walks.push(to); at = { x: to.x, z: to.z }; return { ok: true }; };
+  const res = await gatherItems(s, {} as Parameters<typeof gatherItems>[1], [{ id: SODA_ASH, count: 1, how: 'use' }], walk);
+  if (scenario === 'two-door-ardy') {
+   expect(res).toBeNull();
+   expect(walks).toHaveLength(1);
+   expect(opened).toEqual(['2650,3297', '2648,3299']);
+  } else if (scenario === 'radius7-seers') {
+   expect(res).toBeNull();
+   expect(walks).toHaveLength(1);
+   expect(opened).toEqual(['2716,3472', '2713,3483']);
+  } else {
+   expect(res).toContain('gathered 0 of 1 item 1781 (use)');
+   // Locked door is tried at most once at the range before breaking to the next range.
+   expect(opened.filter(k => k === '2648,3299')).toHaveLength(1);
+  }
+ }
+});

@@ -626,15 +626,18 @@ async function stepUse(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pro
         if (!item && held(g.id) > before) break;
         if (!item) return { error: `${src.name} needs ${id} in the pack` };
         let r: any = await s.bot.useItemOnLoc(item, l0);
-        // A loc behind a shut door: the door opens and the use goes once more; still out of reach, the next tile takes
-        // over at once. Four "Cannot reach Range" rounds at 3237,3409 idled 127 ticks before the palace range
-        // (hosted run 47492403410, knights-sword).
-        if (!r?.success && /cannot reach/i.test(r?.message ?? '')) {
+        // A loc behind one or more shut doors (e.g. a two-door vestibule like East Ardougne market 2648,3297, or a
+        // building whose door is 7 tiles away like Seers' Village 2715,3476): open distinct reachable doors up to 3
+        // times, retrying the use after each; still out of reach, the next tile takes over at once.
+        const triedDoors = new Set<string>();
+        for (let d = 0; d < 3 && !r?.success && /cannot reach/i.test(r?.message ?? ''); d++) {
             console.log(`QUEST_SWEEP_USE ${JSON.stringify({ item: g.id, use: id, at, message: r?.message })}`);
-            await openDoorTo(ctx, l0, () => false);
+            const opened = await openDoorTo(ctx, l0, () => loc()?.reachable === true, triedDoors);
+            if (!opened) break;
+            triedDoors.add(opened);
             r = await s.bot.useItemOnLoc(item, loc() ?? l0);
-            if (!r?.success && /cannot reach/i.test(r?.message ?? '')) return 'break';
         }
+        if (!r?.success && /cannot reach/i.test(r?.message ?? '')) return 'break';
         if (!r?.success) {
             console.log(`QUEST_SWEEP_USE ${JSON.stringify({ item: g.id, use: id, at, message: r?.message })}`);
             await waitTicks(s, 2);
@@ -1035,15 +1038,24 @@ async function stepLoc(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
 // The shut door nearest a target with no route opens first, when it is within 6 tiles of the target. The wait ends when
 // the target has a route or the door offers "Open" no more: an item on a table never has a route of its own (the
 // ground item's reachable flag asks for its tile), and the take reaches it from the next tile.
-async function openDoorTo(ctx: GatherCtx, target: { x: number; z: number }, open: () => boolean): Promise<void> {
+const DOOR_OPEN_RADIUS = 8;
+
+async function openDoorTo(
+    ctx: GatherCtx,
+    target: { x: number; z: number },
+    open: () => boolean,
+    skip?: ReadonlySet<string>,
+): Promise<string | null> {
     const { s, st } = ctx;
     const near = (l: any) => Math.max(Math.abs(l.x - target.x), Math.abs(l.z - target.z));
-    const door = (st()?.nearbyLocs ?? []).filter((l: any) => /door/i.test(l.name ?? '') && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)))
+    const door = (st()?.nearbyLocs ?? [])
+        .filter((l: any) => /door/i.test(l.name ?? '') && l.reachable !== false && !skip?.has(`${l.x},${l.z}`) && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)))
         .sort((a: any, b: any) => near(a) - near(b))[0];
-    if (!door || near(door) > 6) return;
+    if (!door || near(door) > DOOR_OPEN_RADIUS) return null;
     const shut = () => (st()?.nearbyLocs ?? []).some((l: any) => l.x === door.x && l.z === door.z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
     await s.bot.interactLoc(door, /^open$/i);
     await waitUntil(s, () => open() || !shut(), { timeoutTicks: 15 });
+    return `${door.x},${door.z}`;
 }
 
 /**
