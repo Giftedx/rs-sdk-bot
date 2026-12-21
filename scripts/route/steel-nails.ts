@@ -54,14 +54,34 @@ const FALADOR_GENERAL_STORE = { x: 2956, z: 3387, level: 0 };
 const COIN_TOPUP_THRESHOLD = 6_500;
 const MIN_BANK_PLATES_KEEP = 10;
 // The dwarven mine under Falador: five iron rocks (3036-3045, 9769-9777) beside eleven coal rocks outside the Mining
-// Guild (Mining 60; the account has 56). The gather takes the six rocks nearest the place it starts, so it starts at an
-// iron rock there. The two coal rocks west of Falador gave 4 coal and the gather then walked off to a rock with no route
-// (hosted run 47512202808). Coal rocks grow back, so a short gather tries again from the same place.
-export const DWARVEN_MINE_IRON = { x: 3044, z: 9769, level: 0 };
+// Guild (Mining 60; the account has 56). The gather takes the six rocks nearest the place it starts, so it starts on the
+// walkable stand tile directly north of the (3044,9769) iron rock (loc 2093, solid). Coal rocks grow back, so a short
+// gather tries again from the same place.
+export const DWARVEN_MINE_IRON = { x: 3044, z: 9770, level: 0 };
+export const MINING_GUILD_DOOR = { level: 0, x: 3046, z: 9756 } as const;
 // The Falador ladder opens into the guild. A coal-only trip can stay there
 // instead of crossing the door twice and waiting for northern rock respawns.
 export function steelMineTarget(mining: number, coalOnly: boolean) {
     return coalOnly && mining >= 60 ? ORE_AREAS['coal-guild'].mine : DWARVEN_MINE_IRON;
+}
+/**
+ * Ore goals for one steel-nails/mithril-axe mine pass. Mine northern-chamber ores (iron, mithril) before coal:
+ * coal can step south into the Mining Guild (door 3046,9756), from which the furnace leg climbs straight up the
+ * guild ladder (3020,9739) without backtracking north through the door.
+ */
+export function steelMineGoals(need: number, axe: boolean): [number, number][] {
+    return [
+        [IRON_ORE, need],
+        ...(axe ? [[MITHRIL_ORE, 1] as [number, number]] : []),
+        [COAL, need * 2 + (axe ? MITHRIL_BAR_COAL : 0)],
+    ];
+}
+/** Clears any stale cant_reach temporary block on the Mining Guild door (3046,9756) once the player has Mining 60+. */
+export function clearMiningGuildDoorBlock(
+    sdk: { blockDoorTemporarily?: (level: number, x: number, z: number, ttlMs?: number) => boolean },
+    mining: number,
+): void {
+    if (mining >= 60) sdk.blockDoorTemporarily?.(MINING_GUILD_DOOR.level, MINING_GUILD_DOOR.x, MINING_GUILD_DOOR.z, 0);
 }
 // Break the cross-mountain search at the Mining Guild surface entrance. Only a miner
 // with guild access and no law rune needs this leg. The router owns the ladder.
@@ -371,14 +391,17 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
     const { bars, nails, axe, spareLog, start } = plan;
     const need = Math.max(0, bars - held(s, STEEL_BAR));
     if (need > 0 || axe) {
-        const goals: [number, number][] = [[IRON_ORE, need], [COAL, need * 2 + (axe ? MITHRIL_BAR_COAL : 0)], ...(axe ? [[MITHRIL_ORE, 1] as [number, number]] : [])];
+        const goals = steelMineGoals(need, axe);
         if (goals.some(([id, goal]) => held(s, id) < goal)) {
             const p = s.sdk.getState()?.player;
+            const miningLvl = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
             const approach = p && guildApproach(p.worldX, p.worldZ, p.level, s.sdk.getSkill('Mining')?.level ?? 0, held(s, 563));
             if (approach) await walk(s, approach, 'Mining Guild entrance');
-            const target = steelMineTarget(s.sdk.getSkill('Mining')?.baseLevel ?? 0,
+            const target = steelMineTarget(miningLvl,
                 goals.every(([id, goal]) => id === COAL || held(s, id) >= goal));
+            clearMiningGuildDoorBlock(s.sdk, miningLvl);
             await walk(s, target, 'dwarven mine');
+            clearMiningGuildDoorBlock(s.sdk, miningLvl);
             for (const [id, goal] of goals) {
                 if (held(s, id) >= goal) continue;
                 let last = '';
@@ -392,8 +415,10 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
                     } catch (err) {
                         last = String(err);
                         console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, round, held: held(s, id), goal, err: last })}`);
-                        if (round + 1 < MINE_ROUNDS && held(s, id) < goal && s.sdk.getInventory().length < 28)
+                        if (round + 1 < MINE_ROUNDS && held(s, id) < goal && s.sdk.getInventory().length < 28) {
+                            clearMiningGuildDoorBlock(s.sdk, miningLvl);
                             await walk(s, target, 'dwarven mine');
+                        }
                     }
                 }
                 if (held(s, id) < goal) throw Error(`mined ${held(s, id)} of ${goal} item ${id}: ${last}`);

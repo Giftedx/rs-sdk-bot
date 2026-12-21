@@ -1,14 +1,18 @@
 import { expect, test } from 'bun:test';
+import { initPathfinding, isTileWalkable } from '../../vendor/rs-sdk/sdk/pathfinding';
 import { OVERWORLD_BANKS, findNearestBank } from '../../packages/core/src/bank-trip';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { MINE_SOURCES } from '../../packages/core/src/gather';
 import {
+    COAL,
     DWARVEN_MINE_IRON,
+    MINING_GUILD_DOOR,
     MITHRIL_AXE,
     MITHRIL_BAR,
     MITHRIL_ORE,
     STEEL_BAR,
     STEEL_NAILS,
+    clearMiningGuildDoorBlock,
     guildApproach,
     makeSteelSpace,
     nailsSpent,
@@ -16,6 +20,7 @@ import {
     smithAxe,
     smithNails,
     steelBarsFor,
+    steelMineGoals,
     steelMineTarget,
     steelPackSpace,
     tripDone,
@@ -28,7 +33,7 @@ import {
     smithBatchTimeoutTicks,
 } from '../../packages/workers/src/bank-artisan/smithing';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
-import { FALADOR_WEST_BANK } from './smith-unlock';
+import { FALADOR_WEST_BANK, IRON_ORE } from './smith-unlock';
 
 test('Dragon Slayer keeps both sapphires and frees one slot for the final mithril ore', async () => {
     const pack = [2347, 1265, 946, 1511, ...Array(6).fill(440), ...Array(7).fill(453), 1623, ...Array(9).fill(453), 1623]
@@ -243,4 +248,22 @@ test('smithAxe waits out trailing p_delay(2) before returning so follow-up walks
     expect(sim.clicks).toEqual([1]);
     expect(sim.refusedUses).toEqual([]);
     expect(sim.tick()).toBeGreaterThanOrEqual(sim.delayedUntil());
+});
+
+test('DWARVEN_MINE_IRON is walkable beside the (3044,9769) iron rock and northern ores mine before coal', () => {
+    initPathfinding();
+    expect(isTileWalkable(0, 3044, 9769)).toBe(false);
+    expect(isTileWalkable(DWARVEN_MINE_IRON.level, DWARVEN_MINE_IRON.x, DWARVEN_MINE_IRON.z)).toBe(true);
+    expect(Math.max(Math.abs(DWARVEN_MINE_IRON.x - 3044), Math.abs(DWARVEN_MINE_IRON.z - 9769))).toBe(1);
+
+    // Northern-chamber iron & mithril must precede coal so guild coal never forces backtracking north through 3046,9756.
+    expect(steelMineGoals(6, true)).toEqual([[IRON_ORE, 6], [MITHRIL_ORE, 1], [COAL, 16]]);
+    expect(steelMineGoals(6, false)).toEqual([[IRON_ORE, 6], [COAL, 12]]);
+
+    const cleared: Array<[number, number, number, number | undefined]> = [];
+    const sdk = { blockDoorTemporarily: (l: number, x: number, z: number, ttl?: number) => { cleared.push([l, x, z, ttl]); return true; } };
+    clearMiningGuildDoorBlock(sdk, 59);
+    expect(cleared).toEqual([]);
+    clearMiningGuildDoorBlock(sdk, 60);
+    expect(cleared).toEqual([[MINING_GUILD_DOOR.level, MINING_GUILD_DOOR.x, MINING_GUILD_DOOR.z, 0]]);
 });
