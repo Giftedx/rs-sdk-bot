@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { componentId } from '../../packages/core/src/logout';
-import { DOMMIK_SHOP, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { DOMMIK_SHOP, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -105,4 +105,30 @@ test('shouldWaitForKillDrop skips intermediate death-anim stalls until final dro
     expect(shouldWaitForKillDrop({ expectsDropOnKill: true, nearFinalDrop: true, invLength: 5 })).toBe(true);
     expect(shouldWaitForKillDrop({ expectsDropOnKill: false, nearFinalDrop: true, invLength: 5 })).toBe(true);
     expect(shouldWaitForKillDrop({ expectsDropOnKill: false, nearFinalDrop: false, invLength: 27 })).toBe(false);
+});
+
+test('ikovBigBonesTarget skips Edgeville Hill Giants when downstream Prayer XP covers 99 and computes exact shortfall otherwise', () => {
+    const base = {
+        prayerXp: 303_125,
+        rangedXp: 195_400,
+        ikovComplete: false,
+        priestInPerilComplete: false,
+        legendsComplete: false,
+    };
+    // MoreHaggis plan-47 state: 303,125 + 49*1,800 (ranged-dragons) + 35,150 (Priest in Peril) + 573,750 (Legends 3x) = 1,000,225 >= 998,458.
+    expect(ikovBigBonesTarget(base)).toBe(0);
+    // Already 99 Prayer -> 0.
+    expect(ikovBigBonesTarget({ ...base, prayerXp: 998_458, rangedXp: 998_458, ikovComplete: true, priestInPerilComplete: true, legendsComplete: true })).toBe(0);
+    // Missing 7,500 Prayer XP -> ceil((998,458 - (294,000 + 88,200 + 35,150 + 573,750)) / 375) = ceil(7,358 / 375) = 20 Big bones.
+    expect(ikovBigBonesTarget({ ...base, prayerXp: 294_000 })).toBe(20);
+    // Ranged already 99 (no blue dragons to bury) -> capped at MIN_BIG_BONES (35).
+    expect(ikovBigBonesTarget({ ...base, rangedXp: 998_458 })).toBe(35);
+    // Priest in Peril or Legends already done -> needs Big bones (capped at 35).
+    expect(ikovBigBonesTarget({ ...base, priestInPerilComplete: true })).toBe(35);
+    expect(ikovBigBonesTarget({ ...base, legendsComplete: true })).toBe(35);
+
+    const src = readFileSync(join(import.meta.dir, './frem-ikov-misc-prep.ts'), 'utf8');
+    expect(src).toContain('ikovBigBonesTarget(');
+    expect(src).toContain('VARROCK_AND_FALADOR_TELE_RUNES');
+    expect(src).toContain("comp: 'magic:falador_teleport'");
 });
