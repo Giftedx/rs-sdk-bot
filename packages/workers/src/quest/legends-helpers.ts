@@ -774,3 +774,20 @@ export function legendsBoulderApproachWaypoints(
     if (curZ !== pushStand.z) out.push(pushStand);
     return out;
 }
+
+// Legends' Quest rock-ledge cavern pockets (quest_legends.rs2:1634-1740).
+// rocky_ledge (2959 at 2377,4717) runs p_delay(1) on (2377,4717) and on fail stumbles to (2377,4718) with p_delay(5)
+// before climbing onto (2376,4717). Both transitional tiles belong to 'HANG' (like rocky_ledge1's 2378,4727) so
+// traverse() waits until delayed clears on (2376,4717) instead of firing refused MoveClick|delayed packets.
+export function legendsRockPocket(px: number, pz: number): string {
+    if (px < 2368 || px > 2431 || pz < 4702 || pz > 4740) return 'C';
+    if ((px >= 2377 && px <= 2380 && pz >= 4711 && pz <= 4716) || (px >= 2378 && px <= 2380 && pz === 4717)) return 'A';
+    if (px === 2377 && (pz === 4717 || pz === 4718)) return 'HANG';
+    if (px >= 2375 && px <= 2377 && pz >= 4717 && pz <= 4727) return 'K';
+    if ((px === 2378 && pz >= 4728 && pz <= 4730) || (px >= 2379 && px <= 2382 && pz >= 4729 && pz <= 4730)) return 'E';
+    if ((px >= 2382 && px <= 2384 && pz === 4728) || (px >= 2384 && px <= 2387 && pz >= 4726 && pz <= 4727)) return 'F';
+    if (px >= 2388 && px <= 2391 && pz >= 4725 && pz <= 4730) return 'H';
+    if (px >= 2390 && px <= 2391 && pz >= 4719 && pz <= 4723) return 'I';
+    if (px === 2378 && pz === 4727) return 'HANG';
+    return 'C';
+}

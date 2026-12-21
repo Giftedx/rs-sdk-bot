@@ -780,3 +780,16 @@ export const TREE_WALL_EXIT_Z = 3255;
 export const TREE_WALL_CUTSCENE_DELAY_TICKS = 8;
 export const treeWallCutsceneDelay = (commanderNearby: boolean): number =>
     commanderNearby ? TREE_WALL_CUTSCENE_DELAY_TICKS : 0;
+
+// Shilo Village Nazastarool (quest_zombiequeen.rs2:1561,1570,1578 & nazastarool.rs2:13-34):
+// Each summoned form runs npc_delay(1) (2t npc.delayed=true) right after npc_add, and gosub(npc_death) keeps
+// npc.delayed=true while hp === 0. Skipping OpNpc during those ticks eliminates refused OpNpc|other packets at 0 tick cost.
+export const NAZASTAROOL_SPAWN_DELAY_TICKS = 2;
+export function canAttackNazastarool(
+    npc: { hp?: number } | null | undefined,
+    seenAt: number,
+    tick: number,
+): boolean {
+    if (!npc || npc.hp === 0) return false;
+    return tick - seenAt >= NAZASTAROOL_SPAWN_DELAY_TICKS;
+}

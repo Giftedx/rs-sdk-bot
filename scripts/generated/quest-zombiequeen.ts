@@ -11,7 +11,7 @@
 // ZQ_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest, type PlanToken } from './quest-lib';
 import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep';
-import { berviriusTombExited, createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
+import { berviriusTombExited, canAttackNazastarool, createMeleeBossFlick, NAZASTAROOL_SPAWN_DELAY_TICKS } from '../../packages/workers/src/quest/mm-helpers';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { stoneInputLocked } from '../../packages/core/src/walk';
 import { ZQ_FOOD } from '../route/zombiequeen-food';
@@ -400,6 +400,8 @@ try {
                     holdPrayer: () => holdSessionPrayer(q.s.sdk),
                 });
                 let gone = 0;
+                let seenNpcIndex = -1;
+                let seenNpcAt = -Infinity;
                 try {
                     for (let t = 0; t < 400; t++) {
                         await q.guard(label);
@@ -412,13 +414,19 @@ try {
                         const n = q.npc(/^nazastarool$/i);
                         if (!n) {
                             flick.release();
+                            seenNpcIndex = -1;
                             if (!dialog && ++gone >= 6) return;
                             await q.waitTicks(1);
                             continue;
                         }
                         gone = 0;
+                        if (n.index !== seenNpcIndex) {
+                            seenNpcIndex = n.index;
+                            seenNpcAt = q.T();
+                        }
                         const toggled = flick.tick(dialog);
-                        if (!dialog && (toggled || (t % 4 === 0 && !q.engaged(n)))) {
+                        const readyAt = q.T() - seenNpcAt === NAZASTAROOL_SPAWN_DELAY_TICKS;
+                        if (!dialog && canAttackNazastarool(n as any, seenNpcAt, q.T()) && (toggled || readyAt || (t % 4 === 0 && !q.engaged(n)))) {
                             const op = (n as any).optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
                             void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op, reason: 'SDK' });
                         }

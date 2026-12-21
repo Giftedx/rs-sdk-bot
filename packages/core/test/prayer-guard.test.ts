@@ -2199,3 +2199,29 @@ test('QuietHunters generation tracking resets on movement, absence, and handles 
     qh.update({ nearbyNpcs: [overflowNpc] }, { ...p, worldX: 3201 }, map, 11);
     expect(qh.quiet(overflowNpc, map)).toBe(false);
 });
+
+test('useItemOnLoc clears pending once the observed target loc transforms so flicks never resend into a rope swim', async () => {
+    // Qual #13 s7 t=233041..233051: Waterfall rock 1996 at (2512,3468) transforms to roped rock 1997 during the swim;
+    // prayer guard must keep flicking PFM (0 drain) without resending refused OpLocU/MoveClick.
+    const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+    w.x = 2512;
+    w.z = 3477;
+    w.locs.push({ id: 1996, x: 2512, z: 3468, level: 0, name: 'Rock', optionsWithIndex: [] } as any);
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    await s.direct({ type: 'useItemOnLoc', itemSlot: 0, locId: 1996, x: 2512, z: 3468 });
+    // Before loc_change (still walking toward 1996): resends normally when flicking > 2 tiles away.
+    advance(2);
+    const resendsBefore = guard.stats().resends;
+    expect(resendsBefore).toBeGreaterThanOrEqual(1);
+    // loc_change(1996 -> 1997): target loc transformed; wading south must NOT resend useItemOnLoc while still flicking.
+    w.locs.splice(0, w.locs.length, { id: 1997, x: 2512, z: 3468, level: 0, name: 'Rock', optionsWithIndex: [] } as any);
+    w.z = 3474;
+    advance(2);
+    w.z = 3472;
+    advance(2);
+    w.z = 3470;
+    advance(2);
+    expect(guard.stats().resends).toBe(resendsBefore);
+    expect(guard.stats().flicks).toBeGreaterThanOrEqual(3);
+    guard.stop();
+});
