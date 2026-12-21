@@ -732,6 +732,9 @@ try {
     await narnode('narnode 6', [], () => questDone || !q.has(ITEM.rock), 200);
     await q.waitUntil(() => questDone, 20);
     await shutDialog();
+    // quest_grandtree.rs2 quest_complete ends with a 1-tick p_delay; wait for !player.delayed so the chained
+    // Monkey Madness start never emits a refused MoveClick on the first tick (50783936661 s7/s8/s9).
+    await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);
     q.milestone('complete');
     const detail = `qp=5 questMsg=${questDone} roots=${searched} potions=${potions} prayerLeft=${points()}`;
     if (opts.session) { await q.dispose(); if (!questDone) throw Error(detail); return { ok: true, detail }; }

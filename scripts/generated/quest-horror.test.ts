@@ -133,4 +133,18 @@ test('Horror basalt spot 6, bridge gap, and lighthouse doorway wait for post-p_d
     expect(src).toContain('HORROR_BASALT_SOUTH');
     expect(src).toContain('horrorBridgeGapCrossed(');
     expect(src).toContain('horrorDoorEntered(');
+    expect(src).toContain("if ((q.st() as any)?.player?.delayed)");
+});
+
+test('Grand Tree exit waits out quest_complete p_delay and Prince Ali Keli rope waits past OpNpcU tick for dialog', () => {
+    const gtSrc = readFileSync('scripts/generated/quest-grandtree.ts', 'utf8');
+    const gtEnd = gtSrc.slice(gtSrc.indexOf('await shutDialog();', gtSrc.indexOf('narnode 6')));
+    expect(gtEnd).toContain('!(q.st() as any)?.player?.delayed');
+
+    const princeSrc = readFileSync('scripts/generated/quest-prince.ts', 'utf8');
+    const ropeIdx = princeSrc.indexOf('q.useOnNpc(ITEM.rope');
+    expect(ropeIdx).toBeGreaterThan(-1);
+    const ropeSlice = princeSrc.slice(ropeIdx - 80, ropeIdx + 600);
+    expect(ropeSlice).toContain('const t0 = q.T();');
+    expect(ropeSlice).toContain('(q.T() > t0 && q.dialogOpen()) || tied()');
 });

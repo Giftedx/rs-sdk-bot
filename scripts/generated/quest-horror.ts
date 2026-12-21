@@ -97,6 +97,10 @@ try {
             for (let k = 0; k < 6 && !landed(x(), z()); k++) {
                 await q.guard(`${label} ${lx},${lz}`);
                 if (q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i)) break;
+                if ((q.st() as any)?.player?.delayed) {
+                    await q.waitUntil(() => !(q.st() as any)?.player?.delayed || landed(x(), z()), 8);
+                    if (landed(x(), z())) break;
+                }
                 await q.opLoc(loc({ id, x: lx, z: lz }), 1);
                 await q.waitUntil(
                     () => landed(x(), z()) || q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i),
