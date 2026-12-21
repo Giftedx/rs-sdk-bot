@@ -563,7 +563,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
                     ?? (threat && threat.meleeMaxHit > 0 && threat.rangedMaxHit === 0 && threat.magicMaxHit === 0 ? ['melee'] : undefined);
                 // Chromatic dragons (dragon.rs2:17-20) only breathe fire in melee range (ai_opplayer2);
                 // metal dragons and KBD use far breath (ai_applayer2).
-                const canReachBreath = isUnblockableBreath || (n.reachable !== false && meleeGap(n, st) <= 2);
+                const canReachBreath = isUnblockableBreath || (n.reachable !== false && meleeGap(n, st) <= 1);
                 const meleeOnly = !isUnblockableBreath && (isChromatic || !effectiveStyles || (effectiveStyles.length === 1 && effectiveStyles[0] === 'melee'));
                 if (meleeOnly && (n.reachable === false || meleeGap(n, st) > 2)) continue;
                 if (!isDragonfire && effectiveStyles?.length === 1 && styleProtected(effectiveStyles[0]!)) continue;

@@ -1199,8 +1199,6 @@ export async function campBlueDragonKills(
         if (want.includes(MAGIC_SHORTBOW_ID)) await ensureRangedRapidStyle(s, o.stop);
     };
     let foods = await eatSharkIfLow(s, 45);
-    await equipBowAndArrows();
-    await ensureRangedRapidStyle(s, o.stop);
     const pos0 = s.sdk.getState()?.player;
     if (pos0 && (pos0.worldX !== campProfile.safe.x || pos0.worldZ !== campProfile.safe.z)) {
         await s.sdk.sendWalk(campProfile.safe.x, campProfile.safe.z);
@@ -1210,6 +1208,8 @@ export async function campBlueDragonKills(
             { timeoutTicks: 10 },
         );
     }
+    await equipBowAndArrows();
+    await ensureRangedRapidStyle(s, o.stop);
     const own = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
     const baseShootable = campShootable(campProfile, s.sdk.getEquipment().find(i => i.slot === 3)?.id, 0x100);
     // Reserve 1 tile below bow max range (6 instead of 7), check cave locs + stalactites + other NPCs,

@@ -962,5 +962,15 @@ test('unshielded dragonfire raises maxHit to 50 even with Protect from Melee, re
     w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, x: w.x + 4, z: w.z, distance: 4, reachable: false })];
     advance(1);
     expect(floor.line()).toEqual({ floor: 0, maxHit: 0 });
+
+    // Even when client reports reachable=true on a 4x4 dragon at meleeGap=2 from a safespot, chromatic breath requires meleeGap <= 1.
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, x: w.x + 2, z: w.z, distance: 2, reachable: true })];
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 20, maxHit: 10 });
+
+    // Stepping into meleeGap=1 unshielded brings chromatic dragonfire back in reach (50 max hit).
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, x: w.x + 1, z: w.z, distance: 1, reachable: true })];
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 100, maxHit: 50 });
     floor.stop();
 });
