@@ -310,14 +310,14 @@ export const CREST_TELEPORT_LAWS = 6, BIOHAZARD_TELEPORT_LAWS = 4;
 export const CREST_BIOHAZARD_LAWS = CREST_TELEPORT_LAWS + BIOHAZARD_TELEPORT_LAWS;
 // The laws Regicide keeps in the bank (regicide-prep.ts REGICIDE_LAWS: 1 Falador and 2 Ardougne Teleports).
 export const REGICIDE_BANK_LAWS = 5;
-// Additional Lundail law holds funded on the self-funded magic-alch-lundail cellar trip (PR #3022; +28 laws = +3,276 gp
-// from Lundail's 250-law shelf, ~3 buy-10 clicks, zero extra trips): hosted run 50690109447 s7 ran out of laws by
-// 57-qp-morytania-chain / 58-qp-free-late and walked 11 late teleports (Falador/Camelot in morytania-prep, Varrock x2
-// + Lumbridge x4 in qp-free-late, plus 5 across qp-mid-late / vampire-slayer / dig-site).
-export const TROLL_CHAIN_LAWS = 4;
-export const MORYTANIA_TELEPORT_LAWS = 4;
-export const LATE_QP_FREE_LAWS = 10;
-export const LATE_QP_TAIL_LAWS = 10;
+// Additional Lundail law holds funded on the self-funded magic-alch-lundail cellar trip (PR #3022 + Rev 289 calibration
+// from 50761061312 s7/s8, where plan-47..64 spent 71/77 of 79 laws leaving 1/0 laws for dwarf-cannon and 0/0 for
+// qp-mid-late..fishing-contest): all well within Lundail's 250-law shelf (~3 extra buy-10 clicks, zero extra trips).
+export const TROLL_CHAIN_LAWS = 11;
+export const MORYTANIA_TELEPORT_LAWS = 8;
+export const LATE_QP_FREE_LAWS = 14;
+export const DWARF_CANNON_LAWS = 2;
+export const LATE_QP_TAIL_LAWS = 16;
 
 /**
  * Runes that a later row needs, bought earlier on a Lundail trip. The walker casts teleports with laws from the bank
@@ -332,13 +332,14 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'airrune', count: TELEGRAB_GLASS.air, from: ['lundail-runes'], until: 'craft-flax', why: 'Telekinetic Grab of the Entrana seaweed' },
     { name: 'lawrune', count: BIOHAZARD_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'biohazard', why: 'laws for the Biohazard Ardougne Teleports' },
     { name: 'lawrune', count: REGICIDE_BANK_LAWS, from: ['magic-alch-lundail'], until: 'regicide', why: 'Regicide bank laws (no Lundail trip of its own)' },
-    { name: 'lawrune', count: TROLL_CHAIN_LAWS, from: ['magic-alch-lundail'], until: 'qp-troll-chain', why: 'Troll chain quest sweep teleports (Eadgar Falador x3 + Troll Romance)' },
+    { name: 'lawrune', count: TROLL_CHAIN_LAWS, from: ['magic-alch-lundail'], until: 'qp-troll-chain', why: 'Troll chain quest sweep teleports (Eadgar + Troll Romance)' },
     // Family Crest's own Lundail step holds 10 (CREST_BIOHAZARD_LAWS) in the bank: with 10 held it makes no trip.
     { name: 'lawrune', count: CREST_BIOHAZARD_LAWS, from: ['magic-alch-lundail'], until: 'family-crest', why: 'Family Crest Lundail step' },
-    { name: 'lawrune', count: MORYTANIA_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'qp-morytania-chain', why: 'Morytania prep Falador/Camelot teleports (morytania-prep.ts)' },
-    { name: 'lawrune', count: LATE_QP_FREE_LAWS, from: ['magic-alch-lundail'], until: 'qp-free-late', why: 'qp-free-late quest sweep teleports (Varrock x2, Lumbridge x4)' },
+    { name: 'lawrune', count: MORYTANIA_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'qp-morytania-chain', why: 'Morytania chain teleports (morytania-prep, Priest in Peril, Haunted Mine exit)' },
+    { name: 'lawrune', count: LATE_QP_FREE_LAWS, from: ['magic-alch-lundail'], until: 'qp-free-late', why: 'qp-free-late quest sweep teleports (Varrock/Lumbridge across rj, demon, haunted, prince, cog)' },
     { name: 'lawrune', count: LEGENDS_BANK_LAWS, from: ['magic-alch-lundail', 'regicide'], until: 'legends-quest', why: 'Legends bank laws (no Lundail trip of its own)' },
-    { name: 'lawrune', count: LATE_QP_TAIL_LAWS, from: ['magic-alch-lundail'], until: 'qp-mid-late', why: 'late-tail quest sweep teleports (qp-mid-late, vampire-slayer, dig-site)' },
+    { name: 'lawrune', count: DWARF_CANNON_LAWS, from: ['magic-alch-lundail'], until: 'dwarf-cannon', why: 'Dwarf Cannon Falador + Camelot teleports (Nulodion round-trip)' },
+    { name: 'lawrune', count: LATE_QP_TAIL_LAWS, from: ['magic-alch-lundail'], until: 'qp-mid-late', why: 'late-tail quest sweep teleports (qp-mid-late, qp-early-late, fishing-contest)' },
 ];
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */

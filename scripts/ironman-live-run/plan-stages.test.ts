@@ -23,7 +23,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, resumeStages, stageForScript, type KeyedState, type StageState } from './stage-receipt';
 
@@ -766,14 +766,15 @@ describe('the row runner rules', () => {
         expect(runeHolds('sheep-shearer', late)).toEqual({ lawrune: LEGENDS_BANK_LAWS });
         expect(runeHolds('legends-quest', late)).toEqual({});
         // Full Rev 289 public-plan late order: every late quest hold releases at its stage and preserves the 24-law float before biohazard.
-        const pubLate = ['magic-alch-lundail', 'ranged-dragons', 'biohazard', 'regicide', 'qp-troll-chain', 'family-crest', 'qp-morytania-chain', 'qp-free-late', 'legends-quest', 'qp-mid-late', 'dig-site'];
+        const pubLate = ['magic-alch-lundail', 'ranged-dragons', 'biohazard', 'regicide', 'qp-troll-chain', 'family-crest', 'qp-morytania-chain', 'qp-free-late', 'legends-quest', 'dwarf-cannon', 'qp-mid-late', 'dig-site'];
         expect(runeHolds('ranged-dragons', pubLate)).toEqual({
-            lawrune: BIOHAZARD_TELEPORT_LAWS + REGICIDE_BANK_LAWS + TROLL_CHAIN_LAWS + CREST_BIOHAZARD_LAWS + MORYTANIA_TELEPORT_LAWS + LATE_QP_FREE_LAWS + LEGENDS_BANK_LAWS + LATE_QP_TAIL_LAWS,
+            lawrune: BIOHAZARD_TELEPORT_LAWS + REGICIDE_BANK_LAWS + TROLL_CHAIN_LAWS + CREST_BIOHAZARD_LAWS + MORYTANIA_TELEPORT_LAWS + LATE_QP_FREE_LAWS + LEGENDS_BANK_LAWS + DWARF_CANNON_LAWS + LATE_QP_TAIL_LAWS,
         });
         expect(ALCH_TRIP_LAWS - runeHolds('ranged-dragons', pubLate).lawrune!).toBe(LUNDAIL_FLOAT.law);
-        expect(runeHolds('qp-morytania-chain', pubLate)).toEqual({ lawrune: LATE_QP_FREE_LAWS + LEGENDS_BANK_LAWS + LATE_QP_TAIL_LAWS });
-        expect(runeHolds('qp-free-late', pubLate)).toEqual({ lawrune: LEGENDS_BANK_LAWS + LATE_QP_TAIL_LAWS });
-        expect(runeHolds('legends-quest', pubLate)).toEqual({ lawrune: LATE_QP_TAIL_LAWS });
+        expect(runeHolds('qp-morytania-chain', pubLate)).toEqual({ lawrune: LATE_QP_FREE_LAWS + LEGENDS_BANK_LAWS + DWARF_CANNON_LAWS + LATE_QP_TAIL_LAWS });
+        expect(runeHolds('qp-free-late', pubLate)).toEqual({ lawrune: LEGENDS_BANK_LAWS + DWARF_CANNON_LAWS + LATE_QP_TAIL_LAWS });
+        expect(runeHolds('legends-quest', pubLate)).toEqual({ lawrune: DWARF_CANNON_LAWS + LATE_QP_TAIL_LAWS });
+        expect(runeHolds('dwarf-cannon', pubLate)).toEqual({ lawrune: LATE_QP_TAIL_LAWS });
         expect(runeHolds('qp-mid-late', pubLate)).toEqual({});
         expect(runeHolds('dig-site', pubLate)).toEqual({});
         // IronKilt: the Legends laws come on Regicide's visit (#2524), with no alch-row trip before it.
@@ -781,8 +782,9 @@ describe('the row runner rules', () => {
         // The alch row buys the float and every hold that starts there.
         expect(ALCH_TRIP_LAWS).toBe(
             LUNDAIL_FLOAT.law + BIOHAZARD_TELEPORT_LAWS + REGICIDE_BANK_LAWS + TROLL_CHAIN_LAWS + CREST_BIOHAZARD_LAWS
-            + MORYTANIA_TELEPORT_LAWS + LATE_QP_FREE_LAWS + LEGENDS_BANK_LAWS + LATE_QP_TAIL_LAWS,
+            + MORYTANIA_TELEPORT_LAWS + LATE_QP_FREE_LAWS + LEGENDS_BANK_LAWS + DWARF_CANNON_LAWS + LATE_QP_TAIL_LAWS,
         );
+        expect(ALCH_TRIP_LAWS).toBe(102);
         expect(((PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.find(st => st.text.includes('lundail-laws.ts')))!.text)
             .toBe(`scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:${REGICIDE_FLOAT_COSMICS}`);
         // The Legends laws cover the prep with an empty Magic Guild law shelf (live HaggisIron plan-61): the Yanille

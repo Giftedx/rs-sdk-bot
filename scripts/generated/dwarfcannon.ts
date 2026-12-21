@@ -95,6 +95,9 @@ export const GIVE_RAILINGS = /gives you six railings|replace them with these new
 // extra:dwarfcannon-camelot-no-water: 386 ticks from the commander to Nulodion on foot, 91 with the teleport).
 export const RUNE_BANKS = [{ x: 2615, z: 3332 }, { x: 2726, z: 3492 }] as const;
 export const RUNE_BANK_DETOUR = 120;
+/** Dwarf Cannon needs 2 laws (Falador + Camelot), 8 airs (3 + 5), and 1 water for the Nulodion round-trip. */
+export const needsDwarfCannonTeleRunes = (counts: { law: number; air: number; water: number }): boolean =>
+    counts.law < 2 || counts.air < 8 || counts.water < 1;
 export const runeBankFor = (x: number, z: number, lawgof: { x: number; z: number }): { x: number; z: number } | undefined => {
     const d = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
     const at = { x, z };
@@ -390,7 +393,7 @@ try {
     if (FROM < 8) {
     const runeBank = runeBankFor(pos()?.worldX ?? LAWGOF.x, pos()?.worldZ ?? LAWGOF.z, LAWGOF);
     if (FROM === 0 && !opts.travelToNulodion && !opts.travelBackFromNulodion && magicLvl() >= 45
-        && (!has(563) || cnt(556) < 8 || !has(555)) && runeBank) {
+        && needsDwarfCannonTeleRunes({ law: cnt(563), air: cnt(556), water: cnt(555) }) && runeBank) {
         console.log(`DC_RUNE_BANK ${JSON.stringify({ bank: runeBank, law: cnt(563), air: cnt(556), water: cnt(555) })}`);
         await walk('to rune bank', [{ x: runeBank.x, z: runeBank.z, tol: 2 }]);
         const o = await s.bot.openBank();
