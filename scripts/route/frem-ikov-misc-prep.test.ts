@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { componentId } from '../../packages/core/src/logout';
-import { DOMMIK_SHOP, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { DOMMIK_SHOP, canPrepMiscLumbridgeTele, diamondAmuletMenu, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -131,4 +131,78 @@ test('ikovBigBonesTarget skips Edgeville Hill Giants when downstream Prayer XP c
     expect(src).toContain('ikovBigBonesTarget(');
     expect(src).toContain('VARROCK_AND_FALADOR_TELE_RUNES');
     expect(src).toContain("comp: 'magic:falador_teleport'");
+});
+
+test('diamondAmuletMenu targets Make 1 on slot 4 of crafting_jewelry:amulets_inv', () => {
+    expect(diamondAmuletMenu()).toEqual({ component: 'crafting_jewelry:amulets_inv', slot: 4, option: 1 });
+    expect(componentId(diamondAmuletMenu().component)).toBeGreaterThan(0);
+    expect(componentId('magic:enchant_lvl4')).toBeGreaterThan(0);
+});
+
+test('planMiscAmuletOfPower preserves Legends, Watch Tower, Family Crest, and Runecraft reserves', () => {
+    // Exact MoreHaggis plan-47 state (post-horror 99 earths, post-plan-46 5 cosmics, 4 diamonds, 4 gold bars).
+    const base = {
+        needGoldRing: true,
+        ownedPowerOrGlory: 0,
+        craftingLevel: 99,
+        magicLevel: 94,
+        runecraftLevel: 50,
+        diamonds: 4,
+        cosmics: 5,
+        earths: 99,
+        goldBars: 4,
+        amuletMoulds: 0,
+        ballsOfWool: 0,
+        shears: 1,
+        hasPickaxe: true,
+        legendsDone: false,
+        watchtowerDone: false,
+        familyCrestDone: false,
+    };
+    expect(planMiscAmuletOfPower(base)).toEqual({
+        craft: true,
+        goldBarsToWithdraw: 1,
+        goldOresToMine: 1,
+        needAmuletMould: true,
+        needShearWool: true,
+        reason: 'ok',
+    });
+    // With >= 5 gold bars banked, withdraws 2 bars and skips mining gold ore.
+    expect(planMiscAmuletOfPower({ ...base, goldBars: 5, ballsOfWool: 1 })).toEqual({
+        craft: true,
+        goldBarsToWithdraw: 2,
+        goldOresToMine: 0,
+        needAmuletMould: true,
+        needShearWool: false,
+        reason: 'ok',
+    });
+    // Strict reserve gates: must not steal Legends/RC cosmics, Legends diamond, or Family Crest earths.
+    expect(planMiscAmuletOfPower({ ...base, cosmics: 4 }).craft).toBe(false);
+    expect(planMiscAmuletOfPower({ ...base, cosmics: 4, runecraftLevel: 99 }).craft).toBe(true);
+    expect(planMiscAmuletOfPower({ ...base, diamonds: 1 }).craft).toBe(false);
+    expect(planMiscAmuletOfPower({ ...base, diamonds: 1, legendsDone: true }).craft).toBe(true);
+    expect(planMiscAmuletOfPower({ ...base, earths: 24 }).craft).toBe(false);
+    expect(planMiscAmuletOfPower({ ...base, earths: 25 }).craft).toBe(true);
+    expect(planMiscAmuletOfPower({ ...base, ownedPowerOrGlory: 1 }).craft).toBe(false);
+    expect(planMiscAmuletOfPower({ ...base, craftingLevel: 69 }).craft).toBe(false);
+    expect(planMiscAmuletOfPower({ ...base, magicLevel: 56 }).craft).toBe(false);
+    expect(planMiscAmuletOfPower({ ...base, shears: 0, ballsOfWool: 0 }).craft).toBe(false);
+    expect(planMiscAmuletOfPower({ ...base, hasPickaxe: false }).craft).toBe(false);
+});
+
+test('canPrepMiscLumbridgeTele teleports from Seers when runes and law reserves are met', () => {
+    const base = {
+        pos: { worldX: 2727, worldZ: 3493, level: 0 },
+        magicLevel: 94,
+        coins: 28000,
+        laws: 79,
+        airs: 100,
+        earths: 99,
+        reservedEarths: 25,
+    };
+    expect(canPrepMiscLumbridgeTele(base)).toBe(true);
+    expect(canPrepMiscLumbridgeTele({ ...base, pos: { worldX: 3269, worldZ: 3167, level: 0 } })).toBe(false);
+    expect(canPrepMiscLumbridgeTele({ ...base, laws: 10 })).toBe(false);
+    expect(canPrepMiscLumbridgeTele({ ...base, earths: 25 })).toBe(false);
+    expect(canPrepMiscLumbridgeTele({ ...base, magicLevel: 30 })).toBe(false);
 });

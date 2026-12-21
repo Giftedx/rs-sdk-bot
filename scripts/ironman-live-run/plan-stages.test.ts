@@ -1083,7 +1083,7 @@ describe('the row runner rules', () => {
         expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + runes - lundailShelfCost(555, 16) + laws);
         v.ownedCounts!.set(563, 10);
         expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + runes - lundailShelfCost(555, 16) + lundailShelfCost(563, ALCH_TRIP_LAWS - 10 + 2));
-        for (const [id, n] of [[561, 250], [556, 100], [557, 15], [554, 70], [560, 24], [564, 4], [563, ALCH_TRIP_LAWS]]) v.ownedCounts!.set(id!, n!);
+        for (const [id, n] of [[561, 250], [556, 100], [557, 15], [554, 70], [560, 24], [564, REGICIDE_FLOAT_COSMICS], [563, ALCH_TRIP_LAWS]]) v.ownedCounts!.set(id!, n!);
         expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(0);
         // A status with no bank read keeps the planner's cost: the bank check before the row reads it.
         expect(purchaseCost('magic-alch-lundail', 0, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(0);

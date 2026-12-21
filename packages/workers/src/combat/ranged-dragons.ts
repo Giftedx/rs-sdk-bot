@@ -47,6 +47,7 @@ export const STUDDED_CHAPS_ID = 1097;
 export const DRAGONHIDE_CHAPS_ID = 1099;
 export const DRAGON_VAMBRACES_ID = 1065;
 export const AMULET_OF_ACCURACY_ID = 1478;
+export const AMULET_OF_POWER_ID = 1731;
 export const COIF_ID = 1169;
 export const LEATHER_VAMBRACES_ID = 1063;
 export const WILLOW_LONGBOW_ID = 847;
@@ -303,7 +304,9 @@ export function selectBlueDragonExtraWorn(
     if (levels.ranged >= 20 && (stock[COIF_ID] ?? 0) > 0) {
         out.push({ id: COIF_ID, count: 1, slot: 0, native: 'coif' });
     }
-    if ((stock[AMULET_OF_ACCURACY_ID] ?? 0) > 0) {
+    if ((stock[AMULET_OF_POWER_ID] ?? 0) > 0) {
+        out.push({ id: AMULET_OF_POWER_ID, count: 1, slot: 2, native: 'amulet_of_power' });
+    } else if ((stock[AMULET_OF_ACCURACY_ID] ?? 0) > 0) {
         out.push({ id: AMULET_OF_ACCURACY_ID, count: 1, slot: 2, native: 'amulet_of_accuracy' });
     }
     if (levels.ranged >= 20 && levels.defence >= 20 && (stock[STUDDED_BODY_ID] ?? 0) > 0) {

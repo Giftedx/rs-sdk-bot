@@ -179,12 +179,14 @@ export const RUNE_PICKAXE_SPEND = 32000;
 // has no lundail-runes row (live IronKilt: 1 law, so rows 59-71 walk every leg a teleport would cut). It adds no trip.
 // The same visit buys what legends-quest would fetch from Lundail on a trip of its own: its laws and its 3 cosmic runes
 // (legends-helpers.ts needCosmic), plus 1 cosmic for the ring of dueling of rc-fire-yanille (strict-fire.ts
-// tryCraftInitialDuelingRing). The laws are the quest budget (LEGENDS_LAWS: the 2 cave wall laws, which the router
+// tryCraftInitialDuelingRing) and 1 cosmic for enchanting the Amulet of power in qp-frem-ikov-misc (frem-ikov-misc-prep.ts
+// prepMisc). The laws are the quest budget (LEGENDS_LAWS: the 2 cave wall laws, which the router
 // keeps, and the teleports to the gate, the altar and Camelot) and the Yanille dungeon exit teleport of the lockpick
 // trip. With fewer, an empty Magic Guild law shelf sends legends-prep to Lundail: 300 ticks on live HaggisIron
 // plan-61 (bank ticks 990 to 1290), which bought 1 law.
 export const LEGENDS_BANK_LAWS = LEGENDS_LAWS + LEGENDS_YANILLE_EXIT_LAWS;
-export const REGICIDE_FLOAT_COSMICS = 3 + 1;
+export const AMULET_OF_POWER_COSMICS = 1;
+export const REGICIDE_FLOAT_COSMICS = 3 + 1 + AMULET_OF_POWER_COSMICS;
 export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS} RUNES_HELD=${Object.entries({ ...LUNDAIL_FLOAT.held, 564: REGICIDE_FLOAT_COSMICS }).map(([id, n]) => `${id}:${n}`).join(',')} FLOAT_COIN_RESERVE=${RUNE_PICKAXE_SPEND}`;
 export const LUNDAIL_FLOAT_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${LUNDAIL_ROW_BUY.law} RUNES_HELD=${Object.entries(LUNDAIL_ROW_BUY.held).map(([id, n]) => `${id}:${n}`).join(',')}`,

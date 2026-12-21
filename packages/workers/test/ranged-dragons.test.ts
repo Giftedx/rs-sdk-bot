@@ -7,6 +7,7 @@ import { runVisibleGroundLoot } from '../src/combat/survivability';
 import { blueTripResumes, combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
+    AMULET_OF_POWER_ID,
     ANTIDRAGON_SHIELD_ID,
     BLUE_DRAGON_MULTI_SAFE,
     DUSTY_KEY_ID,
@@ -1443,6 +1444,10 @@ describe('dragon off-safespot loot melee protection', () => {
         const mid = selectBlueDragonExtraWorn(stock, { ranged: 30, defence: 30 });
         expect(mid.map(i => i.id)).toEqual([COIF_ID, AMULET_OF_ACCURACY_ID, STUDDED_BODY_ID, STUDDED_CHAPS_ID, LEATHER_VAMBRACES_ID]);
         expect(validateCombatKit(mid).length).toBeGreaterThan(0);
+
+        const withPower = selectBlueDragonExtraWorn({ ...stock, [AMULET_OF_POWER_ID]: 1 }, { ranged: 87, defence: 99 });
+        expect(withPower.map(i => i.id)).toEqual([COIF_ID, AMULET_OF_POWER_ID, STUDDED_BODY_ID, DRAGONHIDE_CHAPS_ID, DRAGON_VAMBRACES_ID]);
+        expect(validateCombatKit(withPower).length).toBeGreaterThan(0);
     });
 
     test('planRangingGuildArmourTrip funds +20 Ranged armour via banked Willow longbows while honoring law reserves', () => {

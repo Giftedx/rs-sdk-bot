@@ -73,16 +73,31 @@ export function goldRingMenu() {
     if (!ring) throw Error('no gold_ring jewellery recipe');
     return jewelleryMenu(ring, {}, true);
 }
+/** Make 1 on the diamond amulet slot of crafting_jewelry:amulets_inv (jewellery.rs2:152-154). */
+export function diamondAmuletMenu() {
+    const amulet = jewelleryRecipes().find(r => r.name === 'unstrung_diamond_amulet');
+    if (!amulet) throw Error('no unstrung_diamond_amulet jewellery recipe');
+    return jewelleryMenu(amulet, {}, true);
+}
 // Dommik's crafting shop in Al Kharid: his spawn is 3322,3194 (maps/m51_49.jm2 npc 545 at 58 58).
 export const DOMMIK_SHOP = { x: 3322, z: 3193, level: 0 };
 const AL_KHARID_GOLD = { x: 3294, z: 3287, level: 0 };
 const AL_KHARID_FURNACE = { x: 3274, z: 3186, level: 0 };
+const LUMBRIDGE_TELE_MAGIC = 31;
+const LUMBRIDGE_TELE_DEST = { x: 3222, z: 3218 } as const;
+const LUMBRIDGE_SHEEP_PEN = { x: 3211, z: 3262, level: 0 } as const;
+const LUMBRIDGE_SPIN_WHEEL = { x: 3209, z: 3213, level: 1 } as const;
+const LUMBRIDGE_SOUTH_STAIRS = { x: 3206, z: 3209 } as const;
+const GOLD_ROCK_IDS: readonly number[] = [2098, 2099];
+const WOOLLY_SHEEP_NPC_ID = 43;
 
 const LIT_CANDLE = 33;
 const FIRE_RUNE = 554;
 const WATER_RUNE = 555;
 const AIR_RUNE = 556;
+const EARTH_RUNE = 557;
 const LAW_RUNE = 563;
+const COSMIC_RUNE = 564;
 const UNLIT_CANDLE = 36;
 const TINDERBOX = 590;
 const COINS = 995;
@@ -92,6 +107,23 @@ const GOLD_RING = 1635;
 const GOLD_ORE = 444;
 const GOLD_BAR = 2357;
 const RING_MOULD = 1592;
+const AMULET_MOULD = 1595;
+const DIAMOND = 1601;
+const UNSTRUNG_DIAMOND_AMULET = 1681;
+const STRUNG_DIAMOND_AMULET = 1700;
+const AMULET_OF_POWER = 1731;
+const AMULET_OF_GLORY_IDS: readonly number[] = [1712, 1710, 1708, 1706, 1704];
+const SHEARS = 1735;
+const WOOL = 1737;
+const BALL_OF_WOOL = 1759;
+const AMULET_OF_POWER_CRAFTING = 70;
+const AMULET_OF_POWER_MAGIC = 57;
+const AMULET_OF_POWER_EARTHS = 10;
+const FAMILY_CREST_EARTH_RESERVE = 15;
+const LEGENDS_COSMIC_RESERVE = 3;
+const RC_DUELING_COSMIC_RESERVE = 1;
+const PREP_MISC_TELE_DISTANCE = 150;
+const PREP_MISC_MIN_COINS = 100;
 const LIMPWURT = 225;
 const BIG_BONES = 532;
 const MIN_BIG_BONES = 35;
@@ -464,51 +496,326 @@ async function prepSharks(s: Session, deadlineTick: number) {
     await s.bot.closeBank();
 }
 
+export interface MiscAmuletPlan {
+    craft: boolean;
+    goldBarsToWithdraw: number;
+    goldOresToMine: number;
+    needAmuletMould: boolean;
+    needShearWool: boolean;
+    reason: string;
+}
+
+/**
+ * Decide whether prepMisc should craft and enchant an Amulet of power (1731) during its Al Kharid Dommik+Furnace pass
+ * without starving downstream quest/skill reserves (Legends Diamond/Cosmics/Gold bars, Watch Tower Gold bar,
+ * Family Crest Earth runes, Runecraft Ring of Dueling Cosmic).
+ */
+export function planMiscAmuletOfPower(o: {
+    needGoldRing: boolean;
+    ownedPowerOrGlory: number;
+    craftingLevel: number;
+    magicLevel: number;
+    runecraftLevel: number;
+    diamonds: number;
+    cosmics: number;
+    earths: number;
+    goldBars: number;
+    amuletMoulds: number;
+    ballsOfWool: number;
+    shears: number;
+    hasPickaxe: boolean;
+    legendsDone: boolean;
+    watchtowerDone: boolean;
+    familyCrestDone: boolean;
+}): MiscAmuletPlan {
+    const skip = (reason: string): MiscAmuletPlan => {
+        const ringBars = o.needGoldRing ? Math.min(1, o.goldBars) : 0;
+        const ringOres = o.needGoldRing && ringBars === 0 ? 1 : 0;
+        return { craft: false, goldBarsToWithdraw: ringBars, goldOresToMine: ringOres, needAmuletMould: false, needShearWool: false, reason };
+    };
+    if (o.ownedPowerOrGlory > 0) return skip('already-owned');
+    if (o.craftingLevel < AMULET_OF_POWER_CRAFTING || o.magicLevel < AMULET_OF_POWER_MAGIC) return skip('level');
+    const needDiamonds = 1 + (o.legendsDone ? 0 : 1);
+    if (o.diamonds < needDiamonds) return skip('diamonds');
+    const needCosmics = 1 + (o.legendsDone ? 0 : LEGENDS_COSMIC_RESERVE) + (o.runecraftLevel >= 99 ? 0 : RC_DUELING_COSMIC_RESERVE);
+    if (o.cosmics < needCosmics) return skip('cosmics');
+    const needEarths = AMULET_OF_POWER_EARTHS + (o.familyCrestDone ? 0 : FAMILY_CREST_EARTH_RESERVE);
+    if (o.earths < needEarths) return skip('earths');
+    if (o.ballsOfWool < 1 && o.shears < 1) return skip('wool-or-shears');
+    const barsNeeded = (o.needGoldRing ? 1 : 0) + 1;
+    const downstreamBars = (o.watchtowerDone ? 0 : 1) + (o.legendsDone ? 0 : 2);
+    const spareBars = Math.max(0, o.goldBars - downstreamBars);
+    const fromBank = Math.min(barsNeeded, spareBars);
+    const toMine = barsNeeded - fromBank;
+    if (toMine > 0 && !o.hasPickaxe) return skip('no-pickaxe');
+    return {
+        craft: true,
+        goldBarsToWithdraw: fromBank,
+        goldOresToMine: toMine,
+        needAmuletMould: o.amuletMoulds < 1,
+        needShearWool: o.ballsOfWool < 1,
+        reason: 'ok',
+    };
+}
+
+/** Whether prepMisc should Lumbridge Teleport from a distant bank (e.g. Seers) instead of walking to the WWM glider. */
+export function canPrepMiscLumbridgeTele(o: {
+    pos: { worldX: number; worldZ: number; level: number } | undefined | null;
+    magicLevel: number;
+    coins: number;
+    laws: number;
+    airs: number;
+    earths: number;
+    reservedEarths: number;
+}): boolean {
+    if (!o.pos || o.pos.level !== 0) return false;
+    if (Math.max(Math.abs(o.pos.worldX - DOMMIK_SHOP.x), Math.abs(o.pos.worldZ - DOMMIK_SHOP.z)) <= PREP_MISC_TELE_DISTANCE) return false;
+    return o.magicLevel >= LUMBRIDGE_TELE_MAGIC
+        && o.coins >= 30
+        && o.laws >= HOBGOBLIN_RETURN_MIN_RESERVE_LAWS + 1
+        && o.airs >= 3
+        && o.earths >= o.reservedEarths + 1;
+}
+
+async function buyItemsFromDommik(s: Session, items: readonly { id: number; label: string }[]) {
+    if (items.length === 0) return;
+    await openShopNpc(s, /^dommik$/i, items.map(i => i.label).join(' + '));
+    for (const req of items) {
+        if (held(s, req.id) > 0) continue;
+        const item = s.sdk.getState()?.shop?.shopItems?.find((i: any) => i.id === req.id && i.count > 0);
+        if (!item) throw Error(`${req.label} out of stock`);
+        const before = held(s, req.id);
+        const r = await s.bot.buyFromShop(item, 1);
+        if (!r.success) throw Error(`${req.label} buy refused: ${r.message}`);
+        await waitUntil(s, () => held(s, req.id) >= before + 1, { timeoutTicks: 6 });
+    }
+    await s.bot.closeInterface();
+}
+
+async function climbLumbridgeSouthStairs(s: Session, targetLevel: 0 | 1) {
+    const fromLevel = targetLevel === 1 ? 0 : 1;
+    if (s.sdk.getState()?.player?.level !== fromLevel) return;
+    const optionRe = targetLevel === 1 ? /^climb-up$/i : /^climb-down$/i;
+    const tryClimb = async () => {
+        const stairs = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => /staircase/i.test(l.name ?? '') && l.distance <= 8)
+            .sort((a, b) => a.distance - b.distance)[0];
+        const op = stairs?.optionsWithIndex?.find(o => optionRe.test(o.text))?.opIndex;
+        if (!stairs || op === undefined) return false;
+        const r = await s.sdk.sendInteractLoc(stairs.x, stairs.z, stairs.id, op);
+        return r.success && await waitUntil(s, () => s.sdk.getState()?.player?.level === targetLevel, { timeoutTicks: Math.max(8, stairs.distance + 4) });
+    };
+    if (await tryClimb()) return;
+    await walk(s, { ...LUMBRIDGE_SOUTH_STAIRS, level: fromLevel }, 'Lumbridge south stairs');
+    if (await tryClimb()) return;
+    await walk(s, { ...LUMBRIDGE_SOUTH_STAIRS, level: targetLevel }, 'Lumbridge south stairs fallback');
+}
+
+async function shearAndSpinOneWool(s: Session, deadlineTick: number) {
+    if (held(s, BALL_OF_WOOL) > 0) return;
+    if (held(s, WOOL) === 0) {
+        await walk(s, LUMBRIDGE_SHEEP_PEN, 'Lumbridge sheep pen');
+        for (let attempt = 0; attempt < 15 && held(s, WOOL) === 0 && s.tick() < deadlineTick; attempt++) {
+            await clearDialog(s, deadlineTick);
+            const shears = inv(s).find(i => i.id === SHEARS);
+            if (!shears) throw Error('missing shears for amulet of power wool');
+            const sheep = (s.sdk.getState()?.nearbyNpcs ?? [])
+                .filter(n => n.id === WOOLLY_SHEEP_NPC_ID && n.reachable !== false)
+                .sort((a, b) => a.distance - b.distance)[0]
+                ?? (s.sdk.getState()?.nearbyNpcs ?? [])
+                    .filter(n => n.id === WOOLLY_SHEEP_NPC_ID)
+                    .sort((a, b) => a.distance - b.distance)[0];
+            if (!sheep) {
+                await waitTicks(s, 2);
+                continue;
+            }
+            const msgTick = s.sdk.getState()?.gameMessages?.at(-1)?.tick ?? -1;
+            await s.sdk.sendUseItemOnNpc(shears.slot, sheep.index);
+            await waitUntil(
+                s,
+                st => held(s, WOOL) > 0 || (st.gameMessages ?? []).some((m: { tick: number; text: string }) => m.tick > msgTick && /get away|already been shorn/i.test(m.text)),
+                { timeoutTicks: 10 },
+            );
+        }
+        if (held(s, WOOL) === 0) throw Error('failed to shear sheep for amulet of power');
+        await clearDialog(s, deadlineTick);
+    }
+    await climbLumbridgeSouthStairs(s, 1);
+    // m50_50.jm2:8507: closed door 1536 at (3207,3214,1) gates the spinning wheel room (2644 at 3209,3212,1).
+    const openSpinRoomDoor = async () => {
+        const door = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => /door/i.test(l.name ?? '') && l.x >= 3207 && l.x <= 3209 && l.z >= 3212 && l.z <= 3215 && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)))
+            .sort((a, b) => a.distance - b.distance)[0];
+        const op = door?.optionsWithIndex?.find(o => /^open$/i.test(o.text))?.opIndex;
+        if (!door || op === undefined) return false;
+        await s.sdk.sendInteractLoc(door.x, door.z, door.id, op);
+        await waitUntil(
+            s,
+            () => !(s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === door.x && l.z === door.z && l.id === door.id && l.optionsWithIndex?.some(o => /^open$/i.test(o.text))),
+            { timeoutTicks: 10 },
+        );
+        return true;
+    };
+    await openSpinRoomDoor();
+    const wheel0 = s.sdk.findNearbyLoc(/^spinning wheel$/i);
+    if (!wheel0 || wheel0.reachable !== true) {
+        await walk(s, LUMBRIDGE_SPIN_WHEEL, 'Lumbridge spinning wheel');
+        if (s.sdk.findNearbyLoc(/^spinning wheel$/i)?.reachable !== true) await openSpinRoomDoor();
+    }
+    for (let attempt = 0; attempt < 5 && held(s, BALL_OF_WOOL) === 0 && s.tick() < deadlineTick; attempt++) {
+        const wool = inv(s).find(i => i.id === WOOL);
+        const wheel = s.sdk.findNearbyLoc(/^spinning wheel$/i);
+        if (!wool || !wheel) break;
+        if (wheel.reachable !== true) await openSpinRoomDoor();
+        await s.sdk.sendUseItemOnLoc(wool.slot, wheel.x, wheel.z, wheel.id);
+        await waitUntil(s, () => held(s, BALL_OF_WOOL) > 0, { timeoutTicks: 10 });
+    }
+    if (held(s, BALL_OF_WOOL) === 0) throw Error('failed to spin ball of wool for amulet of power');
+    // spinning.rs2:138 ends @craft_spinning with p_delay(2).
+    await waitTicks(s, 2);
+    await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 3 });
+    await openSpinRoomDoor();
+    await climbLumbridgeSouthStairs(s, 0);
+}
+
 async function prepMisc(s: Session, deadlineTick: number) {
+    await waitUntil(s, () => (questFlags((s as { client?: unknown }).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
+    const flags = questFlags((s as { client?: unknown }).client) ?? [];
+    const questDone = (name: string) => flags.some(q => q.name === name && q.state === 'complete');
     const p = s.sdk.getState()?.player;
     const nearBank = p ? nearestBanks({ x: p.worldX, z: p.worldZ, level: p.level }, accountOf(s))[0] ?? CATHERBY_BANK : CATHERBY_BANK;
     await openBankAt(s, nearBank, 'nearest bank');
-    if (held(s, GOLD_RING) + banked(s, GOLD_RING) >= 1) {
+
+    const totalOf = (id: number) => held(s, id) + banked(s, id) + (equipped(s, id) ? 1 : 0);
+    const needRing = totalOf(GOLD_RING) < 1;
+    const ownedPowerOrGlory = totalOf(AMULET_OF_POWER) + AMULET_OF_GLORY_IDS.reduce((sum, id) => sum + totalOf(id), 0);
+    const pickId = PICKAXES.find(id => held(s, id) > 0 || banked(s, id) > 0 || equipped(s, id));
+    const legendsDone = questDone('Legends Quest');
+    const watchtowerDone = questDone('Watch Tower');
+    const familyCrestDone = questDone('Family Crest');
+    const amuletPlan = planMiscAmuletOfPower({
+        needGoldRing: needRing,
+        ownedPowerOrGlory,
+        craftingLevel: s.sdk.getSkill('Crafting')?.baseLevel ?? 1,
+        magicLevel: magicLevel(s),
+        runecraftLevel: s.sdk.getSkill('Runecraft')?.baseLevel ?? 1,
+        diamonds: totalOf(DIAMOND),
+        cosmics: totalOf(COSMIC_RUNE),
+        earths: totalOf(EARTH_RUNE),
+        goldBars: totalOf(GOLD_BAR),
+        amuletMoulds: totalOf(AMULET_MOULD),
+        ballsOfWool: totalOf(BALL_OF_WOOL),
+        shears: totalOf(SHEARS),
+        hasPickaxe: pickId !== undefined,
+        legendsDone,
+        watchtowerDone,
+        familyCrestDone,
+    });
+    if (!needRing && !amuletPlan.craft) {
         await s.bot.closeBank();
         return;
     }
-    await depositPack(s, i => i.id === COINS || PICKAXES.includes(i.id as any) || i.id === RING_MOULD || i.id === GOLD_ORE || i.id === GOLD_BAR);
-    await withdrawOneOf(s, PICKAXES, 'pickaxe');
-    if (held(s, COINS) < 50) {
-        const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);
-        if (coinRow && coinRow.count > 0) await s.bot.withdrawItem(coinRow, Math.min(coinRow.count, 50 - held(s, COINS)));
+
+    const reservedEarths = (familyCrestDone ? 0 : FAMILY_CREST_EARTH_RESERVE) + (amuletPlan.craft ? AMULET_OF_POWER_EARTHS : 0);
+    const useLumbyTele = canPrepMiscLumbridgeTele({
+        pos: s.sdk.getState()?.player,
+        magicLevel: magicLevel(s),
+        coins: totalOf(COINS),
+        laws: totalOf(LAW_RUNE),
+        airs: totalOf(AIR_RUNE),
+        earths: totalOf(EARTH_RUNE),
+        reservedEarths,
+    });
+
+    const keepIds = new Set<number>([COINS, RING_MOULD, GOLD_ORE, GOLD_BAR]);
+    if (pickId !== undefined && amuletPlan.goldOresToMine > 0) keepIds.add(pickId);
+    if (amuletPlan.craft) {
+        keepIds.add(AMULET_MOULD);
+        keepIds.add(DIAMOND);
+        keepIds.add(COSMIC_RUNE);
+        keepIds.add(EARTH_RUNE);
+        keepIds.add(BALL_OF_WOOL);
+        keepIds.add(WOOL);
+        if (amuletPlan.needShearWool) keepIds.add(SHEARS);
     }
-    const mouldRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === RING_MOULD);
-    if (mouldRow && held(s, RING_MOULD) === 0) await s.bot.withdrawItem(mouldRow, 1);
-    const barRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === GOLD_BAR);
-    if (barRow && held(s, GOLD_BAR) === 0) await s.bot.withdrawItem(barRow, 1);
+    if (useLumbyTele) {
+        keepIds.add(LAW_RUNE);
+        keepIds.add(AIR_RUNE);
+        keepIds.add(EARTH_RUNE);
+    }
+    await depositPack(s, i => keepIds.has(i.id));
+
+    const wantCounts = new Map<number, number>();
+    const needItem = (id: number, amount: number) => {
+        if (amount > 0) wantCounts.set(id, (wantCounts.get(id) ?? 0) + amount);
+    };
+    if (pickId !== undefined && amuletPlan.goldOresToMine > 0 && !equipped(s, pickId)) needItem(pickId, 1);
+    needItem(COINS, Math.min(totalOf(COINS), PREP_MISC_MIN_COINS));
+    if (needRing && banked(s, RING_MOULD) > 0) needItem(RING_MOULD, 1);
+    if (amuletPlan.goldBarsToWithdraw > 0) needItem(GOLD_BAR, amuletPlan.goldBarsToWithdraw);
+    if (amuletPlan.craft) {
+        if (!amuletPlan.needAmuletMould) needItem(AMULET_MOULD, 1);
+        needItem(DIAMOND, 1);
+        if (amuletPlan.needShearWool) needItem(SHEARS, 1);
+        else needItem(BALL_OF_WOOL, 1);
+        needItem(COSMIC_RUNE, 1);
+        needItem(EARTH_RUNE, AMULET_OF_POWER_EARTHS);
+    }
+    if (useLumbyTele) {
+        needItem(LAW_RUNE, 1);
+        needItem(AIR_RUNE, 3);
+        needItem(EARTH_RUNE, 1);
+    }
+    const reqs: Array<{ id: number; amount: number }> = [];
+    for (const [id, want] of wantCounts) {
+        const deficit = want - held(s, id);
+        if (deficit > 0 && banked(s, id) > 0) reqs.push({ id, amount: Math.min(deficit, banked(s, id)) });
+    }
+    if (reqs.length > 0) await withdrawBatchFast(s as any, reqs);
     await leaveBank(s);
 
-    if (held(s, RING_MOULD) === 0) {
-        await walk(s, DOMMIK_SHOP, 'Dommik crafting shop');
-        await buyFromShopNpc(s, /^dommik$/i, RING_MOULD, 1, 'ring mould');
+    if (useLumbyTele && held(s, LAW_RUNE) >= 1 && held(s, AIR_RUNE) >= 3 && held(s, EARTH_RUNE) >= 1) {
+        await castTeleportTo(s, 'magic:lumbridge_teleport', LUMBRIDGE_TELE_DEST);
+    }
+    if (amuletPlan.craft && held(s, BALL_OF_WOOL) === 0) {
+        await shearAndSpinOneWool(s, deadlineTick);
     }
     await bankShut(s);
-    if (held(s, GOLD_BAR) === 0 && held(s, GOLD_ORE) === 0) {
+
+    const barsTarget = (needRing ? 1 : 0) + (amuletPlan.craft ? 1 : 0);
+    const oresNeeded = Math.max(0, barsTarget - held(s, GOLD_BAR));
+    if (held(s, GOLD_ORE) < oresNeeded) {
         await walk(s, AL_KHARID_GOLD, 'Al Kharid gold rock');
-        for (let i = 0; i < 12 && held(s, GOLD_ORE) === 0 && s.tick() < deadlineTick; i++) {
+        for (let i = 0; i < 20 && held(s, GOLD_ORE) < oresNeeded && s.tick() < deadlineTick; i++) {
+            const beforeOre = held(s, GOLD_ORE);
             const rock = (s.sdk.getState()?.nearbyLocs ?? [])
-                .filter(l => l.name === 'Rocks' && (l.optionsWithIndex ?? []).some(o => /^mine$/i.test(o.text)))
+                .filter(l => GOLD_ROCK_IDS.includes(l.id) && (l.optionsWithIndex ?? []).some(o => /^mine$/i.test(o.text)))
                 .sort((a, b) => Math.max(Math.abs(a.x - AL_KHARID_GOLD.x), Math.abs(a.z - AL_KHARID_GOLD.z)) - Math.max(Math.abs(b.x - AL_KHARID_GOLD.x), Math.abs(b.z - AL_KHARID_GOLD.z)))[0];
             if (rock) await s.bot.interactLoc(rock, 1);
-            await waitUntil(s, () => held(s, GOLD_ORE) > 0, { timeoutTicks: 10 });
+            await waitUntil(s, () => held(s, GOLD_ORE) > beforeOre, { timeoutTicks: 10 });
         }
     }
-    if (held(s, GOLD_BAR) === 0 && held(s, GOLD_ORE) > 0) {
-        await walk(s, AL_KHARID_FURNACE, 'Al Kharid furnace');
-        const ore = inv(s).find(i => i.id === GOLD_ORE)!;
-        const furnace = s.sdk.findNearbyLoc(/furnace/i);
-        if (!furnace) throw Error('Al Kharid furnace not found');
-        await s.sdk.sendUseItemOnLoc(ore.slot, furnace.x, furnace.z, furnace.id);
-        await waitUntil(s, () => held(s, GOLD_BAR) > 0, { timeoutTicks: 10 });
+
+    const dommikBuys: Array<{ id: number; label: string }> = [];
+    if (needRing && held(s, RING_MOULD) === 0) dommikBuys.push({ id: RING_MOULD, label: 'ring mould' });
+    if (amuletPlan.craft && held(s, AMULET_MOULD) === 0) dommikBuys.push({ id: AMULET_MOULD, label: 'amulet mould' });
+    if (dommikBuys.length > 0) {
+        await walk(s, DOMMIK_SHOP, 'Dommik crafting shop');
+        await buyItemsFromDommik(s, dommikBuys);
     }
-    if (held(s, GOLD_RING) === 0 && held(s, GOLD_BAR) > 0) {
-        await walk(s, AL_KHARID_FURNACE, 'Al Kharid furnace ring');
+
+    if (held(s, GOLD_ORE) > 0 || (needRing && held(s, GOLD_RING) === 0) || (amuletPlan.craft && held(s, AMULET_OF_POWER) === 0)) {
+        await walk(s, AL_KHARID_FURNACE, 'Al Kharid furnace');
+    }
+    for (let i = 0; i < 4 && held(s, GOLD_ORE) > 0 && s.tick() < deadlineTick; i++) {
+        const ore = inv(s).find(x => x.id === GOLD_ORE);
+        const furnace = s.sdk.findNearbyLoc(/furnace/i);
+        if (!ore || !furnace) throw Error('Al Kharid furnace not found');
+        const beforeBars = held(s, GOLD_BAR);
+        await s.sdk.sendUseItemOnLoc(ore.slot, furnace.x, furnace.z, furnace.id);
+        await waitUntil(s, () => held(s, GOLD_BAR) > beforeBars, { timeoutTicks: 10 });
+    }
+    if (needRing && held(s, GOLD_RING) === 0 && held(s, GOLD_BAR) > 0) {
         const bar = inv(s).find(i => i.id === GOLD_BAR)!;
         const furnace = s.sdk.findNearbyLoc(/furnace/i);
         if (!furnace) throw Error('Al Kharid furnace not found');
@@ -518,7 +825,43 @@ async function prepMisc(s: Session, deadlineTick: number) {
         await s.sdk.sendClickComponentWithOption(componentId(menu.component), menu.option!, menu.slot!);
         await waitUntil(s, () => held(s, GOLD_RING) > 0, { timeoutTicks: 8 });
     }
-    if (held(s, GOLD_RING) < 1) throw Error('failed to obtain gold ring');
+    if (needRing && held(s, GOLD_RING) < 1) throw Error('failed to obtain gold ring');
+
+    if (amuletPlan.craft && held(s, AMULET_OF_POWER) === 0) {
+        if (held(s, UNSTRUNG_DIAMOND_AMULET) === 0 && held(s, STRUNG_DIAMOND_AMULET) === 0 && held(s, GOLD_BAR) > 0 && held(s, DIAMOND) > 0) {
+            const bar = inv(s).find(i => i.id === GOLD_BAR)!;
+            const furnace = s.sdk.findNearbyLoc(/furnace/i);
+            if (!furnace) throw Error('Al Kharid furnace not found for amulet');
+            await s.sdk.sendUseItemOnLoc(bar.slot, furnace.x, furnace.z, furnace.id);
+            await waitUntil(s, () => !!s.sdk.getState()?.interface?.isOpen, { timeoutTicks: 8 });
+            const menu = diamondAmuletMenu();
+            await s.sdk.sendClickComponentWithOption(componentId(menu.component), menu.option!, menu.slot!);
+            await waitUntil(s, () => held(s, UNSTRUNG_DIAMOND_AMULET) > 0, { timeoutTicks: 8 });
+        }
+        if (held(s, STRUNG_DIAMOND_AMULET) === 0 && held(s, UNSTRUNG_DIAMOND_AMULET) > 0 && held(s, BALL_OF_WOOL) > 0) {
+            const unstrung = inv(s).find(i => i.id === UNSTRUNG_DIAMOND_AMULET)!;
+            const wool = inv(s).find(i => i.id === BALL_OF_WOOL)!;
+            await s.sdk.sendUseItemOnItem(unstrung.slot, wool.slot);
+            await waitUntil(s, () => held(s, STRUNG_DIAMOND_AMULET) > 0, { timeoutTicks: 8 });
+        }
+        if (held(s, STRUNG_DIAMOND_AMULET) > 0 && held(s, COSMIC_RUNE) >= 1 && held(s, EARTH_RUNE) >= AMULET_OF_POWER_EARTHS) {
+            const enchantComp = componentId('magic:enchant_lvl4');
+            for (let attempt = 0; attempt < 3 && held(s, AMULET_OF_POWER) === 0 && s.tick() < deadlineTick; attempt++) {
+                await clearDialog(s, deadlineTick);
+                const strung = inv(s).find(i => i.id === STRUNG_DIAMOND_AMULET);
+                if (!strung) break;
+                await s.direct({ type: 'spellOnItem', slot: strung.slot, spellComponent: enchantComp, reason: 'SDK' });
+                await waitUntil(s, () => held(s, AMULET_OF_POWER) > 0, { timeoutTicks: 6 });
+            }
+        }
+        if (held(s, AMULET_OF_POWER) > 0) {
+            // enchant.rs2:41-53 ends @magic_spell_enchant with p_delay(1) after inv_setslot.
+            await waitTicks(s, 1);
+            await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 2 });
+        }
+        console.log(`NOTE misc-amulet-of-power crafted=${held(s, AMULET_OF_POWER) > 0}`);
+    }
+
     await openBankAt(s, AL_KHARID_BANK, 'Al Kharid bank return');
     await depositPack(s, () => false);
     await s.bot.closeBank();

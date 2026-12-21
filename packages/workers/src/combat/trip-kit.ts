@@ -126,7 +126,7 @@ export function validateCombatKit(kit: readonly CombatKit[]) {
         if (!ids.has(i.id) || (i.native && byName.get(i.native) !== i.id) || !Number.isSafeInteger(i.count) || i.count < 1) {
             throw Error('invalid native combat kit item ' + i.id);
         }
-        if (i.slot === undefined || i.slot === 13 || i.native === 'antidragonbreathshield' || i.native === 'amulet_of_accuracy') continue;
+        if (i.slot === undefined || i.slot === 13 || i.native === 'antidragonbreathshield' || i.native === 'amulet_of_accuracy' || i.native === 'amulet_of_power') continue;
         if (!i.native) throw Error('native equipped item name required ' + i.id);
         const req = tiers.get(i.native);
         if (!req) throw Error('native kit wield handler unsupported ' + i.native);
