@@ -638,6 +638,7 @@ async function shearAndSpinOneWool(s: Session, deadlineTick: number) {
             );
         }
         if (held(s, WOOL) === 0) throw Error('failed to shear sheep for amulet of power');
+        await clearDialog(s, deadlineTick);
     }
     await climbLumbridgeSouthStairs(s, 1);
     // m50_50.jm2:8507: closed door 1536 at (3207,3214,1) gates the spinning wheel room (2644 at 3209,3212,1).
@@ -672,6 +673,7 @@ async function shearAndSpinOneWool(s: Session, deadlineTick: number) {
     if (held(s, BALL_OF_WOOL) === 0) throw Error('failed to spin ball of wool for amulet of power');
     // spinning.rs2:138 ends @craft_spinning with p_delay(2).
     await waitTicks(s, 2);
+    await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 3 });
     await openSpinRoomDoor();
     await climbLumbridgeSouthStairs(s, 0);
 }
@@ -851,6 +853,11 @@ async function prepMisc(s: Session, deadlineTick: number) {
                 await s.direct({ type: 'spellOnItem', slot: strung.slot, spellComponent: enchantComp, reason: 'SDK' });
                 await waitUntil(s, () => held(s, AMULET_OF_POWER) > 0, { timeoutTicks: 6 });
             }
+        }
+        if (held(s, AMULET_OF_POWER) > 0) {
+            // enchant.rs2:41-53 ends @magic_spell_enchant with p_delay(1) after inv_setslot.
+            await waitTicks(s, 1);
+            await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 2 });
         }
         console.log(`NOTE misc-amulet-of-power crafted=${held(s, AMULET_OF_POWER) > 0}`);
     }
