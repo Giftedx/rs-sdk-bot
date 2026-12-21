@@ -11,7 +11,7 @@
 // (Foresters Arms), the walk back to the outpost.
 import { openQuest } from './quest-lib';
 import { questSail } from '../../packages/workers/src/quest/helpers';
-import { BARCRAWL_CARD, KARAMJA_BARS, barcrawlCost, readBarcrawlCard, type BarcrawlBar } from '../../packages/workers/src/quest/barcrawl';
+import { BARCRAWL_CARD, KARAMJA_BARS, barcrawlCost, barcrawlPostSignDelay, readBarcrawlCard, type BarcrawlBar } from '../../packages/workers/src/quest/barcrawl';
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
 
@@ -141,6 +141,8 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         await q.waitUntil(() => q.msgCount(SIGN) > before, 15);
         if (q.msgCount(SIGN) <= before) await q.fail(`${name}: no signature`);
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 6);
+        const postSignDelay = barcrawlPostSignDelay(name);
+        if (postSignDelay > 0) await q.waitTicks(postSignDelay);
         signed++;
         q.milestone(`${signed} ${name}`);
     };

@@ -22,6 +22,14 @@ export const BARCRAWL_BARS = {
 } as const;
 export type BarcrawlBar = keyof typeof BARCRAWL_BARS;
 export const BARCRAWL_BAR_KEYS = Object.keys(BARCRAWL_BARS) as BarcrawlBar[];
+// Post-signature p_delay(2) (3 ticks) on bartenders whose "The bartender signs your card." message collides with
+// Rusty Anchor (areas/area_port_sarim/scripts/bartender.rs2:61, no p_delay) and therefore cannot sit in
+// knowledge/landing-holds.json. Verified in areas/area_varrock/scripts/bartender.rs2:60-61 (jollyboar) & 136-137 (bluemoon).
+export const BARCRAWL_POST_SIGN_DELAY_TICKS: Partial<Record<BarcrawlBar, number>> = {
+    jollyboar: 3,
+    bluemoon: 3,
+};
+export const barcrawlPostSignDelay = (bar: BarcrawlBar): number => BARCRAWL_POST_SIGN_DELAY_TICKS[bar] ?? 0;
 // The two Karamja bars: the ship from Port Sarim takes the player there and the customs officer's ship takes the player
 // to Ardougne (sailors.rs2:14-31, customs_officer.rs2:72-84).
 export const KARAMJA_BARS: readonly BarcrawlBar[] = ['zambo', 'deadman'];

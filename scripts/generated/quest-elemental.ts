@@ -28,6 +28,46 @@ const ROCK = { id: 3403, x: 2708, z: 9905 };
 const BENCH = { id: 3402, x: 2717, z: 9887 };
 const ITEM = { book: 2886, key: 2887, bowl: 2888, lava: 2889, shield: 2890, ore: 2892, bar: 2893, knife: 946, needle: 1733, thread: 1734, leather: 1741, coal: 453 };
 
+// Mining elemental_workshop_rock (quest_elemental_workshop.rs2:202-206) runs p_arrivedelay, then npc_add + p_delay(1),
+// leaving player.delayed = true on the spawn tick and the following tick (first accepted OpNpc tick is spawnedAt + 2).
+export const ELEMENTAL_ROCK_SPAWN_DELAY_TICKS = 2;
+// Re-click cooldown when no elemental has spawned yet; exceeds p_arrivedelay + p_delay(1) so we never re-click while delayed.
+export const ELEMENTAL_ROCK_RETRY_TICKS = 6;
+
+export type ElementalOreDecision =
+    | { kind: 'pickup' }
+    | { kind: 'attack'; npcIndex: number }
+    | { kind: 'mine' }
+    | { kind: 'wait' };
+
+export function decideElementalOreStep(input: {
+    tick: number;
+    hasGroundOre: boolean;
+    pickedTick: number;
+    mineIndex?: number;
+    minePresent: boolean;
+    mineEngaged: boolean;
+    spawnedAt: number;
+    freshIndex?: number;
+    lastMinedAt: number;
+}): ElementalOreDecision {
+    if (input.hasGroundOre) {
+        return input.tick - input.pickedTick >= 3 ? { kind: 'pickup' } : { kind: 'wait' };
+    }
+    if (input.mineIndex !== undefined && input.minePresent) {
+        if (!input.mineEngaged && input.tick - input.spawnedAt >= ELEMENTAL_ROCK_SPAWN_DELAY_TICKS) {
+            return { kind: 'attack', npcIndex: input.mineIndex };
+        }
+        return { kind: 'wait' };
+    }
+    if (input.freshIndex !== undefined) {
+        // First tick the newly spawned rock elemental is observed: wait out p_delay(1) before sending OpNpc.
+        return { kind: 'wait' };
+    }
+    return input.tick - input.lastMinedAt >= ELEMENTAL_ROCK_RETRY_TICKS ? { kind: 'mine' } : { kind: 'wait' };
+}
+
+async function main(): Promise<void> {
 const q = await openQuest({ cap: 2000, burst: true });
 try {
     let questDone = false;
@@ -148,19 +188,45 @@ try {
     const ground = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.ore);
     let seen = new Set<number>(elems().map(n => n.index));
     let mine: number | undefined;
+    let spawnedAt = -Infinity;
+    let lastMinedAt = -ELEMENTAL_ROCK_RETRY_TICKS;
     const pfm = !q.has(ITEM.ore) && !q.has(ITEM.bar) && q.prayerGuardOn() ? q.protectPrayer(14) : null;
     try {
         let pickedTick = -10;
         for (let t = 0; t < 240 && !q.has(ITEM.ore) && !q.has(ITEM.bar); t++) {
             await q.guard('ore');
             const g = ground();
-            const e = mine !== undefined ? elems().find(n => n.index === mine) : undefined;
-            if (g) { if (t - pickedTick >= 3) { pickedTick = t; await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); } }
-            else if (e) { if (!q.engaged(e)) await attack(e); }
-            else {
-                const fresh = elems().find(n => !seen.has(n.index) && n.distance <= 2);
-                if (fresh) { mine = fresh.index; console.log(`MILESTONE spawn ${q.T()}`); if (!q.engaged(fresh)) await attack(fresh); }
-                else if (t % 5 === 0) { seen = new Set(elems().map(n => n.index)); mine = undefined; await q.opLoc(q.findLoc(l => l.id === ROCK.id) ?? ROCK, 1); }
+            const curElems = elems();
+            const e = mine !== undefined ? curElems.find(n => n.index === mine) : undefined;
+            const fresh = !e ? curElems.find(n => !seen.has(n.index) && n.distance <= 2) : undefined;
+            if (fresh) {
+                mine = fresh.index;
+                spawnedAt = t;
+                console.log(`MILESTONE spawn ${q.T()}`);
+            }
+            const step = decideElementalOreStep({
+                tick: t,
+                hasGroundOre: !!g,
+                pickedTick,
+                mineIndex: mine,
+                minePresent: !!e,
+                mineEngaged: !!e && q.engaged(e),
+                spawnedAt,
+                freshIndex: fresh?.index,
+                lastMinedAt,
+            });
+            if (step.kind === 'pickup' && g) {
+                pickedTick = t;
+                await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+            } else if (step.kind === 'attack') {
+                const target = curElems.find(n => n.index === step.npcIndex);
+                if (target) await attack(target);
+            } else if (step.kind === 'mine') {
+                seen = new Set(curElems.map(n => n.index));
+                mine = undefined;
+                spawnedAt = -Infinity;
+                lastMinedAt = t;
+                await q.opLoc(q.findLoc(l => l.id === ROCK.id) ?? ROCK, 1);
             }
             await q.waitTicks(1);
         }
@@ -186,3 +252,6 @@ try {
     off();
     await q.end(questDone, 'qp=1');
 } catch (e) { await q.fail(String(e)); }
+}
+
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) await main();
