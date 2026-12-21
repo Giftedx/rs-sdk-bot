@@ -209,6 +209,15 @@ export const MINING_SITES: readonly MiningSite[] = [
     },
     { key: 'wilderness-hobgoblin-iron', profile: 'iron_rock_table', center: { x: 3100, z: 3766, level: 0 }, radius: 2, bank: { x: 3094, z: 3493, level: 0 } },
     { key: 'varrock-east-iron', profile: 'iron_rock_table', center: { x: 3286, z: 3368, level: 0 }, radius: 3, bank: { x: 3253, z: 3420, level: 0 } },
+    // Pinned maps/m41_49.jm2: 7 safe Yanille north iron rocks (0 NPCs in x=2610..2650, z=3130..3165), 52 tiles from Yanille Bank.
+    {
+        key: 'yanille-north-iron',
+        profile: 'iron_rock_table',
+        center: { x: 2627, z: 3141, level: 0 },
+        radius: 2,
+        bank: { x: 2612, z: 3093, level: 0 },
+        more: [{ center: { x: 2626, z: 3150, level: 0 }, radius: 2 }],
+    },
     // Pinned maps/m45_154.jm2: Heroes' Guild basement safe non-Wilderness Runite rocks (2937,9882 id=2107; 2941,9884 id=2106).
     { key: 'heroes-guild-runite', profile: 'runite_rock_table', center: { x: 2939, z: 9883, level: 0 }, radius: 3, bank: { x: 2946, z: 3368, level: 0 } },
     // The only gem rock cluster (contentSites of gem_rock): 7 rocks (id 2111) in Shilo Village, banked at the Shilo bank.

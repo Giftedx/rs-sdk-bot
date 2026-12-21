@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { IRKSOL_RUBY_RING_BOUND, chooseSmithIronMineSite, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planSmithFurnaceLoop, selectSuperheatFireStaff, smithBankTeleportWithdraws, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
@@ -177,6 +177,26 @@ test('a short nature shelf Superheats the bars it pays for and leaves the rest t
     expect(superheatBarsFor(250, 470, { hasFireStaff: false, magicLevel: 74 })).toBe(0);
     expect(superheatBarsFor(250, 470, { hasFireStaff: true, magicLevel: 42 })).toBe(0);
     expect(superheatBarsFor(250, 470, { hasFireStaff: true, magicLevel: 43 })).toBe(250);
+});
+
+test('chooseSmithIronMineSite picks yanille-north-iron for large members furnace runs and keeps ardougne-zoo-iron for superheat/small/f2p', () => {
+    expect(MINING_SITES.some(s => s.key === 'yanille-north-iron')).toBe(true);
+    expect(chooseSmithIronMineSite({ heat: false, targetOres: 450, members: true })).toBe('yanille-north-iron');
+    expect(chooseSmithIronMineSite({ heat: true, targetOres: 450, members: true })).toBe('ardougne-zoo-iron');
+    expect(chooseSmithIronMineSite({ heat: false, targetOres: 100, members: true })).toBe('ardougne-zoo-iron');
+    expect(chooseSmithIronMineSite({ heat: false, targetOres: 450, members: false })).toBe('ardougne-zoo-iron');
+});
+
+test('smithBankTeleportWithdraws respects level, law reserve, held runes, and worn fire staff', () => {
+    const bank = [{ id: 563, count: 15 }, { id: 556, count: 20 }, { id: 557, count: 10 }, { id: 554, count: 10 }];
+    expect(smithBankTeleportWithdraws('lumbridge', { magicLevel: 31, bank, held: [] })).toEqual([
+        { id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 557, amount: 1 },
+    ]);
+    expect(smithBankTeleportWithdraws('varrock', { magicLevel: 25, bank, held: [], wornIds: [1387] })).toEqual([
+        { id: 563, amount: 1 }, { id: 556, amount: 3 },
+    ]);
+    expect(smithBankTeleportWithdraws('lumbridge', { magicLevel: 30, bank, held: [] })).toBeNull();
+    expect(smithBankTeleportWithdraws('varrock', { magicLevel: 75, bank: [{ id: 563, count: 10 }, { id: 556, count: 20 }, { id: 554, count: 10 }], held: [] })).toBeNull();
 });
 
 test('selectSuperheatFireStaff finds any FIRE_STAVES variant across equipment, inventory, and bank', () => {

@@ -2982,6 +2982,56 @@ export function selectSuperheatFireStaff(
     return { worn: false };
 }
 
+/** Choose the fastest iron bank-mining site: Yanille North (52t, 7 rocks, 0 NPCs) for large members furnace batches; Zoo for Superheat/small batches. */
+export function chooseSmithIronMineSite(o: { heat: boolean; targetOres: number; members: boolean }): 'ardougne-zoo-iron' | 'yanille-north-iron' {
+    return !o.heat && o.members && o.targetOres >= 150 ? 'yanille-north-iron' : 'ardougne-zoo-iron';
+}
+
+const SMITH_TELEPORT_SPECS = {
+    lumbridge: {
+        component: 'magic:lumbridge_teleport',
+        level: 31,
+        dest: { x: 3222, z: 3218, level: 0 },
+        runes: [[563, 1], [556, 3], [557, 1]] as readonly [number, number][],
+    },
+    varrock: {
+        component: 'magic:varrock_teleport',
+        level: 25,
+        dest: { x: 3213, z: 3424, level: 0 },
+        runes: [[563, 1], [556, 3], [554, 1]] as readonly [number, number][],
+    },
+} as const;
+const SMITH_TELEPORT_LAW_RESERVE = 10;
+
+/** Exact runes to withdraw from bank to cast a smith-loop transit teleport while keeping >= minLawReserve laws, or null if unavailable. */
+export function smithBankTeleportWithdraws(
+    spell: keyof typeof SMITH_TELEPORT_SPECS,
+    o: {
+        magicLevel: number;
+        bank: readonly { id: number; count: number }[];
+        held: readonly { id: number; count: number }[];
+        wornIds?: readonly number[];
+        minLawReserve?: number;
+    },
+): { id: number; amount: number }[] | null {
+    const spec = SMITH_TELEPORT_SPECS[spell];
+    if (o.magicLevel < spec.level) return null;
+    const reserve = o.minLawReserve ?? SMITH_TELEPORT_LAW_RESERVE;
+    const heldOf = (id: number) => countById(o.held, id);
+    const bankOf = (id: number) => countById(o.bank, id);
+    const fireWorn = (o.wornIds ?? []).some(id => (FIRE_STAVES as readonly number[]).includes(id));
+    const withdraws: { id: number; amount: number }[] = [];
+    for (const [id, need] of spec.runes) {
+        if (id === 554 && fireWorn) continue;
+        const total = heldOf(id) + bankOf(id);
+        const minTotal = id === 563 ? need + reserve : need;
+        if (total < minTotal) return null;
+        const deficit = need - heldOf(id);
+        if (deficit > 0) withdraws.push({ id, amount: deficit });
+    }
+    return withdraws;
+}
+
 /** Bars the Superheat loop casts on: one nature rune a bar when a fire staff is owned and Magic >= 43, else 0 (furnace). */
 export function superheatBarsFor(
     natures: number,
@@ -3320,9 +3370,37 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         if (!cast.ok) throw Error(`smith-superheat cast failed: ${cast.stop} casts=${cast.casts}`);
         await waitTicks(s, 3);
     };
+    const tryBankTeleport = async (fallbackBank: SmeltTile, spell: keyof typeof SMITH_TELEPORT_SPECS): Promise<boolean> => {
+        if (typeof s.direct !== 'function' || over()) return false;
+        const spec = SMITH_TELEPORT_SPECS[spell];
+        if (near(spec.dest, 16)) return true;
+        await openNearestOrTargetBank(fallbackBank);
+        const bankRows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+        const magicLevel = s.sdk.getSkill('Magic')?.level ?? s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+        const wornIds = (s.sdk.getEquipment?.() ?? []).filter(Boolean).map(e => e.id);
+        const withdraws = smithBankTeleportWithdraws(spell, { magicLevel, bank: bankRows, held: inv(), wornIds });
+        if (!withdraws) {
+            await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
+            return false;
+        }
+        if (withdraws.length > 0) {
+            if (inv().length + withdraws.length > 28) {
+                await split.time('bank', () => depositPackIds(inv().map(i => i.id)));
+            }
+            const got = await split.time('bank', () => withdrawItemsBatchFast(s, withdraws, { stop: over, timeoutTicks: 8 }));
+            if (!got.ok) {
+                await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
+                return false;
+            }
+        }
+        await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
+        await s.direct({ type: 'clickComponent', componentId: componentId(spec.component), reason: `smith-furnace ${spell} teleport` });
+        return waitUntil(s, () => over() || (near(spec.dest, 14) && !s.sdk.getState()?.player?.delayed), { timeoutTicks: 10 });
+    };
     const mineIron = async (target: number, heat: boolean) => {
+        const siteKey = chooseSmithIronMineSite({ heat, targetOres: target, members: isMembers() });
         const mineRes = await runBankedRotationMining(s, {
-            siteKey: 'ardougne-zoo-iron',
+            siteKey,
             targetOres: target,
             cap: left(),
             stop: over,
@@ -3331,7 +3409,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             ...(heat ? { toBank: superheatToBank, bankedId: IRON_BAR } : {}),
         });
         addMineLegs(mineRes);
-        if (!mineRes.ok) throw Error(`smith-furnace zoo iron failed: banked ${mineRes.banked}/${target}`);
+        if (!mineRes.ok) throw Error(`smith-furnace ${siteKey} failed: banked ${mineRes.banked}/${target}`);
         oresMined += heat ? mineRes.mined : mineRes.banked;
         if (heat) barsSuperheated += mineRes.banked;
         leg(heat ? 'mine-superheat' : 'mine', mineRes.banked);
@@ -3378,7 +3456,10 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         const buyNeed = Math.max(0, forging.ringsNeeded - snapForging.forgingRings - snapForging.rubyRings);
         if (buyNeed > 0 && !over()) {
             const p = s.sdk.getState()?.player;
-            if (p && p.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Zanaris');
+            if (p && p.worldX < 2900) {
+                const teleOk = await split.time('walk', () => tryBankTeleport(ARDOUGNE_SOUTH_BANK, 'lumbridge'));
+                if (!teleOk) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Zanaris');
+            }
             const spendCap = buyNeed * IRKSOL_RUBY_RING_BOUND + 200;
             const { runShopBuy } = await import('../market/shop-buy');
             const shopRes = await split.time('walk', () => runShopBuy(s as any, {
@@ -3566,7 +3647,11 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         const smithBank = CATALOG_SMITH_BANK ? { ...CATALOG_SMITH_BANK, level: 0 } : { x: 3185, z: 3436, level: 0 };
         // One walk from Ardougne finds no route inside its search (research/smith-magic-strict.md), so go by Draynor.
         const p = s.sdk.getState()?.player;
-        if (p && p.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Varrock');
+        if (p && !near(smithBank, 40)) {
+            await split.time('walk', () => tryBankTeleport(AL_KHARID_BANK, 'varrock'));
+        }
+        const pAfter = s.sdk.getState()?.player;
+        if (pAfter && pAfter.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Varrock');
         await walkTo(smithBank, 'Varrock West bank');
         leg('walk-anvil', 0);
         const product = barType === 'iron' ? IRON_PLATEBODY : STEEL_PLATEBODY;

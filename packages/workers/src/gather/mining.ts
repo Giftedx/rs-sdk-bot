@@ -4333,7 +4333,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         const p = s.sdk.getState()?.player;
         return !!p && p.level === t.level && Math.max(Math.abs(p.worldX - t.x), Math.abs(p.worldZ - t.z)) <= tol;
     };
-    const isSurfaceWalk = site.key.startsWith('ardougne-zoo-iron');
+    const isSurfaceWalk = site.key.startsWith('ardougne-zoo-iron') || site.key === 'yanille-north-iron';
     // Ticks inside walkToTile: the setup bank stop's walk (from where the loop starts to the site bank) counts as walk.
     let walkedTicks = 0;
     const walkToTile = async (to: { x: number; z: number; level: number }, tol = 2) => {
