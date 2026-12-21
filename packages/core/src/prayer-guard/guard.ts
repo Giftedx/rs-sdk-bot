@@ -322,18 +322,22 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const observer = typeof original === 'function' ? function (this: unknown, action: unknown) {
         const a = action as Action | null;
         const now = s.tick();
-        // If a prior same-tick action already closed the active PAUSEBUTTON chat modal (prayer/teleport if_close,
-        // closeModal, or MoveClick/OpLoc/OpNpc clearPendingAction), skip the doomed same-tick ResumePauseButton (166)
-        // that ResumePauseButtonHandler.ts:8 would refuse with !activeScript.
+        // If a prior same-tick action already closed the active PAUSEBUTTON chat modal (prayer/teleport/run/style
+        // if_close, closeModal, or MoveClick/OpLoc/OpNpc/OpNpcU/OpLocU/OpHeld/OpObj clearPendingAction), skip the
+        // doomed same-tick ResumePauseButton (166) that ResumePauseButtonHandler.ts:8 would refuse with !activeScript.
+        // LiteClient (lite/actions.ts:513-521) turns both optionIndex 0 and a 1-based single BUTTON_CONTINUE index
+        // (e.g. d.options[0].index === 1) into RESUME_PAUSEBUTTON.
         if (!stopped && a && typeof a === 'object' && !own.has(a)
             && a.type === 'clickDialogOption'
-            && (a.optionIndex === undefined || a.optionIndex === 0)
             && (levelUpClosedAt === now || modalClosedAt === now)) {
             const st = s.sdk.getState();
             const opts = st?.dialog?.options;
+            const singleOptIndex = Array.isArray(opts) && opts.length === 1 ? (opts[0] as { index?: number } | undefined)?.index : undefined;
+            const isContinueClick = a.optionIndex === undefined || a.optionIndex === 0
+                || (singleOptIndex !== undefined && a.optionIndex === singleOptIndex);
             const singlePageOpen = !!st?.dialog?.isOpen && (!Array.isArray(opts) || opts.length <= 1);
             const isLevelUpClose = levelUpClosedAt === now && levelUpDialog(st, dialogOpenedAt, client) && (!Array.isArray(opts) || opts.length <= 1);
-            if (isLevelUpClose || (modalClosedAt === now && singlePageOpen)) {
+            if (isContinueClick && (isLevelUpClose || (modalClosedAt === now && singlePageOpen))) {
                 // Only latch resumedPauseButton on the unconditional prayer level-up close; leave it unlatched for
                 // general modalClosedAt so tick T+1 can retry cleanly if a prior walkTo/OpLoc/OpNpc failed server-side.
                 if (isLevelUpClose && client && typeof client === 'object' && 'resumedPauseButton' in client) {
@@ -344,8 +348,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
         const usedBefore = (sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0);
         const prevModalClosedAt = modalClosedAt;
-        const delayedBlocked = !!a && (a.type === 'walkTo' || a.type === 'interactLoc' || a.type === 'interactNpc')
-            && (s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed === true;
+        const delayedBlocked = !!a && (
+            a.type === 'walkTo' || a.type === 'interactLoc' || a.type === 'interactNpc'
+            || a.type === 'useItemOnNpc' || a.type === 'useItemOnLoc' || a.type === 'pickupItem'
+        ) && (s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed === true;
         const markedModalClosed = !stopped && !!a && typeof a === 'object' && !delayedBlocked
             && actionClosesChatModal(a) && usedBefore < TICK_INPUTS;
         if (markedModalClosed) modalClosedAt = now;

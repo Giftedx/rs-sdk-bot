@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import { PROTECT, startPrayerGuard } from '../src/prayer-guard';
+import { actionClosesChatModal } from '../src/prayer-guard/interactions';
+import { componentId } from '../src/logout';
 
 // A prayer button clears the pending interaction (prayer scripts: p_clearpendingaction, skill_prayer/scripts/prayers).
 // Practice chain 50295358473 seed 8, Crash Island: the guard turned Protect from Melee on while the bot walked to
@@ -92,4 +94,55 @@ test('prayer-guard never resends interactLoc during player.delayed (p_delay on m
     step(false);
     expect(sentActions.filter(a => a.type === 'interactLoc' && !a.delayed).length).toBeGreaterThanOrEqual(1);
     guard.stop();
+});
+
+test('actionClosesChatModal covers OpNpcU/OpLocU/OpObj, setCombatStyle, and run toggles', () => {
+    expect(actionClosesChatModal({ type: 'useItemOnNpc', itemSlot: 0, npcIndex: 5 } as any)).toBe(true);
+    expect(actionClosesChatModal({ type: 'useItemOnLoc', itemSlot: 0, x: 3200, z: 3200, locId: 1 } as any)).toBe(true);
+    expect(actionClosesChatModal({ type: 'pickupItem', itemId: 995, x: 3200, z: 3200 } as any)).toBe(true);
+    expect(actionClosesChatModal({ type: 'setCombatStyle', style: 1 } as any)).toBe(true);
+    expect(actionClosesChatModal({ type: 'clickComponent', componentId: componentId('controls:com_4') } as any)).toBe(true);
+    expect(actionClosesChatModal({ type: 'clickComponent', componentId: componentId('controls:com_5') } as any)).toBe(true);
+    expect(actionClosesChatModal({ type: 'useInventoryItem', slot: 0, optionIndex: 1 } as any)).toBe(false);
+});
+
+test('prayer-guard suppresses 1-based single-page continue clickDialogOption after same-tick modal-closing actions while keeping multi-choice clicks', () => {
+    const sent: any[] = [];
+    let tick = 10;
+    let dialog: any = { isOpen: true, options: [{ index: 1, text: 'Click here to continue' }] };
+    const listeners = new Set<() => void>();
+    const client = { selfSlot: 7, resumedPauseButton: false, executeBotAction(a: any) { sent.push(a); return { success: true }; } };
+    const state = () => ({
+        tick,
+        player: { worldX: 3123, worldZ: 3245, level: 0, animId: -1, isDead: false, delayed: false, combatLevel: 126, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } },
+        prayers: { activePrayers: Array(15).fill(false), prayerPoints: 50, prayerLevel: 50 },
+        nearbyNpcs: [], nearbyPlayers: [], gameMessages: [], nearbyLocs: [], inventory: [], equipment: [], combatEvents: [], modalOpen: true, skills: [],
+        dialog, recentDialogs: [], interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
+    });
+    const s = { sdk: { getState: () => state() }, tick: () => tick, client, onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); }, direct: async (a: any) => client.executeBotAction(a) };
+    const guard = startPrayerGuard(s);
+    try {
+        // Same-tick useItemOnNpc closes chat modal on server -> subsequent 1-based continue click (optionIndex: 1) must be suppressed.
+        client.executeBotAction({ type: 'useItemOnNpc', itemSlot: 0, npcIndex: 5 } as any);
+        const r1 = client.executeBotAction({ type: 'clickDialogOption', optionIndex: 1 } as any);
+        expect(r1).toMatchObject({ success: true });
+        expect(sent.map(a => a.type)).toEqual(['useItemOnNpc']);
+
+        // Same-tick run toggle (controls:com_5) closes chat modal -> 1-based continue click suppressed.
+        tick++;
+        sent.length = 0;
+        client.executeBotAction({ type: 'clickComponent', componentId: componentId('controls:com_5') } as any);
+        client.executeBotAction({ type: 'clickDialogOption', optionIndex: 1 } as any);
+        expect(sent.map(a => a.type)).toEqual(['clickComponent']);
+
+        // Multi-option choice dialog (options.length > 1) is NOT suppressed as a bare continue click.
+        tick++;
+        sent.length = 0;
+        dialog = { isOpen: true, options: [{ index: 1, text: 'Yes' }, { index: 2, text: 'No' }] };
+        client.executeBotAction({ type: 'useItemOnNpc', itemSlot: 0, npcIndex: 5 } as any);
+        client.executeBotAction({ type: 'clickDialogOption', optionIndex: 1 } as any);
+        expect(sent.map(a => a.type)).toEqual(['useItemOnNpc', 'clickDialogOption']);
+    } finally {
+        guard.stop();
+    }
 });
