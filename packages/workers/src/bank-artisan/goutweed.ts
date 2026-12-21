@@ -23,6 +23,9 @@ export const GOUTWEED_TRIPS = 30;
 /** City/secondary supply teleport casts plus two Watchtower casts (4 laws) kept above forward goutweed trips. */
 export const GOUTWEED_SUPPLY_CASTS = 18;
 export const GOUTWEED_SUPPLY_LAWS = GOUTWEED_SUPPLY_CASTS + 4;
+/** Laws reserved above remaining forward goutweed trips before taking optional return Falador Teleports
+ *  (covers Watchtower vial trips at 2 laws each + secondary teleports; MoreHaggis s7/s8 used 42-52 supply laws). */
+export const GOUTWEED_RETURN_RESERVE_LAWS = 44;
 export const GOUTWEED_SUPPLY_AIRS = 3 * GOUTWEED_SUPPLY_CASTS;
 export const GOUTWEED_SUPPLY_FIRES = GOUTWEED_SUPPLY_CASTS;
 export const GOUTWEED_SUPPLY_WATERS = GOUTWEED_SUPPLY_CASTS;
@@ -361,7 +364,7 @@ export function goutweedReturnFaladorRunes(
     const worn = (k: keyof typeof STAVES) => wornWeaponId !== undefined && (STAVES[k] as readonly number[]).includes(wornWeaponId);
     const futureTrips = Math.max(0, tripsLeft - 1);
     const extra: { id: number; amount: number; reserve: number }[] = [
-        { id: RUNE.law, amount: 1, reserve: 3 * futureTrips + GOUTWEED_SUPPLY_LAWS },
+        { id: RUNE.law, amount: 1, reserve: 3 * futureTrips + GOUTWEED_RETURN_RESERVE_LAWS },
     ];
     if (!worn('air')) extra.push({ id: RUNE.air, amount: 3, reserve: 3 * futureTrips + GOUTWEED_SUPPLY_AIRS });
     if (!worn('water')) extra.push({ id: RUNE.water, amount: 1, reserve: futureTrips + GOUTWEED_SUPPLY_WATERS });
@@ -394,40 +397,61 @@ export interface GoutweedReplenishPlan {
     affordable: boolean;
 }
 
-const REPLENISH_META: Readonly<Record<number, { pattern: string; maxUnitCost: number }>> = {
-    [RUNE.law]: { pattern: '^law rune$', maxUnitCost: 340 },
-    [RUNE.fire]: { pattern: '^fire rune$', maxUnitCost: 10 },
-    [RUNE.air]: { pattern: '^air rune$', maxUnitCost: 10 },
-    [RUNE.water]: { pattern: '^water rune$', maxUnitCost: 10 },
+const REPLENISH_META: Readonly<Record<number, { pattern: string; maxUnitCost: number; minUnitCost: number }>> = {
+    // magic_guild stocks 1,000 Law (base cost 40 gp, ~40-60 gp near full shelf; worst-stock bound 240 gp)
+    // and 3,000 Fire/Air/Water (base cost 4 gp, worst-stock bound 24 gp).
+    [RUNE.law]: { pattern: '^law rune$', maxUnitCost: 240, minUnitCost: 80 },
+    [RUNE.fire]: { pattern: '^fire rune$', maxUnitCost: 24, minUnitCost: 6 },
+    [RUNE.air]: { pattern: '^air rune$', maxUnitCost: 24, minUnitCost: 6 },
+    [RUNE.water]: { pattern: '^water rune$', maxUnitCost: 24, minUnitCost: 6 },
 };
 
 /**
  * Computes a bounded Wizards' Guild (`magic_guild`) replenishment order when goutweed runs out of teleport runes
  * mid-stage (e.g., 2-sigma low herb yield or restarting from below Herblore 92). Caps each restock to at most
- * MAX_REPLENISH_TRIPS (10) forward trips plus a small 2-cast cushion and checks bank coins before travelling.
+ * MAX_REPLENISH_TRIPS (10) forward trips plus a small 2-cast cushion, scaling trips down to >=1 if bank coins
+ * only cover fewer trips.
  */
 export function goutweedReplenishPlan(
     bank: readonly { id: number; count: number }[],
     remainingXp: number,
     wornWeaponId?: number,
 ): GoutweedReplenishPlan {
-    const trips = Math.min(MAX_REPLENISH_TRIPS, goutweedTripsRemaining(remainingXp) + 1);
+    const maxTrips = Math.min(MAX_REPLENISH_TRIPS, goutweedTripsRemaining(remainingXp) + 1);
     const worn = (k: keyof typeof STAVES) => wornWeaponId !== undefined && (STAVES[k] as readonly number[]).includes(wornWeaponId);
     const have = (id: number) => bank.find(b => b.id === id)?.count ?? 0;
-    const desired: { id: number; target: number }[] = [{ id: RUNE.law, target: 3 * trips + 2 }];
-    if (!worn('fire')) desired.push({ id: RUNE.fire, target: 2 * trips });
-    if (!worn('air')) desired.push({ id: RUNE.air, target: 3 * trips + 6 });
-    if (!worn('water')) desired.push({ id: RUNE.water, target: trips + 2 });
-    const lines: GoutweedReplenishLine[] = [];
-    for (const d of desired) {
-        const short = Math.max(0, d.target - have(d.id));
-        if (short <= 0) continue;
-        const meta = REPLENISH_META[d.id]!;
-        lines.push({ id: d.id, pattern: meta.pattern, target: d.target, short, maxSpend: short * meta.maxUnitCost + 200 });
+    const bankCoins = have(995);
+    const buildFor = (trips: number) => {
+        const desired: { id: number; target: number }[] = [{ id: RUNE.law, target: 3 * trips + 2 }];
+        if (!worn('fire')) desired.push({ id: RUNE.fire, target: 2 * trips });
+        if (!worn('air')) desired.push({ id: RUNE.air, target: 3 * trips + 6 });
+        if (!worn('water')) desired.push({ id: RUNE.water, target: trips + 2 });
+        const lines: GoutweedReplenishLine[] = [];
+        let minNeededCoins = 0;
+        for (const d of desired) {
+            const short = Math.max(0, d.target - have(d.id));
+            if (short <= 0) continue;
+            const meta = REPLENISH_META[d.id]!;
+            minNeededCoins += short * meta.minUnitCost;
+            lines.push({
+                id: d.id,
+                pattern: meta.pattern,
+                target: d.target,
+                short,
+                maxSpend: Math.min(bankCoins, short * meta.maxUnitCost + 200),
+            });
+        }
+        return { trips, lines, totalMaxSpend: lines.reduce((sum, l) => sum + l.maxSpend, 0), minNeededCoins };
+    };
+    let best = buildFor(maxTrips);
+    for (let t = maxTrips; t >= 1; t--) {
+        const cand = t === maxTrips ? best : buildFor(t);
+        if (cand.lines.length > 0 && bankCoins >= cand.minNeededCoins) {
+            return { trips: cand.trips, lines: cand.lines, totalMaxSpend: cand.totalMaxSpend, affordable: true };
+        }
+        best = cand;
     }
-    const totalMaxSpend = lines.reduce((sum, l) => sum + l.maxSpend, 0);
-    const minNeededCoins = lines.reduce((sum, l) => sum + l.short * (l.id === RUNE.law ? 240 : 4), 0);
-    return { trips, lines, totalMaxSpend, affordable: lines.length > 0 && have(995) >= minNeededCoins };
+    return { trips: best.trips, lines: best.lines, totalMaxSpend: best.totalMaxSpend, affordable: false };
 }
 
 /** True when inventory + worn staff can cast Falador Teleport (1 law, 3 air, 1 water). */

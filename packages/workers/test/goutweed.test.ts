@@ -356,12 +356,14 @@ describe('goutweed trip', () => {
         expect(goutweedTripsRemaining(358_863)).toBe(30);
         const base = goutweedTripRunes(undefined);
         const fullBank = [{ id: 563, count: 142 }, { id: 554, count: 78 }, { id: 556, count: 234 }, { id: 555, count: 78 }];
+        // With 44-law return reserve (Watchtower vials + secondary teleports): at 30 trips needs 4 + 3*29 + 44 = 135 <= 142.
         expect(goutweedReturnFaladorRunes(undefined, fullBank, base, () => 0, 30)).toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }]);
         expect(goutweedReturnFaladorRunes(1381, fullBank, goutweedTripRunes(1381), () => 0, 30)).toEqual([{ id: 563, amount: 1 }, { id: 555, amount: 1 }]);
-        // Regression (MoreHaggis s7 50732493264): old 100-law / 132-air bank at 25+ trips must NOT spend laws/airs on return teleports
-        // because 100 - 4 < 3*24 + 22 (94) and 132 - 6 = 126 == 3*24 + 54; at 26 trips (needs 97 laws, 129 airs) skips cleanly.
+        // Regression (MoreHaggis s7/s8 50732493264): old 100-law / 132-air bank at 26 trips skips return teleports cleanly;
+        // 130 laws at 30 trips (130 - 4 = 126 < 3*29 + 44 = 131) also skips return teleports to protect supply laws.
         const oldS7Bank = [{ id: 563, count: 100 }, { id: 554, count: 70 }, { id: 556, count: 132 }, { id: 555, count: 44 }];
         expect(goutweedReturnFaladorRunes(undefined, oldS7Bank, base, () => 0, 26)).toEqual([]);
+        expect(goutweedReturnFaladorRunes(undefined, [{ id: 563, count: 130 }, { id: 554, count: 78 }, { id: 556, count: 234 }, { id: 555, count: 78 }], base, () => 0, 30)).toEqual([]);
         const tightAirBank = [{ id: 563, count: 142 }, { id: 554, count: 78 }, { id: 556, count: 130 }, { id: 555, count: 78 }];
         expect(goutweedReturnFaladorRunes(undefined, tightAirBank, base, () => 0, 26)).toEqual([]);
         expect(hasFaladorTeleportRunes(undefined, id => (id === 563 ? 1 : id === 556 ? 3 : id === 555 ? 1 : 0))).toBe(true);
@@ -400,7 +402,16 @@ describe('goutweed trip', () => {
         expect(capped.trips).toBe(10);
         expect(capped.affordable).toBe(true);
         expect(capped.lines.find(l => l.id === 563)?.target).toBe(32);
-        // Unaffordable when bank lacks coins.
+        // Scales down cleanly when bank coins cover fewer than maxTrips (e.g., s8 with 2,836 gp and 29k XP left).
+        const s8Tail = goutweedReplenishPlan([{ id: 995, count: 2_836 }, { id: 563, count: 2 }, { id: 554, count: 19 }, { id: 556, count: 108 }, { id: 555, count: 39 }], 29_408);
+        expect(s8Tail.affordable).toBe(true);
+        expect(s8Tail.trips).toBe(4);
+        expect(s8Tail.lines.map(l => [l.id, l.target, l.short])).toEqual([[563, 14, 12]]);
+        const lowCoins = goutweedReplenishPlan([{ id: 995, count: 400 }, { id: 563, count: 1 }, { id: 554, count: 20 }, { id: 556, count: 50 }, { id: 555, count: 20 }], 50_000);
+        expect(lowCoins.affordable).toBe(true);
+        expect(lowCoins.trips).toBe(1);
+        expect(lowCoins.lines.map(l => [l.id, l.target, l.short])).toEqual([[563, 5, 4]]);
+        // Unaffordable when bank lacks coins even for 1 trip.
         expect(goutweedReplenishPlan([{ id: 995, count: 100 }], 16_000).affordable).toBe(false);
 
         // runGoutweedTrip invokes deps.replenishRunes on shortfall, re-opens bank, and continues when topped up.
