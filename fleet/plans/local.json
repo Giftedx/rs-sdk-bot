@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797877241462,
+ "at": 1797880977049,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -125,7 +125,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-51-watchtower"
+    "plan-54-regicide"
    ],
    "enabled": true,
    "repeat": false,
@@ -147,7 +147,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-07-tree-gnome-village"
+    "plan-12-witchs-house"
    ],
    "enabled": true,
    "repeat": false,
