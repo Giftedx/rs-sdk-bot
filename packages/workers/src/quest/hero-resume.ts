@@ -104,3 +104,49 @@ export function heroResumeKitHeld(held: (id: number) => number): boolean {
 
 /** The coins a resumed Black Arm run can still spend: the Brimhaven customs ship and Captain Barnaby, 30 each. */
 export const HERO_RESUME_FARES = 60;
+
+/** One-handed melee weapons to carry into the Ice Queen lair (Attack-level-gated) and bank at Ardougne before Entrana. */
+export const HERO_ICE_WEAPONS: readonly [number, number][] = [
+    [4587, 60], // Dragon scimitar
+    [1333, 40], // Rune scimitar
+    [1331, 30], // Adamant scimitar
+    [1329, 20], // Mithril scimitar
+    [35, 20],   // Excalibur
+];
+
+const HERO_ICE_WEAPON_SET = new Set<number>(HERO_ICE_WEAPONS.map(([id]) => id));
+const BRONZE_PICKAXE_ID = 1265;
+
+/** Best wieldable melee weapon for the Heroes' Quest Ice Queen fight from the given item count lookup. */
+export function heroIceWeaponId(countOf: (id: number) => number, attackLevel = 99): number | undefined {
+    return HERO_ICE_WEAPONS.find(([id, req]) => attackLevel >= req && countOf(id) > 0)?.[0];
+}
+
+/**
+ * Ardougne South Bank deposit plan right after Ice Queen (beside Barnaby's jetty, before Brimhaven & Entrana):
+ * banks any held/worn Ice Queen melee weapon (always for Black Arm so it is never lost or banned on Entrana)
+ * and the bronze pickaxe when Smithing < 99. Returns undefined when nothing needs banking.
+ */
+export function heroArdougneDepositPlan(
+    blackArm: boolean,
+    smithing: number | undefined,
+    invIds: readonly number[],
+    wornIds: readonly number[] = [],
+): { keep: Set<number>; depositIds: number[]; unequipIds: number[] } | undefined {
+    if (!blackArm) return undefined;
+    const allIds = [...invIds, ...wornIds];
+    const unequipIds = [...new Set(wornIds.filter(id => HERO_ICE_WEAPON_SET.has(id)))];
+    const depositSet = new Set<number>();
+    for (const id of allIds) {
+        if (HERO_ICE_WEAPON_SET.has(id)) depositSet.add(id);
+    }
+    if (smithing !== undefined && smithing < 99 && invIds.includes(BRONZE_PICKAXE_ID)) {
+        depositSet.add(BRONZE_PICKAXE_ID);
+    }
+    if (depositSet.size === 0) return undefined;
+    return {
+        keep: new Set(allIds.filter(id => !depositSet.has(id))),
+        depositIds: [...depositSet],
+        unequipIds,
+    };
+}

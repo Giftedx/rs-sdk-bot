@@ -22,7 +22,7 @@ import {
 } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest } from '../generated/quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
+import { heroIceWeaponId, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
 
 export const HERO_PREP_ITEMS = {
     coins: 995,
@@ -58,7 +58,10 @@ const ACHIETTIES_SPOT = { x: 2904, z: 3510, level: 0 } as const;
 const FOOD_TIERS = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
 const AXES = [1359, 1357, 1355, 1353, 1351] as const;
 
-export function buildHeroPrepPackRequests(bank: Record<number, number>): Array<{ id: number; amount: number }> {
+export function buildHeroPrepPackRequests(
+    bank: Record<number, number>,
+    opts?: { attackLevel?: number },
+): Array<{ id: number; amount: number }> {
     const packRequests: Array<{ id: number; amount: number }> = [
         { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 500) },
         { id: HERO_PREP_ITEMS.harralanderUnf, amount: 1 },
@@ -71,6 +74,10 @@ export function buildHeroPrepPackRequests(bank: Record<number, number>): Array<{
         { id: HERO_PREP_ITEMS.blackBody, amount: 1 },
         { id: HERO_PREP_ITEMS.blackLegs, amount: 1 },
     ];
+    const iceWeapon = opts?.attackLevel !== undefined ? heroIceWeaponId(id => bank[id] ?? 0, opts.attackLevel) : undefined;
+    if (iceWeapon !== undefined) {
+        packRequests.push({ id: iceWeapon, amount: 1 });
+    }
     if ((bank[HERO_PREP_ITEMS.dustyKey] ?? 0) > 0) {
         packRequests.push({ id: HERO_PREP_ITEMS.dustyKey, amount: 1 });
     }
@@ -87,7 +94,7 @@ export function buildHeroPrepPackRequests(bank: Record<number, number>): Array<{
         packRequests.push({ id: HERO_PREP_ITEMS.fireRune, amount: Math.min(bank[HERO_PREP_ITEMS.fireRune] ?? 0, 20) });
     }
     // Keep >=5 free slots so Trobert papers + Grip misc key/keys + 2 candlesticks fit without juggling.
-    let foodLeft = 8;
+    let foodLeft = iceWeapon !== undefined ? 7 : 8;
     for (const fid of FOOD_TIERS) {
         if (foodLeft <= 0) break;
         const avail = bank[fid] ?? 0;
@@ -627,7 +634,8 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         bank = bankCounts(q.s);
     }
 
-    const packRequests = buildHeroPrepPackRequests(bank);
+    const attackLevel = q.s.sdk.getSkill('Attack')?.baseLevel ?? 1;
+    const packRequests = buildHeroPrepPackRequests(bank, { attackLevel });
     await withdrawIdsChecked(q, packRequests);
     await closeBankChecked(q);
 

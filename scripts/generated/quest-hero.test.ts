@@ -198,3 +198,22 @@ test('a Grip lure lapses only after Grip reached the lure tile and left it alive
     expect(gripLureLapsed(true, { x: 2776, z: 3197, hp: 0 })).toBe(false);
     expect(gripLureLapsed(true, undefined)).toBe(false);
 });
+
+test('heroArdougneDepositPlan banks Ice Queen melee weapon alongside bronze pickaxe before Entrana', () => {
+    const { heroArdougneDepositPlan, heroIceWeaponId } = require('../../packages/workers/src/quest/hero-resume');
+    expect(heroIceWeaponId((id: number) => (id === 1329 || id === 35 ? 1 : 0), 99)).toBe(1329);
+    expect(heroIceWeaponId((id: number) => (id === 1333 || id === 1329 ? 1 : 0), 30)).toBe(1329);
+    expect(heroIceWeaponId((id: number) => (id === 1329 ? 1 : 0), 10)).toBeUndefined();
+    // Smithing < 99 with worn Mithril scimitar: unequips scimitar and deposits both scimitar + pickaxe.
+    const both = heroArdougneDepositPlan(true, 67, [995, 1265, 1165, 563], [1329, 1580]);
+    expect(both?.unequipIds).toEqual([1329]);
+    expect(both?.depositIds.sort((a: number, b: number) => a - b)).toEqual([1265, 1329]);
+    expect(both?.keep).toEqual(new Set([995, 1165, 563, 1580]));
+    // Smithing 99 with worn Mithril scimitar: still banks scimitar (never dropped before Entrana), drops pickaxe as before.
+    const wepOnly = heroArdougneDepositPlan(true, 99, [995, 1265], [1329]);
+    expect(wepOnly?.unequipIds).toEqual([1329]);
+    expect(wepOnly?.depositIds).toEqual([1329]);
+    expect(wepOnly?.keep).toEqual(new Set([995, 1265]));
+    // Phoenix helper never deposits via Black Arm Ardougne stop.
+    expect(heroArdougneDepositPlan(false, 67, [995, 1265], [1329])).toBeUndefined();
+});
