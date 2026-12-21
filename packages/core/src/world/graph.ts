@@ -79,6 +79,47 @@ export type NodeAreas = {
     multi: (number[] | null | undefined)[];
 };
 
+export type AreaBlockGroup = {
+    areaId: number;
+    upperOffset: number;
+    nodes: Int32Array;
+    xs: Int32Array;
+    zs: Int32Array;
+    starts: Int32Array;
+    ends: Int32Array;
+    minX: Int32Array;
+    maxX: Int32Array;
+    minZ: Int32Array;
+    maxZ: Int32Array;
+    blockCount: number;
+    blkLmLo?: Uint16Array;
+    blkLmHi?: Uint16Array;
+};
+
+export type AreaPartition = {
+    levels: {
+        byArea: Map<number, AreaBlockGroup>;
+        wild: AreaBlockGroup | null;
+        allGroups: AreaBlockGroup[];
+    }[];
+    totalBlocks: number;
+};
+
+type SolveScratch = {
+    settled: Uint8Array;
+    improvedByEdge: Uint8Array;
+    heapIdx: Int32Array;
+    heapCost: Float32Array;
+    heapPos: Int32Array;
+    blkUpper: Float32Array;
+    uLmOff: Int32Array;
+    uLmIdx: Int32Array;
+    uLmLo: Uint16Array;
+    uLmHi: Uint16Array;
+    goalLo: Uint16Array;
+    goalHi: Uint16Array;
+};
+
 export type LowerBoundGraph = {
     nodeCount: number;
     transportCount: number;
@@ -94,6 +135,8 @@ export type LowerBoundGraph = {
     levelXs: Int32Array[];
     levelZs: Int32Array[];
     levelBlocks?: LevelBlocks[];
+    areaPartition?: AreaPartition;
+    solveScratch?: SolveScratch;
     cachedRadius?: number;
     cachedByGoal?: Map<string, Float32Array>;
     // Landmark walk distances at each node (attachLandmarks), for walk costs that see walls.
@@ -145,6 +188,173 @@ function buildLevelBlocks(levelXs: Int32Array[], levelZs: Int32Array[]): LevelBl
     return out;
 }
 
+// Partitions each level's peers by static map area while preserving each bucket's exact relative order from
+// levelNodes. Separating single-area peers eliminates cross-area scanning and prevents unreachable other-area
+// nodes from holding a shared block's upper bound at Infinity.
+function buildAreaBlockGroup(
+    areaId: number,
+    ids: number[],
+    xs: Int32Array,
+    zs: Int32Array,
+    upperOffset: number,
+    alt?: NodeLandmarks,
+): AreaBlockGroup {
+    const MAX_BLOCK = 32, MAX_SPAN = 512, UNDERGROUND_Z = 6400;
+    const n = ids.length;
+    const nodes = new Int32Array(n), gxs = new Int32Array(n), gzs = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+        const u = ids[i]!;
+        nodes[i] = u; gxs[i] = xs[u]!; gzs[i] = zs[u]!;
+    }
+    const startsArr: number[] = [], endsArr: number[] = [];
+    const minXArr: number[] = [], maxXArr: number[] = [], minZArr: number[] = [], maxZArr: number[] = [];
+    for (let s = 0; s < n;) {
+        let e = s + 1;
+        let x0 = gxs[s]!, x1 = x0, z0 = gzs[s]!, z1 = z0;
+        const under0 = z0 >= UNDERGROUND_Z;
+        while (e < n && e - s < MAX_BLOCK) {
+            const x = gxs[e]!, z = gzs[e]!;
+            const nx0 = x < x0 ? x : x0, nx1 = x > x1 ? x : x1;
+            const nz0 = z < z0 ? z : z0, nz1 = z > z1 ? z : z1;
+            if ((z >= UNDERGROUND_Z) !== under0 || nx1 - nx0 > MAX_SPAN || nz1 - nz0 > MAX_SPAN) break;
+            x0 = nx0; x1 = nx1; z0 = nz0; z1 = nz1;
+            e++;
+        }
+        startsArr.push(s); endsArr.push(e);
+        minXArr.push(x0); maxXArr.push(x1); minZArr.push(z0); maxZArr.push(z1);
+        s = e;
+    }
+    const blockCount = startsArr.length;
+    let blkLmLo: Uint16Array | undefined, blkLmHi: Uint16Array | undefined;
+    if (alt && areaId >= 0 && areaId === alt.lmArea && blockCount > 0) {
+        const cnt = alt.count, baseN = xs.length;
+        blkLmLo = new Uint16Array(cnt * blockCount);
+        blkLmHi = new Uint16Array(cnt * blockCount);
+        for (let m = 0; m < cnt; m++) {
+            const off = m * baseN;
+            for (let b = 0; b < blockCount; b++) {
+                let lo = 65535, hi = 0, ok = true;
+                for (let k = startsArr[b]!; k < endsArr[b]!; k++) {
+                    const u = nodes[k]!;
+                    const p = alt.point[off + u]!;
+                    if (p !== 0) {
+                        if (p < lo) lo = p;
+                        if (p > hi) hi = p;
+                    } else {
+                        const il = alt.lo[off + u]!;
+                        if (il === NO_RANGE) { ok = false; break; }
+                        const ih = alt.hi[off + u]!;
+                        if (il < lo) lo = il;
+                        if (ih > hi) hi = ih;
+                    }
+                }
+                if (!ok || lo > hi) {
+                    blkLmLo[m * blockCount + b] = NO_RANGE;
+                    blkLmHi[m * blockCount + b] = 0;
+                } else {
+                    blkLmLo[m * blockCount + b] = lo;
+                    blkLmHi[m * blockCount + b] = hi;
+                }
+            }
+        }
+    }
+    return {
+        areaId,
+        upperOffset,
+        nodes,
+        xs: gxs,
+        zs: gzs,
+        starts: new Int32Array(startsArr),
+        ends: new Int32Array(endsArr),
+        minX: new Int32Array(minXArr),
+        maxX: new Int32Array(maxXArr),
+        minZ: new Int32Array(minZArr),
+        maxZ: new Int32Array(maxZArr),
+        blockCount,
+        blkLmLo,
+        blkLmHi,
+    };
+}
+
+function buildAreaPartition(graph: LowerBoundGraph): AreaPartition {
+    const areas = graph.nodeAreas!;
+    const levels: AreaPartition['levels'] = [];
+    let totalBlocks = 0;
+    for (let lvl = 0; lvl < 4; lvl++) {
+        const peers = graph.levelNodes[lvl]!;
+        const byAreaIds = new Map<number, number[]>();
+        const wildIds: number[] = [];
+        for (let k = 0; k < peers.length; k++) {
+            const i = peers[k]!;
+            const s = areas.single[i]!;
+            if (s === -1) continue;
+            if (s >= 0) {
+                let arr = byAreaIds.get(s);
+                if (!arr) byAreaIds.set(s, arr = []);
+                arr.push(i);
+            } else {
+                wildIds.push(i);
+            }
+        }
+        const byArea = new Map<number, AreaBlockGroup>();
+        const allGroups: AreaBlockGroup[] = [];
+        for (const [aid, ids] of byAreaIds) {
+            const grp = buildAreaBlockGroup(aid, ids, graph.xs, graph.zs, totalBlocks, graph.landmarks);
+            totalBlocks += grp.blockCount;
+            byArea.set(aid, grp);
+            allGroups.push(grp);
+        }
+        const wild = wildIds.length > 0 ? buildAreaBlockGroup(-2, wildIds, graph.xs, graph.zs, totalBlocks, undefined) : null;
+        if (wild) {
+            totalBlocks += wild.blockCount;
+            allGroups.push(wild);
+        }
+        levels.push({ byArea, wild, allGroups });
+    }
+    return { levels, totalBlocks };
+}
+
+function ensureSolveScratch(graph: LowerBoundGraph, totalN: number, totalBlocks: number, lmCount: number): SolveScratch {
+    let sc = graph.solveScratch;
+    const minN = Math.max(totalN, graph.nodeCount + 1);
+    const minLm = Math.max(lmCount, 8);
+    if (!sc) {
+        sc = {
+            settled: new Uint8Array(minN),
+            improvedByEdge: new Uint8Array(minN),
+            heapIdx: new Int32Array(minN),
+            heapCost: new Float32Array(minN),
+            heapPos: new Int32Array(minN),
+            blkUpper: new Float32Array(Math.max(totalBlocks, 1)),
+            uLmOff: new Int32Array(minLm),
+            uLmIdx: new Int32Array(minLm),
+            uLmLo: new Uint16Array(minLm),
+            uLmHi: new Uint16Array(minLm),
+            goalLo: new Uint16Array(minLm),
+            goalHi: new Uint16Array(minLm),
+        };
+        graph.solveScratch = sc;
+        return sc;
+    }
+    if (sc.settled.length < totalN) {
+        sc.settled = new Uint8Array(totalN);
+        sc.improvedByEdge = new Uint8Array(totalN);
+        sc.heapIdx = new Int32Array(totalN);
+        sc.heapCost = new Float32Array(totalN);
+        sc.heapPos = new Int32Array(totalN);
+    }
+    if (sc.blkUpper.length < totalBlocks) sc.blkUpper = new Float32Array(totalBlocks);
+    if (sc.uLmOff.length < lmCount) {
+        sc.uLmOff = new Int32Array(lmCount);
+        sc.uLmIdx = new Int32Array(lmCount);
+        sc.uLmLo = new Uint16Array(lmCount);
+        sc.uLmHi = new Uint16Array(lmCount);
+        sc.goalLo = new Uint16Array(lmCount);
+        sc.goalHi = new Uint16Array(lmCount);
+    }
+    return sc;
+}
+
 export type NodeLandmarks = {
     lm: Landmarks;
     count: number;
@@ -191,6 +401,7 @@ export function attachLandmarks(graph: LowerBoundGraph, lm: Landmarks, radius: n
     }
     const lmArea = graph.nodeAreas ? resolveLandmarkArea(lm, graph.nodeAreas.areaOf) : -1;
     graph.landmarks = { lm, count, radius, lmArea, point, lo, hi };
+    graph.areaPartition = undefined;
     graph.cachedByGoal = undefined;
     graph.cachedRadius = undefined;
 }
@@ -276,6 +487,7 @@ export function buildNodeAreas(
 export function attachNodeAreas(graph: LowerBoundGraph, nodeAreas: NodeAreas): void {
     graph.nodeAreas = nodeAreas;
     if (graph.landmarks) graph.landmarks.lmArea = resolveLandmarkArea(graph.landmarks.lm, nodeAreas.areaOf);
+    graph.areaPartition = undefined;
     graph.cachedByGoal = undefined;
     graph.cachedRadius = undefined;
 }
@@ -387,6 +599,79 @@ export function buildLowerBoundGraph(
     };
 }
 
+function scanFlatBlocks(
+    blks: LevelBlocks,
+    peers: Int32Array,
+    pXs: Int32Array,
+    pZs: Int32Array,
+    flatUpper: Float32Array,
+    lvlOff: number,
+    uCost: number,
+    tx: number,
+    tz: number,
+    tolerance: number,
+    lmCount: number,
+    pt: Uint16Array | undefined,
+    uLmOff: Int32Array,
+    uLmLo: Uint16Array,
+    uLmHi: Uint16Array,
+    settled: Uint8Array,
+    best: Float32Array,
+    improvedByEdge: Uint8Array,
+    pushOrDecrease: (node: number, cost: number) => void,
+): void {
+    const bCount = blks.count;
+    const { starts, ends, minX, maxX, minZ, maxZ } = blks;
+    for (let b = 0; b < bCount; b++) {
+        const bUp = flatUpper[lvlOff + b]!;
+        if (bUp <= uCost) continue;
+        const xLo = minX[b]!, xHi = maxX[b]!, zLo = minZ[b]!, zHi = maxZ[b]!;
+        const bdx = tx < xLo ? xLo - tx : tx > xHi ? tx - xHi : 0;
+        const bdz = tz < zLo ? zLo - tz : tz > zHi ? tz - zHi : 0;
+        let bd = (bdx > bdz ? bdx : bdz) - tolerance;
+        if (bd < 0) bd = 0;
+        if (uCost + bd >= bUp) continue;
+        let newUpper = -1;
+        const kEnd = ends[b]!;
+        for (let k = starts[b]!; k < kEnd; k++) {
+            const i = peers[k]!;
+            if (settled[i]) continue;
+            let curBest = best[i]!;
+            if (curBest > uCost) {
+                const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
+                const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
+                let d = (adx > adz ? adx : adz) - tolerance;
+                if (d < 0) d = 0;
+                if (uCost + d < curBest) {
+                    let pruned = false;
+                    for (let m = 0; m < lmCount; m++) {
+                        const mIdx = uLmOff[m]! + i;
+                        const p = pt![mIdx]!;
+                        if (p === 0) continue;
+                        const h = uLmHi[m]!, l = uLmLo[m]!;
+                        const v = p > h ? p - h : l > p ? l - p : 0;
+                        if (v > d) {
+                            d = v;
+                            if (uCost + d >= curBest) { pruned = true; break; }
+                        }
+                    }
+                    if (!pruned) {
+                        const nc = uCost + d;
+                        if (nc < curBest) {
+                            best[i] = nc;
+                            curBest = best[i]!;
+                            improvedByEdge[i] = 0;
+                            pushOrDecrease(i, nc);
+                        }
+                    }
+                }
+            }
+            if (curBest > newUpper) newUpper = curBest;
+        }
+        flatUpper[lvlOff + b] = newUpper;
+    }
+}
+
 // A direct-distance goal heuristic is not a lower bound when a transport can
 // jump toward the goal. Settle a relaxed portal graph by accumulated cost
 // (OlZe PathfinderDijkstra). Collision-free walk costs only underestimate the
@@ -418,16 +703,33 @@ export function solveLowerBounds(
         return extended;
     }
     const totalN = goalBoundIdx < baseN ? baseN : baseN + 1;
+    const areas = graph.nodeAreas;
+    const alt = graph.landmarks && graph.landmarks.radius === relaxedRadius ? graph.landmarks : undefined;
+    const { xs, zs, levels, radii, incomingOffsets, incomingNodes, incomingEdgeIds, incomingCosts, levelNodes, levelXs, levelZs } = graph;
+    let part: AreaPartition | undefined;
+    let blocksByLevel: LevelBlocks[] | undefined;
+    let totalBlocks = 0;
+    if (areas) {
+        part = graph.areaPartition ?? (graph.areaPartition = buildAreaPartition(graph));
+        totalBlocks = part.totalBlocks;
+    } else {
+        blocksByLevel = graph.levelBlocks ?? (graph.levelBlocks = buildLevelBlocks(levelXs, levelZs));
+        totalBlocks = blocksByLevel[0]!.count + blocksByLevel[1]!.count + blocksByLevel[2]!.count + blocksByLevel[3]!.count;
+    }
+    const sc = ensureSolveScratch(graph, totalN, totalBlocks, alt ? alt.count : 0);
     const best = new Float32Array(totalN).fill(Infinity);
     best[goalBoundIdx] = 0;
-    const settled = new Uint8Array(totalN);
+    const settled = sc.settled;
+    settled.fill(0, 0, totalN);
     // Only the goal and nodes improved by an incoming transport/travel edge (or larger portal radius)
     // need to scan same-plane peers; walk-relaxed nodes cannot tighten same-plane lower bounds.
-    const improvedByEdge = new Uint8Array(totalN);
+    const improvedByEdge = sc.improvedByEdge;
+    improvedByEdge.fill(0, 0, totalN);
     improvedByEdge[goalBoundIdx] = 1;
-    const heapIdx = new Int32Array(totalN);
-    const heapCost = new Float32Array(totalN);
-    const heapPos = new Int32Array(totalN).fill(-1);
+    const heapIdx = sc.heapIdx;
+    const heapCost = sc.heapCost;
+    const heapPos = sc.heapPos;
+    heapPos.fill(-1, 0, totalN);
     let heapSize = 1;
     heapIdx[0] = goalBoundIdx;
     heapCost[0] = 0;
@@ -451,7 +753,6 @@ export function solveLowerBounds(
         heapPos[node] = pos;
     };
 
-    const { xs, zs, levels, radii, incomingOffsets, incomingNodes, incomingEdgeIds, incomingCosts, levelNodes, levelXs, levelZs } = graph;
     const edgeAllowed = filter?.edgeAllowed;
     if (filter?.extraSeeds) {
         for (let i = 0; i < filter.extraSeeds.length; i++) {
@@ -464,18 +765,18 @@ export function solveLowerBounds(
             }
         }
     }
-    const blocksByLevel = graph.levelBlocks ?? (graph.levelBlocks = buildLevelBlocks(levelXs, levelZs));
     // Valid upper bound on max_{unsettled i in block b} best[i]: initialized to Infinity, tightened on every block scan.
     // Because best[i] only decreases and settled[i] only flips 0->1, an upper bound never goes stale.
-    const blkUpper = [
-        new Float32Array(blocksByLevel[0]!.count).fill(Infinity),
-        new Float32Array(blocksByLevel[1]!.count).fill(Infinity),
-        new Float32Array(blocksByLevel[2]!.count).fill(Infinity),
-        new Float32Array(blocksByLevel[3]!.count).fill(Infinity),
-    ];
+    const flatUpper = sc.blkUpper;
+    flatUpper.fill(Infinity, 0, totalBlocks);
+    let flatLevelOff0 = 0, flatLevelOff1 = 0, flatLevelOff2 = 0, flatLevelOff3 = 0;
+    if (blocksByLevel) {
+        flatLevelOff1 = blocksByLevel[0]!.count;
+        flatLevelOff2 = flatLevelOff1 + blocksByLevel[1]!.count;
+        flatLevelOff3 = flatLevelOff2 + blocksByLevel[2]!.count;
+    }
     const baseMinTol = Math.max(relaxedRadius, PORTAL_TOL);
     // Static map connected-component areas (all doors open, no danger closed): walks never cross disjoint components.
-    const areas = graph.nodeAreas;
     let goalSingle = -2;
     let goalMulti: number[] | null = null;
     if (areas) {
@@ -492,19 +793,168 @@ export function solveLowerBounds(
     }
     // Landmark walk costs, when the node ranges were taken with this radius. The goal's own range uses goalTol.
     const gTol = areas ? Math.max(areas.goalTol, GOAL_TOL) : GOAL_TOL;
-    const alt = graph.landmarks && graph.landmarks.radius === relaxedRadius ? graph.landmarks : undefined;
-    let goalLo: Uint16Array | undefined, goalHi: Uint16Array | undefined;
-    let uLmOff: Int32Array | undefined, uLmLo: Uint16Array | undefined, uLmHi: Uint16Array | undefined;
-    if (alt) {
-        uLmOff = new Int32Array(alt.count);
-        uLmLo = new Uint16Array(alt.count);
-        uLmHi = new Uint16Array(alt.count);
-        if (goalBoundIdx >= baseN) {
-            goalLo = new Uint16Array(alt.count);
-            goalHi = new Uint16Array(alt.count);
-            for (let k = 0; k < alt.count; k++) landmarkRange(alt.lm, k, goalTile, gTol, goalLo, goalHi, k);
-        }
+    const uLmOff = sc.uLmOff, uLmIdx = sc.uLmIdx, uLmLo = sc.uLmLo, uLmHi = sc.uLmHi;
+    const goalLo = sc.goalLo, goalHi = sc.goalHi;
+    if (alt && goalBoundIdx >= baseN) {
+        for (let k = 0; k < alt.count; k++) landmarkRange(alt.lm, k, goalTile, gTol, goalLo, goalHi, k);
     }
+    const lmArea = alt && areas ? alt.lmArea : -1;
+    const aMulti = areas?.multi;
+
+    const scanAreaGroup = (
+        grp: AreaBlockGroup, uCost: number, tx: number, tz: number, tolerance: number,
+        uSingle: number, uMulti: number[] | null,
+        lmCount: number, pt: Uint16Array | undefined, pLo: Uint16Array | undefined, pHi: Uint16Array | undefined,
+    ) => {
+        const uOff = grp.upperOffset;
+        const { nodes, xs: pXs, zs: pZs, starts, ends, minX, maxX, minZ, maxZ, blockCount, blkLmLo, blkLmHi } = grp;
+        const grpArea = grp.areaId;
+        const isSingleGrp = grpArea >= 0;
+        const grpOnlyLm = isSingleGrp && lmArea >= 0 && grpArea === lmArea
+            && (uSingle === lmArea || (uSingle === -2 && (uMulti === null || uMulti.includes(lmArea))));
+        const useBlkLm = grpOnlyLm && blkLmLo !== undefined && lmCount > 0;
+        for (let b = 0; b < blockCount; b++) {
+            const bUp = flatUpper[uOff + b]!;
+            if (bUp <= uCost) continue;
+            const xLo = minX[b]!, xHi = maxX[b]!, zLo = minZ[b]!, zHi = maxZ[b]!;
+            const bdx = tx < xLo ? xLo - tx : tx > xHi ? tx - xHi : 0;
+            const bdz = tz < zLo ? zLo - tz : tz > zHi ? tz - zHi : 0;
+            let bd = (bdx > bdz ? bdx : bdz) - tolerance;
+            if (bd < 0) bd = 0;
+            if (uCost + bd >= bUp) continue;
+            if (useBlkLm) {
+                let bPruned = false;
+                for (let m = 0; m < lmCount; m++) {
+                    const bmIdx = uLmIdx[m]! * blockCount + b;
+                    const blo = blkLmLo![bmIdx]!;
+                    if (blo === NO_RANGE) continue;
+                    const bhi = blkLmHi![bmIdx]!;
+                    const l = uLmLo[m]!, h = uLmHi[m]!;
+                    const v = blo > h ? blo - h : l > bhi ? l - bhi : 0;
+                    if (v > bd) {
+                        bd = v;
+                        if (uCost + bd >= bUp) { bPruned = true; break; }
+                    }
+                }
+                if (bPruned) continue;
+            }
+            let newUpper = -1;
+            const kEnd = ends[b]!;
+            if (isSingleGrp) {
+                for (let k = starts[b]!; k < kEnd; k++) {
+                    const i = nodes[k]!;
+                    if (settled[i]) continue;
+                    let curBest = best[i]!;
+                    if (curBest > uCost) {
+                        const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
+                        const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
+                        let d = (adx > adz ? adx : adz) - tolerance;
+                        if (d < 0) d = 0;
+                        if (uCost + d < curBest) {
+                            let pruned = false;
+                            for (let m = 0; m < lmCount; m++) {
+                                const mIdx = uLmOff[m]! + i;
+                                const p = pt![mIdx]!;
+                                const h = uLmHi[m]!, l = uLmLo[m]!;
+                                let v: number;
+                                if (p !== 0) {
+                                    v = p > h ? p - h : l > p ? l - p : 0;
+                                } else if (grpOnlyLm) {
+                                    const il = pLo![mIdx]!;
+                                    if (il === NO_RANGE) continue;
+                                    const ih = pHi![mIdx]!;
+                                    v = il > h ? il - h : l > ih ? l - ih : 0;
+                                } else {
+                                    continue;
+                                }
+                                if (v > d) {
+                                    d = v;
+                                    if (uCost + d >= curBest) { pruned = true; break; }
+                                }
+                            }
+                            if (!pruned) {
+                                const nc = uCost + d;
+                                if (nc < curBest) {
+                                    best[i] = nc;
+                                    curBest = best[i]!;
+                                    improvedByEdge[i] = 0;
+                                    pushOrDecrease(i, nc);
+                                }
+                            }
+                        }
+                    }
+                    if (curBest > newUpper) newUpper = curBest;
+                }
+            } else {
+                for (let k = starts[b]!; k < kEnd; k++) {
+                    const i = nodes[k]!;
+                    if (settled[i]) continue;
+                    let curBest = best[i]!;
+                    if (curBest > uCost) {
+                        let areaOk = true;
+                        let onlyLmArea = false;
+                        const im = aMulti![i];
+                        if (uSingle >= 0) {
+                            areaOk = im === null || im === undefined || im.includes(uSingle);
+                            onlyLmArea = areaOk && lmArea >= 0 && uSingle === lmArea;
+                        } else if (uMulti !== null && im !== null && im !== undefined) {
+                            areaOk = false;
+                            let hasOtherArea = false;
+                            for (let a = 0; a < uMulti.length; a++) {
+                                const aid = uMulti[a]!;
+                                if (im.includes(aid)) {
+                                    areaOk = true;
+                                    if (aid !== lmArea) { hasOtherArea = true; break; }
+                                }
+                            }
+                            onlyLmArea = areaOk && lmArea >= 0 && !hasOtherArea;
+                        }
+                        if (areaOk) {
+                            const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
+                            const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
+                            let d = (adx > adz ? adx : adz) - tolerance;
+                            if (d < 0) d = 0;
+                            if (uCost + d < curBest) {
+                                let pruned = false;
+                                for (let m = 0; m < lmCount; m++) {
+                                    const mIdx = uLmOff[m]! + i;
+                                    const p = pt![mIdx]!;
+                                    const h = uLmHi[m]!, l = uLmLo[m]!;
+                                    let v: number;
+                                    if (p !== 0) {
+                                        v = p > h ? p - h : l > p ? l - p : 0;
+                                    } else if (onlyLmArea) {
+                                        const il = pLo![mIdx]!;
+                                        if (il === NO_RANGE) continue;
+                                        const ih = pHi![mIdx]!;
+                                        v = il > h ? il - h : l > ih ? l - ih : 0;
+                                    } else {
+                                        continue;
+                                    }
+                                    if (v > d) {
+                                        d = v;
+                                        if (uCost + d >= curBest) { pruned = true; break; }
+                                    }
+                                }
+                                if (!pruned) {
+                                    const nc = uCost + d;
+                                    if (nc < curBest) {
+                                        best[i] = nc;
+                                        curBest = best[i]!;
+                                        improvedByEdge[i] = 0;
+                                        pushOrDecrease(i, nc);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (curBest > newUpper) newUpper = curBest;
+                }
+            }
+            flatUpper[uOff + b] = newUpper;
+        }
+    };
+
     while (heapSize > 0) {
         const u = heapIdx[0]!;
         const uCost = heapCost[0]!;
@@ -539,13 +989,6 @@ export function solveLowerBounds(
         const uMulti = uSingle === -2 ? (areas ? (isGoal ? goalMulti : areas.multi[u] ?? null) : null) : null;
         const canBridgeAreas = areas !== undefined && uSingle === -2;
         if (tLvl >= 0 && tLvl < 4 && uSingle !== -1 && (improvedByEdge[u] === 1 || tolerance > baseMinTol || canBridgeAreas)) {
-            const peers = levelNodes[tLvl]!, pXs = levelXs[tLvl]!, pZs = levelZs[tLvl]!;
-            const blks = blocksByLevel[tLvl]!;
-            const bCount = blks.count;
-            const upper = blkUpper[tLvl]!;
-            const { starts, ends, minX, maxX, minZ, maxZ } = blks;
-            const aSingle = areas?.single, aMulti = areas?.multi;
-            const lmArea = alt && areas ? alt.lmArea : -1;
             // The walk from a peer ends in the box around u: its landmark range is u's node range, or the goal's.
             // Hoist active landmarks for u once across the plane scan and skip landmark lookups once Chebyshev or any
             // landmark already proves the peer cannot improve best[i].
@@ -561,111 +1004,38 @@ export function solveLowerBounds(
                     const idx = m * rN + rAt;
                     const l = rLo[idx]!;
                     if (l === NO_RANGE) continue;
-                    uLmOff![lmCount] = m * baseN;
-                    uLmLo![lmCount] = l;
-                    uLmHi![lmCount] = rHi![idx]!;
+                    uLmOff[lmCount] = m * baseN;
+                    uLmIdx[lmCount] = m;
+                    uLmLo[lmCount] = l;
+                    uLmHi[lmCount] = rHi![idx]!;
                     lmCount++;
                 }
             }
-            for (let b = 0; b < bCount; b++) {
-                const bUp = upper[b]!;
-                if (bUp <= uCost) continue;
-                const xLo = minX[b]!, xHi = maxX[b]!, zLo = minZ[b]!, zHi = maxZ[b]!;
-                const bdx = tx < xLo ? xLo - tx : tx > xHi ? tx - xHi : 0;
-                const bdz = tz < zLo ? zLo - tz : tz > zHi ? tz - zHi : 0;
-                let bd = (bdx > bdz ? bdx : bdz) - tolerance;
-                if (bd < 0) bd = 0;
-                if (uCost + bd >= bUp) continue;
-                let newUpper = -1;
-                const kEnd = ends[b]!;
-                for (let k = starts[b]!; k < kEnd; k++) {
-                    const i = peers[k]!;
-                    if (settled[i]) continue;
-                    let curBest = best[i]!;
-                    if (curBest > uCost) {
-                        let areaOk = true;
-                        // True iff areas(u) ∩ areas(i) === { lmArea }: every real walk between u and i must stay
-                        // strictly inside the flooded landmark component, so blocked (p === 0) interval bounds hold.
-                        let onlyLmArea = false;
-                        if (aSingle) {
-                            const iSingle = aSingle[i]!;
-                            if (iSingle === -1) {
-                                areaOk = false;
-                            } else if (uSingle >= 0) {
-                                if (iSingle >= 0) {
-                                    areaOk = iSingle === uSingle;
-                                } else {
-                                    const im = aMulti![i];
-                                    areaOk = im === null || im === undefined || im.includes(uSingle);
-                                }
-                                onlyLmArea = areaOk && lmArea >= 0 && uSingle === lmArea;
-                            } else if (uMulti !== null) {
-                                if (iSingle >= 0) {
-                                    areaOk = uMulti.includes(iSingle);
-                                    onlyLmArea = areaOk && lmArea >= 0 && iSingle === lmArea;
-                                } else {
-                                    const im = aMulti![i];
-                                    if (im !== null && im !== undefined) {
-                                        areaOk = false;
-                                        let hasOtherArea = false;
-                                        for (let a = 0; a < uMulti.length; a++) {
-                                            const aid = uMulti[a]!;
-                                            if (im.includes(aid)) {
-                                                areaOk = true;
-                                                if (aid !== lmArea) { hasOtherArea = true; break; }
-                                            }
-                                        }
-                                        onlyLmArea = areaOk && lmArea >= 0 && !hasOtherArea;
-                                    }
-                                }
-                            } else {
-                                // u is wildcard (-2, null): only strictly in lmArea when i itself is strictly lmArea.
-                                onlyLmArea = lmArea >= 0 && iSingle === lmArea;
-                            }
-                        }
-                        if (areaOk) {
-                            const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
-                            const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
-                            let d = (adx > adz ? adx : adz) - tolerance;
-                            if (d < 0) d = 0;
-                            if (uCost + d < curBest) {
-                                let pruned = false;
-                                for (let m = 0; m < lmCount; m++) {
-                                    const mIdx = uLmOff![m]! + i;
-                                    const p = pt![mIdx]!;
-                                    const h = uLmHi![m]!;
-                                    const l = uLmLo![m]!;
-                                    let v: number;
-                                    if (p !== 0) {
-                                        v = p > h ? p - h : l > p ? l - p : 0;
-                                    } else if (onlyLmArea) {
-                                        const il = pLo![mIdx]!;
-                                        if (il === NO_RANGE) continue;
-                                        const ih = pHi![mIdx]!;
-                                        v = il > h ? il - h : l > ih ? l - ih : 0;
-                                    } else {
-                                        continue;
-                                    }
-                                    if (v > d) {
-                                        d = v;
-                                        if (uCost + d >= curBest) { pruned = true; break; }
-                                    }
-                                }
-                                if (!pruned) {
-                                    const nc = uCost + d;
-                                    if (nc < curBest) {
-                                        best[i] = nc;
-                                        curBest = best[i]!;
-                                        improvedByEdge[i] = 0;
-                                        pushOrDecrease(i, nc);
-                                    }
-                                }
-                            }
-                        }
+            if (part) {
+                const plvl = part.levels[tLvl]!;
+                if (uSingle >= 0) {
+                    const grp = plvl.byArea.get(uSingle);
+                    if (grp) scanAreaGroup(grp, uCost, tx, tz, tolerance, uSingle, uMulti, lmCount, pt, pLo, pHi);
+                    if (plvl.wild) scanAreaGroup(plvl.wild, uCost, tx, tz, tolerance, uSingle, uMulti, lmCount, pt, pLo, pHi);
+                } else if (uMulti !== null) {
+                    for (let a = 0; a < uMulti.length; a++) {
+                        const grp = plvl.byArea.get(uMulti[a]!);
+                        if (grp) scanAreaGroup(grp, uCost, tx, tz, tolerance, uSingle, uMulti, lmCount, pt, pLo, pHi);
                     }
-                    if (curBest > newUpper) newUpper = curBest;
+                    if (plvl.wild) scanAreaGroup(plvl.wild, uCost, tx, tz, tolerance, uSingle, uMulti, lmCount, pt, pLo, pHi);
+                } else {
+                    const all = plvl.allGroups;
+                    for (let a = 0; a < all.length; a++) {
+                        scanAreaGroup(all[a]!, uCost, tx, tz, tolerance, uSingle, uMulti, lmCount, pt, pLo, pHi);
+                    }
                 }
-                upper[b] = newUpper;
+            } else {
+                const lvlOff = tLvl === 0 ? flatLevelOff0 : tLvl === 1 ? flatLevelOff1 : tLvl === 2 ? flatLevelOff2 : flatLevelOff3;
+                scanFlatBlocks(
+                    blocksByLevel![tLvl]!, levelNodes[tLvl]!, levelXs[tLvl]!, levelZs[tLvl]!,
+                    flatUpper, lvlOff, uCost, tx, tz, tolerance, lmCount, pt, uLmOff, uLmLo, uLmHi,
+                    settled, best, improvedByEdge, pushOrDecrease,
+                );
             }
             if (goalBoundIdx >= baseN && goalTile.level === tLvl && !settled[goalBoundIdx]) {
                 const dx = goalTile.x - tx, dz = goalTile.z - tz;
