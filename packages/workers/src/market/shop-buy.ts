@@ -739,7 +739,7 @@ export async function runShopBuy(
             return;
         }
         if (opts?.clearPack) {
-            await depositPack(s, i => /^coins$/i.test(i.name) || conf.items.some(t => t.re.test(i.name)));
+            await depositPack(s, i => /^coins$/i.test(i.name) || conf.items.some(t => t.re.test(i.name)) || (!!conf.realm && inRealm() && conf.realm.toll.item.test(i.name)));
         }
         const desiredFloat = Math.min(FLOAT, COIN_RESERVE + MAX_SPEND - spentTotal);
         if (loadFloat && (guarded ? coins() < desiredFloat : coins() < 1000) && desiredFloat > coins()) {
@@ -773,6 +773,12 @@ export async function runShopBuy(
             }
         }
         await bankCargo(s, conf.items.map(i => i.re));
+        if (loadFloat && conf.realm && inRealm() && hasFastBankDirect(s) && s.sdk.getInventory().length < 28 && !s.sdk.getInventory().some(i => conf.realm!.toll.item.test(i.name))) {
+            const tollRow = s.sdk.getState()?.bank?.items?.find((i: any) => conf.realm!.toll.item.test(i.name));
+            if (tollRow) {
+                await withdrawBatchFast(s, [{ id: tollRow.id, amount: 1 }], fastBankWaitUntil(s), { timeoutTicks: 8, asNote: false });
+            }
+        }
         stock.clear();
         for (const item of s.sdk.getState()?.bank?.items ?? []) stock.set(item.name.toLowerCase(), item.count);
         await s.bot.closeInterface();

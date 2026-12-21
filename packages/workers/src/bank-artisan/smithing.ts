@@ -11,7 +11,7 @@ import { depositObserved } from '../../../core/src/deposit';
 import { idleByDelta, ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { otherTicks, tickSplit } from '../../../core/src/tick-split';
 import { componentId } from '../../../core/src/logout';
-import { elementalRuneCost } from '../../../core/src/magic-data';
+import { elementalRuneCost, nativeTeleport, type NativeTeleport } from '../../../core/src/magic-data';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
@@ -875,7 +875,16 @@ export async function runSmeltBatch(
         }
     };
     const closeBank = async () => {
-        if (state()?.bank.isOpen && (!(await s.bot.closeBank()).success || !await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 }))) {
+        if (!state()?.bank.isOpen) return;
+        if (hasDirectChannel(s)) {
+            closingBankTick = s.tick();
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            if (!await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 })) {
+                throw Error('smelt bonus bank close unknown');
+            }
+            return;
+        }
+        if (!(await s.bot.closeBank()).success || !await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 5 })) {
             throw Error('smelt bonus bank close unknown');
         }
     };
@@ -906,9 +915,16 @@ export async function runSmeltBatch(
             const stock = count(bankRows(), id);
             if (!row || stock < 1) throw Error('smelt original/bonus gear unavailable');
             uncertainBonus = true;
-            await s.bot.withdrawItem(row, 1, { asNote: false });
-            if (!await waitUntil(s, () => held(id) === before + 1 && count(bankRows(), id) === stock - 1, { timeoutTicks: 8 })) {
-                throw Error('smelt bonus withdrawal unknown');
+            if (hasDirectChannel(s)) {
+                const wRes = await withdrawItemsBatchFast(s, [{ id, amount: 1, name: row.name }], { stop: over, timeoutTicks: 8 });
+                if (!wRes.ok || held(id) !== before + 1 || count(bankRows(), id) !== stock - 1) {
+                    throw Error('smelt bonus withdrawal unknown');
+                }
+            } else {
+                await s.bot.withdrawItem(row, 1, { asNote: false });
+                if (!await waitUntil(s, () => held(id) === before + 1 && count(bankRows(), id) === stock - 1, { timeoutTicks: 8 })) {
+                    throw Error('smelt bonus withdrawal unknown');
+                }
             }
             uncertainBonus = false;
         }
@@ -3115,6 +3131,42 @@ export function smithFurnaceTickFields(ticks: number, split: Readonly<Record<Smi
 
 const NATURE_RUNE = 561;
 
+/**
+ * Plan a banked standard-spellbook teleport (Lumbridge / Varrock) using native magic_spells.dbrow rune costs,
+ * honoring worn elemental staves and optional extra bank items (e.g. Dramen staff) withdrawn in the same tick.
+ */
+export function planBankedStandardTeleport(
+    spellName: 'lumbridge' | 'varrock',
+    opts: {
+        magicLevel: number;
+        members: boolean;
+        worn: readonly { id: number; slot: number }[];
+        inv: Stock;
+        bank: Stock;
+        extraWithdrawIds?: readonly number[];
+    },
+): { ok: true; spell: NativeTeleport; withdraw: { id: number; amount: number }[] } | { ok: false } {
+    const spell = nativeTeleport(spellName);
+    if (opts.magicLevel < spell.level) return { ok: false };
+    if (spell.members && !opts.members) return { ok: false };
+    const withdraw: { id: number; amount: number }[] = [];
+    for (const [idStr, qty] of Object.entries(spell.runes)) {
+        const id = Number(idStr);
+        const eff = elementalRuneCost(id, qty, opts.worn, opts.members);
+        if (eff <= 0) continue;
+        const haveInv = count(opts.inv, id);
+        const short = Math.max(0, eff - haveInv);
+        if (short === 0) continue;
+        if (count(opts.bank, id) < short) return { ok: false };
+        withdraw.push({ id, amount: short });
+    }
+    for (const extraId of opts.extraWithdrawIds ?? []) {
+        if (opts.worn.some(e => e.id === extraId) || count(opts.inv, extraId) > 0) continue;
+        if (count(opts.bank, extraId) > 0) withdraw.push({ id: extraId, amount: 1 });
+    }
+    return { ok: true, spell, withdraw };
+}
+
 export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOptions) {
     const start = s.tick();
     const targetLevel = opts.targetLevel ?? 99;
@@ -3336,12 +3388,72 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         if (heat) barsSuperheated += mineRes.banked;
         leg(heat ? 'mine-superheat' : 'mine', mineRes.banked);
     };
+    const tryBankedStandardTeleport = async (
+        spellName: 'lumbridge' | 'varrock',
+        fallbackBank: { x: number; z: number; level: number },
+        extraWithdrawIds: readonly number[] = [],
+        equipAfterId?: number,
+    ): Promise<boolean> => {
+        if (over()) return false;
+        await openNearestOrTargetBank(fallbackBank);
+        const bankRows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+        const worn = (s.sdk.getEquipment?.() ?? []).filter(Boolean).map(e => ({ id: e.id, slot: e.slot }));
+        const tp = planBankedStandardTeleport(spellName, {
+            magicLevel: s.sdk.getSkill('Magic')?.level ?? 1,
+            members: isMembers(),
+            worn,
+            inv: inv(),
+            bank: bankRows,
+            extraWithdrawIds,
+        });
+        if (!tp.ok) {
+            await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
+            return false;
+        }
+        const slotsNeeded = tp.withdraw.reduce((n, r) => n + (held(r.id) > 0 ? 0 : 1), 0);
+        if (28 - inv().length < slotsNeeded) {
+            const keep = new Set<number>([...Object.keys(tp.spell.runes).map(Number), ...extraWithdrawIds]);
+            const clutterIds = inv().filter(i => !keep.has(i.id)).map(i => i.id);
+            if (clutterIds.length) await split.time('bank', () => depositPackIds(clutterIds));
+        }
+        if (tp.withdraw.length) {
+            const got = await split.time('bank', () => withdrawItemsBatchFast(s, tp.withdraw, { stop: over, timeoutTicks: 8 }));
+            if (!got.ok) {
+                await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
+                return false;
+            }
+        }
+        await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
+        if (equipAfterId !== undefined && !wornEquipmentIds().includes(equipAfterId)) {
+            const eqItem = inv().find(i => i.id === equipAfterId);
+            if (eqItem) {
+                await s.bot.equipItem(eqItem);
+                await waitUntil(s, () => wornEquipmentIds().includes(equipAfterId) || over(), { timeoutTicks: 5 });
+            }
+        }
+        const comp = componentId(tp.spell.component);
+        if (hasDirectChannel(s)) {
+            await s.direct({ type: 'clickComponent', componentId: comp, reason: 'SDK' });
+        } else {
+            await s.sdk.sendClickComponent(comp);
+        }
+        const landed = await waitUntil(
+            s,
+            () => {
+                const pos = s.sdk.getState()?.player;
+                return over() || (!!pos && pos.level === tp.spell.to.level && Math.max(Math.abs(pos.worldX - tp.spell.to.x), Math.abs(pos.worldZ - tp.spell.to.z)) <= 6);
+            },
+            { timeoutTicks: 10 },
+        );
+        if (landed && !over()) await waitTicks(s, 2);
+        return landed;
+    };
     if (superheat ? superheatBars > 0 : ironMineTarget > 0) {
         if (!over()) await mineIron(superheat ? superheatBars : ironMineTarget, superheat);
     }
     if (superheat && superheatBars < ironMineTarget && !over()) {
         superheat = false;
-        const snapMid = await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS);
+        const snapMid = superheatBars > 0 ? await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS) : snap0;
         plan = planFrom(snapMid, s.sdk.getSkillXp('Smithing') ?? xp0);
         forging = evaluateForging(snapMid, plan);
         const ores = forging.use ? Math.max(0, plan.ironBarsToSmelt - snapMid.ironOres) : furnaceOres(plan);
@@ -3378,7 +3490,14 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         const buyNeed = Math.max(0, forging.ringsNeeded - snapForging.forgingRings - snapForging.rubyRings);
         if (buyNeed > 0 && !over()) {
             const p = s.sdk.getState()?.player;
-            if (p && p.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Zanaris');
+            let teleported = false;
+            if (p && p.worldX < 3100) {
+                teleported = await split.time('walk', () => tryBankedStandardTeleport('lumbridge', ARDOUGNE_SOUTH_BANK, [DRAMEN_STAFF], DRAMEN_STAFF));
+            }
+            if (!teleported) {
+                const pNow = s.sdk.getState()?.player;
+                if (pNow && pNow.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Zanaris');
+            }
             const spendCap = buyNeed * IRKSOL_RUBY_RING_BOUND + 200;
             const { runShopBuy } = await import('../market/shop-buy');
             const shopRes = await split.time('walk', () => runShopBuy(s as any, {
@@ -3564,7 +3683,10 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     if ((plan.platesToSmith > 0 || plan.tipBars > 0) && !over()) {
         // Walk directly to Varrock West bank before calling runSmithBatch so Prince Ali free-toll accounts avoid the toll guard dialog.
         const smithBank = CATALOG_SMITH_BANK ? { ...CATALOG_SMITH_BANK, level: 0 } : { x: 3185, z: 3436, level: 0 };
-        // One walk from Ardougne finds no route inside its search (research/smith-magic-strict.md), so go by Draynor.
+        // One walk from Ardougne finds no route inside its search (research/smith-magic-strict.md), so teleport to Varrock when banked runes allow, else go by Draynor.
+        if (!near(smithBank, 45)) {
+            await split.time('walk', () => tryBankedStandardTeleport('varrock', useShiloSmelt ? SHILO_BANK : AL_KHARID_BANK));
+        }
         const p = s.sdk.getState()?.player;
         if (p && p.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Varrock');
         await walkTo(smithBank, 'Varrock West bank');

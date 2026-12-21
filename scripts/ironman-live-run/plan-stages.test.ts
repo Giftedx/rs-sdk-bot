@@ -372,16 +372,20 @@ describe('the optimized-order stage plan', () => {
         }, 'Solo')!;
         const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: RowStep[] };
         const sup = forgingSupplyForRow(v, () => 250);
-        expect(sup).toMatchObject({ use: true, ringsNeeded: 4, shortRings: 4, buyRubyRings: 4, needCosmics: 4, needFire: 20, irksolSpendCap: 4 * 1093 + 200 });
-        expect(sup.runeCoins).toBe(lundailShelfCost(564, 4) + lundailShelfCost(554, 17));
+        expect(sup).toMatchObject({ use: true, ringsNeeded: 4, shortRings: 4, buyRubyRings: 4, needCosmics: 4, needFire: 21, needEarth: 1, irksolSpendCap: 4 * 1093 + 200 });
+        expect(sup.runeCoins).toBe(lundailShelfCost(564, 4) + lundailShelfCost(554, 18) + lundailShelfCost(557, 1));
         const step = superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v, () => 250);
-        expect(parseStep(step.text).env).toMatchObject({ NATURES_LEAVE: '250', RUNES_HELD: '564:4,554:20' });
+        expect(parseStep(step.text).env).toMatchObject({ NATURES_LEAVE: '250', RUNES_HELD: '564:4,554:21,557:1' });
         expect(step.skipIfOwnedIds).toBeUndefined();
-        // Once cosmics + fire runes are already owned, Lundail keeps its normal skip rule.
+        expect(stepDecision(step, v).run).toBe(true);
+        // Once cosmics + fire + earth runes are already owned and the Lundail shelf is reserved (leave=250), skip the empty trip.
         v.ownedCounts!.set(564, 4);
-        v.ownedCounts!.set(554, 20);
+        v.ownedCounts!.set(554, 21);
+        v.ownedCounts!.set(557, 1);
         const stepOwned = superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v, () => 250);
         expect(stepOwned.skipIfOwnedIds).toEqual([561]);
+        expect(stepOwned.skipReason).toContain('leave=250');
+        expect(stepDecision(stepOwned, v).run).toBe(false);
         expect(forgingSupplyForRow(v, () => 250).runeCoins).toBe(0);
     });
 
@@ -710,8 +714,8 @@ describe('the row runner rules', () => {
         expect(haggis.indexOf('lundail-runes')).toBe(30);
         expect(haggis.indexOf('lundail-runes')).toBeLessThan(haggis.indexOf('regicide'));
         expect((PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps[0]!.text).toContain('bronze-wire.ts');
-        // The teleport float (24 laws, 107 airs) plus craft-flax's 102 Telekinetic Grab casts (1 law and 1 air each).
-        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3');
+        // The teleport float (24 laws, 107 airs), craft-flax's 102 Telekinetic Grab casts, and smith-superheat-shop-99's forging/teleport runes.
+        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 126 RUNES_HELD=554:31,555:7,556:209,557:5,564:4');
         expect(LUNDAIL_FLOAT).toEqual({ law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } });
         const at = (xp: number, laws = 0) => view({ skills: { Magic: xp }, ownedCounts: new Map([[563, laws]]), ownedIds: new Set(laws ? [563] : []) });
         // HaggisIron: Magic 65, no laws.
@@ -789,7 +793,7 @@ describe('the row runner rules', () => {
         const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
         // HaggisIron before row 31: no laws, no airs.
         const v = parseStatusView({ name: 'Solo', skills: [{ name: 'Magic', xp: 99_500 }, { name: 'Thieving', xp: XP_99 }], bank: [{ id: 995, name: 'Coins', count: 9038 }] }, 'Solo')!;
-        const runes = lundailShelfCost(556, 209) + lundailShelfCost(554, 9) + lundailShelfCost(555, 7) + lundailShelfCost(557, 3);
+        const runes = lundailShelfCost(556, 209) + lundailShelfCost(554, 31) + lundailShelfCost(555, 7) + lundailShelfCost(557, 5) + lundailShelfCost(564, 4);
         const price = lundailShelfCost(563, 126) + runes;
         expect(purchaseCost('lundail-runes', 0, v)).toBe(price);
         expect(price).toBeGreaterThan(15_000);

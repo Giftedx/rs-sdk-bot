@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
@@ -227,4 +227,60 @@ test('forgingRingsPlan sizes Irksol ruby rings and Lvl-3 Enchant eligibility saf
     expect(forgingRingsPlan({ ...base, coinsHave: 4 * 1093 + 199 }).use).toBe(false);
     expect(forgingRingsPlan({ ...base, barType: 'steel' }).use).toBe(false);
     expect(forgingRingsPlan({ ...base, members: false }).use).toBe(false);
+});
+
+test('planBankedStandardTeleport plans Lumbridge + Dramen staff and Varrock teleports while respecting worn staves and shortfalls', () => {
+    const lum = planBankedStandardTeleport('lumbridge', {
+        magicLevel: 75,
+        members: true,
+        worn: [],
+        inv: [],
+        bank: [
+            { id: 563, count: 36 },
+            { id: 556, count: 37 },
+            { id: 557, count: 2 },
+            { id: 772, count: 1 },
+        ],
+        extraWithdrawIds: [772],
+    });
+    expect(lum.ok).toBe(true);
+    if (lum.ok) {
+        expect(lum.spell.component).toBe('magic:lumbridge_teleport');
+        expect(lum.withdraw).toEqual([
+            { id: 556, amount: 3 },
+            { id: 557, amount: 1 },
+            { id: 563, amount: 1 },
+            { id: 772, amount: 1 },
+        ]);
+    }
+    const varrockStaff = planBankedStandardTeleport('varrock', {
+        magicLevel: 25,
+        members: true,
+        worn: [{ id: 1387, slot: 3 }],
+        inv: [{ id: 563, count: 1 }],
+        bank: [{ id: 556, count: 3 }],
+    });
+    expect(varrockStaff.ok).toBe(true);
+    if (varrockStaff.ok) {
+        expect(varrockStaff.spell.component).toBe('magic:varrock_teleport');
+        expect(varrockStaff.withdraw).toEqual([{ id: 556, amount: 3 }]);
+    }
+    expect(
+        planBankedStandardTeleport('lumbridge', {
+            magicLevel: 30,
+            members: true,
+            worn: [],
+            inv: [],
+            bank: [{ id: 563, count: 10 }, { id: 556, count: 10 }, { id: 557, count: 10 }],
+        }),
+    ).toEqual({ ok: false });
+    expect(
+        planBankedStandardTeleport('lumbridge', {
+            magicLevel: 75,
+            members: true,
+            worn: [],
+            inv: [],
+            bank: [{ id: 563, count: 10 }, { id: 556, count: 10 }],
+        }),
+    ).toEqual({ ok: false });
 });
