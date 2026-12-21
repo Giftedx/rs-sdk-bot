@@ -1783,8 +1783,10 @@ async function walkFarLegs(
             if (significantShortcut && plan) {
                 const approached = await router(planTo, { from: curPos, to: planTo, plan, near: true });
                 if (to.level === 0 && to.z < UNDERGROUND) return approached;
-                if (!approached.ok || stopped()) return stopped() ? STOPPED : approached;
-                return router(to);
+                if (stopped()) return STOPPED;
+                if (approached.ok) return router(to);
+                // Fall back to ground hops/walkRest when an upstairs shortcut edge (e.g. Magic Guild portal) is rejected.
+                return walkRest();
             }
             // A straight corridor from Ardougne ends outside the east fence.
             // Keep any valid tree transport, otherwise cross the observed gate.
@@ -1792,8 +1794,9 @@ async function walkFarLegs(
                 if (plan) {
                     const approached = await router(planTo, { from: curPos, to: planTo, plan });
                     if (to.level === 0 && to.z < UNDERGROUND) return approached;
-                    if (!approached.ok || stopped()) return stopped() ? STOPPED : approached;
-                    return router(to);
+                    if (stopped()) return STOPPED;
+                    if (approached.ok) return router(to);
+                    return walkRest();
                 }
                 const entered = await enterStronghold(heckelIO(s, world, reserve));
                 if (!entered.ok || stopped()) return stopped() ? STOPPED : entered;
