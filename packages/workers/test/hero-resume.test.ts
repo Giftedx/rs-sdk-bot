@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { HERO_BLACKARM, HERO_JOURNAL_TITLE, heroBlackArmPlan, heroBlackArmStage, heroResumeKitHeld } from '../src/quest/hero-resume';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseJm2 } from '../../knowledge/src/jm2';
+import { FALADOR_COOK_RANGE } from '../../../scripts/generated/quest-hero';
+import { HERO_BLACKARM, HERO_JOURNAL_TITLE, HERO_RESUME_FARES, heroBlackArmPlan, heroBlackArmStage, heroResumeFares, heroResumeKitHeld } from '../src/quest/hero-resume';
 
 const counts = (ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 // HaggisIron's pack and worn items when plan-39-heroes-quest stopped in the mansion (status file).
@@ -65,14 +69,32 @@ describe('heroResumeKitHeld', () => {
         const preMansion = LIVE.filter(i => i !== 1588);
         expect(heroResumeKitHeld(counts(preMansion))).toBe(true);
         expect(heroResumeKitHeld(counts(preMansion.filter(i => i !== 1125)))).toBe(false);
-        // A cooked eel needs no rod, bait or fire.
+        // A cooked or raw lava eel needs no rod, bait, logs or tinderbox (quest-hero falls back to Falador Range 2728).
         expect(heroResumeKitHeld(counts([1588, 2149]))).toBe(true);
+        expect(heroResumeKitHeld(counts([1579, 2148]))).toBe(true);
+        expect(heroResumeFares(counts([1579, 1583, 2148]))).toBe(0);
+        expect(heroResumeFares(counts([1579, 1583, 2149]))).toBe(0);
+        expect(heroResumeFares(counts([1579, 2148]))).toBe(HERO_RESUME_FARES);
+        expect(heroResumeFares(counts(LIVE))).toBe(HERO_RESUME_FARES);
         expect(heroResumeKitHeld(counts([1588, 2148, 590, 1511]))).toBe(true);
         expect(heroResumeKitHeld(counts([1588, 1585, 590, 1511]))).toBe(false);
         // A deferred-Gerrant kit holds harralander (unf) + >=125 coins (buys rod + bait at Gerrant during quest-hero).
         const noRodBait = LIVE.filter(i => i !== 307 && i !== 313 && i !== 995);
         expect(heroResumeKitHeld(id => (id === 995 ? 125 : counts(noRodBait)(id)))).toBe(true);
         expect(heroResumeKitHeld(id => (id === 995 ? 124 : counts(noRodBait)(id)))).toBe(false);
+    });
+
+    test('quest-hero dismisses level-up modals before firemaking, skips Taverley when holding rawEel, and targets the real Falador Range', () => {
+        const map = parseJm2('m46_52.jm2', readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m46_52.jm2'), 'utf8'));
+        expect(map.locs.some((l) => l.level === 0 && l.id === FALADOR_COOK_RANGE.id && l.x === FALADOR_COOK_RANGE.x && l.z === FALADOR_COOK_RANGE.z)).toBe(true);
+        const src = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-hero.ts'), 'utf8');
+        expect(src).toContain('if (!q.has(ITEM.rawEel)) {');
+        const eelIdx = src.indexOf('async function eel(');
+        const shutIdx = src.indexOf('if (q.dialogOpen()) await shut(q);', eelIdx);
+        const fireIdx = src.indexOf('await q.useOnItem(ITEM.tinderbox, ITEM.logs);', eelIdx);
+        expect(shutIdx).toBeGreaterThan(eelIdx);
+        expect(shutIdx).toBeLessThan(fireIdx);
+        expect(src).toContain("await q.walk('falador range'");
     });
 });
 

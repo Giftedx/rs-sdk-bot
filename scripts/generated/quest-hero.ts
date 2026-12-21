@@ -67,6 +67,8 @@ export function shouldTeleCamelotForIceQueen(pos: { worldX: number; worldZ: numb
 
 const SEERS_BANK = { x: 2725, z: 3493, level: 0 } as const;
 const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
+/** Permanent Falador Range (maps/m46_52.jm2:8460, openable door 1512 at 2989,3368): fallback if firemaking fails or logs are absent on resume. */
+export const FALADOR_COOK_RANGE = { id: 2728, x: 2988, z: 3365, stand: { x: 2989, z: 3365 } } as const;
 
 /** Picks Seers Bank right after Camelot Teleport (300t to Barnaby vs 326t via Ardougne South Bank), else Ardougne South Bank. */
 export function pickPreEntranaBank(pos: { worldX: number; worldZ: number; level?: number } | undefined): { x: number; z: number; level: number } {
@@ -683,68 +685,92 @@ async function gerrant(q: Q): Promise<void> {
 // Taverley dungeon as in quest-scorpion.ts: the Jailer's key, Velrak's cell, the dusty key, the deep gate; then the lava
 // spot. Baby blue dragons at the spot restart the fishing roll with every hit (lavafish.rs2:46-67), so they die first.
 async function eel(q: Q): Promise<void> {
-    if (onEntrana(q) || (!under(q) && (q.cheb(LOC.tavLadder.x, LOC.tavLadder.z) > 190 || q.cnt(563) >= 2))) {
-        await teleIfCastable(q, 'falador teleport', 'magic:falador_teleport');
-    }
-    await q.walk('taverley ladder', [{ x: LOC.tavLadder.x, z: LOC.tavLadder.z + 1, tol: 1 }]);
-    await q.climb('taverley ladder', () => liveLoc(q, LOC.tavLadder), /climb-down/i, () => under(q));
-    q.blockDoor(0, LOC.gate.x, LOC.gate.z);
-    await pfm(q, true);
-    if (!q.has(ITEM.dusty)) {
-        await q.walk('to jailer', [{ ...AT.jailer, tol: 3 }]);
-        await cast(q, 'jailer', [NPC.jailer], () => !!ground(q, ITEM.jailKey) || q.has(ITEM.jailKey), { ticks: 200, anchor: AT.jailer, keepPfm: true });
-        if (!q.has(ITEM.jailKey)) await pickup(q, 'jail key', ITEM.jailKey);
-        const inCell = () => z(q) < LOC.jail.z;
-        await q.walk('cell door', [{ x: LOC.jail.x, z: LOC.jail.z, tol: 1 }]);
-        await q.step('cell door', () => q.useOnLoc(ITEM.jailKey, LOC.jail), inCell, 15, 4);
-        await q.talk('velrak', /^velrak/i, [/know anywhere good to explore/i, /yes please/i], () => q.has(ITEM.dusty) && !q.dialogOpen(), AT.velrak, 40);
-        await q.step('leave cell', () => q.opLoc(LOC.jail, 1), () => !inCell(), 15, 4);
-        q.milestone('dusty key');
-    }
-    const pastGate = () => x(q) < LOC.gate.x && Math.abs(z(q) - LOC.gate.z) < 40;
-    await q.walk('deep gate', [{ x: LOC.gate.x + 1, z: LOC.gate.z, tol: 1 }]);
-    await q.step('deep gate', () => q.useOnLoc(ITEM.dusty, LOC.gate), pastGate, 15, 4);
-    await q.walk('lava', [{ ...AT.lava, tol: 1 }]);
-    await dropIds(q, [ITEM.jailKey]);
-    let last = -100;
-    const t0 = q.T();
-    while (!q.has(ITEM.rawEel)) {
-        await q.guard('eel');
-        await keepPrayer(q);
-        if (q.T() - t0 > 1800) await q.fail('no eel');
-        const nearLava = (n: any) => Math.max(Math.abs(n.x - AT.lava.x), Math.abs(n.z - AT.lava.z)) <= 3 && n.reachable !== false && (n.hp === undefined || n.hp > 0);
-        const blocker = npcsOf(q, [NPC.baby]).find(n => nearLava(n) && n.distance <= 3);
-        if (blocker) {
-            const targetIdx = blocker.index;
-            await cast(q, 'baby blue dragon', [NPC.baby], () => !npcsOf(q, [NPC.baby]).some(n => n.index === targetIdx && nearLava(n)), { ticks: 120, anchor: AT.lava, pick: n => n.index === targetIdx || nearLava(n), keepPfm: true });
-            await q.walk('lava back', [{ ...AT.lava, tol: 1 }]);
-            last = -100;
-            continue;
+    if (!q.has(ITEM.rawEel)) {
+        if (onEntrana(q) || (!under(q) && (q.cheb(LOC.tavLadder.x, LOC.tavLadder.z) > 190 || q.cnt(563) >= 2))) {
+            await teleIfCastable(q, 'falador teleport', 'magic:falador_teleport');
         }
-        if (q.T() - last >= 8) {
-            const f = npcsOf(q, [NPC.spot])[0];
-            if (!f) await q.fail('no lava fishing spot');
-            last = q.T();
-            await q.s.direct({ type: 'interactNpc', npcIndex: f.index, optionIndex: 1, reason: 'SDK' });
+        await q.walk('taverley ladder', [{ x: LOC.tavLadder.x, z: LOC.tavLadder.z + 1, tol: 1 }]);
+        await q.climb('taverley ladder', () => liveLoc(q, LOC.tavLadder), /climb-down/i, () => under(q));
+        q.blockDoor(0, LOC.gate.x, LOC.gate.z);
+        await pfm(q, true);
+        if (!q.has(ITEM.dusty)) {
+            await q.walk('to jailer', [{ ...AT.jailer, tol: 3 }]);
+            await cast(q, 'jailer', [NPC.jailer], () => !!ground(q, ITEM.jailKey) || q.has(ITEM.jailKey), { ticks: 200, anchor: AT.jailer, keepPfm: true });
+            if (!q.has(ITEM.jailKey)) await pickup(q, 'jail key', ITEM.jailKey);
+            const inCell = () => z(q) < LOC.jail.z;
+            await q.walk('cell door', [{ x: LOC.jail.x, z: LOC.jail.z, tol: 1 }]);
+            await q.step('cell door', () => q.useOnLoc(ITEM.jailKey, LOC.jail), inCell, 15, 4);
+            await q.talk('velrak', /^velrak/i, [/know anywhere good to explore/i, /yes please/i], () => q.has(ITEM.dusty) && !q.dialogOpen(), AT.velrak, 40);
+            await q.step('leave cell', () => q.opLoc(LOC.jail, 1), () => !inCell(), 15, 4);
+            q.milestone('dusty key');
         }
-        await q.waitTicks(1);
+        const pastGate = () => x(q) < LOC.gate.x && Math.abs(z(q) - LOC.gate.z) < 40;
+        await q.walk('deep gate', [{ x: LOC.gate.x + 1, z: LOC.gate.z, tol: 1 }]);
+        await q.step('deep gate', () => q.useOnLoc(ITEM.dusty, LOC.gate), pastGate, 15, 4);
+        await q.walk('lava', [{ ...AT.lava, tol: 1 }]);
+        await dropIds(q, [ITEM.jailKey]);
+        let last = -100;
+        const t0 = q.T();
+        while (!q.has(ITEM.rawEel)) {
+            await q.guard('eel');
+            await keepPrayer(q);
+            if (q.T() - t0 > 1800) await q.fail('no eel');
+            const nearLava = (n: any) => Math.max(Math.abs(n.x - AT.lava.x), Math.abs(n.z - AT.lava.z)) <= 3 && n.reachable !== false && (n.hp === undefined || n.hp > 0);
+            const blocker = npcsOf(q, [NPC.baby]).find(n => nearLava(n) && n.distance <= 3);
+            if (blocker) {
+                const targetIdx = blocker.index;
+                await cast(q, 'baby blue dragon', [NPC.baby], () => !npcsOf(q, [NPC.baby]).some(n => n.index === targetIdx && nearLava(n)), { ticks: 120, anchor: AT.lava, pick: n => n.index === targetIdx || nearLava(n), keepPfm: true });
+                await q.walk('lava back', [{ ...AT.lava, tol: 1 }]);
+                last = -100;
+                continue;
+            }
+            if (q.T() - last >= 8) {
+                const f = npcsOf(q, [NPC.spot])[0];
+                if (!f) await q.fail('no lava fishing spot');
+                last = q.T();
+                await q.s.direct({ type: 'interactNpc', npcIndex: f.index, optionIndex: 1, reason: 'SDK' });
+            }
+            await q.waitTicks(1);
+        }
+        q.milestone('raw eel');
+        await pfm(q, false);
     }
-    q.milestone('raw eel');
-    await pfm(q, false);
-    if (!(await teleIfCastable(q, 'falador teleport (eel)', 'magic:falador_teleport'))) {
-        await leaveTaverley(q, 'eel exit');
+    if (under(q) || q.cheb(FALADOR_COOK_RANGE.stand.x, FALADOR_COOK_RANGE.stand.z) > 150) {
+        if (!(await teleIfCastable(q, 'falador teleport (eel)', 'magic:falador_teleport')) && under(q)) {
+            await leaveTaverley(q, 'eel exit');
+        }
     }
+    // Dismiss any level-up modal (e.g. Magic level-up from Falador Teleport) before lighting logs: firemaking.rs2:97
+    // drops the log via inv_dropslot then queues p_opobj(4), which stalls while a chat modal stays open.
+    if (q.dialogOpen()) await shut(q);
     const fire = () => q.findLoc((l: any) => /^fire$/i.test(l.name) && l.distance <= 2);
     for (let k = 0; k < 4 && !q.has(ITEM.eel); k++) {
         await q.guard('cook eel');
+        if (q.dialogOpen()) await shut(q);
         if (!fire()) {
+            if (!q.has(ITEM.tinderbox) || !q.has(ITEM.logs)) break;
             const logs0 = q.cnt(ITEM.logs);
             await q.useOnItem(ITEM.tinderbox, ITEM.logs);
             await q.waitUntil(() => q.cnt(ITEM.logs) < logs0 && !!fire(), 20);
         }
-        if (!fire()) { await q.dash('fire tile', x(q) + (k % 2 ? -1 : 1), z(q) + (k > 1 ? 1 : 0), 0, 6); continue; }
+        if (!fire()) {
+            if (!q.has(ITEM.logs)) break;
+            await q.dash('fire tile', x(q) + (k % 2 ? -1 : 1), z(q) + (k > 1 ? 1 : 0), 0, 6);
+            continue;
+        }
         await q.step('cook eel', () => q.useOnLoc(ITEM.rawEel, fire()), () => q.has(ITEM.eel) || q.dialogOpen(), 10, 3);
         if (q.dialogOpen()) await q.converse([/cook/i], () => q.has(ITEM.eel) && !q.dialogOpen(), 12);
+    }
+    // Fallback to Falador Range (loc 2728 at 2988,3365; cooking_generic.dbrow:105-112 raw_lava_eel cooks on any range
+    // and never burns) when resumed with 0 logs or if lighting a fire failed.
+    if (!q.has(ITEM.eel)) {
+        await q.walk('falador range', [{ ...FALADOR_COOK_RANGE.stand, tol: 1 }]);
+        for (let k = 0; k < 4 && !q.has(ITEM.eel); k++) {
+            await q.guard('cook eel range');
+            if (q.dialogOpen()) await shut(q);
+            await q.step('cook eel range', () => q.useOnLoc(ITEM.rawEel, liveLoc(q, FALADOR_COOK_RANGE)), () => q.has(ITEM.eel) || q.dialogOpen(), 12, 4);
+            if (q.dialogOpen()) await q.converse([/cook/i], () => q.has(ITEM.eel) && !q.dialogOpen(), 12);
+        }
     }
     if (!q.has(ITEM.eel)) await q.fail('eel not cooked');
     q.milestone('eel');
