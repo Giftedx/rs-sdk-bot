@@ -3873,8 +3873,8 @@
         }
       },
       "coins": {
-        "cost": 40000,
-        "source": "Qual #13 (50713961752) 10000 gp supply buffer + 30000 gp Dragon dagger (1215) at Jakut in Zanaris"
+        "cost": 34000,
+        "source": "30000 gp Dragon dagger (1215) at Jakut in Zanaris + 4000 gp Slayer supply buffer (Mirror shield, Nose peg, ropes, Shantay pass, runes)"
       },
       "relogs": {
         "count": {

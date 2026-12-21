@@ -19,6 +19,7 @@ import {
     IDLE_TICKS,
     isDyingAttackClick,
     isPickpocketAction,
+    isSpecialAttackToggle,
     levelUpDialog,
     LOCAL_NEUTRAL,
     NEUTRAL,
@@ -276,8 +277,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null;
             }
         }
-        // A click on a dialog option or level-up/dying NPC starts no world interaction that a prayer toggle could cancel.
-        if (NEUTRAL.has(a.type) || a.type === 'clickDialogOption') { if (!LOCAL_NEUTRAL.has(a.type)) inputs++; return; }
+        // A click on a dialog option, special-attack toggle, or level-up/dying NPC starts no world interaction that a prayer toggle could cancel.
+        if (NEUTRAL.has(a.type) || a.type === 'clickDialogOption' || isSpecialAttackToggle(a, s.sdk.getState())) { if (!LOCAL_NEUTRAL.has(a.type)) inputs++; return; }
         const st0 = s.sdk.getState();
         if (isDyingAttackClick(a, st0)) { inputs++; pending = { kind: 'none' }; return; }
         const attack = (a.type === 'interactNpc' || a.type === 'interactPlayer') && attackTarget(a, st0);

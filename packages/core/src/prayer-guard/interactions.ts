@@ -1,4 +1,5 @@
 import { isGameText } from '../game-messages';
+import { componentId } from '../logout';
 import { hasLazyOwnGetter } from '../own-hitsplats';
 import { npcDead } from './threats';
 import type { Action } from './types';
@@ -11,6 +12,37 @@ export const NEUTRAL = new Set(['say', 'privateMessage', 'wait', 'none', 'scanGr
     'shopBuy', 'shopSell']);
 // Client-side waits/scans that emit zero USER_EVENT packets (shim.ts:336).
 export const LOCAL_NEUTRAL = new Set(['wait', 'none', 'scanGroundItems', 'scanNearbyLocs']);
+
+// Special attack bar toggles (skill_combat/scripts/player/specwep.rs2): pure @toggle_sa flips %sa_attack with no
+// p_clearpendingaction, if_close, or world interaction. Excalibur (35) on combat_hacksword:specbar and Dragon battleaxe
+// (1377) on combat_axe:specbar execute an immediate self-buff instead of toggling %sa_attack, so they stay non-neutral.
+const PURE_SPECBAR_NAMES = [
+    'combat_blunt:specbar', 'combat_crossbow:specbar', 'combat_bow:specbar', 'combat_stabsword:specbar',
+    'combat_spiked:specbar', 'combat_thrown:specbar', 'combat_spear:specbar', 'combat_heavysword:specbar',
+    'combat_pickaxe:specbar', 'combat_unarmed:specbar', 'combat_claw:specbar', 'combat_polearm:specbar',
+    'combat_whip:specbar',
+] as const;
+let specBarCache: { pure: Set<number>; hacksword: number; axe: number } | null = null;
+function specBars() {
+    if (!specBarCache) {
+        const resolve = (name: string) => { try { return componentId(name); } catch { return -1; } };
+        specBarCache = {
+            pure: new Set(PURE_SPECBAR_NAMES.map(resolve).filter(id => id >= 0)),
+            hacksword: resolve('combat_hacksword:specbar'),
+            axe: resolve('combat_axe:specbar'),
+        };
+    }
+    return specBarCache;
+}
+export function isSpecialAttackToggle(a: Action, st?: any): boolean {
+    if (a.type !== 'clickComponent' || typeof a.componentId !== 'number') return false;
+    const bars = specBars();
+    if (bars.pure.has(a.componentId)) return true;
+    const worn = st?.equipment as readonly { id?: number }[] | undefined;
+    if (a.componentId === bars.hacksword) return !worn?.some(i => i?.id === 35);
+    if (a.componentId === bars.axe) return !worn?.some(i => i?.id === 1377);
+    return false;
+}
 // Ticks the player must stand with no animation before an interaction that is not an attack counts as ended.
 export const IDLE_TICKS = 6;
 // A pickup ends when the item count in the pack goes up, or when the player has stood idle for this many ticks.

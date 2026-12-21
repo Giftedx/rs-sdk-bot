@@ -540,8 +540,9 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyAdamantSword(1329, 998_458, 25_000, new Set([1329, 1287]))).toBe(false); // already owns adamant sword
 
     // Tiered Slayer weapon upgrade planner (Dragon dagger -> Rune sword -> Adamant sword -> null).
-    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 40_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, questPoints: 147, hasLostCity: true };
+    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 34_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, questPoints: 147, hasLostCity: true };
     expect(chooseSlayerWeaponUpgrade(ddsReady)).toBe('dragon_dagger');
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 32_500 })).toBe('dragon_dagger');
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772, 1601, 1215]) })).toBeNull(); // already owns DDS
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, weaponId: 1333 })).toBeNull(); // already wears Rune scimitar
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000 })).toBe('rune_sword'); // e.g. live IronKilt ~22k gp

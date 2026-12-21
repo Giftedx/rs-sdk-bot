@@ -215,7 +215,7 @@ export function chooseSlayerWeaponUpgrade(opts: {
         (opts.weaponId !== undefined && set.has(opts.weaponId)) || [...set].some(id => opts.ownedIds.has(id));
     if (ownsAny(TIER1_MELEE_WEAPONS)) return null;
     if (
-        opts.totalCoins >= 35_000
+        opts.totalCoins >= 32_500
         && opts.attackLevel >= 60
         && opts.hasLostCity
         && opts.ownedIds.has(DRAMEN_STAFF)
@@ -1382,9 +1382,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 credited++;
                 victim = undefined;
                 lostAt = undefined;
-                // Free Rune scimitar upgrade from own Fire Giant kill (skip if already wielding tier-1 weapon like Dragon dagger).
+                // Free Rune scimitar upgrade from own Fire Giant kill (+45/+44 max 22 beats DDS+spec; skip only if already wielding Rune scimitar/Dlong/Whip).
                 const curWeapId = weaponNow()?.id;
-                if (waterfall && (curWeapId === undefined || !TIER1_MELEE_WEAPONS.has(curWeapId)) && s.sdk.getInventory().length < 28) {
+                if (waterfall && curWeapId !== RUNE_SCIMITAR && curWeapId !== 1305 && curWeapId !== 4151 && s.sdk.getInventory().length < 28) {
                     const scim = (state.groundItems ?? []).find(g => g.id === RUNE_SCIMITAR && g.reachable !== false && g.distance <= 8 && canSessionLootGroundItem(s, g));
                     if (scim) {
                         const r = await s.bot.pickupItem(scim);
