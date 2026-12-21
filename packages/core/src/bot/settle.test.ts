@@ -50,3 +50,30 @@ test('settle keeps prayerGuards and eatGuards alive during logout while in comba
     });
     expect(clearedBeforeLogout).toBe(true);
 });
+
+test('settle pauses prayer-guard flicks before logoutSession while in combat', async () => {
+    const events: string[] = [];
+    let resolveEnd!: (v: { reason: string }) => void;
+    const ended = new Promise<{ reason: string }>(r => { resolveEnd = r; });
+    const session: any = {
+        name: 'CombatLogoutBot',
+        tick: () => 20,
+        sdk: { getState: () => ({ inGame: true, tick: 20, player: { combat: { inCombat: true, lastDamageTick: 19 } }, nearbyNpcs: [], nearbyPlayers: [] }) },
+        direct: async (a: { type: string }) => {
+            events.push(`direct:${a.type}`);
+            if (a.type === 'clickComponent') resolveEnd({ reason: 'logged-out' });
+            return { success: true };
+        },
+        ended,
+        close: async () => {},
+    };
+    prayerGuards.set(session, {
+        pauseFlicks: (on: boolean) => { events.push(`pauseFlicks:${on}`); },
+        release: async () => { events.push('prayer-release'); },
+    } as any);
+    eatGuards.set(session, { stop: () => { events.push('eat-stop'); } } as any);
+
+    const ok = await settle([session], true, 'done', { log: () => {} });
+    expect(ok).toBe(true);
+    expect(events).toEqual(['pauseFlicks:true', 'direct:clickComponent', 'prayer-release', 'eat-stop']);
+});
