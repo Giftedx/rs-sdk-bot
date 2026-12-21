@@ -4,6 +4,7 @@
 // areas/area_varrock/scripts/aubury.rs2.
 import { openQuest, type PlanToken } from './quest-lib';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
 import type {Session} from '../../packages/core/src/inprocess';
 import {walkRuneMysteries,runeMysteriesStartProblem,exitRuneTower,runeMysteriesDecision,sedridorOutcome,nearestBankTile,RUNE_MYSTERIES_ITEMS} from '../../packages/workers/src/runecraft';
 import travel from '../../packages/planner/src/haggis-travel.json';
@@ -34,10 +35,17 @@ export function dukeTalkPlan(dragonState: QuestFlag['state'], hasShield: boolean
     return DUKE_PLAN_BOTH;
 }
 
+export function inLumbridgeCastleFloor1(p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean {
+    return !!p && p.level === 1 && p.worldX >= 3202 && p.worldX <= 3217 && p.worldZ >= 3205 && p.worldZ <= 3231;
+}
+
 export type RuneMysteriesQuest = Awaited<ReturnType<typeof openQuest>>;
 export type RuneMysteriesResult = { ok: boolean; alreadyComplete: boolean; reward: boolean; eats: number; failure?: string; detail?: string };
 
-export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { dukeCheckpoint?: boolean; finishAtBank?: boolean } = {}): Promise<RuneMysteriesResult> {
+export async function executeRuneMysteries(
+    q: RuneMysteriesQuest,
+    options: { dukeCheckpoint?: boolean; finishAtBank?: boolean; exitTrollStronghold?: (s: Session) => Promise<{ ok: boolean; detail?: string }> } = {},
+): Promise<RuneMysteriesResult> {
     q.planLowHp?.(true);
     const flagState = (name: string): QuestFlag['state'] => questFlags((q.s as any).client)?.find(f => f.name === name)?.state ?? 'unknown';
     const questState = () => flagState('Rune Mysteries Quest');
@@ -86,12 +94,16 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
 
     const magicLevel = () => q.s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const canTeleport = (comp: string) => castable(comp, q.cnt, (q.st()?.equipment ?? []).map((i: any) => i.id), magicLevel());
+    const leaveTroll = async (): Promise<void> => {
+        const res = await (options.exitTrollStronghold ?? leaveTrollStronghold)(q.s);
+        if (!res.ok) throw Error(res.detail ?? 'Troll Stronghold exit failed');
+    };
     const walkOrTravel = async (label: string, to: { x: number; z: number; tol?: number }) => {
         const tol = to.tol ?? 2;
-        if (q.near(to.x, to.z, tol)) return;
         const p = q.pos();
+        if (p?.level === 0 && q.near(to.x, to.z, tol)) return;
         const dist = p ? Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) : 0;
-        if ((p?.combatLevel ?? 0) >= 20 && dist > 40 && typeof q.travel === 'function') {
+        if (((p?.level ?? 0) !== 0 || ((p?.combatLevel ?? 0) >= 20 && dist > 40)) && typeof q.travel === 'function') {
             await q.travel(label, { x: to.x, z: to.z, tol });
             return;
         }
@@ -134,12 +146,13 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
     let needTalisman = decision === 'duke', toAubury = false;
     if (decision === 'sedridor') {
         // quest-sweep stages the quest in the Duke's room (castle level 1); the tower walk needs a surface start.
-        if (q.lvl() === 1) {
+        if (inLumbridgeCastleFloor1(q.pos())) {
             await ensureRunOn();
             await q.openDoor('recover duke door leave', 3207, 3222);
             if (!stairsDown()) await q.walk('recover to stairs', [{ x: 3206, z: 3210, tol: 1 }]);
             await q.climb('recover castle stairs down', stairsDown, /climb-down/i, levelIs(0));
         }
+        await leaveTroll();
         // A quest item in the bank counts as held for the server (obj_gettotal): Sedridor and the Duke then re-issue
         // nothing and Sedridor sends the bot "to get them from the bank". Take the quest's items out first; a run
         // resumed in the tower basement climbs out before the walk (walkPath takes no ladder).
@@ -175,10 +188,13 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
 
     // 1. The Duke: "Have you any quests for me?", "Sure, no problem." gives the air talisman (duke_horacio.rs2:22-36).
     if (needTalisman) {
-        if (q.lvl() === 0) {
+        if (!inLumbridgeCastleFloor1(q.pos())) {
+            // A prior stage (e.g. Troll Romance at 2827,10065,1) can hand off on level 1 outside Lumbridge Castle:
+            // exit Troll Stronghold via the west back exit & rocks first so routing never hits the Troll Arena Exit door.
+            await leaveTroll();
             const p = q.pos();
-            const inSouthWing = !!p && p.worldX >= 3204 && p.worldX <= 3216 && p.worldZ >= 3207 && p.worldZ <= 3211;
-            const inCastleFront = !!p && p.worldX >= 3213 && p.worldX <= 3225 && p.worldZ >= 3212 && p.worldZ <= 3225;
+            const inSouthWing = p?.level === 0 && p.worldX >= 3204 && p.worldX <= 3216 && p.worldZ >= 3207 && p.worldZ <= 3211;
+            const inCastleFront = p?.level === 0 && p.worldX >= 3213 && p.worldX <= 3225 && p.worldZ >= 3212 && p.worldZ <= 3225;
             if (inCastleFront) {
                 await ensureRunOn();
                 if (p.worldX >= 3217 && q.shutAt(3217, 3219) && q.shutAt(3217, 3218)) {
@@ -195,7 +211,7 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
             }
             await q.climb('castle stairs up', stairsUp, /climb-up|climb/i, levelIs(1));
         }
-        if (q.lvl() === 1) {
+        if (inLumbridgeCastleFloor1(q.pos())) {
             if (!inDukeRoom()) {
                 await ensureRunOn();
                 if (!q.near(3207, 3222, 14)) await q.walk('to duke door', [{ x: 3207, z: 3221, tol: 1, level: 1 }]);
@@ -207,7 +223,7 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
     }
 
     // 2. Down the castle: the Duke's door (loc 1536 at 3207,3222, level 1), the stairs at 3204,3207 (dragon row).
-    if (q.lvl() === 1) {
+    if (inLumbridgeCastleFloor1(q.pos())) {
         await ensureRunOn();
         await q.openDoor('duke door leave', 3207, 3222);
         if (!stairsDown()) await q.walk('to stairs', [{ x: 3206, z: 3210, tol: 1 }]);
