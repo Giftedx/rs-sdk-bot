@@ -221,6 +221,53 @@ export function runeBankOk(p: {
 }
 
 const tile = (x: number, z: number, level = 0): Tile => ({ x, z, level });
+const RING_OF_DUELING_1 = RING_OF_DUELING_IDS[RING_OF_DUELING_IDS.length - 1]!;
+
+/** Pick the lowest-charge held Ring of Dueling so a backup ring stays intact until Ring(1) crumbles. */
+export function pickLowestChargeDuelingRing<T extends { id: number }>(items: readonly T[]): T | undefined {
+    for (let i = RING_OF_DUELING_IDS.length - 1; i >= 0; i--) {
+        const id = RING_OF_DUELING_IDS[i]!;
+        const hit = items.find(item => item.id === id);
+        if (hit) return hit;
+    }
+    return undefined;
+}
+
+/**
+ * Choose a Ring of Dueling to withdraw at the bank:
+ * - When holding 0 rings, withdraw the highest-charge banked ring.
+ * - When holding only Ring(1), pre-withdraw a fresh backup ring (>= 2 charges) unless doing so would split the
+ *   final trip or the run finishes at the altar, so the Duel Arena rub consumes Ring(1) and the return rub goes
+ *   straight to Castle Wars instead of walking to Al Kharid.
+ */
+export function selectDuelingRingWithdraw(params: {
+    fireDueling: boolean;
+    heldRings: number;
+    heldLastCharge: number;
+    bankCount: (id: number) => number;
+    freePackSlots: number;
+    needTalisman: boolean;
+    remainingTripEssence: number;
+    finishingAtAltar: boolean;
+}): number | undefined {
+    if (!params.fireDueling) return undefined;
+    if (params.heldRings < 1) {
+        return RING_OF_DUELING_IDS.find(id => params.bankCount(id) > 0);
+    }
+    const slotsWithoutBackup = params.freePackSlots - (params.needTalisman ? 1 : 0);
+    const fitsWithoutExtraTrip = params.remainingTripEssence > slotsWithoutBackup
+        || params.remainingTripEssence <= slotsWithoutBackup - 1;
+    if (
+        params.heldRings === 1
+        && params.heldLastCharge === 1
+        && !params.finishingAtAltar
+        && slotsWithoutBackup >= 2
+        && fitsWithoutExtraTrip
+    ) {
+        return RING_OF_DUELING_IDS.find(id => id !== RING_OF_DUELING_1 && params.bankCount(id) > 0);
+    }
+    return undefined;
+}
 
 /** Use Withdraw All (-1) whenever an essence request consumes the rest of the bank or fills remaining slots. */
 export function selectEssenceWithdrawAmount(requested: number, bankEssence: number, freeSlots: number): number {
@@ -446,7 +493,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         }
     };
     const rubDuelingRing = async (choice: 1 | 2, dest: Tile) => {
-        const ring = inv().find(i => RING_OF_DUELING_IDS.includes(i.id));
+        const ring = pickLowestChargeDuelingRing(inv());
         const p = pos();
         if (!ring || !p) return false;
         if (p.level === dest.level && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 24) return true;
@@ -877,14 +924,18 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         await enter(a);
     };
         let bankEssence = NaN;
+        let bankDuelingRings = NaN;
+        const bankDuelingRingCount = () => RING_OF_DUELING_IDS.reduce((n, id) => n + bankCount(id), 0);
         const returnFromAltar = async (a: RuneAltar, justCrafted: boolean) => {
             const delayLeft = justCrafted ? (lastCraftTick >= 0 ? Math.max(0, lastCraftTick + 4 - s.tick()) : 4) : 0;
             let waitedDelay = false;
             if (a.name === 'fire' && fireDuelingEnabled && (forced === undefined || forced === 'fire')) {
                 const lastConsumed = justCrafted ? (tripResults[tripResults.length - 1]?.consumed ?? 0) : 0;
                 const availBankEssence = Number.isNaN(bankEssence) ? bankCount(ESSENCE) : Math.max(0, bankEssence - lastConsumed);
-                const hasBackupRingInBank = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0);
-                const holdingOnlyLastCharge = countAny(RING_OF_DUELING_IDS) === 1 && count(2566) === 1;
+                // Client drops bankObservation on closeModal; fall back to the last observed bank ring count.
+                const hasBackupRingInBank = bankDuelingRingCount() > 0
+                    || (!Number.isNaN(bankDuelingRings) && bankDuelingRings > 0);
+                const holdingOnlyLastCharge = countAny(RING_OF_DUELING_IDS) === 1 && count(RING_OF_DUELING_1) === 1;
                 const moreTripsRemain = essenceTarget !== undefined
                     ? consumed < essenceTarget
                     : level() < target && availBankEssence > 0;
@@ -1060,13 +1111,22 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                     runes: Object.fromEntries(activeAltars.map(a => [a.rune, bankCount(a.rune) + count(a.rune)])),
                 } : undefined;
             chosen = selection.altar;
-            fireDueling = chosen?.name === 'fire' && fireDuelingEnabled && (countAny(RING_OF_DUELING_IDS) > 0 || RING_OF_DUELING_IDS.some(id => bankCount(id) > 0));
+            bankDuelingRings = bankDuelingRingCount();
+            fireDueling = chosen?.name === 'fire' && fireDuelingEnabled && (countAny(RING_OF_DUELING_IDS) > 0 || bankDuelingRings > 0);
             for (const name of selection.wanted) console.log(`TALISMAN_WANTED ${name}`);
             const computeBankLoad = (a: RuneAltar, availEssence: number, freePackSlots: number) => {
                 const needTal = count(a.talisman) < 1 ? 1 : 0;
-                const ringToWithdraw = fireDueling && countAny(RING_OF_DUELING_IDS) < 1
-                    ? RING_OF_DUELING_IDS.find(id => bankCount(id) > 0)
-                    : undefined;
+                const remainingTripEssence = Math.min(availEssence, production ? essenceTarget! - consumed : Infinity);
+                const ringToWithdraw = selectDuelingRingWithdraw({
+                    fireDueling,
+                    heldRings: countAny(RING_OF_DUELING_IDS),
+                    heldLastCharge: count(RING_OF_DUELING_1),
+                    bankCount,
+                    freePackSlots,
+                    needTalisman: needTal > 0,
+                    remainingTripEssence,
+                    finishingAtAltar: !!lastLoad && remainingTripEssence <= freePackSlots - needTal,
+                });
                 const needRing = ringToWithdraw ? 1 : 0;
                 const essenceCount = Math.min(
                     availEssence,
@@ -1152,6 +1212,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                         && essRow !== undefined
                     ) {
                         console.log('RUNE_BANK_ALTAR ' + JSON.stringify({ trip: trips + 1, altar: chosenAltar.name, level: level(), xpPerEssence: chosenAltar.xp }));
+                        const ringHeldBefore = load.ringToWithdraw ? count(load.ringToWithdraw) : 0;
                         await action('bank-turnaround', async () => {
                             const acts: Promise<unknown>[] = [];
                             for (const slot of depSlots) {
@@ -1180,7 +1241,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                             const settled = await fastBankWait(
                                 () => depositIdsList.every(id => count(id) === 0)
                                     && count(chosenAltar.talisman) >= 1
-                                    && (!load.ringToWithdraw || count(load.ringToWithdraw) >= 1)
+                                    && (!load.ringToWithdraw || count(load.ringToWithdraw) >= ringHeldBefore + 1)
                                     && count(ESSENCE) === load.essenceCount
                                     && (!needsCloseForTeleport || !state()?.bank?.isOpen),
                                 12,
@@ -1188,6 +1249,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                             check();
                             if (!settled) throw Error(`bank turnaround unobserved for ${chosenAltar.name}`);
                         });
+                        if (load.needRing > 0) bankDuelingRings = Math.max(0, bankDuelingRings - load.needRing);
                         burstCompleted = true;
                     }
                 }
@@ -1214,6 +1276,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                     ...(load.ringToWithdraw ? [{ id: load.ringToWithdraw, amount: 1 }] : []),
                     { id: ESSENCE, amount: load.essenceCount },
                 ]);
+                if (load.needRing > 0) bankDuelingRings = Math.max(0, bankDuelingRings - load.needRing);
                 const needsCloseForTeleport = chosen.name === 'fire' && fireDueling;
                 if (!hasFastBank || needsCloseForTeleport) await close();
             }
