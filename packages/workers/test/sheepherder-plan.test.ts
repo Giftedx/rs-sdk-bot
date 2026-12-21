@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { REPO_ROOT } from '../src/quest/types';
 import { herdStep, inGateZone, inPen, ownMove, pushCollision, pushPath, tileKey, type CanStep, type HerdAction, type Pending, type Tile } from '../src/quest/sheepherder-plan';
 
 // An open field: only the pen fence blocks (a step into or out of the pen).
@@ -163,5 +166,12 @@ describe('sheep herder push planner', () => {
         // Far away (manhattan > 3 and cheb > 2): pending stays null until within 1-tick reach.
         const far = herdStep({ tick: 320, bot: { x: 2600, z: 3340 }, botMovedAt: 319, sheep: { x: 2610, z: 3346 }, pending: null, wandering: true }, field, plan);
         expect(far).toEqual({ kind: 'prod', pending: null, why: 'stop wander' });
+        // Server bot_delayed (Player.ts:1958-1970): always waits so delayed=true ticks never fire refused OpNpc/MoveClick.
+        expect(herdStep({ tick: 321, bot: { x: 2578, z: 3388 }, botMovedAt: 321, sheep: { x: 2577, z: 3388 }, pending: null, wandering: true, delayed: true }, field, plan))
+            .toEqual({ kind: 'wait', why: 'player delayed' });
+        expect(herdStep({ tick: 321, bot: { x: 2578, z: 3388 }, botMovedAt: 321, sheep: { x: 2577, z: 3388 }, pending: null, wandering: false, delayed: true }, field, plan))
+            .toEqual({ kind: 'wait', why: 'player delayed' });
+        const shSrc = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-sheepherder.ts'), 'utf8');
+        expect(shSrc).toContain('delayed: Boolean(q.st()?.player?.delayed)');
     });
 });

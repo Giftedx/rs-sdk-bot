@@ -89,6 +89,8 @@ export interface HerdView {
     /** The sheep walked on its own in this tick and the one before: its wander mode walks it back toward its spawn
      * (Npc.ts wanderMode) until a prod sets its mode to none. */
     wandering?: boolean;
+    /** Server `bot_delayed` varp (`Player.ts:1958-1970`): true when `processClientsIn` on tick + 1 will refuse input. */
+    delayed?: boolean;
 }
 
 /** Whether the sheep's move into `now` (from `before`, the tile of the tick before) was the step of the prod that fired
@@ -115,7 +117,8 @@ export function predictSheep(v: HerdView, can: CanStep): { at: Tile; predicted: 
 /** The action for tick + 1. `plan` gives the push path from a tile after a prod in direction `lastDir` (the script adds
  * NPC tiles and the fallback). */
 export function herdStep(v: HerdView, can: CanStep, plan: (t: Tile, lastDir: Dir | null) => Tile[] | null): HerdAction {
-    // The bot is in p_arrivedelay of a prod that fires in tick + 1: an op now is dropped.
+    // The bot is delayed (`bot_delayed` varp) or in p_arrivedelay of a prod that fires in tick + 1: an op now is dropped.
+    if (v.delayed) return { kind: 'wait', why: 'player delayed' };
     if (v.pending && v.pending.fireAt === v.tick + 1) return { kind: 'wait', why: 'prod fires next tick' };
     const { at: s } = predictSheep(v, can);
     const fireFromHere = v.botMovedAt >= v.tick ? v.tick + 2 : v.tick + 1;

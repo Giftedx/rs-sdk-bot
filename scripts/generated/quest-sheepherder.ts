@@ -185,7 +185,7 @@ try {
                 continue;
             }
             if (q.T() - t0 > 900) await q.fail(`sheep ${n}: not in the pen after 900 ticks at ${sheepAt.x},${sheepAt.z}`);
-            const act = herdStep({ tick: lastTick, bot: { x: x(), z: z() }, botMovedAt, sheep: sheepAt, pending, wandering }, canPush, planFrom(cur.index));
+            const act = herdStep({ tick: lastTick, bot: { x: x(), z: z() }, botMovedAt, sheep: sheepAt, pending, wandering, delayed: Boolean(q.st()?.player?.delayed) }, canPush, planFrom(cur.index));
             // No push at all for 4 ticks: a dead end (the lane at 2610,3351-3352 takes a sheep that wanders home from
             // the pen's east side, and no tile behind it is open). Its wander cannot walk it out, so the next copy.
             noPush = act.kind === 'wait' && act.why === 'no push path' ? noPush + 1 : 0;
