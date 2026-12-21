@@ -122,8 +122,9 @@ export function npcOpKey(action: Action, npcId?: number): string | null {
 }
 
 export interface LandingHold {
-    /** Notes an action that goes to the server in `tick` (with optional resolved NPC type ID and current Magic XP). */
-    sent(action: Action, tick: number, npcId?: number, magicXp?: number): void;
+    /** Notes an action that goes to the server in `tick` (with optional resolved NPC type ID, current Magic XP, and
+     * synchronous OpHeld1 p_delay unlock offset in ticks from `opHeldActionInputDelay`). */
+    sent(action: Action, tick: number, npcId?: number, magicXp?: number, opHeldDelay?: number): void;
     /** Notes a published tick: `teleported` when the server placed the local player by teleport, `moved` when its tile
      * changed, `dialog` when a dialogue is open, `messages` the game messages that are new in it, `magicXp` current
      * Magic XP, `mainModalId` the client's open main modal ID (-1 when closed). */
@@ -144,8 +145,11 @@ export function createLandingHold(
     let exactMessages: Map<string, { delay: number; queue?: true }> | null = null;
     let patternMatchers: { re: RegExp; delay: number; queue?: true }[] | null = null;
     return {
-        sent(action, tick, npcId, magicXp) {
+        sent(action, tick, npcId, magicXp, opHeldDelay) {
             if (action?.type && HELD_WHILE_DELAYED.has(action.type)) opAt = tick;
+            if (typeof opHeldDelay === 'number' && opHeldDelay > 0) {
+                until = Math.max(until, tick + opHeldDelay);
+            }
             if (action?.type === 'spellOnGroundItem') {
                 telegrab = typeof magicXp === 'number' && Number.isFinite(magicXp) ? { at: tick, xp: magicXp } : null;
             } else if (action?.type && (HELD_WHILE_DELAYED.has(action.type)

@@ -107,7 +107,7 @@ test('the committed table matches the holds seen in the live tick records', () =
     expect(t['1747:1']).toBeUndefined(); // ladder: p_delay(0) comes before p_telejump (ladders.rs2 climb_ladder)
 });
 
-function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dialogOpen?: () => boolean; statXP?: number[]; mainModalId?: () => number }) {
+function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dialogOpen?: () => boolean; statXP?: number[]; mainModalId?: () => number; inventory?: () => any[] }) {
     let pos = { worldX: 2816, worldZ: 2936, level: 0 };
     let onTick: (() => void) | null = null;
     const sent: [number, string][] = [];
@@ -121,7 +121,7 @@ function fixture(opts?: { npc?: Record<number, { type?: { id?: number } }>; dial
         flush() {},
         writeOpcode() { acks.push(shim.tick()); },
         collectBotState: (tick: number) => ({
-            tick, inGame: true, player: { ...pos }, skills: [], inventory: [], gameMessages: [],
+            tick, inGame: true, player: { ...pos }, skills: [], inventory: opts?.inventory ? opts.inventory() : [], gameMessages: [],
             ...(opts?.dialogOpen ? { dialog: { isOpen: opts.dialogOpen() } } : {}),
         }),
         executeBotAction: (a: { type: string }) => { sent.push([shim.tick(), a.type]); return { success: true }; },
@@ -406,4 +406,77 @@ test('multi-menu jump(label) holds Dwarf Cannon repairs and excludes shared cons
     expect(messageHoldDelay('You eat the Karambwan.')).toBeUndefined();
     expect(messageHoldDelay('You drink the cocktail.')).toBeUndefined();
     expect(landingHoldTable()['npc:1407:1']).toMatchObject({ loc: 'mm_daero', dialogDelay: 4 });
+});
+
+test('OpHeld1 p_delay consumables hold subsequent delayed ops to exact unlock tick while keeping combo eats and prayers unheld', async () => {
+    // Unit check: OpHeld1 p_delay(2) unlocks at T+4 (e.g. gnome food / karambwan); prayers & dialogs never held.
+    const h = createLandingHold({}, {});
+    h.sent({ type: 'useInventoryItem', slot: 0, optionIndex: 1 }, 23080, undefined, undefined, 4);
+    expect(h.readyAt({ type: 'walkTo' }, 23080)).toBe(23084);
+    expect(h.readyAt({ type: 'walkTo' }, 23083)).toBe(23084);
+    expect(h.readyAt({ type: 'walkTo' }, 23084)).toBe(23084);
+    expect(h.readyAt({ type: 'togglePrayer' }, 23080)).toBe(23080);
+
+    // End-to-end shim check across gnome food (4t), potion (3t), bone bury (2t), plain food (0t), drop (0t), and combo eat.
+    const inv = [
+        { id: 329, slot: 0, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }, { text: 'Drop', opIndex: 5 }] }, // Salmon (0t)
+        { id: 2219, slot: 1, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }, { text: 'Drop', opIndex: 5 }] }, // Worm batta (4t)
+        { id: 2446, slot: 2, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }, { text: 'Empty', opIndex: 4 }] }, // Antipoison(4) (3t)
+        { id: 526, slot: 3, count: 1, optionsWithIndex: [{ text: 'Bury', opIndex: 1 }, { text: 'Drop', opIndex: 5 }] }, // Bones (2t)
+        { id: 3144, slot: 4, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }, { text: 'Drop', opIndex: 5 }] }, // Cooked karambwan (4t)
+    ];
+    const f = fixture({ inventory: () => inv });
+    try {
+        f.tick(); // tick 1: publish initial inventory
+        // Plain food (salmon) + drop of worm_batta do not p_delay: same-tick walkTo sends immediately.
+        await f.shim.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1, reason: 'test' });
+        await f.shim.direct({ type: 'useInventoryItem', slot: 1, optionIndex: 5, reason: 'test' });
+        await f.shim.direct({ type: 'walkTo', x: 2803, z: 2720, running: true, reason: 'test' });
+        expect(f.sent).toEqual([[1, 'useInventoryItem'], [1, 'useInventoryItem'], [1, 'walkTo']]);
+
+        // Eating worm_batta at tick 2 holds same-tick walkTo until tick 6 (T+4), while togglePrayer fires immediately.
+        f.tick(); // tick 2
+        await f.shim.direct({ type: 'useInventoryItem', slot: 1, optionIndex: 1, reason: 'test' });
+        const heldWalk = f.shim.direct({ type: 'walkTo', x: 2800, z: 2720, running: true, reason: 'test' });
+        await f.shim.direct({ type: 'togglePrayer', prayerIndex: 14, reason: 'test' } as any);
+        expect(f.sent.slice(3)).toEqual([[2, 'useInventoryItem'], [2, 'togglePrayer']]);
+        f.tick(); f.tick(); f.tick(); // ticks 3, 4, 5: still held
+        await Promise.resolve();
+        expect(f.sent.slice(3)).toEqual([[2, 'useInventoryItem'], [2, 'togglePrayer']]);
+        f.tick(); // tick 6: unlocks
+        await heldWalk;
+        expect(f.sent.at(-1)).toEqual([6, 'walkTo']);
+
+        // Drinking antipoison(4) at tick 6 holds walkTo until tick 9 (T+3).
+        await f.shim.direct({ type: 'useInventoryItem', slot: 2, optionIndex: 1, reason: 'test' });
+        const potWalk = f.shim.direct({ type: 'walkTo', x: 2800, z: 2718, running: true, reason: 'test' });
+        f.tick(); f.tick(); // ticks 7, 8
+        await Promise.resolve();
+        expect(f.sent.at(-1)).toEqual([6, 'useInventoryItem']);
+        f.tick(); // tick 9
+        await potWalk;
+        expect(f.sent.at(-1)).toEqual([9, 'walkTo']);
+
+        // Burying bones at tick 9 holds walkTo until tick 11 (T+2).
+        await f.shim.direct({ type: 'useInventoryItem', slot: 3, optionIndex: 1, reason: 'test' });
+        const buryWalk = f.shim.direct({ type: 'walkTo', x: 2800, z: 2716, running: true, reason: 'test' });
+        f.tick(); // tick 10
+        await Promise.resolve();
+        expect(f.sent.at(-1)).toEqual([9, 'useInventoryItem']);
+        f.tick(); // tick 11
+        await buryWalk;
+        expect(f.sent.at(-1)).toEqual([11, 'walkTo']);
+
+        // Same-tick combo eat (salmon 0t then cooked karambwan 4t) both send on tick 11, then hold walkTo to tick 15.
+        await f.shim.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1, reason: 'test' });
+        await f.shim.direct({ type: 'useInventoryItem', slot: 4, optionIndex: 1, reason: 'test' });
+        const comboWalk = f.shim.direct({ type: 'walkTo', x: 2800, z: 2714, running: true, reason: 'test' });
+        expect(f.sent.slice(-2)).toEqual([[11, 'useInventoryItem'], [11, 'useInventoryItem']]);
+        f.tick(); f.tick(); f.tick(); // ticks 12, 13, 14
+        await Promise.resolve();
+        expect(f.sent.at(-1)).toEqual([11, 'useInventoryItem']);
+        f.tick(); // tick 15
+        await comboWalk;
+        expect(f.sent.at(-1)).toEqual([15, 'walkTo']);
+    } finally { f.shim.stop('fixture-ended'); }
 });

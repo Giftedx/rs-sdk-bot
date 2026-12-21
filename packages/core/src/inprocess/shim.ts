@@ -8,6 +8,7 @@ import type { TickRecorder } from '../tick-record';
 import { createLockstepClock } from './lockstep';
 import { prepareCharacterDesign } from '../character-design';
 import { createLandingHold } from '../landing-hold';
+import { opHeldActionInputDelay } from '../sustain';
 import { opcodeTap, type OpcodeTap, type PacketCounts } from './packet-counts';
 import type { BankObservation, ClientLike, Shim } from './types';
 
@@ -215,6 +216,11 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
     const magicXp = (): number | undefined => {
         const xp = (client as { statXP?: ArrayLike<number> }).statXP?.[MAGIC_SKILL_INDEX];
         return typeof xp === 'number' && Number.isFinite(xp) ? xp : undefined;
+    };
+    const opHeldDelay = (action: unknown): number => {
+        if (!action || typeof action !== 'object' || (action as { type?: unknown }).type !== 'useInventoryItem') return 0;
+        const state = typeof s.getState === 'function' ? s.getState() : undefined;
+        return opHeldActionInputDelay(action as { type?: string; slot?: unknown; optionIndex?: unknown }, state);
     };
     const holdWaits = new Set<() => void>();
     let teleported = false, hasLastTile = false, lastX: unknown = undefined, lastZ: unknown = undefined, lastLevel: unknown = undefined;
@@ -524,7 +530,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                     if (stopped) return;
                     ready = hold.readyAt(next.action, tick);
                 }
-                hold.sent(next.action, tick, npcTypeId(next.action), magicXp());
+                hold.sent(next.action, tick, npcTypeId(next.action), magicXp(), opHeldDelay(next.action));
                 sentAt = tick;
                 const pending = execute(next.action);
                 if (pending && typeof (pending as { then?: unknown }).then === 'function') {
@@ -618,7 +624,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 if (stopped) return { success: false, message: 'session stopped' };
                 ready = hold.readyAt(action, tick);
             }
-            hold.sent(action, tick, npcTypeId(action), magicXp());
+            hold.sent(action, tick, npcTypeId(action), magicXp(), opHeldDelay(action));
             const sentAt = tick;
             if (!recorder) { const result = await execute(action); if (!stopped) answered(sentAt, action, result); return result; }
             const index = commands++, own = recorder;
