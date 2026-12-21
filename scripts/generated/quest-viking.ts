@@ -18,6 +18,7 @@ import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
+import { vikingNeedsBeer } from '../../packages/workers/src/quest/sweep-needs';
 
 const ITEM = {
     coins: 995, beer: 1917, tinderbox: 590, axe: 1359, knife: 946, cabbage: 1965, potato: 1942, onion: 1957, rawShark: 383,
@@ -47,6 +48,7 @@ const NPC = {
     lalli: { re: /^lalli$/i, at: { x: 2770, z: 3622 } },
     workman: { re: /^council workman$/i, at: { x: 2655, z: 3592 } },
     salesman: { re: /^poison salesman$/i, at: { x: 2737, z: 3491 } },
+    foresters: { re: /^bartender$/i, at: { x: 2690, z: 3493 } },
 };
 type Who = keyof typeof NPC;
 type Door = { via?: { x: number; z: number }; out: { x: number; z: number }; x: number; z: number; in: { x: number; z: number } };
@@ -537,6 +539,15 @@ try {
             // 14. Down and north: weave stringing the lyre into the walk north to the council workman.
             await op('wheel ladder down', { id: 1746, x: 2715, z: 3470 }, /climb-down/i, () => lv() === 0, 10);
             await q.openDoor('wheel house door', 2716, 3472);
+        }
+        // 14a. Buy 1 Beer (2 gp, unlimited stock, area_seers/scripts/bartender.rs2:4-44) from the Forester's Arms
+        // bartender (2690,3493), directly along the walk from Seers' wheel house (2716,3472) to Council Workman (2655,3592).
+        if (vikingNeedsBeer(id => q.has(id))) {
+            if (!strung()) {
+                await q.s.direct({ type: 'walkTo', x: NPC.foresters.at.x, z: NPC.foresters.at.z, running: true, reason: 'SDK' });
+                await q.useOnItem(ITEM.wool, ITEM.lyreUnstrung);
+            }
+            await talk('foresters beer', 'foresters', [/beer please/i], got(ITEM.beer), 30);
         }
         if (!q.has(ITEM.cracker) || !strung()) {
             await q.s.direct({ type: 'walkTo', x: NPC.workman.at.x, z: NPC.workman.at.z + 1, running: true, reason: 'SDK' });

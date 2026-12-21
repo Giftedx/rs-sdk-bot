@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { presetFor } from '../src/quest/sweep-plan';
-import { biohazardMissingGowns, blackknightNeedsHelm, COINS, needs, PRINCE_BEER_LOW_COMBAT, PRINCE_BEER_MIN, PRINCE_BEER_SAFE_ATTACK, PRINCE_BEER_SAFE_COMBAT, princeBeerTarget, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
+import { biohazardMissingGowns, blackknightNeedsHelm, COINS, needs, PRINCE_BEER_LOW_COMBAT, PRINCE_BEER_MIN, PRINCE_BEER_SAFE_ATTACK, PRINCE_BEER_SAFE_COMBAT, princeBeerTarget, vikingNeedsBeer, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
 import { vampireHasBeerOrCoins } from '../../../scripts/generated/quest-vampire';
 
 test('Family Crest stages no moulds: the quest buys them from Dommik on its own Al Kharid visit', () => {
@@ -78,4 +78,20 @@ test("Black Knights' Fortress stages +35 coins instead of pre-quest Peksa bronze
     expect(blackknightNeedsHelm(() => false, () => false)).toBe(true);
     expect(blackknightNeedsHelm(id => id === 1139, () => false)).toBe(false);
     expect(blackknightNeedsHelm(() => false, id => id === 1139)).toBe(false);
+});
+
+test("The Fremennik Trials stages +2 coins instead of pre-quest Barbarian Village beer (bought at Forester's Arms)", () => {
+    const preset = presetFor('viking');
+    expect((preset.inventory ?? []).some(i => i.id === 1917)).toBe(true);
+    const base = needs(preset, false, 'viking');
+    expect(base.has(1917)).toBe(false);
+    expect(base.get(1965)).toBe(1);
+    expect(base.get(1942)).toBe(1);
+    expect(base.get(1957)).toBe(1);
+    expect(base.get(383)).toBe(1);
+    const presetCoins = (preset.coins ?? 0) + (preset.inventory ?? []).filter(i => i.id === COINS).reduce((n, i) => n + i.count, 0);
+    expect(base.get(COINS)).toBe(presetCoins + 2);
+    expect(vikingNeedsBeer(() => false)).toBe(true);
+    expect(vikingNeedsBeer(id => id === 1917)).toBe(false);
+    expect(vikingNeedsBeer(id => id === 3713)).toBe(false);
 });

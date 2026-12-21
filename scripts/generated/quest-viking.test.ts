@@ -182,4 +182,8 @@ test('shouldVikingCamelotTele gates Camelot Teleport after Lalli cauldron on dis
     expect(shouldVikingCamelotTele({ pos: { worldX: 2772, worldZ: 3623 }, magicLevel: 99, laws: 0, airs: 5, hasKegLow: false })).toBe(false);
     expect(shouldVikingCamelotTele({ pos: { worldX: 2772, worldZ: 3623 }, magicLevel: 99, laws: 1, airs: 4, hasKegLow: false })).toBe(false);
     expect(shouldVikingCamelotTele({ pos: undefined, magicLevel: 99, laws: 1, airs: 5, hasKegLow: false })).toBe(false);
+    const src = readFileSync('scripts/generated/quest-viking.ts', 'utf8');
+    expect(src).toContain("foresters: { re: /^bartender$/i, at: { x: 2690, z: 3493 } }");
+    expect(src).toContain("if (vikingNeedsBeer(id => q.has(id)))");
+    expect(src).toContain("await talk('foresters beer', 'foresters', [/beer please/i], got(ITEM.beer), 30);");
 });
