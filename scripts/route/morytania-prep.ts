@@ -146,13 +146,9 @@ export function morytaniaTeleRunes(
     return out;
 }
 
-/** Whether keeping the 2-slot knife+log 3t mining kit avoids adding an extra Dwarven Mine -> Furnace round-trip. */
-export function steelMiningUsesKit(needBars: number, pickWorn: boolean): boolean {
-    const noKitSlots = pickWorn ? 28 : 27;
-    const barsNoKit = Math.floor(noKitSlots / 3);
-    const barsWithKit = Math.floor((noKitSlots - 2) / 3);
-    if (needBars <= 0 || barsWithKit <= 0) return false;
-    return Math.ceil(needBars / barsWithKit) <= Math.ceil(needBars / barsNoKit);
+/** Walks straight into the 37-rock Mining Guild coal field (adjacent to the exit ladder) after Dwarven Mine iron at Mining >= 60. */
+export function coalMineTarget(mining: number): { x: number; z: number; level: number } | undefined {
+    return mining >= 60 ? steelMineTarget(mining, true) : undefined;
 }
 
 async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise<boolean> {
@@ -536,16 +532,23 @@ export function steelOreBatch(remaining: number, free: number, iron: number, coa
 }
 
 export async function finishSteelLoad(s: Session, batchBars: number) {
-    const mineTarget = steelMineTarget(s.sdk.getSkill('Mining')?.baseLevel ?? 0, held(s, IRON_ORE) >= batchBars);
+    const mining = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
+    const mineTarget = steelMineTarget(mining, held(s, IRON_ORE) >= batchBars);
+    const guildCoal = coalMineTarget(mining);
     if (s.sdk.getInventory().length < 28 && (held(s, IRON_ORE) < batchBars || held(s, COAL) < batchBars * 2))
         await walkNoSpells(s, mineTarget, 'dwarven mine');
     for (const [id, goal] of [[IRON_ORE, batchBars], [COAL, batchBars * 2]] as const) {
+        const oreTarget = id === COAL && guildCoal ? guildCoal : mineTarget;
+        if (id === COAL && guildCoal && held(s, COAL) < goal && s.sdk.getInventory().length < 28) {
+            const p = s.sdk.getState()?.player;
+            if (!p || p.worldZ > 9756) await walkNoSpells(s, guildCoal, 'mining guild coal');
+        }
         for (let round = 0; round < 4 && held(s, id) < goal && s.sdk.getInventory().length < 28; round++) {
             try {
                 await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
             } catch {
                 if (s.sdk.getInventory().length >= 28) break;
-                if (held(s, id) < goal) await walkNoSpells(s, mineTarget, 'dwarven mine retry');
+                if (held(s, id) < goal) await walkNoSpells(s, oreTarget, 'dwarven mine retry');
             }
         }
         if (s.sdk.getInventory().length >= 28) break;
@@ -659,12 +662,9 @@ async function smeltAndSmithAllNails(
     const pickWorn = wornHas(s, PICKAXES);
     const barsLeft = needBarsTotal - bankCount(s, STEEL_BAR) - held(s, STEEL_BAR);
     const useCoalFirst = barsLeft > 0 && (s.sdk.getSkill('Mining')?.baseLevel ?? 0) >= 60 && bankCount(s, IRON_ORE) + held(s, IRON_ORE) >= barsLeft;
-    const useMineKit = useCoalFirst || steelMiningUsesKit(barsLeft, pickWorn);
-    // Defer HAMMER (and drop 2-slot knife+log when it saves an entire Dwarven Mine + Furnace trip: 9+9 vs 8+8+2).
-    const deferHammer = barsLeft > 0 && !useCoalFirst && barsLeft > Math.floor(((pickWorn ? 28 : 27) - (useMineKit ? 3 : 1)) / 3);
-    if (!useMineKit && (held(s, KNIFE) > 0 || held(s, NORMAL_LOG) > 0)) {
-        await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || PICKAXES.includes(i.id));
-    }
+    // Always keep the 2-slot knife+log 3t mining kit (Bronze pickaxe drops from 8t -> 3t/swing); defer HAMMER during
+    // multi-trip mining so two gem slots stay free without adding a bank trip.
+    const deferHammer = barsLeft > 0 && !useCoalFirst && barsLeft > Math.floor(((pickWorn ? 28 : 27) - 3) / 3);
     const withdrawHammerAtOpenBank = async () => {
         if (held(s, HAMMER) > 0) return;
         const hRow = s.sdk.getState()?.bank?.items.find(i => i.id === HAMMER);
@@ -672,20 +672,18 @@ async function smeltAndSmithAllNails(
         await waitUntil(s, () => held(s, HAMMER) > 0, { timeoutTicks: 4 });
     };
     if (!deferHammer) await withdrawHammerAtOpenBank();
-    if (useMineKit) {
-        if (held(s, KNIFE) === 0) {
-            const kRow = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
-            if (kRow) {
-                await s.bot.withdrawItem(kRow, 1);
-                await waitUntil(s, () => held(s, KNIFE) > 0, { timeoutTicks: 4 });
-            }
+    if (held(s, KNIFE) === 0) {
+        const kRow = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
+        if (kRow) {
+            await s.bot.withdrawItem(kRow, 1);
+            await waitUntil(s, () => held(s, KNIFE) > 0, { timeoutTicks: 4 });
         }
-        if (held(s, KNIFE) > 0 && held(s, NORMAL_LOG) === 0) {
-            const lRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
-            if (lRow) {
-                await s.bot.withdrawItem(lRow, 1);
-                await waitUntil(s, () => held(s, NORMAL_LOG) > 0, { timeoutTicks: 4 });
-            }
+    }
+    if (held(s, KNIFE) > 0 && held(s, NORMAL_LOG) === 0) {
+        const lRow = s.sdk.getState()?.bank?.items.find(i => i.id === NORMAL_LOG);
+        if (lRow) {
+            await s.bot.withdrawItem(lRow, 1);
+            await waitUntil(s, () => held(s, NORMAL_LOG) > 0, { timeoutTicks: 4 });
         }
     }
 
@@ -756,7 +754,7 @@ async function smeltAndSmithAllNails(
                 await s.bot.closeBank();
                 break;
             }
-            await depositPack(s, i => [STEEL_NAILS, ...(useMineKit ? [KNIFE, NORMAL_LOG] : []), ...(deferHammer ? [] : [HAMMER]), IRON_ORE, COAL, ...PICKAXES].includes(i.id));
+            await depositPack(s, i => [STEEL_NAILS, KNIFE, NORMAL_LOG, ...(deferHammer ? [] : [HAMMER]), IRON_ORE, COAL, ...PICKAXES].includes(i.id));
             bankedBars = bankCount(s, STEEL_BAR);
         } else {
             break;

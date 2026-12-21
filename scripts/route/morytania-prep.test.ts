@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, steelMiningUsesKit } from './morytania-prep';
+import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -373,11 +373,8 @@ test('morytaniaTeleRunes plans Falador/Camelot/Varrock teleports while preservin
     ]);
 });
 
-test('steelMiningUsesKit drops 2-slot knife+log when it reduces 18-bar mining from 3 trips (8+8+2) to 2 trips (9+9)', () => {
-    expect(steelMiningUsesKit(18, true)).toBe(false);
-    expect(steelMiningUsesKit(18, false)).toBe(false);
-    expect(steelMiningUsesKit(9, true)).toBe(false);
-    expect(steelMiningUsesKit(8, true)).toBe(true);
-    expect(steelMiningUsesKit(8, false)).toBe(true);
-    expect(steelMiningUsesKit(0, true)).toBe(false);
+test('coalMineTarget routes Mining >= 60 coal gathering straight into the 37-rock Mining Guild field', () => {
+    expect(coalMineTarget(59)).toBeUndefined();
+    expect(coalMineTarget(60)).toEqual({ x: 3032, z: 9737, level: 0 });
+    expect(coalMineTarget(99)).toEqual({ x: 3032, z: 9737, level: 0 });
 });
