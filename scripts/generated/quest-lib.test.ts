@@ -2514,3 +2514,44 @@ test('sendPlan paces long (>10 token) fence-free plans 5/tick and aborts remaini
   clearInterval(timer);
  }
 });
+
+test('q.attack, q.attackNpc, and q.fireBlow skip dying NPCs (hp===0 in npc_delay) without sending refused OpNpc/OpNpcT', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 20;
+ const sent: any[] = [];
+ const dying = { index: 9, id: 100, name: 'Earth Elemental', hp: 0, lastCombatTick: 19, distance: 1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+ const alive = { index: 10, id: 100, name: 'Earth Elemental', hp: 12, lastCombatTick: 19, distance: 1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+ const state = () => ({
+  tick,
+  inGame: true,
+  player: { lifeId: 1, respawnCount: 0, worldX: 2706, worldZ: 9905, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+  skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }, { name: 'Magic', level: 1, baseLevel: 1, xp: 0 }],
+  inventory: [], equipment: [],
+  nearbyNpcs: [dying, alive],
+  nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+ });
+ const session: any = {
+  name: 'DyingNpcBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: () => () => {},
+  sdk: {
+   getState: state,
+   getInventory: () => [],
+   getEquipment: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, text: '', options: [], allComponents: [] }),
+   getSkill: (n: string) => ({ level: n === 'Hitpoints' ? 99 : 1, baseLevel: n === 'Hitpoints' ? 99 : 1 }),
+   getSkillXp: () => 0,
+  },
+  direct: async (a: any) => { sent.push(a); return { success: true }; },
+ };
+ const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+ await q.attack(dying);
+ await q.attackNpc(dying);
+ await q.fireBlow(dying);
+ expect(sent).toEqual([]);
+ await q.attack(alive);
+ expect(sent).toHaveLength(1);
+ expect(sent[0].npcIndex).toBe(10);
+ await q.dispose();
+});

@@ -90,8 +90,10 @@ try {
     const outOfElena = async (label: string) => { await q.walk(`${label} to door`, [{ x: ELENA_DOOR.x, z: ELENA_DOOR.z - 1, tol: 0 }]); await cross(label, ELENA_DOOR, /^open$/i, () => z() >= ELENA_DOOR.z); };
     const intoElena = async (label: string) => {
         if (z() < ELENA_DOOR.z && x() >= 2590 && x() <= 2594 && z() >= 3334) return;
-        await q.walk(`${label} to door`, [{ x: ELENA_DOOR.x, z: ELENA_DOOR.z, tol: 0 }]);
-        await cross(label, ELENA_DOOR, /^open$/i, () => z() < ELENA_DOOR.z);
+        // Walk directly inside Elena's door (2592,3338) so walkPath completes elenadoor2 (open_and_close_door2 p_delay(0))
+        // instead of exiting on the door tile (2592,3339) right before cross() clicks it.
+        await q.walk(`${label} to door`, [{ x: ELENA_DOOR.x, z: ELENA_DOOR.z - 1, tol: 0 }]);
+        if (z() >= ELENA_DOOR.z) await cross(label, ELENA_DOOR, /^open$/i, () => z() < ELENA_DOOR.z);
     };
     // An account that holds the distillator is at step 7 already (a run that stopped inside West Ardougne): steps 1
     // to 7 would talk to Elena in East Ardougne, which it cannot reach.

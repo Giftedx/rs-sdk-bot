@@ -3,7 +3,7 @@
 // inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
 import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bot';
 import { crossesSea } from '../../packages/core/src/spawn-index';
-import { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
@@ -1106,7 +1106,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // One attack click, with no wait. bot.attack waits for the fight to start, and after a click that the engine
     // refuses (a knockback or a placement holds the player for a tick) it waited about 110 ticks while the bot stood
     // idle. A fight loop calls this again every few ticks.
-    const attack = (n: any) => s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+    const isDyingNpc = (n: any): boolean => {
+        const cur = st();
+        const live = (cur?.nearbyNpcs ?? []).find((k: any) => k.index === n?.index) ?? n;
+        return !!live && npcDead(live, cur);
+    };
+    const attack = (n: any) => {
+        if (isDyingNpc(n)) return Promise.resolve({ success: false, message: 'npc dying' });
+        return s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+    };
     const talkTo = (n: any) => s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
     const useOnLoc = (item: number, l: Loc) => s.direct({ type: 'useItemOnLoc', itemSlot: slot(item)!, x: l.x, z: l.z, locId: l.id, reason: 'SDK' });
     const useOnNpc = (item: number, n: any) => s.direct({ type: 'useItemOnNpc', itemSlot: slot(item)!, npcIndex: n.index, reason: 'SDK' });
@@ -1779,6 +1787,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, 1);
     };
     const attackNpc = async (n: any, opts?: { keepTarget: boolean }) => {
+        if (isDyingNpc(n)) return;
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
         const hasBow = BOWS.some(id => worn().includes(id) || (st()?.inventory ?? []).some((i: any) => i.id === id));
         const kit = hasBow ? null : strikeKit();
@@ -1799,6 +1808,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // five ticks. Returns the blow sent, or undefined on a tick with none.
     let lastFireAt = -Infinity;
     const fireBlow = async (n: any): Promise<'cast' | 'melee' | undefined> => {
+        if (isDyingNpc(n)) return undefined;
         const comp = fireCast(s.sdk.getSkill('Magic')?.level ?? 1, has, s.sdk.getEquipment().map((i: any) => i.id));
         if (comp) {
             if (T() - lastFireAt < 5) return undefined;
