@@ -152,8 +152,10 @@ test('Big Chompy Bird Hunting crafts 12 arrows when feathers allow, picks Attack
     expect(chompyWolfPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 4, needFlick: false }))
         .toEqual({ toggles: [10, 11], flicked: false });
     const idleWolf = { index: 1, inCombat: false, targetIndex: -1 };
-    const attackerWolf = { index: 2, inCombat: true, targetIndex: 77 };
+    const attackerWolf = { index: 2, inCombat: true, targetIndex: 32768 + 77 };
+    const otherPlayerWolf = { index: 3, inCombat: true, targetIndex: 32768 + 99 };
     expect(pickChompyWolf([idleWolf, attackerWolf], { selfIndex: 77, dist: (w) => (w.index === 1 ? 1 : 5) })?.index).toBe(2);
-    expect(pickChompyWolf([idleWolf, { index: 3, inCombat: true, targetIndex: 99 }], { selfIndex: 77, lockedIndex: 3, dist: () => 2 })?.index).toBe(3);
-    expect(pickChompyWolf([idleWolf, { index: 3, inCombat: true, targetIndex: 99 }], { selfIndex: 77, dist: () => 2 })?.index).toBe(1);
+    expect(pickChompyWolf([idleWolf, attackerWolf], { selfIndex: 77, lockedIndex: 1, dist: () => 2 })?.index).toBe(2);
+    expect(pickChompyWolf([idleWolf, otherPlayerWolf], { selfIndex: 77, dist: (w) => (w.index === 3 ? 1 : 5) })?.index).toBe(1);
+    expect(pickChompyWolf([idleWolf, { index: 4, inCombat: false, targetIndex: -1 }], { selfIndex: 77, avoidIndex: 1, dist: (w) => (w.index === 1 ? 1 : 5) })?.index).toBe(4);
 });

@@ -165,6 +165,14 @@ try {
             let lastHitTick: number | undefined;
             let prevXp = meleeXp();
             let lockedWolfIndex: number | undefined;
+            let avoidWolfIndex: number | undefined;
+            let busyCount = q.msgCount(/already under attack|someone else is fighting/i);
+            const selfSlot = (): number | undefined => {
+                const clientSlot = (q.s as { client?: { selfSlot?: unknown } }).client?.selfSlot;
+                if (typeof clientSlot === 'number' && Number.isInteger(clientSlot) && clientSlot >= 0) return clientSlot;
+                const pIdx = (q.st()?.player as { index?: unknown } | undefined)?.index;
+                return typeof pIdx === 'number' && Number.isInteger(pIdx) && pIdx >= 0 ? pIdx : undefined;
+            };
             const releaseWolfPrayer = () => {
                 if (!wolfHold) return;
                 const active = q.st()?.prayers?.activePrayers;
@@ -184,6 +192,7 @@ try {
                     const drop = ground(ITEM.bones);
                     if (drop) {
                         lockedWolfIndex = undefined;
+                        avoidWolfIndex = undefined;
                         releaseWolfPrayer();
                         await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
                         await q.waitUntil(() => q.has(ITEM.bones), 6);
@@ -193,25 +202,38 @@ try {
                         }
                         continue;
                     }
+                    const curBusy = q.msgCount(/already under attack|someone else is fighting/i);
+                    if (curBusy > busyCount) {
+                        busyCount = curBusy;
+                        avoidWolfIndex = lockedWolfIndex;
+                        lockedWolfIndex = undefined;
+                    }
                     const wolf = pickChompyWolf(
                         npcs(/^wolf$/i).filter(n => optOf(n, /attack/i) !== undefined),
                         {
-                            selfIndex: q.pos()?.index,
+                            selfIndex: selfSlot(),
                             lockedIndex: lockedWolfIndex,
+                            avoidIndex: avoidWolfIndex,
                             engaged: (n) => q.engaged(n),
                             dist: (n) => q.cheb(n.x, n.z),
                         },
                     );
                     if (!wolf) {
                         lockedWolfIndex = undefined;
+                        avoidWolfIndex = undefined;
                         releaseWolfPrayer();
                         await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]);
                         await q.waitTicks(2);
                         continue;
                     }
+                    const switched = wolf.index !== lockedWolfIndex;
                     lockedWolfIndex = wolf.index;
                     const curXp = meleeXp();
-                    if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
+                    if (curXp > prevXp) {
+                        prevXp = curXp;
+                        lastHitTick = q.T();
+                        avoidWolfIndex = undefined;
+                    }
                     let toggled = false;
                     if (wolfOffence.length > 0 && (wolfHold || prayPts() > 4)) {
                         if (!wolfHold) {
@@ -235,7 +257,7 @@ try {
                             toggled = true;
                         }
                     }
-                    if (!q.dialogOpen() && (toggled || (t % 4 === 0 && !q.engaged(wolf)))) {
+                    if (!q.dialogOpen() && (switched || toggled || (t % 4 === 0 && !q.engaged(wolf)))) {
                         void q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
                     }
                     await q.waitTicks(1);
