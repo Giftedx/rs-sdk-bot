@@ -12,6 +12,8 @@ import {
     dukeTalkPlan,
     executeRuneMysteries,
     inLumbridgeCastleFloor1,
+    needsRuneMysteriesTeleBank,
+    runeMysteriesTeleWithdraw,
 } from './quest-runemysteries';
 
 test('dukeTalkPlan selects @multi2, @multi3, or dual-token plan from Dragon Slayer state and anti-dragon shield', () => {
@@ -449,4 +451,208 @@ test('inLumbridgeCastleFloor1 distinguishes Lumbridge Castle level 1 from Troll 
     expect(trollExits).toBe(1);
     expect(travels[0]).toBe('to castle stairs up@3205,3209');
     expect(walks).not.toContain('to duke door');
+});
+
+test('runeMysteriesTeleWithdraw plans Varrock + Lumbridge runes, respects worn staff, and falls back when bank is short', () => {
+    const empty = () => 0;
+    expect(needsRuneMysteriesTeleBank(24, empty, [], 20)).toBe(false);
+    expect(needsRuneMysteriesTeleBank(99, empty, [], 20, { dukeCheckpoint: true })).toBe(false);
+    expect(needsRuneMysteriesTeleBank(99, empty, [], 20)).toBe(true);
+    expect(needsRuneMysteriesTeleBank(99, id => ({ 563: 2, 556: 6, 554: 1, 557: 1 }[id] ?? 0), [], 20)).toBe(false);
+
+    // Full Varrock + Lumbridge runes from bank when no staff worn.
+    expect(runeMysteriesTeleWithdraw({
+        magicLevel: 99,
+        held: empty,
+        wornIds: [],
+        bank: { 563: 10, 556: 20, 554: 10, 557: 10 },
+        freeSlots: 10,
+    })).toEqual([
+        { id: 554, amount: 1 },
+        { id: 556, amount: 6 },
+        { id: 563, amount: 2 },
+        { id: 557, amount: 1 },
+    ]);
+
+    // Worn Staff of fire (1387) covers Fire rune (554).
+    expect(runeMysteriesTeleWithdraw({
+        magicLevel: 99,
+        held: id => (id === 556 ? 2 : 0),
+        wornIds: [1387],
+        bank: { 563: 10, 556: 20, 557: 10 },
+        freeSlots: 10,
+    })).toEqual([
+        { id: 556, amount: 4 },
+        { id: 563, amount: 2 },
+        { id: 557, amount: 1 },
+    ]);
+
+    // Only 1 Law rune in bank -> falls back to Varrock Teleport only (biggest single walk cut).
+    expect(runeMysteriesTeleWithdraw({
+        magicLevel: 99,
+        held: empty,
+        wornIds: [],
+        bank: { 563: 1, 556: 20, 554: 10, 557: 10 },
+        freeSlots: 10,
+    })).toEqual([
+        { id: 554, amount: 1 },
+        { id: 556, amount: 3 },
+        { id: 563, amount: 1 },
+    ]);
+
+    // Magic 25..30 -> Varrock Teleport only.
+    expect(runeMysteriesTeleWithdraw({
+        magicLevel: 28,
+        held: empty,
+        wornIds: [],
+        bank: { 563: 10, 556: 20, 554: 10, 557: 10 },
+        freeSlots: 10,
+    })).toEqual([
+        { id: 554, amount: 1 },
+        { id: 556, amount: 3 },
+        { id: 563, amount: 1 },
+    ]);
+
+    // Insufficient pack slots -> returns empty instead of forcing partial withdraw.
+    expect(runeMysteriesTeleWithdraw({
+        magicLevel: 99,
+        held: empty,
+        wornIds: [],
+        bank: { 563: 10, 556: 20, 554: 10, 557: 10 },
+        freeSlots: 2,
+    })).toEqual([]);
+});
+
+test('executeRuneMysteries climbs to Lumbridge Castle Level 2 Bank after Duke to withdraw Varrock + Lumbridge runes', async () => {
+    const rmId = questDefinitions().find(q => q.name === 'Rune Mysteries Quest')!.id;
+    const dragonId = questDefinitions().find(q => q.name === 'Dragon Slayer')!.id;
+    let rmColour = 0xf80000;
+    let pos = { worldX: 3210, worldZ: 3221, level: 1, combatLevel: 99, runEnergy: 100 };
+    const inv = new Map<number, number>();
+    const bankItems = [
+        { id: 563, count: 19 },
+        { id: 556, count: 54 },
+        { id: 554, count: 80 },
+        { id: 557, count: 82 },
+    ];
+    let bankOpen = false;
+    let dialogOpen = false;
+    const climbs: string[] = [];
+    const teleports: string[] = [];
+    const walks: string[] = [];
+
+    const fakeQ: any = {
+        s: {
+            tick: () => 0,
+            onTick: () => () => {},
+            client: {
+                ingame: true,
+                var: { 173: 1 },
+                ifType: (id: number) => ({ colour: id === rmId ? rmColour : id === dragonId ? 0x00f800 : 0xf80000 }),
+            },
+            sdk: {
+                getState: () => ({
+                    player: pos,
+                    skills: [{ name: 'Magic', level: 99 }],
+                    equipment: [{ id: 1387, count: 1, slot: 3 }],
+                    inventory: [...inv].filter(([, c]) => c > 0).map(([id, count]) => ({ id, count })),
+                    bank: { isOpen: bankOpen, items: bankOpen ? bankItems : [] },
+                }),
+            },
+            bot: {
+                openBank: async () => { bankOpen = true; return { success: true }; },
+                closeBank: async () => { bankOpen = false; return { success: true }; },
+                withdrawItem: async (row: { id: number; count: number }, amount: number) => {
+                    row.count -= amount;
+                    inv.set(row.id, (inv.get(row.id) ?? 0) + amount);
+                    return { success: true };
+                },
+            },
+            direct: async (action: any) => {
+                if (action?.type === 'closeModal') bankOpen = false;
+                return { success: true };
+            },
+        },
+        st: () => ({
+            equipment: [{ id: 1387, count: 1, slot: 3 }],
+            bank: { isOpen: bankOpen, items: bankOpen ? bankItems : [] },
+        }),
+        pos: () => pos,
+        lvl: () => pos.level,
+        inv: () => [...inv].filter(([, c]) => c > 0).map(([id, count]) => ({ id, count })),
+        cnt: (id: number) => inv.get(id) ?? 0,
+        has: (id: number) => (inv.get(id) ?? 0) > 0,
+        near: (x: number, z: number, r: number) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)) <= r,
+        dialogOpen: () => dialogOpen,
+        sawText: () => false,
+        stats: { eats: 0, died: false },
+        milestone: () => {},
+        detail: () => '',
+        dispose: async () => {},
+        shutAt: () => undefined,
+        locAt: () => ({ id: 2147, x: 3104, z: 3162 }),
+        findLoc: (pred: (l: any) => boolean) => {
+            const stair = {
+                id: pos.level === 0 ? 1738 : pos.level === 1 ? 1739 : 1740,
+                name: 'Staircase',
+                x: 3204,
+                z: 3207,
+                optionsWithIndex: pos.level === 2
+                    ? [{ text: 'Climb-down', opIndex: 1 }]
+                    : [{ text: 'Climb-up', opIndex: 2 }, { text: 'Climb-down', opIndex: 3 }],
+            };
+            return pred(stair) ? stair : undefined;
+        },
+        npc: () => undefined,
+        talkTo: async () => ({ success: true }),
+        walk: async (label: string, pts: { x: number; z: number; level?: number }[]) => {
+            walks.push(label);
+            pos = { ...pos, worldX: pts[0]!.x, worldZ: pts[0]!.z, level: pts[0]!.level ?? pos.level };
+        },
+        travel: async (label: string, to: { x: number; z: number }) => {
+            if (label.startsWith('walk fallback')) throw Error(`unexpected ${label}`);
+            pos = { ...pos, worldX: to.x, worldZ: to.z, level: 0 };
+        },
+        dash: async (_label: string, x: number, z: number) => {
+            pos = { ...pos, worldX: x, worldZ: z };
+        },
+        openDoor: async () => {},
+        climb: async (label: string) => {
+            climbs.push(label);
+            if (label === 'bank stairs up') pos = { ...pos, worldX: 3205, worldZ: 3209, level: 2 };
+            if (label === 'bank stairs down') pos = { ...pos, worldX: 3205, worldZ: 3209, level: 1 };
+            if (label === 'castle stairs down') pos = { ...pos, worldX: 3205, worldZ: 3209, level: 0 };
+            if (label.includes('ladder down')) pos = { ...pos, worldX: 3104, worldZ: 9576, level: 0 };
+            if (label.includes('ladder up')) pos = { ...pos, worldX: 3104, worldZ: 3162, level: 0 };
+        },
+        teleport: async (_label: string, comp: string, x: number, z: number) => {
+            teleports.push(comp);
+            inv.set(563, (inv.get(563) ?? 0) - 1);
+            inv.set(556, (inv.get(556) ?? 0) - 3);
+            if (comp === 'magic:lumbridge_teleport') inv.set(557, (inv.get(557) ?? 0) - 1);
+            pos = { ...pos, worldX: x, worldZ: z, level: 0 };
+        },
+        waitUntil: async (pred: () => boolean) => pred(),
+        converse: async (_pats: RegExp[], ok: () => boolean) => { dialogOpen = false; return ok(); },
+        talk: async (label: string, _re: RegExp, _pats: RegExp[], ok: () => boolean) => {
+            if (label === 'duke') { rmColour = 0xf8f800; inv.set(1438, 1); }
+            else if (label === 'sedridor 1') { inv.delete(1438); inv.set(290, 1); }
+            else if (label === 'aubury 1') { inv.delete(290); dialogOpen = false; }
+            else if (label === 'aubury 2') { inv.set(291, 1); }
+            else if (label === 'sedridor 2') { inv.delete(291); inv.set(1438, 1); rmColour = 0x00f800; }
+            expect(ok()).toBe(true);
+        },
+    };
+
+    const res = await executeRuneMysteries(fakeQ);
+    expect(res.ok).toBe(true);
+    expect(climbs).toContain('bank stairs up');
+    expect(climbs).toContain('bank stairs down');
+    expect(walks).toContain('to lumbridge bank');
+    expect(walks).toContain('bank to stairs');
+    expect(teleports).toEqual(['magic:varrock_teleport', 'magic:lumbridge_teleport']);
+    expect(bankOpen).toBe(false);
+    // Worn Staff of fire avoided withdrawing Fire rune (554).
+    expect(bankItems.find(b => b.id === 554)!.count).toBe(80);
+    expect(bankItems.find(b => b.id === 563)!.count).toBe(17);
 });

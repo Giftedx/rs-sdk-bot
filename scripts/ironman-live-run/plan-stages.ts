@@ -314,6 +314,7 @@ export const REGICIDE_BANK_LAWS = 5;
 // from 50761061312 s7/s8, where plan-47..64 spent 71/77 of 79 laws leaving 1/0 laws for dwarf-cannon and 0/0 for
 // qp-mid-late..fishing-contest): all well within Lundail's 250-law shelf (~3 extra buy-10 clicks, zero extra trips).
 export const TROLL_CHAIN_LAWS = 11;
+export const RUNE_MYSTERIES_LAWS = 2;
 export const MORYTANIA_TELEPORT_LAWS = 8;
 export const LATE_QP_FREE_LAWS = 14;
 export const DWARF_CANNON_LAWS = 2;
@@ -335,6 +336,7 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: TROLL_CHAIN_LAWS, from: ['magic-alch-lundail'], until: 'qp-troll-chain', why: 'Troll chain quest sweep teleports (Eadgar + Troll Romance)' },
     // Family Crest's own Lundail step holds 10 (CREST_BIOHAZARD_LAWS) in the bank: with 10 held it makes no trip.
     { name: 'lawrune', count: CREST_BIOHAZARD_LAWS, from: ['magic-alch-lundail'], until: 'family-crest', why: 'Family Crest Lundail step' },
+    { name: 'lawrune', count: RUNE_MYSTERIES_LAWS, from: ['magic-alch-lundail'], until: 'rune-mysteries', why: 'Rune Mysteries Varrock + Lumbridge teleports (Aubury round-trip)' },
     { name: 'lawrune', count: MORYTANIA_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'qp-morytania-chain', why: 'Morytania chain teleports (morytania-prep, Priest in Peril, Haunted Mine exit)' },
     { name: 'lawrune', count: LATE_QP_FREE_LAWS, from: ['magic-alch-lundail'], until: 'qp-free-late', why: 'qp-free-late quest sweep teleports (Varrock/Lumbridge across rj, demon, haunted, prince, cog)' },
     { name: 'lawrune', count: LEGENDS_BANK_LAWS, from: ['magic-alch-lundail', 'regicide'], until: 'legends-quest', why: 'Legends bank laws (no Lundail trip of its own)' },
