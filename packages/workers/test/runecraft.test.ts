@@ -4110,6 +4110,7 @@ test('runStrictFireRunecraft mines gold ores, smelts via single-ore oplocu, and 
     const { componentId } = await import('../../core/src/logout');
     const ringsInvComp = componentId('crafting_jewelry:rings_inv');
     const enchantComp = componentId('magic:enchant_lvl2');
+    const lumbridgeTeleComp = componentId('magic:lumbridge_teleport');
     const listeners = new Set<() => void>();
     const stopTimer = startTickPump(() => {
         tick++;
@@ -4161,6 +4162,15 @@ test('runStrictFireRunecraft mines gold ores, smelts via single-ore oplocu, and 
                     open = false;
                     generation++;
                     return { success: true };
+                }
+                if (cmd.type === 'clickComponent' && cmd.componentId === lumbridgeTeleComp) {
+                    if (consumeInv(563, 1) && consumeInv(557, 1) && consumeInv(556, 3)) {
+                        player.worldX = 3222;
+                        player.worldZ = 3218;
+                        events.push('tele:lumbridge');
+                        return { success: true };
+                    }
+                    return { success: false };
                 }
                 if (cmd.type === 'spellOnItem' && cmd.spellComponent === enchantComp) {
                     if (inv.find(i => i.slot === cmd.slot)?.id === 1639 && consumeInv(1639, 1) && consumeInv(564, 1) && consumeInv(556, 3)) {
@@ -4306,13 +4316,14 @@ test('hasDuelingGoldSource and runStrictFireRunecraft mine Al Kharid gold for Ri
     expect(hasDuelingGoldSource([{ id: 1273, count: 1 }], 39)).toBe(false); // Gold ore needs Mining 40
     expect(pickaxeForDuelingGold([{ id: 1275, count: 1 }, { id: 1265, count: 1 }], 40)).toBe(1265);
 
-    // Exact MoreHaggis plan-72-fire-talisman bank shape: 0 gold bars, Rune pickaxe, 1 cut + 3 uncut emeralds, 1 cosmic, 85 airs.
+    // Exact MoreHaggis plan-72-fire-talisman bank shape after Air Altar at Falador East Bank (3011,3355):
+    // 0 gold bars, Rune pickaxe, 1 cut + 3 uncut emeralds, 1 cosmic, 85 airs, 51 laws, 79 earths.
     let tick = 0;
     let generation = 1;
     let open = false;
     let rcLevel = 14;
     let rcXp = 2_154;
-    const player = { worldX: 2983, worldZ: 3288, level: 0 };
+    const player = { worldX: 3011, worldZ: 3355, level: 0 };
     const bank: { id: number; name: string; count: number; slot: number }[] = [
         { id: 1436, name: 'Rune essence', count: 5714, slot: 0 },
         { id: 1442, name: 'Fire talisman', count: 1, slot: 1 },
@@ -4323,13 +4334,15 @@ test('hasDuelingGoldSource and runStrictFireRunecraft mine Al Kharid gold for Ri
         { id: 1592, name: 'Ring mould', count: 1, slot: 6 },
         { id: 564, name: 'Cosmic rune', count: 1, slot: 7 },
         { id: 556, name: 'Air rune', count: 85, slot: 8 },
+        { id: 563, name: 'Law rune', count: 51, slot: 9 },
+        { id: 557, name: 'Earth rune', count: 79, slot: 10 },
     ];
     const inv: { id: number; name: string; count: number; slot: number }[] = [];
     const dialog: { isOpen: boolean; isWaiting: boolean; options: { index: number; text: string }[] } = { isOpen: false, isWaiting: false, options: [] };
     const iface = { isOpen: false };
     const events: string[] = [];
     const reindex = () => inv.forEach((item, idx) => { item.slot = idx; });
-    const STACK = new Set([556, 564]);
+    const STACK = new Set([556, 557, 563, 564]);
     const addInv = (id: number, name: string, count: number) => {
         if (STACK.has(id)) {
             const ex = inv.find(i => i.id === id);
@@ -4355,6 +4368,7 @@ test('hasDuelingGoldSource and runStrictFireRunecraft mine Al Kharid gold for Ri
     const { componentId } = await import('../../core/src/logout');
     const ringsInvComp = componentId('crafting_jewelry:rings_inv');
     const enchantComp = componentId('magic:enchant_lvl2');
+    const lumbridgeTeleComp = componentId('magic:lumbridge_teleport');
     const listeners = new Set<() => void>();
     const stopTimer = startTickPump(() => {
         tick++;
@@ -4404,6 +4418,15 @@ test('hasDuelingGoldSource and runStrictFireRunecraft mine Al Kharid gold for Ri
                     open = false;
                     generation++;
                     return { success: true };
+                }
+                if (cmd.type === 'clickComponent' && cmd.componentId === lumbridgeTeleComp) {
+                    if (consumeInv(563, 1) && consumeInv(557, 1) && consumeInv(556, 3)) {
+                        player.worldX = 3222;
+                        player.worldZ = 3218;
+                        events.push('tele:lumbridge');
+                        return { success: true };
+                    }
+                    return { success: false };
                 }
                 if (cmd.type === 'spellOnItem' && cmd.spellComponent === enchantComp) {
                     const ring = inv[cmd.slot];
@@ -4526,7 +4549,7 @@ test('hasDuelingGoldSource and runStrictFireRunecraft mine Al Kharid gold for Ri
             },
         });
         expect(res.ok).toBe(true);
-        expect(events).toEqual(['mine:gold_ore', 'smelt:gold_ore', 'craft:emerald_ring', 'enchant:dueling8', 'rub:castle_wars', 'craftAt:2440,3090']);
+        expect(events).toEqual(['tele:lumbridge', 'mine:gold_ore', 'smelt:gold_ore', 'craft:emerald_ring', 'enchant:dueling8', 'rub:castle_wars', 'craftAt:2440,3090']);
         expect(inv.filter(i => i.id === 2554)).toHaveLength(1);
     } finally {
         stopTimer();

@@ -787,6 +787,23 @@ export async function runStrictFireRunecraft(
             const nextAirBank = rcLevel() < airLevel ? nearestBankForAltar('air') : undefined;
             const hasRingNow = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0);
             const nextFireBank = !nextAirBank && rcLevel() < targetLevel && !hasRingNow ? nearestBankForAltar('fire') : undefined;
+            const teleportLumbridgeFrom = (bankTile: Tile) => {
+                const princeAliDone = questFlags(s.client)?.some(q => q.name === 'Prince Ali Rescue' && q.state === 'complete') === true;
+                return tryBankedTeleport({
+                    label: 'lumbridge',
+                    spellComponent: 'magic:lumbridge_teleport',
+                    minMagic: 31,
+                    // Carry 10gp toll fare when Prince Ali Rescue is incomplete so goTo crosses Al Kharid gate (3267,3226).
+                    runes: [
+                        { id: LAW_RUNE, amount: 1 },
+                        { id: EARTH_RUNE, amount: 1 },
+                        { id: AIR_RUNE, amount: 3 },
+                        ...(!princeAliDone && bankCount(COINS_ID) >= 10 ? [{ id: COINS_ID, amount: 10 }] : []),
+                    ],
+                    landed: p => p.level === 0 && Math.max(Math.abs(p.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(p.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10,
+                    bankTile,
+                });
+            };
             if (nextAirBank && pos() && cheb(pos()!, nextAirBank) > 80) {
                 await tryBankedTeleport({
                     label: 'falador',
@@ -797,20 +814,7 @@ export async function runStrictFireRunecraft(
                     bankTile: essBank,
                 });
             } else if (nextFireBank && pos() && cheb(pos()!, nextFireBank) > 80) {
-                await tryBankedTeleport({
-                    label: 'lumbridge',
-                    spellComponent: 'magic:lumbridge_teleport',
-                    minMagic: 31,
-                    // Carry 10gp toll fare so goTo crosses Al Kharid gate (3267,3226) instead of detouring 182 tiles north.
-                    runes: [
-                        { id: LAW_RUNE, amount: 1 },
-                        { id: EARTH_RUNE, amount: 1 },
-                        { id: AIR_RUNE, amount: 3 },
-                        ...(bankCount(COINS_ID) >= 10 ? [{ id: COINS_ID, amount: 10 }] : []),
-                    ],
-                    landed: p => p.level === 0 && Math.max(Math.abs(p.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(p.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10,
-                    bankTile: essBank,
-                });
+                await teleportLumbridgeFrom(essBank);
             }
             if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
         }
@@ -839,6 +843,24 @@ export async function runStrictFireRunecraft(
         if (rcLevel() < targetLevel && !stop()) {
             const hasRing = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0);
             const fireBank = nearestBankForAltar('fire');
+            const airBank = nearestBankForAltar('air');
+            if (!hasRing && pos() && cheb(pos()!, fireBank) > 80 && cheb(pos()!, airBank) <= 12) {
+                const princeAliDone = questFlags(s.client)?.some(q => q.name === 'Prince Ali Rescue' && q.state === 'complete') === true;
+                await tryBankedTeleport({
+                    label: 'lumbridge',
+                    spellComponent: 'magic:lumbridge_teleport',
+                    minMagic: 31,
+                    runes: [
+                        { id: LAW_RUNE, amount: 1 },
+                        { id: EARTH_RUNE, amount: 1 },
+                        { id: AIR_RUNE, amount: 3 },
+                        ...(!princeAliDone && bankCount(COINS_ID) >= 10 ? [{ id: COINS_ID, amount: 10 }] : []),
+                    ],
+                    landed: p => p.level === 0 && Math.max(Math.abs(p.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(p.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10,
+                    bankTile: airBank,
+                });
+                if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+            }
             const wantsDuelingPrep = !hasRing
                 && process.env.FIRE_DUELING !== '0'
                 && magicLevel() >= 27
