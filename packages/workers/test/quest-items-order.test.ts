@@ -1,4 +1,6 @@
 import {expect,test,spyOn} from 'bun:test';
+import { installIronmanGroundGate, PUBLIC_GROUND_DECODER_FLAG, REVEAL_LEDGER_FLAG } from '../../core/src/ironman-ground-gate';
+import { ownKillLootGuardOf } from '../../core/src/loot';
 import * as sessionOwner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import * as routePlan from '../../core/src/route-plan';
@@ -398,15 +400,24 @@ test('Cook pack gather uses Egg #2 direct pickup, South wheat, freshBinEmpty ski
   const to=pts.at(-1);visited.push(`${to.x},${to.z},${state.player.level}`);
   Object.assign(state.player,{worldX:to.x,worldZ:to.z});return {ok:true,ticks:1} as any;
  });
+ const flags = globalThis as Record<string, unknown>;
+ const decoder = flags[PUBLIC_GROUND_DECODER_FLAG], ledger = flags[REVEAL_LEDGER_FLAG];
  try{
+  flags[PUBLIC_GROUND_DECODER_FLAG] = flags[REVEAL_LEDGER_FLAG] = true;
+  installIronmanGroundGate(s.client,{account:'practice',log:()=>{}});
   const res=await gatherQuestItems(s,'cook',null,2000,{fromPack:true,stayAtFarm:true,freshBinEmpty:true});
+  expect(ownKillLootGuardOf(s)).toBeDefined();
   expect(res.ok).toBe(true);
   expect(npcUses).toEqual([[0,9]]);
   expect(directOps).toEqual([{type:'pickupItem',x:3229,z:3299,itemId:1944,reason:'SDK'}]);
   expect(locOps).toEqual([[3162,3291,313,2],[3166,3307,1781,1]]);
   // Probe tile 3166,3304,0 is skipped; floor 2 lands at 3165,3307,2 and floor 0 returns to 3165,3307,0.
   expect(visited).toEqual(['3255,3263,0','3229,3299,0','3162,3293,0','3165,3307,2','3165,3307,0']);
- }finally{for(const spy of [account,world,plan,route,go,walker,path])spy.mockRestore();}
+ }finally{
+  flags[PUBLIC_GROUND_DECODER_FLAG] = decoder;
+  flags[REVEAL_LEDGER_FLAG] = ledger;
+  for(const spy of [account,world,plan,route,go,walker,path])spy.mockRestore();
+ }
 });
 
 test('Hetty retains carried pickaxe and single onion, withdraws 4 coins via instant Withdraw-1, opens Betty directly, closes non-blocking, and walks inside range 2969,3209',async()=>{

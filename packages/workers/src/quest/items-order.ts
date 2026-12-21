@@ -5,6 +5,7 @@ import { accountOf, getWorld, openBot, settle } from '../../../core/src/bot';
 import { BANK_BATCH_MAX, depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { BankObservation, Session } from '../../../core/src/inprocess';
+import { guardGatedSession } from '../../../core/src/loot';
 import { readPracticeSave, waitPracticeSave, type PracticeSave } from '../../../core/src/player-save';
 import { questFlags } from '../../../core/src/quest-status';
 import { planTripOffThread } from '../../../core/src/route-plan';
@@ -310,6 +311,8 @@ export async function gatherQuestItems(
     // the egg and the milk from the east cows.
     options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number; freshBinEmpty?: boolean; westFirst?: { afterFlour: () => Promise<void> } } = {},
 ): Promise<GatherQuestItemsResult> {
+    // Standalone gathers need the same ground ownership check as a carried stage.
+    guardGatedSession(s);
     if (key === 'hetty' && (!Number.isSafeInteger(cap) || cap < 1 || cap > 6000)) throw Error('Hetty CAP must be 1..6000');
     const r = itemRecipe(key);
     const spec = questSpec(key);
