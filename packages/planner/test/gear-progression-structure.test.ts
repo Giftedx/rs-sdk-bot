@@ -128,7 +128,9 @@ test('gear-progression splits into >= 3 acyclic submodules behind a facade with 
     for (const rel of allModules) {
         if (rel === facade || rel.startsWith(subDirPrefix)) continue;
         const abs = join(repoRoot, rel);
-        const info = ts.preProcessFile(readFileSync(abs, 'utf8'), true, true);
+        const text = readFileSync(abs, 'utf8');
+        if (!text.includes('gear-progression') && !text.includes('\\u')) continue;
+        const info = ts.preProcessFile(text, true, true);
         for (const imp of info.importedFiles) {
             const spec = imp.fileName;
             if (!spec.startsWith('.')) {

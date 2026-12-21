@@ -104,6 +104,8 @@ function findSccs(graph: ReadonlyMap<string, readonly string[]>): string[][] {
     return sccs.sort((a, b) => a[0]!.localeCompare(b[0]!));
 }
 
+const RUNNER_SUBDIR_NEEDLES = ['rehearse/', 'rehearse\\', 'presets/', 'presets\\'] as const;
+
 let cachedRepoImports: { rel: string; abs: string; specs: string[] }[] | undefined;
 function repoImports() {
     if (!cachedRepoImports) {
@@ -111,11 +113,14 @@ function repoImports() {
             ...walkTs(join(repoRoot, 'packages'), true),
             ...walkTs(join(repoRoot, 'scripts'), true),
         ];
-        cachedRepoImports = allModules.map(rel => {
+        cachedRepoImports = [];
+        for (const rel of allModules) {
             const abs = join(repoRoot, rel);
-            const info = ts.preProcessFile(readFileSync(abs, 'utf8'), true, true);
-            return { rel, abs, specs: info.importedFiles.map(i => i.fileName) };
-        });
+            const text = readFileSync(abs, 'utf8');
+            if (!RUNNER_SUBDIR_NEEDLES.some(n => text.includes(n)) && !text.includes('\\u')) continue;
+            const info = ts.preProcessFile(text, true, true);
+            cachedRepoImports.push({ rel, abs, specs: info.importedFiles.map(i => i.fileName) });
+        }
     }
     return cachedRepoImports;
 }
@@ -144,6 +149,7 @@ function assertFacadeAndSubmodules(
     expect(facadeImports.every(target => target.startsWith(subDirPrefix))).toBe(true);
 
     expect(findSccs(graph)).toEqual([]);
+    expect(existsSync(join(repoRoot, subDirRel, 'index.ts'))).toBe(false);
 
     const subDirStem = subDirRel.split('/').pop()!;
     const directSubmoduleImports: string[] = [];

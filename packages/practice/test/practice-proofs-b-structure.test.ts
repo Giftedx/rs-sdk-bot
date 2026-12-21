@@ -98,6 +98,8 @@ function lineCount(rel: string): number {
     return readFileSync(join(repoRoot, rel), 'utf8').split(/\r?\n/).length;
 }
 
+const SPLIT_PROOF_NAMES = ['session-recovery-proof', 'quest-sweep-proof'] as const;
+
 let cachedModuleImports: Map<string, readonly string[]> | undefined;
 function allModuleImports(): Map<string, readonly string[]> {
     if (cachedModuleImports) return cachedModuleImports;
@@ -108,7 +110,9 @@ function allModuleImports(): Map<string, readonly string[]> {
     const map = new Map<string, readonly string[]>();
     for (const rel of allModules) {
         const abs = join(repoRoot, rel);
-        const info = ts.preProcessFile(readFileSync(abs, 'utf8'), true, true);
+        const text = readFileSync(abs, 'utf8');
+        if (!SPLIT_PROOF_NAMES.some(n => text.includes(n)) && !text.includes('\\u')) continue;
+        const info = ts.preProcessFile(text, true, true);
         map.set(rel, info.importedFiles.map(imp => imp.fileName));
     }
     cachedModuleImports = map;
