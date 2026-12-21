@@ -7,7 +7,7 @@ import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -636,4 +636,69 @@ test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and miss
     expect(onWaterfallLedge({ worldX: 2512, worldZ: 3466, level: 0 })).toBe(false);
     expect(onWaterfallLedge({ worldX: 2511, worldZ: 3463, level: 0 })).toBe(true);
     expect(onWaterfallIsland({ worldX: 2511, worldZ: 3463, level: 0 })).toBe(false);
+
+    // 6. Taverley Hellhounds Poison spider protection: require Antipoison doses and detect poison messages.
+    expect(taverleyAntipoisonBudget('hellhounds', false)).toBe(222);
+    expect(taverleyAntipoisonBudget('hellhounds', true)).toBe(111);
+    expect(taverleyAntipoisonBudget('blue dragons', false)).toBe(0);
+    expect(sawPoisonMessage([{ tick: 10, text: 'You have been poisoned!' }], 10)).toBe(-1);
+    expect(sawPoisonMessage([{ tick: 11, text: 'You have been poisoned!' }], 10)).toBe(11);
+    expect(sawPoisonMessage([{ tick: 12, text: 'Nothing interesting happens.' }], 10)).toBe(-1);
+});
+
+test('hunt immediately cures unexpected poison via inventory antipoison dose', async () => {
+    let tick = 0, xp = 0, potId = 177;
+    const used: { slot: number; op: number }[] = [];
+    const pages = [
+        { text: '', options: [{ index: 4, text: 'How am I doing so far?' }] },
+        { options: [{ index: 0, text: 'Continue' }] },
+        { text: '', options: [{ index: 6, text: "That's all thanks." }] },
+    ];
+    const goblin = { index: 17, id: 100, name: 'Goblin', hp: 50, maxHp: 50, x: 2954, z: 3500, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) {
+            let active = true;
+            const step = () => { if (!active) return; tick++; cb(); if (active) queueMicrotask(step); };
+            queueMicrotask(step);
+            return () => { active = false; };
+        },
+        direct: async () => ({ success: true }),
+        sdk: {
+            getState: () => ({
+                player: {
+                    combatLevel: 100, hp: 99, worldX: 2954, worldZ: 3500, level: 0,
+                    combat: tick >= 4 ? { targetType: 'npc', targetIndex: 17 } : undefined,
+                },
+                gameMessages: tick >= 4 ? [{ tick: 4, text: 'You have been poisoned!' }] : [],
+                recentDialogs: tick >= 2 ? [{ observationId: 22, text: ["You're currently assigned to kill goblins; only 15 more to go."] }] : [],
+                nearbyNpcs: [goblin],
+                prayers: { prayerPoints: 99 },
+            }),
+            getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 99, experience: 1_000_000 },
+            getEquipment: () => [{ slot: 3, id: 1329, name: 'Mithril scimitar' }],
+            getInventory: () => [
+                { slot: 0, id: 385, count: 1 },
+                { slot: 1, id: 4155, count: 1 },
+                { slot: 2, id: 995, count: 1100 },
+                { slot: 3, id: potId, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] },
+            ],
+            sendUseItem: async (slot: number, op: number) => {
+                used.push({ slot, op });
+                if (slot === 3) { potId = 179; xp = 120; }
+                return { success: true };
+            },
+            getDialog: () => pages[tick] ? { ...pages[tick], isOpen: true, pageId: String(tick) } : null,
+            clickDialogByText: async () => ({ success: true }),
+            sendClickDialog: async () => ({ success: true }),
+        },
+        bot: { attack: async () => ({ success: true }) },
+    } as unknown as Session;
+    const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
+    try {
+        const res = await runSlayerTraining(session, 2, 25, () => false);
+        expect(res.kills).toBe(1);
+        expect(used.some(u => u.slot === 3 && u.op === 1)).toBe(true);
+        expect(potId).toBe(179);
+    } finally { guard.stop(); }
 });
