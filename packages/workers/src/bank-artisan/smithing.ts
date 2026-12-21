@@ -3597,6 +3597,13 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                 }
                 const inPackCount = Math.min(Math.max(0, forging.ringsNeeded - snapForging.forgingRings), held(RUBY_RING), held(COSMIC_RUNE));
                 if (inPackCount > 0 && !over()) {
+                    // Let any final walkTo movement tick finish so runItemMagic's stationary-tile safety check holds.
+                    for (let settle = 0; settle < 4 && !over(); settle++) {
+                        const p0 = s.sdk.getState()?.player;
+                        await waitTicks(s, 1);
+                        const p1 = s.sdk.getState()?.player;
+                        if (p0 && p1 && p0.worldX === p1.worldX && p0.worldZ === p1.worldZ) break;
+                    }
                     const ench = await split.time('bank', () => runItemMagic(s, itemMagicRecipe('enchant:ruby_ring'), {
                         count: inPackCount,
                         cap: Math.min(left(), 200),
