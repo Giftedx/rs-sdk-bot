@@ -45,6 +45,16 @@ export function tagStateFastJson<T extends object>(value: T, serialize: () => st
     stateFastJson.set(value, serialize);
     return value;
 }
+
+// Fast-schema record hook for BotStateCollector -> tickRecorder when shim.ts invokes
+// collectBotState() immediately before recorder.publish() with zero intervening user code.
+// Allows unchanged lazy getters to be skipped by cache token without materializing or cloning them.
+export const FAST_STATE_RECORD_KEY = Symbol.for('rs-sdk-bot.fastStateRecord');
+export interface FastStateRecord {
+    readonly keys: readonly string[];
+    readonly tokens: Int32Array;
+    isCurrent(state: object): boolean;
+}
 // A synthetic skilling run (tick-record-measure.ts) writes about 84 MB of raw JSON and 2.2-2.4 MB of gzip per
 // 6,000 ticks, at 0.23-0.25 ms of process CPU per tick. The cap bounds one record to about 36,000 such ticks.
 export const RECORD_MAX_RAW_BYTES = 512 * 2 ** 20;
@@ -118,68 +128,188 @@ export function stateDelta(previous: Map<string, string>, state: unknown): { d: 
     return { d };
 }
 
+interface DeltaKeySlot {
+    readonly key: string;
+    readonly encodedKey: string;
+    text: string;
+    hasText: boolean;
+    tok: number;
+    hasTok: boolean;
+    prim: unknown;
+    hasPrim: boolean;
+    seenGen: number;
+}
+
+interface DeltaTracker {
+    slots: Map<string, DeltaKeySlot>;
+    activeCount: number;
+    gen: number;
+    fastKeys: readonly string[] | null;
+    fastSlots: DeltaKeySlot[];
+}
+
+function createDeltaTracker(): DeltaTracker {
+    return { slots: new Map(), activeCount: 0, gen: 0, fastKeys: null, fastSlots: [] };
+}
+
+function getDeltaSlot(tracker: DeltaTracker, key: string): DeltaKeySlot {
+    let slot = tracker.slots.get(key);
+    if (slot === undefined) {
+        slot = {
+            key,
+            encodedKey: JSON.stringify(key) + ':',
+            text: '',
+            hasText: false,
+            tok: 0,
+            hasTok: false,
+            prim: undefined,
+            hasPrim: false,
+            seenGen: 0,
+        };
+        tracker.slots.set(key, slot);
+    }
+    return slot;
+}
+
 function serializeStateDeltaLine(
-    previous: Map<string, string>,
-    prevTokens: Map<string, number>,
-    prevPrims: Map<string, unknown>,
-    encodedKeys: Map<string, string>,
+    tracker: DeltaTracker,
     kind: 's' | 'p',
     tick: number,
     state: unknown,
 ): string {
     const obj = (state && typeof state === 'object' ? state : {}) as Record<string, unknown>;
+    const gen = ++tracker.gen;
+    const prevSize = tracker.activeCount;
     let dBody = '';
-    const prevSize = previous.size;
     let existing = 0;
     let skippedNonJson = false;
-    const keys = Object.keys(obj);
-    for (let i = 0; i < keys.length; i++) {
-        const key = keys[i]!;
-        const value = obj[key];
-        if (value === undefined) continue;
-        const type = typeof value;
-        if (value === null || type === 'boolean' || type === 'number' || type === 'string') {
-            if (prevPrims.has(key) && prevPrims.get(key) === value) {
+
+    const fast = (obj as Record<symbol, FastStateRecord | undefined>)[FAST_STATE_RECORD_KEY];
+    if (fast !== undefined && fast.isCurrent(obj)) {
+        const keys = fast.keys;
+        if (tracker.fastKeys !== keys) {
+            const resolved = new Array<DeltaKeySlot>(keys.length);
+            for (let i = 0; i < keys.length; i++) resolved[i] = getDeltaSlot(tracker, keys[i]!);
+            tracker.fastKeys = keys;
+            tracker.fastSlots = resolved;
+        }
+        const fastSlots = tracker.fastSlots;
+        const tokens = fast.tokens;
+        const len = fastSlots.length;
+        for (let i = 0; i < len; i++) {
+            const slot = fastSlots[i]!;
+            const fastTok = tokens[i]!;
+            if (fastTok !== 0 && slot.hasTok && slot.tok === fastTok && slot.hasText) {
+                slot.seenGen = gen;
                 existing++;
                 continue;
             }
-            const text = JSON.stringify(value)!;
-            const prev = previous.get(key);
-            if (prev !== undefined) existing++;
-            prevTokens.delete(key);
-            prevPrims.set(key, value);
-            if (prev !== text) {
-                previous.set(key, text);
-                let ek = encodedKeys.get(key);
-                if (ek === undefined) { ek = JSON.stringify(key) + ':'; encodedKeys.set(key, ek); }
-                dBody += (dBody ? ',' : '') + ek + text;
+            const value = obj[slot.key];
+            if (value === undefined) continue;
+            const type = typeof value;
+            if (value === null || type === 'boolean' || type === 'number' || type === 'string') {
+                if (slot.hasPrim && slot.prim === value) {
+                    slot.seenGen = gen;
+                    existing++;
+                    continue;
+                }
+                const text = value === null ? 'null'
+                    : type === 'boolean' ? (value ? 'true' : 'false')
+                    : type === 'number' ? (Number.isFinite(value as number) ? '' + (value as number) : 'null')
+                    : JSON.stringify(value as string)!;
+                const hadText = slot.hasText;
+                if (hadText) existing++;
+                else { slot.hasText = true; tracker.activeCount++; }
+                slot.seenGen = gen;
+                slot.hasTok = false;
+                slot.prim = value;
+                slot.hasPrim = true;
+                if (!hadText || slot.text !== text) {
+                    slot.text = text;
+                    dBody += (dBody ? ',' : '') + slot.encodedKey + text;
+                }
+                continue;
             }
-            continue;
+            const tok = fastTok !== 0 ? fastTok : (type === 'object' ? stateCacheTokens.get(value as object) : undefined);
+            if (tok !== undefined && slot.hasTok && slot.tok === tok && slot.hasText) {
+                slot.seenGen = gen;
+                existing++;
+                continue;
+            }
+            const fastJson = type === 'object' ? stateFastJson.get(value as object) : undefined;
+            const text = fastJson ? fastJson() : JSON.stringify(value);
+            if (text === undefined) { skippedNonJson = true; continue; }
+            const hadText = slot.hasText;
+            if (hadText) existing++;
+            else { slot.hasText = true; tracker.activeCount++; }
+            slot.seenGen = gen;
+            slot.hasPrim = false;
+            if (tok !== undefined) { slot.tok = tok; slot.hasTok = true; }
+            else slot.hasTok = false;
+            if (!hadText || slot.text !== text) {
+                slot.text = text;
+                dBody += (dBody ? ',' : '') + slot.encodedKey + text;
+            }
         }
-        const tok = type === 'object' ? stateCacheTokens.get(value as object) : undefined;
-        if (tok !== undefined && prevTokens.get(key) === tok && previous.has(key)) {
-            existing++;
-            continue;
-        }
-        const fast = type === 'object' ? stateFastJson.get(value as object) : undefined;
-        const text = fast ? fast() : JSON.stringify(value);
-        if (text === undefined) { skippedNonJson = true; continue; }
-        const prev = previous.get(key);
-        if (prev !== undefined) existing++;
-        prevPrims.delete(key);
-        if (tok !== undefined) prevTokens.set(key, tok);
-        else prevTokens.delete(key);
-        if (prev !== text) {
-            previous.set(key, text);
-            let ek = encodedKeys.get(key);
-            if (ek === undefined) { ek = JSON.stringify(key) + ':'; encodedKeys.set(key, ek); }
-            dBody += (dBody ? ',' : '') + ek + text;
+    } else {
+        const keys = Object.keys(obj);
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i]!;
+            const value = obj[key];
+            if (value === undefined) continue;
+            const type = typeof value;
+            if (value === null || type === 'boolean' || type === 'number' || type === 'string') {
+                const slot = getDeltaSlot(tracker, key);
+                if (slot.hasPrim && slot.prim === value) {
+                    slot.seenGen = gen;
+                    existing++;
+                    continue;
+                }
+                const text = value === null ? 'null'
+                    : type === 'boolean' ? (value ? 'true' : 'false')
+                    : type === 'number' ? (Number.isFinite(value as number) ? '' + (value as number) : 'null')
+                    : JSON.stringify(value as string)!;
+                const hadText = slot.hasText;
+                if (hadText) existing++;
+                else { slot.hasText = true; tracker.activeCount++; }
+                slot.seenGen = gen;
+                slot.hasTok = false;
+                slot.prim = value;
+                slot.hasPrim = true;
+                if (!hadText || slot.text !== text) {
+                    slot.text = text;
+                    dBody += (dBody ? ',' : '') + slot.encodedKey + text;
+                }
+                continue;
+            }
+            const tok = type === 'object' ? stateCacheTokens.get(value as object) : undefined;
+            const slot = getDeltaSlot(tracker, key);
+            if (tok !== undefined && slot.hasTok && slot.tok === tok && slot.hasText) {
+                slot.seenGen = gen;
+                existing++;
+                continue;
+            }
+            const fastJson = type === 'object' ? stateFastJson.get(value as object) : undefined;
+            const text = fastJson ? fastJson() : JSON.stringify(value);
+            if (text === undefined) { skippedNonJson = true; continue; }
+            const hadText = slot.hasText;
+            if (hadText) existing++;
+            else { slot.hasText = true; tracker.activeCount++; }
+            slot.seenGen = gen;
+            slot.hasPrim = false;
+            if (tok !== undefined) { slot.tok = tok; slot.hasTok = true; }
+            else slot.hasTok = false;
+            if (!hadText || slot.text !== text) {
+                slot.text = text;
+                dBody += (dBody ? ',' : '') + slot.encodedKey + text;
+            }
         }
     }
     let removedSuffix = '';
     if (existing < prevSize) {
         const x: string[] = [];
-        for (const k of previous.keys()) {
+        for (const [k, slot] of tracker.slots) {
+            if (!slot.hasText || slot.seenGen === gen) continue;
             const v = obj[k];
             if (!Object.hasOwn(obj, k) || v === undefined || (skippedNonJson && JSON.stringify(v) === undefined)) {
                 x.push(k);
@@ -187,10 +317,10 @@ function serializeStateDeltaLine(
         }
         if (x.length) {
             for (const k of x) {
-                previous.delete(k);
-                prevTokens.delete(k);
-                prevPrims.delete(k);
+                tracker.slots.delete(k);
+                tracker.activeCount--;
             }
+            tracker.fastKeys = null;
             removedSuffix = `,"x":${JSON.stringify(x)}`;
         }
     }
@@ -208,10 +338,7 @@ export function applyDelta(state: Record<string, unknown>, line: { d?: Record<st
 export function tickRecorder(meta: RecordMeta, sink: { write(line: string, bytes: number): void; close(): void; retainedBytes?(): number }, opts: { maxRawBytes?: number; now?: () => number } = {}): TickRecorder {
     const max = opts.maxRawBytes ?? RECORD_MAX_RAW_BYTES;
     const clock = opts.now ?? (() => performance.now());
-    const previous = new Map<string, string>();
-    const prevTokens = new Map<string, number>();
-    const prevPrims = new Map<string, unknown>();
-    const encodedKeys = new Map<string, string>();
+    const tracker = createDeltaTracker();
     let rawBytes = 0, cpuMs = 0, ticks = 0, cut = false, ended = false, lastTick = 0;
     const writeLine = (line: string, tick: number) => {
         if (cut || ended) return;
@@ -237,7 +364,7 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string, bytes
     const timed = (f: () => void) => { const start = clock(); try { f(); } catch { /* a record must never stop the worker */ } cpuMs += clock() - start; };
     write({ k: 'meta', v: RECORD_VERSION, ...meta }, 0);
     const self: TickRecorder = {
-        publish(tick, state, kind) { timed(() => { if (Number.isFinite(tick)) lastTick = tick; if (kind === 's') ticks++; if (!cut && !ended) writeLine(serializeStateDeltaLine(previous, prevTokens, prevPrims, encodedKeys, kind, tick, state), tick); }); },
+        publish(tick, state, kind) { timed(() => { if (Number.isFinite(tick)) lastTick = tick; if (kind === 's') ticks++; if (!cut && !ended) writeLine(serializeStateDeltaLine(tracker, kind, tick, state), tick); }); },
         action(tick, index, action, direct) { timed(() => write(direct ? { k: 'a', t: tick, i: index, a: action, direct: true } : { k: 'a', t: tick, i: index, a: action }, tick)); },
         result(tick, index, result) { timed(() => write({ k: 'r', t: tick, i: index, r: result ?? null }, tick)); },
         packets(tick, ops) { if (ops.length) timed(() => write({ k: 'n', t: tick, ops }, tick)); },

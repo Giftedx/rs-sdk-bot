@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { constants as zlibConstants, createGunzip } from 'node:zlib';
 import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
-import { createTickRecorder, markRecords, readRecord, stateDelta, tagStateCache, tagStateFastJson, tickRecorder } from '../src/tick-record';
+import { createTickRecorder, FAST_STATE_RECORD_KEY, markRecords, readRecord, stateDelta, tagStateCache, tagStateFastJson, tickRecorder, type FastStateRecord } from '../src/tick-record';
 
 const meta = { account: 'Marker', server: 'localhost:8888', script: 'scripts/fixture.ts', argv: [], startedAt: 1 };
 
@@ -203,4 +203,78 @@ test('tickRecorder tagStateFastJson and batched createTickRecorder flush match s
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('tickRecorder FAST_STATE_RECORD_KEY skips unchanged lazy getters, handles removals, and falls back when isCurrent is false', () => {
+    const keys = ['tick', 'lazy', 'opt'] as const;
+    let lazyReads = 0;
+    let currentObj: object | null = null;
+    const tokens = new Int32Array(keys.length);
+    const fastRecord: FastStateRecord = {
+        keys,
+        tokens,
+        isCurrent: st => st === currentObj,
+    };
+    const makeState = (tick: number, lazyVal: unknown, lazyTok: number, opt?: string) => {
+        const st: Record<string, unknown> = { tick, lazy: null, opt };
+        Object.defineProperty(st, 'lazy', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                lazyReads++;
+                Object.defineProperty(this, 'lazy', { value: lazyVal, enumerable: true, writable: true, configurable: true });
+                return lazyVal;
+            },
+        });
+        tokens[0] = 0;
+        tokens[1] = lazyTok;
+        tokens[2] = 0;
+        (st as Record<symbol, unknown>)[FAST_STATE_RECORD_KEY] = fastRecord;
+        return st;
+    };
+
+    const recorded: string[] = [];
+    const rec = tickRecorder(meta, { write: l => recorded.push(l), close() {} });
+    const refPrev = new Map<string, string>();
+    const expected: string[] = [];
+
+    // Tick 1: first publish materializes lazy once (slot has no prior text).
+    const s1 = makeState(1, [1, 2], 501, 'a');
+    currentObj = s1;
+    rec.publish(1, s1, 's');
+    currentObj = null;
+    expect(lazyReads).toBe(1);
+    let delta = stateDelta(refPrev, { tick: 1, lazy: [1, 2], opt: 'a' });
+    expected.push(JSON.stringify({ k: 's', t: 1, d: delta.d }) + '\n');
+
+    // Tick 2: same token 501 skips lazy getter completely while removing `opt`.
+    const s2 = makeState(2, [1, 2], 501, undefined);
+    currentObj = s2;
+    rec.publish(2, s2, 's');
+    currentObj = null;
+    expect(lazyReads).toBe(1);
+    expect(typeof Object.getOwnPropertyDescriptor(s2, 'lazy')?.get).toBe('function');
+    delta = stateDelta(refPrev, { tick: 2, lazy: [1, 2], opt: undefined });
+    expected.push(JSON.stringify({ k: 's', t: 2, d: delta.d, ...(delta.x ? { x: delta.x } : {}) }) + '\n');
+
+    // Tick 3: bumped token 502 materializes lazy once and emits new value.
+    const s3 = makeState(3, [1, 2, 3], 502, 'b');
+    currentObj = s3;
+    rec.publish(3, s3, 's');
+    currentObj = null;
+    expect(lazyReads).toBe(2);
+    delta = stateDelta(refPrev, { tick: 3, lazy: [1, 2, 3], opt: 'b' });
+    expected.push(JSON.stringify({ k: 's', t: 3, d: delta.d }) + '\n');
+
+    // Tick 4: stale state (isCurrent=false) mutated with extra key falls back to full Object.keys path.
+    const s4 = makeState(4, [9], 502, 'b');
+    s4.extra = 77;
+    currentObj = null;
+    rec.publish(4, s4, 's');
+    expect(lazyReads).toBe(3);
+    delta = stateDelta(refPrev, { tick: 4, lazy: [9], opt: 'b', extra: 77 });
+    expected.push(JSON.stringify({ k: 's', t: 4, d: delta.d }) + '\n');
+
+    rec.end(4, 'done');
+    expect(recorded.filter(l => l.startsWith('{"k":"s"'))).toEqual(expected);
 });
