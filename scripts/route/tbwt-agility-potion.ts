@@ -65,8 +65,10 @@ export function brimhavenOnDestSide(
         : Math.abs(p.worldZ - ncz) <= 4 && Math.abs(p.worldX - ncx) <= 2;
 }
 
-export function brimhavenTrapSettled(xpBefore: number, xpNow: number, level: number): boolean {
-    return xpNow > xpBefore || level < 3;
+export function brimhavenTrapSettled(xpBefore: number, xpNow: number, level: number, delayed = false): boolean {
+    if (level < 3) return true;
+    if (delayed) return false;
+    return xpNow > xpBefore;
 }
 
 export async function settleBrimhavenTrapLanding(
@@ -76,8 +78,9 @@ export async function settleBrimhavenTrapLanding(
 ): Promise<boolean> {
     const curXp = () => s.sdk.getSkill('Agility')?.experience ?? xpBefore;
     const curLevel = () => s.sdk.getState()?.player?.level ?? 3;
-    if (brimhavenTrapSettled(xpBefore, curXp(), curLevel())) return true;
-    return wait(s, () => brimhavenTrapSettled(xpBefore, curXp(), curLevel()), { timeoutTicks: BRIMHAVEN_TRAP_SETTLE_TICKS });
+    const curDelayed = () => Boolean((s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed);
+    if (brimhavenTrapSettled(xpBefore, curXp(), curLevel(), curDelayed())) return true;
+    return wait(s, () => brimhavenTrapSettled(xpBefore, curXp(), curLevel(), curDelayed()), { timeoutTicks: BRIMHAVEN_TRAP_SETTLE_TICKS });
 }
 const ARDY_PORT = { x: 2683, z: 3275, level: 0 } as const;
 const BRIMHAVEN_PORT = { x: 2772, z: 3234, level: 0 } as const;
@@ -431,7 +434,14 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             return set;
         };
 
+        const waitNotDelayed = async () => {
+            if ((s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed) {
+                await waitUntil(s, () => !(s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed, { timeoutTicks: 10 });
+            }
+        };
+
         const stepToward = async (targetWx: number, targetWz: number) => {
+            await waitNotDelayed();
             const { gx, gz, cx, cz } = toGrid();
             const tg = toGrid(targetWx, targetWz);
             const blocked = activeBlockedEdges();
@@ -464,22 +474,24 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                     const pWait0 = s.tick() + 2;
                     await waitUntil(s, () => {
                         const p = s.sdk.getState()!.player!;
-                        return Math.abs(p.worldX - nearX) + Math.abs(p.worldZ - nearZ) <= 1 || (s.tick() >= pWait0 && p.worldX === pStart.worldX && p.worldZ === pStart.worldZ && p.animId === -1) || p.level < 3;
+                        return Math.abs(p.worldX - nearX) + Math.abs(p.worldZ - nearZ) <= 1 || (s.tick() >= pWait0 && p.worldX === pStart.worldX && p.worldZ === pStart.worldZ && p.animId === -1 && !(p as any).delayed) || p.level < 3;
                     }, { timeoutTicks: 6 });
                 }
                 for (let b = 0; b < 4 && bladeUp(); b++) await waitTicks(s, 1);
+                await waitNotDelayed();
                 const pCross0 = s.sdk.getState()!.player!;
                 await s.direct({ type: 'walkTo', x: entryX, z: entryZ, running: true, reason: 'SDK' });
                 let retried = false;
                 const tCross0 = s.tick();
                 await waitUntil(s, () => {
                     const p = s.sdk.getState()!.player!;
-                    if (!retried && s.tick() - tCross0 >= 2 && p.worldX === pCross0.worldX && p.worldZ === pCross0.worldZ && p.animId === -1) return true;
+                    if (!retried && s.tick() - tCross0 >= 2 && p.worldX === pCross0.worldX && p.worldZ === pCross0.worldZ && p.animId === -1 && !(p as any).delayed) return true;
                     return reachedDest(p, nx, nz, dx, dz) || p.level < 3;
                 }, { timeoutTicks: 10 });
                 const pMid = s.sdk.getState()!.player!;
-                if (pMid.level === 3 && !reachedDest(pMid, nx, nz, dx, dz) && pMid.worldX === pCross0.worldX && pMid.worldZ === pCross0.worldZ && pMid.animId === -1) {
+                if (pMid.level === 3 && !reachedDest(pMid, nx, nz, dx, dz) && pMid.worldX === pCross0.worldX && pMid.worldZ === pCross0.worldZ && pMid.animId === -1 && !(pMid as any).delayed) {
                     for (let b = 0; b < 3 && bladeUp(); b++) await waitTicks(s, 1);
+                    await waitNotDelayed();
                     await s.direct({ type: 'walkTo', x: entryX, z: entryZ, running: true, reason: 'SDK' });
                     await waitUntil(s, () => reachedDest(s.sdk.getState()!.player!, nx, nz, dx, dz) || s.sdk.getState()!.player!.level < 3, { timeoutTicks: 8 });
                 }
@@ -512,15 +524,15 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                         if (!brimhavenOnDestSide(p, ncx, ncz, dx, dz)) {
                             trapXp0 = s.sdk.getSkill('Agility')?.experience ?? trapXp0;
                         }
-                        if (p.worldX !== lastX || p.worldZ !== lastZ || p.animId !== -1) trapMovedTick = s.tick();
+                        if (p.worldX !== lastX || p.worldZ !== lastZ || p.animId !== -1 || !!(p as any).delayed) trapMovedTick = s.tick();
                         lastX = p.worldX; lastZ = p.worldZ;
                         if (reachedDest(p, nx, nz, dx, dz)) { crossed = true; return true; }
                         if (p.level < 3) return true;
-                        return !trapRetried && s.tick() - trapMovedTick >= 2 && p.animId === -1;
+                        return !trapRetried && s.tick() - trapMovedTick >= 2 && p.animId === -1 && !(p as any).delayed;
                     }, { timeoutTicks: Math.max(1, trapWaitEnd - s.tick()) });
                     const p = s.sdk.getState()!.player!;
                     if (crossed || p.level < 3) break;
-                    if (!trapRetried && s.tick() - trapMovedTick >= 2 && p.animId === -1) {
+                    if (!trapRetried && s.tick() - trapMovedTick >= 2 && p.animId === -1 && !(p as any).delayed) {
                         trapRetried = true;
                         await s.direct({ type: 'walkTo', x: walkTargetX, z: walkTargetZ, running: true, reason: 'SDK' });
                         continue;
@@ -532,11 +544,11 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                     edgeCooldownUntil.delete(curEdge);
                     await settleBrimhavenTrapLanding(s, trapXp0);
                 } else if (pAfter.level === 3) {
-                    if (pAfter.animId !== -1) {
+                    if (pAfter.animId !== -1 || !!(pAfter as any).delayed) {
                         await waitUntil(s, () => {
                             const p = s.sdk.getState()!.player!;
-                            return p.animId === -1 || p.level < 3;
-                        }, { timeoutTicks: 8 });
+                            return (p.animId === -1 && !(p as any).delayed) || p.level < 3;
+                        }, { timeoutTicks: 10 });
                     }
                     if (reachedDest(s.sdk.getState()!.player!, nx, nz, dx, dz)) {
                         edgeCooldownUntil.delete(curEdge);
@@ -607,8 +619,8 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 return false;
             };
             // Retry once after 2 idle ticks in case OpLocHandler dropped the click during a trailing 1t server p_delay.
-            const isStuckIdle = (p: { worldX: number; worldZ: number; animId?: number }) =>
-                p.worldX === pClick.worldX && p.worldZ === pClick.worldZ && p.animId === -1;
+            const isStuckIdle = (p: { worldX: number; worldZ: number; animId?: number; delayed?: boolean }) =>
+                p.worldX === pClick.worldX && p.worldZ === pClick.worldZ && p.animId === -1 && !p.delayed;
             const waitEnd = s.tick() + 20;
             let movedTick = s.tick();
             let retriedClick = false;
@@ -660,6 +672,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             }
             await closeDialog(s);
             if (await pitOutIfNeeded()) continue;
+            await waitNotDelayed();
             const hx = hint?.hintType === 2 && Number.isInteger(hint.hintTileX) ? hint.hintTileX : undefined;
             const hz = hint?.hintType === 2 && Number.isInteger(hint.hintTileZ) ? hint.hintTileZ : undefined;
             const curHint = hx !== undefined && hz !== undefined ? `${hx},${hz}` : '';
@@ -731,6 +744,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
         while (s.tick() < exitDeadline && (inBrimhavenArena(s.sdk.getState()!.player!) || inBrimhavenPit(s.sdk.getState()!.player!))) {
             await closeDialog(s);
             if (await pitOutIfNeeded()) continue;
+            await waitNotDelayed();
             const pExit = s.sdk.getState()!.player!;
             const curG = toGrid(pExit.worldX, pExit.worldZ);
             if (curG.gx === 4 && curG.gz === 4 && onPlatform(pExit.worldX, pExit.worldZ, 4, 4)) {

@@ -914,4 +914,65 @@ describe('B5: Brimhaven Arena ping-pong fix & Wydin entry food batching', () => 
             clearInterval(timer);
         }
     });
+
+    test('runBrimhavenArena never clicks obstacles or pillars while player.delayed is true', async () => {
+        let tick = 0;
+        let xp = 22406;
+        let base = 40;
+        const player = { worldX: 2805, worldZ: 9590, level: 3, animId: -1, delayed: true };
+        const callbacks = new Set<() => void>();
+        const clicked: Array<{ tick: number; delayed: boolean; locId?: number }> = [];
+        const obsA = { id: 3565, name: 'Low wall', x: 2800, z: 9590, distance: 5 };
+
+        const s = {
+            name: 'brimhaven-delayed',
+            tick: () => tick,
+            ended: new Promise(() => {}),
+            client: { hintType: 2, hintTileX: 2794, hintTileZ: 9590 },
+            sdk: {
+                getState: () => ({
+                    player: { ...player },
+                    inventory: [],
+                    gameMessages: [],
+                    dialog: { isOpen: false },
+                    nearbyLocs: [{ ...obsA, distance: Math.max(Math.abs(obsA.x - player.worldX), Math.abs(obsA.z - player.worldZ)) }],
+                }),
+                getInventory: () => [],
+                getSkillXp: () => xp,
+                getSkill: (name: string) => (name === 'Agility' ? { level: base, baseLevel: base } : { level: 70, baseLevel: 70 }),
+            },
+            direct: async (a: { type: string; locId?: number }) => {
+                clicked.push({ tick, delayed: player.delayed, locId: a.locId });
+                if (a.type === 'interactLoc' && a.locId === obsA.id) {
+                    player.delayed = true;
+                }
+                return { success: true };
+            },
+            onTick: (cb: () => void) => {
+                callbacks.add(cb);
+                return () => { callbacks.delete(cb); };
+            },
+        };
+
+        const timer = setInterval(() => {
+            tick++;
+            if (tick === 3) player.delayed = false;
+            if (tick === 5) {
+                player.worldX = 2794;
+                xp += 200;
+                base = 41;
+                player.delayed = false;
+            }
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+
+        try {
+            const r = await runAgility(s as unknown as Session, agilityOptions('brimhaven', '41', {}));
+            expect(r.ok).toBe(true);
+            expect(clicked.length).toBeGreaterThan(0);
+            expect(clicked.every(c => !c.delayed)).toBe(true);
+        } finally {
+            clearInterval(timer);
+        }
+    });
 });

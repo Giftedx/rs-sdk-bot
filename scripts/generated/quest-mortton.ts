@@ -106,23 +106,28 @@ try {
         // (flamtaer_temple.rs2:274-278).
         // A temple page ("~ Repairing the temple ~", flamtaer_temple.rs2:254-272) can still be open: close it first,
         // or open() takes it for Razmire's talk.
+        // Drop spare logs/remains while modal=0 (OpHeldHandler refuses dropItem while Razmire's shop modal=5 or a modal dialog is open).
+        if (q.cnt(ITEM.logs) > 1 || (label === 'store 2' && q.cnt(ITEM.remains) > 1)) {
+            if (q.st()?.shop?.isOpen) { await q.s.bot.closeShop(); await q.waitTicks(1); }
+            await shut();
+            while (q.cnt(ITEM.logs) > 1) {
+                const extraLog = q.inv().find((it: any) => it.id === ITEM.logs);
+                if (!extraLog) break;
+                await q.s.direct({ type: 'dropItem', slot: extraLog.slot, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+            if (label === 'store 2' && q.cnt(ITEM.remains) > 1) {
+                const extraRemains = q.inv().find((it: any) => it.id === ITEM.remains);
+                if (extraRemains) {
+                    await q.s.direct({ type: 'dropItem', slot: extraRemains.slot, reason: 'SDK' });
+                    await q.waitTicks(1);
+                }
+            }
+        }
         if (!q.st()?.shop?.isOpen) { await shut(); await open(label, 'razmire', 4); }
         // From stage 55 Razmire's talk menu has "Can you open a store for me?" before the store menu (razmire_keelgan.rs2:205-208).
         if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
         if (!q.st()?.shop?.isOpen) await q.fail(`${label}: store not open`);
-        while (q.cnt(ITEM.logs) > 1) {
-            const extraLog = q.inv().find((it: any) => it.id === ITEM.logs);
-            if (!extraLog) break;
-            await q.s.direct({ type: 'dropItem', slot: extraLog.slot, reason: 'SDK' });
-            await q.waitTicks(1);
-        }
-        if (label === 'store 2' && q.cnt(ITEM.remains) > 1) {
-            const extraRemains = q.inv().find((it: any) => it.id === ITEM.remains);
-            if (extraRemains) {
-                await q.s.direct({ type: 'dropItem', slot: extraRemains.slot, reason: 'SDK' });
-                await q.waitTicks(1);
-            }
-        }
         const free = 28 - q.inv().length;
         // Buy olive oil on store 2 (after Ulsquire takes 1 remains) or store 1 when an odd slot wouldn't hold another set.
         const wantOliveNow = !first(ITEM.olive) && (label === 'store 2' || (free >= 2 && free % 2 === 0));
