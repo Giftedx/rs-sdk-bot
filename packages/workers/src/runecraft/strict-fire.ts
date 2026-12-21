@@ -121,6 +121,30 @@ const LUMBRIDGE_TELE_AT: Tile = { x: 3222, z: 3218, level: 0 };
 const CASTLE_WARS_TELE_AT: Tile = { x: 2440, z: 3090, level: 0 };
 const EMERALD_RING_MENU_SLOT = 2; // crafting_make_rings slot 2 (jewellery.rs2:42)
 
+/** Best banked pickaxe usable at `miningLevel`, or undefined when none is banked/usable. */
+export function pickaxeForDuelingGold(
+    bankItems: readonly { id: number; count: number }[],
+    miningLevel: number,
+): number | undefined {
+    return MINING_PICKAXES_DESC.find(
+        id => countById(bankItems, id) >= 1
+            && (id !== 1275 || miningLevel >= 41)
+            && (id !== 1273 || miningLevel >= 31)
+            && (id !== 1271 || miningLevel >= 21),
+    );
+}
+
+/** True when bank supplies can produce >= 1 gold bar via banked bars, banked ores, or Al Kharid gold mining. */
+export function hasDuelingGoldSource(
+    bankItems: readonly { id: number; count: number }[],
+    miningLevel: number,
+    allowGoldMine = true,
+): boolean {
+    if (countById(bankItems, GOLD_BAR_ID) >= 1) return true;
+    if (allowGoldMine && countById(bankItems, GOLD_ORE_ID) >= 1) return true;
+    return allowGoldMine && miningLevel >= 40 && pickaxeForDuelingGold(bankItems, miningLevel) !== undefined;
+}
+
 /** Craft Ring(s) of Dueling(8) from Al Kharid Bank supplies and teleport to Castle Wars Arena. */
 export async function craftAlKharidDuelingToCastleWars(
     s: Session,
@@ -207,7 +231,7 @@ export async function craftAlKharidDuelingToCastleWars(
     if (ringMoulds < 1 || cosmics < 1 || totalEmeralds < 1 || airs < 3) return false;
 
     const miningLvl = s.sdk.getSkill('Mining')?.baseLevel ?? 1;
-    const pickaxeId = MINING_PICKAXES_DESC.find(id => bankCount(id) >= 1 && (id !== 1275 || miningLvl >= 41) && (id !== 1273 || miningLvl >= 31) && (id !== 1271 || miningLvl >= 21));
+    const pickaxeId = pickaxeForDuelingGold(curBankItems(), miningLvl);
     const canMineGold = opts.allowGoldMine !== false && miningLvl >= 40 && pickaxeId !== undefined && typeof s.sdk.sendInteractLoc === 'function';
     const canRimmingtonDetour = canMineGold
         && magicLevel() >= 37
@@ -219,7 +243,7 @@ export async function craftAlKharidDuelingToCastleWars(
     const maxGold = goldBars + goldOresBank + (canMineGold ? 2 : 0) + (canRimmingtonDetour ? 2 : 0);
     if (maxGold < 1) return false;
 
-    let targetRings = Math.min(opts.maxRings ?? 5, 5, cosmics, totalEmeralds, maxGold);
+    let targetRings = Math.min(opts.maxRings ?? 5, 10, cosmics, totalEmeralds, maxGold);
     const needMineOres0 = Math.max(0, targetRings - goldBars - goldOresBank);
     const usesRimmington0 = needMineOres0 > 2;
     const airAvailForEnchant = airs - (usesRimmington0 ? 6 : 0);
@@ -244,7 +268,12 @@ export async function craftAlKharidDuelingToCastleWars(
         { id: COSMIC_RUNE, amount: targetRings },
         { id: AIR_RUNE, amount: targetRings * 3 + (usesRimmington ? 6 : 0) },
         ...(oresNeededToMine > 0 && pickaxeId ? [{ id: pickaxeId, amount: 1 }] : []),
-        ...(usesRimmington ? [{ id: LAW_RUNE, amount: 2 }, { id: WATER_RUNE, amount: 1 }, { id: EARTH_RUNE, amount: 1 }, { id: COINS_ID, amount: 10 }] : []),
+        ...(usesRimmington ? [
+            { id: LAW_RUNE, amount: 2 },
+            { id: WATER_RUNE, amount: 1 },
+            { id: EARTH_RUNE, amount: 1 },
+            { id: COINS_ID, amount: 10 },
+        ] : []),
     ];
     const liveBank = s.sdk.getState()?.bank?.items ?? [];
     const ready = reqs.every(r => liveBank.some(i => i.id === r.id && i.count >= r.amount)) && s.sdk.getInventory().length === 0;
@@ -353,7 +382,7 @@ export async function craftAlKharidDuelingToCastleWars(
     if (!usedFurnace.success || !await waitUntil(s, () => stop() || !!s.sdk.getState()?.interface?.isOpen, { timeoutTicks: 8 })) {
         return false;
     }
-    const optMake = craftPairs >= 2 ? 2 : 1; // option 2 (Make 5) stops cleanly when gold bars run out
+    const optMake = craftPairs >= 6 ? 3 : craftPairs >= 2 ? 2 : 1; // option 3 (Make 10) / option 2 (Make 5) stops cleanly when gold bars run out
     const madeClick = await s.sdk.sendClickComponentWithOption(componentId('crafting_jewelry:rings_inv'), optMake, EMERALD_RING_MENU_SLOT);
     if (!madeClick.success || !await waitUntil(s, () => stop() || invCount(EMERALD_RING_ID) >= craftPairs, { timeoutTicks: Math.max(16, craftPairs * 5 + 16) })) {
         if (invCount(EMERALD_RING_ID) < 1) return false;
@@ -754,6 +783,20 @@ export async function runStrictFireRunecraft(
                 }
                 await depositAll('post-mine-deposit');
             }
+            const teleportLumbridgeFrom = (bankTile: Tile) => tryBankedTeleport({
+                label: 'lumbridge',
+                spellComponent: 'magic:lumbridge_teleport',
+                minMagic: 31,
+                // Carry 10gp toll fare so goTo crosses Al Kharid gate (3267,3226) instead of detouring 182 tiles north.
+                runes: [
+                    { id: LAW_RUNE, amount: 1 },
+                    { id: EARTH_RUNE, amount: 1 },
+                    { id: AIR_RUNE, amount: 3 },
+                    ...(bankCount(COINS_ID) >= 10 ? [{ id: COINS_ID, amount: 10 }] : []),
+                ],
+                landed: p => p.level === 0 && Math.max(Math.abs(p.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(p.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10,
+                bankTile,
+            });
             const nextAirBank = rcLevel() < airLevel ? nearestBankForAltar('air') : undefined;
             const hasRingNow = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0);
             const nextFireBank = !nextAirBank && rcLevel() < targetLevel && !hasRingNow ? nearestBankForAltar('fire') : undefined;
@@ -767,20 +810,7 @@ export async function runStrictFireRunecraft(
                     bankTile: essBank,
                 });
             } else if (nextFireBank && pos() && cheb(pos()!, nextFireBank) > 80) {
-                await tryBankedTeleport({
-                    label: 'lumbridge',
-                    spellComponent: 'magic:lumbridge_teleport',
-                    minMagic: 31,
-                    // Carry 10gp toll fare so goTo crosses Al Kharid gate (3267,3226) instead of detouring 182 tiles north.
-                    runes: [
-                        { id: LAW_RUNE, amount: 1 },
-                        { id: EARTH_RUNE, amount: 1 },
-                        { id: AIR_RUNE, amount: 3 },
-                        ...(bankCount(COINS_ID) >= 10 ? [{ id: COINS_ID, amount: 10 }] : []),
-                    ],
-                    landed: p => p.level === 0 && Math.max(Math.abs(p.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(p.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10,
-                    bankTile: essBank,
-                });
+                await teleportLumbridgeFrom(essBank);
             }
             if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
         }
@@ -809,12 +839,30 @@ export async function runStrictFireRunecraft(
         if (rcLevel() < targetLevel && !stop()) {
             const hasRing = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0);
             const fireBank = nearestBankForAltar('fire');
+            const airBank = nearestBankForAltar('air');
+            if (!hasRing && pos() && cheb(pos()!, fireBank) > 80 && cheb(pos()!, airBank) <= 12) {
+                await tryBankedTeleport({
+                    label: 'lumbridge',
+                    spellComponent: 'magic:lumbridge_teleport',
+                    minMagic: 31,
+                    // Carry 10gp toll fare so goTo crosses Al Kharid gate (3267,3226) instead of detouring 182 tiles north.
+                    runes: [
+                        { id: LAW_RUNE, amount: 1 },
+                        { id: EARTH_RUNE, amount: 1 },
+                        { id: AIR_RUNE, amount: 3 },
+                        ...(bankCount(COINS_ID) >= 10 ? [{ id: COINS_ID, amount: 10 }] : []),
+                    ],
+                    landed: p => p.level === 0 && Math.max(Math.abs(p.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(p.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10,
+                    bankTile: airBank,
+                });
+                if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+            }
             const wantsDuelingPrep = !hasRing
                 && process.env.FIRE_DUELING !== '0'
                 && magicLevel() >= 27
                 && (s.sdk.getSkill('Crafting')?.baseLevel ?? 1) >= 27
                 && xpForLevel(targetLevel) - rcXp() >= 756
-                && bankCount(GOLD_BAR_ID) >= 1
+                && hasDuelingGoldSource(bankItemsNow(), s.sdk.getSkill('Mining')?.baseLevel ?? 1)
                 && bankCount(RING_MOULD_ID) >= 1
                 && bankCount(COSMIC_RUNE) >= 1
                 && bankCount(AIR_RUNE) >= 3
