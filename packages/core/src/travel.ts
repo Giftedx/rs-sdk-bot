@@ -172,6 +172,12 @@ export const PATERDOMUS_TRAPDOOR_TRAVEL: readonly Travel[] = [
     paterdomusTrapdoor(ground(3423, 3485)),
 ];
 
+// World-graph walk legs are priced in tiles (0.5 running ticks/tile), so multi-tick NPC/spirit-tree/glider hubs must
+// be priced in walk-tile equivalents (~2x real ticks) rather than raw ticks. Otherwise short overland walks (e.g.
+// Edgeville -> Paterdomus, 357 tiles = ~179t running) detour through GE Spirit Tree -> Stronghold -> Grand Tree
+// ladders -> Gnome Glider -> Digsite (~260t real time, priced at 357 when spirit_tree & glider both cost 15).
+export const SPIRIT_TREE_COST = 36;
+export const GLIDER_COST = 42;
 const TELEPORT_COST = 5, NPC_COST = 15, BOAT_COST = 40;
 
 // The ground tile the gangplank's disembark puts the player on (general_use/scripts/gangplank.rs2): two tiles
@@ -216,7 +222,7 @@ export function npcTravel(records: NpcRecord[]): Travel[] {
             id: `npc:${r.id}@${f.x},${f.z}`, kind: r.kind, name: `${r.npc.name} to ${r.destination}`, from: { x: f.x, z: f.z, level: f.level }, to, coins,
             needs: [...r.requires.map(q => ({ varp: q.varp, op: q.op, value: q.value })), ...held], runes: [],
             run: { how: 'npc', npc: r.npc.name, ...(Number.isInteger(r.npc.id) ? { npcId: r.npc.id } : {}), op: r.op.index, options: r.options.map(o => o.text), ...(r.button ? { button: { component: r.button.component } } : {}), ...(deck ? { deck } : {}) },
-            cost: r.kind === 'boat' ? BOAT_COST : NPC_COST,
+            cost: r.kind === 'boat' ? BOAT_COST : r.kind === 'glider' ? GLIDER_COST : NPC_COST,
         });
     }
     return out;
@@ -267,7 +273,7 @@ export function teleportTravel(records: TeleRecord[], shutDoors: ReadonlySet<str
             for (const f of froms) out.push({
                 id: `${r.id}:${d.option ?? 'to'}${f ? `@${f.x},${f.z}` : ''}`, kind: r.kind, name: d.option ? `${r.name}: ${d.option}` : r.name,
                 from: f ? { x: f.x, z: f.z, level: f.level } : null, to, coins: 0, needs, runes: r.runes ?? [], run: doorRun(run, r, f),
-                cost: r.kind === 'spirit_tree' ? NPC_COST : TELEPORT_COST,
+                cost: r.kind === 'spirit_tree' ? SPIRIT_TREE_COST : TELEPORT_COST,
             });
         }
     }
@@ -503,7 +509,7 @@ export const fareCrossingAt = (level: number, at: { x: number; z: number }, list
 
 // The stamps cover the data files only: bump TRAVEL_CACHE_VERSION when a builder above changes its output.
 const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v8.json');
-const TRAVEL_CACHE_VERSION = 3;
+const TRAVEL_CACHE_VERSION = 4;
 type TravelCache = { v: number; stamps: [string, string][]; staffs: { rune: string; staffs: string[] }[]; travel: Travel[] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }

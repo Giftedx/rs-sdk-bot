@@ -1,4 +1,4 @@
-import{test,expect}from'bun:test';import{readFileSync}from'node:fs';import{npcTravel,type Travel}from'../src/travel';import{walkRoute}from'../src/walk';
+import{test,expect}from'bun:test';import{readFileSync}from'node:fs';import{GLIDER_COST,SPIRIT_TREE_COST,loadTravel,npcTravel,teleportTravel,type Travel}from'../src/travel';import{planTripOutcome}from'../src/trip';import{walkRoute}from'../src/walk';import{createWorld,rsPathLength}from'../src/world';
 test('Native serialized glider buttons survive while ordinary NPC travel remains unchanged',()=>{const records=JSON.parse(readFileSync('knowledge/npc-travel.json','utf8')).records;for(const component of ['glidermap:com_21','glidermap:com_22']){const row=records.find((r:any)=>r.button?.component===component),edge=npcTravel([row])[0]!;expect(edge.run).toHaveProperty('button.component',component);}const row=records.find((r:any)=>!r.button&&r.to&&!r.items?.some((i:any)=>i.use==='forbidden')&&!/entrana|jail/i.test(r.id+' '+r.destination));const edge=npcTravel([row])[0]!;expect(edge.run).not.toHaveProperty('button');expect(edge.run).toMatchObject({how:'npc',npc:row.npc.name,op:row.op.index,options:row.options.map((o:any)=>o.text)});});
 function fixture(mode='success'){let tick=0;const calls:any[]=[],ac=new AbortController(),state:any={player:{worldX:2465,worldZ:3501,level:3,lifeId:1,respawnCount:0},nearbyNpcs:[{id:170,index:7,name:'Gnome pilot',distance:1}],dialog:{isOpen:false,isWaiting:false,options:[]},modalInterface:-1},client={executeBotAction:()=>({success:true})};const s:any={client,sdk:{getState:()=>state,getDialog:()=>state.dialog},tick:()=>tick,onTick:(cb:()=>void)=>{queueMicrotask(()=>{tick++;cb();});return()=>{};},direct:async(a:any)=>{calls.push(a);if(a.type==='interactNpc')state.dialog={isOpen:true,isWaiting:false,pageId:'pilot-choice',options:[{index:2,text:'Can you take me on the glider?'}]};if(a.type==='clickDialogOption'){state.dialog.isOpen=false;state.modalInterface=mode==='wrong-interface'?803:802;if(mode==='foreign')client.executeBotAction=()=>({success:true});if(mode==='life')state.player.lifeId++;if(mode==='abort')ac.abort('caller stop');}if(a.type==='clickComponent'){if(mode==='uncertain')throw Error('reply lost');if(mode!=='no-landing')Object.assign(state.player,{worldX:2971,worldZ:2969,level:0});}return{success:true};}};const t:Travel={id:'native-glider',kind:'glider',name:'Gandius',from:{x:2464,z:3501,level:3},to:{x:2971,z:2969,level:0},coins:0,needs:[],runes:[],cost:15,run:{how:'npc',npc:'Gnome pilot',op:1,options:['Can you take me on the glider?'],button:{component:'glidermap:com_21'}}};return{s,t,calls,ac};}
 test('generic travel observes the Native map then sends exactly one button and requires landing',async()=>{const f=fixture();expect(await walkRoute(f.s,[{kind:'travel',travel:f.t,at:f.t.from,to:f.t.to}],{maxRetriesPerLeg:3})).toMatchObject({ok:true});expect(f.calls.map(a=>a.type)).toEqual(['interactNpc','clickDialogOption','clickComponent']);expect(f.calls[2].componentId).toBe(824);});
@@ -48,3 +48,44 @@ test('lost button reply and absent landing cannot retry a possibly paid glider',
 test('executor replacement or caller abort after dialogue emits no glider button',async()=>{for(const mode of ['foreign','life','abort']){const f=fixture(mode);expect((await walkRoute(f.s,[{kind:'travel',travel:f.t,at:f.t.from,to:f.t.to}],{maxRetriesPerLeg:3,signal:f.ac.signal})).ok).toBe(false);expect(f.calls.filter(a=>a.type==='clickComponent')).toHaveLength(0);}});
 
 test('ordinary NPC travel keeps its existing interaction and arrival path',async()=>{const f=fixture();if(f.t.run.how!=='npc')throw Error('fixture');delete f.t.run.button;f.s.direct=async(a:any)=>{f.calls.push(a);Object.assign(f.s.sdk.getState().player,{worldX:2971,worldZ:2969,level:0});return{success:true};};expect((await walkRoute(f.s,[{kind:'travel',travel:f.t,at:f.t.from,to:f.t.to}])).ok).toBe(true);expect(f.calls.map(a=>a.type)).toEqual(['interactNpc']);});
+
+test('spirit_tree and glider costs are priced in walk-tile equivalents so Edgeville->Paterdomus walks directly without runes while true Spirit Tree/Glider routes still win', async () => {
+    const npcRecords = JSON.parse(readFileSync('knowledge/npc-travel.json', 'utf8')).records;
+    const teleRecords = JSON.parse(readFileSync('knowledge/teleports.json', 'utf8')).teleports;
+    const gliders = npcTravel(npcRecords).filter(t => t.kind === 'glider');
+    const spiritTrees = teleportTravel(teleRecords).filter(t => t.kind === 'spirit_tree');
+    expect(gliders.length).toBeGreaterThan(0);
+    expect(spiritTrees.length).toBeGreaterThan(0);
+    expect(gliders.every(t => t.cost === GLIDER_COST)).toBe(true);
+    expect(spiritTrees.every(t => t.cost === SPIRIT_TREE_COST)).toBe(true);
+
+    const world = createWorld({ pathLength: await rsPathLength({ lazyLabels: true }), travel: loadTravel('') });
+    const acct: any = {
+        skills: { magic: 99, agility: 99, hitpoints: 99 },
+        varps: { grandtree: 160, treequest: 9, prieststart: 60 },
+        items: [],
+        counts: {},
+        coins: 5000,
+        unlocks: ['grandtree-glider'],
+    };
+
+    // Edgeville (3096,3468) -> Paterdomus (3405,3506) with 0 Law runes: direct walk (~179t) must beat 14-leg Spirit Tree + Grand Tree + Glider detour (~260t).
+    const edgeToPat = planTripOutcome(world, { x: 3096, z: 3468, level: 0 }, { x: 3405, z: 3506, level: 0 }, acct, undefined);
+    expect(edgeToPat.plan).not.toBeNull();
+    expect(edgeToPat.plan!.legs.some(l => l.kind === 'travel' && (l.travel.kind === 'spirit_tree' || l.travel.kind === 'glider'))).toBe(false);
+
+    // Edgeville -> Paterdomus WITH Varrock Teleport runes still takes Varrock Teleport.
+    const withVarrock = { ...acct, items: ['lawrune', 'airrune', 'firerune'], counts: { lawrune: 5, airrune: 30, firerune: 10 } };
+    const edgeToPatTele = planTripOutcome(world, { x: 3096, z: 3468, level: 0 }, { x: 3405, z: 3506, level: 0 }, withVarrock, undefined);
+    expect(edgeToPatTele.plan!.legs.some(l => l.kind === 'travel' && l.travel.kind === 'spell')).toBe(true);
+
+    // Genuinely faster Spirit Tree & Glider routes still win cleanly over overland walking.
+    const varrockToStronghold = planTripOutcome(world, { x: 3212, z: 3424, level: 0 }, { x: 2461, z: 3444, level: 0 }, acct, undefined);
+    expect(varrockToStronghold.plan!.legs.some(l => l.kind === 'travel' && l.travel.kind === 'spirit_tree')).toBe(true);
+
+    const kharidToWhiteWolf = planTripOutcome(world, { x: 3293, z: 3182, level: 0 }, { x: 2848, z: 3497, level: 0 }, acct, undefined);
+    expect(kharidToWhiteWolf.plan!.legs.some(l => l.kind === 'travel' && l.travel.kind === 'glider')).toBe(true);
+
+    const grandTreeToDigsite = planTripOutcome(world, { x: 2465, z: 3495, level: 0 }, { x: 3321, z: 3427, level: 0 }, acct, undefined);
+    expect(grandTreeToDigsite.plan!.legs.some(l => l.kind === 'travel' && l.travel.kind === 'glider')).toBe(true);
+});
