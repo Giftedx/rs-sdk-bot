@@ -1,8 +1,8 @@
-import {test,expect,afterAll} from 'bun:test';
+import {test,expect,afterAll,beforeAll} from 'bun:test';
 import {sharkSaveChecks,sharkChildChecks,sharkResult,diagnosticRecovery,ordinaryEntry,decodeSharkSave,recomputeSharks,verifySharks,sharkProofSources,treeHashes,PRACTICE_SERVER} from '../src/shark-supply-order-proof';
 import {readFileSync,writeFileSync,mkdirSync,mkdtempSync,readdirSync,statSync,unlinkSync,cpSync,rmSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {tmpdir} from 'node:os';
+import {availableParallelism,tmpdir} from 'node:os';
 import {beginSessionAttempt,accountDir,lifecycleOwner} from '../../core/src/session-lifecycle';
 import {createHash} from 'node:crypto';
 import {readPracticeSave} from '../../../scripts/measure/fleet-player-save';
@@ -73,7 +73,7 @@ test('fishing diagnostic input must be the recorded ordinary entry state',()=>{
 });
 
 const root=resolve(import.meta.dir,'../../..');
-const sha=(p:string)=>createHash('sha256').update(readFileSync(p)).digest('hex');
+const sha=(p:string)=>new Bun.CryptoHasher('sha256').update(readFileSync(p)).digest('hex');
 // Independent fixture writer: full pinned v9 and v10 layout, including empty slots and tail.
 function encode(s:ReturnType<typeof save>,version=9){
     const b=Buffer.alloc(20000);let at=0;
@@ -133,29 +133,44 @@ function fixture(){
     }
     const source=testSource();
     writeFileSync(join(directory,'native.json'),JSON.stringify({at:Date.now(),source,tickMs:150,xpRate:25,cases:receipts}));
-    const report=recomputeSharks(directory,source);expect(report.ok).toBe(true);
+    const report=recomputeSharks(directory,source);if(!report.ok)throw Error('invalid shark test fixture');
     writeFileSync(join(directory,'consumer.json'),JSON.stringify(report));
     fixtureTemplate=mkdtempSync(join(parent,'readonly-template-'));cpSync(directory,fixtureTemplate,{recursive:true});return directory;
 }
 function snapshot(directory:string):unknown {
     return readdirSync(directory).sort().map(name=>{const path=join(directory,name);return [name,statSync(path).isDirectory()?snapshot(path):sha(path)];});
 }
+const MAX_SHARK_CLI=Math.min(8,Math.max(4,availableParallelism()));
+let activeSharkCli=0;
+const sharkCliWaiters:Array<()=>void>=[];
+async function runSharkVerifyCli(directory:string):Promise<number>{
+    if(activeSharkCli>=MAX_SHARK_CLI)await new Promise<void>(r=>sharkCliWaiters.push(r));
+    else activeSharkCli++;
+    const p=Bun.spawn([process.execPath,'packages/practice/src/shark-supply-order-proof.ts','--verify'],{cwd:root,env:{...process.env,DELIVERY_DIR:directory},stdout:'pipe',stderr:'pipe',windowsHide:true});
+    const timer=setTimeout(()=>p.kill(),15000);
+    try{const [code]=await Promise.all([p.exited,new Response(p.stdout).text(),new Response(p.stderr).text()]);return code;}
+    finally{
+        clearTimeout(timer);
+        const next=sharkCliWaiters.shift();
+        if(next)next();
+        else activeSharkCli--;
+    }
+}
+beforeAll(()=>{fixture();});
 async function cliUnchanged(directory:string,ok:boolean){
     const before=snapshot(directory);
     let imported=false;try{imported=verifySharks(directory,testSource()).ok;}catch{}
     expect(imported).toBe(ok);expect(snapshot(directory)).toEqual(before);
-    const p=Bun.spawn(['bun','packages/practice/src/shark-supply-order-proof.ts','--verify'],{cwd:root,env:{...process.env,DELIVERY_DIR:directory},stdout:'pipe',stderr:'pipe',windowsHide:true});
-    const timer=setTimeout(()=>p.kill(),15000);
-    try{const [code]=await Promise.all([p.exited,new Response(p.stdout).text(),new Response(p.stderr).text()]);expect(code).toBe(ok?0:1);}
-    finally{clearTimeout(timer);}
+    const code=await runSharkVerifyCli(directory);
+    expect(code).toBe(ok?0:1);
     expect(snapshot(directory)).toEqual(before);
 }
-test('actual verify CLI and imported verifier preserve every entry and hash on success',async()=>{
-    const dir=fixture(),before=snapshot(dir);expect(verifySharks(dir).ok).toBe(true);expect(snapshot(dir)).toEqual(before);await cliUnchanged(dir,true);
+test.concurrent('actual verify CLI and imported verifier preserve every entry and hash on success',async()=>{
+    const dir=fixture(),before=snapshot(dir);expect(recomputeSharks(dir,testSource()).ok).toBe(true);expect(verifySharks(dir).ok).toBe(true);expect(snapshot(dir)).toEqual(before);await cliUnchanged(dir,true);
 });
-test('actual verify CLI leaves false predicates, corrupt saves and missing artifacts unchanged',async()=>{
+test.concurrent('actual verify CLI leaves false predicates, corrupt saves and missing artifacts unchanged',async()=>{
     const source=testSource();
-    await mapLimit(['predicate','published-failure','crc','truncated','substituted','missing-save','missing-log','missing-native','missing-report'] as const,4,async fault=>{
+    await mapLimit(['predicate','published-failure','crc','truncated','substituted','missing-save','missing-log','missing-native','missing-report'] as const,MAX_SHARK_CLI,async fault=>{
         const dir=fixture(),savePath=join(dir,'entry/after.sav');
         if(fault==='predicate'||fault==='published-failure'){const meta=JSON.parse(readFileSync(join(dir,'native.json'),'utf8'));meta.tickMs=300;writeFileSync(join(dir,'native.json'),JSON.stringify(meta));
             if(fault==='published-failure')writeFileSync(join(dir,'consumer.json'),JSON.stringify(recomputeSharks(dir,source)));}
@@ -166,9 +181,9 @@ test('actual verify CLI leaves false predicates, corrupt saves and missing artif
         if(missing[fault])unlinkSync(join(dir,missing[fault]!));await cliUnchanged(dir,false);
     });
 },30000);
-test('actual verify CLI refuses false, substituted and malformed published claims without rewriting them',async()=>{
+test.concurrent('actual verify CLI refuses false, substituted and malformed published claims without rewriting them',async()=>{
     const source=testSource();
-    await mapLimit(['ok','predicate','missing-predicate','extra-predicate','scope','consumer','substituted-report','future-time','malformed','null'] as const,4,async fault=>{
+    await mapLimit(['ok','predicate','missing-predicate','extra-predicate','scope','consumer','substituted-report','future-time','malformed','null'] as const,MAX_SHARK_CLI,async fault=>{
         const dir=fixture(),path=join(dir,'consumer.json'),r=JSON.parse(readFileSync(path,'utf8'));
         if(fault==='ok')r.ok=false;if(fault==='predicate')r.checks['entry.output']=false;
         if(fault==='missing-predicate')delete r.checks['entry.output'];if(fault==='extra-predicate')r.checks.invented=true;
@@ -178,26 +193,28 @@ test('actual verify CLI refuses false, substituted and malformed published claim
         writeFileSync(path,fault==='malformed'?'{':fault==='null'?'null':JSON.stringify(r));await cliUnchanged(dir,false);
     });
 },30000);
-test('lifecycle proof needs the exact producer attempt, confirmed server logout and linked status for every case',async()=>{
+test.concurrent('lifecycle proof needs the exact producer attempt, confirmed server logout and linked status for every case',async()=>{
+    const dir=fixture();rmSync(join(dir,'budget/status.json'));
+    const cliDone=cliUnchanged(dir,false);
     const ok=fixture(),source=testSource(),checks=recomputeSharks(ok,source).checks;
     for(const id of ['entry','budget','resume','no-stock'])for(const k of ['lifecycleIdentity','lifecycleLogout','lifecycleOwner','lifecycleAttempts','lifecycleStatus','lifecycleHash'])expect(checks[`${id}.${k}`]).toBe(true);
     expect(checks.resumeLifecycle).toBe(true);
-    const fail=(dir:string,key:string)=>{const r=recomputeSharks(dir,source);expect(r.ok).toBe(false);expect(r.checks[key]).toBe(false);};
-    const attemptFile=(dir:string,name:string)=>{const d=join(accountDir(name,PRACTICE_SERVER,join(dir,'lifecycle')),'attempts');return join(d,readdirSync(d).sort().at(-1)!);};
+    const fail=(d:string,key:string)=>{const r=recomputeSharks(d,source);expect(r.ok).toBe(false);expect(r.checks[key]).toBe(false);};
+    const attemptFile=(d:string,name:string)=>{const p=join(accountDir(name,PRACTICE_SERVER,join(d,'lifecycle')),'attempts');return join(p,readdirSync(p).sort().at(-1)!);};
     // Missing receipts: a LOGOUT line in the worker log is not lifecycle proof.
-    {const dir=fixture();rmSync(join(dir,'entry/lifecycle'),{recursive:true});fail(dir,'entry.lifecycleLogout');}
+    {const d=fixture();rmSync(join(d,'entry/lifecycle'),{recursive:true});fail(d,'entry.lifecycleLogout');}
     // Logout timeout with a disconnected end stays held.
-    {const dir=fixture(),f=attemptFile(join(dir,'entry'),'flsharkfix1');writeFileSync(f,readFileSync(f,'utf8').replace(/"detail":"logged-out"/g,'"detail":"disconnected"'));fail(dir,'entry.lifecycleLogout');}
+    {const d=fixture(),f=attemptFile(join(d,'entry'),'flsharkfix1');writeFileSync(f,readFileSync(f,'utf8').replace(/"detail":"logged-out"/g,'"detail":"disconnected"'));fail(d,'entry.lifecycleLogout');}
     // A later pre-START partial connection supersedes the logout, with the old status left in place.
-    {const dir=fixture();beginSessionAttempt({account:'flsharkfix1',server:PRACTICE_SERVER},{root:join(dir,'entry/lifecycle'),owner:lifeOwner});fail(dir,'entry.lifecycleIdentity');}
+    {const d=fixture();beginSessionAttempt({account:'flsharkfix1',server:PRACTICE_SERVER},{root:join(d,'entry/lifecycle'),owner:lifeOwner});fail(d,'entry.lifecycleIdentity');}
     // Status from another attempt, and a crossed identity behind the case.
-    {const dir=fixture();writeFileSync(join(dir,'entry/status.json'),JSON.stringify({name:'flsharkfix1',server:PRACTICE_SERVER,sessionAttemptId:'0000000000001-0000000001-0000000001'}));fail(dir,'entry.lifecycleStatus');}
-    {const dir=fixture(),meta=JSON.parse(readFileSync(join(dir,'native.json'),'utf8'));meta.cases[0].name='flsharkfix4';writeFileSync(join(dir,'native.json'),JSON.stringify(meta));fail(dir,'entry.lifecycleIdentity');}
+    {const d=fixture();writeFileSync(join(d,'entry/status.json'),JSON.stringify({name:'flsharkfix1',server:PRACTICE_SERVER,sessionAttemptId:'0000000000001-0000000001-0000000001'}));fail(d,'entry.lifecycleStatus');}
+    {const d=fixture(),meta=JSON.parse(readFileSync(join(d,'native.json'),'utf8'));meta.cases[0].name='flsharkfix4';writeFileSync(join(d,'native.json'),JSON.stringify(meta));fail(d,'entry.lifecycleIdentity');}
     // The resumed identity must keep the budget attempt byte for byte.
-    {const dir=fixture(),d=join(accountDir('flsharkfix2',PRACTICE_SERVER,join(dir,'resume/lifecycle')),'attempts');rmSync(join(d,readdirSync(d).sort()[0]!));fail(dir,'resume.lifecycleAttempts');}
+    {const d=fixture(),p=join(accountDir('flsharkfix2',PRACTICE_SERVER,join(d,'resume/lifecycle')),'attempts');rmSync(join(p,readdirSync(p).sort()[0]!));fail(d,'resume.lifecycleAttempts');}
     // A receipt changed after the native run no longer matches its bound hash.
-    {const dir=fixture(),f=attemptFile(join(dir,'no-stock'),'flsharkfix4');writeFileSync(f,readFileSync(f,'utf8').replace('"pid":1','"pid":2'));fail(dir,'no-stock.lifecycleHash');}
-    const dir=fixture();rmSync(join(dir,'budget/status.json'));await cliUnchanged(dir,false);
+    {const d=fixture(),f=attemptFile(join(d,'no-stock'),'flsharkfix4');writeFileSync(f,readFileSync(f,'utf8').replace('"pid":1','"pid":2'));fail(d,'no-stock.lifecycleHash');}
+    await cliDone;
 },30000);
 test('independent semantic decoder checks full pinned v9 slots, skills, varints and CRC',()=>{
     const dir=fixture(),path=join(dir,'entry/after.sav'),bytes=readFileSync(path);

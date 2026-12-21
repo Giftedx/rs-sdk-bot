@@ -20,7 +20,7 @@ import {verifyGnome,verifyGnomeFood,verifyArdougneEntry,verifyGnomeConsumer,veri
  GNOME_CONSUMER_CONFIGURATION,GNOME_CONSUMER_PLAN,GNOME_FOOD_RESTART_CONFIGURATION,DRAYNOR_START} from '../src/agility-order-proof';
 import {PRESETS} from '../src/presets';
 
-const MAX_PROOF_CLI=4;
+const MAX_PROOF_CLI=6;
 let activeProofCli=0;
 const proofCliWaiters:Array<()=>void>=[];
 async function proofCli(mode:string,dir:string,timeout=10000){
@@ -201,6 +201,22 @@ test('food proof rejects zero/one heal, duplicate or dropped consumption, bad co
  }finally{rmSync(f.dir,{recursive:true,force:true});}
 });
 
+function snapshotFlatDir(dir:string):Map<string,Buffer>{
+ return new Map(readdirSync(dir).map(name=>[name,readFileSync(join(dir,name))] as const));
+}
+function restoreFlatDir(dir:string,baseline:ReadonlyMap<string,Buffer>){
+ const seen=new Set<string>();
+ for(const entry of readdirSync(dir,{withFileTypes:true})){
+  seen.add(entry.name);
+  const expected=baseline.get(entry.name);
+  const full=join(dir,entry.name);
+  if(!expected){rmSync(full,{recursive:true,force:true});continue;}
+  if(entry.isDirectory()){rmSync(full,{recursive:true,force:true});writeFileSync(full,expected);continue;}
+  if(!readFileSync(full).equals(expected))writeFileSync(full,expected);
+ }
+ for(const [name,bytes] of baseline)if(!seen.has(name))writeFileSync(join(dir,name),bytes);
+}
+
 test('food verifier rejects missing/CRC-invalid files, source/account/configuration substitutions and rehashed raw lies',()=>{
  const attacks:((f:ReturnType<typeof recoveryUnitBundle>)=>void)[]=[
   ...['food-before.sav','food-after.sav','food.log','consumer.json','initial-10-before.sav','initial-10-after.sav','initial-10.log','initial-10.json'].map(p=>(f:ReturnType<typeof recoveryUnitBundle>)=>unlinkSync(join(f.dir,p))),
@@ -216,10 +232,15 @@ test('food verifier rejects missing/CRC-invalid files, source/account/configurat
   f=>{writeFileSync(join(f.dir,'food.log'),f.log.replace('LOGOUT logged-out',''));f.rebind();},
   f=>{writeFileSync(join(f.dir,'food.log'),f.log+'\n');},
  ];
- for(const [i,attack] of attacks.entries()){
-  const f=recoveryUnitBundle();try{attack(f);expect(Object.values(verifyFoodRecovery(f.dir,f.source)).every(Boolean),String(i)).toBe(false);}
-  finally{rmSync(f.dir,{recursive:true,force:true});}
- }
+ const f=recoveryUnitBundle();
+ const baseline=snapshotFlatDir(f.dir),baseMeta=structuredClone(f.meta),baseIMeta=structuredClone(f.imeta);
+ try{
+  for(const [i,attack] of attacks.entries()){
+   attack(f);expect(Object.values(verifyFoodRecovery(f.dir,f.source)).every(Boolean),String(i)).toBe(false);
+   restoreFlatDir(f.dir,baseline);
+   Object.assign(f.meta,structuredClone(baseMeta));Object.assign(f.imeta,structuredClone(baseIMeta));
+  }
+ }finally{rmSync(f.dir,{recursive:true,force:true});}
 });
 test('in-flight food proof recomputes fall, settled obstacle, one isolated heal, debit, later XP and logout',()=>{
  const f=recoveryUnitBundle();try{
@@ -331,10 +352,15 @@ test('in-flight verifier rejects missing, CRC-invalid, substituted, rehashed-lie
   ['omitted retained sample',f=>{writeFileSync(join(f.dir,'inflight-2.log'),'');}],
   ['initialization substitution',f=>{mutateSave(join(f.dir,'initial-11-after.sav'),b=>b[47]=35);f.rebind();}],
  ];
- for(const [label,attack] of attacks){
-  const f=recoveryUnitBundle();try{attack(f);expect(Object.values(verifyFoodRecovery(f.dir,f.source)).every(Boolean),label).toBe(false);}
-  finally{rmSync(f.dir,{recursive:true,force:true});}
- }
+ const f=recoveryUnitBundle();
+ const baseline=snapshotFlatDir(f.dir),baseMeta=structuredClone(f.meta),baseIMeta=structuredClone(f.imeta);
+ try{
+  for(const [label,attack] of attacks){
+   attack(f);expect(Object.values(verifyFoodRecovery(f.dir,f.source)).every(Boolean),label).toBe(false);
+   restoreFlatDir(f.dir,baseline);
+   Object.assign(f.meta,structuredClone(baseMeta));Object.assign(f.imeta,structuredClone(baseIMeta));
+  }
+ }finally{rmSync(f.dir,{recursive:true,force:true});}
 });
 type Save=Parameters<typeof agilitySaveChecks>[0];
 // Exact retained initial-6 bytes, compressed only for storage in this owned test.
@@ -667,7 +693,7 @@ const fallDir=mkdtempSync(join(tmpdir(),'agility-fall-'));
 // Sample 2 uses fixture 8. Only the counterfactual ledger name is rewritten for that slot.
 const initialBytes=[{"-before.sav":"H4sIAAAAAAAAClNgYWDj3sOfyMDAJSSlqKLFAAbqAgwMzC9ALEYGkRAfN3QWmQTr3gQTbBKMpgxo4P////8JiSHzsanHB0hVT2sw2NwzCoZenI6mIUIAUqTRyyxmhlgGGcYaRuIRHsPiGPggDFYP7MriGT8wP/nPwGBgyfqCl2xfjYJRMAoYBj9gXNgyle3WVnfDmwBGcKk9wgkAAA==","-after.sav":"H4sIAAAAAAAAClNgYeDk3sOfyMDAJSSlqKLFAAbqAgwMzK9ALEYGkRAfN3QWmQTr3gQTrBJCDCz9////r2fghFC8EEoAQokfYGCQgTAdIFRbuxHDMiaGFUwMK5kYtkLELoIpRmEIJQqhJNszGHXaMxjzwVxmhlgGGcYaRuIRA24Qx8AHYbB6YFcWz6jA/OQ/A4OBJesLXjwGjYJRwIAPMDG96Q8Hs0AJjXFhy1S2W7QJskzxneYAczonZRIEAAA=",".log":"H4sIAAAAAAAACi2KwWrCQBRF9/mKu2yplhejsRZmUWiQgqBo/ICnM04fTmZK5mnVry+Brg6cczas3yeJVqKHRFHhIA9nIRHTetFlPJVVPacpHim6jBcQOpYYOFqcJIQRykn9Vs0IKsHlESb1ooRNqc/oOJ+dHWGGFN34l+///hDS8ezsc7FrP7YtKqIpqkU1BxWr5nPZbKFyPGdDuP0YgsSri5r6uyF06eoMgaN0hmCFQ/KGkPUSh9OGoQ7YHNXQKyGk6F3Wr6HgkNSwl1tXajUrVuvlet8iJO+dHaeLFttmt1+1OLEENH2f+ndw6B3bO1ih3HunxR9seP/wMgEAAA=="},{"-before.sav":"H4sIAAAAAAAAClNgYWDj3sOfyMDAJSSlqKLFAAbqAgwMzC9ALEYGkRAfN3QWmQTr3gQTbBKMpgxo4P////8JiSHzsanHB0hVT2sw2NwzCoZenI6mIUIAUqTRyyxmhlgGGcYaRuIRHsPiGPggDFYP7MriGT8wP/nPwGBgyfqCl2xfjYJRMAoYBj9gXNjSlblIri36EwD+kpalwgkAAA==","-after.sav":"H4sIAAAAAAAAClNgYeDk3sOfyMDAJSSlqKLFAAbqAgwMzK9ALEYGkRAfN3QWmQTr3gQTrBJCDCz9////r2fghFC8EEoAQokfYGCQgTAdIFRbuwPDMiaGFUwMK5kYtkLELoIpRmEIJQqhJNszGHXaMxjzwVxmhlgGGcYaRuIRA24Qx8AHYbB6YFcWz6jA/OQ/A4OBJesLXjwGjYJRwIAPMDG96Q8Hs0AJjXFhS1fmItoEmVbJdGsAwgGmfRIEAAA=",".log":"H4sIAAAAAAAACi2K3WoCMRQG7/cpvsuWajnr+lvIRaGLFARF1wc4mmx62GwiSbTq05eFXg3MzI7zTytei7cQL1nYydNoiMd0VfYJL2U1X9AUz+BNwhsIPYt37DVacW6EcjJfVjNCFmfSCJP5qoQOISb0nDqjR5gheDP+5ce/P7lw7ox+LQ7N575BRTRFtaoWoGJTf63rPbKcu6QI94siiL8Zn0N8KEIfbkYR2EuvCFrYBasIKV/9cGo31AG7c1b0TnDBW5Py91BwClmxlfvlpKtZsdmut8cGLlhr9Dhcc7GvD8dNg5bFoY4xxA+wi4b1A5yROVqTiz8H/nw7MgEAAA=="}];
 const testSource={runtime:'retained-counterfactual',files:{}};
-const digest=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex');
+const digest=(b:Buffer|string)=>new Bun.CryptoHasher('sha256').update(b).digest('hex');
 function bindInitialization(directory:string,fixture:number,name:string,source:unknown=testSource){
  const raw=Object.fromEntries(['before','after','log'].map(k=>[k,digest(readFileSync(join(directory,'initial-'+fixture+(k==='log'?'.log':'-'+k+'.sav'))))]));
  return {format:'agility-initialization-1',name,index:fixture,source,configuration:INITIALIZATION_CONFIGURATION,sha256:raw};
@@ -898,29 +924,41 @@ test('final verifier rejects every missing initialization file, CRC failure, sub
   {name:'failed initialization child',edit:dir=>{const p=join(dir,'initial-5.json'),v=JSON.parse(readFileSync(p,'utf8'));v.child.timedOut=true;writeFileSync(p,JSON.stringify(v));}},
  ];
  const currentSource=recoveryTestSource??=sources();
- for(const attack of attacks){const {dir,meta}=recordedCopy();try{
-  attack.edit(dir,meta);const result=verify(dir,currentSource);
-  expect(result.ok,attack.name).toBe(false);expect(result.checks.fall,attack.name).toBe(false);
- }finally{rmSync(dir,{recursive:true,force:true});}}
+ const {dir,meta:baseMeta}=recordedCopy();
+ const baseline=snapshotFlatDir(dir);
+ try{
+  for(const attack of attacks){
+   const meta=structuredClone(baseMeta);
+   attack.edit(dir,meta);const result=verify(dir,currentSource);
+   expect(result.ok,attack.name).toBe(false);expect(result.checks.fall,attack.name).toBe(false);
+   restoreFlatDir(dir,baseline);
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
 },30000);
 
 test('final verifier independently rejects CRC-valid raw mutations even with refreshed file hashes',()=>{
  const currentSource=recoveryTestSource??=sources();
- for(const which of ['before','after'] as const)for(const mutation of rawMutations){const {dir,meta}=recordedCopy();try{
-  mutateSave(join(dir,'initial-5-'+which+'.sav'),mutation.edit);rebindCopy(dir,meta);
-  expect(readFallSamples(dir).read('fall-1'),which+' '+mutation.name).toBeDefined();
-  const result=verify(dir,currentSource);expect(result.ok,which+' '+mutation.name).toBe(false);
-  expect(result.checks['fall-1.initialized'],which+' '+mutation.name).toBe(false);
- }finally{rmSync(dir,{recursive:true,force:true});}}
- // No additional session-varp transition is allowed across the initialized
- // after-save -> sample before-save boundary, even the ordinary logout clock.
- for(const mutation of [...rawMutations,{name:'logout clock',edit:(b:Buffer)=>{const at=savedFields(b).vars.get(134)!;b[at]=b[at]!^1;}}]){
-  const {dir,meta}=recordedCopy();try{
+ const {dir,meta:baseMeta}=recordedCopy();
+ const baseline=snapshotFlatDir(dir);
+ try{
+  for(const which of ['before','after'] as const)for(const mutation of rawMutations){
+   const meta=structuredClone(baseMeta);
+   mutateSave(join(dir,'initial-5-'+which+'.sav'),mutation.edit);rebindCopy(dir,meta);
+   expect(readFallSamples(dir).read('fall-1'),which+' '+mutation.name).toBeDefined();
+   const result=verify(dir,currentSource);expect(result.ok,which+' '+mutation.name).toBe(false);
+   expect(result.checks['fall-1.initialized'],which+' '+mutation.name).toBe(false);
+   restoreFlatDir(dir,baseline);
+  }
+  // No additional session-varp transition is allowed across the initialized
+  // after-save -> sample before-save boundary, even the ordinary logout clock.
+  for(const mutation of [...rawMutations,{name:'logout clock',edit:(b:Buffer)=>{const at=savedFields(b).vars.get(134)!;b[at]=b[at]!^1;}}]){
+   const meta=structuredClone(baseMeta);
    mutateSave(join(dir,'fall-1-before.sav'),mutation.edit);rebindCopy(dir,meta);
    const result=verify(dir,currentSource);expect(result.checks['fall-1.initialBaseline'],mutation.name).toBe(false);
    expect(result.ok,mutation.name).toBe(false);
-  }finally{rmSync(dir,{recursive:true,force:true});}
- }
+   restoreFlatDir(dir,baseline);
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
 },30000);
 
 test('baseline binding rejects mutation of raw fields outside the decoded projection',()=>{
@@ -1161,14 +1199,18 @@ const gnomeCli=(dir:string)=>proofCli('--verify-gnome',dir,20000);
 
 test('Gnome content binding is required even when metadata agrees with an obsolete or changed source',()=>{
  const path='vendor/rs-sdk/server/content/scripts/skill_agility/scripts/gnome_course.rs2';
- expect(sources().files[path]).toBe(digest(readFileSync(resolve(import.meta.dir,'../../..',path))));
- for(const value of [undefined,'0'.repeat(64)]){const g=gnomeCopy();try{
-  const source=structuredClone(g.source) as ReturnType<typeof sources>;
-  if(value===undefined)delete source.files[path];else source.files[path]=value;
-  g.metas['gnome-consumer'].source=source;g.write();
-  const checks=verifyGnomeConsumer(g.dirs['gnome-consumer']!,source,Date.now(),false).checks;
-  expect(checks.gnomeContent).toBe(false);
- }finally{g.cleanup();}}
+ const current=recoveryTestSource??=sources();
+ expect(current.files[path]).toBe(digest(readFileSync(resolve(import.meta.dir,'../../..',path))));
+ const g=gnomeCopy();
+ try{
+  for(const value of [undefined,'0'.repeat(64)]){
+   const source=structuredClone(g.source) as ReturnType<typeof sources>;
+   if(value===undefined)delete source.files[path];else source.files[path]=value;
+   g.metas['gnome-consumer'].source=source;g.write('gnome-consumer');
+   const checks=verifyGnomeConsumer(g.dirs['gnome-consumer']!,source,Date.now(),false).checks;
+   expect(checks.gnomeContent).toBe(false);
+  }
+ }finally{g.cleanup();}
 });
 
 test('Gnome step list matches the installed worker course and isolates other courses',()=>{
@@ -1417,18 +1459,24 @@ test.concurrent('bound restart rejects substituted entry, missing artifacts and 
     const path=join(d,p);writeFileSync(path,gcrc(setSlot(readFileSync(path),93,3,null)));rebind(g);}},
   ]),
  ];
- const g=gnomeCopy();try{
- const reset=gnomeReset(g);
- for(const attack of attacks){
-  attack.edit(g,g.dirs['gnome-consumer']!);g.rehash('gnome-consumer');g.write('gnome-consumer');
-  const tree=evidenceTree(g.root),r=verifyGnome(g.root,g.source);
-  expect(r.ok,attack.name).toBe(false);expect(evidenceTree(g.root),attack.name).toEqual(tree);
-  if(attack.name==='higher XP initial substitution'){
-   expect(r.checks['consumer.restart.initial']).toBe(false);
-   const cli=await gnomeCli(g.root);expect(cli.status).toBe(1);expect(evidenceTree(g.root)).toEqual(tree);
+ const g=gnomeCopy(),cliCopy=gnomeCopy();
+ try{
+  const cliAttack=attacks.find(a=>a.name==='higher XP initial substitution')!;
+  cliAttack.edit(cliCopy,cliCopy.dirs['gnome-consumer']!);cliCopy.rehash('gnome-consumer');cliCopy.write('gnome-consumer');
+  const cliTree=evidenceTree(cliCopy.root);
+  const cliPromise=gnomeCli(cliCopy.root);
+  // Yield once so sibling test.concurrent CLI spawns start in the OS before this synchronous loop runs.
+  await Bun.sleep(0);
+  const reset=gnomeReset(g);
+  for(const attack of attacks){
+   attack.edit(g,g.dirs['gnome-consumer']!);g.rehash('gnome-consumer');g.write('gnome-consumer');
+   const tree=evidenceTree(g.root),r=verifyGnome(g.root,g.source);
+   expect(r.ok,attack.name).toBe(false);expect(evidenceTree(g.root),attack.name).toEqual(tree);
+   if(attack.name==='higher XP initial substitution')expect(r.checks['consumer.restart.initial']).toBe(false);
+   reset(tree);
   }
-  reset(tree);
- }
- expect(verifyGnome(g.root,g.source).ok).toBe(true);
- }finally{g.cleanup();}
+  expect(verifyGnome(g.root,g.source).ok).toBe(true);
+  const cli=await cliPromise;
+  expect(cli.status).toBe(1);expect(evidenceTree(cliCopy.root)).toEqual(cliTree);
+ }finally{g.cleanup();cliCopy.cleanup();}
 },60000);
