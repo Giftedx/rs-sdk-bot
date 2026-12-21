@@ -5,7 +5,7 @@ import {spinInputFailure,spinConversion,spinLimits,spinOwnedSession,spinAssets,s
 import {isNoProgressFailure,supervise} from '../../practice/src/supervise';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
-import {spinMenuStep} from '../src/bank-artisan/crafting';
+import {pickReachableClimbLoc,pickSeersBankBooth,pickSpinningFlaxLoc,spinMenuStep} from '../src/bank-artisan/crafting';
 
 test('spinning only selects a visible wheel menu and can restart directly through a level-up',()=>{
  const page={isOpen:true,options:[{text:'Click here to continue'}]};
@@ -141,4 +141,59 @@ test('the executor of the logout step keeps the owner; another executor before o
  const b=fixture(),recovering=spinOwnedSession(b.raw);recovering.cleanup();b.client.executeBotAction=b.login;expect(recovering.owns()).toBe(false);recovering.settled();expect(recovering.owns()).toBe(false);
  // A worker that still runs has no logout step.
  const c=fixture(),working=spinOwnedSession(c.raw);c.client.executeBotAction=c.login;working.settled();expect(working.owns()).toBe(false);
+});
+
+test('Seers bowstring booth selector targets eastern doorway booth (2727,3494) over western booths and rejects unreachable/out-of-range booths',()=>{
+ const useOpt=[{text:'Use',opIndex:1},{text:'Use-quickly',opIndex:2}];
+ const locs=[
+  {id:2213,name:'Bank booth',x:2721,z:3494,level:0,reachable:true,optionsWithIndex:useOpt},
+  {id:2213,name:'Bank booth',x:2724,z:3494,level:0,reachable:true,optionsWithIndex:useOpt},
+  {id:2213,name:'Bank booth',x:2727,z:3494,level:0,reachable:true,optionsWithIndex:useOpt},
+  {id:2213,name:'Bank booth',x:2729,z:3494,level:0,reachable:true,optionsWithIndex:useOpt},
+ ];
+ const picked=pickSeersBankBooth(locs,{worldX:2725,worldZ:3482,level:0});
+ expect(picked?.x).toBe(2727);
+ expect(picked?.z).toBe(3494);
+ expect(picked?.opIndex).toBe(2);
+ // Too far (>13 tiles) returns undefined so walkPath continues approaching first.
+ expect(pickSeersBankBooth(locs,{worldX:2715,worldZ:3470,level:0})).toBeUndefined();
+ // Upstairs level 1 does not match ground booths.
+ expect(pickSeersBankBooth(locs,{worldX:2727,worldZ:3493,level:1})).toBeUndefined();
+ // Unreachable doorway booth falls back to next closest reachable doorway booth (2729,3494).
+ const blocked=locs.map(l=>l.x===2727?{...l,reachable:false}:l);
+ expect(pickSeersBankBooth(blocked,{worldX:2725,worldZ:3482,level:0})?.x).toBe(2729);
+});
+
+test('Seers spinning ladder selector only fires when ladder is reachable (door open), in range, and inside doorway box',()=>{
+ const ladder={id:1747,name:'Ladder',x:2715,z:3470,level:0,reachable:true,optionsWithIndex:[{text:'Climb-up',opIndex:1}]};
+ const bankLadder={id:1747,name:'Ladder',x:2728,z:3491,level:0,reachable:true,optionsWithIndex:[{text:'Climb-up',opIndex:1}]};
+ const doorBox={minX:2714,maxX:2718,minZ:3472,maxZ:3473};
+ // Inside doorway box (2717,3472) clicks ladder directly.
+ expect(pickReachableClimbLoc([bankLadder,ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2717,worldZ:3472,level:0},4,2,doorBox)?.x).toBe(2715);
+ // Outside east wall south of door (2727,3457 or 2717,3471) returns undefined so walkPath routes through door 1530.
+ expect(pickReachableClimbLoc([bankLadder,ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2727,worldZ:3457,level:0},13,2,doorBox)).toBeUndefined();
+ expect(pickReachableClimbLoc([bankLadder,ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2717,worldZ:3471,level:0},4,2,doorBox)).toBeUndefined();
+ // Closed door makes ladder unreachable -> returns undefined so walkPath opens door 1530 first.
+ expect(pickReachableClimbLoc([{...ladder,reachable:false}],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2717,worldZ:3472,level:0},4,2,doorBox)).toBeUndefined();
+ // Wrong option name or too far returns undefined.
+ expect(pickReachableClimbLoc([ladder],/^ladder$/i,'Climb-down',{x:2715,z:3470},{worldX:2716,worldZ:3471,level:0},4,2,doorBox)).toBeUndefined();
+ expect(pickReachableClimbLoc([ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2739,worldZ:3450,level:0},4,2,doorBox)).toBeUndefined();
+});
+
+test('flax selector prefers cardinal-adjacent plants (0 walk ticks on despawn) over diagonal Chebyshev ties and respects approach box',()=>{
+ const p={worldX:2739,worldZ:3450,level:0};
+ const diag={id:2646,name:'Flax',x:2740,z:3449,distance:1,reachable:true};
+ const cardinal={id:2646,name:'Flax',x:2738,z:3450,distance:1,reachable:true};
+ const cardinalSouth={id:2646,name:'Flax',x:2739,z:3449,distance:1,reachable:true};
+ // Both diag and cardinal have Chebyshev distance=1, but cardinal (manhattan=1) wins with 0 walk ticks.
+ expect(pickSpinningFlaxLoc([diag,cardinal],p,{x:2715,z:3470})).toEqual(cardinal);
+ // Between two cardinal plants, tie-breaks closer to spinning ladder (2715,3470) -> (2738,3450) beats (2739,3449).
+ expect(pickSpinningFlaxLoc([cardinalSouth,cardinal],p,{x:2715,z:3470})).toEqual(cardinal);
+ // Approach box keeps north-approach click inside x=2739..2742, z=3447..3450 so player lands on (2739,3450), not west of hedge.
+ const approach={worldX:2730,worldZ:3455,level:0};
+ const picked=pickSpinningFlaxLoc([cardinal,cardinalSouth,diag],approach,{x:2715,z:3470},{
+  approachBox:{minX:2739,maxX:2742,minZ:3447,maxZ:3450},
+  maxDist:13,
+ });
+ expect(picked).toEqual(cardinalSouth);
 });

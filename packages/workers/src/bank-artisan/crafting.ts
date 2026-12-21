@@ -65,14 +65,129 @@ export function registerDefaultJewelleryBankJobRunner(fn: (s: Session, j: any, s
 // ---- Spin Bowstrings (spin-bowstrings.ts) ----
 
 const SEERS_BANK = { x: 2727, z: 3492, level: 0 };
+const SEERS_BANK_BOOTH_ANCHOR = { x: 2727, z: 3494 };
+const SEERS_BANK_EXIT = { x: 2726, z: 3478 };
 const WHEEL_HOUSE = { x: 2715, z: 3471, level: 0 };
-const SEERS_FLAX = { x: 2740, z: 3447, level: 0 };
+const SEERS_LADDER = { x: 2715, z: 3470, level: 0 };
+// Seers flax west-gate pocket (2738,3444): directly inside the open west fence gap at (2736,3445),
+// avoiding both fence 980 (2738,3451) and drifting north into the fenced (2738,3449) corner.
+const SEERS_FLAX = { x: 2738, z: 3444, level: 0 };
+const SEERS_FLAX_GATE = { x: 2736, z: 3445 };
+const SEERS_FLAX_GATE_BOX = { minX: 2735, maxX: 2742, minZ: 3442, maxZ: 3446 };
+const SEERS_LADDER_DOOR_BOX = { minX: 2714, maxX: 2718, minZ: 3472, maxZ: 3473 };
 const GNOME_BANK = { x: 2445, z: 3425, level: 1 };
 const GNOME_BANK_STAIRS_UP = { x: 2444, z: 3414, level: 0 };
 const GNOME_BANK_STAIRS_DOWN = { x: 2445, z: 3415, level: 1 };
 const GNOME_WHEEL_HOUSE = { x: 2475, z: 3400, level: 0 };
 const GNOME_WHEEL_STAIRS_DOWN = { x: 2475, z: 3400, level: 1 };
 const GNOME_FLAX = { x: 2470, z: 3404, level: 0 };
+
+type SpinNearbyLoc = {
+    id: number;
+    name: string;
+    x: number;
+    z: number;
+    level?: number;
+    distance?: number;
+    reachable?: boolean;
+    optionsWithIndex?: readonly { text: string; opIndex: number }[];
+};
+
+export function pickSeersBankBooth(
+    locs: readonly SpinNearbyLoc[],
+    playerPos: { worldX: number; worldZ: number; level?: number } | null | undefined,
+    anchor: { x: number; z: number } = SEERS_BANK_BOOTH_ANCHOR,
+    maxDist = 13,
+): (SpinNearbyLoc & { opIndex: number }) | undefined {
+    if (!playerPos || (playerPos.level !== undefined && playerPos.level !== 0)) return undefined;
+    let best: (SpinNearbyLoc & { opIndex: number }) | undefined;
+    let bestKey = Infinity;
+    for (const loc of locs) {
+        if (!/^bank booth$/i.test(loc.name) || loc.reachable === false) continue;
+        if (loc.level !== undefined && loc.level !== 0) continue;
+        const playerDist = Math.max(Math.abs(loc.x - playerPos.worldX), Math.abs(loc.z - playerPos.worldZ));
+        if (playerDist > maxDist) continue;
+        const anchorDist = Math.abs(loc.x - anchor.x) + Math.abs(loc.z - anchor.z);
+        if (Math.max(Math.abs(loc.x - anchor.x), Math.abs(loc.z - anchor.z)) > 10) continue;
+        const opts = loc.optionsWithIndex ?? [];
+        const op = opts.find(o => /^use-quickly$/i.test(o.text)) ?? opts.find(o => /^bank$/i.test(o.text));
+        if (!op) continue;
+        const key = anchorDist * 100 + playerDist;
+        if (key < bestKey) {
+            bestKey = key;
+            best = { ...loc, opIndex: op.opIndex };
+        }
+    }
+    return best;
+}
+
+export function pickReachableClimbLoc(
+    locs: readonly SpinNearbyLoc[],
+    locRe: RegExp,
+    opName: string,
+    nearTile: { x: number; z: number },
+    playerPos: { worldX: number; worldZ: number; level?: number } | null | undefined,
+    maxDist = 13,
+    nearRadius = 2,
+    playerBox?: { minX: number; maxX: number; minZ: number; maxZ: number },
+): (SpinNearbyLoc & { opIndex: number }) | undefined {
+    if (!playerPos) return undefined;
+    if (
+        playerBox
+        && (playerPos.worldX < playerBox.minX
+            || playerPos.worldX > playerBox.maxX
+            || playerPos.worldZ < playerBox.minZ
+            || playerPos.worldZ > playerBox.maxZ)
+    ) {
+        return undefined;
+    }
+    const opRe = new RegExp(`^${opName}$`, 'i');
+    let best: (SpinNearbyLoc & { opIndex: number }) | undefined;
+    let bestKey = Infinity;
+    for (const loc of locs) {
+        if (!locRe.test(loc.name) || loc.reachable === false) continue;
+        const nearDist = Math.max(Math.abs(loc.x - nearTile.x), Math.abs(loc.z - nearTile.z));
+        if (nearDist > nearRadius) continue;
+        const playerDist = Math.max(Math.abs(loc.x - playerPos.worldX), Math.abs(loc.z - playerPos.worldZ));
+        if (playerDist > maxDist) continue;
+        const op = (loc.optionsWithIndex ?? []).find(o => opRe.test(o.text));
+        if (!op) continue;
+        const key = nearDist * 100 + playerDist;
+        if (key < bestKey) {
+            bestKey = key;
+            best = { ...loc, opIndex: op.opIndex };
+        }
+    }
+    return best;
+}
+
+export function pickSpinningFlaxLoc(
+    locs: readonly SpinNearbyLoc[],
+    playerPos: { worldX: number; worldZ: number; level?: number } | null | undefined,
+    preferNear?: { x: number; z: number },
+    opts?: { approachBox?: { minX: number; maxX: number; minZ: number; maxZ: number }; maxDist?: number },
+): SpinNearbyLoc | undefined {
+    if (!playerPos) return undefined;
+    const box = opts?.approachBox;
+    const maxDist = opts?.maxDist;
+    let best: SpinNearbyLoc | undefined;
+    let bestKey = Infinity;
+    for (const loc of locs) {
+        if (!/^flax$/i.test(loc.name) || loc.reachable === false) continue;
+        const cheb = Math.max(Math.abs(loc.x - playerPos.worldX), Math.abs(loc.z - playerPos.worldZ));
+        if (maxDist !== undefined && cheb > maxDist) continue;
+        if (box && (loc.x < box.minX || loc.x > box.maxX || loc.z < box.minZ || loc.z > box.maxZ)) continue;
+        const manhattan = Math.abs(loc.x - playerPos.worldX) + Math.abs(loc.z - playerPos.worldZ);
+        const cardinalPenalty = manhattan === 1 ? 0 : 1;
+        const nearPenalty = preferNear ? Math.abs(loc.x - preferNear.x) + Math.abs(loc.z - preferNear.z) : 0;
+        const key = cardinalPenalty * 1_000_000 + manhattan * 1_000 + nearPenalty;
+        if (key < bestKey) {
+            bestKey = key;
+            best = loc;
+        }
+    }
+    return best;
+}
 
 export function spinMenuStep(dialog: { isOpen: boolean; options: readonly { text: string; componentId?: number }[] } | null, direct: boolean) {
     if (!dialog?.isOpen) return 'open';
@@ -337,7 +452,7 @@ export async function runSpinBowstrings(
             return { items: spinAssets([...bank.items, ...s.sdk.getInventory(), ...s.sdk.getEquipment()]), xp: s.sdk.getSkillXp('Crafting') ?? 0 };
         };
         let initialStock: ReturnType<typeof bankSnapshot> | undefined;
-        const freshBank = async () => {
+        const freshBank = async (directSeersBooth = false) => {
             if (hasDirectChannel(s) && s.sdk.getState()?.bank?.isOpen) {
                 if ((await ensureFreshBankOpen(s, { waitObservation: true, stop: over, timeoutTicks: 10 })).ok) return;
             }
@@ -346,6 +461,18 @@ export async function runSpinBowstrings(
                 if (!await waitUntil(s, () => !s.sdk.getState()?.bank.isOpen, { timeoutTicks: 8 })) throw Error('spinning bank closure unobserved');
             }
             const generation = s.bankObservation?.()?.generation ?? -1;
+            if (directSeersBooth && hasDirectChannel(s)) {
+                const booth = pickSeersBankBooth((s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[], pos(), SEERS_BANK_BOOTH_ANCHOR, 16);
+                if (booth) {
+                    const dist = Math.max(Math.abs(booth.x - (pos()?.worldX ?? booth.x)), Math.abs(booth.z - (pos()?.worldZ ?? booth.z)));
+                    await reserveUserEvents(s, 1);
+                    await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, booth.opIndex);
+                    const waitT = Math.min(18, Math.max(8, Math.ceil(dist / 2) + 6));
+                    if (await waitUntil(s, () => over() || (!!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation), { timeoutTicks: waitT })) {
+                        if (s.sdk.getState()?.bank.isOpen) return;
+                    }
+                }
+            }
             if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 10 })) {
                 throw Error('spinning fresh bank unobserved');
             }
@@ -410,25 +537,27 @@ export async function runSpinBowstrings(
             }
             return useGnome;
         };
-        const walk = async (x: number, z: number, tol = 2, level = 0): Promise<boolean> => {
+        const walk = async (x: number, z: number, tol = 2, level = 0, earlyStop?: () => boolean): Promise<boolean> => {
             const a = s.tick();
+            const stopWalk = () => over() || Boolean(earlyStop?.());
             const curPos = pos();
-            if (curPos && (curPos.level !== level || Math.max(Math.abs(curPos.worldX - x), Math.abs(curPos.worldZ - z)) > 48)) {
+            if (curPos && !earlyStop?.() && (curPos.level !== level || Math.max(Math.abs(curPos.worldX - x), Math.abs(curPos.worldZ - z)) > 48)) {
                 const acFar = new AbortController();
-                const offFar = s.onTick(() => { if (over()) acFar.abort(); });
+                const offFar = s.onTick(() => { if (stopWalk()) acFar.abort(); });
                 try {
                     const far = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { signal: acFar.signal });
-                    if (!far.ok) console.log(`WALK goTo fail ${far.detail} ticks=${far.ticks}`);
+                    if (!far.ok && !earlyStop?.()) console.log(`WALK goTo fail ${far.detail} ticks=${far.ticks}`);
                 } finally {
                     offFar();
                 }
             }
             if (level === 0) {
                 const walker = await (cachedWalker ??= sessionWalker(s));
-                for (let i = 0; i < 3 && !over(); i++) {
+                for (let i = 0; i < 3 && !stopWalk(); i++) {
                     const p = pos();
                     if (p && p.level === 0 && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
-                    const r = await walkPath(walker, [{ x, z, tol }], { stop: over });
+                    const r = await walkPath(walker, [{ x, z, tol }], { stop: stopWalk });
+                    if (stopWalk()) break;
                     if (!r.ok) {
                         console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
                         await waitTicks(s, 1);
@@ -436,6 +565,7 @@ export async function runSpinBowstrings(
                 }
             }
             walkTicks += s.tick() - a;
+            if (earlyStop?.()) return true;
             const p = pos();
             return !!p && p.level === level && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol;
         };
@@ -461,7 +591,8 @@ export async function runSpinBowstrings(
                     } else {
                         await s.bot.interactLoc(loc, opName);
                     }
-                    const waitT = Math.min(8, Math.max(5, (loc.distance ?? 1) + 2));
+                    const dist = loc.distance ?? (pos() ? Math.max(Math.abs(loc.x - pos()!.worldX), Math.abs(loc.z - pos()!.worldZ)) : 1);
+                    const waitT = Math.min(16, Math.max(6, Math.ceil(dist / 2) + 6));
                     if (await waitUntil(s, () => over() || pos()?.level === targetLevel, { timeoutTicks: waitT })) {
                         if (pos()?.level === targetLevel) return true;
                     }
@@ -471,7 +602,7 @@ export async function runSpinBowstrings(
             }
             return pos()?.level === targetLevel;
         };
-        const bank = async (withdraw = true) => {
+        const bank = async (withdraw = true, keepOpen = false) => {
             const gnome = await chooseGnomeSite();
             if (gnome) {
                 const p0 = pos();
@@ -491,15 +622,35 @@ export async function runSpinBowstrings(
                 if (!p2 || p2.level !== 1 || Math.max(Math.abs(p2.worldX - GNOME_BANK.x), Math.abs(p2.worldZ - GNOME_BANK.z)) > 12) {
                     if (!await walk(GNOME_BANK.x, GNOME_BANK.z, 3, 1)) throw Error('spinning gnome bank arrival unconfirmed');
                 }
+                await freshBank(false);
             } else {
                 if (pos()?.level === 1 && Math.max(Math.abs(pos()!.worldX - WHEEL_HOUSE.x), Math.abs(pos()!.worldZ - WHEEL_HOUSE.z)) <= 12) {
-                    if (!await climbNear(0, /^ladder$/i, 'Climb-down', WHEEL_HOUSE)) throw Error('spinning bank ladder descent unconfirmed');
+                    if (!await climbNear(0, /^ladder$/i, 'Climb-down', SEERS_LADDER)) throw Error('spinning bank ladder descent unconfirmed');
                 }
-                if (!await walk(SEERS_BANK.x, SEERS_BANK.z, 2, 0) || pos()?.level !== 0 || Math.max(Math.abs(pos()!.worldX - SEERS_BANK.x), Math.abs(pos()!.worldZ - SEERS_BANK.z)) > 2) {
-                    throw Error('spinning bank arrival unconfirmed');
+                const canDirectSeersBank = () =>
+                    hasDirectChannel(s)
+                    && Boolean(pickSeersBankBooth((s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[], pos(), SEERS_BANK_BOOTH_ANCHOR, 13));
+                if (!canDirectSeersBank()) {
+                    if (!await walk(SEERS_BANK.x, SEERS_BANK.z, 2, 0, canDirectSeersBank)) {
+                        throw Error('spinning bank arrival unconfirmed');
+                    }
+                }
+                if (canDirectSeersBank()) {
+                    try {
+                        await freshBank(true);
+                    } catch {
+                        if (!await walk(SEERS_BANK.x, SEERS_BANK.z, 2, 0) || pos()?.level !== 0 || Math.max(Math.abs(pos()!.worldX - SEERS_BANK.x), Math.abs(pos()!.worldZ - SEERS_BANK.z)) > 2) {
+                            throw Error('spinning bank arrival unconfirmed');
+                        }
+                        await freshBank(false);
+                    }
+                } else {
+                    if (pos()?.level !== 0 || Math.max(Math.abs(pos()!.worldX - SEERS_BANK.x), Math.abs(pos()!.worldZ - SEERS_BANK.z)) > 2) {
+                        throw Error('spinning bank arrival unconfirmed');
+                    }
+                    await freshBank(true);
                 }
             }
-            await freshBank();
             initialStock ??= bankSnapshot();
             if (DEPOSIT_CLUTTER && s.sdk.getInventory().some(i => i.id !== 1779 && i.id !== 1777 && i.id !== 1780)) {
                 await depositPack(s, i => i.id === 1779 || i.id === 1777 || i.id === 1780);
@@ -513,7 +664,31 @@ export async function runSpinBowstrings(
             if (note) batchDeposits.push({ id: 1780, amount: -1 });
             if (beforeBowstrings > 0) batchDeposits.push({ id: 1777, amount: -1 });
             if (!withdraw && s.sdk.getInventory().some(i => i.id === 1779)) batchDeposits.push({ id: 1779, amount: -1 });
-            if (batchDeposits.length && hasDirectChannel(s)) {
+            const bankFlaxStock = countById(s.sdk.getState()?.bank?.items, 1779);
+            const bowSlot = s.sdk.getInventory().find(i => i.id === 1777)?.slot;
+            const depositAndLeaveSouth =
+                withdraw
+                && PICK_FLAX
+                && !gnome
+                && !cleaning
+                && !keepOpen
+                && hasDirectChannel(s)
+                && batchDeposits.length === 1
+                && batchDeposits[0]!.id === 1777
+                && bowSlot !== undefined
+                && !s.sdk.getInventory().some(i => i.id !== 1779 && i.id !== 1777)
+                && bankFlaxStock <= RAW_RESERVE
+                && !targetReached()
+                && remainingNeeded() > 0;
+            if (depositAndLeaveSouth) {
+                // InvButton (deposit-all bow strings) runs before MoveClick in processClientsIn; MoveClick closes the
+                // bank modal synchronously and starts sprinting south out of Seers Bank in the same tick.
+                await reserveUserEvents(s, 2);
+                await s.direct({ type: 'bankDeposit', slot: bowSlot, amount: -1, reason: 'SDK' });
+                await s.direct({ type: 'walkTo', x: SEERS_BANK_EXIT.x, z: SEERS_BANK_EXIT.z, running: true, reason: 'SDK' });
+                await waitUntil(s, () => bowstringsCount() === 0 || over(), { timeoutTicks: 4 });
+                spunTotal += Math.max(0, beforeBowstrings - bowstringsCount());
+            } else if (batchDeposits.length && hasDirectChannel(s)) {
                 await depositItemsBatchFast(s, batchDeposits, { stop: over, timeoutTicks: 6 });
                 if (note) {
                     const after = countById(s.sdk.getState()?.bank?.items, 1779);
@@ -550,7 +725,7 @@ export async function runSpinBowstrings(
             const held = s.sdk.getInventory().length;
             const free = 28 - held;
             const remNeed = remainingNeeded();
-            const take = withdraw && !targetReached() ? Math.min(free, remNeed, Math.max(0, stock - RAW_RESERVE)) : 0;
+            const take = !depositAndLeaveSouth && withdraw && !targetReached() ? Math.min(free, remNeed, Math.max(0, stock - RAW_RESERVE)) : 0;
             if (take > 0) {
                 const have0 = flaxCount();
                 if (hasDirectChannel(s) && flaxRow) {
@@ -566,7 +741,7 @@ export async function runSpinBowstrings(
                     await waitUntil(s, () => flaxCount() >= have0 + take || over(), { timeoutTicks: 4 });
                 }
             }
-            if (!hasDirectChannel(s) || !withdraw) {
+            if (!keepOpen && (!hasDirectChannel(s) || !withdraw)) {
                 await s.bot.closeInterface();
             }
             bankTrips++;
@@ -588,11 +763,25 @@ export async function runSpinBowstrings(
                     }
                     await climbNear(1, /^staircase$/i, 'Climb-up', GNOME_WHEEL_HOUSE);
                 } else {
-                    const cur = pos();
-                    if (!cur || Math.max(Math.abs(cur.worldX - WHEEL_HOUSE.x), Math.abs(cur.worldZ - WHEEL_HOUSE.z)) > 4) {
-                        await walk(WHEEL_HOUSE.x, WHEEL_HOUSE.z, 2, 0);
+                    const canDirectLadder = () =>
+                        hasDirectChannel(s)
+                        && Boolean(pickReachableClimbLoc(
+                            (s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[],
+                            /^ladder$/i,
+                            'Climb-up',
+                            SEERS_LADDER,
+                            pos(),
+                            4,
+                            2,
+                            SEERS_LADDER_DOOR_BOX,
+                        ));
+                    if (!canDirectLadder()) {
+                        await walk(WHEEL_HOUSE.x, WHEEL_HOUSE.z, 1, 0, canDirectLadder);
                     }
-                    await climbNear(1, /^ladder$/i, 'Climb-up', WHEEL_HOUSE);
+                    if (!await climbNear(1, /^ladder$/i, 'Climb-up', SEERS_LADDER) && !over() && pos()?.level === 0) {
+                        await walk(WHEEL_HOUSE.x, WHEEL_HOUSE.z, 1, 0);
+                        await climbNear(1, /^ladder$/i, 'Climb-up', SEERS_LADDER);
+                    }
                 }
             }
             const wheel = s.sdk.findNearbyLoc(/^spinning wheel$/i);
@@ -690,23 +879,38 @@ export async function runSpinBowstrings(
             if (wantTotal <= flaxCount() || over()) return;
             const gnome = await chooseGnomeSite();
             const flaxSite = gnome ? GNOME_FLAX : SEERS_FLAX;
+            const preferNear = gnome ? GNOME_WHEEL_HOUSE : SEERS_FLAX_GATE;
             if (gnome && pos()?.level === 1 && Math.max(Math.abs(pos()!.worldX - GNOME_BANK.x), Math.abs(pos()!.worldZ - GNOME_BANK.z)) <= 15) {
                 if (!await climbNear(0, /^staircase$/i, 'Climb-down', GNOME_BANK_STAIRS_DOWN)) {
                     throw Error('spinning gnome bank stairs descent unconfirmed');
                 }
             }
-            if (!await walk(flaxSite.x, flaxSite.z, 4, 0)) throw Error('spinning flax field arrival unconfirmed');
+            const insideFlaxGate = (p: { worldX: number; worldZ: number; level?: number } | null | undefined) =>
+                !!p
+                && p.level === 0
+                && p.worldX >= SEERS_FLAX_GATE_BOX.minX
+                && p.worldX <= SEERS_FLAX_GATE_BOX.maxX
+                && p.worldZ >= SEERS_FLAX_GATE_BOX.minZ
+                && p.worldZ <= SEERS_FLAX_GATE_BOX.maxZ;
+            const approachFlax = () => {
+                const p = pos();
+                if (gnome || !hasDirectChannel(s) || !insideFlaxGate(p)) return undefined;
+                return pickSpinningFlaxLoc((s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[], p, SEERS_FLAX_GATE, { maxDist: 4 });
+            };
+            if (!approachFlax()) {
+                if (!await walk(flaxSite.x, flaxSite.z, gnome ? 4 : 2, 0, () => Boolean(approachFlax()))) {
+                    throw Error('spinning flax field arrival unconfirmed');
+                }
+            }
             let idle = 0;
             while (flaxCount() < wantTotal && s.sdk.getInventory().length < 28 && !over()) {
                 const p = pos();
                 if (!p || p.level !== 0 || Math.max(Math.abs(p.worldX - flaxSite.x), Math.abs(p.worldZ - flaxSite.z)) > 15) {
-                    await walk(flaxSite.x, flaxSite.z, 4, 0);
+                    await walk(flaxSite.x, flaxSite.z, gnome ? 4 : 2, 0, () => Boolean(approachFlax()));
                     continue;
                 }
-                const locs = (s.sdk.getState()?.nearbyLocs ?? [])
-                    .filter((l: any) => /^flax$/i.test(l.name) && l.reachable !== false)
-                    .sort((a: any, b: any) => a.distance - b.distance);
-                const loc = locs[0];
+                const nearby = (s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[];
+                const loc = pickSpinningFlaxLoc(nearby, p, preferNear);
                 if (!loc) {
                     await waitTicks(s, 1);
                     if (++idle >= 40) throw Error('flax spawns unavailable');
@@ -719,15 +923,16 @@ export async function runSpinBowstrings(
                     await reserveUserEvents(s, 1);
                     await s.sdk.sendInteractLoc(loc.x, loc.z, loc.id, pickOpt.opIndex);
                 } else {
-                    await s.bot.interactLoc(loc, 'Pick');
+                    await s.bot.interactLoc(loc as any, 'Pick');
                 }
+                const dist = Math.max(Math.abs(loc.x - p.worldX), Math.abs(loc.z - p.worldZ));
                 await waitUntil(
                     s,
                     st =>
                         over()
                         || flaxCount() > before
                         || !(st?.nearbyLocs ?? []).some((l: any) => l.id === loc.id && l.x === loc.x && l.z === loc.z),
-                    { timeoutTicks: Math.min(8, (loc.distance ?? 1) + 4) },
+                    { timeoutTicks: Math.min(14, Math.max(5, Math.ceil(dist / 2) + 5)) },
                 );
                 const delta = Math.max(0, flaxCount() - before);
                 if (delta > 0) pickedFlax += delta;
@@ -751,9 +956,9 @@ export async function runSpinBowstrings(
             }
         }
         if (over()) throw Error('spinning stop/life/session/budget limit');
-        await bank(false);
+        await bank(false, true);
         if (flaxCount() > 0) throw new Error('unprocessed flax remains after bound');
-        await freshBank();
+        if (!s.sdk.getState()?.bank?.isOpen || !s.bankObservation?.()) await freshBank(true);
         const bankItems = s.sdk.getState()?.bank?.items ?? [];
         const rawBank = countWhere(bankItems, i => /^flax$/i.test(i.name));
         const stringsBank = countWhere(bankItems, i => /^bow string$/i.test(i.name));
