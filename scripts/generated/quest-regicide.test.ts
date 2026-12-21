@@ -279,4 +279,12 @@ describe('Regicide spike grid replay helper', () => {
         expect(src).toContain('REGICIDE_CATAPULT_WAIT_TICKS');
         expect(src).toContain('await q.waitTicks(REGICIDE_CATAPULT_POST_TELEPORT_TICKS);');
     });
+
+    test('goTo waits out player.delayed before sending walkTo after Isafdar crossings', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
+        const idx = src.indexOf('const goTo = async');
+        expect(idx).toBeGreaterThan(-1);
+        const slice = src.slice(idx, idx + 900);
+        expect(slice).toContain('if ((q.st() as any)?.player?.delayed) await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);');
+    });
 });
