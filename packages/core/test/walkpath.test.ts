@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test';
 import { expandPath, walkPath, applyKnownDoorBlocks, type PathDeps, type PathLoc, type PathTile } from '../src/walk';
+import { doorOutsideSafeOpLocBounds } from '../src/walk/path';
 
 // A straight east-west road at z=3200. The fake bot runs 2 tiles per tick toward its last click. A shut door at
 // doorX blocks the road until a loc click opens it; the open takes effect `openDelay` ticks after the bot
@@ -963,4 +964,42 @@ test('a map flag unset beside the door is a walk end, not a refused open', async
     const r = await run(w, 3060);
     expect(r.ok).toBe(true);
     expect(opens.length).toBe(1);
+});
+
+test('doorOutsideSafeOpLocBounds guards mid-build-area scene-edge doors when origin is unknown (OpLocHandler +/-52)', async () => {
+    // Exact origin known: inclusive 52 tiles.
+    expect(doorOutsideSafeOpLocBounds({ x: 3052, z: 3200 }, { x: 3000, z: 3200 }, 2952, 3152)).toBe(false);
+    expect(doorOutsideSafeOpLocBounds({ x: 3053, z: 3200 }, { x: 3000, z: 3200 }, 2952, 3152)).toBe(true);
+    // Mid-build-area (origin unknown): originX in [baseX+48, baseX+55] => guaranteed safe in [baseX+3, baseX+100].
+    // Taverley Dungeon cauldrondoor (2889,9830) with baseX=2888 (originX up to 2943 => absLeftX=2891):
+    expect(doorOutsideSafeOpLocBounds({ x: 2889, z: 9830 }, undefined, 2888, 9792)).toBe(true);
+    expect(doorOutsideSafeOpLocBounds({ x: 2890, z: 9830 }, undefined, 2888, 9792)).toBe(true);
+    expect(doorOutsideSafeOpLocBounds({ x: 2891, z: 9830 }, undefined, 2888, 9792)).toBe(false);
+    expect(doorOutsideSafeOpLocBounds({ x: 2988, z: 9830 }, undefined, 2888, 9792)).toBe(false);
+    expect(doorOutsideSafeOpLocBounds({ x: 2989, z: 9830 }, undefined, 2888, 9792)).toBe(true);
+    expect(doorOutsideSafeOpLocBounds({ x: 2889, z: 9830 }, undefined, 2864, 9792)).toBe(false);
+
+    // End-to-end walkPath: starts mid-build-area (player at x=3000, build base from earlier origin 2968 => baseX=2920),
+    // door at x=3021 (baseX+101, in the 3-tile east danger margin) waits for rebuild before sending OpLoc.
+    const w = road({ doorX: 3021 });
+    const attempts: number[] = [];
+    const deps: PathDeps = {
+        ...w.deps,
+        interactLoc: (loc, op) => {
+            attempts.push(w.at());
+            return w.deps.interactLoc(loc, op);
+        },
+        buildArea: () => {
+            // Rebuilds once player reaches x >= 3008 (shifting baseX from 2920 to 2960, making x=3021 safe).
+            const baseX = w.at() >= 3008 ? 2960 : 2920;
+            return { mapBuildBaseX: baseX, mapBuildBaseZ: 3152 };
+        },
+    };
+    const pending = walkPath(deps, [{ x: 3040, z: 3200, tol: 1 }]);
+    for (let i = 0; i < 60; i++) w.step();
+    const res = await pending;
+    expect(res.ok).toBe(true);
+    expect(res.doors).toBe(1);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toBeGreaterThanOrEqual(3008);
 });

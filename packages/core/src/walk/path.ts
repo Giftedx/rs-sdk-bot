@@ -325,6 +325,24 @@ function selectClickIndex(
 
 // True once a paid toll gate crossing (border_gate.rs2) moved the player to the far side rather than onto the
 // pre-crossing alignment tile (border_gate.rs2:73-75 p_teleport($loc_coord); p_delay(2) when approaching from the east).
+/**
+ * Server truth (`BuildArea.ts:95-96` + `OpLocHandler.ts:20-24`): `OpLoc` rejects any loc outside
+ * `[originX - 52, originX + 52] x [originZ - 52, originZ + 52]`. When `walkPath` observed the rebuild, `origin` is
+ * exact (`d8(origin, shut) > 52`). When `walkPath` started mid-build-area (`origin === undefined`), `originX` is
+ * bounded in `[baseX + 48, baseX + 55]`, so only `[baseX + 3, baseX + 100] x [baseZ + 3, baseZ + 100]` is guaranteed
+ * accepted by `OpLocHandler`.
+ */
+export function doorOutsideSafeOpLocBounds(
+    shut: PathTile,
+    origin: PathTile | undefined,
+    baseX: number | undefined,
+    baseZ: number | undefined,
+): boolean {
+    if (origin) return d8(origin, shut) > 52;
+    if (baseX === undefined || baseZ === undefined) return false;
+    return shut.x < baseX + 3 || shut.x > baseX + 100 || shut.z < baseZ + 3 || shut.z > baseZ + 100;
+}
+
 export function fareGateCrossed(pre: PathTile, p: PathTile, loc: PathTile, idx: number, doorIdx: number): boolean {
     if ((p.x === pre.x && p.z === pre.z) || idx < doorIdx) return false;
     return !(p.x === loc.x && p.z === loc.z && pre.x >= loc.x);
@@ -653,8 +671,9 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     // Short of the fare, the guard only says so (border_gate.rs2 "I don't actually seem to have enough money").
                     if (fare && held !== null && held < fare.coins && !fare.waived) { failedDoor(shut, `fare ${fare.coins} coins, the pack holds ${held}`, p); return true; }
                     // A visible door at the scene edge can be outside the server's inclusive 52-tile
-                    // range. Keep running towards it until the next rebuild, without spending an Open.
-                    if (origin && d8(origin, shut) > 52 && d8(p, shut) > 1 && ahead.i > idx + 1) {
+                    // range (including when walkPath started mid-build-area and origin is unknown).
+                    // Keep running towards it until the next rebuild, without spending a refused Open.
+                    if (doorOutsideSafeOpLocBounds(shut, origin, baseX, baseZ) && d8(p, shut) > 1 && ahead.i > idx + 1) {
                         if (still > 0 || target < idx + 2) clickAhead(ahead.i - idx - 1);
                         return true;
                     }

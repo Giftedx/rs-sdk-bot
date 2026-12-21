@@ -148,3 +148,97 @@ test('a watch-only session plans no bank stop', async () => {
     installWatchOnlyGate(client, { account: 'Spotter', locOp: () => null });
     expect(canBankStop({ name: 'Spotter', bot, client })).toBe(false);
 });
+
+test('spell teleport leg never clicks a stale pre-cast dialog on the cast tick (ResumePauseButton delayed=true)', async () => {
+    const { walkRoute } = await import('../src/walk');
+    const g = fakeGame({ x: 2482, z: 3481, level: 0 });
+    g.state.skills = [{ name: 'Magic', level: 88, baseLevel: 88, experience: 4_500_000 }];
+    g.state.inventory = [
+        { id: 556, slot: 0, count: 10 },
+        { id: 554, slot: 1, count: 10 },
+        { id: 563, slot: 2, count: 10 },
+    ];
+    // Simulate a stale quest-complete/mesbox dialog still open in client state before Varrock Teleport fires.
+    g.state.dialog = { isOpen: true, isWaiting: false, options: [{ index: 0, text: 'Click here to continue' }] };
+    let dialogClicks = 0;
+    const origClick = g.sdk.sendClickDialog.bind(g.sdk);
+    g.sdk.sendClickDialog = async (idx: number) => {
+        dialogClicks++;
+        return origClick(idx);
+    };
+    const origDirect = g.direct.bind(g);
+    g.direct = async (a: any) => {
+        if (a?.type === 'clickComponent') {
+            // Server closes modal, sets delayed=true, and lands in Varrock after 3 ticks.
+            const castTick = g.tick();
+            const off = g.onTick(() => {
+                if (g.tick() >= castTick + 3) {
+                    g.state.player.worldX = varrock.to.x;
+                    g.state.player.worldZ = varrock.to.z;
+                    g.state.dialog.isOpen = false;
+                    off();
+                }
+            });
+            return { success: true };
+        }
+        return origDirect(a);
+    };
+    try {
+        const r = await walkRoute(g as any, [{ kind: 'travel', travel: varrock, to: varrock.to } as any], {
+            noHarmCheck: true,
+            legTimeoutTicks: 20,
+        });
+        expect(r.ok).toBe(true);
+        expect(dialogClicks).toBe(0);
+    } finally {
+        g.stop();
+    }
+});
+
+test('rub travel leg skips a stale pre-rub dialog on sentAt and clicks the fresh dialog on the next tick', async () => {
+    const { walkRoute } = await import('../src/walk');
+    const dueling = travels.find(t => t.run.how === 'rub' && t.run.items.includes('ring_of_dueling_8'))!;
+    expect(dueling).toBeDefined();
+    const g = fakeGame({ x: 3092, z: 3243, level: 0 });
+    g.state.inventory = [{ id: 2552, slot: 0, count: 1 }];
+    g.state.dialog = { isOpen: true, isWaiting: false, options: [{ index: 0, text: 'Stale mesbox' }] };
+    const clickTicks: number[] = [];
+    let rubTick = -1;
+    g.sdk.sendClickDialog = async () => {
+        clickTicks.push(g.tick());
+        g.state.dialog.isOpen = false;
+        g.state.player.worldX = dueling.to.x;
+        g.state.player.worldZ = dueling.to.z;
+        return { success: true };
+    };
+    const origDirect = g.direct.bind(g);
+    g.direct = async (a: any) => {
+        if (a?.type === 'useInventoryItem') {
+            rubTick = g.tick();
+            const off = g.onTick(() => {
+                if (g.tick() > rubTick) {
+                    g.state.dialog = {
+                        isOpen: true,
+                        isWaiting: false,
+                        options: [{ index: 1, text: dueling.run.how === 'rub' ? (dueling.run.option ?? 'Castle Wars') : 'Castle Wars' }],
+                    };
+                    off();
+                }
+            });
+            return { success: true };
+        }
+        return origDirect(a);
+    };
+    try {
+        const r = await walkRoute(g as any, [{ kind: 'travel', travel: dueling, to: dueling.to } as any], {
+            noHarmCheck: true,
+            legTimeoutTicks: 20,
+        });
+        expect(r.ok).toBe(true);
+        expect(rubTick).toBeGreaterThanOrEqual(0);
+        expect(clickTicks).toHaveLength(1);
+        expect(clickTicks[0]).toBeGreaterThan(rubTick);
+    } finally {
+        g.stop();
+    }
+});
