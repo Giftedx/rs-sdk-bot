@@ -60,6 +60,7 @@ import {
     dargaudWillowSellProceeds,
     planDargaudArrowUpgrade,
     planEmergencyDargaudArrowRestock,
+    reclaimAntiDragonShieldFromDuke,
     campBlueDragonKills,
 } from '../src/combat/ranged-dragons';
 
@@ -2424,12 +2425,12 @@ describe('dragon off-safespot loot melee protection', () => {
         }
     });
 
-    test('planEmergencyDargaudArrowRestock recovers MoreHaggis exact post-death bank into Iron arrows', () => {
+    test('planEmergencyDargaudArrowRestock recovers MoreHaggis exact post-death bank into Iron arrows and falls back to walking when low on laws', () => {
         const plan = planEmergencyDargaudArrowRestock({
             stock: {
-                563: 86, // Law runes
-                556: 111, // Air runes
-                555: 82, // Water runes
+                563: 84, // Law runes (80 reserved -> 4 free)
+                556: 105, // Air runes
+                555: 81, // Water runes
                 995: 64, // Coins
                 847: 14, // Willow longbows
             },
@@ -2442,18 +2443,123 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(plan).not.toBeNull();
         expect(plan!.buy.id).toBe(884);
         expect(plan!.buy.baseStock).toBe(500);
-        expect(plan!.buy.qty).toBeGreaterThanOrEqual(150);
+        expect(plan!.buy.qty).toBeGreaterThanOrEqual(270);
+        expect(plan!.useCamelotTele).toBe(true);
+        expect(plan!.useHomeTele).toBe(true);
         expect(plan!.bowsToSell).toBeLessThanOrEqual(14);
         expect(plan!.coinsToWithdraw + dargaudWillowSellProceeds(plan!.bowsToSell)).toBeGreaterThanOrEqual(plan!.plannedArrowCost);
 
-        // Returns null when spare Law runes are insufficient for Camelot + 2 home teleports.
-        expect(planEmergencyDargaudArrowRestock({
-            stock: { 563: 82, 556: 111, 555: 82, 995: 64, 847: 14 },
+        // Falls back cleanly to walking (useCamelotTele/useHomeTele flags) instead of returning null when spare Law runes are low.
+        const camOnly = planEmergencyDargaudArrowRestock({
+            stock: { 563: 81, 556: 105, 555: 81, 995: 64, 847: 14 },
             magicLevel: 94,
             home: 'falador',
             reserve: { lawrune: 80 },
             minArrows: 100,
             targetXpShort: 208_350,
-        })).toBeNull();
+        });
+        expect(camOnly).not.toBeNull();
+        expect(camOnly!.useCamelotTele).toBe(true);
+        expect(camOnly!.useHomeTele).toBe(false);
+
+        const walkOnly = planEmergencyDargaudArrowRestock({
+            stock: { 563: 80, 556: 105, 555: 81, 995: 64, 847: 14 },
+            magicLevel: 94,
+            home: 'falador',
+            reserve: { lawrune: 80 },
+            minArrows: 100,
+            targetXpShort: 208_350,
+        });
+        expect(walkOnly).not.toBeNull();
+        expect(walkOnly!.useCamelotTele).toBe(false);
+        expect(walkOnly!.useHomeTele).toBe(false);
+        expect(walkOnly!.buy.qty).toBeGreaterThanOrEqual(270);
+    });
+
+    test('reclaimAntiDragonShieldFromDuke routes directly to Duke room, selects shield option, dismisses objbox, and descends', async () => {
+        let tick = 0;
+        const listeners = new Set<() => void>();
+        const walks: Array<{ x: number; z: number; level: number }> = [];
+        const dialogClicks: number[] = [];
+        const player = { worldX: 3220, worldZ: 3218, level: 0 };
+        const inv: any[] = [];
+        let dialog: { isOpen: boolean; isWaiting: boolean; options: Array<{ index: number; text: string }> } = {
+            isOpen: false,
+            isWaiting: false,
+            options: [],
+        };
+        let stage: 'idle' | 'multi3' | 'objbox' | 'done' = 'idle';
+        const s: any = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            ended: new Promise(() => {}),
+            direct: async (a: any) => {
+                if (a.type === 'clickDialogOption') {
+                    dialogClicks.push(a.optionIndex);
+                    if (stage === 'multi3' && a.optionIndex === 0) {
+                        inv.push({ id: ANTIDRAGON_SHIELD_ID, count: 1, slot: 0, name: 'Anti-dragon shield' });
+                        stage = 'objbox';
+                        dialog = { isOpen: true, isWaiting: false, options: [{ index: 0, text: 'Click here to continue' }] };
+                    } else if (stage === 'objbox') {
+                        stage = 'done';
+                        dialog = { isOpen: false, isWaiting: false, options: [] };
+                    }
+                }
+                return { success: true };
+            },
+            bot: {
+                interactLoc: async () => ({ success: true }),
+                talkTo: async () => {
+                    stage = 'multi3';
+                    dialog = {
+                        isOpen: true,
+                        isWaiting: false,
+                        options: [
+                            { index: 0, text: "I seek a shield that will protect me from the dragon's breath." },
+                            { index: 1, text: 'Have you any quests for me?' },
+                            { index: 2, text: 'Where can I find money?' },
+                        ],
+                    };
+                    return { success: true };
+                },
+            },
+            sdk: {
+                getState: () => ({
+                    tick,
+                    player,
+                    inventory: inv,
+                    equipment: [],
+                    nearbyLocs: [],
+                    nearbyNpcs: player.level === 1 ? [{ id: 741, name: 'Duke Horacio', x: 3212, z: 3220 }] : [],
+                }),
+                getInventory: () => inv,
+                getEquipment: () => [],
+                getDialog: () => dialog,
+            },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            for (const cb of [...listeners]) cb();
+        }, 1);
+        try {
+            await reclaimAntiDragonShieldFromDuke(s, () => tick > 100, {
+                walk: async to => {
+                    walks.push(to);
+                    player.worldX = to.x;
+                    player.worldZ = to.z;
+                    player.level = to.level;
+                },
+            });
+            expect(walks).toEqual([
+                { x: 3209, z: 3221, level: 1 },
+                { x: 3221, z: 3218, level: 0 },
+            ]);
+            expect(dialogClicks).toEqual([0, 0]);
+            expect(inv.some(i => i.id === ANTIDRAGON_SHIELD_ID)).toBe(true);
+            expect(dialog.isOpen).toBe(false);
+            expect(player.level).toBe(0);
+        } finally {
+            clearInterval(timer);
+        }
     });
 });
