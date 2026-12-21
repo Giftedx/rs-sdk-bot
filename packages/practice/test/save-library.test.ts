@@ -273,6 +273,8 @@ test('warm-reset endpoint resets idle world ticks, queues, NPCs, map, and RNG, a
         simLate: 2,
         shutdownTick: 200,
         players: [undefined, { username: 'bot1' }],
+        playersByUid: new Map([[37, { username: 'bot1' }]]),
+        nextPlayerUid: 37,
         loginRequests: new Map(),
         logoutRequests: new Map(),
         newPlayers: new Set(),
@@ -293,8 +295,12 @@ test('warm-reset endpoint resets idle world ticks, queues, NPCs, map, and RNG, a
     }));
     expect(postReset().status).toBe(409);
     world.players = [];
+    expect(postReset().status).toBe(409);
+    expect(world.nextPlayerUid).toBe(37);
+    world.playersByUid.clear();
     const res = postReset();
     expect(res.status).toBe(200);
+    expect(world.nextPlayerUid).toBe(0);
     expect(await res.json()).toMatchObject({ ok: true, tick: 0 });
     expect(world.currentTick).toBe(0);
     expect(world.simAnchorTick).toBe(0);

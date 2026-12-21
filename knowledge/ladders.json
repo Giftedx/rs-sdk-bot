@@ -57573,7 +57573,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -57695,7 +57695,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -57789,7 +57789,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -57857,7 +57857,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -58084,10 +58084,10 @@
      "rolls": [],
      "note": "p_delay(1) + p_delay(1) + p_delay(1) + p_delay(2) + 1 refused decode = 10 ticks. The chest then respawns; the model assumes a ready chest.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:144",
-      "scripts/skill_thieving/scripts/thieving.rs2:147",
-      "scripts/skill_thieving/scripts/thieving.rs2:150",
-      "scripts/skill_thieving/scripts/thieving.rs2:158",
+      "scripts/skill_thieving/scripts/thieving.rs2:148",
+      "scripts/skill_thieving/scripts/thieving.rs2:151",
+      "scripts/skill_thieving/scripts/thieving.rs2:154",
+      "scripts/skill_thieving/scripts/thieving.rs2:165",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -58155,7 +58155,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -58410,10 +58410,10 @@
      "rolls": [],
      "note": "p_delay(1) + p_delay(1) + p_delay(1) + p_delay(2) + 1 refused decode = 10 ticks. The chest then respawns; the model assumes a ready chest.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:144",
-      "scripts/skill_thieving/scripts/thieving.rs2:147",
-      "scripts/skill_thieving/scripts/thieving.rs2:150",
-      "scripts/skill_thieving/scripts/thieving.rs2:158",
+      "scripts/skill_thieving/scripts/thieving.rs2:148",
+      "scripts/skill_thieving/scripts/thieving.rs2:151",
+      "scripts/skill_thieving/scripts/thieving.rs2:154",
+      "scripts/skill_thieving/scripts/thieving.rs2:165",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -58704,7 +58704,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -58775,7 +58775,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -59053,7 +59053,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -59158,7 +59158,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -59263,7 +59263,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -59333,10 +59333,10 @@
      "rolls": [],
      "note": "p_delay(1) + p_delay(1) + p_delay(1) + p_delay(2) + 1 refused decode = 10 ticks. The chest then respawns; the model assumes a ready chest.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:144",
-      "scripts/skill_thieving/scripts/thieving.rs2:147",
-      "scripts/skill_thieving/scripts/thieving.rs2:150",
-      "scripts/skill_thieving/scripts/thieving.rs2:158",
+      "scripts/skill_thieving/scripts/thieving.rs2:148",
+      "scripts/skill_thieving/scripts/thieving.rs2:151",
+      "scripts/skill_thieving/scripts/thieving.rs2:154",
+      "scripts/skill_thieving/scripts/thieving.rs2:165",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -59659,10 +59659,10 @@
      "rolls": [],
      "note": "p_delay(1) + p_delay(1) + p_delay(1) + p_delay(2) + 1 refused decode = 10 ticks. The chest then respawns; the model assumes a ready chest.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:144",
-      "scripts/skill_thieving/scripts/thieving.rs2:147",
-      "scripts/skill_thieving/scripts/thieving.rs2:150",
-      "scripts/skill_thieving/scripts/thieving.rs2:158",
+      "scripts/skill_thieving/scripts/thieving.rs2:148",
+      "scripts/skill_thieving/scripts/thieving.rs2:151",
+      "scripts/skill_thieving/scripts/thieving.rs2:154",
+      "scripts/skill_thieving/scripts/thieving.rs2:165",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -59733,7 +59733,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -59958,10 +59958,10 @@
      "rolls": [],
      "note": "p_delay(1) + p_delay(1) + p_delay(1) + p_delay(2) + 1 refused decode = 10 ticks. The chest then respawns; the model assumes a ready chest.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:144",
-      "scripts/skill_thieving/scripts/thieving.rs2:147",
-      "scripts/skill_thieving/scripts/thieving.rs2:150",
-      "scripts/skill_thieving/scripts/thieving.rs2:158",
+      "scripts/skill_thieving/scripts/thieving.rs2:148",
+      "scripts/skill_thieving/scripts/thieving.rs2:151",
+      "scripts/skill_thieving/scripts/thieving.rs2:154",
+      "scripts/skill_thieving/scripts/thieving.rs2:165",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -60182,7 +60182,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -60415,10 +60415,10 @@
      "rolls": [],
      "note": "p_delay(1) + p_delay(1) + p_delay(1) + p_delay(2) + 1 refused decode = 10 ticks. The chest then respawns; the model assumes a ready chest.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:144",
-      "scripts/skill_thieving/scripts/thieving.rs2:147",
-      "scripts/skill_thieving/scripts/thieving.rs2:150",
-      "scripts/skill_thieving/scripts/thieving.rs2:158",
+      "scripts/skill_thieving/scripts/thieving.rs2:148",
+      "scripts/skill_thieving/scripts/thieving.rs2:151",
+      "scripts/skill_thieving/scripts/thieving.rs2:154",
+      "scripts/skill_thieving/scripts/thieving.rs2:165",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },
@@ -60867,7 +60867,7 @@
      "rolls": [],
      "note": "p_delay(0) + 1 refused decode = 2 ticks. The stall then respawns; the model assumes a ready stall and no guard.",
      "src": [
-      "scripts/skill_thieving/scripts/thieving.rs2:70",
+      "scripts/skill_thieving/scripts/thieving.rs2:71",
       "vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:378"
      ]
     },

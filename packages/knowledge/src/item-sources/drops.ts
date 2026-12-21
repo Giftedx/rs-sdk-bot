@@ -5,7 +5,7 @@ type KnowledgeDrop = SourceCatalog['drops'][number];
 
 // npc_combat.param: death_drop default=bones (line 31).
 const DEATH_DEFAULT = { item: 'bones', src: 'scripts/skill_combat/configs/npc_combat.param:31' };
-// A branch nested only in `if (map_members = ^true)` is open on this members world (vendor/rs-sdk/fly.toml).
+// The source model assumes the members default in WorldConfig.ts, including branches gated by map_members.
 const MEMBERS_ONLY = /^(\}\s*else\s*)?if\s*\(\s*map_members\s*=\s*\^?true\s*\)\s*\{?$/;
 
 type DropRow = { item: string; chance: number; count: number; countMax: number; conditional: boolean; src: string; via: string | null };

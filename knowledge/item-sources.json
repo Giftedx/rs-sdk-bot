@@ -116424,7 +116424,7 @@
        "wilderness": false
       }
      ],
-     "src": "scripts/quests/quest_chompybird/scripts/chompy_bird.rs2:83",
+     "src": "scripts/quests/quest_chompybird/scripts/chompy_bird.rs2:87",
      "gate": "quest script: may give the item once or only at a quest stage",
      "blocked": "no spawn of the loc or npc in the maps",
      "cost": {
