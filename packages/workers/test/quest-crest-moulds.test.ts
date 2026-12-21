@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { presetFor } from '../src/quest/sweep-plan';
-import { needs, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
+import { biohazardMissingGowns, COINS, needs, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
+import { vampireHasBeerOrCoins } from '../../../scripts/generated/quest-vampire';
 
 test('Family Crest stages no moulds: the quest buys them from Dommik on its own Al Kharid visit', () => {
     const preset = presetFor('crest');
@@ -20,4 +21,33 @@ test('Family Crest stages the moulds the account owns and leaves the others to D
     expect(staged.has(1597)).toBe(false);
     expect(staged.get(2365)).toBe(1);
     expect(base.has(1592)).toBe(false);
+});
+
+test('Biohazard stages +20 coins instead of pre-quest priest gowns (bought at Fancy dress shop near Guidor)', () => {
+    const preset = presetFor('biohazard');
+    expect((preset.inventory ?? []).some(i => i.id === 426)).toBe(true);
+    expect((preset.inventory ?? []).some(i => i.id === 428)).toBe(true);
+    const base = needs(preset, false, 'biohazard');
+    const food = needs(preset, true, 'biohazard');
+    expect(base.has(426)).toBe(false);
+    expect(base.has(428)).toBe(false);
+    expect(base.get(COINS)).toBe((preset.coins ?? 0) + 20);
+    expect(food.get(563)).toBe(4);
+    expect(food.get(555)).toBe(4);
+    expect(biohazardMissingGowns(() => false, () => false)).toEqual([426, 428]);
+    expect(biohazardMissingGowns(id => id === 426, id => id === 428)).toEqual([]);
+    expect(biohazardMissingGowns(id => id === 428, () => false)).toEqual([426]);
+});
+
+test('Vampire Slayer stages 2 coins instead of pre-quest Barbarian Village beer (bought from Jolly Boar bartender)', () => {
+    const preset = presetFor('vampire');
+    expect((preset.inventory ?? []).some(i => i.id === 1917)).toBe(true);
+    const base = needs(preset, false, 'vampire');
+    expect(base.has(1917)).toBe(false);
+    expect(base.get(2347)).toBe(1);
+    expect(base.get(1550)).toBe(1);
+    expect(base.get(COINS)).toBe(2);
+    expect(vampireHasBeerOrCoins(true, 0)).toBe(true);
+    expect(vampireHasBeerOrCoins(false, 2)).toBe(true);
+    expect(vampireHasBeerOrCoins(false, 1)).toBe(false);
 });

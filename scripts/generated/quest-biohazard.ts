@@ -10,6 +10,7 @@
 // doctors' gown, so the bot collects them itself.
 import { openQuest, retreatTeleportsFor } from './quest-lib';
 import { biohazardMainland } from '../../packages/workers/src/quest/resume';
+import { biohazardMissingGowns } from '../../packages/workers/src/quest/sweep-needs';
 
 const ELENA = { x: 2592, z: 3336 };
 const JERICO = { x: 2612, z: 3324 };
@@ -31,6 +32,8 @@ const STAIRS_TOP = { id: 1740, x: 2543, z: 3325 };         // spiralstairstop, l
 const CHEMIST = { x: 2934, z: 3210 };
 const BOYS = { x: 2933, z: 3218 };                         // Hops 2931,3219; DeVinci 2933,3219; Chancy 2935,3219
 const INN = { x: 3271, z: 3390 };
+const FANCY_DRESS_DOOR = { x: 3278, z: 3397 };
+const FANCY_DRESS = { x: 3281, z: 3398 };
 const VGATE = { id: 2050, x: 3264, z: 3405 };                // guidorgatelclosed, west edge                          // Hops 3268,3389; Chancy 3270,3391; DeVinci 3274,3390
 const GUIDOR_DOOR = { id: 2032, x: 3282, z: 3382 };        // guidordoor, east edge
 const GUIDOR = { x: 3285, z: 3381 };
@@ -347,8 +350,37 @@ try {
         await q.talk('chancy 2', /^chancy$/i, [], () => q.has(ITEM.honey), INN, 60);
         await q.talk('devinci 2', /^devinci$/i, [], () => q.has(ITEM.ethenea), INN, 60);
         q.milestone('vials');
-        await wear('priest gown', ITEM.gown);
-        await wear('priest robe', ITEM.robe);
+        const worn = (id: number) => q.s.sdk.getEquipment().some((e: any) => e.id === id);
+        const needGowns = () => biohazardMissingGowns(q.has, worn);
+        if (needGowns().length > 0) {
+            // The sweep stages +20 gp instead of a Varrock Thessalia + Spirit Tree pre-quest detour (sweep-needs.ts):
+            // Fancy dress shop owner (3281,3398, 10 tiles NE of Dancing Donkey Inn) sells both 426 and 428 for 5 gp each.
+            if (q.shutAt(FANCY_DRESS_DOOR.x, FANCY_DRESS_DOOR.z)) {
+                await q.walk('to fancy dress door', [{ x: FANCY_DRESS_DOOR.x, z: FANCY_DRESS_DOOR.z, tol: 1 }]);
+                await q.openDoor('fancy dress door', FANCY_DRESS_DOOR.x, FANCY_DRESS_DOOR.z);
+            }
+            await q.walk('to fancy dress', [{ x: FANCY_DRESS.x, z: FANCY_DRESS.z, tol: 2 }]);
+            for (let i = 0; i < 3 && needGowns().length > 0; i++) {
+                await q.guard('fancy dress shop');
+                if (q.shutAt(FANCY_DRESS_DOOR.x, FANCY_DRESS_DOOR.z)) await q.openDoor('fancy dress door retry', FANCY_DRESS_DOOR.x, FANCY_DRESS_DOOR.z);
+                const shop = await q.s.bot.openShop(/^fancy dress shop owner$/i);
+                if (!shop.success) { await q.waitTicks(2); continue; }
+                await q.waitUntil(() => (q.st()?.shop?.shopItems?.length ?? 0) > 0, 6);
+                for (const id of needGowns()) {
+                    // Both 426 and 428 share display name "Priest gown", so match strictly by item id.
+                    const match = ((q.st()?.shop?.shopItems ?? []) as any[]).find((si: any) => si.id === id && si.count > 0);
+                    if (match) {
+                        await q.s.bot.buyFromShop(match, 1);
+                        await q.waitUntil(() => q.has(id), 6);
+                    }
+                }
+                await q.s.bot.closeShop();
+            }
+            if (needGowns().length > 0) await q.fail('no priest gown or robe from fancy dress shop');
+            if (q.shutAt(FANCY_DRESS_DOOR.x, FANCY_DRESS_DOOR.z)) await q.openDoor('fancy dress door out', FANCY_DRESS_DOOR.x, FANCY_DRESS_DOOR.z);
+        }
+        if (!worn(ITEM.gown)) await wear('priest gown', ITEM.gown);
+        if (!worn(ITEM.robe)) await wear('priest robe', ITEM.robe);
         if (x() <= GUIDOR_DOOR.x) {
             await q.walk('to guidor', [{ x: GUIDOR_DOOR.x, z: GUIDOR_DOOR.z, tol: 0 }]);
             await cross('guidor door', GUIDOR_DOOR, /^open$/i, () => x() > GUIDOR_DOOR.x);
