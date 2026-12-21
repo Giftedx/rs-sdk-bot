@@ -14,8 +14,10 @@
 // VK_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 
 const ITEM = {
     coins: 995, beer: 1917, tinderbox: 590, axe: 1359, knife: 946, cabbage: 1965, potato: 1942, onion: 1957, rawShark: 383,
@@ -169,6 +171,38 @@ export function shouldAttackDraugen(targetIndex: number, nowTick: number, lastIn
     return targetIndex !== lastIndex || nowTick - lastAttackTick >= 5 || !inCombat;
 }
 
+/** True for Koschei Forms 1-3 (1290-1292); false for Form 4 (1293), which drains prayer to 0 and must defeat the player. */
+export function isKoscheiProtectForm(npcId: number): boolean {
+    return npcId === 1290 || npcId === 1291 || npcId === 1292;
+}
+
+export interface VikingMeleePrayerInput {
+    protectOn: boolean;
+    activeOffence: readonly number[];
+    offence: readonly number[];
+    points: number;
+    needFlick: boolean;
+}
+
+/** Tick-exact zero-drain 3-prayer melee toggles for Draugen and Koschei Forms 1-3 (<= 4 toggles/tick, PFM 14 always on at tick end). */
+export function vikingMeleePrayerOps(i: VikingMeleePrayerInput): { toggles: number[]; flicked: boolean } {
+    const PFM = 14;
+    if (i.points <= 0) return { toggles: [], flicked: false };
+    if (!i.protectOn) return { toggles: [PFM], flicked: false };
+    const canOffence = i.points > 4 && i.offence.length > 0;
+    if (i.needFlick) {
+        if (i.activeOffence.length === 0) {
+            const add = canOffence ? i.offence : [];
+            return { toggles: [PFM, PFM, ...add], flicked: true };
+        }
+        return { toggles: [...i.activeOffence, PFM, PFM], flicked: true };
+    }
+    if (!canOffence) {
+        return i.activeOffence.length > 0 ? { toggles: [...i.activeOffence], flicked: false } : { toggles: [], flicked: false };
+    }
+    return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
+}
+
 // Repeated tiles among the last DRAUGEN_CYCLE_WINDOW locate tiles. A bot that a fence holds walks back and forth
 // along it (2664,3573-3597 west of the Seers forest) and never stands on one tile 4 locates running.
 export const DRAUGEN_CYCLE_WINDOW = 8, DRAUGEN_CYCLE_REPEATS = 4;
@@ -204,6 +238,60 @@ try {
     const loc = (l: { id: number; x: number; z: number }) => q.findLoc((k: any) => k.id === l.id && Math.abs(k.x - l.x) <= 1 && Math.abs(k.z - l.z) <= 1) ?? q.locAt(l.x, l.z) ?? l;
     const opNo = (l: any, re: RegExp, def = 1) => (l?.optionsWithIndex ?? []).find((o: any) => re.test(o.text))?.opIndex ?? def;
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20); };
+    const createVikingFlick = () => {
+        const PFM = 14;
+        const prayLevel = q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.baseLevel ?? 1;
+        const offence = prayLevel >= 43 ? demonOffencePrayers(prayLevel) : [];
+        const pts = () => q.st()?.prayers?.prayerPoints ?? 0;
+        const meleeXp = () => (q.st()?.skills ?? [])
+            .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+            .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
+        let hold: { release(): void } | undefined;
+        let lastFlick = q.T() - 3;
+        let lastHitTick: number | undefined;
+        let prevXp = meleeXp();
+        return {
+            tick(dialogOpen: boolean): boolean {
+                if (offence.length === 0) return false;
+                const curXp = meleeXp();
+                if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
+                if (!hold) {
+                    if (pts() <= 4) return false;
+                    hold = holdSessionPrayer(q.s.sdk);
+                    lastFlick = q.T() - 3;
+                }
+                const active = q.st()?.prayers?.activePrayers;
+                const activeOffence = offence.filter(p => !!active?.[p]);
+                const sinceFlick = q.T() - lastFlick;
+                const onSwing = lastHitTick !== undefined && (q.T() - lastHitTick) % 4 === 0;
+                const ops = vikingMeleePrayerOps({
+                    protectOn: !!active?.[PFM],
+                    activeOffence,
+                    offence,
+                    points: pts(),
+                    needFlick: !dialogOpen && (sinceFlick >= 4 || (sinceFlick >= 3 && !onSwing)),
+                });
+                if (ops.toggles.length > 0 && (!dialogOpen || !active?.[PFM])) {
+                    for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                    if (ops.flicked) lastFlick = q.T();
+                    return true;
+                }
+                return false;
+            },
+            release(): void {
+                if (!hold) return;
+                const active = q.st()?.prayers?.activePrayers;
+                for (const idx of offence) {
+                    if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                }
+                if (!q.prayerGuardOn() && active?.[PFM]) {
+                    void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+                }
+                hold.release();
+                hold = undefined;
+            },
+        };
+    };
     const op = async (label: string, l: { id: number; x: number; z: number }, re: RegExp, done: () => boolean, ticks = 15, tries = 4) => {
         await q.step(label, async () => { if (q.dialogOpen()) await closeDlg(); const k = loc(l); return q.opLoc(k, opNo(k, re)); }, done, ticks, tries);
     };
@@ -424,18 +512,24 @@ try {
                 seen = true;
                 spawns++;
                 let fightTicks = 0, lastDrIdx = -1, lastAtk = -99;
-                while (!q.has(ITEM.talisman) && fightTicks < VIKING_DRAUGEN_FIGHT_TICKS) {
-                    await q.guard('draugen fight');
-                    const cur = dr();
-                    if (!cur) break;
-                    const inCombat = !!q.pos()?.combat?.inCombat && q.pos()?.combat?.targetIndex === cur.index;
-                    if (shouldAttackDraugen(cur.index, q.T(), lastDrIdx, lastAtk, inCombat)) {
-                        lastDrIdx = cur.index;
-                        lastAtk = q.T();
-                        await q.attack(cur);
+                const draugenFlick = createVikingFlick();
+                try {
+                    while (!q.has(ITEM.talisman) && fightTicks < VIKING_DRAUGEN_FIGHT_TICKS) {
+                        await q.guard('draugen fight');
+                        const cur = dr();
+                        if (!cur) break;
+                        const toggled = draugenFlick.tick(q.dialogOpen());
+                        const inCombat = !!q.pos()?.combat?.inCombat && q.pos()?.combat?.targetIndex === cur.index;
+                        if (toggled || shouldAttackDraugen(cur.index, q.T(), lastDrIdx, lastAtk, inCombat)) {
+                            lastDrIdx = cur.index;
+                            lastAtk = q.T();
+                            await q.attack(cur);
+                        }
+                        await q.waitTicks(1);
+                        fightTicks++;
                     }
-                    await q.waitTicks(1);
-                    fightTicks++;
+                } finally {
+                    draugenFlick.release();
                 }
                 if (!q.has(ITEM.talisman)) await q.waitUntil(() => q.has(ITEM.talisman) || !!dr(), 4);
                 if (!q.has(ITEM.talisman) && !dr()) {
@@ -645,42 +739,49 @@ try {
         let lastId = 0, lastHit = -99, blind = false, gone = 0, tries = 0;
         // Peer banked the food, and the fight ends at 0 hp by design: no retreat here.
         q.planLowHp(true);
-        while (z() > 9000 && q.T() - t1 < KOSCHEI_TICKS) {
-            await q.guard('koschei');
-            // A level-up window opens in the fight of an account under Strength 99. The bot does not stop to close it:
-            // the wait cost about 300 ticks in which the form healed and the prayer guard, which does not flick with a
-            // window open, held Protect from Melee until the points ran out (practice: a build with Defence 7 died to
-            // the third form). The next attack closes the window.
-            const n = ko();
-            if (!n) {
-                // Each form leaves after 1,000 ticks (viking_thorvald.rs2 npc_add and npc_changetype). An account with a
-                // low Attack level can lose a form to that limit. The ladder up ends the trial, and the ladder down
-                // starts it again with the first form (viking_warrior_ladder_up, spawn_viking_enemy).
-                if (lastId !== 0 && ++gone > KOSCHEI_GONE && tries < KOSCHEI_TRIES) {
-                    tries++; gone = 0; lastId = 0; blind = false; lastHit = -99;
-                    console.log(`KOSCHEI left at ${q.T()}, try ${tries + 1}`);
-                    const up = () => q.findLoc((l: any) => /ladder/i.test(l.name ?? '') && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text)));
-                    if (!up()) await q.walk('to arena ladder', [{ x: 2671, z: 10098, tol: 3 }]);
-                    await q.step('arena ladder up', () => { const l = up(); return l ? q.opLoc(l, q.opIndex(l, /climb-up/i)) : q.waitTicks(1); }, () => z() < 9000, 15, 4);
-                    await q.walk('to warrior ladder again', [{ x: LOC.warriorLadder.x, z: LOC.warriorLadder.z - 1, tol: 1 }]);
-                    await op('warrior ladder again', LOC.warriorLadder, /climb-down/i, () => z() > 9000, 12);
+        const koscheiFlick = createVikingFlick();
+        try {
+            while (z() > 9000 && q.T() - t1 < KOSCHEI_TICKS) {
+                await q.guard('koschei');
+                // A level-up window opens in the fight of an account under Strength 99. The bot does not stop to close it:
+                // the wait cost about 300 ticks in which the form healed and the prayer guard, which does not flick with a
+                // window open, held Protect from Melee until the points ran out (practice: a build with Defence 7 died to
+                // the third form). The next attack closes the window.
+                const n = ko();
+                if (!n) {
+                    koscheiFlick.release();
+                    // Each form leaves after 1,000 ticks (viking_thorvald.rs2 npc_add and npc_changetype). An account with a
+                    // low Attack level can lose a form to that limit. The ladder up ends the trial, and the ladder down
+                    // starts it again with the first form (viking_warrior_ladder_up, spawn_viking_enemy).
+                    if (lastId !== 0 && ++gone > KOSCHEI_GONE && tries < KOSCHEI_TRIES) {
+                        tries++; gone = 0; lastId = 0; blind = false; lastHit = -99;
+                        console.log(`KOSCHEI left at ${q.T()}, try ${tries + 1}`);
+                        const up = () => q.findLoc((l: any) => /ladder/i.test(l.name ?? '') && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text)));
+                        if (!up()) await q.walk('to arena ladder', [{ x: 2671, z: 10098, tol: 3 }]);
+                        await q.step('arena ladder up', () => { const l = up(); return l ? q.opLoc(l, q.opIndex(l, /climb-up/i)) : q.waitTicks(1); }, () => z() < 9000, 15, 4);
+                        await q.walk('to warrior ladder again', [{ x: LOC.warriorLadder.x, z: LOC.warriorLadder.z - 1, tol: 1 }]);
+                        await op('warrior ladder again', LOC.warriorLadder, /climb-down/i, () => z() > 9000, 12);
+                    }
+                    await q.waitTicks(1);
+                    continue;
+                }
+                gone = 0;
+                const toggled = isKoscheiProtectForm(n.id) ? koscheiFlick.tick(q.dialogOpen()) : (koscheiFlick.release(), false);
+                // A new form shows the empty health bar of the form before it until the first hit. The prayer guard reads an
+                // attack on such a target as an input that is not an attack, and then holds Protect from Melee until the
+                // points run out (packages/core/src/prayer-guard.ts attackTarget). So the bot sends the attack again in
+                // the tick the bar is live.
+                const live = (n as any).hp !== 0;
+                if (toggled || n.id !== lastId || q.T() - lastHit >= 6 || (blind && live)) {
+                    blind = !live;
+                    if (n.id !== lastId) console.log(`KOSCHEI ${n.id} at ${q.T()} hp=${q.hp()}`);
+                    lastId = n.id; lastHit = q.T();
+                    await q.attack(n);
                 }
                 await q.waitTicks(1);
-                continue;
             }
-            gone = 0;
-            // A new form shows the empty health bar of the form before it until the first hit. The prayer guard reads an
-            // attack on such a target as an input that is not an attack, and then holds Protect from Melee until the
-            // points run out (packages/core/src/prayer-guard.ts attackTarget). So the bot sends the attack again in
-            // the tick the bar is live.
-            const live = (n as any).hp !== 0;
-            if (n.id !== lastId || q.T() - lastHit >= 6 || (blind && live)) {
-                blind = !live;
-                if (n.id !== lastId) console.log(`KOSCHEI ${n.id} at ${q.T()} hp=${q.hp()}`);
-                lastId = n.id; lastHit = q.T();
-                await q.attack(n);
-            }
-            await q.waitTicks(1);
+        } finally {
+            koscheiFlick.release();
         }
         if (z() > 9000) await q.fail('koschei');
         q.milestone('koschei');
