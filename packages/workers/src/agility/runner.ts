@@ -962,7 +962,10 @@ async function runBrimhavenArena(s: Session, o: AgilityOptions, ctx: BrimhavenCt
         still = tileKey === previousTile ? still + 1 : 0;
         previousTile = tileKey;
 
+        // A server p_delay (obstacle forcemove, trap knockback) refuses every click; count it as activity, not a stall,
+        // so the active obstacle is kept once the delay ends.
         if (s.sdk.getState()?.player?.delayed) {
+            still = 0;
             await ctx.tick();
             continue;
         }
