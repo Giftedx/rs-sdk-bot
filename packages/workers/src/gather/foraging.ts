@@ -1428,6 +1428,28 @@ export function spawnWaitOffline(o: { failed: boolean; targetMet: boolean; held:
     return offlineRespawnAsk({ waitTicks: 100, rerunCostTicks: 25, targetMet: false });
 }
 
+/**
+ * Whether runSpawn should bank clutter before the first pickup pass: always when pack is full (tripCount === 0),
+ * and also for small non-stackable targets (left <= 28) when clutter forces an extra round-trip (tripCount < left)
+ * that depositing bankable items eliminates in one pass (e.g. 27/28 Trollweiss pack before 3x Snape grass).
+ */
+export function shouldPreClearSpawnPack(opts: {
+    left: number;
+    tripCount: number;
+    heldCount: number;
+    stackable: boolean;
+    inv: readonly { id: number }[];
+    targetId: number;
+}): boolean {
+    const { left, tripCount, heldCount, stackable, inv, targetId } = opts;
+    if (heldCount > 0 || left <= 0) return false;
+    if (tripCount === 0) return true;
+    if (stackable || left > 28 || tripCount >= left) return false;
+    const free = 28 - inv.length;
+    const bankable = inv.filter(i => i.id !== targetId && !UNBANKABLE.has(i.id)).length;
+    return bankable >= left - free;
+}
+
 export async function runSpawn(
     s: Session,
     opts: {
@@ -1491,33 +1513,38 @@ export async function runSpawn(
                 || [554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566].includes(id);
             const left = target - banked - held();
             let n = tripSize(left, stackable, 28 - inv().length, Boolean(stack));
-            if (n === 0 && held() === 0 && left > 0) {
-                if (!inv().some(i => !UNBANKABLE.has(i.id))) {
-                    last = spawnPackFullMiss({ stopped: false, reachedBank: false, unbankableOnly: true });
-                    blockedBeforeGather = true;
-                    break;
-                }
-                const needSlots = stackable ? 1 : Math.min(left, 28);
-                const cleared = await openNearestBank(async () => {
-                    await depositPack(s, spawnClearKeep(inv(), id, needSlots));
-                    return 28 - inv().length > 0;
-                });
-                if (!cleared.done) {
-                    last = spawnPackFullMiss({ stopped: stopped(), reachedBank: cleared.reachedBank });
-                    blockedBeforeGather = true;
-                    break;
-                }
-                if (stopped() || s.tick() - start >= TICKS) {
-                    last = stopped() ? 'pack full: stopped after banking' : 'budget spent clearing pack';
-                    blockedBeforeGather = true;
-                    break;
-                }
-                const nextStack = inv().find(i => i.id === id);
-                n = tripSize(target - banked - held(), stackable, 28 - inv().length, Boolean(nextStack));
-                if (n <= 0) {
-                    last = spawnPackFullMiss({ stopped: false, reachedBank: cleared.reachedBank });
-                    blockedBeforeGather = true;
-                    break;
+            if (shouldPreClearSpawnPack({ left, tripCount: n, heldCount: held(), stackable, inv: inv(), targetId: id })) {
+                const preClear = n > 0;
+                if (!inv().some(i => i.id !== id && !UNBANKABLE.has(i.id))) {
+                    if (!preClear) {
+                        last = spawnPackFullMiss({ stopped: false, reachedBank: false, unbankableOnly: true });
+                        blockedBeforeGather = true;
+                        break;
+                    }
+                } else {
+                    const needSlots = stackable ? 1 : Math.min(left, 28);
+                    const freeBefore = 28 - inv().length;
+                    const cleared = await openNearestBank(async () => {
+                        await depositPack(s, spawnClearKeep(inv(), id, needSlots));
+                        return preClear ? 28 - inv().length > freeBefore : 28 - inv().length > 0;
+                    });
+                    if (!cleared.done && !preClear) {
+                        last = spawnPackFullMiss({ stopped: stopped(), reachedBank: cleared.reachedBank });
+                        blockedBeforeGather = true;
+                        break;
+                    }
+                    if (stopped() || s.tick() - start >= TICKS) {
+                        last = stopped() ? 'pack full: stopped after banking' : 'budget spent clearing pack';
+                        blockedBeforeGather = true;
+                        break;
+                    }
+                    const nextStack = inv().find(i => i.id === id);
+                    n = tripSize(target - banked - held(), stackable, 28 - inv().length, Boolean(nextStack));
+                    if (n <= 0) {
+                        last = spawnPackFullMiss({ stopped: false, reachedBank: cleared.reachedBank });
+                        blockedBeforeGather = true;
+                        break;
+                    }
                 }
             }
             if (n > 0) {

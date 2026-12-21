@@ -10,6 +10,7 @@ import {
     CREST_PREP_ITEMS,
     CREST_PREP_KEEP_LAWS,
     CREST_RUBIES,
+    crestPrepMagicGuildRuneTargets,
     crestPrepTeleRunes,
     SHILO_GEM_RESPAWN_TICKS,
     SHILO_IDLE_TICKS,
@@ -39,7 +40,7 @@ import { clearShopItemDrained } from '../../packages/core/src/shop-memory';
 const freshSpot = () => { shiloGemSpot.path = join(mkdtempSync(join(tmpdir(), 'shilo-spot-')), 'spot.json'); };
 freshSpot();
 
-test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys Law runes upstairs, and teleports to Al Kharid Bank', async () => {
+test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys Law runes upstairs, and teleports to Varrock East Bank', async () => {
     let pos = { worldX: 3092, worldZ: 3242, level: 0 };
     const inv = new Map<number, number>();
     const bank = new Map<number, number>([
@@ -289,9 +290,9 @@ test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys
     expect(travels).toContain('to brimhaven alfonse');
     expect(travels).not.toContain('to harpoon spot');
     expect(travels).toContain('travel crest-prep final bank');
-    expect(pos).toMatchObject({ worldX: 3269, worldZ: 3167, level: 0 });
+    expect(pos).toMatchObject({ worldX: 3253, worldZ: 3420, level: 0 });
     expect(bank.get(CREST_PREP_ITEMS.law)).toBeGreaterThanOrEqual(9);
-    expect(bank.get(CREST_PREP_ITEMS.air)).toBeGreaterThanOrEqual(100);
+    expect(bank.get(CREST_PREP_ITEMS.air)).toBeGreaterThanOrEqual(105);
     expect(bank.get(CREST_PREP_ITEMS.water)).toBeGreaterThanOrEqual(12);
     expect(bank.get(CREST_PREP_ITEMS.earth)).toBeGreaterThanOrEqual(15);
     expect(bank.get(CREST_PREP_ITEMS.fire)).toBeGreaterThanOrEqual(70);
@@ -442,16 +443,228 @@ test('ensureCrestPrep tops up missing Fire runes at Magic Guild even when Law ru
         waitTicks: async () => {},
         waitUntil: async (pred: () => boolean) => pred(),
         fail: async (msg: string) => { throw Error(msg); },
-        canCast: () => (inv.get(CREST_PREP_ITEMS.law) ?? 0) >= 1 && (inv.get(CREST_PREP_ITEMS.air) ?? 0) >= 3 && (inv.get(CREST_PREP_ITEMS.earth) ?? 0) >= 1,
-        teleport: async (_l: string, _c: string, x: number, z: number) => {
+        canCast: (comp: string) => comp === 'magic:varrock_teleport'
+            ? (inv.get(CREST_PREP_ITEMS.law) ?? 0) >= 1 && (inv.get(CREST_PREP_ITEMS.air) ?? 0) >= 3 && (inv.get(CREST_PREP_ITEMS.fire) ?? 0) >= 1
+            : (inv.get(CREST_PREP_ITEMS.law) ?? 0) >= 1 && (inv.get(CREST_PREP_ITEMS.air) ?? 0) >= 3 && (inv.get(CREST_PREP_ITEMS.earth) ?? 0) >= 1,
+        teleport: async (_l: string, comp: string, x: number, z: number) => {
             inv.set(CREST_PREP_ITEMS.law, (inv.get(CREST_PREP_ITEMS.law) ?? 0) - 1);
             inv.set(CREST_PREP_ITEMS.air, (inv.get(CREST_PREP_ITEMS.air) ?? 0) - 3);
-            inv.set(CREST_PREP_ITEMS.earth, (inv.get(CREST_PREP_ITEMS.earth) ?? 0) - 1);
+            if (comp === 'magic:varrock_teleport') inv.set(CREST_PREP_ITEMS.fire, (inv.get(CREST_PREP_ITEMS.fire) ?? 0) - 1);
+            else inv.set(CREST_PREP_ITEMS.earth, (inv.get(CREST_PREP_ITEMS.earth) ?? 0) - 1);
             pos = { worldX: x, worldZ: z, level: 0 };
         },
     };
     await ensureCrestPrep(fakeQ);
-    expect(pos).toMatchObject({ worldX: 3269, worldZ: 3167, level: 0 });
+    expect(pos).toMatchObject({ worldX: 3253, worldZ: 3420, level: 0 });
+    expect(bank.get(CREST_PREP_ITEMS.fire)).toBe(80);
+});
+
+test('crestPrepMagicGuildRuneTargets covers Camelot + Varrock exit teleports so lundail-laws sees >= 100 Air and >= 80 Fire', () => {
+    const withCatherby = crestPrepMagicGuildRuneTargets({ needCatherby: true, wantVarrockExit: true });
+    expect(withCatherby.air - 5 - 3).toBeGreaterThanOrEqual(100);
+    expect(withCatherby.fire - 1).toBe(80);
+    const noCatherby = crestPrepMagicGuildRuneTargets({ needCatherby: false, wantVarrockExit: true });
+    expect(noCatherby.air - 3).toBeGreaterThanOrEqual(100);
+    expect(noCatherby.fire - 1).toBe(80);
+    const lowMagic = crestPrepMagicGuildRuneTargets({ needCatherby: false, wantVarrockExit: false });
+    expect(lowMagic.fire).toBe(80);
+});
+
+test('ensureCrestPrep drops big-net junk at Magic Store owner when pack is full so Fire runes still buy', async () => {
+    let pos = { worldX: 3092, worldZ: 3242, level: 0 };
+    // Fixed 28-slot inventory (mirrors real RS2 slot stability during batch deposits); travel to Magic Guild fills 28/28 with Raw mackerel (353).
+    const packSlots: Array<{ id: number; name: string; count: number } | null> = Array.from({ length: 28 }, () => null);
+    const bank = new Map<number, number>([
+        [CREST_PREP_ITEMS.coins, 5000],
+        [CREST_PREP_ITEMS.shrimp, 1],
+        [CREST_PREP_ITEMS.bass, 1],
+        [CREST_PREP_ITEMS.tuna, 1],
+        [CREST_PREP_ITEMS.swordfish, 1],
+        [CREST_PREP_ITEMS.perfectBar, 2],
+        [CREST_PREP_ITEMS.antipoison3, 2],
+        [CREST_PREP_ITEMS.ruby, 2],
+        [CREST_PREP_ITEMS.ringMould, 1],
+        [CREST_PREP_ITEMS.neckMould, 1],
+        [CREST_PREP_ITEMS.law, 15],
+        [CREST_PREP_ITEMS.air, 200],
+        [CREST_PREP_ITEMS.water, 30],
+        [CREST_PREP_ITEMS.earth, 40],
+        [CREST_PREP_ITEMS.fire, 56],
+        [CREST_PREP_ITEMS.death, 30],
+    ]);
+    const stackable = new Set<number>([
+        CREST_PREP_ITEMS.coins, CREST_PREP_ITEMS.law, CREST_PREP_ITEMS.air,
+        CREST_PREP_ITEMS.water, CREST_PREP_ITEMS.earth, CREST_PREP_ITEMS.fire, CREST_PREP_ITEMS.death,
+    ]);
+    let bankOpen = false;
+    let shopOpen = false;
+    let currentShop = '';
+    let bankGen = 1;
+    let ticks = 0;
+    let droppedJunk = 0;
+    const invList = () => packSlots.flatMap((r, slot) => (r ? [{ ...r, slot }] : []));
+    const invCnt = (id: number) => packSlots.reduce((n, r) => n + (r?.id === id ? r.count : 0), 0);
+    const addInv = (id: number, amt: number) => {
+        if (stackable.has(id)) {
+            const ex = packSlots.find(r => r?.id === id);
+            if (ex) { ex.count += amt; return true; }
+        }
+        const free = packSlots.findIndex(r => r === null);
+        if (free < 0) return false;
+        packSlots[free] = { id, name: String(id), count: amt };
+        return true;
+    };
+    const subInv = (id: number, amt: number) => {
+        let rem = amt;
+        for (let i = 0; i < packSlots.length && rem > 0; i++) {
+            const r = packSlots[i];
+            if (!r || r.id !== id) continue;
+            const take = Math.min(rem, r.count);
+            r.count -= take;
+            rem -= take;
+            if (r.count <= 0) packSlots[i] = null;
+        }
+    };
+    const bankList = () => [...bank].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: String(id), count, slot }));
+    const storeStock = [
+        { id: CREST_PREP_ITEMS.fire, name: 'Fire rune', count: 3000, slot: 0 },
+    ];
+    const fakeQ: CrestPrepHandle = {
+        s: {
+            tick: () => ticks++,
+            onTick: (fn: () => void) => {
+                const id = setInterval(fn, 1);
+                return () => clearInterval(id);
+            },
+            bankObservation: () => ({ generation: bankGen, isOpen: bankOpen, items: bankList() }),
+            direct: async (act: any) => {
+                if (act?.type === 'bankWithdraw') {
+                    const row = bankList().find(r => r.slot === act.slot);
+                    if (row) {
+                        const take = Math.min(row.count, act.amount < 0 ? row.count : act.amount);
+                        bank.set(row.id, (bank.get(row.id) ?? 0) - take);
+                        addInv(row.id, take);
+                        bankGen++;
+                    }
+                }
+                if (act?.type === 'depositBankItem') {
+                    const row = invList().find(r => r.slot === act.slot);
+                    if (row) {
+                        const have = invCnt(row.id);
+                        const put = (act.amount === undefined || act.amount < 0) ? have : Math.min(have, act.amount);
+                        subInv(row.id, put);
+                        bank.set(row.id, (bank.get(row.id) ?? 0) + put);
+                        bankGen++;
+                    }
+                }
+                if (act?.type === 'dropItem') {
+                    const row = packSlots[act.slot];
+                    if (row) {
+                        if (row.id === 353) droppedJunk++;
+                        packSlots[act.slot] = null;
+                    }
+                }
+                if (act?.type === 'closeModal') { bankOpen = false; shopOpen = false; }
+                if (act?.type === 'interactNpc' && currentShop) shopOpen = true;
+                return { success: true };
+            },
+            bot: {
+                openBank: async () => { bankOpen = true; return { success: true }; },
+                withdrawItem: async (row: any, amt: number) => {
+                    const avail = bank.get(row.id) ?? 0;
+                    const take = amt < 0 ? avail : Math.min(avail, amt);
+                    if (take > 0 && addInv(row.id, take)) { bank.set(row.id, avail - take); bankGen++; }
+                    return { success: true };
+                },
+                depositItem: async (it: any, amt: number) => {
+                    const have = invCnt(it.id);
+                    const put = amt < 0 ? have : Math.min(have, amt);
+                    if (put > 0) { subInv(it.id, put); bank.set(it.id, (bank.get(it.id) ?? 0) + put); bankGen++; }
+                    return { success: true };
+                },
+                dropItem: async (it: any) => {
+                    const idx = packSlots.findIndex(r => r?.id === it.id);
+                    if (idx >= 0) { if (it.id === 353) droppedJunk++; packSlots[idx] = null; }
+                    return { success: true };
+                },
+                buyFromShop: async (item: any, amt: number) => {
+                    const found = item instanceof RegExp ? storeStock.find(i => item.test(i.name)) : item;
+                    if (found && !addInv(found.id, amt)) return { success: false, message: 'pack full' };
+                    return { success: true };
+                },
+                closeShop: async () => { shopOpen = false; return { success: true }; },
+            },
+            sdk: {
+                getState: () => ({
+                    player: { ...pos, anim: -1 },
+                    skills: [{ name: 'Magic', level: 80, baseLevel: 80, xp: 0 }],
+                    equipment: [],
+                    inventory: invList(),
+                    bank: { isOpen: bankOpen, items: bankList() },
+                    shop: { isOpen: shopOpen, shopItems: storeStock },
+                    nearbyLocs: [
+                        { id: 1600, name: 'Magic guild door', x: 2584, z: 3087, distance: 1, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] },
+                        { id: 1722, name: 'Staircase', x: 2590, z: 3089, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
+                    ],
+                    nearbyNpcs: currentShop ? [{ index: 1, name: currentShop, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }] : [],
+                    gameMessages: [],
+                }),
+                getSkill: () => ({ level: 80, baseLevel: 80, xp: 0 }),
+                getEquipment: () => [],
+                getInventory: invList,
+            },
+        } as any,
+        st: () => fakeQ.s.sdk.getState(),
+        pos: () => pos,
+        inv: invList,
+        hp: () => 99,
+        xp: () => 13_000_000,
+        cnt: invCnt,
+        has: (id: number) => invCnt(id) > 0,
+        slot: (id: number) => invList().find(r => r.id === id)?.slot,
+        cheb: (x: number, z: number) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)),
+        near: (x: number, z: number, tol = 2) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)) <= tol,
+        lvl: () => pos.level,
+        dialogOpen: () => false,
+        milestone: () => {},
+        guard: async () => {},
+        walk: async (_l: string, pts: Array<{ x: number; z: number }>) => { const to = pts[pts.length - 1]!; pos = { ...pos, worldX: to.x, worldZ: to.z }; },
+        travel: async (_l: string, to: { x: number; z: number; level?: number }) => {
+            pos = { worldX: to.x, worldZ: to.z, level: to.level ?? 0 };
+            currentShop = '';
+            // Simulate big-net fishing filling the pack to 28/28 right before entering Magic Guild.
+            if (to.x === 2584 && to.z === 3087) {
+                for (let i = 0; i < packSlots.length; i++) {
+                    if (packSlots[i] === null) packSlots[i] = { id: 353, name: '353', count: 1 };
+                }
+            }
+        },
+        opLoc: async (loc: any) => {
+            if (loc?.id === 1600) { pos = { ...pos, worldX: 2585, worldZ: 3087 }; currentShop = 'Magic Store owner'; }
+            if (loc?.id === 1722) { pos = { ...pos, level: 1 }; currentShop = 'Magic Store owner'; }
+        },
+        findLoc: (pred: (l: any) => boolean) => fakeQ.st().nearbyLocs.find(pred),
+        talkTo: async () => ({ success: true }),
+        opIndex: () => 1,
+        useOnLoc: async () => {},
+        useOnItem: async () => {},
+        attackNpc: async () => {},
+        waitTicks: async () => {},
+        waitUntil: async (pred: () => boolean) => pred(),
+        fail: async (msg: string) => { throw Error(msg); },
+        canCast: (comp: string) => comp === 'magic:varrock_teleport'
+            ? invCnt(CREST_PREP_ITEMS.law) >= 1 && invCnt(CREST_PREP_ITEMS.air) >= 3 && invCnt(CREST_PREP_ITEMS.fire) >= 1
+            : false,
+        teleport: async (_l: string, _c: string, x: number, z: number) => {
+            subInv(CREST_PREP_ITEMS.law, 1);
+            subInv(CREST_PREP_ITEMS.air, 3);
+            subInv(CREST_PREP_ITEMS.fire, 1);
+            pos = { worldX: x, worldZ: z, level: 0 };
+        },
+    };
+    await ensureCrestPrep(fakeQ);
+    expect(droppedJunk).toBeGreaterThanOrEqual(1);
+    expect(pos).toMatchObject({ worldX: 3253, worldZ: 3420, level: 0 });
     expect(bank.get(CREST_PREP_ITEMS.fire)).toBe(80);
 });
 
@@ -1124,12 +1337,46 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: true,
         farFromCatherby: true,
     });
-    expect(full.planned).toEqual({ lumbridge: true, camelot: true, ardyToWitchaven: true, ardyOutWitchaven: true });
+    expect(full.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: true, ardyOutWitchaven: true });
     expect(full.withdraw).toEqual([
         { id: CREST_PREP_ITEMS.law, amount: 6 },
         { id: CREST_PREP_ITEMS.air, amount: 8 },
         { id: CREST_PREP_ITEMS.water, amount: 4 },
         { id: CREST_PREP_ITEMS.earth, amount: 1 },
+    ]);
+
+    // With Fire runes in bank: prefers Varrock Teleport (to Varrock East Bank beside Dimintheis) over Lumbridge.
+    const withFire = crestPrepTeleRunes({
+        bank: { ...richBank, [CREST_PREP_ITEMS.fire]: 80 },
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: true,
+        needCatherby: true,
+        needBars: false,
+        farFromCatherby: true,
+    });
+    expect(withFire.planned).toEqual({ varrock: true, lumbridge: false, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(withFire.withdraw).toEqual([
+        { id: CREST_PREP_ITEMS.law, amount: 2 },
+        { id: CREST_PREP_ITEMS.air, amount: 8 },
+        { id: CREST_PREP_ITEMS.fire, amount: 1 },
+    ]);
+
+    // When Magic Guild will buy Fire runes into pack: skips withdrawing Fire or Earth at entry bank.
+    const buyingFire = crestPrepTeleRunes({
+        bank: richBank,
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: false,
+        needCatherby: false,
+        needBars: false,
+        farFromCatherby: false,
+        willBuyFire: true,
+    });
+    expect(buyingFire.planned).toEqual({ varrock: true, lumbridge: false, camelot: false, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(buyingFire.withdraw).toEqual([
+        { id: CREST_PREP_ITEMS.law, amount: 1 },
+        { id: CREST_PREP_ITEMS.air, amount: 3 },
     ]);
 
     // With 12 laws (only 2 above CREST_PREP_KEEP_LAWS=10): budgets Lumbridge (1) + Camelot (1), skips Ardougne so bank keeps 10 laws.
@@ -1142,7 +1389,7 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: true,
         farFromCatherby: true,
     });
-    expect(tight.planned).toEqual({ lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(tight.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
     expect(tight.withdraw).toContainEqual({ id: CREST_PREP_ITEMS.law, amount: 2 });
 
     // Without Plague City (ardougneUnlocked=false): skips Ardougne teleports cleanly.
@@ -1155,5 +1402,5 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: true,
         farFromCatherby: true,
     });
-    expect(noArdy.planned).toEqual({ lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(noArdy.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
 });

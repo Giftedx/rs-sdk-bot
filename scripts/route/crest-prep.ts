@@ -103,6 +103,7 @@ const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const FALADOR_GENERAL_STORE = { x: 2956, z: 3387, level: 0 } as const;
 const ARDY_NORTH_BANK = { x: 2616, z: 3333, level: 0 } as const;
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 } as const;
+const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 } as const;
 const ARDY_FURNACE = { x: 2601, z: 3310, level: 0 } as const;
 const DOMMIK_CRAFTING = { x: 3322, z: 3193, level: 0 } as const;
 const BRIMHAVEN_ALFONSE = { x: 2793, z: 3188, level: 0 } as const;
@@ -148,10 +149,39 @@ export const CREST_PREP_KEEP_LAWS = 10;
 
 export interface CrestPrepTelePlan {
     withdraw: Array<{ id: number; amount: number }>;
-    planned: { lumbridge: boolean; camelot: boolean; ardyToWitchaven: boolean; ardyOutWitchaven: boolean };
+    planned: { varrock: boolean; lumbridge: boolean; camelot: boolean; ardyToWitchaven: boolean; ardyOutWitchaven: boolean };
 }
 
-/** Plans teleport rune withdrawals for crest-prep (Camelot to Catherby, Ardougne into/out of Witchaven, Lumbridge to Al Kharid). */
+export interface CrestGuildRuneTargets {
+    law: number;
+    air: number;
+    water: number;
+    earth: number;
+    fire: number;
+    death: number;
+}
+
+/**
+ * Computes Magic Guild rune buy targets that preserve quest_crest / lundail-laws bank minimums (100 Air, 80 Fire,
+ * 10 Law, 12 Water, 16 Earth, 24 Death) AFTER spending planned Camelot (5 Air) and Varrock/Lumbridge exit (3 Air,
+ * 1 Fire) teleport runes — preventing lundail-laws from making a 351t Wilderness detour for 3 Air runes.
+ */
+export function crestPrepMagicGuildRuneTargets(opts: {
+    needCatherby: boolean;
+    wantVarrockExit: boolean;
+}): CrestGuildRuneTargets {
+    const teleAir = (opts.needCatherby ? 5 : 0) + 3;
+    return {
+        law: 10,
+        air: 100 + teleAir + 2,
+        water: 12,
+        earth: 16,
+        fire: 80 + (opts.wantVarrockExit ? 1 : 0),
+        death: 24,
+    };
+}
+
+/** Plans teleport rune withdrawals for crest-prep (Camelot to Catherby, Ardougne into/out of Witchaven, Varrock to East Bank or Lumbridge fallback). */
 export function crestPrepTeleRunes(input: {
     bank: Readonly<Record<number, number>>;
     inv: Readonly<Record<number, number>>;
@@ -161,6 +191,7 @@ export function crestPrepTeleRunes(input: {
     needBars: boolean;
     farFromCatherby: boolean;
     keepBankLaws?: number;
+    willBuyFire?: boolean;
 }): CrestPrepTelePlan {
     const keepLaws = input.keepBankLaws ?? CREST_PREP_KEEP_LAWS;
     const have = (id: number) => (input.inv[id] ?? 0) + (input.bank[id] ?? 0);
@@ -168,12 +199,17 @@ export function crestPrepTeleRunes(input: {
     const haveAir = have(CREST_PREP_ITEMS.air);
     const haveWater = have(CREST_PREP_ITEMS.water);
     const haveEarth = have(CREST_PREP_ITEMS.earth);
+    const haveFire = have(CREST_PREP_ITEMS.fire);
     // Preserve CREST_PREP_KEEP_LAWS when already above threshold so we never trigger an extra Lundail trip.
     const lawBudget = haveLaw >= keepLaws ? Math.max(1, haveLaw - keepLaws) : haveLaw;
-    let wantLaw = 0, wantAir = 0, wantWater = 0, wantEarth = 0;
-    const planned = { lumbridge: false, camelot: false, ardyToWitchaven: false, ardyOutWitchaven: false };
+    let wantLaw = 0, wantAir = 0, wantWater = 0, wantEarth = 0, wantFire = 0;
+    const planned = { varrock: false, lumbridge: false, camelot: false, ardyToWitchaven: false, ardyOutWitchaven: false };
 
-    if (input.magicLevel >= 31 && haveLaw >= 1 && haveAir >= 3 && haveEarth >= 1) {
+    if (input.magicLevel >= 25 && haveLaw >= 1 && haveAir >= 3 && (haveFire >= 1 || input.willBuyFire)) {
+        planned.varrock = true;
+        wantLaw += 1; wantAir += 3;
+        if (!input.willBuyFire) wantFire += 1;
+    } else if (input.magicLevel >= 31 && haveLaw >= 1 && haveAir >= 3 && haveEarth >= 1) {
         planned.lumbridge = true;
         wantLaw += 1; wantAir += 3; wantEarth += 1;
     }
@@ -196,6 +232,7 @@ export function crestPrepTeleRunes(input: {
         [CREST_PREP_ITEMS.air, wantAir],
         [CREST_PREP_ITEMS.water, wantWater],
         [CREST_PREP_ITEMS.earth, wantEarth],
+        [CREST_PREP_ITEMS.fire, wantFire],
     ] as const) {
         if (want <= 0) continue;
         const needInv = Math.max(0, want - (input.inv[id] ?? 0));
@@ -891,21 +928,29 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const haveEarth = q.cnt(CREST_PREP_ITEMS.earth) + (bank[CREST_PREP_ITEMS.earth] ?? 0);
     const haveFire = q.cnt(CREST_PREP_ITEMS.fire) + (bank[CREST_PREP_ITEMS.fire] ?? 0);
     const haveDeath = q.cnt(CREST_PREP_ITEMS.death) + (bank[CREST_PREP_ITEMS.death] ?? 0);
-    // Target quest_crest preset rune counts plus 1 Law / 3 Air / 1 Earth for the Lumbridge Teleport to Al Kharid Bank.
-    const needLawRunes = Math.max(0, 10 - haveLaw);
-    const needAirRunes = Math.max(0, 105 - haveAir);
-    const needWaterRunes = Math.max(0, 12 - haveWater);
-    const needEarthRunes = Math.max(0, 16 - haveEarth);
-    const needFireRunes = Math.max(0, 80 - haveFire);
-    const needDeathRunes = Math.max(0, 24 - haveDeath);
+    const buyFishAtAlfonse = haveAnti < 2 && (haveTuna < 1 || haveSwordfish < 1);
+    const needCatherbyLeg = haveShrimp < 1 || haveBass < 1 || (!buyFishAtAlfonse && (haveTuna < 1 || haveSwordfish < 1));
+    const wantVarrockExit = magicLevel >= 25;
+    // Target quest_crest / lundail-laws preset minimums PLUS planned Camelot + exit teleport runes so lundail-laws skips.
+    const guildTargets = crestPrepMagicGuildRuneTargets({ needCatherby: needCatherbyLeg, wantVarrockExit });
+    const teleAir = (needCatherbyLeg ? 5 : 0) + 3;
+    const needLawRunes = Math.max(0, guildTargets.law - haveLaw);
+    // Only trigger a Magic Guild trip when actual post-teleport Air drops below 100 or legacy rune floors (80 Fire,
+    // 12 Water, 16 Earth, 24 Death) are short; once visiting Magic Guild, top up Air/Fire to full guildTargets.
+    const shortAirFloor = haveAir < 100 + teleAir;
+    const shortFireFloor = haveFire < 80;
+    const needWaterRunes = Math.max(0, guildTargets.water - haveWater);
+    const needEarthRunes = Math.max(0, guildTargets.earth - haveEarth);
+    const needDeathRunes = Math.max(0, guildTargets.death - haveDeath);
     const needRequiredGuildRunes =
-        needDeathRunes > 0 || needAirRunes > 0 || needWaterRunes > 0 || needEarthRunes > 0 || needFireRunes > 0;
+        needDeathRunes > 0 || shortAirFloor || needWaterRunes > 0 || needEarthRunes > 0 || shortFireFloor;
     const liveServer = Boolean(q.s.lifecycle?.server && !isLocalServer(q.s.lifecycle.server));
     const buyOptionalLaw = needLawRunes > 0 && (
         needRequiredGuildRunes || (!liveServer && !isShopItemDrained('magic store owner', CREST_PREP_ITEMS.law))
     );
     const needGuildRunes = magicLevel >= 66 && (needRequiredGuildRunes || buyOptionalLaw);
-    const buyFishAtAlfonse = haveAnti < 2 && (haveTuna < 1 || haveSwordfish < 1);
+    const needAirRunes = needGuildRunes ? Math.max(0, guildTargets.air - haveAir) : 0;
+    const needFireRunes = needGuildRunes ? Math.max(0, guildTargets.fire - haveFire) : 0;
     if (haveShrimp >= 1 && haveBass >= 1 && haveTuna >= 1 && haveSwordfish >= 1 && haveBars >= 2 && haveAnti >= 2 && needCutRubies <= 0 && !needMineRuby && !needGuildRunes) {
         await depositAllExcept(q, new Set());
         await closeBankChecked(q);
@@ -996,7 +1041,6 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         }
     }
     const ardougneUnlocked = isArdougneTeleportUnlocked(questFlags((q.s as { client?: unknown }).client) ?? undefined);
-    const needCatherbyLeg = haveShrimp < 1 || haveBass < 1 || (!buyFishAtAlfonse && (haveTuna < 1 || haveSwordfish < 1));
     const telePlan = crestPrepTeleRunes({
         bank,
         inv: {
@@ -1004,12 +1048,14 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             [CREST_PREP_ITEMS.air]: q.cnt(CREST_PREP_ITEMS.air),
             [CREST_PREP_ITEMS.water]: q.cnt(CREST_PREP_ITEMS.water),
             [CREST_PREP_ITEMS.earth]: q.cnt(CREST_PREP_ITEMS.earth),
+            [CREST_PREP_ITEMS.fire]: q.cnt(CREST_PREP_ITEMS.fire),
         },
         magicLevel,
         ardougneUnlocked,
         needCatherby: needCatherbyLeg,
         needBars: haveBars < 2,
         farFromCatherby: q.cheb(2834, 3443) > 100,
+        willBuyFire: needFireRunes > 0,
     });
     reqs.push(...telePlan.withdraw);
     await withdrawIdsChecked(q, reqs);
@@ -1131,12 +1177,15 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             ...(needEarthRunes > 0 ? [{ id: CREST_PREP_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.earth) + needEarthRunes }] : []),
             ...(needFireRunes > 0 ? [{ id: CREST_PREP_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.fire) + needFireRunes }] : []),
             ...(needDeathRunes > 0 ? [{ id: CREST_PREP_ITEMS.death, pattern: /^death rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.death) + needDeathRunes }] : []),
-        ]);
+        ], { junk: JUNK_NET_DROPS });
     }
 
-    // Bank east of Varrock East Wall (Al Kharid Bank via Lumbridge Teleport) so sweep walks north cleanly to Dimintheis.
+    // Bank beside Dimintheis (Varrock East Bank via Varrock Teleport; fallback Al Kharid Bank via Lumbridge Teleport).
     let finalBank: { x: number; z: number; level: number } = ARDY_NORTH_BANK;
-    if (q.teleport && q.canCast?.('magic:lumbridge_teleport')) {
+    if (q.teleport && q.canCast?.('magic:varrock_teleport')) {
+        await q.teleport('crest-prep varrock teleport', 'magic:varrock_teleport', 3212, 3428);
+        finalBank = VARROCK_EAST_BANK;
+    } else if (q.teleport && q.canCast?.('magic:lumbridge_teleport')) {
         await q.teleport('crest-prep lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
         finalBank = AL_KHARID_BANK;
     }
