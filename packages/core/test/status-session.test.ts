@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { noteStatusLine, startStatus } from '../src/status';
 import { assertCompatibleWorkers } from '../src/worker-release';
 
@@ -82,4 +83,59 @@ test('opening another actor preserves an active hosted actor and ignores global 
         first.flush();
         expect(read(a)).toMatchObject({ phase: 'keep working', result: '', counters: {} });
     } finally { active.stop(); other.stop(); remove(a); remove(b); }
+});
+
+test('same-ms bank generation updates under lockstep flush on tick and before closeBank/closeInterface', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'status-bank-gen-'));
+    const prevLockstep = process.env.SIM_LOCKSTEP;
+    process.env.SIM_LOCKSTEP = '1';
+    const name = `LockstepBank${process.pid}`;
+    const statusPath = join(dir, `${name}.json`);
+    const readRow = () => JSON.parse(readFileSync(statusPath, 'utf8')) as { bank?: Array<{ id: number; name: string; count: number }> | null };
+    const callbacks = new Set<() => void>();
+    const fireTick = () => { for (const cb of [...callbacks]) cb(); };
+    const sameMs = 1_797_800_000_000;
+    let obs: { generation: number; at: number; items: Array<{ id: number; name: string; count: number }> } | null = null;
+    const s: any = {
+        name,
+        sdk: { getState: () => ({ inventory: [], skills: [] }) },
+        tick: () => 10,
+        onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+        bankObservation: () => obs,
+        bot: {
+            closeBank: () => { obs = null; return { success: true }; },
+            closeInterface: () => { obs = null; return { success: true }; },
+        },
+    };
+    const handle = startStatus(s, server, undefined, undefined, { dir });
+    try {
+        // 1. Initial bank open at wall-clock ms `sameMs` flushes immediately on tick.
+        obs = { generation: 1, at: sameMs, items: [{ id: 995, name: 'Coins', count: 101 }] };
+        fireTick();
+        expect(readRow().bank?.map(i => [i.id, i.count])).toEqual([[995, 101]]);
+
+        // 2. Deposit completes within the exact same Date.now() millisecond (generation 2, same `at`):
+        // must flush immediately on tick even under SIM_LOCKSTEP=1 (every = 1000).
+        obs = { generation: 2, at: sameMs, items: [{ id: 995, name: 'Coins', count: 101 }, { id: 1275, name: 'Rune pickaxe', count: 1 }] };
+        fireTick();
+        expect(readRow().bank?.map(i => [i.id, i.count])).toEqual([[995, 101], [1275, 1]]);
+
+        // 3. Another deposit occurs and closeBank() runs BEFORE any further tick (clearing bankObservation):
+        // closeBank wrapper must observe AND flush generation 3 to disk before closing.
+        obs = { generation: 3, at: sameMs, items: [{ id: 995, name: 'Coins', count: 101 }, { id: 1275, name: 'Rune pickaxe', count: 1 }, { id: 385, name: 'Shark', count: 5 }] };
+        s.bot.closeBank();
+        expect(obs).toBeNull();
+        expect(readRow().bank?.map(i => [i.id, i.count])).toEqual([[995, 101], [1275, 1], [385, 5]]);
+
+        // 4. closeInterface() also flushes an unwritten generation before clearing the modal.
+        obs = { generation: 4, at: sameMs, items: [{ id: 995, name: 'Coins', count: 101 }, { id: 1275, name: 'Rune pickaxe', count: 1 }, { id: 385, name: 'Shark', count: 6 }] };
+        s.bot.closeInterface();
+        expect(obs).toBeNull();
+        expect(readRow().bank?.map(i => [i.id, i.count])).toEqual([[995, 101], [1275, 1], [385, 6]]);
+    } finally {
+        handle.stop();
+        if (prevLockstep === undefined) delete process.env.SIM_LOCKSTEP;
+        else process.env.SIM_LOCKSTEP = prevLockstep;
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

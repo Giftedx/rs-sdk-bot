@@ -466,6 +466,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     );
     statuses.set(s, status);
     s.bankView = status.bankView;
+    s.bankNamedView = status.bankNamedView;
     // Which login-only timers this login started (login-triggers.ts): a script relogs for a trigger the login missed.
     trackLoginTriggers(s);
     // No more game ticks arrive after disconnect. End a script waiting on them

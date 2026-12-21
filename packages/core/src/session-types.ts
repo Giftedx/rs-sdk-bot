@@ -39,6 +39,8 @@ export interface SessionCore {
     // The bank as the status row last observed it (status.ts): this session's last open bank, else the one that an
     // earlier session of the account on this server saw. Null when no bank was ever observed. Absent on test doubles.
     bankView?(): { id: number; count: number }[] | null;
+    // Named bank view from the same status snapshot (avoids racing asyncWriter disk flushes in heldItems).
+    bankNamedView?(): { id: number; name: string; count: number }[] | null;
     // This session's own lifecycle attempt (session-lifecycle.ts). Absent on test doubles.
     lifecycle?: SessionAttempt;
     // Each command the client answered: the tick it was sent on, the action and its result (session-stand.ts). Absent

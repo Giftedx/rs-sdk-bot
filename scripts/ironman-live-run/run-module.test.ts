@@ -12,7 +12,8 @@ import { dirname } from 'node:path';
 import { questJournalNames } from '../../packages/core/src/quest-status';
 import { rowSkipsOffline, statusFileFor } from './plan-row-live';
 import { planStageForRow } from './plan-stages';
-import { offlineResultLine, runStageModule, stageStateFromStatus } from './run-module';
+import { heldItems, offlineResultLine, runStageModule, stageStateFromStatus } from './run-module';
+import { startStatus } from '../../packages/core/src/status';
 import { XP_99, evaluateStage } from './stage-receipt';
 
 const SKILLS = SDK_SKILLS.filter(name => !/^Stat\d+$/.test(name));
@@ -453,3 +454,48 @@ test('lockstep onTick abort guard still catches an abort flag after the throttle
         rmSync(dir, { recursive: true, force: true });
     }
 }, 15_000);
+
+test('heldItems sees a same-ms lockstep bank deposit flushed before closeBank under a custom statusRoot', () => {
+    const root = mkdtempSync(join(tmpdir(), 'run-module-bank-flush-'));
+    const prevLockstep = process.env.SIM_LOCKSTEP;
+    process.env.SIM_LOCKSTEP = '1';
+    const account = `RunModBank${Date.now().toString(36)}`;
+    const statusDir = dirname(statusFileFor(account, root));
+    const sameMs = 1_797_800_000_000;
+    const callbacks = new Set<() => void>();
+    const fireTick = () => { for (const cb of [...callbacks]) cb(); };
+    let inventory: Array<{ id: number; name: string; count: number }> = [{ id: 1275, name: 'Rune pickaxe', count: 1 }];
+    let obs: { generation: number; at: number; items: Array<{ id: number; name: string; count: number }> } | null = null;
+    const session: any = {
+        name: account,
+        sdk: { getState: () => ({ inventory, equipment: [], skills: [] }) },
+        tick: () => 251,
+        onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+        bankObservation: () => obs,
+        bot: { closeBank: () => { obs = null; return { success: true }; } },
+    };
+    const handle = startStatus(session, 'localhost:8888', undefined, undefined, { dir: statusDir });
+    try {
+        // Pre-deposit openBank at `sameMs`.
+        obs = { generation: 1, at: sameMs, items: [{ id: 995, name: 'Coins', count: 101 }] };
+        fireTick();
+        // Same-ms depositItem moves Rune pickaxe from pack to bank, then closeBank clears bankObservation().
+        inventory = [];
+        obs = { generation: 2, at: sameMs, items: [{ id: 995, name: 'Coins', count: 101 }, { id: 1275, name: 'Rune pickaxe', count: 1 }] };
+        session.bot.closeBank();
+        expect(session.bankObservation()).toBeNull();
+        // Disk fallback path (no bankNamedView attached): reads flushed status file under custom statusRoot.
+        expect(heldItems(session as Session, root)).toEqual({ Coins: 101, 'Rune pickaxe': 1 });
+
+        // Hosted-pool asyncWriter path: bankNamedView avoids racing an in-flight async status write after closeBank.
+        session.bankNamedView = handle.bankNamedView;
+        obs = { generation: 3, at: sameMs, items: [{ id: 995, name: 'Coins', count: 101 }, { id: 1275, name: 'Rune pickaxe', count: 1 }, { id: 385, name: 'Shark', count: 2 }] };
+        session.bot.closeBank();
+        expect(heldItems(session as Session, root)).toEqual({ Coins: 101, 'Rune pickaxe': 1, Shark: 2 });
+    } finally {
+        handle.stop();
+        if (prevLockstep === undefined) delete process.env.SIM_LOCKSTEP;
+        else process.env.SIM_LOCKSTEP = prevLockstep;
+        rmSync(root, { recursive: true, force: true });
+    }
+});
