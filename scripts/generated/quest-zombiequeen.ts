@@ -9,7 +9,7 @@
 // so every obstacle is retried.
 // Server truth: quests/quest_zombiequeen/scripts/*.rs2, areas/area_karamja/scripts/trufitus.rs2.
 // ZQ_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { openQuest } from './quest-lib';
+import { openQuest, type PlanToken } from './quest-lib';
 import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep';
 import { berviriusTombExited, createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
@@ -40,6 +40,9 @@ const FROM = process.env.ZQ_FROM ?? 'start';
 const STAGES = ['start', 'mound', 'azr', 'cairn', 'bury', 'door', 'tomb', 'final'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
+const g = globalThis as { QUEST_SCRIPT_ID?: string };
+const prevScriptId = g.QUEST_SCRIPT_ID;
+g.QUEST_SCRIPT_ID = 'quest-zombiequeen';
 const q = await openQuest({ cap: 9000, eatAt: 45, food: FOOD, burst: true, inputLocked: stoneInputLocked });
 try {
     let questDone = false;
@@ -66,13 +69,28 @@ try {
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? q.findLoc((k: any) => k.id === l.id && Math.abs(k.x - l.x) <= 2 && Math.abs(k.z - l.z) <= 2) ?? l;
     // One dialog page per tick; pats in priority order (the first pattern that matches any option wins: Mosol's
     // menus offer "What can we do?" again beside the next step, mosol_rei.rs2:57).
-    const answer = async (pats: RegExp[], ok: () => boolean, maxTicks: number, onChoice?: () => void) => {
-        if (!pats.length) return q.converse([], ok, maxTicks);
+    const answer = async (
+        pats: RegExp[],
+        ok: () => boolean,
+        maxTicks: number,
+        onChoice?: () => void,
+        planState?: { plan: readonly PlanToken[]; used: boolean },
+    ) => {
+        if (!pats.length && !planState?.plan.length) return q.converse([], ok, maxTicks);
         const deadline = q.T() + maxTicks;
         while (q.T() < deadline && !q.stats.died) {
             if (ok()) return true;
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) {
+                if (planState && !planState.used && planState.plan.length) {
+                    planState.used = true;
+                    if (planState.plan.some(t => typeof t === 'number')) onChoice?.();
+                    if (await q.converse([], ok, 0, true, planState.plan)) return true;
+                    continue;
+                }
+                if (!pats.length) {
+                    return q.converse([], ok, Math.max(1, deadline - q.T()));
+                }
                 const opts: any[] = d.options ?? [];
                 const isChoice = opts.some((o: any) => !/^\s*(click here to )?continue\s*$/i.test(o.text ?? ''));
                 if (!isChoice) {
@@ -109,12 +127,14 @@ try {
             await q.guard(label);
             if (z() > 9000 && !NO_UNDEAD_ACT.has(label)) await clearUndead(label);
             if (i > 0) q.stats.retries++;
+            const plan = i === 0 ? q.planFor(label) : undefined;
+            const planState = plan?.length ? { plan, used: false } : undefined;
             // A send that the engine refuses goes again 2 ticks later (quest-lib sendUntil): the candle sent on the dig's
             // last message tick waited the whole 15-tick try. An open dialog means the send took effect: it is answered.
             const sentAt = q.T();
-            await q.sendUntil(send, (refused, left) => answer(pats, () => ok() || (refused() && !q.dialogOpen()), left(), onChoice),
+            await q.sendUntil(send, (refused, left) => answer(pats, () => ok() || (refused() && !q.dialogOpen()), left(), onChoice, planState),
                 () => ok() || q.dialogOpen(), ticks);
-            if (!ok() && q.dialogOpen()) await answer(pats, ok, Math.max(1, ticks - (q.T() - sentAt)), onChoice);
+            if (!ok() && q.dialogOpen()) await answer(pats, ok, Math.max(1, ticks - (q.T() - sentAt)), onChoice, planState);
         }
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8);
         if (!ok()) await q.fail(label);
@@ -476,3 +496,4 @@ try {
     off();
     await q.end(false, 'stage end');
 } catch (e) { await q.fail(String(e)); }
+finally { if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }

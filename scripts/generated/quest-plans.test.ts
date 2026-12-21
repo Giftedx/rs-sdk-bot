@@ -550,4 +550,35 @@ describe('talk-plans.json integrity', () => {
         expect(wt!['cave2']).toEqual(['R', 2496, 'R', 'R']);
         expect(wt!['cave1']).toEqual(['R', 2497, 'R', 'R']);
     });
+
+    test('quest-zombiequeen talk-plans match RS2 Mosol, Trufitus, and Ah Za Rhoon/Cairn choices', () => {
+        const plans = JSON.parse(readFileSync(join(import.meta.dir, 'talk-plans.json'), 'utf8')) as Record<string, Record<string, (string | number)[]>>;
+        const zq = plans['quest-zombiequeen'];
+        expect(zq).toBeDefined();
+        const expectedLengths: Record<string, number> = {
+            mosol: 21,
+            trufitus: 18,
+            fissure: 2,
+            'rubble down': 2,
+            book: 3,
+            'read tattered': 2,
+            gallows: 5,
+            sacks: 1,
+            'read crumpled': 2,
+            'rubble up': 2,
+            falls: 2,
+            crawl: 2,
+            dolmen: 4,
+        };
+        expect(Object.keys(zq!).length).toBe(Object.keys(expectedLengths).length);
+        for (const [label, len] of Object.entries(expectedLengths)) {
+            expect(zq![label]).toHaveLength(len);
+        }
+        // Mosol Rei (mosol_rei.rs2:25-107): multi4(1), multi3(1), multi3(1), multi5(4), multi3(2).
+        expect([zq!.mosol![2], zq!.mosol![5], zq!.mosol![8], zq!.mosol![13], zq!.mosol![16]]).toEqual([2482, 2471, 2471, 2497, 2472]);
+        // Trufitus (trufitus.rs2:87-89, 545-549, 500-504, 527-539): multi2(2), multi2(1), multi4(3), choice2(1).
+        expect([zq!.trufitus![2], zq!.trufitus![6], zq!.trufitus![10], zq!.trufitus![14]]).toEqual([2462, 2461, 2484, 2461]);
+        expect(zq!.gallows![1]).toBe(2462);
+        expect(zq!.crawl).toEqual(['R', 2461]);
+    });
 });
