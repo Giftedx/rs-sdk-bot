@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planFirstBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
@@ -281,6 +281,38 @@ test('planBankedStandardTeleport plans Lumbridge + Dramen staff and Varrock tele
             worn: [],
             inv: [],
             bank: [{ id: 563, count: 10 }, { id: 556, count: 10 }],
+        }),
+    ).toEqual({ ok: false });
+
+    // Falls back to Varrock Teleport when Earth runes are 0 while preserving reserved Ring of Forging enchant fires.
+    const fallbackVarrock = planFirstBankedStandardTeleport(['lumbridge', 'varrock'], {
+        magicLevel: 75,
+        members: true,
+        worn: [],
+        inv: [],
+        bank: [{ id: 563, count: 42 }, { id: 556, count: 47 }, { id: 554, count: 26 }, { id: 772, count: 1 }],
+        extraWithdrawIds: [772],
+        reserveRunes: { 554: 20 },
+    });
+    expect(fallbackVarrock.ok).toBe(true);
+    if (fallbackVarrock.ok) {
+        expect(fallbackVarrock.spell.component).toBe('magic:varrock_teleport');
+        expect(fallbackVarrock.withdraw).toEqual([
+            { id: 554, amount: 1 },
+            { id: 556, amount: 3 },
+            { id: 563, amount: 1 },
+            { id: 772, amount: 1 },
+        ]);
+    }
+    // Refuses Varrock fallback when Fire runes are strictly equal to the enchant reserve (20 fires for 4 rings).
+    expect(
+        planFirstBankedStandardTeleport(['lumbridge', 'varrock'], {
+            magicLevel: 75,
+            members: true,
+            worn: [],
+            inv: [],
+            bank: [{ id: 563, count: 42 }, { id: 556, count: 47 }, { id: 554, count: 20 }],
+            reserveRunes: { 554: 20 },
         }),
     ).toEqual({ ok: false });
 });
