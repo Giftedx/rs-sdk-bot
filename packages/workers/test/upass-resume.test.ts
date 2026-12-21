@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
-import { dollParts, UPASS_ITEM, UPASS_STAGES, upassArea2Step, upassInPlace, type UpassArea2Step, type UpassStage } from '../src/quest/upass-resume';
+import { dollParts, UPASS_DOVE_WAIT_TICKS, UPASS_ITEM, UPASS_STAGES, upassArea2Step, upassDoveReady, upassInPlace, type UpassArea2Step, type UpassStage } from '../src/quest/upass-resume';
 
 const QUEST = 'vendor/rs-sdk/server/content/scripts/quests/quest_upass';
 const r = QUEST_RESUME.upass!;
@@ -160,5 +160,17 @@ describe('the doll search and the server', () => {
         expect(src).toContain("if (z() > 4662) await bridge('bridge temple 1'");
         expect(src).toContain("if (z() > 4653) await bridge('bridge temple 2'");
         for (const block of ['altar', 'out', 'lathas']) expect(src).toContain(`if (from('${block}')) {`);
+        // kardia.rs2:59-61 p_delay(0) after cat pickup and quest_upass.rs2:511-523 2*p_delay(1) after dove pickup.
+        expect(src).toContain('await q.waitTicks(1);');
+        expect(src).toContain('upassDoveReady(');
+        expect(UPASS_DOVE_WAIT_TICKS).toBeGreaterThanOrEqual(16);
+        expect(upassDoveReady(false, 1, 0, 99, 99)).toBe(false);
+        expect(upassDoveReady(true, 0, 0, 99, 99)).toBe(false);
+        expect(upassDoveReady(true, 1, 0, 99, 99)).toBe(true);
+        expect(upassDoveReady(true, 0, 0, 89, 99)).toBe(true);
+        // Temple of Ikov chest open step covers 12-tile approach (~8t) + p_delay(1) (3t) = 11t > 10t.
+        const ikovSrc = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-ikov.ts'), 'utf8');
+        expect(ikovSrc).toContain('open chest ${cx},${cz}');
+        expect(ikovSrc).toContain('() => !!open(), 15, 3');
     });
 });

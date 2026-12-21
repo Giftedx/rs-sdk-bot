@@ -25,7 +25,7 @@ import {
 import { TEMPLE_JUNK, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
-import { dollParts, inUpassLower, inUpassUnicorn, UPASS_AREA2_STEPS, UPASS_STAGES as STAGES, upassArea2Step, type DollPart, type UpassArea2Step, type UpassStage } from '../../packages/workers/src/quest/upass-resume';
+import { dollParts, inUpassLower, inUpassUnicorn, UPASS_AREA2_STEPS, UPASS_DOVE_WAIT_TICKS, UPASS_STAGES as STAGES, upassArea2Step, upassDoveReady, type DollPart, type UpassArea2Step, type UpassStage } from '../../packages/workers/src/quest/upass-resume';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,
@@ -474,6 +474,8 @@ try {
         await bridge('bridge witch', 2156, 4582, 2159, 4582);
         await bridge('bridge cat', 2147, 4583, 2150, 4583);
         await q.step('cat', () => { const c = q.npc(/^witches cat$/i); return c ? q.s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: 1, reason: 'SDK' }) : q.walk('to cat', [{ x: 2131, z: 4602, tol: 4 }]); }, () => q.has(ITEM.cat), 20, 4);
+        // kardia.rs2:59-61 runs inv_add(cavewitchcat) -> p_delay(0) -> anim; wait 1t so the bridge walk does not fire delayed=true.
+        await q.waitTicks(1);
         await bridge('bridge cat back', 2147, 4583, 2146, 4583);
         await q.walk('to witch door', [{ x: 2159, z: 4566, tol: 1 }]);
         await q.step('cat on door', () => q.useOnLoc(ITEM.cat, q.findLoc((l: any) => l.id === 3270) ?? { id: 3270, x: 2158, z: 4566 }), () => !q.has(ITEM.cat), 15, 3);
@@ -586,7 +588,14 @@ try {
         if (!done.has('dove')) {
             if (!q.has(ITEM.dove)) {
                 await q.walk('to dove cage', [{ x: 2133, z: 4701, tol: 1 }]);
-                await q.step('dove', () => q.opLoc(q.findLoc((l: any) => l.id === 3351) ?? { id: 3351, x: 2134, z: 4702 }, 1), () => q.has(ITEM.dove), 12, 4);
+                const protect0 = q.msgCount(/gauntlets protect you/i), hp0 = q.hp();
+                await q.step(
+                    'dove',
+                    () => q.opLoc(q.findLoc((l: any) => l.id === 3351) ?? { id: 3351, x: 2134, z: 4702 }, 1),
+                    () => upassDoveReady(q.has(ITEM.dove), q.msgCount(/gauntlets protect you/i), protect0, q.hp(), hp0),
+                    UPASS_DOVE_WAIT_TICKS,
+                    4,
+                );
             }
             await q.step('dove on doll', () => q.useOnItem(ITEM.dove, ITEM.doll), () => !q.has(ITEM.dove), 6, 3);
             q.milestone('dove');

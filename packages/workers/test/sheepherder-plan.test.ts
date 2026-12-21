@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { REPO_ROOT } from '../src/quest/types';
 import { herdStep, inGateZone, inPen, ownMove, pushCollision, pushPath, tileKey, type CanStep, type HerdAction, type Pending, type Tile } from '../src/quest/sheepherder-plan';
 
 // An open field: only the pen fence blocks (a step into or out of the pen).
@@ -144,5 +147,31 @@ describe('sheep herder push planner', () => {
             pending: b1.kind === 'prod' ? b1.pending : null,
         }, field, plan);
         expect(b2).toEqual({ kind: 'wait', why: 'prod fires next tick' });
+    });
+
+    test('stop wander tracks p_arrivedelay when reaching a wandering sheep in one tick', () => {
+        // 50761061312 s8 t=146384->146385, 146652->146653, 146754->146755: stop wander reached the sheep in 1-2 steps
+        // (p_arrivedelay -> delayed=true) and pending=null let the next tick send refused OpNpc/MoveClick.
+        const field = () => true;
+        const plan = (s: Tile) => [s, { x: s.x - 1, z: s.z }];
+        // 2 tiles away (1 run step -> p_arrivedelay fires at tick + 2): next tick waits cleanly.
+        const w1 = herdStep({ tick: 300, bot: { x: 2611, z: 3344 }, botMovedAt: 299, sheep: { x: 2610, z: 3346 }, pending: null, wandering: true }, field, plan);
+        expect(w1.kind).toBe('prod');
+        expect(w1.kind === 'prod' ? w1.pending?.fireAt : null).toBe(302);
+        const w2 = herdStep({ tick: 301, bot: { x: 2610, z: 3346 }, botMovedAt: 301, sheep: { x: 2610, z: 3347 }, pending: w1.kind === 'prod' ? w1.pending : null, wandering: true }, field, plan);
+        expect(w2).toEqual({ kind: 'wait', why: 'prod fires next tick' });
+        // Adjacent without recent move fires immediately (tick + 1): no extra wait on next tick.
+        const adj = herdStep({ tick: 310, bot: { x: 2610, z: 3345 }, botMovedAt: 308, sheep: { x: 2610, z: 3346 }, pending: null, wandering: true }, field, plan);
+        expect(adj.kind === 'prod' ? adj.pending?.fireAt : null).toBe(311);
+        // Far away (manhattan > 3 and cheb > 2): pending stays null until within 1-tick reach.
+        const far = herdStep({ tick: 320, bot: { x: 2600, z: 3340 }, botMovedAt: 319, sheep: { x: 2610, z: 3346 }, pending: null, wandering: true }, field, plan);
+        expect(far).toEqual({ kind: 'prod', pending: null, why: 'stop wander' });
+        // Server bot_delayed (Player.ts:1958-1970): always waits so delayed=true ticks never fire refused OpNpc/MoveClick.
+        expect(herdStep({ tick: 321, bot: { x: 2578, z: 3388 }, botMovedAt: 321, sheep: { x: 2577, z: 3388 }, pending: null, wandering: true, delayed: true }, field, plan))
+            .toEqual({ kind: 'wait', why: 'player delayed' });
+        expect(herdStep({ tick: 321, bot: { x: 2578, z: 3388 }, botMovedAt: 321, sheep: { x: 2577, z: 3388 }, pending: null, wandering: false, delayed: true }, field, plan))
+            .toEqual({ kind: 'wait', why: 'player delayed' });
+        const shSrc = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-sheepherder.ts'), 'utf8');
+        expect(shSrc).toContain('delayed: Boolean(q.st()?.player?.delayed)');
     });
 });
