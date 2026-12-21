@@ -930,7 +930,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         // Row 67: Fishing Contest after qp-early-late, whose last quest (Black Knights' Fortress) ends by Falador. The
         // quest varp (11, fishingcompo) stays at 0.
         row('extra:fishing-contest-row', 'fishing-contest', s => done(s) && /^PLAN_ROW_STEP .*sweep fishingcompo.*"result":"RESULT ok/m.test(s), {
-          position: { x: 2946, z: 3368, level: 0 }, varps: { ...questPointVarps(144), 351: 10, 11: 0 }, skills: maxed({ Herblore: 34 }),
+          position: { x: 2946, z: 3368, level: 0 }, varps: { ...questPointVarps(145), 351: 10, 11: 0 }, skills: maxed({ Herblore: 34 }),
           equipment: [{ id: 1287, count: 1, slot: 3 }], bank: [{ id: 995, count: 60000 }, { id: 563, count: 24 }, { id: 556, count: 390 }, { id: 555, count: 22 }, { id: 1265, count: 1 }],
         }),
         // Row 70: the dark wizards until a Fire talisman, from the Falador east bank where rune-pickaxe (row 69) ends. The

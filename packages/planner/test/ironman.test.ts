@@ -5,7 +5,7 @@ import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { cliSnapshotPaths, parseCliMode } from '../src/ironman-cli';
 import {
-    auditBoardRules, coinShelves, fitIronmanSeed, gateChain, guideStaticOrder, loadFullHiscoreBoards, lawsAfter, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
+    auditBoardRules, coinShelves, fitIronmanSeed, gateChain, guideStaticOrder, ironmanTarget, loadFullHiscoreBoards, lawsAfter, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
     calibratedWork, compareSchedule, validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
@@ -38,19 +38,22 @@ function optimizedFrozen(mode: 'floor' | 'realistic'): IronmanScheduleResult {
     return r;
 }
 
-test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static and optimized schedules', () => {
+test('ironman-boards.json sums to exact 147 QP and reaches 20x99 (22 public boards) in both static and optimized schedules', () => {
     const activities = loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const target = ironmanTarget(new Map(activities.map(a => [a.id, a])));
 
     const questQp = activities.reduce((sum, a) => sum + (a.qp ?? 0), 0);
-    expect(questQp).toBe(MAX_QP);
+    expect(questQp).toBe(target.maxQp);
+    expect(target.maxQp).toBe(147);
+    expect(target.boards).toHaveLength(22);
 
     for (const mode of ['floor', 'realistic'] as const) {
         const guide = simulateIronmanSchedule(guideStaticOrder(activities), activities, snapshot, mode);
         const opt = optimizedFrozen(mode);
 
-        expect(guide.qp).toBe(MAX_QP);
-        expect(opt.qp).toBe(MAX_QP);
+        expect(guide.qp).toBe(target.maxQp);
+        expect(opt.qp).toBe(target.maxQp);
         expect(guide.unfinishedBoards).toBe(0);
         expect(opt.unfinishedBoards).toBe(0);
         expect(guide.overallFinish).not.toBeNull();
@@ -58,12 +61,12 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
         expect(guide.qpFinish).not.toBeNull();
         expect(opt.qpFinish).not.toBeNull();
 
-        for (const sk of SKILLS) {
+        for (const sk of target.skills) {
             expect(guide.skillsXp[sk]).toBeGreaterThanOrEqual(XP99);
             expect(opt.skillsXp[sk]).toBeGreaterThanOrEqual(XP99);
         }
 
-        // The objective is the 21-board tick sum, then the rank sum (compareSchedule, owner decision OD-1).
+        // The objective is the 22-board tick sum, then the rank sum (compareSchedule, owner decision OD-1).
         expect(opt.boardTickSum).toBeLessThan(guide.boardTickSum);
         expect(opt.skillTickSum).toBeLessThan(guide.skillTickSum);
     }
@@ -674,7 +677,7 @@ test('a row with an end place moves the account: the next row travels from where
         'smith-superheat-shop-99': 'varrock',
         'fm-30-unlock': 'draynor', 'qp-free-late': 'ardougne', 'imp-catcher': 'draynor', 'qp-early-xp': 'falador',
         'qp-early-late': 'falador', 'dragon-slayer': 'karamja', 'shilo-village': 'shilo', 'smith-iron-furnace': 'varrock',
-        'rune-mysteries': 'draynor', 'qp-mid-skilling': 'lumbridge', 'qp-mid-late': 'karamja',
+        'rune-mysteries': 'draynor', 'qp-mid-skilling': 'lumbridge', 'qp-mid-late': 'karamja', 'slayer-99': 'ardougne',
     });
     for (const p of Object.values(ends)) expect(boards.places[p!]).toBeDefined();
     const snap = { takenAt: 'none', boards: new Map() };

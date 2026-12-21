@@ -130,7 +130,7 @@ const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 13
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
  * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
  */
-export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'slayer-99', 'qp-fenkenstrain']);
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99']);
 /**
  * Fire Bolts from Magic 66 to 99 on the Ardougne cows: 897,683 XP at the measured 767.8 XP a cast (ironman-candidates.json
  * magic-firebolt-shop-99, hosted run 47428632535) is 1,170 casts. With a worn staff of fire a cast costs 1 chaos and 3 air.
@@ -1042,8 +1042,9 @@ function practicePlan() {
 
 function rehearsalOrder(order: string[]) {
     if (process.env.IRONMAN_PUBLIC_PLAN !== 'trial') return order;
-    const after = Math.max(order.indexOf('monkey-madness'), order.indexOf('cook-catherby'));
-    return order.flatMap((id, i) => i === after ? [id, 'slayer-99']
+    const base = order.filter(id => id !== 'slayer-99' && id !== 'qp-fenkenstrain');
+    const after = Math.max(base.indexOf('monkey-madness'), base.indexOf('cook-catherby'));
+    return base.flatMap((id, i) => i === after ? [id, 'slayer-99']
         : id === 'qp-morytania-chain' ? [id, 'qp-fenkenstrain'] : [id]);
 }
 
@@ -1090,8 +1091,12 @@ function checkPlanCache(): void {
 let cachedSchedule: IronmanScheduleResult | undefined;
 function scheduleFor(account: string | undefined) {
     const measured = practicePlan();
-    const activities = measured?.activities ?? loadIronmanActivities();
-    const order = measured?.order ?? planOrderFor(account).filter(id => id !== 'slayer-99' && id !== 'qp-fenkenstrain');
+    const isTrial = process.env.IRONMAN_PUBLIC_PLAN === 'trial';
+    const rawActivities = measured?.activities ?? loadIronmanActivities();
+    const activities = isTrial ? rawActivities.filter(a => a.id !== 'slayer-99' && a.id !== 'qp-fenkenstrain') : rawActivities;
+    const order = measured?.order ?? (isTrial
+        ? planOrderFor(account).filter(id => id !== 'slayer-99' && id !== 'qp-fenkenstrain')
+        : planOrderFor(account));
     const result = simulateIronmanSchedule(order, activities, { takenAt: 'none', boards: new Map() }, 'realistic');
     if (measured && (result.unfinishedBoards || result.boards.length !== 22)) throw Error('Incomplete public schedule');
     return result;
@@ -1230,13 +1235,14 @@ export function planStages(): readonly StageDef[] {
     const schedule = planSchedule();
     const byId = new Map((practicePlan()?.activities ?? loadIronmanActivities()).map(a => [a.id, a]));
     const order = planOrder();
-    const batchWire = !!process.env.IRONMAN_PUBLIC_PLAN && order.indexOf('shilo-village') < order.indexOf('qp-fenkenstrain');
+    const hasFenk = order.includes('qp-fenkenstrain');
+    const batchWire = hasFenk && order.indexOf('shilo-village') < order.indexOf('qp-fenkenstrain');
     const stages: StageDef[] = [];
     const info = new Map<string, PlanRowInfo>();
     const add = (index: number, row: string, outputs: StageDef['outputs'], train?: PlanRowInfo['train'], coinCost = 0) => {
         let spec = PLAN_ROWS[row];
         if (!spec) throw new Error(`plan row ${row} has no entry in PLAN_ROWS`);
-        if (process.env.IRONMAN_PUBLIC_PLAN && 'steps' in spec && (row === 'qp-morytania-chain' || (row === 'shilo-village' && batchWire))) {
+        if (hasFenk && 'steps' in spec && ((row === 'qp-morytania-chain' && order.indexOf('qp-morytania-chain') < order.indexOf('qp-fenkenstrain')) || (row === 'shilo-village' && batchWire))) {
             spec = { ...spec, steps: spec.steps.map(step => {
                 if (step.text === 'scripts/route/morytania-prep.ts') return { ...step, text: step.text + ' fenk' };
                 if (step.text === 'scripts/route/bronze-wire.ts') return { ...step, text: step.text + ' 4' };

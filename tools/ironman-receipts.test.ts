@@ -496,9 +496,13 @@ function encodeV10Save(opts: {
 
 function makeMeasuredPublicPlanJson(): string {
   const fresh = loadIronmanNextOrder()!;
-  const after = Math.max(fresh.indexOf('monkey-madness'), fresh.indexOf('cook-catherby'));
-  const order = fresh.flatMap((id, i) => i === after ? [id, 'slayer-99']
-    : id === 'qp-morytania-chain' ? [id, 'qp-fenkenstrain'] : [id]);
+  const order = fresh.includes('slayer-99') && fresh.includes('qp-fenkenstrain')
+    ? fresh
+    : (() => {
+      const after = Math.max(fresh.indexOf('monkey-madness'), fresh.indexOf('cook-catherby'));
+      return fresh.flatMap((id, i) => i === after ? [id, 'slayer-99']
+        : id === 'qp-morytania-chain' ? [id, 'qp-fenkenstrain'] : [id]);
+    })();
   return JSON.stringify({
     order,
     measurements: {
@@ -847,9 +851,10 @@ test('known-good 80-stage qualification fixture passes verifyPractice + auditFra
     mutateFile(seg2Log, t => t + t.match(/^PRAYER_GUARD .+\n/m)![0], /prayer guard count/);
     mutateFile(seg0Log, t => t.replace(/^PRAYER_GUARD .+$/m, 'PRAYER_GUARD broken'), /invalid prayer guard/);
 
-    // 1. Route identity: 78-stage baseline rejected dynamically (no module-load freeze)
+    // 1. Route identity: switching off IRONMAN_PUBLIC_PLAN dynamically re-resolves the stored route (no module-load freeze)
     delete process.env.IRONMAN_PUBLIC_PLAN;
-    expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha)).toThrow(/incomplete public order/);
+    expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha)).toThrow(/differ from planner|incomplete public order|report rows length mismatch/);
+    expect(() => checkPublicRoute(loadIronmanNextOrder()!.filter(r => r !== 'slayer-99' && r !== 'qp-fenkenstrain'), [], [])).toThrow(/incomplete public order/);
     process.env.IRONMAN_PUBLIC_PLAN = fx.measuredPlan;
 
     // 2. Route identity: absent plan-00-start receipt rejected

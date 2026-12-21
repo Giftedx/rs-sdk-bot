@@ -11,7 +11,7 @@ test('Morytania prep and exit are provisioning steps, excluding essence and swee
     const info = planRowInfo(planStageForRow('qp-morytania-chain')!.id);
     if (!info || 'gap' in info.spec) throw new Error('qp-morytania-chain has no row');
     const prov = info.spec.steps.filter(isProvisionStep).map(s => s.text);
-    expect(prov).toEqual(['scripts/route/morytania-prep.ts', 'scripts/route/morytania-prep.ts exit']);
+    expect(prov).toEqual(['scripts/route/morytania-prep.ts fenk', 'scripts/route/morytania-prep.ts exit']);
 });
 
 test('the receipt is every item held after a step that raised a count, stocked inputs included, coins excepted', () => {

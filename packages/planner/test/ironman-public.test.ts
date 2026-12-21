@@ -19,7 +19,10 @@ const snapshot: FullHiscoreSnapshot = {
         ['slayer', [{ name: 'new', rank: 1, ticks: 1, level: 99 }]],
     ]),
 };
-const legacy = loadIronmanActivities();
+const production = loadIronmanActivities();
+const legacy = production
+    .filter(a => a.id !== 'slayer-99' && a.id !== 'qp-fenkenstrain')
+    .map(a => (a.id === 'magic-alch-lundail' ? { ...a, requires: ['smith-iron-furnace'] } : a));
 const rows = withPublicIronmanActivities(legacy, fixture);
 
 test('public arrow purchases cannot unlock willow longbows with unearned Fletching XP', () => {
@@ -34,7 +37,9 @@ test('public arrow purchases cannot unlock willow longbows with unearned Fletchi
 test('public High Alchemy requires strung willow longbows after the iron platebodies run out', () => {
     const alch = (list: typeof rows) => list.find(a => a.id === 'magic-alch-lundail')!;
     expect(alch(legacy).requires).toEqual(['smith-iron-furnace']);
+    expect(alch(production).requires).toEqual(['smith-iron-furnace', 'fletch-willow']);
     expect(alch(rows).requires).toEqual(['smith-iron-furnace', 'fletch-willow']);
+    expect(withPublicIronmanActivities(production, fixture).length).toBe(production.length);
     const ids = guideStaticOrder(rows);
     expect(ids.indexOf('fletch-willow')).toBeLessThan(ids.indexOf('magic-alch-lundail'));
 });
