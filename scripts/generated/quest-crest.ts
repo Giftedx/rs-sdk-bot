@@ -190,7 +190,8 @@ try {
     // ended after the kill), and else casts the Varrock teleport first: the start tile is behind Varrock's east gate.
     if (!q.has(ITEM.johnPiece) && !q.has(ITEM.crest)) {
         if (FROM >= 10) await tele('varrock teleport (resume)', 'magic:varrock_teleport', 3213, 3424);
-        await q.walk('to trapdoor', [{ x: TRAPDOOR.x, z: TRAPDOOR.z + 1, tol: 1 }]);
+        // Reserve 1 law rune for varrock teleport 2 out of Chronozon's dungeon (otherwise goTo burns the 6th law on a short Jolly Boar -> Varrock hop).
+        await q.travel('to trapdoor', { x: TRAPDOOR.x, z: TRAPDOOR.z + 1, tol: 1 }, { reserve: new Map([[563, 1]]) });
         const trap = () => named(/trapdoor/i, TRAPDOOR, 2);
         for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) < 9000; i++) {
             await q.guard('trapdoor');
@@ -326,11 +327,6 @@ try {
     await q.walk('to avan 3', [{ x: AVAN.x, z: AVAN.z - 2, tol: 2 }]);
     await q.talk('avan 3', avan, [/improve them for me/i], () => q.has(ITEM.gold), AVAN, 60);
     q.milestone('gauntlets');
-    if (q.canCast('magic:camelot_teleport')) {
-        await tele('crest end camelot', 'magic:camelot_teleport', 2757, 3478);
-    } else {
-        await q.travel('to ardougne bank', { x: 2616, z: 3333, tol: 2 });
-    }
     offDone();
     await q.end(q.has(ITEM.gold) && questDone, `qp=1 gauntlets=${q.has(ITEM.gold)} questMsg=${questDone}`);
 
