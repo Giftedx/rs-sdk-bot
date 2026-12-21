@@ -1747,9 +1747,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     onLoggedOut: () => { activeEnded = true; },
                 });
                 await releaseSpentBait(real);
-                if (real.sdk.getDialog()?.isOpen) {
-                    await real.bot.dismissBlockingUI().catch(() => undefined);
-                    await waitUntil(real, () => !real.sdk.getDialog()?.isOpen, { timeoutTicks: 5 });
+                if (real.sdk?.getDialog?.()?.isOpen) {
+                    await real.bot?.dismissBlockingUI?.().catch(() => undefined);
+                    await waitUntil(real, () => !real.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
                 }
                 return handle.session;
             };
@@ -1994,9 +1994,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 watchSessionEnd(activeSession);
             }
             const s = activeSession;
-            if (s.sdk.getDialog()?.isOpen) {
-                await s.bot.dismissBlockingUI().catch(() => undefined);
-                await waitUntil(s, () => !s.sdk.getDialog()?.isOpen, { timeoutTicks: 5 });
+            if (s.sdk?.getDialog?.()?.isOpen) {
+                await s.bot?.dismissBlockingUI?.().catch(() => undefined);
+                await waitUntil(s, () => !s.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
             }
             resumeStage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
         } catch (error) {
