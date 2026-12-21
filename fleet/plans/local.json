@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797885342537,
+ "at": 1797885969005,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -177,15 +177,17 @@
   },
   {
    "account": "RearGuard",
-   "script": "scripts/generated/thieving60.ts",
-   "args": [],
-   "env": {
-    "TARGET": "10",
-    "CAP": "350"
-   },
+   "script": "scripts/aio-fighter.ts",
+   "args": [
+    "chicken",
+    "TRAIN_BANK=varrock",
+    "TRAIN_SKILL=Strength",
+    "TARGET_LEVEL=35",
+    "CAP=700"
+   ],
    "enabled": true,
    "repeat": false,
-   "goal": "Dedicated non-specialist Shield of Arrav helper for DeadHaggis: pickpocket 60+ coins for Baraek then pre-stage Phoenix half and key",
+   "goal": "Dedicated non-specialist Shield of Arrav helper for DeadHaggis: train Strength 35 on chickens from Varrock East bank",
    "role": "helper"
   }
  ],
