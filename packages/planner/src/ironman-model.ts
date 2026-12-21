@@ -1531,6 +1531,7 @@ function runSimCtx(
     const MAGIC_IDX = ctx.MAGIC_IDX, MAGIC_EARLY_TELE_XP = ctx.MAGIC_EARLY_TELE_XP, MAGIC_TELE_XP = ctx.MAGIC_TELE_XP;
     const maxQp = ctx.maxQp, liveAt = ctx.liveAt;
 
+    if (recordCk && !partialRecord) recordCk.valid = false;
     let wholeAll = true;
     let joinedK = -1;
     for (let k = k0; k < stopAt; k++) {
