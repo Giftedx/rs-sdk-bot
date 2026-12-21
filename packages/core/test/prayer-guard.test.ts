@@ -464,6 +464,23 @@ test('stationary throwers trigger missiles at the walker boundary but do not pre
     }
 });
 
+test('an in-range thrower keeps missiles over a melee hunter still outside its hunt range', () => {
+    for (const reversed of [false, true]) {
+        const { w, s, advance } = world({ prayers: [PROTECT.missiles] });
+        w.combat = 123;
+        startPrayerGuard(s, { hunters: npcHunters(), protect: protectByStyle(npcAttackStyles()) });
+        const thrower = idle(1105, 8);
+        const troll = { ...idle(1112, 2), index: 4 };
+        w.npcs = reversed ? [troll, thrower] : [thrower, troll];
+        advance(2); // Publish the threats, then apply the queued prayer buttons before launch.
+        expect(w.active[PROTECT.missiles]).toBe(true);
+        expect(w.active[PROTECT.melee]).not.toBe(true);
+        w.npcs = [thrower, { ...npc(1112, 1), index: 4 }];
+        advance(3);
+        expect(w.active[PROTECT.melee]).toBe(true);
+    }
+});
+
 test('an idle Death Plateau guard cannot displace protection from incoming rocks', () => {
     for (const id of [1097, 1098]) {
         const { w, s, advance } = world();
