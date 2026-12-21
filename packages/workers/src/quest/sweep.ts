@@ -1234,7 +1234,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (log && out.staff !== undefined) console.log(`QUEST_SWEEP_CAST_STAFF ${JSON.stringify({ quest, staff: out.staff, worn: worn(out.staff), runes: out.runes })}`);
             return out.need;
         };
-        let wornKit = wornKitPlan(quest, castStaff([]), st()?.inventory ?? [], [], s.sdk.getEquipment(), fireKit([]));
+        let wornKit = wornKitPlan(quest, castStaff([]), st()?.inventory ?? [], [], s.sdk.getEquipment(), fireKit([]), baseLevel('Attack'));
         let need = wornKit.need;
         const maxHp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints')?.baseLevel ?? 10;
         const sustain = startQuestSustain(
@@ -1705,7 +1705,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     coins: countItems(pack(), COINS) + countItems(rows(), COINS),
                 });
             }
-            wornKit = wornKitPlan(quest, castStaff(rows(), true), pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
+            wornKit = wornKitPlan(quest, castStaff(rows(), true), pack(), rows(), s.sdk.getEquipment(), fireKit(rows()), baseLevel('Attack'));
             need = withJungleChainBread(wornKit.need, quest, process.env.QUEST_CHAIN_NEXT, baseLevel('Hitpoints'), pack(), rows());
             const p = plan(need, pack(), rows());
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);

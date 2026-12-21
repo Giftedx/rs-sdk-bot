@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { trollAttackDelay } from '../src/quest/helpers';
-import { trollLocationStep, unlockTrollCell } from '../src/quest/troll-rocks';
+import { trollLocationStep, trollMeleeWeaponId, unlockTrollCell } from '../src/quest/troll-rocks';
+import { wornKitPlan } from '../src/quest/sweep-plan';
 
 test('Godric unlock cannot finish Eadgar while the second key is still in the pack', async () => {
     const keys = new Set([3136, 3137]);
@@ -61,4 +62,31 @@ test('use the latest actual send and never wait on resume, another option or an 
     expect(await crossing(3748, 12, [10], 2)).toEqual([]);
     expect(await crossing(3723, 12)).toEqual([]);
     expect(await crossing(3789, 12)).toEqual([]);
+});
+
+test('trollMeleeWeaponId and wornKitPlan equip best owned melee weapon for Troll Stronghold and Troll Romance', () => {
+    expect(trollMeleeWeaponId((id) => (id === 1329 || id === 35 || id === 1287 ? 1 : 0), 99)).toBe(1329);
+    expect(trollMeleeWeaponId((id) => (id === 1333 || id === 1329 ? 1 : 0), 30)).toBe(1329);
+    expect(trollMeleeWeaponId((id) => (id === 1287 ? 1 : 0), 30)).toBe(1287);
+    expect(trollMeleeWeaponId((id) => (id === 1329 ? 1 : 0), 10)).toBeUndefined();
+
+    const bank = [{ id: 3105, count: 1 }, { id: 1329, count: 1 }, { id: 35, count: 1 }];
+    for (const quest of ['troll', 'trolllove']) {
+        const plan = wornKitPlan(quest, new Map([[3105, 1]]), [], bank, []);
+        expect(plan.wear).toEqual([{ id: 3105, required: true }, { id: 1329, required: false }]);
+        expect(plan.need.get(1329)).toBe(1);
+    }
+    const bare = wornKitPlan('troll', new Map([[3105, 1]]), [], [{ id: 3105, count: 1 }], []);
+    expect(bare.wear).toEqual([{ id: 3105, required: true }]);
+
+    // Attack-gated: Attack 30 picks Mithril scimitar (1329) over banked Rune scimitar (1333); Attack 10 adds no weapon.
+    const atk30 = wornKitPlan('troll', new Map([[3105, 1]]), [], [{ id: 3105, count: 1 }, { id: 1333, count: 1 }, { id: 1329, count: 1 }], [], undefined, 30);
+    expect(atk30.wear).toEqual([{ id: 3105, required: true }, { id: 1329, required: false }]);
+    expect(atk30.need.get(1329)).toBe(1);
+    expect(atk30.need.has(1333)).toBe(false);
+
+    const atk10 = wornKitPlan('trolllove', new Map([[3105, 1]]), [], [{ id: 3105, count: 1 }, { id: 1333, count: 1 }, { id: 1329, count: 1 }], [], undefined, 10);
+    expect(atk10.wear).toEqual([{ id: 3105, required: true }]);
+    expect(atk10.need.has(1333)).toBe(false);
+    expect(atk10.need.has(1329)).toBe(false);
 });

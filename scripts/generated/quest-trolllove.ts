@@ -10,7 +10,9 @@
 // ride crashes 1 time in 250 (:162-196): the bot lands at 2799,3794 and the sled lies on 2799,3795.
 // The Trollheim teleport (from Eadgar's Ruse) brings the bot back from the foot of the slope and from Arrg's fight.
 // TR_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { trollLocationStep } from '../../packages/workers/src/quest/troll-rocks';
+import { trollLocationStep, trollMeleeWeaponId } from '../../packages/workers/src/quest/troll-rocks';
+import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest } from './quest-lib';
 
 const ITEM = { swampTar: 1939, wax: 30, sled: 4083, sledWaxed: 4084, sledWax: 4085, flower: 4086, scimitar: 1333, shield: 1201 };
@@ -90,6 +92,12 @@ try {
         }
         await wield(a);
         await wield(b);
+    };
+    const wieldMeleeKit = async () => {
+        const atkLevel = q.s.sdk.getSkill('Attack')?.baseLevel ?? 1;
+        const wep = trollMeleeWeaponId((id) => q.cnt(id) + (worn(id) ? 1 : 0), atkLevel);
+        if (wep !== undefined) await wieldPair(wep, ITEM.shield);
+        else await wield(ITEM.shield);
     };
     let arggProtect: { release(): void } | null = null;
     const pfm = async (on: boolean) => {
@@ -253,7 +261,7 @@ try {
         await q.waitUntil(() => q.near(2794, 3719, 0), 30);
         q.milestone('ride2');
         // 9. Weapon and shield back on; Trollheim teleport; Ug takes the Trollweiss (35).
-        await wieldPair(ITEM.scimitar, ITEM.shield);
+        await wieldMeleeKit();
         await trollheimTo('stronghold');
     }
     if (from('flower')) {
@@ -263,7 +271,7 @@ try {
     if (from('arrg')) {
         // 10. Arrg: "I am here to kill you!" moves the bot to 2914,3611 with an attackable Arrg 4 tiles west
         // (arrg.rs2:69-81); Arrg (level 113, 140 hp, melee and thrown rocks) dead (40).
-        await wieldPair(ITEM.scimitar, ITEM.shield);
+        await wieldMeleeKit();
         // The server can hold the page after the option for 4 ticks (proof trial 3: 848-851), and q.talk() takes 3
         // shut ticks as the end and clicks Arrg again, which cancels the teleport. So this loop waits 6 shut ticks.
         // The stronghold trolls around Arrg (maps/m44_157.jm2: 7 within 10 tiles) attack, and a hit closes the dialog
@@ -288,17 +296,34 @@ try {
             }
             if (z() > 4000) await q.fail('arrg talk');
             await closeDlg();
-            let seen = false, gone = 0;
+            await q.strengthStyle('arrg');
+            const flick = createMeleeBossFlick({
+                st: () => q.st() as any,
+                tick: () => q.T(),
+                holdPrayer: () => holdSessionPrayer(q.s.sdk),
+                togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
+            });
+            let seen = false, gone = 0, lastAtk = -10;
             const t1 = q.T();
-            while (gone < 1 && q.T() - t1 < 500) {
-                await q.guard('arrg');
-                if (q.dialogOpen()) { await closeDlg(); continue; }
-                const n = q.npc(/^arrg$/i);
-                if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
-                seen = true; gone = 0;
-                if (!(n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)) && n.distance > 6) { await q.waitTicks(1); continue; }
-                await q.attack(n);
-                await q.waitUntil(() => !q.npc(/^arrg$/i) || q.dialogOpen(), 6);
+            try {
+                while (gone < 1 && q.T() - t1 < 500) {
+                    await q.guard('arrg');
+                    if (q.dialogOpen()) { flick.release(); await closeDlg(); continue; }
+                    const n = q.npc(/^arrg$/i);
+                    if (!n) { flick.release(); if (seen) gone++; await q.waitTicks(1); continue; }
+                    seen = true; gone = 0;
+                    const attackOp = (n.optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex;
+                    if (attackOp === undefined && n.distance > 6) { flick.release(); await q.waitTicks(1); continue; }
+                    const toggled = flick.tick(q.dialogOpen());
+                    const engaged = q.pos()?.combat?.targetIndex === n.index;
+                    if (toggled || (!engaged && q.T() - lastAtk >= 2)) {
+                        lastAtk = q.T();
+                        void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp ?? 2, reason: 'SDK' });
+                    }
+                    await q.waitTicks(1);
+                }
+            } finally {
+                flick.release();
             }
             if (gone < 1) await q.fail('arrg');
             q.milestone(40);

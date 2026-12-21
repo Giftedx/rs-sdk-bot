@@ -11,7 +11,8 @@
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { trollLocationStep, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
 import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
-import { guardAttackSentAt } from '../../packages/core/src/prayer-guard';
+import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
+import { guardAttackSentAt, holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest } from './quest-lib';
 
 const ITEM = { keyPrison: 3135, keyGodric: 3136, keyEadgar: 3137, talisman: 1458 };
@@ -79,20 +80,34 @@ try {
     // The NPC list covers about 15 tiles: a route that leaves it (the stronghold door to the west hall goes south by
     // 2839,10057, 29 tiles from the generals) ends with no target, so the bot walks back to `home`.
     const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks: number, home?: { x: number; z: number }) => {
+        await q.strengthStyle(label);
+        const flick = createMeleeBossFlick({
+            st: () => q.st() as any,
+            tick: () => q.T(),
+            holdPrayer: () => holdSessionPrayer(q.s.sdk),
+            togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
+        });
         const t1 = q.T();
-        while (!done() && q.T() - t1 < maxTicks) {
-            await q.guard(label);
-            if (q.dialogOpen()) { await closeDlg(); continue; }
-            const n = q.npc(re);
-            if (!n) { if (home) await q.walk(`${label} home`, [{ ...home, tol: 4 }]); else await q.waitTicks(2); continue; }
-            const delay = trollAttackDelay(label === 'dad', q.pos(), n.index, guardAttackSentAt(q.s.sdk) === q.s.tick());
-            if (delay) {
-                await q.waitTicks(delay);
-                continue;
+        let lastAtk = -10;
+        try {
+            while (!done() && q.T() - t1 < maxTicks) {
+                await q.guard(label);
+                if (q.dialogOpen()) { flick.release(); await closeDlg(); continue; }
+                const n = q.npc(re);
+                if (!n) { flick.release(); if (home) await q.walk(`${label} home`, [{ ...home, tol: 4 }]); else await q.waitTicks(1); continue; }
+                const isDad = label === 'dad';
+                const knockback = isDad && q.pos()?.animId === 1157;
+                const delay = trollAttackDelay(isDad, q.pos(), n.index, guardAttackSentAt(q.s.sdk) === q.s.tick());
+                const toggled = flick.tick(q.dialogOpen());
+                if (!knockback && (toggled || (delay === 0 && q.T() - lastAtk >= 2))) {
+                    lastAtk = q.T();
+                    const attackOp = ((n as any).optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
+                    void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp, reason: 'SDK' });
+                }
+                await q.waitTicks(1);
             }
-            const attackOp = ((n as any).optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
-            await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp, reason: 'SDK' });
-            await q.waitUntil(() => done() || q.dialogOpen() || q.pos()?.combat?.targetIndex === n.index || (label === 'dad' && q.pos()?.animId === 1157), 4);
+        } finally {
+            flick.release();
         }
         if (!done()) await q.fail(`fight ${label}`);
     };

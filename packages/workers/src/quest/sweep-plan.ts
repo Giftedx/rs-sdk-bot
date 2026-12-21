@@ -22,6 +22,7 @@ import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_FULL_COST, barcrawlCost, type BarcrawlBar } from './barcrawl';
 import { antipoisonRequired } from './scorpion-poison';
 import { conductorRunes } from './fenk';
+import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
 export { BUCKET, gatherPlan, LOC_SOURCES, MILK, SEA, type Gather, type Pt };
 
@@ -292,10 +293,15 @@ export function wornKitPlan(
     bank: readonly Item[],
     equipment: readonly Item[],
     kit: WornKit = WORN_KIT[quest] ?? [],
+    attackLevel = 99,
 ) {
     const wear = kit.filter(
         (i) => i.required || countItems(bank, i.id) > 0 || countItems(pack, i.id) > 0 || countItems(equipment, i.id) > 0,
     );
+    if ((quest === 'troll' || quest === 'trolllove') && !wear.some((i) => TROLL_MELEE_WEAPONS.some(([id]) => id === i.id))) {
+        const ownedWep = trollMeleeWeaponId((id) => countItems(bank, id) + countItems(pack, id) + countItems(equipment, id), attackLevel);
+        if (ownedWep !== undefined) wear.push({ id: ownedWep, required: false });
+    }
     const need = new Map(base);
     // Regicide crosses the bridge twice. Use any finished supplies before taking
     // the raw items that Koftik's cloth converts on the way through the pass.

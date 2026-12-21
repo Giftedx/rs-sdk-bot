@@ -1,5 +1,20 @@
 type Loc = { id: number; x: number; z: number };
 
+/** 4-tick one-handed melee weapons for Troll Stronghold (Dad, Troll General) & Troll Romance (Arrg), Attack-level-gated. */
+export const TROLL_MELEE_WEAPONS: readonly [number, number][] = [
+    [4587, 60], // Dragon scimitar
+    [1333, 40], // Rune scimitar
+    [1331, 30], // Adamant scimitar
+    [1329, 20], // Mithril scimitar
+    [35, 20],   // Excalibur
+    [1287, 30], // Adamant sword
+];
+
+/** Best wieldable owned melee weapon for Troll Stronghold / Troll Romance combat. */
+export function trollMeleeWeaponId(countOf: (id: number) => number, attackLevel = 99): number | undefined {
+    return TROLL_MELEE_WEAPONS.find(([id, req]) => attackLevel >= req && countOf(id) > 0)?.[0];
+}
+
 // Both doors send the same message. Only the matching key is consumed when
 // quest_troll.rs2 sets the prisoner's flag. The guard cannot give a second copy.
 export async function unlockTrollCell(op: ReturnType<typeof trollLocationStep>, q: { has(id: number): boolean }, label: string, door: Loc, key: number) {
