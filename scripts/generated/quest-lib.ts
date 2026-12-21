@@ -113,6 +113,19 @@ export const isContinueOnlyOptions = (options: readonly DialogueOption[], strict
         && o.buttonType !== BUTTON_OK
         && (!strictButtonType || o.buttonType === undefined || o.buttonType === BUTTON_CONTINUE),
     );
+// True when `step()` sees a continue-only message dialog opened AFTER its action tick. Any game action
+// (OpLoc, OpObj, OpHeld, OpNpc, OpNpcU, IfButton teleport) or TALK_EARLY clears the previous dialog on the server,
+// while SDK state still exposes the old page until the next tick; clicking it same-tick sends a refused ResumePauseButton.
+export function stepMessageReady(
+    tick: number,
+    locSentAt: number,
+    sendFinishedAt: number,
+    closedAt: number,
+    dialog: { isOpen?: boolean; isWaiting?: boolean; options?: readonly DialogueOption[] } | null | undefined,
+): boolean {
+    if (locSentAt === tick || sendFinishedAt === tick || closedAt === tick) return false;
+    return !!dialog?.isOpen && !dialog.isWaiting && isContinueOnlyOptions(dialog.options ?? []);
+}
 // One dialogue page: the SDK state, or the page that the live client holds.
 export type DialoguePage = { isOpen: boolean; isWaiting: boolean; options: readonly DialogueOption[] };
 const pageKey = (p: DialoguePage): string =>
@@ -1142,16 +1155,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             // A message page holds the server script until it is clicked: the Witch's House pot gives its key only
             // after "You find a key hidden under the flower pot." (quest_ball.rs2:7-8). The step clicks it when it
             // opens; the trace showed the click 10 ticks late, at the end of the try, then a second send.
-            const message = () => {
-                // OpLoc clears the previous conversation. Until the next state, the SDK can still
-                // show its last continue page (Hetty's door and cauldron). A refused send leaves it usable.
-                if (locSentAt === s.tick()) return false;
-                const d: any = s.sdk.getDialog();
-                return !!d?.isOpen && !d.isWaiting && isContinueOnlyOptions(d.options ?? []);
-            };
+            let sendFinishedAt = -1;
+            const message = () => stepMessageReady(s.tick(), locSentAt, sendFinishedAt, closedAt, s.sdk.getDialog() as any);
             const sentAt = s.tick();
             overflow.arm(ticks + 5);
-            await sendUntil(send, async (refused, left) => {
+            await sendUntil(async () => { const r: any = await send(); if (r?.success !== false) sendFinishedAt = s.tick(); return r; }, async (refused, left) => {
                 await waitUntil(s, () => until() || refused() || message(), { timeoutTicks: left() });
                 for (let pages = 0; pages < 4 && !until() && message() && s.tick() - sentAt < ticks; pages++) {
                     await s.sdk.sendClickDialog(0);
