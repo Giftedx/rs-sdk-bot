@@ -4336,22 +4336,45 @@ test('planStageTeleportRunes plans multi-stop gather legs, deducts pack+bank per
  ]);
 });
 
-test('collectStageStops includes distant gather stops in execution order', async () => {
+test('collectStageStops mirrors buyFromShops (nextBuyIndex) and gatherItems (ranksByTour + tourCostToGo) order', async () => {
  const { collectStageStops } = await import('../src/quest/sweep');
  const catherby = { x: 2807, z: 3441, level: 0 };
  const rellekka = { x: 2659, z: 3666, level: 0 };
- const beer = { x: 3077, z: 3439, level: 0 };
- const onion = { x: 2680, z: 3655, level: 0 };
- const stops = collectStageStops(
+ const barbBeer = { x: 3077, z: 3439, level: 0 };
+ const westArdyBeer = { x: 2521, z: 3379, level: 0 };
+ const rellekkaOnion = { x: 2680, z: 3655, level: 0 };
+ const lumbyOnion = { x: 3187, z: 3268, level: 0 };
+ // Viking: spawn (ranksByTour=false) keeps first open-access tile (Barbarian Village), pick (ranksByTour=true) picks Rellekka Onion over Lumbridge Onion.
+ const vikingStops = collectStageStops(
   catherby,
   rellekka,
   [],
   [{ id: 1917, count: 1, how: 'spawn' }, { id: 1957, count: 1, how: 'pick' }],
-  [[beer], [onion]],
+  [[barbBeer, westArdyBeer], [lumbyOnion, rellekkaOnion]],
   [],
   new Set(),
  );
- expect(stops).toEqual([beer, onion]);
+ expect(vikingStops).toEqual([barbBeer, rellekkaOnion]);
+ // Death Plateau: nextBuyIndex visits Blurberry -> Ardougne Baker -> Tostig (never Tostig before Blurberry, which staged 2 unused teleports).
+ const ardyBank = { x: 2615, z: 3332, level: 0 };
+ const denulth = { x: 2896, z: 3529, level: 0 };
+ const baker = { x: 2654, z: 3311, level: 0 };
+ const tostig = { x: 2906, z: 3537, level: 0 };
+ const blurberry = { x: 2466, z: 3495, level: 0 };
+ const deathStops = collectStageStops(
+  ardyBank,
+  denulth,
+  [
+   { id: 2309, count: 1, name: 'Bread', npcId: 571, npc: 'Baker', tile: baker },
+   { id: 1905, count: 1, name: 'Asgarnian ale', npcId: 1079, npc: 'Tostig', tile: tostig },
+   { id: 2028, count: 1, name: 'Blurberry special', npcId: 849, npc: 'Barman', tile: blurberry },
+  ] as any,
+  [],
+  [],
+  [],
+  new Set(),
+ );
+ expect(deathStops).toEqual([blurberry, baker, tostig]);
 });
 
 test('canCastTrollheimTeleport enforces Eadgar completion, Magic 61, and unreserved Law/Fire runes or fire staff', async () => {

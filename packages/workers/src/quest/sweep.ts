@@ -11,7 +11,7 @@ import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { bankShut, depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
-import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, type Gather } from '../../../core/src/gather';
+import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { productionStopRequested } from '../../../core/src/production-life';
@@ -133,6 +133,7 @@ import {
     mergeShopAndToolMissing,
     leaveToManorTrip,
     nearestBanks,
+    nextBuyIndex,
     jungleChainNeeds,
     withJungleChainBread,
     needs,
@@ -454,13 +455,13 @@ export function collectStageStops(
     const allowPreGather = opts.allowPreGather ?? true;
     const toSurface = (t: Tile | undefined): Tile | undefined =>
         !t ? undefined : (t.level === 0 && t.z < UNDERGROUND ? t : approachOf(transports, t));
-    const nearestTile = (from: Tile, set: readonly Tile[] | null | undefined): Tile | undefined => {
+    const bestTourTile = (from: Tile, set: readonly Tile[] | null | undefined, toGo: (t: Tile) => number): Tile | undefined => {
         if (!set?.length) return undefined;
         let best = set[0]!;
-        let bestD = cheb(from, best);
+        let bestC = cheb(from, best) + toGo(best);
         for (let i = 1; i < set.length; i++) {
-            const d = cheb(from, set[i]!);
-            if (d < bestD) { best = set[i]!; bestD = d; }
+            const c = cheb(from, set[i]!) + toGo(set[i]!);
+            if (c < bestC) { best = set[i]!; bestC = c; }
         }
         return best;
     };
@@ -478,36 +479,67 @@ export function collectStageStops(
         out.push(s);
         cursor = s;
     };
+    // Mirror buyFromShops's nextBuyIndex ordering so planned legs follow actual shop visitation order
+    // (e.g. Death Plateau visits Blurberry Bar -> Ardougne Baker -> Falador Tele -> Tostig, never Tostig first).
+    const pushBuys = (list: readonly Buy[], nextDest: Tile) => {
+        const rem = [...list];
+        while (rem.length) {
+            const idx = nextBuyIndex(cursor, rem.map((b) => b.tile), nextDest);
+            const [picked] = rem.splice(idx, 1);
+            pushTile(picked!.tile);
+        }
+    };
     const tileByGather = new Map<Gather, readonly Tile[] | null>();
     for (let i = 0; i < gathers.length; i++) tileByGather.set(gathers[i]!, gatherTiles[i] ?? null);
-    const pushGathers = (list: readonly Gather[]) => {
+    // Mirror gatherItems's killTourOrder + tourCostToGo tile selection so multi-spawn gathers pick the tile on the
+    // real route toward `nextDest` (e.g. Viking picks Rellekka Onion rather than Lumbridge Onion).
+    const pushGathers = (list: readonly Gather[], nextDest: Tile) => {
         if (!list.length) return;
         const sets = list.map((g) => tileByGather.get(g) ?? null);
-        const order = killTourOrder(list, cursor, dest, sets);
-        for (const k of order) pushTile(nearestTile(cursor, sets[k]));
+        const order = killTourOrder(list, cursor, nextDest, sets);
+        const orderedGathers = order.map((k) => list[k]!);
+        const orderedSets = order.map((k) => sets[k] ?? null);
+        for (let i = 0; i < orderedSets.length; i++) {
+            const set = orderedSets[i];
+            if (!set?.length) continue;
+            const picked = ranksByTour(orderedGathers, i, nextDest)
+                ? bestTourTile(cursor, set, tourCostToGo(orderedSets.slice(i + 1), nextDest))
+                : set[0];
+            pushTile(picked);
+        }
+    };
+    const firstDestOf = (nextBuys: readonly Buy[], nextGathers: readonly Gather[], fallback: Tile): Tile => {
+        if (nextBuys.length) return nextBuys[0]!.tile;
+        if (nextGathers.length) {
+            const s = tileByGather.get(nextGathers[0]!);
+            if (s?.length) return s[0]!;
+        }
+        return fallback;
     };
     if (joint) {
-        for (const step of joint.steps) {
-            if ('buys' in step) {
-                for (const b of step.buys) pushTile(b.tile);
-            } else {
-                pushGathers(step.gathers);
-            }
+        for (let k = 0; k < joint.steps.length; k++) {
+            const step = joint.steps[k]!;
+            const next = joint.steps[k + 1];
+            const stepDest = next
+                ? ('buys' in next ? firstDestOf(next.buys, [], dest) : firstDestOf([], next.gathers, dest))
+                : firstDestOf(buyOrder.late, [], dest);
+            if ('buys' in step) pushBuys(step.buys, stepDest);
+            else pushGathers(step.gathers, stepDest);
         }
-        for (const b of buyOrder.late) pushTile(b.tile);
+        pushBuys(buyOrder.late, dest);
     } else {
         let afterGathers = gathers;
         if (allowPreGather && gathers.length) {
             const preTiles = [...buyOrder.early.map((b) => b.tile), ...(opts.extraPreTiles ?? [])];
             const pre = sameSideSpawnsFirst(gathers, start, preTiles, dest, gatherTiles);
             if (pre.before.length) {
-                pushGathers(pre.before);
+                pushGathers(pre.before, buyOrder.early[0]?.tile ?? opts.extraPreTiles?.[0] ?? dest);
                 afterGathers = pre.after;
             }
         }
-        for (const b of buyOrder.early) pushTile(b.tile);
-        pushGathers(afterGathers);
-        for (const b of buyOrder.late) pushTile(b.tile);
+        pushBuys(buyOrder.early, firstDestOf([], afterGathers, firstDestOf(buyOrder.late, [], dest)));
+        pushGathers(afterGathers, firstDestOf(buyOrder.late, [], dest));
+        pushBuys(buyOrder.late, dest);
     }
     return out;
 }
