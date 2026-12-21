@@ -321,6 +321,51 @@ describe('OwnKillLootGuard in core loot', () => {
         expect(guard.canLoot(stDead, { id: 1499, x: 2134, z: 4555, reachable: true }, 2658)).toBe(true);
     });
 
+    test('permits picking up an own-kill drop when the same NPC respawns and dies twice on the same tile (Ironman Holthion)', () => {
+        const guard = createOwnKillLootGuard({ ironman: true });
+        const amulet = { id: 1499, x: 2134, z: 4555, count: 1, reachable: true };
+        const ashes = { id: 592, x: 2134, z: 4555, count: 1, reachable: true };
+        const holthion = (hp: number) => ({ index: 1245, id: 1000, x: 2135, z: 4556, tileX: 2134, tileZ: 4555, size: 3, hp });
+        const makeState = (npcs: any[], groundItems: any[], targetIndex = -1): any => ({
+            player: {
+                name: 'Aiobf 5o4l1',
+                worldX: 2135,
+                worldZ: 4564,
+                level: 1,
+                combat: targetIndex >= 0 ? { targetType: 'npc', targetIndex } : { targetType: 'none', targetIndex: -1 },
+            },
+            inventory: [],
+            nearbyPlayers: [],
+            nearbyNpcs: npcs,
+            groundItems,
+        });
+
+        // Kill #1: player attacks Holthion, switches to a respawned Doomion while the final arrow finishes Holthion.
+        const st1 = makeState([holthion(5)], [], 1245);
+        guard.observe(st1, 13512);
+        guard.noteAttacked(st1, holthion(5), 13512);
+        guard.observe(makeState([holthion(0)], [], 1246), 13515);
+        const stDrop1 = makeState([], [ashes, amulet], 1246);
+        guard.observe(stDrop1, 13518);
+        expect(guard.canLoot(stDrop1, amulet, 13518)).toBe(true);
+        expect(guard.canLoot(stDrop1, ashes, 13518)).toBe(true);
+
+        // Kill #2: Holthion respawns with the same index and dies on the exact same tile while pile #1 still lies there.
+        const st2 = makeState([holthion(87)], [ashes, amulet], 1245);
+        guard.observe(st2, 13581);
+        guard.noteAttacked(st2, holthion(87), 13581);
+        guard.observe(makeState([holthion(0)], [ashes, amulet], 1245), 13629);
+        const stDrop2 = makeState([], [ashes, amulet, ashes, amulet], -1);
+        guard.observe(stDrop2, 13632);
+        expect(guard.canLoot(stDrop2, amulet, 13636)).toBe(true);
+        expect(guard.canLoot(stDrop2, ashes, 13636)).toBe(true);
+
+        // An unexplained 3rd pile on the tile must still be refused even for allowlisted items.
+        const stForeign3 = makeState([], [ashes, amulet, ashes, amulet, amulet], -1);
+        guard.observe(stForeign3, 13637);
+        expect(guard.canLoot(stForeign3, amulet, 13637)).toBe(false);
+    });
+
     test('permits player-private Underground Pass amulets and paladin badges', () => {
         const guard = createOwnKillLootGuard();
         const st: any = {
