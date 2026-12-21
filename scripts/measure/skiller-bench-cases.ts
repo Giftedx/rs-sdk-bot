@@ -2553,9 +2553,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       script: 'scripts/chain.ts',
       preset: 'fresh_lumbridge',
       scriptArgs: [
-        'scripts/route/lundail-laws.ts 0 NATURES_TOTAL=685 NATURES_LEAVE=130',
+        'scripts/route/lundail-laws.ts 0 NATURES_TOTAL=684 NATURES_LEAVE=130',
         'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500',
-        'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=1578',
+        'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=750',
       ],
       timeoutMs: 3_600_000,
       output: /"ticks":(\d+)/,
@@ -2565,7 +2565,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 30000 }],
       },
       pass: s => /ok=3 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":(119|1[2-9]\d),/.test(s)
-        && /SMITH_SUPERHEAT_SHORT \{"natures":120,"bars":685,"furnaceBars":565\}/.test(s) && /"barsSuperheated":120,/.test(s),
+        && /SMITH_SUPERHEAT_SHORT \{"natures":120,"bars":684,"furnaceBars":564\}/.test(s) && /"barsSuperheated":120,/.test(s),
     },
     // The control of extra:smith-superheat-shop-99: the same start, smith-iron-furnace to Smithing 99 at the furnace only.
     {

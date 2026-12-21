@@ -11,7 +11,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { questJournalNames } from '../../packages/core/src/quest-status';
 import { rowSkipsOffline, statusFileFor } from './plan-row-live';
-import { planStageForRow } from './plan-stages';
+import { IRON_ARROW_GOAL, planStageForRow } from './plan-stages';
 import { heldItems, offlineResultLine, runStageModule, stageStateFromStatus } from './run-module';
 import { startStatus } from '../../packages/core/src/status';
 import { XP_99, evaluateStage } from './stage-receipt';
@@ -283,7 +283,7 @@ describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => 
     // 34,790 coins for arrows-own's feathers and the qp-frem-ikov-misc kit before its step skipped. With tips short, the
     // step has work and the farm still pays its shortfall (the farm step then fails at login: the test account has no
     // bot.env).
-    for (const [tips, idle] of [[1590, true], [1000, false]] as const) {
+    for (const [tips, idle] of [[IRON_ARROW_GOAL, true], [IRON_ARROW_GOAL - 100, false]] as const) {
         test(`smith-iron-furnace at Smithing 99 with ${tips} tips ${idle ? 'farms nothing and logs in nothing' : 'farms its shortfall'}`, async () => {
             const root = mkdtempSync(join(tmpdir(), 'run-module-idle-'));
             const account = `RunModIdle${Date.now().toString(36)}`;

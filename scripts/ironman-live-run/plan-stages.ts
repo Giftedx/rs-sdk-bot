@@ -121,15 +121,15 @@ export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, MINING_SKILL = 14, THIEVING_SKILL = 17;
 const IRON_ORE = 440;
 // The iron arrows of ranged-dragons, their one large consumer. qp-frem-ikov-misc gives 379,050 Ranged XP before it, so
-// the camp trains about 540,000 XP (Ranged 87 to 99; HaggisIron: 998,458 less 78,750 and 379,050 = 540,658). Live
-// IronKilt at Ranged 97-98 used 2.13 and 2.63 arrows per 1,000 XP with none picked up (RANGED_DRAGONS_RESULT 89 for
-// 41,700 XP and 167 for 63,500), and a trip starts only with MIN_ARROWS 100. IRON_ARROW_NEED is the worst measured rate
-// and that reserve: 1,522. A lower Ranged level hits for less and misses more, so arrows-own buys Lowe's arrows to
-// IRON_ARROW_GOAL, about 4% more, and makes arrows from scratch only to the need. Underground Pass and Regicide use 7.
+// the camp trains about 540,000 XP (Ranged 87 to 99; HaggisIron: 998,458 less 78,750 and 379,050 = 540,658). With camp
+// arrow pickup (ranged-dragons.ts selectCampArrowPiles) and Dargaud's Mithril+Steel upgrade (PR #3227), 3-seed probes
+// spent 352..493 total arrows (0.65..0.92/kXP) and only 172..305 Iron arrows (pr3227v2-50781411818). IRON_ARROW_NEED
+// sizes 1.1/kXP + MIN_ARROWS 100 (695) and IRON_ARROW_GOAL 750 (exact 50 tip bars), covering >150% of worst-case total
+// usage even with 0 Dargaud stock while leaving >200 arrows for Underground Pass & Regicide (50 staged, ~7 fire arrows).
 export const RANGED_DRAGONS_XP = 540_658;
-export const IRON_ARROWS_PER_KXP = 2.63;
+export const IRON_ARROWS_PER_KXP = 1.1;
 export const IRON_ARROW_NEED = Math.ceil(RANGED_DRAGONS_XP * IRON_ARROWS_PER_KXP / 1000) + 100;
-export const IRON_ARROW_GOAL = 1578;
+export const IRON_ARROW_GOAL = 750;
 const IRON_TIPS = 40, IRON_KIT_BARS = 14; // One for Horror and thirteen for the splash kit.
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 /**
@@ -243,10 +243,10 @@ export const threadAndDigKitOrder = (count: number): RowStep => ({
 });
 /**
  * Superheat bars from Smithing 87 (434,374 XP; HaggisIron's live status reads 447,422 before its Superheat row) to 99
- * with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 685 bars, one nature rune each.
+ * with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 684 bars, one nature rune each.
  * plan-row-live.ts superheatNatureStep sizes the live buys from the account's bank.
  */
-export const SUPERHEAT_SHOP_NATURES = 685;
+export const SUPERHEAT_SHOP_NATURES = 684;
 export const SUPERHEAT_SHOP_FROM_XP = 434_374;
 const savedCoins = (save: PracticeSave) =>
     countById([PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []), COINS);
