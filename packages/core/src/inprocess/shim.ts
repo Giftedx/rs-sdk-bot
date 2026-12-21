@@ -249,7 +249,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         && s.stateListeners instanceof Set
         && s.pendingActions instanceof Map
         && s.config && typeof s.config === 'object';
-    const scClient = client as { _scNoRecord?: boolean; _scDirectShim?: boolean };
+    const scClient = client as { _scNoRecord?: boolean; _scDirectShim?: boolean; _scTrustedRecord?: boolean };
     scClient._scNoRecord = !recorder;
     if (canDeliverDirect) scClient._scDirectShim = true;
     let lastChatLen = -1;
@@ -334,8 +334,19 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         s.handleMessage(JSON.stringify(msg));
     };
     const pushState = (kind: 's' | 'p' = 'p') => {
-        const state = client.collectBotState(tick);
-        recorder?.publish(tick, state, kind);
+        const rec = recorder;
+        let state: unknown;
+        if (rec) {
+            scClient._scTrustedRecord = true;
+            try {
+                state = client.collectBotState(tick);
+                rec.publish(tick, state, kind);
+            } finally {
+                scClient._scTrustedRecord = false;
+            }
+        } else {
+            state = client.collectBotState(tick);
+        }
         deliverState(state, Date.now());
         return state;
     };
@@ -412,7 +423,12 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             const mainModalId = typeof (client as { mainModalId?: unknown }).mainModalId === 'number'
                 ? (client as { mainModalId: number }).mainModalId
                 : undefined;
-            hold.tick(tick, teleported, moved, !!state?.dialog?.isOpen, texts ?? EMPTY_TEXTS, magicXp(), mainModalId);
+            const dialogOpen = (state as Record<symbol, unknown> | null)?.[SC_NORM_SYM] === true
+                && (client as { chatModalId?: number; resumedPauseButton?: boolean }).chatModalId === -1
+                && !(client as { resumedPauseButton?: boolean }).resumedPauseButton
+                ? false
+                : !!state?.dialog?.isOpen;
+            hold.tick(tick, teleported, moved, dialogOpen, texts ?? EMPTY_TEXTS, magicXp(), mainModalId);
             teleported = false;
             hookTeleport();
             const t1 = performance.now();
@@ -580,6 +596,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             lockstep.restoreTickClock();
             delete scClient._scNoRecord;
             delete scClient._scDirectShim;
+            delete scClient._scTrustedRecord;
             queue.length = 0;
             indexes.clear();
             for (const release of [...holdWaits]) release();
@@ -638,7 +655,14 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             recorder = stopped ? null : next;
             if (!stopped) scClient._scNoRecord = !recorder;
             if (recorder && !taps) taps = opcodeTap(client) ?? null;
-            if (recorder) recorder.publish(tick, client.collectBotState(tick), 'p');
+            if (recorder) {
+                scClient._scTrustedRecord = true;
+                try {
+                    recorder.publish(tick, client.collectBotState(tick), 'p');
+                } finally {
+                    scClient._scTrustedRecord = false;
+                }
+            }
         },
     };
 }

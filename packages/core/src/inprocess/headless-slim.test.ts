@@ -1766,6 +1766,145 @@ test('direct-shim StateCollector skips tagging when unrecorded, exposes Standard
         shim.stop('done');
         expect(client._scNoRecord).toBeUndefined();
         expect(client._scDirectShim).toBeUndefined();
+        expect(client._scTrustedRecord).toBeUndefined();
+    } finally {
+        ObjType.list = origObjList;
+        IfType.list = origIfList;
+    }
+});
+
+test('trusted shim TickRecorder fast-token path and raw NPC snapshot match stateDelta byte-for-byte while preserving lazy getters', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
+    const IfType = (await import(vendor('server/webclient/src/config/IfType.ts'))).default as any;
+    const { LocIndex } = await import(`${vendor('server/webclient/src/lite/world/LocIndex.ts')}?slimfastrec=1`);
+    const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimfastrec=1`);
+    const { BotStateCollector } = await import(`${vendor('server/webclient/src/bot/StateCollector.ts')}?slimfastrec=1`);
+    const { FAST_STATE_RECORD_KEY, stateDelta, tickRecorder } = await import('../tick-record');
+
+    const origObjList = ObjType.list, origIfList = IfType.list;
+    try {
+        ObjType.list = (id: number) => ({ id, name: `Obj${id}`, cost: 10, iop: [null, null, null, null, 'Drop'] });
+        IfType.list = [];
+        IfType.list[3214] = { linkObjType: Int32Array.of(996, 0), linkObjNumber: Int32Array.of(50, 0) };
+        IfType.list[1688] = { linkObjType: Int32Array.of(0, 0, 0, 1334), linkObjNumber: Int32Array.of(0, 0, 0, 1) };
+
+        const layers = Array.from({ length: 5 }, () => ({ keys: new Int32Array(0), values: new Int32Array(0) }));
+        const scene = new SceneLite(new (LocIndex as any)(layers));
+        scene.setBase(3200, 3200);
+        const map = new CollisionMap();
+        map.version = 1;
+        const npcTypeA = { id: 23, name: 'Knight', vislevel: 46, size: 1, op: ['Attack', 'Pickpocket', null, null, null] };
+        const npcTypeB = { id: 24, name: 'Guard', vislevel: 21, size: 1, op: ['Attack', null, null, null, null] };
+        const multiType = {
+            id: 99, multinpc: true,
+            getVisible: (vars: Int32Array) => (vars[500] === 1 ? npcTypeB : npcTypeA),
+        };
+        const npc1: any = { type: npcTypeA, x: 15 * 128, z: 10 * 128, routeX: Int32Array.of(15), routeZ: Int32Array.of(10), primaryAnim: -1, spotanimId: -1, faceEntity: -1, health: 40, totalHealth: 40, combatCycle: 0, damageCycles: new Int32Array(4) };
+        const npc2: any = { type: multiType, x: 16 * 128, z: 10 * 128, routeX: Int32Array.of(16), routeZ: Int32Array.of(10), primaryAnim: -1, spotanimId: -1, faceEntity: -1, health: 22, totalHealth: 22, combatCycle: 0, damageCycles: new Int32Array(4) };
+        let cycle = 100;
+        const client: any = {
+            world: scene, collision: [map, null, null, null], minusedlevel: 0, mapBuildBaseX: 3200, mapBuildBaseZ: 3200,
+            ingame: true, mainModalId: -1, chatModalId: -1, sideIcon: [2423], selfSlot: 1,
+            npcCount: 2, npcIds: Int32Array.of(1, 2), npc: [null, npc1, npc2],
+            playerCount: 1, playerIds: Int32Array.of(1), players: [null, null],
+            groundObj: [[], [], [], []], groundObjVersion: 1,
+            statEffectiveLevel: new Int32Array(21).fill(70), statBaseLevel: new Int32Array(21).fill(70), statXP: new Int32Array(21).fill(5000), statVersion: 1,
+            invVersion: 1, var: new Int32Array(2048), varVersion: 1,
+            chatText: ['Welcome'], chatUsername: [''], chatType: [0], messageTick: [1], messageSequence: [1], nextMessageSequence: 1,
+            menuNumEntries: 0, resumedPauseButton: false, mapFlagUnsetCount: 0,
+            localPlayer: { name: 'Hero', x: 10 * 128, z: 10 * 128, routeX: Int32Array.of(10), routeZ: Int32Array.of(10), primaryAnim: -1, spotanimId: -1, damageCycles: new Int32Array(4) },
+            getClientCycle: () => cycle, locSceneInfo: () => null, getDialogHistory: () => [], isShopOpen: () => false, isBankOpen: () => false,
+            executeBotAction: () => ({ success: true }), pumpPackets: () => Promise.resolve(),
+            setOnGameTickCallback(cb: any) { client._onTick = cb; },
+        };
+        client.players[1] = client.localPlayer;
+        const collector = new BotStateCollector(client);
+        client.collectBotState = (t: number) => collector.collectState(t, true);
+
+        const sdk: any = Object.assign(Object.create({ handleMessage() {} }), {
+            state: null, stateReceivedAt: 0, stateListeners: new Set(), pendingActions: new Map(),
+            chatHistory: { record() {} }, config: { showChat: true },
+        });
+        const shim = createShim(client, sdk);
+        const fastLines: string[] = [];
+        const rec = tickRecorder(
+            { account: 'Hero', server: 'localhost:8888', script: 'test.ts', argv: [], startedAt: 1 },
+            { write(line) { fastLines.push(line); }, close() {} },
+        );
+        const refPrev = new Map<string, string>();
+        const refLines: string[] = [];
+        let lastSnapshotBeforeDeliver: any = null;
+        const origCollect = client.collectBotState;
+        client.collectBotState = (t: number) => {
+            const st = origCollect(t);
+            lastSnapshotBeforeDeliver = st;
+            return st;
+        };
+
+        shim.start();
+        shim.record(rec);
+        // Reference first 'p' publication from shim.record(rec)
+        const recSnap0 = JSON.parse(JSON.stringify(lastSnapshotBeforeDeliver));
+        const d0 = stateDelta(refPrev, recSnap0);
+        refLines.push(JSON.stringify({ k: 'p', t: 0, d: d0.d, ...(d0.x ? { x: d0.x } : {}) }) + '\n');
+
+        const stepAndCheck = (t: number, expectLazyUnchanged: boolean) => {
+            client._onTick();
+            const st = sdk.state;
+            // _scTrustedRecord must be false after pushState returns, so isCurrent() is false outside recorder.publish.
+            expect(client._scTrustedRecord).toBe(false);
+            expect((st as any)[FAST_STATE_RECORD_KEY]?.isCurrent(st)).toBe(false);
+            if (expectLazyUnchanged) {
+                expect(typeof Object.getOwnPropertyDescriptor(st, 'skills')?.get).toBe('function');
+                expect(typeof Object.getOwnPropertyDescriptor(st, 'inventory')?.get).toBe('function');
+                expect(typeof Object.getOwnPropertyDescriptor(st, 'equipment')?.get).toBe('function');
+                expect(typeof Object.getOwnPropertyDescriptor(st, 'nearbyNpcs')?.get).toBe('function');
+                expect(typeof Object.getOwnPropertyDescriptor(st, 'nearbyLocs')?.get).toBe('function');
+                expect(typeof Object.getOwnPropertyDescriptor(st, 'dialog')?.get).toBe('function');
+            }
+            // Strip player.index added by deliverState to match the pre-deliver state passed to recorder.publish.
+            const clone = JSON.parse(JSON.stringify(st));
+            if (clone.player) delete clone.player.index;
+            const d = stateDelta(refPrev, clone);
+            refLines.push(JSON.stringify({ k: 's', t, d: d.d, ...(d.x ? { x: d.x } : {}) }) + '\n');
+        };
+
+        // Tick 1: completely stationary -> all lazy getters remain lazy across recorder.publish!
+        stepAndCheck(1, true);
+        // Tick 2: NPC1 enters combat hitbar window -> snapshot invalidates and emits HP!
+        npc1.combatCycle = 150;
+        npc1.health = 28;
+        stepAndCheck(2, false);
+        // Tick 3: stationary inside hitbar window -> stays lazy!
+        cycle = 120;
+        stepAndCheck(3, true);
+        // Tick 4: cycle crosses combatCycle (hitbar expires) -> snapshot invalidates and clears HP to null!
+        cycle = 160;
+        stepAndCheck(4, false);
+        // Tick 5: multinpc varVersion changes -> npc2 transforms from Knight to Guard!
+        client.var[500] = 1;
+        client.varVersion = 2;
+        stepAndCheck(5, false);
+        // Tick 6: NPC1 moves + wall encloses it -> reachability invalidates!
+        map.addWall(15, 10, 0, 0, true);
+        map.addWall(15, 10, 0, 1, true);
+        map.addWall(15, 10, 0, 2, true);
+        map.addWall(15, 10, 0, 3, true);
+        map.version = 2;
+        stepAndCheck(6, false);
+        // Tick 7: bank noteMode toggles while closed -> bank token switches -4 -> -3!
+        client.var[115] = 1;
+        client.varVersion = 3;
+        stepAndCheck(7, false);
+        // Tick 8: stationary again -> lazy getters preserved!
+        stepAndCheck(8, true);
+
+        shim.stop('done');
+        const actualDeltaLines = fastLines.filter(l => l.startsWith('{"k":"s"') || l.startsWith('{"k":"p"'));
+        expect(actualDeltaLines).toEqual(refLines);
     } finally {
         ObjType.list = origObjList;
         IfType.list = origIfList;
