@@ -88,7 +88,7 @@ async function key() {
     const tracker = createExperimentTracker();
     const experiment = () => {
         const state = q.s.sdk.getState();
-        return state && tracker.pick(q.s.tick(), state.nearbyNpcs, state.nearbyPlayers ?? [], state.combatEvents ?? []);
+        return state && tracker.pick(q.s.tick(), state.player, state.nearbyNpcs, state.nearbyPlayers ?? [], state.combatEvents ?? []);
     };
     const findKey = mausoleumKeyAfter(q.s.sdk.getGroundItems());
     const drop = () => findKey(q.s.sdk.getGroundItems(), o => q.near(o.x, o.z, 4) && canSessionLootGroundItem(q.s, o));
@@ -96,14 +96,18 @@ async function key() {
         const target = await acquireExperiment({
             experiment,
             waitFor: (pred, ticks) => q.waitUntil(pred, ticks),
-            dash: (label, dx, dz) => q.dash(label, dx, dz, 3, 45),
+            dash: async (label, dx, dz) => {
+                tracker.resetSight();
+                await q.dash(label, dx, dz, 3, 45);
+                tracker.resetSight();
+            },
         });
         if (!target) return q.fail('no uncontested level 51 experiment');
         const cover = q.protectPrayer(PROTECT.melee);
         try {
             const stillFree = () => {
                 const state = q.s.sdk.getState();
-                return !!state && tracker.isFree(q.s.tick(), target.index, state.nearbyNpcs, state.nearbyPlayers ?? [], state.combatEvents ?? []);
+                return !!state && tracker.isFree(q.s.tick(), state.player, target.index, state.nearbyNpcs, state.nearbyPlayers ?? [], state.combatEvents ?? []);
             };
             await q.step('attack experiment', () => {
                 const fresh = experiment();
@@ -145,7 +149,7 @@ async function parts() {
         }
         await operate('enter caverns', memorial, () => z() > 9900);
         await key();
-        await q.dash('mausoleum door', 3511, 9957, 0, 50);
+        await q.dash('mausoleum door', 3511, 9957, 0, 65);
         await operate('through mausoleum door', loc(5170, 3510, 9957), () => x() <= 3510);
         await operate('mausoleum ladder', loc(1757, 3504, 9970), () => z() < 4000);
         for (const g of graves) {

@@ -33,10 +33,13 @@ export function conductorRunes(magic: number, available: (id: number) => number,
     return used;
 }
 
-type Candidate = Pick<NearbyNpc, 'id' | 'index' | 'reachable' | 'hp' | 'maxHp' | 'inCombat' | 'targetIndex' | 'lastCombatTick' | 'distance'>;
+type Candidate = Pick<NearbyNpc, 'id' | 'index' | 'x' | 'z' | 'reachable' | 'hp' | 'maxHp' | 'inCombat' | 'targetIndex' | 'lastCombatTick' | 'distance'>;
 type EventRef = Pick<CombatEvent, 'sourceType' | 'targetType' | 'targetIndex'> & { tick?: number };
+type PlayerPos = { worldX: number; worldZ: number };
+// Well inside the 15-tile NPC viewport so only a true in-view death/despawn counts as absent.
+const EXPERIMENT_IN_VIEW_RADIUS = 10;
 
-export function freeExperiment<T extends Candidate>(npcs: readonly T[],
+export function freeExperiment<T extends Omit<Candidate, 'x' | 'z'>>(npcs: readonly T[],
     players: readonly Pick<NearbyPlayer, 'combatTargetType' | 'combatTargetIndex'>[],
     events: readonly EventRef[],
     freshAfter?: ReadonlyMap<number, number>) {
@@ -52,42 +55,60 @@ export function freeExperiment<T extends Candidate>(npcs: readonly T[],
     }).sort((a, b) => Number(a.hp == null) - Number(b.hp == null) || a.distance - b.distance)[0];
 }
 
-// Tracks level-51 experiment despawn/respawn gaps so StateCollector's 50-tick combatEvents window
-// does not reject a freshly respawned NPC (fenk_experiment_1 respawnrate=8 ticks) on a reused index.
+// Tracks level-51 experiment in-viewport despawn/respawn gaps so StateCollector's 50-tick combatEvents window
+// does not reject a freshly respawned NPC (fenk_experiment_1 respawnrate=8 ticks) on a reused index,
+// while never treating viewport exit/wander-out as a death.
 export function createExperimentTracker() {
-    const known = new Set<number>();
+    const lastPos = new Map<number, { x: number; z: number }>();
     const absent = new Set<number>();
     const freshAfter = new Map<number, number>();
-    const observe = (tick: number, npcs: readonly Pick<Candidate, 'id' | 'index'>[], events: readonly EventRef[]) => {
+    const observe = (tick: number, player: PlayerPos | null | undefined, npcs: readonly Pick<Candidate, 'id' | 'index' | 'x' | 'z'>[]) => {
         const present = new Set<number>();
-        for (const n of npcs) if (n.id === 1676) { present.add(n.index); known.add(n.index); }
-        for (const e of events) if (e.sourceType === 'other_player' && e.targetType === 'npc') known.add(e.targetIndex);
-        for (const idx of known) {
-            if (!present.has(idx)) absent.add(idx);
-            else if (absent.has(idx)) {
+        for (const n of npcs) {
+            if (n.id !== 1676) continue;
+            present.add(n.index);
+            lastPos.set(n.index, { x: n.x, z: n.z });
+            if (absent.has(n.index)) {
+                absent.delete(n.index);
+                freshAfter.set(n.index, tick);
+            }
+        }
+        if (!player) return;
+        for (const [idx, pos] of lastPos) {
+            if (present.has(idx)) continue;
+            if (Math.max(Math.abs(player.worldX - pos.x), Math.abs(player.worldZ - pos.z)) <= EXPERIMENT_IN_VIEW_RADIUS) {
+                absent.add(idx);
+            } else {
+                // Out of viewport: do not mistake viewport exit for a death; drop stale sight tracking.
+                lastPos.delete(idx);
                 absent.delete(idx);
-                freshAfter.set(idx, tick);
             }
         }
     };
     return {
+        resetSight() {
+            lastPos.clear();
+            absent.clear();
+        },
         pick<T extends Candidate>(
             tick: number,
+            player: PlayerPos | null | undefined,
             npcs: readonly T[],
             players: readonly Pick<NearbyPlayer, 'combatTargetType' | 'combatTargetIndex'>[],
             events: readonly EventRef[],
         ): T | undefined {
-            observe(tick, npcs, events);
+            observe(tick, player, npcs);
             return freeExperiment(npcs, players, events, freshAfter);
         },
         isFree<T extends Candidate>(
             tick: number,
+            player: PlayerPos | null | undefined,
             index: number,
             npcs: readonly T[],
             players: readonly Pick<NearbyPlayer, 'combatTargetType' | 'combatTargetIndex'>[],
             events: readonly EventRef[],
         ): boolean {
-            observe(tick, npcs, events);
+            observe(tick, player, npcs);
             return !!freeExperiment(npcs.filter(n => n.index === index), players, events, freshAfter);
         },
     };

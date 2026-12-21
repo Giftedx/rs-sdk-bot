@@ -243,30 +243,44 @@ test('crossNorthSouthDoors handles south-edge garden doors, far approach, and ou
     expect(outEvents).toEqual(['dash:approach castle doors', 'open:3548,3535', 'open:3548,3543', 'dash:laboratory']);
 });
 
-test('createExperimentTracker clears stale prior-life combatEvents on respawn while still rejecting fresh hits', () => {
-    const base = { id: 1676, index: 10, distance: 3, hp: null as number | null, maxHp: null as number | null, inCombat: false, targetIndex: -1, lastCombatTick: null as number | null };
+test('createExperimentTracker clears stale prior-life combatEvents on in-view respawn while never clearing on viewport exit', () => {
+    const northPlayer = { worldX: 3530, worldZ: 9967 };
+    const eastPlayer = { worldX: 3554, worldZ: 9948 };
+    const base = { id: 1676, index: 10, x: 3529, z: 9968, distance: 3, hp: null as number | null, maxHp: null as number | null, inCombat: false, targetIndex: -1, lastCombatTick: null as number | null };
     const staleEvent = { sourceType: 'other_player' as const, targetType: 'npc' as const, targetIndex: 10, tick: 860 };
     const tracker = createExperimentTracker();
 
-    // Another player is fighting #10 at t860 -> rejected.
-    expect(tracker.pick(860, [{ ...base, inCombat: true, lastCombatTick: 860, hp: 18, maxHp: 40 }], [], [staleEvent])).toBeUndefined();
-    // t861: #10 dies and despawns.
-    expect(tracker.pick(861, [], [], [staleEvent])).toBeUndefined();
+    // Another player is fighting #10 at t860 in viewport -> rejected.
+    expect(tracker.pick(860, northPlayer, [{ ...base, inCombat: true, lastCombatTick: 860, hp: 18, maxHp: 40 }], [], [staleEvent])).toBeUndefined();
+    // t861: #10 dies and despawns while player is still <=10 tiles from its last position.
+    expect(tracker.pick(861, northPlayer, [], [], [staleEvent])).toBeUndefined();
     // t869 (respawnrate=8): #10 respawns fresh on the same index while StateCollector still retains the t860 event (<50t).
     const respawned = { ...base };
-    expect(tracker.pick(869, [respawned], [], [staleEvent])).toBe(respawned);
-    expect(tracker.isFree(869, 10, [respawned], [], [staleEvent])).toBe(true);
+    expect(tracker.pick(869, northPlayer, [respawned], [], [staleEvent])).toBe(respawned);
+    expect(tracker.isFree(869, northPlayer, 10, [respawned], [], [staleEvent])).toBe(true);
     // t870: another player tags the freshly respawned #10 -> strictly rejected again.
     const freshEvent = { sourceType: 'other_player' as const, targetType: 'npc' as const, targetIndex: 10, tick: 870 };
-    expect(tracker.pick(870, [respawned], [], [staleEvent, freshEvent])).toBeUndefined();
-    expect(tracker.isFree(870, 10, [respawned], [], [staleEvent, freshEvent])).toBe(false);
+    expect(tracker.pick(870, northPlayer, [respawned], [], [staleEvent, freshEvent])).toBeUndefined();
+    expect(tracker.isFree(870, northPlayer, 10, [respawned], [], [staleEvent, freshEvent])).toBe(false);
 
-    // Arriving after death while a prior-life combatEvent is still in the buffer: respawn clears it on sight.
+    // P1 regression: viewport exit + return (rotating to east_mid and back) MUST NOT clear an active other_player hit!
+    const rotation = createExperimentTracker();
+    const hitAt100 = { sourceType: 'other_player' as const, targetType: 'npc' as const, targetIndex: 10, tick: 100 };
+    expect(rotation.pick(100, northPlayer, [{ ...base, inCombat: false, lastCombatTick: 100 }], [], [hitAt100])).toBeUndefined();
+    // Player dashes 24 tiles SE to east_mid (outside 15-tile NPC viewport); #10 disappears only due to distance.
+    expect(rotation.pick(120, eastPlayer, [], [], [hitAt100])).toBeUndefined();
+    // Player returns at t135; server sends #10 with hp=null, lastCombatTick=null on viewport re-add. Must stay rejected!
+    expect(rotation.pick(135, northPlayer, [{ ...base }], [], [hitAt100])).toBeUndefined();
+    // Same when resetSight() is called on spot rotation even if #10 wandered out of view earlier.
+    rotation.resetSight();
+    expect(rotation.pick(136, northPlayer, [{ ...base }], [], [hitAt100])).toBeUndefined();
+
+    // Arriving when an NPC is already absent (never seen alive nearby) must NOT infer a death from combatEvents alone.
     const late = createExperimentTracker();
     const lateEvent = { sourceType: 'other_player' as const, targetType: 'npc' as const, targetIndex: 12, tick: 880 };
-    expect(late.pick(885, [], [], [lateEvent])).toBeUndefined();
-    const fresh12 = { ...base, index: 12 };
-    expect(late.pick(888, [fresh12], [], [lateEvent])).toBe(fresh12);
+    expect(late.pick(885, northPlayer, [], [], [lateEvent])).toBeUndefined();
+    const unseen12 = { ...base, index: 12 };
+    expect(late.pick(888, northPlayer, [unseen12], [], [lateEvent])).toBeUndefined();
 });
 
 test('acquireExperiment returns immediately when uncontested, waits for respawn, and rotates to east-mid if camped', async () => {
