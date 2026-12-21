@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { statusReadDirs } from '../../core/src/practice-paths';
 import { RECOVERY_SCRIPT } from '../../core/src/session-recovery-permit';
-import { launchEntries, releaseRootFiles } from '../../core/src/worker-release/paths';
+import { workerLaunchers } from '../../core/src/worker-release';
 import { gitIn } from '../src/live-update/inspect';
 import { LIVE_SERVER } from '../src/live-update/plan';
 import { plannedVendorRelease, runLiveUpdateCli } from '../src/live-update/reload';
@@ -121,7 +121,17 @@ describe('live-update vendor drain for gitlink bumps and patch resets', () => {
 
             // Seed patches/rs-sdk-working.patch + minimal launch-release files for real daemonFiles + moveVendor path.
             writeFileSync(join(root, SDK_PATCH), SESSION_PATCH);
-            for (const rel of [...launchEntries, 'scripts/session-check.ts', RECOVERY_SCRIPT, ...releaseRootFiles]) {
+            const launchFiles = [
+                'scripts/swarm.ts',
+                ...workerLaunchers,
+                'packages/core/src/session-recovery.ts',
+                'scripts/session-check.ts',
+                RECOVERY_SCRIPT,
+                'package.json',
+                'bun.lock',
+                'tsconfig.json',
+            ];
+            for (const rel of launchFiles) {
                 const full = join(root, rel);
                 mkdirSync(dirname(full), { recursive: true });
                 writeFileSync(full, rel.endsWith('.ts') ? 'export {};\n' : '{}\n');
