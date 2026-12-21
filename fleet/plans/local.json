@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797870965335,
+ "at": 1797871595525,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -61,7 +61,7 @@
     "--retry-repeat",
     "plan-79-slayer-99:2"
    ],
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Finish Slayer 99 (plan-79-slayer-99) via scripts/ironman-live-run/live-runner.ts (Creature of Fenkenstrain complete)",
    "role": "rehearsal"
@@ -89,7 +89,7 @@
     "--to",
     "plan-79-slayer-99",
     "--retry-repeat",
-    "plan-79-slayer-99"
+    "plan-79-slayer-99:2"
    ],
    "enabled": true,
    "repeat": false,
@@ -141,7 +141,7 @@
     "--alt",
     "Mightyrod",
     "--arrav-alt",
-    "Fingerblastr",
+    "StickyFinger",
     "--plan",
     "optimized",
     "--resume",
@@ -193,6 +193,7 @@
   "fingerblastr",
   "fingersmith",
   "hocuspokeus",
+  "ironhaggis",
   "knightrider",
   "mineyourbiz",
   "mmtha0205",
