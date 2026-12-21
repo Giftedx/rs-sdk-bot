@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { PROTECT, startPrayerGuard } from '../src/prayer-guard';
-import { actionClosesChatModal } from '../src/prayer-guard/interactions';
+import { actionClosesChatModal, PROTECT, startPrayerGuard } from '../src/prayer-guard';
 import { componentId } from '../src/logout';
 
 // A prayer button clears the pending interaction (prayer scripts: p_clearpendingaction, skill_prayer/scripts/prayers).
