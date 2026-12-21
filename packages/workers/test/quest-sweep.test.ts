@@ -4147,6 +4147,36 @@ test('the staging tour puts each buy where the gather tour passes it, keeps gath
  expect(nearestBanks(t(2815,3440))[0]).toMatchObject({x:2809,z:3441,level:0});
 });
 
+test('useStageTour accepts reversed [gathers, buys] tours (Dragon Slayer / Jungle Potion) and Rising Sun Barmaid supplies 1907 near Falador',async()=>{
+ const {stageTour,useStageTour}=await import('../src/quest/sweep');
+ const {NPC_SOURCES,gatherPlan}=await import('../../core/src/gather');
+ const t=(x:number,z:number)=>({x,z,level:0});
+ const buy=(id:number,npc:string,tile:{x:number,z:number,level:number})=>({id,count:1,name:npc,npcId:id,npc,tile});
+ // Reversed [gathers, buys] tour (Dragon Slayer from Falador West Bank: Kandarin gathers before Varrock silk).
+ const gathers=[{id:960,count:3,how:'spawn' as const},{id:434,count:1,how:'mine' as const},{id:301,count:1,how:'spawn' as const}];
+ const sets=[[t(2556,3573)],[t(2629,3145)],[t(2608,3397)]];
+ const silk=[buy(950,'Thessalia',t(3204,3417))];
+ const rev=stageTour(silk,gathers,t(2945,3368),t(3190,3358),sets,new Set<number>());
+ expect(rev.steps).toHaveLength(2);
+ expect('gathers' in rev.steps[0]!).toBe(true);
+ expect('buys' in rev.steps[1]!).toBe(true);
+ expect(rev.split-rev.joint).toBeGreaterThanOrEqual(20);
+ expect(useStageTour(rev)).toBe(true);
+ // Default [buys, gathers] split tour with no gain is not used as a joint tour.
+ expect(useStageTour({steps:[{buys:silk},{gathers}],split:500,joint:500})).toBe(false);
+ expect(useStageTour({steps:[{gathers},{buys:silk}],split:500,joint:490})).toBe(false);
+ expect(useStageTour(null)).toBe(false);
+ // Falador Rising Sun Inn Barmaid (736 at 2957,3370) beats Burthorpe Tostig (2906,3537) for Wizard's mind bomb (1907).
+ expect(NPC_SOURCES[1907]).toMatchObject({npc:736,name:'Barmaid',tile:{x:2957,z:3370,level:0},coins:2,yields:1});
+ const fromFally=gatherPlan([{id:1907,count:1}],t(2945,3368),()=>[],()=>169);
+ expect(fromFally.gathers).toEqual([{id:1907,count:1,how:'npc'}]);
+ expect(fromFally.still).toEqual([]);
+ // Starting right beside Burthorpe Tostig (sold distance 5 < Barmaid distance 167) keeps the shop buy.
+ const fromBurthorpe=gatherPlan([{id:1907,count:1}],t(2906,3537),()=>[],()=>5);
+ expect(fromBurthorpe.gathers).toEqual([]);
+ expect(fromBurthorpe.still).toEqual([{id:1907,count:1}]);
+});
+
 test('sameSideSpawnsFirst gathers start-side spawns before crossing White Wolf Mountain to west shops and quest start',async()=>{
  const {sameSideSpawnsFirst,HECKEL_DUST}=await import('../src/quest/sweep');
  const {gatherTourTiles}=await import('../../../packages/core/src/gather');

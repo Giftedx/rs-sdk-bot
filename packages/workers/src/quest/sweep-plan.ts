@@ -1901,6 +1901,16 @@ export function stageTour(
     return { steps, split, joint };
 }
 
+/**
+ * Whether `sweep.ts` should execute the `stageTour` order instead of the default `[buys, gathers]` split order.
+ * Accepts both interleaved tours (`steps.length > 2`) and reversed `[gathers, buys]` tours (e.g. Dragon Slayer
+ * `split: 1895 -> joint: 1277`, Jungle Potion `split: 802 -> joint: 527`) whenever the gain meets `STAGE_TOUR_MIN_GAIN`.
+ */
+export function useStageTour(tour: { steps: readonly StageStep[]; split: number; joint: number } | null): boolean {
+    if (!tour || tour.split - tour.joint < STAGE_TOUR_MIN_GAIN) return false;
+    return tour.steps.length > 2 || (tour.steps.length === 2 && 'gathers' in tour.steps[0]!);
+}
+
 // Every item consumed by a gather step (tools, nested recipe inputs, and top-level items referenced by a gather's
 // recipe) must be bought before the gathers run.
 export function stageTourInputs(gathers: readonly Gather[], base: ReadonlySet<number>): Set<number> {
