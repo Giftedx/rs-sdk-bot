@@ -12,6 +12,7 @@ import {
     CREST_RUBIES,
     crestPrepEntryBank,
     crestPrepMagicGuildRuneTargets,
+    crestPrepStageNeeds,
     crestPrepTeleRunes,
     shouldCrestPrepWatchtowerTele,
     SHILO_GEM_RESPAWN_TICKS,
@@ -37,6 +38,7 @@ import { SNIPE_LEAD_TICKS, SNIPE_ONLINE_MAX_TICKS, rockSpotter, type RuniteSpot 
 import { parseSiteToken } from '../../packages/core/src/site-census';
 import { isContestedWait, parseWaitOffline, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { clearShopItemDrained } from '../../packages/core/src/shop-memory';
+import { questDefinitions } from '../../packages/core/src/quest-status';
 
 // The gem rock record of each test goes to its own temporary file.
 const freshSpot = () => { shiloGemSpot.path = join(mkdtempSync(join(tmpdir(), 'shilo-spot-')), 'spot.json'); };
@@ -1463,6 +1465,128 @@ test('shouldCrestPrepWatchtowerTele gates on plan, floor 0, Magic >= 58, runes, 
 test('crestPrepEntryBank picks Catherby Bank directly from Camelot teleport landing (2757,3477) and Catherby', () => {
     expect(crestPrepEntryBank({ worldX: 2757, worldZ: 3477, level: 0 })).toEqual({ x: 2809, z: 3441, level: 0 });
     expect(crestPrepEntryBank({ worldX: 2809, worldZ: 3441, level: 0 })).toEqual({ x: 2809, z: 3441, level: 0 });
+    expect(crestPrepEntryBank({ worldX: 2822, worldZ: 2999, level: 0 })).toEqual({ x: 2852, z: 2955, level: 0 });
     expect(crestPrepEntryBank({ worldX: 2945, worldZ: 3368, level: 0 })).toBeUndefined();
     expect(crestPrepEntryBank({ worldX: 2757, worldZ: 3477, level: 1 })).toBeUndefined();
+});
+
+test('crestPrepStageNeeds skips already-spent items on resumed Family Crest stages', () => {
+    expect(crestPrepStageNeeds(0)).toEqual({ complete: false, needFish: true, needBars: true, needRubies: true, needMoulds: true, needAntiCount: 2 });
+    expect(crestPrepStageNeeds(3)).toEqual({ complete: false, needFish: false, needBars: true, needRubies: true, needMoulds: true, needAntiCount: 2 });
+    expect(crestPrepStageNeeds(6)).toEqual({ complete: false, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 2 });
+    expect(crestPrepStageNeeds(10)).toEqual({ complete: false, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 1 });
+    expect(crestPrepStageNeeds(11)).toEqual({ complete: true, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 0 });
+});
+
+test('ensureCrestPrep at stage 10 in Shilo Village exits cleanly at Shilo Bank without mining rubies or fishing', async () => {
+    const crestDef = questDefinitions().find(d => d.name === 'Family Crest')!;
+    let bankOpen = false;
+    let bankGen = 1;
+    let openedAt: { x: number; z: number; level?: number } | undefined;
+    const travels: string[] = [];
+    const inv = [{ id: CREST_PREP_ITEMS.chisel, name: 'Chisel', count: 1, slot: 0 }];
+    const bankItems: Array<{ id: number; name: string; count: number; slot: number }> = [
+        { id: CREST_PREP_ITEMS.antipoison3, name: 'Antipoison(3)', count: 1, slot: 0 },
+        { id: CREST_PREP_ITEMS.law, name: 'Law rune', count: 20, slot: 1 },
+        { id: CREST_PREP_ITEMS.air, name: 'Air rune', count: 120, slot: 2 },
+        { id: CREST_PREP_ITEMS.water, name: 'Water rune', count: 20, slot: 3 },
+        { id: CREST_PREP_ITEMS.earth, name: 'Earth rune', count: 20, slot: 4 },
+        { id: CREST_PREP_ITEMS.fire, name: 'Fire rune', count: 90, slot: 5 },
+        { id: CREST_PREP_ITEMS.death, name: 'Death rune', count: 30, slot: 6 },
+    ];
+    let ticks = 0;
+    const client = {
+        ingame: true,
+        mainModalId: -1,
+        ifType: (id: number) => {
+            if (id === crestDef.id) return { colour: 0xf8f800 };
+            if (id === 8144) return { text: 'Family Crest' };
+            if (id === 8145) return { text: 'Johnathon lost his piece of the family crest to a demon' };
+            return undefined;
+        },
+    };
+    const shiloPos = { worldX: 2852, worldZ: 2955, level: 0 };
+    const fakeQ: CrestPrepHandle = {
+        s: {
+            tick: () => ticks++,
+            onTick: (fn: () => void) => {
+                const id = setInterval(fn, 1);
+                return () => clearInterval(id);
+            },
+            client,
+            bankObservation: () => ({ generation: bankGen, isOpen: bankOpen, items: bankItems }),
+            direct: async (act: any) => {
+                if (act?.type === 'clickComponent' && act.componentId === crestDef.id) client.mainModalId = 8134;
+                if (act?.type === 'closeModal') { client.mainModalId = -1; bankOpen = false; }
+                if (act?.type === 'depositBankItem') {
+                    const row = inv.find(i => i.slot === act.slot);
+                    if (row) { bankItems.push({ ...row, slot: bankItems.length }); inv.splice(inv.indexOf(row), 1); bankGen++; }
+                }
+                return { success: true };
+            },
+            bot: {
+                openBank: async () => { bankOpen = true; bankGen++; return { success: true }; },
+                closeBank: async () => { bankOpen = false; return { success: true }; },
+                depositItem: async (it: any) => {
+                    const row = inv.find(i => i.id === it.id);
+                    if (row) { bankItems.push({ ...row, slot: bankItems.length }); inv.splice(inv.indexOf(row), 1); bankGen++; }
+                    return { success: true };
+                },
+                withdrawItem: async () => ({ success: true }),
+                dropItem: async () => ({ success: true }),
+            },
+            sdk: {
+                getState: () => ({
+                    player: shiloPos,
+                    inventory: inv,
+                    bank: { isOpen: bankOpen, items: bankItems },
+                    nearbyLocs: [{ id: 2213, name: 'Bank booth', x: 2852, z: 2954, distance: 1 }],
+                    nearbyNpcs: [],
+                    skills: [{ name: 'Magic', level: 99, baseLevel: 99 }],
+                }),
+                getSkill: () => ({ level: 99, baseLevel: 99 }),
+                getInventory: () => inv,
+                getDialog: () => ({ isOpen: false, options: [] }),
+                sendClickDialog: async () => ({ success: true }),
+            },
+        } as any,
+        st: () => ({ player: shiloPos, inventory: inv, bank: { isOpen: bankOpen, items: bankItems }, nearbyLocs: [{ id: 2213, name: 'Bank booth', x: 2852, z: 2954, distance: 1 }], nearbyNpcs: [], dialog: { isOpen: false, options: [] } }),
+        pos: () => shiloPos,
+        inv: () => inv,
+        hp: () => 99,
+        xp: () => 0,
+        cnt: (id: number) => inv.filter(i => i.id === id).reduce((a, b) => a + b.count, 0),
+        has: (id: number) => inv.some(i => i.id === id),
+        slot: (id: number) => inv.find(i => i.id === id)?.slot,
+        cheb: (x: number, z: number) => Math.max(Math.abs(shiloPos.worldX - x), Math.abs(shiloPos.worldZ - z)),
+        near: (x: number, z: number, tol = 2) => Math.max(Math.abs(shiloPos.worldX - x), Math.abs(shiloPos.worldZ - z)) <= tol,
+        lvl: () => 0,
+        dialogOpen: () => false,
+        milestone: () => {},
+        guard: async () => {},
+        walk: async (label) => { travels.push(label); },
+        travel: async (label, to) => { travels.push(label); if (/bank/i.test(label)) openedAt = to; },
+        opLoc: async () => ({}),
+        findLoc: () => undefined,
+        talkTo: async () => ({}),
+        opIndex: () => 1,
+        useOnLoc: async () => ({}),
+        useOnItem: async () => ({}),
+        attackNpc: async () => ({}),
+        waitTicks: async () => {},
+        waitUntil: async (pred) => pred(),
+        fail: async (msg) => { throw new Error(msg); },
+    };
+    const origMine = shiloGemMiner.mine;
+    let mined = false;
+    shiloGemMiner.mine = async () => { mined = true; return { gems: 0, end: 'done' }; };
+    try {
+        await ensureCrestPrep(fakeQ);
+    } finally {
+        shiloGemMiner.mine = origMine;
+    }
+    expect(mined).toBe(false);
+    expect(travels.some(t => /shilo gem|hajedy|catherby|witchaven|jiminua/i.test(t))).toBe(false);
+    expect(bankOpen).toBe(false);
+    void openedAt;
 });
