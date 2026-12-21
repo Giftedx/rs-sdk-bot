@@ -6,9 +6,12 @@
 // Server truth: areas/area_falador/scripts/sir_amik_varze.rs2, quests/quest_blackknight/scripts/quest_blackknight.rs2.
 // Map: maps/m47_54.jm2 (fortress), maps/m46_52.jm2 (castle).
 import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { blackknightNeedsHelm } from '../../packages/workers/src/quest/sweep-needs';
 import { openQuest, type Loc } from './quest-lib';
 
 const AMIK = { x: 2960, z: 3336 };                                    // level 2
+const PEKSA_OUT = { x: 3076, z: 3426 };                               // south of Peksa's Helmet Shop door (3076,3427)
+const PEKSA_DOOR = { x: 3076, z: 3427 };                              // loc_1530, Barbarian Village helmet shop door
 const ITEM = { chain: 1101, helm: 1139, cabbage: 1965 };
 const L = {
     door1: { id: 2337, x: 3016, z: 3514 },          // bkfortressdoor1, the guards' door (uniform worn, :14-22)
@@ -64,10 +67,35 @@ try {
         q.milestone(1);
 
         // 2. Falador teleport (2965,3378), batch-wear the uniform, walk north to the fortress door.
-        // When lacking teleport runes, wear the uniform and walk directly to the fortress instead of detouring via 2965,3378.
-        await wearUniform();
-        await q.teleport('falador teleport 1', 'magic:falador_teleport', 2965, 3378, { walkTo: { x: 3016, z: 3512 } });
-        if (!q.near(3016, 3512, 2)) await q.walk('to fortress', [{ x: 3016, z: 3512, tol: 1 }]);
+        // When lacking Bronze med helm (1139), buy it from Peksa (3076,3429, 24 gp) on the way north instead of
+        // detouring Falador -> Barbarian Village -> Wayne during sweep staging (sweep-needs.ts QUEST_OPTIONAL).
+        // When lacking teleport runes, walk directly instead of detouring via 2965,3378.
+        const needHelm = () => blackknightNeedsHelm(q.has, id => worn(id, 0));
+        if (needHelm()) {
+            await q.teleport('falador teleport 1', 'magic:falador_teleport', 2965, 3378, { walkTo: PEKSA_OUT });
+            if (!q.near(PEKSA_OUT.x, PEKSA_OUT.z, 2)) await q.walk('to peksa', [{ x: PEKSA_OUT.x, z: PEKSA_OUT.z, tol: 2 }]);
+            for (let i = 0; i < 3 && needHelm(); i++) {
+                await q.guard('peksa shop');
+                if (q.shutAt(PEKSA_DOOR.x, PEKSA_DOOR.z)) await q.openDoor('peksa door', PEKSA_DOOR.x, PEKSA_DOOR.z);
+                const shop = await q.s.bot.openShop(/^peksa$/i);
+                if (!shop.success) { await q.waitTicks(2); continue; }
+                await q.waitUntil(() => (q.st()?.shop?.shopItems?.length ?? 0) > 0, 6);
+                const match = ((q.st()?.shop?.shopItems ?? []) as any[]).find((si: any) => si.id === ITEM.helm && si.count > 0);
+                if (match) {
+                    await q.s.bot.buyFromShop(match, 1);
+                    await q.waitUntil(() => q.has(ITEM.helm), 6);
+                }
+                await q.s.bot.closeShop();
+            }
+            if (needHelm()) await q.fail('no bronze med helm from peksa');
+            if (q.shutAt(PEKSA_DOOR.x, PEKSA_DOOR.z)) await q.openDoor('peksa door out', PEKSA_DOOR.x, PEKSA_DOOR.z);
+            await wearUniform();
+            if (!q.near(3016, 3512, 2)) await q.walk('to fortress', [{ x: 3016, z: 3512, tol: 1 }]);
+        } else {
+            await wearUniform();
+            await q.teleport('falador teleport 1', 'magic:falador_teleport', 2965, 3378, { walkTo: { x: 3016, z: 3512 } });
+            if (!q.near(3016, 3512, 2)) await q.walk('to fortress', [{ x: 3016, z: 3512, tol: 1 }]);
+        }
         q.milestone('fortress');
     }
 
