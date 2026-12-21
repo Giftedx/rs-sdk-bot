@@ -122,7 +122,7 @@ try {
     };
     // Sends an action, then answers its dialog with pats until ok(); retried.
     const NO_UNDEAD_ACT = new Set(['sacks', 'ivory beads', 'dead beads', 'bone key', 'gate', 'rocks down', 'rocks up', 'gate out', 'exit', 'remains on dolmen']);
-    const act = async (label: string, send: () => unknown, pats: RegExp[], ok: () => boolean, ticks = 25, tries = 5, onChoice?: () => void) => {
+    const act = async (label: string, send: () => unknown, pats: RegExp[], ok: () => boolean, ticks = 25, tries = 5, onChoice?: () => void, started?: () => boolean) => {
         for (let i = 0; i < tries && !ok(); i++) {
             await q.guard(label);
             if (z() > 9000 && !NO_UNDEAD_ACT.has(label)) await clearUndead(label);
@@ -130,10 +130,11 @@ try {
             const plan = i === 0 ? q.planFor(label) : undefined;
             const planState = plan?.length ? { plan, used: false } : undefined;
             // A send that the engine refuses goes again 2 ticks later (quest-lib sendUntil): the candle sent on the dig's
-            // last message tick waited the whole 15-tick try. An open dialog means the send took effect: it is answered.
+            // last message tick waited the whole 15-tick try. An open dialog or started multi-delay script means the send
+            // took effect and must not be resent into landing-hold.
             const sentAt = q.T();
-            await q.sendUntil(send, (refused, left) => answer(pats, () => ok() || (refused() && !q.dialogOpen()), left(), onChoice, planState),
-                () => ok() || q.dialogOpen(), ticks);
+            await q.sendUntil(send, (refused, left) => answer(pats, () => ok() || (refused() && !q.dialogOpen() && !started?.()), left(), onChoice, planState),
+                () => ok() || q.dialogOpen() || !!started?.(), ticks);
             if (!ok() && q.dialogOpen()) await answer(pats, ok, Math.max(1, ticks - (q.T() - sentAt)), onChoice, planState);
         }
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8);
@@ -270,7 +271,7 @@ try {
         let t0 = q.s.tick();
         await act('search mound', () => q.opLoc(mound(), 2), [], () => q.sawText(/may need some tools/i) || msgSince(/start digging/i, t0), 10, 3);
         t0 = q.s.tick();
-        await act('dig', () => q.useOnLoc(ITEM.spade, mound()), [], () => msgSince(/might just be able to crawl/i, t0) || q.sawText(/already excavated/i), 15, 3);
+        await act('dig', () => q.useOnLoc(ITEM.spade, mound()), [], () => msgSince(/might just be able to crawl/i, t0) || q.sawText(/already excavated/i), 15, 3, undefined, () => msgSince(/you start digging/i, t0));
         for (const label of ['candle', 'rope'] as const) {
             const id = ITEM[label], before = q.cnt(id);
             if (!before) await q.fail('missing ' + label + ' at mound');

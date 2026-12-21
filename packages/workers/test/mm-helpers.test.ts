@@ -699,6 +699,15 @@ test('dadKnockbackBlocked covers both delayed processClientsIn ticks of troll_ch
     const trollSrc = readFileSync(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url), 'utf8');
     expect(trollSrc).toContain('dadKnockbackBlocked(');
     expect(trollSrc).toContain('const released = flick.release();');
+    const deathSrc = readFileSync(new URL('../../../scripts/generated/quest-death.ts', import.meta.url), 'utf8');
+    expect(deathSrc).toContain('await q.waitTicks(7);');
+    expect(deathSrc).toContain('if (!q.dialogOpen() && (q.st()?.modalInterface ?? -1) >= 0)');
+    const trollLoveSrc = readFileSync(new URL('../../../scripts/generated/quest-trolllove.ts', import.meta.url), 'utf8');
+    expect(trollLoveSrc).toContain("if (q.xp('Agility') === agi0) await q.waitTicks(1);");
+    const zanarisSrc = readFileSync(new URL('../../../scripts/generated/quest-zanaris.ts', import.meta.url), 'utf8');
+    expect(zanarisSrc).toMatch(/await shut\(\);\s*await retaliate\(\);/);
+    const zqSrc2 = readFileSync(new URL('../../../scripts/generated/quest-zombiequeen.ts', import.meta.url), 'utf8');
+    expect(zqSrc2).toContain('() => msgSince(/you start digging/i, t0)');
 });
 
 test('cutscene hold helpers match Rev 289 Ape Atoll knockout, Bervirius handholds, and Tree Gnome Village wall timings', () => {

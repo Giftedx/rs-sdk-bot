@@ -2403,13 +2403,18 @@ test('pauseFlicks stops 2- and 4-packet flick bursts during settlement while kee
 test('same-tick clickDialogOption(0) is skipped after prior modal-closing actions (togglePrayer, teleport, walkTo, interactLoc, interactNpc) without blocking dialog-first bursts', async () => {
     const { actionClosesChatModal } = await import('../src/prayer-guard');
     const varrockTele = componentId('magic:varrock_teleport');
+    const autoRetalOn = componentId('controls:com_2');
+    const autoRetalOff = componentId('controls:com_3');
+    const stabSpec = componentId('combat_stabsword:specbar');
     expect(actionClosesChatModal({ type: 'togglePrayer', prayerIndex: 14 })).toBe(true);
     expect(actionClosesChatModal({ type: 'closeModal' })).toBe(true);
     expect(actionClosesChatModal({ type: 'walkTo', x: 3200, z: 3200 })).toBe(true);
     expect(actionClosesChatModal({ type: 'interactLoc', locId: 100, x: 3200, z: 3200, optionIndex: 1 })).toBe(true);
     expect(actionClosesChatModal({ type: 'interactNpc', npcIndex: 1, optionIndex: 2 })).toBe(true);
     expect(actionClosesChatModal({ type: 'clickComponent', componentId: varrockTele })).toBe(true);
-    expect(actionClosesChatModal({ type: 'clickComponent', componentId: 151 })).toBe(false);
+    expect(actionClosesChatModal({ type: 'clickComponent', componentId: autoRetalOn })).toBe(true);
+    expect(actionClosesChatModal({ type: 'clickComponent', componentId: autoRetalOff })).toBe(true);
+    expect(actionClosesChatModal({ type: 'clickComponent', componentId: stabSpec })).toBe(false);
     expect(actionClosesChatModal({ type: 'clickDialogOption', optionIndex: 0 })).toBe(false);
 
     const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
@@ -2435,6 +2440,7 @@ test('same-tick clickDialogOption(0) is skipped after prior modal-closing action
     for (const prior of [
         { type: 'togglePrayer', prayerIndex: 10 },
         { type: 'clickComponent', componentId: varrockTele },
+        { type: 'clickComponent', componentId: autoRetalOff },
         { type: 'walkTo', x: 3202, z: 3200 },
         { type: 'interactLoc', locId: 100, x: 3202, z: 3200, optionIndex: 1 },
         { type: 'interactNpc', npcIndex: 2, optionIndex: 1 },

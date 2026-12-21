@@ -166,13 +166,14 @@ try {
                 await q.converse([], () => !q.dialogOpen() && q.sawText(/here goes|i'll roll first/i), 8);
                 // harold_roll holds the player in 3 p_delay(2) plus p_delay(0)s (~11 ticks); wait 12 for protected access.
                 await q.waitTicks(12);
-                // One roll click: a second one would start player_roll again. The win sets harold_lostall (:134-138); the
-                // pause button closes the dice and the queued haroldgamble_end writes the IOU (:148-185).
+                // One roll click: a second one would start player_roll again. player_roll runs two p_delay(2) (3+3=6t)
+                // before p_pausebutton (death_guard_equiproom.rs2:107,112,123), so T+7 is the first legal resume tick;
+                // resuming runs if_close (:124) and haroldgamble_end opens the win dialog on the next tick.
                 await q.s.direct({ type: 'clickComponent', componentId: DICE_ROLL, reason: 'SDK' });
-                await q.waitTicks(6);
+                await q.waitTicks(7);
                 if (c?.writeOpcode) { c.writeOpcode(RESUME_PAUSEBUTTON); c.out.p2(DICE_PAUSE); }
                 await q.waitTicks(1);
-                await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+                if (!q.dialogOpen() && (q.st()?.modalInterface ?? -1) >= 0) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
                 await q.waitUntil(() => q.has(ITEM.iou) || q.dialogOpen(), 8);
                 await q.converse([], () => q.has(ITEM.iou) && !q.dialogOpen(), 20);
             }
