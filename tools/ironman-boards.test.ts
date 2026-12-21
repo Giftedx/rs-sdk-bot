@@ -46,6 +46,20 @@ test('readIronmanBoards reads swarm.json and the snapshot of the main checkout, 
         expect(readIronmanBoards(root, Date.parse(takenAt) + 3 * 60_000)!.lines).toEqual(['ironman-boards Us rank 1 on 1 of 1, maxed 0 (snapshot 3 min old)']);
         writeFileSync(file, JSON.stringify({ takenAt: 'never', points: {}, boards: [] }));
         expect(readIronmanBoards(root, 0)!.lines).toEqual(['ironman-boards Us on no Iron Man board (snapshot age not known)']);
+        // Production 22-board schedule projects finite Slayer and Quest Points (147 QP) finishes rather than "no plan finish".
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [{ script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'MoreHaggis'] }] }));
+        writeFileSync(file, JSON.stringify({
+            base: 'b', takenAt, points: {},
+            boards: [
+                { board: 'Cooking', category: 8, total: 1, rows: [{ rank: 1, name: 'morehaggis', level: 40, ticks: 100 }] },
+                { board: 'Slayer', category: 19, total: 1, rows: [{ rank: 1, name: 'rival_slay', level: 99, ticks: 100_000 }] },
+                { board: 'Quest Points', category: 100, total: 1, rows: [{ rank: 1, name: 'rival_qp', level: 147, ticks: 100_000 }] },
+            ],
+        }));
+        const proj = readIronmanBoards(root, Date.parse(takenAt) + 60_000)!.lines.join('\n');
+        expect(proj).toMatch(/Slayer rival_slay .* vs [\d,]+/);
+        expect(proj).toMatch(/Quest Points rival_qp .* vs [\d,]+/);
+        expect(proj).not.toContain('no plan finish');
         writeFileSync(file, '{');
         expect(readIronmanBoards(root, 0)).toBeNull();
     } finally {

@@ -33,7 +33,10 @@ export function readIronmanBoards(main: string, now: number): { lines: string[];
         const snapshot = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as IronSnapshot : null;
         const at = snapshot ? Date.parse(snapshot.takenAt) : NaN;
         // Each account against its own order (ironman-seeds.json accounts), the plan its live run plays.
-        return ironmanBoardLines(snapshot, accounts, account => plannedFinishes(accountPlanSchedule(account).boards), Number.isFinite(at) ? now - at : null);
+        return ironmanBoardLines(snapshot, accounts, account => {
+            const schedule = accountPlanSchedule(account);
+            return plannedFinishes(schedule.boards, schedule.qp);
+        }, Number.isFinite(at) ? now - at : null);
     } catch {
         return null;
     }
