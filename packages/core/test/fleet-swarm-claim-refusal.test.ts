@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { acquireFleetSwarmClaimAsync, acquireFleetTradeClaimAsync, fleetSwarmClaimRefusalAsync, readFleetAccountClaim } from '../src/fleet-trade-claim';
@@ -10,16 +10,47 @@ import { beginSessionAttempt, lifecycleOwner } from '../src/session-lifecycle';
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
 const server = 'rs-sdk-demo.fly.dev';
 
+type RepoTemplate = { dir: string; bare: string; repo: string };
+let repoTemplate: RepoTemplate | undefined;
+function getRepoTemplate(): RepoTemplate {
+    if (!repoTemplate) {
+        const dir = mkdtempSync(join(tmpdir(), 'fleet-claim-refusal-tpl-'));
+        const bare = join(dir, 'origin.git');
+        const repo = join(dir, 'repo');
+        git(dir, 'init', '--template=', '--bare', bare);
+        appendFileSync(join(bare, 'config'), '\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
+        mkdirSync(repo, { recursive: true });
+        git(dir, 'init', '--template=', repo);
+        appendFileSync(join(repo, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+        repoTemplate = { dir, bare, repo };
+    }
+    return repoTemplate;
+}
+
+beforeAll(() => {
+    getRepoTemplate();
+});
+
+afterAll(() => {
+    if (repoTemplate && dirname(repoTemplate.dir) === tmpdir()) {
+        rmSync(repoTemplate.dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+    repoTemplate = undefined;
+});
+
+// On Linux, concurrent sync execFileSync (readFleetAccountClaim) + async Bun.spawn git children can hit a SIGCHLD wait race,
+// and sequential execution already takes ~0.4 s there. On Windows, overlapping the two async suites cuts runtime by ~1.6x.
+const runRefusalTest = process.platform === 'win32' ? test.concurrent : test;
+
 async function withRepos(run: (a: string, b: string) => Promise<void>) {
+    const tpl = getRepoTemplate();
     const base = mkdtempSync(join(tmpdir(), 'fleet-claim-refusal-'));
     try {
         const remote = join(base, 'origin.git');
         const a = join(base, 'a'), b = join(base, 'b');
-        git(base, 'init', '--bare', remote);
-        appendFileSync(join(remote, 'config'), '\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
-        git(base, 'init', a);
-        git(a, 'remote', 'add', 'origin', remote.replaceAll('\\', '/'));
-        appendFileSync(join(a, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+        cpSync(tpl.bare, remote, { recursive: true });
+        cpSync(tpl.repo, a, { recursive: true });
+        appendFileSync(join(a, '.git', 'config'), `\n[remote "origin"]\n\turl = ${remote.replaceAll('\\', '/')}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`);
         cpSync(a, b, { recursive: true });
         await run(a, b);
     } finally {
@@ -30,7 +61,7 @@ async function withRepos(run: (a: string, b: string) => Promise<void>) {
 // The partner of a live run whose session process died in game: its claim stays held, and its logout proof stays held
 // ("session active or outcome unknown"). Only an authenticated recovery takes that claim, so the check refuses it
 // with the same text as the login, and it passes once the session's logout is confirmed.
-test('the partner check refuses a claim exactly when a login with no recovery is refused', async () => {
+runRefusalTest('the partner check refuses a claim exactly when a login with no recovery is refused', async () => {
     await withRepos(async (a, b) => {
         const target = { account: 'Partner', server, side: 'local' };
         const dead = { ownerAlive: async () => false };
@@ -65,7 +96,7 @@ test('the partner check refuses a claim exactly when a login with no recovery is
 // with the proof `ended disconnected`, and every next login of its own run was refused while the player stood in the
 // world. The same checkout and side now take the claim over at once; the claim of a session that is still open, a
 // failed connect, another checkout, another side and a trade login stay refused.
-test('a dropped session hands its claim to the next login of its own checkout and side only', async () => {
+runRefusalTest('a dropped session hands its claim to the next login of its own checkout and side only', async () => {
     await withRepos(async (a, b) => {
         const target = { account: 'Mainrun', server, side: 'local' };
         const alive = { ownerAlive: async () => true };
