@@ -267,6 +267,38 @@ test('walkPath skips redundant runOn when already enabled and re-enables run aft
     }
     expect((await p3).ok).toBe(true);
     expect(order3).toEqual(['walk', 'runOn:ok']);
+
+    // Starting a walk with run off and a closed door 10 tiles ahead still activates run on tick 0 AFTER the door OpLoc.
+    let x4 = 3000, clickX4 = 3000, doorOpen4 = false, runEnabled4 = false;
+    const order4: string[] = [];
+    const l4 = new Set<() => void>();
+    const p4 = walkPath({
+        pos: () => ({ x: x4, z: 3200, level: 0 }),
+        onTick: cb => { l4.add(cb); return () => l4.delete(cb); },
+        walk: tx => { order4.push(`walk:${tx}`); clickX4 = tx; },
+        interactLoc: () => { order4.push('door'); clickX4 = 3010; },
+        runOn: () => { order4.push('runOn'); runEnabled4 = true; },
+        runState: () => ({ enabled: runEnabled4, energy: 100 }),
+        locs: () => doorOpen4 ? [] : [{ id: 1530, x: 3010, z: 3200, level: 0, name: 'Door', options: ['Open'], optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }],
+        plan: (_l, f, to) => {
+            const pts: { x: number; z: number }[] = [];
+            for (let cx = f.x + 1; cx <= to.x; cx++) pts.push({ x: cx, z: to.z });
+            return pts;
+        },
+    }, [{ x: 3015, z: 3200, tol: 0 }], { maxTicks: 20 });
+    let r4Res: Awaited<typeof p4> | undefined;
+    p4.then(v => { r4Res = v; });
+    for (let i = 0; i < 20 && !r4Res; i++) {
+        const steps = runEnabled4 ? 2 : 1;
+        for (let k = 0; k < steps && x4 !== clickX4; k++) x4 += Math.sign(clickX4 - x4);
+        if (x4 >= 3009 && !doorOpen4) doorOpen4 = true;
+        for (const cb of [...l4]) cb();
+        await Promise.resolve();
+    }
+    const r4 = await p4;
+    expect(r4.ok).toBe(true);
+    expect(order4.slice(0, 2)).toEqual(['door', 'runOn']);
+    expect(r4.ticks).toBeLessThanOrEqual(9);
 });
 
 test('walkPath eliminates redundant same-tile walk re-clicks when moving near a hunter square', async () => {

@@ -416,7 +416,7 @@ try {
                     || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15)
                     || (!hasSet() && resourcesP() < 1)
                     || interrupted(q.T(), moved || !q.near(wx, wz, 1) || p?.animId === 832);
-            }, l0 === 10 ? 6 : 60);
+            }, 60);
             if (i % 10 === 0) console.log(`TEMPLE ${q.T()} levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} sets=${q.cnt(ITEM.plank)}`);
         }
         if (repairedP() < 100 || !allowed()) await q.fail(`temple ${repairedP()} allowed=${allowed()}`);
