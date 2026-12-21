@@ -69,19 +69,6 @@ test('shardBatches partitions packed batches round-robin with full disjoint cove
     expect(parts.flat(2).sort()).toEqual(['b0', 'b1', 'b2', 'b3', 'b4', 'b5']);
 });
 
-test('runWithTimeout completes normal commands and terminates overdue commands without POSIX timeout binary', async () => {
-    const fast = await runWithTimeout([process.execPath, '-e', 'console.log("ok")'], {
-        cwd: process.cwd(), env: process.env, timeoutMs: 3000,
-    });
-    expect(fast.timedOut).toBe(false);
-    expect(fast.stdout.trim()).toBe('ok');
-
-    const slow = await runWithTimeout([process.execPath, '-e', 'setTimeout(() => {}, 5000)'], {
-        cwd: process.cwd(), env: process.env, timeoutMs: 250,
-    });
-    expect(slow.timedOut).toBe(true);
-});
-
 test('parseMatrixArgs parses --case, --seeds, --a-opts, --b-opts, --kits, and --wait', () => {
     const args = parseMatrixArgs([
         '--case', 'extra:spar-duel-hybrid-vs-melee-x8,extra:spar-duel-tribrid-food-vs-melee-x8',
@@ -106,18 +93,49 @@ test('the CI call of the sweep keeps the default pattern: a decimal budget is a 
     expect(args.shard).toEqual({ index: 2, total: 4 });
 });
 
-test('a sweep with no matching case exits 2 and starts no bench', () => {
-    const run = (args: string[]) => Bun.spawnSync(['bun', 'scripts/measure/pvp-sweep.ts', ...args], {
-        cwd: resolve(import.meta.dir, '../..'),
-        stdout: 'pipe', stderr: 'pipe', windowsHide: true, timeout: 20_000,
-    });
-    const none = run(['^no-such-pvp-case$']);
+// Independent read-only subprocess tests: overlap child spawns concurrently.
+test.concurrent('runWithTimeout completes normal commands and terminates overdue commands without POSIX timeout binary', async () => {
+    const [fast, slow] = await Promise.all([
+        runWithTimeout([process.execPath, '-e', 'console.log("ok")'], {
+            cwd: process.cwd(), env: process.env, timeoutMs: 3000,
+        }),
+        runWithTimeout([process.execPath, '-e', 'setTimeout(() => {}, 5000)'], {
+            cwd: process.cwd(), env: process.env, timeoutMs: 250,
+        }),
+    ]);
+    expect(fast.timedOut).toBe(false);
+    expect(fast.stdout.trim()).toBe('ok');
+    expect(slow.timedOut).toBe(true);
+});
+
+test.concurrent('a sweep with no matching case exits 2 and starts no bench', async () => {
+    const run = async (args: string[]) => {
+        const p = Bun.spawn(['bun', 'scripts/measure/pvp-sweep.ts', ...args], {
+            cwd: resolve(import.meta.dir, '../..'),
+            stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+        });
+        const timer = setTimeout(() => p.kill(), 20_000);
+        try {
+            const [exitCode, stdout, stderr] = await Promise.all([
+                p.exited,
+                new Response(p.stdout).text(),
+                new Response(p.stderr).text(),
+            ]);
+            return { exitCode, stdout, stderr };
+        } finally {
+            clearTimeout(timer);
+            if (p.exitCode === null) try { p.kill(); } catch {}
+        }
+    };
+    const [none, emptyShard] = await Promise.all([
+        run(['^no-such-pvp-case$']),
+        // One case packs into one batch, so shard 2 of 2 holds no case.
+        run(['^pvp:monitor$', '--shard', '2/2']),
+    ]);
     expect(none.exitCode).toBe(2);
-    expect(none.stdout.toString()).toContain('PVP_SWEEP no runnable cases');
-    expect(none.stdout.toString()).not.toContain('PVP_SWEEP_BATCH');
-    // One case packs into one batch, so shard 2 of 2 holds no case.
-    const emptyShard = run(['^pvp:monitor$', '--shard', '2/2']);
+    expect(none.stdout).toContain('PVP_SWEEP no runnable cases');
+    expect(none.stdout).not.toContain('PVP_SWEEP_BATCH');
     expect(emptyShard.exitCode).toBe(2);
-    expect(emptyShard.stdout.toString()).toContain('in shard 2/2');
-    expect(emptyShard.stdout.toString()).not.toContain('PVP_SWEEP_BATCH');
+    expect(emptyShard.stdout).toContain('in shard 2/2');
+    expect(emptyShard.stdout).not.toContain('PVP_SWEEP_BATCH');
 });
