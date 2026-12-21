@@ -1,6 +1,6 @@
 {
  "packages/core/test/fleet-lease.test.ts": {
-  "windows": 25
+  "windows": 20
  },
  "packages/core/test/fleet-trade-claim-2.test.ts": {
   "windows": 24
@@ -9,7 +9,7 @@
   "windows": 31
  },
  "packages/core/test/fleet-trade-claim.test.ts": {
-  "windows": 31
+  "windows": 30
  },
  "packages/core/test/pocket-exits.test.ts": {
   "linux": 124,
@@ -49,13 +49,9 @@
   "windows": 15
  },
  "scripts/fleet-owner-claim.test.ts": {
-  "windows": 20
+  "windows": 15
  },
  "scripts/fleet-sync.test.ts": {
   "windows": 20
- },
- "scripts/handoff-inputs.test.ts": {
-  "linux": 13,
-  "windows": 15
  }
 }
