@@ -89,7 +89,9 @@ try {
         await q.walk('to west stairs', [{ x: 3211, z: 3460, tol: 2 }, { x: 3203, z: 3495, tol: 1 }]);
         await q.climb('west stairs 1', stairs(3202, 3497, /climb-up/i), /climb-up/i, () => lv() === 1);
         await q.climb('west stairs 2', stairs(3202, 3497, /climb-up/i), /climb-up/i, () => lv() === 2);
-        await q.talk('rovin', /^captain rovin$/i, [/yes,? i know,? but this is important/i, /demon who wants to invade/i], () => q.has(ITEM.key2), ROVIN, 80);
+        // captain_rovin.rs2:41-45: if_close(); p_delay(2); precedes inv_add(silverlight_key_2, 1).
+        await q.talk('rovin', /^captain rovin$/i, [/yes,? i know,? but this is important/i, /demon who wants to invade/i], () => q.has(ITEM.key2), ROVIN, 80, false, undefined, undefined,
+            () => q.sawText(/yes you are right\. here you go/i) && !q.has(ITEM.key2));
         q.milestone('key2');
         await q.climb('west stairs down 2', stairs(3202, 3497, /climb-down/i), /climb-down/i, () => lv() === 1);
         await q.climb('west stairs down 1', stairs(3202, 3497, /climb-down/i), /climb-down/i, () => lv() === 0);
@@ -135,7 +137,6 @@ try {
         await q.openDoor('prysin door 2', 3206, 3472);
         await q.talk('prysin 2', /^sir prysin$/i, [], () => q.has(ITEM.silverlight), PRYSIN, 60);
         q.milestone(29);
-        await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.silverlight)!, optionIndex: 2, reason: 'SDK' });
         await q.openDoor('prysin door out 2', 3206, 3472);
     }
     if (!worn(ITEM.silverlight)) await q.step('wield silverlight', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.silverlight)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.silverlight), 3, 3);

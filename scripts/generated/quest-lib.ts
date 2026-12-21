@@ -126,6 +126,11 @@ export function stepMessageReady(
     if (locSentAt === tick || sendFinishedAt === tick || closedAt === tick) return false;
     return !!dialog?.isOpen && !dialog.isWaiting && isContinueOnlyOptions(dialog.options ?? []);
 }
+// Eating food via startQuestSustain sends OpHeld, which closes an open chat modal (modal=2 -> 0) on the server
+// before the next tick's SDK state arrives; talkTurns must not blast sendPlan() into a modal closed same-tick.
+export function talkDialogIntact(tick: number, sustainAteAt: number): boolean {
+    return sustainAteAt < tick;
+}
 // One dialogue page: the SDK state, or the page that the live client holds.
 export type DialoguePage = { isOpen: boolean; isWaiting: boolean; options: readonly DialogueOption[] };
 const pageKey = (p: DialoguePage): string =>
@@ -869,9 +874,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         done.add(k);
         console.log(`MILESTONE ${k} ${T()}`);
     };
+    let sustainAteAt = -100;
     const sustain = startQuestSustain({sdk:s.sdk,tick:()=>s.tick(),onTick:cb=>s.onTick(cb),ended:s.ended,direct:async action=>{
+        const at = s.tick();
+        sustainAteAt = at;
         const reply=await s.direct(action);
         if(!reply||typeof reply!=='object'||!('success' in reply)||typeof reply.success!=='boolean')throw Error('quest consume reply unknown');
+        if (reply.success) sustainAteAt = s.tick();
+        else if (sustainAteAt === at) sustainAteAt = -100;
         return{success:reply.success,message:'message' in reply?String(reply.message):undefined};
     // An eat that the game dropped is sent again, twice at most (sustain.ts dropRetries).
     }},{food:FOOD,eatAt:EAT_AT,reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
@@ -1515,8 +1525,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                     // A fresh acknowledgement can precede the first page by p_delay(2).
                     if (still >= 2 && (still >= 4 || !startedMessage || msgCount(startedMessage) === beforeTalk)) break;
                 }
-                freshDialog = !rejected() && openedFresh();
+                const intact = talkDialogIntact(s.tick(), sustainAteAt);
+                freshDialog = !rejected() && openedFresh() && intact;
                 if (done()) { activePlanTail = undefined; recording = null; return; }
+                // Sustain OpHeld closed the modal on the server this tick; wait one tick so SDK sees modal=0 before re-talking.
+                if (!intact && !done() && !stats.died) await waitTicks(s, 1);
                 // On the live server a player can shut a door that is open on a fresh practice server.
                 // The client sends nothing for a target with no route, so no message comes back; the reachable flag says the same.
                 if (!freshDialog && (msgCount(/can't reach that/i) > blocked0 || npc(re)?.reachable === false)) await openDoorNear(npc(re) ?? n, label);
@@ -1528,7 +1541,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             if (freshDialog) plannedLabels.add(label);
             const talkPlan = plan ?? planFor(label);
             const planned = first ? talkPlan : undefined;
-            if (planned && freshDialog) {
+            if (planned && freshDialog && talkDialogIntact(s.tick(), sustainAteAt)) {
                 activePlanTail = undefined;
                 const drain = sendPlan(planned);
                 if (drain > 0) {
