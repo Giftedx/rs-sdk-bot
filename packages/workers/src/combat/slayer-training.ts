@@ -940,6 +940,26 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
     }
 }
 
+export async function rechargeSlayerPrayer(
+    s: Session,
+    walk: Walk,
+    stop: () => boolean,
+    label: string,
+    deps: {
+        leave?: typeof leaveCamp;
+        exitMorytania?: typeof leaveMorytania;
+        recharge?: typeof rechargeCombatAltarIfLow;
+    } = {},
+): Promise<boolean> {
+    await (deps.leave ?? leaveCamp)(s, walk, stop);
+    const p = s.sdk.getState()?.player;
+    if (!stop() && p && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
+        const exit = await (deps.exitMorytania ?? leaveMorytania)(s);
+        if (!exit.ok) return false;
+    }
+    return (deps.recharge ?? rechargeCombatAltarIfLow)(s, { threshold: 1, maxCost: Infinity, stop, label });
+}
+
 async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
     const spec = MASTERS[masterKey];
     await leaveCamp(s, walk, stop, masterKey === 'vannaka', true);
@@ -1469,8 +1489,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if ((state.prayers?.prayerPoints ?? 0) < 8 && !halted()) {
                     if (deferProtect) { prayer?.release(); prayer = null; }
                     const safeWalk: Walk = (dest, r) => travel(s, dest, r, halted);
-                    await leaveCamp(s, safeWalk, halted);
-                    await rechargeCombatAltarIfLow(s, { stop: halted, label: 'Slayer' });
+                    await rechargeSlayerPrayer(s, safeWalk, halted, 'Slayer');
                     if (stop()) break;
                     await enterSite();
                     if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, PROTECT.melee);
@@ -1660,8 +1679,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             throw Error('Slayer needs combat 70, Attack and Strength 60, Prayer 43 with guard');
         }
         if (points() < 12) {
-            await leaveCamp(s, (dest, radius) => travel(s, dest, radius, halted), halted);
-            await rechargeCombatAltarIfLow(s, { stop: halted, label: 'Slayer' });
+            await rechargeSlayerPrayer(s, (dest, radius) => travel(s, dest, radius, halted), halted, 'Slayer');
         }
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
         const remainingXp = Math.max(0, xpForLevel(target) - (skill()?.experience ?? 0));
@@ -1707,12 +1725,10 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (!Object.hasOwn(ALL_SLAYER_CAMPS, task.name)) throw Error('unsupported Slayer assignment ' + task.name);
         const activeName = task.name as SlayerTaskName;
         if (activeName === 'cave crawlers' && points() < crawlerPrayer(task.left)) {
-            await leaveCamp(s, walk, stop);
-            await rechargeCombatAltarIfLow(s, { stop, label: 'Slayer crawlers' });
+            await rechargeSlayerPrayer(s, walk, stop, 'Slayer crawlers');
             if (stop() || points() < crawlerPrayer(task.left)) throw Error('Slayer crawler Prayer reserve unavailable');
         } else if (HIGH_HP_TASKS.has(activeName) && points() < Math.min(25, (s.sdk.getSkill('Prayer')?.baseLevel ?? 43) - 2)) {
-            await leaveCamp(s, walk, stop);
-            await rechargeCombatAltarIfLow(s, { stop, label: 'Slayer ' + activeName });
+            await rechargeSlayerPrayer(s, walk, stop, 'Slayer ' + activeName);
         }
         const before = skill()!.experience;
         const count = await hunt(s, { name: activeName, left: task.left }, done, stop, halted, walk, poison);

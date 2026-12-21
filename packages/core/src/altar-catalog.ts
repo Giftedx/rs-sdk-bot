@@ -327,7 +327,7 @@ export async function pickBestAltarAsync(
     const reachCap = opts.maxCost ?? Infinity;
 
     // Each search's status and time, printed when no altar is found.
-    const tries: { altar: string; status: string; ms: number }[] = [];
+    const tries: { altar: string; status: string; ms: number; cost?: number }[] = [];
     let cold: { stand: Tile; stock?: BankStock } | undefined;
     let compareUntil: number | undefined;
     for (let i = 0; i < ranked.length; i++) {
@@ -344,7 +344,12 @@ export async function pickBestAltarAsync(
         const timeoutMs = compareUntil === undefined ? undefined : Math.floor(compareUntil - t0);
         if (timeoutMs !== undefined && timeoutMs <= 0) break;
         const out = await planTripOffThreadOutcome(from, altar.stand, acct, undefined, altarShareMs(remainingMs), 0, { timeoutMs });
-        tries.push({ altar: altar.name, status: out.status, ms: Math.round(performance.now() - t0) });
+        tries.push({
+            altar: altar.name,
+            status: out.status,
+            ms: Math.round(performance.now() - t0),
+            ...(out.status === 'ok' ? { cost: out.plan.cost } : {}),
+        });
         if (out.status === 'ok' && out.plan.cost <= reachCap && out.plan.cost + destCost < bestScore) {
             bestScore = out.plan.cost + destCost;
             best = { altar, plan: out.plan };
@@ -376,6 +381,6 @@ export async function pickBestAltarAsync(
     // A slow comparison cannot invalidate an already usable altar. Hand
     // only an unresolved search to the runner for preparation after logout.
     if (!best && cold) rememberColdTrip(from, cold.stand, acct, cold.stock);
-    if (!best) console.log(`ALTAR_PICK_NONE ${JSON.stringify({ from, tries })}`);
+    if (!best) console.log(`ALTAR_PICK_NONE ${JSON.stringify({ from, ...(Number.isFinite(reachCap) ? { maxCost: reachCap } : {}), tries })}`);
     return best;
 }

@@ -1264,7 +1264,15 @@ export function safeSharedLootTables(): LootTables | undefined {
 
 export async function rechargeCombatAltarIfLow(
     s: CombatSession,
-    opts: { threshold?: number; stop?: () => boolean; skip?: boolean; label?: string } = {},
+    opts: {
+        threshold?: number;
+        maxCost?: number;
+        legTimeoutTicks?: number;
+        deadlineMs?: number;
+        stop?: () => boolean;
+        skip?: boolean;
+        label?: string;
+    } = {},
     deps: { recharge?: typeof rechargePrayerNearest; world?: typeof getWorld } = {},
 ): Promise<boolean> {
     if (opts.skip || opts.stop?.() || typeof s.direct !== 'function' || typeof s.onTick !== 'function') return false;
@@ -1278,6 +1286,10 @@ export async function rechargeCombatAltarIfLow(
     const threshold = opts.threshold ?? 0.7;
     if (points >= Math.floor(base * threshold)) return false;
     if (opts.stop?.()) return false;
+    const maxCost = opts.maxCost ?? 60;
+    const longWalk = !Number.isFinite(maxCost) || maxCost > 80;
+    const legTimeoutTicks = opts.legTimeoutTicks ?? (longWalk ? undefined : 80);
+    const deadlineMs = opts.deadlineMs ?? (longWalk ? 12_000 : 8_000);
     // The altar trip can bank, walk and pray for tens of ticks; a stop seen on any tick aborts it.
     const ac = opts.stop ? new AbortController() : undefined;
     const off = ac ? s.onTick(() => { if (!ac.signal.aborted && opts.stop?.()) ac.abort('stopped'); }) : undefined;
@@ -1286,10 +1298,10 @@ export async function rechargeCombatAltarIfLow(
         if (ac?.signal.aborted) return false;
         const res = await (deps.recharge ?? rechargePrayerNearest)(s as any, world, {
             minMissing: Math.max(1, base - points),
-            maxCost: 60,
-            legTimeoutTicks: 80,
+            ...(Number.isFinite(maxCost) ? { maxCost } : {}),
+            ...(legTimeoutTicks !== undefined ? { legTimeoutTicks } : {}),
             signal: ac?.signal,
-            routeOpts: { deadline: performance.now() + 8_000 },
+            routeOpts: { deadline: performance.now() + deadlineMs },
             endLevel: 0,
         });
         if (res.ok && res.after > res.before) {
