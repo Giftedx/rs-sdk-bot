@@ -2334,3 +2334,87 @@ test('step() suppresses same-tick stale continue ResumePauseButton after non-OpL
   clearInterval(timer);
  }
 });
+
+test('talk() withholds sendPlan when sustain OpHeld closes the chat modal on the same tick', async () => {
+ const { openQuest, talkDialogIntact } = await import('./quest-lib');
+ expect(talkDialogIntact(10, 10)).toBe(false);
+ expect(talkDialogIntact(10, 9)).toBe(true);
+
+ // Reproduces 50741396388 s7 t=49291 (3146,3201 Lost City warrior): sustain eats food on the tick dialog opens,
+ // closing modal=2 on the server before SDK updates. Pre-fix, talkTurns blasted all plan tokens into modal=0.
+ let tick = 1, hp = 40, modalOpen = false, doneFlag = false, openAfterEat = -1;
+ let inv = [{ id: 379, name: 'Lobster', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+ const planWritesWhileClosed: number[] = [];
+ const planWritesWhileOpen: number[] = [];
+ const callbacks = new Set<() => void>();
+ const client: any = {
+  chatModalId: -1,
+  out: { p1() {}, p2() {} },
+  writeOpcode(op: number) {
+   if (modalOpen) planWritesWhileOpen.push(op);
+   else planWritesWhileClosed.push(op);
+  },
+  flush() { if (modalOpen) { modalOpen = false; client.chatModalId = -1; doneFlag = true; } },
+ };
+ const session: any = {
+  name: 'test_sustain_talk_plan',
+  client,
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { lifeId: 1, respawnCount: 0, worldX: 3146, worldZ: 3201, level: 0, hp, maxHp: 99, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: hp, baseLevel: 99, xp: 13034431 }],
+    inventory: inv.map(i => ({ ...i })),
+    equipment: [],
+    nearbyNpcs: [{ index: 7, name: 'Warrior', x: 3146, z: 3202, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
+    nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+   }),
+   getInventory: () => inv.map(i => ({ ...i })),
+   getEquipment: () => [],
+   getDialog: () => modalOpen
+    ? { isOpen: true, isWaiting: false, text: 'Hello', options: [{ index: 0, text: 'Click here to continue' }] }
+    : { isOpen: false, isWaiting: false, options: [] },
+   sendClickDialog: async () => ({ success: modalOpen }),
+   getSkill: (n: string) => n === 'Hitpoints' ? { level: hp, baseLevel: 99 } : { level: 99, baseLevel: 99 },
+   getSkillXp: () => 0,
+  },
+  direct: async (a: any) => {
+   if (a?.type === 'useInventoryItem' && inv.length) {
+    // Eating closes modal=2 on server immediately; SDK sees modal=0 on next tick.
+    inv = [];
+    hp = 60;
+    modalOpen = false;
+    client.chatModalId = -1;
+    return { success: true };
+   }
+   if (a?.type === 'interactNpc') {
+    openAfterEat = tick + 1;
+    return { success: true };
+   }
+   return { success: true };
+  },
+ };
+ const q = await openQuest({ session, food: [379], strictFood: true, eatAt: 50, burst: false, preserveAutoRetaliate: true });
+ // Start at hp=60 so sustain doesn't eat before the first talk, then drop hp=40 on the tick the dialog opens.
+ hp = 60;
+ const timer = setInterval(() => {
+  tick++;
+  if (openAfterEat === tick) {
+   modalOpen = true;
+   client.chatModalId = 4882;
+   if (inv.length) hp = 40; // Trigger sustain eat on the exact tick modal opens!
+  }
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  await q.talk('warrior', /^warrior$/i, [], () => doneFlag, { x: 3146, z: 3201 }, 30, false, ['R', 'R', 'R']);
+  expect(planWritesWhileClosed).toEqual([]);
+  expect(planWritesWhileOpen.length).toBeGreaterThanOrEqual(3);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});

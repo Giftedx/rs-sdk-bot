@@ -316,7 +316,9 @@ try {
         // The SDK route goes round the castle's north side and in by the west of the swamp (96-118 ticks).
         await q.walk('to shed', [{ x: SHED_DOOR.x - 1, z: SHED_DOOR.z, tol: 0 }]);
     }
-    await q.step('shed door', () => q.opLoc(SHED_DOOR, 1), () => questDone, 10, 4);
+    // quest_zanaris.rs2:94-99: "The world starts to shimmer..." runs on tick 0 before the 6t p_delay(1) + teleport.
+    await q.step('shed door', () => q.opLoc(SHED_DOOR, 1), () => questDone || q.msgCount(/world starts to shimmer/i) > 0, 10, 4);
+    if (!questDone) await q.waitUntil(() => questDone, 10);
     await shut();
     q.milestone(6);
     off();

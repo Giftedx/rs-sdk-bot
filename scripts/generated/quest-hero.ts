@@ -135,6 +135,9 @@ function inGripCastLane(grip: { x: number; z: number }): boolean {
     return grip.z === GRIP_LURE_TILE.z && grip.x >= 2774 && grip.x <= 2779;
 }
 
+// summon_grip (brimhaven_scarface_mansion.rs2:28-29) runs if_close; p_delay(6) (7t) after summoning Grip.
+export const GRIP_SUMMON_DELAY_TICKS = 7;
+
 // summon_grip holds Grip during p_delay(6). Reopen only after he leaves both the lure and the helper's line of fire.
 export function gripLureLapsed(reached: boolean, grip: { x: number; z: number; hp?: number } | undefined, delayed = false): boolean {
     return reached && !delayed && !!grip && grip.hp !== 0 && !inGripCastLane(grip);
@@ -1086,6 +1089,7 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
         }
         await waitFlag(q, 'p-ready', 1500);
         const stand = { x: 2775, z: 3197 };
+        let lureDelayUntil = 0;
         for (let k = 0; k < 8 && !flags.has('grip-dead'); k++) {
             await q.guard('cabinet');
             if (!q.near(stand.x, stand.z, 0)) await q.walk('cabinet', [{ ...stand, tol: 0 }]);
@@ -1093,6 +1097,7 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
             await q.opLoc(liveLoc(q, LOC.cabinet, [2635, 2636]), 1);
             await q.waitUntil(() => q.dialogOpen(), 12);
             if (q.dialogOpen()) await q.converse([/won't notice me/i], () => !q.dialogOpen(), 20);
+            lureDelayUntil = q.T() + GRIP_SUMMON_DELAY_TICKS;
             set('b-cabinet');
             let reached = false;
             await q.waitUntil(() => {
@@ -1106,7 +1111,7 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
             if (ground(q, ITEM.gripKeys)) set('grip-dead');
         }
         if (!flags.has('grip-dead')) await q.fail('grip not killed');
-        await q.waitUntil(() => !!ground(q, ITEM.gripKeys), 10);
+        await q.waitUntil(() => !!ground(q, ITEM.gripKeys) && q.T() >= lureDelayUntil, 15);
         await pickup(q, 'grip keys', ITEM.gripKeys);
         q.milestone('grip keys');
     }

@@ -224,4 +224,11 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mortton.ts'), 'utf8')).toContain('interrupted(q.T(), moved || !q.near(wx, wz, 1) || p?.animId === 832)');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mortton.ts'), 'utf8')).not.toContain('l0 === 10 ? 6 : 60');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-druidspirit.ts'), 'utf8')).toContain('/blessings of Saradomin/i');
+    const heroSrc = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-hero.ts'), 'utf8');
+    expect(heroSrc).toContain('GRIP_SUMMON_DELAY_TICKS = 7');
+    expect(heroSrc).toContain('q.T() >= lureDelayUntil');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-zanaris.ts'), 'utf8')).toContain('/world starts to shimmer/i');
+    const demonSrc = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-demon.ts'), 'utf8');
+    expect(demonSrc).toContain('/yes you are right\\. here you go/i');
+    expect(demonSrc.match(/slot: q\.slot\(ITEM\.silverlight\)!/g)?.length).toBe(1);
 });
