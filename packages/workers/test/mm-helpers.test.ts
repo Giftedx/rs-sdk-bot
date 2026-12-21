@@ -677,7 +677,9 @@ test('cutscene hold helpers match Rev 289 Ape Atoll knockout, Bervirius handhold
     expect(berviriusTombExited({ worldX: 2765, worldZ: 2976 })).toBe(true);
 
     expect(TREE_WALL_EXIT_Z).toBe(3255);
-    expect(TREE_WALL_CUTSCENE_DELAY_TICKS).toBe(7);
-    expect(treeWallCutsceneDelay(true)).toBe(7);
+    expect(TREE_WALL_CUTSCENE_DELAY_TICKS).toBe(8);
+    expect(treeWallCutsceneDelay(true)).toBe(8);
     expect(treeWallCutsceneDelay(false)).toBe(0);
+    const jungleSrc = readFileSync(new URL('../../../scripts/generated/quest-junglepotion.ts', import.meta.url), 'utf8');
+    expect(jungleSrc).toContain('else if (!q.near(TRUFITUS.x, TRUFITUS.z, 6)) await q.walk(`back from ${label}`');
 });

@@ -48,6 +48,8 @@ try {
         const unidSlot = q.slot(unid);
         if (unidSlot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: unidSlot, optionIndex: 1, reason: 'SDK' });
         if (cave) await leaveJogreCave(q);
+        // identify_herb (herblore.rs2:2-7) has 0 p_delay: walk back on the same tick instead of firing a duplicate same-tick OpHeld.
+        else if (!q.near(TRUFITUS.x, TRUFITUS.z, 6)) await q.walk(`back from ${label}`, [{ x: TRUFITUS.x, z: TRUFITUS.z, tol: 5 }]);
         if (!q.has(clean)) await q.step(`identify ${label}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(unid)!, optionIndex: 1, reason: 'SDK' }), () => q.has(clean), 4, 4);
         q.milestone(2 * i + 2);
         // Trufitus: "Of course!" takes the clean herb and names the next one (trufitus.rs2:311-397).

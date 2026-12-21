@@ -770,8 +770,8 @@ export const berviriusTombExited = (pos: { worldX: number; worldZ: number } | nu
     !!pos && pos.worldZ < 9000 && pos.worldX >= BERVIRIUS_TOMB_EXIT_X;
 
 // Tree Gnome Village khazzacklowwall (quest_tree.rs2:54-65): ~agility_exactmove to z=3254, p_teleport to z=3255, then
-// when khazard_commander is within 4 tiles p_delay(1) + p_delay(2) + p_delay(2) = 7 ticks delayed from landing tick.
+// when khazard_commander is within 4 tiles p_delay(1) + p_delay(2) + p_delay(2) = 8 ticks delayed from landing tick.
 export const TREE_WALL_EXIT_Z = 3255;
-export const TREE_WALL_CUTSCENE_DELAY_TICKS = 7;
+export const TREE_WALL_CUTSCENE_DELAY_TICKS = 8;
 export const treeWallCutsceneDelay = (commanderNearby: boolean): number =>
     commanderNearby ? TREE_WALL_CUTSCENE_DELAY_TICKS : 0;
