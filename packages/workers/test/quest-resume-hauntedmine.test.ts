@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hauntedmineJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
+import { isLiveTreusBoss, takeTreusRewardKey, type TreusBossNpc } from '../src/quest/treus';
 import { REPO_ROOT } from '../src/quest/types';
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_hauntedmine';
@@ -41,5 +42,90 @@ describe('Haunted Mine resume', () => {
         expect(resume.held!(4)).toEqual([4078, 4075]);
         expect(resume.held!(5)).toEqual([4075]);
         expect(resume.held!(9)).toEqual([4077]);
+    });
+});
+
+describe('Haunted Mine reward key pickup', () => {
+    test('waits for inv_add(4077) and closes the take mesbox even while dying Treus Dayth (hp=0) is still in nearbyNpcs', async () => {
+        let tick = 0;
+        let hasKey = false;
+        let dialogOpen = false;
+        let takes = 0;
+        let shuts = 0;
+        let bossNpc: TreusBossNpc = { hp: 0, maxHp: 100 }; // ~npc_death npc_delay(2) still visible on arrival from W cast tile
+
+        const ok = await takeTreusRewardKey({
+            hasKey: () => hasKey,
+            defeated: () => true,
+            boss: () => bossNpc,
+            keyNpc: () => (hasKey ? undefined : { index: 19327 }),
+            dialogOpen: () => dialogOpen,
+            takeKey: async () => { takes++; },
+            waitUntil: async (cond, maxTicks) => {
+                for (let i = 0; i < maxTicks && !cond(); i++) {
+                    tick++;
+                    if (tick === 1) hasKey = true; // inv_add(hauntedmine_reward_key, 1) arrives 1 tick after Take
+                    if (tick === 2) { bossNpc = undefined; dialogOpen = true; } // p_delay(0); npc_del; ~mesbox(...)
+                }
+            },
+            shut: async () => { if (dialogOpen) { shuts++; dialogOpen = false; } },
+        });
+
+        expect(ok).toBe(true);
+        expect(hasKey).toBe(true);
+        expect(takes).toBe(1);
+        expect(shuts).toBe(1);
+        expect(dialogOpen).toBe(false);
+    });
+
+    test('does not short-circuit on dying hp=0 boss when kill page was missed, and still detects a fresh living boss respawn', async () => {
+        expect(isLiveTreusBoss(undefined)).toBe(false);
+        expect(isLiveTreusBoss({ hp: 0, maxHp: 100 })).toBe(false);
+        expect(isLiveTreusBoss({ hp: 100, maxHp: 100 })).toBe(true);
+
+        // Unobserved defeat with dying hp=0 ghost still visible -> still waits for key pickup.
+        let tickA = 0;
+        let keyA = false;
+        const okA = await takeTreusRewardKey({
+            hasKey: () => keyA,
+            defeated: () => false,
+            boss: () => (tickA < 2 ? { hp: 0, maxHp: 100 } : undefined),
+            keyNpc: () => ({ index: 19327 }),
+            dialogOpen: () => false,
+            takeKey: async () => {},
+            waitUntil: async (cond, maxTicks) => {
+                for (let i = 0; i < maxTicks && !cond(); i++) {
+                    tickA++;
+                    if (tickA === 2) keyA = true;
+                }
+            },
+            shut: async () => {},
+        });
+        expect(okA).toBe(true);
+
+        // Real boss respawn (not defeated) -> closes cutscene dialog and yields false once living hp=100 boss spawns.
+        let tickB = 0;
+        let dialogB = false;
+        let bossB: TreusBossNpc = undefined;
+        let shutsB = 0;
+        const okB = await takeTreusRewardKey({
+            hasKey: () => false,
+            defeated: () => false,
+            boss: () => bossB,
+            keyNpc: () => ({ index: 19327 }),
+            dialogOpen: () => dialogB,
+            takeKey: async () => {},
+            waitUntil: async (cond, maxTicks) => {
+                for (let i = 0; i < maxTicks && !cond(); i++) {
+                    tickB++;
+                    if (tickB === 2) dialogB = true;
+                    if (tickB === 4) bossB = { hp: 100, maxHp: 100 };
+                }
+            },
+            shut: async () => { if (dialogB) { shutsB++; dialogB = false; } },
+        });
+        expect(okB).toBe(false);
+        expect(shutsB).toBe(1);
+        expect(isLiveTreusBoss(bossB)).toBe(true);
     });
 });

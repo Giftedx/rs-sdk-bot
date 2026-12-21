@@ -17,7 +17,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
 import { HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 type L = { id: number; x: number; z: number };
@@ -583,13 +583,16 @@ try {
                 await q.fail('Treus healing reserve spent before key');
             }
             await makeRewardSpace();
-            const k = keyNpc();
-            if (k) await q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' });
-            await q.waitUntil(() => q.has(ITEM.rewardKey) || !!boss(), 15);
-            // hauntedmine_boss_ghost.rs2:31-34: inv_add(reward_key) precedes p_delay(0); npc_del; ~mesbox(...).
-            if (q.has(ITEM.rewardKey) && !boss()) await q.waitUntil(() => q.dialogOpen(), 2);
-            await shut();
-            await q.waitUntil(() => q.has(ITEM.rewardKey) || !!boss(), 10);
+            await takeTreusRewardKey({
+                hasKey: () => q.has(ITEM.rewardKey),
+                defeated: killed,
+                boss,
+                keyNpc,
+                dialogOpen: () => q.dialogOpen(),
+                takeKey: (k) => q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }),
+                waitUntil: (ok, ticks) => q.waitUntil(ok, ticks),
+                shut,
+            });
             }
         } finally {
             ghostPfm?.release();
