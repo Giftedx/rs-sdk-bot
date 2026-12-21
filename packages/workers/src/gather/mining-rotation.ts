@@ -542,6 +542,18 @@ export async function runRotationMining(
                 const f = firstRoll(delay, n + 1, rate);
                 active.roll = f.roll;
                 delay = f.delay;
+            } else if (
+                active.arrival === undefined &&
+                canCut &&
+                delay < n + 1 &&
+                ticksTo(active.rock) <= 2 &&
+                actions.length + 3 <= USER_EVENT_CAP
+            ) {
+                // Pre-arm knife reset mid-run once within 2 run-ticks (<=4 tiles) of a distant rock so action_delay
+                // does not expire before arrival and trigger a full slow-pickaxe cycle.
+                cut();
+                actions.push({ type: 'interactLoc', x: active.loc.x, z: active.loc.z, locId: active.loc.id, optionIndex: 1 });
+                active.sent = n + 1;
             }
             if (active.roll !== undefined && n >= active.roll) {
                 if (canCut) {
@@ -581,7 +593,7 @@ export async function runRotationMining(
                 const pick = best;
                 if (s.inventory.length >= 27) drops(1);
                 if (modal && actions.length < USER_EVENT_CAP) actions.push({ type: 'closeModal' });
-                if (canCut && delay < n + 1 && actions.length + 2 < USER_EVENT_CAP) cut();
+                if (canCut && delay < n + 1 && ticksTo(pick.r) <= 2 && actions.length + 2 < USER_EVENT_CAP) cut();
                 actions.push({ type: 'interactLoc', x: pick.loc!.x, z: pick.loc!.z, locId: pick.loc!.id, optionIndex: 1 });
                 attempts++;
                 active = { rock: pick.r, loc: pick.loc!, sent: n + 1 };

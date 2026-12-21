@@ -78,6 +78,27 @@ export function ownStatusRow(account: string, server = accountServer(account), r
 }
 const EMPTY_SHELF_EXIT_TICKS = 3;
 
+export function isPreFundedRealmShop(o: {
+    hasRealm: boolean;
+    realmTollHeld: boolean;
+    coins: number;
+    desiredInitialFloat: number;
+    coinReserve: number;
+    maxItems: number;
+    freeSlots: number;
+    bankPack: boolean;
+    hasUnexpectedPackItems: boolean;
+}): boolean {
+    return o.hasRealm
+        && o.realmTollHeld
+        && o.coins >= o.desiredInitialFloat
+        && o.coins > o.coinReserve
+        && Number.isFinite(o.maxItems)
+        && o.maxItems > 0
+        && o.freeSlots >= o.maxItems
+        && (!o.bankPack || !o.hasUnexpectedPackItems);
+}
+
 export function pickStartupShopBank(
     start: { worldX: number; worldZ: number; level?: number } | null | undefined,
     bankSpot: { x: number; z: number },
@@ -1069,6 +1090,21 @@ export async function runShopBuy(
         && coins() > COIN_RESERVE
         && (!STOP_AT_TARGET || Number.isFinite(MAX_ITEMS))
         && (28 - s.sdk.getInventory().length) >= Math.max(1, conf.items.length);
+    const realmTollHeld = !conf.realm || s.sdk.getInventory().some(i => conf.realm!.toll.item.test(i.name));
+    const hasUnexpectedRealmPack = initialNonCoins.some(
+        i => !conf.items.some(t => t.re.test(i.name)) && !(conf.realm && conf.realm.toll.item.test(i.name)),
+    );
+    const preFundedRealm = isPreFundedRealmShop({
+        hasRealm: !!conf.realm,
+        realmTollHeld,
+        coins: coins(),
+        desiredInitialFloat,
+        coinReserve: COIN_RESERVE,
+        maxItems: MAX_ITEMS,
+        freeSlots: 28 - s.sdk.getInventory().length,
+        bankPack: BANK_PACK,
+        hasUnexpectedPackItems: hasUnexpectedRealmPack,
+    });
     const start = pos();
     const needsPackClear = BANK_PACK && initialNonCoins.length > 0 && initialNonCoins.some(i => !conf.items.some(t => t.re.test(i.name)));
     const nearStartBank = pickStartupShopBank(start, conf.bankSpot, !!conf.realm, preFundedStackable);
@@ -1082,7 +1118,7 @@ export async function runShopBuy(
         if (coins() < conf.fare) console.log(`WARN far trip fares: ${conf.fare} coins needed, ${coins()} in pack${b.success ? '' : `; openBank: ${b.message}`}`);
     }
     await enterRealm();
-    if (!preFundedStackable || needsPackClear) {
+    if ((!preFundedStackable && !preFundedRealm) || needsPackClear) {
         await bank(true, { targetSpot: nearStartBank, clearPack: needsPackClear, stageTele: Boolean(nearStartBank) });
         // A nearby map bank may have no booth or banker (Shantay chest). Fall back to the
         // shop's bank before treating the coins left in the pack as the entire budget.
@@ -1413,7 +1449,7 @@ export async function runShopBuy(
     if (!halted()) await leaveRealm();
     const hasHeldTargets = s.sdk.getInventory().some(i => conf.items.some(t => t.re.test(i.name)));
     const skipPostBank = (boughtTotal === 0 && !hasHeldTargets)
-        || (!BANK_PACK && allStackableTargets && boughtTotal > 0);
+        || (!BANK_PACK && (allStackableTargets || preFundedRealm) && boughtTotal > 0);
     if (!halted() && !skipPostBank) await bank(false);
     if (!halted() && (pos()?.level ?? 0) === 1 && !conf.realm?.inside(pos() ?? { worldX: 0, worldZ: 0 }) && pickDisembarkPlank(s as unknown as BoatSession)) {
         await leaveDeck(s as unknown as Walker, halted);
