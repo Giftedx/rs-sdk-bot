@@ -71,7 +71,7 @@ export const logoutAdapter = (
     },
     direct: (action: { type: 'closeModal'; reason: string }) => s.direct(action),
     ended: s.ended,
-    ...(s.onTick ? { onTick: s.onTick } : {}),
+    ...(s.onTick ? { onTick: (cb: () => void) => s.onTick!(cb) } : {}),
 });
 
 // Logs one session out in game. The click skips the action queue, and is retried through the combat window.
