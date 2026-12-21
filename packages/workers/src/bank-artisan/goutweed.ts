@@ -323,6 +323,46 @@ export function goutweedTripRunes(wornWeaponId: number | undefined, trips = 1): 
     return out;
 }
 
+/**
+ * Extra runes for an opportunistic return Falador Teleport from Sanfew back to Falador West Bank (1 law, 3 air,
+ * 1 water — zero extra inventory slots since Trollheim+Sanfew already carry all three stacks). Only withdraws the
+ * extra cast when bank + held runes cover all remaining forward trips plus a 5-law / 12-air / 4-water supply buffer.
+ */
+export function goutweedReturnFaladorRunes(
+    wornWeaponId: number | undefined,
+    bank: readonly { id: number; count: number }[],
+    baseNeed: readonly { id: number; amount: number }[],
+    held: (id: number) => number,
+    tripsLeft: number,
+): { id: number; amount: number }[] {
+    if (tripsLeft <= 0) return [];
+    const worn = (k: keyof typeof STAVES) => wornWeaponId !== undefined && (STAVES[k] as readonly number[]).includes(wornWeaponId);
+    const futureTrips = Math.max(0, tripsLeft - 1);
+    const extra: { id: number; amount: number; reserve: number }[] = [
+        { id: RUNE.law, amount: 1, reserve: 3 * futureTrips + 5 },
+    ];
+    if (!worn('air')) extra.push({ id: RUNE.air, amount: 3, reserve: 3 * futureTrips + 12 });
+    if (!worn('water')) extra.push({ id: RUNE.water, amount: 1, reserve: futureTrips + 4 });
+    const bankCount = (id: number) => bank.find(b => b.id === id)?.count ?? 0;
+    const baseAmt = (id: number) => baseNeed.find(r => r.id === id)?.amount ?? 0;
+    for (const r of extra) {
+        const afterBase = bankCount(r.id) - baseAmt(r.id);
+        const alreadyExtra = Math.max(0, held(r.id) - (goutweedTripRunes(wornWeaponId).find(b => b.id === r.id)?.amount ?? 0));
+        const needMore = Math.max(0, r.amount - alreadyExtra);
+        if (afterBase - needMore < r.reserve) return [];
+    }
+    return extra.map(r => {
+        const alreadyExtra = Math.max(0, held(r.id) - (goutweedTripRunes(wornWeaponId).find(b => b.id === r.id)?.amount ?? 0));
+        return { id: r.id, amount: Math.max(0, r.amount - alreadyExtra) };
+    }).filter(r => r.amount > 0);
+}
+
+/** True when inventory + worn staff can cast Falador Teleport (1 law, 3 air, 1 water). */
+export function hasFaladorTeleportRunes(wornWeaponId: number | undefined, held: (id: number) => number): boolean {
+    const worn = (k: keyof typeof STAVES) => wornWeaponId !== undefined && (STAVES[k] as readonly number[]).includes(wornWeaponId);
+    return held(RUNE.law) >= 1 && (worn('air') || held(RUNE.air) >= 3) && (worn('water') || held(RUNE.water) >= 1);
+}
+
 export interface GoutweedTripDeps {
     /** Opens the bank at `bank` (the Herblore driver's openBankAt). */
     openBank(bank: { x: number; z: number; level: number }): Promise<void>;
@@ -347,6 +387,8 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
     bank: { x: number; z: number; level: number }; stop: () => boolean; log?: (line: string) => void; canStep?: CanStep;
     /** Goutweed to take (default: a full pack). */
     want?: number;
+    /** Estimated remaining trips to target; when > 0 and bank has spare runes, withdraws +casts return Falador Teleport after Sanfew. */
+    tripsLeft?: number;
 }): Promise<GoutweedTripResult> {
     const log = o.log ?? (l => console.log(l));
     const start = s.tick();
@@ -358,9 +400,10 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
     const herbsNow = () => countById(s.sdk.getInventory(), [...SANFEW_HERB_IDS]);
     const herbs0 = herbsNow();
     let crate: CrateResult | null = null;
+    const wornWeapon = () => s.sdk.getEquipment().find(e => e.slot === 3)?.id;
 
     if (!inStoreroom(player()) && held(GOUTWEED_ID) === 0) {
-        const worn = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+        const worn = wornWeapon();
         const need = goutweedTripRunes(worn).map(r => ({ id: r.id, amount: r.amount - held(r.id) })).filter(r => r.amount > 0);
         // HP for the next pack: the takes are the pack slots left after the runes.
         const pack = s.sdk.getInventory();
@@ -380,6 +423,13 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
                 await deps.leaveBank();
                 throw Error(`goutweed trip: the bank has too few runes (${missing.map(m => `${m.id}x${m.amount}`).join(',')}): buy them first (shop-buy magic_guild)`);
             }
+            // Opportunistically add a return Falador Teleport (+1 law, +3 air, +1 water; 0 extra slots) when spare runes cover remaining trips.
+            const returnExtra = o.tripsLeft ? goutweedReturnFaladorRunes(worn, bank, need, held, o.tripsLeft) : [];
+            const runeWithdraw = need.map(r => {
+                const add = returnExtra.find(e => e.id === r.id)?.amount ?? 0;
+                return add > 0 ? { id: r.id, amount: r.amount + add } : r;
+            });
+            for (const e of returnExtra) if (!runeWithdraw.some(r => r.id === e.id)) runeWithdraw.push(e);
             // Eaten food frees its slot for a goutweed, so the food takes at most half of the pack.
             const food = goutweedFoodWithdraw(healNeed, bank, Math.floor((takes - banked) / 2));
             // With too little food a trip takes a few goutweed for a whole trip of travel: refuse it.
@@ -388,7 +438,7 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
                 await deps.leaveBank();
                 throw Error(`goutweed trip: hp and food heal ${heal} for under ${GOUTWEED_MIN_TAKES} takes: bank food first`);
             }
-            await deps.withdraw([...need, ...food, ...(banked > 0 ? [{ id: GOUTWEED_ID, amount: banked }] : [])]);
+            await deps.withdraw([...runeWithdraw, ...food, ...(banked > 0 ? [{ id: GOUTWEED_ID, amount: banked }] : [])]);
             await deps.leaveBank();
         }
         phase('bank');
@@ -425,6 +475,10 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
         while (s.sdk.getDialog()?.isOpen && !o.stop()) { await s.sdk.sendClickDialog(0); await waitTicks(s, 1); }
         if (held(GOUTWEED_ID) > 0) throw Error('goutweed trip: Sanfew did not take the goutweed');
         phase('sanfew');
+        if (o.tripsLeft && !o.stop() && hasFaladorTeleportRunes(wornWeapon(), held)) {
+            await deps.teleport('falador');
+            phase('return-tele');
+        }
     }
     const r: GoutweedTripResult = { goutweed, herbs: herbsNow() - herbs0, crate, ticks: s.tick() - start, phases };
     log(`GOUTWEED_TRIP ${JSON.stringify({ goutweed: r.goutweed, herbs: r.herbs, ticks: r.ticks, phases, patrolHits: crate?.patrolHits ?? 0, eats: crate?.eats ?? 0, hpMin: crate?.hpMin ?? null, end: crate?.end ?? null })}`);

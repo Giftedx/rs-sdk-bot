@@ -21,6 +21,7 @@ import {
     druidLowHpStep,
     faladorChainedSecondary,
     herbloreDruidsCliArgs,
+    identifyPackHerbs5PerTick,
     parseHerbloreDruidsOptions,
     runHerbloreDruids,
     planEmptyVialWithdraw,
@@ -447,6 +448,41 @@ describe('faladorChainedSecondary', () => {
         expect(shouldLeaveContestedSpawnPatch({ collected: 2, ticksSincePickup: 45, spawnsVisited: 4, spawnCount: 4 })).toBe(true);
         expect(shouldLeaveContestedSpawnPatch({ collected: 0, ticksSincePickup: 80, spawnsVisited: 4, spawnCount: 4 })).toBe(false);
         expect(shouldLeaveContestedSpawnPatch({ collected: 0, ticksSincePickup: 90, spawnsVisited: 4, spawnCount: 4 })).toBe(true);
+        // Red spiders' eggs have default 100-tick respawn (potions_additives.obj): stay through one full respawn cycle.
+        expect(shouldLeaveContestedSpawnPatch({ collected: 6, ticksSincePickup: 100, spawnsVisited: 6, spawnCount: 6, respawnTicks: 100 })).toBe(false);
+        expect(shouldLeaveContestedSpawnPatch({ collected: 6, ticksSincePickup: 115, spawnsVisited: 6, spawnCount: 6, respawnTicks: 100 })).toBe(true);
+    });
+
+    test('identifyPackHerbs5PerTick identifies in-pack dirty herbs in 5-per-tick batches without opening the bank', async () => {
+        let inv = Array.from({ length: 7 }, (_, slot) => ({ id: 207, count: 1, slot }));
+        let tick = 0;
+        const sent: number[] = [];
+        const listeners: Array<() => void> = [];
+        const session = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.push(cb); return () => {}; },
+            sdk: {
+                getInventory: () => inv,
+                getSkillXp: () => 700_000,
+                getState: () => ({ bank: { isOpen: false, items: [] } }),
+                onStateUpdate: (cb: () => void) => { listeners.push(cb); return () => {}; },
+            },
+            direct: async (cmd: { type: string; slot?: number }) => {
+                if (cmd.type === 'useInventoryItem' && cmd.slot !== undefined) {
+                    sent.push(cmd.slot);
+                    inv = inv.filter(i => i.slot !== cmd.slot);
+                }
+            },
+            bot: { closeBank: async () => {} },
+        } as any;
+        const pump = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 2);
+        try {
+            const cleaned = await identifyPackHerbs5PerTick(session, new Set([207]), 998_458, () => false);
+            expect(cleaned).toBe(7);
+            expect(sent).toEqual([0, 1, 2, 3, 4, 5, 6]);
+        } finally {
+            clearInterval(pump);
+        }
     });
 });
 

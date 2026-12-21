@@ -7,7 +7,7 @@ import {
 } from '../src/bank-artisan/goutweed-guards';
 import {
     GOUTWEED_ID, GOUTWEED_NO_PLAN_TICKS, KNOCKOUT_MAX_HIT, MIN_TAKE_HP, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked,
-    goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedTripRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
+    goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedReturnFaladorRunes, goutweedTripRunes, hasFaladorTeleportRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
     type GoutweedTripDeps,
 } from '../src/bank-artisan/goutweed';
 import { parseHerbloreDruidsOptions } from '../src/bank-artisan/herblore-druids';
@@ -349,6 +349,38 @@ describe('goutweed trip', () => {
             expect(r.herbs).toBe(5);
             expect(f.calls.slice(0, 4)).toEqual(['teleport falador', 'walk sanfew', 'talk sanfew', 'dialog I have some more goutweed for you.']);
         } finally { f.done(); }
+    });
+
+    test('return Falador Teleport withdraws 0 extra slots and teleports back after Sanfew only when bank covers remaining trips + buffer', async () => {
+        const base = goutweedTripRunes(undefined);
+        const fullBank = [{ id: 563, count: 100 }, { id: 554, count: 70 }, { id: 556, count: 132 }, { id: 555, count: 44 }];
+        expect(goutweedReturnFaladorRunes(undefined, fullBank, base, () => 0, 25)).toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }]);
+        expect(goutweedReturnFaladorRunes(1381, fullBank, goutweedTripRunes(1381), () => 0, 25)).toEqual([{ id: 563, amount: 1 }, { id: 555, amount: 1 }]);
+        // Insufficient spare laws for 25 remaining trips (needs 4 + 3*24 + 5 = 81): skips return teleport cleanly.
+        const tightBank = [{ id: 563, count: 76 }, { id: 554, count: 70 }, { id: 556, count: 132 }, { id: 555, count: 44 }];
+        expect(goutweedReturnFaladorRunes(undefined, tightBank, base, () => 0, 25)).toEqual([]);
+        expect(hasFaladorTeleportRunes(undefined, id => (id === 563 ? 1 : id === 556 ? 3 : id === 555 ? 1 : 0))).toBe(true);
+        expect(hasFaladorTeleportRunes(undefined, id => (id === 563 ? 1 : id === 556 ? 2 : id === 555 ? 1 : 0))).toBe(false);
+
+        const bank = { x: 2946, z: 3368, level: 0 };
+        const f = fake({ at: bank, hp: 99, inv: [], bank: [...fullBank, { id: 329, count: 50 }, { id: GOUTWEED_ID, count: 19 }] });
+        try {
+            await runGoutweedTrip(f.s, f.deps, { bank, stop: () => true, log: () => {}, tripsLeft: 10 }).catch(() => {});
+            expect(f.calls[1]).toBe(`withdraw 563x4,554x2,556x6,555x2,${GOUTWEED_ID}x19`);
+        } finally { f.done(); }
+
+        const ret = fake({
+            at: { x: 2865, z: 3800, level: 0 },
+            inv: [{ id: GOUTWEED_ID, count: 5 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }],
+            bank: [],
+        });
+        try {
+            const r = await runGoutweedTrip(ret.s, ret.deps, { bank, stop: () => false, log: () => {}, tripsLeft: 5 });
+            expect(r.goutweed).toBe(5);
+            expect(r.herbs).toBe(5);
+            expect(ret.calls.filter(c => c === 'teleport falador').length).toBe(2);
+            expect(ret.calls.at(-1)).toBe('teleport falador');
+        } finally { ret.done(); }
     });
 });
 
