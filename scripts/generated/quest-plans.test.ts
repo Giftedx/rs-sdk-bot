@@ -489,4 +489,65 @@ describe('talk-plans.json integrity', () => {
         expect(vk!['salesman keg']![0]).toBe(2462);
         expect(vk!['salesman keg']![34]).toBe(2461);
     });
+
+    test('quest-itwatchtower holds verified Rev 289 plans for Watchtower dialogs and choices', () => {
+        const wt = plans['quest-itwatchtower'];
+        expect(wt).toBeDefined();
+        const expectedLengths: Record<string, number> = {
+            'wizard start': 24,
+            'nail bush': 1,
+            'wizard nails': 25,
+            'og key': 8,
+            'og key again': 4,
+            'grew 1': 9,
+            "toban's cave": 1,
+            'toban 1': 10,
+            'bones on toban': 4,
+            "toban's chest": 1,
+            'og gold': 4,
+            'grew tooth': 5,
+            'relic part': 3,
+            'relic part final': 6,
+            'relic on guard': 3,
+            'battlement 1': 6,
+            'battlement 2': 3,
+            'chasm jump': 7,
+            'death rune on guard': 2,
+            'jump back': 1,
+            'cave5': 17,
+            'cave4': 4,
+            'cave3': 4,
+            'cave2': 4,
+            'cave1': 4,
+            'gold guard 1': 4,
+            'gold guard 2': 3,
+            'nightshade on guard': 1,
+            'wizard potion': 5,
+            'potion on wizard': 2,
+            'wizard crystals': 5,
+            'read scroll': 2,
+        };
+        expect(Object.keys(wt!).length).toBe(Object.keys(expectedLengths).length);
+        for (const [label, len] of Object.entries(expectedLengths)) {
+            expect(wt![label]).toHaveLength(len);
+        }
+        // Verify multi-option choice components against quest_itwatchtower RS2 scripts.
+        expect(wt!['wizard start']![1]).toBe(2461);
+        expect(wt!['wizard start']![9]).toBe(2461);
+        expect(wt!['wizard start']![16]).toBe(2471);
+        expect(wt!['wizard nails']![9]).toBe(2461);
+        expect(wt!['wizard nails']![17]).toBe(2461);
+        expect(wt!['og key']![1]).toBe(2461);
+        expect(wt!['og key again']![1]).toBe(2473);
+        expect(wt!['grew 1']![3]).toBe(2461);
+        expect(wt!['toban 1']![1]).toBe(2461);
+        expect(wt!['toban 1']![6]).toBe(2461);
+        expect(wt!['battlement 1']![1]).toBe(2461);
+        expect(wt!['chasm jump']![3]).toBe(2461);
+        expect(wt!['cave5']![9]).toBe(2462);
+        expect(wt!['cave4']).toEqual(['R', 2494, 'R', 'R']);
+        expect(wt!['cave3']).toEqual(['R', 2495, 'R', 'R']);
+        expect(wt!['cave2']).toEqual(['R', 2496, 'R', 'R']);
+        expect(wt!['cave1']).toEqual(['R', 2497, 'R', 'R']);
+    });
 });

@@ -2044,6 +2044,254 @@
    "R"
   ]
  },
+ "quest-itwatchtower": {
+  "wizard start": [
+   "R",
+   2461,
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   2461,
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   2471,
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "nail bush": [
+   "R"
+  ],
+  "wizard nails": [
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   2461,
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   2461,
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "og key": [
+   "R",
+   2461,
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "og key again": [
+   "R",
+   2473,
+   "R",
+   "R"
+  ],
+  "grew 1": [
+   "R",
+   "R",
+   "R",
+   2461,
+   "R",
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "toban's cave": [
+   "R"
+  ],
+  "toban 1": [
+   "R",
+   2461,
+   "R",
+   "R",
+   "R",
+   "R",
+   2461,
+   "R",
+   "R",
+   "R"
+  ],
+  "bones on toban": [
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "toban's chest": [
+   "R"
+  ],
+  "og gold": [
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "grew tooth": [
+   "R",
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "relic part": [
+   "R",
+   "R",
+   "R"
+  ],
+  "relic part final": [
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "relic on guard": [
+   "R",
+   "R",
+   "R"
+  ],
+  "battlement 1": [
+   "R",
+   2461,
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "battlement 2": [
+   "R",
+   "R",
+   "R"
+  ],
+  "chasm jump": [
+   "R",
+   "R",
+   "R",
+   2461,
+   "R",
+   "R",
+   "R"
+  ],
+  "death rune on guard": [
+   "R",
+   "R"
+  ],
+  "jump back": [
+   "R"
+  ],
+  "cave5": [
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   2462,
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "cave4": [
+   "R",
+   2494,
+   "R",
+   "R"
+  ],
+  "cave3": [
+   "R",
+   2495,
+   "R",
+   "R"
+  ],
+  "cave2": [
+   "R",
+   2496,
+   "R",
+   "R"
+  ],
+  "cave1": [
+   "R",
+   2497,
+   "R",
+   "R"
+  ],
+  "gold guard 1": [
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "gold guard 2": [
+   "R",
+   "R",
+   "R"
+  ],
+  "nightshade on guard": [
+   "R"
+  ],
+  "wizard potion": [
+   "R",
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "potion on wizard": [
+   "R",
+   "R"
+  ],
+  "wizard crystals": [
+   "R",
+   "R",
+   "R",
+   "R",
+   "R"
+  ],
+  "read scroll": [
+   "R",
+   "R"
+  ]
+ },
  "quest-junglepotion": {
   "trufitus start": [
    "R",
