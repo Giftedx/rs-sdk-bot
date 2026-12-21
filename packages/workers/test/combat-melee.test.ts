@@ -407,27 +407,46 @@ test('Yanille retries on the tick of a failed pick and ignores that message whil
     expect(arrived).toBe(true);
     expect(sent).toEqual([2, 3]);
 });
+const FIGHTER_CLI_CONCURRENCY = process.platform === 'win32' ? 4 : 6;
+let fighterCliActive = 0;
+const fighterCliWaiters: Array<() => void> = [];
+async function runFighterCli(args: string[], env: Record<string, string | undefined> | undefined, timeoutMs: number) {
+    while (fighterCliActive >= FIGHTER_CLI_CONCURRENCY) await new Promise<void>(r => fighterCliWaiters.push(r));
+    fighterCliActive++;
+    try {
+        const child = Bun.spawn([process.execPath, ...args], { env, windowsHide: true, stdout: 'pipe', stderr: 'pipe' });
+        let timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeoutMs);
+        try {
+            const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+            return { stdout, stderr, exitCode, timedOut };
+        } finally {
+            clearTimeout(timer);
+            if (child.exitCode === null) { child.kill(); await child.exited; }
+        }
+    } finally {
+        fighterCliActive--;
+        fighterCliWaiters.shift()?.();
+    }
+}
+
 test('real CLI rejects unknown combat target before reading account config; valid targets still reach missing phantom config',async()=>{
     const name='__combat_validation_no_account__';
     expect(existsSync(resolve(import.meta.dir,'../../../vendor/rs-sdk/bots',name))).toBe(false);
-    for(const target of ['bogus','cow','druid','giant']){
+    const script=resolve(import.meta.dir,'../../../scripts/aio-fighter.ts');
+    await Promise.all(['bogus','cow','druid','giant'].map(async target=>{
         // The synchronous Windows child bridge reported ETIMEDOUT during broad
         // runs while the identical isolated CLI passed. Await the real child
-        // and both pipes, retaining the same5s deadline and exit/output checks.
-        const child=Bun.spawn([process.execPath,resolve(import.meta.dir,'../../../scripts/aio-fighter.ts'),name,target,'1'],{env:{...process.env,FLEET_SIDE:'local',DEMO_OK:'0',TARGET:target},windowsHide:true,stdout:'pipe',stderr:'pipe'});
-        let timedOut=false;
-        const timer=setTimeout(()=>{timedOut=true;child.kill();},5000);
-        let output:string;
-        try{
-            const [out,err,status]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
-            expect(timedOut).toBe(false);expect(status).toBe(1);output=out+err;
-        }finally{clearTimeout(timer);}
+        // and both pipes, retaining the same 5s deadline and exit/output checks.
+        const r=await runFighterCli([script,name,target,'1'],{...process.env,FLEET_SIDE:'local',DEMO_OK:'0',TARGET:target},5000);
+        expect(r.timedOut).toBe(false);expect(r.exitCode).toBe(1);
+        const output=r.stdout+r.stderr;
         expect(output).not.toContain('Pathfinding initialized');expect(output).not.toContain('START ');
         if(target==='bogus'){
             expect(output).toContain(`unknown target "${target}"`);
             expect(output).not.toContain('ENOENT');expect(output).not.toContain('bot.env');
         }else{expect(output).not.toContain('unsupported target');expect(output).toContain('ENOENT');expect(output).toContain(name);expect(output).toContain('bot.env');}
-    }
+    }));
 },15000);
 
 test('cow credit requires own Attack XP and three newly observed target-tile drops, not disappearance',()=>{
@@ -670,12 +689,20 @@ test('low HP with no food retreats and banks; a changed life stops without anoth
     }finally{f.dispose();}}
 });
 
-test('generic combat rejects invalid finite caps before opening an account',()=>{
- for(const cap of ['0','-1','NaN','1.5']){const name='cap'+crypto.randomUUID().slice(0,8),r=Bun.spawnSync([process.execPath,'--smol',resolve(import.meta.dir,'../../../scripts/aio-fighter.ts'),name,'druid',cap],{windowsHide:true,stdout:'pipe',stderr:'pipe',timeout:10000}),text=r.stdout.toString()+r.stderr.toString();expect(r.exitCode).toBe(1);expect(text).toContain('finite positive CAP required');expect(text).not.toContain('bot.env');expect(text).not.toContain('START combat');}
+test.concurrent('generic combat rejects invalid finite caps before opening an account',async()=>{
+ const script=resolve(import.meta.dir,'../../../scripts/aio-fighter.ts');
+ await Promise.all(['0','-1','NaN','1.5'].map(async cap=>{
+  const name='cap'+crypto.randomUUID().slice(0,8),r=await runFighterCli(['--smol',script,name,'druid',cap],undefined,10000),text=r.stdout+r.stderr;
+  expect(r.exitCode).toBe(1);expect(text).toContain('finite positive CAP required');expect(text).not.toContain('bot.env');expect(text).not.toContain('START combat');
+ }));
 });
 
-test('generic combat rejects malformed optional kill targets before login',()=>{
- for(const maximum of ['0','-1','NaN','1.5']){const name='max'+crypto.randomUUID().slice(0,8),r=Bun.spawnSync([process.execPath,'--smol',resolve(import.meta.dir,'../../../scripts/aio-fighter.ts'),name,'giant','1800'],{env:{...process.env,MAX_KILLS:maximum},windowsHide:true,stdout:'pipe',stderr:'pipe',timeout:10000}),text=r.stdout.toString()+r.stderr.toString();expect(r.exitCode).toBe(1);expect(text).toContain('finite positive MAX_KILLS required');expect(text).not.toContain('bot.env');}
+test.concurrent('generic combat rejects malformed optional kill targets before login',async()=>{
+ const script=resolve(import.meta.dir,'../../../scripts/aio-fighter.ts');
+ await Promise.all(['0','-1','NaN','1.5'].map(async maximum=>{
+  const name='max'+crypto.randomUUID().slice(0,8),r=await runFighterCli(['--smol',script,name,'giant','1800'],{...process.env,MAX_KILLS:maximum},10000),text=r.stdout+r.stderr;
+  expect(r.exitCode).toBe(1);expect(text).toContain('finite positive MAX_KILLS required');expect(text).not.toContain('bot.env');
+ }));
 });
 
 test('generic combat binds native Hill giant 117 and Chaos druid181 rather than donor names',()=>{const types=JSON.parse(readFileSync(resolve(import.meta.dir,'../../../knowledge/npcs.json'),'utf8')) as {id:number;name:string}[];expect(types.find(n=>n.id===117)?.name).toBe('Hill giant');const giant={id:117,name:'Hill giant',distance:3,reachable:true,inCombat:false,targetIndex:-1},druid={...giant,id:181,name:'Chaos druid'},warrior={...giant,id:193,name:'Chaos druid warrior',distance:1};expect(genericCombatNpc('giant',[warrior,giant,druid])).toBe(giant);expect(genericCombatNpc('druid',[warrior,giant,druid])).toBe(druid);});

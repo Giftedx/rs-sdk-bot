@@ -68,28 +68,34 @@ test('actual CLI reports safe setup refusals before credentials, producer intent
   {input:JSON.stringify({...body,source:'0'.repeat(64)}),phase:'source',reason:'source-changed'},
   {input:JSON.stringify({...body,kind:'session-recovery'}),phase:'fixture-root',reason:'fixture-boundary',args:['--permit-base='+repo]},
  ];
- for(const [i,c] of cases.entries()){
-  const path=join(dir,i+'.json'),out=join(dir,i+'-output');if(c.input!==null)writeFileSync(path,c.input);
-  // All six real CLI refusals share the existing case budget, including raw source hashing and child cleanup.
-  const budget=deadline-performance.now()-cleanupMs;
-  if(budget<=0)throw Error('recovery CLI case '+i+' exhausted the whole-case budget before launch; expected='+c.phase+'/'+c.reason+' sourceMs='+sourceMs);
-  const childStarted=performance.now();
-  const p=Bun.spawn([process.execPath,join(repo,RECOVERY_SCRIPT),path,out,...(c.args??[])],{cwd:repo,stdout:'pipe',stderr:'pipe',windowsHide:true});
-  let expired=false;
-  const timer=setTimeout(()=>{if(p.exitCode===null){expired=true;p.kill();}},budget);
-  try{
-   const [code,stdout,stderr]=await Promise.all([p.exited,new Response(p.stdout).text(),new Response(p.stderr).text()]);
-   if(expired)throw Error('recovery CLI whole-case deadline: '+JSON.stringify({case:i,expectedPhase:c.phase,expectedReason:c.reason,
-    sourceMs,childMs:performance.now()-childStarted,refusalObserved:stderr.split(/\r?\n/).some(line=>line.startsWith('RECOVERY_HELD '))}));
-   expect(code).toBe(1);expect(stdout).toBe('');expect(stderr).not.toContain('secret-value');
-   const lines=stderr.trim().split(/\r?\n/);expect(lines).toHaveLength(1);expect(lines[0]).toStartWith('RECOVERY_HELD ');
-   expect(JSON.parse(lines[0]!.slice('RECOVERY_HELD '.length))).toMatchObject({phase:c.phase,reason:c.reason,authorizesConnection:false,producerReceipt:false});
-   expect(existsSync(out)).toBe(false);
-  }finally{
-   clearTimeout(timer);
-   if(p.exitCode===null){p.kill();await p.exited;}
+ const maxConcurrent=process.platform==='win32'?4:6;
+ let nextCase=0;
+ const runWorker=async()=>{
+  while(nextCase<cases.length){
+   const i=nextCase++,c=cases[i]!;
+   const path=join(dir,i+'.json'),out=join(dir,i+'-output');if(c.input!==null)writeFileSync(path,c.input);
+   // All six real CLI refusals share the existing case budget, including raw source hashing and child cleanup.
+   const budget=deadline-performance.now()-cleanupMs;
+   if(budget<=0)throw Error('recovery CLI case '+i+' exhausted the whole-case budget before launch; expected='+c.phase+'/'+c.reason+' sourceMs='+sourceMs);
+   const childStarted=performance.now();
+   const p=Bun.spawn([process.execPath,join(repo,RECOVERY_SCRIPT),path,out,...(c.args??[])],{cwd:repo,stdout:'pipe',stderr:'pipe',windowsHide:true});
+   let expired=false;
+   const timer=setTimeout(()=>{if(p.exitCode===null){expired=true;p.kill();}},budget);
+   try{
+    const [code,stdout,stderr]=await Promise.all([p.exited,new Response(p.stdout).text(),new Response(p.stderr).text()]);
+    if(expired)throw Error('recovery CLI whole-case deadline: '+JSON.stringify({case:i,expectedPhase:c.phase,expectedReason:c.reason,
+     sourceMs,childMs:performance.now()-childStarted,refusalObserved:stderr.split(/\r?\n/).some(line=>line.startsWith('RECOVERY_HELD '))}));
+    expect(code).toBe(1);expect(stdout).toBe('');expect(stderr).not.toContain('secret-value');
+    const lines=stderr.trim().split(/\r?\n/);expect(lines).toHaveLength(1);expect(lines[0]).toStartWith('RECOVERY_HELD ');
+    expect(JSON.parse(lines[0]!.slice('RECOVERY_HELD '.length))).toMatchObject({phase:c.phase,reason:c.reason,authorizesConnection:false,producerReceipt:false});
+    expect(existsSync(out)).toBe(false);
+   }finally{
+    clearTimeout(timer);
+    if(p.exitCode===null){p.kill();await p.exited;}
+   }
   }
- }
+ };
+ await Promise.all(Array.from({length:Math.min(maxConcurrent,cases.length)},()=>runWorker()));
 },30000);
 function fixture(){
  const root=scratch('session-recovery-'),request:RecoveryRequest={schema:RECOVERY_SCHEMA,account:'Recoverme',server,runId:'native-recovery',nonce:'one-attempt',endedAt:1,source};
