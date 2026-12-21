@@ -16,7 +16,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { coldTripScope, planTripOffThread, planTripOffThreadOutcome, type ColdTrip, type PlanTripOutcome } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { descendTrapdoor, eastTrapdoor, northTrapdoor } from './paterdomus';
-import { isMorytaniaSurfaceTile, type TripPlan } from '../../../core/src/trip';
+import { isMorytaniaSurfaceTile, planTripOutcome, type TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
 import { relogBeatsWait } from '../../../core/src/relog-cost';
@@ -158,9 +158,33 @@ export async function planTeleportRunes(
     idOf: (name: string) => number | undefined,
     budgetMs = SWEEP_PLAN_BUDGET_MS,
     offThreadPlan = planTripOffThread,
+    priceDetour = false,
 ): Promise<Item[]> {
     const withRunes = runeInventoryAccount(acct, bank, nameOf);
     if (!withRunes) return [];
+    if (priceDetour) {
+        const items: Record<string, number> = {};
+        for (const b of bank) {
+            const n = nameOf(b.id);
+            if (!n || !/rune$/.test(n) || b.count <= 0) continue;
+            items[n] = (items[n] ?? 0) + b.count;
+        }
+        if (!Object.keys(items).length) return [];
+        const stock = { coins: 0, items };
+        let plan: TripPlan | null = null;
+        if (!world.offThread) {
+            plan = planTripOutcome(world, from, to, acct, stock, undefined, undefined, { deadline: performance.now() + budgetMs }).plan;
+        } else {
+            try {
+                plan = await offThreadPlan(from, to, acct, stock, budgetMs);
+            } catch (error) {
+                if (executionContext.getStore()?.signal?.aborted) throw error;
+                console.log(`QUEST_SWEEP_PLAN_FAULT ${JSON.stringify({ from, to, error: String(error).slice(0, 160) })}`);
+                return [];
+            }
+        }
+        return plan?.bank ? extractSpellRunes(plan.bank.then, idOf) : [];
+    }
     const plan = await sweepPlan(world, from, to, withRunes, budgetMs, offThreadPlan);
     return plan ? extractSpellRunes(plan.legs, idOf) : [];
 }
