@@ -270,9 +270,9 @@ try {
             } finally {
                 spiritPfm?.release();
             }
-            await retaliate();
             if (!spiritDead) await q.fail('tree spirit');
             await shut();
+            await retaliate();
             for (const i of fightPrayers) await setPrayer(i, false);
             q.milestone(3);
         }

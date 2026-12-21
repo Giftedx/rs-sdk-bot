@@ -257,8 +257,11 @@ try {
         q.milestone(30);
         await q.walk('to barrier 2', [{ x: BARRIER_2.x, z: BARRIER_2.z + 1, tol: 0 }]);
         await wield(ITEM.sledWaxed);
+        const agi0 = q.xp('Agility');
         await op('ride 2', BARRIER_2, () => z() <= 3740, 50, 3);
         await q.waitUntil(() => q.near(2794, 3719, 0), 30);
+        // quest_troll_love.rs2:289-295 runs p_delay(0) + stat_advance(agility, 250) after landing at (2794,3719).
+        if (q.xp('Agility') === agi0) await q.waitTicks(1);
         q.milestone('ride2');
         // 9. Weapon and shield back on; Trollheim teleport; Ug takes the Trollweiss (35).
         await wieldMeleeKit();

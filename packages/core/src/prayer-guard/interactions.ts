@@ -44,20 +44,21 @@ export function isSpecialAttackToggle(a: Action, st?: any): boolean {
     return false;
 }
 
-// Standard teleport spell buttons (skill_magic/scripts/spells/teleport.rs2:10) run if_close unconditionally,
-// closing any active PAUSEBUTTON chat modal in the same server tick.
-const MODAL_CLOSING_SPELL_NAMES = [
+// Standard teleport spells (skill_magic/scripts/spells/teleport.rs2:10) and auto-retaliate buttons
+// (interface_controls/scripts/player_controls.rs2:6,15) run if_close unconditionally, closing any active PAUSEBUTTON modal.
+const MODAL_CLOSING_COMPONENT_NAMES = [
+    'controls:com_2', 'controls:com_3',
     'magic:varrock_teleport', 'magic:lumbridge_teleport', 'magic:falador_teleport',
     'magic:camelot_teleport', 'magic:ardougne_teleport', 'magic:watchtower_teleport',
     'magic:trollheim_teleport',
 ] as const;
-let modalClosingSpellCache: Set<number> | null = null;
-function modalClosingSpells(): Set<number> {
-    if (!modalClosingSpellCache) {
+let modalClosingComponentCache: Set<number> | null = null;
+function modalClosingComponents(): Set<number> {
+    if (!modalClosingComponentCache) {
         const resolve = (name: string) => { try { return componentId(name); } catch { return -1; } };
-        modalClosingSpellCache = new Set(MODAL_CLOSING_SPELL_NAMES.map(resolve).filter(id => id >= 0));
+        modalClosingComponentCache = new Set(MODAL_CLOSING_COMPONENT_NAMES.map(resolve).filter(id => id >= 0));
     }
-    return modalClosingSpellCache;
+    return modalClosingComponentCache;
 }
 
 // Actions whose server handler closes any active PAUSEBUTTON chat modal during processClientsIn():
@@ -66,13 +67,13 @@ function modalClosingSpells(): Set<number> {
 // - walkTo (MoveClickHandler.ts:31,35 clearPendingAction/closeModal)
 // - interactLoc (OpLocHandler.ts:53 clearPendingAction)
 // - interactNpc (OpNpcHandler.ts:60 clearPendingAction)
-// - clickComponent for teleport spells (skill_magic/scripts/spells/teleport.rs2:10 if_close)
+// - clickComponent for teleport spells (teleport.rs2:10) & auto-retaliate controls (player_controls.rs2:6,15)
 export function actionClosesChatModal(a: Action): boolean {
     if (a.type === 'togglePrayer' || a.type === 'closeModal'
         || a.type === 'walkTo' || a.type === 'interactLoc' || a.type === 'interactNpc') {
         return true;
     }
-    return a.type === 'clickComponent' && typeof a.componentId === 'number' && modalClosingSpells().has(a.componentId);
+    return a.type === 'clickComponent' && typeof a.componentId === 'number' && modalClosingComponents().has(a.componentId);
 }
 // Ticks the player must stand with no animation before an interaction that is not an attack counts as ended.
 export const IDLE_TICKS = 6;
