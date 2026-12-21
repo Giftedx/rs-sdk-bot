@@ -20,6 +20,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
     legendsBoulderApproachWaypoints,
+    legendsRockPocket,
 } from '../src/quest/legends-helpers';
 import { enterLegendsOctagram, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
@@ -1263,5 +1264,15 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
                 }
             }
         }
+    });
+
+    test('legendsRockPocket classifies rocky_ledge (2377,4717) and stumble-hang (2377,4718) as HANG until landed on (2376,4717)', () => {
+        expect(legendsRockPocket(2378, 4717)).toBe('A');
+        expect(legendsRockPocket(2377, 4717)).toBe('HANG');
+        expect(legendsRockPocket(2377, 4718)).toBe('HANG');
+        expect(legendsRockPocket(2376, 4717)).toBe('K');
+        expect(legendsRockPocket(2377, 4727)).toBe('K');
+        expect(legendsRockPocket(2378, 4727)).toBe('HANG');
+        expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-legends.ts'), 'utf8')).toContain('legendsRockPocket(');
     });
 });

@@ -299,7 +299,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (o.trace && a.type === 'interactNpc') { const n = (st0?.nearbyNpcs ?? []).find((n: any) => n.index === a.npcIndex); o.trace(`GUARD t=${now} other interactNpc:${a.npcIndex} option=${a.optionIndex} hp=${n?.hp} lastCombat=${n?.lastCombatTick} stateTick=${st0?.tick} options=${(n?.optionsWithIndex ?? []).map((op: any) => op.text).join('/')}`); }
         lastEngagedNpcIndex = null;
         const p0 = st0?.player;
-        pending = { kind: 'other', type: a.type, still: 0, need: IDLE_TICKS, action: { ...a }, startX: p0?.worldX, startZ: p0?.worldZ, startLevel: p0?.level, moved: false };
+        const sawLoc = a.type === 'useItemOnLoc' && typeof a.locId === 'number' && typeof a.x === 'number' && typeof a.z === 'number'
+            && (st0?.nearbyLocs ?? []).some((l: any) => l.id === a.locId && l.x === a.x && l.z === a.z);
+        pending = { kind: 'other', type: a.type, still: 0, need: IDLE_TICKS, action: { ...a }, startX: p0?.worldX, startZ: p0?.worldZ, startLevel: p0?.level, moved: false, sawLoc };
     };
 
     const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
@@ -497,6 +499,15 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // Retrying it after a flick can operate a different object at the same coordinates.
         if (pending.kind === 'other' && pending.type === 'interactLoc' && pending.startLevel !== undefined
             && p.level !== undefined && pending.startLevel !== p.level) pending = { kind: 'none' };
+        // If a useItemOnLoc target loc was visible when sent and has transformed/disappeared (e.g. Waterfall rock 1996 ->
+        // roped rock 1997 in quest_waterfall.rs2:234 during the rope swim), the interaction already ran on the server.
+        // Clearing pending keeps 0-drain prayer flicking without resending refused OpLocU/MoveClick into p_delay/~forcemove.
+        if (pending.kind === 'other' && pending.type === 'useItemOnLoc' && pending.sawLoc && pending.action) {
+            const pa = pending.action;
+            if (!(st.nearbyLocs ?? []).some((l: any) => l.id === pa.locId && l.x === pa.x && l.z === pa.z)) {
+                pending = { kind: 'none' };
+            }
+        }
         if (pending.kind === 'other') {
             if (pending.type !== 'pickupItem' && (p.worldX !== pending.startX || p.worldZ !== pending.startZ || p.level !== pending.startLevel)) pending.moved = true;
             pending.still = p.worldX === lastX && p.worldZ === lastZ && p.level === lastLevel && (p.animId ?? -1) === -1 ? pending.still + 1 : 0;

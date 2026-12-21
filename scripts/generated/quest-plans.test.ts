@@ -494,7 +494,7 @@ describe('talk-plans.json integrity', () => {
         const wt = plans['quest-itwatchtower'];
         expect(wt).toBeDefined();
         const expectedLengths: Record<string, number> = {
-            'wizard start': 24,
+            'wizard start': 25,
             'nail bush': 1,
             'wizard nails': 25,
             'og key': 8,
@@ -532,9 +532,10 @@ describe('talk-plans.json integrity', () => {
             expect(wt![label]).toHaveLength(len);
         }
         // Verify multi-option choice components against quest_itwatchtower RS2 scripts.
+        // watchtower_wizard.rs2:187 wraps onto 5 lines (2 ~chatnpc pages), so choice 2 is at index 10 and choice 3 at 17.
         expect(wt!['wizard start']![1]).toBe(2461);
-        expect(wt!['wizard start']![9]).toBe(2461);
-        expect(wt!['wizard start']![16]).toBe(2471);
+        expect(wt!['wizard start']![10]).toBe(2461);
+        expect(wt!['wizard start']![17]).toBe(2471);
         expect(wt!['wizard nails']![9]).toBe(2461);
         expect(wt!['wizard nails']![17]).toBe(2461);
         expect(wt!['og key']![1]).toBe(2461);

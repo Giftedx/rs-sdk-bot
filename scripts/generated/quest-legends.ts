@@ -22,6 +22,7 @@ import {
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
+    legendsRockPocket,
     legendsSummonPrayer,
     type LegendsSummon,
     createTrainingPicker,
@@ -707,18 +708,7 @@ try {
         await segBCave(true);
     };
 
-    const pocket = (): string => {
-        const px = x(), pz = z();
-        if (px < 2368 || px > 2431 || pz < 4702 || pz > 4740) return 'C';
-        if ((px >= 2377 && px <= 2380 && pz >= 4711 && pz <= 4716) || (px >= 2378 && px <= 2380 && pz === 4717)) return 'A';
-        if (px >= 2375 && px <= 2377 && pz >= 4717 && pz <= 4727) return 'K';
-        if ((px === 2378 && pz >= 4728 && pz <= 4730) || (px >= 2379 && px <= 2382 && pz >= 4729 && pz <= 4730)) return 'E';
-        if ((px >= 2382 && px <= 2384 && pz === 4728) || (px >= 2384 && px <= 2387 && pz >= 4726 && pz <= 4727)) return 'F';
-        if (px >= 2388 && px <= 2391 && pz >= 4725 && pz <= 4730) return 'H';
-        if (px >= 2390 && px <= 2391 && pz >= 4719 && pz <= 4723) return 'I';
-        if (px === 2378 && pz === 4727) return 'HANG';
-        return 'C';
-    };
+    const pocket = (): string => legendsRockPocket(x(), z());
     const toLanding: Record<string, [L, Tile, string]> = {
         C: [loc(2964, 2390, 4718), { x: 2390, z: 4717 }, 'I'], I: [loc(2963, 2390, 4724), { x: 2390, z: 4723 }, 'H'], H: [loc(2962, 2387, 4728), { x: 2388, z: 4728 }, 'F'],
         F: [loc(2961, 2382, 4729), { x: 2382, z: 4728 }, 'E'], E: [loc(2960, 2377, 4728), { x: 2378, z: 4728 }, 'K'], K: [loc(2959, 2377, 4717), { x: 2376, z: 4717 }, 'A'],

@@ -34,6 +34,8 @@ import {
     TREE_WALL_EXIT_Z,
     TREE_WALL_CUTSCENE_DELAY_TICKS,
     treeWallCutsceneDelay,
+    NAZASTAROOL_SPAWN_DELAY_TICKS,
+    canAttackNazastarool,
     battleWieldReady,
     inMonkeyCage,
     minderApproach,
@@ -693,4 +695,14 @@ test('cutscene hold helpers match Rev 289 Ape Atoll knockout, Bervirius handhold
     expect(treeWallCutsceneDelay(false)).toBe(0);
     const jungleSrc = readFileSync(new URL('../../../scripts/generated/quest-junglepotion.ts', import.meta.url), 'utf8');
     expect(jungleSrc).toContain('else if (!q.near(TRUFITUS.x, TRUFITUS.z, 6)) await q.walk(`back from ${label}`');
+
+    // Nazastarool spawn npc_delay(1) (2t) and death animation (hp === 0).
+    expect(NAZASTAROOL_SPAWN_DELAY_TICKS).toBe(2);
+    expect(canAttackNazastarool(null, 100, 105)).toBe(false);
+    expect(canAttackNazastarool({ hp: 70 }, 100, 100)).toBe(false);
+    expect(canAttackNazastarool({ hp: 70 }, 100, 101)).toBe(false);
+    expect(canAttackNazastarool({ hp: 70 }, 100, 102)).toBe(true);
+    expect(canAttackNazastarool({ hp: 0 }, 100, 105)).toBe(false);
+    const zqSrc = readFileSync(new URL('../../../scripts/generated/quest-zombiequeen.ts', import.meta.url), 'utf8');
+    expect(zqSrc).toContain('canAttackNazastarool(');
 });

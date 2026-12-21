@@ -64,7 +64,7 @@ export type Action = { type: string; [k: string]: unknown };
 export type Pending =
     | { kind: 'none' }
     | { kind: 'attack'; action: Action }
-    | { kind: 'other'; type: string; still: number; need: number; item?: number; had?: number; action?: Action; startX?: number; startZ?: number; startLevel?: number; moved?: boolean };
+    | { kind: 'other'; type: string; still: number; need: number; item?: number; had?: number; action?: Action; startX?: number; startZ?: number; startLevel?: number; moved?: boolean; sawLoc?: boolean };
 
 export interface PrayerIntent {
     on: boolean;
