@@ -31,6 +31,7 @@ import {
     druidTripReady,
     druidSupplyOrder,
     druidSupplyBank,
+    shouldBuyJatixPestle,
     DRUID_SUPPLY_SELLER,
     druidSiteMemoryFile,
     skipDruidSupplyShop,
@@ -103,16 +104,31 @@ test('the long druid row tops up only the missing supply and leaves empty shelve
     expect(druidSupplyOrder('betty', stock, 34, 540000)).toBeUndefined();
     expect(druidSupplyOrder('ardy', { ...stock, 259: 4 }, 98, 69000)).toBeUndefined();
     expect(druidSupplyOrder('ardy', stock, 98, 69000)).toMatchObject({ stockTarget: 28, maxItems: 16 });
-    // Regression (MoreHaggis plan-70-herb-druids post-#3141): goutweed has ~2,837 gp left after Lundail and never
-    // buys Varrock druid gear, so it must still order 162 vials from Aemad and 27 eyes from Betty without a 3k reserve.
-    const postLundail = { 995: 2837, 227: 0, 221: 0 };
+    // Regression (MoreHaggis plan-70-herb-druids): goutweed has ~2,500-2,837 gp left after Lundail and never buys
+    // Varrock druid gear, so it orders 216 vials from Aemad (leaving >=400 gp for Jatix) and 107/108 eyes from Jatix
+    // (107 when reserving 1 slot on pack 1 for a 4-gp pestle and mortar to unlock kwuarm/lantadyme scale potions).
+    const postLundail = { 995: 2837, 227: 0, 221: 0, 1540: 1, 1590: 1 };
     expect(druidSupplyOrder('ardy', postLundail, 92, 360_000, { herbSource: 'goutweed' })).toMatchObject({
-        items: '^vial of water$', stockTarget: 162, maxItems: 162, noBuyTicks: 1, maxSpend: 1000,
+        items: '^vial of water$', stockTarget: 216, maxItems: 216, noBuyTicks: 1, maxSpend: 1350,
     });
-    expect(druidSupplyOrder('betty', { 995: 2100, 227: 162, 221: 0 }, 92, 360_000, { herbSource: 'goutweed' })).toMatchObject({
-        items: '^eye of newt$', stockTarget: 27, maxItems: 27, bankPack: true, noBuyTicks: 1, maxSpend: 250,
+    expect(druidSupplyOrder('ardy', { 995: 1400, 227: 0 }, 92, 360_000, { herbSource: 'goutweed' })).toMatchObject({
+        items: '^vial of water$', stockTarget: 216, maxItems: 216, maxSpend: 1000,
+    });
+    expect(druidSupplyOrder('taverley', { 995: 1400, 227: 216, 221: 0, 1540: 1, 1590: 1 }, 92, 360_000, { herbSource: 'goutweed' })).toMatchObject({
+        profile: 'taverley', items: '^eye of newt$', stockTarget: 107, maxItems: 107, bankPack: true, noBuyTicks: 1, maxSpend: 750,
+    });
+    expect(druidSupplyOrder('taverley', { 995: 1400, 227: 216, 221: 0, 1540: 1, 1590: 1, [PESTLE_AND_MORTAR]: 1 }, 92, 360_000, { herbSource: 'goutweed' })).toMatchObject({
+        profile: 'taverley', items: '^eye of newt$', stockTarget: 108, maxItems: 108, bankPack: true, noBuyTicks: 1, maxSpend: 750,
+    });
+    expect(druidSupplyOrder('taverley', { 995: 300, 227: 216, 221: 0 }, 92, 360_000, { herbSource: 'goutweed' })).toMatchObject({
+        profile: 'taverley', items: '^eye of newt$', stockTarget: 108, maxItems: 108, maxSpend: 300,
     });
     expect(druidSupplyOrder('ardy', { 995: 999 }, 92, 360_000, { herbSource: 'goutweed' })).toBeUndefined();
+    expect(shouldBuyJatixPestle({ 995: 50, 1540: 1, 1590: 1 }, 92, 360_000, 'goutweed')).toBe(true);
+    expect(shouldBuyJatixPestle({ 995: 50, 1540: 1, 1590: 1, [PESTLE_AND_MORTAR]: 1 }, 92, 360_000, 'goutweed')).toBe(false);
+    expect(shouldBuyJatixPestle({ 995: 50, 1540: 1 }, 92, 360_000, 'goutweed')).toBe(false);
+    expect(shouldBuyJatixPestle({ 995: 50, 1540: 1, 1590: 1 }, 92, 360_000, 'druids')).toBe(false);
+    expect(shouldBuyJatixPestle({ 995: 50, 1540: 1, 1590: 1 }, 92, 19_000, 'goutweed')).toBe(false);
 });
 
 test('a supply seller camped or seen short is skipped only while held stock or guild vials serve', () => {
@@ -128,7 +144,7 @@ test('a supply seller camped or seen short is skipped only while held stock or g
     expect(asked).toContainEqual([590, VIAL_WATER_ID, 124]);
     expect(skip({ otherSource: true })).toBe(false);
     expect(skip({ camped: true, short: true, otherSource: false })).toBe(false);
-    expect(DRUID_SUPPLY_SELLER).toEqual({ ardy: 590, betty: 583 });
+    expect(DRUID_SUPPLY_SELLER).toEqual({ ardy: 590, betty: 583, taverley: 587 });
 });
 
 test('the site memory file of a borrowed plan-row session comes from the lending session', () => {
@@ -281,6 +297,41 @@ describe('herblore-druids planner & site selection', () => {
         expect(
             planStrictHerbloreAction({ ...base, level: 70, agility: 60, thieving: 99, hasLockpick: true, stock: { [LOCKPICK_ID]: 1 } }),
         ).toEqual({ kind: 'gather_druids', site: 'yanille' });
+        // Shared-secondary demand aggregation: 2 kwuarm + 2 lantadyme (both dragon scale dust 241) combine to shortfall 4 >= 3.
+        expect(
+            planStrictHerbloreAction({
+                ...base,
+                level: 92,
+                xp: 640_000,
+                targetXp: 1_000_000,
+                reserveHighHerbsFor34: false,
+                stock: { 263: 2, 2481: 2, [VIAL_WATER_ID]: 10, [PESTLE_AND_MORTAR]: 1, 1540: 1, 1590: 1 },
+            }),
+        ).toEqual({ kind: 'gather_secondary', secId: BLUE_DRAGON_SCALE_ID, method: 'scales', want: 4 });
+        // Shared-secondary demand aggregation for snape grass (ranarr + avantoe): 2 + 2 = 4 >= 3.
+        expect(
+            planStrictHerbloreAction({
+                ...base,
+                level: 92,
+                xp: 640_000,
+                targetXp: 1_000_000,
+                reserveHighHerbsFor34: false,
+                stock: { 257: 2, 261: 2, [VIAL_WATER_ID]: 10 },
+            }),
+        ).toEqual({ kind: 'gather_secondary', secId: SNAPE_GRASS_ID, method: 'snape', want: 4 });
+        // Vial-independent path also aggregates shared-secondary demand (3 kwuarm + 3 lantadyme = 6 >= 6).
+        expect(
+            planStrictHerbloreAction({
+                ...base,
+                level: 92,
+                xp: 640_000,
+                targetXp: 1_000_000,
+                magic: 99,
+                useWizardsVials: true,
+                reserveHighHerbsFor34: false,
+                stock: { 263: 3, 2481: 3, [PESTLE_AND_MORTAR]: 1, 1540: 1, 1590: 1 },
+            }),
+        ).toEqual({ kind: 'gather_secondary', secId: BLUE_DRAGON_SCALE_ID, method: 'scales', want: 6 });
     });
 
     test('parseHerbloreDruidsOptions & Wizards Guild constants stay consistent', () => {
