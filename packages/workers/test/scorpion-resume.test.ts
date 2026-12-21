@@ -221,7 +221,8 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-biohazard.ts'), 'utf8')).toContain("{ x: 2592, z: 3338, level: 0, tol: 0 }");
     expect(readFileSync(join(import.meta.dir, '../../../scripts/route/morytania-prep.ts'), 'utf8')).toContain('!s.sdk.getState()?.bank?.isOpen');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-dig.ts'), 'utf8')).toContain('q.locAt(L.chest.x, L.chest.z)?.id === 2360');
-    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-hauntedmine.ts'), 'utf8')).toContain('if (q.has(ITEM.rewardKey) && !boss()) await q.waitUntil(() => q.dialogOpen(), 2);');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-hauntedmine.ts'), 'utf8')).toContain('await takeTreusRewardKey(');
+    expect(readFileSync(join(import.meta.dir, '../src/quest/treus.ts'), 'utf8')).toContain('await opts.waitUntil(() => opts.dialogOpen(), 2);');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mortton.ts'), 'utf8')).toContain('interrupted(q.T(), moved || !q.near(wx, wz, 1) || p?.animId === 832)');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mortton.ts'), 'utf8')).not.toContain('l0 === 10 ? 6 : 60');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-druidspirit.ts'), 'utf8')).toContain('/blessings of Saradomin/i');
