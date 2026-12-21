@@ -1,4 +1,7 @@
 import type { NearbyNpc, NearbyPlayer, CombatEvent } from '../../../../vendor/rs-sdk/sdk/types';
+import type { Session } from '../../../core/src/inprocess';
+import { waitUntil } from '../../../core/src/ticks';
+import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { spellLevel, spellRunes } from './teleport-runes';
 import type { GroundPile } from '../../../core/src/ironman-ground';
 
@@ -30,16 +33,175 @@ export function conductorRunes(magic: number, available: (id: number) => number,
     return used;
 }
 
-type Candidate = Pick<NearbyNpc, 'id' | 'index' | 'reachable' | 'hp' | 'maxHp' | 'inCombat' | 'targetIndex' | 'lastCombatTick' | 'distance'>;
-export function freeExperiment<T extends Candidate>(npcs: readonly T[],
+type Candidate = Pick<NearbyNpc, 'id' | 'index' | 'x' | 'z' | 'reachable' | 'hp' | 'maxHp' | 'inCombat' | 'targetIndex' | 'lastCombatTick' | 'distance'>;
+type EventRef = Pick<CombatEvent, 'sourceType' | 'targetType' | 'targetIndex'> & { tick?: number };
+type PlayerPos = { worldX: number; worldZ: number };
+// Well inside the 15-tile NPC viewport so only a true in-view death/despawn counts as absent.
+const EXPERIMENT_IN_VIEW_RADIUS = 10;
+
+export function freeExperiment<T extends Omit<Candidate, 'x' | 'z'>>(npcs: readonly T[],
     players: readonly Pick<NearbyPlayer, 'combatTargetType' | 'combatTargetIndex'>[],
-    events: readonly Pick<CombatEvent, 'sourceType' | 'targetType' | 'targetIndex'>[]) {
+    events: readonly EventRef[],
+    freshAfter?: ReadonlyMap<number, number>) {
     // HP is unknown until a server update. Prefer observed full health, then untouched, unseen HP.
-    return npcs.filter(n => n.id === 1676 && n.reachable !== false && !n.inCombat && n.targetIndex === -1
-        && n.lastCombatTick == null && ((n.hp == null && n.maxHp == null) || (n.hp != null && n.hp > 0 && n.hp === n.maxHp))
-        && !players.some(p => p.combatTargetType === 'npc' && p.combatTargetIndex === n.index)
-        && !events.some(e => e.sourceType === 'other_player' && e.targetType === 'npc' && e.targetIndex === n.index))
-        .sort((a, b) => Number(a.hp == null) - Number(b.hp == null) || a.distance - b.distance)[0];
+    // Ignore prior-life other_player combat events when an NPC index was observed despawned and freshly respawned.
+    return npcs.filter(n => {
+        const respawnTick = freshAfter?.get(n.index);
+        return n.id === 1676 && n.reachable !== false && !n.inCombat && n.targetIndex === -1
+            && n.lastCombatTick == null && ((n.hp == null && n.maxHp == null) || (n.hp != null && n.hp > 0 && n.hp === n.maxHp))
+            && !players.some(p => p.combatTargetType === 'npc' && p.combatTargetIndex === n.index)
+            && !events.some(e => e.sourceType === 'other_player' && e.targetType === 'npc' && e.targetIndex === n.index
+                && (respawnTick === undefined || e.tick === undefined || e.tick >= respawnTick));
+    }).sort((a, b) => Number(a.hp == null) - Number(b.hp == null) || a.distance - b.distance)[0];
+}
+
+// Tracks level-51 experiment in-viewport despawn/respawn gaps so StateCollector's 50-tick combatEvents window
+// does not reject a freshly respawned NPC (fenk_experiment_1 respawnrate=8 ticks) on a reused index,
+// while never treating viewport exit/wander-out as a death.
+export function createExperimentTracker() {
+    const lastPos = new Map<number, { x: number; z: number }>();
+    const absent = new Set<number>();
+    const freshAfter = new Map<number, number>();
+    const observe = (tick: number, player: PlayerPos | null | undefined, npcs: readonly Pick<Candidate, 'id' | 'index' | 'x' | 'z'>[]) => {
+        const present = new Set<number>();
+        for (const n of npcs) {
+            if (n.id !== 1676) continue;
+            present.add(n.index);
+            lastPos.set(n.index, { x: n.x, z: n.z });
+            if (absent.has(n.index)) {
+                absent.delete(n.index);
+                freshAfter.set(n.index, tick);
+            }
+        }
+        if (!player) return;
+        for (const [idx, pos] of lastPos) {
+            if (present.has(idx)) continue;
+            if (Math.max(Math.abs(player.worldX - pos.x), Math.abs(player.worldZ - pos.z)) <= EXPERIMENT_IN_VIEW_RADIUS) {
+                absent.add(idx);
+            } else {
+                // Out of viewport: do not mistake viewport exit for a death; drop stale sight tracking.
+                lastPos.delete(idx);
+                absent.delete(idx);
+            }
+        }
+    };
+    return {
+        resetSight() {
+            lastPos.clear();
+            absent.clear();
+        },
+        pick<T extends Candidate>(
+            tick: number,
+            player: PlayerPos | null | undefined,
+            npcs: readonly T[],
+            players: readonly Pick<NearbyPlayer, 'combatTargetType' | 'combatTargetIndex'>[],
+            events: readonly EventRef[],
+        ): T | undefined {
+            observe(tick, player, npcs);
+            return freeExperiment(npcs, players, events, freshAfter);
+        },
+        isFree<T extends Candidate>(
+            tick: number,
+            player: PlayerPos | null | undefined,
+            index: number,
+            npcs: readonly T[],
+            players: readonly Pick<NearbyPlayer, 'combatTargetType' | 'combatTargetIndex'>[],
+            events: readonly EventRef[],
+        ): boolean {
+            observe(tick, player, npcs);
+            return !!freeExperiment(npcs.filter(n => n.index === index), players, events, freshAfter);
+        },
+    };
+}
+
+// Both spots lie on the 78-tile shortest cavern path from ladder (3577,9927) to mausoleum door (3511,9957).
+// Try the north spot closest to the mausoleum door first; rotate to the east-mid spawn only if contested.
+export const EXPERIMENT_SPOTS: readonly { label: string; x: number; z: number }[] = [
+    { label: 'experiment cavern', x: 3530, z: 9967 },
+    { label: 'east experiment', x: 3554, z: 9948 },
+];
+// Covers a 40-HP player kill plus fenk_experiment_1 respawnrate=8 ticks.
+export const EXPERIMENT_WAIT_TICKS = 35;
+
+export type AcquireExperimentIO<T> = {
+    experiment(): T | undefined;
+    waitFor(pred: () => boolean, ticks: number): Promise<boolean>;
+    dash(label: string, x: number, z: number): Promise<void>;
+};
+
+export async function acquireExperiment<T>(
+    io: AcquireExperimentIO<T>,
+    waitTicks = EXPERIMENT_WAIT_TICKS,
+): Promise<T | undefined> {
+    const immediate = io.experiment();
+    if (immediate) return immediate;
+    if (await io.waitFor(() => !!io.experiment(), waitTicks)) return io.experiment();
+    const alt = EXPERIMENT_SPOTS[1]!;
+    await io.dash(alt.label, alt.x, alt.z);
+    const atAlt = io.experiment();
+    if (atAlt) return atAlt;
+    if (await io.waitFor(() => !!io.experiment(), waitTicks)) return io.experiment();
+    const primary = EXPERIMENT_SPOTS[0]!;
+    await io.dash(primary.label, primary.x, primary.z);
+    const back = io.experiment();
+    if (back) return back;
+    if (await io.waitFor(() => !!io.experiment(), waitTicks)) return io.experiment();
+    return io.experiment();
+}
+
+export const inExperimentCavern = (p: { worldX: number; worldZ: number; level: number }) =>
+    p.level === 0 && p.worldX >= 3456 && p.worldX <= 3583 && p.worldZ >= 9920 && p.worldZ <= 9983;
+
+export const inFenkMausoleum = (p: { worldX: number; worldZ: number; level: number }) =>
+    p.level === 0 && p.worldX >= 3495 && p.worldX <= 3510 && p.worldZ >= 9951 && p.worldZ <= 9978;
+
+export type CavernExitIO = {
+    pos(): { worldX: number; worldZ: number; level: number } | null | undefined;
+    walk(pts: readonly { x: number; z: number; tol: number }[]): Promise<{ ok: boolean; detail?: string }>;
+    operate(label: string, locId: number, x: number, z: number, done: () => boolean): Promise<boolean>;
+};
+
+export async function leaveExperimentCavernIO(io: CavernExitIO): Promise<{ ok: boolean; detail?: string }> {
+    const p0 = io.pos();
+    if (!p0 || !inExperimentCavern(p0)) return { ok: true };
+    if (inFenkMausoleum(p0)) {
+        const toDoor = await io.walk([{ x: 3510, z: 9957, tol: 1 }]);
+        if (!toDoor.ok) return { ok: false, detail: `experiment mausoleum walk failed: ${toDoor.detail ?? 'unreached'}` };
+        const out = await io.operate('mausoleum door', 5170, 3510, 9957, () => (io.pos()?.worldX ?? 0) > 3510);
+        if (!out) return { ok: false, detail: 'experiment mausoleum door exit failed' };
+    }
+    const p1 = io.pos();
+    const pts: { x: number; z: number; tol: number }[] = [];
+    // Rebuild near the east cavern bend when far from the ladder so the 104x104 build area includes (3578,9927).
+    if (p1 && Math.max(Math.abs(p1.worldX - 3578), Math.abs(p1.worldZ - 9927)) > 32) {
+        pts.push({ x: 3551, z: 9949, tol: 2 });
+    }
+    pts.push({ x: 3577, z: 9927, tol: 2 });
+    const toLadder = await io.walk(pts);
+    if (!toLadder.ok) return { ok: false, detail: `experiment cavern ladder walk failed: ${toLadder.detail ?? 'unreached'}` };
+    const surfaced = await io.operate('experiment cavern ladder', 1757, 3578, 9927, () => (io.pos()?.worldZ ?? 9999) < 4000);
+    if (!surfaced) return { ok: false, detail: 'experiment cavern ladder climb failed' };
+    return { ok: true };
+}
+
+export async function leaveExperimentCavern(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const pos = () => s.sdk.getState()?.player;
+    const p0 = pos();
+    if (!p0 || !inExperimentCavern(p0)) return { ok: true };
+    const walker = await sessionWalker(s);
+    return leaveExperimentCavernIO({
+        pos,
+        walk: (pts) => walkPath(walker, [...pts], { maxTicks: 160 }),
+        operate: async (_label, locId, x, z, done) => {
+            for (let i = 0; i < 6 && !done(); i++) {
+                const loc = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === locId && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
+                const op = (loc?.optionsWithIndex ?? []).find(o => /climb-up|open/i.test(o.text))?.opIndex ?? 1;
+                await s.direct({ type: 'interactLoc', locId: loc?.id ?? locId, x: loc?.x ?? x, z: loc?.z ?? z, optionIndex: op, reason: 'SDK' });
+                if (await waitUntil(s, done, { timeoutTicks: 16 })) return true;
+            }
+            return done();
+        },
+    });
 }
 
 type Castle = {

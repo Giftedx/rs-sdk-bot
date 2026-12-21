@@ -5,7 +5,7 @@ import { getWorld } from '../../packages/core/src/bot';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { castleStairs, conductorRunes, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, freeExperiment, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
+import { acquireExperiment, castleStairs, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
 import { fenkPackHolds, fenkRuneHolds } from '../../packages/workers/src/quest/sweep';
 import { openQuest, type Loc } from './quest-lib';
 
@@ -85,22 +85,41 @@ async function key() {
     if (flag(21) || q.has(4184)) return;
     await q.dash('experiment cavern', 3530, 9967, 3, 55);
     await q.fightReady('experiment');
+    const tracker = createExperimentTracker();
     const experiment = () => {
         const state = q.s.sdk.getState();
-        return state && freeExperiment(state.nearbyNpcs, state.nearbyPlayers ?? [], state.combatEvents ?? []);
+        return state && tracker.pick(q.s.tick(), state.player, state.nearbyNpcs, state.nearbyPlayers ?? [], state.combatEvents ?? []);
     };
-    const target = experiment();
-    if (!target) return q.fail('no uncontested level 51 experiment');
     const findKey = mausoleumKeyAfter(q.s.sdk.getGroundItems());
-    const drop = () => findKey(q.s.sdk.getGroundItems(), o => q.near(o.x, o.z, 2) && canSessionLootGroundItem(q.s, o));
-    const cover = q.protectPrayer(PROTECT.melee);
-    try {
-        await q.step('attack experiment', () => {
-            const fresh = experiment();
-            if (fresh?.index === target.index) return q.attackNpc(fresh, { keepTarget: true });
-        }, () => q.engaged(target) || !!drop(), 14);
-        if (!await q.waitUntil(() => !!drop(), 120)) await q.fail('no mausoleum key after experiment');
-    } finally { cover.release(); }
+    const drop = () => findKey(q.s.sdk.getGroundItems(), o => q.near(o.x, o.z, 4) && canSessionLootGroundItem(q.s, o));
+    for (let attempt = 0; attempt < 3 && !drop(); attempt++) {
+        const target = await acquireExperiment({
+            experiment,
+            waitFor: (pred, ticks) => q.waitUntil(pred, ticks),
+            dash: async (label, dx, dz) => {
+                tracker.resetSight();
+                await q.dash(label, dx, dz, 3, 45);
+                tracker.resetSight();
+            },
+        });
+        if (!target) return q.fail('no uncontested level 51 experiment');
+        const cover = q.protectPrayer(PROTECT.melee);
+        try {
+            const stillFree = () => {
+                const state = q.s.sdk.getState();
+                return !!state && tracker.isFree(q.s.tick(), state.player, target.index, state.nearbyNpcs, state.nearbyPlayers ?? [], state.combatEvents ?? []);
+            };
+            await q.step('attack experiment', () => {
+                const fresh = experiment();
+                if (fresh?.index === target.index) return q.attackNpc(fresh, { keepTarget: true });
+            }, () => q.engaged(target) || !!drop() || !stillFree(), 14);
+            if (q.engaged(target) && !drop()) {
+                await q.waitUntil(() => !!drop() || !q.s.sdk.getState()?.nearbyNpcs.some(n => n.index === target.index), 120);
+                if (!drop()) await q.waitUntil(() => !!drop(), 4);
+            }
+        } finally { cover.release(); }
+    }
+    if (!drop()) return q.fail('no mausoleum key after experiment');
     await q.step('take mausoleum key', () => {
         const item = drop();
         if (item) return q.s.direct({ type: 'pickupItem', x: item.x, z: item.z, itemId: 4184, reason: 'SDK' });
@@ -130,7 +149,7 @@ async function parts() {
         }
         await operate('enter caverns', memorial, () => z() > 9900);
         await key();
-        await q.dash('mausoleum door', 3511, 9957, 0, 40);
+        await q.dash('mausoleum door', 3511, 9957, 0, 65);
         await operate('through mausoleum door', loc(5170, 3510, 9957), () => x() <= 3510);
         await operate('mausoleum ladder', loc(1757, 3504, 9970), () => z() < 4000);
         for (const g of graves) {

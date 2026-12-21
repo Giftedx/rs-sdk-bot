@@ -27,6 +27,7 @@ import { loadTransports, type Tile, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
 import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl';
+import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, resumeStart, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
@@ -1404,6 +1405,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!rellekkaHp.ok) return fail(rellekkaHp.detail!);
         const trollStronghold = await leaveTrollStronghold(s);
         if (!trollStronghold.ok) return fail(trollStronghold.detail!);
+        const fenkCavern = await leaveExperimentCavern(s);
+        if (!fenkCavern.ok) return fail(fenkCavern.detail!);
         const pack = (): Item[] => (st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count }));
         const heldMissing = (): number[] => held.filter((id) => countItems(pack(), id) === 0 && !s.sdk.getEquipment().some((e) => e.id === id));
         if (quest !== 'fenk' || !stageOnCastleSide(quest, st()?.player, need, food, pack(), heldMissing().length)) {
