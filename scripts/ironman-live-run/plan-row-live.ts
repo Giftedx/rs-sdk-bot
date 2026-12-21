@@ -56,7 +56,7 @@ import type { RunnerContext } from './session-safety';
 import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, stageProfile, type RowStep } from './plan-stages';
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { HERO_RESUME_FARES, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
+import { heroResumeFares, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
@@ -580,7 +580,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // bank pass then): only the ship fares are left. plan-39-heroes-quest stopped in the mansion with 161 coins against
     // the row's 7,934, and the knight farm would walk out of the mansion.
     if (row === 'heroes-quest' && view?.startedQuests?.has("hero's quest") && heroResumeKitHeld(id => view.ownedCounts?.get(id) ?? 0)) {
-        return HERO_RESUME_FARES;
+        return heroResumeFares(id => view.ownedCounts?.get(id) ?? 0);
     }
     // When Dragon bones (536) are already owned, Watch Tower skips the Catherby iron arrows / blue dragon steps,
     // leaving only watchtower-prep (Aemad/Jatix/Baker) and itwatchtower's 20 gp chasm toll.

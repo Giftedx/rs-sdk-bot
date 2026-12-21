@@ -99,7 +99,9 @@ export function heroResumeKitHeld(held: (id: number) => number): boolean {
     const has = (id: number) => held(id) > 0;
     const pastMansion = has(ITEM.gripKeys) || has(ITEM.candle) || has(ITEM.armband);
     const armour = pastMansion || (has(ITEM.helm) && has(ITEM.body) && has(ITEM.legs));
-    if (has(ITEM.eel)) return armour;
+    // A cooked or raw lava eel needs no rod, bait, or logs/tinderbox: quest-hero.ts cooks a raw eel on a permanent
+    // Falador Range (2988,3365) whenever logs or a fire are unavailable.
+    if (has(ITEM.eel) || has(ITEM.rawEel)) return armour;
     const hasHerbOrOil = has(ITEM.harraUnf) || has(ITEM.oil);
     const deferredGerrant = hasHerbOrOil && held(ITEM.coins) >= HERO_DEFER_GERRANT_MIN_COINS;
     const rod = has(ITEM.oilyRod) || (has(ITEM.rod) && hasHerbOrOil);
@@ -109,6 +111,16 @@ export function heroResumeKitHeld(held: (id: number) => number): boolean {
 
 /** The coins a resumed Black Arm run can still spend: the Brimhaven customs ship and Captain Barnaby, 30 each. */
 export const HERO_RESUME_FARES = 60;
+
+/**
+ * Remaining coin cost of a resumed Black Arm Heroes' Quest run: 0 once the armband, firebird feather, and raw or
+ * cooked lava eel are already held (only cooking + Achietties turn-in remain, with no ships left), else HERO_RESUME_FARES.
+ */
+export function heroResumeFares(held: (id: number) => number): number {
+    const has = (id: number) => held(id) > 0;
+    if (has(ITEM.armband) && has(ITEM.feather) && (has(ITEM.rawEel) || has(ITEM.eel))) return 0;
+    return HERO_RESUME_FARES;
+}
 
 /** One-handed melee weapons to carry into the Ice Queen lair (Attack-level-gated) and bank at Ardougne before Entrana. */
 export const HERO_ICE_WEAPONS: readonly [number, number][] = [
