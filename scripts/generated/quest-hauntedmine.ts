@@ -18,6 +18,7 @@
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 type L = { id: number; x: number; z: number };
 const ZEALOT = { x: 3444, z: 3258 };
@@ -341,9 +342,15 @@ try {
         const boss = () => q.npc(/^treus dayth$/i);
         let journalKill = false;
         const killed = () => journalKill || q.sawText(/killing strike/i);
+        const hadBossBeforeKey = !!boss();
         await q.step('boss key', () => { const k = keyNpc(); return k ? q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }) : q.waitTicks(1); },
             () => q.dialogOpen() || !!boss(), 20, 4);
         await q.converse([], () => !!boss() && !q.dialogOpen(), 40);
+        // hauntedmine_boss_ghost.rs2:54-72 spawns Treus Dayth, then runs p_delay(1)+p_delay(1)+p_delay(2) (7t)
+        // before cam_reset clears delayed and fades the ghost. Wait out the cutscene so HOME walk isn't refused.
+        if (!hadBossBeforeKey && boss()) {
+            await q.waitUntil(() => !boss(), HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS);
+        }
         if (STAGE < 8) q.milestone(8);
         // 9. The fight: the ghost moves after hits (ai_queue1, :244-245) to one of 6 spots and fades (no Attack op) on the
         // way. Each 5 ticks it attacks by where the PLAYER stands (:112-147): a cart on a track zone pushes the player

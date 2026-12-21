@@ -483,9 +483,18 @@ export function druidBridgeJumpSettled(i: {
     return i.landedTick !== undefined && i.tick - i.landedTick >= DRUID_BRIDGE_POST_LAND_FALLBACK_TICKS;
 }
 
-// flamtaer_temple.rs2:2 runs p_arrivedelay (1t delayed) before anim(human_pickuptable, 0) on line 29; 3 ticks of
-// actionInterrupted grace avoids firing a refused duplicate OpLoc into p_arrivedelay on wall arrival.
-export const MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS = 3;
+// flamtaer_temple.rs2:2 runs p_arrivedelay (1t delayed) before anim(human_pickuptable, 0) on line 29.
+// When walking from >1 tile away (Qual #15 t=125856..125859 at 3508,3313), arrival takes t+1, p_arrivedelay runs on t+2,
+// and anim=832 is observed on t+3, so 4 ticks of actionInterrupted grace avoids a refused duplicate OpLoc into p_arrivedelay.
+export const MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS = 4;
+
+// routequest_hollow.rs2:137-138, 199-202 calls ~forcemove(movecoord(coord, 0, 0, 1)) -> agility.rs2:37-41 p_teleport + p_delay(0).
+// z() advances by +1 while player.delayed stays true for 1 more tick; waiting 1 tick avoids a refused OpLoc and its 8t waitUntil timeout.
+export const ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS = 1;
+
+// hauntedmine_boss_ghost.rs2:54-72 spawns Treus Dayth (npc_add), then runs p_delay(1)+p_delay(1)+p_delay(2) (7 ticks)
+// before cam_reset clears player.delayed and fades the ghost.
+export const HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS = 7;
 
 // route_cutscene.rs2:39,208-213 teleports the player to roomnum 1..4 on level 1 or 2 and plays ~chatnc_cutscene +
 // p_delay(3..4) captions with zero pause buttons until bailout_route_cutscene returns to level 0.

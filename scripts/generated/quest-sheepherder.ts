@@ -164,7 +164,7 @@ try {
             }
             noSheep = 0;
             const sheepAt: Tile = { x: cur.x, z: cur.z };
-            if (pending && pending.fireAt === lastTick - 1 && (sheepAt.x !== pending.from.x + pending.dir[0] || sheepAt.z !== pending.from.z + pending.dir[1])) missed++;
+            if (pending && pending.dir && pending.fireAt === lastTick - 1 && (sheepAt.x !== pending.from.x + pending.dir[0] || sheepAt.z !== pending.from.z + pending.dir[1])) missed++;
             const own = ownMove(lastTick, lastSeen, sheepAt, pending), wandering = own && ownBefore;
             ownBefore = own;
             lastSeen = sheepAt;

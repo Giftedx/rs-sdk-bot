@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CONTACT_STILL_TICKS, NPC_SHOW_TILES, npcMayShow, waitNpcContact } from './quest-lib';
+import { CONTACT_STILL_TICKS, contactDialogFresh, NPC_SHOW_TILES, npcMayShow, waitNpcContact } from './quest-lib';
 
 // A player path, one tile a tick, then still; the dialog opens at tick `dialogAt` (never when undefined).
 function run(path: string[], dialogAt?: number) {
@@ -46,4 +46,34 @@ test('a far NPC gets no wait before the walk; a near one or one with no known sp
     expect(npcMayShow([76, NPC_SHOW_TILES])).toBe(true);
     expect(npcMayShow([3])).toBe(true);
     expect(npcMayShow([])).toBe(true);
+});
+
+// Qual #15 s7 t=142298 & t=142304 (Dig Site student 1 -> student 3 -> student 2 sample handoffs):
+// when a previous NPC's dialog is still open on startTick, waitNpcContact must not return synchronously on that stale
+// page and fire a refused ResumePauseButton behind MoveClick+OpNpcU on the same tick.
+test('contactDialogFresh rejects stale open dialog on startTick and accepts fresh dialog after close or page change', () => {
+    expect(contactDialogFresh({
+        hadDialog: true, dialogOpen: true, tick: 100, startTick: 100,
+        sawClosed: false, textSeq: 5, seqBefore: 5, sig: 'p1|chat|old', sigBefore: 'p1|chat|old',
+    })).toBe(false);
+    expect(contactDialogFresh({
+        hadDialog: true, dialogOpen: true, tick: 101, startTick: 100,
+        sawClosed: false, textSeq: 5, seqBefore: 5, sig: 'p1|chat|old', sigBefore: 'p1|chat|old',
+    })).toBe(false);
+    expect(contactDialogFresh({
+        hadDialog: true, dialogOpen: true, tick: 101, startTick: 100,
+        sawClosed: true, textSeq: 5, seqBefore: 5, sig: 'p1|chat|old', sigBefore: 'p1|chat|old',
+    })).toBe(true);
+    expect(contactDialogFresh({
+        hadDialog: true, dialogOpen: true, tick: 101, startTick: 100,
+        sawClosed: false, textSeq: 6, seqBefore: 5, sig: 'p1|chat|old', sigBefore: 'p1|chat|old',
+    })).toBe(true);
+    expect(contactDialogFresh({
+        hadDialog: true, dialogOpen: true, tick: 101, startTick: 100,
+        sawClosed: false, textSeq: 5, seqBefore: 5, sig: 'p2|chat|new', sigBefore: 'p1|chat|old',
+    })).toBe(true);
+    expect(contactDialogFresh({
+        hadDialog: false, dialogOpen: true, tick: 100, startTick: 100,
+        sawClosed: true, textSeq: 5, seqBefore: 5, sig: 'p1|chat|new', sigBefore: '',
+    })).toBe(true);
 });

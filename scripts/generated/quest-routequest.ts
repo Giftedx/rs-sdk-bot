@@ -14,7 +14,7 @@ import { openQuest } from './quest-lib';
 import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/danger';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
-import { isMyrequeCutsceneLevel } from '../../packages/workers/src/quest/prep-utils';
+import { isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 const VANSTROM = { x: 3503, z: 3477 };
 const BLOOM = { x: 3430, z: 3330 };                        // the Nature Spirit bloom spot (log 3429,3331, bush 3431,3329)
@@ -181,6 +181,8 @@ try {
                     // swamp_bridge1 Repair is op5; the broken rung (5003) has Repair as op1.
                     await q.opLoc(r ?? { id: 5002, x: 3502, z: z0 + 1 }, r ? (cross ? 1 : q.opIndex(r, /repair/i)) : (i % 2 === 0 ? 5 : 1));
                     await q.waitUntil(() => z() > z0 || fixedMsg() > f0, 8);
+                    // ~forcemove (agility.rs2:37-41) runs p_teleport + p_delay(0); wait 1t so the next rung OpLoc isn't refused.
+                    if (z() > z0) await q.waitTicks(ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS);
                     await chat([], () => !q.dialogOpen(), 4);
                     cross = z() === z0 && fixedMsg() > f0;
                 }

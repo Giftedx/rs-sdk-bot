@@ -75,8 +75,8 @@ export function firstDir(path: readonly Tile[]): Dir | null {
     return path.length >= 2 ? [path[1]!.x - path[0]!.x, path[1]!.z - path[0]!.z] : null;
 }
 
-/** A prod the bot sent: the tick it fires, its direction and the sheep's tile at that tick. */
-export interface Pending { fireAt: number; dir: Dir; from: Tile; bot: Tile }
+/** A prod the bot sent: the tick it fires, its direction (null for gate-zone jump), and the sheep's tile at that tick. */
+export interface Pending { fireAt: number; dir: Dir | null; from: Tile; bot: Tile }
 
 export interface HerdView {
     /** The tick of the observed state; the action goes out in tick + 1. */
@@ -95,7 +95,7 @@ export interface HerdView {
  * in the tick before. A move that was not is the sheep's own wander. */
 export function ownMove(tick: number, before: Tile | null, now: Tile, pending: Pending | null): boolean {
     if (!before || same(before, now)) return false;
-    return !(pending && pending.fireAt === tick - 1 && same(before, pending.from) && now.x === pending.from.x + pending.dir[0] && now.z === pending.from.z + pending.dir[1]);
+    return !(pending && pending.dir && pending.fireAt === tick - 1 && same(before, pending.from) && now.x === pending.from.x + pending.dir[0] && now.z === pending.from.z + pending.dir[1]);
 }
 
 export type HerdAction =
@@ -106,7 +106,7 @@ export type HerdAction =
 /** The sheep's tile after the NPC phase of tick + 1: a prod that fired in `tick` moves it one step then. */
 export function predictSheep(v: HerdView, can: CanStep): { at: Tile; predicted: boolean } {
     const p = v.pending;
-    if (p && p.fireAt === v.tick && same(v.sheep, p.from) && same(v.bot, p.bot) && can(p.from.x, p.from.z, p.dir[0], p.dir[1])) {
+    if (p && p.dir && p.fireAt === v.tick && same(v.sheep, p.from) && same(v.bot, p.bot) && can(p.from.x, p.from.z, p.dir[0], p.dir[1])) {
         return { at: { x: p.from.x + p.dir[0], z: p.from.z + p.dir[1] }, predicted: true };
     }
     return { at: v.sheep, predicted: false };
@@ -119,10 +119,14 @@ export function herdStep(v: HerdView, can: CanStep, plan: (t: Tile, lastDir: Dir
     if (v.pending && v.pending.fireAt === v.tick + 1) return { kind: 'wait', why: 'prod fires next tick' };
     const { at: s } = predictSheep(v, can);
     const fireFromHere = v.botMovedAt >= v.tick ? v.tick + 2 : v.tick + 1;
-    const adjacent = Math.abs(v.bot.x - s.x) + Math.abs(v.bot.z - s.z) === 1;
+    const manhattan = Math.abs(v.bot.x - s.x) + Math.abs(v.bot.z - s.z);
+    const adjacent = manhattan === 1;
     if (inGateZone(s.x, s.z)) {
         // Any side jumps it: the server walks the bot to the nearest side.
-        return { kind: 'prod', pending: null, why: 'gate zone' };
+        // Track fireAt so p_arrivedelay (adjacent after move, or 1-step walk into adjacent) does not drop a duplicate prod.
+        const gateFireAt = adjacent ? fireFromHere : manhattan === 2 ? v.tick + 2 : null;
+        const gatePending: Pending | null = gateFireAt !== null ? { fireAt: gateFireAt, dir: null, from: s, bot: v.bot } : null;
+        return { kind: 'prod', pending: gatePending, why: 'gate zone' };
     }
     // A walking sheep moves each tick, so its push tile does too: a prod from any side stops the walk (the server walks
     // the bot to the sheep, 2 tiles a tick to its 1) and costs one push at most.
