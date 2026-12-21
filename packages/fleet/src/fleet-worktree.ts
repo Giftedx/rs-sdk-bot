@@ -145,6 +145,13 @@ export function worktreeProblem(dir: string, stray = STRAY_COMMITS): string | nu
     return null;
 }
 
+function refExists(dir: string, gitDir: string | null, commonDir: string | null, fullRef: string, revName: string): boolean {
+    if (gitDir && commonDir && !existsSync(join(commonDir, 'reftable'))) {
+        return readRefSha(gitDir, commonDir, fullRef) !== null;
+    }
+    return git(dir, 'rev-parse', '--verify', revName).ok;
+}
+
 export function ensureFleetWorktree(dir: string, base: string): string {
     if (process.platform === 'win32') {
         const config = git(base, 'config', '--local', 'core.longpaths', 'true');
@@ -152,10 +159,16 @@ export function ensureFleetWorktree(dir: string, base: string): string {
     }
     if (existsSync(join(dir, '.git'))) return dir;
     git(base, ...FETCH_FLEET_DATA);
-    const remote = git(base, 'rev-parse', '--verify', `origin/${FLEET_DATA_BRANCH}`).ok;
+    const gitDir = gitDirOf(base);
+    const commonDir = gitDir ? commonGitDirOf(gitDir) : null;
+    const remote = refExists(base, gitDir, commonDir, `refs/remotes/origin/${FLEET_DATA_BRANCH}`, `origin/${FLEET_DATA_BRANCH}`);
     if (!remote && git(base, 'ls-remote', '--exit-code', '--heads', 'origin', FLEET_DATA_BRANCH).ok) throw Error(`fleet worktree: origin has ${FLEET_DATA_BRANCH} but it could not be fetched`);
-    const local = git(base, 'rev-parse', '--verify', FLEET_DATA_BRANCH).ok;
-    const add = local ? git(base, 'worktree', 'add', dir, FLEET_DATA_BRANCH) : remote ? git(base, 'worktree', 'add', '-b', FLEET_DATA_BRANCH, dir, `origin/${FLEET_DATA_BRANCH}`) : git(base, 'worktree', 'add', '-b', FLEET_DATA_BRANCH, dir, 'HEAD');
+    const local = refExists(base, gitDir, commonDir, `refs/heads/${FLEET_DATA_BRANCH}`, FLEET_DATA_BRANCH);
+    const add = local
+        ? git(base, 'worktree', 'add', dir, FLEET_DATA_BRANCH)
+        : remote
+            ? git(base, 'worktree', 'add', '-b', FLEET_DATA_BRANCH, dir, `origin/${FLEET_DATA_BRANCH}`)
+            : git(base, 'worktree', 'add', '-b', FLEET_DATA_BRANCH, dir, 'HEAD');
     if (!add.ok) throw Error(`fleet worktree: ${add.out}`);
     git(dir, 'branch', '--set-upstream-to', `origin/${FLEET_DATA_BRANCH}`);
     return dir;
@@ -203,7 +216,8 @@ export function restoreAutostashes(dir: string): string[] {
     const headSha = gitDir && commonDir ? readHeadSha(gitDir, commonDir) : null;
     const unmerged = new Set(git(dir, 'diff', '--name-only', '--diff-filter=U').out.split(/\r?\n/).map(l => l.trim()).filter(Boolean));
     const restored: string[] = [];
-    for (const [, hash, parents] of entries) {
+    let dropped = 0;
+    for (const [initialRef, hash, parents] of entries) {
         const base = parents!.split(' ')[0]!;
         const atBase = headSha !== null && base === headSha;
         if (!atBase && !git(dir, 'merge-base', '--is-ancestor', base, 'HEAD').ok) continue;
@@ -253,10 +267,10 @@ export function restoreAutostashes(dir: string): string[] {
             restored.push(path);
         }
         if (kept) continue;
-        // The stash list is shared with the code checkout, and each drop renumbers the entries after it: drop the entry
-        // by the ref that names this commit now.
-        const ref = stashList().find(([, h]) => h === hash)?.[0];
-        if (ref && /^stash@\{\d+\}$/.test(ref)) git(dir, 'stash', 'drop', '-q', ref);
+        // The stash list is shared with the code checkout, and each drop renumbers the entries after it: reuse the
+        // initial ref before the first drop, and re-read only after an earlier drop shifts indices.
+        const ref = dropped === 0 ? initialRef : stashList().find(([, h]) => h === hash)?.[0];
+        if (ref && /^stash@\{\d+\}$/.test(ref) && git(dir, 'stash', 'drop', '-q', ref).ok) dropped++;
     }
     return restored;
 }
