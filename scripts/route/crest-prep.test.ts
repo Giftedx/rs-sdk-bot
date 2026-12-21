@@ -10,6 +10,7 @@ import {
     CREST_PREP_ITEMS,
     CREST_PREP_KEEP_LAWS,
     CREST_RUBIES,
+    crestPrepMagicGuildRuneTargets,
     crestPrepTeleRunes,
     SHILO_GEM_RESPAWN_TICKS,
     SHILO_IDLE_TICKS,
@@ -39,7 +40,7 @@ import { clearShopItemDrained } from '../../packages/core/src/shop-memory';
 const freshSpot = () => { shiloGemSpot.path = join(mkdtempSync(join(tmpdir(), 'shilo-spot-')), 'spot.json'); };
 freshSpot();
 
-test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys Law runes upstairs, and teleports to Al Kharid Bank', async () => {
+test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys Law runes upstairs, and teleports to Varrock East Bank', async () => {
     let pos = { worldX: 3092, worldZ: 3242, level: 0 };
     const inv = new Map<number, number>();
     const bank = new Map<number, number>([
@@ -289,9 +290,9 @@ test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys
     expect(travels).toContain('to brimhaven alfonse');
     expect(travels).not.toContain('to harpoon spot');
     expect(travels).toContain('travel crest-prep final bank');
-    expect(pos).toMatchObject({ worldX: 3269, worldZ: 3167, level: 0 });
+    expect(pos).toMatchObject({ worldX: 3253, worldZ: 3420, level: 0 });
     expect(bank.get(CREST_PREP_ITEMS.law)).toBeGreaterThanOrEqual(9);
-    expect(bank.get(CREST_PREP_ITEMS.air)).toBeGreaterThanOrEqual(100);
+    expect(bank.get(CREST_PREP_ITEMS.air)).toBeGreaterThanOrEqual(105);
     expect(bank.get(CREST_PREP_ITEMS.water)).toBeGreaterThanOrEqual(12);
     expect(bank.get(CREST_PREP_ITEMS.earth)).toBeGreaterThanOrEqual(15);
     expect(bank.get(CREST_PREP_ITEMS.fire)).toBeGreaterThanOrEqual(70);
@@ -442,17 +443,31 @@ test('ensureCrestPrep tops up missing Fire runes at Magic Guild even when Law ru
         waitTicks: async () => {},
         waitUntil: async (pred: () => boolean) => pred(),
         fail: async (msg: string) => { throw Error(msg); },
-        canCast: () => (inv.get(CREST_PREP_ITEMS.law) ?? 0) >= 1 && (inv.get(CREST_PREP_ITEMS.air) ?? 0) >= 3 && (inv.get(CREST_PREP_ITEMS.earth) ?? 0) >= 1,
-        teleport: async (_l: string, _c: string, x: number, z: number) => {
+        canCast: (comp: string) => comp === 'magic:varrock_teleport'
+            ? (inv.get(CREST_PREP_ITEMS.law) ?? 0) >= 1 && (inv.get(CREST_PREP_ITEMS.air) ?? 0) >= 3 && (inv.get(CREST_PREP_ITEMS.fire) ?? 0) >= 1
+            : (inv.get(CREST_PREP_ITEMS.law) ?? 0) >= 1 && (inv.get(CREST_PREP_ITEMS.air) ?? 0) >= 3 && (inv.get(CREST_PREP_ITEMS.earth) ?? 0) >= 1,
+        teleport: async (_l: string, comp: string, x: number, z: number) => {
             inv.set(CREST_PREP_ITEMS.law, (inv.get(CREST_PREP_ITEMS.law) ?? 0) - 1);
             inv.set(CREST_PREP_ITEMS.air, (inv.get(CREST_PREP_ITEMS.air) ?? 0) - 3);
-            inv.set(CREST_PREP_ITEMS.earth, (inv.get(CREST_PREP_ITEMS.earth) ?? 0) - 1);
+            if (comp === 'magic:varrock_teleport') inv.set(CREST_PREP_ITEMS.fire, (inv.get(CREST_PREP_ITEMS.fire) ?? 0) - 1);
+            else inv.set(CREST_PREP_ITEMS.earth, (inv.get(CREST_PREP_ITEMS.earth) ?? 0) - 1);
             pos = { worldX: x, worldZ: z, level: 0 };
         },
     };
     await ensureCrestPrep(fakeQ);
-    expect(pos).toMatchObject({ worldX: 3269, worldZ: 3167, level: 0 });
+    expect(pos).toMatchObject({ worldX: 3253, worldZ: 3420, level: 0 });
     expect(bank.get(CREST_PREP_ITEMS.fire)).toBe(80);
+});
+
+test('crestPrepMagicGuildRuneTargets covers Camelot + Varrock exit teleports so lundail-laws sees >= 100 Air and >= 80 Fire', () => {
+    const withCatherby = crestPrepMagicGuildRuneTargets({ needCatherby: true, wantVarrockExit: true });
+    expect(withCatherby.air - 5 - 3).toBeGreaterThanOrEqual(100);
+    expect(withCatherby.fire - 1).toBe(80);
+    const noCatherby = crestPrepMagicGuildRuneTargets({ needCatherby: false, wantVarrockExit: true });
+    expect(noCatherby.air - 3).toBeGreaterThanOrEqual(100);
+    expect(noCatherby.fire - 1).toBe(80);
+    const lowMagic = crestPrepMagicGuildRuneTargets({ needCatherby: false, wantVarrockExit: false });
+    expect(lowMagic.fire).toBe(80);
 });
 
 test('planCrestCoinBudget covers Harry tools, Brimhaven/Jiminua, and Magic Guild runes', () => {
@@ -1124,12 +1139,46 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: true,
         farFromCatherby: true,
     });
-    expect(full.planned).toEqual({ lumbridge: true, camelot: true, ardyToWitchaven: true, ardyOutWitchaven: true });
+    expect(full.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: true, ardyOutWitchaven: true });
     expect(full.withdraw).toEqual([
         { id: CREST_PREP_ITEMS.law, amount: 6 },
         { id: CREST_PREP_ITEMS.air, amount: 8 },
         { id: CREST_PREP_ITEMS.water, amount: 4 },
         { id: CREST_PREP_ITEMS.earth, amount: 1 },
+    ]);
+
+    // With Fire runes in bank: prefers Varrock Teleport (to Varrock East Bank beside Dimintheis) over Lumbridge.
+    const withFire = crestPrepTeleRunes({
+        bank: { ...richBank, [CREST_PREP_ITEMS.fire]: 80 },
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: true,
+        needCatherby: true,
+        needBars: false,
+        farFromCatherby: true,
+    });
+    expect(withFire.planned).toEqual({ varrock: true, lumbridge: false, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(withFire.withdraw).toEqual([
+        { id: CREST_PREP_ITEMS.law, amount: 2 },
+        { id: CREST_PREP_ITEMS.air, amount: 8 },
+        { id: CREST_PREP_ITEMS.fire, amount: 1 },
+    ]);
+
+    // When Magic Guild will buy Fire runes into pack: skips withdrawing Fire or Earth at entry bank.
+    const buyingFire = crestPrepTeleRunes({
+        bank: richBank,
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: false,
+        needCatherby: false,
+        needBars: false,
+        farFromCatherby: false,
+        willBuyFire: true,
+    });
+    expect(buyingFire.planned).toEqual({ varrock: true, lumbridge: false, camelot: false, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(buyingFire.withdraw).toEqual([
+        { id: CREST_PREP_ITEMS.law, amount: 1 },
+        { id: CREST_PREP_ITEMS.air, amount: 3 },
     ]);
 
     // With 12 laws (only 2 above CREST_PREP_KEEP_LAWS=10): budgets Lumbridge (1) + Camelot (1), skips Ardougne so bank keeps 10 laws.
@@ -1142,7 +1191,7 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: true,
         farFromCatherby: true,
     });
-    expect(tight.planned).toEqual({ lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(tight.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
     expect(tight.withdraw).toContainEqual({ id: CREST_PREP_ITEMS.law, amount: 2 });
 
     // Without Plague City (ardougneUnlocked=false): skips Ardougne teleports cleanly.
@@ -1155,5 +1204,5 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: true,
         farFromCatherby: true,
     });
-    expect(noArdy.planned).toEqual({ lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(noArdy.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
 });

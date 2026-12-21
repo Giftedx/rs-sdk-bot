@@ -32,7 +32,7 @@ import {
     safeSpawnWalk,
     tripSize,
 } from '../src/gather';
-import { chickenTakenByOther, chickenTargetingSelf, parseTileArg, runFeathers, selectFeatherChicken, spawnClearKeep, spawnDepositMiss, spawnNearWalk, spawnPackFullMiss, spawnWaitOffline } from '../src/gather/foraging';
+import { chickenTakenByOther, chickenTargetingSelf, parseTileArg, runFeathers, selectFeatherChicken, shouldPreClearSpawnPack, spawnClearKeep, spawnDepositMiss, spawnNearWalk, spawnPackFullMiss, spawnWaitOffline } from '../src/gather/foraging';
 
 // --- Crystal chest (formerly crystal-chest.test.ts) ---
 test('planCrystalChest sizes key combination and bounded opens cleanly', () => {
@@ -998,9 +998,24 @@ test('ground gather CLI clears a full pack at a bank before gathering and never 
     expect(tightPack.ok).toBe(true);
     expect(tightPack.bank).toBe(3);
     expect(tightPack.bankByName.Salmon).toBe(26);
-    expect(tightPack.calls).toBe(2);
-    expect(tightPack.detail).toContain('trips=2');
+    expect(tightPack.calls).toBe(1);
+    expect(tightPack.detail).toContain('trips=1');
 }, 15000);
+
+test('shouldPreClearSpawnPack pre-clears tight packs before small non-stackable gathers to save a round-trip', () => {
+    const tight = [...Array.from({ length: 26 }, () => ({ id: 329 })), { id: 995 }];
+    // 27/28 pack (1 free slot) needing 3 Snape grass: pre-clears at nearest bank so all 3 fit in 1 trip.
+    expect(shouldPreClearSpawnPack({ left: 3, tripCount: 1, heldCount: 0, stackable: false, inv: tight, targetId: 231 })).toBe(true);
+    // Already enough free slots for the whole target: no pre-clear needed.
+    expect(shouldPreClearSpawnPack({ left: 1, tripCount: 1, heldCount: 0, stackable: false, inv: tight, targetId: 231 })).toBe(false);
+    // Stackable items only need 1 slot, so tripCount === left already fits without pre-clearing.
+    expect(shouldPreClearSpawnPack({ left: 50, tripCount: 50, heldCount: 0, stackable: true, inv: tight, targetId: 556 })).toBe(false);
+    // Full pack always clears.
+    expect(shouldPreClearSpawnPack({ left: 3, tripCount: 0, heldCount: 0, stackable: false, inv: [...tight, { id: 329 }], targetId: 231 })).toBe(true);
+    // Unbankable-only clutter cannot free enough slots to fit all 3 in one trip.
+    const unbankable = Array.from({ length: 27 }, () => ({ id: 2875 }));
+    expect(shouldPreClearSpawnPack({ left: 3, tripCount: 1, heldCount: 0, stackable: false, inv: unbankable, targetId: 231 })).toBe(false);
+});
 
 test('spawnDepositMiss names the cause of an unbanked held item', () => {
     expect(spawnDepositMiss({ stopped: true, reachedBank: true })).toBe('stopped before the deposit');
