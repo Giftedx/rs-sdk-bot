@@ -1747,6 +1747,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     onLoggedOut: () => { activeEnded = true; },
                 });
                 await releaseSpentBait(real);
+                if (real.sdk.getDialog()?.isOpen) {
+                    await real.bot.dismissBlockingUI().catch(() => undefined);
+                    await waitUntil(real, () => !real.sdk.getDialog()?.isOpen, { timeoutTicks: 5 });
+                }
                 return handle.session;
             };
             const res = await runStepInProcess({
@@ -1990,6 +1994,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 watchSessionEnd(activeSession);
             }
             const s = activeSession;
+            if (s.sdk.getDialog()?.isOpen) {
+                await s.bot.dismissBlockingUI().catch(() => undefined);
+                await waitUntil(s, () => !s.sdk.getDialog()?.isOpen, { timeoutTicks: 5 });
+            }
             resumeStage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
         } catch (error) {
             emit(`PLAN_ROW_RESUME_STAGE_UNREAD ${JSON.stringify({ stage: stage.id, quest: resumeSweep, error: (error as Error).message.slice(0, 120) })}`);
