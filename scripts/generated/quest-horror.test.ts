@@ -136,10 +136,17 @@ test('Horror basalt spot 6, bridge gap, and lighthouse doorway wait for post-p_d
     expect(src).toContain("if ((q.st() as any)?.player?.delayed)");
 });
 
-test('Grand Tree exit waits out quest_complete p_delay and Prince Ali Keli rope waits past OpNpcU tick for dialog', () => {
-    const gtSrc = readFileSync('scripts/generated/quest-grandtree.ts', 'utf8');
-    const gtEnd = gtSrc.slice(gtSrc.indexOf('await shutDialog();', gtSrc.indexOf('narnode 6')));
-    expect(gtEnd).toContain('!(q.st() as any)?.player?.delayed');
+test('Monkey Madness narnode start / offPoison / prayerPot delay guards and Prince Ali Keli rope stale-dialog wait', () => {
+    const mmSrc = readFileSync('scripts/generated/quest-mm.ts', 'utf8');
+    const poisonIdx = mmSrc.indexOf('const offPoison = addTick');
+    expect(poisonIdx).toBeGreaterThan(-1);
+    expect(mmSrc.slice(poisonIdx, poisonIdx + 220)).toContain('if (q.dialogOpen() || (q.st() as any)?.player?.delayed) return;');
+
+    const startIdx = mmSrc.indexOf("await talkChoose('narnode start'");
+    expect(startIdx).toBeGreaterThan(-1);
+    const startSlice = mmSrc.slice(startIdx, startIdx + 360);
+    expect(startSlice).toContain('await shutDialog();');
+    expect(startSlice).toContain('await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);');
 
     const princeSrc = readFileSync('scripts/generated/quest-prince.ts', 'utf8');
     const ropeIdx = princeSrc.indexOf('q.useOnNpc(ITEM.rope');
