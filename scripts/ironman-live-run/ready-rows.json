@@ -5,7 +5,7 @@
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2/2/2 ticks",
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2/2/2 ticks; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 2/2/2 t",
    "method": "KEEP: login and kit check only, 2 ticks a seed; no method choice"
   },
   "ranged-30-unlock": {
@@ -13,21 +13,21 @@
     "#2622",
     "#2057"
    ],
-   "practice": "hosted route chain 50373523891 (master 672db38f92, plan_account=MoreHaggis, --to rune-axe, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 774/790/725 t",
+   "practice": "hosted route chain 50373523891 (master 672db38f92, plan_account=MoreHaggis, --to rune-axe, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 774/790/725 t; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 750/1234/788 t",
    "method": "KEEP: Ranged 1-30 on the Lumbridge chickens (RANGED_SITE=chickens, #2057), 725-790 t against the planner's 1056 t. Above the path floor: travel 15-18 t, dialogue 9-10 t, respawn waits 0-12 t. No rival site was measured on this chain."
   },
   "restless-ghost": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 528/530/526 t",
    "method": "KEEP: quest sweep plus Lumbridge teleport back; 377 of 540 t is walking on the shortest path. Open planner question: place it beside imp-catcher (both visit the Wizards' Tower basement)"
   },
   "cooks-assistant": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 270/273/272 t",
    "method": "KEEP: spawn gathers, 254-257 t, longest idle 2 t, no retries"
   },
   "fm-30-unlock": {
@@ -35,14 +35,14 @@
     "#2622",
     "#2660"
    ],
-   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds (bot waits 3/2/3 t)",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds (bot waits 3/2/3 t); restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 287/244/309 t",
    "method": "KEEP the bronze axe: the account has 0 coins at this row; an iron axe (56 coins at Bob's Axes) needs a sell detour of about +53 t against about 33 t saved on 8 logs. The seed 9 excess is chop roll luck (25% a roll at Woodcutting 1). The prayer guard re-send does not reset the roll timer (bench: flick periods 2-5 all give 11 logs)"
   },
   "dorics-quest": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 470/416/442 t",
    "method": "KEEP: 12 ores mined on the walk to Doric; the Draynor bank stop is on the walk line; quest step 6 t; the excess is mining roll luck"
   },
   "waterfall": {
@@ -50,17 +50,19 @@
     "#2622",
     "#2648",
     "#2651",
-    "#2662"
+    "#2662",
+    "#3145"
    ],
-   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 19/16/16 t, server script holds 20/22/20 t)",
+   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 19/16/16 t, server script holds 20/22/20 t); restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 1899/1888/1902 t",
    "method": "KEEP: travel is the stop order of the row (Draynor spawns, the Earth rune spawn at 3195,3515, Almera, the Gnome dungeon, Glarial's tomb); every waste left is 1-3 t; the Earth rune relog costs 6 a board against about 100 t online; the Hadley can't-reach is cut by #2648"
   },
   "dig-site": {
    "reviews": [
     "#2622",
-    "#2718"
+    "#2718",
+    "#3143"
    ],
-   "practice": "hosted route chain 50296236556 (#2718 head 03f0a908a0, plan_account=MoreHaggis, --to dig-site, seeds 7/8/9): READY_ROW code pass on 3/3 seeds (wait bot wait 19/19/19 t); board cost 2283/2288/2822 t",
+   "practice": "hosted route chain 50296236556 (#2718 head 03f0a908a0, plan_account=MoreHaggis, --to dig-site, seeds 7/8/9): READY_ROW code pass on 3/3 seeds (wait bot wait 19/19/19 t); board cost 2283/2288/2822 t; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 2216/2789/2457 t",
    "method": "KEEP: bank-all at Al Kharid, then aio-quester sweep dig; the opal by panning (opalByDig=false on 3/3 seeds), the talisman by level-3 digs; travel 1577-1587 t over 1492-1497 t floors, 4 jumps; action 383-794 t over 188-362 t floors, the pan and dig chance rolls; planner 2446 t"
   },
   "fight-arena": {
@@ -68,7 +70,7 @@
     "#2622",
     "#2662"
    ],
-   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 5/6/5 t, server script holds 40/41/41 t)",
+   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 5/6/5 t, server script holds 40/41/41 t); restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 834/773/833 t",
    "method": "KEEP: quest sweep arena, 714/896/816 t; melee with the best owned weapon (bronze sword) under Protect from Melee, which sets the ogre, scorpion, Bouncer and Khazard melee damage to 0 (npc_combat_melee.rs2:44-45); prayer from the East Ardougne church altar on the walk past, no detour. Uncuttable: combat 307-485 t (hit rolls), server script holds 40-41 t, travel 26-27 t over the path floor. A bought weapon loses: an iron scimitar from Al Kharid saves 45 arena ticks (bench seeds 7/8/9, hosted run 50253644113) but its detour costs about 519 t, +10,014 board-ticks in the 21-board sum; no shop on the walk sells a better weapon within the coins held"
   },
   "tree-gnome-village": {
@@ -76,7 +78,7 @@
     "#2622",
     "#2626"
    ],
-   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 853/776/927 t",
    "method": "KEEP after #2626 (bank skip): one offline log respawn wait costs 6 t a board against about 100 online"
   },
   "knight-coins": {
@@ -84,21 +86,21 @@
     "#2622",
     "#2638"
    ],
-   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 1723/2061/1191 t",
    "method": "KEEP after #2638 (direct imp attack, -111.7 t over 30 kills, t=-5.84, 14 of 14 seeds faster); the rest is bead drop luck, 5/128 a kill"
   },
   "imp-catcher": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 336/337/337 t",
    "method": "KEEP: 402-406 t of travel to the Wizards' Tower; quest step 6 t"
   },
   "smith-15-unlock": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 724/710/699 t",
    "method": "KEEP: an iron smelt fails half the time (smelting.rs2 randominc); a 4-ore retry is within 1 t of the best retry size (286 t against 287/294)"
   },
   "knights-sword": {
@@ -108,7 +110,7 @@
     "#2674",
     "#2700"
    ],
-   "practice": "hosted route chain 50277628255 (#2700 head d7b69bdf1b, --to knights-sword, seeds 7-12): 6 of 6 pass, each cooked at the Port Sarim range; board cost 1489/1511/1450 t on seeds 7/8/9. After-burn case extra:squire-pie-after-burn, hosted bench 50279663557 (#2700 head 3090e19fbe, seeds 7/8/9): 3 of 3 pass (931/824/822 t), seed 7 burnt the remade pie and made a third from the dish",
+   "practice": "hosted route chain 50277628255 (#2700 head d7b69bdf1b, --to knights-sword, seeds 7-12): 6 of 6 pass, each cooked at the Port Sarim range; board cost 1489/1511/1450 t on seeds 7/8/9. After-burn case extra:squire-pie-after-burn, hosted bench 50279663557 (#2700 head 3090e19fbe, seeds 7/8/9): 3 of 3 pass (931/824/822 t), seed 7 burnt the remade pie and made a third from the dish; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 1453/1461/1438 t",
    "method": "KEEP: quest sweep squire; kit from the Falador west bank (2 iron bars from smith-15-unlock, bronze pickaxe, 12 air runes, coins); the uncooked redberry pie made on the way (Wydin flour and redberries, Falador bucket spawn, Varrock dish) and cooked at the Port Sarim range (3019,3237) on the walk to Thurgo; after a burn the pie is made again from the dish with redberries bought from Wydin (restock wait up to 110 t), up to 6 cooks; blurite mined on the first Thurgo visit; the cupboard searched from a stand tile 2+ tiles from Sir Vyvin. Priced: Port Sarim cook +24 t a seed against about 100 t expected burn cost and about 4% row fails on the Varrock range. Uncuttable: travel over the path floor, rule waits, cooking chance (a second burn costs about 108 t). Magic 13 here, so no Varrock or Falador teleport. Rejected: Lumbridge range (off route), fire (cannot cook a pie), no redberry bush or spawn, no pie shop"
   },
   "druidic-ritual": {
@@ -116,7 +118,7 @@
     "#2622",
     "#2636"
    ],
-   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 705/754/734 t",
    "method": "KEEP after #2636 (meat tour, -72 to -105 t)"
   },
   "thieve-knights": {
@@ -124,23 +126,25 @@
     "#2622",
     "#2650"
    ],
-   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 1453/1297/1564 t",
    "method": "KEEP + #2650: Ardougne knights with shop bread, 14.6-16.0 coins a tick against 12.6-14.3 before; stun relogs priced in research/thieving-ladder.md"
   },
   "craft-flax": {
    "reviews": [
     "#2622",
-    "#2580"
+    "#2580",
+    "#3168",
+    "#3203"
    ],
-   "practice": "hosted route chain 50373523891 (master 672db38f92, plan_account=MoreHaggis, --to rune-axe, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 8884/8883/8882 t",
-   "method": "KEEP: Crafting to 99 by glass on Entrana with Telekinetic Grab (aio-skiller crafting glass ENTRANA=1 TELEGRAB=1, #2580), 8882-8884 t against the planner's 9192 t. Above the path floor: travel 256-258 t; Crafting chance timers 998 t; server script waits 29-31 t. No rival Crafting method was measured on this chain."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 6676/6665/6664 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: Crafting to 99 by glass on Entrana with Telekinetic Grab (aio-skiller crafting glass ENTRANA=1 TELEGRAB=1, #2580), walking glass drops/blows back to shore (#3168, #3203); 6664-6676 t against the planner's 9192 t."
   },
   "wc-3t-draynor": {
    "reviews": [
     "#2622",
     "#2659"
    ],
-   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 7251/7566/7323 t",
    "method": "KEEP: 3-tick woodcutting at Draynor with burn, 7445-7627 t; 3675 t is Woodcutting chance timers and action delays; steel axe at Bob's is 61 t of shop (measured); the rune axe comes later in the order and moving this row after it costs +47,163 board-ticks (#2659)"
   },
   "witchs-house": {
@@ -149,14 +153,14 @@
     "#2674",
     "#2676"
    ],
-   "practice": "hosted route chain 50256421439 (#2676 c9fa1ebee4, plan_account=MoreHaggis, seeds 7/8/9, --to witchs-house), measure #2674 (0702a3dbf0): READY_ROW code pass on 3/3 seeds (bot waits 19/18/18 t, witch rule waits 28/9/10 t, no catch)",
+   "practice": "hosted route chain 50256421439 (#2676 c9fa1ebee4, plan_account=MoreHaggis, seeds 7/8/9, --to witchs-house), measure #2674 (0702a3dbf0): READY_ROW code pass on 3/3 seeds (bot waits 19/18/18 t, witch rule waits 28/9/10 t, no catch); restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 525/543/556 t",
    "method": "KEEP + #2676: the garden sneak plans its path from the witch's position and the witch.rs2 catch rule (3 tiles, hedge), so the player goes behind her instead of waiting for her to pass; board cost 551-625 t. The old sneak waited 28-45 t (chains 50250737461, 50255275659)"
   },
   "fletch-10-unlock": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 491/495/495 t",
    "method": "KEEP: Lumbridge tree and shafts to Fletching 10, 610-616 t; 382 t of it is the walk; then strict-wool 161-167 t"
   },
   "tourist-trap": {
@@ -166,14 +170,14 @@
     "#2674",
     "#2710"
    ],
-   "practice": "hosted route chain 50286488088 (#2710 head 47c5c0584a, plan_account=MoreHaggis, --to tourist-trap, seeds 7/8/9): READY_ROW code pass on 3/3 seeds (wait bot wait 14/16/15 t); board cost 1563/1527/1525 t",
+   "practice": "hosted route chain 50286488088 (#2710 head 47c5c0584a, plan_account=MoreHaggis, --to tourist-trap, seeds 7/8/9): READY_ROW code pass on 3/3 seeds (wait bot wait 14/16/15 t); board cost 1563/1527/1525 t; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 1485/1509/1555 t",
    "method": "KEEP: quest sweep desertrescue with the Agility and Smithing picks, then Zeke's mithril scimitar for the fire quests (80-86 t). Kit: 5 bronze bars from the Draynor bank, 50 feathers from the chicken pen at 3019,3285 on the walk south, and the hammer, 2 waterskins, pass and desert clothes from Shantay beside Irena. Feathers priced by rollTries (sweep-plan.ts ROLL_PACK): the dart passes 79/256 a try at Fletching 10, and 5 tries (50 feathers, about 186 t expected) is the least expected cost against 6 tries (about 187 t). 5 misses (about 16% of runs) send the bot to the Lumbridge chickens and back, about 460 t (chain 50284592498 seeds 8 and 9). Uncuttable: walks above the path floor 35-39 t, server script waits 26 t, Fletching chance timers 18-22 t. Rejected: Fletching 20 before the row (99/256 a try, 5 tries about 154 t expected) saves about 32 t, and Fletching 1 to 10 took about 230 t of fletching in fletch-10-unlock (610 t less 382 t of walk); 10 to 20 takes more XP than 1 to 10"
   },
   "mine-zoo-iron": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 2293/2280/2305 t",
    "method": "KEEP: zoo iron to Mining 99, 2286-2300 t, 1% spread; Mining action 2020-2033 t"
   },
   "fish-3t-shilo": {
@@ -181,42 +185,43 @@
     "#2622",
     "#2670"
    ],
-   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; after chain 50252742357 (#2670, s7 rerun): code pass, s7 3511 -> 2944 t",
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; after chain 50252742357 (#2670, s7 rerun): code pass, s7 3511 -> 2944 t; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 2845/2725/2858 t",
    "method": "KEEP + #2670: 3-tick fly fishing at Shilo to Fishing 99, 2836-3027 t; the feather kit no longer sends the account to the Lumbridge chicken pen (s7 walk 743 -> 450 t). Open: s8 spent 337 t on 32 fishing-spot moves against 210 t before (spot rolls or run energy, not proved)"
   },
   "cook-catherby": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 2019/2000/2023 t",
    "method": "KEEP: Shilo cooking to 99, 1992-2018 t, Cooking action 1537-1561 t; bucket buy 30 t"
   },
   "fm-willows": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 6/4/3 t",
    "method": "KEEP: skip, Firemaking is already 99 at this row, 1 t"
   },
   "wc-36-unlock": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 5/5/6 t",
    "method": "KEEP: skip, Woodcutting is already 99 at this row, 1 t"
   },
   "flax-bowstrings": {
    "reviews": [
-    "#2622"
+    "#2622",
+    "#3173"
    ],
-   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
-   "method": "KEEP: pick flax and spin, 2701-2718 t; Crafting chance timers 696 t, travel 16 t over its floor"
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2769/2768/2777 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: pick flax and spin at Seers with pipelined picking, ladder climb, and doorway banking (#3173); 2768-2777 t."
   },
   "sea-slug": {
    "reviews": [
     "#2622"
    ],
-   "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 483/477/478 t",
    "method": "KEEP: aio-quester sweep seaslug; the crane boat out to the platform and back, 4 jumps; travel 390 t over a 363 t floor, 18 dialogue pages; 471/469/462 t"
   },
   "grand-tree": {
@@ -224,7 +229,7 @@
     "#2622",
     "#2666"
    ],
-   "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds",
+   "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 1882/1879/1986 t",
    "method": "KEEP: aio-quester sweep grandtree; the Black demon by melee under prayer, no casts and no potions, the glider to Karamja and back; travel 1274 t over a 1103 t floor, 34 jumps; 1898/1950/2014 t; the King Narnode talk retry of #2666"
   },
   "shilo-village": {
@@ -233,17 +238,19 @@
     "#2719",
     "#2724",
     "#2727",
-    "#2728"
+    "#2728",
+    "#3160",
+    "#3192"
    ],
-   "practice": "hosted route chain 50307656709 (claude/last-page-proof: #2727 with #2719 and #2724, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, --to holy-grail, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 2999/3027/2965 t; dialogue 160/158/164 t (175/182/181 t before #2727); wait 40/41/30 t (63/79/46 t before #2724)",
-   "method": "KEEP: the jungle potion sweep chained to zombiequeen; bread bought at Jiminua for the Shilo falls (#2719); the zombiequeen bones by chicken kills that move to the next pack out of view (#2724); travel 1889-1947 t over 1820-1877 t floors; combat 766-777 t is the river falls (an Agility roll) and the undead fights; action 82-87 t over 30-32 t floors; the fissure candle held to its first accepted tick (#2728)"
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2951/2678/2594 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: the jungle potion sweep chained to zombiequeen; bread bought at Jiminua for the Shilo falls (#2719), reversed stageTour + Falador Barmaid (#3160), zombiequeen bones by moving chicken packs (#2724), fissure candle wait (#2728), and zero-refused fixes (#3192); 2594-2951 t."
   },
   "merlins-crystal": {
    "reviews": [
     "#2622",
     "#2204"
    ],
-   "practice": "hosted route chains 50291468678 (seeds 8/9) and 50295897585 (seed 10), master e2b4a878f1, plan_account=MoreHaggis, --to holy-grail: READY_ROW code pass on 3/3 seeds; board cost 1169/1068/1395 t",
+   "practice": "hosted route chains 50291468678 (seeds 8/9) and 50295897585 (seed 10), master e2b4a878f1, plan_account=MoreHaggis, --to holy-grail: READY_ROW code pass on 3/3 seeds; board cost 1169/1068/1395 t; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 795/794/824 t",
    "method": "KEEP: aio-quester sweep merlin; Sir Mordred by melee, 119-128 t; travel 862/771/1094 t over 822/735/986 t floors (seed 10 added a bank and a shop stop); dialogue 123-129 t over a 51-page floor, 64-70 t of it with no named cause; planner 1049 t"
   },
   "holy-grail": {
@@ -253,23 +260,26 @@
     "#2295",
     "#2301"
    ],
-   "practice": "hosted route chains 50291468678 (seeds 8/9) and 50295897585 (seed 10), master e2b4a878f1, plan_account=MoreHaggis, --to holy-grail: READY_ROW code pass on 3/3 seeds; board cost 1358/1317/1339 t",
+   "practice": "hosted route chains 50291468678 (seeds 8/9) and 50295897585 (seed 10), master e2b4a878f1, plan_account=MoreHaggis, --to holy-grail: READY_ROW code pass on 3/3 seeds; board cost 1358/1317/1339 t; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 1319/1268/1393 t",
    "method": "KEEP: aio-quester sweep grail; the Titan by melee, 149-184 t; travel 1018-1024 t over 966-971 t floors, 20 jumps, the direct Musa Point and Port Sarim sailings of #2295; 43 t of server script waits; planner 1349 t"
   },
   "dragon-slayer": {
    "reviews": [
     "#2622",
-    "#2678"
+    "#2678",
+    "#3160",
+    "#3172",
+    "#3183"
    ],
-   "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds",
-   "method": "KEEP: steel-nails.ts 12 (6 steel bars to 12 nails, mithril axe, 463 t), then aio-quester sweep dragon, Elvarg by melee; travel 2077 t at its 2121 t floor; 3091/3156/3085 t"
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2908/2870/2948 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: steel-nails.ts 12 (walkable Dwarven Mine stand, mithril-before-coal, guild door clear #3172), then aio-quester sweep dragon (Falador Barmaid #3160, dying-NPC guard #3183), Elvarg by melee; 2870-2948 t."
   },
   "qp-free-early": {
    "reviews": [
     "#2622",
     "#2692"
    ],
-   "practice": "hosted route chain 50292224676 (#2692 head 3db50bc7b6, plan_account=MoreHaggis, --to qp-free-early, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 545/537/541 t (master 551-576 t); arrav step 291/290/289 t",
+   "practice": "hosted route chain 50292224676 (#2692 head 3db50bc7b6, plan_account=MoreHaggis, --to qp-free-early, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 545/537/541 t (master 551-576 t); arrav step 291/290/289 t; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 514/514/523 t",
    "method": "KEEP: bank-all at the Varrock West bank (134-135 t), Shield of Arrav with the owned partner (289-291 t), then thread and leather gloves and boots from the Varrock shops (113-119 t). The plan row keeps the main online after bank-all, so the main starts Arrav at once while the partner logs in and kills the weaponsmaster (#2692). Above the path floor: dialogue +41-49 t, travel +24-28 t, wait +15 t (13 t with no command)"
   },
   "rune-axe": {
@@ -277,7 +287,7 @@
     "#2622",
     "#1852"
    ],
-   "practice": "hosted route chain 50373523891 (master 672db38f92, plan_account=MoreHaggis, --to rune-axe, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 615/579/675 t",
+   "practice": "hosted route chain 50373523891 (master 672db38f92, plan_account=MoreHaggis, --to rune-axe, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 615/579/675 t; restamped on Qual 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, seeds 7/8/9, 3/3 --account MoreHaggis --qualify + 626/626 frames pass): 596/595/622 t",
    "method": "KEEP: the account mines runite and smiths its own rune axe (scripts/route/rune-axe.ts, #1852), 579-675 t against the planner's 982 t. Above the path floor: travel 25 t, dialogue 2 t. The spread is the runite rolls (mineRunite 32-125 t). No rival method was measured on this chain."
   },
   "monkey-madness": {
@@ -287,10 +297,14 @@
     "#3032",
     "#3060",
     "#3091",
-    "#3112"
+    "#3112",
+    "#3158",
+    "#3161",
+    "#3171",
+    "#3183"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3662/3797/3941 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: strict-wool 1 + aio-quester mm with 3-prayer Jungle Demon kiting flick, batch bank staging and jail pick timing (#3032), steady melee protection before Crash Island (#2994), backpack chatter finish before NPC plans (#3060), Ape Atoll knockout cutscene waits (#3091), and temple walk-out fallback (#3112); 3662-3941 t against planner 3963 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3724/3880/3777 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: strict-wool 1 + aio-quester mm with 3-prayer Jungle Demon kiting flick, batch bank staging and jail pick timing (#3032), steady melee protection before Crash Island (#2994), backpack chatter finish (#3060), Ape Atoll knockout/ladder/wield guards (#3091, #3158, #3161, #3171, #3183), and temple walk-out fallback (#3112); 3724-3880 t against planner 3963 t."
   },
   "herb-34-unlock": {
    "reviews": [
@@ -298,18 +312,20 @@
     "#3035",
     "#3134"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5/4/5 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: scripts/route/herb-34-unlock.ts to Herblore 34 (auto-skips in 4-5 t when earlier quest rewards already cover level 34, else cleans banked herbs); 4-5 t on Qual #15."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5/4/4 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: scripts/route/herb-34-unlock.ts to Herblore 34 (auto-skips in 4-5 t when earlier quest rewards already cover level 34, else cleans banked herbs)."
   },
   "lundail-runes": {
    "reviews": [
     "#2622",
     "#3022",
     "#3104",
-    "#3110"
+    "#3110",
+    "#3159",
+    "#3177"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 771/782/807 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: scripts/route/lundail-laws.ts 126 buying Mage Arena cellar Law/elemental rune stock for upcoming quest teleports while keeping staged teleport runes usable when bank stock covers holds (#3110); 771-807 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 965/865/916 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: scripts/route/lundail-laws.ts 126 buying Mage Arena cellar Law/elemental rune stock for upcoming quest teleports while keeping staged teleport runes usable (#3110) and clean modal/flick-paused logout (#3159, #3177); 865-965 t."
   },
   "qp-early-xp": {
    "reviews": [
@@ -319,8 +335,8 @@
     "#3031",
     "#3059"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3183/3245/3181 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: chained aio-quester sweeps murder, itgronigen, and gobdip with same-side gather ordering before White Wolf Mountain (#3059) and topological recipe tours (#3021); 3181-3245 t against planner 4656 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2918/3104/2918 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: chained aio-quester sweeps murder, itgronigen, and gobdip with same-side gather ordering before White Wolf Mountain (#3059) and topological recipe tours (#3021); 2918-3104 t against planner 4656 t."
   },
   "qp-mid-skilling": {
    "reviews": [
@@ -328,10 +344,14 @@
     "#3071",
     "#3084",
     "#3096",
-    "#3129"
+    "#3129",
+    "#3149",
+    "#3174",
+    "#3184",
+    "#3192"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5881/5457/5725 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: chained aio-quester sweeps elemental, chompybird, scorpion, and zanaris with rock-spawn p_delay waits (#3084), 12-arrow chompy craft + best melee weapon + wolf offence prayer (#3071), toad/spit-roast p_delay waits (#3096), and transformed useItemOnLoc clearing (#3129); 5457-5881 t against planner 6417 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5272/5089/5393 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: chained aio-quester sweeps elemental, chompybird, scorpion, and zanaris with rock-spawn p_delay waits (#3084, #3149), 12-arrow chompy craft + best melee weapon + wolf offence prayer (#3071), toad/spit-roast waits (#3096), destination-aware altar + mainland coal cluster (#3174), first-stop teleports (#3184), and zero-refused fixes (#3129, #3192); 5089-5393 t against planner 6417 t."
   },
   "fletch-40-unlock": {
    "reviews": [
@@ -339,36 +359,40 @@
     "#2929",
     "#3014"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 143/150/148 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: Seers bank oak longbows to Fletching 40 (#3014), satisfying willow-longbow unlock without counting purchased arrow XP (#2929); 143-150 t against planner 769 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 181/166/162 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: Seers bank oak longbows to Fletching 40 (#3014), satisfying willow-longbow unlock without counting purchased arrow XP (#2929); 162-181 t against planner 769 t."
   },
   "heroes-quest": {
    "reviews": [
     "#2622",
     "#3042",
-    "#3089"
+    "#3089",
+    "#3179",
+    "#3209"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3322/2603/3113 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: hero-prep.ts + aio-quester hero with nearest-bank Varrock/Falador teleports and exact Aubury rune buy (#3042), scimitar wield + 0-drain melee prayer flick on Ice Queen and pre-Entrana banking (#3089); 2603-3322 t against planner 4456 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3091/3058/2581 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: hero-prep.ts + aio-quester hero with nearest-bank Varrock/Falador teleports and Aubury rune buy (#3042), druid tele-out with inline brew, deferred Gerrant rod/bait, and Ice Queen before Katrine (#3179), 0-drain melee prayer flick on Ice Queen (#3089), and live exitTele=0 partner prestage (#3209); 2581-3091 t against planner 4456 t."
   },
   "fletch-banked-willows": {
    "reviews": [
     "#2622",
     "#2980",
-    "#3111"
+    "#3111",
+    "#3207"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 445/446/445 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: ensure-knife.ts + crafting inventory cut-bow:unstrung_willow_longbow consuming banked Draynor willows with synchronous ModalState.SIDE bank close before OpHeldU (#3111); 445-446 t against planner 647 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 335/333/332 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: ensure-knife.ts + crafting inventory cut-bow:unstrung_willow_longbow consuming banked Draynor willows with synchronous ModalState.SIDE bank close (#3111) and exact 2t cut-bow weakqueue re-trigger (#3207); 332-335 t against planner 647 t."
   },
   "fletch-willow": {
    "reviews": [
     "#2622",
     "#2980",
     "#3111",
-    "#3134"
+    "#3134",
+    "#3207"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3787/3841/3794 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: Draynor willow longbow fletch-to-99 using banked bow strings (reserving 2 for Ikov/Ranged) with surplus unstrung drop, clean axe wield, and Lumbridge teleport to Draynor (#2980); supplies strung willow longbows for magic-alch-lundail (#3134); 3787-3841 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3305/3307/3412 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: Draynor willow longbow fletch-to-99 using banked bow strings (reserving 2 for Ikov/Ranged) with surplus unstrung drop, Lumbridge teleport to Draynor (#2980), and exact 2t cut-bow weakqueue re-trigger (#3207); supplies strung willow longbows for magic-alch-lundail (#3134); 3305-3412 t."
   },
   "smith-superheat-shop-99": {
    "reviews": [
@@ -376,10 +400,12 @@
     "#2984",
     "#2987",
     "#3043",
-    "#3111"
+    "#3111",
+    "#3169",
+    "#3194"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 7802/7690/7708 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: Lundail nature buy (leaving 250 for alch) + Zaff fire staff + Superheat Item iron smelting to Smithing 99 with 1578 iron arrowtips, 5-tick anvil batching (#3043), furnace fallback if under-supplied (#2984), and zero-coin-slot Shilo fix (#2987); 7690-7802 t against planner 12414 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 7264/7293/7183 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: Lundail nature buy (leaving 250 for alch) + Zaff fire staff + Superheat Item iron smelting to Smithing 99 with 1578 iron arrowtips, 5-tick anvil batching (#3043), banked Lumbridge/Varrock teleports + Zanaris Diamond single-bank + plan-44 Lundail skip (#3169, #3194), furnace fallback (#2984), and zero-coin-slot Shilo fix (#2987); 7183-7293 t against planner 12414 t."
   },
   "smith-iron-furnace": {
    "reviews": [
@@ -387,8 +413,8 @@
     "#2999",
     "#3043"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 7/4/5 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: Ring of Forging (Irksol Zanaris + Lvl-3 Enchant, #2999) + 5-tick anvil batching (#3043); auto-skips in 4-7 t once Smithing 99 and 1578 arrowtips are already satisfied by smith-superheat-shop-99."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5/5/8 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: Ring of Forging (Irksol Zanaris + Lvl-3 Enchant, #2999) + 5-tick anvil batching (#3043); auto-skips in 5-8 t once Smithing 99 and 1578 arrowtips are already satisfied by smith-superheat-shop-99."
   },
   "magic-alch-lundail": {
    "reviews": [
@@ -398,8 +424,8 @@
     "#3110",
     "#3134"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 838/878/889 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: self-funded at Gundai bank + Lundail inside Mage Arena cellar (#3022), holding 79 Law runes for late quest chains (#3104) and High Alching iron platebodies + strung willow longbows to Magic 99 (#3134); 838-889 t against planner 1514 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2265/2208/2182 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: self-funded at Gundai bank + Lundail inside Mage Arena cellar (#3022), holding 79 Law runes for late quest chains (#3104) and High Alching iron platebodies + strung willow longbows to Magic 99 (#3134); 2182-2265 t."
   },
   "qp-frem-ikov-misc": {
    "reviews": [
@@ -408,10 +434,17 @@
     "#3028",
     "#3043",
     "#3076",
-    "#3122"
+    "#3122",
+    "#3150",
+    "#3167",
+    "#3190",
+    "#3199",
+    "#3201",
+    "#3206",
+    "#3210"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 12119/13092/14520 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: steel-nails 8 + horror (Dagannoth Jr spawn wait #2981, basalt timeout #3122) + viking (0-drain 3-prayer flick on Draugen & Koschei #3076, Koschei transition skip #3122, burst talks #3028) + misc (Flower Girl burst #3028) + magic log + ikov; 12119-14520 t against planner 15636 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 9032/11409/12516 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: steel-nails 8 + horror (Dagannoth Jr spawn wait #2981, basalt timeout #3122) + viking (0-drain 3-prayer flick on Draugen & Koschei #3076, Koschei skip #3122, burst talks #3028) + misc (Amulet of power craft #3190, bankShut before Lumbridge tele #3210) + ikov (skip Hill Giants + Falador tele #3167, MSB Snapshot spec #3150, pre-loot TBWT spear #3201, zero-refused fixes #3199, #3206); 9032-12516 t against planner 15636 t."
   },
   "arrows-own": {
    "reviews": [
@@ -420,8 +453,8 @@
     "#2929",
     "#3007"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2008/1903/2088 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: scripts/route/arrows-own.ts crafting 1578 iron arrows from owned arrowtips, skipping gathering when owned parts cover the final batch (#2928) and counting finished arrows once for feather trips (#3007); 1903-2088 t against planner 4371 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1249/1217/1230 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: scripts/route/arrows-own.ts crafting 1578 iron arrows from owned arrowtips, skipping gathering when owned parts cover the final batch (#2928) and counting finished arrows once for feather trips (#3007); 1217-1249 t against planner 4371 t."
   },
   "ranged-dragons": {
    "reviews": [
@@ -431,18 +464,21 @@
     "#2982",
     "#3011",
     "#3024",
-    "#3082"
+    "#3082",
+    "#3157",
+    "#3190",
+    "#3201"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 6911/6457/6677 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: magic shortbow + Falador Teleport return with reserve-safe 5-food trips (#3082, #3024), Protect from Melee on off-safespot loot walks (#2955), strict own-kill arrow pickup (#2976, #2982), and loot-miss cascade fix (#3011); banks dragon bones for Prayer while reaching Ranged 99 in 6457-6911 t against planner 7707 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5541/5614/5372 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: magic shortbow + Amulet of power (#3190) + Ranging Guild +20 armour + on-site dragon bone burying (#3157), Falador Teleport return with reserve-safe trips (#3082, #3024), pre-loot TBWT spear (#3201), Protect from Melee on off-safespot loot walks (#2955), and strict own-kill arrow pickup (#2976, #2982, #3011); reaches Ranged 99 in 5372-5614 t against planner 7707 t."
   },
   "plague-city": {
    "reviews": [
     "#2622",
     "#2974"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1295/1286/1329 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester sweep elena with Bravek/Alrena dialog sync fix (#2974); 1286-1329 t against planner 2212 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1387/1354/1435 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester sweep elena with Bravek/Alrena dialog sync fix (#2974); 1354-1435 t against planner 2212 t."
   },
   "watchtower": {
    "reviews": [
@@ -452,36 +488,41 @@
     "#3079",
     "#3129"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3208/3047/2899 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: watchtower-prep (combined Jatix + Taverley druids #3038, no Falador/Ardougne ping-pong #2961) + itwatchtower (RS2-verified talk-plans + Mad Skavid burst #3079, direct East Ardougne stage #3038, wizard start plan fix #3129); 2899-3208 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2345/2755/2435 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: watchtower-prep (combined Jatix + Taverley druids #3038, no Falador/Ardougne ping-pong #2961) + itwatchtower (RS2-verified talk-plans + Mad Skavid burst #3079, direct East Ardougne stage #3038, wizard start plan fix #3129); 2345-2755 t."
   },
   "biohazard": {
    "reviews": [
     "#2622",
     "#3046",
-    "#3104"
+    "#3104",
+    "#3149",
+    "#3161",
+    "#3166"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1511/1509/1499 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester sweep biohazard using banked Law runes from family-crest/lundail holds (#3046, #3104); 1499-1511 t against planner 2255 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1354/1343/1355 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester sweep biohazard using banked Law runes from family-crest/lundail holds (#3046, #3104) and Elena door refused-packet fixes (#3149, #3161, #3166); 1343-1355 t against planner 2255 t."
   },
   "underground-pass": {
    "reviews": [
     "#2622",
     "#3055",
-    "#3063"
+    "#3063",
+    "#3206"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2667/2682/2675 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester sweep upass with full bridge-shot cutscene and orb-furnace p_delay(2) waits (#3055) and landing-hold exactmove preservation (#3063); 2667-2682 t against planner 3315 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2555/2568/2628 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester sweep upass with full bridge-shot cutscene and orb-furnace p_delay(2) waits (#3055), landing-hold exactmove preservation (#3063), and zero-refused delayed fixes (#3206); 2555-2628 t against planner 3315 t."
   },
   "regicide": {
    "reviews": [
     "#2622",
-    "#3049",
-    "#3055",
-    "#3104"
+    "#3104",
+    "#3196",
+    "#3199",
+    "#3208"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3757/3768/3655 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: regicide-prep.ts (batching EADGAR_GRAIN=10 and 32 Law float while preserving 32k rune-pickaxe coin reserve) + aio-quester sweep regicide; 3655-3768 t against planner 5734 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3724/3781/3554 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: regicide-prep.ts (batching EADGAR_GRAIN=10, 32 Law float, and scaled REGICIDE_FLOAT_COSMICS for multi-ring RC Dueling #3196 while preserving 32k rune-pickaxe coin reserve, Mining Guild coal + direct Varrock/Ardougne teleports #3208) + aio-quester sweep regicide (zero-refused #3199); 3554-3781 t against planner 5734 t."
   },
   "qp-troll-chain": {
    "reviews": [
@@ -489,27 +530,32 @@
     "#3047",
     "#3098",
     "#3100",
-    "#3113"
+    "#3113",
+    "#3165",
+    "#3184",
+    "#3189",
+    "#3192"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 6832/7768/7659 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: chained sweeps death, troll, eadgar, and trolllove using pre-batched grain from regicide-prep, Harold/Winelda cutscene holds + Death Plateau stile wait (#3047), best melee weapon + 0-drain melee flick on Dad/General/Arrg (#3098), in-range missile protection (#3100), and Dad arena wander walk (#3113); 6832-7768 t against planner 8927 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 6623/6561/8318 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: chained sweeps death, troll, eadgar, and trolllove using pre-batched grain from regicide-prep, Harold/Winelda cutscene holds + Death Plateau stile wait (#3047), best melee weapon + 0-drain melee flick on Dad/General/Arrg (#3098), in-range missile protection (#3100), Dad wander + knockback p_delay(1) guard (#3113, #3189), Twig/Berry 2x2 stand (#3165), Varrock Spirit Tree staging (#3184), and zero-refused fixes (#3192); 6561-8318 t against planner 8927 t."
   },
   "family-crest": {
    "reviews": [
     "#2622",
     "#3046",
-    "#3093"
+    "#3093",
+    "#3188"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2480/2509/2637 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: snape grass gather at Falador (serving Plague City & Legends) + crest-prep + lundail-laws 10 + sweep crest with Camelot/Ardougne/Lumbridge teleports on Catherby & Witchaven legs (#3046); 2480-2637 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 2804/2597/2965 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: single-trip Snape grass pre-clear at Falador + crest-prep (Magic Guild tele rune targets + Varrock East Bank exit #3188) + lundail-laws 10 + sweep crest with Camelot/Ardougne/Lumbridge teleports on Catherby & Witchaven legs (#3046); 2597-2965 t."
   },
   "rune-mysteries": {
    "reviews": [
     "#2622",
     "#3087"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 706/708/663 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester runemysteries with Lumbridge Castle floor-1 guard and Troll Stronghold exit before travel (#3087); 663-708 t against planner 931 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 753/750/757 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester runemysteries with Lumbridge Castle floor-1 guard and Troll Stronghold exit before travel (#3087); 750-757 t against planner 931 t."
   },
   "vampire-slayer": {
    "reviews": [
@@ -517,8 +563,8 @@
     "#2995",
     "#3031"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 625/633/642 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester sweep vampire immediately before qp-morytania-chain with strict source & worn-weapon swap safety (#2995); 625-642 t against planner 914 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 623/624/633 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester sweep vampire immediately before qp-morytania-chain with strict source & worn-weapon swap safety (#2995); 623-633 t against planner 914 t."
   },
   "qp-morytania-chain": {
    "reviews": [
@@ -528,20 +574,27 @@
     "#3044",
     "#3074",
     "#3125",
-    "#3134"
+    "#3134",
+    "#3143",
+    "#3175",
+    "#3181",
+    "#3186",
+    "#3195"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 10036/10084/9657 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: morytania-prep.ts fenk (batching Fenkenstrain silver bar, Falador/Camelot teleports, Taverley fountain, 2-trip 9+9 steel mining #3074) + 50 rune essence (#3015) + chained sweeps priestperil, druidspirit, mortton, routequest, hauntedmine (melee protect before bridge #3005, bridge XP / Mortton p_arrivedelay / Myreque cutscene fixes #3125) + exit; 9657-10084 t against planner 13288 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 8528/8528/8478 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: morytania-prep.ts fenk (Mining Guild east-bank ore-first steel + single-pass Varrock shop sweep #3181, Fenkenstrain silver bar #3074) + 50 rune essence (#3015) + chained sweeps priestperil (essence/Drezel fix #3175), druidspirit, mortton, routequest, hauntedmine (melee protect #3005, bridge/Mortton/Myreque fixes #3125, #3143, dying Treus Dayth guard #3195) + Varrock Teleport exit above HAUNTED_EXIT_KEEP_LAWS (#3181, #3186); 8478-8528 t against planner 13288 t."
   },
   "qp-fenkenstrain": {
    "reviews": [
     "#2622",
     "#3044",
     "#3074",
-    "#3134"
+    "#3134",
+    "#3142",
+    "#3146"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1316/1300/1309 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester sweep fenk (uses 3 bronze wires batched in shilo-village #3044 and silver bar batched in qp-morytania-chain #3074, with automatic fallback steps for accounts whose prep rows already passed); completes 69/69 quests (147 QP) in 1300-1316 t against planner 1720 t (#3134)."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1657/1641/1644 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester sweep fenk (uses 3 bronze wires batched in shilo-village #3044 with hammer fallback #3142, silver bar batched in qp-morytania-chain #3074, and experiment respawn/rotation #3146); completes 69/69 quests (147 QP) in 1641-1657 t against planner 1720 t (#3134)."
   },
   "legends-quest": {
    "reviews": [
@@ -551,28 +604,37 @@
     "#3017",
     "#3066",
     "#3119",
-    "#3129"
+    "#3129",
+    "#3149",
+    "#3155",
+    "#3161",
+    "#3166",
+    "#3171",
+    "#3183",
+    "#3187",
+    "#3204"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 7322/6888/6652 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester legends solo using unpowered orb kept from Entrana crafting (#3017), pre-Entrana gear banking (#2985), attacking-hero single-combat tracking (#3000), 0-drain 3-prayer flick on Nazastarool (#3066, #3129), boulder_legends 2x2 routing (#3119), and hang-pocket fix (#3129); 6652-7322 t against planner 8298 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 6293/5690/5519 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester legends solo using unpowered orb kept from Entrana crafting (#3017), pre-Entrana gear banking (#2985), Ardougne gem shop + 3t knife-reset gem rocks (#3155), attacking-hero single-combat tracking (#3000), 0-drain 3-prayer flick on Nezikchened (#3066, #3129, #3155), Phase C prayer recharge (#3204), boulder_legends 2x2 routing (#3119), hang-pocket fix (#3129), Ungadulu Yommi seed refill + duplicate dialog dedup (#3187), and zero-refused sweeps (#3149, #3161, #3166, #3171, #3183); 5519-6293 t against planner 8298 t."
   },
   "pray-finish": {
    "reviews": [
     "#2622",
     "#2955",
     "#3082",
-    "#3111"
+    "#3111",
+    "#3157"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 229/231/230 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: buries banked dragon bones (from ranged-dragons #3082) + big bones with Prayer 99 target, falling back to hill giants only for any shortfall; 229-231 t on Qual #15 once Legends Prayer picks + banked dragon bones cover 99."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5/3/5 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: buries banked dragon bones + big bones with Prayer 99 target, falling back to hill giants only for any shortfall; auto-skips in 3-5 t once ranged-dragons on-site bone burying (#3157) + Legends Prayer picks cover Prayer 99."
   },
   "witchs-potion": {
    "reviews": [
     "#2622",
     "#3120"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 761/765/759 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester cook-job hetty with full Hetty walk planned before leaving Ardougne (#3120); 759-765 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 677/684/678 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester cook-job hetty with full Hetty walk planned before leaving Ardougne (#3120); 677-684 t."
   },
   "sheep-shearer": {
    "reviews": [
@@ -580,8 +642,8 @@
     "#2953",
     "#3021"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 566/563/572 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: Draynor bank-all (only when pack lacks 21 slots) + strict-wool 20 + aio-quester sweep sheep; 563-572 t against planner 759 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 458/451/450 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: Draynor bank-all (only when pack lacks 21 slots) + strict-wool 20 + aio-quester sweep sheep; 450-458 t against planner 759 t."
   },
   "qp-free-late": {
    "reviews": [
@@ -589,36 +651,42 @@
     "#3135",
     "#3136"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 4498/4257/4474 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: chained sweeps rj, demon, haunted, prince, and cog with Rev 289 2-state Duel Arena bank chest support (#3135) and optional travel teleport-rune trimming on demon input capacity short (#3136); 4257-4498 t against planner 4909 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 4940/4818/4936 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: chained sweeps rj, demon, haunted, prince, and cog with Rev 289 2-state Duel Arena bank chest support (#3135) and optional travel teleport-rune trimming on demon input capacity short (#3136); 4818-4940 t against planner 4909 t."
   },
   "dwarf-cannon": {
    "reviews": [
     "#2622",
     "#3002"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 979/968/1039 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester dwarfcannon with upstairs/cross-sea goTo routing (#3002); 968-1039 t against planner 1516 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1439/1396/1500 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester dwarfcannon with upstairs/cross-sea goTo routing (#3002); 1396-1500 t against planner 1516 t."
   },
   "qp-mid-late": {
    "reviews": [
     "#2622",
     "#2996",
     "#3027",
-    "#3030"
+    "#3030",
+    "#3145",
+    "#3148",
+    "#3193",
+    "#3201"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5122/5347/5612 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: chained sweeps totem (Rune Mysteries-aware Cromperty talk plan #3027) + tbwt-agility-potion (Shilo bank fallback #2996, Brimhaven trap Agility XP settle #3030) + tbwt; 5122-5612 t against planner 6596 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 4559/4584/4476 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: chained sweeps totem (Rune Mysteries-aware Cromperty talk plan #3027) + tbwt-agility-potion (Shilo Bank + Obli vials + Spirit Tree to Gnome Swamp + Gnome Stronghold final bank #3193, Brimhaven trap fixes #3030, #3145) + tbwt (Holy Lake deadline #3148, pre-looted spear #3201); 4476-4584 t against planner 6596 t."
   },
   "qp-early-late": {
    "reviews": [
     "#2622",
     "#3031",
     "#3059",
-    "#3097"
+    "#3097",
+    "#3143",
+    "#3206"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3326/3110/3183 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: chained sweeps hazeelcult, drunkmonk, sheepherder, fluffs, hunt, and blackknight with multi-door vestibule/radius-8 door support (#3097) and gathers-first staging (#3031); 3110-3326 t against planner 3234 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 3413/3451/3379 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: chained sweeps hazeelcult, drunkmonk, sheepherder (player.delayed guard #3143, #3206), fluffs, hunt, and blackknight with multi-door vestibule/radius-8 door support (#3097) and gathers-first staging (#3031); 3379-3451 t against planner 3234 t."
   },
   "fishing-contest": {
    "reviews": [
@@ -626,8 +694,8 @@
     "#3031",
     "#3134"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 656/657/659 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-quester sweep fishingcompo using garlic pre-banked in qp-free-late; 656-659 t against planner 851 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 656/650/657 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-quester sweep fishingcompo using garlic pre-banked in qp-free-late; 650-657 t against planner 851 t."
   },
   "herb-druids": {
    "reviews": [
@@ -636,18 +704,22 @@
     "#3039",
     "#3116",
     "#3118",
-    "#3124"
+    "#3124",
+    "#3141",
+    "#3147",
+    "#3162",
+    "#3200"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 22346/25871/24297 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: lundail-laws 100 (covering goutweed crate + Sanfew + supply teleports #3039, #3118) + herb-druids 99 via goutweed/Sanfew with synchronous bank close before Trollheim tele (#3116), opportunistic return Falador teleport after Sanfew, in-pack 5/tick herb identify, and 100t egg respawn threshold (#3124); 22346-25871 t against planner 24490 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 16480/14868/15305 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: lundail-laws 100 (#3039, #3118) + herb-druids 99 via goutweed/Sanfew (budgeted return teles + Jatix guam/scale brews + Falador return teleports & secondary/final-trip caps #3116, #3124, #3141, #3147, #3162, #3200); 14868-16480 t against planner 24490 t."
   },
   "rune-pickaxe": {
    "reviews": [
     "#2622",
     "#2937"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 994/1181/950 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: shop-buy nurmof 3000 (32k gp reserved by regicide-prep) with tick-bound bank stops (#2937); 950-1181 t against planner 2968 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1833/2048/1940 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: shop-buy nurmof 3000 (32k gp reserved by regicide-prep) with tick-bound bank stops (#2937); 1833-2048 t against planner 2968 t."
   },
   "fire-talisman": {
    "reviews": [
@@ -655,68 +727,78 @@
     "#2982",
     "#3117"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1079/1490/1344 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-fighter dark_wizard UNTIL_ITEM=fire talisman under strict own-kill ground-pile tracking (#2982, #3117); 1079-1490 t against planner 1755 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1915/803/326 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-fighter dark_wizard UNTIL_ITEM=fire talisman under strict own-kill ground-pile tracking (#2982, #3117); 326-1915 t against planner 1755 t."
   },
   "rc-fire-yanille": {
    "reviews": [
     "#2622",
     "#2937",
     "#3111",
-    "#3131"
+    "#3131",
+    "#3180",
+    "#3191",
+    "#3196"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 48322/48198/48280 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-skiller runecraft fire-yanille 99 FINISH_AT_ALTAR=1 (verified at physical floor: 1.00t bank turnarounds, 0 energy depletion, Fire Tiara absent in Rev 289; Fire Altar exit-portal bank routing covered by #3131); 48198-48322 t against planner 50182 t."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 47119/47347/47093 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-skiller runecraft fire-yanille 99 FINISH_AT_ALTAR=1 with multi-ring Ring of Dueling(8) prep (Al Kharid + Brimhaven 10-rock gold & gem shops, scaled Regicide cosmics) and post-Air Lumbridge teleport (#3131, #3180, #3191, #3196); 47093-47347 t against planner 50182 t."
   },
   "slayer-99": {
    "reviews": [
     "#2622",
     "#2927",
     "#3131",
-    "#3134"
+    "#3134",
+    "#3144",
+    "#3151",
+    "#3154",
+    "#3176",
+    "#3198",
+    "#3202",
+    "#3205"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 93015/94222/75628 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: scripts/route/slayer-training.ts 99 with Vannaka tasks, Waterfall Fire Giants, Turael skip (#2927), Bloodveld + Shadow Warriors + Trolls camps, Aubury Air/Water top-up, 30-cast teleport pool, Morytania teleport exit, and Fire Altar exit-portal bank routing (#3131); 75628-94222 t (8.27-13.2 XP/t) against planner 120682 t, completing Slayer 99 with protectableTaken=0 and eats=0 (#3134)."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 72444/72324/80000 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: scripts/route/slayer-training.ts 99 with Vannaka tasks, Turael skip (#2927), Taverley Baby Blue Dragons + Hellhounds + dungeon tele-exits (#3144), DDS + spec + 3-prayer flick (#3151), Antipoison (#3154), DDS/Waterfall delay guards (#3176), uncapped mandatory altar recharge (#3198), 40k coin reserve (#3202), and wall-aware Hellhounds + stall blacklist + patrol + own-kill Law looting (#3205); 72324-80000 t against planner 120682 t, completing Slayer 99 with protectableTaken=0 and eats=0 (#3134)."
   },
   "body-talisman": {
    "reviews": [
     "#2622",
     "#3134"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5/5/2 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-fighter ardougne_guard UNTIL_ITEM=body talisman; auto-skips in 2-5 t when Magic is already 99 from magic-alch-lundail."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5/5/6 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-fighter ardougne_guard UNTIL_ITEM=body talisman; auto-skips in 5-6 t when Magic is already 99 from magic-alch-lundail."
   },
   "curse-kit": {
    "reviews": [
     "#2622",
     "#3134"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 7/5/5 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: Zaff staff of earth + Varrock fancy dress thread; auto-skips in 5-7 t when Magic is already 99 from magic-alch-lundail."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5/5/5 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: Zaff staff of earth + Varrock fancy dress thread; auto-skips in 5 t when Magic is already 99 from magic-alch-lundail."
   },
   "water-talisman": {
    "reviews": [
     "#2622",
     "#3134"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 7/3/5 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-fighter wizard UNTIL_ITEM=water talisman; auto-skips in 3-7 t when Magic is already 99 from magic-alch-lundail."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 6/5/7 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-fighter wizard UNTIL_ITEM=water talisman; auto-skips in 5-7 t when Magic is already 99 from magic-alch-lundail."
   },
   "magic-66-curse": {
    "reviews": [
     "#2622",
     "#3134"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 6/5/6 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-skiller magic own-curse 66; auto-skips in 5-6 t when Magic is already >= 66 from magic-alch-lundail."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 4/5/6 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-skiller magic own-curse 66; auto-skips in 4-6 t when Magic is already >= 66 from magic-alch-lundail."
   },
   "magic-curse-99": {
    "reviews": [
     "#2622",
     "#3134"
    ],
-   "practice": "hosted route chain 50729276586 (Qual #15, master 619c2d6d8a, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 5/5/7 t (protectableTaken=0, eats=0, .sav IRON eligible=true); full Section 8 offline receipts+frames pass on Qual #13 50713961752 (master 898ea47188, seeds 7/8/9)",
-   "method": "KEEP: aio-skiller magic own-curse 99; auto-skips in 5-7 t when Magic is already 99 from magic-alch-lundail, sealing all 22 public boards (20x99 skills + 147 QP)."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 7/7/8 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-skiller magic own-curse 99; auto-skips in 7-8 t when Magic is already 99 from magic-alch-lundail, sealing all 22 public boards (20x99 skills + 147 QP)."
   }
  }
 }
