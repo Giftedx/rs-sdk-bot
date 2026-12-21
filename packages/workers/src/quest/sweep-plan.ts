@@ -1807,16 +1807,43 @@ export function tourOrder(from: Tile, stops: readonly Tile[]): Tile[] {
     return out;
 }
 
-// The index of the stop to visit first on the shortest open path from `from` through every stop to `dest` (travelDistance
+// Ta Quir Priw Gnome Glider landings from the Grand Tree (knowledge/npc-travel.json, glider.constant:1..5).
+export const GRAND_TREE_GLIDER_OVERHEAD = 60;
+export const GRAND_TREE_GLIDER_LANDINGS: readonly Tile[] = [
+    { x: 2850, z: 3497, level: 0 }, // Sindarpos (White Wolf Mountain)
+    { x: 3320, z: 3430, level: 0 }, // Lemanto Andra (Digsite)
+    { x: 3284, z: 3211, level: 0 }, // Kar-Hewo (Al Kharid)
+    { x: 2971, z: 2969, level: 0 }, // Gandius (Karamja shipyard)
+];
+
+const inGrandTreeTrunk = (t: Tile) => t.x >= 2440 && t.x <= 2495 && t.z >= 3480 && t.z <= 3512;
+
+export function tourLegCost(from: Tile, to: Tile, gliderUnlocked = false): number {
+    const wwm = crossesWhiteWolfMountain({ ...from, level: 0 }, { ...to, level: 0 }) ? WHITE_WOLF_MOUNTAIN_PENALTY : 0;
+    const walk = travelDistance(from, to) + wwm;
+    if (gliderUnlocked && inGrandTreeTrunk(from) && to.z < UNDERGROUND) {
+        let best = walk;
+        for (const landing of GRAND_TREE_GLIDER_LANDINGS) {
+            const fly = GRAND_TREE_GLIDER_OVERHEAD + travelDistance(landing, to);
+            if (fly < best) best = fly;
+        }
+        return best;
+    }
+    return walk;
+}
+
+// The index of the stop to visit first on the shortest open path from `from` through every stop to `dest` (tourLegCost
 // legs; every order up to TOUR_EXACT stops, nearest first past that). With no dest the path ends at its last stop.
-// Death Plateau's buys from the Ardougne baker: the Gnome Stronghold, then Rellekka, then Burthorpe at the quest start
-// is 657 tiles; Rellekka first is 998.
+// When The Grand Tree is complete (`gliderUnlocked`), legs leaving the Grand Tree price Ta Quir Priw's Gnome Glider
+// landings so Death Plateau routes Ardougne Baker -> Blurberry Barman -> Sindarpos Glider -> Tostig instead of
+// backtracking from the Grand Tree to Ardougne Market and walking through Yanille's Magic Guild portal.
 export const TOUR_EXACT = 7;
-export function nextBuyIndex(from: Tile, stops: readonly Tile[], dest?: Tile): number {
+export function nextBuyIndex(from: Tile, stops: readonly Tile[], dest?: Tile, gliderUnlocked = false): number {
     if (stops.length <= 1) return 0;
+    const leg = (a: Tile, b: Tile) => tourLegCost(a, b, gliderUnlocked);
     if (stops.length > TOUR_EXACT) {
         let best = 0;
-        for (let i = 1; i < stops.length; i++) if (travelDistance(from, stops[i]!) < travelDistance(from, stops[best]!)) best = i;
+        for (let i = 1; i < stops.length; i++) if (leg(from, stops[i]!) < leg(from, stops[best]!)) best = i;
         return best;
     }
     let bestFirst = 0, bestCost = Infinity;
@@ -1824,7 +1851,7 @@ export function nextBuyIndex(from: Tile, stops: readonly Tile[], dest?: Tile): n
     const walk = (at: Tile, cost: number, depth: number, first: number) => {
         if (cost >= bestCost) return;
         if (depth === stops.length) {
-            const total = cost + (dest ? travelDistance(at, dest) : 0);
+            const total = cost + (dest ? leg(at, dest) : 0);
             if (total < bestCost) {
                 bestCost = total;
                 bestFirst = first;
@@ -1834,7 +1861,7 @@ export function nextBuyIndex(from: Tile, stops: readonly Tile[], dest?: Tile): n
         for (let i = 0; i < stops.length; i++) {
             if (used[i]) continue;
             used[i] = true;
-            walk(stops[i]!, cost + travelDistance(at, stops[i]!), depth + 1, depth === 0 ? i : first);
+            walk(stops[i]!, cost + leg(at, stops[i]!), depth + 1, depth === 0 ? i : first);
             used[i] = false;
         }
     };

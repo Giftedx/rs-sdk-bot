@@ -4455,3 +4455,49 @@ test('paterdomusCellarEastGates skips both cellar gates when standing in Drezel 
  // South-west corridor (3415, 9890) is past Gate 1 but still west of Gate 2.
  expect(paterdomusCellarEastGates({ worldX: 3415, worldZ: 9890 })).toEqual({ gate1: false, gate2: true });
 });
+
+test('tourLegCost + nextBuyIndex + collectStageStops route Death Plateau via Baker -> Barman -> Sindarpos Glider -> Tostig once Grand Tree is complete', async () => {
+ const { tourLegCost, nextBuyIndex } = await import('../src/quest/sweep-plan');
+ const { collectStageStops } = await import('../src/quest/sweep');
+ const { barmanGateEntry } = await import('../src/quest/sweep-travel');
+
+ const ardyBank = { x: 2615, z: 3332, level: 0 };
+ const baker = { x: 2654, z: 3311, level: 0 };
+ const barman = { x: 2482, z: 3487, level: 1 };
+ const westBar = { x: 2417, z: 3498, level: 1 };
+ const tostig = { x: 2906, z: 3537, level: 0 };
+ const denulth = { x: 2896, z: 3529, level: 0 };
+
+ // Overland Barman -> Tostig pays White Wolf Mountain penalty (424 + 190 = 614); with Grand Tree glider it flies to Sindarpos (60 + 56 = 116).
+ expect(tourLegCost(barman, tostig, false)).toBe(614);
+ expect(tourLegCost(barman, tostig, true)).toBe(116);
+ // Non-glider short hops inside Kandarin stay overland (no false glider shortcut to Ardougne Baker).
+ expect(tourLegCost(barman, baker, true)).toBe(176);
+
+ // Before Grand Tree: Barman first (index 2). After Grand Tree: Baker first (index 0) -> Barman -> Sindarpos Glider -> Tostig.
+ expect(nextBuyIndex(ardyBank, [baker, tostig, barman], denulth, false)).toBe(2);
+ expect(nextBuyIndex(ardyBank, [baker, tostig, barman], denulth, true)).toBe(0);
+
+ // collectStageStops with gliderUnlocked omits local Baker (cheb 39 <= 40) and stages Barman -> Tostig in execution order.
+ const stopsGlider = collectStageStops(
+  ardyBank,
+  denulth,
+  [
+   { id: 2309, count: 1, name: 'Bread', npcId: 571, npc: 'Baker', tile: baker },
+   { id: 1905, count: 1, name: 'Asgarnian ale', npcId: 1079, npc: 'Tostig', tile: tostig },
+   { id: 2028, count: 1, name: 'Blurberry special', npcId: 849, npc: 'Barman', tile: barman },
+  ] as any,
+  [],
+  [],
+  [],
+  new Set(),
+  { gliderUnlocked: true },
+ );
+ expect(stopsGlider).toEqual([{ ...barman, level: 0 }, tostig]);
+
+ // barmanGateEntry yields to Khazard Spirit Tree routing for Grand Tree Barman once Tree Gnome Village is complete,
+ // while keeping the overland Stronghold gate before Spirit Tree unlock and for the western bar.
+ expect(barmanGateEntry(baker, barman, false)).toBe(true);
+ expect(barmanGateEntry(baker, barman, true)).toBe(false);
+ expect(barmanGateEntry(baker, westBar, true)).toBe(true);
+});

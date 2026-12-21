@@ -1626,10 +1626,15 @@ export function treeExitFor(at: Tile, to: Tile) {
 
 // An overland corridor from Ardougne reaches the outside of the east fence.
 // The eastern and western Blurberry counters share the gate, not the stairs.
-export function barmanGateEntry(from: Tile, to: Tile): boolean {
-    return from.level === 0 && from.z < 3383 && from.z >= 3200 && from.x >= 2450 && from.x <= 2700 &&
-        to.level === 1 && ((to.x === 2482 && (to.z === 3487 || to.z === 3489)) || (to.x === 2417 && to.z === 3498));
+// Once Tree Gnome Village unlocks the Khazard Spirit Tree -> Stronghold shortcut, let the router plan
+// the faster Spirit Tree route into the Grand Tree trunk (2466,3494..3495,0) for the eastern Barman.
+export function barmanGateEntry(from: Tile, to: Tile, spiritTreeUnlocked = false): boolean {
+    if (from.level !== 0 || from.z >= 3383 || from.z < 3200 || from.x < 2450 || from.x > 2700 || to.level !== 1) return false;
+    if (to.x === 2482 && (to.z === 3487 || to.z === 3489)) return !spiritTreeUnlocked;
+    return to.x === 2417 && to.z === 3498;
 }
+
+const isGrandTreeTrunkApproach = (t: Tile) => t.x === 2466 && (t.z === 3494 || t.z === 3495);
 
 export function westBarExit(from: Tile, to: Tile) {
     if (to.level !== 0 || to.z >= 3385) return;
@@ -1733,7 +1738,8 @@ async function walkFarLegs(
     };
     const curPos = atTile(s);
     const straight = cheb(curPos, to);
-    if (!routerOverride && barmanGateEntry(curPos, to)) {
+    const treeGnomeDone = questFlags(s.client)?.find((f) => f.name === 'Tree Gnome Village')?.state === 'complete';
+    if (!routerOverride && barmanGateEntry(curPos, to, treeGnomeDone)) {
         const entered = await enterStronghold(heckelIO(s, world, reserve));
         if (!entered.ok || stopped()) return stopped() ? STOPPED : entered;
         return router(to);
@@ -1836,7 +1842,7 @@ async function walkFarLegs(
             // A plan that does not come in the grace: the ground walk below starts while the search goes on, and a plan
             // that proves no route or takes a shortcut stops it (early-walk.ts). The Ardougne gate and the east boats
             // keep their own walks.
-            const early = routerOverride || (curPos.z < 3383 && planTo.x === 2466 && planTo.z === 3494) || eastOfArdougne(curPos, planTo, acct)
+            const early = routerOverride || (curPos.z < 3383 && isGrandTreeTrunkApproach(planTo)) || eastOfArdougne(curPos, planTo, acct)
                 ? { kind: 'plan' as const, plan: await planning }
                 : await walkWhilePlanning({
                     planned: planning,
@@ -1870,7 +1876,7 @@ async function walkFarLegs(
             }
             // A straight corridor from Ardougne ends outside the east fence.
             // Keep any valid tree transport, otherwise cross the observed gate.
-            if (!routerOverride && curPos.z < 3383 && planTo.x === 2466 && planTo.z === 3494 && !noRoute) {
+            if (!routerOverride && curPos.z < 3383 && isGrandTreeTrunkApproach(planTo) && !noRoute) {
                 if (plan) {
                     const approached = await router(planTo, { from: curPos, to: planTo, plan });
                     if (to.level === 0 && to.z < UNDERGROUND) return approached;
@@ -2970,6 +2976,7 @@ export async function buyFromShops(
         const item = catalogItem(itemId)?.debugname;
         return drainedMarkMs(item ? sellerShelf(npcId, item) : null, missing);
     };
+    const gliderUnlocked = questFlags(s.client)?.find((f) => f.name === 'The Grand Tree')?.state === 'complete';
     let openNpcId: number | null = null;
     try {
         while (left.length) {
@@ -2981,7 +2988,7 @@ export async function buyFromShops(
                 : -1;
             const b: Buy = nextIdx >= 0
                 ? left.splice(nextIdx, 1)[0]!
-                : left.splice(nextBuyIndex(here(), left.map(x => x.tile), dest), 1)[0]!;
+                : left.splice(nextBuyIndex(here(), left.map(x => x.tile), dest, gliderUnlocked), 1)[0]!;
             const before = held(b.id);
             const target = before + b.count;
             const rawSellers = [b, ...(b.alts ?? [])];
