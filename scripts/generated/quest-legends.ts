@@ -18,6 +18,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import {
     LEGENDS_BLESS_MAX_PRAYER,
+    LEGENDS_DRIVE_POST_DIALOG_TICKS,
     LEGENDS_FOOD_PRIORITY,
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
@@ -166,12 +167,13 @@ try {
     // `every` ticks while no page is open. A page that stays open for 8 ticks with no change is closed.
     const drive = async (label: string, pats: RegExp[] | (() => RegExp[]), ok: () => boolean, ticks: number, start?: () => unknown, every = 6): Promise<boolean> => {
         const end = tick() + ticks;
-        let last = -99, sig = '', click = -99, page = '', since = tick();
+        let last = -99, lastDialogAt = -99, sig = '', click = -99, page = '', since = tick();
         while (tick() < end) {
             await q.guard(label);
             if (ok()) return true;
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen) {
+                lastDialogAt = tick();
                 const now = `${d.pageId ?? ''}|${d.text ?? ''}`;
                 if (now !== page) { page = now; since = tick(); }
                 if (tick() - since >= 8) { await q.s.direct({ type: 'closeModal', reason: 'SDK' }); since = tick(); last = -99; await q.waitTicks(1); continue; }
@@ -188,7 +190,7 @@ try {
                         }
                     } else await q.s.sdk.sendClickDialog(0);
                 }
-            } else if (start && tick() - last >= every) { last = tick(); await start(); last = tick(); if (ok()) return true; }
+            } else if (start && tick() - last >= every && tick() - lastDialogAt >= LEGENDS_DRIVE_POST_DIALOG_TICKS) { last = tick(); await start(); last = tick(); if (ok()) return true; }
             await q.waitTicks(1);
         }
         return ok();

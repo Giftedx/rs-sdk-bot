@@ -791,3 +791,7 @@ export function legendsRockPocket(px: number, pz: number): string {
     if (px === 2378 && pz === 4727) return 'HANG';
     return 'C';
 }
+
+// Legends' Quest lock gate (2913 at 2809,9332) and dungeon dialogues pause with if_close + p_delay(2) (3t) before
+// opening the follow-up mesbox; hold drive()'s start() re-click for 4 ticks after a dialog closes so OpLoc isn't refused.
+export const LEGENDS_DRIVE_POST_DIALOG_TICKS = 4;
