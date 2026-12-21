@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
-import { castleStairs, crossCastleFront, crossLibraries, crossNorthSouthDoors, GARDEN_ENTRY_DOORS, type FrontDoorsIO } from '../src/quest/fenk';
+import { acquireExperiment, castleStairs, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, type FrontDoorsIO } from '../src/quest/fenk';
 import { fenkRuneHolds, stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
 import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
 import { freeExperiment, mausoleumKeyAfter } from '../src/quest/fenk';
@@ -241,4 +241,148 @@ test('crossNorthSouthDoors handles south-edge garden doors, far approach, and ou
     await crossCastleFront(makeIO(), true);
     expect(Math.abs(z - 3549)).toBeLessThanOrEqual(1);
     expect(outEvents).toEqual(['dash:approach castle doors', 'open:3548,3535', 'open:3548,3543', 'dash:laboratory']);
+});
+
+test('createExperimentTracker clears stale prior-life combatEvents on respawn while still rejecting fresh hits', () => {
+    const base = { id: 1676, index: 10, distance: 3, hp: null as number | null, maxHp: null as number | null, inCombat: false, targetIndex: -1, lastCombatTick: null as number | null };
+    const staleEvent = { sourceType: 'other_player' as const, targetType: 'npc' as const, targetIndex: 10, tick: 860 };
+    const tracker = createExperimentTracker();
+
+    // Another player is fighting #10 at t860 -> rejected.
+    expect(tracker.pick(860, [{ ...base, inCombat: true, lastCombatTick: 860, hp: 18, maxHp: 40 }], [], [staleEvent])).toBeUndefined();
+    // t861: #10 dies and despawns.
+    expect(tracker.pick(861, [], [], [staleEvent])).toBeUndefined();
+    // t869 (respawnrate=8): #10 respawns fresh on the same index while StateCollector still retains the t860 event (<50t).
+    const respawned = { ...base };
+    expect(tracker.pick(869, [respawned], [], [staleEvent])).toBe(respawned);
+    expect(tracker.isFree(869, 10, [respawned], [], [staleEvent])).toBe(true);
+    // t870: another player tags the freshly respawned #10 -> strictly rejected again.
+    const freshEvent = { sourceType: 'other_player' as const, targetType: 'npc' as const, targetIndex: 10, tick: 870 };
+    expect(tracker.pick(870, [respawned], [], [staleEvent, freshEvent])).toBeUndefined();
+    expect(tracker.isFree(870, 10, [respawned], [], [staleEvent, freshEvent])).toBe(false);
+
+    // Arriving after death while a prior-life combatEvent is still in the buffer: respawn clears it on sight.
+    const late = createExperimentTracker();
+    const lateEvent = { sourceType: 'other_player' as const, targetType: 'npc' as const, targetIndex: 12, tick: 880 };
+    expect(late.pick(885, [], [], [lateEvent])).toBeUndefined();
+    const fresh12 = { ...base, index: 12 };
+    expect(late.pick(888, [fresh12], [], [lateEvent])).toBe(fresh12);
+});
+
+test('acquireExperiment returns immediately when uncontested, waits for respawn, and rotates to east-mid if camped', async () => {
+    const npcA = { index: 10 };
+    const npcB = { index: 22 };
+    const actions: string[] = [];
+
+    // Uncontested: zero waits and zero dashes.
+    const imm = await acquireExperiment({
+        experiment: () => npcA,
+        waitFor: async () => { actions.push('wait'); return true; },
+        dash: async (l) => { actions.push(`dash:${l}`); },
+    }, 35);
+    expect(imm).toBe(npcA);
+    expect(actions).toEqual([]);
+
+    // Temporarily respawning at primary spot: waits cleanly without dashing away.
+    let ticks = 0;
+    const respawned = await acquireExperiment({
+        experiment: () => (ticks >= 8 ? npcA : undefined),
+        waitFor: async (pred, max) => {
+            actions.push(`wait:${max}`);
+            for (let i = 0; i < max; i++) { ticks++; if (pred()) return true; }
+            return false;
+        },
+        dash: async (l) => { actions.push(`dash:${l}`); },
+    }, 35);
+    expect(respawned).toBe(npcA);
+    expect(actions).toEqual(['wait:35']);
+
+    // Camped primary spot: rotates to EXPERIMENT_SPOTS[1] (east-mid 3554,9948) and acquires free spawn.
+    actions.length = 0;
+    let spot = 0;
+    const rotated = await acquireExperiment({
+        experiment: () => (spot === 1 ? npcB : undefined),
+        waitFor: async (pred, max) => { actions.push(`wait:${spot}:${max}`); return pred(); },
+        dash: async (l, x, z) => {
+            actions.push(`dash:${l}@${x},${z}`);
+            spot = x === EXPERIMENT_SPOTS[1]!.x ? 1 : 0;
+        },
+    }, 35);
+    expect(rotated).toBe(npcB);
+    expect(actions).toEqual([
+        'wait:0:35',
+        `dash:${EXPERIMENT_SPOTS[1]!.label}@${EXPERIMENT_SPOTS[1]!.x},${EXPERIMENT_SPOTS[1]!.z}`,
+    ]);
+});
+
+test('leaveExperimentCavernIO exits from north cavern, mausoleum room, and near-ladder while ignoring surface/Paterdomus', async () => {
+    expect(inExperimentCavern({ worldX: 3532, worldZ: 9967, level: 0 })).toBe(true);
+    expect(inExperimentCavern({ worldX: 3405, worldZ: 9906, level: 0 })).toBe(false);
+    expect(inExperimentCavern({ worldX: 3548, worldZ: 3534, level: 0 })).toBe(false);
+    expect(inFenkMausoleum({ worldX: 3505, worldZ: 9965, level: 0 })).toBe(true);
+    expect(inFenkMausoleum({ worldX: 3532, worldZ: 9967, level: 0 })).toBe(false);
+
+    // Outside cavern: no-op.
+    const noopOps: string[] = [];
+    expect(await leaveExperimentCavernIO({
+        pos: () => ({ worldX: 3548, worldZ: 3534, level: 0 }),
+        walk: async () => { noopOps.push('walk'); return { ok: true }; },
+        operate: async () => { noopOps.push('op'); return true; },
+    })).toEqual({ ok: true });
+    expect(noopOps).toEqual([]);
+
+    // IrnBru live resume tile (3532,9967,0): rebuilds at east bend (3551,9949), walks to ladder (3577,9927), climbs 1757.
+    let pos = { worldX: 3532, worldZ: 9967, level: 0 };
+    const irnbruSteps: string[] = [];
+    const r1 = await leaveExperimentCavernIO({
+        pos: () => pos,
+        walk: async (pts) => {
+            for (const pt of pts) { irnbruSteps.push(`walk:${pt.x},${pt.z}`); pos = { worldX: pt.x, worldZ: pt.z, level: 0 }; }
+            return { ok: true };
+        },
+        operate: async (_label, locId, x, z, done) => {
+            irnbruSteps.push(`op:${locId}@${x},${z}`);
+            if (locId === 1757) pos = { worldX: 3578, worldZ: 3527, level: 0 };
+            return done();
+        },
+    });
+    expect(r1).toEqual({ ok: true });
+    expect(irnbruSteps).toEqual(['walk:3551,9949', 'walk:3577,9927', 'op:1757@3578,9927']);
+
+    // Inside mausoleum room (3505,9965,0): crosses door 5170 first, then bend + ladder 1757.
+    pos = { worldX: 3505, worldZ: 9965, level: 0 };
+    const mausSteps: string[] = [];
+    const r2 = await leaveExperimentCavernIO({
+        pos: () => pos,
+        walk: async (pts) => {
+            for (const pt of pts) { mausSteps.push(`walk:${pt.x},${pt.z}`); pos = { worldX: pt.x, worldZ: pt.z, level: 0 }; }
+            return { ok: true };
+        },
+        operate: async (_label, locId, x, z, done) => {
+            mausSteps.push(`op:${locId}@${x},${z}`);
+            if (locId === 5170) pos = { worldX: 3511, worldZ: 9957, level: 0 };
+            if (locId === 1757) pos = { worldX: 3578, worldZ: 3527, level: 0 };
+            return done();
+        },
+    });
+    expect(r2).toEqual({ ok: true });
+    expect(mausSteps).toEqual(['walk:3510,9957', 'op:5170@3510,9957', 'walk:3551,9949', 'walk:3577,9927', 'op:1757@3578,9927']);
+
+    // Already near ladder (3565,9935,0): skips bend waypoint and walks directly to ladder.
+    pos = { worldX: 3565, worldZ: 9935, level: 0 };
+    const nearSteps: string[] = [];
+    const r3 = await leaveExperimentCavernIO({
+        pos: () => pos,
+        walk: async (pts) => {
+            for (const pt of pts) { nearSteps.push(`walk:${pt.x},${pt.z}`); pos = { worldX: pt.x, worldZ: pt.z, level: 0 }; }
+            return { ok: true };
+        },
+        operate: async (_label, locId, x, z, done) => {
+            nearSteps.push(`op:${locId}@${x},${z}`);
+            pos = { worldX: 3578, worldZ: 3527, level: 0 };
+            return done();
+        },
+    });
+    expect(r3).toEqual({ ok: true });
+    expect(nearSteps).toEqual(['walk:3577,9927', 'op:1757@3578,9927']);
 });
