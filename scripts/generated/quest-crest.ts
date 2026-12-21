@@ -205,11 +205,18 @@ try {
         q.milestone('dungeon');
         // His lair gate (chronodoorl 2432 at 3089,9945): the planner treats it as open, and one op from the north tile
         // lands on the gate tile, inside (rs-stun-toolkit `q-family-crest.ts`, MIT, research/stun-toolkit-LICENSE.txt).
-        // A double gate (1557 at 3105,9944) on the way is also planned as open.
-        await q.walk('to wild gate', [{ x: 3105, z: 9943, tol: 0 }]);
-        await q.step('wild gate', () => { const g = q.findLoc((l: any) => l.x === 3105 && l.z === 9944) ?? { id: 1557, x: 3105, z: 9944 }; return q.opLoc(g, q.opIndex(g, /open/i)); },
-            () => (q.pos()?.worldZ ?? 0) >= 9944 || !q.shutAt(3105, 9944), 6, 5);
-        await q.dash('past wild gate', 3105, 9946, 1, 8);
+        // Double gate (1557/1558 at 3105-3106,9944) blocks z=9944 <-> z=9945: standing on z=9944 is still south of it.
+        // Open either shut half, wait until open (0 wasted ticks), then step north to z>=9945 (re-opening if it re-shuts).
+        await q.walk('to wild gate', [{ x: 3105, z: 9943, tol: 1 }]);
+        const shutWildGate = () => q.findLoc((l: any) => (l.x === 3105 || l.x === 3106) && l.z === 9944 && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
+        await q.step('past wild gate', async () => {
+            const shut = shutWildGate();
+            if (shut) {
+                await q.opLoc(shut, q.opIndex(shut, /^open$/i));
+                await q.waitUntil(() => !shutWildGate(), 6);
+            }
+            await q.s.direct({ type: 'walkTo', x: 3105, z: 9946, reason: 'SDK' });
+        }, () => (q.pos()?.worldZ ?? 0) >= 9945, 8, 5);
         // Short client-routed legs north and west round the rock: the long walk paced at z 9946-9950 under attack.
         await q.dash('north of gate', 3104, 9952, 2, 12);
         await q.dash('west passage', 3092, 9950, 2, 20);
