@@ -87,6 +87,24 @@ export function trioLakeKji(o: { hasVessel: boolean; pasted: boolean; kji: numbe
     return { need, noRoom };
 }
 
+/** Whether Step 5 (Holy Lake fishing + pasting) is still needed after Step 2. */
+export function tbwtNeedsHolyLakeStep(o: { hasVessel: boolean; hasMarinade: boolean; hasJogrePaste: boolean }): boolean {
+    return !o.hasVessel || (!o.hasMarinade && !o.hasJogrePaste);
+}
+
+/**
+ * Only run `buyRumAndSlice()` right before Lubufu when the hobgoblin spear loop just returned to Musa Point's banana
+ * tree; otherwise Lubufu (`2770,3170`) is 154 tiles from the banana tree vs 332 from the Pothole Dungeon.
+ */
+export function tbwtBuyRumBeforeLubufu(usedPeninsula: boolean): boolean {
+    return usedPeninsula;
+}
+
+/** Keep 1 leftover karambwanji after Lubufu so Step 2 pastes and marinates the burnt jogre bones on the same fire. */
+export function tbwtPostLubufuKjiKeep(o: { hasMarinade: boolean; hasJogrePaste: boolean }): number {
+    return o.hasMarinade || o.hasJogrePaste ? 0 : 1;
+}
+
 /** Loop-relative tick budget for Holy Lake karambwanji fishing (independent of prior hobgoblin spear RNG). */
 export const TBWT_LAKE_KJI_BUDGET_TICKS = 600;
 
@@ -208,6 +226,15 @@ try {
         if (q.inv().some((e: any) => !keep.has(e.id))) console.log(`WARN drop ${label}`);
     };
     const dropIds = (label: string, ids: number[]) => drop(label, new Set(q.inv().map((e: any) => e.id).filter((id: number) => !ids.includes(id))));
+    const dropExcess = async (label: string, id: number, keepCount: number) => {
+        for (let i = 0; i < 40 && q.cnt(id) > keepCount; i++) {
+            const it = q.inv().find((e: any) => e.id === id);
+            if (!it) return;
+            await q.guard(label);
+            await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+            await q.waitTicks(1);
+        }
+    };
     // Use an item on an npc, then answer its dialogue until ok().
     const give = async (label: string, item: number, re: RegExp, at: { x: number; z: number }, pats: RegExp[], ok: () => boolean, ticks = 60) => {
         if (!q.npc(re)) await q.walk(`${label} approach`, [{ ...at, tol: 4 }]);
@@ -529,9 +556,11 @@ try {
         return;
     }
 
+    let usedPeninsula = false;
     if (!heldSpear() && !heldKpSpear()) {
         // The Crafting Guild peninsula holds 9 hobgoblin_unarmed spawns vs 3 at Holy Lake.
         const usePeninsula = q.cnt(ITEM.coins) >= 60;
+        if (usePeninsula) usedPeninsula = true;
         const hobSpot = usePeninsula ? { ...TBWT_PENINSULA_HOBS } : { x: 2791, z: 3013 };
         const cross = async (outbound: boolean) => {
             const id = outbound ? 'npc:customs_officer:port-sarim@2953,3147' : 'npc:captain_tobias:karamja-musa-point@3028,3216';
@@ -647,8 +676,9 @@ try {
         }
     }
 
-    // 1c. Banana + Zambo rum if not pre-staged.
-    if ((!q.has(ITEM.banana) && !q.has(ITEM.bananaRum)) || !q.has(ITEM.bananaRum)) {
+    // 1c. Banana + Zambo rum early only when the peninsula spear loop already returned to Musa Point; otherwise
+    // Lubufu (2770,3170) is 154 tiles from the banana tree vs 332 from Pothole Dungeon.
+    if (tbwtBuyRumBeforeLubufu(usedPeninsula) && ((!q.has(ITEM.banana) && !q.has(ITEM.bananaRum)) || !q.has(ITEM.bananaRum))) {
         await buyRumAndSlice();
     }
 
@@ -656,9 +686,10 @@ try {
     if (!q.has(ITEM.loaded) || (!q.has(ITEM.rawK) && !q.has(ITEM.poorK) && !q.has(ITEM.pPaste) && !heldKpSpear())) {
         const keepKji = new Set([
             ITEM.rawK, ITEM.poorK, ITEM.pPaste, ITEM.pestle, ...KP_SPEARS, ...SPEARS, ITEM.agility, ITEM.net,
-            ITEM.jogre, ITEM.burntJogre, ITEM.jogrePaste, ITEM.seaweed, ITEM.banana, ITEM.bananaRum,
+            ITEM.jogre, ITEM.burntJogre, ITEM.jogrePaste, ITEM.marinade, ITEM.seaweed, ITEM.banana, ITEM.bananaRum,
             ITEM.loaded, ITEM.vessel, ITEM.coins, ITEM.mind, ITEM.fire, ITEM.air, ITEM.tinderbox,
             ITEM.staffFire, ...meleeInPack(), 772, 562, ITEM.nature,
+            ...(!q.has(ITEM.banana) && !q.has(ITEM.bananaRum) ? [ITEM.knife] : []),
         ]);
         await drop('pre-lubufu trim', keepKji);
         await fishKji(20);
@@ -719,7 +750,14 @@ try {
             if (!q.has(ITEM.kji)) await fishKji(2);
             await q.step('load vessel for tiadeche', () => q.useOnItem(ITEM.kji, ITEM.vessel), () => q.has(ITEM.loaded), 6, 3);
         }
-        await dropIds('extra kji after fish', [ITEM.kji]);
+        const keepKjiCount = tbwtPostLubufuKjiKeep({ hasMarinade: q.has(ITEM.marinade), hasJogrePaste: q.has(ITEM.jogrePaste) });
+        if (keepKjiCount > 0) await dropExcess('extra kji after fish', ITEM.kji, keepKjiCount);
+        else await dropIds('extra kji after fish', [ITEM.kji]);
+    }
+
+    // 1e. Banana + Zambo rum after Lubufu when skipped at 1c (Lubufu -> Musa Point is 154 tiles vs 332 from Pothole).
+    if ((!q.has(ITEM.banana) && !q.has(ITEM.bananaRum)) || !q.has(ITEM.bananaRum)) {
+        await buyRumAndSlice();
     }
 
     // 2. Village fire: a poorly cooked karambwan, poisonous paste, the kp spear; Superheat or Tinderbox on the jogre bones.
@@ -737,7 +775,7 @@ try {
         if (!q.has(ITEM.pPaste)) await q.step('poison paste', () => q.useOnItem(ITEM.poorK, ITEM.pestle), () => q.has(ITEM.pPaste), 6, 3);
         await q.step('kp spear', () => q.useOnItem(ITEM.pPaste, spId), () => !!heldKpSpear(), 6, 3);
     }
-    if (!q.has(ITEM.burntJogre)) {
+    if (!q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) {
         if (q.has(ITEM.nature) && (hasWorn(ITEM.staffFire) || q.cnt(ITEM.fire) >= 4)) {
             await q.step('superheat jogre bones', () => q.s.direct({ type: 'spellOnItem', slot: q.slot(ITEM.jogre)!, spellComponent: SUPERHEAT, reason: 'SDK' }),
                 () => q.has(ITEM.burntJogre), 6, 4);
@@ -778,6 +816,20 @@ try {
             if (!q.has(ITEM.burntJogre)) await q.fail('missing burnt jogre bones');
         }
         await dropIds('drop tinderbox', [ITEM.tinderbox]);
+    }
+    // Paste and marinate the burnt jogre bones right on the village fire using the 1 karambwanji kept from Lubufu,
+    // avoiding both Step 5's Holy Lake return and Step 9's post-Tiadeche village fire backtrack.
+    if (!q.has(ITEM.marinade) && !q.has(ITEM.jogrePaste) && q.has(ITEM.burntJogre) && q.has(ITEM.kji) && q.has(ITEM.pestle)) {
+        if (!q.has(ITEM.kjiPaste)) await q.step('kji paste early', () => q.useOnItem(ITEM.kji, ITEM.pestle), () => q.has(ITEM.kjiPaste), 6, 3);
+        await q.step('paste on bones early', () => q.useOnItem(ITEM.kjiPaste, ITEM.burntJogre), () => q.has(ITEM.jogrePaste), 6, 3);
+    }
+    if (!q.has(ITEM.marinade) && q.has(ITEM.jogrePaste)) {
+        if (!q.near(T.fire.x, T.fire.z, 2)) await q.walk('to fire marinate', [{ ...T.fire, tol: 2 }]);
+        await q.step('marinate early', () => q.useOnLoc(ITEM.jogrePaste, q.locAt(FIRE.x, FIRE.z) ?? FIRE), () => q.has(ITEM.marinade), 12, 4);
+        await q.converse([], () => !q.dialogOpen(), 4);
+    }
+    if (q.has(ITEM.marinade)) {
+        await dropIds('drop pestle after early marinate', [ITEM.pestle, ...(q.has(ITEM.vessel) ? [ITEM.net, ITEM.kji] : [])]);
     }
     q.milestone('kit');
 
@@ -830,15 +882,17 @@ try {
     await q.step('sandwich', () => q.useOnItem(ITEM.skin, ITEM.seaweed), () => q.has(ITEM.sandwich), 6, 3);
 
     // 5. Holy Lake: 21 karambwanji (one becomes paste on the burnt bones at once, so the pack holds the other 20).
+    // Skipped when Step 1d already holds the 2nd vessel and Step 2 already pasted/marinated the burnt jogre bones.
+    if (tbwtNeedsHolyLakeStep({ hasVessel: q.has(ITEM.vessel), hasMarinade: q.has(ITEM.marinade), hasJogrePaste: q.has(ITEM.jogrePaste) })) {
     await q.walk('to holy lake', [{ ...T.lake, tol: 3 }]);
     if (!q.has(ITEM.vessel) || q.inv().length >= 27) {
-        const keepFish = new Set([ITEM.net, ITEM.pestle, ITEM.kji, ITEM.kjiPaste, ITEM.burntJogre, ITEM.jogrePaste, ITEM.sandwich, ITEM.banana, ITEM.bananaRum,
+        const keepFish = new Set([ITEM.net, ITEM.pestle, ITEM.kji, ITEM.kjiPaste, ITEM.burntJogre, ITEM.jogrePaste, ITEM.marinade, ITEM.sandwich, ITEM.banana, ITEM.bananaRum,
             ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY, ITEM.staffFire, ...meleeInPack(), 772,
             ...(q.has(ITEM.vessel) ? [ITEM.air, ITEM.mind, ITEM.fire, 562, ITEM.nature] : [])]);
         await drop('before fishing', keepFish);
     }
     {
-        const pasted = () => q.has(ITEM.jogrePaste);
+        const pasted = () => q.has(ITEM.jogrePaste) || q.has(ITEM.marinade);
         const lake = () => trioLakeKji({ hasVessel: q.has(ITEM.vessel), pasted: pasted(), kji: q.cnt(ITEM.kji), invLength: q.inv().length });
         const needKji = lake().need;
         const kjiStart = q.T();
@@ -866,6 +920,7 @@ try {
             await q.waitTicks(1);
         }
         await dropIds('net', [ITEM.net, ITEM.shrimp, ITEM.pestle, ...(q.has(ITEM.vessel) ? [ITEM.kji] : [])]);
+    }
     }
     q.milestone('karambwanji');
 
