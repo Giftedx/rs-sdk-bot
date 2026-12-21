@@ -1037,13 +1037,25 @@ describe('tick-combat efficiency', () => {
 
         test('rechargeCombatAltarIfLow asks the altar trip to end on the ground floor', async () => {
             const { s } = makeDirectHarness({ prayerLevel: 50, prayerPoints: 10 });
-            let endLevel: number | undefined;
-            const recharge = (async (_s: unknown, _world: unknown, o: { endLevel?: number }) => {
-                endLevel = o.endLevel;
+            let seen: { endLevel?: number; maxCost?: number; legTimeoutTicks?: number } | undefined;
+            const recharge = (async (_s: unknown, _world: unknown, o: { endLevel?: number; maxCost?: number; legTimeoutTicks?: number }) => {
+                seen = { endLevel: o.endLevel, maxCost: o.maxCost, legTimeoutTicks: o.legTimeoutTicks };
                 return { ok: true, before: 10, after: 50, base: 50, ticks: 20 };
             }) as any;
             expect(await rechargeCombatAltarIfLow(s, { threshold: 0.7 }, { recharge, world: (async () => ({})) as any })).toBe(true);
-            expect(endLevel).toBe(0);
+            expect(seen).toEqual({ endLevel: 0, maxCost: 60, legTimeoutTicks: 80 });
+        });
+
+        test('rechargeCombatAltarIfLow with maxCost: Infinity and threshold: 1 removes the 60-cost cap, lets walk-leg scale legTimeoutTicks, and recharges above 70%', async () => {
+            // Reproduces crawler/high-HP threshold (31/43 >= floor(43*0.7)=30) and long walk from Taverley/Edgeville (> 60 tiles).
+            const { s } = makeDirectHarness({ prayerLevel: 43, prayerPoints: 31 });
+            let seen: { maxCost?: number; legTimeoutTicks?: number; minMissing?: number; endLevel?: number } | undefined;
+            const recharge = (async (_s: unknown, _world: unknown, o: { maxCost?: number; legTimeoutTicks?: number; minMissing?: number; endLevel?: number }) => {
+                seen = { maxCost: o.maxCost, legTimeoutTicks: o.legTimeoutTicks, minMissing: o.minMissing, endLevel: o.endLevel };
+                return { ok: true, before: 31, after: 43, base: 43, ticks: 45 };
+            }) as any;
+            expect(await rechargeCombatAltarIfLow(s, { threshold: 1, maxCost: Infinity }, { recharge, world: (async () => ({})) as any })).toBe(true);
+            expect(seen).toEqual({ maxCost: undefined, legTimeoutTicks: undefined, minMissing: 12, endLevel: 0 });
         });
     });
 

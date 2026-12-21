@@ -8,7 +8,9 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldFireSlayerSpec, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldFireSlayerSpec, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { pickBestAltar } from '../../core/src/altar-catalog';
+import { createWorld, type PathLength } from '../../core/src/world';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -871,4 +873,85 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
     expect(slayerSrc).toContain('const deferProtect = bloodveld || trolls || waterfall;');
     expect(slayerSrc).toContain('observeSpecialAttackInputDelay(s);');
     expect(slayerSrc).toContain("() => (p()?.worldZ ?? 3477) < 3477");
+});
+
+test('rechargeSlayerPrayer removes the 60-cost cap so Taverley/Edgeville exits without Law runes reach Druids Circle / Varrock altars and exits Morytania when teleportless', async () => {
+    // Reproduces 50761061312 s7 failure: Taverley Dungeon exit (2884,3398,0) with 0 Law runes and points=8/99.
+    // Nearest safe altar is Taverley Druids' Circle (2925,3482,0) at distance 84 (> old maxCost: 60).
+    const taverleyExit = { x: 2884, z: 3398, level: 0 };
+    const dist: PathLength = (a, b, _bl, tol) =>
+        a.level === b.level ? Math.max(0, Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) - tol) : null;
+    const world = createWorld({ transports: [], doors: [], travel: [], pathLength: dist });
+    const acct = { skills: { prayer: 99, magic: 99 }, varps: {}, items: [] };
+    expect(pickBestAltar(world, taverleyExit, acct, { maxCost: 60 })).toBeNull();
+    const unlimited = pickBestAltar(world, taverleyExit, acct);
+    expect(unlimited?.altar.name).toBe("Taverley Druids' Circle Altar of Guthix");
+    expect(unlimited!.plan.cost).toBeGreaterThan(60);
+
+    // 1) rechargeSlayerPrayer passes threshold: 1 and maxCost: Infinity on mainland exits.
+    const calls: string[] = [];
+    let seenOpts: { threshold?: number; maxCost?: number; label?: string } | undefined;
+    const makeSession = (worldX: number, worldZ: number, inv: { id: number; count: number }[]) => ({
+        sdk: {
+            getState: () => ({ player: { worldX, worldZ, level: 0 }, prayers: { prayerPoints: 8 } }),
+            getInventory: () => inv,
+            getSkill: (name: string) => ({ level: name === 'Magic' ? 99 : 99, baseLevel: 99 }),
+        },
+    }) as unknown as Session;
+
+    const okMainland = await rechargeSlayerPrayer(
+        makeSession(2884, 3398, []),
+        async () => {},
+        () => false,
+        'Slayer',
+        {
+            leave: async () => { calls.push('leave'); },
+            exitMorytania: async () => { calls.push('exitMorytania'); return { ok: true }; },
+            recharge: async (_s, opts) => {
+                calls.push('recharge');
+                seenOpts = { threshold: opts?.threshold, maxCost: opts?.maxCost, label: opts?.label };
+                return true;
+            },
+        },
+    );
+    expect(okMainland).toBe(true);
+    expect(calls).toEqual(['leave', 'recharge']);
+    expect(seenOpts).toEqual({ threshold: 1, maxCost: Infinity, label: 'Slayer' });
+
+    // 2) In Morytania (Slayer Tower ground floor 3428,3537) with 0 Law runes, exits Morytania before recharging.
+    calls.length = 0;
+    const okMoryNoTele = await rechargeSlayerPrayer(
+        makeSession(3428, 3537, []),
+        async () => {},
+        () => false,
+        'Slayer',
+        {
+            leave: async () => { calls.push('leave'); },
+            exitMorytania: async () => { calls.push('exitMorytania'); return { ok: true }; },
+            recharge: async () => { calls.push('recharge'); return true; },
+        },
+    );
+    expect(okMoryNoTele).toBe(true);
+    expect(calls).toEqual(['leave', 'exitMorytania', 'recharge']);
+
+    // 3) In Morytania WITH Varrock Teleport runes, skips leaveMorytania so altar recharge teleports directly.
+    calls.length = 0;
+    const okMoryTele = await rechargeSlayerPrayer(
+        makeSession(3428, 3537, [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }]),
+        async () => {},
+        () => false,
+        'Slayer',
+        {
+            leave: async () => { calls.push('leave'); },
+            exitMorytania: async () => { calls.push('exitMorytania'); return { ok: true }; },
+            recharge: async () => { calls.push('recharge'); return true; },
+        },
+    );
+    expect(okMoryTele).toBe(true);
+    expect(calls).toEqual(['leave', 'recharge']);
+
+    // 4) All Slayer prayer recharge sites route through rechargeSlayerPrayer (no bare 60-cost rechargeCombatAltarIfLow calls left).
+    const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
+    expect(slayerSrc.match(/await rechargeSlayerPrayer\(/g)?.length).toBe(4);
+    expect(slayerSrc.match(/await rechargeCombatAltarIfLow\(/g)).toBeNull();
 });
