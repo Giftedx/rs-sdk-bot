@@ -423,7 +423,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     const per = step.skipIfOwnedPerXp;
     if (per && view.ownedCounts) {
         const left = Math.max(0, Math.min(xpForLevel(per.level), XP_99) - (view.skills[per.skill] ?? 0));
-        const trips = Math.ceil(left / per.xpPerTrip);
+        const rawTrips = Math.ceil(left / per.xpPerTrip);
+        const trips = per.maxTrips !== undefined ? Math.min(per.maxTrips, rawTrips) : rawTrips;
         if (per.supplies.every(r => (view.ownedCounts!.get(r.id) ?? 0) >= trips * r.perTrip + r.spare)) {
             return { run: false, why: `supplies owned for ${trips} ${per.skill} trips plus reserve` };
         }

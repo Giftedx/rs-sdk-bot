@@ -390,6 +390,7 @@ export const PROFILES: Record<string, ShopProfile> = {
         items: [
             { re: /^staff of fire$/i, buyPerTick: 1 },
             { re: /^fire rune$/i, buyPerTick: 100 },
+            { re: /^water rune$/i, buyPerTick: 100 },
             { re: /^nature rune$/i, buyPerTick: 100 },
             { re: /^air rune$/i, buyPerTick: 100 },
             { re: /^law rune$/i, buyPerTick: 50 },
