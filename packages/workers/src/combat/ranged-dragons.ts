@@ -7,6 +7,7 @@ import { XP_RATE } from '../../../core/src/content-facts';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { setCombatStyleSeen } from '../../../core/src/open-board-style';
 import { goTo } from '../../../core/src/walk';
+import { envReserveCounts } from '../../../core/src/walk-leg';
 import { BIG_BONES, prayerBonesTarget } from '../../../core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { runDustyKey } from '../quest/helpers';
@@ -164,12 +165,43 @@ export function selectBlueArrow(
 // plan-46: 99 -> 26 HP with 0 food). Eight pieces (160 HP in sharks, 0 eats across s7/s8/s9) leave 18 loot slots/trip
 // (53 kills + 1 hide across 3 trips), eliminating the 2-kill 4th Falador round trip (~550t).
 export const BLUE_TRIP_FOOD = 8;
+// Teleport trips carry 3 rune stacks (law, air, water/fire), so 5 food keeps the same 18 free loot slots/trip
+// (53 kills + 1 hide across 3 trips) while leaving 45-100 HP of emergency food on top of 99 Hitpoints.
+export const BLUE_TRIP_FOOD_TELEPORT = 5;
 // A blue dragon hits up to 31 off the safespot (HP_FLOOR maxHit=31): a walk off it needs one max hit plus a margin, and
 // the camp eats back above it between kills (live: a loot walk at 49 HP took two hits to 20 and ended the stage).
 export const CAMP_WALK_MIN_HP = 60;
 export const CAMP_EAT_TO_HP = 70;
-export function blueTripFoodLimit(o: { sharks: number; explicitSharks?: boolean; keepAllHides?: boolean }): number {
-    return o.explicitSharks || o.keepAllHides ? o.sharks : BLUE_TRIP_FOOD;
+export function blueTripFoodLimit(
+    o: { sharks: number; explicitSharks?: boolean; keepAllHides?: boolean },
+    teleportReturn = false,
+): number {
+    if (o.explicitSharks || o.keepAllHides) return o.sharks;
+    return teleportReturn ? BLUE_TRIP_FOOD_TELEPORT : BLUE_TRIP_FOOD;
+}
+
+const TRIP_RUNE_IDS: Readonly<Record<string, number>> = {
+    lawrune: 563,
+    airrune: 556,
+    waterrune: 555,
+    firerune: 554,
+};
+
+export function canBlueTripTeleport(
+    o: { returnBy: 'walk' | 'teleport'; home: TripHome },
+    stock: StockMap,
+    magicLevel: number,
+    reserve?: Readonly<Record<string, number>>,
+): boolean {
+    if (o.returnBy !== 'teleport') return false;
+    const home = TRIP_HOMES[o.home];
+    if (magicLevel < home.magic) return false;
+    for (const [name, need] of Object.entries(home.runes)) {
+        const id = TRIP_RUNE_IDS[name];
+        if (id === undefined) return false;
+        if ((stock[id] ?? 0) - (reserve?.[name] ?? 0) < need) return false;
+    }
+    return true;
 }
 
 export function selectBlueDragonFood(
@@ -1076,8 +1108,13 @@ export async function runRangedDragons(
             failure = `out of usable arrows (<${tripMinArrows})`;
             break;
         }
+        const tripNum = tripSummaries.length + 1;
+        const resumeTrip = !!resume && tripSummaries.length === 0;
+        const reserve = resumeTrip ? undefined : envReserveCounts();
+        const canTele = canBlueTripTeleport(opts, stock, s.sdk.getSkill('Magic')?.baseLevel ?? 1, reserve);
+        const effectiveReturn = canTele ? 'teleport' : 'walk';
         const arrowCount = computeTripArrowWithdraw(arrow.count, tripMinArrows, 2000);
-        const sharkLimit = blueTripFoodLimit(opts);
+        const sharkLimit = blueTripFoodLimit(opts, effectiveReturn === 'teleport');
         const foodItems = selectBlueDragonFood(stock, sharkLimit);
         const sharkCount = sumCounts(foodItems);
         const hidesNeeded = opts.keepAllHides || opts.explicitKillsPerTrip
@@ -1086,11 +1123,6 @@ export async function runRangedDragons(
         const tripKillsCap = !opts.explicitKillsPerTrip && !opts.keepAllHides
             ? Math.max(opts.killsPerTrip, 26)
             : opts.killsPerTrip;
-        const canTele = opts.returnBy === 'teleport'
-            && (stock[563] ?? 0) >= 1
-            && (stock[556] ?? 0) >= 3
-            && (stock[opts.home === 'falador' ? 555 : 554] ?? 0) >= 1;
-        const effectiveReturn = canTele ? 'teleport' : 'walk';
 
         const extraWorn: CombatKit[] = [];
         if ((stock[COIF_ID] ?? 0) > 0) extraWorn.push({ id: COIF_ID, count: 1, slot: 0, native: 'coif' });
@@ -1110,8 +1142,6 @@ export async function runRangedDragons(
         });
 
         let campRes: Awaited<ReturnType<typeof campBlueDragonKills>> | undefined;
-        const tripNum = tripSummaries.length + 1;
-        const resumeTrip = !!resume && tripSummaries.length === 0;
         const trip = await combatTrip(
             s,
             'blue',

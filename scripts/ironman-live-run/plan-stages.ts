@@ -768,7 +768,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             MAGIC_LOG_STEP,
             CUT_MAGIC_BOW_STEP,
-            { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
+            { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
         ],
         evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, and extra:ranged-blue-dragons-99',
     },
