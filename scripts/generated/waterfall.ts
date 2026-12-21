@@ -15,6 +15,8 @@ import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } f
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
+import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
+import { questFlags } from '../../packages/core/src/quest-status';
 
 const LOC = {
     raft: { id: 1987, x: 2509, z: 3493 },
@@ -246,10 +248,48 @@ export function waterfallResumeAtBookcase(p: { worldX: number; worldZ: number; l
     return !!p && p.level === 1 && Math.abs(p.worldX - 2519) <= 3 && Math.abs(p.worldZ - 3427) <= 3;
 }
 
+export type WaterfallBurstToken = 'R' | number;
+// Verified against almera.rs2:3-17 (6 tokens leave page 7 "Would you? You are kind..." open for proofSeen).
+export const WATERFALL_ALMERA_BURST: readonly WaterfallBurstToken[] = ['R', 'R', 2462, 'R', 'R', 'R'];
+// Verified against quest_waterfall.rs2:171 / hudon.rs2:14-24 (7 continues leave "I'm fine alone." open for proofSeen).
+export const WATERFALL_HUDON_BURST: readonly WaterfallBurstToken[] = ['R', 'R', 'R', 'R', 'R', 'R', 'R'];
+// Verified against king_bolren.rs2:8-35 + talk-plans.json["quest-tree"]["bolren 1"].
+export const WATERFALL_BOLREN_START_PLAN: readonly WaterfallBurstToken[] = [
+    'R', 'R', 'R', 'R', 'R', 2462, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R',
+];
+
+export function canUseBolrenMazeExit(explicit: boolean | undefined, mighty: boolean, treeState: string | undefined): boolean {
+    return (explicit ?? !mighty) && treeState === 'not started';
+}
+
+export function sendWaterfallDialogBurst(s: Session, tokens: readonly WaterfallBurstToken[]): number {
+    if (!tokens.length || process.env.Q_BURST === '0') return 0;
+    const c: any = (s as any).client;
+    if (!c || typeof c.writeOpcode !== 'function' || !c.out) return 0;
+    for (const tok of tokens) {
+        if (tok === 'R') {
+            c.writeOpcode(ClientProt.RESUME_PAUSEBUTTON);
+            c.out.p2(c.chatModalId !== -1 ? c.chatModalId : 0);
+        } else {
+            c.writeOpcode(ClientProt.IF_BUTTON);
+            c.out.p2(tok);
+        }
+    }
+    c.flush?.();
+    return Math.ceil(tokens.length / 5);
+}
+
 // A shut chat window does not prove that the server reached a quest assignment. These
 // mandatory conversations require a line AFTER that assignment and a closed final page.
-export async function waterfallDialogue(s: Session, opts: { proof: RegExp; choices?: RegExp[]; maxTicks: number; stop?: () => boolean }) {
+export async function waterfallDialogue(s: Session, opts: {
+    proof: RegExp;
+    choices?: RegExp[];
+    burst?: { when: RegExp; tokens: readonly WaterfallBurstToken[] };
+    maxTicks: number;
+    stop?: () => boolean;
+}) {
     let proofSeen = false;
+    let bursted = false;
     const trace: unknown[] = [];
     let last = '';
     // Capture on publication too: an awaited click can span several observations.
@@ -270,6 +310,16 @@ export async function waterfallDialogue(s: Session, opts: { proof: RegExp; choic
         if (opts.stop?.()) return { ok: false, proofSeen, reason: 'stopped', trace };
         if (proofSeen && !d?.isOpen && !d?.isWaiting) return { ok: true, proofSeen, reason: 'proved', trace };
         if (d?.isOpen && !d.isWaiting) {
+            const text = [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ');
+            if (!bursted && opts.burst && opts.burst.when.test(text)) {
+                bursted = true;
+                const drain = sendWaterfallDialogBurst(s, opts.burst.tokens);
+                if (drain > 0) {
+                    trace.push({ tick: s.tick(), burst: opts.burst.tokens.length, drain });
+                    await waitTicks(s, drain);
+                    continue;
+                }
+            }
             const options: any[] = d.options ?? [];
             // BUTTON_OK=1 is a choice; BUTTON_CONTINUE=6 is a pause page
             // (lite/actions.ts). Never send bare RESUME to an unanswered choice.
@@ -307,6 +357,7 @@ export interface WaterfallOptions {
     tombHoldIds?: readonly number[];
     looseRailing?: boolean;
     superEnergy?: boolean;
+    bolrenExit?: boolean;
 }
 
 export async function runWaterfall(opts: WaterfallOptions = {}): Promise<{ attackXp: number; strengthXp: number; ticks: number }> {
@@ -548,11 +599,29 @@ try {
     };
 
     // Clicks through dialog pages: the first option matching a pattern, else "continue". Stops when ok() holds.
-    const converse = async (pats: RegExp[], ok: () => boolean, maxTicks: number): Promise<boolean> => {
+    const converse = async (
+        pats: RegExp[],
+        ok: () => boolean,
+        maxTicks: number,
+        bursts?: readonly { when: RegExp; tokens: readonly WaterfallBurstToken[] }[],
+    ): Promise<boolean> => {
+        const fired = new Set<number>();
         for (let i = 0; i < maxTicks && !died; i++) {
             if (ok()) return true;
             const d: any = s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) {
+                if (bursts?.length) {
+                    const text = [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ');
+                    const idx = bursts.findIndex((b, k) => !fired.has(k) && b.when.test(text));
+                    if (idx >= 0) {
+                        fired.add(idx);
+                        const drain = sendWaterfallDialogBurst(s, bursts[idx]!.tokens);
+                        if (drain > 0) {
+                            await waitUntil(s, () => ok() || died, { timeoutTicks: drain });
+                            continue;
+                        }
+                    }
+                }
                 const opt = (d.options ?? []).find((o: any) => pats.some(re => re.test(o.text)));
                 await s.sdk.sendClickDialog(opt ? opt.index : 0);
             }
@@ -754,7 +823,9 @@ try {
             });
             if (!talk.ok) await fail(`talk Almera: ${talk.message}`);
             const almera = await waterfallDialogue(s, { proof: /you are kind|small raft out back|you can't be too careful these days|tourist centre south/i,
-                choices: [/how can i help/i], maxTicks: 60, stop: () => died || T() > CAP });
+                choices: [/how can i help/i],
+                burst: { when: /^(?!.*(?:hello almera|hello again)).*hello\./i, tokens: WATERFALL_ALMERA_BURST },
+                maxTicks: 60, stop: () => died || T() > CAP });
             console.log(`WATERFALL_DIALOG Almera ${JSON.stringify(almera)}`);
             if (!almera.ok) await fail('no Waterfall progress: mandatory Almera dialogue');
             milestone(1);
@@ -764,7 +835,8 @@ try {
             await step('raft 1', () => opLoc(LOC.raft), onIsland, 20);
             milestone(1);
             const hudonProof = /fine alone|so you're still here|find that treasure soon/i;
-            let hudon = await waterfallDialogue(s, { proof: hudonProof, maxTicks: 36, stop: () => died || T() > CAP });
+            const hudonBurst = { when: /hello son, are you okay/i, tokens: WATERFALL_HUDON_BURST };
+            let hudon = await waterfallDialogue(s, { proof: hudonProof, burst: hudonBurst, maxTicks: 36, stop: () => died || T() > CAP });
             console.log(`WATERFALL_DIALOG Hudon-forced ${JSON.stringify(hudon)}`);
             // No forced dialogue (Hudon wandered more than 5 tiles off): talk to him from the island (hudon.rs2:22).
             for (let i = 0; i < 2 && !hudon.ok && !dialogOpen(); i++) {
@@ -774,7 +846,7 @@ try {
                 const h = s.sdk.findNearbyNpc(/^hudon$/i);
                 if (h) await s.direct({ type: 'interactNpc', npcIndex: h.index, optionIndex: h.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
                 await waitUntil(s, () => dialogOpen() || died, { timeoutTicks: 8 });
-                hudon = await waterfallDialogue(s, { proof: hudonProof, maxTicks: 36, stop: () => died || T() > CAP });
+                hudon = await waterfallDialogue(s, { proof: hudonProof, burst: hudonBurst, maxTicks: 36, stop: () => died || T() > CAP });
                 console.log(`WATERFALL_DIALOG Hudon-manual-${i + 1} ${JSON.stringify(hudon)}`);
             }
             if (!hudon.ok) await fail('no Waterfall progress: mandatory Hudon dialogue');
@@ -873,10 +945,15 @@ try {
             golrieShut = dialogOpen() ? 0 : golrieShut + 1;
             return has(ITEM.pebble) && !has(ITEM.golrieKey) && ((sawText(/take care golrie/i) && !dialogOpen()) || golrieShut >= 5);
         };
+        const golrieBursts = [
+            { when: /is your name golrie/i, tokens: ['R', 'R', 'R', 'R'] as readonly WaterfallBurstToken[] },
+            { when: /could i take this old pebble/i, tokens: ['R', 'R'] as readonly WaterfallBurstToken[] },
+            { when: /thanks a lot for the key/i, tokens: ['R'] as readonly WaterfallBurstToken[] },
+        ];
         await step('Golrie', async () => {
             const g = s.sdk.findNearbyNpc(/^golrie$/i);
             if (g) await s.direct({ type: 'interactNpc', npcIndex: g.index, optionIndex: g.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
-            await converse([], gotPebble, 40);
+            await converse([], gotPebble, 40, golrieBursts);
         }, gotPebble, 3, 3);
         await step('gate out', () => opLoc(LOC.golrieGate), () => inCellar() && !inGolrieRoom(), 15, 3);
         await walk('cellar ladder', [[2533, 9556, 2]]);
@@ -884,10 +961,39 @@ try {
 
         // 4. Glarial's tombstone: runes are refused in the tomb (quest_waterfall.rs2:70), so they wait on the ground
         // (300-tick drop timer). The pebble opens the tomb and sets 4.
+        // Starting Tree Gnome Village with King Bolren (king_bolren.rs2:8-35) teleports directly outside the maze
+        // to (2504,3191) via @elkoy_leavemaze_initial, cutting both the Waterfall maze exit and Tree Gnome Village's walk-in.
+        let bolrenExited = false;
+        const treeState = questFlags((s as any).client)?.find(f => f.name === 'Tree Gnome Village')?.state;
+        if (canUseBolrenMazeExit(opts.bolrenExit, MIGHTY, treeState)) {
+            await walkMazeLeg('to loose railing', 2515, 3160, 0);
+            await squeezeRailing(true);
+            await walkMazeLeg('to bolren mid', 2529, 3165, 3);
+            await walkMazeLeg('to bolren', 2542, 3171, 3);
+            for (let i = 0; i < 3 && !bolrenExited && !died; i++) {
+                await guard('bolren exit');
+                const b = s.sdk.findNearbyNpc(/^king bolren$/i);
+                if (!b) break;
+                await s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: b.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
+                await waitUntil(s, () => dialogOpen() || near(2504, 3191, 8) || died, { timeoutTicks: 10 });
+                if (i === 0 && dialogOpen()) {
+                    const drain = sendWaterfallDialogBurst(s, WATERFALL_BOLREN_START_PLAN);
+                    if (drain > 0) await waitUntil(s, () => near(2504, 3191, 8) || died, { timeoutTicks: drain + 3 });
+                }
+                if (!near(2504, 3191, 8)) {
+                    await converse([/can i help at all/i, /i would be glad to help/i], () => near(2504, 3191, 8), 45);
+                }
+                if (near(2504, 3191, 8)) bolrenExited = true;
+            }
+            if (bolrenExited) {
+                if (dialogOpen()) void s.sdk.sendClickDialog(0);
+                console.log(`MILESTONE bolren-exit ${T()} ${prayerHp()}`);
+            }
+        }
         if (useLooseRailing) {
             await walkKhazardDirect('maze out direct', [{ x: 2561, z: 3242, tol: 4 }, { x: 2557, z: 3444, tol: 2 }]);
         } else {
-            await walkMazeLeg('maze out exit', 2502, 3191, 1);
+            if (!bolrenExited) await walkMazeLeg('maze out exit', 2502, 3191, 1);
             await walk('maze out', [[2557, 3444, 2]]);
         }
         // All three stacks in one tick (the server takes 5 inputs per tick); bot.dropItem cost about 15 idle ticks here.

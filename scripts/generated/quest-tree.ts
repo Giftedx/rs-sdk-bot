@@ -36,7 +36,7 @@ g.QUEST_SCRIPT_ID = 'quest-tree';
 const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.cap ?? 3000, eatAt: opts.eatAt ?? 6, food: opts.food ?? [ITEM.food], burst: opts.burst ?? true, ...(opts.keepAlive === undefined ? {} : { keepAlive: opts.keepAlive }) });
 let offDone: (() => void) | undefined;
 try {
-    const FROM = Number(process.env.TREE_FROM ?? 0);
+    const FROM = q.stageFrom('TREE_FROM');
     let questDone = false;
     const questMsg0 = q.msgCount(/quest complete|completed the\s+tree gnome village/i);
     offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+tree gnome village/i) > questMsg0) questDone = true; });
