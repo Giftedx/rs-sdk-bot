@@ -51,7 +51,21 @@ export interface Walker extends TickSource {
 // noFareFloat: the walk takes no fare float at its start bank (walk/fare-float.ts), for a worker that counts its pack.
 // noHarmCheck: goTo does not price the route against the hunters along it (walk/harm.ts). noFoodStage: a walk that the
 // harm check refuses takes no food from a bank first.
-export interface WalkOptions { maxRetriesPerLeg?: number; legTimeoutTicks?: number; signal?: AbortSignal; planBudgetMs?: number; noJewelry?: boolean; noSpells?: boolean; reserveCounts?: Readonly<Record<string, number>>; noFareFloat?: boolean; noHarmCheck?: boolean; noFoodStage?: boolean; offPlanReplans?: number; precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan; near?: boolean } }
+export interface WalkOptions { maxRetriesPerLeg?: number; legTimeoutTicks?: number; signal?: AbortSignal; planBudgetMs?: number; noJewelry?: boolean; noSpells?: boolean; bankedAfterStaging?: Readonly<Record<string, number>>; reserveCounts?: Readonly<Record<string, number>>; noFareFloat?: boolean; noHarmCheck?: boolean; noFoodStage?: boolean; offPlanReplans?: number; precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan; near?: boolean } }
+
+// Only the freshly observed balance left after staging can cover a later row's hold.
+// A walk's own reserve stays in the pack, even when the bank has the same items.
+export function walkReserves(opts: WalkOptions, env: Readonly<Record<string, string | undefined>> = process.env) {
+    const pack: Record<string, number> = { ...envReserveCounts(env, opts.reserveCounts) };
+    const bank: Record<string, number> = {};
+    for (const [name, balance] of Object.entries(opts.bankedAfterStaging ?? {})) {
+        if (!Number.isSafeInteger(balance) || balance < 0 || !pack[name]) continue;
+        const held = Math.min(balance, pack[name]! - (opts.reserveCounts?.[name] ?? 0));
+        bank[name] = held;
+        pack[name]! -= held;
+    }
+    return { pack, bank };
+}
 
 export const cheb = (a: Tile, b: { worldX: number; worldZ: number }) => Math.max(Math.abs(a.x - b.worldX), Math.abs(a.z - b.worldZ));
 

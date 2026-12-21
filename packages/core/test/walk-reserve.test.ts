@@ -1,7 +1,19 @@
 import { expect, test } from 'bun:test';
-import { envReserveCounts, withoutReserveCounts } from '../src/walk-leg';
+import { envReserveCounts, withoutReserveCounts, walkReserves } from '../src/walk-leg';
 import { castAccount, withoutSpells } from '../src/walk';
 import type { Account } from '../src/world-types';
+
+test('Shilo departure holds banked glass runes once and leaves the staged Camelot cast in the pack', () => {
+    const env = { WALK_RESERVE_COUNTS: 'lawrune:102,airrune:102' };
+    const pack: Account = { skills: { magic: 45 }, varps: {}, items: ['lawrune', 'airrune'], counts: { lawrune: 1, airrune: 5 } };
+    const held = walkReserves({ bankedAfterStaging: { lawrune: 120, airrune: 187 } }, env);
+    expect(withoutReserveCounts(pack, held.pack).counts).toEqual(pack.counts!);
+    expect(held.bank).toEqual({ lawrune: 102, airrune: 102 });
+    const short = walkReserves({ bankedAfterStaging: { lawrune: 101, airrune: 102 }, reserveCounts: { airrune: 2 } }, env);
+    expect(short.bank).toEqual({ lawrune: 101, airrune: 102 });
+    expect(withoutReserveCounts(pack, short.pack).counts).toEqual({ airrune: 3 });
+    expect(walkReserves({}, env).pack).toEqual({ lawrune: 102, airrune: 102 });
+});
 
 test('WALK_RESERVE_COUNTS keeps a later row\'s laws out of every walk', () => {
     expect(envReserveCounts({})).toBeUndefined();
