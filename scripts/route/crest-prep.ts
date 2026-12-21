@@ -149,7 +149,7 @@ export const CREST_PREP_KEEP_LAWS = 10;
 
 export interface CrestPrepTelePlan {
     withdraw: Array<{ id: number; amount: number }>;
-    planned: { varrock: boolean; lumbridge: boolean; camelot: boolean; ardyToWitchaven: boolean; ardyOutWitchaven: boolean };
+    planned: { varrock: boolean; lumbridge: boolean; camelot: boolean; ardyToWitchaven: boolean; ardyOutWitchaven: boolean; watchtowerToGuild: boolean };
 }
 
 export interface CrestGuildRuneTargets {
@@ -181,14 +181,16 @@ export function crestPrepMagicGuildRuneTargets(opts: {
     };
 }
 
-/** Plans teleport rune withdrawals for crest-prep (Camelot to Catherby, Ardougne into/out of Witchaven, Varrock to East Bank or Lumbridge fallback). */
+/** Plans teleport rune withdrawals for crest-prep (Camelot to Catherby, Ardougne into/out of Witchaven, Watchtower to Yanille Magic Guild, Varrock to East Bank or Lumbridge fallback). */
 export function crestPrepTeleRunes(input: {
     bank: Readonly<Record<number, number>>;
     inv: Readonly<Record<number, number>>;
     magicLevel: number;
     ardougneUnlocked: boolean;
+    watchtowerUnlocked?: boolean;
     needCatherby: boolean;
     needBars: boolean;
+    needGuildRunes?: boolean;
     farFromCatherby: boolean;
     keepBankLaws?: number;
     willBuyFire?: boolean;
@@ -203,7 +205,7 @@ export function crestPrepTeleRunes(input: {
     // Preserve CREST_PREP_KEEP_LAWS when already above threshold so we never trigger an extra Lundail trip.
     const lawBudget = haveLaw >= keepLaws ? Math.max(1, haveLaw - keepLaws) : haveLaw;
     let wantLaw = 0, wantAir = 0, wantWater = 0, wantEarth = 0, wantFire = 0;
-    const planned = { varrock: false, lumbridge: false, camelot: false, ardyToWitchaven: false, ardyOutWitchaven: false };
+    const planned = { varrock: false, lumbridge: false, camelot: false, ardyToWitchaven: false, ardyOutWitchaven: false, watchtowerToGuild: false };
 
     if (input.magicLevel >= 25 && haveLaw >= 1 && haveAir >= 3 && (haveFire >= 1 || input.willBuyFire)) {
         planned.varrock = true;
@@ -225,6 +227,10 @@ export function crestPrepTeleRunes(input: {
         planned.ardyToWitchaven = true;
         wantLaw += 2; wantWater += 2;
     }
+    if (input.needGuildRunes && input.watchtowerUnlocked && input.magicLevel >= 58 && wantLaw + 2 <= lawBudget && wantEarth + 2 <= haveEarth) {
+        planned.watchtowerToGuild = true;
+        wantLaw += 2; wantEarth += 2;
+    }
 
     const withdraw: Array<{ id: number; amount: number }> = [];
     for (const [id, want] of [
@@ -239,6 +245,19 @@ export function crestPrepTeleRunes(input: {
         if (needInv > 0 && (input.bank[id] ?? 0) >= needInv) withdraw.push({ id, amount: needInv });
     }
     return { withdraw, planned };
+}
+
+/** Whether crest-prep should cast Watchtower Teleport (2 Law + 2 Earth, Magic 58) before walking to Yanille Magic Guild. */
+export function shouldCrestPrepWatchtowerTele(o: {
+    planned: boolean;
+    pos: { worldX: number; worldZ: number; level: number } | undefined | null;
+    magicLevel: number;
+    invLaws: number;
+    invEarths: number;
+}): boolean {
+    if (!o.planned || !o.pos || o.pos.level !== 0 || o.magicLevel < 58) return false;
+    if (o.invLaws < 2 || o.invEarths < 2) return false;
+    return Math.max(Math.abs(o.pos.worldX - YANILLE_MAGIC_DOOR.x), Math.abs(o.pos.worldZ - YANILLE_MAGIC_DOOR.z)) > 120;
 }
 
 /** Computes coins required across Harry, Brimhaven ship/Alfonse/Jiminua, Magic Guild runes, Shilo carts, and quest-crest tolls. */
@@ -986,6 +1005,35 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     ]));
     bank = bankCounts(q.s);
 
+    const flags = questFlags((q.s as { client?: unknown }).client) ?? undefined;
+    const ardougneUnlocked = isArdougneTeleportUnlocked(flags);
+    const watchtowerUnlocked = Boolean(flags?.some(f => /^watch\s*tower$/i.test(f.name) && f.state === 'complete'));
+    const telePlan = crestPrepTeleRunes({
+        bank,
+        inv: {
+            [CREST_PREP_ITEMS.law]: q.cnt(CREST_PREP_ITEMS.law),
+            [CREST_PREP_ITEMS.air]: q.cnt(CREST_PREP_ITEMS.air),
+            [CREST_PREP_ITEMS.water]: q.cnt(CREST_PREP_ITEMS.water),
+            [CREST_PREP_ITEMS.earth]: q.cnt(CREST_PREP_ITEMS.earth),
+            [CREST_PREP_ITEMS.fire]: q.cnt(CREST_PREP_ITEMS.fire),
+        },
+        magicLevel,
+        ardougneUnlocked,
+        watchtowerUnlocked,
+        needCatherby: needCatherbyLeg,
+        needBars: haveBars < 2,
+        needGuildRunes,
+        farFromCatherby: q.cheb(2834, 3443) > 100,
+        willBuyFire: needFireRunes > 0,
+    });
+    // Replenish the 2 Laws (and Earth floor) spent on Watchtower Teleport right inside the Yanille Magic Guild shop (+0 net Law cost).
+    const refillWatchtowerLaw = telePlan.planned.watchtowerToGuild
+        && (!liveServer || !isShopItemDrained('magic store owner', CREST_PREP_ITEMS.law));
+    const guildNeedLawRunes = needLawRunes + (refillWatchtowerLaw ? 2 : 0);
+    const guildNeedEarthRunes = needGuildRunes && telePlan.planned.watchtowerToGuild
+        ? Math.max(needEarthRunes, Math.max(0, guildTargets.earth + 2 - haveEarth))
+        : needEarthRunes;
+
     const wantCoins = planCrestCoinBudget({
         haveShrimp: haveShrimp >= 1,
         haveBass: haveBass >= 1,
@@ -994,9 +1042,9 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         haveAnti,
         buyFishAtAlfonse,
         needGuildRunes,
-        needLaw: needLawRunes,
+        needLaw: guildNeedLawRunes,
         needDeath: needDeathRunes,
-        needElemental: needAirRunes + needWaterRunes + needEarthRunes + needFireRunes,
+        needElemental: needAirRunes + needWaterRunes + guildNeedEarthRunes + needFireRunes,
         needMineRuby,
     });
     if (q.cnt(CREST_PREP_ITEMS.coins) + (bank[CREST_PREP_ITEMS.coins] ?? 0) < wantCoins) {
@@ -1040,23 +1088,6 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             if (food) reqs.push({ id: food, amount: Math.min(6, bank[food]!) });
         }
     }
-    const ardougneUnlocked = isArdougneTeleportUnlocked(questFlags((q.s as { client?: unknown }).client) ?? undefined);
-    const telePlan = crestPrepTeleRunes({
-        bank,
-        inv: {
-            [CREST_PREP_ITEMS.law]: q.cnt(CREST_PREP_ITEMS.law),
-            [CREST_PREP_ITEMS.air]: q.cnt(CREST_PREP_ITEMS.air),
-            [CREST_PREP_ITEMS.water]: q.cnt(CREST_PREP_ITEMS.water),
-            [CREST_PREP_ITEMS.earth]: q.cnt(CREST_PREP_ITEMS.earth),
-            [CREST_PREP_ITEMS.fire]: q.cnt(CREST_PREP_ITEMS.fire),
-        },
-        magicLevel,
-        ardougneUnlocked,
-        needCatherby: needCatherbyLeg,
-        needBars: haveBars < 2,
-        farFromCatherby: q.cheb(2834, 3443) > 100,
-        willBuyFire: needFireRunes > 0,
-    });
     reqs.push(...telePlan.withdraw);
     await withdrawIdsChecked(q, reqs);
     // Buy missing jewellery moulds from Dommik in Al Kharid while passing through for the glider.
@@ -1169,12 +1200,34 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     }
 
     if (needGuildRunes) {
+        if (shouldCrestPrepWatchtowerTele({
+            planned: telePlan.planned.watchtowerToGuild,
+            pos: q.pos(),
+            magicLevel,
+            invLaws: q.cnt(CREST_PREP_ITEMS.law),
+            invEarths: q.cnt(CREST_PREP_ITEMS.earth),
+        })) {
+            if (q.st()?.shop?.isOpen) {
+                await q.s.direct({ type: 'closeModal', reason: 'crest-prep close shop before watchtower tele' });
+                await q.waitUntil(() => !q.st()?.shop?.isOpen, 4);
+            }
+            await q.s.direct({
+                type: 'clickComponent',
+                componentId: componentId('magic:watchtower_teleport'),
+                reason: 'crest-prep watchtower teleport to yanille',
+            });
+            const ok = await q.waitUntil(
+                () => q.lvl() === 2 && Math.floor((q.pos()?.worldX ?? 0) / 64) === 45 && Math.floor((q.pos()?.worldZ ?? 0) / 64) === 73,
+                8,
+            );
+            console.log('CREST_PREP_WATCHTOWER_TELE', JSON.stringify({ ok, at: { x: q.pos()?.worldX, z: q.pos()?.worldZ, level: q.lvl() } }));
+        }
         await enterYanilleMagicGuild(q);
         await buyFromNpcShop(q, /^magic store owner$/i, [
-            ...(needLawRunes > 0 ? [{ id: CREST_PREP_ITEMS.law, pattern: /^law rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.law) + needLawRunes }] : []),
+            ...(guildNeedLawRunes > 0 ? [{ id: CREST_PREP_ITEMS.law, pattern: /^law rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.law) + guildNeedLawRunes }] : []),
             ...(needAirRunes > 0 ? [{ id: CREST_PREP_ITEMS.air, pattern: /^air rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.air) + needAirRunes }] : []),
             ...(needWaterRunes > 0 ? [{ id: CREST_PREP_ITEMS.water, pattern: /^water rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.water) + needWaterRunes }] : []),
-            ...(needEarthRunes > 0 ? [{ id: CREST_PREP_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.earth) + needEarthRunes }] : []),
+            ...(guildNeedEarthRunes > 0 ? [{ id: CREST_PREP_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.earth) + guildNeedEarthRunes }] : []),
             ...(needFireRunes > 0 ? [{ id: CREST_PREP_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.fire) + needFireRunes }] : []),
             ...(needDeathRunes > 0 ? [{ id: CREST_PREP_ITEMS.death, pattern: /^death rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.death) + needDeathRunes }] : []),
         ], { junk: JUNK_NET_DROPS });
