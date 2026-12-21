@@ -134,6 +134,8 @@ export type RuneBankOptions = {
     stop?: () => boolean;
     altar?: string;
     essenceTarget?: number;
+    /** Optional hook invoked after exiting Fire Altar on a walk return (no active dueling ring); returning true pauses cleanly at Al Kharid Bank after depositing Fire runes so caller can craft restocked Rings of Dueling. */
+    onFireWalkReturn?: (ctx: { bankEssence: number; tick: number }) => Promise<boolean> | boolean;
     deps?: Pick<RunecraftExternalDeps, 'getWorld' | 'accountOf'>;
 };
 
@@ -302,6 +304,29 @@ export function planFastBankTurnaround(params: {
         && essencePackets.length > 0
         && packetCount <= BANK_BATCH_MAX;
     return { canBurst, essenceAmount, essencePackets, packetCount };
+}
+
+/**
+ * True when a Castle Wars Fire bank-turnaround can replace `closeModal` with a same-tick
+ * `walkTo(curX, curZ)` + `useInventoryItem(lowestRing, rub)` pair (`<= 5` total USER_EVENT packets).
+ * `MoveClickHandler.ts:31` calls `clearPendingAction() -> closeModal()` synchronously before
+ * `OpHeldHandler` runs in the same `processClientsIn` tick, starting `ring_of_dueling.rs2` `p_delay(1)`
+ * one full tick earlier than waiting for `CloseModalHandler` to close the bank at end of tick.
+ */
+export function shouldBurstDuelingRub(params: {
+    needsCloseForTeleport: boolean;
+    hasFastBank: boolean;
+    hasPreRubRing: boolean;
+    playerDelayed: boolean;
+    hasPos: boolean;
+    bankPacketCount: number;
+}): boolean {
+    return params.needsCloseForTeleport
+        && params.hasFastBank
+        && params.hasPreRubRing
+        && !params.playerDelayed
+        && params.hasPos
+        && params.bankPacketCount + 2 <= BANK_BATCH_MAX;
 }
 
 /**
@@ -492,7 +517,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             off();
         }
     };
-    const rubDuelingRing = async (choice: 1 | 2, dest: Tile) => {
+    const rubDuelingRing = async (choice: 1 | 2, dest: Tile, alreadyRubbed = false) => {
         const ring = pickLowestChargeDuelingRing(inv());
         const p = pos();
         if (!ring || !p) return false;
@@ -502,8 +527,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const dialog = state()?.dialog;
             return dialog?.isOpen === true && !dialog.isWaiting && dialog.options.some(option => destination.test(option.text));
         };
-        await action(`dueling-tele-${choice}`, async () => {
-            check();
+        const sendRubNow = async (): Promise<boolean> => {
             const stBefore = state();
             // Full interfaces/modals require explicit dismissal; a 1-option chatbox dialog (e.g. level-up) is
             // cleared on the same tick by OpHeldHandler.clearPendingAction(), while multi-option choices abort.
@@ -515,13 +539,26 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                 await s.bot.dismissBlockingUI();
                 check();
             }
-            if ((!hasFastBank && state()?.dialog?.isOpen) || state()?.interface?.isOpen || state()?.modalOpen || (state()?.dialog?.options?.length ?? 0) > 1) return;
-            const op = ring.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
+            if ((!hasFastBank && state()?.dialog?.isOpen) || state()?.interface?.isOpen || state()?.modalOpen || (state()?.dialog?.options?.length ?? 0) > 1) return false;
+            const liveRing = pickLowestChargeDuelingRing(inv());
+            if (!liveRing) return false;
+            const op = liveRing.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
             const res = typeof s.direct === 'function'
-                ? await s.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: op, reason: 'SDK' })
-                : await s.sdk.sendUseItem(ring.slot, op);
-            if ((res as { success?: boolean })?.success === false) return;
-            if (!await waitUntil(s, () => stop() || menuReady(), { timeoutTicks: 6 }) || stop()) return;
+                ? await s.direct({ type: 'useInventoryItem', slot: liveRing.slot, optionIndex: op, reason: 'SDK' })
+                : await s.sdk.sendUseItem(liveRing.slot, op);
+            return (res as { success?: boolean })?.success !== false;
+        };
+        await action(`dueling-tele-${choice}`, async () => {
+            check();
+            let ready = false;
+            if (alreadyRubbed) {
+                ready = await waitUntil(s, () => stop() || menuReady(), { timeoutTicks: 4 });
+            }
+            if (!ready && !stop()) {
+                if (!await sendRubNow()) return;
+                ready = await waitUntil(s, () => stop() || menuReady(), { timeoutTicks: 6 });
+            }
+            if (!ready || stop()) return;
             const clicked = await s.sdk.clickDialogByText(destination);
             if (clicked.success) await waitUntil(
                 s,
@@ -1063,6 +1100,8 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         let finalBankSnapshot: { essence: number; air: number; runes: Record<number, number> } | undefined;
         let bankClosedOnFinal = false;
         let finishedAtAltar = false;
+        let pausedForRestock = false;
+        let pauseForRestockNextBank = false;
         while (true) {
             check();
             stage = 'bank';
@@ -1136,6 +1175,36 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                 return { needTal, ringToWithdraw, needRing, essenceCount };
             };
             let burstCompleted = false;
+            let preRubbedForTrip = false;
+            if (pauseForRestockNextBank) {
+                bankEssence = bankCount(ESSENCE);
+                const invNow = inv();
+                const depositIdsList = [...new Set(invNow.map(i => i.id))];
+                const depSlots = depositIdsList.map(id => invNow.find(i => i.id === id)?.slot);
+                if (hasFastBank && depositIdsList.length <= BANK_BATCH_MAX - 1 && depSlots.every((slot): slot is number => slot !== undefined)) {
+                    const depCountById = new Map(depositIdsList.map(id => [id, count(id)]));
+                    const finalRunes: Record<number, number> = {};
+                    for (const a of activeAltars) finalRunes[a.rune] = bankCount(a.rune) + (depCountById.get(a.rune) ?? 0);
+                    const finalEss = bankEssence + (depCountById.get(ESSENCE) ?? 0);
+                    const finalAir = bankCount(AIR) + (depCountById.get(AIR) ?? 0);
+                    await action('bank-restock-pause', async () => {
+                        const acts: Promise<unknown>[] = depSlots.map(slot => s.direct({ type: 'bankDeposit', slot, amount: -1, reason: 'SDK' }));
+                        acts.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
+                        await Promise.all(acts);
+                        const settled = await fastBankWait(() => depositIdsList.every(id => count(id) === 0) && !state()?.bank?.isOpen, 12);
+                        check();
+                        if (!settled) throw Error(`restock pause deposit/close unobserved items:${depositIdsList.join(',')}`);
+                    });
+                    bankEssence = finalEss;
+                    finalBankSnapshot = { essence: finalEss, air: finalAir, runes: finalRunes };
+                    bankClosedOnFinal = true;
+                } else {
+                    await secure();
+                    bankEssence = bankCount(ESSENCE);
+                }
+                pausedForRestock = true;
+                break;
+            }
             if (hasFastBank && count(ESSENCE) === 0) {
                 bankEssence = bankCount(ESSENCE);
                 const invNow = inv();
@@ -1213,6 +1282,16 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                     ) {
                         console.log('RUNE_BANK_ALTAR ' + JSON.stringify({ trip: trips + 1, altar: chosenAltar.name, level: level(), xpPerEssence: chosenAltar.xp }));
                         const ringHeldBefore = load.ringToWithdraw ? count(load.ringToWithdraw) : 0;
+                        const preRubRing = needsCloseForTeleport ? pickLowestChargeDuelingRing(invNow) : undefined;
+                        const bankPacketCount = depSlots.length + (talRow ? 1 : 0) + (ringRow ? 1 : 0) + turnaround.essencePackets.length;
+                        const burstRub = shouldBurstDuelingRub({
+                            needsCloseForTeleport,
+                            hasFastBank,
+                            hasPreRubRing: !!preRubRing,
+                            playerDelayed: !!state()?.player?.delayed,
+                            hasPos: !!pos(),
+                            bankPacketCount,
+                        });
                         await action('bank-turnaround', async () => {
                             const acts: Promise<unknown>[] = [];
                             for (const slot of depSlots) {
@@ -1223,7 +1302,15 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                             for (const amt of turnaround.essencePackets) {
                                 acts.push(s.direct({ type: 'bankWithdraw', slot: essRow.slot, amount: amt, reason: 'SDK' }));
                             }
-                            if (needsCloseForTeleport) acts.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
+                            if (burstRub && preRubRing) {
+                                const pNow = pos()!;
+                                const rubOp = preRubRing.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
+                                acts.push(s.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: true, reason: 'SDK bank-turnaround dueling close' }));
+                                acts.push(s.direct({ type: 'useInventoryItem', slot: preRubRing.slot, optionIndex: rubOp, reason: 'SDK bank-turnaround dueling rub' }));
+                                preRubbedForTrip = true;
+                            } else if (needsCloseForTeleport) {
+                                acts.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
+                            }
                             const departure = turnaroundDepartureTile({
                                 hasFastBank,
                                 closesForTeleport: needsCloseForTeleport,
@@ -1288,7 +1375,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             }
             stage = 'altar';
             if (activeAltar.name === 'fire' && fireDueling && countAny(RING_OF_DUELING_IDS) > 0) {
-                await rubDuelingRing(1, DUEL_ARENA_TELE);
+                await rubDuelingRing(1, DUEL_ARENA_TELE, preRubbedForTrip);
             }
             await travelAndEnter(activeAltar);
             check();
@@ -1306,6 +1393,19 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             await returnFromAltar(activeAltar, true);
             trips++;
             console.log('RUNE_BANK_PROGRESS ' + JSON.stringify({ at: new Date().toISOString(), target, trips, altar: activeAltar.name, level: level(), consumed, crafted }));
+            const availBankEssence = Number.isNaN(bankEssence) ? bankCount(ESSENCE) : Math.max(0, bankEssence - (tripResults[tripResults.length - 1]?.consumed ?? 0));
+            if (
+                activeAltar.name === 'fire'
+                && !fireDueling
+                && !stop()
+                && level() < target
+                && availBankEssence >= 400
+                && options.onFireWalkReturn
+            ) {
+                const wantPause = await options.onFireWalkReturn({ bankEssence: availBankEssence, tick: s.tick() });
+                check();
+                if (wantPause) pauseForRestockNextBank = true;
+            }
         }
         stage = 'final';
         const finalEss = finalBankSnapshot ? finalBankSnapshot.essence : bankCount(ESSENCE);
@@ -1322,6 +1422,10 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             return { ok, ...result, bankEssence, finishedAtAltar };
         }
         if (!bankClosedOnFinal) await close();
+        if (pausedForRestock) {
+            const ok = !stop() && !!ledger && runeBankBalanced(ledger) && result.held.essence === 0 && (result.held.runes ?? 0) === 0;
+            return { ok, ...result, bankEssence, pausedForRestock: true };
+        }
         if (production && !xpBalanced()) throw Error('rune bank whole-order XP receipt failed');
         const ok = runeBankOk({ ledger, level0, level: result.level, target, bankEssence, held: result.held, stopped: stop(), essenceTarget });
         return { ok, ...result, bankEssence };
