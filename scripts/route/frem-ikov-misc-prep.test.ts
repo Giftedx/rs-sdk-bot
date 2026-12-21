@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
-import { DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, diamondAmuletMenu, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -219,4 +220,60 @@ test('shouldPrelootTbwtSpear loots at most 1 hobgoblin iron/steel spear without 
     // Never loot once a non-bronze spear is already owned or Tai Bwo Wannai Trio is complete.
     expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 1, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
     expect(shouldPrelootTbwtSpear({ tbwtComplete: true, ownedSpears: 0, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
+});
+
+test('castTeleportTo waits for bankShut after leaveBank instead of sending same-tick IfButton while modal=5', async () => {
+    const makeSession = () => {
+        let tick = 4830;
+        let bankOpen = true;
+        let pos = { worldX: 2727, worldZ: 3493, level: 0 };
+        const listeners = new Set<() => void>();
+        const sent: Array<{ tick: number; type: string; bankOpen: boolean }> = [];
+        const s: any = {
+            tick: () => tick,
+            onTick: (cb: () => void) => {
+                listeners.add(cb);
+                return () => listeners.delete(cb);
+            },
+            sdk: {
+                getState: () => ({ tick, bank: { isOpen: bankOpen }, player: pos }),
+            },
+            direct: async (action: { type: string }) => {
+                sent.push({ tick, type: action.type, bankOpen });
+                if (action.type === 'closeModal') {
+                    queueMicrotask(() => {
+                        tick++;
+                        bankOpen = false;
+                        for (const cb of [...listeners]) cb();
+                    });
+                } else if (action.type === 'clickComponent' && !bankOpen) {
+                    queueMicrotask(() => {
+                        tick += 3;
+                        pos = { worldX: 3222, worldZ: 3218, level: 0 };
+                        for (const cb of [...listeners]) cb();
+                    });
+                }
+            },
+        };
+        return { s, sent };
+    };
+
+    // Case 1: leaveBank already fired on tick 4830 — must not send a second closeModal, and must wait until bankOpen=false.
+    const a = makeSession();
+    await leaveBank(a.s);
+    const okA = await castTeleportTo(a.s, 'magic:lumbridge_teleport', { x: 3222, z: 3218 });
+    expect(okA).toBe(true);
+    expect(a.sent).toEqual([
+        { tick: 4830, type: 'closeModal', bankOpen: true },
+        { tick: 4831, type: 'clickComponent', bankOpen: false },
+    ]);
+
+    // Case 2: bank still open without prior leaveBank — closes once, waits for !bankOpen, then casts.
+    const b = makeSession();
+    const okB = await castTeleportTo(b.s, 'magic:lumbridge_teleport', { x: 3222, z: 3218 });
+    expect(okB).toBe(true);
+    expect(b.sent).toEqual([
+        { tick: 4830, type: 'closeModal', bankOpen: true },
+        { tick: 4831, type: 'clickComponent', bankOpen: false },
+    ]);
 });

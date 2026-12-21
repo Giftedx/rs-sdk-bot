@@ -2,7 +2,7 @@
 // Miscellania), and 20 limpwurt roots + Fletching 65 Yew shortbow (Temple of Ikov).
 // Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>]
 import { accountOf, finish, getWorld, openBot, sessionDied, settle } from '../../packages/core/src/bot';
-import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { bankOpenNow, bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
@@ -240,8 +240,12 @@ async function withdrawExactRunes(s: Session, reqs: readonly [number, number][],
     return true;
 }
 
-async function castTeleportTo(s: Session, comp: string, dest: { x: number; z: number }) {
+export async function castTeleportTo(s: Session, comp: string, dest: { x: number; z: number }) {
     if (typeof s.direct !== 'function') return false;
+    // CloseModalHandler defers modal close to processQueues() after IfButtonHandler runs, so sending
+    // IfButton(teleport) in the same tick as leaveBank() is rejected with modal=5 (isComponentVisible).
+    if (bankOpenNow(s)) await leaveBank(s);
+    await bankShut(s);
     await s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' });
     return waitUntil(
         s,
