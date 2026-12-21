@@ -118,7 +118,16 @@ import {
     type RuneBankLedger,
 } from '../src/runecraft';
 import * as altarActions from '../src/runecraft/air';
-import { pickDirectBankOption, pickNearestDirectBankLoc, planFastBankTurnaround, selectEssenceWithdrawAmount, selectRuinApproachTile, turnaroundDepartureTile } from '../src/runecraft/bank-craft';
+import {
+    pickDirectBankOption,
+    pickLowestChargeDuelingRing,
+    pickNearestDirectBankLoc,
+    planFastBankTurnaround,
+    selectDuelingRingWithdraw,
+    selectEssenceWithdrawAmount,
+    selectRuinApproachTile,
+    turnaroundDepartureTile,
+} from '../src/runecraft/bank-craft';
 
 const REPO_ROOT = resolve(import.meta.dir, '../../..');
 
@@ -4786,4 +4795,316 @@ test('planDuelingPrep scales MoreHaggis to 7 rings via Ardy Gem Stall (Diamond s
         buyArdyEmerald: true,
         oresNeededToMine: 0,
     });
+});
+
+test('pickLowestChargeDuelingRing and selectDuelingRingWithdraw pre-stage backup rings without splitting final trips', () => {
+    expect(pickLowestChargeDuelingRing([
+        { id: 1442, slot: 0 },
+        { id: 2552, slot: 1 },
+        { id: 2566, slot: 2 },
+    ])).toEqual({ id: 2566, slot: 2 });
+    expect(pickLowestChargeDuelingRing([
+        { id: 2554, slot: 0 },
+        { id: 2562, slot: 1 },
+    ])).toEqual({ id: 2562, slot: 1 });
+    expect(pickLowestChargeDuelingRing([{ id: 1442, slot: 0 }])).toBeUndefined();
+
+    const bankOf = (counts: Record<number, number>) => (id: number) => counts[id] ?? 0;
+    // Holding 0 rings withdraws highest-charge banked ring.
+    expect(selectDuelingRingWithdraw({
+        fireDueling: true,
+        heldRings: 0,
+        heldLastCharge: 0,
+        bankCount: bankOf({ 2552: 3, 2566: 1 }),
+        freePackSlots: 27,
+        needTalisman: false,
+        remainingTripEssence: 100,
+        finishingAtAltar: false,
+    })).toBe(2552);
+    // Holding only Ring(1) with more trips remaining pre-withdraws a fresh backup ring (>= 2 charges).
+    expect(selectDuelingRingWithdraw({
+        fireDueling: true,
+        heldRings: 1,
+        heldLastCharge: 1,
+        bankCount: bankOf({ 2552: 5 }),
+        freePackSlots: 26,
+        needTalisman: false,
+        remainingTripEssence: 100,
+        finishingAtAltar: false,
+    })).toBe(2552);
+    // Holding Ring(2..8) does not pre-withdraw.
+    expect(selectDuelingRingWithdraw({
+        fireDueling: true,
+        heldRings: 1,
+        heldLastCharge: 0,
+        bankCount: bankOf({ 2552: 5 }),
+        freePackSlots: 26,
+        needTalisman: false,
+        remainingTripEssence: 100,
+        finishingAtAltar: false,
+    })).toBeUndefined();
+    // Exact final-trip load (26 essence for 26 free slots) must not sacrifice a slot and split into 2 trips.
+    expect(selectDuelingRingWithdraw({
+        fireDueling: true,
+        heldRings: 1,
+        heldLastCharge: 1,
+        bankCount: bankOf({ 2552: 5 }),
+        freePackSlots: 26,
+        needTalisman: false,
+        remainingTripEssence: 26,
+        finishingAtAltar: false,
+    })).toBeUndefined();
+    // Partial final-trip load (<= 25 essence, not finishingAtAltar) still pre-withdraws to save the return walk.
+    expect(selectDuelingRingWithdraw({
+        fireDueling: true,
+        heldRings: 1,
+        heldLastCharge: 1,
+        bankCount: bankOf({ 2552: 5 }),
+        freePackSlots: 26,
+        needTalisman: false,
+        remainingTripEssence: 20,
+        finishingAtAltar: false,
+    })).toBe(2552);
+    // Finishing at altar does not withdraw an unused backup ring.
+    expect(selectDuelingRingWithdraw({
+        fireDueling: true,
+        heldRings: 1,
+        heldLastCharge: 1,
+        bankCount: bankOf({ 2552: 5 }),
+        freePackSlots: 26,
+        needTalisman: false,
+        remainingTripEssence: 20,
+        finishingAtAltar: true,
+    })).toBeUndefined();
+    // Only Ring(1) in bank is not a valid backup (would strand at Castle Wars with 0 charges).
+    expect(selectDuelingRingWithdraw({
+        fireDueling: true,
+        heldRings: 1,
+        heldLastCharge: 1,
+        bankCount: bankOf({ 2566: 1 }),
+        freePackSlots: 26,
+        needTalisman: false,
+        remainingTripEssence: 100,
+        finishingAtAltar: false,
+    })).toBeUndefined();
+});
+
+test('runRuneBankCraft pre-withdraws backup Ring(8) at Castle Wars when holding Ring(1), consumes Ring(1) first, and skips Al Kharid walk even when bankObservation drops on close', async () => {
+    let tick = 0;
+    let generation = 1;
+    let open = false;
+    let rcXp = 0;
+    const player = { worldX: 2443, worldZ: 3083, level: 0 };
+    const bank: { id: number; name: string; count: number; slot: number }[] = [
+        { id: 1436, name: 'Rune essence', count: 51, slot: 0 },
+        { id: 2552, name: 'Ring of dueling(8)', count: 1, slot: 1 },
+        { id: 554, name: 'Fire rune', count: 0, slot: 2 },
+    ];
+    const inv: { id: number; name: string; count: number; slot: number }[] = [
+        { id: 1442, name: 'Fire talisman', count: 1, slot: 0 },
+        { id: 2566, name: 'Ring of dueling(1)', count: 1, slot: 1 },
+    ];
+    const dialog: { isOpen: boolean; isWaiting: boolean; options: { index: number; text: string }[] } = { isOpen: false, isWaiting: false, options: [] };
+    let rubbedRingId = -1;
+    const events: string[] = [];
+    const reindex = () => inv.forEach((item, idx) => { item.slot = idx; });
+    const addInv = (id: number, name: string, count: number) => {
+        if (id === 554) {
+            const ex = inv.find(i => i.id === 554);
+            if (ex) { ex.count += count; return; }
+        }
+        for (let k = 0; k < (id === 554 ? 1 : count); k++) {
+            inv.push({ id, name, count: id === 554 ? count : 1, slot: inv.length });
+        }
+        reindex();
+    };
+    const nextRingId = (id: number) => (id >= 2552 && id < 2566 ? id + 2 : null);
+    const listeners = new Set<() => void>();
+    const stopTimer = startTickPump(() => {
+        tick++;
+        for (const f of listeners) f();
+    });
+    const fakeWorld = { getTileFlags: () => 0, isLoaded: () => true } as any;
+    const goSpy = spyOn(walking, 'goTo').mockImplementation(async (_sess, _w, to) => {
+        player.worldX = to.x;
+        player.worldZ = to.z;
+        events.push(`goTo:${to.x},${to.z}`);
+        return { ok: true } as any;
+    });
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async (_sess, pts) => {
+        const last = pts[pts.length - 1]!;
+        player.worldX = last.x;
+        player.worldZ = last.z;
+        return { ok: true } as any;
+    });
+    try {
+        const s: any = {
+            name: 'bank-craft-backup-ring-mock',
+            client: { ingame: true, ifType: () => ({ colour: 0x00f800 }) },
+            ended: new Promise(() => {}),
+            tick: () => tick,
+            onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+            // Match live/practice Rev 289 client behavior: bankObservation is null while bank is closed.
+            bankObservation: () => (open ? { generation, items: bank } : null),
+            sdk: {
+                getState: () => ({
+                    player,
+                    inventory: inv,
+                    equipment: [],
+                    bank: { isOpen: open, items: open ? bank : [] },
+                    dialog,
+                    shop: { isOpen: false },
+                    interface: { isOpen: false },
+                    nearbyLocs: player.worldX === 2576
+                        ? [
+                            { id: 2482, name: 'Altar', x: 2583, z: 4838, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Craft-rune' }] },
+                            { id: 2469, name: 'Portal', x: 2584, z: 4840, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }] },
+                        ]
+                        : [
+                            { id: 2456, name: 'Mysterious ruins', x: 3312, z: 3254, level: 0, distance: 1, reachable: true },
+                        ],
+                    modalOpen: false,
+                    gameMessages: [],
+                }),
+                getInventory: () => inv,
+                getEquipment: () => [],
+                getSkill: (n: string) => n === 'Runecraft' ? { baseLevel: 50, level: 50, experience: rcXp } : { baseLevel: 1, level: 1, experience: 0 },
+                getSkillXp: (n: string) => (n === 'Runecraft' ? rcXp : 0),
+                findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+                findNearbyLoc: (re: RegExp) => re.test('Altar') && player.worldX === 2576
+                    ? { id: 2482, name: 'Altar', x: 2583, z: 4838, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Craft-rune' }] }
+                    : re.test('Portal') && player.worldX === 2576
+                        ? { id: 2469, name: 'Portal', x: 2584, z: 4840, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Use' }] }
+                        : undefined,
+                sendInteractLoc: async (_x: number, _z: number, id: number) => {
+                    if (id === 2482) {
+                        const ess = inv.filter(i => i.id === 1436).length;
+                        for (let i = inv.length - 1; i >= 0; i--) if (inv[i]!.id === 1436) inv.splice(i, 1);
+                        reindex();
+                        addInv(554, 'Fire rune', ess * 2);
+                        rcXp += ess * 7 * 25;
+                        events.push(`craft:${ess}`);
+                        return { success: true };
+                    }
+                    if (id === 2469) {
+                        player.worldX = 3310;
+                        player.worldZ = 3252;
+                        events.push('exit-fire');
+                        return { success: true };
+                    }
+                    return { success: true };
+                },
+                sendUseItemOnLoc: async (slot: number, _x: number, _z: number, id: number) => {
+                    if (id === 2456 && inv.find(i => i.slot === slot)?.id === 1442) {
+                        player.worldX = 2576;
+                        player.worldZ = 4848;
+                        events.push('enter-fire');
+                        return { success: true };
+                    }
+                    return { success: false };
+                },
+                sendUseItem: async (slot: number) => {
+                    const item = inv.find(i => i.slot === slot);
+                    if (!item) return { success: false };
+                    rubbedRingId = item.id;
+                    dialog.isOpen = true;
+                    dialog.isWaiting = false;
+                    dialog.options = [
+                        { index: 1, text: 'Al Kharid Duel Arena.' },
+                        { index: 2, text: 'Castle Wars Arena.' },
+                    ];
+                    return { success: true };
+                },
+                clickDialogByText: async (re: RegExp) => {
+                    dialog.isOpen = false;
+                    dialog.options = [];
+                    const idx = inv.findIndex(i => i.id === rubbedRingId);
+                    if (idx >= 0) {
+                        const nextId = nextRingId(rubbedRingId);
+                        if (nextId === null) inv.splice(idx, 1);
+                        else inv[idx]!.id = nextId;
+                        reindex();
+                    }
+                    if (re.source.includes('Castle')) {
+                        player.worldX = 2440;
+                        player.worldZ = 3090;
+                        events.push(`tele:cw:${rubbedRingId}`);
+                    } else {
+                        player.worldX = 3316;
+                        player.worldZ = 3234;
+                        events.push(`tele:duel:${rubbedRingId}`);
+                    }
+                    return { success: true };
+                },
+                sendCloseModal: async () => { open = false; dialog.isOpen = false; },
+            },
+            bot: {
+                walkTo: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                interactLoc: async (loc: any) => s.sdk.sendInteractLoc(loc.x, loc.z, loc.id),
+                openBank: async () => { open = true; generation++; events.push(`bank:${player.worldX},${player.worldZ}`); return { success: true }; },
+                closeBank: async () => { open = false; return { success: true }; },
+                closeInterface: async () => { open = false; return { success: true }; },
+                depositItem: async (row: any) => {
+                    const idx = inv.findIndex(i => i.id === row.id);
+                    if (idx >= 0) {
+                        const [removed] = inv.splice(idx, 1);
+                        const b = bank.find(r => r.id === row.id);
+                        if (b) b.count += removed!.count;
+                        else bank.push({ id: row.id, name: row.name, count: removed!.count, slot: bank.length });
+                        reindex();
+                        generation++;
+                    }
+                    return { success: true };
+                },
+                withdrawItem: async (row: any, n: number) => {
+                    const b = bank.find(r => r.id === row.id);
+                    if (!b || b.count < n) return { success: false };
+                    b.count -= n;
+                    addInv(b.id, b.name, n);
+                    generation++;
+                    events.push(`withdraw:${b.id}:${n}`);
+                    return { success: true };
+                },
+                dismissBlockingUI: async () => { dialog.isOpen = false; },
+            },
+        };
+        const res = await runRuneBankCraft(s, 99, {
+            altar: 'fire',
+            essenceTarget: 51,
+            deps: {
+                getWorld: async () => fakeWorld,
+                accountOf: () => ({} as any),
+            },
+        });
+        expect(res).toMatchObject({ ok: true, consumed: 51, crafted: 102, trips: 2 });
+        expect(runeBankBalanced(res.ledger!)).toBe(true);
+        // Trip 1 pre-withdraws Ring(8) alongside 25 essence, consumes Ring(1) for Duel Arena, and returns to CW via Ring(8) -> Ring(7).
+        // Trip 2 withdraws remaining 26 essence, uses Ring(7) -> Ring(6) -> Ring(5), with zero Al Kharid exits/walks.
+        expect(events).toEqual([
+            'goTo:2443,3083',
+            'bank:2443,3083',
+            'withdraw:2552:1',
+            'withdraw:1436:25',
+            'tele:duel:2566',
+            'goTo:3310,3252',
+            'enter-fire',
+            'craft:25',
+            'tele:cw:2552',
+            'goTo:2443,3083',
+            'bank:2443,3083',
+            'withdraw:1436:26',
+            'tele:duel:2554',
+            'goTo:3310,3252',
+            'enter-fire',
+            'craft:26',
+            'tele:cw:2556',
+            'goTo:2443,3083',
+            'bank:2443,3083',
+        ]);
+        expect(events).not.toContain('exit-fire');
+    } finally {
+        stopTimer();
+        goSpy.mockRestore();
+        walkSpy.mockRestore();
+    }
 });
