@@ -45,6 +45,9 @@ import {
     legendsJournalEntry,
     legendsJournalStage,
     legendsBoulderApproachWaypoints,
+    LEGENDS_YOMMI_MAX_REFILLS,
+    planYommiSeedStep,
+    recordLegendsDialogPage,
 } from '../../packages/workers/src/quest/legends-helpers';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -115,7 +118,7 @@ try {
     q.s.onTick(() => {
         const d: any = q.s.sdk.getDialog();
         const t = d?.isOpen ? [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ') : '';
-        if (t && t !== lastText) { texts.push(t); lastText = t; }
+        lastText = recordLegendsDialogPage(texts, lastText, t);
         for (const m of (q.st()?.gameMessages ?? []).slice(-4)) { const k = `#${m.tick}:${m.text}`; if (!texts.slice(-40).includes(k)) texts.push(k); }
         const h = q.hp(); if (h < hp0) lastHit = tick(); hp0 = h;
         if (q.msgCount(/quest complete|completed the.*legends/i) > 0) questDone = true;
@@ -930,11 +933,52 @@ try {
         await walk('soil', { x: 2779, z: 2919 }, 1);
         const soil = (id: number) => loc(id, SOIL.x, SOIL.z);
         let planted = false;
-        for (let k = 0; k < 6 && !planted; k++) {
-            if (!q.has(ITEM.seedsGerm)) await q.fail('every seed withered');
+        let seedRefills = 0;
+        const maxPlantSteps = 6 + LEGENDS_YOMMI_MAX_REFILLS * 6;
+        for (let k = 0; k < maxPlantSteps && !planted; k++) {
+            const step = planYommiSeedStep({
+                seedsGerm: q.cnt(ITEM.seedsGerm),
+                seedsRaw: q.cnt(ITEM.seeds),
+                hasBowlPure: q.has(ITEM.bowlPure),
+                hasBowlBless: q.has(ITEM.bowlBless),
+                refillsDone: seedRefills,
+                maxRefills: LEGENDS_YOMMI_MAX_REFILLS,
+            });
+            if (step.kind === 'fail') await q.fail(step.reason);
+            if (step.kind === 'fetch_seeds') {
+                seedRefills++;
+                await shut();
+                await enterCave('yommi seeds');
+                await walk('fire wall seeds', { x: 2787, z: 9326 }, 0);
+                await opUntil('octagram in', LOC.fireWall, 1, () => x() >= 2789, [], 30, 5);
+                await q.waitTicks(2);
+                await room(1);
+                await must('refill seeds', drive('refill seeds', [/I need more Yommi tree seeds/i], () => q.has(ITEM.seeds) && !open(), 80, () => {
+                    const n = npcsOf([NPC.ungadulu])[0];
+                    return n ? talkTo(n) : undefined;
+                }));
+                if (q.has(ITEM.seeds) && q.has(ITEM.bowlPure)) {
+                    await must('germinate refill', drive('germinate refill', [], () => q.has(ITEM.seedsGerm) && !open(), 30, () => q.useOnItem(ITEM.seeds, ITEM.bowlPure), 4));
+                }
+                await opUntil('octagram out', LOC.fireWallN, 1, () => z() >= 9334, [], 30, 5);
+                await q.waitTicks(2);
+                await leaveCave();
+                continue;
+            }
+            if (step.kind === 'germinate') {
+                await must('germinate refill', drive('germinate refill', [], () => q.has(ITEM.seedsGerm) && !open(), 30, () => q.useOnItem(ITEM.seeds, ITEM.bowlPure), 4));
+                continue;
+            }
+            if (step.kind === 'refill_water') {
+                await pureWater();
+                continue;
+            }
+            if (!q.near(2779, 2919, 2)) await walk('soil', { x: 2779, z: 2919 }, 1);
             const m3 = mark();
-            await drive('plant', [], () => seen(/plant the Yommi tree seed|withers and dies/i, m3), 30, () => useL(ITEM.seedsGerm, soil(2956)), 8);
-            await q.waitTicks(3);
+            const seeds0 = q.cnt(ITEM.seedsGerm);
+            await drive('plant', [], () => seen(/plant the Yommi tree seed|withers and dies/i, m3) || q.cnt(ITEM.seedsGerm) < seeds0, 30, () => useL(ITEM.seedsGerm, soil(2956)), 8);
+            const withered = seen(/withers and dies/i, m3) && !seen(/plant the Yommi tree seed/i, m3);
+            if (!withered) await q.waitTicks(3);
             planted = seen(/plant the Yommi tree seed/i, m3) && !seen(/withers and dies/i, m3);
             await shut();
         }
