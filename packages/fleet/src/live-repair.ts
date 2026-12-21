@@ -119,6 +119,11 @@ export function classifyLiveEnd(o: { reason: string; result?: string; runnerLine
         }
         for (const [kind, re] of RETRY) if (re.test(text)) return { kind, retry: true, why: text.slice(0, 200) };
     }
+    for (const text of texts) {
+        if (/\bStopped before [\w.-]+:/.test(text)) {
+            return failedStageRepair({ kind: 'stage-failure', retry: false, why: text.slice(0, 200) }, texts);
+        }
+    }
     return { kind: 'unknown', retry: false, why: texts[0]?.slice(0, 200) ?? `no RESULT line (${o.reason})` };
 }
 

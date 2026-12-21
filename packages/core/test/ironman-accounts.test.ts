@@ -94,6 +94,15 @@ test('the repair mark of a failed stage names that stage and starts it once', as
     expect(failedStageVerdict(anomaly, [], [])).toMatchObject({ act: 'hold' });
     expect(failedStageVerdict(anomaly, ['--retry-repeat', stage], [])).toEqual({ act: 'resume', mark: stage });
     expect(failedStageVerdict(anomaly, ['--retry-repeat', stage], ['--retry-repeat', stage])).toMatchObject({ act: 'hold' });
+    // Pre-stage stops (including persisted kind: 'unknown' records) extract the stage and honor --retry-repeat once.
+    const prestageStage = 'plan-19-qp-free-early';
+    const prestageLine = `[live-runner] Stopped before ${prestageStage}: partner preparation does not match the rehearsed start`;
+    expect(failedStageOf(prestageLine)).toBe(prestageStage);
+    const legacyUnknown = { kind: 'unknown', why: prestageLine };
+    expect(failedStageVerdict(legacyUnknown, [], [])).toMatchObject({ act: 'hold' });
+    expect(failedStageVerdict(legacyUnknown, ['--retry-repeat', prestageStage], [])).toEqual({ act: 'resume', mark: prestageStage });
+    expect(failedStageVerdict(legacyUnknown, ['--retry-repeat', prestageStage], ['--retry-repeat', prestageStage])).toMatchObject({ act: 'hold' });
+    expect(failedStageVerdict({ kind: 'unknown', why: 'no RESULT line (gave-up after 1 runs)' }, ['--retry-repeat', prestageStage], [])).toBeUndefined();
 });
 
 // The live-runner jobs of swarm.json when MoreHaggis named mmtha0205 its Arrav partner.

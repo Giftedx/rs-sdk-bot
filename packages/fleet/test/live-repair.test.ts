@@ -314,6 +314,19 @@ describe('a failed live Ironman stage holds across release changes until a new r
         const paused = new Map([['HaggisIron', { at: 1, reason: 'release-paused', revision: sig(ARGS), release: 'bb829907d1f2' }]]);
         expect(start(paused, ARGS).start).toEqual(['HaggisIron']);
     });
+
+    test('a non-retryable Stopped before <stage> pre-stage stop classifies as stage-failure and resumes on a repair mark', () => {
+        const STAGE = 'plan-19-qp-free-early';
+        const LINE = `[live-runner] Stopped before ${STAGE}: partner preparation does not match the rehearsed start`;
+        const classified = classifyLiveEnd({ reason: GAVE_UP, runnerLine: LINE });
+        expect(classified).toMatchObject({ kind: 'stage-failure', retry: false, stage: STAGE });
+        expect(start(end(ARGS, classified), ARGS).blocked.HaggisIron).toContain(`held: stage-failure at ${STAGE}`);
+        expect(start(end(ARGS, classified), [...ARGS, '--retry-repeat', STAGE]).start).toEqual(['HaggisIron']);
+        // Persisted kind: 'unknown' record from before this fix behaves identically.
+        const legacy = { kind: 'unknown', retry: false, why: LINE };
+        expect(start(end(ARGS, legacy), ARGS).blocked.HaggisIron).toContain(`held: unknown at ${STAGE}`);
+        expect(start(end(ARGS, legacy), [...ARGS, '--retry-repeat', STAGE]).start).toEqual(['HaggisIron']);
+    });
 });
 
 // Live MoreHaggis: `RESULT ok ready-stop before plan-17-tourist-trap ... logged out`, then `SUPERVISE end done after 1
