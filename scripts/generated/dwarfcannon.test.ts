@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {dwarfcannonJournal,GIVE_RAILINGS,needsWorldRoute,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
+import {dwarfcannonJournal,GIVE_RAILINGS,needsDwarfCannonTeleRunes,needsWorldRoute,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
 
 test('the commander pages that end the first talk, for a new and a resumed account', () => {
  // lawgof2.rs2: the first talk, and the later talk of an account that took the railings in an earlier run.
@@ -85,4 +85,11 @@ test('needsWorldRoute routes upstairs and cross-sea starts (s9 50686301666 Timfr
  // Mainland ground walks and Goblin cave walks stay on the fast walkPath corridor.
  expect(needsWorldRoute({ worldX: 2615, worldZ: 3332, level: 0 }, lawgof)).toBe(false);
  expect(needsWorldRoute({ worldX: 2620, worldZ: 9797, level: 0 }, { x: 2571, z: 9851 })).toBe(false);
+});
+
+test('needsDwarfCannonTeleRunes requires 2 laws (Falador + Camelot), 8 airs, and 1 water', () => {
+ expect(needsDwarfCannonTeleRunes({ law: 1, air: 8, water: 1 })).toBe(true);
+ expect(needsDwarfCannonTeleRunes({ law: 2, air: 7, water: 1 })).toBe(true);
+ expect(needsDwarfCannonTeleRunes({ law: 2, air: 8, water: 0 })).toBe(true);
+ expect(needsDwarfCannonTeleRunes({ law: 2, air: 8, water: 1 })).toBe(false);
 });
