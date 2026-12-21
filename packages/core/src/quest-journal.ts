@@ -1,5 +1,6 @@
 import type { Session } from './inprocess';
 import { componentId } from './logout';
+import { holdSessionPrayer } from './prayer-guard';
 
 export type JournalQuestReader = {
     s: {
@@ -16,7 +17,7 @@ export function journalText(body: string): string {
 }
 
 // Reads the live quest journal modal (interface 8134) when the server does not transmit the quest varp.
-// Closes any open modal first, opens questlist:<questKey>, parses the journal text, and closes the modal.
+// Holds PRAYER_GUARD across the open/read/close so a same-tick prayer flick (if_close) cannot slam modal 8134 shut.
 export async function readQuestJournalStage<T>(
     q: JournalQuestReader,
     questKey: string,
@@ -30,16 +31,29 @@ export async function readQuestJournalStage<T>(
         if (!await q.waitUntil(() => c.mainModalId === -1, 5)) throw Error(`${questKey} journal close unobserved`);
     };
     if (q.s.sdk.getDialog()?.isOpen) throw Error(`${questKey} journal blocked by dialogue`);
-    await close();
-    await q.s.direct({ type: 'clickComponent', componentId: componentId(`questlist:${questKey}`), reason: 'SDK' });
-    let stage: T | undefined;
-    const seen = await q.waitUntil(() => {
-        if (c.mainModalId !== 8134 || !titleRe.test(c.ifType(8144)?.text ?? '')) return false;
-        const body = Array.from({ length: 50 }, (_, i) => c.ifType(8145 + i + (i > 0 ? 1 : 0))?.text ?? '').join(' ');
-        stage = parseStage(body);
-        return stage !== undefined;
-    }, 10);
-    await close();
-    if (!seen || stage === undefined) throw Error(`${questKey} stage unobserved within deadline`);
-    return stage;
+    const hold = holdSessionPrayer(q.s.sdk);
+    try {
+        await close();
+        const openAndRead = async (ticks: number): Promise<T | undefined> => {
+            await q.s.direct({ type: 'clickComponent', componentId: componentId(`questlist:${questKey}`), reason: 'SDK' });
+            let stage: T | undefined;
+            const seen = await q.waitUntil(() => {
+                if (c.mainModalId !== 8134 || !titleRe.test(c.ifType(8144)?.text ?? '')) return false;
+                const body = Array.from({ length: 50 }, (_, i) => c.ifType(8145 + i + (i > 0 ? 1 : 0))?.text ?? '').join(' ');
+                stage = parseStage(body);
+                return stage !== undefined;
+            }, ticks);
+            return seen ? stage : undefined;
+        };
+        let stage = await openAndRead(5);
+        if (stage === undefined && c.mainModalId !== 8134 && !q.s.sdk.getDialog()?.isOpen) {
+            await close();
+            stage = await openAndRead(5);
+        }
+        await close();
+        if (stage === undefined) throw Error(`${questKey} stage unobserved within deadline`);
+        return stage;
+    } finally {
+        hold.release();
+    }
 }
