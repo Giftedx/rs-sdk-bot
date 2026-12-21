@@ -11,7 +11,17 @@
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
-import { basaltJumpWaitTicks, createJuniorCutsceneGate, juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
+import {
+    basaltJumpWaitTicks,
+    createJuniorCutsceneGate,
+    HORROR_BASALT_NORTH,
+    HORROR_BASALT_SOUTH,
+    horrorBridgeGapCrossed,
+    horrorDoorEntered,
+    juniorDefeated,
+    motherTarget,
+    type BasaltRockStep,
+} from '../../packages/workers/src/quest/horror';
 
 const ITEM = { plank: 960, nails: 1539, key: 3848, tar: 1939, glass: 1775, tinder: 590, dagger: 1205, arrow: 882, fire: 554, water: 555, air: 556, earth: 557 };
 const LARRISSA = { x: 2508, z: 3635 };
@@ -20,16 +30,8 @@ const PIPE = { id: 2287, x: 2552, z: 3559 };              // barbarian_obstacle_
 const DOOR = { id: 4577, x: 2509, z: 3636 };              // horror_lighthouse_doorway (39_56 copy)
 const BRIDGE_L = { id: 4615, x: 2596, z: 3608 };
 const BRIDGE_R = { id: 4616, x: 2598, z: 3608 };
-// Basalt rocks (basalt_rocks.rs2:1-10): [loc id, x, z, landing check]. South from the lighthouse: 10, 8, 6, 4, 2;
-// north from the Barbarian Outpost shore: 1, 3, 5, 7, 9.
-const SOUTH: Array<[number, number, number, (x: number, z: number) => boolean]> = [
-    [4559, 2514, 3619, (_x, z) => z <= 3616], [4557, 2514, 3615, (x, z) => z <= 3612 && x >= 2514],
-    [4555, 2516, 3611, (x) => x >= 2518], [4553, 2522, 3602, (_x, z) => z <= 3599], [4551, 2522, 3597, (_x, z) => z <= 3594],
-];
-const NORTH: Array<[number, number, number, (x: number, z: number) => boolean]> = [
-    [4550, 2522, 3595, (_x, z) => z >= 3598], [4552, 2522, 3600, (_x, z) => z >= 3603], [4554, 2518, 3611, (x) => x <= 2515],
-    [4556, 2514, 3613, (_x, z) => z >= 3616], [4558, 2514, 3617, (_x, z) => z >= 3620],
-];
+const SOUTH = HORROR_BASALT_SOUTH;
+const NORTH = HORROR_BASALT_NORTH;
 // Lighthouse, 38_71 copy before the repair (quest_horror.rs2:186-212).
 const STAIRS_BASE = { id: 4568, x: 2442, z: 4600 };
 const STAIRS_MID = { id: 4569, x: 2442, z: 4600 };
@@ -86,7 +88,7 @@ try {
     const msgSince = (re: RegExp, t0: number) => (q.st()?.gameMessages ?? []).some((m: any) => m.tick >= t0 && re.test(m.text));
     // A click sent while the last jump's forcemove still runs is lost (trial 6: 13 idle ticks at 2518,3610 with a 14-tick
     // retry), so the jump and stair steps retry every 6 ticks.
-    const jump = async (label: string, list: typeof SOUTH) => {
+    const jump = async (label: string, list: readonly BasaltRockStep[]) => {
         const sweptBack = (i: number) =>
             i > 0 && (label === 'rocks north' ? z() <= 3595 : z() >= 3619);
         for (let i = 0, slips = 0; i < list.length; ) {
@@ -167,20 +169,23 @@ try {
         // halves fixed Cross walks back over it (quest_horror.rs2:62-167).
         await q.walk('to bridge', [{ x: BRIDGE_L.x - 1, z: BRIDGE_L.z, tol: 0 }]);
         await useOn('plank west', ITEM.plank, BRIDGE_L, () => q.cnt(ITEM.plank) === 1 || q.sawText(/half a makeshift walkway/i));
-        await q.step('cross gap', () => q.opLoc(loc(BRIDGE_L), 1), () => x() >= 2598, 14, 3);
-        await q.waitTicks(1);
+        if (x() < 2598) {
+            const agiXp = () => q.st()?.skills?.find((k: any) => k.name === 'Agility')?.experience ?? 0;
+            const agiXp0 = agiXp();
+            await q.step('cross gap', () => q.opLoc(loc(BRIDGE_L), 1), () => horrorBridgeGapCrossed(x(), agiXp(), agiXp0), 14, 3);
+        }
         await useOn('plank east', ITEM.plank, BRIDGE_R, () => !q.has(ITEM.plank) || q.sawText(/now made a makeshift walkway/i));
         await q.step('bridge back', () => q.opLoc(loc(BRIDGE_R), 1), () => x() <= 2595, 14, 3);
         q.milestone('bridge');
         // 4. The key unlocks the door; the next click enters the 38_71 copy (2, quest_horror.rs2:1-58).
         await q.walk('to door', [{ x: DOOR.x, z: DOOR.z - 1, tol: 0 }]);
         await q.step('unlock door', () => q.opLoc(loc(DOOR), 1), () => !q.has(ITEM.key), 10, 3);
-        await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => z() > 4500, 10, 4);
+        await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => horrorDoorEntered(z()), 10, 4);
         q.milestone(2);
     }
     if (FROM !== 'start' && z() < 4000) {
         await q.walk('to door', [{ x: DOOR.x, z: DOOR.z - 1, tol: 0 }]);
-        await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => z() > 4500, 10, 4);
+        await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => horrorDoorEntered(z()), 10, 4);
         if (FROM === 'cave' || FROM === 'fight' || FROM === 'mother') {
             await q.step('basement ladder', () => q.opLoc(loc(LADDER), 1), () => lvl() === 1 && x() > 2500, 12, 4);
         }

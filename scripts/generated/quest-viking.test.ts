@@ -10,6 +10,7 @@ import {
     VIKING_SPOTS,
     shouldAttackDraugen,
     isKoscheiProtectForm,
+    KOSCHEI_HONOUR_DEATH_ANIM,
     decideKoscheiAttack,
     vikingMeleePrayerOps,
     locateRepeats,
@@ -134,10 +135,22 @@ test('decideKoscheiAttack skips the 1-tick form-transition p_delay(0) and Form 4
         expect(decideKoscheiAttack({ hp: 99, npcId: next, lastId: next, tick: 201, lastHit: 194, toggled: false, blind: true, live: false }))
             .toBe('attack');
     }
-    // Form 4 death cutscene (viking_thorvald.rs2:414-420 p_delay(1)+3+4): hp=0 waits instead of sending refused OpNpc|delayed.
-    expect(decideKoscheiAttack({ hp: 0, npcId: 1293, lastId: 1293, tick: 300, lastHit: 294, toggled: false, blind: false, live: true }))
+    // Form 4 death cutscene (viking_thorvald.rs2:400-420): jumps to @viking_honour_death BEFORE ~damage_self, so hp
+    // stays > 0 during p_delay(1) + anim(1331) + p_delay(3). Never resend into p_delay(1) or anim(1331).
+    expect(decideKoscheiAttack({ hp: 0, npcId: 1293, lastId: 1293, tick: 300, lastHit: 294, toggled: false, blind: false, live: true, engaged: true }))
         .toBe('wait');
-    // Normal mid-fight cadence: wait when engaged, attack on flick / 6t refresh / blind->live.
+    expect(decideKoscheiAttack({ hp: 1, npcId: 1293, lastId: 1293, tick: 300, lastHit: 294, toggled: false, blind: false, live: true, animId: KOSCHEI_HONOUR_DEATH_ANIM, dialogOpen: true, engaged: true, lastCombatTick: 280 }))
+        .toBe('wait');
+    expect(decideKoscheiAttack({ hp: 1, npcId: 1293, lastId: 1293, tick: 300, lastHit: 294, toggled: false, blind: false, live: true, animId: -1, dialogOpen: false, engaged: true, lastCombatTick: 298 }))
+        .toBe('wait');
+    // Form 4 attacks immediately on first tick after transition (engaged=false), closes level-up modals, and recovers from >=8t stalls.
+    expect(decideKoscheiAttack({ hp: 40, npcId: 1293, lastId: 1293, tick: 201, lastHit: 194, toggled: false, blind: false, live: true, animId: -1, dialogOpen: false, engaged: false, lastCombatTick: 200 }))
+        .toBe('attack');
+    expect(decideKoscheiAttack({ hp: 40, npcId: 1293, lastId: 1293, tick: 300, lastHit: 294, toggled: false, blind: false, live: true, animId: -1, dialogOpen: true, engaged: true, lastCombatTick: 298 }))
+        .toBe('attack');
+    expect(decideKoscheiAttack({ hp: 40, npcId: 1293, lastId: 1293, tick: 300, lastHit: 290, toggled: false, blind: false, live: true, animId: -1, dialogOpen: false, engaged: true, lastCombatTick: 290 }))
+        .toBe('attack');
+    // Normal mid-fight cadence on Forms 1-3: wait when engaged, attack on flick / 6t refresh / blind->live.
     expect(decideKoscheiAttack({ hp: 80, npcId: 1291, lastId: 1291, tick: 203, lastHit: 201, toggled: false, blind: false, live: true }))
         .toBe('wait');
     expect(decideKoscheiAttack({ hp: 80, npcId: 1291, lastId: 1291, tick: 203, lastHit: 201, toggled: true, blind: false, live: true }))
@@ -146,5 +159,9 @@ test('decideKoscheiAttack skips the 1-tick form-transition p_delay(0) and Form 4
         .toBe('attack');
     expect(decideKoscheiAttack({ hp: 80, npcId: 1291, lastId: 1291, tick: 203, lastHit: 201, toggled: false, blind: true, live: true }))
         .toBe('attack');
-    expect(readFileSync('scripts/generated/quest-viking.ts', 'utf8')).toContain('decideKoscheiAttack(');
+    const src = readFileSync('scripts/generated/quest-viking.ts', 'utf8');
+    expect(src).toContain('decideKoscheiAttack(');
+    expect(src).toContain('await q.waitUntil(lyre, 3);');
+    expect(src).toContain('await q.waitUntil(() => x() < LOC.backstage.x, 2);');
+    expect(src).toContain('const withdraw0 = msgs(/withdraw your lyre/i);');
 });

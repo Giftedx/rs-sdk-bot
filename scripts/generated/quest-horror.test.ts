@@ -1,6 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'bun:test';
-import { basaltJumpWaitTicks, createJuniorCutsceneGate, juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
+import {
+    basaltJumpWaitTicks,
+    createJuniorCutsceneGate,
+    HORROR_BASALT_NORTH,
+    HORROR_BASALT_SOUTH,
+    horrorBridgeGapCrossed,
+    horrorDoorEntered,
+    juniorDefeated,
+    motherTarget,
+} from '../../packages/workers/src/quest/horror';
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {
     const junior = { id: 1347, hp: 0, lastCombatTick: 9439 };
@@ -69,4 +78,31 @@ test('basaltJumpWaitTicks sizes waitUntil above the 13-tick spot-5 approach+jump
     expect(basaltJumpWaitTicks({ x: 2500, z: 3550 }, { x: 2522, z: 3600 })).toBe(18);
     expect(readFileSync('scripts/generated/quest-horror.ts', 'utf8')).toContain('basaltJumpWaitTicks(');
     expect(readFileSync('packages/workers/src/quest/sweep-travel.ts', 'utf8')).toContain('basaltJumpWaitTicks(');
+});
+
+test('Horror basalt spot 6, bridge gap, and lighthouse doorway wait for post-p_delay completion before next op', () => {
+    // basalt_rocks.rs2:6 spot 6 (4555): $dest=2518,3611 is still delayed=true during ~forcemove($final_dest=2518,3610).
+    const spot6 = HORROR_BASALT_SOUTH.find(([id]) => id === 4555)!;
+    expect(spot6[3](2518, 3611)).toBe(false);
+    expect(spot6[3](2518, 3610)).toBe(true);
+    expect(HORROR_BASALT_NORTH.find(([id]) => id === 4554)![3](2516, 3611)).toBe(false);
+    expect(HORROR_BASALT_NORTH.find(([id]) => id === 4554)![3](2515, 3611)).toBe(true);
+
+    // quest_horror.rs2:101-108: BRIDGE_L exactmove lands at x=2598 while still delayed; stat_advance(agility, 5) runs
+    // on the final tick of both pass (~forcemove to 2599) and fail (damage at 2598).
+    expect(horrorBridgeGapCrossed(2598, 5000, 5000)).toBe(false);
+    expect(horrorBridgeGapCrossed(2599, 5000, 5000)).toBe(false);
+    expect(horrorBridgeGapCrossed(2599, 5125, 5000)).toBe(true);
+    expect(horrorBridgeGapCrossed(2598, 5125, 5000)).toBe(true);
+    expect(horrorBridgeGapCrossed(2596, 5125, 5000)).toBe(false);
+
+    // quest_horror.rs2:24-26: p_teleport(2445,4595) -> p_delay(0) -> p_teleport(2445,4596).
+    expect(horrorDoorEntered(3635)).toBe(false);
+    expect(horrorDoorEntered(4595)).toBe(false);
+    expect(horrorDoorEntered(4596)).toBe(true);
+
+    const src = readFileSync('scripts/generated/quest-horror.ts', 'utf8');
+    expect(src).toContain('HORROR_BASALT_SOUTH');
+    expect(src).toContain('horrorBridgeGapCrossed(');
+    expect(src).toContain('horrorDoorEntered(');
 });

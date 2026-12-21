@@ -8,7 +8,17 @@ import { borrowSession } from '../ironman-live-run/plan-row-live';
 import { BRIDGE_SHOT_TICKS, ORB_FURNACE_DONE_RE, orbFurnaceDone } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
-import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, ambushBusy, crossingRecoveryTicks, regicideBankWithdrawals, keepForRegicide, returnMeals } from './quest-regicide';
+import {
+    REGICIDE_CATAPULT_POST_TELEPORT_TICKS,
+    REGICIDE_CATAPULT_WAIT_TICKS,
+    REGICIDE_FOOD,
+    REGICIDE_RESERVED_FOOD,
+    ambushBusy,
+    crossingRecoveryTicks,
+    regicideBankWithdrawals,
+    keepForRegicide,
+    returnMeals,
+} from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
 
 test('tripwire step-over accounts for the forced move and trailing input lock', () => {
@@ -259,5 +269,14 @@ describe('Regicide spike grid replay helper', () => {
         expect(src).toContain('grid?.save(path);');
         expect(src).toContain('crossSpikeGrid(q, climbOut, savedGridPath)');
         expect(src).toContain('savedGridPath = [...path];');
+    });
+
+    test('catapult step waits through wind-up inv_del and post-teleport p_delay(3) without refused retries', () => {
+        // quest_regicide.rs2:513-528 takes ~17t before inv_del(regicide_barrel_lid_fused); :594-597 runs p_delay(3) = 4t.
+        expect(REGICIDE_CATAPULT_WAIT_TICKS).toBeGreaterThanOrEqual(20);
+        expect(REGICIDE_CATAPULT_POST_TELEPORT_TICKS).toBeGreaterThanOrEqual(4);
+        const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
+        expect(src).toContain('REGICIDE_CATAPULT_WAIT_TICKS');
+        expect(src).toContain('await q.waitTicks(REGICIDE_CATAPULT_POST_TELEPORT_TICKS);');
     });
 });

@@ -85,6 +85,11 @@ const COAL_PLAN = '1110001010101000';
 
 
 export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 333, 2309, 2003];
+// quest_regicide.rs2:513-528 takes ~3t approach + p_delay(0) + forcewalk2 + 2*p_delay(1) + forcewalk2 + p_delay(0)
+// (~17t) before inv_del(regicide_barrel_lid_fused), and :594-597 runs p_teleport(2183,3185) + p_delay(3) (4 delayed ticks).
+export const REGICIDE_CATAPULT_WAIT_TICKS = 24;
+export const REGICIDE_CATAPULT_POST_TELEPORT_TICKS = 4;
+
 // The cooked rabbit is the lazy guard's quest item. The quest sustain also eats it as fallback food (heal 5), and it
 // takes the first fitting food in slot order: the rabbit cooked from a Tirannwn kill sits before the Falador sharks.
 // An eaten rabbit leaves the guard's rabbit bit clear, and the catapult only gives "Oi! Don't mess with that."
@@ -700,10 +705,10 @@ try {
             await q.converse([], () => !q.has(ITEM.rabbit), 8);
         }, () => !q.has(ITEM.rabbit), 4, 4);
         await q.converse([], () => !q.dialogOpen(), 20);
-        await q.step('catapult', () => q.useOnLoc(ITEM.fused, q.findLoc((l: any) => l.id === CATAPULT.id) ?? CATAPULT), () => !q.has(ITEM.fused), 15, 3);
+        await q.step('catapult', () => q.useOnLoc(ITEM.fused, q.findLoc((l: any) => l.id === CATAPULT.id) ?? CATAPULT), () => !q.has(ITEM.fused), REGICIDE_CATAPULT_WAIT_TICKS, 3);
         await q.waitUntil(() => x() >= 2300, 12);
         await q.waitUntil(() => at(2183, 3185), 25);
-        await q.waitTicks(3);
+        await q.waitTicks(REGICIDE_CATAPULT_POST_TELEPORT_TICKS);
         q.milestone(12);
     }
     if (from('home')) {

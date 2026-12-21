@@ -178,12 +178,19 @@ export function isKoscheiProtectForm(npcId: number): boolean {
 
 export type KoscheiAttackAction = 'attack' | 'transition' | 'wait';
 
+/** `viking_drop_to_knee` (`seq.pack:1332`) played during Koschei Form 4 `@viking_honour_death` (`viking_thorvald.rs2:415`). */
+export const KOSCHEI_HONOUR_DEATH_ANIM = 1331;
+
 /**
  * Decide whether to send `OpNpc(Attack)` on Koschei on this tick.
- * - `hp <= 0`: Form 4 ends by defeating the player (`viking_thorvald.rs2:414-420`, `p_delay(1)+3+4`); do not attack into the death cutscene.
+ * - `hp <= 0 || animId === 1331`: Form 4 ends via `@viking_honour_death` (`viking_thorvald.rs2:400-420`, which jumps BEFORE
+ *   `~damage_self`, leaving `hp > 0` during `p_delay(1)` + `anim(viking_drop_to_knee)` + `p_delay(3)` + `p_teleport`); never attack into it.
  * - `lastId !== 0 && npcId !== lastId`: `ai_queue3,viking_enemy{1,2,3}` (`viking_thorvald.rs2:238,258,268`) runs `npc_changetype` +
  *   `p_delay(0)` on the same tick; skipping that 1 transition tick avoids guaranteed `delayed=true` refused `OpNpc`/`MoveClick`
  *   while attacking immediately on the next tick (the earliest `delayed=false` tick, 0 ticks lost).
+ * - Form 4 (`!isKoscheiProtectForm`): no prayer flicking occurs, so once engaged (`npcId === lastId`), avoid blind 6-tick resends
+ *   that collide with the 2-tick `p_delay(1)` before `anim(1331)` starts; re-attack only on `dialogOpen`, `blind && live`, or an
+ *   8-tick post-combat stall (`>= 8t > 6t` honour-death cutscene duration).
  */
 export function decideKoscheiAttack(i: {
     hp: number;
@@ -194,10 +201,22 @@ export function decideKoscheiAttack(i: {
     toggled: boolean;
     blind: boolean;
     live: boolean;
+    animId?: number;
+    dialogOpen?: boolean;
+    engaged?: boolean;
+    lastCombatTick?: number;
 }): KoscheiAttackAction {
-    if (i.hp <= 0) return 'wait';
+    if (i.hp <= 0 || i.animId === KOSCHEI_HONOUR_DEATH_ANIM) return 'wait';
     if (i.lastId !== 0 && i.npcId !== i.lastId) return 'transition';
-    if (i.toggled || i.npcId !== i.lastId || i.tick - i.lastHit >= 6 || (i.blind && i.live)) return 'attack';
+    if (i.toggled || i.npcId !== i.lastId || (i.blind && i.live)) return 'attack';
+    if (!isKoscheiProtectForm(i.npcId)) {
+        if (i.engaged === false) return 'attack';
+        if (i.engaged === undefined && i.lastCombatTick === undefined && i.tick - i.lastHit >= 7) return 'attack';
+        if (i.dialogOpen) return 'attack';
+        if (i.lastCombatTick !== undefined && i.tick - i.lastCombatTick >= 8 && i.tick - i.lastHit >= 8) return 'attack';
+        return 'wait';
+    }
+    if (i.tick - i.lastHit >= 6) return 'attack';
     return 'wait';
 }
 
@@ -409,9 +428,11 @@ try {
             await q.walk('to tree', [{ x: LOC.tree.x, z: LOC.tree.z - 1, tol: 2 }]);
             await op('tree', LOC.tree, /cut/i, got(ITEM.branch), 12);
         }
+        // `craft_unstrung_lyre` runs `p_delay(0)` (viking_olaf.rs2:181): wait for the carved lyre before walking to Lalli
+        // so `q.walk` does not send a same-tick `MoveClick` while `delayed=true`.
         if (!lyre()) {
-            await q.s.direct({ type: 'walkTo', x: NPC.lalli.at.x, z: NPC.lalli.at.z, running: true, reason: 'SDK' });
             await q.useOnItem(ITEM.knife, ITEM.branch);
+            await q.waitUntil(lyre, 3);
         }
         // The rock is Askeladden's (olaf 3); Lalli at olaf 1 or 2 answers "Other human?" the same (viking_troll.rs2:47-70).
         if (!q.has(ITEM.rock)) {
@@ -654,11 +675,22 @@ try {
     if (from('olaf')) {
         // 18. The backstage door (with the enchanted lyre, viking_olaf.rs2:488-500); the lyre played on the stage
         // (2655-2662,3682-3685, :226-232,385-425).
+        // `q.walk` can trigger the backstage door opener itself (`open_and_close_door2` teleports onto 2667,3683 + `p_delay(1)`
+        // before stepping through to 2666,3683, open_and_close_doors.rs2:53-59); wait out that 2-tick step before fallback `op`.
         await q.walk('to backstage', [{ x: LOC.backstage.x, z: LOC.backstage.z, tol: 0 }]);
-        await op('backstage door', LOC.backstage, /open/i, () => x() < LOC.backstage.x, 10);
+        if (x() === LOC.backstage.x && z() === LOC.backstage.z) {
+            await q.waitUntil(() => x() < LOC.backstage.x, 2);
+        }
+        if (x() >= LOC.backstage.x) {
+            await op('backstage door', LOC.backstage, /open/i, () => x() < LOC.backstage.x, 10);
+        }
         await closeDlg();
         await q.walk('to stage', [{ x: 2660, z: 3683, tol: 1 }]);
-        await q.step('play', () => invOp(ITEM.lyreEnchanted, /play/i), () => msgs(/completed the bard's trial/i) > 0, 40, 3);
+        // `[opheld1,viking_enchanted_strung_lyre]` runs `p_stopaction` + `mes("You withdraw your lyre.")` + 17t `@play_lyre_longhall`
+        // (viking_olaf.rs2:271-273,397-424). Exiting `q.step` on `withdraw your lyre` prevents `sendUntil` from resending into the `p_delay`.
+        const withdraw0 = msgs(/withdraw your lyre/i);
+        await q.step('play', () => invOp(ITEM.lyreEnchanted, /play/i), () => msgs(/completed the bard's trial/i) > 0 || msgs(/withdraw your lyre/i) > withdraw0, 10, 3);
+        await q.waitUntil(() => msgs(/completed the bard's trial/i) > 0, 40);
         await closeDlg();
         q.milestone('olaf');
         // The stage (2655-2662,3682-3685) has no way down to the hall: its only exit is the backstage door, free from inside
@@ -761,7 +793,7 @@ try {
         await op('warrior ladder', LOC.warriorLadder, /climb-down/i, () => z() > 9000, 12);
         const ko = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => KOSCHEI.includes(n.id));
         const t1 = q.T();
-        let lastId = 0, lastHit = -99, blind = false, gone = 0, tries = 0;
+        let lastId = 0, engagedId = 0, lastHit = -99, lastCombatTick = q.T(), prevHp = q.hp(), blind = false, gone = 0, tries = 0;
         // Peer banked the food, and the fight ends at 0 hp by design: no retreat here.
         q.planLowHp(true);
         const koscheiFlick = createVikingFlick();
@@ -779,7 +811,7 @@ try {
                     // low Attack level can lose a form to that limit. The ladder up ends the trial, and the ladder down
                     // starts it again with the first form (viking_warrior_ladder_up, spawn_viking_enemy).
                     if (lastId !== 0 && ++gone > KOSCHEI_GONE && tries < KOSCHEI_TRIES) {
-                        tries++; gone = 0; lastId = 0; blind = false; lastHit = -99;
+                        tries++; gone = 0; lastId = 0; engagedId = 0; blind = false; lastHit = -99;
                         console.log(`KOSCHEI left at ${q.T()}, try ${tries + 1}`);
                         const up = () => q.findLoc((l: any) => /ladder/i.test(l.name ?? '') && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text)));
                         if (!up()) await q.walk('to arena ladder', [{ x: 2671, z: 10098, tol: 3 }]);
@@ -796,9 +828,14 @@ try {
                 // attack on such a target as an input that is not an attack, and then holds Protect from Melee until the
                 // points run out (packages/core/src/prayer-guard.ts attackTarget). So the bot sends the attack again in
                 // the tick the bar is live.
+                const curHp = q.hp();
+                if (curHp !== prevHp || q.pos()?.combat?.inCombat) {
+                    lastCombatTick = q.T();
+                    prevHp = curHp;
+                }
                 const live = (n as any).hp !== 0;
                 const koscheiAct = decideKoscheiAttack({
-                    hp: q.hp(),
+                    hp: curHp,
                     npcId: n.id,
                     lastId,
                     tick: q.T(),
@@ -806,16 +843,21 @@ try {
                     toggled,
                     blind,
                     live,
+                    animId: q.pos()?.animId,
+                    dialogOpen: q.dialogOpen(),
+                    engaged: engagedId === n.id,
+                    lastCombatTick,
                 });
                 if (koscheiAct === 'transition') {
-                    console.log(`KOSCHEI ${n.id} at ${q.T()} hp=${q.hp()}`);
+                    console.log(`KOSCHEI ${n.id} at ${q.T()} hp=${curHp}`);
                     lastId = n.id;
                     lastHit = q.T() - 6;
+                    lastCombatTick = q.T();
                     blind = !live;
                 } else if (koscheiAct === 'attack') {
                     blind = !live;
-                    if (n.id !== lastId) console.log(`KOSCHEI ${n.id} at ${q.T()} hp=${q.hp()}`);
-                    lastId = n.id; lastHit = q.T();
+                    if (n.id !== lastId) console.log(`KOSCHEI ${n.id} at ${q.T()} hp=${curHp}`);
+                    lastId = n.id; engagedId = n.id; lastHit = q.T(); lastCombatTick = q.T();
                     await q.attack(n);
                 }
                 await q.waitTicks(1);
