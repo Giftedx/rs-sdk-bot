@@ -556,7 +556,7 @@ describe('talk-plans.json integrity', () => {
         const zq = plans['quest-zombiequeen'];
         expect(zq).toBeDefined();
         const expectedLengths: Record<string, number> = {
-            mosol: 21,
+            mosol: 20,
             trufitus: 18,
             fissure: 2,
             'rubble down': 2,

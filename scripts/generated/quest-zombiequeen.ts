@@ -391,7 +391,7 @@ try {
             const summon = async (label: string) => {
                 await act(label, () => q.opLoc(dol(), 2), [], () => !!q.npc(/^nazastarool$/i) || appeared(), 30, 4);
             };
-            await summon('dolmen');
+            await summon('dolmen 0');
             const kill = async (label: string) => {
                 const flick = createMeleeBossFlick({
                     tick: () => q.T(),
