@@ -288,13 +288,21 @@ export const CREST_TELEPORT_LAWS = 6, BIOHAZARD_TELEPORT_LAWS = 4;
 export const CREST_BIOHAZARD_LAWS = CREST_TELEPORT_LAWS + BIOHAZARD_TELEPORT_LAWS;
 // The laws Regicide keeps in the bank (regicide-prep.ts REGICIDE_LAWS: 1 Falador and 2 Ardougne Teleports).
 export const REGICIDE_BANK_LAWS = 5;
+// Additional Lundail law holds funded on the self-funded magic-alch-lundail cellar trip (PR #3022; +28 laws = +3,276 gp
+// from Lundail's 250-law shelf, ~3 buy-10 clicks, zero extra trips): hosted run 50690109447 s7 ran out of laws by
+// 57-qp-morytania-chain / 58-qp-free-late and walked 11 late teleports (Falador/Camelot in morytania-prep, Varrock x2
+// + Lumbridge x4 in qp-free-late, plus 5 across qp-mid-late / vampire-slayer / dig-site).
+export const TROLL_CHAIN_LAWS = 4;
+export const MORYTANIA_TELEPORT_LAWS = 4;
+export const LATE_QP_FREE_LAWS = 10;
+export const LATE_QP_TAIL_LAWS = 10;
 
 /**
  * Runes that a later row needs, bought earlier on a Lundail trip. The walker casts teleports with laws from the bank
  * (core/src/walk/goto.ts withoutSpells) and the sweeps stage teleport laws from it (sweep.ts spendableLaws), so the
  * rows between would spend them. A hold keeps `count` of `name` (the routing Account's item name) out of every walk
  * and sweep from the first of its `from` rows in the order up to, not in, its `until` row. A hold whose `until` row
- * comes before every `from` row keeps nothing.
+ * is absent from the order or comes before every `from` row keeps nothing.
  */
 export interface RuneHold { name: string; count: number; from: readonly string[]; until: string; why: string }
 export const RUNE_HOLDS: readonly RuneHold[] = [
@@ -302,9 +310,13 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'airrune', count: TELEGRAB_GLASS.air, from: ['lundail-runes'], until: 'craft-flax', why: 'Telekinetic Grab of the Entrana seaweed' },
     { name: 'lawrune', count: BIOHAZARD_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'biohazard', why: 'laws for the Biohazard Ardougne Teleports' },
     { name: 'lawrune', count: REGICIDE_BANK_LAWS, from: ['magic-alch-lundail'], until: 'regicide', why: 'Regicide bank laws (no Lundail trip of its own)' },
+    { name: 'lawrune', count: TROLL_CHAIN_LAWS, from: ['magic-alch-lundail'], until: 'qp-troll-chain', why: 'Troll chain quest sweep teleports (Eadgar Falador x3 + Troll Romance)' },
     // Family Crest's own Lundail step holds 10 (CREST_BIOHAZARD_LAWS) in the bank: with 10 held it makes no trip.
     { name: 'lawrune', count: CREST_BIOHAZARD_LAWS, from: ['magic-alch-lundail'], until: 'family-crest', why: 'Family Crest Lundail step' },
+    { name: 'lawrune', count: MORYTANIA_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'qp-morytania-chain', why: 'Morytania prep Falador/Camelot teleports (morytania-prep.ts)' },
+    { name: 'lawrune', count: LATE_QP_FREE_LAWS, from: ['magic-alch-lundail'], until: 'qp-free-late', why: 'qp-free-late quest sweep teleports (Varrock x2, Lumbridge x4)' },
     { name: 'lawrune', count: LEGENDS_BANK_LAWS, from: ['magic-alch-lundail', 'regicide'], until: 'legends-quest', why: 'Legends bank laws (no Lundail trip of its own)' },
+    { name: 'lawrune', count: LATE_QP_TAIL_LAWS, from: ['magic-alch-lundail'], until: 'qp-mid-late', why: 'late-tail quest sweep teleports (qp-mid-late, vampire-slayer, dig-site)' },
 ];
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
@@ -314,8 +326,9 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
     if (at < 0) return out;
     for (const h of holds) {
         const until = order.indexOf(h.until);
-        const starts = h.from.map(r => order.indexOf(r)).filter(i => i >= 0 && (until < 0 || i < until));
-        if (!starts.length || at <= Math.min(...starts) || (until >= 0 && at >= until)) continue;
+        if (until < 0) continue;
+        const starts = h.from.map(r => order.indexOf(r)).filter(i => i >= 0 && i < until);
+        if (!starts.length || at <= Math.min(...starts) || at >= until) continue;
         out[h.name] = (out[h.name] ?? 0) + h.count;
     }
     return out;
