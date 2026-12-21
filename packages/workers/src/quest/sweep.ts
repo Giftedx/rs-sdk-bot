@@ -194,11 +194,16 @@ import {
     amikIO,
     atTile,
     buyFromShops,
+    CANIFIS_BANK,
+    canStageInMorytania,
+    exitMorytaniaPocketsToSurface,
     fetchHeckelDust,
     fetchManorFishFood,
     finishBlackKnight,
     handOver,
     drainedSellersWait,
+    inMorytania,
+    isMorytaniaTile,
     talkOpener,
     heckelIO,
     inputSlots,
@@ -218,6 +223,7 @@ import {
     planTeleportRunes,
     prayBefore,
     raiseFare,
+    reachCanifisBank,
     reachStart,
     recoverLowHpInRellekka,
     reserveInputSlots,
@@ -1606,7 +1612,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!fenkCavern.ok) return fail(fenkCavern.detail!);
         const pack = (): Item[] => (st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count }));
         const heldMissing = (): number[] => held.filter((id) => countItems(pack(), id) === 0 && !s.sdk.getEquipment().some((e) => e.id === id));
-        if (quest !== 'fenk' || !stageOnCastleSide(quest, st()?.player, need, food, pack(), heldMissing().length)) {
+        const priestPerilComplete = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.priestperil)?.state === 'complete';
+        const stayInMorytania =
+            stageOnCastleSide(quest, st()?.player, need, food, pack(), heldMissing().length) ||
+            canStageInMorytania(st()?.player, preset.position as Tile, priestPerilComplete);
+        if (stayInMorytania) {
+            const surfaced = await exitMorytaniaPocketsToSurface(s);
+            if (!surfaced.ok) return fail(surfaced.detail!);
+        } else {
             const morytania = await leaveMorytania(s);
             if (!morytania.ok) return fail(morytania.detail!);
         }
@@ -1691,7 +1704,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             bankPass: for (;;) {
             if (!viewRows) {
             const bankTravel = world.offThread ? loadTravel() : (world.navigationGraph?.().travel ?? loadTravel());
-            const findBank = async () => {
+            const findBank = async (): Promise<{ ok: boolean; reason?: string; detail?: string; ticks?: number }> => {
+                if (stayInMorytania && st()?.player && inMorytania(st()!.player!)) {
+                    console.log(`QUEST_SWEEP_BANK ${JSON.stringify({ from: here(), to: CANIFIS_BANK })}`);
+                    const result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = await reachCanifisBank(s);
+                    console.log(`QUEST_SWEEP_BANK_WALK ${JSON.stringify({ at: here(), to: CANIFIS_BANK, outcome: result })}`);
+                    return result;
+                }
                 let result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = { ok: false, reason: 'precondition', detail: 'no bank tried', ticks: 0 };
                 const tried = new Set<string>();
                 for (let attempt = 0; attempt < 4; attempt++) {
@@ -2251,7 +2270,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // The bank-view pass only decides whether to walk to a bank, and any bank work replans at the open bank, rune
             // plan included. So the view pass asks for the rune plan only when nothing else takes it to the bank: live
             // IronKilt stood 12.3 s and 6.0 s at the view for a rune plan that the open bank made again (troll chain).
-            const tele = viewRows ? [] : await teleRunes();
+            const inMorytaniaOnly = stayInMorytania && !!st()?.player && inMorytania(st()!.player!) && stageStops.length === 0 && isMorytaniaTile(teleDest);
+            const tele = viewRows || inMorytaniaOnly ? [] : await teleRunes();
             const teleAdds = applyTeleRuneAdds(tele, p.withdraw, pack(), bankForTele, need, food);
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             let hauntedExitDepositCoins = false;
@@ -2352,7 +2372,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // A deposit that only makes room is no bank work when the pack holds the quest's own pickup slots (questPickupSlots).
                 const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;
                 const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) })
-                    ?? ((await teleRuneWork(() => teleRunes(planned), planned, pack(), bankForTele, need, food)) ? 'tele runes' : null);
+                    ?? (inMorytaniaOnly ? null : ((await teleRuneWork(() => teleRunes(planned), planned, pack(), bankForTele, need, food)) ? 'tele runes' : null));
                 if (work) p.withdraw = planned;
                 else planDeposits.length = 0;
                 if (work) {

@@ -4393,3 +4393,53 @@ test('canCastTrollheimTeleport enforces Eadgar completion, Magic 61, and unreser
  expect(canCastTrollheimTeleport({ ...acct, varps: { eadgar_quest: 0 } }, [{ id: 563, count: 8 }, { id: 554, count: 8 }], [], reserve, false)).toBe(false);
  expect(canCastTrollheimTeleport({ ...acct, varps: { eadgar_quest: 0 } }, [{ id: 563, count: 8 }, { id: 554, count: 8 }], [], reserve, true)).toBe(true);
 });
+
+test('canStageInMorytania enables Canifis Bank staging for Morytania chain quests once Priest in Peril is complete', async () => {
+ const { CANIFIS_BANK, canStageInMorytania, isMorytaniaTile } = await import('../src/quest/sweep-travel');
+ const drezelEnd = { worldX: 3440, worldZ: 9896, level: 0 };
+ const grottoEnd = { worldX: 3442, worldZ: 9739, level: 1 };
+ const morttonEnd = { worldX: 3488, worldZ: 3296, level: 0 };
+ const canifisTavernEnd = { worldX: 3502, worldZ: 3477, level: 0 };
+ const varrockBank = { worldX: 3254, worldZ: 3420, level: 0 };
+
+ const druidStart = { x: 3440, z: 9894, level: 0 };
+ const morttonStart = { x: 3481, z: 3278, level: 0 };
+ const routequestStart = { x: 3500, z: 3477, level: 0 };
+ const hauntedStart = { x: 3443, z: 3257, level: 0 };
+ const fenkStart = { x: 3549, z: 3534, level: 0 };
+ const roaldStart = { x: 3216, z: 3472, level: 0 };
+
+ expect(isMorytaniaTile(CANIFIS_BANK)).toBe(true);
+ expect(isMorytaniaTile(druidStart)).toBe(true);
+ expect(isMorytaniaTile(morttonStart)).toBe(true);
+ expect(isMorytaniaTile(routequestStart)).toBe(true);
+ expect(isMorytaniaTile(hauntedStart)).toBe(true);
+ expect(isMorytaniaTile(fenkStart)).toBe(true);
+ expect(isMorytaniaTile(roaldStart)).toBe(false);
+ expect(isMorytaniaTile({ x: 3405, z: 3506, level: 0 })).toBe(false);
+
+ // All 5 Morytania chain transitions stay inside Morytania when Priest in Peril is complete.
+ expect(canStageInMorytania(drezelEnd, druidStart, true)).toBe(true);
+ expect(canStageInMorytania(grottoEnd, morttonStart, true)).toBe(true);
+ expect(canStageInMorytania(morttonEnd, routequestStart, true)).toBe(true);
+ expect(canStageInMorytania(canifisTavernEnd, hauntedStart, true)).toBe(true);
+ expect(canStageInMorytania(canifisTavernEnd, fenkStart, true)).toBe(true);
+
+ // Never stages at Canifis Bank before Priest in Peril is complete, from mainland, or for mainland quests.
+ expect(canStageInMorytania(drezelEnd, druidStart, false)).toBe(false);
+ expect(canStageInMorytania(varrockBank, druidStart, true)).toBe(false);
+ expect(canStageInMorytania(canifisTavernEnd, roaldStart, true)).toBe(false);
+ expect(canStageInMorytania(null, druidStart, true)).toBe(false);
+});
+
+test('paterdomusCellarEastGates skips both cellar gates when standing in Drezel east chamber (x > 3431)', async () => {
+ const { paterdomusCellarEastGates } = await import('../src/quest/sweep-travel');
+ // Drezel at (3440, 9896) has z >= 9895 AND x > 3431 -> already past both Gate 1 (3405,9895) and Gate 2 (3431,9897).
+ expect(paterdomusCellarEastGates({ worldX: 3440, worldZ: 9896 })).toEqual({ gate1: false, gate2: false });
+ // East trapdoor landing at (3440, 9887) is also in Drezel's east chamber.
+ expect(paterdomusCellarEastGates({ worldX: 3440, worldZ: 9887 })).toEqual({ gate1: false, gate2: false });
+ // North trapdoor landing at (3405, 9906) must pass both Gate 1 and Gate 2.
+ expect(paterdomusCellarEastGates({ worldX: 3405, worldZ: 9906 })).toEqual({ gate1: true, gate2: true });
+ // South-west corridor (3415, 9890) is past Gate 1 but still west of Gate 2.
+ expect(paterdomusCellarEastGates({ worldX: 3415, worldZ: 9890 })).toEqual({ gate1: false, gate2: true });
+});

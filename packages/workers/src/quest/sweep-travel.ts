@@ -1527,6 +1527,10 @@ export async function prayBefore(
     const prior = scope?.trip;
     let res = await recharge(SWEEP_PLAN_BUDGET_MS);
     if (!res.ok && scope?.trip === prior && /no reachable safe prayer altar/.test(res.detail ?? '')) res = await recharge(2 * SWEEP_PLAN_BUDGET_MS);
+    if (!res.ok && /no reachable safe prayer altar/.test(res.detail ?? '') && s.sdk.getState()?.player && inMorytania(s.sdk.getState()!.player!)) {
+        const left = await leaveMorytania(s);
+        if (left.ok) res = await recharge(SWEEP_PLAN_BUDGET_MS);
+    }
     if (!res.ok) return `nearest prayer altar recharge failed: ${res.detail ?? `${res.after}/${res.base}`}`;
     console.log(`QUEST_SWEEP_PRAY ${JSON.stringify({ quest, altar: res.altar?.name ?? 'altar', before, after: res.after, level, wanted })}`);
     return prayerShort(points(), level, wanted) ? `prayer points ${points()} of ${level} after ${res.altar?.name ?? 'altar'}` : null;
@@ -2345,9 +2349,34 @@ export const inMorytania = (p: { worldX: number; worldZ: number; level: number }
     inHauntedMineGrid(p) || inNatureGrotto(p) || inGrottoIsland(p) || inPaterdomusCellar(p) || inMorytaniaSurface(p);
 /** Whether the player is on the Morytania surface, where Canifis bank is in walking reach. */
 export const onMorytaniaSurface = (p: { worldX: number; worldZ: number; level: number }) => inMorytaniaSurface(p);
-const isMorytaniaTile = (t: Tile) =>
+export const isMorytaniaTile = (t: Tile) =>
     inMorytaniaSurface({ worldX: t.x, worldZ: t.z, level: t.level }) ||
     inPaterdomusCellar({ worldX: t.x, worldZ: t.z, level: t.level });
+export const CANIFIS_BANK: Tile = { x: 3512, z: 3480, level: 0 };
+
+/**
+ * Whether a quest sweep starting inside Morytania can stage at Canifis Bank (3512, 3480) instead of crossing the
+ * Salve to Varrock East Bank and back. Requires Priest in Peril complete (Canifis Bank access) and a Morytania start
+ * tile (druidspirit, mortton, routequest, hauntedmine, fenk).
+ */
+export function canStageInMorytania(
+    pos: { worldX: number; worldZ: number; level: number } | null | undefined,
+    start: Tile,
+    priestPerilComplete: boolean,
+): boolean {
+    return priestPerilComplete && !!pos && inMorytania(pos) && isMorytaniaTile(start);
+}
+
+/**
+ * Which Paterdomus cellar gates sit east of `p` on the path toward Drezel / Holy Barrier.
+ * Gate 1 (3405, 9895) separates the north trapdoor room (x <= 3431, z >= 9895) from the south corridor;
+ * Gate 2 (3431, 9897) separates the west corridor (x <= 3431) from Drezel's east chamber (x > 3431, z 9886..9898).
+ * Standing at Drezel (3440, 9896) is already past both gates (`worldX > 3431`).
+ */
+export function paterdomusCellarEastGates(p: { worldX: number; worldZ: number }): { gate1: boolean; gate2: boolean } {
+    const westOfGate2 = p.worldX <= 3431;
+    return { gate1: westOfGate2 && p.worldZ >= 9895, gate2: westOfGate2 };
+}
 
 async function morytaniaWalk(
     s: Session,
@@ -2403,84 +2432,69 @@ async function morytaniaLocStep(
     return done() ? { ok: true } : { ok: false, detail: `Morytania step failed: ${label}` };
 }
 
-async function enterMorytania(
+async function passPaterdomusCellarEast(
     s: Session,
-    world: World,
-    start: Tile,
-    reserve?: ReadonlyMap<number, number>,
+    stopInCellarAt?: Tile,
 ): Promise<{ ok: boolean; detail?: string }> {
     const st = () => s.sdk.getState();
     const pos = () => st()?.player;
-    const cur = pos();
-    if (!cur) return { ok: false, detail: 'Morytania entry missing player state' };
-    if (!inPaterdomusCellar(cur) && !inMorytaniaSurface(cur)) {
-        const w = await walkFar(s, world, { x: 3405, z: 3506, level: 0 }, 150, { reserve });
-        if (!w.ok) return { ok: false, detail: `Morytania Paterdomus approach failed: ${w.reason} ${w.detail}` };
-        if (!await descendTrapdoor(s, northTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
-            return { ok: false, detail: 'Morytania step failed: north trapdoor down' };
+    const p0 = pos();
+    if (!p0 || !inPaterdomusCellar(p0)) return { ok: true };
+    const gates = paterdomusCellarEastGates(p0);
+    if (gates.gate1) {
+        const w1 = await morytaniaWalk(s, [{ x: 3405, z: 9895, tol: 0 }]);
+        if (!w1.ok) return w1;
+        const g1 = await morytaniaLocStep(s, 'cellar gate 1 in', [3444], 3405, 9895, /^open$/i, () => (pos()?.worldZ ?? 9999) < 9895);
+        if (!g1.ok) return g1;
     }
-    if (pos() && inPaterdomusCellar(pos()!)) {
-        if ((pos()?.worldZ ?? 0) >= 9895) {
-            const w1 = await morytaniaWalk(s, [{ x: 3405, z: 9895, tol: 0 }]);
-            if (!w1.ok) return w1;
-            const g1 = await morytaniaLocStep(s, 'cellar gate 1 in', [3444], 3405, 9895, /^open$/i, () => (pos()?.worldZ ?? 9999) < 9895);
-            if (!g1.ok) return g1;
-        }
-        if ((pos()?.worldX ?? 0) <= 3431) {
-            const w2 = await morytaniaWalk(s, [{ x: 3431, z: 9897, tol: 0 }]);
-            if (!w2.ok) return w2;
-            const g2 = await morytaniaLocStep(s, 'cellar gate 2 in', [3445], 3431, 9897, /^open$/i, () => (pos()?.worldX ?? 0) > 3431);
-            if (!g2.ok) return g2;
-        }
-        if (inPaterdomusCellar({ worldX: start.x, worldZ: start.z, level: start.level })) {
-            return morytaniaWalk(s, [{ x: start.x, z: start.z, tol: 2 }]);
-        }
-        const wb = await morytaniaWalk(s, [{ x: 3440, z: 9887, tol: 1 }]);
-        if (!wb.ok) return wb;
-        let bar = await morytaniaLocStep(s, 'holy barrier out', [3443], 3440, 9886, /pass/i, () => (pos()?.worldZ ?? 9999) < 9000, 4);
-        if (!bar.ok && pos() && inPaterdomusCellar(pos()!)) {
-            const wd = await morytaniaWalk(s, [{ x: 3440, z: 9895, tol: 2 }]);
-            if (wd.ok) {
-                await s.bot.talkTo(/^drezel$/i).catch(() => undefined);
-                for (let t = 0; t < 25; t++) {
-                    const d = st()?.dialog;
-                    if (!d?.isOpen) break;
-                    if (!d.isWaiting) await s.sdk.sendClickDialog(0).catch(() => undefined);
-                    await waitTicks(s, 1);
-                }
-                const wb2 = await morytaniaWalk(s, [{ x: 3440, z: 9887, tol: 1 }]);
-                if (wb2.ok) bar = await morytaniaLocStep(s, 'holy barrier retry', [3443], 3440, 9886, /pass/i, () => (pos()?.worldZ ?? 9999) < 9000);
+    if (pos() && paterdomusCellarEastGates(pos()!).gate2) {
+        const w2 = await morytaniaWalk(s, [{ x: 3431, z: 9897, tol: 0 }]);
+        if (!w2.ok) return w2;
+        const g2 = await morytaniaLocStep(s, 'cellar gate 2 in', [3445], 3431, 9897, /^open$/i, () => (pos()?.worldX ?? 0) > 3431);
+        if (!g2.ok) return g2;
+    }
+    if (stopInCellarAt) {
+        return morytaniaWalk(s, [{ x: stopInCellarAt.x, z: stopInCellarAt.z, tol: 2 }]);
+    }
+    const wb = await morytaniaWalk(s, [{ x: 3440, z: 9887, tol: 1 }]);
+    if (!wb.ok) return wb;
+    let bar = await morytaniaLocStep(s, 'holy barrier out', [3443], 3440, 9886, /pass/i, () => (pos()?.worldZ ?? 9999) < 9000, 4);
+    if (!bar.ok && pos() && inPaterdomusCellar(pos()!)) {
+        const wd = await morytaniaWalk(s, [{ x: 3440, z: 9895, tol: 2 }]);
+        if (wd.ok) {
+            await s.bot.talkTo(/^drezel$/i).catch(() => undefined);
+            for (let t = 0; t < 25; t++) {
+                const d = st()?.dialog;
+                if (!d?.isOpen) break;
+                if (!d.isWaiting) await s.sdk.sendClickDialog(0).catch(() => undefined);
+                await waitTicks(s, 1);
             }
+            const wb2 = await morytaniaWalk(s, [{ x: 3440, z: 9887, tol: 1 }]);
+            if (wb2.ok) bar = await morytaniaLocStep(s, 'holy barrier retry', [3443], 3440, 9886, /pass/i, () => (pos()?.worldZ ?? 9999) < 9000);
         }
-        if (!bar.ok) return bar;
     }
-    const pSurf = pos();
-    if (!pSurf || !inMorytaniaSurface(pSurf)) return { ok: false, detail: 'Morytania surface unobserved after barrier' };
-    if (start.z < 3458 && pSurf.worldZ >= 3458) {
-        const wg = await morytaniaWalk(s, [{ x: 3443, z: 3459, tol: 1 }]);
-        if (!wg.ok) return wg;
-        const gate = await morytaniaLocStep(s, 'mort myre gate south', [3506, 3507], 3444, 3458, /^open$/i, () => (pos()?.worldZ ?? 9999) <= 3457);
-        if (!gate.ok) return gate;
-    } else if (start.z >= 3458 && pSurf.worldZ < 3458) {
-        const wg = await morytaniaWalk(s, [...(pSurf.worldZ < 3350 ? [{ x: 3452, z: 3350, tol: 4 }] : []), { x: 3443, z: 3457, tol: 1 }]);
-        if (!wg.ok) return wg;
-        const gate = await morytaniaLocStep(s, 'mort myre gate north', [3506, 3507], 3444, 3458, /^open$/i, () => (pos()?.worldZ ?? 0) >= 3458);
-        if (!gate.ok) return gate;
-    }
-    const curSurf = pos();
-    const pts = (curSurf && Math.max(Math.abs(curSurf.worldX - start.x), Math.abs(curSurf.worldZ - start.z)) > 80 && start.z < 3350 && curSurf.worldZ > 3380)
-        ? [{ x: 3452, z: 3350, tol: 4 }, { x: start.x, z: start.z, tol: 2 }]
-        : [{ x: start.x, z: start.z, tol: 2 }];
-    return morytaniaWalk(s, pts);
+    return bar;
 }
 
-export async function leaveMorytania(s: Session): Promise<{ ok: boolean; detail?: string }> {
+async function crossMortMyreGateNorth(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const pos = () => s.sdk.getState()?.player;
+    const p = pos();
+    if (!p || !inMorytaniaSurface(p) || p.worldZ >= 3458) return { ok: true };
+    const pts = p.worldZ < 3350 ? [{ x: 3452, z: 3350, tol: 4 }, { x: 3443, z: 3457, tol: 1 }] : [{ x: 3443, z: 3457, tol: 1 }];
+    const wg = await morytaniaWalk(s, pts);
+    if (!wg.ok) return wg;
+    return morytaniaLocStep(s, 'mort myre gate out', [3506, 3507], 3444, 3458, /^open$/i, () => (pos()?.worldZ ?? 0) >= 3458);
+}
+
+/**
+ * Exit scripted Morytania pockets (Haunted Mine, Nature Grotto level 0/1, Grotto Island) to the Morytania surface.
+ * No-op when already on the Morytania surface, in the Paterdomus cellar, or outside Morytania.
+ */
+export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: boolean; detail?: string }> {
     const st = () => s.sdk.getState();
     const pos = () => st()?.player;
     const p0 = pos();
-    if (!p0 || !inMorytania(p0)) {
-        return { ok: true };
-    }
+    if (!p0) return { ok: true };
     if (inHauntedMineGrid(p0)) {
         if ((pos()?.worldX ?? 0) >= 2772 && (pos()?.worldZ ?? 9999) < 4450) {
             const w = await morytaniaWalk(s, [{ x: 2772, z: 4449, tol: 1 }]);
@@ -2585,12 +2599,92 @@ export async function leaveMorytania(s: Session): Promise<{ ok: boolean; detail?
         });
         if (!b.ok) return b;
     }
+    return { ok: true };
+}
+
+/**
+ * Walk from any Morytania region (Haunted Mine, Nature Grotto, Grotto Island, Paterdomus Cellar, Mort Myre Swamp, or
+ * Canifis surface) to Canifis Bank (3512, 3480) without leaving Morytania across the Salve.
+ */
+export async function reachCanifisBank(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const pos = () => s.sdk.getState()?.player;
+    const p0 = pos();
+    if (!p0 || !inMorytania(p0)) return { ok: false, detail: 'reachCanifisBank requires Morytania position' };
+    const surfaced = await exitMorytaniaPocketsToSurface(s);
+    if (!surfaced.ok) return surfaced;
+    if (pos() && inPaterdomusCellar(pos()!)) {
+        const bar = await passPaterdomusCellarEast(s);
+        if (!bar.ok) return bar;
+    }
+    const pSurf = pos();
+    if (!pSurf || !inMorytaniaSurface(pSurf)) return { ok: false, detail: 'Morytania surface unobserved before Canifis Bank' };
+    if (pSurf.worldZ < 3458) {
+        const gate = await crossMortMyreGateNorth(s);
+        if (!gate.ok) return gate;
+    }
+    return morytaniaWalk(s, [{ x: CANIFIS_BANK.x, z: CANIFIS_BANK.z, tol: 1 }]);
+}
+
+async function enterMorytania(
+    s: Session,
+    world: World,
+    start: Tile,
+    reserve?: ReadonlyMap<number, number>,
+): Promise<{ ok: boolean; detail?: string }> {
+    const st = () => s.sdk.getState();
+    const pos = () => st()?.player;
+    const cur = pos();
+    if (!cur) return { ok: false, detail: 'Morytania entry missing player state' };
+    const startInCellar = inPaterdomusCellar({ worldX: start.x, worldZ: start.z, level: start.level });
+    if (inMorytaniaSurface(cur) && startInCellar) {
+        if (cur.worldZ < 3458) {
+            const gate = await crossMortMyreGateNorth(s);
+            if (!gate.ok) return gate;
+        }
+        const wt = await morytaniaWalk(s, [{ x: 3423, z: 3485, tol: 1 }]);
+        if (!wt.ok) return wt;
+        if (!await descendTrapdoor(s, eastTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
+            return { ok: false, detail: 'Morytania step failed: east trapdoor down' };
+    } else if (!inPaterdomusCellar(cur) && !inMorytaniaSurface(cur)) {
+        const w = await walkFar(s, world, { x: 3405, z: 3506, level: 0 }, 150, { reserve });
+        if (!w.ok) return { ok: false, detail: `Morytania Paterdomus approach failed: ${w.reason} ${w.detail}` };
+        if (!await descendTrapdoor(s, northTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
+            return { ok: false, detail: 'Morytania step failed: north trapdoor down' };
+    }
+    if (pos() && inPaterdomusCellar(pos()!)) {
+        const cellar = await passPaterdomusCellarEast(s, startInCellar ? start : undefined);
+        if (!cellar.ok || startInCellar) return cellar;
+    }
+    const pSurf = pos();
+    if (!pSurf || !inMorytaniaSurface(pSurf)) return { ok: false, detail: 'Morytania surface unobserved after barrier' };
+    if (start.z < 3458 && pSurf.worldZ >= 3458) {
+        const wg = await morytaniaWalk(s, [{ x: 3443, z: 3459, tol: 1 }]);
+        if (!wg.ok) return wg;
+        const gate = await morytaniaLocStep(s, 'mort myre gate south', [3506, 3507], 3444, 3458, /^open$/i, () => (pos()?.worldZ ?? 9999) <= 3457);
+        if (!gate.ok) return gate;
+    } else if (start.z >= 3458 && pSurf.worldZ < 3458) {
+        const gate = await crossMortMyreGateNorth(s);
+        if (!gate.ok) return gate;
+    }
+    const curSurf = pos();
+    const pts = (curSurf && Math.max(Math.abs(curSurf.worldX - start.x), Math.abs(curSurf.worldZ - start.z)) > 80 && start.z < 3350 && curSurf.worldZ > 3380)
+        ? [{ x: 3452, z: 3350, tol: 4 }, { x: start.x, z: start.z, tol: 2 }]
+        : [{ x: start.x, z: start.z, tol: 2 }];
+    return morytaniaWalk(s, pts);
+}
+
+export async function leaveMorytania(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const st = () => s.sdk.getState();
+    const pos = () => st()?.player;
+    const p0 = pos();
+    if (!p0 || !inMorytania(p0)) {
+        return { ok: true };
+    }
+    const surfaced = await exitMorytaniaPocketsToSurface(s);
+    if (!surfaced.ok) return surfaced;
     if (pos() && inMorytaniaSurface(pos()!)) {
         if ((pos()?.worldZ ?? 0) < 3458) {
-            const pts = (pos()?.worldZ ?? 9999) < 3350 ? [{ x: 3452, z: 3350, tol: 4 }, { x: 3443, z: 3457, tol: 1 }] : [{ x: 3443, z: 3457, tol: 1 }];
-            const wg = await morytaniaWalk(s, pts);
-            if (!wg.ok) return wg;
-            const gate = await morytaniaLocStep(s, 'mort myre gate out', [3506, 3507], 3444, 3458, /^open$/i, () => (pos()?.worldZ ?? 0) >= 3458);
+            const gate = await crossMortMyreGateNorth(s);
             if (!gate.ok) return gate;
         }
         const wt = await morytaniaWalk(s, [{ x: 3423, z: 3485, tol: 1 }]);
