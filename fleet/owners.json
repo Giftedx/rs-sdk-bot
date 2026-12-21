@@ -422,6 +422,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-3aabd2be-9898-4cb3-adf7-d503a4c81f22"
+  },
+  "RearGuard": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-94bee84f-6018-40aa-b4c7-e4af2251229c"
   }
  }
 }
