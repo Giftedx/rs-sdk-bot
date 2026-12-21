@@ -87,6 +87,14 @@ export function trioLakeKji(o: { hasVessel: boolean; pasted: boolean; kji: numbe
     return { need, noRoom };
 }
 
+/** Loop-relative tick budget for Holy Lake karambwanji fishing (independent of prior hobgoblin spear RNG). */
+export const TBWT_LAKE_KJI_BUDGET_TICKS = 600;
+
+/** Deadline tick for the Holy Lake karambwanji loop, relative to loop entry rather than quest start. */
+export function trioLakeKjiDeadline(startTick: number, budgetTicks = TBWT_LAKE_KJI_BUDGET_TICKS): number {
+    return startTick + budgetTicks;
+}
+
 const ITEM = {
     rawK: 3142, poorK: 3146, burntK: 3148, pPaste: 3153, pestle: 233, spear: 1239, kpSpear: 3171, agility: 3032, net: 303,
     jogre: 3125, burntJogre: 3127, jogrePaste: 3128, marinade: 3130, kji: 3150, kjiPaste: 3155, shrimp: 317,
@@ -833,10 +841,12 @@ try {
         const pasted = () => q.has(ITEM.jogrePaste);
         const lake = () => trioLakeKji({ hasVessel: q.has(ITEM.vessel), pasted: pasted(), kji: q.cnt(ITEM.kji), invLength: q.inv().length });
         const needKji = lake().need;
-        let lastSend = -100, lastCount = 0, lastGain = q.T();
+        const kjiStart = q.T();
+        const kjiDeadline = trioLakeKjiDeadline(kjiStart);
+        let lastSend = -100, lastCount = 0, lastGain = kjiStart;
         while (q.cnt(ITEM.kji) < needKji || !pasted()) {
             await q.guard('karambwanji');
-            if (q.T() > 6500) await q.fail(`karambwanji ${q.cnt(ITEM.kji)}`);
+            if (q.T() > kjiDeadline) await q.fail(`karambwanji ${q.cnt(ITEM.kji)} (elapsed ${q.T() - kjiStart}t)`);
             if (q.has(ITEM.shrimp)) await dropIds('shrimp', [ITEM.shrimp]);
             const noRoom = lake().noRoom;
             if (noRoom > 0) await q.fail(`karambwanji: no slot for ${noRoom} of ${needKji}`);
