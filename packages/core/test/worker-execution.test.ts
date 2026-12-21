@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { workerExecution } from '../src/worker-execution';
 import { logout } from '../src/logout';
-import { logoutAdapter } from '../src/bot/monitors';
+import { logoutAdapter } from '../src/bot';
 import { waitTicks, waitUntil } from '../src/ticks';
 import { walkPath, walkRoute } from '../src/walk';
 import { fakeSession, at } from './fake';
