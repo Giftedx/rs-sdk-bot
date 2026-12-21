@@ -258,6 +258,24 @@ test('Hetty from Seers replans the glider route before moving and checks the rep
   expect(route).toHaveBeenCalledTimes(2);
   expect(plan.mock.calls[4]![1]).toEqual({x:2894,z:3430,level:0});
   expect(plan.mock.calls[5]![2]).toEqual({...actor,coins:0});
+  // From Ardougne the direct route uses a spirit tree. Even the leg to Taverley can use a glider.
+  const start={x:2618,z:3332,level:0}, seers={x:2724,z:3493,level:0};
+  const taverley={x:2894,z:3430,level:0}, bank={x:3092,z:3243,level:0};
+  state.player={level:0,worldX:start.x,worldZ:start.z,hp:99};
+  route.mockClear();
+  plan.mockClear();
+  blocked=true;
+  plan.mockImplementation(async(from,to)=>({
+   cost:300,legs:from.x===start.x && to.x===bank.x
+    ? [{kind:'travel',travel:{kind:'spirit_tree',coins:0},to}]
+    : (from.x===start.x && to.x===taverley.x || blocked && to.x===bank.x) ? [bad] : [{kind:'walk',to}],
+  }) as any);
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('unsupported route');
+  expect(route).not.toHaveBeenCalled();
+  blocked=false;
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('bank refused');
+  expect(route.mock.calls.map(([,legs])=>legs[0]!.to)).toEqual([seers,taverley,bank]);
+  expect(plan.mock.calls.every(([, ,a])=>a.coins===0 && a.skills.hitpoints===99)).toBe(true);
   expect(actor.questStages.grandtree).toBe(160);
   expect(actor.varps.grandtree).toBe(160);
  }finally{account.mockRestore();plan.mockRestore();route.mockRestore();}

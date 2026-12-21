@@ -353,17 +353,23 @@ export async function gatherQuestItems(
             const actor = { ...accountOf(s), coins: key === 'hetty' ? Math.min(cnt(995), remaining) : 0 };
             let plan = await planTripOffThread(from, to, actor, undefined, undefined, 0, { recordTimeout: true });
             check();
-            // The Seers to Draynor plan can include a glider or gated shortcut.
-            // Split at Taverley and check the entire replacement before taking a step.
-            if (key === 'hetty' && from.x < 2850 && from.z >= 3400 && x === 3092 && z === 3243
+            // The direct route can use a spirit tree. From Ardougne even a route to Taverley can
+            // take a glider, so cross Seers first. Validate the combined trip before moving.
+            if (key === 'hetty' && level === 0 && from.x < 2850 && from.z >= 3300 && x === 3092 && z === 3243
                 && plan && !plan.bank && !hettyRouteAllowed(plan.legs)) {
-                const via = { x: 2894, z: 3430, level: 0 };
-                const west = await planTripOffThread(from, via, actor);
-                check();
-                const east = west && !west.bank ? await planTripOffThread(via, to, actor) : null;
-                if (west && east && !east.bank) {
-                    plan = { cost: west.cost + east.cost, legs: [...west.legs, ...east.legs] };
+                const stops = [{ x: 2894, z: 3430, level }, to];
+                if (from.z < 3400) stops.unshift({ x: 2724, z: 3493, level });
+                const legs: Leg[] = [];
+                let at = from, cost = 0;
+                for (const stop of stops) {
+                    const part = await planTripOffThread(at, stop, actor);
+                    check();
+                    if (!part || part.bank) break;
+                    legs.push(...part.legs);
+                    cost += part.cost;
+                    at = stop;
                 }
+                if (at === to) plan = { cost, legs };
             }
             check();
             if (!plan) throw Error(`route: no funded HP-safe route ${from.x},${from.z} -> ${x},${z}`);
