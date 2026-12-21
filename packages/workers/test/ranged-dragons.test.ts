@@ -14,8 +14,10 @@ import {
     SHARK_ID,
     STUDDED_BODY_ID,
     STUDDED_CHAPS_ID,
+    BLUE_TRIP_FOOD_TELEPORT,
     blueTripFoodLimit,
     buildBlueDragonTripKit,
+    canBlueTripTeleport,
     campOccupied,
     campAttemptPaidXp,
     campYieldedToPlayer,
@@ -84,10 +86,27 @@ describe('ranged-dragons helpers', () => {
         expect(stagingFoodPlan([{ id: 329, count: 149 }], 45, 70, 2)).toEqual([{ id: 329, n: 2 }]);
     });
 
-    test('blueTripFoodLimit: every trip carries 8 food unless SHARKS or KEEP_HIDES set it', () => {
+    test('blueTripFoodLimit: walk carries 8 food, teleport carries 5 to preserve 18 loot slots unless SHARKS or KEEP_HIDES set it', () => {
         expect(blueTripFoodLimit({ sharks: 2 })).toBe(8);
-        expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true })).toBe(2);
-        expect(blueTripFoodLimit({ sharks: 6, keepAllHides: true })).toBe(6);
+        expect(blueTripFoodLimit({ sharks: 2 }, true)).toBe(BLUE_TRIP_FOOD_TELEPORT);
+        expect(BLUE_TRIP_FOOD_TELEPORT).toBe(5);
+        expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true }, true)).toBe(2);
+        expect(blueTripFoodLimit({ sharks: 6, keepAllHides: true }, true)).toBe(6);
+    });
+
+    test('canBlueTripTeleport enforces Magic level, home runes, and WALK_RESERVE_COUNTS holds', () => {
+        const faladorStock = { 563: 28, 556: 3, 555: 1 };
+        expect(canBlueTripTeleport({ returnBy: 'walk', home: 'falador' }, faladorStock, 99)).toBe(false);
+        expect(canBlueTripTeleport({ returnBy: 'teleport', home: 'falador' }, faladorStock, 36)).toBe(false);
+        expect(canBlueTripTeleport({ returnBy: 'teleport', home: 'falador' }, faladorStock, 37)).toBe(true);
+        // Reserve 27 laws: 28 - 27 = 1 law spare -> allowed; 27 - 27 = 0 -> falls back to walk.
+        expect(canBlueTripTeleport({ returnBy: 'teleport', home: 'falador' }, faladorStock, 91, { lawrune: 27 })).toBe(true);
+        expect(canBlueTripTeleport({ returnBy: 'teleport', home: 'falador' }, { ...faladorStock, 563: 27 }, 91, { lawrune: 27 })).toBe(false);
+        expect(canBlueTripTeleport({ returnBy: 'teleport', home: 'falador' }, { ...faladorStock, 556: 2 }, 91)).toBe(false);
+        expect(canBlueTripTeleport({ returnBy: 'teleport', home: 'falador' }, { ...faladorStock, 555: 0 }, 91)).toBe(false);
+        // Varrock teleport needs Magic 25 and fire rune (554), not water.
+        expect(canBlueTripTeleport({ returnBy: 'teleport', home: 'varrock' }, { 563: 1, 556: 3, 554: 1 }, 25)).toBe(true);
+        expect(canBlueTripTeleport({ returnBy: 'teleport', home: 'varrock' }, { 563: 1, 556: 3, 554: 1 }, 24)).toBe(false);
     });
 
     test('skip extra pickup walks only with enough stock for the XP goal and the entry reserve', () => {

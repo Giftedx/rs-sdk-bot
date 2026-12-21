@@ -735,6 +735,7 @@ describe('the row runner rules', () => {
         expect(stepDecision(chop, logs).run).toBe(false);
         expect(stepDecision(cut, logs).run).toBe(true);
         expect(stepDecision(chop, view()).run).toBe(true);
+        expect(camp.text).toContain('RETURN_BY=teleport');
     });
 
     test('magic-alch-lundail: staff, Lundail natures to 99, platebody then willow longbow alchs, and magic-curse-99 trains the rest; rows 1-54 keep their ids', () => {
