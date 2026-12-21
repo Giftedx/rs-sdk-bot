@@ -1196,6 +1196,13 @@ describe('the row runner rules', () => {
         v.ownedCounts!.set(1734, 1);
         expect(purchaseCost('curse-kit', kit, v)).toBe(3);
         expect(purchaseCost('rune-pickaxe', 32000, v)).toBe(32000);
+        // Watch Tower skips Catherby iron arrows + blue dragons once Dragon bones (536) are owned.
+        expect(purchaseCost('watchtower', 1168, v)).toBe(1168);
+        v.ownedCounts!.set(536, 1);
+        v.ownedCounts!.set(1265, 1);
+        v.ownedCounts!.set(233, 1);
+        v.ownedCounts!.set(329, 20);
+        expect(purchaseCost('watchtower', 1168, v)).toBe(150);
     });
 
     test('rune-pickaxe farms no knight coins when the account holds the pickaxe price', () => {

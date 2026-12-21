@@ -15,6 +15,7 @@
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest, readQuestJournalStage, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { itwatchtowerDirectFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, type WatchtowerOgreTasks } from '../../packages/workers/src/quest/resume';
+import { nextWatchtowerShamanWaypoint } from '../../packages/workers/src/quest/watchtower-prep';
 import {
     buyFromNpcShop,
     closeBankChecked,
@@ -356,12 +357,7 @@ try {
             q.milestone('toban');
         }
 
-        // 7. Og: the gold -> relic part 1 (no menu while the gold is held, og.rs2:44-54).
-        if (tasks.og !== 'done' && !q.has(O.part1)) {
-            await go('og 2', 2506, 3114, 2);
-            await talk('og gold', N.og, [], () => q.has(O.part1));
-        }
-        // 8. Grew: the tooth -> part 2 + crystal 1.
+        // 7. Grew (on the way north from Toban's cave): the tooth -> part 2 + crystal 1, plus berries if not held.
         if (tasks.grew !== 'done' && !q.has(O.part2)) {
             await islandIn();
             await go('grew 2', 2513, 3085, 3);
@@ -374,6 +370,11 @@ try {
             await pickup('island berries', O.berries);
         }
         if (onIsland()) await islandOut();
+        // 8. Og: the gold -> relic part 1 (no menu while the gold is held, og.rs2:44-54).
+        if (tasks.og !== 'done' && !q.has(O.part1)) {
+            await go('og 2', 2506, 3114, 2);
+            await talk('og gold', N.og, [], () => q.has(O.part1));
+        }
         // 9. The three parts on the wizard -> the ogre relic (=3).
         if (FROM < 3) {
             await toTop();
@@ -617,15 +618,20 @@ try {
         await toGround();
         await enclaveIn();
         const usedShamans = new Map<number, number>();
+        let patrolIdx = 0;
+        const visibleShamans = () => (q.st()?.nearbyNpcs ?? [])
+            .filter((n: any) => n.id === N.shaman && n.reachable !== false && (usedShamans.get(n.index) ?? -999) + 12 <= q.T())
+            .sort((a: any, b: any) => a.distance - b.distance);
         for (let k = 0; k < 40 && !q.has(O.c3); k++) {
             await q.guard('shamans');
-            const tickNow = q.T();
-            const shamans = (q.st()?.nearbyNpcs ?? [])
-                .filter((n: any) => n.id === N.shaman && n.reachable !== false && (usedShamans.get(n.index) ?? -999) + 12 <= tickNow)
-                .sort((a: any, b: any) => a.distance - b.distance);
-            let sh = shamans[0] ?? npcOf(N.shaman);
-            if (!sh) { await go('shamans', 2592, 9439, 4); sh = npcOf(N.shaman); }
-            if (!sh) { await q.waitTicks(5); continue; }
+            let sh = visibleShamans()[0];
+            if (!sh) {
+                const wp = nextWatchtowerShamanWaypoint({ x: x(), z: z() }, patrolIdx);
+                patrolIdx = wp.nextIdx;
+                await go('shamans', wp.x, wp.z, 4);
+                sh = visibleShamans()[0] ?? npcOf(N.shaman);
+            }
+            if (!sh) { await q.waitTicks(3); continue; }
             if ((sh.distance ?? 0) > 8 && typeof sh.x === 'number' && typeof sh.z === 'number') {
                 await go('approach shaman', sh.x, sh.z, 4);
             }
@@ -633,6 +639,7 @@ try {
             if (!q.has(O.magicPotion)) { if (await q.waitUntil(() => q.has(O.c3), 6)) break; await q.fail('shamans: no magic ogre potion'); }
             const m0 = mark();
             if (q.dialogOpen()) void q.s.sdk.sendClickDialog(0);
+            if (q.st()?.player?.delayed) await q.waitUntil(() => !q.st()?.player?.delayed, 3);
             await q.useOnNpc(O.magicPotion, sh);
             await q.waitUntil(() => seen(/dissolves/i, m0) || q.has(O.c3), 15);
             const hit = seen(/dissolves/i, m0) || q.has(O.c3);

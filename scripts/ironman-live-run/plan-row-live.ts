@@ -57,6 +57,7 @@ import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGEND
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { HERO_RESUME_FARES, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
+import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
@@ -580,6 +581,13 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // the row's 7,934, and the knight farm would walk out of the mansion.
     if (row === 'heroes-quest' && view?.startedQuests?.has("hero's quest") && heroResumeKitHeld(id => view.ownedCounts?.get(id) ?? 0)) {
         return HERO_RESUME_FARES;
+    }
+    // When Dragon bones (536) are already owned, Watch Tower skips the Catherby iron arrows / blue dragon steps,
+    // leaving only watchtower-prep (Aemad/Jatix/Baker) and itwatchtower's 20 gp chasm toll.
+    if (row === 'watchtower' && view?.bankObserved && (view.ownedCounts?.get(DRAGON_BONES) ?? 0) > 0) {
+        const ownedRecord: Record<number, number> = {};
+        for (const [id, count] of view.ownedCounts ?? []) ownedRecord[id] = count;
+        return Math.min(cost, watchtowerPrepCoinCost(ownedRecord));
     }
     if (row !== 'curse-kit') return cost;
     // The planner's cost is the staff and the thread at 1 coin each (plan-row-needs.test.ts); the thread is priced below.
