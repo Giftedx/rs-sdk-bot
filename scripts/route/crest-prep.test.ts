@@ -12,6 +12,7 @@ import {
     CREST_RUBIES,
     crestPrepMagicGuildRuneTargets,
     crestPrepTeleRunes,
+    shouldCrestPrepWatchtowerTele,
     SHILO_GEM_RESPAWN_TICKS,
     SHILO_IDLE_TICKS,
     SHILO_RUBY_CHANCE,
@@ -1337,7 +1338,7 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: true,
         farFromCatherby: true,
     });
-    expect(full.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: true, ardyOutWitchaven: true });
+    expect(full.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: true, ardyOutWitchaven: true, watchtowerToGuild: false });
     expect(full.withdraw).toEqual([
         { id: CREST_PREP_ITEMS.law, amount: 6 },
         { id: CREST_PREP_ITEMS.air, amount: 8 },
@@ -1355,7 +1356,7 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: false,
         farFromCatherby: true,
     });
-    expect(withFire.planned).toEqual({ varrock: true, lumbridge: false, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(withFire.planned).toEqual({ varrock: true, lumbridge: false, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false, watchtowerToGuild: false });
     expect(withFire.withdraw).toEqual([
         { id: CREST_PREP_ITEMS.law, amount: 2 },
         { id: CREST_PREP_ITEMS.air, amount: 8 },
@@ -1373,7 +1374,7 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         farFromCatherby: false,
         willBuyFire: true,
     });
-    expect(buyingFire.planned).toEqual({ varrock: true, lumbridge: false, camelot: false, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(buyingFire.planned).toEqual({ varrock: true, lumbridge: false, camelot: false, ardyToWitchaven: false, ardyOutWitchaven: false, watchtowerToGuild: false });
     expect(buyingFire.withdraw).toEqual([
         { id: CREST_PREP_ITEMS.law, amount: 1 },
         { id: CREST_PREP_ITEMS.air, amount: 3 },
@@ -1389,7 +1390,7 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: true,
         farFromCatherby: true,
     });
-    expect(tight.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(tight.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false, watchtowerToGuild: false });
     expect(tight.withdraw).toContainEqual({ id: CREST_PREP_ITEMS.law, amount: 2 });
 
     // Without Plague City (ardougneUnlocked=false): skips Ardougne teleports cleanly.
@@ -1402,5 +1403,58 @@ test('crestPrepTeleRunes plans Camelot + Ardougne (in/out Witchaven) + Lumbridge
         needBars: true,
         farFromCatherby: true,
     });
-    expect(noArdy.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false });
+    expect(noArdy.planned).toEqual({ varrock: false, lumbridge: true, camelot: true, ardyToWitchaven: false, ardyOutWitchaven: false, watchtowerToGuild: false });
+
+    // With Watch Tower complete + Magic >= 58 + needGuildRunes + spare laws/earths: plans Watchtower Teleport (+2 Law, +2 Earth).
+    const withWatchtower = crestPrepTeleRunes({
+        bank: { ...richBank, [CREST_PREP_ITEMS.fire]: 80 },
+        inv: {},
+        magicLevel: 70,
+        ardougneUnlocked: true,
+        watchtowerUnlocked: true,
+        needCatherby: true,
+        needBars: true,
+        needGuildRunes: true,
+        farFromCatherby: true,
+    });
+    expect(withWatchtower.planned).toEqual({
+        varrock: true,
+        lumbridge: false,
+        camelot: true,
+        ardyToWitchaven: true,
+        ardyOutWitchaven: true,
+        watchtowerToGuild: true,
+    });
+    expect(withWatchtower.withdraw).toEqual([
+        { id: CREST_PREP_ITEMS.law, amount: 8 },
+        { id: CREST_PREP_ITEMS.air, amount: 8 },
+        { id: CREST_PREP_ITEMS.water, amount: 4 },
+        { id: CREST_PREP_ITEMS.earth, amount: 2 },
+        { id: CREST_PREP_ITEMS.fire, amount: 1 },
+    ]);
+
+    // Low Magic (< 58) or missing Watch Tower skips watchtowerToGuild cleanly.
+    expect(crestPrepTeleRunes({
+        bank: { ...richBank, [CREST_PREP_ITEMS.fire]: 80 },
+        inv: {},
+        magicLevel: 57,
+        ardougneUnlocked: true,
+        watchtowerUnlocked: true,
+        needCatherby: false,
+        needBars: false,
+        needGuildRunes: true,
+        farFromCatherby: false,
+    }).planned.watchtowerToGuild).toBe(false);
+});
+
+test('shouldCrestPrepWatchtowerTele gates on plan, floor 0, Magic >= 58, runes, and distance > 120 from Yanille Magic Guild', () => {
+    const jiminua = { worldX: 2767, worldZ: 3122, level: 0 };
+    expect(shouldCrestPrepWatchtowerTele({ planned: true, pos: jiminua, magicLevel: 58, invLaws: 2, invEarths: 2 })).toBe(true);
+    expect(shouldCrestPrepWatchtowerTele({ planned: false, pos: jiminua, magicLevel: 99, invLaws: 10, invEarths: 10 })).toBe(false);
+    expect(shouldCrestPrepWatchtowerTele({ planned: true, pos: { worldX: 2767, worldZ: 3122, level: 1 }, magicLevel: 99, invLaws: 2, invEarths: 2 })).toBe(false);
+    expect(shouldCrestPrepWatchtowerTele({ planned: true, pos: jiminua, magicLevel: 57, invLaws: 2, invEarths: 2 })).toBe(false);
+    expect(shouldCrestPrepWatchtowerTele({ planned: true, pos: jiminua, magicLevel: 99, invLaws: 1, invEarths: 2 })).toBe(false);
+    expect(shouldCrestPrepWatchtowerTele({ planned: true, pos: jiminua, magicLevel: 99, invLaws: 2, invEarths: 1 })).toBe(false);
+    // Already near Yanille (<= 120 tiles): walk directly.
+    expect(shouldCrestPrepWatchtowerTele({ planned: true, pos: { worldX: 2650, worldZ: 3120, level: 0 }, magicLevel: 99, invLaws: 2, invEarths: 2 })).toBe(false);
 });
