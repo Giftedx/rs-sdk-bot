@@ -384,6 +384,10 @@ export async function runSweepWithdrawBatch(
 }
 
 const STAGING_TELE_RUNE_IDS = new Set([554, 555, 556, 557, 563]);
+const SHOP_TELE_ELEMENTAL_IDS = new Set([554, 555, 556, 557]);
+const SHOP_TELE_ELEMENTAL_CAP = 10;
+const VARROCK_TELE_DEST: Tile = { x: 3213, z: 3424, level: 0 };
+
 // Preserves a quest's staged teleport runes in `food` alongside `need` during staging walks so `walkFar` never spends
 // them before handover (e.g., Eadgar's Ruse Falador Teleports 563:3, 556:9, 555:3 live in `food`, matching
 // applyTeleRuneAdds's `need + food` reserve contract).
@@ -398,6 +402,135 @@ export function stagingReserve(
         }
     }
     return out;
+}
+
+/**
+ * Relaxes `reserve` during a `buyFromShops` walk for elemental teleport runes whose shop purchase was explicitly
+ * topped up by `applyShopBackedTeleAdds` so pre-shop teleports (e.g. Varrock Teleport -> Aubury) can spend from the
+ * carried pack stack that the shop visit immediately replenishes.
+ */
+export function reserveForShopBuys(
+    reserve: ReadonlyMap<number, number>,
+    buys: readonly { id: number; count: number }[],
+    shopTeleAdds: readonly Item[],
+): ReadonlyMap<number, number> {
+    if (!shopTeleAdds.length || !buys.length) return reserve;
+    const addedIds = new Set(shopTeleAdds.filter((r) => r.count > 0 && SHOP_TELE_ELEMENTAL_IDS.has(r.id)).map((r) => r.id));
+    if (!addedIds.size) return reserve;
+    const out = new Map(reserve);
+    for (const b of buys) {
+        if (!addedIds.has(b.id) || b.count <= 0) continue;
+        const cur = out.get(b.id) ?? 0;
+        if (cur > 0) out.set(b.id, Math.max(0, cur - b.count));
+    }
+    return out;
+}
+
+/**
+ * Retargets a single-stop surface shop bundle (e.g. Horror from the Deep's runes at Betty, 172 tiles from Falador
+ * West Bank) to a Varrock-Teleport-adjacent seller covering every item (e.g. Aubury, 40 tiles from Varrock Square,
+ * cost 56) when >= 2 spendable Law runes, Fire capability, and >= 3 pre-shop Air runes are available and the target
+ * shelf is at least as stocked as the primary seller.
+ */
+export function retargetVarrockTeleShop<
+    B extends { id: number; count: number; npc: string; npcId: number; tile: Tile; alts?: { npc: string; npcId: number; tile: Tile }[] },
+>(
+    buys: B[],
+    start: Tile,
+    opts: {
+        magicLevel: number;
+        spendableLaws: number;
+        hasFire: boolean;
+        preShopAir: number;
+        freeCoins?: number;
+        rankedSellers: (id: number, count: number) => readonly { npc: string; npcId: number; tile: Tile; title?: string; stock?: number; short?: boolean }[];
+        stockChance: (title: string | undefined, id: number) => number;
+    },
+): boolean {
+    if (!buys.length || start.level !== 0 || start.z >= UNDERGROUND) return false;
+    if (opts.magicLevel < 25 || opts.spendableLaws < 2 || !opts.hasFire || opts.preShopAir < 3) return false;
+    if (opts.freeCoins !== undefined && opts.freeCoins < 300) return false;
+    const keyOf = (s: { npcId: number; tile: Tile }) => `${s.npcId}:${s.tile.x}:${s.tile.z}:${s.tile.level}`;
+    const p0 = buys[0]!;
+    if (p0.tile.level !== 0 || p0.tile.z >= UNDERGROUND) return false;
+    const primaryKey = keyOf(p0);
+    if (!buys.every((b) => keyOf(b) === primaryKey)) return false;
+    const primaryDist = cheb(start, p0.tile);
+    if (primaryDist <= 80) return false;
+
+    const perBuy = buys.map((b) => opts.rankedSellers(b.id, b.count));
+    const firstCands = perBuy[0] ?? [];
+    let chosen: (typeof firstCands)[number] | undefined;
+    let chosenDist = Infinity;
+    for (const cand of firstCands) {
+        const ck = keyOf(cand);
+        if (ck === primaryKey || cand.tile.level !== 0 || cand.tile.z >= UNDERGROUND) continue;
+        const teleDist = cheb(VARROCK_TELE_DEST, cand.tile);
+        if (teleDist > 45 || primaryDist - (teleDist + 15) < 50) continue;
+        let ok = true;
+        for (let i = 0; i < buys.length; i++) {
+            const b = buys[i]!;
+            const list = perBuy[i]!;
+            const m = list.find((x) => keyOf(x) === ck);
+            if (!m || m.short || (b.count > 1 && m.stock !== undefined && m.stock < b.count)) {
+                ok = false;
+                break;
+            }
+            const pm = list.find((x) => keyOf(x) === primaryKey);
+            if (opts.stockChance(m.title, b.id) < opts.stockChance(pm?.title, b.id)) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok && teleDist < chosenDist) {
+            chosen = cand;
+            chosenDist = teleDist;
+        }
+    }
+    if (!chosen) return false;
+    const chosenKey = keyOf(chosen);
+    for (const b of buys) {
+        const oldPrimary = { npc: b.npc, npcId: b.npcId, tile: b.tile };
+        b.npc = chosen.npc;
+        b.npcId = chosen.npcId;
+        b.tile = chosen.tile;
+        const rest = (b.alts ?? []).filter((a) => keyOf(a) !== chosenKey && keyOf(a) !== primaryKey);
+        b.alts = [oldPrimary, ...rest].slice(0, 8);
+    }
+    return true;
+}
+
+/**
+ * Exposes up to `SHOP_TELE_ELEMENTAL_CAP` elemental teleport runes in `budget.bank` when `buys` already purchases
+ * that elemental rune at a rune shop, so `planStageTeleportRunes` can plan shop-backed teleports (e.g. Horror from
+ * the Deep casting Varrock Tele -> Aubury and Camelot Tele -> Barbarian Outpost even when `bankAfter Air === 0`).
+ */
+export function shopBackedTeleBudget(
+    budget: { acct: Account; bank: Item[] },
+    buys: readonly { id: number; count: number }[],
+    pack: readonly Item[],
+    withdraw: readonly Item[],
+    nameOf: (id: number) => string | undefined,
+    preShopLegShort = false,
+): { acct: Account; bank: Item[] } {
+    if (!buys.length) return budget;
+    const hasLaws = countItems(budget.bank, 563) + (budget.acct.counts?.lawrune ?? 0) > 0;
+    if (!hasLaws) return budget;
+    const buyIds = new Set(buys.filter((b) => b.count > 0 && SHOP_TELE_ELEMENTAL_IDS.has(b.id)).map((b) => b.id));
+    if (!buyIds.size) return budget;
+    const bank = budget.bank.map((r) => ({ ...r }));
+    for (const id of buyIds) {
+        const preShopHeld = countItems(pack, id) + countItems(withdraw, id);
+        if (preShopHeld < 5 && !preShopLegShort) continue;
+        const n = nameOf(id);
+        const haveFree = countItems(bank, id) + (n ? budget.acct.counts?.[n] ?? 0 : 0);
+        if (haveFree >= SHOP_TELE_ELEMENTAL_CAP) continue;
+        const add = SHOP_TELE_ELEMENTAL_CAP - haveFree;
+        const row = bank.find((r) => r.id === id);
+        if (row) row.count += add;
+        else bank.push({ id, count: add });
+    }
+    return { acct: budget.acct, bank };
 }
 
 // Computes the unreserved pack and bank rune budget available for optional travel teleports, matching
@@ -576,6 +709,82 @@ export function applyTeleRuneAdds(
         applied.push({ id, count: want });
     }
     return applied;
+}
+
+// Adds bank-backed travel teleport runes (falling back to topping up an existing elemental rune shop buy when the
+// bank has 0 unreserved units of that elemental rune, e.g. Horror from the Deep's Air runes at Betty/Aubury).
+// All-or-nothing so capacity or coin shortfalls never leave half-staged teleport casts.
+export function applyShopBackedTeleAdds<B extends { id: number; count: number; atLeast?: number }>(
+    tele: readonly Item[],
+    withdraw: Item[],
+    buys: B[],
+    pack: readonly Item[],
+    bank: readonly Item[],
+    need: ReadonlyMap<number, number>,
+    food: ReadonlyMap<number, number>,
+    coinBank: readonly Item[],
+    unitBudget: (id: number) => number,
+): { bankAdds: Item[]; shopAdds: Item[]; extraCoins: number } {
+    const plan = tele.map((r) => {
+        const planned = countItems(withdraw, r.id);
+        const excess = Math.max(0, countItems(pack, r.id) + planned - ((need.get(r.id) ?? 0) + (food.get(r.id) ?? 0)));
+        const want = Math.max(0, r.count - excess);
+        const bankRoom = Math.max(0, countItems(bank, r.id) - planned);
+        const bankAdd = Math.min(want, bankRoom);
+        const shopAdd = want - bankAdd;
+        return { id: r.id, bankAdd, shopAdd };
+    });
+    let extraCoins = 0;
+    for (const p of plan) {
+        if (p.shopAdd <= 0) continue;
+        if (!SHOP_TELE_ELEMENTAL_IDS.has(p.id) || !buys.some((b) => b.id === p.id && b.count > 0)) {
+            return { bankAdds: [], shopAdds: [], extraCoins: 0 };
+        }
+        extraCoins += p.shopAdd * unitBudget(p.id);
+    }
+    if (extraCoins > 0) {
+        const plannedCoins = countItems(withdraw, COINS);
+        if (countItems(coinBank, COINS) < plannedCoins + extraCoins) {
+            return { bankAdds: [], shopAdds: [], extraCoins: 0 };
+        }
+    }
+    const bankAdds: Item[] = [];
+    const shopAdds: Item[] = [];
+    for (const p of plan) {
+        if (p.bankAdd > 0) {
+            const w = withdraw.find((x) => x.id === p.id);
+            if (w) w.count += p.bankAdd;
+            else withdraw.push({ id: p.id, count: p.bankAdd });
+            bankAdds.push({ id: p.id, count: p.bankAdd });
+        }
+        if (p.shopAdd > 0) {
+            const b = buys.find((x) => x.id === p.id && x.count > 0)!;
+            b.count += p.shopAdd;
+            if (b.atLeast !== undefined) b.atLeast += p.shopAdd;
+            shopAdds.push({ id: p.id, count: p.shopAdd });
+        }
+    }
+    if (extraCoins > 0) {
+        const cw = withdraw.find((x) => x.id === COINS);
+        if (cw) cw.count += extraCoins;
+        else withdraw.push({ id: COINS, count: extraCoins });
+    }
+    return { bankAdds, shopAdds, extraCoins };
+}
+
+export function trimShopTeleAdds<B extends { id: number; count: number; atLeast?: number }>(
+    buys: B[],
+    withdraw: Item[],
+    shopAdds: readonly Item[],
+    extraCoins: number,
+): void {
+    for (const { id, count } of shopAdds) {
+        const b = buys.find((x) => x.id === id);
+        if (!b) continue;
+        b.count = Math.max(0, b.count - count);
+        if (b.atLeast !== undefined) b.atLeast = Math.max(0, b.atLeast - count);
+    }
+    if (extraCoins > 0) trimTeleRuneAdds(withdraw, [{ id: COINS, count: extraCoins }]);
 }
 
 // Reverts optional travel teleport-rune additions from `withdraw` when inventory capacity is short, preserving required quest runes.
@@ -815,7 +1024,7 @@ export function resolveHorrorCastRunes(
     const have = (id: number) => countItems(owned, id);
 
     const canKeepCurrent =
-        (!opts.liveServer && !empty.has(castKey) && (castKey !== 560 || reserveDeaths === 0 || have(560) >= baseCount + reserveDeaths))
+        (!opts.liveServer && castKey !== 565 && !empty.has(castKey) && (castKey !== 560 || reserveDeaths === 0 || have(560) >= baseCount + reserveDeaths))
         || (castKey === 565 && magicLevel >= 75 && have(565) >= baseCount)
         || (castKey === 560 && magicLevel >= 59 && have(560) >= baseCount + reserveDeaths);
     if (canKeepCurrent) return base;
@@ -2009,7 +2218,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const watchtowerComplete = flags?.find((f) => f.name === QUEST_NAMES.watchtower)?.state === 'complete';
             // With a count, a seller whose last seen shelf was short of it (shelfShortSinceSeen) goes after the others: live
             // IronKilt plan-70 planned 44 chaos from Aubury and Betty, both seen at 0 chaos, before the Magic Guild.
-            const ranked = (d: string, at: Tile, count?: number) => {
+            const rankedMeta = (d: string, at: Tile, count?: number) => {
                 if (empty.has(itemIdOf(d) ?? -1)) return [];
                 const id = itemIdOf(d);
                 const stocked = (n: { title?: string }) => (id === undefined ? 1 : sellerStockChance(account, n.title, id));
@@ -2017,8 +2226,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     .filter((n) => (vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId)) && (watchtowerComplete || !WATCHTOWER_LOCKED_SHOPS.has(n.npcId)));
                 const short = (n: (typeof list)[number]) => count !== undefined && id !== undefined && shelfShortSinceSeen(account, n.title, id, count, n.restockTicks);
                 return [...list.filter((n) => !short(n)), ...list.filter(short)]
-                    .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title, stock: n.stock }));
+                    .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title, stock: n.stock, short: short(n) }));
             };
+            const ranked = (d: string, at: Tile, count?: number) => rankedMeta(d, at, count);
             const shops = (items: readonly Item[]) =>
                 shopPlan(items, here(), catalogItem, (d, at, count) => ranked(d, at, count)[0] ?? null, ranked, (d, seller, cost) => keeperUnitPrice(seller.npc, seller.tile, d, cost));
             const sellerAt = (id: number) => {
@@ -2224,6 +2434,26 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             // After the prestage merges, which can raise a count and its atLeast.
             spareBuys(shop.buys, gather.still);
+            if (!viewRows && shop.buys.length) {
+                const freeFire = countItems(pack(), 554) + countItems(rows(), 554) - ((need.get(554) ?? 0) + (food.get(554) ?? 0));
+                const preShopAir = countItems(pack(), 556) + countItems(p.withdraw, 556);
+                const freeCoins = Math.max(0, countItems(rows(), COINS) - shop.coins - (p.withdraw.find((w) => w.id === COINS)?.count ?? 0));
+                const retargeted = retargetVarrockTeleShop(shop.buys, here(), {
+                    magicLevel: baseLevel('Magic'),
+                    spendableLaws,
+                    hasFire: freeFire >= 1,
+                    preShopAir,
+                    freeCoins,
+                    rankedSellers: (id, count) => {
+                        const it = catalogItem(id);
+                        return it ? rankedMeta(it.debugname, here(), count) : [];
+                    },
+                    stockChance: (title, id) => sellerStockChance(account, title, id),
+                });
+                if (retargeted) {
+                    console.log(`QUEST_SWEEP_TELE_SHOP_RETARGET ${JSON.stringify({ quest, to: shop.buys[0]!.npc, tile: shop.buys[0]!.tile, buys: shop.buys.map((b) => b.id) })}`);
+                }
+            }
             for (const b of shop.buys) {
                 const swaps = castSwaps(quest, b.id, need.get(b.id) ?? b.count, baseLevel('Magic'), need);
                 if (!swaps.length) continue;
@@ -2285,8 +2515,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 },
             );
             const runeNameOf = (id: number) => catalogItem(id)?.debugname;
+            const firstShopStop = shop.buys.length ? shop.buys[0]!.tile : undefined;
+            const preShopLegShort = !!firstShopStop && firstShopStop.level === 0 && firstShopStop.z < UNDERGROUND && cheb(teleStart, firstShopStop) <= 100;
             const teleRunes = (plannedWithdraw: readonly Item[] = p.withdraw) => {
-                const budget = spendableTeleBudget(sweepAcct, bankForTele, plannedWithdraw, pack(), need, food, runeNameOf);
+                const baseBudget = spendableTeleBudget(sweepAcct, bankForTele, plannedWithdraw, pack(), need, food, runeNameOf);
+                const budget = viewRows
+                    ? baseBudget
+                    : shopBackedTeleBudget(baseBudget, shop.buys, pack(), plannedWithdraw, runeNameOf, preShopLegShort);
                 return planStageTeleportRunes(world, teleStart, stageStops, teleDest, budget.acct, budget.bank, runeNameOf, itemIdOf, undefined, undefined, Boolean(viewRows));
             };
             // The bank-view pass only decides whether to walk to a bank, and any bank work replans at the open bank, rune
@@ -2294,8 +2529,22 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // IronKilt stood 12.3 s and 6.0 s at the view for a rune plan that the open bank made again (troll chain).
             const inMorytaniaOnly = stayInMorytania && !!st()?.player && inMorytania(st()!.player!) && stageStops.length === 0 && isMorytaniaTile(teleDest);
             const tele = viewRows || inMorytaniaOnly ? [] : await teleRunes();
-            const teleAdds = applyTeleRuneAdds(tele, p.withdraw, pack(), bankForTele, need, food);
-            if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
+            const shopTelePlan = applyShopBackedTeleAdds(
+                tele,
+                p.withdraw,
+                shop.buys,
+                pack(),
+                bankForTele,
+                need,
+                food,
+                rows(),
+                (id) => 7 * Math.max(1, catalogItem(id)?.cost ?? 4),
+            );
+            const teleAdds = shopTelePlan.bankAdds;
+            const shopTeleAdds = shopTelePlan.shopAdds;
+            const shopTeleCoins = shopTelePlan.extraCoins;
+            if (shopTeleCoins > 0) shop.coins += shopTeleCoins;
+            if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele, ...(shopTeleAdds.length ? { shopAdds: shopTeleAdds } : {}) })}`);
             let hauntedExitDepositCoins = false;
             if (quest === 'hauntedmine' && !viewRows) {
                 const exitLawFloor = Math.max(reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')), HAUNTED_EXIT_KEEP_LAWS);
@@ -2457,11 +2706,35 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_STACK_TRIM ${JSON.stringify({ quest, deposit: spare })}`);
                 capacity = await reserve(true);
             }
+            // Equip an already-planned unworn weapon/cast staff (e.g. Staff of fire in Horror from the Deep) right after
+            // bank close when that single slot is empty, freeing 1 pack slot before trimming optional travel teleports.
+            let earlyWeapon: number | undefined;
+            if (capacity?.startsWith('input capacity short') && inputSlots(s, inputRows()) === 29 - pack().length
+                && inputSlots(s, p.withdraw) <= 28 - pack().length) {
+                const wornNow = ((s.sdk.getEquipment() ?? []) as { id: number; slot: number }[]).filter(Boolean);
+                const freeEquipCands = [
+                    ...(killWeapon !== undefined && !need.has(killWeapon) ? [killWeapon] : []),
+                    ...wornKit.wear.map((w) => w.id),
+                ];
+                for (const cand of freeEquipCands) {
+                    if (countItems(p.withdraw, cand) !== 1) continue;
+                    const displaced = displacedWornForEarlyWeapon(cand, wornNow);
+                    if (displaced !== null && displaced.length === 0) {
+                        earlyWeapon = cand;
+                        capacity = null;
+                        break;
+                    }
+                }
+            }
             // Drop optional travel teleport-rune additions before failing capacity (e.g. Demon Slayer's 28/28 pack
             // adding Air runes for a short Varrock hop) while keeping required quest runes intact.
-            if (capacity?.startsWith('input capacity short') && teleAdds.length) {
+            if (capacity?.startsWith('input capacity short') && (teleAdds.length || shopTeleAdds.length)) {
                 const trimmed = trimTeleRuneAdds(p.withdraw, teleAdds);
-                if (trimmed.length) {
+                if (shopTeleAdds.length) {
+                    trimShopTeleAdds(shop.buys, p.withdraw, shopTeleAdds, shopTeleCoins);
+                    shopTeleAdds.length = 0;
+                }
+                if (trimmed.length || shopTeleCoins > 0) {
                     console.log(`QUEST_SWEEP_TELE_TRIM ${JSON.stringify({ quest, left: trimmed })}`);
                     capacity = await reserve(true);
                 }
@@ -2470,7 +2743,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // rather than spending an inventory slot needed for the shop's coin stack.
             // If a leftover non-quest weapon/shield (e.g. Staff of fire from a prior stage) occupies
             // the slot, swap-equip killWeapon and bank the displaced item(s) before withdrawing the rest.
-            let earlyWeapon: number | undefined;
             if (capacity?.startsWith('input capacity short') && killWeapon !== undefined && !need.has(killWeapon)
                 && countItems(p.withdraw, killWeapon) === 1 && inputSlots(s, inputRows()) === 29 - pack().length) {
                 const worn = ((s.sdk.getEquipment() ?? []) as { id: number; slot: number }[]).filter(Boolean);
@@ -2595,7 +2867,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             if (buyOrder.early.length && !joint) {
-                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, stageReserve, prepEnd);
+                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, reserveForShopBuys(stageReserve, buyOrder.early, shopTeleAdds), prepEnd);
                 if (why) return fail(why);
             }
             if (heckelDust) {
@@ -2622,7 +2894,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     for (let k = 0; k < joint.steps.length; k++) {
                         const step = joint.steps[k]!;
                         if ('buys' in step) {
-                            const unbought = await buyFromShops(s, world, step.buys, false, undefined, stageReserve, stopAt(k));
+                            const unbought = await buyFromShops(s, world, step.buys, false, undefined, reserveForShopBuys(stageReserve, step.buys, shopTeleAdds), stopAt(k));
                             if (unbought) return fail(unbought);
                             continue;
                         }
