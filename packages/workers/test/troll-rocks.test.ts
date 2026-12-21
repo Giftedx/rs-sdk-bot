@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
+import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
+import * as rsmod from '../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
 import { trollAttackDelay } from '../src/quest/helpers';
-import { TROLL_DAD_ARENA, trollLocationStep, trollMeleeWeaponId, trollMissingTargetAction, unlockTrollCell } from '../src/quest/troll-rocks';
+import { TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMeleeWeaponId, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../src/quest/troll-rocks';
 import { wornKitPlan } from '../src/quest/sweep-plan';
 
 test('Godric unlock cannot finish Eadgar while the second key is still in the pack', async () => {
@@ -100,4 +102,48 @@ test('trollMissingTargetAction walks into Dad arena from ARENA_IN when Dad wande
 
     const src = await Bun.file(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url)).text();
     expect(src).toContain("fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA)");
+});
+
+test('trollPickpocketStandTile steps onto a cardinally reachable tile outside Twig/Berry 2x2 footprints and trollPickpocketOp skips awake guards', async () => {
+    initPathfinding();
+    // Authoritative SW tile (tileX/tileZ) differs from interpolated render center (x/z) by +1 on 2x2 NPCs.
+    const twig = { x: 2833, z: 10080, tileX: 2832, tileZ: 10079, size: 2 };
+    const berry = { x: 2833, z: 10084, tileX: 2832, tileZ: 10083, size: 2 };
+
+    // West of x=2832 is behind the cell bars wall (unreached), so trollPickpocketStandTile must never pick x=2831.
+    expect(rsmod.reached(0, 2831, 10079, twig.tileX, twig.tileZ, 2, 2, 1, 0, -2, 0)).toBe(false);
+
+    // Exact s9 failure positions (50747247778): diagonal NE (2834,10081) and all 4 interior tiles of Twig's 2x2 footprint.
+    for (const bad of [
+        { worldX: 2834, worldZ: 10081 },
+        { worldX: 2832, worldZ: 10080 },
+        { worldX: 2833, worldZ: 10080 },
+        { worldX: 2832, worldZ: 10079 },
+        { worldX: 2833, worldZ: 10079 },
+    ]) {
+        expect(rsmod.reached(0, bad.worldX, bad.worldZ, twig.tileX, twig.tileZ, 2, 2, 1, 0, -2, 0)).toBe(false);
+        const stand = trollPickpocketStandTile(bad, twig);
+        expect(stand).toBeDefined();
+        expect(stand!.x).toBeGreaterThanOrEqual(2832); // never across the west cell wall (x=2831)
+        expect(rsmod.isFlagged(stand!.x, stand!.z, 0, 0x100 | 0x200000)).toBe(false);
+        expect(rsmod.reached(0, stand!.x, stand!.z, twig.tileX, twig.tileZ, 2, 2, 1, 0, -2, 0)).toBe(true);
+    }
+
+    // Canonical stand tiles are already cardinally adjacent (0 extra steps) and Berry is 1 step north of Twig's stand.
+    expect(trollPickpocketStandTile({ worldX: TROLL_TWIG_STAND.x, worldZ: TROLL_TWIG_STAND.z }, twig)).toBeUndefined();
+    expect(trollPickpocketStandTile({ worldX: TROLL_BERRY_STAND.x, worldZ: TROLL_BERRY_STAND.z }, berry)).toBeUndefined();
+    expect(trollPickpocketStandTile({ worldX: TROLL_TWIG_STAND.x, worldZ: TROLL_TWIG_STAND.z }, berry)).toEqual(TROLL_BERRY_STAND);
+    expect(rsmod.reached(0, TROLL_TWIG_STAND.x, TROLL_TWIG_STAND.z, twig.tileX, twig.tileZ, 2, 2, 1, 0, -2, 0)).toBe(true);
+    expect(rsmod.reached(0, TROLL_BERRY_STAND.x, TROLL_BERRY_STAND.z, berry.tileX, berry.tileZ, 2, 2, 1, 0, -2, 0)).toBe(true);
+
+    // Sleeping guard exposes Pickpocket (op 3); awake guard (`troll_prison_guard*_awake`) exposes only Attack -> undefined.
+    expect(trollPickpocketOp({ optionsWithIndex: [{ text: 'Attack', opIndex: 2 }, { text: 'Pickpocket', opIndex: 3 }] })).toBe(3);
+    expect(trollPickpocketOp({ optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] })).toBeUndefined();
+    expect(trollPickpocketOp(undefined)).toBeUndefined();
+
+    const src = await Bun.file(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url)).text();
+    expect(src).toContain('TROLL_TWIG_STAND : TROLL_BERRY_STAND');
+    expect(src).toContain('trollPickpocketStandTile(q.pos(), n)');
+    expect(src).toContain('trollPickpocketOp(cur)');
+    expect(src).not.toContain("{ x: 2833, z: 10080, tol: 2 }");
 });

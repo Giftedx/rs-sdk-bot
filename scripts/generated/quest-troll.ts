@@ -9,7 +9,7 @@
 // 300), so at level 99 a climb fails at most 1 time in 256 and a pickpocket never fails.
 // Server truth: quests/quest_troll/scripts/*.rs2, quests/quest_death/scripts/death_ig_commander.rs2, death_smithy.rs2.
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { TROLL_DAD_ARENA, trollLocationStep, trollMissingTargetAction, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
+import { TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
 import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
 import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { guardAttackSentAt, holdSessionPrayer } from '../../packages/core/src/prayer-guard';
@@ -117,13 +117,25 @@ try {
         if (!done()) await q.fail(`fight ${label}`);
     };
     const pickpocket = async (label: string, re: RegExp, key: number) => {
-        for (let i = 0; i < 6 && !q.has(key); i++) {
+        for (let i = 0; i < 10 && !q.has(key); i++) {
             await q.guard(label);
             const n = q.npc(re);
             if (!n) { await q.waitTicks(2); continue; }
-            const opi = (n.optionsWithIndex ?? []).find((o: any) => /pickpocket/i.test(o.text))?.opIndex ?? 3;
-            await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: opi, reason: 'SDK' });
-            await q.waitUntil(() => q.has(key), 8);
+            const stand = trollPickpocketStandTile(q.pos(), n);
+            if (stand) {
+                await q.walk(`stand ${label}`, [{ ...stand, tol: 0 }]);
+                if (q.has(key)) break;
+            }
+            const cur = q.npc(re);
+            if (!cur) { await q.waitTicks(2); continue; }
+            const opi = trollPickpocketOp(cur);
+            if (opi === undefined) {
+                // Awake guard (`troll_prison_guard*_awake`) exposes only Attack; wait for `ai_timer` sleep before pickpocketing.
+                await q.waitUntil(() => trollPickpocketOp(q.npc(re)) !== undefined || q.has(key), 14);
+                continue;
+            }
+            await q.s.direct({ type: 'interactNpc', npcIndex: cur.index, optionIndex: opi, reason: 'SDK' });
+            await q.waitUntil(() => q.has(key), 6);
         }
         if (!q.has(key)) await q.fail(`pickpocket ${label}`);
     };
@@ -197,8 +209,8 @@ try {
         await q.walk('to stairs l1', [{ x: 2852, z: 10109, tol: 0 }]);
         await op('stairs l1', STAIRS_L1, () => q.lvl() === 0);
         // 6. Twig and Berry hold the cell keys (troll_stronghold_camp_guard.rs2:41-75); Godric's cell (40), Eadgar's.
-        await q.walk('to cells', [{ x: 2833, z: 10080, tol: 2 }]);
         const godric = from('inside') || resumed(10, 30);
+        await q.walk('to cells', [{ ...(godric ? TROLL_TWIG_STAND : TROLL_BERRY_STAND), tol: 0 }]);
         if (godric) await pickpocket('twig', /^twig$/i, ITEM.keyGodric);
         await pickpocket('berry', /^berry$/i, ITEM.keyEadgar);
         await pfm(false);
