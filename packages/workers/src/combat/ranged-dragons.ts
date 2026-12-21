@@ -853,6 +853,7 @@ export async function campBlueDragonKills(
 }> {
     const campProfile = o.safe ? { ...BLUE_DRAGON, safe: o.safe } : BLUE_DRAGON;
     const startXp = s.sdk.getSkillXp('Ranged') ?? 0;
+    const startHeldBones = heldCount(s, DRAGON_BONES_ID);
     const quiver0 = () => s.sdk.getEquipment().find(e => e.slot === 13);
     const arrowId = quiver0()?.id ?? 884;
     const ammo0 = (quiver0()?.count ?? 0) + heldCount(s, arrowId);
@@ -939,7 +940,8 @@ export async function campBlueDragonKills(
         if (!bone) return false;
         const op = bone.optionsWithIndex?.find(opItem => /^bury$/i.test(opItem.text))?.opIndex ?? 1;
         const before = heldCount(s, DRAGON_BONES_ID);
-        await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: op, reason: 'SDK bury dragon bones' });
+        const sent = await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: op, reason: 'SDK bury dragon bones' }) as { success?: boolean } | undefined;
+        if (sent?.success === false) return false;
         await waitUntil(s, () => halt() || heldCount(s, DRAGON_BONES_ID) < before, { timeoutTicks: 5 });
         return heldCount(s, DRAGON_BONES_ID) < before;
     };
@@ -989,7 +991,8 @@ export async function campBlueDragonKills(
                 console.log('RANGED_DRAGONS_WAIT ' + JSON.stringify({ tick: waitFrom, kills, dragons: campDragonRoster(s.sdk.getState()?.nearbyNpcs ?? [], campProfile.safe, shootable, claims) }));
                 while (!o.stop() && !ready() && s.tick() - waitFrom < 200) {
                     if (excessBones() > 0) {
-                        if (await buryOneDragonBone(() => o.stop() || ready())) bonesBuried++;
+                        // Do not abort a sent bury on ready(): bury_bone.rs2 p_delay(0) deletes the bone next tick.
+                        if (await buryOneDragonBone(hardStop)) bonesBuried++;
                         else await waitTicks(s, 1);
                         continue;
                     }
@@ -1106,10 +1109,11 @@ export async function campBlueDragonKills(
     }
 
     const netDrops: Record<number, number> = { ...drops };
-    if (bonesBuried > 0) {
-        const netBones = (netDrops[DRAGON_BONES_ID] ?? 0) - bonesBuried;
-        if (netBones === 0) delete netDrops[DRAGON_BONES_ID];
-        else netDrops[DRAGON_BONES_ID] = netBones;
+    if (buryEnabled) {
+        const actualNetBones = heldCount(s, DRAGON_BONES_ID) - startHeldBones;
+        bonesBuried = Math.max(bonesBuried, (drops[DRAGON_BONES_ID] ?? 0) - actualNetBones);
+        if (actualNetBones === 0) delete netDrops[DRAGON_BONES_ID];
+        else netDrops[DRAGON_BONES_ID] = actualNetBones;
     }
     const ammoAfter = (s.sdk.getEquipment().find(e => e.slot === 13 && e.id === arrowId)?.count ?? 0) + heldCount(s, arrowId);
     return {
