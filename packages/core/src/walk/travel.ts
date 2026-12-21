@@ -37,11 +37,13 @@ async function answerTravelDialog(
     until: () => boolean,
     stop: () => boolean,
     ticks: number,
+    staleBeforeTick?: number,
 ): Promise<void> {
     const norm = (x: string) => x.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
     for (let i = 0; i < ticks && !until() && !stop(); i++) {
         const d = b.sdk.getDialog();
-        if (d?.isOpen && !d.isWaiting) {
+        const delayed = Boolean((b.sdk.getState() as { player?: { delayed?: boolean } } | null)?.player?.delayed);
+        if (d?.isOpen && !d.isWaiting && !delayed && (staleBeforeTick === undefined || s.tick() > staleBeforeTick)) {
             const opt = d.options.find(o => choices.some(c => norm(o.text) === norm(c)));
             const idx = opt ? opt.index : (d.options[0]?.index ?? 0);
             await b.sdk.sendClickDialog(idx);
@@ -440,8 +442,10 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             }
         }
         try {
+            // Teleport spells close any open modal and hold p_delay without opening a dialogue; never call
+            // answerTravelDialog here or a stale pre-cast modal emits a refused same-tick ResumePauseButton.
             await b.direct({ type: 'clickComponent', componentId: componentId(run.component), reason: 'SDK' });
-            await answerTravelDialog(s, b, choices, arrived, stop, 12);
+            await waitUntil(s, () => arrived() || stop(), { timeoutTicks: 12 });
         } finally {
             if (swappedPrevWeaponId !== null && !stop()) {
                 const prevInInv = (st()?.inventory ?? []).find((i: any) => i.id === swappedPrevWeaponId);
@@ -471,8 +475,9 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             }
         }
         if (!item) return fail('precondition', 'no charged item in the pack');
+        const staleBeforeTick = b.sdk.getDialog()?.isOpen ? s.tick() : undefined;
         await b.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: run.op ?? 4, reason: 'SDK' });
-        await answerTravelDialog(s, b, choices, arrived, stop, 20);
+        await answerTravelDialog(s, b, choices, arrived, stop, 20, staleBeforeTick);
         if (wasWorn && arrived() && !stop()) {
             const rem = pickFrom(st()?.inventory);
             if (rem) {
