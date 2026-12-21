@@ -49,6 +49,9 @@ const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set(BLUE_DRAGON_FOOD_TI
 export const BLUE_DRAGONHIDE_ID = 1751;
 /** Mithril spear (blue_dragon.rs2:23) — backup pre-loot for Tai Bwo Wannai Trio when Hobgoblins drop none. */
 export const MITHRIL_SPEAR_ID = 1243;
+/** Unidentified guam (blue_dragon.rs2:39 ~randomherb) — pre-loot for Watch Tower so watchtower-prep skips Chaos Druids. */
+export const UNIDENTIFIED_GUAM_ID = 199;
+export const GUAM_LEAF_ID = 249;
 
 /**
  * Loot at most 1 bonus Mithril spear on a Blue Dragon's death tile when Tai Bwo Wannai Trio is incomplete, no
@@ -62,6 +65,20 @@ export function shouldPrelootDragonTbwtSpear(o: {
 }): boolean {
     const reservedForMandatory = o.hidesRemaining > 0 ? 2 : 1;
     return !o.tbwtComplete && o.ownedSpears === 0 && o.freeSlots >= reservedForMandatory + 1;
+}
+
+/**
+ * Loot at most 1 bonus Unidentified guam on a Blue Dragon's death tile when Watch Tower is incomplete, no
+ * guam (unidentified or clean) is owned yet, and the pack has room for the guaranteed bones (+ optional hide) plus the herb.
+ */
+export function shouldPrelootDragonWatchtowerGuam(o: {
+    watchtowerComplete: boolean;
+    ownedGuams: number;
+    freeSlots: number;
+    hidesRemaining: number;
+}): boolean {
+    const reservedForMandatory = o.hidesRemaining > 0 ? 2 : 1;
+    return !o.watchtowerComplete && o.ownedGuams === 0 && o.freeSlots >= reservedForMandatory + 1;
 }
 export const STUDDED_BODY_ID = 1133;
 export const STUDDED_CHAPS_ID = 1097;
@@ -1211,6 +1228,7 @@ export async function campBlueDragonKills(
         bankedBones?: number;
         keepBankedBones?: number;
         prelootTbwtSpear?: boolean;
+        prelootWatchtowerGuam?: boolean;
         /** Ordered arrow IDs carried on this trip (strongest first, e.g. mithril -> steel -> iron). */
         arrowChain?: readonly number[];
     },
@@ -1440,12 +1458,24 @@ export async function campBlueDragonKills(
 
             const before = snapshotCarried(s);
             const skipLootIds = hidingDone ? [BLUE_DRAGONHIDE_ID] : undefined;
+            const freeSlots = 28 - s.sdk.getInventory().length;
+            const hidesRemaining = hidingDone ? 0 : 1;
             const wantBonusSpear = Boolean(o.prelootTbwtSpear) && shouldPrelootDragonTbwtSpear({
                 tbwtComplete: false,
                 ownedSpears: drops[MITHRIL_SPEAR_ID] ?? 0,
-                freeSlots: 28 - s.sdk.getInventory().length,
-                hidesRemaining: hidingDone ? 0 : 1,
+                freeSlots,
+                hidesRemaining,
             });
+            const wantBonusGuam = Boolean(o.prelootWatchtowerGuam) && shouldPrelootDragonWatchtowerGuam({
+                watchtowerComplete: false,
+                ownedGuams: (drops[UNIDENTIFIED_GUAM_ID] ?? 0) + (drops[GUAM_LEAF_ID] ?? 0),
+                freeSlots,
+                hidesRemaining,
+            });
+            const bonusLootIds = [
+                ...(wantBonusSpear ? [MITHRIL_SPEAR_ID] : []),
+                ...(wantBonusGuam ? [UNIDENTIFIED_GUAM_ID] : []),
+            ];
             const campOpts = {
                 cap: o.perKillCap,
                 stop: o.stop,
@@ -1459,7 +1489,7 @@ export async function campBlueDragonKills(
                 shareCamp: true,
                 claims,
                 ...(skipLootIds ? { skipLootIds } : {}),
-                ...(wantBonusSpear ? { bonusLootIds: [MITHRIL_SPEAR_ID] } : {}),
+                ...(bonusLootIds.length > 0 ? { bonusLootIds } : {}),
             };
             // A failed entry check (off the safespot after an arrow walk, bow or arrows not worn) must not throw past
             // this loop: the trip would lose its kill, ammo and drop counts and fail its asset check. Repair once, then
@@ -2225,8 +2255,11 @@ export async function runRangedDragons(
             ...(extraWorn.length > 0 ? { extraWorn } : {}),
         });
 
-        const tbwtComplete = questFlags(s.client)?.some(f => f.name === 'Tai Bwo Wannai Trio' && f.state === 'complete') === true;
+        const flags = questFlags(s.client);
+        const tbwtComplete = flags?.some(f => f.name === 'Tai Bwo Wannai Trio' && f.state === 'complete') === true;
         const prelootTbwtSpear = !resumeTrip && !tbwtComplete && TBWT_SPEARS.every(id => (stock[id] ?? 0) === 0);
+        const watchtowerComplete = flags?.some(f => f.name === 'Watch Tower' && f.state === 'complete') === true;
+        const prelootWatchtowerGuam = !resumeTrip && !watchtowerComplete && (stock[UNIDENTIFIED_GUAM_ID] ?? 0) === 0 && (stock[GUAM_LEAF_ID] ?? 0) === 0;
 
         let campRes: Awaited<ReturnType<typeof campBlueDragonKills>> | undefined;
         const trip = await combatTrip(
@@ -2248,6 +2281,7 @@ export async function runRangedDragons(
                     bankedBones: stock[DRAGON_BONES_ID] ?? 0,
                     keepBankedBones,
                     prelootTbwtSpear,
+                    prelootWatchtowerGuam,
                     ...(arrowChain.length > 1 ? { arrowChain: arrowChain.map(a => a.id) } : {}),
                 });
                 return campRes;
