@@ -94,19 +94,77 @@ test('wall-clock fallback waits retryMs when lockstep is disabled or onTick is o
     }
 });
 
-test('logoutAdapter forwards onTick only when present on session', () => {
+test('logoutAdapter forwards onTick, getState, sendCloseModal, and direct cleanly', () => {
     const dummyEnd = Promise.resolve({ reason: 'logged-out' });
-    const withTick = logoutAdapter({
+    const state = { inGame: true, modalOpen: true, bank: { isOpen: true } };
+    const withAll = logoutAdapter({
         direct: async () => ({}),
         ended: dummyEnd,
         onTick: () => () => {},
+        sdk: { getState: () => state as any },
     });
-    const withoutTick = logoutAdapter({
+    const withoutOptional = logoutAdapter({
         direct: async () => ({}),
         ended: dummyEnd,
     });
-    expect(typeof withTick.onTick).toBe('function');
-    expect(withoutTick.onTick).toBeUndefined();
+    expect(typeof withAll.onTick).toBe('function');
+    expect(typeof withAll.sdk.getState).toBe('function');
+    expect(withAll.sdk.getState?.()).toBe(state as any);
+    expect(typeof withAll.sdk.sendCloseModal).toBe('function');
+    expect(typeof withAll.direct).toBe('function');
+    expect(withoutOptional.onTick).toBeUndefined();
+    expect(withoutOptional.sdk.getState).toBeUndefined();
+    expect(typeof withoutOptional.sdk.sendCloseModal).toBe('function');
+});
+
+test('logoutSession via logoutAdapter closes an open bank (modal=5) on tick 1 without refused IfButton and logs out on tick 2', async () => {
+    const listeners = new Set<() => void>();
+    let bankOpen = true;
+    let resolveEnd!: (v: { reason: string }) => void;
+    const ended = new Promise<{ reason: string }>(r => { resolveEnd = r; });
+    const sent: Array<{ tick: number; type: string; blocked?: boolean }> = [];
+    let tick = 100;
+
+    const adapter = logoutAdapter({
+        sdk: {
+            getState: () => ({ inGame: true, modalOpen: bankOpen, bank: { isOpen: bankOpen } }) as any,
+        },
+        direct: async (action: any) => {
+            if (action.type === 'closeModal') {
+                sent.push({ tick, type: 'closeModal' });
+                // Mirror Rev 289 CloseModalHandler: deferred to end-of-tick processQueues(), NOT closed mid-tick!
+                return { success: true };
+            }
+            if (action.type === 'clickComponent') {
+                const blocked = bankOpen;
+                sent.push({ tick, type: `click:${action.componentId}`, blocked });
+                if (!blocked) resolveEnd({ reason: 'logged-out' });
+                return { success: true };
+            }
+            return { success: true };
+        },
+        ended,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => { listeners.delete(cb); };
+        },
+    });
+
+    const p = logout(adapter, 5000, { retryMs: 300, lockstep: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    // Tick 100: CloseModal sent alone (0 refused same-tick clickComponent while modal=5 is still open!).
+    expect(sent).toEqual([{ tick: 100, type: 'closeModal' }]);
+    // End of tick 100: processQueues() closes modal; tick 101 arrives.
+    bankOpen = false;
+    tick = 101;
+    for (const cb of [...listeners]) cb();
+    expect(await p).toBe('logged-out');
+    expect(sent).toEqual([
+        { tick: 100, type: 'closeModal' },
+        { tick: 101, type: 'click:2458', blocked: false },
+    ]);
+    expect(listeners.size).toBe(0);
 });
 
 test('wall-clock logout clears its retry timer when ended settles before retryMs', async () => {

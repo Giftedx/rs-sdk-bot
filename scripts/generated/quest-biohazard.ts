@@ -365,8 +365,9 @@ try {
                 await q.walk('to guidor door out', [{ x: GUIDOR_DOOR.x + 1, z: GUIDOR_DOOR.z, tol: 0 }]);
                 await cross('guidor door out', GUIDOR_DOOR, /^open$/i, () => x() <= GUIDOR_DOOR.x);
             }
-            // Stop outside Elena's door (2592,3339) so travel doesn't open elenadoor2 (open_and_close_door2 p_delay) right before intoElena clicks it.
-            await q.travel('ardougne travel 2', { x: 2592, z: 3339, level: 0, tol: 1 });
+            // Travel inside Elena's door (2592,3338, tol 0) so walkPath finishes elenadoor2 (open_and_close_door2 p_delay(0))
+            // rather than exiting on the door tile (2592,3339) right before intoElena clicks it.
+            await q.travel('ardougne travel 2', { x: 2592, z: 3338, level: 0, tol: 0 });
         }
         await intoElena('elena door in 2');
     }

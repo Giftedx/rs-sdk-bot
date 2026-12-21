@@ -2331,3 +2331,37 @@ test('already-reached gate/door (startDist <= 2) moving sideways during forcemov
     expect(guard.stats().resends).toBe(0);
     guard.stop();
 });
+
+test('multi-tile 3x3 Yommi tree clears pending on item consumption, animation end, and interactLoc loc_change without resending', async () => {
+    // Qual 50741396388 s7 t=141432..141452: player at (2779,2919) next to 3x3 SOIL (2778,2916, Chebyshev dist 3 > 2).
+    const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+    w.x = 2779;
+    w.z = 2919;
+    // Stage 1: watering sapling 2946 replaces goldbowlbless_pure (745) with empty (744) on tick 0.
+    w.pack = [{ slot: 2, id: 745, count: 1 }] as any;
+    w.locs.push({ id: 2946, x: 2778, z: 2916, level: 0, name: 'Yommi tree', optionsWithIndex: [] } as any);
+    advance(1);
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    await s.direct({ type: 'useItemOnLoc', itemSlot: 2, locId: 2946, x: 2778, z: 2916 });
+    w.pack = [{ slot: 2, id: 744, count: 1 }] as any;
+    advance(4);
+    expect(guard.stats().resends).toBe(0);
+
+    // Stage 2: chopping adult 2948 plays woodcutting anim on tick 0, then ends anim before loc_change.
+    w.pack = [{ slot: 3, id: 1359, count: 1 }] as any;
+    w.locs.splice(0, w.locs.length, { id: 2948, x: 2778, z: 2916, level: 0, name: 'Yommi tree', optionsWithIndex: [] } as any);
+    await s.direct({ type: 'useItemOnLoc', itemSlot: 3, locId: 2948, x: 2778, z: 2916 });
+    w.anim = 867;
+    advance(2);
+    w.anim = -1;
+    advance(3);
+    expect(guard.stats().resends).toBe(0);
+
+    // Stage 3: lifting totem 2954 transforms loc to damaged_earth (2956).
+    w.locs.splice(0, w.locs.length, { id: 2954, x: 2778, z: 2916, level: 0, name: 'Totem pole', optionsWithIndex: [{ text: 'Take', opIndex: 1 }] } as any);
+    await s.direct({ type: 'interactLoc', locId: 2954, x: 2778, z: 2916, optionIndex: 1 });
+    w.locs.splice(0, w.locs.length, { id: 2956, x: 2778, z: 2916, level: 0, name: 'Damaged earth', optionsWithIndex: [] } as any);
+    advance(3);
+    expect(guard.stats().resends).toBe(0);
+    guard.stop();
+});

@@ -300,10 +300,14 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (o.trace && a.type === 'interactNpc') { const n = (st0?.nearbyNpcs ?? []).find((n: any) => n.index === a.npcIndex); o.trace(`GUARD t=${now} other interactNpc:${a.npcIndex} option=${a.optionIndex} hp=${n?.hp} lastCombat=${n?.lastCombatTick} stateTick=${st0?.tick} options=${(n?.optionsWithIndex ?? []).map((op: any) => op.text).join('/')}`); }
         lastEngagedNpcIndex = null;
         const p0 = st0?.player;
-        const sawLoc = a.type === 'useItemOnLoc' && typeof a.locId === 'number' && typeof a.x === 'number' && typeof a.z === 'number'
+        const sawLoc = (a.type === 'useItemOnLoc' || a.type === 'interactLoc') && typeof a.locId === 'number' && typeof a.x === 'number' && typeof a.z === 'number'
             && (st0?.nearbyLocs ?? []).some((l: any) => l.id === a.locId && l.x === a.x && l.z === a.z);
+        const useSlot = a.type === 'useItemOnLoc' && typeof a.itemSlot === 'number' ? a.itemSlot : undefined;
+        const useItemId = useSlot !== undefined
+            ? (st0?.inventory ?? []).find((it: any) => it.slot === useSlot)?.id as number | undefined
+            : undefined;
         const startDist = targetDistance(a, st0);
-        pending = { kind: 'other', type: a.type, still: 0, need: IDLE_TICKS, action: { ...a }, startX: p0?.worldX, startZ: p0?.worldZ, startLevel: p0?.level, startDist, moved: false, sawLoc };
+        pending = { kind: 'other', type: a.type, still: 0, need: IDLE_TICKS, action: { ...a }, startX: p0?.worldX, startZ: p0?.worldZ, startLevel: p0?.level, startDist, moved: false, sawLoc, animated: false, useSlot, useItemId };
     };
 
     const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
@@ -509,24 +513,32 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // Retrying it after a flick can operate a different object at the same coordinates.
         if (pending.kind === 'other' && pending.type === 'interactLoc' && pending.startLevel !== undefined
             && p.level !== undefined && pending.startLevel !== p.level) pending = { kind: 'none' };
-        // If a useItemOnLoc target loc was visible when sent and has transformed/disappeared (e.g. Waterfall rock 1996 ->
-        // roped rock 1997 in quest_waterfall.rs2:234 during the rope swim), the interaction already ran on the server.
-        // Clearing pending keeps 0-drain prayer flicking without resending refused OpLocU/MoveClick into p_delay/~forcemove.
-        if (pending.kind === 'other' && pending.type === 'useItemOnLoc' && pending.sawLoc && pending.action) {
+        // If a useItemOnLoc/interactLoc target loc was visible when sent and has transformed/disappeared (e.g. Waterfall rock 1996 ->
+        // roped rock 1997, or Legends' Quest Yommi totem 2954 -> damaged_earth), or the useItemOnLoc item was consumed/transformed
+        // (e.g. goldbowlbless_pure -> goldbowlbless_empty on Yommi sapling 2946), the interaction already ran on the server.
+        // Clearing pending keeps 0-drain prayer flicking without resending refused OpLocU/OpLoc into p_delay/~forcemove.
+        if (pending.kind === 'other' && (pending.type === 'useItemOnLoc' || pending.type === 'interactLoc') && pending.action) {
             const pa = pending.action;
-            if (!(st.nearbyLocs ?? []).some((l: any) => l.id === pa.locId && l.x === pa.x && l.z === pa.z)) {
+            const { useSlot, useItemId } = pending;
+            const locGone = pending.sawLoc && !(st.nearbyLocs ?? []).some((l: any) => l.id === pa.locId && l.x === pa.x && l.z === pa.z);
+            const itemChanged = useSlot !== undefined && useItemId !== undefined
+                && (st.inventory ?? []).find((it: any) => it.slot === useSlot)?.id !== useItemId;
+            if (locGone || itemChanged) {
                 pending = { kind: 'none' };
             }
         }
         if (pending.kind === 'other') {
             if (pending.type !== 'pickupItem' && (p.worldX !== pending.startX || p.worldZ !== pending.startZ || p.level !== pending.startLevel)) pending.moved = true;
-            pending.still = p.worldX === lastX && p.worldZ === lastZ && p.level === lastLevel && (p.animId ?? -1) === -1 ? pending.still + 1 : 0;
+            const animNow = (p.animId ?? -1) !== -1;
+            if (animNow && (pending.type === 'useItemOnLoc' || pending.type === 'interactLoc')) pending.animated = true;
+            pending.still = p.worldX === lastX && p.worldZ === lastZ && p.level === lastLevel && !animNow ? pending.still + 1 : 0;
             const adjacentPickpocket = isPickpocketAction(pending.action, st) && targetDistance(pending.action!, st) <= 1;
             const clearTicks = pending.type === 'pickupItem' ? pending.need : pending.moved ? 2 : 3;
             // Once a useItemOnLoc already moved and then stopped (e.g. Waterfall rock 1996 ~forcewalk2 + p_delay before
-            // loc_change(1997)), clear pending before the 2-tick flick interval so flicks stay 0-drain without resending.
+            // loc_change(1997)), or an animated loc op finished its animation, clear pending before flicking so flicks stay 0-drain without resending.
             const staleBeforeDrain = pending.type !== 'pickupItem' && pending.still >= 1 && now - flickAt >= (pending.type === 'useItemOnLoc' && pending.moved ? 2 : 3);
-            if (adjacentPickpocket || staleBeforeDrain || pending.still >= clearTicks || (pending.item !== undefined && held(st, pending.item) > pending.had!)) pending = { kind: 'none' };
+            const animDone = !!pending.animated && !animNow;
+            if (adjacentPickpocket || animDone || staleBeforeDrain || pending.still >= clearTicks || (pending.item !== undefined && held(st, pending.item) > pending.had!)) pending = { kind: 'none' };
         }
         const movedThisTick = p.worldX !== lastX || p.worldZ !== lastZ;
         lastX = p.worldX; lastZ = p.worldZ; lastLevel = p.level;
@@ -682,8 +694,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // (or walking around an obstacle while > 1 tile away) so the drain timer resets without double-triggering an adjacent loc.
         const distOther = pending.kind === 'other' && pending.action ? targetDistance(pending.action, st) : 0;
         // Only resend at dist 2 while moving when the interaction started > 2 tiles away (walking around an obstacle);
-        // clicking an already-reached <= 2 tile gate/door (e.g. Gnome Stronghold gate 190) that force-moves sideways must not resend into p_delay.
-        const canResendOther = distOther > 2 || (movedThisTick && distOther > 1 && (pending.kind === 'other' ? (pending.startDist ?? 0) > 2 : false) && now - flickAt >= 2);
+        // never resend once a loc op already started animating (e.g. 3x3 Yommi tree at 2778,2916 stood beside at 2779,2919).
+        const canResendOther = !(pending.kind === 'other' && pending.animated)
+            && (distOther > 2 || (movedThisTick && distOther > 1 && (pending.kind === 'other' ? (pending.startDist ?? 0) > 2 : false) && now - flickAt >= 2));
         const otherFlickEvery = o.every === undefined ? 2 : every;
         const resendCostOther = pending.kind === 'other' && pending.action ? actionInputCost(pending.action, st) : 1;
         if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && pending.action && (p.animId ?? -1) === -1 && 2 * active.length + resendCostOther <= TICK_INPUTS && !regenOn(active) && now - flickAt >= otherFlickEvery && canResendOther && (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0) === 0) {

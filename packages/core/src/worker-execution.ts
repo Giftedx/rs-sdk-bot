@@ -1,7 +1,9 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import type { SessionCore as Session } from './session-types';
 
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
+const cleanupContext = new AsyncLocalStorage<boolean>();
 
 /** Unwraps a `workerExecution` guard proxy so WeakMap/WeakSet registries share the underlying object identity. */
 export function unwrapGuarded<T extends object>(value: T): T {
@@ -42,8 +44,8 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
     };
     return {
         signal: controller.signal,
-        run<T>(work: () => T): T { return executionContext.run(context, work); },
-        cleanup<T>(work: () => T): T { return executionContext.exit(work); },
+        run<T>(work: () => T): T { return cleanupContext.run(false, () => executionContext.run(context, work)); },
+        cleanup<T>(work: () => T): T { return executionContext.exit(() => cleanupContext.run(true, work)); },
         stop(reason: unknown) { if (!controller.signal.aborted) controller.abort(reason); },
         bind(session: Session): Session {
             session.sdk = guarded(session.sdk);
@@ -53,8 +55,10 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
                 ? new Promise(() => {}) : direct(action);
             const listen = session.onTick.bind(session);
             session.onTick = cb => {
-                if (controller.signal.aborted) return () => {};
                 const caller = executionContext.getStore();
+                // Settlement (logout retries, leaveCombat) runs inside cleanup() after stop().
+                if (!caller && cleanupContext.getStore() === true) return listen(cb);
+                if (controller.signal.aborted) return () => {};
                 if (caller?.signal.aborted) return () => {};
                 const s0 = controller.signal;
                 const s1 = caller?.signal && caller.signal !== s0 ? caller.signal : null;

@@ -94,7 +94,7 @@ export function stageStateFromStatus(raw: unknown, account: string, qpOf: (compl
  * Item name to count over the pack, the worn items and the bank. The bank is this session's own observation, or else
  * the last one the account's status file keeps across logins (packages/core/src/status.ts).
  */
-function heldItems(session: Session): Record<string, number> {
+export function heldItems(session: Session, statusRoot?: string): Record<string, number> {
     const items: Record<string, number> = {};
     const add = (rows: unknown) => {
         for (const i of Array.isArray(rows) ? rows : []) {
@@ -106,10 +106,11 @@ function heldItems(session: Session): Record<string, number> {
     add(st?.inventory);
     add(st?.equipment);
     const own = (session as { bankObservation?: () => { items: unknown } | null }).bankObservation?.();
-    if (own) add(own.items);
+    const named = own ? own.items : (session as { bankNamedView?: () => unknown }).bankNamedView?.();
+    if (named) add(named);
     else {
         try {
-            const row = JSON.parse(readFileSync(statusFileFor(session.name), 'utf8')) as { name?: string; bank?: unknown };
+            const row = JSON.parse(readFileSync(statusFileFor(session.name, statusRoot), 'utf8')) as { name?: string; bank?: unknown };
             if (row.name?.toLowerCase() === session.name.toLowerCase()) add(row.bank);
         } catch { /* no bank observation: the bank adds nothing */ }
     }
@@ -472,7 +473,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             // sumQp reads only the session's quest journal, so a stage that opened no quest (all its quests done) still
             // reports its quest points.
             const quests = sumQp(q ?? { s: session });
-            const items = heldItems(session);
+            const items = heldItems(session, opts.statusRoot);
             state = { qp: quests.qp, completedQuests: quests.completed.length, skills, source: 'STAGE_STATE', quests: quests.completed, items };
             emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills, quests: quests.completed, items })}`);
         } else if (offline) {

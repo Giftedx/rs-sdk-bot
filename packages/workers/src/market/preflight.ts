@@ -283,8 +283,8 @@ export const PROFILES: Record<string, ShopProfile> = {
     },
     taverley: {
         npc: /^jatix$/i,
-        npcSpot: { x: 2908, z: 3443 },
-        bankSpot: { x: 2934, z: 3376 },
+        npcSpot: { x: 2899, z: 3427 },
+        bankSpot: { x: 2946, z: 3368 },
         items: [
             { re: /eye of newt/i, buyPerTick: 50 },
             { re: /vial of water/i, buyPerTick: 50 },

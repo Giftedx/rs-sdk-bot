@@ -447,12 +447,32 @@ export function planStrictHerbloreAction(ctx: {
                 ((BREW_XP_25X[b.rec.key] ?? 0) / SECONDARY_TICKS_EST[b.pref.method])
                 - ((BREW_XP_25X[a.rec.key] ?? 0) / SECONDARY_TICKS_EST[a.pref.method]),
             );
+        const seenSec = new Set<number>();
         for (const { pref, rec } of candidates) {
-            const availBase = (ctx.stock[rec.unf] ?? 0) + Math.min(ctx.stock[rec.clean] ?? 0, vials);
+            if (seenSec.has(rec.sec)) continue;
+            seenSec.add(rec.sec);
+            // Aggregate recipes that share one secondary (kwuarm+lantadyme -> dragon scale dust, ranarr+avantoe -> snape grass)
+            // so split herb stacks trigger secondary gathering once their combined shortfall reaches the batch threshold.
+            const group = candidates.filter(c => c.rec.sec === rec.sec);
+            const sumUnf = group.reduce((n, c) => n + (ctx.stock[c.rec.unf] ?? 0), 0);
+            const sumClean = group.reduce((n, c) => n + (ctx.stock[c.rec.clean] ?? 0), 0);
+            const availBase = sumUnf + Math.min(sumClean, vials);
             const availSec = effectiveSecondaryCount(rec.sec, ctx.stock);
             const shortfall = availBase - availSec;
             if (shortfall > 0 && availBase > 0) {
-                const brewGain = shortfall * (BREW_XP_25X[rec.key] ?? 0);
+                let leftToBrew = shortfall;
+                let leftVials = vials;
+                let brewGain = 0;
+                for (const { rec: r } of group) {
+                    if (leftToBrew <= 0) break;
+                    const unf = ctx.stock[r.unf] ?? 0;
+                    const clean = Math.min(ctx.stock[r.clean] ?? 0, leftVials);
+                    const use = Math.min(leftToBrew, unf + clean);
+                    const useClean = Math.max(0, use - unf);
+                    leftVials -= useClean;
+                    leftToBrew -= use;
+                    brewGain += use * (BREW_XP_25X[r.key] ?? 0);
+                }
                 if ((pref.method === 'unicorn' || pref.method === 'limpwurt') && ctx.level >= 50) continue;
                 if (shortfall >= 3 || ctx.xp + brewGain >= ctx.targetXp) {
                     return {
@@ -501,8 +521,12 @@ export function planStrictHerbloreAction(ctx: {
                 ((BREW_XP_25X[b.rec.key] ?? 0) / SECONDARY_TICKS_EST[b.pref.method])
                 - ((BREW_XP_25X[a.rec.key] ?? 0) / SECONDARY_TICKS_EST[a.pref.method]),
             );
+        const seenSec = new Set<number>();
         for (const { pref, rec } of candidates) {
-            const availClean = (ctx.stock[rec.unf] ?? 0) + (ctx.stock[rec.clean] ?? 0);
+            if (seenSec.has(rec.sec)) continue;
+            seenSec.add(rec.sec);
+            const group = candidates.filter(c => c.rec.sec === rec.sec);
+            const availClean = group.reduce((n, c) => n + (ctx.stock[c.rec.unf] ?? 0) + (ctx.stock[c.rec.clean] ?? 0), 0);
             const availSec = effectiveSecondaryCount(rec.sec, ctx.stock);
             const shortfall = availClean - availSec;
             if (shortfall >= 6) {
@@ -2137,10 +2161,29 @@ export function druidSupplyBank(s: Session, fallback: { x: number; z: number; le
     return remaining >= 60_000 ? nearestHerbloreBank(s, fallback) : undefined;
 }
 
-// Buy up to five packs of water (six for goutweed, avoiding Wizards' Guild trips) and one of eyes. Visit Betty on the
-// first Falador secondary trip. Keep cash for Varrock druid gear on druid runs; goutweed needs no Varrock gear reserve.
+/**
+ * True when a goutweed Herblore run holds the Taverley Blue Dragon scales kit (Anti-dragon shield + Dusty key)
+ * but lacks a Pestle and mortar (233), so grabbing one (4 gp) from Jatix alongside Eyes of newt unlocks
+ * weapon poison (kwuarm, 3,437.5 XP) and antifire (lantadyme, 3,937.5 XP) potions.
+ */
+export function shouldBuyJatixPestle(
+    stock: Stock,
+    level: number,
+    remaining: number,
+    herbSource?: 'druids' | 'goutweed',
+): boolean {
+    if (herbSource !== 'goutweed' || level < RECIPES.weapon_poison!.level) return false;
+    if ((stock[PESTLE_AND_MORTAR] ?? 0) > 0 || !hasScalesKit(stock)) return false;
+    if ((stock[995] ?? 0) < 10) return false;
+    return remaining - readyStockBrewXp(level, stock) >= 20_000;
+}
+
+// Buy up to five packs of water (eight for goutweed, avoiding Wizards' Guild trips) and eyes of newt (one pack from
+// Betty on druid runs; four packs from Jatix on goutweed runs covering guam attack + irit super-attack, reserving 1
+// slot in the first Jatix pack for a pestle and mortar when needed). Keep cash for Varrock druid gear on druid runs;
+// goutweed needs no Varrock gear reserve.
 export function druidSupplyOrder(
-    profile: 'ardy' | 'betty', stock: Stock, level: number, remaining: number,
+    profile: 'ardy' | 'betty' | 'taverley', stock: Stock, level: number, remaining: number,
     opts?: { herbSource?: 'druids' | 'goutweed' },
 ): ShopBuyConfig | undefined {
     const water = profile === 'ardy';
@@ -2148,23 +2191,32 @@ export function druidSupplyOrder(
     const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
     const neededXp = remaining - readyStockBrewXp(level, stock);
     if (level < RECIPES.super_attack!.level || neededXp < 60_000) return;
-    // Budget one eye per five brews. Goutweed brews average ~2200 XP (restore/prayer/super-atk mix), so size 6 full packs (162).
-    const brews = Math.ceil(neededXp / (goutweed ? 2200 : BREW_XP_25X.super_attack!));
-    const waterCap = goutweed ? 162 : 135;
-    const target = water ? Math.min(waterCap, brews) : Math.min(27, Math.ceil(brews / 5));
+    // Goutweed brews guam (attack), irit (super attack), ranarr/avantoe (snape), harralander (eggs) and
+    // kwuarm/lantadyme (scales): ~1,650 brew+ID XP/potion (~52% eyes of newt).
+    const brews = Math.ceil(neededXp / (goutweed ? 1650 : BREW_XP_25X.super_attack!));
+    const waterCap = goutweed ? 216 : 135;
+    const eyeCap = goutweed
+        ? (profile === 'taverley' && shouldBuyJatixPestle(stock, level, remaining, opts?.herbSource) ? 107 : 108)
+        : 27;
+    const target = water
+        ? Math.min(waterCap, brews)
+        : Math.min(eyeCap, goutweed ? Math.ceil(brews * 0.52) : Math.ceil(brews / 5));
     const missing = target - (stock[id] ?? 0);
-    const maxSpend = goutweed ? (water ? 1000 : 250) : (water ? 1500 : 500);
+    const coins = stock[995] ?? 0;
+    const maxSpend = goutweed
+        ? (water ? Math.min(1350, Math.max(1000, coins - 700)) : Math.min(750, Math.max(150, coins)))
+        : (water ? 1500 : 500);
     const coinReserve = goutweed ? 0 : 3000;
-    if (missing < 6 || (stock[995] ?? 0) < maxSpend + coinReserve) return;
+    if (missing < 6 || coins < maxSpend + coinReserve) return;
     return {
         mode: 'shop-buy', profile, items: water ? '^vial of water$' : '^eye of newt$',
         stockTarget: target, maxItems: missing, stopAtTarget: true, bankPack: true, bankAt: 0,
-        maxSpend, float: maxSpend, noBuyTicks: 1, cap: water ? 900 : 500,
+        maxSpend, float: maxSpend, noBuyTicks: 1, cap: water ? 1100 : 900,
     };
 }
 
-// The seller each supply profile walks to (market/preflight.ts SHOP_PROFILES): Aemad 590, Betty 583 (shop-index.ts).
-export const DRUID_SUPPLY_SELLER: Readonly<Record<'ardy' | 'betty', number>> = { ardy: 590, betty: 583 };
+// The seller each supply profile walks to (market/preflight.ts SHOP_PROFILES): Aemad 590, Betty 583, Jatix 587.
+export const DRUID_SUPPLY_SELLER: Readonly<Record<'ardy' | 'betty' | 'taverley', number>> = { ardy: 590, betty: 583, taverley: 587 };
 
 /**
  * Whether the supply step skips its seller: the world's open record shows the shelf camped, or the account's last
@@ -2183,18 +2235,86 @@ export function skipDruidSupplyShop(o: {
     return o.otherSource && (o.camped(o.npcId, o.itemId) || o.seenShort(o.npcId, o.itemId, o.want));
 }
 
+const JATIX_SHOP_TILE = { x: 2899, z: 3427, level: 0 };
+
+/**
+ * Buys 1 Pestle and mortar (233, 4 gp) plus up to 26 Eyes of newt (221, 3 gp) in a single Falador West Bank -> Jatix
+ * trip so acquiring the pestle adds zero extra walks before the remaining full 27-slot Eye of newt packs.
+ */
+async function buyJatixPestlePack(
+    s: Session,
+    eyesWanted: number,
+    coinsBudget: number,
+    stop: () => boolean,
+): Promise<void> {
+    await openBankAt(s, FALADOR_WEST_BANK, 'jatix pestle bank', stop);
+    await depositPackFastOrBot(s, stop);
+    const bankCoins = s.sdk.getState()?.bank.items.find(i => i.id === 995)?.count ?? 0;
+    const takeCoins = Math.min(bankCoins, Math.max(10, coinsBudget));
+    if (takeCoins < 10) {
+        captureOpenBank(s);
+        await s.bot.closeBank();
+        return;
+    }
+    await withdrawItemsBatchFast(s, [{ id: 995, amount: takeCoins }], { stop, timeoutTicks: 8 });
+    captureOpenBank(s);
+    await closeBankForWalk(s);
+    if (stop()) return;
+    await walkToTile(s, JATIX_SHOP_TILE, 'Jatix herblore shop', stop, 2);
+    if (stop()) return;
+    const open = await s.bot.openShop(/^jatix$/i);
+    if (open.success && await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen || stop(), { timeoutTicks: 8 })) {
+        const shelf = s.sdk.getState()?.shop?.shopItems ?? [];
+        const pestle = shelf.find(i => i.id === PESTLE_AND_MORTAR && i.count > 0);
+        if (pestle) {
+            await s.bot.buyFromShop(/^pestle and mortar$/i, 1);
+            await waitUntil(s, () => held(s, PESTLE_AND_MORTAR) > 0 || stop(), { timeoutTicks: 5 });
+        } else {
+            markShopItemDrained('jatix', PESTLE_AND_MORTAR);
+        }
+        const eyeWant = Math.min(26, Math.max(0, eyesWanted), Math.max(0, 28 - s.sdk.getInventory().length));
+        const eyeShelf = eyeWant > 0 ? shelf.find(i => i.id === RECIPES.super_attack!.sec && i.count > 0) : undefined;
+        if (eyeShelf && !stop()) {
+            await s.bot.buyFromShop(/^eye of newt$/i, Math.min(eyeWant, eyeShelf.count));
+            await waitUntil(s, () => held(s, RECIPES.super_attack!.sec) > 0 || stop(), { timeoutTicks: 5 });
+        }
+        await s.bot.closeShop().catch(() => undefined);
+    }
+    if (stop()) return;
+    await refreshBankStock(s, FALADOR_WEST_BANK, stop);
+    const after = currentStock(s);
+    console.log(`DRUID_SUPPLY jatix_pestle pestle=${after[PESTLE_AND_MORTAR] ?? 0} eyes=${after[RECIPES.super_attack!.sec] ?? 0} tick=${s.tick()}`);
+}
+
 /** 'skipped': the seller's shelf was camped or seen short and another source serves; a later trip past it can buy. */
 async function stockDruidSupplies(
-    s: Session, profile: 'ardy' | 'betty', targetXp: number, stop: () => boolean, wizardsVials = false,
+    s: Session, profile: 'ardy' | 'betty' | 'taverley', targetXp: number, stop: () => boolean, wizardsVials = false,
     herbSource?: 'druids' | 'goutweed',
 ): Promise<'skipped' | 'done'> {
     if (stop()) return 'done';
     const water = profile === 'ardy';
-    const npc = water ? 'aemad' : 'betty';
+    const npc = water ? 'aemad' : profile === 'taverley' ? 'jatix' : 'betty';
     const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
     const xp = s.sdk.getSkillXp('Herblore') ?? 0;
+    const level = levelForXp(xp);
     const stock = currentStock(s);
-    const order = druidSupplyOrder(profile, stock, levelForXp(xp), targetXp - xp, { herbSource });
+    let order = druidSupplyOrder(profile, stock, level, targetXp - xp, { herbSource });
+    const needPestle = profile === 'taverley'
+        && shouldBuyJatixPestle(stock, level, targetXp - xp, herbSource)
+        && !isShopItemDrained('jatix', PESTLE_AND_MORTAR);
+    if (needPestle) {
+        const eyesWanted = order && !isShopItemDrained(npc, id) ? (order.maxItems ?? 0) : 0;
+        await buyJatixPestlePack(s, eyesWanted, Math.min(180, Math.max(10, order?.maxSpend ?? 50)), stop);
+        if (stop()) return 'done';
+        if (order) {
+            const afterStock = currentStock(s);
+            const remainingEyes = Math.max(0, (order.stockTarget ?? 0) - (afterStock[id] ?? 0));
+            const spendLeft = Math.min(order.maxSpend ?? 750, afterStock[995] ?? 0);
+            order = remainingEyes >= 6 && spendLeft >= 20
+                ? { ...order, maxItems: remainingEyes, maxSpend: spendLeft, float: spendLeft }
+                : undefined;
+        }
+    }
     if (!order || isShopItemDrained(npc, id)) return 'done';
     const { campedFor, seenShortFor } = await import('../quest/sweep-travel');
     const npcId = DRUID_SUPPLY_SELLER[profile];
@@ -2221,7 +2341,7 @@ async function stockDruidSupplies(
     if (result.bankedTotal === result.boughtTotal && s.bankObservation?.()?.items) {
         captureOpenBank(s);
     } else {
-        await refreshBankStock(s, water ? ARDY_NORTH_BANK : { x: 3092, z: 3243, level: 0 }, stop);
+        await refreshBankStock(s, water ? ARDY_NORTH_BANK : profile === 'taverley' ? FALADOR_WEST_BANK : { x: 3092, z: 3243, level: 0 }, stop);
     }
     return 'done';
 }
@@ -3577,6 +3697,11 @@ export async function runHerbloreDruids(
                 identified += await identifyAtBank5PerTick(s, action.dirtyIds, activeBank, targetXp, stop);
                 continue;
             }
+            if (supplyRun && !checkedEyes && opts.herbSource === 'goutweed' && activeBank === FALADOR_WEST_BANK) {
+                checkedEyes = true;
+                await stockDruidSupplies(s, 'taverley', targetXp, stop, opts.useWizardsVials, opts.herbSource);
+                continue;
+            }
             if (action.kind === 'grind') {
                 await grindAtBank(s, action.rawId, action.secId, activeBank, stop);
                 continue;
@@ -3614,7 +3739,7 @@ export async function runHerbloreDruids(
                 }
                 if (supplyRun && !checkedEyes && (action.method === 'snape' || action.method === 'scales')) {
                     checkedEyes = true;
-                    await stockDruidSupplies(s, 'betty', targetXp, stop, opts.useWizardsVials, opts.herbSource);
+                    await stockDruidSupplies(s, opts.herbSource === 'goutweed' ? 'taverley' : 'betty', targetXp, stop, opts.useWizardsVials, opts.herbSource);
                 }
                 continue;
             }

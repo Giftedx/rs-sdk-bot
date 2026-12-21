@@ -196,7 +196,7 @@ describe('talk-plans.json integrity', () => {
         expect(cleared.slice(0, cleared.indexOf('continue;'))).not.toContain('waitTicks(1)');
         // sprintLoc: an op goes out only with no meal in flight, and the hold covers the whole sprint.
         const sprint = src.slice(src.indexOf('const sprintLoc = async'), src.indexOf('if (inCell()) throw new Jailed(subLabel);', src.indexOf('const sprintLoc = async')));
-        expect(sprint).toContain('if ((!sent || dOpen || idleTicks >= 2) && !locOpBlocked()) {');
+        expect(sprint).toContain('if ((!sent || dOpen || idleTicks >= (adj ? 5 : 2)) && !locOpBlocked()) {');
         expect(sprint).toMatch(/locOpPending = true;\s+try \{/);
         expect(sprint).toMatch(/\} finally \{\s+locOpPending = false;\s+\}/);
     });

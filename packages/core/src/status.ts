@@ -364,6 +364,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         return false;
     };
     let lastBankGeneration = 0;
+    let lastWrittenBankGeneration = 0;
     const observeBank = () => {
         const observed = s.bankObservation?.();
         // An open modal with [] is not proof of an empty bank. Only a completed
@@ -374,19 +375,12 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             lastBankGeneration = observed.generation;
         }
     };
-    // A bank visit can finish between the five-tick writes. Capture it before close as well as each tick.
-    const bot = (s as any).bot;
-    const restoredBotMethods: Array<() => void> = [];
-    for (const method of ['closeBank', 'closeInterface']) if (typeof bot?.[method] === 'function') {
-        const original = bot[method], bound = original.bind(bot);
-        const wrapped = (...args: unknown[]) => { observeBank(); return bound(...args); };
-        bot[method] = wrapped;
-        restoredBotMethods.push(() => { if (bot[method] === wrapped) bot[method] = original; });
-    }
     const hostedEnv = opts.env;
     const readEnv = (k: string): string | undefined => hostedEnv?.[k] ?? process.env[k];
     const localServer = isLocalServer(server);
-    const hostedPool = Boolean((globalThis as { __rsBotHost?: unknown }).__rsBotHost) || process.env.RS_HOST_POOL === '1' || process.env.HOST_POOL === '1';
+    const hostRegistry = (globalThis as { __rsBotHost?: unknown }).__rsBotHost;
+    const hostedPool = (hostRegistry instanceof Map ? hostRegistry.size > 0 : Boolean(hostRegistry))
+        || process.env.RS_HOST_POOL === '1' || process.env.HOST_POOL === '1';
     const asyncWriter: CoalescedAtomicWriter | null = !localServer || hostedPool ? createCoalescedAtomicWriter(file) : null;
     const buildPayload = (): string | null => {
         // A late callback or repeated stop from an earlier login cannot replace this account's current row.
@@ -443,12 +437,14 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     const write = (sync = false, final = false) => {
         const payload = buildPayload();
         if (payload === null) return;
+        const writtenBankGen = lastBankGeneration;
         // Live periodic heartbeats coalesce asynchronously without blocking the pool event loop on Atomics.wait.
         // Final shutdown writes flush synchronously so peers and live acceptance always see durable status rows.
         try {
             if (asyncWriter && !final) asyncWriter.schedule(payload);
             else if (asyncWriter) asyncWriter.flushSync(payload, 4);
             else writeAtomicFile(file, payload, { maxRetries: sync ? 4 : 0 });
+            lastWrittenBankGeneration = writtenBankGen;
         } catch { /* the dashboard is optional */ }
     };
     observeQuests();
@@ -456,10 +452,32 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     try {
         const initial = buildPayload();
         if (initial !== null) {
-            try { writeAtomicFile(file, initial, { maxRetries: asyncWriter ? 0 : 1 }); }
-            catch { if (asyncWriter) asyncWriter.schedule(initial); }
+            const writtenBankGen = lastBankGeneration;
+            try {
+                writeAtomicFile(file, initial, { maxRetries: asyncWriter ? 0 : 1 });
+                lastWrittenBankGeneration = writtenBankGen;
+            } catch {
+                if (asyncWriter) {
+                    asyncWriter.schedule(initial);
+                    lastWrittenBankGeneration = writtenBankGen;
+                }
+            }
         }
     } catch { /* the dashboard is optional */ }
+    // A bank visit can finish between periodic writes or in the same wall-clock ms as openBank.
+    // Capture and flush any unwritten bank generation before closing the modal clears bankObservation().
+    const bot = (s as any).bot;
+    const restoredBotMethods: Array<() => void> = [];
+    for (const method of ['closeBank', 'closeInterface']) if (typeof bot?.[method] === 'function') {
+        const original = bot[method], bound = original.bind(bot);
+        const wrapped = (...args: unknown[]) => {
+            observeBank();
+            if (lastBankGeneration !== lastWrittenBankGeneration) write(true);
+            return bound(...args);
+        };
+        bot[method] = wrapped;
+        restoredBotMethods.push(() => { if (bot[method] === wrapped) bot[method] = original; });
+    }
     let hpSkillIdx = -1;
     const readHpLevel = (skills: readonly any[] | undefined): number | undefined => {
         if (!skills) return undefined;
@@ -473,7 +491,6 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     let lastWrittenPhase = lines.line;
     let lastWrittenResult = lines.result;
     let lastWrittenWait = lines.wait;
-    let lastWrittenBankAt = bankAt;
     let lastWrittenHp = readHpLevel(s.sdk.getState()?.skills);
     // A lockstep practice world runs ticks as fast as its bots answer, and no dashboard follows a bench account tick
     // by tick: bank changes, login, logout, and the wall-clock heartbeat still write immediately, while periodic tick
@@ -486,7 +503,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         const st = s.sdk.getState();
         trackInGameEquipment(st?.equipment);
         if (++n % questEvery === 0 || !quests) observeQuests();
-        const bankChanged = bankAt !== lastWrittenBankAt;
+        const bankChanged = lastBankGeneration !== lastWrittenBankGeneration;
         const hpNow = localServer ? undefined : readHpLevel(st?.skills);
         const delta = bankChanged || (!localServer && (
             lines.line !== lastWrittenPhase
@@ -498,7 +515,6 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             lastWrittenPhase = lines.line;
             lastWrittenResult = lines.result;
             lastWrittenWait = lines.wait;
-            lastWrittenBankAt = bankAt;
             if (!localServer) lastWrittenHp = hpNow;
             write(bankChanged);
         }
@@ -527,6 +543,10 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         bankView: (): { id: number; count: number }[] | null => {
             observeBank();
             return bank ? bank.map(i => ({ id: i.id, count: i.count })) : null;
+        },
+        bankNamedView: (): { id: number; name: string; count: number }[] | null => {
+            observeBank();
+            return bank ? bank.map(i => ({ id: i.id, name: i.name, count: i.count })) : null;
         },
         stop: () => {
             clearInterval(beat);
