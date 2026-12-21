@@ -45,6 +45,7 @@ export function arrowAssemblyClicks(pairs: number, cap = USER_EVENT_CAP) {
     return Math.min(cap, Math.ceil(pairs / 15));
 }
 export const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
+export const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 } as const;
 export const VARROCK_SW_TREES = { x: 3143, z: 3400, level: 0 } as const;
 export const LUMBRIDGE_CHICKENS = { x: 3229, z: 3298, level: 0 } as const;
 const COINS = 995;
@@ -151,6 +152,27 @@ export function isSafeDraynorTree(loc: { x: number; z: number; name?: string; re
 // Start a distant chop with OpLoc so the server selects a reachable side of the tree.
 export function shaftChopMode(distance: number, knifeReady: boolean) {
     return distance <= 4 && knifeReady ? 'reset' : 'chop';
+}
+
+/** Bank to open after shopping at Lowe (3234,3426): Varrock East Bank (19 tiles east) instead of returning to a distant start bank (e.g. Ardougne). */
+export function postLoweBank(
+    inspectBank: { x: number; z: number; level: number },
+    shoppedAtLowe: boolean,
+): { x: number; z: number; level: number } {
+    if (!shoppedAtLowe) return inspectBank;
+    return Math.max(Math.abs(inspectBank.x - LOWE_SPOT.x), Math.abs(inspectBank.z - LOWE_SPOT.z)) <= 60
+        ? inspectBank
+        : VARROCK_EAST_BANK;
+}
+
+/** Final bank for depositing finished arrows: stay at activeBank when assembling owned parts in place with no smith/chop/feather trip. */
+export function arrowsOwnFinalBank(
+    activeBank: { x: number; z: number; level: number },
+    plan: Pick<ArrowsOwnPlan, 'barsToSmith' | 'logsToCut' | 'needsFeatherSupplies'>,
+): { x: number; z: number; level: number } {
+    return plan.barsToSmith === 0 && plan.logsToCut === 0 && !plan.needsFeatherSupplies
+        ? activeBank
+        : VARROCK_WEST_BANK;
 }
 
 export async function makeArrowsOwn(
@@ -337,6 +359,8 @@ export async function makeArrowsOwn(
         arrows: total(IRON_ARROW), tips: total(IRON_TIP), headless: total(HEADLESS), feathers: total(FEATHER), shafts: total(SHAFT),
     });
     const toBuy = arrowsToBuy(goalArrows, stockNow());
+    let activeBank: { x: number; z: number; level: number } = inspectBank;
+    let shoppedAtLowe = false;
     if (toBuy > 0 && total(COINS) > 0 && process.env.ARROW_SHOP !== '0' && !over()) {
         // Lowe's buyer goes straight to the shop when the pack holds only coins (runShopBuy preFundedStackable).
         await depositPack(s, i => i.id === COINS);
@@ -347,6 +371,7 @@ export async function makeArrowsOwn(
         const banked = bankCount(IRON_ARROW);
         if (coins > 0 && !over()) {
             await walkTo(LOWE_SPOT, 'Lowe');
+            shoppedAtLowe = true;
             // Arrows stack: no bank trip each 100 (bankAt 0). A bank visit counts the banked arrows in the stock target.
             const res = await runShopBuy(s, {
                 mode: 'shop-buy',
@@ -364,7 +389,8 @@ export async function makeArrowsOwn(
             }, over);
             console.log(`ARROW_SHOP ${JSON.stringify({ want: toBuy, bought: res.boughtTotal, spent: res.spentTotal, stop: res.stop, ticks: res.ticks })}`);
         }
-        await openTargetBank(inspectBank);
+        activeBank = postLoweBank(inspectBank, shoppedAtLowe);
+        await openTargetBank(activeBank);
     }
     // The maker gathers only for the arrows short of the need: Lowe's arrows past it are a margin, not worth the chickens.
     // The owned parts still make their arrows up to the goal.
@@ -384,7 +410,9 @@ export async function makeArrowsOwn(
         };
     }
 
-    const varrockFirst = inspectBank.x === VARROCK_WEST_BANK.x && inspectBank.z === VARROCK_WEST_BANK.z;
+    const varrockFirst =
+        (activeBank.x === VARROCK_WEST_BANK.x && activeBank.z === VARROCK_WEST_BANK.z)
+        || (activeBank.x === VARROCK_EAST_BANK.x && activeBank.z === VARROCK_EAST_BANK.z);
     const smithArrowtips = async () => {
         if (plan.barsToSmith <= 0 || over()) return;
         const res = await runSmithBatch(s, {
@@ -422,15 +450,17 @@ export async function makeArrowsOwn(
         if (bRow && bRow.count > 0) batchWithdraws.push({ id, amount: bRow.count, name: bRow.name });
     }
     let needShopKnife = false;
-    if (held(KNIFE) === 0) {
-        const kRow = bankItems().find(i => i.id === KNIFE);
-        if (kRow && kRow.count > 0) batchWithdraws.push({ id: KNIFE, amount: 1, name: kRow.name });
-        else needShopKnife = true;
-    }
-    if (!AXES_DESC.some(owns)) {
-        const aRow = AXES_DESC.map(id => bankItems().find(i => i.id === id)).find(Boolean);
-        if (!aRow) throw Error('arrows-own: no woodcutting axe in pack, worn, or bank');
-        batchWithdraws.push({ id: aRow.id, amount: 1, name: aRow.name });
+    if (plan.logsToCut > 0) {
+        if (held(KNIFE) === 0) {
+            const kRow = bankItems().find(i => i.id === KNIFE);
+            if (kRow && kRow.count > 0) batchWithdraws.push({ id: KNIFE, amount: 1, name: kRow.name });
+            else needShopKnife = true;
+        }
+        if (!AXES_DESC.some(owns)) {
+            const aRow = AXES_DESC.map(id => bankItems().find(i => i.id === id)).find(Boolean);
+            if (!aRow) throw Error('arrows-own: no woodcutting axe in pack, worn, or bank');
+            batchWithdraws.push({ id: aRow.id, amount: 1, name: aRow.name });
+        }
     }
     let fastMeleeId: number | undefined;
     if (plan.needsFeatherSupplies) {
@@ -453,7 +483,7 @@ export async function makeArrowsOwn(
     }
     if (needShopKnife && held(KNIFE) === 0) {
         await ensureKnife(s, { stop: over, cap: left(), bankFinal: false });
-        await openTargetBank(inspectBank);
+        await openTargetBank(activeBank);
     }
     await s.bot.closeBank().catch(() => undefined);
 
@@ -682,9 +712,10 @@ export async function makeArrowsOwn(
         }
     }
 
-    await walkWeaveTo(VARROCK_WEST_BANK);
+    const finalBank = arrowsOwnFinalBank(activeBank, plan);
+    if (!near(finalBank, 4)) await walkWeaveTo(finalBank);
     await burstAssemble();
-    await openTargetBank(VARROCK_WEST_BANK);
+    await openTargetBank(finalBank);
     const genBeforeDep = s.bankObservation?.()?.generation ?? 0;
     // Deposit pack clutter while banking iron arrows cleanly so STAGE_STATE sees >= targetArrows.
     if (hasDirectChannel(s)) {
