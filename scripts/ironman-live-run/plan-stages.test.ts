@@ -865,8 +865,8 @@ describe('the row runner rules', () => {
         expect(order.indexOf('fletch-10-unlock')).toBeLessThan(order.indexOf('monkey-madness'));
         const fletch = (PLAN_ROWS['fletch-10-unlock'] as { steps: RowStep[] }).steps;
         const mm = (PLAN_ROWS['monkey-madness'] as { steps: RowStep[] }).steps;
-        expect(fletch.at(-1)).toEqual(MM_WOOL_STEP);
-        expect(fletch.at(-1)!.quest).toBeUndefined();
+        expect(fletch[0]).toEqual(MM_WOOL_STEP);
+        expect(fletch[0]!.quest).toBeUndefined();
         expect(mm[0]).toEqual({ ...MM_WOOL_STEP, quest: 'Monkey Madness' });
         const tree = (PLAN_ROWS['grand-tree'] as { steps: RowStep[] }).steps[0]!;
         expect(parseStep(tree.text).env.QUEST_CHAIN_NEXT).toBe('mm');
@@ -875,7 +875,7 @@ describe('the row runner rules', () => {
         const wool = parseStatusView({ name: 'Iron', bank: [{ id: BALL_OF_WOOL, name: 'Ball of wool', count: 1 }] }, 'Iron');
         expect(stepDecision(mm[0]!, wool)).toEqual({ run: false, why: `item ${BALL_OF_WOOL} already owned` });
         expect(stepDecision(mm[0]!, view()).run).toBe(true);
-        expect(stepDecision(fletch.at(-1)!, wool).run).toBe(false);
+        expect(stepDecision(fletch[0]!, wool).run).toBe(false);
     });
 
     test('the Doric and Imp Catcher sweeps bank this side of the Al Kharid toll', () => {
