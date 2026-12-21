@@ -194,6 +194,8 @@ export {
     entranaSeaweedTake,
     entranaStartBank,
     entranaTelegrabRunes,
+    entranaWalkBlowAction,
+    type EntranaWalkBlowDecision,
     excessInventoryInputDeposits,
     FOUNTAIN_OF_HEROES,
     furnaceGlassRecipe,
