@@ -522,6 +522,8 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(behindTaverleyDustyGate({ worldX: 2910, worldZ: 9830, level: 0 })).toBe(false);
     expect(slayerStallBudget('bloodveld')).toEqual({ minTicks: 180, maxTicks: 260 });
     expect(slayerStallBudget('hellhounds')).toEqual({ minTicks: 180, maxTicks: 260 });
+    expect(slayerStallBudget('werewolves')).toEqual({ minTicks: 140, maxTicks: 200 });
+    expect(slayerStallBudget('shadow warriors')).toEqual({ minTicks: 140, maxTicks: 200 });
     expect(slayerStallBudget('trolls')).toEqual({ minTicks: 140, maxTicks: 200 });
 
     // Fire Altar pocket (2584,4840,0 after rc-fire-yanille) skips unreachable Mage Arena Bank and ranks Duel Arena / Al Kharid via exit portal.

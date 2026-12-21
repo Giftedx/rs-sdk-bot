@@ -114,7 +114,7 @@ const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'coc
 const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds']);
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
-    'fire giants', 'bloodveld', 'hellhounds', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves',
+    'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves',
 ]);
 export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
