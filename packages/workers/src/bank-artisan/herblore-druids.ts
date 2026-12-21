@@ -3789,8 +3789,8 @@ export async function runHerbloreDruids(
             const faladorTeleRunes = opts.herbSource === 'goutweed' && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 37
                 ? goutweedSupplyFaladorRunes(wornWeapon, stockNow, remXp, 1)
                 : [];
-            const maxSlots = faladorTeleRunes.length > 0 && (method === 'eggs' || method === 'snape')
-                ? 28 - faladorTeleRunes.length
+            const maxSlots = faladorTeleRunes.length > 0 && (method === 'eggs' || method === 'snape' || method === 'scales')
+                ? (method === 'scales' ? 21 : 28) - faladorTeleRunes.length
                 : undefined;
             const wantBatch = capSecondaryBatchToTargetXp(method, want, remXp, readyXp, {
                 herbSource: opts.herbSource,

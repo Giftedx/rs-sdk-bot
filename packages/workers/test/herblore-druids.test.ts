@@ -484,6 +484,10 @@ describe('faladorChainedSecondary', () => {
         // and respect maxSlots when carrying Falador return teleport runes.
         expect(capSecondaryBatchToTargetXp('snape', 7, 55_478, 0, { herbSource: 'goutweed', maxSlots: 25 })).toBe(20);
         expect(capSecondaryBatchToTargetXp('scales', 6, 55_000, 0, { herbSource: 'goutweed' })).toBe(15);
+        // Blue dragon scales carry Dusty key (1) + food (6) + 3 Falador return runes = 10 slots -> 18 free slots;
+        // maxSlots: 18 prevents a 21-scale target from splitting into a second 3-scale Taverley Dungeon trip.
+        expect(capSecondaryBatchToTargetXp('scales', 6, 150_000, 0, { herbSource: 'goutweed', maxSlots: 18 })).toBe(18);
+        expect(capSecondaryBatchToTargetXp('scales', 12, 55_000, 0, { herbSource: 'goutweed', maxSlots: 18 })).toBe(18);
         expect(capSecondaryBatchToTargetXp('snape', 10, 200_000, 0, { herbSource: 'goutweed', maxSlots: 25 })).toBe(25);
         // Taverley scales return Falador teleport rune planner respects Magic 37, worn staves, bank stock, and pack slots.
         expect(planCombatReturnTeleportRunes([], [{ id: 563, count: 10 }, { id: 556, count: 30 }, { id: 555, count: 10 }], [], 99, 'falador'))
