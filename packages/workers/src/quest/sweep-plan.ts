@@ -8,7 +8,7 @@ import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tier
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
-import { crossesSea, locsByDistance, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
+import { crossesSea, locsByDistance, onKaramja, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { foodTotalHeal, questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { isMorytaniaSurfaceTile, knownBankRecords, knownBankRecordsFor } from '../../../core/src/trip';
@@ -1333,6 +1333,10 @@ export function crossesWhiteWolfMountain(from: Tile, to: Tile): boolean {
     return (from.x >= 2875 && to.x <= 2845) || (from.x <= 2845 && to.x >= 2875);
 }
 
+const KARAMJA_FERRY_COST = 40;
+const KARAMJA_EXIT_BRIMHAVEN = { from: { x: 2772, z: 3234, level: 0 }, to: { x: 2683, z: 3271, level: 0 } } as const;
+const KARAMJA_EXIT_MUSA = { from: { x: 2954, z: 3147, level: 0 }, to: { x: 3029, z: 3217, level: 0 } } as const;
+
 export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[]): Tile[] {
     const inPocket = at.z >= 4000 && at.z < UNDERGROUND;
     const travelEdges = actor || inPocket ? (edges ?? loadTravel()) : [];
@@ -1348,8 +1352,19 @@ export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[
     const a = here.level !== 0 && !BANKS.some(b => b.level === here.level && cheb(here, b) <= 40)
         ? { ...here, level: 0 } : here;
     const landings = actor ? travelEdges.filter((t) => t.from === null && t.to.level === a.level && travelAllowed(t, actor)) : [];
-    const walkDist = (from: Tile, to: Tile) => cheb(from, to) + (crossesWhiteWolfMountain(from, to) ? WHITE_WOLF_MOUNTAIN_PENALTY : 0);
-    const score = (bank: Tile) => Math.min(walkDist(a, bank), ...landings.map((t) => t.cost + walkDist(t.to, bank)));
+    const directWalkDist = (from: Tile, to: Tile) => cheb(from, to) + (crossesWhiteWolfMountain(from, to) ? WHITE_WOLF_MOUNTAIN_PENALTY : 0);
+    // From Karamja to a mainland bank, price the actual ferry exits (Brimhaven->Ardougne and Musa Point->Port Sarim)
+    // rather than straight-line ocean Chebyshev, which falsely ranks Yanille Bank closer than Ardougne South Bank.
+    const walkDist = (from: Tile, to: Tile) => {
+        if (from.level === 0 && to.level === 0 && onKaramja(from) && !onKaramja(to) && to.z < 4000) {
+            return Math.min(
+                cheb(from, KARAMJA_EXIT_BRIMHAVEN.from) + KARAMJA_FERRY_COST + directWalkDist(KARAMJA_EXIT_BRIMHAVEN.to, to),
+                cheb(from, KARAMJA_EXIT_MUSA.from) + KARAMJA_FERRY_COST + directWalkDist(KARAMJA_EXIT_MUSA.to, to),
+            );
+        }
+        return directWalkDist(from, to);
+    };
+    const score = (bank: Tile) => Math.min(walkDist(a, bank), ...landings.map((t) => t.cost + directWalkDist(t.to, bank)));
     const pool = isMorytaniaSurfaceTile(at) ? knownBankRecordsFor(at) : BANKS;
     return pool.filter((b) => b.level === a.level && (b.z < 4000 || cheb(at, b) <= 64)).sort((x, y) => score(x) - score(y));
 }

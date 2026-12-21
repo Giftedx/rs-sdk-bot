@@ -4501,3 +4501,14 @@ test('tourLegCost + nextBuyIndex + collectStageStops route Death Plateau via Bak
  expect(barmanGateEntry(baker, barman, true)).toBe(false);
  expect(barmanGateEntry(baker, westBar, true)).toBe(true);
 });
+
+test('nearestBanks from Karamja prices ferry exits (Ardougne South Bank from TBWT, Draynor from Musa Point) instead of ocean straight-line Yanille', async () => {
+ const { nearestBanks } = await import('../src/quest/sweep-plan');
+
+ // Tai Bwo Wannai (Timfraku, 2781,3087) -> Brimhaven ferry -> Ardougne Port (2683,3271) -> Ardougne South Bank (2655,3283), NOT Yanille (2613,3092).
+ expect((nearestBanks({ x: 2781, z: 3087, level: 0 })[0] as { site?: string })?.site).toBe('bank:ardougne-south-bank:0');
+ // Brimhaven (2772,3234) -> Ardougne South Bank.
+ expect((nearestBanks({ x: 2772, z: 3234, level: 0 })[0] as { site?: string })?.site).toBe('bank:ardougne-south-bank:0');
+ // Musa Point (2925,3143) -> Port Sarim ferry (3029,3217) -> Draynor Bank (3092,3243).
+ expect((nearestBanks({ x: 2925, z: 3143, level: 0 })[0] as { site?: string })?.site).toBe('bank:draynor-bank:0');
+});
