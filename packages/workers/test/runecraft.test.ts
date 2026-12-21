@@ -4203,7 +4203,7 @@ test('runStrictFireRunecraft mines gold ores, smelts via single-ore oplocu, and 
                 getSkill: (n: string) =>
                     n === 'Runecraft'
                         ? { baseLevel: rcLevel, level: rcLevel, experience: rcXp }
-                        : n === 'Mining' || n === 'Crafting' || n === 'Magic'
+                        : n === 'Mining' || n === 'Smithing' || n === 'Crafting' || n === 'Magic'
                             ? { baseLevel: 66, level: 66, experience: 500_000 }
                             : { baseLevel: 1, level: 1, experience: 0 },
                 getSkillXp: (n: string) => (n === 'Runecraft' ? rcXp : 0),
@@ -4715,4 +4715,18 @@ test('planDuelingPrep scales MoreHaggis to 7 rings via Ardy Gem Stall (Diamond s
     expect(plan10).not.toBeNull();
     expect(plan10!.targetRings).toBeLessThanOrEqual(10);
     expect(plan10!.targetRings).toBeGreaterThanOrEqual(9);
+
+    // Below Smithing 40 with 0 gold bars, refuses gold-ore mining/smelting cleanly instead of failing at the furnace.
+    const planLowSmith = planDuelingPrep({
+        bankItems: baseBank,
+        miningLevel: 99,
+        smithingLevel: 39,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planLowSmith).toBeNull();
 });

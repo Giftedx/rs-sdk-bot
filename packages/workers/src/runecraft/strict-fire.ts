@@ -167,6 +167,7 @@ export function canCastArdougneTeleport(s: Session): boolean {
 export function planDuelingPrep(opts: {
     bankItems: readonly { id: number; count: number }[];
     miningLevel: number;
+    smithingLevel?: number;
     magicLevel: number;
     craftingLevel: number;
     canArdyTele: boolean;
@@ -186,7 +187,8 @@ export function planDuelingPrep(opts: {
         canSellDiamond,
         canClickComponent,
     } = opts;
-    const allowGoldMine = opts.allowGoldMine !== false;
+    const canSmeltGold = (opts.smithingLevel ?? 40) >= 40;
+    const allowGoldMine = opts.allowGoldMine !== false && canSmeltGold;
     const maxRingsCap = Math.min(opts.maxRings ?? 10, 10);
     if (maxRingsCap < 1 || magicLevel < 27 || craftingLevel < 27) return null;
 
@@ -406,6 +408,7 @@ export async function craftAlKharidDuelingToCastleWars(
 
     if (!s.bankObservation?.()) await openBankChecked('dueling-prep-load');
     const miningLvl = s.sdk.getSkill('Mining')?.baseLevel ?? 1;
+    const smithingLvl = s.sdk.getSkill('Smithing')?.baseLevel ?? 1;
     const canInteractLoc = typeof s.sdk.sendInteractLoc === 'function';
     const canClickComponent = typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function';
     const canShop = typeof s.bot?.openShop === 'function' && typeof s.bot?.buyFromShop === 'function' && typeof s.bot?.closeShop === 'function';
@@ -413,6 +416,7 @@ export async function craftAlKharidDuelingToCastleWars(
     const plan = planDuelingPrep({
         bankItems: curBankItems(),
         miningLevel: miningLvl,
+        smithingLevel: smithingLvl,
         magicLevel: magicLevel(),
         craftingLevel: craftLevel(),
         canArdyTele: canCastArdougneTeleport(s),
@@ -1090,6 +1094,7 @@ export async function runStrictFireRunecraft(
                 ? planDuelingPrep({
                     bankItems: bankItemsNow(),
                     miningLevel: s.sdk.getSkill('Mining')?.baseLevel ?? 1,
+                    smithingLevel: s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
                     magicLevel: magicLevel(),
                     craftingLevel: s.sdk.getSkill('Crafting')?.baseLevel ?? 1,
                     canArdyTele: canCastArdougneTeleport(s),
