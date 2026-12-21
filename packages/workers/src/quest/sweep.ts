@@ -151,6 +151,8 @@ import {
     withOwnedAxe,
     withOwnedIkovBow,
     withOwnedPickaxe,
+    tbwtOwnedSpear,
+    withOwnedTbwtSpear,
     questSkillTraining,
     questTravelItems,
     reservedEdible,
@@ -1741,6 +1743,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'upass') base = withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);
+            if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
+                const spearPlan = withOwnedTbwtSpear(base, food, pack(), rows());
+                base = spearPlan.base;
+                food.clear();
+                for (const [id, n] of spearPlan.food) food.set(id, n);
+            }
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
@@ -1911,7 +1919,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             else if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
                 if (countItems(owned, 3162) === 0) gather.tools.push({ id: 946, count: 1 });
                 if (countItems(owned, 3127) === 0) gather.tools.push({ id: 590, count: 1 });
-                if (countItems(owned, 3125) === 0 || countItems(owned, 1239) === 0) {
+                if (countItems(owned, 3125) === 0 || tbwtOwnedSpear(owned) === undefined) {
                     const weapon = fireMeleeWeapon(owned, skill);
                     if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
                     const hasFireStaff = countItems(owned, 1387) > 0;
