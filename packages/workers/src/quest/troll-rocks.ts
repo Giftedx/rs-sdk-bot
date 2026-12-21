@@ -3,6 +3,59 @@ type Loc = { id: number; x: number; z: number };
 /** Dad's spawn coordinate in Troll Arena (`quest_troll.rs2:85` `0_45_56_32_29`), 15 tiles east of `ARENA_IN` (viewport edge). */
 export const TROLL_DAD_ARENA = { x: 2912, z: 3613 } as const;
 
+/** Cardinally adjacent prison-hallway stand tiles outside Twig (`2832..2833,10079..10080`) and Berry (`2832..2833,10083..10084`). */
+export const TROLL_TWIG_STAND = { x: 2833, z: 10081 } as const;
+export const TROLL_BERRY_STAND = { x: 2833, z: 10082 } as const;
+
+const PRISON_HALL_MIN_X = 2832;
+const PRISON_HALL_MAX_X = 2837;
+
+/**
+ * Cardinal stand tile outside a 2x2 Troll Stronghold prison guard's footprint, or `undefined` when already cardinally
+ * adjacent. Stepping onto a cardinal border tile before `OpNpc(3)` lets the server run `[opnpc3]` on tick 0 with zero
+ * `MOVE_OPCLICK` (avoiding `LiteClient` `testLoc` walking inside the 2x2 footprint where `randomWalk()` gets cancelled
+ * by `PRAYER_GUARD` `IfButton` flicks).
+ */
+export function trollPickpocketStandTile(
+    pos: { worldX: number; worldZ: number } | undefined,
+    npc: { x: number; z: number; tileX?: number; tileZ?: number; size?: number },
+): { x: number; z: number } | undefined {
+    const nx = npc.tileX ?? npc.x;
+    const nz = npc.tileZ ?? npc.z;
+    const size = Math.max(1, npc.size ?? 2);
+    const maxX = nx + size - 1;
+    const maxZ = nz + size - 1;
+    const allowEast = maxX < PRISON_HALL_MAX_X;
+    const allowWest = nx > PRISON_HALL_MIN_X;
+    if (!pos) return { x: allowEast ? maxX + 1 : nx, z: allowEast ? maxZ : maxZ + 1 };
+    const px = pos.worldX;
+    const pz = pos.worldZ;
+    const east = allowEast && px === maxX + 1 && pz >= nz && pz <= maxZ;
+    const west = allowWest && px === nx - 1 && pz >= nz && pz <= maxZ;
+    const north = pz === maxZ + 1 && px >= nx && px <= maxX;
+    const south = pz === nz - 1 && px >= nx && px <= maxX;
+    if (east || west || north || south) return undefined;
+    const clampX = Math.max(nx, Math.min(maxX, px));
+    const clampZ = Math.max(nz, Math.min(maxZ, pz));
+    const candidates: { x: number; z: number }[] = [
+        { x: clampX, z: maxZ + 1 },
+        { x: clampX, z: nz - 1 },
+    ];
+    if (allowEast) candidates.push({ x: maxX + 1, z: clampZ });
+    if (allowWest) candidates.push({ x: nx - 1, z: clampZ });
+    return candidates.sort((a, b) =>
+        (Math.abs(a.x - px) + Math.abs(a.z - pz)) - (Math.abs(b.x - px) + Math.abs(b.z - pz))
+        || Math.max(Math.abs(a.x - px), Math.abs(a.z - pz)) - Math.max(Math.abs(b.x - px), Math.abs(b.z - pz)),
+    )[0];
+}
+
+/** Option index for `Pickpocket` on a sleeping prison guard, or `undefined` while awake (`troll_prison_guard*_awake`). */
+export function trollPickpocketOp(
+    npc: { optionsWithIndex?: readonly { text: string; opIndex: number }[] } | undefined,
+): number | undefined {
+    return npc?.optionsWithIndex?.find(o => /pickpocket/i.test(o.text))?.opIndex;
+}
+
 /** Decide whether a missing target in Troll Stronghold combat should walk to `home` or wait a tick (avoiding 0-tick spin when already at `home`). */
 export function trollMissingTargetAction(
     pos: { worldX: number; worldZ: number } | undefined,
