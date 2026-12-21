@@ -2546,9 +2546,10 @@ test('q.attack, q.attackNpc, and q.fireBlow skip dying NPCs (hp===0 in npc_delay
   direct: async (a: any) => { sent.push(a); return { success: true }; },
  };
  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+ const { fireBlow } = q;
  await q.attack(dying);
  await q.attackNpc(dying);
- await q.fireBlow(dying);
+ await fireBlow(dying);
  expect(sent).toEqual([]);
  await q.attack(alive);
  expect(sent).toHaveLength(1);
