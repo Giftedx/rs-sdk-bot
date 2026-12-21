@@ -538,13 +538,39 @@ export async function runInventoryBank(
                 if (n < 1 || n > remActions) return false;
                 const opt = menuBatchOption(r.menu, n, n, true);
                 const xp0 = s.sdk.getSkillXp(r.skill) ?? 0, held = count(r.product);
-                await reserveUserEvents(s, (productRow ? 1 : 0) + 3 + (opt.makeX ? 1 : 0));
-                if (productRow) await s.direct({ type: 'bankDeposit', slot: productRow.slot, amount: -1, reason: 'SDK' });
-                await s.direct({ type: 'bankWithdraw', slot: bankRow.slot, amount: -1, reason: 'SDK' });
-                writeHeldUse(s.client, { obj: input, slot: toolRow.slot === 0 ? 1 : 0, useObj: tool, useSlot: toolRow.slot });
-                await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
-                if (opt.makeX) sendCountNow(s.client, opt.count);
-                trace('fast-refill', `n=${n} deposited=${held} component=${opt.component}`);
+                // Rev 289 isComponentVisible rejects inventory OpHeldU (3214) while bank ModalState.SIDE (5063) is open;
+                // walkCloseBank sends MOVE_GAMECLICK (234) on the current tile to close the bank synchronously.
+                const totalEvents = (productRow ? 1 : 0) + 4 + (opt.makeX ? 1 : 0);
+                if (totalEvents <= USER_EVENT_CAP) {
+                    await reserveUserEvents(s, totalEvents);
+                    if (productRow) await s.direct({ type: 'bankDeposit', slot: productRow.slot, amount: -1, reason: 'SDK' });
+                    await s.direct({ type: 'bankWithdraw', slot: bankRow.slot, amount: -1, reason: 'SDK' });
+                    const closed = await walkCloseBank(s, { reserve: false }).catch(() => false);
+                    if (!closed && s.sdk.getState()?.bank?.isOpen) {
+                        await s.bot.closeBank();
+                        await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                        if (over()) return false;
+                    }
+                    writeHeldUse(s.client, { obj: input, slot: toolRow.slot === 0 ? 1 : 0, useObj: tool, useSlot: toolRow.slot });
+                    await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                    if (opt.makeX) sendCountNow(s.client, opt.count);
+                    trace('fast-refill', `n=${n} deposited=${held} component=${opt.component}`);
+                } else {
+                    // deposit + withdraw + walkCloseBank + use + click + makeX = 6 > USER_EVENT_CAP (5):
+                    // close the bank on tick T so the main loop starts use + click + count cleanly on tick T+1.
+                    await reserveUserEvents(s, 3);
+                    if (productRow) await s.direct({ type: 'bankDeposit', slot: productRow.slot, amount: -1, reason: 'SDK' });
+                    await s.direct({ type: 'bankWithdraw', slot: bankRow.slot, amount: -1, reason: 'SDK' });
+                    const closed = await walkCloseBank(s, { reserve: false }).catch(() => false);
+                    if (!closed && s.sdk.getState()?.bank?.isOpen) {
+                        await s.bot.closeBank();
+                        await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                    }
+                    const arrived = await waitUntil(s, () => over() || count(input) > 0, { timeoutTicks: 4 });
+                    if (held > 0 && count(r.product) < held) banked += held;
+                    trace('fast-refill-split', `n=${n} deposited=${held} arrived=${arrived}`);
+                    return arrived && count(input) > 0;
+                }
                 // The pack held no input before the burst, so a held input or any new skill XP shows the burst ran: with
                 // one input left the server can cut it in the same tick, before the client ever sees it in the pack.
                 const xpNow = () => s.sdk.getSkillXp(r.skill) ?? 0;
@@ -721,18 +747,33 @@ export async function runInventoryBank(
                         const opt = pre ? pre.opt : menuBatchOption(r.menu, invCanMake, heldCraftable, canCountDialog);
                         const fast = Boolean(pre) || (fastMenu && (!opt.makeX || canSendCountNow(s.client)));
                         if (fast && !pre) {
-                            // One tick: the engine runs each message's script as it reads it (OpHeldUHandler.ts executeScript,
-                            // IfButtonHandler.ts resumeButtons, ResumePCountDialogHandler.ts), so the use opens the menu
-                            // (skill_multi if_addresumebutton, p_pausebutton), the click resumes it and the count resumes
-                            // p_countdialog. The use also closes an open bank or level-up dialog (clearPendingAction). A
-                            // count that lands by %action_delay keeps the 3-tick rhythm (cut_logs.rs2 process_fletch_logs).
-                            await reserveUserEvents(s, opt.makeX ? 3 : 2);
+                            // One tick: walkCloseBank synchronously clears bank ModalState.SIDE (Rev 289 isComponentVisible
+                            // rejects inventory OpHeldU on 3214 while side modal 5063 is open), then use opens skill_multi,
+                            // click resumes it and count resumes p_countdialog (<= 4 USER_EVENTs).
+                            const bankOpenNow = Boolean(s.sdk.getState()?.bank?.isOpen);
+                            await reserveUserEvents(s, (bankOpenNow ? 1 : 0) + (opt.makeX ? 3 : 2));
+                            if (bankOpenNow) {
+                                const closed = await walkCloseBank(s, { reserve: false }).catch(() => false);
+                                if (!closed && s.sdk.getState()?.bank?.isOpen) {
+                                    await s.bot.closeBank();
+                                    await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                                    if (over()) break;
+                                    await reserveUserEvents(s, opt.makeX ? 3 : 2);
+                                }
+                            }
                             await s.direct({ type: 'useItemOnItem', sourceSlot: source.slot, targetSlot: target.slot, reason: 'SDK' });
                             await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
                             if (opt.makeX) sendCountNow(s.client, opt.count);
                             trace('fast', `n=${opt.count} component=${opt.component}`);
                         }
-                        // OpHeldUHandler.ts:75 closes the bank synchronously on the same tick it opens the menu.
+                        if (!fast && s.sdk.getState()?.bank?.isOpen) {
+                            const closed = await walkCloseBank(s).catch(() => false);
+                            if (!closed && s.sdk.getState()?.bank?.isOpen) {
+                                await s.bot.closeBank();
+                                await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                                if (over()) break;
+                            }
+                        }
                         const stPre = s.sdk.getState();
                         const hadDialogBefore = Boolean(stPre?.dialog?.isOpen);
                         const hadIfaceBefore = Boolean(stPre?.interface?.isOpen);

@@ -60,3 +60,23 @@ test('a click that never resolves cannot hang logout past its deadline', async (
     expect(await logout(s as any, 100, { retryMs: 20 })).toBe('timeout');
     expect(Date.now() - t0).toBeLessThan(1000);
 });
+
+test('logout closes an open bank/side modal before clicking logout:try_logout (Rev 289 ModalState.SIDE)', async () => {
+    let bankOpen = true;
+    const ops: string[] = [];
+    let end!: (v: { reason: string }) => void;
+    const s = {
+        sdk: {
+            getState: () => ({ modalOpen: bankOpen, bank: { isOpen: bankOpen } }),
+            sendCloseModal: async () => { ops.push('closeModal'); bankOpen = false; return { success: true }; },
+            sendClickComponent: async (id: number) => {
+                ops.push(`click:${id}:${bankOpen ? 'blocked' : 'ok'}`);
+                if (!bankOpen) setTimeout(() => end({ reason: 'logged-out' }), 1);
+                return { success: true };
+            },
+        },
+        ended: new Promise<{ reason: string }>(r => { end = r; }),
+    };
+    expect(await logout(s as any, 2000, { retryMs: 10 })).toBe('logged-out');
+    expect(ops).toEqual(['closeModal', 'click:2458:ok']);
+});

@@ -361,7 +361,15 @@ export async function runShafts(
                         const knifeRow = inv().find(i => i.id === KNIFE);
                         const logRow = inv().find(i => i.id === LOG);
                         if (!knifeRow || !logRow) break;
-                        // OpHeldUHandler.ts:75 closes the bank synchronously when opening skill_multi3.
+                        // Rev 289 isComponentVisible rejects inventory OpHeldU (3214) while bank ModalState.SIDE is open.
+                        if (st0?.bank?.isOpen) {
+                            const closed = await walkCloseBank(s).catch(() => false);
+                            if (!closed && s.sdk.getState()?.bank?.isOpen) {
+                                await s.bot.closeBank();
+                                await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                                if (over()) break;
+                            }
+                        }
                         const hadDialogBefore = Boolean(st0?.dialog?.isOpen);
                         const openTick = s.tick();
                         await s.direct({ type: 'useItemOnItem', sourceSlot: knifeRow.slot, targetSlot: logRow.slot, reason: 'SDK' });
@@ -943,7 +951,15 @@ export async function runSteel(s: Session, options: SteelOptions, metal: ArrowMe
                     if (held(id) !== planned) throw new Error(`no progress: steel withdrawal incomplete for ${item.name}`);
                 }
             }
-            if (!hasDirectChannel(s)) await s.bot.closeBank();
+            if (!hasDirectChannel(s)) {
+                await s.bot.closeBank();
+            } else if (s.sdk.getState()?.bank?.isOpen) {
+                const closed = await walkCloseBank(s).catch(() => false);
+                if (!closed && s.sdk.getState()?.bank?.isOpen) {
+                    await s.bot.closeBank();
+                    await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                }
+            }
             let misses = 0;
             while (made < planned && !over()) {
                 if (!qualified()) {
@@ -1338,7 +1354,15 @@ export async function runOakBows(s: Session, options: OakBowOptions) {
                         const knifeRow = inv().find(i => i.id === KNIFE);
                         const logRow = inv().find(i => i.id === OAK_LOG);
                         if (!knifeRow || !logRow) break;
-                        // OpHeldUHandler.ts:75 closes the bank synchronously when opening skill_multi2.
+                        // Rev 289 isComponentVisible rejects inventory OpHeldU (3214) while bank ModalState.SIDE is open.
+                        if (st0?.bank?.isOpen) {
+                            const closed = await walkCloseBank(s).catch(() => false);
+                            if (!closed && s.sdk.getState()?.bank?.isOpen) {
+                                await s.bot.closeBank();
+                                await waitUntil(s, () => over() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                                if (over()) break;
+                            }
+                        }
                         const hadDialogBefore = Boolean(st0?.dialog?.isOpen);
                         const openTick = s.tick();
                         await s.direct({ type: 'useItemOnItem', sourceSlot: knifeRow.slot, targetSlot: logRow.slot, reason: 'SDK' });

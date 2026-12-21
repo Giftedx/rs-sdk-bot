@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isServiceWindowOpen } from './windows';
 
 // The logout click interval when no tick clock paces it. It is shorter than one live tick (LIVE_TICK_MS), so every
 // tick gets at least one click.
@@ -41,7 +42,16 @@ export function componentId(name: string): number {
 // awaited past the deadline, so a stuck action queue cannot hang this. A caller with a retreat can interrupt retries
 // when an attacker follows. An interrupted window is never a server end reason.
 export async function logout(
-    s: { sdk: { sendClickComponent(id: number): Promise<unknown> }; ended: Promise<{ reason: string }>; onTick?: (cb: () => void) => () => void },
+    s: {
+        sdk: {
+            sendClickComponent(id: number): Promise<unknown>;
+            sendCloseModal?: () => Promise<unknown>;
+            getState?: () => { modalOpen?: boolean; bank?: { isOpen?: boolean }; shop?: { isOpen?: boolean }; trade?: { isOpen?: boolean } } | null;
+        };
+        direct?: (action: { type: 'closeModal'; reason: string }) => Promise<unknown>;
+        ended: Promise<{ reason: string }>;
+        onTick?: (cb: () => void) => () => void;
+    },
     ms: number,
     opts: { retryMs?: number; lockstep?: boolean; interrupt?: () => boolean } = {},
 ): Promise<string> {
@@ -95,6 +105,12 @@ export async function logout(
     let ticks = 0;
     while (ended === null && Date.now() < deadline && (!tickMode || ticks < maxTicks)) {
         if (ticks > 0 && opts.interrupt?.()) return 'interrupted';
+        const st = s.sdk.getState?.();
+        // Rev 289 isComponentVisible rejects sidebar logout (2458) while a side modal (bank/shop/trade) is open.
+        if (st?.modalOpen || isServiceWindowOpen(st)) {
+            if (typeof s.sdk.sendCloseModal === 'function') void s.sdk.sendCloseModal().catch(() => {});
+            else if (typeof s.direct === 'function') void s.direct({ type: 'closeModal', reason: 'logout' }).catch(() => {});
+        }
         void s.sdk.sendClickComponent(id).catch(() => {});
         ticks++;
         const wait = Math.min(retry, Math.max(0, deadline - Date.now()));
