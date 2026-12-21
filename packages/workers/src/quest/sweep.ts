@@ -385,6 +385,7 @@ export function stagingReserve(
 }
 
 // Adds bank-backed travel teleport runes without spending quest need/food reserves or overdrawing duplicate withdraw rows.
+// Returns the exact optional rune deltas applied so capacity-tight quests (e.g. Demon Slayer's 28/28 pack) can revert them.
 export function applyTeleRuneAdds(
     tele: readonly Item[],
     withdraw: Item[],
@@ -392,20 +393,40 @@ export function applyTeleRuneAdds(
     bank: readonly Item[],
     need: ReadonlyMap<number, number>,
     food: ReadonlyMap<number, number>,
-): void {
+): Item[] {
     const adds = tele.map((r) => {
         const planned = countItems(withdraw, r.id);
         const excess = Math.max(0, countItems(pack, r.id) + planned - ((need.get(r.id) ?? 0) + (food.get(r.id) ?? 0)));
         const want = Math.max(0, r.count - excess);
         return { id: r.id, planned, want };
     });
-    if (!adds.every((t) => t.want === 0 || countItems(bank, t.id) >= t.planned + t.want)) return;
+    if (!adds.every((t) => t.want === 0 || countItems(bank, t.id) >= t.planned + t.want)) return [];
+    const applied: Item[] = [];
     for (const { id, want } of adds) {
         if (want <= 0) continue;
         const w = withdraw.find((x) => x.id === id);
         if (w) w.count += want;
         else withdraw.push({ id, count: want });
+        applied.push({ id, count: want });
     }
+    return applied;
+}
+
+// Reverts optional travel teleport-rune additions from `withdraw` when inventory capacity is short, preserving required quest runes.
+export function trimTeleRuneAdds(withdraw: Item[], added: readonly Item[]): Item[] {
+    const trimmed: Item[] = [];
+    for (const { id, count } of added) {
+        let rem = count;
+        for (let i = withdraw.length - 1; i >= 0 && rem > 0; i--) {
+            if (withdraw[i]!.id !== id) continue;
+            const take = Math.min(rem, withdraw[i]!.count);
+            withdraw[i]!.count -= take;
+            rem -= take;
+            if (withdraw[i]!.count <= 0) withdraw.splice(i, 1);
+        }
+        if (count - rem > 0) trimmed.push({ id, count: count - rem });
+    }
+    return trimmed;
 }
 
 // True when the rune plan adds a withdrawal to `withdraw`: the bank-view pass then walks to the bank for the runes.
@@ -2003,7 +2024,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // plan included. So the view pass asks for the rune plan only when nothing else takes it to the bank: live
             // IronKilt stood 12.3 s and 6.0 s at the view for a rune plan that the open bank made again (troll chain).
             const tele = viewRows ? [] : await teleRunes();
-            applyTeleRuneAdds(tele, p.withdraw, pack(), bankForTele, need, food);
+            const teleAdds = applyTeleRuneAdds(tele, p.withdraw, pack(), bankForTele, need, food);
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();
@@ -2125,7 +2146,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 return reserveInputSlots(
                     s,
                     inputs,
-                    new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => keep(id) || (STACKS.has(id) && !trimStacks))]),
+                    new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => (keep(id) && !leftover(id)) || (STACKS.has(id) && !trimStacks))]),
                 );
             };
             let capacity = await reserve();
@@ -2141,6 +2162,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (spare.length) {
                 console.log(`QUEST_SWEEP_STACK_TRIM ${JSON.stringify({ quest, deposit: spare })}`);
                 capacity = await reserve(true);
+            }
+            // Drop optional travel teleport-rune additions before failing capacity (e.g. Demon Slayer's 28/28 pack
+            // adding Air runes for a short Varrock hop) while keeping required quest runes intact.
+            if (capacity?.startsWith('input capacity short') && teleAdds.length) {
+                const trimmed = trimTeleRuneAdds(p.withdraw, teleAdds);
+                if (trimmed.length) {
+                    console.log(`QUEST_SWEEP_TELE_TRIM ${JSON.stringify({ quest, left: trimmed })}`);
+                    capacity = await reserve(true);
+                }
             }
             // The weapon is already planned for the kill. Wear it before the first purchase
             // rather than spending an inventory slot needed for the shop's coin stack.

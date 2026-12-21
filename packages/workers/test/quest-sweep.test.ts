@@ -3504,7 +3504,8 @@ test('a shop the sweep visits anyway sells its other items with no detour: Princ
 });
 
 test('applyTeleRuneAdds counts all duplicate withdraw entries and preserves quest food rune reserves', async () => {
-    const { applyTeleRuneAdds } = await import('../src/quest/sweep');
+    const { applyTeleRuneAdds, trimTeleRuneAdds } = await import('../src/quest/sweep');
+    const { slotsFor } = await import('../src/quest/sweep-plan');
     // tbwt s7 regression: bank holds 67 air runes (556), split across need (18) and combat tool (49) withdraw rows;
     // must sum both rows (67) instead of adding +3 on top of the first row and overdrawing 70 from 67.
     const tbwtWithdraw = [{ id: 556, count: 18 }, { id: 556, count: 49 }];
@@ -3515,6 +3516,20 @@ test('applyTeleRuneAdds counts all duplicate withdraw entries and preserves ques
     const ikovWithdraw = [{ id: 563, count: 1 }];
     applyTeleRuneAdds([{ id: 563, count: 1 }], ikovWithdraw, [], [{ id: 563, count: 5 }], new Map(), new Map([[563, 1]]));
     expect(ikovWithdraw.find((w) => w.id === 563)?.count).toBe(2);
+    // demon Qual #14 (50727765108) regression: 6 bones + coins in pack (7 occupied -> 21 free), demon withdraws
+    // 19 bones + required 563:1 + 554:1 (21 slots = 28/28). Adding optional Varrock tele (554:1, 556:3, 563:1)
+    // overflows to 22 > 21; trimTeleRuneAdds removes 556:3 and reverts 563/554 back to required quest counts.
+    const demonPack = [...Array.from({ length: 6 }, () => ({ id: 526, count: 1 })), { id: 995, count: 243 }];
+    const demonWithdraw = [{ id: 526, count: 19 }, { id: 563, count: 1 }, { id: 554, count: 1 }];
+    const demonNeed = new Map([[526, 25], [563, 1], [554, 1], [995, 1]]);
+    const demonBank = [{ id: 526, count: 24 }, { id: 563, count: 19 }, { id: 554, count: 79 }, { id: 556, count: 101 }];
+    const added = applyTeleRuneAdds([{ id: 554, count: 1 }, { id: 556, count: 3 }, { id: 563, count: 1 }], demonWithdraw, demonPack, demonBank, demonNeed, new Map());
+    expect(added).toEqual([{ id: 554, count: 1 }, { id: 556, count: 3 }, { id: 563, count: 1 }]);
+    expect(slotsFor(demonWithdraw, demonPack)).toBe(22); // overflows 21 free slots
+    const trimmed = trimTeleRuneAdds(demonWithdraw, added);
+    expect(trimmed).toEqual([{ id: 554, count: 1 }, { id: 556, count: 3 }, { id: 563, count: 1 }]);
+    expect(demonWithdraw).toEqual([{ id: 526, count: 19 }, { id: 563, count: 1 }, { id: 554, count: 1 }]);
+    expect(slotsFor(demonWithdraw, demonPack)).toBe(21); // fits 28/28 exactly, required quest runes preserved
 });
 
 test('teleRuneWork: the bank-view pass walks to the bank only for runes the pack and the withdraw rows lack', async () => {
