@@ -27,9 +27,10 @@ export const OPTIONAL = new Set([2446]);
 // Biohazard buys its priest gown + robe from the Fancy dress shop owner (3281,3398) 10 tiles from the Dancing Donkey
 // Inn (quest-biohazard.ts), Vampire Slayer buys its 2-gp beer from the Jolly Boar Inn bartender 4 tiles from
 // Dr. Harlow (quest-vampire.ts), Prince Ali Rescue buys its 2-gp beers from the Rusty Anchor Inn bartender
-// (3045,3257) 34 tiles west of Aggie (quest-prince.ts), and Black Knights' Fortress buys its 24-gp bronze med helm
-// from Peksa (3076,3429) on the way north from Falador to the fortress (quest-blackknight.ts), avoiding pre-quest
-// Varrock/Barbarian Village detours.
+// (3045,3257) 34 tiles west of Aggie (quest-prince.ts), Black Knights' Fortress buys its 24-gp bronze med helm
+// from Peksa (3076,3429) on the way north from Falador to the fortress (quest-blackknight.ts), and The Fremennik Trials
+// buys its 2-gp beer from the Forester's Arms bartender (2690,3493) on the way from Seers' spinning wheel to the
+// council workman (quest-viking.ts), avoiding pre-quest Varrock/Barbarian Village detours.
 export const QUEST_OPTIONAL: Record<string, number[]> = {
     druidspirit: [2952],
     crest: [1592, 1597],
@@ -37,12 +38,13 @@ export const QUEST_OPTIONAL: Record<string, number[]> = {
     vampire: [1917],
     prince: [1917],
     blackknight: [1139],
+    viking: [1917],
 };
 // Extra coins staged by sweep when optional shop items are bought in-quest instead of pre-quest:
 // biohazard: 2x 5 gp priest gown/robe (+10 gp shelf-delta margin); vampire: 2 gp Jolly Boar Inn beer;
 // prince: up to 5x 2 gp Rusty Anchor Inn beers (3 at safe Attack/combat, 5 for low-combat guard interruption buffer);
-// blackknight: 24 gp Peksa bronze med helm (+11 gp shelf-delta margin).
-export const QUEST_EXTRA_COINS: Record<string, number> = { biohazard: 20, vampire: 2, prince: 10, blackknight: 35 };
+// blackknight: 24 gp Peksa bronze med helm (+11 gp shelf-delta margin); viking: 2 gp Forester's Arms beer.
+export const QUEST_EXTRA_COINS: Record<string, number> = { biohazard: 20, vampire: 2, prince: 10, blackknight: 35, viking: 2 };
 // Items of OPTIONAL that a quest's script cannot do without: Family Crest uses an antipoison on Johnathon
 // (crest_johnathon.rs2:21; hosted bench extra:sweep-crest-resume-s2 failed "step antipoison" with none staged).
 export const QUEST_REQUIRED: Record<string, number[]> = { crest: [2446] };
@@ -73,6 +75,11 @@ export function biohazardMissingGowns(has: (id: number) => boolean, isWorn: (id:
 /** Whether Black Knights' Fortress still needs to buy Bronze med helm (1139) from Peksa on the way north. */
 export function blackknightNeedsHelm(has: (id: number) => boolean, isWorn: (id: number) => boolean): boolean {
     return !has(1139) && !isWorn(1139);
+}
+
+/** Whether The Fremennik Trials still needs to buy 1 Beer (1917) at Forester's Arms for the council workman's firecracker (3713). */
+export function vikingNeedsBeer(has: (id: number) => boolean): boolean {
+    return !has(1917) && !has(3713);
 }
 
 export function needs(preset: SaveConfig, food = false, quest = ''): Map<number, number> {
