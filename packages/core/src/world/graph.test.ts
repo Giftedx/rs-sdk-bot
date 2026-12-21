@@ -306,7 +306,7 @@ test('solveLowerBounds enforces static map areas and interval-to-interval landma
     const lmSplit: Landmarks = { level: 0, x0: 0, z0: 0, sx, sz, dists: [distSplit] };
     const splitAreaOf = (t: Tile) => (t.x < 0 || t.x >= sx || t.z < 0 || t.z >= sz ? -1 : t.x < 20 ? 2 : 1);
     const area2Wps: Tile[] = [
-        { x: 19, z: 14, level: 0 }, // area 2, 1 tile west of area 1 (z=14 -> box sees d=10..120? keep z=12 vs z=17)
+        { x: 19, z: 14, level: 0 }, // area 2, 1 tile west of area 1
         { x: 19, z: 12, level: 0 }, // area 2, ±2 box peeks into area 1 at z<=14 (lo=10, hi=10)
         { x: 19, z: 17, level: 0 }, // area 2, ±2 box peeks into area 1 at z>=15 (lo=120, hi=120); real walk from (19,12) is 5!
     ];
@@ -320,6 +320,38 @@ test('solveLowerBounds enforces static map areas and interval-to-interval landma
     const lbArea2 = solveLowerBounds(gSplit, 2, area2Wps[2]!, PORTAL_TOL);
     // Real walk (19,12) -> (19,17) in area 2 is 5 (<= 4 with GOAL_TOL=1); MUST NOT get |10-120| = 110!
     expect(lbArea2[1]!).toBeLessThanOrEqual(5);
+
+    // Multi-area singleton intersection: [1, 2] ∩ [1, 3] === { 1 } (only lmArea) MUST keep the interval landmark bound,
+    // while [1, 2] ∩ [1, 2] (shares non-lmArea 2) MUST NOT use interval landmark bounds.
+    const multiWps: Tile[] = [
+        { x: 19, z: 12, level: 0 }, // 0: multi [1, 2]
+        { x: 19, z: 17, level: 0 }, // 1: multi [1, 3] (intersects node 0 ONLY on lmArea=1!)
+        { x: 19, z: 18, level: 0 }, // 2: multi [1, 2] (shares area 2 with node 0 -> real walk in area 2 is 6!)
+    ];
+    const gMulti = buildLowerBoundGraph(multiWps, new Map(multiWps.map((w, i) => [tileKey(w), i])), [], [], false);
+    attachLandmarks(gMulti, lmSplit, PORTAL_TOL);
+    attachNodeAreas(gMulti, {
+        areaOf: splitAreaOf,
+        goalTol: GOAL_TOL,
+        single: new Int32Array([-2, -2, -2]),
+        multi: [[1, 2], [1, 3], [1, 2]],
+    });
+    // Goal at node 1 ([1, 3], goalSingle=-2, goalMulti=[1, 3]): node 0 ([1, 2]) can only reach node 1 via lmArea=1 -> |10-120|=110!
+    // (Use a goal tile whose ±1 box is [1, 3] by overriding areaOf for the goal.)
+    const gMultiOnly1 = buildLowerBoundGraph(multiWps.slice(0, 2), new Map(multiWps.slice(0, 2).map((w, i) => [tileKey(w), i])), [], [], false);
+    const multiAreaOf = (t: Tile) => (t.x >= 20 ? 1 : t.z >= 16 ? 3 : 2);
+    attachLandmarks(gMultiOnly1, lmSplit, PORTAL_TOL);
+    attachNodeAreas(gMultiOnly1, {
+        areaOf: multiAreaOf,
+        goalTol: GOAL_TOL,
+        single: new Int32Array([-2, -2]),
+        multi: [[1, 2], [1, 3]],
+    });
+    const lbSingletonLm = solveLowerBounds(gMultiOnly1, 1, multiWps[1]!, PORTAL_TOL);
+    expect(lbSingletonLm[0]).toBe(110);
+    // Goal at node 2 ([1, 2]): node 0 ([1, 2]) shares non-lmArea 2 -> MUST stay <= real walk 6!
+    const lbSharedNonLm = solveLowerBounds(gMulti, 2, multiWps[2]!, PORTAL_TOL);
+    expect(lbSharedNonLm[0]!).toBeLessThanOrEqual(6);
 
     // Non-mainland counterexample (b): estimateLowerBoundFromTile on area-2 tiles within gTol=1 of area 1.
     const measureSplit = (a: Tile, b: Tile) =>

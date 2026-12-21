@@ -584,6 +584,9 @@ export function solveLowerBounds(
                     let curBest = best[i]!;
                     if (curBest > uCost) {
                         let areaOk = true;
+                        // True iff areas(u) ∩ areas(i) === { lmArea }: every real walk between u and i must stay
+                        // strictly inside the flooded landmark component, so blocked (p === 0) interval bounds hold.
+                        let onlyLmArea = false;
                         if (aSingle) {
                             const iSingle = aSingle[i]!;
                             if (iSingle === -1) {
@@ -595,18 +598,29 @@ export function solveLowerBounds(
                                     const im = aMulti![i];
                                     areaOk = im === null || im === undefined || im.includes(uSingle);
                                 }
+                                onlyLmArea = areaOk && lmArea >= 0 && uSingle === lmArea;
                             } else if (uMulti !== null) {
                                 if (iSingle >= 0) {
                                     areaOk = uMulti.includes(iSingle);
+                                    onlyLmArea = areaOk && lmArea >= 0 && iSingle === lmArea;
                                 } else {
                                     const im = aMulti![i];
                                     if (im !== null && im !== undefined) {
                                         areaOk = false;
+                                        let hasOtherArea = false;
                                         for (let a = 0; a < uMulti.length; a++) {
-                                            if (im.includes(uMulti[a]!)) { areaOk = true; break; }
+                                            const aid = uMulti[a]!;
+                                            if (im.includes(aid)) {
+                                                areaOk = true;
+                                                if (aid !== lmArea) { hasOtherArea = true; break; }
+                                            }
                                         }
+                                        onlyLmArea = areaOk && lmArea >= 0 && !hasOtherArea;
                                     }
                                 }
+                            } else {
+                                // u is wildcard (-2, null): only strictly in lmArea when i itself is strictly lmArea.
+                                onlyLmArea = lmArea >= 0 && iSingle === lmArea;
                             }
                         }
                         if (areaOk) {
@@ -616,7 +630,6 @@ export function solveLowerBounds(
                             if (d < 0) d = 0;
                             if (uCost + d < curBest) {
                                 let pruned = false;
-                                const iIntervalOk = lmArea >= 0 && aSingle![i] === lmArea;
                                 for (let m = 0; m < lmCount; m++) {
                                     const mIdx = uLmOff![m]! + i;
                                     const p = pt![mIdx]!;
@@ -625,7 +638,7 @@ export function solveLowerBounds(
                                     let v: number;
                                     if (p !== 0) {
                                         v = p > h ? p - h : l > p ? l - p : 0;
-                                    } else if (iIntervalOk) {
+                                    } else if (onlyLmArea) {
                                         const il = pLo![mIdx]!;
                                         if (il === NO_RANGE) continue;
                                         const ih = pHi![mIdx]!;
