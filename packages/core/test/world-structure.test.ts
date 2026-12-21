@@ -118,6 +118,7 @@ test('world splits into >= 3 acyclic submodules behind a facade with zero back-i
     expect(facadeImports.every(target => target.startsWith(subDirPrefix))).toBe(true);
 
     expect(findSccs(graph)).toEqual([]);
+    expect(existsSync(join(repoRoot, 'packages', 'core', 'src', 'world', 'index.ts'))).toBe(false);
 
     // Enforce facade-only ./world/* imports across all packages/ and scripts/.
     const allModules = [
@@ -129,7 +130,7 @@ test('world splits into >= 3 acyclic submodules behind a facade with zero back-i
         if (rel === facade || rel.startsWith(subDirPrefix)) continue;
         const abs = join(repoRoot, rel);
         const text = readFileSync(abs, 'utf8');
-        if (!text.includes('world')) continue;
+        if (!text.includes('world/') && !text.includes('world\\') && !text.includes('\\u')) continue;
         const info = ts.preProcessFile(text, true, true);
         for (const imp of info.importedFiles) {
             const spec = imp.fileName;

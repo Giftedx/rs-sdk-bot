@@ -110,6 +110,8 @@ function declaredExports(rel: string): string[] {
     return out;
 }
 
+const GROUPS = ['agility-order-proof', 'fresh-rune-supply-proof'] as const;
+
 let cachedRepoImports: { rel: string; abs: string; specs: string[] }[] | undefined;
 function repoImports() {
     if (!cachedRepoImports) {
@@ -117,16 +119,17 @@ function repoImports() {
             ...walkTs(join(repoRoot, 'packages'), true),
             ...walkTs(join(repoRoot, 'scripts'), true),
         ];
-        cachedRepoImports = allModules.map(rel => {
+        cachedRepoImports = [];
+        for (const rel of allModules) {
             const abs = join(repoRoot, rel);
-            const info = ts.preProcessFile(readFileSync(abs, 'utf8'), true, true);
-            return { rel, abs, specs: info.importedFiles.map(i => i.fileName) };
-        });
+            const text = readFileSync(abs, 'utf8');
+            if (!GROUPS.some(g => text.includes(g)) && !text.includes('\\u')) continue;
+            const info = ts.preProcessFile(text, true, true);
+            cachedRepoImports.push({ rel, abs, specs: info.importedFiles.map(i => i.fileName) });
+        }
     }
     return cachedRepoImports;
 }
-
-const GROUPS = ['agility-order-proof', 'fresh-rune-supply-proof'] as const;
 
 const AGILITY_EXPORTS = [
     'sources', 'trainedLevel', 'agilityFixturePreset', 'agilityInitializationChecks', 'agilitySaveDifferences',
