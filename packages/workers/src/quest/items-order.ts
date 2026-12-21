@@ -10,7 +10,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
-import { FAR_WALK_TILES, goTo, sessionWalker, walkPath, walkRoute, type PathPoint } from '../../../core/src/walk';
+import { FAR_WALK_TILES, goTo, sessionWalker, walkPath, walkRoute, withoutTeleports, type PathPoint } from '../../../core/src/walk';
 import type { Leg } from '../../../core/src/world';
 import { questSpec, savedQuest } from './order';
 
@@ -360,9 +360,10 @@ export async function gatherQuestItems(
                 const stops = [{ x: 2894, z: 3430, level }, to];
                 if (from.z < 3400) stops.unshift({ x: 2724, z: 3493, level });
                 const legs: Leg[] = [];
+                const ground = withoutTeleports(actor);
                 let at = from, cost = 0;
                 for (const stop of stops) {
-                    const part = await planTripOffThread(at, stop, actor);
+                    const part = await planTripOffThread(at, stop, ground);
                     check();
                     if (!part || part.bank) break;
                     legs.push(...part.legs);
