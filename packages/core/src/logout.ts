@@ -46,7 +46,7 @@ export async function logout(
         sdk: {
             sendClickComponent(id: number): Promise<unknown>;
             sendCloseModal?: () => Promise<unknown>;
-            getState?: () => { modalOpen?: boolean; bank?: { isOpen?: boolean }; shop?: { isOpen?: boolean }; trade?: { isOpen?: boolean } } | null;
+            getState?: () => { inGame?: boolean; modalOpen?: boolean; bank?: { isOpen?: boolean }; shop?: { isOpen?: boolean }; trade?: { isOpen?: boolean } } | null;
         };
         direct?: (action: { type: 'closeModal'; reason: string }) => Promise<unknown>;
         ended: Promise<{ reason: string }>;
@@ -67,37 +67,40 @@ export async function logout(
     let ended: string | null = null;
     let onEnd: (() => void) | undefined;
     void s.ended.then(e => { ended = e.reason; onEnd?.(); });
-    const waitNext = (waitMs: number): Promise<void> => {
+    const waitNext = (waitMs: number): Promise<boolean> => {
         if (!tickMode) {
-            if (ended !== null) return Promise.resolve();
+            if (ended !== null) return Promise.resolve(true);
             let timer: ReturnType<typeof setTimeout> | undefined;
-            const timeout = new Promise<void>(resolve => {
-                timer = setTimeout(resolve, waitMs);
+            const timeout = new Promise<boolean>(resolve => {
+                timer = setTimeout(() => resolve(true), waitMs);
                 timer.unref?.();
             });
-            return Promise.race([s.ended.then(() => undefined), timeout]).finally(() => {
+            return Promise.race([s.ended.then(() => true), timeout]).finally(() => {
                 if (timer !== undefined) clearTimeout(timer);
             });
         }
-        if (ended !== null) return Promise.resolve();
-        return new Promise<void>(resolve => {
+        if (ended !== null) return Promise.resolve(true);
+        return new Promise<boolean>(resolve => {
             let settled = false;
             let off: (() => void) | undefined;
             let timer: ReturnType<typeof setTimeout> | undefined;
-            const finish = () => {
+            const finish = (allowRetry: boolean) => {
                 if (settled) return;
                 settled = true;
                 onEnd = undefined;
                 off?.();
                 off = undefined;
                 if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
-                resolve();
+                resolve(allowRetry);
             };
-            onEnd = finish;
-            if (ended !== null) { finish(); return; }
-            timer = setTimeout(finish, waitMs);
+            onEnd = () => finish(false);
+            if (ended !== null) { finish(false); return; }
+            // In lockstep/tickMode, only a new game tick advances retries; the wall-clock timer is strictly the
+            // overall deadline guard so a slow logout/save tick (> retryMs) never encodes a duplicate logout packet
+            // on the same outputTick.
+            timer = setTimeout(() => finish(false), waitMs);
             timer.unref?.();
-            off = s.onTick!(finish);
+            off = s.onTick!(() => finish(true));
             if (settled) { off?.(); off = undefined; }
         });
     };
@@ -106,15 +109,17 @@ export async function logout(
     while (ended === null && Date.now() < deadline && (!tickMode || ticks < maxTicks)) {
         if (ticks > 0 && opts.interrupt?.()) return 'interrupted';
         const st = s.sdk.getState?.();
-        // Rev 289 isComponentVisible rejects sidebar logout (2458) while a side modal (bank/shop/trade) is open.
-        if (st?.modalOpen || isServiceWindowOpen(st)) {
-            if (typeof s.sdk.sendCloseModal === 'function') void s.sdk.sendCloseModal().catch(() => {});
-            else if (typeof s.direct === 'function') void s.direct({ type: 'closeModal', reason: 'logout' }).catch(() => {});
+        if (!tickMode || ticks === 0 || st?.inGame !== false) {
+            // Rev 289 isComponentVisible rejects sidebar logout (2458) while a side modal (bank/shop/trade) is open.
+            if (st?.modalOpen || isServiceWindowOpen(st)) {
+                if (typeof s.sdk.sendCloseModal === 'function') void s.sdk.sendCloseModal().catch(() => {});
+                else if (typeof s.direct === 'function') void s.direct({ type: 'closeModal', reason: 'logout' }).catch(() => {});
+            }
+            void s.sdk.sendClickComponent(id).catch(() => {});
+            ticks++;
         }
-        void s.sdk.sendClickComponent(id).catch(() => {});
-        ticks++;
-        const wait = Math.min(retry, Math.max(0, deadline - Date.now()));
-        await waitNext(wait);
+        const remaining = Math.max(0, deadline - Date.now());
+        if (!(await waitNext(tickMode ? remaining : Math.min(retry, remaining)))) break;
     }
     // The engine sends LOGOUT and closes the socket; under load the lite session can see the closed socket before
     // it reads the packet and end as 'disconnected' (seen: bankx8v0r3, engine log showed a full P_LOGOUT).

@@ -80,3 +80,52 @@ test('logout closes an open bank/side modal before clicking logout:try_logout (R
     expect(await logout(s as any, 2000, { retryMs: 10 })).toBe('logged-out');
     expect(ops).toEqual(['closeModal', 'click:2458:ok']);
 });
+
+test('lockstep logout sends at most one click per game tick even when a tick stalls past retryMs', async () => {
+    const clicksAtTick: number[] = [];
+    let currentTick = 5;
+    const tickCbs = new Set<() => void>();
+    let end!: (v: { reason: string }) => void;
+    const s = {
+        sdk: {
+            sendClickComponent: async (id: number) => {
+                expect(id).toBe(2458);
+                clicksAtTick.push(currentTick);
+                return { success: true };
+            },
+        },
+        onTick: (cb: () => void) => {
+            tickCbs.add(cb);
+            return () => { tickCbs.delete(cb); };
+        },
+        ended: new Promise<{ reason: string }>(r => { end = r; }),
+    };
+
+    const done = logout(s as any, 2000, { retryMs: 25, lockstep: true });
+    // Stall longer than 3x retryMs on tick 5 before tick 6 arrives: must NOT emit a duplicate click on tick 5.
+    await new Promise(r => setTimeout(r, 90));
+    expect(clicksAtTick).toEqual([5]);
+
+    // Advancing to tick 6 allows the single tick-6 retry; stalling again before s.ended still sends only one click on tick 6.
+    currentTick = 6;
+    for (const cb of [...tickCbs]) cb();
+    await new Promise(r => setTimeout(r, 90));
+    expect(clicksAtTick).toEqual([5, 6]);
+
+    end({ reason: 'logged-out' });
+    expect(await done).toBe('logged-out');
+    expect(clicksAtTick).toEqual([5, 6]);
+});
+
+test('lockstep logout honors its wall-clock deadline without sending a duplicate click if no tick ever arrives', async () => {
+    let clicks = 0;
+    const s = {
+        sdk: { sendClickComponent: async () => { clicks++; return { success: true }; } },
+        onTick: () => () => {},
+        ended: new Promise<{ reason: string }>(() => {}),
+    };
+    const t0 = Date.now();
+    expect(await logout(s as any, 80, { retryMs: 15, lockstep: true })).toBe('timeout');
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(clicks).toBe(1);
+});
