@@ -1626,28 +1626,40 @@ const armed = (s: Session) => {
     return !!weapon && wornWeaponStyle(weapon.id) === 'melee';
 };
 
+export function slayerMinCoinReserve(ownedIds: ReadonlySet<number>): number {
+    // Once the account owns a Tier-1 melee weapon (e.g. Dragon dagger) and Mirror shield,
+    // remaining recurring fares (Karamja boat 30 gp, Arhein rope 23 gp, Shantay pass 5 gp)
+    // only need a 100 gp floor; unequipped/startup runs keep the 500 gp reserve.
+    const hasTier1 = [...TIER1_MELEE_WEAPONS].some(id => ownedIds.has(id));
+    return hasTier1 && ownedIds.has(MIRROR_SHIELD) ? 100 : 500;
+}
+
 async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15, poison?: PoisonState) {
     const inv = () => s.sdk.getInventory();
+    const ownedIds = (bank: Stock = s.bankView?.() ?? []) =>
+        new Set([...s.sdk.getEquipment().map(i => i.id), ...inv().map(i => i.id), ...bank.map(i => i.id)]);
     const foodCount = countById(inv(), PLAIN_FOOD);
     const hp = s.sdk.getState()?.player?.hp ?? 99;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
-    if (!forceBank && !lowFoodOrPoisoned && armed(s) && inv().length <= 22 && countById(inv(), 995) >= 500) return;
+    if (!forceBank && !lowFoodOrPoisoned && armed(s) && inv().length <= 22 && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error('Slayer bank start unknown');
     const bank = findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level });
     if (!s.sdk.getState()?.bank.isOpen) await walk(bank.coord, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
+    let observedBank: Stock = s.bankView?.() ?? [];
     try {
         await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
         if (!armed(s) || stop()) throw Error('Slayer melee kit unavailable');
-        const requests = slayerWithdrawals(inv(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], s.sdk.getSkill('Magic')?.level, maxCasts);
+        observedBank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? observedBank;
+        const requests = slayerWithdrawals(inv(), observedBank, s.sdk.getSkill('Magic')?.level, maxCasts);
         if (requests.length && !(await withdrawFastOrBot(s, requests)).ok) throw Error('Slayer bank withdrawal failed');
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
-    if (countById(inv(), 995) < 500) throw Error('Slayer bank lacks fare and supply reserve');
+    if (countById(inv(), 995) < slayerMinCoinReserve(ownedIds(observedBank))) throw Error('Slayer bank lacks fare and supply reserve');
     if (poison && !stop()) await maybeCurePoison(s, poison);
 }
 
