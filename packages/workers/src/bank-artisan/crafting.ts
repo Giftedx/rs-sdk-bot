@@ -69,11 +69,11 @@ const SEERS_BANK_BOOTH_ANCHOR = { x: 2727, z: 3494 };
 const SEERS_BANK_EXIT = { x: 2726, z: 3478 };
 const WHEEL_HOUSE = { x: 2715, z: 3471, level: 0 };
 const SEERS_LADDER = { x: 2715, z: 3470, level: 0 };
-// Seers flax west-gate pocket (2738,3446): directly inside the open west fence gap at (2736,3445),
-// avoiding fence 980 (2738,3451) while staying 4-5 tiles closer to both Seers Bank and the spinning house
-// than the south-west edge (2738,3441) and adjacent to the 2.0t/flax northern plants.
-const SEERS_FLAX = { x: 2738, z: 3446, level: 0 };
-const SEERS_FLAX_GATE_BOX = { minX: 2735, maxX: 2742, minZ: 3444, maxZ: 3449 };
+// Seers flax west-gate pocket (2738,3444): directly inside the open west fence gap at (2736,3445),
+// avoiding both fence 980 (2738,3451) and drifting north into the fenced (2738,3449) corner.
+const SEERS_FLAX = { x: 2738, z: 3444, level: 0 };
+const SEERS_FLAX_GATE = { x: 2736, z: 3445 };
+const SEERS_FLAX_GATE_BOX = { minX: 2735, maxX: 2742, minZ: 3442, maxZ: 3446 };
 const SEERS_LADDER_DOOR_BOX = { minX: 2714, maxX: 2718, minZ: 3472, maxZ: 3473 };
 const GNOME_BANK = { x: 2445, z: 3425, level: 1 };
 const GNOME_BANK_STAIRS_UP = { x: 2444, z: 3414, level: 0 };
@@ -879,7 +879,7 @@ export async function runSpinBowstrings(
             if (wantTotal <= flaxCount() || over()) return;
             const gnome = await chooseGnomeSite();
             const flaxSite = gnome ? GNOME_FLAX : SEERS_FLAX;
-            const preferNear = gnome ? GNOME_WHEEL_HOUSE : SEERS_LADDER;
+            const preferNear = gnome ? GNOME_WHEEL_HOUSE : SEERS_FLAX_GATE;
             if (gnome && pos()?.level === 1 && Math.max(Math.abs(pos()!.worldX - GNOME_BANK.x), Math.abs(pos()!.worldZ - GNOME_BANK.z)) <= 15) {
                 if (!await climbNear(0, /^staircase$/i, 'Climb-down', GNOME_BANK_STAIRS_DOWN)) {
                     throw Error('spinning gnome bank stairs descent unconfirmed');
@@ -895,7 +895,7 @@ export async function runSpinBowstrings(
             const approachFlax = () => {
                 const p = pos();
                 if (gnome || !hasDirectChannel(s) || !insideFlaxGate(p)) return undefined;
-                return pickSpinningFlaxLoc((s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[], p, SEERS_LADDER, { maxDist: 4 });
+                return pickSpinningFlaxLoc((s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[], p, SEERS_FLAX_GATE, { maxDist: 4 });
             };
             if (!approachFlax()) {
                 if (!await walk(flaxSite.x, flaxSite.z, gnome ? 4 : 2, 0, () => Boolean(approachFlax()))) {
