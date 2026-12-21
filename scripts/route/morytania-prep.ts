@@ -62,7 +62,10 @@ const TARGET_VIALS = 2;
 const JATIX_SHOP = { x: 2899, z: 3427, level: 0 };
 // Jatix (npc 587) owns herbloreshop, the vial seller on the Falador loop (packages/core/src/shop-index.ts).
 const JATIX_NPC = 587;
-const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 };
+// Taverley fountain (loc 879 at 2891,3438; walkable stand 2891,3437) lies 11 tiles NW of Jatix, replacing the 114-tile walk back to Falador waterpump.
+const TAVERLEY_FOUNTAIN = { x: 2891, z: 3437, level: 0 };
+// High-density normal tree grove outside Falador west gate (walkable stand 2930,3365, 17 tiles from Falador West Bank).
+const FALADOR_WEST_TREES = { x: 2930, z: 3365, level: 0 };
 const vialCoinsNeeded = (needVials: number): number => (needVials > 0 ? Math.max(100, needVials * 10 + 80) : 0);
 
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
@@ -90,7 +93,80 @@ const TARGET_SHARKS = 16;
 const TARGET_DECENT_MEALS = 40;
 const EDGEVILLE_MIN_PLAIN_FOOD = 5;
 const AIR_RUNE = 556;
+const WATER_RUNE = 555;
+const FIRE_RUNE = 554;
+const LAW_RUNE = 563;
 const DEATH_RUNE = 560;
+// Keep 12 Law runes untouched in the bank so qp-morytania-chain's PLAN_ROW_RESERVE (8 laws) plus margin stays intact.
+export const MORYTANIA_KEEP_LAWS = 12;
+
+export type MorytaniaTeleLeg = 'falador' | 'camelot' | 'varrock';
+
+const TELE_SPECS: Record<MorytaniaTeleLeg, {
+    level: number;
+    spell: 'magic:falador_teleport' | 'magic:camelot_teleport' | 'magic:varrock_teleport';
+    air: number;
+    water: number;
+    fire: number;
+    box: { minX: number; maxX: number; minZ: number; maxZ: number };
+}> = {
+    falador: { level: 37, spell: 'magic:falador_teleport', air: 3, water: 1, fire: 0, box: { minX: 2955, maxX: 2975, minZ: 3370, maxZ: 3388 } },
+    camelot: { level: 45, spell: 'magic:camelot_teleport', air: 5, water: 0, fire: 0, box: { minX: 2748, maxX: 2768, minZ: 3470, maxZ: 3486 } },
+    varrock: { level: 25, spell: 'magic:varrock_teleport', air: 3, water: 0, fire: 1, box: { minX: 3202, maxX: 3224, minZ: 3420, maxZ: 3438 } },
+};
+
+/** Plans bank teleport rune withdrawals for Morytania prep legs while preserving MORYTANIA_KEEP_LAWS. */
+export function morytaniaTeleRunes(
+    bank: (id: number) => number,
+    magicLevel: number,
+    legs: readonly MorytaniaTeleLeg[],
+): { id: number; amount: number }[] {
+    let lawsLeft = Math.max(0, bank(LAW_RUNE) - MORYTANIA_KEEP_LAWS);
+    let airLeft = bank(AIR_RUNE);
+    let waterLeft = bank(WATER_RUNE);
+    let fireLeft = bank(FIRE_RUNE);
+    let law = 0, air = 0, water = 0, fire = 0;
+    for (const leg of legs) {
+        const spec = TELE_SPECS[leg];
+        if (magicLevel < spec.level || lawsLeft < 1 || airLeft < spec.air || waterLeft < spec.water || fireLeft < spec.fire) continue;
+        lawsLeft -= 1;
+        airLeft -= spec.air;
+        waterLeft -= spec.water;
+        fireLeft -= spec.fire;
+        law += 1;
+        air += spec.air;
+        water += spec.water;
+        fire += spec.fire;
+    }
+    const out: { id: number; amount: number }[] = [];
+    if (law > 0) out.push({ id: LAW_RUNE, amount: law });
+    if (air > 0) out.push({ id: AIR_RUNE, amount: air });
+    if (water > 0) out.push({ id: WATER_RUNE, amount: water });
+    if (fire > 0) out.push({ id: FIRE_RUNE, amount: fire });
+    return out;
+}
+
+/** Walks straight into the 37-rock Mining Guild coal field (adjacent to the exit ladder) after Dwarven Mine iron at Mining >= 60. */
+export function coalMineTarget(mining: number): { x: number; z: number; level: number } | undefined {
+    return mining >= 60 ? steelMineTarget(mining, true) : undefined;
+}
+
+async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise<boolean> {
+    const spec = TELE_SPECS[leg];
+    const magic = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+    if (magic < spec.level || held(s, LAW_RUNE) < 1 || held(s, AIR_RUNE) < spec.air
+        || held(s, WATER_RUNE) < spec.water || held(s, FIRE_RUNE) < spec.fire) return false;
+    const inBox = () => {
+        const p = s.sdk.getState()?.player;
+        return !!p && p.level === 0 && p.worldX >= spec.box.minX && p.worldX <= spec.box.maxX
+            && p.worldZ >= spec.box.minZ && p.worldZ <= spec.box.maxZ;
+    };
+    if (inBox()) return true;
+    await bankShut(s);
+    if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+    await s.sdk.sendClickComponent(componentId(spec.spell));
+    return waitUntil(s, inBox, { timeoutTicks: 6 });
+}
 const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 };
 const GRIMY_TARROMIN = 203;
 const CLEAN_TARROMIN = 253;
@@ -390,8 +466,8 @@ export interface VialShopDeps {
 }
 
 async function fillEmptyVialsAtPump(s: Session, wantTotal: number): Promise<void> {
-    const pumpTrip = await walkFar(s, await getWorld(), FALADOR_WATERPUMP);
-    if (!pumpTrip.ok) throw Error(`Falador waterpump walk: ${pumpTrip.detail ?? pumpTrip.reason}`);
+    const pumpTrip = await walkFar(s, await getWorld(), TAVERLEY_FOUNTAIN);
+    if (!pumpTrip.ok) throw Error(`Taverley fountain walk: ${pumpTrip.detail ?? pumpTrip.reason}`);
     for (let tries = 0; tries < 8 && held(s, VIAL_WATER) < wantTotal && held(s, VIAL_EMPTY) > 0; tries++) {
         const empty = s.sdk.getInventory().find(i => i.id === VIAL_EMPTY);
         const pump = (s.sdk.getState()?.nearbyLocs ?? [])
@@ -456,16 +532,23 @@ export function steelOreBatch(remaining: number, free: number, iron: number, coa
 }
 
 export async function finishSteelLoad(s: Session, batchBars: number) {
-    const mineTarget = steelMineTarget(s.sdk.getSkill('Mining')?.baseLevel ?? 0, held(s, IRON_ORE) >= batchBars);
+    const mining = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
+    const mineTarget = steelMineTarget(mining, held(s, IRON_ORE) >= batchBars);
+    const guildCoal = coalMineTarget(mining);
     if (s.sdk.getInventory().length < 28 && (held(s, IRON_ORE) < batchBars || held(s, COAL) < batchBars * 2))
         await walkNoSpells(s, mineTarget, 'dwarven mine');
     for (const [id, goal] of [[IRON_ORE, batchBars], [COAL, batchBars * 2]] as const) {
+        const oreTarget = id === COAL && guildCoal ? guildCoal : mineTarget;
+        if (id === COAL && guildCoal && held(s, COAL) < goal && s.sdk.getInventory().length < 28) {
+            const p = s.sdk.getState()?.player;
+            if (!p || p.worldZ > 9756) await walkNoSpells(s, guildCoal, 'mining guild coal');
+        }
         for (let round = 0; round < 4 && held(s, id) < goal && s.sdk.getInventory().length < 28; round++) {
             try {
                 await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
             } catch {
                 if (s.sdk.getInventory().length >= 28) break;
-                if (held(s, id) < goal) await walkNoSpells(s, mineTarget, 'dwarven mine retry');
+                if (held(s, id) < goal) await walkNoSpells(s, oreTarget, 'dwarven mine retry');
             }
         }
         if (s.sdk.getInventory().length >= 28) break;
@@ -553,6 +636,7 @@ async function smeltAndSmithAllNails(
     alsoWarhammer: boolean,
     needVials: number,
     depositBank: { x: number; z: number; level: number } = VARROCK_EAST_BANK,
+    keepBankOpen = false,
 ): Promise<number> {
     await walk(s, FALADOR_WEST_BANK, 'Falador bank nails setup');
     if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
@@ -575,11 +659,19 @@ async function smeltAndSmithAllNails(
     const nailBars = Math.max(0, Math.ceil((needNails - held(s, STEEL_NAILS)) / 2));
     const needBarsTotal = nailBars + (needWarhammer ? WARHAMMER_RECIPE.bars : 0);
     await ensurePickaxeEquippedOrHeld(s);
-    if (held(s, HAMMER) === 0) {
+    const pickWorn = wornHas(s, PICKAXES);
+    const barsLeft = needBarsTotal - bankCount(s, STEEL_BAR) - held(s, STEEL_BAR);
+    const useCoalFirst = barsLeft > 0 && (s.sdk.getSkill('Mining')?.baseLevel ?? 0) >= 60 && bankCount(s, IRON_ORE) + held(s, IRON_ORE) >= barsLeft;
+    // Always keep the 2-slot knife+log 3t mining kit (Bronze pickaxe drops from 8t -> 3t/swing); defer HAMMER during
+    // multi-trip mining so two gem slots stay free without adding a bank trip.
+    const deferHammer = barsLeft > 0 && !useCoalFirst && barsLeft > Math.floor(((pickWorn ? 28 : 27) - 3) / 3);
+    const withdrawHammerAtOpenBank = async () => {
+        if (held(s, HAMMER) > 0) return;
         const hRow = s.sdk.getState()?.bank?.items.find(i => i.id === HAMMER);
         if (!hRow || !(await s.bot.withdrawItem(hRow, 1)).success) throw Error('no hammer in bank');
         await waitUntil(s, () => held(s, HAMMER) > 0, { timeoutTicks: 4 });
-    }
+    };
+    if (!deferHammer) await withdrawHammerAtOpenBank();
     if (held(s, KNIFE) === 0) {
         const kRow = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
         if (kRow) {
@@ -604,9 +696,17 @@ async function smeltAndSmithAllNails(
             await waitUntil(s, () => held(s, COINS) >= minCoins, { timeoutTicks: 4 });
         }
     };
+    const depositTeleLeg: MorytaniaTeleLeg = depositBank === CATHERBY_BANK ? 'camelot' : 'varrock';
+    const withdrawDepositTeleAtOpenBank = async () => {
+        const magic = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
+        const plan = morytaniaTeleRunes(id => bankCount(s, id) + held(s, id), magic, [depositTeleLeg]);
+        const need = plan.map(r => ({ id: r.id, amount: Math.max(0, r.amount - held(s, r.id)) })).filter(r => r.amount > 0);
+        const newSlots = need.filter(r => held(s, r.id) === 0).length;
+        if (need.length === 0 || s.sdk.getInventory().length + newSlots > 28) return;
+        await withdrawBatchFast(s as any, need, undefined, { requireObservation: true }).catch(() => undefined);
+    };
 
-    const barsLeft = needBarsTotal - bankCount(s, STEEL_BAR) - held(s, STEEL_BAR);
-    if (barsLeft > 0 && (s.sdk.getSkill('Mining')?.baseLevel ?? 0) >= 60 && bankCount(s, IRON_ORE) + held(s, IRON_ORE) >= barsLeft) {
+    if (useCoalFirst) {
         await coalFirstSteel(s, needBarsTotal);
     }
     let bankedBars = bankCount(s, STEEL_BAR);
@@ -636,7 +736,7 @@ async function smeltAndSmithAllNails(
 
         await finishSteelLoad(s, batchBars);
 
-        if (bankedBars + held(s, STEEL_BAR) < needBarsTotal || bankedBars > 0) {
+        if (bankedBars + held(s, STEEL_BAR) < needBarsTotal || bankedBars > 0 || held(s, HAMMER) === 0) {
             await walkNoSpells(s, FALADOR_WEST_BANK, 'Falador bank steel bars');
             if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
                 throw Error('Falador bank did not reopen for steel bars');
@@ -648,11 +748,13 @@ async function smeltAndSmithAllNails(
                     await s.bot.withdrawItem(barRow, Math.min(bankedBars, needBarsTotal - held(s, STEEL_BAR)));
                     await waitUntil(s, () => held(s, STEEL_BAR) >= needBarsTotal, { timeoutTicks: 4 });
                 }
+                await withdrawHammerAtOpenBank();
                 await withdrawVialCoinsAtOpenBank();
+                await withdrawDepositTeleAtOpenBank();
                 await s.bot.closeBank();
                 break;
             }
-            await depositPack(s, i => [STEEL_NAILS, KNIFE, NORMAL_LOG, HAMMER, IRON_ORE, COAL, ...PICKAXES].includes(i.id));
+            await depositPack(s, i => [STEEL_NAILS, KNIFE, NORMAL_LOG, ...(deferHammer ? [] : [HAMMER]), IRON_ORE, COAL, ...PICKAXES].includes(i.id));
             bankedBars = bankCount(s, STEEL_BAR);
         } else {
             break;
@@ -665,16 +767,20 @@ async function smeltAndSmithAllNails(
             await s.bot.withdrawItem(barRow, Math.min(bankedBars, needBarsTotal - held(s, STEEL_BAR)));
             await waitUntil(s, () => held(s, STEEL_BAR) >= needBarsTotal, { timeoutTicks: 4 });
         }
+        await withdrawHammerAtOpenBank();
         await withdrawVialCoinsAtOpenBank();
+        await withdrawDepositTeleAtOpenBank();
         await leaveBank(s);
     }
-    if (needVials > 0 && held(s, COINS) < vialCoinsNeeded(needVials)) {
+    if ((needVials > 0 && held(s, COINS) < vialCoinsNeeded(needVials)) || held(s, HAMMER) === 0) {
         await walk(s, FALADOR_WEST_BANK, 'Falador bank vial coins');
         await bankShut(s);
         if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) {
             throw Error('Falador bank did not open for vial coins');
         }
+        await withdrawHammerAtOpenBank();
         await withdrawVialCoinsAtOpenBank();
+        await withdrawDepositTeleAtOpenBank();
         await leaveBank(s);
     }
 
@@ -694,6 +800,7 @@ async function smeltAndSmithAllNails(
         await ensureVialsOfWater(s, needVials);
     }
 
+    await castMorytaniaTeleport(s, depositTeleLeg);
     const bankTrip = await walkFar(s, await getWorld(), depositBank);
     if (!bankTrip.ok) throw Error(`bank deposit nails walk: ${bankTrip.detail ?? bankTrip.reason}`);
     if (!(await ensureBankOpen(s as any, { targetBank: depositBank, boundsRadius: 4 })).ok) {
@@ -701,7 +808,7 @@ async function smeltAndSmithAllNails(
     }
     await depositPack(s);
     const finalNails = bankCount(s, STEEL_NAILS);
-    await s.bot.closeBank();
+    if (!keepBankOpen) await s.bot.closeBank();
     if (finalNails < targetNails) throw Error(`steel nails short: ${finalNails} < ${targetNails}`);
     return finalNails;
 }
@@ -789,12 +896,14 @@ export function selectFallbackMealMethod(
 async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget?: number): Promise<boolean> {
     const fishingLevel = s.sdk.getSkill('Fishing')?.baseLevel ?? 1;
     const cookingLevel = s.sdk.getSkill('Cooking')?.baseLevel ?? 1;
-    const bankTrip = await walkFar(s, await getWorld(), CATHERBY_BANK);
-    if (!bankTrip.ok) throw Error(`Catherby bank meals walk: ${bankTrip.detail ?? bankTrip.reason}`);
-    if (!(await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
-        throw Error('Catherby bank did not open for meals');
+    if (!s.sdk.getState()?.bank?.isOpen) {
+        const bankTrip = await walkFar(s, await getWorld(), CATHERBY_BANK);
+        if (!bankTrip.ok) throw Error(`Catherby bank meals walk: ${bankTrip.detail ?? bankTrip.reason}`);
+        if (!(await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
+            throw Error('Catherby bank did not open for meals');
+        }
+        await depositPack(s);
     }
-    await depositPack(s);
     const tarrominReady = herbsCovered || await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
     const method = selectFallbackMealMethod(fishingLevel, cookingLevel, id => bankCount(s, id) + held(s, id));
     const plan = method && method.highMealOnly && mealTarget !== undefined ? { ...method, targetMeals: mealTarget } : method;
@@ -1253,34 +1362,53 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
             throw Error('Draynor axe withdrawal unobserved');
         }
     }
-    // Equipping the pickaxe can close the bank. Collect the woodcutting kit first.
+    const needFaladorTele = (!haveSickle || silver.smelts) && (needMace || needNails || smithWarhammer || (axeId !== undefined && logsToChop > 0));
+    const fallyTeleRows = needFaladorTele ? morytaniaTeleRunes(id => bankCount(s, id), s.sdk.getSkill('Magic')?.baseLevel ?? 1, ['falador']) : [];
+    if (fallyTeleRows.length) {
+        await withdrawBatchFast(s as any, fallyTeleRows, undefined, { requireObservation: true }).catch(() => undefined);
+    }
+    // Equipping the pickaxe can close the bank. Collect the woodcutting kit and teleport runes first.
     if (silver.mine || needNails || smithWarhammer) await ensurePickaxeEquippedOrHeld(s);
     await s.bot.closeBank();
 
-    // 2. Al Kharid silver sickle (no Al Kharid Bank trips: mine on road south -> Dommik -> furnace -> straight west).
+    // 2. Al Kharid silver sickle (no Al Kharid Bank trips: mine on road south -> Dommik -> furnace -> Falador Tele).
     if (!haveSickle || silver.smelts) {
         await prepareSilver(s, { needMould: needSickleMould, sickle: !haveSickle, smelts: silver.smelts });
     }
 
-    // 3. Chop normal logs at Draynor (1 for 3t Dwarven mining + up to 3 for Mort'ton fuel/ashes without spawn waits).
-    if (axeId !== undefined && logsToChop > 0 && held(s, NORMAL_LOG) < logsToChop) {
-        await walk(s, !haveSickle ? TREE_STAND : DRAYNOR_BANK, 'Draynor normal tree');
-        await chopNormalLogsNearby(s, logsToChop);
-    }
-
-    // 4. Flynn's Steel mace in Falador before smelting/smithing nails.
-    if (needMace && held(s, COINS) >= 225) {
-        await walk(s, FLYNN_SHOP, 'Flynn mace shop');
-        if (await openNearestShop(s, /^flynn$/i, 12)) {
-            await buyExact(s, /^steel mace$/i, STEEL_MACE, 1);
-            await s.bot.closeShop();
+    const jumpedFalador = needFaladorTele && await castMorytaniaTeleport(s, 'falador');
+    if (jumpedFalador) {
+        // 3a. From Falador Square: Flynn's Steel mace (15 tiles) -> Falador West normal trees (17 tiles from bank).
+        if (needMace && held(s, COINS) >= 225) {
+            await walk(s, FLYNN_SHOP, 'Flynn mace shop');
+            if (await openNearestShop(s, /^flynn$/i, 12)) {
+                await buyExact(s, /^steel mace$/i, STEEL_MACE, 1);
+                await s.bot.closeShop();
+            }
+        }
+        if (axeId !== undefined && logsToChop > 0 && held(s, NORMAL_LOG) < logsToChop) {
+            await walk(s, FALADOR_WEST_TREES, 'Falador west normal tree');
+            await chopNormalLogsNearby(s, logsToChop);
+        }
+    } else {
+        // 3b. Foot fallback: Draynor normal trees -> Flynn's Steel mace in Falador.
+        if (axeId !== undefined && logsToChop > 0 && held(s, NORMAL_LOG) < logsToChop) {
+            await walk(s, !haveSickle ? TREE_STAND : DRAYNOR_BANK, 'Draynor normal tree');
+            await chopNormalLogsNearby(s, logsToChop);
+        }
+        if (needMace && held(s, COINS) >= 225) {
+            await walk(s, FLYNN_SHOP, 'Flynn mace shop');
+            if (await openNearestShop(s, /^flynn$/i, 12)) {
+                await buyExact(s, /^steel mace$/i, STEEL_MACE, 1);
+                await s.bot.closeShop();
+            }
         }
     }
 
-    // 5. Steel nails + Steel warhammer in Falador -> Doric's anvil -> Jatix vials + waterpump -> Bank.
+    // 5. Steel nails + Steel warhammer in Falador -> Doric's anvil -> Jatix vials + Taverley fountain -> Tele -> Bank.
     let nails = 0;
     if (needNails || smithWarhammer) {
-        nails = await smeltAndSmithAllNails(s, TARGET_NAILS, smithWarhammer, needVials, needFallbackSharks ? CATHERBY_BANK : VARROCK_EAST_BANK);
+        nails = await smeltAndSmithAllNails(s, TARGET_NAILS, smithWarhammer, needVials, needFallbackSharks ? CATHERBY_BANK : VARROCK_EAST_BANK, needFallbackSharks);
     } else if (!needFallbackSharks) {
         await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit sickle');
         if ((await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {

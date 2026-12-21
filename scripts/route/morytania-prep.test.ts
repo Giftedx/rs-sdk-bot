@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip, prepCheckBank } from './morytania-prep';
+import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -341,4 +341,40 @@ test('a prep restart anywhere reads the nearest bank first, so the held IronKilt
     expect(prepCheckBank(at(3502, 3477))).toEqual({ x: 3512, z: 3480, level: 0 });
     expect(prepCheckBank(at(3253, 3420))).toEqual({ x: 3254, z: 3420, level: 0 });
     expect(prepCheckBank(at(3437, 9896))).toBeNull();
+});
+
+test('morytaniaTeleRunes plans Falador/Camelot/Varrock teleports while preserving MORYTANIA_KEEP_LAWS', () => {
+    const stock = (laws: number, air = 50, water = 10, fire = 10) => (id: number) =>
+        id === 563 ? laws : id === 556 ? air : id === 555 ? water : id === 554 ? fire : 0;
+    expect(MORYTANIA_KEEP_LAWS).toBe(12);
+    // Above law reserve: plans Falador (1 law, 3 air, 1 water) and Camelot (1 law, 5 air).
+    expect(morytaniaTeleRunes(stock(20), 99, ['falador'])).toEqual([
+        { id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 },
+    ]);
+    expect(morytaniaTeleRunes(stock(20), 99, ['camelot'])).toEqual([
+        { id: 563, amount: 1 }, { id: 556, amount: 5 },
+    ]);
+    expect(morytaniaTeleRunes(stock(20), 99, ['varrock'])).toEqual([
+        { id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 },
+    ]);
+    // At or below law reserve (<= 12): withdraws nothing so PLAN_ROW_RESERVE (8) stays intact.
+    expect(morytaniaTeleRunes(stock(12), 99, ['falador', 'camelot'])).toEqual([]);
+    // Only 1 spare law (13 total): takes only the first affordable leg.
+    expect(morytaniaTeleRunes(stock(13), 99, ['falador', 'camelot'])).toEqual([
+        { id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 },
+    ]);
+    // Respects Magic level gates (Camelot requires 45, Falador requires 37, Varrock requires 25).
+    expect(morytaniaTeleRunes(stock(20), 40, ['camelot'])).toEqual([]);
+    expect(morytaniaTeleRunes(stock(20), 40, ['falador'])).toEqual([
+        { id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 },
+    ]);
+    expect(morytaniaTeleRunes(stock(20), 30, ['falador', 'varrock'])).toEqual([
+        { id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 },
+    ]);
+});
+
+test('coalMineTarget routes Mining >= 60 coal gathering straight into the 37-rock Mining Guild field', () => {
+    expect(coalMineTarget(59)).toBeUndefined();
+    expect(coalMineTarget(60)).toEqual({ x: 3032, z: 9737, level: 0 });
+    expect(coalMineTarget(99)).toEqual({ x: 3032, z: 9737, level: 0 });
 });
