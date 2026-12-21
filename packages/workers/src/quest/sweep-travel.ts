@@ -191,15 +191,72 @@ export async function planTeleportRunes(
     return plan ? extractSpellRunes(plan.legs, idOf) : [];
 }
 
+export const STAGE_TELE_LEG_CHEB = 85;
+const MAX_STAGE_TELE_STOPS = 4;
+
+/** True when the player has Eadgar's Ruse complete, Magic >= 61, and unreserved runes/staff to cast Trollheim Teleport. */
+export function canCastTrollheimTeleport(
+    acct: Pick<Account, 'skills' | 'baseSkills' | 'varps'>,
+    pack: readonly Item[],
+    wornIds: readonly number[],
+    reserve?: ReadonlyMap<number, number>,
+    eadgarComplete = false,
+): boolean {
+    if (!eadgarComplete && (acct.varps?.eadgar_quest ?? 0) < 110) return false;
+    const magic = acct.skills.magic ?? acct.baseSkills?.magic ?? 1;
+    return castable(
+        'magic:trollheim_teleport',
+        (id) => Math.max(0, countById(pack, id) - (reserve?.get(id) ?? 0)),
+        wornIds,
+        magic,
+    );
+}
+
+function deductPlannedRunes(
+    acct: Account,
+    bank: readonly Item[],
+    spent: readonly Item[],
+    nameOf: (id: number) => string | undefined,
+): { acct: Account; bank: Item[] } {
+    if (!spent.length) return { acct, bank: [...bank] };
+    const counts: Record<string, number> = { ...(acct.counts ?? {}) };
+    const items = new Set(acct.items);
+    const bankOut = bank.map((b) => ({ ...b }));
+    for (const r of spent) {
+        let rem = r.count;
+        const n = nameOf(r.id);
+        if (n && (counts[n] ?? 0) > 0) {
+            const use = Math.min(rem, counts[n]!);
+            counts[n]! -= use;
+            rem -= use;
+            if (counts[n]! <= 0) {
+                delete counts[n];
+                items.delete(n);
+            }
+        }
+        if (rem > 0) {
+            for (const b of bankOut) {
+                if (b.id !== r.id || b.count <= 0) continue;
+                const use = Math.min(rem, b.count);
+                b.count -= use;
+                rem -= use;
+                if (rem <= 0) break;
+            }
+        }
+    }
+    return { acct: { ...acct, items: [...items], counts }, bank: bankOut.filter((b) => b.count > 0) };
+}
+
 /**
- * Plans teleport runes across an optional distant first staging stop (`cheb(from, firstStop) > 120`, e.g.
- * Edgeville Bank -> Heckel Funch in `eadgar`, Falador West Bank -> Arhein in `trolllove`) plus `firstStop -> dest`,
- * deducting leg-1 runes from `bank` before planning leg 2 so reserves are never double-spent.
+ * Plans teleport runes across ordered distant surface staging stops (`cheb > STAGE_TELE_LEG_CHEB`, e.g.
+ * Edgeville Bank -> Heckel Funch in `eadgar`, Catherby -> Barbarian Village -> Rellekka in `viking`,
+ * Falador West Bank -> Arhein -> Ug in `trolllove`, Ardougne -> Snape Grass -> Edmond in `elena`),
+ * deducting each leg's spent runes from pack then bank before planning the next leg so reserves are never double-spent.
  */
 export async function planStageTeleportRunes(
     world: World,
     from: Tile,
-    firstStop: Tile | undefined,
+    stops: Tile | readonly Tile[] | undefined,
     dest: Tile,
     acct: Account,
     bank: readonly Item[],
@@ -209,23 +266,42 @@ export async function planStageTeleportRunes(
     offThreadPlan = planTripOffThread,
     priceDetour = false,
 ): Promise<Item[]> {
-    if (priceDetour || !firstStop || from.level !== 0 || from.z >= UNDERGROUND || firstStop.level !== 0 || firstStop.z >= UNDERGROUND || cheb(from, firstStop) <= 120) {
+    const rawStops = !stops ? [] : Array.isArray(stops) ? stops : [stops];
+    if (priceDetour || !rawStops.length || from.level !== 0 || from.z >= UNDERGROUND) {
         return planTeleportRunes(world, from, dest, acct, bank, nameOf, idOf, budgetMs, offThreadPlan, priceDetour);
     }
-    const leg1 = await planTeleportRunes(world, from, firstStop, acct, bank, nameOf, idOf, budgetMs, offThreadPlan, false);
-    const spent = new Map<number, number>();
-    for (const r of leg1) spent.set(r.id, (spent.get(r.id) ?? 0) + r.count);
-    const bankAfter = spent.size
-        ? bank.map((b) => {
-            const used = spent.get(b.id) ?? 0;
-            return used > 0 ? { id: b.id, count: Math.max(0, b.count - used) } : b;
-        })
-        : bank;
-    const leg2 = cheb(firstStop, dest) > 120 || dest.z >= UNDERGROUND || dest.level !== 0
-        ? await planTeleportRunes(world, firstStop, dest, acct, bankAfter, nameOf, idOf, budgetMs, offThreadPlan, false)
-        : [];
+    const waypoints: Tile[] = [];
+    let anchor = from;
+    for (const s of rawStops) {
+        if (waypoints.length >= MAX_STAGE_TELE_STOPS) break;
+        if (s.level !== 0 || s.z >= UNDERGROUND) continue;
+        if (cheb(anchor, s) <= STAGE_TELE_LEG_CHEB) continue;
+        waypoints.push(s);
+        anchor = s;
+    }
+    if (waypoints.length && dest.level === 0 && dest.z < UNDERGROUND && cheb(waypoints[waypoints.length - 1]!, dest) <= STAGE_TELE_LEG_CHEB) {
+        waypoints.pop();
+    }
+    if (!waypoints.length) {
+        return planTeleportRunes(world, from, dest, acct, bank, nameOf, idOf, budgetMs, offThreadPlan, false);
+    }
+    const chain = [from, ...waypoints, dest];
     const totals = new Map<number, number>();
-    for (const r of [...leg1, ...leg2]) totals.set(r.id, (totals.get(r.id) ?? 0) + r.count);
+    let curAcct = acct;
+    let curBank: readonly Item[] = bank;
+    for (let i = 0; i < chain.length - 1; i++) {
+        const a = chain[i]!;
+        const b = chain[i + 1]!;
+        const surfaceHop = a.level === 0 && a.z < UNDERGROUND && b.level === 0 && b.z < UNDERGROUND;
+        if (surfaceHop && cheb(a, b) <= STAGE_TELE_LEG_CHEB) continue;
+        const lawsLeft = (curAcct.counts?.lawrune ?? 0) + curBank.reduce((n, r) => n + (nameOf(r.id) === 'lawrune' ? r.count : 0), 0);
+        if (lawsLeft <= 0) break;
+        const leg = await planTeleportRunes(world, a, b, curAcct, curBank, nameOf, idOf, budgetMs, offThreadPlan, false);
+        for (const r of leg) totals.set(r.id, (totals.get(r.id) ?? 0) + r.count);
+        const next = deductPlannedRunes(curAcct, curBank, leg, nameOf);
+        curAcct = next.acct;
+        curBank = next.bank;
+    }
     return [...totals.entries()].map(([id, count]) => ({ id, count }));
 }
 
@@ -2106,8 +2182,6 @@ export async function reachStart(
         return;
     }
     if (quest === 'trolllove' && (!p || p.worldZ < 9000)) {
-        const w = await walkFar(s, world, { x: 2880, z: 3593, level: 0 }, 150, { reserve });
-        if (!w.ok) throw Error(`Troll Romance approach failed: ${w.reason} ${w.detail}`);
         const deps = await walker();
         const st = () => s.sdk.getState() as any;
         const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
@@ -2137,6 +2211,31 @@ export async function reachStart(
             if (!done()) throw Error(`Troll Romance stronghold step failed: ${label}`);
         };
         const acctNow = accountOf(s);
+        const eadgarDone = questFlags(s.client)?.find((f) => f.name === "Eadgar's Ruse")?.state === 'complete';
+        const inv = (st()?.inventory ?? []) as Item[];
+        const wornIds = (s.sdk.getEquipment?.() ?? []).map((e: { id: number }) => e.id);
+        const onTrollheim = (q: { worldX: number; worldZ: number; level: number } | undefined) =>
+            !!q && q.level === 0 && q.worldX >= 2835 && q.worldX <= 2905 && q.worldZ >= 3665 && q.worldZ <= 3705;
+        if (onTrollheim(pos()) || canCastTrollheimTeleport(acctNow, inv, wornIds, reserve, eadgarDone)) {
+            if (!onTrollheim(pos())) {
+                const comp = componentId('magic:trollheim_teleport');
+                for (let i = 0; i < 2 && !onTrollheim(pos()); i++) {
+                    await waitUntil(s, () => !st()?.player?.delayed, { timeoutTicks: 6 });
+                    await s.direct({ type: 'clickComponent', componentId: comp, reason: 'SDK' });
+                    await waitUntil(s, () => onTrollheim(pos()) && !st()?.player?.delayed, { timeoutTicks: 12 });
+                }
+            }
+            if (onTrollheim(pos())) {
+                await corridor([[2841, 3689, 1]]);
+                await useLoc('stronghold door', 3771, 2839, 3689, () => (pos()?.worldZ ?? 0) > 10000 && pos()?.level === 2);
+                await corridor([[2843, 10107, 1]]);
+                await useLoc('l2 stairs', 3789, 2843, 10108, () => pos()?.level === 1);
+                await corridor([[start.x, start.z, 2]]);
+                return;
+            }
+        }
+        const w = await walkFar(s, world, { x: 2880, z: 3593, level: 0 }, 150, { reserve });
+        if (!w.ok) throw Error(`Troll Romance approach failed: ${w.reason} ${w.detail}`);
         const canPray = (acctNow.baseSkills?.prayer ?? acctNow.skills.prayer ?? 1) >= 40 && (st()?.prayers?.prayerPoints ?? 0) > 0;
         const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13) : null;
         try {
