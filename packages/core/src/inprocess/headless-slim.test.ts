@@ -1910,3 +1910,102 @@ test('trusted shim TickRecorder fast-token path and raw NPC snapshot match state
         IfType.list = origIfList;
     }
 });
+
+test('drainPacketsSync invokes overridden client.activate per packet while keeping unpatched prototype fast path', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const { LiteClient } = await import(vendor('server/webclient/src/lite/LiteClient.ts'));
+    const { drainPacketsSync } = await import(vendor('server/webclient/src/lite/protocol/incoming.ts'));
+    const { ServerProtSizes } = await import(vendor('server/webclient/src/io/ServerProt.ts'));
+
+    // Build a minimal synchronous stream reader carrying encoded packets with zero-key ISAAC.
+    const makeStream = (raw: number[]) => {
+        const bytes = Uint8Array.from(raw);
+        let pos = 0;
+        return {
+            get available() { return bytes.length - pos; },
+            readByteSync() { return pos < bytes.length ? bytes[pos++]! : -1; },
+            readU16Sync() {
+                if (pos + 2 > bytes.length) return -1;
+                const v = (bytes[pos]! << 8) | bytes[pos + 1]!;
+                pos += 2;
+                return v;
+            },
+            readBytesSync(dst: Uint8Array, off: number, len: number) {
+                if (pos + len > bytes.length) return false;
+                dst.set(bytes.subarray(pos, pos + len), off);
+                pos += len;
+                return true;
+            },
+        };
+    };
+
+    // Opcode 115 (HINT_ARROW, 6 bytes: type=2, x=2785, z=9579, height=0) + 23 (IF_CLOSE, 0 bytes) + 119 (IF_OPENMAIN, 2 bytes: id=3559).
+    expect(ServerProtSizes[115]).toBe(6);
+    expect(ServerProtSizes[23]).toBe(0);
+    expect(ServerProtSizes[119]).toBe(2);
+    const wireBytes = [
+        115, 2, (2785 >> 8) & 0xff, 2785 & 0xff, (9579 >> 8) & 0xff, 9579 & 0xff, 0,
+        23,
+        119, (3559 >> 8) & 0xff, 3559 & 0xff,
+    ];
+
+    const makeClient = (raw: number[]) => {
+        const c = Object.create(LiteClient.prototype) as any;
+        c.loggedOut = false;
+        c.ptype = -1;
+        c.ptype0 = -1;
+        c.ptype1 = -1;
+        c.ptype2 = -1;
+        c.psize = 0;
+        c.packetsReceived = 0;
+        c.mainModalId = -1;
+        c.chatModalId = -1;
+        c.sideModalId = -1;
+        c.dialogHistory = [];
+        c.interfaces = { activate() {} };
+        c.recordDispatchError = (op: number, err: unknown) => { throw new Error(`dispatch ${op}: ${String(err)}`); };
+        c.conn = {
+            stream: makeStream(raw),
+            in: { data: new Uint8Array(64), pos: 0, g2() { const v = (this.data[this.pos]! << 8) | this.data[this.pos + 1]!; this.pos += 2; return v; } },
+            randomIn: { get nextInt() { return 0; } },
+        };
+        return c;
+    };
+
+    // 1. Overridden activate (tbwt-agility-potion HINT_ARROW + recoveryWireTrace) runs per packet with ptype0/psize/in.data populated.
+    const hooked = makeClient(wireBytes);
+    const origActivate = hooked.activate;
+    const seen: { op: number; psize: number; recv: number; hintX?: number; hintZ?: number }[] = [];
+    hooked.activate = function (this: any) {
+        const entry: { op: number; psize: number; recv: number; hintX?: number; hintZ?: number } = {
+            op: this.ptype0,
+            psize: this.psize,
+            recv: this.packetsReceived,
+        };
+        if (this.ptype0 === 115 && this.psize === 6) {
+            const d: Uint8Array = this.conn.in.data;
+            if (d[0] === 2) {
+                entry.hintX = ((d[1]! & 0xff) << 8) | (d[2]! & 0xff);
+                entry.hintZ = ((d[3]! & 0xff) << 8) | (d[4]! & 0xff);
+            }
+        }
+        seen.push(entry);
+        return origActivate.call(this);
+    };
+    expect(drainPacketsSync(hooked, 32)).toBe(3);
+    expect(seen).toEqual([
+        { op: 115, psize: 6, recv: 1, hintX: 2785, hintZ: 9579 },
+        { op: 23, psize: 0, recv: 2 },
+        { op: 119, psize: 2, recv: 3 },
+    ]);
+    expect(hooked.mainModalId).toBe(3559);
+
+    // 2. Restoring origActivate (= LiteClient.prototype.activate) returns to the hoisted 1-call-per-drain fast path.
+    hooked.activate = origActivate;
+    let protoActivateCalls = 0;
+    hooked.interfaces = { activate() { protoActivateCalls++; } };
+    hooked.conn.stream = makeStream(wireBytes);
+    expect(drainPacketsSync(hooked, 32)).toBe(3);
+    expect(protoActivateCalls).toBe(1);
+});
