@@ -2,17 +2,21 @@ import { describe, expect, test } from 'bun:test';
 import {
     GOLD_ORE_TICKS,
     WATCHTOWER_PREP_ITEMS,
+    WATCHTOWER_SHAMAN_PATROL,
     goldOreStop,
     missingWatchtowerSupplies,
+    nextWatchtowerShamanWaypoint,
     watchtowerAemadShopItems,
     watchtowerArdyTeleportRunes,
     watchtowerCanRunEastGold,
     watchtowerCanRunEastGuam,
     watchtowerCanStageDirectFromEast,
+    watchtowerCanUseArdyDruidTower,
     watchtowerCombinedJatixGuamWithdraw,
     watchtowerFastLocalOnly,
     watchtowerJatixWithdraw,
     watchtowerPackRequest,
+    watchtowerPrepCoinCost,
     watchtowerShopFitsStagingPack,
 } from '../src/quest/watchtower-prep';
 
@@ -276,5 +280,54 @@ describe('watchtower-prep planners', () => {
             bank: { ...readyBank, [WATCHTOWER_PREP_ITEMS.lawRune]: 28 },
             magicLevel: 99, plagueCityComplete: true, distToArdy: 291, reserve: { lawrune: 27 },
         })).toEqual([]);
+    });
+
+    test('watchtowerCanUseArdyDruidTower admits West Ardougne start at Thieving >= 46 when only Guam and shop items are missing', () => {
+        const ardyBank = {
+            [WATCHTOWER_PREP_ITEMS.coins]: 358,
+            [WATCHTOWER_PREP_ITEMS.goldBar]: 1,
+            [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.batBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.pestle]: 1,
+            [WATCHTOWER_PREP_ITEMS.deathRune]: 1,
+            [WATCHTOWER_PREP_ITEMS.litBlackCandle]: 1,
+            1265: 1,
+            329: 20,
+        };
+        expect(watchtowerCanUseArdyDruidTower({ bank: ardyBank, distToArdy: 10, thievingLevel: 99 })).toBe(true);
+        // Rejects below Thieving 46 (locked_door_loc_2554 level requirement).
+        expect(watchtowerCanUseArdyDruidTower({ bank: ardyBank, distToArdy: 10, thievingLevel: 45 })).toBe(false);
+        // Rejects when starting on the East side (e.g. Falador).
+        expect(watchtowerCanUseArdyDruidTower({ bank: ardyBank, distToArdy: 250, thievingLevel: 99 })).toBe(false);
+        // Rejects when Guam is already owned or East/West field fetches remain.
+        expect(watchtowerCanUseArdyDruidTower({ bank: { ...ardyBank, [WATCHTOWER_PREP_ITEMS.guam]: 1 }, distToArdy: 10, thievingLevel: 99 })).toBe(false);
+        expect(watchtowerCanUseArdyDruidTower({ bank: { ...ardyBank, [WATCHTOWER_PREP_ITEMS.goldBar]: 0 }, distToArdy: 10, thievingLevel: 99 })).toBe(false);
+        expect(watchtowerCanUseArdyDruidTower({ bank: { ...ardyBank, [WATCHTOWER_PREP_ITEMS.pestle]: 0 }, distToArdy: 10, thievingLevel: 99 })).toBe(false);
+        expect(watchtowerCanUseArdyDruidTower({ bank: { ...ardyBank, [WATCHTOWER_PREP_ITEMS.deathRune]: 0 }, distToArdy: 10, thievingLevel: 99 })).toBe(false);
+    });
+
+    test('watchtowerPrepCoinCost prices only remaining Watch Tower shop buys + chasm toll when Dragon bones are owned', () => {
+        const ready = {
+            [WATCHTOWER_PREP_ITEMS.dragonBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.batBones]: 1,
+            [WATCHTOWER_PREP_ITEMS.pestle]: 1,
+            1265: 1,
+            329: 20,
+        };
+        expect(watchtowerPrepCoinCost(ready)).toBe(150);
+        // Low food requires Baker cakes (+500 gp).
+        expect(watchtowerPrepCoinCost({ ...ready, 329: 2 })).toBeGreaterThanOrEqual(550);
+    });
+
+    test('nextWatchtowerShamanWaypoint cycles across enclave including northern shaman 2599,9461 and skips nearby waypoints', () => {
+        // Standing at the southern center (2592,9439) skips index 0 and moves immediately to northern shaman (2599,9458).
+        const wp1 = nextWatchtowerShamanWaypoint({ x: 2592, z: 9439 }, 0);
+        expect({ x: wp1.x, z: wp1.z }).toEqual(WATCHTOWER_SHAMAN_PATROL[1]);
+        expect(wp1.nextIdx).toBe(2);
+        // From northern shaman, advances to west shaman (2578,9451) then east (2606,9449).
+        const wp2 = nextWatchtowerShamanWaypoint({ x: 2599, z: 9458 }, wp1.nextIdx);
+        expect({ x: wp2.x, z: wp2.z }).toEqual(WATCHTOWER_SHAMAN_PATROL[2]);
+        const wp3 = nextWatchtowerShamanWaypoint({ x: 2578, z: 9451 }, wp2.nextIdx);
+        expect({ x: wp3.x, z: wp3.z }).toEqual(WATCHTOWER_SHAMAN_PATROL[3]);
     });
 });
