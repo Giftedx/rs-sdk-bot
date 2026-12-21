@@ -24,8 +24,8 @@ export const GOUTWEED_TRIPS = 30;
 export const GOUTWEED_SUPPLY_CASTS = 18;
 export const GOUTWEED_SUPPLY_LAWS = GOUTWEED_SUPPLY_CASTS + 4;
 /** Laws reserved above remaining forward goutweed trips before taking optional return Falador Teleports
- *  (covers Watchtower vial trips at 2 laws each + secondary teleports; MoreHaggis s7/s8 used 42-52 supply laws). */
-export const GOUTWEED_RETURN_RESERVE_LAWS = 44;
+ *  (covers secondary teleports + two Watchtower casts while keeping full Sanfew return-teleport coverage). */
+export const GOUTWEED_RETURN_RESERVE_LAWS = 20;
 export const GOUTWEED_SUPPLY_AIRS = 3 * GOUTWEED_SUPPLY_CASTS;
 export const GOUTWEED_SUPPLY_FIRES = GOUTWEED_SUPPLY_CASTS;
 export const GOUTWEED_SUPPLY_WATERS = GOUTWEED_SUPPLY_CASTS;

@@ -1586,7 +1586,8 @@ export async function gatherWizardsGuildVials(
             await closeBankForWalk(s);
         }
 
-        if (held(s, VIAL_EMPTY_ID) < Math.min(targetVials, 6) && held(s, VIAL_EMPTY_ID) + held(s, VIAL_WATER_ID) < targetVials && s.sdk.getInventory().length < 28 && !stop()) {
+        const preGuildEmpty = held(s, VIAL_EMPTY_ID);
+        if (preGuildEmpty < Math.min(targetVials, 6) && preGuildEmpty + held(s, VIAL_WATER_ID) < targetVials && s.sdk.getInventory().length < 28 && !stop()) {
             while (held(s, VIAL_EMPTY_ID) + held(s, VIAL_WATER_ID) < targetVials && s.sdk.getInventory().length < 28 && !stop()) {
                 const cur = s.sdk.getState()?.player;
                 if (!cur || cur.level === 0) {
@@ -1607,8 +1608,9 @@ export async function gatherWizardsGuildVials(
                     picked += result.gained;
                     if (!result.gained && !stop()) await waitTicks(s, 1);
                 } else {
-                    // The druid loop accepts a partial pack. Fill it instead of camping a depleted pair.
-                    if (o.reusePotions && held(s, VIAL_EMPTY_ID) > 0) break;
+                    // The druid loop accepts a partial pack once decanting or enough floor picks cover the round trip;
+                    // never walk a 148-tick guild/sink loop for just 2 floor spawns when targetVials >= 6.
+                    if (o.reusePotions && (preGuildEmpty > 0 || held(s, VIAL_EMPTY_ID) >= Math.min(targetVials, 6))) break;
                     const spot = WIZARDS_GUILD_VIALS.spawns[0];
                     await walkToTile(s, spot, 'vial spawn wait', stop, 1);
                     await waitUntil(s, () =>
@@ -2135,21 +2137,25 @@ export function druidSupplyBank(s: Session, fallback: { x: number; z: number; le
     return remaining >= 60_000 ? nearestHerbloreBank(s, fallback) : undefined;
 }
 
-// Buy up to five packs of water and one of eyes. Visit Betty on the first Falador
-// secondary trip. Keep cash for gear and travel.
+// Buy up to five packs of water (six for goutweed, avoiding Wizards' Guild trips) and one of eyes. Visit Betty on the
+// first Falador secondary trip. Keep cash for Varrock druid gear on druid runs; goutweed needs no Varrock gear reserve.
 export function druidSupplyOrder(
     profile: 'ardy' | 'betty', stock: Stock, level: number, remaining: number,
+    opts?: { herbSource?: 'druids' | 'goutweed' },
 ): ShopBuyConfig | undefined {
     const water = profile === 'ardy';
+    const goutweed = opts?.herbSource === 'goutweed';
     const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
     const neededXp = remaining - readyStockBrewXp(level, stock);
     if (level < RECIPES.super_attack!.level || neededXp < 60_000) return;
-    // Budget one eye per five brews. Irit is only one of the herbs the druids drop.
-    const brews = Math.ceil(neededXp / BREW_XP_25X.super_attack!);
-    const target = water ? Math.min(135, brews) : Math.min(27, Math.ceil(brews / 5));
+    // Budget one eye per five brews. Goutweed brews average ~2200 XP (restore/prayer/super-atk mix), so size 6 full packs (162).
+    const brews = Math.ceil(neededXp / (goutweed ? 2200 : BREW_XP_25X.super_attack!));
+    const waterCap = goutweed ? 162 : 135;
+    const target = water ? Math.min(waterCap, brews) : Math.min(27, Math.ceil(brews / 5));
     const missing = target - (stock[id] ?? 0);
-    const maxSpend = water ? 1500 : 500;
-    if (missing < 6 || (stock[995] ?? 0) < maxSpend + 3000) return;
+    const maxSpend = goutweed ? (water ? 1000 : 250) : (water ? 1500 : 500);
+    const coinReserve = goutweed ? 0 : 3000;
+    if (missing < 6 || (stock[995] ?? 0) < maxSpend + coinReserve) return;
     return {
         mode: 'shop-buy', profile, items: water ? '^vial of water$' : '^eye of newt$',
         stockTarget: target, maxItems: missing, stopAtTarget: true, bankPack: true, bankAt: 0,
@@ -2180,6 +2186,7 @@ export function skipDruidSupplyShop(o: {
 /** 'skipped': the seller's shelf was camped or seen short and another source serves; a later trip past it can buy. */
 async function stockDruidSupplies(
     s: Session, profile: 'ardy' | 'betty', targetXp: number, stop: () => boolean, wizardsVials = false,
+    herbSource?: 'druids' | 'goutweed',
 ): Promise<'skipped' | 'done'> {
     if (stop()) return 'done';
     const water = profile === 'ardy';
@@ -2187,7 +2194,7 @@ async function stockDruidSupplies(
     const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
     const xp = s.sdk.getSkillXp('Herblore') ?? 0;
     const stock = currentStock(s);
-    const order = druidSupplyOrder(profile, stock, levelForXp(xp), targetXp - xp);
+    const order = druidSupplyOrder(profile, stock, levelForXp(xp), targetXp - xp, { herbSource });
     if (!order || isShopItemDrained(npc, id)) return 'done';
     const { campedFor, seenShortFor } = await import('../quest/sweep-travel');
     const npcId = DRUID_SUPPLY_SELLER[profile];
@@ -3403,7 +3410,7 @@ export async function runHerbloreDruids(
         let waterDeferred = false;
         if (supplyBank) {
             await refreshBankStock(s, supplyBank, stop);
-            waterDeferred = await stockDruidSupplies(s, 'ardy', targetXp, stop, opts.useWizardsVials) === 'skipped';
+            waterDeferred = await stockDruidSupplies(s, 'ardy', targetXp, stop, opts.useWizardsVials, opts.herbSource) === 'skipped';
             if (stop()) throw Error('stopped during Herblore supply trip');
         }
         if (opts.targetLevel <= 34 && !opts.site) {
@@ -3413,6 +3420,10 @@ export async function runHerbloreDruids(
             brewed += unlockRes.brewed;
             secondariesGathered += unlockRes.eggs;
             druidTrips = 1;
+        } else if (opts.herbSource === 'goutweed') {
+            // Goutweed never fights Chaos Druids and teleports directly from the nearest bank; avoid walking
+            // Ardougne -> Yanille after Aemad supplies just for druid combat gear prep.
+            if (!supplyBank) await refreshBankStock(s, retry?.startBank ?? nearestHerbloreBank(s, hubBank), stop);
         } else {
             await prepareHerbloreCombatGear(s, hubBank, stop, retry?.startBank);
         }
@@ -3603,7 +3614,7 @@ export async function runHerbloreDruids(
                 }
                 if (supplyRun && !checkedEyes && (action.method === 'snape' || action.method === 'scales')) {
                     checkedEyes = true;
-                    await stockDruidSupplies(s, 'betty', targetXp, stop, opts.useWizardsVials);
+                    await stockDruidSupplies(s, 'betty', targetXp, stop, opts.useWizardsVials, opts.herbSource);
                 }
                 continue;
             }
@@ -3719,7 +3730,7 @@ export async function runHerbloreDruids(
                 }
             }
             if (waterDeferred && site === 'ardougne' && !stop()) {
-                waterDeferred = await stockDruidSupplies(s, 'ardy', targetXp, stop, opts.useWizardsVials) === 'skipped';
+                waterDeferred = await stockDruidSupplies(s, 'ardy', targetXp, stop, opts.useWizardsVials, opts.herbSource) === 'skipped';
             }
         }
     } catch (e) {
