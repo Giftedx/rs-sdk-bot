@@ -21,6 +21,7 @@ import {
     shiloSwapLoadout,
     legendsBoulderApproachWaypoints,
     legendsRockPocket,
+    LEGENDS_DRIVE_POST_DIALOG_TICKS,
 } from '../src/quest/legends-helpers';
 import { enterLegendsOctagram, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
@@ -1274,5 +1275,7 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
         expect(legendsRockPocket(2377, 4727)).toBe('K');
         expect(legendsRockPocket(2378, 4727)).toBe('HANG');
         expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-legends.ts'), 'utf8')).toContain('legendsRockPocket(');
+        expect(LEGENDS_DRIVE_POST_DIALOG_TICKS).toBe(4);
+        expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-legends.ts'), 'utf8')).toContain('LEGENDS_DRIVE_POST_DIALOG_TICKS');
     });
 });
