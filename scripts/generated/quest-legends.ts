@@ -39,6 +39,7 @@ import {
     legendsWallResume,
     legendsJournalEntry,
     legendsJournalStage,
+    legendsBoulderApproachWaypoints,
 } from '../../packages/workers/src/quest/legends-helpers';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -862,7 +863,12 @@ try {
         await walk('barrier south', { x: 2421, z: 4691 }, 0);
         await opUntil('barrier south', LOC.barrier, 1, () => !north(), [], 30, 6);
         const goPushStand = async (label: string) => {
-            if (q.cheb(pushStand.x, pushStand.z) <= 12) await q.dash(label, pushStand.x, pushStand.z, 0, 12);
+            const liveB = npcsOf([NPC.boulder]).filter(n => q.cheb(n.x, n.z) <= 6)[0];
+            const bPos = liveB ? { x: liveB.x, z: liveB.z } : boulderAt;
+            for (const wp of legendsBoulderApproachWaypoints({ x: x(), z: z() }, bPos)) {
+                if (q.cheb(wp.x, wp.z) <= 12) await q.dash(label, wp.x, wp.z, 0, 12);
+                if (q.cheb(wp.x, wp.z) > 0) await walk(label, wp, 0);
+            }
             if (q.cheb(pushStand.x, pushStand.z) > 0) await walk(label, pushStand, 0);
         };
         await goPushStand('push stand');
@@ -878,8 +884,7 @@ try {
         q.milestone('nez water');
         for (let k = 0; k < 6 && !q.has(ITEM.bowlPure); k++) {
             await q.guard('sacred water');
-            if (q.cheb(pushStand.x, pushStand.z) <= 12) await q.dash('push stand 2', pushStand.x, pushStand.z, 0, 12);
-            if (q.cheb(pushStand.x, pushStand.z) > 0 && x() < pushStand.x) await walk('push stand 2', pushStand, 0);
+            await goPushStand('push stand 2');
             const m2 = mark();
             await drive('push', [], () => seen(/^(#\d+:)?You push the boulder|already/i, m2), 16, pushBoulder, 6);
             await shut();
