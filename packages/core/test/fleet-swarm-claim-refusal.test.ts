@@ -138,3 +138,28 @@ runRefusalTest('a dropped session hands its claim to the next login of its own c
         await expect(acquireFleetSwarmClaimAsync(a, target, alive)).rejects.toThrow('fleet account claim held by swarm');
     });
 }, 30_000);
+
+runRefusalTest('a protected Iron Man account reclaims its own dead post-ready claim past SERVER_SESSION_DROP_MS', async () => {
+    await withRepos(async (a, b) => {
+        const target = { account: 'DeadHaggis', server, side: 'local' };
+        const alive = { ownerAlive: async () => true };
+        const dead = { ownerAlive: async () => false };
+        const t0 = Date.now() - 250_000;
+        const claim = await acquireFleetSwarmClaimAsync(a, target, { ...alive, now: () => t0 });
+        const attempt = beginSessionAttempt(
+            { account: target.account, server, secret: 'fixture-pass' },
+            { root: lifecycleRootForServer(server, a), owner: { ...lifecycleOwner(), sharedClaimNonce: claim.nonce } },
+        );
+        claim.armNetwork();
+        attempt.record('connected');
+        attempt.record('ready', '2951 3450 0');
+
+        // Refused while owner is alive, before SERVER_SESSION_DROP_MS, or from another checkout.
+        expect(await fleetSwarmClaimRefusalAsync(a, target, { ...alive, now: () => Date.now() + 250_000 })).toEndWith('; logout held)');
+        expect(await fleetSwarmClaimRefusalAsync(a, target, { ...dead, now: () => Date.now() + 10_000 })).toEndWith('; logout held)');
+        expect(await fleetSwarmClaimRefusalAsync(b, target, { ...dead, now: () => Date.now() + 250_000 })).toStartWith('fleet account claim held by swarm (deadhaggis ');
+
+        // Admitted on its own checkout once owner is dead and both claim & receipt are past SERVER_SESSION_DROP_MS.
+        expect(await fleetSwarmClaimRefusalAsync(a, target, { ...dead, now: () => Date.now() + 250_000 })).toBeUndefined();
+    });
+}, 30_000);

@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {beginSessionAttempt} from '../src/session-lifecycle';
-import {SessionAdmissionError,liveAccountServer,liveLogoutRef,withSessionAdmission} from '../src/session-admission';
+import {SERVER_SESSION_DROP_MS,SessionAdmissionError,deadProtectedIronmanSession,liveAccountServer,liveLogoutRef,withSessionAdmission} from '../src/session-admission';
 const server='rs-sdk-demo.fly.dev';
 function fixture(){
  const base=mkdtempSync(join(tmpdir(),'launch-session-')),root=join(base,'.practice/session-lifecycle');
@@ -198,4 +198,37 @@ test('only a start that asks for it admits a session that the server dropped; ev
  f.attempt('Unknown');
  for(const account of ['Open','Failed','Unknown'])expect(()=>withSessionAdmission([account],f.base,()=>++launches,{dropped:true})).toThrow('not confirmed');
  expect(launches).toBe(1);
+});
+
+test('deadProtectedIronmanSession admits only a protected Iron Man session past SERVER_SESSION_DROP_MS with a dead owner and no recent heartbeat',()=>{
+ const f=fixture();
+ const root=join(f.base,'.practice/session-lifecycle');
+ const iron=f.attempt('DeadHaggis');
+ iron.record('connected');
+ iron.record('ready','2951 3450 0');
+ const now=Date.now();
+ const later=now+SERVER_SESSION_DROP_MS+1000;
+ const live=()=>true,dead=()=>false;
+
+ // Still refused while owner is alive, before SERVER_SESSION_DROP_MS, when dropped=false, or when required=true.
+ expect(deadProtectedIronmanSession('DeadHaggis',server,root,null,live,later)).toBeNull();
+ expect(deadProtectedIronmanSession('DeadHaggis',server,root,null,dead,now+SERVER_SESSION_DROP_MS-1000)).toBeNull();
+ expect(()=>liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:false})).toThrow('not confirmed');
+ expect(()=>liveLogoutRef('DeadHaggis',f.base,true,later,dead,{dropped:true})).toThrow('not confirmed');
+
+ // Still refused while a recent live status heartbeat exists.
+ f.status('DeadHaggis',{at:later-1000,result:''});
+ expect(deadProtectedIronmanSession('DeadHaggis',server,root,JSON.parse(JSON.stringify({server,at:later-1000})),dead,later)).toBeNull();
+ expect(()=>liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:true})).toThrow('not confirmed');
+
+ // Admitted once status is also stale past SERVER_SESSION_DROP_MS.
+ f.status('DeadHaggis',{at:now,result:''});
+ expect(liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:true})).toEqual({kind:'producer',attemptId:iron.attemptId});
+
+ // Non-protected accounts remain refused even when dead and past SERVER_SESSION_DROP_MS.
+ const other=f.attempt('Open');
+ other.record('connected');
+ other.record('ready','3000 3000 0');
+ expect(deadProtectedIronmanSession('Open',server,root,null,dead,later)).toBeNull();
+ expect(()=>liveLogoutRef('Open',f.base,false,later,dead,{dropped:true})).toThrow('not confirmed');
 });

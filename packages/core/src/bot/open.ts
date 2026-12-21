@@ -13,8 +13,10 @@ import {
     attachStandWatch,
     attachTickStallWatch,
     awaitBotReady,
+    closeWithin,
     deathRecoveries,
     eatGuards,
+    logoutSession,
     openHooks,
     prayerGuards,
     randomEvents,
@@ -22,6 +24,7 @@ import {
     sessionLogs,
     settling,
     statuses,
+    stopSessionMonitors,
 } from './monitors';
 import {
     stallTicksNow,
@@ -231,7 +234,8 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         ...(opts.allowTradePartners?.length ? { allowTradePartners: opts.allowTradePartners } : {}),
         ...(opts.patientClaim ? { patientClaim: true } : {}),
     });
-    await awaitBotReady(s, log);
+    try {
+        await awaitBotReady(s, log);
     const p = s.sdk.getState()!.player!;
     // Life fields copied while connected: after a disconnect the state's player is no evidence of a death (a run
     // whose logout timed out ended the next login, and the stale player read as a new life).
@@ -480,4 +484,10 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     // A relog (relog.ts) logs in again with the same options, so the script's stop callbacks follow the new session.
     setRelogHook(s, RELOG_REOPEN, () => openBot(name, opts));
     return s;
+    } catch (err) {
+        stopSessionMonitors(s);
+        await logoutSession(s).catch(() => undefined);
+        await closeWithin([s], 3000).catch(() => undefined);
+        throw err;
+    }
 }

@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {serverFromEnv} from './bot-env-server';
 import {liveStatusDir,resolveBotEnvPath,statusReadDirs} from './practice-paths';
 import {readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttemptsNewestFirst,verifyLegacyLogout,type LegacyLogoutClaim} from './session-lifecycle';
+import {isProtectedIronmanName} from './ironman-accounts';
 import {assertNoRecoveryLease} from './session-recovery-permit';
 import {pidAlive} from './session-takeover';
 export type ProducerProofRef={kind:'producer';attemptId:string};
@@ -99,6 +100,21 @@ function priorConfirmedAfterDeadPreConnects(account:string,server:string,root:st
  return{kind:'producer',attemptId:below.attemptId};
 }
 
+/** Admits a protected Iron Man account whose last session crashed after ready with a dead owner PID and no live
+ * heartbeat past SERVER_SESSION_DROP_MS (500 ticks / 200 s). Protected Iron Man accounts are barred from standalone
+ * session-recovery (NEVER_RECOVERED / validateRecoveryRequest), so their own live-runner must reclaim a dead session. */
+export function deadProtectedIronmanSession(account:string,server:string,root:string,status:any,
+ alive:(pid:number)=>boolean,now:number):ProducerProofRef|null{
+ if(!isProtectedIronmanName(account))return null;
+ const proof=readLogoutProof(account,server,{root});
+ if(proof.state!=='held'||proof.reason!=='session active or outcome unknown')return null;
+ const latest=readAttemptReceiptById(account,server,proof.attemptId,{root})?.receipt;
+ if(!latest||!Number.isFinite(latest.owner?.pid)||latest.owner.pid<=0||alive(latest.owner.pid))return null;
+ if(now-latest.updatedAt<SERVER_SESSION_DROP_MS)return null;
+ if(status&&isLiveWorld(status.server)&&Number.isFinite(status.at)&&now-status.at<SERVER_SESSION_DROP_MS)return null;
+ return{kind:'producer',attemptId:proof.attemptId};
+}
+
 /** `dropped`: admit a held proof of a session that the server dropped (session-lifecycle.ts `ended disconnected`). */
 export type LiveAdmissionOptions={dropped?:boolean};
 export const DROPPED_SESSION_REASON='ended disconnected';
@@ -123,6 +139,10 @@ export function liveLogoutRef(account:string,base:string,required=false,now=Date
   // next login takes the player over (World.ts "Taking over existing session"), which is not a relog (Playtime.ts).
   // A session that is still open, a failed connect and an unknown end stay held for the session recovery.
   if(options.dropped&&proof.reason===DROPPED_SESSION_REASON)return{kind:'producer',attemptId:proof.attemptId};
+  if(!required&&options.dropped===true){
+   const deadIron=deadProtectedIronmanSession(account,server,root,status,alive,now);
+   if(deadIron)return deadIron;
+  }
   const fallback=required?null:priorConfirmedAfterDeadPreConnects(account,server,root,status,alive,now,options.dropped===true);
   if(fallback)return fallback;
  }
