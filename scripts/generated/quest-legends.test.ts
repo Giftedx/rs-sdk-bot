@@ -251,5 +251,6 @@ test('final summoned ancient heroes wait out nezikchened.rs2 npc_delay(1) before
  const fightEnd = src.indexOf('await pfm(false);', fightStart);
  const fightSection = src.slice(fightStart, fightEnd);
  expect(fightSection).toContain('isLegendsFinalHeroSummonLocked');
- expect(fightSection).toContain('!nezLocked && !heroLocked');
+ expect(fightSection).toContain('const playerDelayed = Boolean((q.st() as any)?.player?.delayed);');
+ expect(fightSection).toContain('if (!nezLocked && (toggled || tick() - last >= every))');
 });

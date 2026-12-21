@@ -266,10 +266,11 @@ try {
                 await q.guard(label);
                 const d: any = q.s.sdk.getDialog();
                 let acted = q.stats.eats !== eats0;
-                if (prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); acted = true; await drinkPrayer(); }
+                const playerDelayed = Boolean((q.st() as any)?.player?.delayed);
+                if (!playerDelayed && prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); acted = true; await drinkPrayer(); }
                 if (d?.isOpen && !d.isWaiting) { flick?.tick(true); await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
                 if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
-                if (o.boost && tick() - sip >= 3) {
+                if (!playerDelayed && o.boost && tick() - sip >= 3) {
                     const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
                     const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
                     if (b) { sip = tick(); acted = true; await held1(b); }
@@ -291,19 +292,21 @@ try {
                     nezLocked = (nezFaithAt < 0 || tick() - nezFaithAt < 2) && tick() - nezSummonStart < 35;
                 }
                 const heroReadyRe = LEGENDS_FINAL_HERO_READY_PATTERNS[n.id];
-                const heroLocked = isLegendsFinalHeroSummonLocked({
+                if (!nezLocked && isLegendsFinalHeroSummonLocked({
                     npcId: n.id,
                     hasSummonMark: o.summonMark !== undefined,
                     firstSeenTick,
                     nowTick: tick(),
                     sawReadyMessage: heroReadyRe !== undefined && o.summonMark !== undefined && seen(heroReadyRe, o.summonMark),
-                });
+                })) {
+                    nezLocked = true;
+                }
                 const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
                 // Until the first hit lands, every 2 ticks: an attack sent inside a summon's p_delay is dropped
                 // (OpNpcHandler: no input while delayed), and the 10 or 25 tick wait after it cost each new NPC of the
                 // final fight up to 23 ticks before its first hit.
                 const every = n.distance > 1 ? 4 : !phases.struck(n.index) ? 2 : alreadyEngaged ? 25 : 10;
-                if (!nezLocked && !heroLocked && (toggled || tick() - last >= every)) { last = tick(); await attack(n); }
+                if (!nezLocked && (toggled || tick() - last >= every)) { last = tick(); await attack(n); }
                 await q.waitTicks(1);
             }
             } finally {
