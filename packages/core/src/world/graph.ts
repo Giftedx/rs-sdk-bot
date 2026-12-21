@@ -71,6 +71,14 @@ export type LowerBoundFilter = {
     extraSeeds?: ReadonlyArray<{ nodeIdx: number; cost: number }>;
 };
 
+export type NodeAreas = {
+    areaOf: (t: Tile) => number;
+    goalTol: number;
+    // Per waypoint: >= 0 unique map area id; -1 no walkable area; -2 wildcard (null) or multi-area (see multi[i]).
+    single: Int32Array;
+    multi: (number[] | null | undefined)[];
+};
+
 export type LowerBoundGraph = {
     nodeCount: number;
     transportCount: number;
@@ -90,6 +98,8 @@ export type LowerBoundGraph = {
     cachedByGoal?: Map<string, Float32Array>;
     // Landmark walk distances at each node (attachLandmarks), for walk costs that see walls.
     landmarks?: NodeLandmarks;
+    // Static map connected-component areas (all doors open, zero danger closed) for admissible cross-area pruning.
+    nodeAreas?: NodeAreas;
 };
 
 // Partitions each level's x-sorted peer array into contiguous order-preserving bounding boxes (splitting across
@@ -160,6 +170,106 @@ export function attachLandmarks(graph: LowerBoundGraph, lm: Landmarks, radius: n
     graph.landmarks = { lm, count, radius, point, lo, hi };
     graph.cachedByGoal = undefined;
     graph.cachedRadius = undefined;
+}
+
+function boxAreaList(areaOf: (t: Tile) => number, tile: Tile, r: number, w = 1, h = 1): number[] | null {
+    const out: number[] = [];
+    const x1 = tile.x + w - 1 + r, z1 = tile.z + h - 1 + r;
+    const probe: Tile = { level: tile.level, x: 0, z: 0 };
+    for (let x = tile.x - r; x <= x1; x++) {
+        probe.x = x;
+        for (let z = tile.z - r; z <= z1; z++) {
+            probe.z = z;
+            const v = areaOf(probe);
+            if (v === -2) return null;
+            if (v >= 0 && !out.includes(v)) out.push(v);
+        }
+    }
+    return out;
+}
+
+export function tileAreaList(areaOf: (t: Tile) => number, tile: Tile, tol: number): number[] | null {
+    if (tol > 0) return boxAreaList(areaOf, tile, tol);
+    const own = areaOf(tile);
+    if (own === -2) return null;
+    if (own >= 0) return [own];
+    return boxAreaList(areaOf, tile, 1);
+}
+
+function mergeAreaLists(a: number[] | null, b: number[] | null): number[] | null {
+    if (a === null || b === null) return null;
+    if (a.length === 0) return b;
+    if (b.length === 0) return a;
+    const out = a.slice();
+    for (let i = 0; i < b.length; i++) {
+        const v = b[i]!;
+        if (!out.includes(v)) out.push(v);
+    }
+    return out;
+}
+
+export function buildNodeAreas(
+    areaOf: (t: Tile) => number,
+    waypoints: readonly Tile[],
+    approaches: readonly ApproachTransport[] = [],
+    goalTol = GOAL_TOL,
+    plainScope?: { step(t: Tile): number[] | null; reach(to: Tile, tol: number, q: InteractionTarget): number[] | null } | null,
+): NodeAreas {
+    const n = waypoints.length;
+    const raw: (number[] | null)[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+        const w = waypoints[i]!;
+        const own = areaOf(w);
+        if (own === -2) raw[i] = null;
+        else if (own >= 0) raw[i] = [own];
+        else raw[i] = plainScope ? plainScope.step(w) : boxAreaList(areaOf, w, 1);
+    }
+    for (let i = 0; i < approaches.length; i++) {
+        const app = approaches[i]!;
+        const box = plainScope
+            ? plainScope.reach(app.t.from, app.tol, app.q)
+            : boxAreaList(areaOf, app.t.from, Math.max(app.tol, 1), app.q.width, app.q.height);
+        raw[app.fromIdx] = mergeAreaLists(raw[app.fromIdx]!, box);
+    }
+    const single = new Int32Array(n);
+    const multi: (number[] | null | undefined)[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+        const list = raw[i]!;
+        if (list === null) {
+            single[i] = -2;
+            multi[i] = null;
+        } else if (list.length === 0) {
+            single[i] = -1;
+        } else if (list.length === 1) {
+            single[i] = list[0]!;
+        } else {
+            single[i] = -2;
+            multi[i] = list;
+        }
+    }
+    return { areaOf, goalTol, single, multi };
+}
+
+export function attachNodeAreas(graph: LowerBoundGraph, nodeAreas: NodeAreas): void {
+    graph.nodeAreas = nodeAreas;
+    graph.cachedByGoal = undefined;
+    graph.cachedRadius = undefined;
+}
+
+export function areaMatchesNode(tileSingle: number, tileMulti: number[] | null, nodeAreas: NodeAreas, nodeIdx: number): boolean {
+    const nSingle = nodeAreas.single[nodeIdx]!;
+    if (nSingle === -1 || tileSingle === -1) return false;
+    if (tileSingle >= 0) {
+        if (nSingle >= 0) return nSingle === tileSingle;
+        const nMulti = nodeAreas.multi[nodeIdx];
+        return nMulti === null || nMulti === undefined || nMulti.includes(tileSingle);
+    }
+    if (tileMulti === null) return true;
+    if (nSingle >= 0) return tileMulti.includes(nSingle);
+    const nMulti = nodeAreas.multi[nodeIdx];
+    if (nMulti === null || nMulti === undefined) return true;
+    for (let i = 0; i < tileMulti.length; i++) if (nMulti.includes(tileMulti[i]!)) return true;
+    return false;
 }
 
 export function buildLowerBoundGraph(
@@ -340,7 +450,24 @@ export function solveLowerBounds(
         new Float32Array(blocksByLevel[3]!.count).fill(Infinity),
     ];
     const baseMinTol = Math.max(relaxedRadius, PORTAL_TOL);
-    // Landmark walk costs, when the node ranges were taken with this radius. The goal's own range uses GOAL_TOL.
+    // Static map connected-component areas (all doors open, no danger closed): walks never cross disjoint components.
+    const areas = graph.nodeAreas;
+    let goalSingle = -2;
+    let goalMulti: number[] | null = null;
+    if (areas) {
+        let gList = tileAreaList(areas.areaOf, goalTile, Math.max(areas.goalTol, 1));
+        if (goalBoundIdx < baseN) {
+            const wSingle = areas.single[goalBoundIdx]!;
+            const wList = wSingle >= 0 ? [wSingle] : wSingle === -1 ? [] : (areas.multi[goalBoundIdx] ?? null);
+            gList = mergeAreaLists(gList, wList);
+        }
+        if (gList === null) { goalSingle = -2; goalMulti = null; }
+        else if (gList.length === 0) { goalSingle = -1; goalMulti = null; }
+        else if (gList.length === 1) { goalSingle = gList[0]!; goalMulti = null; }
+        else { goalSingle = -2; goalMulti = gList; }
+    }
+    // Landmark walk costs, when the node ranges were taken with this radius. The goal's own range uses goalTol.
+    const gTol = areas ? Math.max(areas.goalTol, GOAL_TOL) : GOAL_TOL;
     const alt = graph.landmarks && graph.landmarks.radius === relaxedRadius ? graph.landmarks : undefined;
     let goalLo: Uint16Array | undefined, goalHi: Uint16Array | undefined;
     let uLmOff: Int32Array | undefined, uLmLo: Uint16Array | undefined, uLmHi: Uint16Array | undefined;
@@ -351,7 +478,7 @@ export function solveLowerBounds(
         if (goalBoundIdx >= baseN) {
             goalLo = new Uint16Array(alt.count);
             goalHi = new Uint16Array(alt.count);
-            for (let k = 0; k < alt.count; k++) landmarkRange(alt.lm, k, goalTile, GOAL_TOL, goalLo, goalHi, k);
+            for (let k = 0; k < alt.count; k++) landmarkRange(alt.lm, k, goalTile, gTol, goalLo, goalHi, k);
         }
     }
     while (heapSize > 0) {
@@ -383,21 +510,27 @@ export function solveLowerBounds(
         const tx = u < baseN ? xs[u]! : goalTile.x;
         const tz = u < baseN ? zs[u]! : goalTile.z;
         const tLvl = u < baseN ? levels[u]! : goalTile.level;
-        const tolerance = isGoal ? GOAL_TOL : Math.max(relaxedRadius, u < baseN ? radii[u]! : PORTAL_TOL);
-        if (tLvl >= 0 && tLvl < 4 && (improvedByEdge[u] === 1 || tolerance > baseMinTol)) {
+        const tolerance = isGoal ? gTol : Math.max(relaxedRadius, u < baseN ? radii[u]! : PORTAL_TOL);
+        const uSingle = areas ? (isGoal ? goalSingle : areas.single[u]!) : -2;
+        const uMulti = uSingle === -2 ? (areas ? (isGoal ? goalMulti : areas.multi[u] ?? null) : null) : null;
+        const canBridgeAreas = areas !== undefined && uSingle === -2;
+        if (tLvl >= 0 && tLvl < 4 && uSingle !== -1 && (improvedByEdge[u] === 1 || tolerance > baseMinTol || canBridgeAreas)) {
             const peers = levelNodes[tLvl]!, pXs = levelXs[tLvl]!, pZs = levelZs[tLvl]!;
             const blks = blocksByLevel[tLvl]!;
             const bCount = blks.count;
             const upper = blkUpper[tLvl]!;
             const { starts, ends, minX, maxX, minZ, maxZ } = blks;
+            const aSingle = areas?.single, aMulti = areas?.multi;
             // The walk from a peer ends in the box around u: its landmark range is u's node range, or the goal's.
             // Hoist active landmarks for u once across the plane scan and skip landmark lookups once Chebyshev or any
             // landmark already proves the peer cannot improve best[i].
             const rLo = alt ? (u < baseN ? alt.lo : goalLo) : undefined, rHi = alt ? (u < baseN ? alt.hi : goalHi) : undefined;
             let lmCount = 0;
-            let pt: Uint16Array | undefined;
+            let pt: Uint16Array | undefined, pLo: Uint16Array | undefined, pHi: Uint16Array | undefined;
             if (rLo) {
                 pt = alt!.point;
+                pLo = alt!.lo;
+                pHi = alt!.hi;
                 const rAt = u < baseN ? u : 0, rN = u < baseN ? baseN : 1, count = alt!.count;
                 for (let m = 0; m < count; m++) {
                     const idx = m * rN + rAt;
@@ -425,30 +558,66 @@ export function solveLowerBounds(
                     if (settled[i]) continue;
                     let curBest = best[i]!;
                     if (curBest > uCost) {
-                        const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
-                        const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
-                        let d = (adx > adz ? adx : adz) - tolerance;
-                        if (d < 0) d = 0;
-                        if (uCost + d < curBest) {
-                            let pruned = false;
-                            for (let m = 0; m < lmCount; m++) {
-                                const p = pt![uLmOff![m]! + i]!;
-                                if (p === 0) continue;
-                                const h = uLmHi![m]!;
-                                const l = uLmLo![m]!;
-                                const v = p > h ? p - h : l > p ? l - p : 0;
-                                if (v > d) {
-                                    d = v;
-                                    if (uCost + d >= curBest) { pruned = true; break; }
+                        let areaOk = true;
+                        if (aSingle) {
+                            const iSingle = aSingle[i]!;
+                            if (iSingle === -1) {
+                                areaOk = false;
+                            } else if (uSingle >= 0) {
+                                if (iSingle >= 0) {
+                                    areaOk = iSingle === uSingle;
+                                } else {
+                                    const im = aMulti![i];
+                                    areaOk = im === null || im === undefined || im.includes(uSingle);
+                                }
+                            } else if (uMulti !== null) {
+                                if (iSingle >= 0) {
+                                    areaOk = uMulti.includes(iSingle);
+                                } else {
+                                    const im = aMulti![i];
+                                    if (im !== null && im !== undefined) {
+                                        areaOk = false;
+                                        for (let a = 0; a < uMulti.length; a++) {
+                                            if (im.includes(uMulti[a]!)) { areaOk = true; break; }
+                                        }
+                                    }
                                 }
                             }
-                            if (!pruned) {
-                                const nc = uCost + d;
-                                if (nc < curBest) {
-                                    best[i] = nc;
-                                    curBest = best[i]!;
-                                    improvedByEdge[i] = 0;
-                                    pushOrDecrease(i, nc);
+                        }
+                        if (areaOk) {
+                            const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
+                            const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
+                            let d = (adx > adz ? adx : adz) - tolerance;
+                            if (d < 0) d = 0;
+                            if (uCost + d < curBest) {
+                                let pruned = false;
+                                for (let m = 0; m < lmCount; m++) {
+                                    const mIdx = uLmOff![m]! + i;
+                                    const p = pt![mIdx]!;
+                                    const h = uLmHi![m]!;
+                                    const l = uLmLo![m]!;
+                                    let v: number;
+                                    if (p !== 0) {
+                                        v = p > h ? p - h : l > p ? l - p : 0;
+                                    } else {
+                                        const il = pLo![mIdx]!;
+                                        if (il === NO_RANGE) continue;
+                                        const ih = pHi![mIdx]!;
+                                        v = il > h ? il - h : l > ih ? l - ih : 0;
+                                    }
+                                    if (v > d) {
+                                        d = v;
+                                        if (uCost + d >= curBest) { pruned = true; break; }
+                                    }
+                                }
+                                if (!pruned) {
+                                    const nc = uCost + d;
+                                    if (nc < curBest) {
+                                        best[i] = nc;
+                                        curBest = best[i]!;
+                                        improvedByEdge[i] = 0;
+                                        pushOrDecrease(i, nc);
+                                    }
                                 }
                             }
                         }
@@ -795,6 +964,12 @@ export function buildWorldGraph(opts: WorldOptions): WorldGraph {
     }
 
     const areaOf = opts.pathLength.areaOf;
+    if (areaOf) {
+        const plainScope = opts.pathLength.scopeAreas?.([]) ?? null;
+        const nodeAreas = buildNodeAreas(areaOf, waypoints, approachTransports, opts.goalTolerance ?? GOAL_TOL, plainScope);
+        attachNodeAreas(forwardLBGraph, nodeAreas);
+        attachNodeAreas(backwardLBGraph, nodeAreas);
+    }
     return {
         transports,
         doors,

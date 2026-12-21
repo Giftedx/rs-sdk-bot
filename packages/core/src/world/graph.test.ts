@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test';
 import { canTravelDirect, DIRECT_COLLISION_MASKS, type DirectCollisionGrid } from '../wasm-grid';
 import type { Tile } from '../world-types';
 // A test beside the world submodules may import one of them; other files use the facade (world-structure.test.ts).
-import { attachLandmarks, buildLowerBoundGraph, solveLowerBounds, type LowerBoundFilter } from './graph';
-import { buildLandmarks, buildLandmarksDirect, landmarkBound, landmarkRange } from './landmarks';
-import { GOAL_TOL, PORTAL_TOL, TRANSPORT_COST, tileKey } from './model';
+import { attachLandmarks, attachNodeAreas, buildLowerBoundGraph, buildNodeAreas, solveLowerBounds, type LowerBoundFilter } from './graph';
+import { buildLandmarks, buildLandmarksDirect, landmarkBound, landmarkRange, type Landmarks } from './landmarks';
+import { GOAL_TOL, PORTAL_TOL, TRANSPORT_COST, tileKey, type Transport } from './model';
 import { createWorld } from './search';
 import { planTripOutcome } from '../trip';
 
@@ -223,4 +223,85 @@ test('buildLandmarksDirect matches buildLandmarks bit-for-bit on walls, diagonal
     expect(buildLandmarksDirect(direct, box, { x: 50, z: 50, level: 0 }, 4)).toBeNull();
     setFlag(0, 120, 120, 0);
     expect(buildLandmarksDirect(direct, { level: 0, x0: 118, z0: 118, sx: 5, sz: 5 }, { x: 120, z: 120, level: 0 }, 4)).toBeNull();
+});
+
+test('solveLowerBounds enforces static map areas and interval-to-interval landmark bounds for blocked waypoints', () => {
+    // Disjoint areas on level 0: area 1 (x < 200), area 2 (x >= 200), and unknown (-2) at x >= 500.
+    // A real transport connects (150, 100) in area 1 to (250, 100) in area 2; a phantom cross-area walk from
+    // (190, 100) to (210, 100) (cheb 20) must be pruned when no transport links them.
+    const waypoints: Tile[] = [
+        { x: 100, z: 100, level: 0 }, // 0: start in area 1
+        { x: 190, z: 100, level: 0 }, // 1: east edge of area 1 (no transport to area 2)
+        { x: 210, z: 100, level: 0 }, // 2: west edge of area 2
+        { x: 50, z: 100, level: 0 },  // 3: transport entry far west in area 1
+        { x: 250, z: 100, level: 0 }, // 4: transport landing in area 2
+        { x: 520, z: 100, level: 0 }, // 5: wildcard (-2) outside loaded map
+    ];
+    const wpIdx = new Map(waypoints.map((w, i) => [tileKey(w), i]));
+    const transports: Transport[] = [
+        { from: waypoints[3]!, to: waypoints[4]!, locName: 'bridge', option: 'Cross', exact: true, src: 'test', toSrc: 'test', handler: 'test' },
+    ];
+    const areaOf = (t: Tile) => (t.x >= 500 ? -2 : t.x < 200 ? 1 : 2);
+    const goal: Tile = { x: 260, z: 100, level: 0 };
+
+    const gNoAreas = buildLowerBoundGraph(waypoints, wpIdx, transports, [], false);
+    const lbUnconstrained = solveLowerBounds(gNoAreas, waypoints.length, goal, PORTAL_TOL);
+    // Without areas, node 1 walks across the wall to goal in 70 - GOAL_TOL = 69 (shorter than detour via x=50).
+    expect(lbUnconstrained[1]).toBe(70 - GOAL_TOL);
+
+    const gWithAreas = buildLowerBoundGraph(waypoints, wpIdx, transports, [], false);
+    attachNodeAreas(gWithAreas, buildNodeAreas(areaOf, waypoints, [], GOAL_TOL));
+    const lbArea = solveLowerBounds(gWithAreas, waypoints.length, goal, PORTAL_TOL);
+    // With areas, node 1 cannot cross x=200 and must backtrack 140 tiles to node 3, take the transport, then walk 10 to goal.
+    expect(lbArea[4]).toBe(10 - GOAL_TOL);
+    expect(lbArea[3]).toBe(TRANSPORT_COST + (10 - GOAL_TOL));
+    expect(lbArea[0]).toBe((50 - PORTAL_TOL) + TRANSPORT_COST + (10 - GOAL_TOL));
+    expect(lbArea[1]).toBe((140 - PORTAL_TOL) + TRANSPORT_COST + (10 - GOAL_TOL));
+    expect(lbArea[1]!).toBeGreaterThan(lbUnconstrained[1]!);
+    // With transport disallowed, area 1 cannot reach area 2 unless bridged by wildcard (-2) node 5.
+    const noTrans: LowerBoundFilter = { edgeAllowed: new Uint8Array([0]), key: '0' };
+    const lbNoTrans = solveLowerBounds(gWithAreas, waypoints.length, goal, PORTAL_TOL, noTrans);
+    // Node 5 is wildcard (-2): goal->node5 = 260-1 = 259, node5->node1 = 330-2 = 328 -> 587 (never 69!).
+    expect(lbNoTrans[1]!).toBeGreaterThan(500);
+
+    // Interval-to-interval landmark bound for a blocked waypoint (point === 0, non-empty [lo, hi]).
+    // U-shaped wall between x=10 and x=30 forcing a 100-tile detour; waypoint 0 sits on a blocked tile (12, 10)
+    // adjacent to open tiles (11, 10) & (13, 10) with landmark distance ~10, while goal (30, 10) has landmark ~110.
+    const sx = 40, sz = 40;
+    const dist = new Uint16Array(sx * sz);
+    for (let x = 0; x < sx; x++) {
+        for (let z = 0; z < sz; z++) {
+            const isBlockedWp = x === 12 && z === 10;
+            if (isBlockedWp) continue; // point === 0 at (12, 10)
+            // Left side (x < 20) at landmark dist 10..20; right side (x >= 20) at landmark dist 110..120.
+            dist[x * sz + z] = x < 20 ? 15 : 115;
+        }
+    }
+    const lm: Landmarks = { level: 0, x0: 0, z0: 0, sx, sz, dists: [dist] };
+    const wps: Tile[] = [
+        { x: 12, z: 10, level: 0 }, // blocked waypoint: point=0, lo=15, hi=15
+        { x: 30, z: 10, level: 0 }, // goal-side waypoint: point=115, lo=115, hi=115
+    ];
+    const gLm = buildLowerBoundGraph(wps, new Map(wps.map((w, i) => [tileKey(w), i])), [], [], false);
+    attachLandmarks(gLm, lm, PORTAL_TOL);
+    expect(gLm.landmarks!.point[0]).toBe(0);
+    expect(gLm.landmarks!.lo[0]).toBe(15);
+    const lbLm = solveLowerBounds(gLm, 1, wps[1]!, PORTAL_TOL);
+    // Chebyshev is only 18 - 1 = 17, but interval landmark bound gives |15 - 115| = 100!
+    expect(lbLm[0]).toBe(100);
+
+    // world.lowerBounds() (estimateLowerBoundFromTile) enforces areaOf and landmarks for non-waypoint tiles
+    // while keeping GOAL_TOL-admissible bounds on walkable tiles.
+    const measureArea = (a: Tile, b: Tile) =>
+        areaOf(a) === areaOf(b) ? Math.max(0, Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) - GOAL_TOL) : null;
+    const pathLen = Object.assign(measureArea, { areaOf });
+    const worldAreas = createWorld({ pathLength: pathLen, transports, travel: [], doors: [] });
+    const bounds = worldAreas.lowerBounds!({ x: 185, z: 100, level: 0 }, { x: 265, z: 100, level: 0 }, { skills: {}, varps: {}, items: [] });
+    // Non-waypoint tile (255, 100) in area 2 cannot walk across x=200 from start (185, 100) in area 1:
+    // must detour via bridge (50, 100) -> (250, 100) instead of phantom Chebyshev 70 - 1 = 69.
+    expect(bounds.fromStart({ x: 255, z: 100, level: 0 })).toBeGreaterThan(100);
+    // Non-waypoint tile (192, 100) in area 1 cannot walk across x=200 to goal (265, 100) in area 2.
+    expect(bounds.toGoal({ x: 192, z: 100, level: 0 })).toBeGreaterThan(100);
+    // Admissible on a nearby walkable tile in the same area (real GOAL_TOL walk 185->189 is 3).
+    expect(bounds.fromStart({ x: 189, z: 100, level: 0 })).toBeLessThanOrEqual(3);
 });

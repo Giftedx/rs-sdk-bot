@@ -2,8 +2,8 @@ import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { KARAMJA_STONES_TRAVEL, loadTravel, RIVER_LOG_TRAVEL, TOBAN_PLATEAU_TRAVEL, travelAllowed, WATERFALL_ISLAND_TRAVEL, type Travel } from '../travel';
 import { doorBlock, doorBlocks, normalizeTransports, transportAllowed } from './filters';
 import { createRouteCache } from './route-cache';
-import { areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, upperBoundX, type ApproachTransport, type LowerBoundFilter, type LowerBoundGraph, type WorldGraph } from './graph';
-import { landmarkBound, landmarkRange, landmarkValue } from './landmarks';
+import { areaMatchesNode, areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, tileAreaList, upperBoundX, type ApproachTransport, type LowerBoundFilter, type LowerBoundGraph, type WorldGraph } from './graph';
+import { landmarkBound, landmarkRange, landmarkValue, NO_RANGE } from './landmarks';
 import { GOAL_TOL, loadKnowledgeJson, MAX_LEG, PORTAL_TOL, routeFares, tileKey, TRANSPORT_COST, type Account, type Door, type Leg, type RouteOptions, type ScopeAreas, type Tile, type Transport, type World, type WorldOptions } from './model';
 
 class MinHeap<T extends { f: number }> {
@@ -783,13 +783,55 @@ function estimateLowerBoundFromTile(
     goalTile: Tile,
     maxCost = Infinity,
 ): number {
-    const W = lbGraph.nodeCount;
     const idx = waypointIndex.get(tileKey(tile));
     if (idx !== undefined) return lb[idx]!;
-    let best = tile.level === goalTile.level
-        ? Math.max(0, Math.max(Math.abs(tile.x - goalTile.x), Math.abs(tile.z - goalTile.z)) - GOAL_TOL)
-        : Infinity;
-    if (tile.level >= 0 && tile.level < 4) {
+    const areas = lbGraph.nodeAreas;
+    let tileSingle = -2;
+    let tileMulti: number[] | null = null;
+    let directAreaOk = true;
+    if (areas) {
+        const tol = Math.max(areas.goalTol, 1);
+        const tList = tileAreaList(areas.areaOf, tile, tol);
+        if (tList === null) { tileSingle = -2; tileMulti = null; }
+        else if (tList.length === 0) { tileSingle = -1; tileMulti = null; }
+        else if (tList.length === 1) { tileSingle = tList[0]!; tileMulti = null; }
+        else { tileSingle = -2; tileMulti = tList; }
+        if (tile.level === goalTile.level) {
+            const gList = tileAreaList(areas.areaOf, goalTile, tol);
+            if (tList !== null && gList !== null) {
+                directAreaOk = !areasDisjoint(tList, gList) && tList.length > 0 && gList.length > 0;
+            }
+        }
+    }
+    const gTol = areas ? Math.max(areas.goalTol, GOAL_TOL) : GOAL_TOL;
+    const alt = lbGraph.landmarks;
+    let tLo: Uint16Array | undefined, tHi: Uint16Array | undefined;
+    let tLmCount = 0;
+    if (alt && tile.level === alt.lm.level) {
+        tLmCount = alt.count;
+        tLo = new Uint16Array(tLmCount);
+        tHi = new Uint16Array(tLmCount);
+        for (let k = 0; k < tLmCount; k++) landmarkRange(alt.lm, k, tile, gTol, tLo, tHi, k);
+    }
+    let best = Infinity;
+    if (tile.level === goalTile.level && directAreaOk) {
+        let d = Math.max(0, Math.max(Math.abs(tile.x - goalTile.x), Math.abs(tile.z - goalTile.z)) - gTol);
+        if (tLmCount > 0 && alt) {
+            const gLo = new Uint16Array(tLmCount), gHi = new Uint16Array(tLmCount);
+            for (let k = 0; k < tLmCount; k++) {
+                const tl = tLo![k]!;
+                if (tl === NO_RANGE) continue;
+                landmarkRange(alt.lm, k, goalTile, gTol, gLo, gHi, k);
+                const gl = gLo[k]!;
+                if (gl === NO_RANGE) continue;
+                const th = tHi![k]!, gh = gHi[k]!;
+                const v = tl > gh ? tl - gh : gl > th ? gl - th : 0;
+                if (v > d) d = v;
+            }
+        }
+        best = d;
+    }
+    if (tile.level >= 0 && tile.level < 4 && tileSingle !== -1) {
         const peers = lbGraph.levelNodes[tile.level]!;
         const pXs = lbGraph.levelXs[tile.level]!;
         const pZs = lbGraph.levelZs[tile.level]!;
@@ -801,13 +843,36 @@ function estimateLowerBoundFromTile(
             kStart = lowerBoundX(pXs, tile.x - reach);
             kEnd = upperBoundX(pXs, tile.x + reach);
         }
+        const baseN = lbGraph.nodeCount;
+        const pLo = tLmCount > 0 ? alt!.lo : undefined;
+        const pHi = tLmCount > 0 ? alt!.hi : undefined;
         for (let k = kStart; k < kEnd; k++) {
             const w = peers[k]!;
             const wCost = lb[w]!;
             if (!Number.isFinite(wCost) || wCost >= best) continue;
+            if (areas && !areaMatchesNode(tileSingle, tileMulti, areas, w)) continue;
             const dx = pXs[k]! - tile.x, dz = pZs[k]! - tile.z;
-            const d = Math.max(dx < 0 ? -dx : dx, dz < 0 ? -dz : dz) - PORTAL_TOL;
-            const total = wCost + (d > 0 ? d : 0);
+            let d = Math.max(dx < 0 ? -dx : dx, dz < 0 ? -dz : dz) - PORTAL_TOL;
+            if (d < 0) d = 0;
+            if (wCost + d >= best) continue;
+            if (tLmCount > 0) {
+                let pruned = false;
+                for (let m = 0; m < tLmCount; m++) {
+                    const tl = tLo![m]!;
+                    if (tl === NO_RANGE) continue;
+                    const mIdx = m * baseN + w;
+                    const wl = pLo![mIdx]!;
+                    if (wl === NO_RANGE) continue;
+                    const th = tHi![m]!, wh = pHi![mIdx]!;
+                    const v = tl > wh ? tl - wh : wl > th ? wl - th : 0;
+                    if (v > d) {
+                        d = v;
+                        if (wCost + d >= best) { pruned = true; break; }
+                    }
+                }
+                if (pruned) continue;
+            }
+            const total = wCost + d;
             if (total < best) best = total;
         }
     }
