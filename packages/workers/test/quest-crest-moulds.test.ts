@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { presetFor } from '../src/quest/sweep-plan';
-import { biohazardMissingGowns, COINS, needs, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
+import { biohazardMissingGowns, COINS, needs, PRINCE_BEER_LOW_COMBAT, PRINCE_BEER_MIN, PRINCE_BEER_SAFE_ATTACK, PRINCE_BEER_SAFE_COMBAT, princeBeerTarget, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
 import { vampireHasBeerOrCoins } from '../../../scripts/generated/quest-vampire';
 
 test('Family Crest stages no moulds: the quest buys them from Dommik on its own Al Kharid visit', () => {
@@ -50,4 +50,18 @@ test('Vampire Slayer stages 2 coins instead of pre-quest Barbarian Village beer 
     expect(vampireHasBeerOrCoins(true, 0)).toBe(true);
     expect(vampireHasBeerOrCoins(false, 2)).toBe(true);
     expect(vampireHasBeerOrCoins(false, 1)).toBe(false);
+});
+
+test('Prince Ali Rescue stages +10 coins instead of pre-quest Barbarian Village beers (bought at Rusty Anchor Inn)', () => {
+    const preset = presetFor('prince');
+    expect((preset.inventory ?? []).filter(i => i.id === 1917).length).toBe(5);
+    const base = needs(preset, false, 'prince');
+    expect(base.has(1917)).toBe(false);
+    expect(base.get(COINS)).toBe((preset.coins ?? 0) + 10);
+    // Remaining quest items stay staged.
+    expect(base.get(1759)).toBe(3);
+    expect(base.get(954)).toBe(1);
+    expect(princeBeerTarget(PRINCE_BEER_SAFE_ATTACK, 10)).toBe(PRINCE_BEER_MIN);
+    expect(princeBeerTarget(1, PRINCE_BEER_SAFE_COMBAT)).toBe(PRINCE_BEER_MIN);
+    expect(princeBeerTarget(PRINCE_BEER_SAFE_ATTACK - 1, PRINCE_BEER_SAFE_COMBAT - 1)).toBe(PRINCE_BEER_LOW_COMBAT);
 });
