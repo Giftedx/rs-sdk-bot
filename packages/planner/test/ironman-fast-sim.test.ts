@@ -419,4 +419,22 @@ test('fast simulator breaks exact boardTickSum ties by rankSum and matches minCo
     expect(() => simulateIronmanSchedule(['prep', 'gate'], [prepOk, gate], snapshot, 'realistic')).not.toThrow();
     expect(fastSimulateForTest(['prep', 'gate'], [prepShort, gate], snapshot, 'realistic').ok).toBe(false);
     expect(() => simulateIronmanSchedule(['prep', 'gate'], [prepShort, gate], snapshot, 'realistic')).toThrow(/combat/);
+
+    // Invalidating cached testCk on a partially failing baseIds prevents stale prefix corruption on reuse.
+    const a1: IronmanActivity = { ...base, id: 'a1', label: 'A1', kind: 'prep', guideOrder: 1, ticks: { floor: 100, realistic: 100 }, coins: { gain: 500, source: 's' } };
+    const a2: IronmanActivity = { ...base, id: 'a2', label: 'A2', kind: 'prep', guideOrder: 2, ticks: { floor: 20, realistic: 20 } };
+    const a3: IronmanActivity = { ...base, id: 'a3', label: 'A3', kind: 'quest', guideOrder: 3, requires: ['a2'], qp: MAX_QP, ticks: { floor: 10, realistic: 10 } };
+    const a4: IronmanActivity = { ...base, id: 'a4', label: 'A4', kind: 'prep', guideOrder: 4, ticks: { floor: 5, realistic: 5 } };
+    const ckActs = [a1, a2, a3, a4];
+    const baseA = ['a1', 'a2', 'a3', 'a4'];
+    const badBaseB = ['a4', 'a3', 'a1', 'a2']; // succeeds at k=0 (a4, 5t != a1's 100t), fails at k=1 (a3 requires a2), overwriting testCk[0..1]
+    const candA = ['a1', 'a4', 'a2', 'a3'];
+    const refCand = simulateIronmanSchedule(candA, ckActs, snapshot, 'realistic');
+    const r1 = fastSimulateForTest(candA, ckActs, snapshot, 'realistic', baseA);
+    const r2 = fastSimulateForTest(candA, ckActs, snapshot, 'realistic', badBaseB);
+    const r3 = fastSimulateForTest(candA, ckActs, snapshot, 'realistic', baseA);
+    expect(r1.ok && r1.endTick).toBe(refCand.endTick);
+    expect(r2.ok && r2.endTick).toBe(refCand.endTick);
+    expect(r3.ok && r3.endTick).toBe(refCand.endTick);
+    expect(r3.ok && r3.boardTickSum).toBe(refCand.boardTickSum);
 });
