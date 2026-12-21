@@ -20,6 +20,8 @@ import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-helpers';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { crestJournalStage } from '../../packages/workers/src/quest/resume';
 import { siteToken } from '../../packages/core/src/site-census';
 import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { XP_RATE } from '../../packages/core/src/content-facts';
@@ -110,6 +112,7 @@ const BRIMHAVEN_ALFONSE = { x: 2793, z: 3188, level: 0 } as const;
 const BRIMHAVEN_HAJEDY = { x: 2779, z: 3211, level: 0 } as const;
 const SHILO_VIGROY = { x: 2834, z: 2954, level: 0 } as const;
 const SHILO_GEM_ROCKS = { x: 2823, z: 3001, level: 0 } as const;
+const SHILO_BANK = { x: 2852, z: 2955, level: 0 } as const;
 const YANILLE_MAGIC_DOOR = { x: 2584, z: 3087, level: 0 } as const;
 
 export type CrestPrepHandle = QuestPrepHandle & {
@@ -865,6 +868,24 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
                 await q.s.bot.dropItem(it as any).catch(() => undefined);
                 await q.waitTicks(1);
             }
+            if (q.inv().length >= 28 && inShilo(q)) {
+                await openBankChecked(q, 'crest-prep shilo room', SHILO_BANK);
+                await depositAllExcept(q, new Set([
+                    CREST_PREP_ITEMS.coins,
+                    CREST_PREP_ITEMS.chisel,
+                    CREST_PREP_ITEMS.uncutRuby,
+                    CREST_PREP_ITEMS.ruby,
+                    KNIFE,
+                    NORMAL_LOGS,
+                    CREST_PREP_ITEMS.law,
+                    CREST_PREP_ITEMS.air,
+                    CREST_PREP_ITEMS.water,
+                    CREST_PREP_ITEMS.earth,
+                    CREST_PREP_ITEMS.fire,
+                    ...PICKS,
+                ]));
+                await fromBank(q, () => q.walk('to shilo gem rocks', [{ x: SHILO_GEM_ROCKS.x, z: SHILO_GEM_ROCKS.z, tol: 2 }]));
+            }
             if (q.inv().length >= 28) await q.fail('crest-prep no space to mine a ruby at Shilo');
             look();
             const spot = spotter.snapshot(Date.now());
@@ -922,30 +943,68 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
     await closeAnyDialog(q);
 }
 
-/** Picks Catherby Bank directly when already at Catherby or Camelot teleport landing (cheb <= 60). */
+/** Stage-aware prep needs for Family Crest so resumed runs do not re-gather already-spent items. */
+export interface CrestPrepStageNeeds {
+    complete: boolean;
+    needFish: boolean;
+    needBars: boolean;
+    needRubies: boolean;
+    needMoulds: boolean;
+    needAntiCount: number;
+}
+
+export function crestPrepStageNeeds(stage: number): CrestPrepStageNeeds {
+    if (stage >= 11) {
+        return { complete: true, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 0 };
+    }
+    return {
+        complete: false,
+        needFish: stage < 3,
+        needBars: stage < 6,
+        needRubies: stage < 6,
+        needMoulds: stage < 6,
+        needAntiCount: stage >= 10 ? 1 : 2,
+    };
+}
+
+/** Picks Catherby Bank directly from Camelot/Catherby (cheb <= 60) or Shilo Village Bank when inside Shilo. */
 export function crestPrepEntryBank(pos: { worldX: number; worldZ: number; level?: number } | undefined) {
     if (!pos || (pos.level ?? 0) !== 0) return undefined;
+    if (pos.worldX >= 2815 && pos.worldX <= 2875 && pos.worldZ <= 3015) return SHILO_BANK;
     return Math.max(Math.abs(pos.worldX - CATHERBY_BANK.x), Math.abs(pos.worldZ - CATHERBY_BANK.z)) <= 60 ? CATHERBY_BANK : undefined;
 }
 
 export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
+    const flags = questFlags((q.s as { client?: unknown }).client) ?? undefined;
+    const crestFlag = flags?.find(f => /^family crest$/i.test(f.name))?.state;
+    let crestStage = crestFlag === 'complete' ? 11 : 0;
+    if (crestFlag === 'started' && (q.s as { client?: unknown }).client) {
+        try {
+            crestStage = await readQuestJournalStage(q as never, 'crest', /Family Crest/i, crestJournalStage);
+        } catch {
+            crestStage = 0;
+        }
+    }
+    const stageNeeds = crestPrepStageNeeds(crestStage);
+    if (stageNeeds.complete) return;
     // A rerun after the logged-out wait at the Shilo gem rocks (shiloGemsEmptyText) logs in at the rocks. No known bank
     // is near (the nearest, Yanille, is 210 tiles off Karamja), so the ruby search goes on before the entry bank. An
     // empty bank view keeps one of each gem Legends Quest needs.
-    if (inShilo(q) && q.has(CREST_PREP_ITEMS.chisel) && q.cnt(CREST_PREP_ITEMS.ruby) < CREST_RUBIES) await acquireShiloRuby(q, {}, CREST_RUBIES);
+    if (stageNeeds.needRubies && inShilo(q) && q.has(CREST_PREP_ITEMS.chisel) && q.cnt(CREST_PREP_ITEMS.ruby) < CREST_RUBIES) await acquireShiloRuby(q, {}, CREST_RUBIES);
     const firstBank = crestPrepEntryBank(q.pos());
     let bank = await openBankChecked(q, 'crest-prep entry bank', firstBank);
-    const haveShrimp = q.cnt(CREST_PREP_ITEMS.shrimp) + (bank[CREST_PREP_ITEMS.shrimp] ?? 0);
-    const haveBass = q.cnt(CREST_PREP_ITEMS.bass) + (bank[CREST_PREP_ITEMS.bass] ?? 0);
-    const haveTuna = q.cnt(CREST_PREP_ITEMS.tuna) + (bank[CREST_PREP_ITEMS.tuna] ?? 0);
-    const haveSwordfish = q.cnt(CREST_PREP_ITEMS.swordfish) + (bank[CREST_PREP_ITEMS.swordfish] ?? 0);
-    const haveBars = q.cnt(CREST_PREP_ITEMS.perfectBar) + (bank[CREST_PREP_ITEMS.perfectBar] ?? 0);
-    const haveRubies = q.cnt(CREST_PREP_ITEMS.ruby) + (bank[CREST_PREP_ITEMS.ruby] ?? 0);
+    const haveShrimp = stageNeeds.needFish ? q.cnt(CREST_PREP_ITEMS.shrimp) + (bank[CREST_PREP_ITEMS.shrimp] ?? 0) : 1;
+    const haveBass = stageNeeds.needFish ? q.cnt(CREST_PREP_ITEMS.bass) + (bank[CREST_PREP_ITEMS.bass] ?? 0) : 1;
+    const haveTuna = stageNeeds.needFish ? q.cnt(CREST_PREP_ITEMS.tuna) + (bank[CREST_PREP_ITEMS.tuna] ?? 0) : 1;
+    const haveSwordfish = stageNeeds.needFish ? q.cnt(CREST_PREP_ITEMS.swordfish) + (bank[CREST_PREP_ITEMS.swordfish] ?? 0) : 1;
+    const haveBars = stageNeeds.needBars ? q.cnt(CREST_PREP_ITEMS.perfectBar) + (bank[CREST_PREP_ITEMS.perfectBar] ?? 0) : 2;
+    const haveRubies = stageNeeds.needRubies ? q.cnt(CREST_PREP_ITEMS.ruby) + (bank[CREST_PREP_ITEMS.ruby] ?? 0) : CREST_RUBIES;
+    const needAntiTarget = stageNeeds.needAntiCount;
     const haveAnti = CREST_ANTI_IDS.reduce((n, id) => n + q.cnt(id) + (bank[id] ?? 0), 0);
-    const needCutRubies = Math.min(Math.max(0, CREST_RUBIES - haveRubies), q.cnt(CREST_PREP_ITEMS.uncutRuby) + (bank[CREST_PREP_ITEMS.uncutRuby] ?? 0));
-    const needMineRuby = haveRubies + needCutRubies < CREST_RUBIES;
-    const haveRingMould = q.cnt(CREST_PREP_ITEMS.ringMould) + (bank[CREST_PREP_ITEMS.ringMould] ?? 0);
-    const haveNeckMould = q.cnt(CREST_PREP_ITEMS.neckMould) + (bank[CREST_PREP_ITEMS.neckMould] ?? 0);
+    const needCutRubies = stageNeeds.needRubies ? Math.min(Math.max(0, CREST_RUBIES - haveRubies), q.cnt(CREST_PREP_ITEMS.uncutRuby) + (bank[CREST_PREP_ITEMS.uncutRuby] ?? 0)) : 0;
+    const needMineRuby = stageNeeds.needRubies && haveRubies + needCutRubies < CREST_RUBIES;
+    const haveRingMould = stageNeeds.needMoulds ? q.cnt(CREST_PREP_ITEMS.ringMould) + (bank[CREST_PREP_ITEMS.ringMould] ?? 0) : 1;
+    const haveNeckMould = stageNeeds.needMoulds ? q.cnt(CREST_PREP_ITEMS.neckMould) + (bank[CREST_PREP_ITEMS.neckMould] ?? 0) : 1;
     const magicLevel = q.s.sdk.getSkill?.('Magic')?.baseLevel ?? q.s.sdk.getState?.()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const haveLaw = q.cnt(CREST_PREP_ITEMS.law) + (bank[CREST_PREP_ITEMS.law] ?? 0);
     const haveAir = q.cnt(CREST_PREP_ITEMS.air) + (bank[CREST_PREP_ITEMS.air] ?? 0);
@@ -953,7 +1012,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const haveEarth = q.cnt(CREST_PREP_ITEMS.earth) + (bank[CREST_PREP_ITEMS.earth] ?? 0);
     const haveFire = q.cnt(CREST_PREP_ITEMS.fire) + (bank[CREST_PREP_ITEMS.fire] ?? 0);
     const haveDeath = q.cnt(CREST_PREP_ITEMS.death) + (bank[CREST_PREP_ITEMS.death] ?? 0);
-    const buyFishAtAlfonse = haveAnti < 2 && (haveTuna < 1 || haveSwordfish < 1);
+    const buyFishAtAlfonse = haveAnti < needAntiTarget && (haveTuna < 1 || haveSwordfish < 1);
     const needCatherbyLeg = haveShrimp < 1 || haveBass < 1 || (!buyFishAtAlfonse && (haveTuna < 1 || haveSwordfish < 1));
     const wantVarrockExit = magicLevel >= 25;
     // Target quest_crest / lundail-laws preset minimums PLUS planned Camelot + exit teleport runes so lundail-laws skips.
@@ -976,7 +1035,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const needGuildRunes = magicLevel >= 66 && (needRequiredGuildRunes || buyOptionalLaw);
     const needAirRunes = needGuildRunes ? Math.max(0, guildTargets.air - haveAir) : 0;
     const needFireRunes = needGuildRunes ? Math.max(0, guildTargets.fire - haveFire) : 0;
-    if (haveShrimp >= 1 && haveBass >= 1 && haveTuna >= 1 && haveSwordfish >= 1 && haveBars >= 2 && haveAnti >= 2 && needCutRubies <= 0 && !needMineRuby && !needGuildRunes) {
+    if (haveShrimp >= 1 && haveBass >= 1 && haveTuna >= 1 && haveSwordfish >= 1 && haveBars >= 2 && haveAnti >= needAntiTarget && needCutRubies <= 0 && !needMineRuby && !needGuildRunes) {
         await depositAllExcept(q, new Set());
         await closeBankChecked(q);
         return;
@@ -1011,7 +1070,6 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     ]));
     bank = bankCounts(q.s);
 
-    const flags = questFlags((q.s as { client?: unknown }).client) ?? undefined;
     const ardougneUnlocked = isArdougneTeleportUnlocked(flags);
     const watchtowerUnlocked = Boolean(flags?.some(f => /^watch\s*tower$/i.test(f.name) && f.state === 'complete'));
     const telePlan = crestPrepTeleRunes({
@@ -1045,7 +1103,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         haveBass: haveBass >= 1,
         haveTuna: haveTuna >= 1,
         haveSwordfish: haveSwordfish >= 1,
-        haveAnti,
+        haveAnti: haveAnti + (2 - needAntiTarget),
         buyFishAtAlfonse,
         needGuildRunes,
         needLaw: guildNeedLawRunes,
@@ -1182,7 +1240,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         await acquirePerfectBars(q, 2 - (bank[CREST_PREP_ITEMS.perfectBar] ?? 0), { magicLevel, ardougneUnlocked });
     }
 
-    if (haveAnti < 2) {
+    if (haveAnti < needAntiTarget) {
         if (buyFishAtAlfonse) {
             await q.travel('to brimhaven alfonse', { x: BRIMHAVEN_ALFONSE.x, z: BRIMHAVEN_ALFONSE.z, tol: 2 });
             await buyFromNpcShop(q, /^alfonse the waiter$/i, [
@@ -1190,7 +1248,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
                 ...(haveSwordfish < 1 ? [{ id: CREST_PREP_ITEMS.swordfish, pattern: /^swordfish$/i, wantTotal: 1 }] : []),
             ]);
         }
-        const needBuy = 2 - haveAnti;
+        const needBuy = needAntiTarget - haveAnti;
         await q.travel('to jiminua antipoison', { x: 2767, z: 3122, tol: 3 });
         await buyFromNpcShop(q, /^jiminua$/i, [
             { id: CREST_PREP_ITEMS.antipoison3, pattern: /^antipoison\(3\)$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.antipoison3) + needBuy },
