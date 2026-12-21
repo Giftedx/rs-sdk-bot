@@ -514,6 +514,24 @@ export function leaseRetryDelayMs(consecutiveFailures: number, random: () => num
     return Math.min(FLEET_LEASE_RETRY_MAX_MS, Math.max(1_000, Math.round(base * jitter)));
 }
 
+// A pooled worker can be waiting logged out with no session monitor to read a stop file.
+// Deliver the same per-account cancel as a plan stop before the lease-loss tick returns.
+export function requestLeaseStops<T extends Pick<Run, 'accounts' | 'poolId'>>(
+    runs: Iterable<T>, recovery: Iterable<string>, stop: (account: string) => void,
+    cancel: (run: T, account: string) => void,
+): number {
+    const accounts = new Set<string>();
+    for (const run of runs) {
+        for (const account of run.accounts) {
+            accounts.add(account);
+            if (run.poolId) cancel(run, account);
+        }
+    }
+    for (const account of recovery) accounts.add(account);
+    for (const account of accounts) stop(account);
+    return accounts.size;
+}
+
 export type TickSample = {
     totalMs: number;
     brainMs: number;
@@ -2669,16 +2687,14 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         // While a signal waits for the recovery logout, the swarm keeps its leases and starts nothing.
         if (signalStop.stopping) return;
         if (!lease.allows()) {
-            const accounts = new Set([...runs.values()].flatMap(r => r.accounts));
-            for (const rec of recoveryDispatch.activeList) accounts.add(rec.account);
-            for (const held of heldRecoveryOwners(root)) accounts.add(held.account);
-            for (const account of accounts) {
+            const recovery = [...recoveryDispatch.activeList, ...heldRecoveryOwners(root)].map(rec => rec.account);
+            const count = requestLeaseStops(runs.values(), recovery, account => {
                 try { writeSwarmStop(stopFile(account), SWARM_STOP.lease); }
                 catch (error) {
                     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') console.log('SWARM could not request lease-loss logout for ' + account);
                 }
-            }
-            if (!accounts.size) { console.log('SWARM stopped (fleet controller lease unavailable)'); process.exit(2); }
+            }, cancelPooledBot);
+            if (!count) { console.log('SWARM stopped (fleet controller lease unavailable)'); process.exit(2); }
             return;
         }
         const nowWall = Date.now();

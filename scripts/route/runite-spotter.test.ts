@@ -1,4 +1,23 @@
 import { expect, test } from 'bun:test';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { practiceRoot, repoRoot } from '../../packages/core/src/practice-paths';
+
+test('a logged-out AHEAD spotter exits on the controller stop before polling or opening a session', () => {
+    const account = 'spot' + crypto.randomUUID().slice(0, 8);
+    const file = join(practiceRoot(), 'stop-' + account);
+    mkdirSync(practiceRoot(), { recursive: true });
+    writeFileSync(file, 'fleet controller lease unavailable', { flag: 'wx' });
+    try {
+        const child = Bun.spawnSync([process.execPath, 'scripts/route/runite-spotter.ts', account, 'AHEAD=0', 'FOR=TestRunner'], {
+            cwd: repoRoot, timeout: 4000, windowsHide: true,
+        });
+        expect(child.exitCode).toBe(0);
+        expect(child.stdout.toString()).toContain('RESULT ok runite-spotter ahead=0 changes=0 end=stop');
+    } finally {
+        unlinkSync(file);
+    }
+});
 
 test('a spotter run refuses the Iron Man runs, the main account and an unknown site', async () => {
     const { spotterArgs } = await import('./runite-spotter');

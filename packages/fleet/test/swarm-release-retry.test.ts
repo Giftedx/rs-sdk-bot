@@ -13,11 +13,23 @@ import {
     RELEASE_PAUSE_MAX_MS,
     releasePauseBackoffMs,
     releasePauseWaitMs,
+    requestLeaseStops,
     startable,
 } from '../src/swarm';
 import { dedupeEnded, setEndedCaseInsensitive, type EndRecord } from '../src/swarm-stop';
 
 const never = () => Infinity;
+
+test('lease loss cancels offline pooled workers and requests logout for every owned account', () => {
+    const stopped: string[] = [], canceled: string[] = [];
+    const runs = [{ accounts: ['Scout', 'Miner'], poolId: 'pool-1' }, { accounts: ['Runner'] }];
+    const count = requestLeaseStops(runs, ['Recovery', 'Runner'], account => stopped.push(account),
+        (run, account) => canceled.push(run.poolId + ':' + account));
+    expect(stopped.sort()).toEqual(['Miner', 'Recovery', 'Runner', 'Scout']);
+    expect(canceled).toEqual(['pool-1:Scout', 'pool-1:Miner']);
+    expect(count).toBe(4);
+    expect(requestLeaseStops([], [], () => {}, () => {})).toBe(0);
+});
 
 test('a held non-death end runs once more after the job release changes', () => {
     for (const reason of ['refused after 1 runs', 'blocked after 2 runs', 'gave-up after 3 runs', 'stopped after 1 runs', 'exit 1']) {
