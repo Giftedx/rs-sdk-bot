@@ -2,13 +2,16 @@ import { expect, test } from 'bun:test';
 import { atGlassStop, glassLevelUpStep } from '../src/bank-artisan/crafting';
 import {
     ENTRANA_SEAWEED_TOUR,
+    entranaBatchTarget,
     entranaCanApproachLocDirect,
     entranaGlassOptions,
     entranaGlassProduct,
     entranaProductsToDrop,
+    entranaRemainingBlowCount,
     entranaSeaweedTake,
     entranaStartBank,
     entranaTelegrabRunes,
+    entranaTotalNeededUnits,
     entranaWalkBlowAction,
     inventoryRecipes,
     parseProductionCli,
@@ -95,12 +98,27 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassProduct(46)).toMatchObject({ id: 567, letter: 'c', totalXp: 1812.5 });
     expect(ENTRANA_SEAWEED_TOUR.length).toBe(10);
     expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: false, waitRespawn: false, keepOrb: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: true, waitRespawn: true, keepOrb: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' })).toMatchObject({ keepOrb: true });
-    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '46' })).toMatchObject({ keepOrb: true });
-    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '45' })).toMatchObject({ keepOrb: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', KEEP_ORB: '0' })).toMatchObject({ keepOrb: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', KEEP_ORB: '1' })).toMatchObject({ keepOrb: true });
+    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: true, waitRespawn: true, keepOrb: false, keepMoltenGlass: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '46' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '45' })).toMatchObject({ keepOrb: false, keepMoltenGlass: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', KEEP_ORB: '0', KEEP_MOLTEN_GLASS: '0' })).toMatchObject({ keepOrb: false, keepMoltenGlass: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', KEEP_ORB: '1', KEEP_MOLTEN_GLASS: '1' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
+});
+
+test('entranaBatchTarget and entranaRemainingBlowCount size the final cycle to keep 1 unblown Molten glass (1775)', () => {
+    // s7 alignment (remXp=15,000): 9 smelts (+4,500) + 8 blows (+10,500) reaches 99 with 1 unblown molten glass left.
+    expect(entranaBatchTarget({ remXp: 15_000, level: 98, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(9);
+    expect(entranaRemainingBlowCount(15_000 - 9 * 500, 98)).toBe(8);
+    // s8/s9 alignment (remXp=16,000): without keepMoltenGlass it smelts 9 and blows 9 (leaving 0); with keepMoltenGlass it smelts 10 and blows 9 (leaving 1).
+    expect(entranaBatchTarget({ remXp: 16_000, level: 98, bucketCount: 10, keepMoltenGlass: false, heldMoltenGlass: 0 })).toBe(9);
+    expect(entranaBatchTarget({ remXp: 16_000, level: 98, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(10);
+    expect(entranaRemainingBlowCount(16_000 - 10 * 500, 98)).toBe(9);
+    // Rare 7% boundary (remXp=17,500): totalNeed=11 > bucketCount=10 -> cycle N caps at 10, then post-99 top-up needs 1.
+    expect(entranaTotalNeededUnits({ remXp: 17_500, level: 98, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(11);
+    expect(entranaBatchTarget({ remXp: 17_500, level: 98, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(10);
+    expect(entranaBatchTarget({ remXp: 0, level: 99, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(1);
+    expect(entranaBatchTarget({ remXp: 0, level: 99, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 1 })).toBe(0);
 });
 
 test('entranaStartBank picks Draynor en route to Port Sarim from Lumbridge Swamp and keeps Catherby from Catherby', () => {
@@ -288,6 +306,17 @@ test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, a
         expect(resKeep).toMatchObject({ ok: true, made: 1, smelted: 1, filled: 1, cooked: 1, gatheredSeaweed: 1, xpGain: 1812.5 });
         expect(counts[567]).toBe(1);
         expect(counts[1925]).toBe(1);
+
+        // KEEP_MOLTEN_GLASS=1 with KEEP_ORB=1 smelts 2, blows 1, and exits holding 1 Unpowered orb (567) + 1 unblown Molten glass (1775).
+        counts[1925] = 2;
+        counts[567] = 0;
+        counts[1775] = 0;
+        groundItems.push({ id: 401, x: 2810, z: 3387, distance: 1 }, { id: 401, x: 2809, z: 3387, distance: 1 });
+        const resKeepGlass = await runEntranaGlass(s, entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', BUCKETS: '2', RETURN_MAINLAND: '0', KEEP_ORB: '1', KEEP_MOLTEN_GLASS: '1', CAP: '500' }));
+        expect(resKeepGlass).toMatchObject({ ok: true, made: 1, smelted: 2, filled: 2, cooked: 2, gatheredSeaweed: 2 });
+        expect(counts[567]).toBe(1);
+        expect(counts[1775]).toBe(1);
+        expect(counts[1925]).toBe(2);
     } finally {
         clearInterval(ticker);
     }

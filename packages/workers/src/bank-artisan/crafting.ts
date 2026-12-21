@@ -2909,6 +2909,8 @@ export type EntranaGlassOptions = {
     waitRespawn: boolean;
     /** Keep one blown Unpowered orb (567) at completion so Legends' Quest skips a second Entrana trip (default true when targetLevel >= 46). */
     keepOrb: boolean;
+    /** Keep one unblown Molten glass (1775) at completion so Horror from the Deep skips cross-world glassmaking (default true when targetLevel >= 46). */
+    keepMoltenGlass?: boolean;
 };
 
 /** Pick the level-0 mainland bank that minimizes travel from `at` to the bank plus the Port Sarim Entrana dock. */
@@ -2972,7 +2974,50 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         telegrab: env.TELEGRAB === '1',
         waitRespawn: env.SEAWEED_WAIT === '1',
         keepOrb: env.KEEP_ORB !== undefined ? env.KEEP_ORB === '1' : (targetLevel !== undefined && targetLevel >= 46),
+        keepMoltenGlass: env.KEEP_MOLTEN_GLASS !== undefined ? env.KEEP_MOLTEN_GLASS === '1' : (targetLevel !== undefined && targetLevel >= 46),
     };
+}
+
+/** Exact number of blows of the current Entrana glass product needed to cover `remXp` (using blowXp, not smelt+blow totalXp). */
+export function entranaRemainingBlowCount(remXp: number, level: number): number {
+    if (remXp <= 0) return 0;
+    return Math.ceil(remXp / entranaGlassProduct(level).blowXp);
+}
+
+/**
+ * Uncapped seaweed/sand/glass units needed to finish the Entrana goal, reserving +1 unblown Molten glass (1775) when
+ * `keepMoltenGlass` is enabled so smelting `k` and blowing `k - 1` reaches `targetLevel` with 1 molten glass left.
+ */
+export function entranaTotalNeededUnits(o: {
+    remXp?: number;
+    level: number;
+    maxRemaining?: number;
+    keepMoltenGlass: boolean;
+    heldMoltenGlass: number;
+}): number {
+    const extraGlass = o.keepMoltenGlass && o.heldMoltenGlass < 1 ? 1 : 0;
+    if (o.remXp !== undefined) {
+        if (o.remXp <= 0) return extraGlass;
+        const prod = entranaGlassProduct(o.level);
+        const need = extraGlass > 0
+            ? Math.ceil((o.remXp + prod.blowXp) / prod.totalXp)
+            : Math.ceil(o.remXp / prod.totalXp);
+        return o.maxRemaining !== undefined ? Math.max(0, Math.min(o.maxRemaining + extraGlass, need)) : need;
+    }
+    const maxNeed = Math.max(0, o.maxRemaining ?? 0);
+    return maxNeed > 0 ? maxNeed + extraGlass : extraGlass;
+}
+
+/** Capped batch size for the next Entrana glass cycle (at most `bucketCount`). */
+export function entranaBatchTarget(o: {
+    remXp?: number;
+    level: number;
+    maxRemaining?: number;
+    bucketCount: number;
+    keepMoltenGlass: boolean;
+    heldMoltenGlass: number;
+}): number {
+    return Math.max(0, Math.min(o.bucketCount, entranaTotalNeededUnits(o)));
 }
 
 export function entranaGlassProduct(level: number) {
@@ -3127,6 +3172,8 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         }
     };
     const targetReached = () => o.targetLevel !== undefined && craftingLvl() >= o.targetLevel;
+    const keepMoltenGlass = o.keepMoltenGlass === true;
+    const needReserveGlass = () => keepMoltenGlass && held(1775) < 1;
     let made = 0;
     let smelted = 0;
     let filled = 0;
@@ -3135,6 +3182,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
     let telegrabbed = 0;
     let cycles = 0;
     let failure = '';
+    const blowsDone = () => targetReached() || (o.maximum !== undefined && made >= o.maximum);
     const remainingTargetCount = () => {
         if (o.targetLevel !== undefined) {
             const remXp = xpForLevel(o.targetLevel) - craftingXp();
@@ -3145,10 +3193,25 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         }
         return o.maximum !== undefined ? Math.max(0, o.maximum - made) : 0;
     };
+    const remainingBlowCount = () => {
+        if (o.targetLevel !== undefined) {
+            const remXp = xpForLevel(o.targetLevel) - craftingXp();
+            const est = entranaRemainingBlowCount(remXp, craftingLvl());
+            return o.maximum !== undefined ? Math.min(Math.max(0, o.maximum - made), est) : est;
+        }
+        return o.maximum !== undefined ? Math.max(0, o.maximum - made) : 0;
+    };
+    const totalNeededUnits = () => entranaTotalNeededUnits({
+        remXp: o.targetLevel !== undefined ? Math.max(0, xpForLevel(o.targetLevel) - craftingXp()) : undefined,
+        level: craftingLvl(),
+        maxRemaining: o.maximum !== undefined ? Math.max(0, o.maximum - made) : undefined,
+        keepMoltenGlass,
+        heldMoltenGlass: held(1775),
+    });
     const dropProducts = async () => {
         while (!over()) {
-            const moreCycles = !targetReached() && (o.maximum === undefined || made < o.maximum);
-            const products = entranaProductsToDrop(inv(), !moreCycles && o.keepOrb);
+            const moreCycles = !blowsDone() || needReserveGlass();
+            const products = entranaProductsToDrop(inv(), blowsDone() && o.keepOrb);
             if (!products.length) return;
             if (hasDirectChannel(s)) {
                 const cap = moreCycles && products.length <= USER_EVENT_CAP - 1 ? USER_EVENT_CAP - 1 : USER_EVENT_CAP;
@@ -3169,7 +3232,8 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         tol: number,
         stopEarly?: () => boolean,
     ) => {
-        if (!hasDirectChannel(s) || !entranaProductsToDrop(inv(), false).length) {
+        const keepOneOrb = o.keepOrb && blowsDone();
+        if (!hasDirectChannel(s) || !entranaProductsToDrop(inv(), keepOneOrb).length) {
             await walkLocal(to, tol, stopEarly);
             return;
         }
@@ -3178,7 +3242,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             if (over()) return;
             const now = s.tick();
             if (now === lastDropTick) return;
-            const prods = entranaProductsToDrop(inv(), false);
+            const prods = entranaProductsToDrop(inv(), keepOneOrb);
             if (!prods.length) return;
             lastDropTick = now;
             // Keep 1 slot free in the 5-event/tick budget so walkPath's MoveClick never collides.
@@ -3195,7 +3259,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         } finally {
             offDrop();
         }
-        if (entranaProductsToDrop(inv(), false).length) await dropProducts();
+        if (entranaProductsToDrop(inv(), keepOneOrb).length) await dropProducts();
     };
     const fastLevelUp = () => hasDirectChannel(s) && canWriteHeldUse(s.client) && canSendCountNow(s.client);
     const levelUpStep = (restartedPage: unknown) =>
@@ -3248,7 +3312,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 const glass = inv().find(i => i.id === 1775);
                 if (!pipe || !glass) return;
                 const prod = entranaGlassProduct(craftingLvl());
-                const rem = remainingTargetCount();
+                const rem = remainingBlowCount();
                 const want = Math.min(held(1775), Math.max(1, rem));
                 const opt = menuBatchOption(prod.menu, want, held(1775), true);
                 lastActionTick = now;
@@ -3320,7 +3384,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             const glass = inv().find(i => i.id === 1775);
             if (!pipe || !glass) throw Error('entrana glass pipe/molten missing during blow');
             const prod = entranaGlassProduct(craftingLvl());
-            const rem = remainingTargetCount();
+            const rem = remainingBlowCount();
             const want = Math.min(held(1775), Math.max(1, rem));
             const opt = menuBatchOption(prod.menu, want, held(1775), true);
             const xpBefore = craftingXp();
@@ -3545,13 +3609,15 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 throw Error('entrana glassblowingpipe pickup failed');
             }
         }
-        while (!over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
-            if (held(1775) > 0) {
+        while (!over() && (!blowsDone() || needReserveGlass())) {
+            if (held(1775) > 0 && !blowsDone()) {
                 await blowHeld();
-                if (over() || targetReached() || (o.maximum !== undefined && made >= o.maximum)) break;
+                if (over() || (blowsDone() && !needReserveGlass())) break;
             }
-            const wantBatch = Math.min(o.bucketCount, remainingTargetCount());
+            const totalNeed = totalNeededUnits();
+            const wantBatch = Math.min(o.bucketCount, totalNeed);
             if (wantBatch <= 0) break;
+            const keepOrbOnShore = o.keepOrb && blowsDone();
             if (held(401) + held(1781) < wantBatch) {
                 const canTelegrab = () =>
                     o.telegrab
@@ -3571,7 +3637,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         )
                         .sort((a, b) => a.distance - b.distance)[0];
                 const shoreReady = () => {
-                    if (entranaProductsToDrop(inv(), false).length > 0) return false;
+                    if (entranaProductsToDrop(inv(), keepOrbOnShore).length > 0) return false;
                     const p = s.sdk.getState()?.player;
                     if (!atGlassStop(p, ENTRANA_SEAWEED_TOUR[7]!, 6)) return false;
                     const g = spot();
@@ -3581,7 +3647,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 while (held(401) + held(1781) < wantBatch && !over()) {
                     let ground = spot();
                     if (!ground) {
-                        const finishFinalCycle = wantBatch >= 9 && wantBatch <= o.bucketCount && remainingTargetCount() === wantBatch;
+                        const finishFinalCycle = wantBatch >= 9 && wantBatch <= o.bucketCount && totalNeed === wantBatch;
                         if (!o.waitRespawn && !finishFinalCycle && held(401) + held(1781) >= Math.min(wantBatch, 6)) break;
                         await wait(() => Boolean(spot()), 115);
                         ground = spot();
@@ -3642,7 +3708,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
                     }
                 }
-            } else if (entranaProductsToDrop(inv(), false).length) {
+            } else if (entranaProductsToDrop(inv(), keepOrbOnShore).length) {
                 await dropProducts();
             }
             const activeBatch = Math.min(wantBatch, held(401) + held(1781));
@@ -3734,12 +3800,13 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 }
             }
             if (held(1775) > 0 && !over()) {
-                const moreCyclesAfter = !targetReached()
-                    && (o.maximum === undefined || made + held(1775) < o.maximum)
-                    && (o.targetLevel === undefined || remainingTargetCount() > held(1775));
+                const needBlows = remainingBlowCount();
+                const moreBlowsAfter = !blowsDone() && needBlows > held(1775);
+                const moreCyclesAfter = moreBlowsAfter || (keepMoltenGlass && held(1775) - needBlows < 1);
+                const keepOrbNow = o.keepOrb && !moreBlowsAfter;
                 if (fastLevelUp() && moreCyclesAfter) {
                     const shoreDone = () => {
-                        if (held(1775) > 0 || entranaProductsToDrop(inv(), false).length > 0) return false;
+                        if ((!blowsDone() && held(1775) > 0) || entranaProductsToDrop(inv(), keepOrbNow).length > 0) return false;
                         const p = s.sdk.getState()?.player;
                         if (!atGlassStop(p, ENTRANA_SEAWEED_TOUR[7]!, 6)) return false;
                         return (s.sdk.getState()?.groundItems ?? []).some(
@@ -3748,11 +3815,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                                 && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2),
                         );
                     };
-                    await walkWhileBlowingAndDropping(ENTRANA_SEAWEED_TOUR[7]!, 3, shoreDone, false);
+                    await walkWhileBlowingAndDropping(ENTRANA_SEAWEED_TOUR[7]!, 3, shoreDone, keepOrbNow);
                 } else if (fastLevelUp() && o.returnPort) {
                     await walkWhileBlowingAndDropping(ENTRANA_RETURN_DOCK, 2, undefined, o.keepOrb);
                 }
-                if (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
+                if (held(1775) > 0 && !over() && !blowsDone()) {
                     await blowHeld();
                 } else if (!moreCyclesAfter && entranaProductsToDrop(inv(), o.keepOrb).length && !over()) {
                     await dropProducts();
