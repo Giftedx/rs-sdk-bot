@@ -323,6 +323,13 @@ function selectClickIndex(
     return top;
 }
 
+// True once a paid toll gate crossing (border_gate.rs2) moved the player to the far side rather than onto the
+// pre-crossing alignment tile (border_gate.rs2:73-75 p_teleport($loc_coord); p_delay(2) when approaching from the east).
+export function fareGateCrossed(pre: PathTile, p: PathTile, loc: PathTile, idx: number, doorIdx: number): boolean {
+    if ((p.x === pre.x && p.z === pre.z) || idx < doorIdx) return false;
+    return !(p.x === loc.x && p.z === loc.z && pre.x >= loc.x);
+}
+
 /** Walks through waypoints the way a player clicks ahead on the minimap. */
 // Resolves after `n` ticks of deps.onTick.
 function waitDepsTicks(deps: PathDeps, n: number): Promise<void> {
@@ -453,7 +460,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         // A paid crossing (`fare`) also keeps the dialogue it showed (`talk`), the tile the bot stood on when the dialogue
         // opened (`pre`) and the path index of the door tile (`i`): a bot moved off `pre` to `i` or past it has crossed.
         type DoorTry = { loc: PathLoc; sentAt: number; messages: Set<string>; acked: boolean; i: number; flags?: number;
-            fare?: NonNullable<ReturnType<NonNullable<PathDeps['fare']>>>; talk: string[]; pre?: PathTile };
+            fare?: NonNullable<ReturnType<NonNullable<PathDeps['fare']>>>; talk: string[]; pre?: PathTile; landedAt?: number };
         type AltarTry = { loc: PathLoc; sentAt: number; prePoints: number; dist: number };
         let door: DoorTry | null = null;
         let altarTry: AltarTry | null = null;
@@ -667,6 +674,12 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     const d = door;
                     const shutNow = deps.locs().some(l => l.x === d.loc.x && l.z === d.loc.z && l.id === d.loc.id && openOp(l));
                     if (!shutNow) {
+                        // border_gate.rs2:122-124 ends with p_teleport($destination); p_stopaction; p_delay(0), holding
+                        // the player delayed for 1 tick on arrival before MoveClick is accepted.
+                        if (d.fare && d.pre && d.landedAt === undefined) {
+                            d.landedAt = ticks;
+                            return;
+                        }
                         door = null; doorAttempts.delete(doorKey(d.loc)); log('door open');
                         const nextShut = shutDoorAt(idx, idx + look);
                         if (nextShut && (nextShut.l.x !== d.loc.x || nextShut.l.z !== d.loc.z)) { openDoorNow(nextShut); return; }
@@ -687,7 +700,11 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                             return;
                         }
                         // The gate shuts again on the tick after it moves the bot through (border_gate.rs2 p_teleport).
-                        if (d.pre && (p.x !== d.pre.x || p.z !== d.pre.z) && idx >= d.i) {
+                        if (d.pre && fareGateCrossed(d.pre, p, d.loc, idx, d.i)) {
+                            if (d.landedAt === undefined) {
+                                d.landedAt = ticks;
+                                return;
+                            }
                             door = null; doorAttempts.delete(doorKey(d.loc)); log(`fare paid: ${d.fare.label}`); clickAhead(look); return;
                         }
                     }

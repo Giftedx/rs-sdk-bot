@@ -27,7 +27,7 @@ import {
 import { lootRoom, type LootTables } from '../src/loot';
 import { areExclusivePrayers, PROTECT, startPrayerGuard } from '../src/prayer-guard';
 import { takeItems } from '../src/trip';
-import { DEFAULT_RUN_THRESHOLD, walkPath, walkRoute, type PathDeps, type PathLoc } from '../src/walk';
+import { DEFAULT_RUN_THRESHOLD, fareGateCrossed, walkPath, walkRoute, type PathDeps, type PathLoc } from '../src/walk';
 
 // ---------------- 1. Zero-Tick-Waste Banking ----------------
 
@@ -299,6 +299,62 @@ test('walkPath skips redundant runOn when already enabled and re-enables run aft
     expect(r4.ok).toBe(true);
     expect(order4.slice(0, 2)).toEqual(['door', 'runOn']);
     expect(r4.ticks).toBeLessThanOrEqual(9);
+});
+
+test('walkPath paid toll gate waits out border_gate alignment p_delay(2) and landing p_delay(0) without refused OpLoc/MoveClick', async () => {
+    const gate = { x: 3268, z: 3227 };
+    // West crossing from east-side tiles (pre.x >= loc.x): alignment p_teleport(3268,3227) is NOT crossed; (3267,3227) IS crossed.
+    expect(fareGateCrossed({ x: 3268, z: 3226 }, { x: 3268, z: 3227 }, gate, 1, 1)).toBe(false);
+    expect(fareGateCrossed({ x: 3269, z: 3227 }, { x: 3268, z: 3227 }, gate, 1, 1)).toBe(false);
+    expect(fareGateCrossed({ x: 3268, z: 3226 }, { x: 3267, z: 3227 }, gate, 2, 1)).toBe(true);
+    // East crossing from (3267,3227) onto (3268,3227) IS crossed.
+    expect(fareGateCrossed({ x: 3267, z: 3227 }, { x: 3268, z: 3227 }, gate, 1, 1)).toBe(true);
+
+    let x = 3268, z = 3226, tick = 0, delayedUntil = -1, dialogOpen = false, gateOpen = false;
+    let teleAlignAt = -1, teleCrossAt = -1, clickX = x, clickZ = z;
+    const refused: string[] = [];
+    const listeners = new Set<() => void>();
+    const p = walkPath({
+        pos: () => ({ x, z, level: 0 }),
+        onTick: cb => { listeners.add(cb); return () => listeners.delete(cb); },
+        walk: (tx, tz) => {
+            if (tick <= delayedUntil) { refused.push(`walk@${tick}`); return; }
+            clickX = tx; clickZ = tz;
+        },
+        interactLoc: () => {
+            if (tick <= delayedUntil) { refused.push(`loc@${tick}`); return; }
+            dialogOpen = true;
+        },
+        locs: () => gateOpen ? [] : [{ id: 2882, x: 3268, z: 3227, level: 0, name: 'Gate', options: ['Open'], optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }],
+        fare: (_lvl, loc) => loc.x === 3268 && loc.z === 3227 ? { label: 'Al Kharid toll gate', coins: 10, choices: ['Yes, ok.'] } : null,
+        coins: () => 100,
+        dialog: () => dialogOpen ? { isOpen: true, isWaiting: false, text: 'Toll', options: [{ index: 0, text: 'Yes, ok.' }] } : { isOpen: false, isWaiting: false, options: [] },
+        answer: () => {
+            dialogOpen = false;
+            // border_gate.rs2:73-75: p_teleport(3268,3227); p_delay(2) -> crossed 3 ticks later with p_delay(0).
+            teleAlignAt = tick + 1;
+            teleCrossAt = tick + 3;
+            delayedUntil = tick + 3;
+        },
+        plan: () => [{ x: 3268, z: 3227 }, { x: 3267, z: 3227 }, { x: 3265, z: 3227 }],
+    }, [{ x: 3265, z: 3227, tol: 0 }], { maxTicks: 20 });
+    let res: Awaited<typeof p> | undefined;
+    p.then(v => { res = v; });
+    for (let i = 0; i < 20 && !res; i++) {
+        tick++;
+        if (tick === teleAlignAt) { x = 3268; z = 3227; clickX = x; clickZ = z; }
+        else if (tick === teleCrossAt) { x = 3267; z = 3227; clickX = x; clickZ = z; gateOpen = true; }
+        else {
+            if (gateOpen && tick > teleCrossAt) gateOpen = false;
+            for (let k = 0; k < 2 && (x !== clickX || z !== clickZ); k++) {
+                x += Math.sign(clickX - x); z += Math.sign(clickZ - z);
+            }
+        }
+        for (const cb of [...listeners]) cb();
+        await Promise.resolve();
+    }
+    expect((await p).ok).toBe(true);
+    expect(refused).toEqual([]);
 });
 
 test('walkPath eliminates redundant same-tile walk re-clicks when moving near a hunter square', async () => {

@@ -1830,6 +1830,11 @@ try {
                 } else if (plan.kind === 'ladder') {
                     const lad = q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 };
                     await q.opLoc(lad, 1);
+                    // Adjacent ladder climb (2806,2785 -> level 1) takes 4 delayed ticks; wait before re-clicking.
+                    if (Math.max(Math.abs(p.worldX - 2805), Math.abs(p.worldZ - 2785)) <= 1) {
+                        await q.waitUntil(() => level() === 1 || !q.near(2805, 2785, 1), 4);
+                        if (level() === 1 || !q.near(2805, 2785, 1)) continue;
+                    }
                 } else if (plan.kind === 'trapdoor') {
                     if (k < 5) break;
                 }

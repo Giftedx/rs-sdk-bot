@@ -3219,6 +3219,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         const freeBiteHeal = freeCandidate ? (foodBiteHeal(freeCandidate) ?? Infinity) : Infinity;
         if (
             freeCandidate &&
+            // OpHeld is refused while the bank interface (ModalState.SIDE) is still open before MoveClick closes it.
+            !st()?.bank?.isOpen &&
+            !st()?.modalOpen &&
             canFreeEatBeforePick({
                 hp: hp(),
                 maxHp: maxHp(),
@@ -3964,6 +3967,9 @@ export async function runGoldfarmStableSession(
         const freeBiteHeal = freeCandidate ? (foodBiteHeal(freeCandidate) ?? Infinity) : Infinity;
         if (
             freeCandidate &&
+            // OpHeld is refused while the bank interface (ModalState.SIDE) is still open before MoveClick closes it.
+            !st()?.bank?.isOpen &&
+            !st()?.modalOpen &&
             canFreeEatBeforePick({
                 hp: hp(),
                 maxHp: maxHp(),
