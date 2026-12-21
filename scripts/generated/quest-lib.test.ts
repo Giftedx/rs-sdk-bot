@@ -2282,3 +2282,55 @@ test('openQuest waits for an already-open bank modal to close after auto-retalia
   clearInterval(timer);
  }
 });
+
+test('step() suppresses same-tick stale continue ResumePauseButton after non-OpLoc sends (OpObj/IfButton/OpHeld)', async () => {
+ const { openQuest, stepMessageReady } = await import('./quest-lib');
+ const cont = { isOpen: true, isWaiting: false, options: [{ index: 0, text: 'Click here to continue' }] };
+ expect(stepMessageReady(10, -1, 10, -1, cont)).toBe(false);
+ expect(stepMessageReady(10, 10, -1, -1, cont)).toBe(false);
+ expect(stepMessageReady(10, -1, -1, 10, cont)).toBe(false);
+ expect(stepMessageReady(11, -1, 10, -1, cont)).toBe(true);
+
+ // Integration through q.step(): dialog is open when OpObj fires on tick 1, closes on tick 2 when pickup succeeds.
+ // Pre-fix, message() only checked locSentAt and fired a refused sendClickDialog(0) on tick 1 behind OpObj.
+ let tick = 1, dialogOpen = true, picked = false;
+ const events: string[] = [];
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'test_step_same_tick_dialog',
+  tick: () => tick,
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { lifeId: 1, respawnCount: 0, worldX: 3376, worldZ: 3378, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+    inventory: picked ? [{ id: 708, count: 1, slot: 0 }] : [],
+    equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+   }),
+   getInventory: () => picked ? [{ id: 708, count: 1, slot: 0 }] : [],
+   getEquipment: () => [],
+   getDialog: () => dialogOpen ? cont : { isOpen: false, isWaiting: false, options: [] },
+   sendClickDialog: async (opt: number) => { events.push(`click:${tick}:${opt}`); return { success: false }; },
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+  },
+  direct: async (a: any) => {
+   if (a?.type === 'pickupItem') events.push(`pickup:${tick}`);
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (tick >= 2) { dialogOpen = false; picked = true; }
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+  await q.step('pickup root', () => session.direct({ type: 'pickupItem', x: 3376, z: 3378, itemId: 708, reason: 'SDK' }), () => picked, 10, 2);
+  expect(events).toEqual([`pickup:${events[0]!.split(':')[1]}`]);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});

@@ -407,10 +407,16 @@ try {
             ops++;
             // Each repeat plays human_pickuptable, including a failed Crafting roll; flamtaer_temple.rs2:2 p_arrivedelay delays anim 1t.
             const interrupted = actionInterrupted(q.T(), MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS);
-            await q.waitUntil(() => (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10)
-                || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15)
-                || (!hasSet() && resourcesP() < 1)
-                || interrupted(q.T(), !q.near(wx, wz, 1) || q.pos()?.animId === 832), l0 === 10 ? 6 : 60);
+            let prevX = q.pos()?.worldX ?? -1, prevZ = q.pos()?.worldZ ?? -1;
+            await q.waitUntil(() => {
+                const p = q.pos();
+                const moved = !!p && (p.worldX !== prevX || p.worldZ !== prevZ);
+                if (p) { prevX = p.worldX; prevZ = p.worldZ; }
+                return (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10)
+                    || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15)
+                    || (!hasSet() && resourcesP() < 1)
+                    || interrupted(q.T(), moved || !q.near(wx, wz, 1) || p?.animId === 832);
+            }, l0 === 10 ? 6 : 60);
             if (i % 10 === 0) console.log(`TEMPLE ${q.T()} levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} sets=${q.cnt(ITEM.plank)}`);
         }
         if (repairedP() < 100 || !allowed()) await q.fail(`temple ${repairedP()} allowed=${allowed()}`);

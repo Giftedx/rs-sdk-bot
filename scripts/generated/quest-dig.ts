@@ -436,7 +436,8 @@ try {
         await q.climb('private ladder up', () => q.locAt(L.ladderPriv.x, L.ladderPriv.z), /climb/i, () => z() < 9000);
         q.milestone('key');
         await q.walk('to chest', [{ x: L.chest.x - 1, z: L.chest.z, tol: 1 }]);
-        await useLoc('chest key', ITEM.key, L.chest, () => !q.has(ITEM.key), 20);
+        // area_digsite.rs2:784-787: inv_del(digchestkey) runs before p_delay(0); loc_change(digchestopen 2360).
+        await useLoc('chest key', ITEM.key, L.chest, () => !q.has(ITEM.key) && q.locAt(L.chest.x, L.chest.z)?.id === 2360, 20);
         await q.step('chest search', () => { const c = q.locAt(L.chest.x, L.chest.z) ?? { id: 2360, x: L.chest.x, z: L.chest.z }; return q.opLoc(c, q.opIndex(c, /search/i)); }, () => q.has(ITEM.powder), 15, 4);
         await closeDialog();
         q.milestone('powder');

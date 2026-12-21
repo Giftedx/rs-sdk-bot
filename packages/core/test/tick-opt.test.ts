@@ -238,6 +238,35 @@ test('walkPath skips redundant runOn when already enabled and re-enables run aft
     }
     expect((await p2).ok).toBe(true);
     expect(runClicks2).toBe(0);
+
+    // Ordering after leaveBank: walk (MoveClick -> clearPendingAction -> closeModal) must precede runOn (IfButton 153)
+    // in the same tick so ModalState.SIDE does not refuse IfButton(153) (dig-site t=25, qp-mid-skilling t=9).
+    let x3 = 3000, clickX3 = 3000, modalSideOpen = true, runEnabled3 = false;
+    const order3: string[] = [];
+    const l3 = new Set<() => void>();
+    const p3 = walkPath({
+        pos: () => ({ x: x3, z: 3200, level: 0 }),
+        onTick: cb => { l3.add(cb); return () => l3.delete(cb); },
+        walk: tx => { order3.push('walk'); modalSideOpen = false; clickX3 = tx; },
+        interactLoc: () => {},
+        runOn: () => {
+            order3.push(modalSideOpen ? 'runOn:refused-modal' : 'runOn:ok');
+            if (!modalSideOpen) runEnabled3 = true;
+        },
+        runState: () => ({ enabled: runEnabled3, energy: 100 }),
+        locs: () => [],
+        plan: (_l, _f, to) => [to],
+    }, [{ x: 3010, z: 3200, tol: 0 }], { maxTicks: 20 });
+    let r3Res: Awaited<typeof p3> | undefined;
+    p3.then(v => { r3Res = v; });
+    for (let i = 0; i < 20 && !r3Res; i++) {
+        const steps = runEnabled3 ? 2 : 1;
+        for (let k = 0; k < steps && x3 !== clickX3; k++) x3 += Math.sign(clickX3 - x3);
+        for (const cb of [...l3]) cb();
+        await Promise.resolve();
+    }
+    expect((await p3).ok).toBe(true);
+    expect(order3).toEqual(['walk', 'runOn:ok']);
 });
 
 test('walkPath eliminates redundant same-tile walk re-clicks when moving near a hunter square', async () => {
