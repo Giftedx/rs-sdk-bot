@@ -1,5 +1,7 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { KNIFE } from '../gather/knife-reset';
+import { fireMeleeWeapon } from './sweep-plan';
 import { journalText } from '../../../core/src/quest-journal';
 import { findAttackerNpc } from '../../../core/src/prayer-guard';
 import { CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
@@ -795,3 +797,95 @@ export function legendsRockPocket(px: number, pz: number): string {
 // Legends' Quest lock gate (2913 at 2809,9332) and dungeon dialogues pause with if_close + p_delay(2) (3t) before
 // opening the follow-up mesbox; hold drive()'s start() re-click for 4 ticks after a dialog closes so OpLoc isn't refused.
 export const LEGENDS_DRIVE_POST_DIALOG_TICKS = 4;
+
+// East Ardougne Gem Merchant (ardougnegemstall, shop_sell_multiplier=1500) stocks cut Sapphire (2), Emerald (1), and
+// Ruby (1). Buying any cut gem missing both cut and uncut skips the 5/128 Shilo gem-rock Ruby roll (s8 took 2,630t).
+export const LEGENDS_ARDY_GEM_SHOP_ITEMS: ReadonlyArray<{
+    cutId: number;
+    uncutId: number;
+    pattern: RegExp;
+    cost: number;
+}> = [
+    { cutId: 1603, uncutId: 1619, pattern: /^ruby$/i, cost: 1500 },
+    { cutId: 1605, uncutId: 1621, pattern: /^emerald$/i, cost: 750 },
+    { cutId: 1607, uncutId: 1623, pattern: /^sapphire$/i, cost: 375 },
+];
+
+export const LEGENDS_ARDY_GEM_COIN_RESERVE = 800;
+
+/**
+ * Plans an optional stop at East Ardougne Gem Merchant for cut Ruby/Emerald/Sapphire when neither the cut nor uncut
+ * gem is owned in `bank`, the shelf is not marked drained, and coins remain above the reserve (including fare buffer).
+ */
+export function legendsArdougneGemShopPlan(
+    bank: Readonly<Record<number, number>>,
+    isDrained: (cutId: number) => boolean = () => false,
+): { specs: Array<{ id: number; pattern: RegExp; wantTotal: number }>; totalCost: number } {
+    const specs: Array<{ id: number; pattern: RegExp; wantTotal: number }> = [];
+    let totalCost = 0;
+    for (const entry of LEGENDS_ARDY_GEM_SHOP_ITEMS) {
+        if ((bank[entry.cutId] ?? 0) > 0 || (bank[entry.uncutId] ?? 0) > 0) continue;
+        if (isDrained(entry.cutId)) continue;
+        specs.push({ id: entry.cutId, pattern: entry.pattern, wantTotal: 1 });
+        totalCost += entry.cost;
+    }
+    if (specs.length === 0 || (bank[LEGENDS_ITEMS.coins] ?? 0) < totalCost + LEGENDS_ARDY_GEM_COIN_RESERVE) {
+        return { specs: [], totalCost: 0 };
+    }
+    return { specs, totalCost };
+}
+
+/**
+ * Returns inventory slots of crushed gems (1633) and unneeded uncut gems to drop during Shilo gem-rock mining,
+ * preserving the pickaxe, chisel, knife, one protected reset-log slot, and every still-needed cut/uncut gem.
+ */
+export function shiloGemExtraDropSlots(
+    inv: readonly { id: number; slot: number }[],
+    missingCutIds: ReadonlySet<number>,
+    pickId: number,
+    protectedLogSlot?: number,
+): number[] {
+    const haveCut = new Set(inv.map((it) => it.id));
+    const keptUncut = new Set<number>();
+    const drops: number[] = [];
+    for (const item of inv) {
+        if (item.id === pickId || item.id === LEGENDS_ITEMS.chisel || item.id === KNIFE) continue;
+        if (protectedLogSlot !== undefined && item.slot === protectedLogSlot) continue;
+        if (item.id === 1633) {
+            drops.push(item.slot);
+            continue;
+        }
+        const pair = LEGENDS_GEM_PAIRS.find(([, uncut]) => uncut === item.id);
+        if (!pair) continue;
+        const [cutId] = pair;
+        if (!missingCutIds.has(cutId) || haveCut.has(cutId) || keptUncut.has(item.id)) {
+            drops.push(item.slot);
+        } else {
+            keptUncut.add(item.id);
+        }
+    }
+    return drops;
+}
+
+/**
+ * Whether `segDFinal` should equip the pack's Rune axe (1359) before the final Legends boss fight.
+ * Uses `fireMeleeWeapon` instead of a hardcoded ID list so 4-tick weapons like Adamant sword (1287) are never
+ * overwritten by the slower 5-tick Rune axe.
+ */
+export function shouldEquipLegendsFinalAxe(
+    wornWeaponId: number | undefined,
+    hasAxe: boolean,
+    skillLevel: (skill: string) => number = () => 99,
+): boolean {
+    if (!hasAxe) return false;
+    if (wornWeaponId === undefined) return true;
+    if (wornWeaponId === LEGENDS_ITEMS.axe) return false;
+    const best = fireMeleeWeapon(
+        [
+            { id: wornWeaponId, count: 1 },
+            { id: LEGENDS_ITEMS.axe, count: 1 },
+        ],
+        skillLevel,
+    );
+    return best === LEGENDS_ITEMS.axe;
+}

@@ -2,6 +2,15 @@
 import { fireMeleeWeapon, slashesWeb } from './sweep-plan';
 import { ARDY_DRUID_STAND } from '../gather/thieving';
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
+import {
+    KNIFE,
+    NORMAL_LOGS,
+    USER_EVENT_CAP,
+    dropSlotsBurst,
+    findKnifeResetLog,
+    knifeCut,
+    pickKnifeResetLog,
+} from '../gather/knife-reset';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
@@ -37,7 +46,9 @@ import {
     legendsSummonPrayer,
     type LegendsSummon,
     guildLawTarget,
+    legendsArdougneGemShopPlan,
     missingLegendsSupplies,
+    shiloGemExtraDropSlots,
     shiloSwapLoadout,
 } from './legends-helpers';
 import {
@@ -56,6 +67,9 @@ import {
 } from './prep-utils';
 
 const SHILO_BANK = { x: 2852, z: 2955 };
+const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283 };
+const ARDOUGNE_GEM_MERCHANT = { x: 2668, z: 3303 };
+const ARDOUGNE_RESET_TREE = { x: 2663, z: 3287 };
 const FALADOR_WEST_BANK = { x: 2946, z: 3368 };
 const FALADOR_GENERAL_STORE = { x: 2956, z: 3387 };
 const CATHERBY_BANK = { x: 2809, z: 3441 };
@@ -91,10 +105,12 @@ const TAI_BWO_ANVIL = { id: 2783, x: 2790, z: 3101 };
 const SMITHING_INTERFACE = 994;
 
 const HELMS = [3751, 1163, 1151, 1147, 1153] as const;
-const AMULETS = [1712, 1731, 1725, 1727, 1704] as const;
+const AMULETS = [1712, 1704, 1731, 1725, 1478, 1727] as const;
 const BODIES = [1127, 1113, 1125, 1115] as const;
 const LEGS = [1079, 1093, 1073, 1067] as const;
 const SHIELDS = [1201, 1540, 1185] as const;
+const GLOVES = [1495, 778, 775, 776, 777] as const;
+const BOOTS = [4131, 3105, 4129] as const;
 // The shared pickaxe order (gather/tools MINING_PICKAXES_DESC): adamant above mithril.
 const PICK_TIERS: readonly number[] = MINING_PICKAXES_DESC;
 
@@ -325,16 +341,18 @@ async function mineRockUntil(
 }
 
 async function equipBestCombatGear(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
+    const def = q.s.sdk.getSkill?.('Defence')?.baseLevel ?? 1;
+    const boots = BOOTS.filter((id) => (id === 4131 ? def >= 40 : id === 4129 ? def >= 30 : true));
     const pick = (ids: readonly number[]) => ids.find((id) => (bank[id] ?? 0) > 0 || q.has(id));
     // The weapon slashes the Yanille Dungeon web when no knife is held (slash_checker.rs2).
     const melee = prepMeleeTier(q, bank, { slash: true });
-    const toWithdraw = [pick(melee), pick(HELMS), pick(AMULETS), pick(BODIES), pick(LEGS), pick(SHIELDS)]
+    const toWithdraw = [pick(melee), pick(HELMS), pick(AMULETS), pick(BODIES), pick(LEGS), pick(SHIELDS), pick(GLOVES), pick(boots)]
         .filter((id): id is number => id !== undefined && !q.has(id) && !(q.st()?.equipment ?? []).some((e: any) => e?.id === id));
     if (toWithdraw.length) {
         await withdrawIdsChecked(q, toWithdraw.map((id) => ({ id, amount: 1 })));
     }
     await closeBankChecked(q);
-    for (const tier of [melee, HELMS, AMULETS, BODIES, LEGS, SHIELDS]) {
+    for (const tier of [melee, HELMS, AMULETS, BODIES, LEGS, SHIELDS, GLOVES, boots]) {
         await equipFirstOwned(q, tier);
     }
 }
@@ -1058,33 +1076,86 @@ export async function mineAndCutShiloGems(
     await cutPresent();
     if (missingCutIds.every((id) => q.has(id))) return;
     await q.walk('to shilo gem rocks', [{ x: 2825, z: 2997, tol: 3 }]);
-    while (missingCutIds.some((id) => !q.has(id))) {
-        await q.guard('shilo gem rocks');
-        await shutDialog(q);
-        await cutPresent();
-        if (missingCutIds.every((id) => q.has(id))) break;
-        for (const item of q.inv()) {
-            const pair = LEGENDS_GEM_PAIRS.find(([, u]) => u === item.id);
-            if (item.id === 1633 || (pair && (!missing.has(pair[0]) || q.has(pair[0])))) {
-                await q.s.direct({ type: 'dropItem', slot: item.slot, reason: 'drop extra gem' });
-                await q.waitTicks(1);
-            }
+    const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
+    let nextCutTick = q.s.tick();
+    const dropExtras = async () => {
+        const resetLog = findKnifeResetLog(q.inv(), fletchLevel);
+        const keepLogSlot = resetLog ? q.inv().find((it) => it.id === resetLog.id)?.slot : undefined;
+        const dropSlots = shiloGemExtraDropSlots(q.inv(), missing, pickId, keepLogSlot);
+        if (dropSlots.length > 0) {
+            await dropSlotsBurst((a) => q.s.direct(a), dropSlots, {
+                perTick: USER_EVENT_CAP,
+                step: () => q.waitTicks(1),
+                reason: 'drop extra gem',
+            });
+            await q.waitTicks(1);
         }
         if (q.inv().length >= 28) {
-            const extra = q.inv().find((it) => it.id !== pickId && it.id !== LEGENDS_ITEMS.chisel && !missing.has(it.id));
+            const extra = q.inv().find(
+                (it) =>
+                    it.id !== pickId
+                    && it.id !== LEGENDS_ITEMS.chisel
+                    && it.id !== KNIFE
+                    && (keepLogSlot === undefined || it.slot !== keepLogSlot)
+                    && !missing.has(it.id),
+            );
             if (extra) {
                 await q.s.direct({ type: 'dropItem', slot: extra.slot, reason: 'make gem space' });
                 await q.waitTicks(1);
             }
         }
+    };
+    while (missingCutIds.some((id) => !q.has(id))) {
+        await q.guard('shilo gem rocks');
+        await shutDialog(q);
+        await cutPresent();
+        if (missingCutIds.every((id) => q.has(id))) break;
+        if (q.inv().length >= 25) await dropExtras();
+        const pos = q.pos();
+        const px = pos?.worldX ?? 0;
+        const pz = pos?.worldZ ?? 0;
         const r = (q.st()?.nearbyLocs ?? [])
             .filter((l: any) => l.id === 2111)
-            .sort((a: any, b: any) => Number(b.reachable !== false) - Number(a.reachable !== false) || (a.distance ?? 99) - (b.distance ?? 99))[0];
+            .sort((a: any, b: any) => {
+                const reachDiff = Number(b.reachable !== false) - Number(a.reachable !== false);
+                if (reachDiff !== 0) return reachDiff;
+                const aBeside = Math.abs(px - a.x) + Math.abs(pz - a.z) === 1 ? 1 : 0;
+                const bBeside = Math.abs(px - b.x) + Math.abs(pz - b.z) === 1 ? 1 : 0;
+                if (bBeside !== aBeside) return bBeside - aBeside;
+                return (a.distance ?? 99) - (b.distance ?? 99);
+            })[0];
         if (r) {
             const before = q.inv().length;
-            await q.opLoc(r, 1);
-            await q.waitUntil(() => q.inv().length > before || q.dialogOpen() || !q.findLoc((l: any) => l.id === 2111 && l.x === r.x && l.z === r.z), 24);
+            const beforeXp = q.s.sdk.getSkillXp?.('mining') ?? 0;
+            const rockUp = () => Boolean(q.findLoc((l: any) => l.id === 2111 && l.x === r.x && l.z === r.z));
+            const gained = () => q.inv().length > before || (q.s.sdk.getSkillXp?.('mining') ?? 0) > beforeXp;
+            if (findKnifeResetLog(q.inv(), fletchLevel)) {
+                // Gem rocks share @mining_firstswing/@mining_continue %action_delay (mining.rs2:14-15, 76-86, 235-271),
+                // so knife-reset cuts Bronze pickaxe roll cadence from 8t -> 3t.
+                for (let c = 0; c < 8 && !gained() && rockUp(); c++) {
+                    const resetLog = findKnifeResetLog(q.inv(), fletchLevel);
+                    if (!resetLog) break;
+                    const sentTick = q.s.tick();
+                    const batch: any[] = [];
+                    if (q.dialogOpen()) batch.push({ type: 'closeModal', reason: 'SDK' });
+                    if (sentTick >= nextCutTick) {
+                        const cut = knifeCut(q.inv(), componentId(resetLog.menu), resetLog.id);
+                        if (cut) {
+                            for (const a of cut) batch.push({ ...a, reason: 'SDK' });
+                            nextCutTick = sentTick + 3;
+                        }
+                    }
+                    batch.push({ type: 'interactLoc', x: r.x, z: r.z, locId: r.id, optionIndex: 1, reason: 'SDK' });
+                    await Promise.all(batch.map((a) => q.s.direct(a)));
+                    await q.waitUntil(() => gained() || !rockUp() || (q.s.tick() > sentTick && q.dialogOpen()), 3);
+                    if (q.s.tick() > sentTick && q.dialogOpen()) break;
+                }
+            } else {
+                await q.opLoc(r, 1);
+                await q.waitUntil(() => gained() || q.dialogOpen() || !rockUp(), 24);
+            }
         } else {
+            await dropExtras();
             await q.waitTicks(2);
         }
     }
@@ -1834,20 +1905,57 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     }
     bank = await ensurePrayerPots(q, bank, 3);
     const needVialWaterNow = (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0;
-    if (miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope || needVialWaterNow) {
+    const needObli = miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope || needVialWaterNow;
+    const gemShop = legendsArdougneGemShopPlan(bank, (cutId) => isShopItemDrained(/^gem merchant$/i, cutId));
+    const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
+    const anyGemMissing = LEGENDS_GEM_PAIRS.some(([cutId]) => (bank[cutId] ?? 0) === 0);
+    const needResetLog = anyGemMissing
+        && (bank[KNIFE] ?? 0) > 0
+        && (bank[LEGENDS_ITEMS.axe] ?? 0) > 0
+        && !pickKnifeResetLog(
+            Object.entries(bank).map(([id, count]) => ({ id: Number(id), count })),
+            fletchLevel,
+        );
+    const needArdyStop = gemShop.specs.length > 0 || needResetLog;
+    if (needArdyStop || needObli) {
+        // Combine East Ardougne Gem Merchant (+ 1 normal log for 3t Shilo gem knife-reset) with Obli in one trip:
+        // Yanille -> Ardougne dock already passes Gem Merchant (2668,3303) and Tree (2663,3287).
+        const obliCoins = needObli ? 1500 : 0;
+        const fareBuffer = 300;
+        const wantCoins = Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, gemShop.totalCost + obliCoins + fareBuffer);
         await withdrawIdsChecked(q, [
-            { id: LEGENDS_ITEMS.coins, amount: Math.min(1500, bank[LEGENDS_ITEMS.coins] ?? 0) },
+            ...(wantCoins > 0 ? [{ id: LEGENDS_ITEMS.coins, amount: wantCoins }] : []),
+            ...(needResetLog ? [{ id: LEGENDS_ITEMS.axe, amount: 1 }] : []),
         ]);
-        await fromBank(q, () => q.travel('to obli shilo store', { x: 2824, z: 2959, tol: 1 }));
-        await buyFromNpcShop(q, /^obli$/i, [
-            ...(miss.needPapyrus > 0 ? [{ id: LEGENDS_ITEMS.papyrus, pattern: /^papyrus$/i, wantTotal: miss.needPapyrus }] : []),
-            ...(miss.needCharcoal > 0 ? [{ id: LEGENDS_ITEMS.charcoal, pattern: /^charcoal$/i, wantTotal: miss.needCharcoal }] : []),
-            ...(miss.needHammer ? [{ id: LEGENDS_ITEMS.hammer, pattern: /^hammer$/i, wantTotal: 1 }] : []),
-            ...(miss.needChisel ? [{ id: LEGENDS_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }] : []),
-            ...(miss.needRope ? [{ id: LEGENDS_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 }] : []),
-            ...(needVialWaterNow ? [{ id: LEGENDS_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
-        ]);
-        bank = await openBankChecked(q, 'post obli bank', SHILO_BANK);
+        if (gemShop.specs.length > 0) {
+            await fromBank(q, () => q.travel('to ardougne gem merchant', { ...ARDOUGNE_GEM_MERCHANT, tol: 2 }));
+            await buyFromNpcShop(q, /^gem merchant$/i, gemShop.specs);
+        }
+        if (needResetLog && q.has(LEGENDS_ITEMS.axe) && !q.has(NORMAL_LOGS)) {
+            await fromBank(q, () => q.travel('to ardougne reset tree', { ...ARDOUGNE_RESET_TREE, tol: 2 }));
+            const tree = (q.st()?.nearbyLocs ?? [])
+                .filter((l: any) => (l.id === 1276 || l.id === 1278) && l.reachable !== false)
+                .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+            if (tree) {
+                await q.opLoc(tree, 1);
+                await q.waitUntil(() => q.has(NORMAL_LOGS) || q.dialogOpen(), 12);
+                await shutDialog(q);
+            }
+        }
+        if (needObli) {
+            await fromBank(q, () => q.travel('to obli shilo store', { x: 2824, z: 2959, tol: 1 }));
+            await buyFromNpcShop(q, /^obli$/i, [
+                ...(miss.needPapyrus > 0 ? [{ id: LEGENDS_ITEMS.papyrus, pattern: /^papyrus$/i, wantTotal: miss.needPapyrus }] : []),
+                ...(miss.needCharcoal > 0 ? [{ id: LEGENDS_ITEMS.charcoal, pattern: /^charcoal$/i, wantTotal: miss.needCharcoal }] : []),
+                ...(miss.needHammer ? [{ id: LEGENDS_ITEMS.hammer, pattern: /^hammer$/i, wantTotal: 1 }] : []),
+                ...(miss.needChisel ? [{ id: LEGENDS_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }] : []),
+                ...(miss.needRope ? [{ id: LEGENDS_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 }] : []),
+                ...(needVialWaterNow ? [{ id: LEGENDS_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
+            ]);
+            bank = await openBankChecked(q, 'post obli bank', SHILO_BANK);
+        } else {
+            bank = await openBankChecked(q, 'post gem merchant bank', ARDOUGNE_SOUTH_BANK);
+        }
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
@@ -1905,9 +2013,17 @@ export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } 
         const uncuts = LEGENDS_GEM_PAIRS
             .filter(([cutId, uncutId]) => missingGems.includes(cutId) && (bank[uncutId] ?? 0) > 0)
             .map(([, uncutId]) => ({ id: uncutId, amount: Math.min(2, bank[uncutId]!) }));
+        const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
+        const resetLog = (bank[KNIFE] ?? 0) > 0
+            ? pickKnifeResetLog(
+                Object.entries(bank).map(([id, count]) => ({ id: Number(id), count })),
+                fletchLevel,
+            )
+            : undefined;
         await withdrawIdsChecked(q, [
             { id: pickId, amount: 1 },
             { id: LEGENDS_ITEMS.chisel, amount: 1 },
+            ...(resetLog ? [{ id: KNIFE, amount: 1 }, { id: resetLog.id, amount: 1 }] : []),
             ...uncuts,
         ]);
         await closeBankChecked(q);
