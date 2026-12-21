@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { presetFor } from '../src/quest/sweep-plan';
-import { biohazardMissingGowns, COINS, needs, PRINCE_BEER_LOW_COMBAT, PRINCE_BEER_MIN, PRINCE_BEER_SAFE_ATTACK, PRINCE_BEER_SAFE_COMBAT, princeBeerTarget, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
+import { biohazardMissingGowns, blackknightNeedsHelm, COINS, needs, PRINCE_BEER_LOW_COMBAT, PRINCE_BEER_MIN, PRINCE_BEER_SAFE_ATTACK, PRINCE_BEER_SAFE_COMBAT, princeBeerTarget, withOwnedCrestMoulds } from '../src/quest/sweep-needs';
 import { vampireHasBeerOrCoins } from '../../../scripts/generated/quest-vampire';
 
 test('Family Crest stages no moulds: the quest buys them from Dommik on its own Al Kharid visit', () => {
@@ -64,4 +64,18 @@ test('Prince Ali Rescue stages +10 coins instead of pre-quest Barbarian Village 
     expect(princeBeerTarget(PRINCE_BEER_SAFE_ATTACK, 10)).toBe(PRINCE_BEER_MIN);
     expect(princeBeerTarget(1, PRINCE_BEER_SAFE_COMBAT)).toBe(PRINCE_BEER_MIN);
     expect(princeBeerTarget(PRINCE_BEER_SAFE_ATTACK - 1, PRINCE_BEER_SAFE_COMBAT - 1)).toBe(PRINCE_BEER_LOW_COMBAT);
+});
+
+test("Black Knights' Fortress stages +35 coins instead of pre-quest Peksa bronze med helm (bought on the way north)", () => {
+    const preset = presetFor('blackknight');
+    expect((preset.inventory ?? []).some(i => i.id === 1139)).toBe(true);
+    expect((preset.inventory ?? []).some(i => i.id === 1101)).toBe(true);
+    const base = needs(preset, false, 'blackknight');
+    expect(base.has(1139)).toBe(false);
+    expect(base.get(1101)).toBe(1);
+    expect(base.get(1965)).toBe(1);
+    expect(base.get(COINS)).toBe((preset.coins ?? 0) + 35);
+    expect(blackknightNeedsHelm(() => false, () => false)).toBe(true);
+    expect(blackknightNeedsHelm(id => id === 1139, () => false)).toBe(false);
+    expect(blackknightNeedsHelm(() => false, id => id === 1139)).toBe(false);
 });
