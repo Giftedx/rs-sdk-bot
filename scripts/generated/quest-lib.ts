@@ -870,13 +870,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     try { if (typeof rawDirect === 'function') s.direct = guardedDirect; } catch {}
 
     // Auto retaliate off (controls:com_3), so a hit never turns a walk or a loc click into a fight.
-    // If the handed-off session still has a bank modal open (e.g. after plan-row-live inspectFundingBank),
-    // wait for IfButton 151 to close it so the caller's openBankChecked does not observe a stale isOpen=true
-    // frame and fire InvButton (deposit/withdraw) into the server's closed modal (probe 50692463477 s7/s8).
-    if (!opts.preserveAutoRetaliate) {
-        const hadBank = Boolean(st()?.bank?.isOpen);
+    // Server truth (IfButtonHandler.ts:20): sidebar component 151 is invisible while bank modal=5 is open, so sending
+    // IfButton 151 with bank.isOpen=true is refused and does NOT close the bank (50778880843 watchtower s7/s8/s9).
+    // Skip when already off; otherwise close any open bank modal first so 151 succeeds cleanly.
+    if (!opts.preserveAutoRetaliate && st()?.autoRetaliateEnabled !== false) {
+        if (st()?.bank?.isOpen) {
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            await waitUntil(s, () => !st()?.bank?.isOpen, { timeoutTicks: 4 });
+        }
         await s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
-        if (hadBank) await waitUntil(s, () => !st()?.bank?.isOpen, { timeoutTicks: 4 });
     }
     const xp0: Record<string, number> = Object.fromEntries(SKILLS.map(k => [k, xp(k)]));
     const p0 = pos();

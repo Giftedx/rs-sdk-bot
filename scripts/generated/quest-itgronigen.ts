@@ -40,8 +40,9 @@ try {
         if (!q.near(LADDER_RECEPTION.x, LADDER_RECEPTION.z, 4)) await q.walk(`to ${label}`, [{ x: LADDER_RECEPTION.x, z: LADDER_RECEPTION.z + 1, tol: 3 }]);
         for (let i = 0; i < 4 && z() <= 9000; i++) {
             await q.guard(label);
+            const t0 = q.T();
             await q.opLoc(loc(LADDER_RECEPTION), 1);
-            await q.waitUntil(() => q.dialogOpen() || z() > 9000, 6);
+            await q.waitUntil(() => z() > 9000 || (q.T() > t0 && q.dialogOpen()), 6);
             if (q.dialogOpen()) await q.converse([], () => z() > 9000, 10, true, ['R', 'R']);
             else if (z() <= 9000) await q.waitUntil(() => z() > 9000, 4);
         }

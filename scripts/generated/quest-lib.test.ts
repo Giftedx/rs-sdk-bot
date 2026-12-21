@@ -2246,41 +2246,61 @@ test('q.talk with holdOpen rides out a 10-tick mid-dialogue if_close + p_delay c
  }
 });
 
-test('openQuest waits for an already-open bank modal to close after auto-retaliate IfButton 151', async () => {
- // Probe 50692463477 s7/s8: inspectFundingBank left Varrock East Bank open before lundail-laws.ts called openQuest;
- // clickComponent(151) closed the bank asynchronously on the server while openBankChecked saw stale isOpen=true.
+test('openQuest closes an already-open bank modal before IfButton 151 and skips 151 when auto-retaliate is already off', async () => {
+ // Server truth (IfButtonHandler.ts:20): component 151 is invisible while bank modal=5 is open, so sending 151 before
+ // closeModal is refused and leaves the bank open (50778880843 watchtower s7/s8/s9).
  const { openQuest } = await import('./quest-lib');
- let tick = 1, bankOpen = true, clickAt = -1;
+ let tick = 1, bankOpen = true, closeAt = -1;
+ const ops: string[] = [];
  const callbacks = new Set<() => void>();
- const state = () => ({
-  inGame: true,
-  player: { lifeId: 1, respawnCount: 0, worldX: 3252, worldZ: 3420, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
-  skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
-  inventory: [],
-  equipment: [],
-  bank: { isOpen: bankOpen, items: bankOpen ? [{ id: 995, count: 39653 }] : [] },
-  nearbyNpcs: [], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
- });
- const session: any = {
-  name: 'test_bank_handoff',
-  tick: () => tick,
-  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
-  sdk: { getState: state, getInventory: () => [], getDialog: () => null, getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0 },
-  direct: async (a: any) => { if (a?.type === 'clickComponent' && a.componentId === 151) clickAt = tick; return { success: true }; },
+ const makeSession = (autoRetaliateEnabled: boolean | undefined) => {
+  tick = 1; bankOpen = true; closeAt = -1; ops.length = 0; callbacks.clear();
+  const state = () => ({
+   inGame: true,
+   autoRetaliateEnabled,
+   player: { lifeId: 1, respawnCount: 0, worldX: 3252, worldZ: 3420, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+   skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+   inventory: [],
+   equipment: [],
+   bank: { isOpen: bankOpen, items: bankOpen ? [{ id: 995, count: 39653 }] : [] },
+   nearbyNpcs: [], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+  });
+  return {
+   name: 'test_bank_handoff',
+   tick: () => tick,
+   onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+   sdk: { getState: state, getInventory: () => [], getDialog: () => null, getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0 },
+   direct: async (a: any) => {
+    if (a?.type === 'closeModal') { closeAt = tick; ops.push(`closeModal:bank=${bankOpen}`); }
+    if (a?.type === 'clickComponent' && a.componentId === 151) ops.push(`151:bank=${bankOpen}`);
+    return { success: true };
+   },
+  } as any;
  };
  const timer = setInterval(() => {
   tick++;
-  if (clickAt >= 0 && tick >= clickAt + 2) bankOpen = false;
+  if (closeAt >= 0 && tick >= closeAt + 1) bankOpen = false;
   for (const cb of callbacks) cb();
  }, 1);
  try {
-  const q = await openQuest({ session, burst: false });
-  expect(clickAt).toBeGreaterThan(0);
-  expect(q.st()?.bank?.isOpen).toBe(false);
-  await q.dispose();
+  // Auto-retaliate ON + bank open: must close bank FIRST, wait for bankOpen=false, THEN click 151.
+  const q1 = await openQuest({ session: makeSession(true), burst: false });
+  expect(ops).toEqual(['closeModal:bank=true', '151:bank=false']);
+  expect(q1.st()?.bank?.isOpen).toBe(false);
+  await q1.dispose();
+
+  // Auto-retaliate already OFF + bank open: zero packets sent, open bank preserved cleanly.
+  const q2 = await openQuest({ session: makeSession(false), burst: false });
+  expect(ops).toEqual([]);
+  expect(q2.st()?.bank?.isOpen).toBe(true);
+  await q2.dispose();
  } finally {
   clearInterval(timer);
  }
+ // Observatory reception ladder waits past opLoc tick before trusting dialogOpen (stale professor dialog).
+ const { readFileSync } = await import('node:fs');
+ const obs = readFileSync('scripts/generated/quest-itgronigen.ts', 'utf8');
+ expect(obs).toContain('await q.waitUntil(() => z() > 9000 || (q.T() > t0 && q.dialogOpen()), 6);');
 });
 
 test('step() suppresses same-tick stale continue ResumePauseButton after non-OpLoc sends (OpObj/IfButton/OpHeld)', async () => {
