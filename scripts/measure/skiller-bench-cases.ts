@@ -689,6 +689,35 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return r.ok === true && r.level >= 71 && r.mined === 0 && r.consumed >= 1;
       },
     }),
+    // Post-Air-Altar Falador East Bank state with MoreHaggis supplies (4 banked emeralds, 7 cosmics, 3 diamonds, 80gp):
+    // proves direct 7-ring prep via Ardy Gem Stall (Diamond self-fund) -> Brimhaven 10-rock gold -> Al Kharid Gem Trader -> 28 CW Fire trips.
+    skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['58', 'CAP=4000'], {
+      key: 'extra:rc-fire-dueling-brimhaven',
+      presetConfig: {
+        position: { x: 3011, z: 3355, level: 0 },
+        varps: { 63: 6, 101: 91, 165: 30, 281: 1000 },
+        skills: { Runecraft: 50, Magic: 99, Mining: 99, Crafting: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        bank: [
+          { id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1442, count: 1 }, { id: 1436, count: 750 },
+          { id: 1592, count: 1 }, { id: 1755, count: 1 }, { id: 1605, count: 1 }, { id: 1621, count: 3 },
+          { id: 1601, count: 3 }, { id: 564, count: 7 }, { id: 556, count: 90 }, { id: 563, count: 46 },
+          { id: 555, count: 30 }, { id: 557, count: 82 }, { id: 995, count: 80 },
+        ],
+      },
+      pass: s => {
+        const receipt = s.match(/^STRICT_FIRE_RESULT (.+)$/m)?.[1];
+        const prepPlan = s.match(/^DUELING_PREP_PLAN (.+)$/m)?.[1];
+        const prepDone = s.match(/^DUELING_PREP_DONE (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt || !prepPlan || !prepDone) return false;
+        const r = JSON.parse(receipt);
+        const pp = JSON.parse(prepPlan);
+        const pd = JSON.parse(prepDone);
+        const duelingTrips = (s.match(/dueling-tele-1","phase":"end"/g) ?? []).length;
+        return r.ok === true && r.level >= 58 && r.mined === 0
+          && pp.targetRings === 7 && pp.useArdyRoute === true && pp.sellDiamondAt === 'ardy'
+          && pd.craftedRings === 7 && duelingTrips >= 27;
+      },
+    }),
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=body', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-body-edgeville',
       presetConfig: {

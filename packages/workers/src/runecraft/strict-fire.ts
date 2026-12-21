@@ -106,6 +106,7 @@ const COSMIC_RUNE = 564;
 const LAW_RUNE = 563;
 const CHISEL_ID = 1755;
 const COINS_ID = 995;
+const DIAMOND_ID = 1601;
 const RING_MOULD_ID = 1592;
 const UNCUT_EMERALD_ID = 1621;
 const CUT_EMERALD_ID = 1605;
@@ -115,11 +116,195 @@ const EMERALD_RING_ID = 1639;
 const RING_OF_DUELING_8_ID = 2552;
 const AL_KHARID_GOLD_MINE: Tile = { x: 3294, z: 3286, level: 0 };
 const RIMMINGTON_GOLD_MINE: Tile = { x: 2976, z: 3234, level: 0 };
+const BRIMHAVEN_GOLD_MINE: Tile = { x: 2733, z: 3225, level: 0 }; // 10-rock horseshoe cluster (2731..2735, 3223..3227); lvl-20 cowardly poison scorpions
+const ARDOUGNE_GEM_STALL: Tile = { x: 2669, z: 3303, level: 0 }; // ardougne_east.inv: stock 1 cut emerald (750gp), buys diamond at 80% (1600gp)
+const AL_KHARID_GEM_TRADER: Tile = { x: 3288, z: 3212, level: 0 }; // alkharid.inv: stock 1 uncut (50gp) + 1 cut emerald (500gp), buys diamond at 70% (1400gp)
 const AL_KHARID_FURNACE: Tile = { x: 3275, z: 3186, level: 0 };
 const FALADOR_TELE_AT: Tile = { x: 2965, z: 3379, level: 0 };
+const ARDOUGNE_TELE_AT: Tile = { x: 2661, z: 3301, level: 0 };
 const LUMBRIDGE_TELE_AT: Tile = { x: 3222, z: 3218, level: 0 };
 const CASTLE_WARS_TELE_AT: Tile = { x: 2440, z: 3090, level: 0 };
 const EMERALD_RING_MENU_SLOT = 2; // crafting_make_rings slot 2 (jewellery.rs2:42)
+const ARDY_EMERALD_PRICE = 750;
+const ARDY_DIAMOND_SELL = 1600;
+const AL_KHARID_CUT_EMERALD_PRICE = 500;
+const AL_KHARID_UNCUT_EMERALD_PRICE = 50;
+const AL_KHARID_DIAMOND_SELL = 1400;
+const BARNABY_FARE = 30;
+const AL_KHARID_GATE_FARE = 10;
+
+export interface DuelingPrepPlan {
+    targetRings: number;
+    useArdyRoute: boolean;
+    usesRimmington: boolean;
+    buyArdyEmerald: boolean;
+    buyAlKharidCut: boolean;
+    buyAlKharidUncut: boolean;
+    sellDiamondAt: 'ardy' | 'alkharid' | null;
+    takeGoldBars: number;
+    takeGoldOres: number;
+    oresNeededToMine: number;
+    takeCutEmeralds: number;
+    takeUncutEmeralds: number;
+    needsChisel: boolean;
+    pickaxeId: number | undefined;
+    takeCoins: number;
+    airRunes: number;
+    lawRunes: number;
+    waterRunes: number;
+    earthRunes: number;
+}
+
+/** True when the session can cast Ardougne Teleport (Plague City scroll read: varp 165 >= 30, or completed Plague City). */
+export function canCastArdougneTeleport(s: Session): boolean {
+    const client = s.client as { varServ?: Record<number, number>; var?: ArrayLike<number> } | undefined;
+    const elenaVarp = client?.varServ?.[165] ?? client?.var?.[165];
+    if (typeof elenaVarp === 'number' && elenaVarp > 0) return elenaVarp >= 30;
+    return questFlags(s.client)?.some(q => q.name === 'Plague City' && q.state === 'complete') === true;
+}
+
+/** Pure planner for single-pass Ring of Dueling(8) crafting (up to 10 rings, Brimhaven 10-rock gold + gem shops + Diamond self-funding; proved by bench case `extra:rc-fire-dueling-brimhaven`). */
+export function planDuelingPrep(opts: {
+    bankItems: readonly { id: number; count: number }[];
+    miningLevel: number;
+    magicLevel: number;
+    craftingLevel: number;
+    canArdyTele: boolean;
+    canShop: boolean;
+    canSellDiamond: boolean;
+    canClickComponent: boolean;
+    allowGoldMine?: boolean;
+    maxRings?: number;
+}): DuelingPrepPlan | null {
+    const {
+        bankItems,
+        miningLevel,
+        magicLevel,
+        craftingLevel,
+        canArdyTele,
+        canShop,
+        canSellDiamond,
+        canClickComponent,
+    } = opts;
+    const allowGoldMine = opts.allowGoldMine !== false;
+    const maxRingsCap = Math.min(opts.maxRings ?? 10, 10);
+    if (maxRingsCap < 1 || magicLevel < 27 || craftingLevel < 27) return null;
+
+    const bankCount = (id: number) => countById(bankItems, id);
+    const ringMoulds = bankCount(RING_MOULD_ID);
+    const cosmics = bankCount(COSMIC_RUNE);
+    const airs = bankCount(AIR_RUNE);
+    if (ringMoulds < 1 || cosmics < 1 || airs < 3) return null;
+
+    const goldBars = bankCount(GOLD_BAR_ID);
+    const goldOresBank = allowGoldMine ? bankCount(GOLD_ORE_ID) : 0;
+    const cutEmeralds = bankCount(CUT_EMERALD_ID);
+    const hasChisel = bankCount(CHISEL_ID) >= 1;
+    const uncutEmeralds = hasChisel ? bankCount(UNCUT_EMERALD_ID) : 0;
+    const bankedEmeralds = cutEmeralds + uncutEmeralds;
+    const laws = bankCount(LAW_RUNE);
+    const waters = bankCount(WATER_RUNE);
+    const earths = bankCount(EARTH_RUNE);
+    const coins = bankCount(COINS_ID);
+    const diamonds = bankCount(DIAMOND_ID);
+    const pickaxeId = pickaxeForDuelingGold(bankItems, miningLevel);
+    const canMineGold = allowGoldMine && miningLevel >= 40 && pickaxeId !== undefined;
+    const canArdyTeleNow = canArdyTele && canClickComponent && magicLevel >= 51 && laws >= 3 && waters >= 2 && earths >= 1;
+    const canRimmingtonBase = canMineGold && canClickComponent && magicLevel >= 37 && laws >= 2 && waters >= 1 && earths >= 1 && coins >= AL_KHARID_GATE_FARE;
+
+    for (let n = Math.min(maxRingsCap, cosmics); n >= 1; n--) {
+        const oresNeededToMine = Math.max(0, n - goldBars - goldOresBank);
+        if (oresNeededToMine > 0 && !canMineGold) continue;
+
+        const shortEmeralds = Math.max(0, n - bankedEmeralds);
+        if (shortEmeralds > 0 && !canShop) continue;
+        const buyAlKharidUncut = shortEmeralds >= 1 && hasChisel;
+        const rem1 = shortEmeralds - (buyAlKharidUncut ? 1 : 0);
+        const buyAlKharidCut = rem1 >= 1;
+        const rem2 = rem1 - (buyAlKharidCut ? 1 : 0);
+        const buyArdyEmerald = rem2 >= 1;
+        if (rem2 > 1) continue;
+        if (buyArdyEmerald && !canArdyTeleNow) continue;
+
+        const useArdyRoute = canArdyTeleNow && (oresNeededToMine > 2 || buyArdyEmerald);
+        const usesRimmington = !useArdyRoute && oresNeededToMine > 2 && canRimmingtonBase;
+        const maxMineOres = useArdyRoute ? 10 : 2 + (usesRimmington ? 2 : 0);
+        if (oresNeededToMine > maxMineOres) continue;
+
+        const travelAirs = useArdyRoute ? 3 : usesRimmington ? 6 : 0;
+        const airRunes = n * 3 + travelAirs;
+        const lawRunes = useArdyRoute ? 3 : usesRimmington ? 2 : 0;
+        const waterRunes = useArdyRoute ? 2 : usesRimmington ? 1 : 0;
+        const earthRunes = useArdyRoute ? 1 : usesRimmington ? 1 : 0;
+        if (airs < airRunes || laws < lawRunes || waters < waterRunes || earths < earthRunes) continue;
+
+        const boatFare = useArdyRoute && oresNeededToMine > 0 ? BARNABY_FARE : 0;
+        const gateFare = useArdyRoute || usesRimmington ? AL_KHARID_GATE_FARE : 0;
+        const ardyGemCost = buyArdyEmerald ? ARDY_EMERALD_PRICE : 0;
+        const akGemCost = (buyAlKharidUncut ? AL_KHARID_UNCUT_EMERALD_PRICE : 0) + (buyAlKharidCut ? AL_KHARID_CUT_EMERALD_PRICE : 0);
+        const coinsNeeded = ardyGemCost + boatFare + gateFare + akGemCost;
+
+        let sellDiamondAt: 'ardy' | 'alkharid' | null = null;
+        let takeCoins = 0;
+        if (coins >= coinsNeeded) {
+            takeCoins = coinsNeeded;
+        } else if (canSellDiamond && diamonds >= 1 && useArdyRoute && coins + ARDY_DIAMOND_SELL >= coinsNeeded) {
+            sellDiamondAt = 'ardy';
+            takeCoins = Math.min(coins, coinsNeeded);
+        } else if (canSellDiamond && diamonds >= 1 && !useArdyRoute && (buyAlKharidCut || buyAlKharidUncut) && coins + AL_KHARID_DIAMOND_SELL >= coinsNeeded) {
+            sellDiamondAt = 'alkharid';
+            takeCoins = Math.min(coins, coinsNeeded);
+        } else {
+            continue;
+        }
+
+        const takeGoldBars = Math.min(goldBars, n);
+        const takeGoldOres = Math.min(goldOresBank, n - takeGoldBars);
+        const bankedEmeraldsToTake = n - (buyArdyEmerald ? 1 : 0) - (buyAlKharidCut ? 1 : 0) - (buyAlKharidUncut ? 1 : 0);
+        const takeCutEmeralds = Math.min(cutEmeralds, bankedEmeraldsToTake);
+        const takeUncutEmeralds = bankedEmeraldsToTake - takeCutEmeralds;
+        const needsChisel = takeUncutEmeralds > 0 || buyAlKharidUncut;
+
+        const withdrawSlots = takeGoldBars + takeGoldOres + 1 + takeCutEmeralds + takeUncutEmeralds
+            + (needsChisel ? 1 : 0) + 2 + (oresNeededToMine > 0 ? 1 : 0)
+            + (lawRunes > 0 ? 1 : 0) + (waterRunes > 0 ? 1 : 0) + (earthRunes > 0 ? 1 : 0)
+            + (takeCoins > 0 ? 1 : 0) + (sellDiamondAt ? 1 : 0);
+        const ardyShopPeakSlots = useArdyRoute
+            ? takeGoldBars + takeGoldOres + 1 + bankedEmeraldsToTake + (buyArdyEmerald ? 1 : 0)
+                + (needsChisel ? 1 : 0) + 2 + (oresNeededToMine > 0 ? 1 : 0) + 2 + 1
+            : 0;
+        const minePeakSlots = 1 + (needsChisel ? 1 : 0) + 2 + (oresNeededToMine > 0 ? 1 : 0)
+            + (useArdyRoute || usesRimmington ? 3 : (takeCoins > 0 || sellDiamondAt ? 1 : 0))
+            + (sellDiamondAt === 'alkharid' ? 1 : 0)
+            + n + bankedEmeraldsToTake + (buyArdyEmerald ? 1 : 0);
+        const furnacePeakSlots = 1 + (needsChisel ? 1 : 0) + 2 + (oresNeededToMine > 0 ? 1 : 0)
+            + (takeCoins > 0 || sellDiamondAt ? 1 : 0) + n + n;
+        if (Math.max(withdrawSlots, ardyShopPeakSlots, minePeakSlots, furnacePeakSlots) > 28) continue;
+
+        return {
+            targetRings: n,
+            useArdyRoute,
+            usesRimmington,
+            buyArdyEmerald,
+            buyAlKharidCut,
+            buyAlKharidUncut,
+            sellDiamondAt,
+            takeGoldBars,
+            takeGoldOres,
+            oresNeededToMine,
+            takeCutEmeralds,
+            takeUncutEmeralds,
+            needsChisel,
+            pickaxeId: oresNeededToMine > 0 ? pickaxeId : undefined,
+            takeCoins,
+            airRunes,
+            lawRunes,
+            waterRunes,
+            earthRunes,
+        };
+    }
+    return null;
+}
 
 /** Best banked pickaxe usable at `miningLevel`, or undefined when none is banked/usable. */
 export function pickaxeForDuelingGold(
@@ -220,60 +405,52 @@ export async function craftAlKharidDuelingToCastleWars(
     };
 
     if (!s.bankObservation?.()) await openBankChecked('dueling-prep-load');
-    const goldBars = bankCount(GOLD_BAR_ID);
-    const goldOresBank = opts.allowGoldMine !== false ? bankCount(GOLD_ORE_ID) : 0;
-    const cutEmeralds = bankCount(CUT_EMERALD_ID);
-    const uncutEmeralds = bankCount(CHISEL_ID) >= 1 ? bankCount(UNCUT_EMERALD_ID) : 0;
-    const totalEmeralds = cutEmeralds + uncutEmeralds;
-    const cosmics = bankCount(COSMIC_RUNE);
-    const airs = bankCount(AIR_RUNE);
-    const ringMoulds = bankCount(RING_MOULD_ID);
-    if (ringMoulds < 1 || cosmics < 1 || totalEmeralds < 1 || airs < 3) return false;
-
     const miningLvl = s.sdk.getSkill('Mining')?.baseLevel ?? 1;
-    const pickaxeId = pickaxeForDuelingGold(curBankItems(), miningLvl);
-    const canMineGold = opts.allowGoldMine !== false && miningLvl >= 40 && pickaxeId !== undefined && typeof s.sdk.sendInteractLoc === 'function';
-    const canRimmingtonDetour = canMineGold
-        && magicLevel() >= 37
-        && bankCount(LAW_RUNE) >= 2
-        && bankCount(WATER_RUNE) >= 1
-        && bankCount(EARTH_RUNE) >= 1
-        && bankCount(COINS_ID) >= 10
-        && (typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function');
-    const maxGold = goldBars + goldOresBank + (canMineGold ? 2 : 0) + (canRimmingtonDetour ? 2 : 0);
-    if (maxGold < 1) return false;
-
-    let targetRings = Math.min(opts.maxRings ?? 5, 10, cosmics, totalEmeralds, maxGold);
-    const needMineOres0 = Math.max(0, targetRings - goldBars - goldOresBank);
-    const usesRimmington0 = needMineOres0 > 2;
-    const airAvailForEnchant = airs - (usesRimmington0 ? 6 : 0);
-    targetRings = Math.min(targetRings, Math.floor(airAvailForEnchant / 3));
-    if (targetRings < 1) return false;
-
-    const oresNeededToMine = Math.max(0, targetRings - goldBars - goldOresBank);
-    const usesRimmington = oresNeededToMine > 2 && canRimmingtonDetour;
-    const takeGoldBars = Math.min(goldBars, targetRings);
-    const takeGoldOres = Math.min(goldOresBank, targetRings - takeGoldBars);
-    const takeCutEmeralds = Math.min(cutEmeralds, targetRings);
-    const takeUncutEmeralds = targetRings - takeCutEmeralds;
+    const canInteractLoc = typeof s.sdk.sendInteractLoc === 'function';
+    const canClickComponent = typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function';
+    const canShop = typeof s.bot?.openShop === 'function' && typeof s.bot?.buyFromShop === 'function' && typeof s.bot?.closeShop === 'function';
+    const canSellDiamond = canShop && typeof s.bot?.sellToShop === 'function';
+    const plan = planDuelingPrep({
+        bankItems: curBankItems(),
+        miningLevel: miningLvl,
+        magicLevel: magicLevel(),
+        craftingLevel: craftLevel(),
+        canArdyTele: canCastArdougneTeleport(s),
+        canShop,
+        canSellDiamond,
+        canClickComponent,
+        allowGoldMine: opts.allowGoldMine !== false && canInteractLoc,
+        maxRings: opts.maxRings ?? 10,
+    });
+    if (!plan) return false;
+    console.log('DUELING_PREP_PLAN ' + JSON.stringify({
+        targetRings: plan.targetRings,
+        useArdyRoute: plan.useArdyRoute,
+        usesRimmington: plan.usesRimmington,
+        buyArdyEmerald: plan.buyArdyEmerald,
+        buyAlKharidCut: plan.buyAlKharidCut,
+        buyAlKharidUncut: plan.buyAlKharidUncut,
+        sellDiamondAt: plan.sellDiamondAt,
+        oresNeededToMine: plan.oresNeededToMine,
+    }));
 
     if (s.sdk.getInventory().length > 0) await depositAll('dueling-prep-clean');
     if (!s.sdk.getState()?.bank?.isOpen) await openBankChecked('dueling-prep-bank');
     const reqs: { id: number; amount: number }[] = [
-        ...(takeGoldBars > 0 ? [{ id: GOLD_BAR_ID, amount: takeGoldBars }] : []),
-        ...(takeGoldOres > 0 ? [{ id: GOLD_ORE_ID, amount: takeGoldOres }] : []),
+        ...(plan.takeGoldBars > 0 ? [{ id: GOLD_BAR_ID, amount: plan.takeGoldBars }] : []),
+        ...(plan.takeGoldOres > 0 ? [{ id: GOLD_ORE_ID, amount: plan.takeGoldOres }] : []),
         { id: RING_MOULD_ID, amount: 1 },
-        ...(takeCutEmeralds > 0 ? [{ id: CUT_EMERALD_ID, amount: takeCutEmeralds }] : []),
-        ...(takeUncutEmeralds > 0 ? [{ id: UNCUT_EMERALD_ID, amount: takeUncutEmeralds }, { id: CHISEL_ID, amount: 1 }] : []),
-        { id: COSMIC_RUNE, amount: targetRings },
-        { id: AIR_RUNE, amount: targetRings * 3 + (usesRimmington ? 6 : 0) },
-        ...(oresNeededToMine > 0 && pickaxeId ? [{ id: pickaxeId, amount: 1 }] : []),
-        ...(usesRimmington ? [
-            { id: LAW_RUNE, amount: 2 },
-            { id: WATER_RUNE, amount: 1 },
-            { id: EARTH_RUNE, amount: 1 },
-            { id: COINS_ID, amount: 10 },
-        ] : []),
+        ...(plan.takeCutEmeralds > 0 ? [{ id: CUT_EMERALD_ID, amount: plan.takeCutEmeralds }] : []),
+        ...(plan.takeUncutEmeralds > 0 ? [{ id: UNCUT_EMERALD_ID, amount: plan.takeUncutEmeralds }] : []),
+        ...(plan.needsChisel ? [{ id: CHISEL_ID, amount: 1 }] : []),
+        { id: COSMIC_RUNE, amount: plan.targetRings },
+        { id: AIR_RUNE, amount: plan.airRunes },
+        ...(plan.oresNeededToMine > 0 && plan.pickaxeId ? [{ id: plan.pickaxeId, amount: 1 }] : []),
+        ...(plan.lawRunes > 0 ? [{ id: LAW_RUNE, amount: plan.lawRunes }] : []),
+        ...(plan.waterRunes > 0 ? [{ id: WATER_RUNE, amount: plan.waterRunes }] : []),
+        ...(plan.earthRunes > 0 ? [{ id: EARTH_RUNE, amount: plan.earthRunes }] : []),
+        ...(plan.takeCoins > 0 ? [{ id: COINS_ID, amount: plan.takeCoins }] : []),
+        ...(plan.sellDiamondAt ? [{ id: DIAMOND_ID, amount: 1 }] : []),
     ];
     const liveBank = s.sdk.getState()?.bank?.items ?? [];
     const ready = reqs.every(r => liveBank.some(i => i.id === r.id && i.count >= r.amount)) && s.sdk.getInventory().length === 0;
@@ -292,7 +469,7 @@ export async function craftAlKharidDuelingToCastleWars(
         if (!tr.ok || stop()) return;
         const startOres = invCount(GOLD_ORE_ID);
         let failRocks = 0;
-        while (invCount(GOLD_ORE_ID) - startOres < desiredOres && !stop() && failRocks < 4) {
+        while (invCount(GOLD_ORE_ID) - startOres < desiredOres && !stop() && failRocks < 6) {
             const rock = (s.sdk.getState()?.nearbyLocs ?? [])
                 .filter(l => (l.id === 2098 || l.id === 2099) && l.reachable !== false && l.distance <= 8)
                 .sort((a, b) => a.distance - b.distance)[0];
@@ -319,27 +496,86 @@ export async function craftAlKharidDuelingToCastleWars(
         }
     };
 
-    if (oresNeededToMine > 0) {
-        await mineGoldAt(AL_KHARID_GOLD_MINE, Math.min(2, oresNeededToMine));
-        const stillNeed = oresNeededToMine - (invCount(GOLD_ORE_ID) - takeGoldOres);
-        if (usesRimmington && stillNeed > 0 && !stop()) {
-            const falClicked = await clickSpellComponent('magic:falador_teleport');
-            const atFal = falClicked && await waitUntil(
-                s,
-                () => stop() || (!!pos() && pos()!.level === 0 && Math.max(Math.abs(pos()!.worldX - FALADOR_TELE_AT.x), Math.abs(pos()!.worldZ - FALADOR_TELE_AT.z)) <= 10),
-                { timeoutTicks: 10 },
-            );
+    const visitGemShop = async (spec: {
+        tile: Tile;
+        npc: RegExp;
+        sellDiamond: boolean;
+        buyCut: boolean;
+        buyUncut: boolean;
+    }) => {
+        if (stop() || (!spec.sellDiamond && !spec.buyCut && !spec.buyUncut)) return;
+        const tr = await travel(s, spec.tile);
+        if (!tr.ok || stop()) return;
+        const opened = await s.bot.openShop(spec.npc).catch(() => ({ success: false }));
+        if (!opened.success || stop()) return;
+        try {
+            if (spec.sellDiamond && invCount(DIAMOND_ID) >= 1) {
+                await s.bot.sellToShop(/^diamond$/i, 1).catch(() => ({ success: false }));
+            }
+            if (spec.buyUncut && invCount(CHISEL_ID) >= 1 && invCount(COINS_ID) >= AL_KHARID_UNCUT_EMERALD_PRICE) {
+                await s.bot.buyFromShop(/^uncut emerald$/i, 1).catch(() => ({ success: false }));
+            }
+            if (spec.buyCut) {
+                await s.bot.buyFromShop(/^emerald$/i, 1).catch(() => ({ success: false }));
+            }
+        } finally {
+            if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop().catch(() => undefined);
+        }
+    };
+
+    const castTeleTo = async (spell: string, target: Tile): Promise<boolean> => {
+        const clicked = await clickSpellComponent(spell);
+        if (!clicked) return false;
+        return waitUntil(
+            s,
+            () => stop() || (!!pos() && pos()!.level === target.level && Math.max(Math.abs(pos()!.worldX - target.x), Math.abs(pos()!.worldZ - target.z)) <= 12),
+            { timeoutTicks: 10 },
+        );
+    };
+
+    if (plan.useArdyRoute) {
+        const atArdy = await castTeleTo('magic:ardougne_teleport', ARDOUGNE_TELE_AT);
+        if (!atArdy || stop()) return false;
+        if (plan.sellDiamondAt === 'ardy' || plan.buyArdyEmerald) {
+            await visitGemShop({
+                tile: ARDOUGNE_GEM_STALL,
+                npc: /^gem merchant$/i,
+                sellDiamond: plan.sellDiamondAt === 'ardy',
+                buyCut: plan.buyArdyEmerald,
+                buyUncut: false,
+            });
+        }
+        if (plan.oresNeededToMine > 0 && !stop() && invCount(COINS_ID) >= BARNABY_FARE) {
+            const maxEmeraldCap = invCount(CUT_EMERALD_ID)
+                + (invCount(CHISEL_ID) >= 1 ? invCount(UNCUT_EMERALD_ID) : 0)
+                + (plan.buyAlKharidCut ? 1 : 0)
+                + (plan.buyAlKharidUncut ? 1 : 0);
+            const oresWantedNow = Math.min(plan.oresNeededToMine, Math.max(0, maxEmeraldCap - invCount(GOLD_BAR_ID) - invCount(GOLD_ORE_ID)));
+            if (oresWantedNow > 0) await mineGoldAt(BRIMHAVEN_GOLD_MINE, oresWantedNow);
+        }
+        const atLum = await castTeleTo('magic:lumbridge_teleport', LUMBRIDGE_TELE_AT);
+        if (!atLum || stop()) return false;
+    } else if (plan.oresNeededToMine > 0) {
+        await mineGoldAt(AL_KHARID_GOLD_MINE, Math.min(2, plan.oresNeededToMine));
+        const stillNeed = plan.oresNeededToMine - (invCount(GOLD_ORE_ID) - plan.takeGoldOres);
+        if (plan.usesRimmington && stillNeed > 0 && !stop()) {
+            const atFal = await castTeleTo('magic:falador_teleport', FALADOR_TELE_AT);
             if (atFal && !stop()) {
                 await mineGoldAt(RIMMINGTON_GOLD_MINE, stillNeed);
-                const lumClicked = await clickSpellComponent('magic:lumbridge_teleport');
-                await waitUntil(
-                    s,
-                    () => stop() || (!!pos() && pos()!.level === 0 && Math.max(Math.abs(pos()!.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(pos()!.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10),
-                    { timeoutTicks: 10 },
-                );
-                if (!lumClicked && !stop()) return false;
+                const atLum = await castTeleTo('magic:lumbridge_teleport', LUMBRIDGE_TELE_AT);
+                if (!atLum && !stop()) return false;
             }
         }
+    }
+
+    if ((plan.sellDiamondAt === 'alkharid' || plan.buyAlKharidCut || plan.buyAlKharidUncut) && !stop()) {
+        await visitGemShop({
+            tile: AL_KHARID_GEM_TRADER,
+            npc: /^gem trader$/i,
+            sellDiamond: plan.sellDiamondAt === 'alkharid',
+            buyCut: plan.buyAlKharidCut,
+            buyUncut: plan.buyAlKharidUncut,
+        });
     }
 
     while (invCount(UNCUT_EMERALD_ID) > 0 && !stop()) {
@@ -433,6 +669,7 @@ export async function craftAlKharidDuelingToCastleWars(
         await waitUntil(s, () => stop() || cwTele(), { timeoutTicks: 10 });
     }
     if (!cwTele()) return false;
+    const craftedRings = invCount(RING_OF_DUELING_8_ID) + invCount(2554);
 
     if (opts.storeExtrasAtCastleWars !== false && invCount(RING_OF_DUELING_8_ID) > 0 && hasFastBankDirect(s)) {
         await openBankChecked('dueling-cw-store-extras');
@@ -447,6 +684,12 @@ export async function craftAlKharidDuelingToCastleWars(
         }
         if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
     }
+    console.log('DUELING_PREP_DONE ' + JSON.stringify({
+        craftedRings,
+        targetRings: plan.targetRings,
+        useArdyRoute: plan.useArdyRoute,
+        at: pos() ? { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } : null,
+    }));
     return true;
 }
 
@@ -840,7 +1083,30 @@ export async function runStrictFireRunecraft(
             const hasRing = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0);
             const fireBank = nearestBankForAltar('fire');
             const airBank = nearestBankForAltar('air');
-            if (!hasRing && pos() && cheb(pos()!, fireBank) > 80 && cheb(pos()!, airBank) <= 12) {
+            const canShop = typeof s.bot?.openShop === 'function' && typeof s.bot?.buyFromShop === 'function' && typeof s.bot?.closeShop === 'function';
+            const duelingPlan0 = !hasRing
+                && process.env.FIRE_DUELING !== '0'
+                && xpForLevel(targetLevel) - rcXp() >= 756
+                ? planDuelingPrep({
+                    bankItems: bankItemsNow(),
+                    miningLevel: s.sdk.getSkill('Mining')?.baseLevel ?? 1,
+                    magicLevel: magicLevel(),
+                    craftingLevel: s.sdk.getSkill('Crafting')?.baseLevel ?? 1,
+                    canArdyTele: canCastArdougneTeleport(s),
+                    canShop,
+                    canSellDiamond: canShop && typeof s.bot?.sellToShop === 'function',
+                    canClickComponent: typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function',
+                    allowGoldMine: typeof s.sdk.sendInteractLoc === 'function',
+                    maxRings: Math.max(1, Math.floor((xpForLevel(targetLevel) - rcXp()) / (26 * 7 * (options.xpRate ?? RUNE_BANK_XP_RATE) * 4))),
+                })
+                : null;
+            const wantsDuelingPrep = duelingPlan0 !== null;
+            const nearAirBank = !!pos() && cheb(pos()!, airBank) <= 12;
+            let craftedDirectFromAirBank = false;
+            if (wantsDuelingPrep && duelingPlan0.useArdyRoute && nearAirBank) {
+                craftedDirectFromAirBank = await tryCraftInitialDuelingRing(airBank).catch(() => false);
+            }
+            if (!hasRing && !craftedDirectFromAirBank && pos() && cheb(pos()!, fireBank) > 80 && cheb(pos()!, airBank) <= 12) {
                 await tryBankedTeleport({
                     label: 'lumbridge',
                     spellComponent: 'magic:lumbridge_teleport',
@@ -855,23 +1121,12 @@ export async function runStrictFireRunecraft(
                     landed: p => p.level === 0 && Math.max(Math.abs(p.worldX - LUMBRIDGE_TELE_AT.x), Math.abs(p.worldZ - LUMBRIDGE_TELE_AT.z)) <= 10,
                     bankTile: airBank,
                 });
-                if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
             }
-            const wantsDuelingPrep = !hasRing
-                && process.env.FIRE_DUELING !== '0'
-                && magicLevel() >= 27
-                && (s.sdk.getSkill('Crafting')?.baseLevel ?? 1) >= 27
-                && xpForLevel(targetLevel) - rcXp() >= 756
-                && hasDuelingGoldSource(bankItemsNow(), s.sdk.getSkill('Mining')?.baseLevel ?? 1)
-                && bankCount(RING_MOULD_ID) >= 1
-                && bankCount(COSMIC_RUNE) >= 1
-                && bankCount(AIR_RUNE) >= 3
-                && (bankCount(CUT_EMERALD_ID) >= 1 || (bankCount(UNCUT_EMERALD_ID) >= 1 && bankCount(CHISEL_ID) >= 1));
-            if (!hasRing && pos() && cheb(pos()!, fireBank) > (wantsDuelingPrep ? 12 : 80)) {
+            if (!hasRing && !craftedDirectFromAirBank && pos() && cheb(pos()!, fireBank) > (wantsDuelingPrep ? 12 : 80)) {
                 const tr = await travel(s, fireBank);
                 if (!tr.ok) throw Error(`route refusal fire bank: ${tr.detail ?? 'walk failed'}`);
             }
-            if (wantsDuelingPrep && pos() && cheb(pos()!, fireBank) <= 20) {
+            if (wantsDuelingPrep && !craftedDirectFromAirBank && pos() && cheb(pos()!, fireBank) <= 20) {
                 await tryCraftInitialDuelingRing(fireBank).catch(() => false);
             }
             const fireRes = await craft(s, targetLevel, {
