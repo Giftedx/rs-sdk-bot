@@ -1281,6 +1281,35 @@ test('protectSessionPrayer activates and flicks protection at 0 drain without se
     guard.stop();
 });
 
+test('nested prayer holds return scoped protection to the guard without adopting manual prayers', () => {
+    for (const initial of ['guard', 'holder', 'manual']) {
+        const { w, s, client, advance } = world({ level: 45, prayers: initial === 'manual' ? [PROTECT.melee] : [] });
+        const guard = startPrayerGuard(s);
+        const scope = protectSessionPrayer(s.sdk, PROTECT.melee);
+        if (initial !== 'holder') advance(4);
+        const first = holdSessionPrayer(s.sdk);
+        const second = holdSessionPrayer(s.sdk);
+        const toggle = () => client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.melee });
+        if (initial !== 'holder') toggle();
+        toggle();
+        advance(3);
+        expect(w.active[PROTECT.melee]).toBe(true);
+        first.release();
+        first.release();
+        const count = w.toggles;
+        advance(3);
+        expect(w.toggles).toBe(count);
+        second.release();
+        advance(3);
+        expect(w.active[PROTECT.melee]).toBe(true);
+        scope.release();
+        advance(25);
+        expect(w.active[PROTECT.melee]).toBe(initial === 'manual');
+        expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+        guard.stop();
+    }
+});
+
 test('prayer inputs sent under a hold leave automatic and forced protection on after the release', () => {
     const { w, s, client, advance } = world({ level: 45 });
     const guard = startPrayerGuard(s);

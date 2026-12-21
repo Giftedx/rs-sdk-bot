@@ -94,7 +94,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Holds of a loop that sends its own prayers (hold.ts): while one is on, the guard sends no input.
     let holders = 0;
     // Scoped protection requests (hold.ts protectSessionPrayer): keeps guard ownership and 0-drain flicking.
-    const forcedProtects: { index: number; steady: boolean }[] = [];
+    const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
+    const heldProtections = new Set<number>();
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
     let pending: Pending = { kind: 'none' };
@@ -250,6 +251,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (holders === 0 && scriptPrayers.includes(prayer)) stats.yielded = true;
             scriptPrayers.push(prayer);
             scriptPrayerAt = now; owned.clear(); inputs++;
+            if (holders && forcedProtects.some(scope => scope.index === prayer && scope.startedOff)) heldProtections.add(prayer);
             if (holders === 0) stats.manual = true;
             // The script chose from the prayers before a flick in progress. The flick finishes first, so the script's
             // button acts on those prayers; two ticks later the repair turns on a chosen prayer the state shows off.
@@ -800,12 +802,24 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // progress ends here, and the loop turns its prayers that are off on again.
     const holdGuard = () => {
         holders++;
+        // Keep responsibility for scoped protection across a fight. Otherwise
+        // the guard can keep flicking it during later tasks and cancel a weak queue.
+        for (const scope of forcedProtects) if (owned.has(scope.index)) heldProtections.add(scope.index);
         resume = []; expect = null; owned.clear(); pending = { kind: 'none' }; pendingResend = false; retaliate = null; lastEngagedNpcIndex = null;
         let held = true;
-        return { release: () => { if (held) { held = false; holders--; } } };
+        return { release: () => {
+            if (!held) return;
+            held = false;
+            if (--holders) return;
+            if (!stats.manual && !stats.yielded) {
+                for (const index of heldProtections) owned.set(index, s.tick());
+            }
+            heldProtections.clear();
+        } };
     };
     const protectGuard = (prayerIndex: number, mode?: 'steady') => {
-        const scope = { index: prayerIndex, steady: mode === 'steady' };
+        const active = s.sdk.getState()?.prayers?.activePrayers;
+        const scope = { index: prayerIndex, steady: mode === 'steady', startedOff: !!active && !active[prayerIndex] };
         forcedProtects.push(scope);
         if (scope.steady) { expect = null; resume = []; }
         threatNow = true;
