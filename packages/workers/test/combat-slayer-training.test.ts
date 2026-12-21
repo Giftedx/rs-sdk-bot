@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -493,9 +493,12 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('trolls', rich)).toBe(true);
     expect(shouldSkipSlayerTask('trolls', { ...rich, hasTrollheimTele: true })).toBe(false);
 
-    // One-time Air/Water rune top-up & Morytania teleport exit gating.
-    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 10_000)).toEqual({ air: 140, water: 15 });
-    expect(shouldBuyTeleportRunes(998_458, 99, 30, 160, 25, 10_000)).toBeNull();
+    // Air/Water rune top-up covers all starting Laws + looted Laws across 1-99 Slayer, plus mid-grind top-up if dry.
+    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 10_000)).toEqual({ air: 240, water: 35 });
+    expect(shouldBuyTeleportRunes(998_458, 99, 64, 90, 34, 10_000)).toEqual({ air: 345, water: 26 });
+    expect(shouldBuyTeleportRunes(998_458, 99, 30, 250, 45, 10_000)).toBeNull();
+    expect(shouldBuyTeleportRunes(998_458, 99, 64, 420, 60, 10_000)).toBeNull();
+    expect(shouldBuyTeleportRunes(80_000, 99, 20, 10, 10, 5_000)).toEqual({ air: 105, water: 10 });
     expect(shouldBuyTeleportRunes(34_500, 99, 30, 25, 10, 10_000)).toBeNull();
     expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 6_000)).toBeNull();
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }], 25)).toBe(true);
@@ -503,6 +506,36 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 2 }, { id: 554, count: 1 }], 99)).toBe(false);
     expect(slayerWithdrawals([], [{ id: 4168, count: 1 }, { id: 563, count: 30 }, { id: 556, count: 150 }, { id: 554, count: 30 }], 62, 30))
         .toEqual([{ id: 4168, amount: 1 }, { id: 563, amount: 30 }, { id: 556, amount: 150 }, { id: 554, amount: 30 }]);
+    // Full-grind withdrawal loads up to 90 Laws + Air buffer for looted Laws + up to 4 banked Super Attack vials (respecting <= 20 slot cap).
+    expect(slayerWithdrawals(
+        [],
+        [{ id: 563, count: 64 }, { id: 556, count: 420 }, { id: 554, count: 1000 }, { id: 555, count: 50 }, { id: 557, count: 60 }, { id: 145, count: 16 }],
+        99,
+        90,
+    )).toEqual([
+        { id: 563, amount: 64 },
+        { id: 556, amount: 420 },
+        { id: 554, amount: 84 },
+        { id: 557, amount: 60 },
+        { id: 555, amount: 50 },
+        { id: 145, amount: 4 },
+    ]);
+    // Boost potion withdrawals never crowd pack past 20 slots.
+    const crowdedPack = Array.from({ length: 19 }, (_, i) => ({ id: 329, count: 1, slot: i }));
+    expect(slayerWithdrawals(crowdedPack, [{ id: 145, count: 16 }], 99, 90)).toEqual([{ id: 145, amount: 1 }]);
+    // Boost potion selector drinks lowest-dose vial first on boost-worthy tasks and skips low-HP Turael tasks or already-boosted stats.
+    expect(pickSlayerBoostPotion('bloodveld', { level: 99, baseLevel: 99 }, { level: 99, baseLevel: 99 }, [
+        { slot: 4, id: 145 }, { slot: 5, id: 149 },
+    ])).toEqual({ slot: 5, id: 149, next: 229 });
+    expect(pickSlayerBoostPotion('fire giants', { level: 106, baseLevel: 99 }, { level: 99, baseLevel: 99 }, [
+        { slot: 4, id: 145 }, { slot: 5, id: 157 },
+    ])).toEqual({ slot: 5, id: 157, next: 159 });
+    expect(pickSlayerBoostPotion('blue dragons', { level: 106, baseLevel: 99 }, { level: 106, baseLevel: 99 }, [
+        { slot: 4, id: 145 },
+    ])).toBeNull();
+    expect(pickSlayerBoostPotion('spiders', { level: 99, baseLevel: 99 }, { level: 99, baseLevel: 99 }, [
+        { slot: 4, id: 145 },
+    ])).toBeNull();
 
     expect(inSlayerTowerUpper({ worldX: 3417, worldZ: 3565, level: 1 })).toBe(true);
     expect(inSlayerTowerUpper({ worldX: 3417, worldZ: 3565, level: 0 })).toBe(false);

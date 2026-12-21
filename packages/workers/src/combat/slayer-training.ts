@@ -135,6 +135,22 @@ const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
     'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves',
 ]);
+const BOOST_TASKS: ReadonlySet<string> = new Set([
+    ...HIGH_HP_TASKS, 'blue dragons', 'kalphite', 'pyrefiends', 'cockatrice',
+]);
+export const SUPER_ATTACK_IDS = [2436, 145, 147, 149] as const; // (4),(3),(2),(1)
+export const SUPER_STRENGTH_IDS = [2440, 157, 159, 161] as const; // (4),(3),(2),(1)
+const SUPER_ATTACK_DRINK_ORDER = [149, 147, 145, 2436] as const;
+const SUPER_STRENGTH_DRINK_ORDER = [161, 159, 157, 2440] as const;
+const BOOST_POTION_IDS: ReadonlySet<number> = new Set([...SUPER_ATTACK_IDS, ...SUPER_STRENGTH_IDS]);
+const BOOST_POTION_NEXT: Record<number, number> = {
+    2436: 145, 145: 147, 147: 149, 149: 229,
+    2440: 157, 157: 159, 159: 161, 161: 229,
+};
+const SLAYER_BOOST_REDRINK_DELTA = 6;
+const SLAYER_MAX_AIR_RUNES = 450;
+const SLAYER_MAX_WATER_RUNES = 60;
+const SLAYER_LOOT_LAW_AIR_BUFFER = 20;
 export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
 
@@ -177,13 +193,47 @@ export function shouldBuyTeleportRunes(
     waters: number,
     coins: number,
 ): { air: number; water: number } | null {
-    if (remainingXp < 150_000 || magic < 45 || laws < 8 || coins < 7_000) return null;
-    const targetAirs = Math.min(160, laws * 5);
-    if (airs >= targetAirs) return null;
-    const air = Math.min(200, targetAirs - airs + 15);
-    const targetWaters = Math.min(25, laws);
-    const water = waters < targetWaters ? Math.min(30, targetWaters - waters) : 0;
-    return { air, water };
+    if (magic < 45 || laws < 8) return null;
+    if (remainingXp >= 150_000 && coins >= 7_000) {
+        // Cover all starting Laws plus looted-Law teleports across the full 1-99 grind in one Aubury visit.
+        const targetAirs = Math.min(SLAYER_MAX_AIR_RUNES, (laws + SLAYER_LOOT_LAW_AIR_BUFFER) * 5);
+        const targetWaters = Math.min(SLAYER_MAX_WATER_RUNES, laws + 15);
+        if (airs >= targetAirs && waters >= targetWaters) return null;
+        const air = airs < targetAirs ? Math.min(SLAYER_MAX_AIR_RUNES, targetAirs - airs + 15) : 0;
+        const water = waters < targetWaters ? Math.min(SLAYER_MAX_WATER_RUNES, targetWaters - waters) : 0;
+        return { air, water };
+    }
+    // Mid-grind / resume top-up if pack+bank Airs ever run dry while banked Laws remain.
+    if (remainingXp >= 50_000 && coins >= 3_000 && airs < 25) {
+        const targetAirs = Math.min(SLAYER_MAX_AIR_RUNES, laws * 5);
+        const targetWaters = Math.min(SLAYER_MAX_WATER_RUNES, laws);
+        const air = airs < targetAirs ? Math.min(250, targetAirs - airs + 15) : 0;
+        const water = waters < targetWaters ? Math.min(40, targetWaters - waters) : 0;
+        return air > 0 || water > 0 ? { air, water } : null;
+    }
+    return null;
+}
+
+export function pickSlayerBoostPotion(
+    taskName: string,
+    attack: { level: number; baseLevel: number } | null | undefined,
+    strength: { level: number; baseLevel: number } | null | undefined,
+    inv: readonly { slot: number; id: number }[],
+): { slot: number; id: number; next: number } | null {
+    if (!BOOST_TASKS.has(taskName)) return null;
+    if (attack && attack.level <= attack.baseLevel + SLAYER_BOOST_REDRINK_DELTA) {
+        for (const id of SUPER_ATTACK_DRINK_ORDER) {
+            const item = inv.find(i => i.id === id);
+            if (item) return { slot: item.slot, id, next: BOOST_POTION_NEXT[id]! };
+        }
+    }
+    if (strength && strength.level <= strength.baseLevel + SLAYER_BOOST_REDRINK_DELTA) {
+        for (const id of SUPER_STRENGTH_DRINK_ORDER) {
+            const item = inv.find(i => i.id === id);
+            if (item) return { slot: item.slot, id, next: BOOST_POTION_NEXT[id]! };
+        }
+    }
+    return null;
 }
 
 export function canTeleportOutOfMorytania(inv: Stock, magic: number): boolean {
@@ -1390,14 +1440,18 @@ async function maybeUpgradeWeapon(s: Session, remainingXp: number, walk: Walk, s
     }
 }
 
-// One-time Air/Water rune top-up at Aubury so banked Law runes fund cross-map teleports across the full 1-99 grind.
+// Air/Water rune top-up at Aubury so banked and looted Law runes fund cross-map teleports across the full 1-99 grind.
 async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
     const inv = s.sdk.getInventory();
+    const eq = s.sdk.getEquipment();
     const bank = s.bankView?.() ?? [];
     const magic = s.sdk.getSkill('Magic')?.level ?? 1;
     const owned = (id: number) => countById(inv, id) + countById(bank, id);
+    const ownsMirror = eq.some(i => i.id === MIRROR_SHIELD) || owned(MIRROR_SHIELD) > 0;
     const plan = shouldBuyTeleportRunes(remainingXp, magic, owned(563), owned(556), owned(555), owned(995));
     if (!plan || countById(inv, 995) < 1_500) return false;
+    const minReserve = ownsMirror ? 1_000 : 5_200;
+    if (countById(inv, 995) <= minReserve + 200) return false;
     const extraSlots = (plan.air > 0 && countById(inv, 556) === 0 ? 1 : 0) + (plan.water > 0 && countById(inv, 555) === 0 ? 1 : 0);
     if (inv.length + extraSlots > 28) return false;
     await leaveCamp(s, walk, stop);
@@ -1409,13 +1463,44 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
             if (want <= 0 || stop()) continue;
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = countById(s.sdk.getInventory(), 995);
-            if (!item || item.count < want || item.buyPrice <= 0 || item.buyPrice * want > cash - 1_000) continue;
+            if (!item || item.count <= 0 || item.buyPrice <= 0) continue;
+            const affordable = Math.floor(Math.max(0, cash - minReserve) / item.buyPrice);
+            const buyQty = Math.min(want, item.count, affordable);
+            if (buyQty <= 0) continue;
             const before = countById(s.sdk.getInventory(), id);
-            await s.bot.buyFromShop(item, want);
-            if (await waitUntil(s, () => countById(s.sdk.getInventory(), id) >= before + want, { timeoutTicks: 8 })) bought = true;
+            await s.bot.buyFromShop(item, buyQty);
+            if (await waitUntil(s, () => countById(s.sdk.getInventory(), id) >= before + buyQty, { timeoutTicks: 8 })) bought = true;
         }
     } finally { await s.bot.closeShop(); }
     return bought;
+}
+
+async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<boolean> {
+    const inv = s.sdk.getInventory();
+    const pick = pickSlayerBoostPotion(taskName, s.sdk.getSkill('Attack'), s.sdk.getSkill('Strength'), inv);
+    if (!pick) return false;
+    const item = inv.find(i => i.slot === pick.slot && i.id === pick.id);
+    const drink = item?.optionsWithIndex?.find(o => /^drink$/i.test(o.text));
+    if (!item || !drink) return false;
+    if (!(await s.sdk.sendUseItem(item.slot, drink.opIndex)).success) return false;
+    const confirmed = await waitUntil(
+        s,
+        () => s.sdk.getInventory().some(i => i.slot === item.slot && i.id === pick.next),
+        { timeoutTicks: 6 },
+    );
+    if (!confirmed) return false;
+    const drankAt = s.tick();
+    // consume_effects.rs2 runs inv_setslot then p_delay(2) on drankAt, blocking inputs through drankAt + 2.
+    const delay = drankAt + 3 - s.tick();
+    if (delay > 0) await waitTicks(s, delay);
+    if (pick.next === 229 && typeof s.direct === 'function') {
+        const empty = s.sdk.getInventory().find(i => i.slot === item.slot && i.id === 229);
+        if (empty) {
+            await s.direct({ type: 'dropItem', slot: empty.slot, reason: 'SDK' }).catch(() => undefined);
+            await waitUntil(s, () => !s.sdk.getInventory().some(i => i.slot === empty.slot && i.id === 229), { timeoutTicks: 4 });
+        }
+    }
+    return true;
 }
 
 async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0): Promise<number> {
@@ -1592,6 +1677,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (await maybeCurePoison(s, poison)) {
                 continue; // Refresh combat state after curing unexpected poison (e.g. Taverley Poison spiders).
             }
+            if (victim === undefined && !state.dialog?.isOpen && !isInputDelayed(s, s.tick())) {
+                if (await maybeDrinkSlayerBoost(s, task.name)) {
+                    continue; // Refresh state after Super Attack/Strength drink delay.
+                }
+            }
             const now = s.tick();
             const movedThisTick = lastPosX !== undefined && (player.worldX !== lastPosX || player.worldZ !== lastPosZ);
             lastPosX = player.worldX;
@@ -1723,35 +1813,60 @@ export function aggressiveFallbackStyle(
     return tab.styles.find(isAgg)?.index;
 }
 
+const SLAYER_STACKABLE_IDS: ReadonlySet<number> = new Set([995, 554, 555, 556, 557, 563]);
+
 export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts = 15) {
     const requests: {id: number; amount: number}[] = [];
+    const have = (id: number) => countById(pack, id);
+    let usedSlots = pack.length;
     const take = (id: number, amount: number) => {
         const n = Math.min(amount, countById(bank, id));
-        if (n > 0) requests.push({ id, amount: n });
+        if (n > 0) {
+            requests.push({ id, amount: n });
+            if (SLAYER_STACKABLE_IDS.has(id)) {
+                if (have(id) === 0 && !requests.slice(0, -1).some(r => r.id === id)) usedSlots += 1;
+            } else {
+                usedSlots += n;
+            }
+        }
         return Math.max(n, 0);
     };
-    take(995, 15_000 - countById(pack, 995));
-    for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET]) take(id, 1 - countById(pack, id));
-    requests.push(...antidoteWithdrawals(pack, bank, 2 * bottle));
+    take(995, 15_000 - have(995));
+    for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET]) take(id, 1 - have(id));
+    const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle);
+    for (const r of antiReqs) { requests.push(r); usedSlots += r.amount; }
     // Camelot and Falador share the same law and air stacks. Load up to maxCasts
-    // in one visit so later tasks need no bank stop per pair.
-    const have = (id: number) => countById(pack, id);
+    // in one visit (plus Air buffer for mid-grind looted Laws) so later tasks need no bank stop.
     const owned = (id: number) => have(id) + countById(bank, id);
     const pair = Math.min(2, owned(563), Math.floor(owned(556) / 3));
     const casts = magic >= 45 ? Math.max(pair, Math.min(maxCasts, owned(563), Math.floor(owned(556) / 5))) : pair;
     if (magic >= 25 && casts && (owned(554) || (magic >= 31 && owned(557)) ||
         (magic >= 37 && owned(555)) || (magic >= 45 && owned(556) >= 5))) {
         take(563, casts - have(563));
-        take(556, casts * (magic >= 45 ? 5 : 3) - have(556));
-        take(554, casts - have(554));
-        if (magic >= 31) take(557, casts - have(557));
-        if (magic >= 37) take(555, casts - have(555));
+        const airBuffer = maxCasts > 30 ? SLAYER_LOOT_LAW_AIR_BUFFER : 0;
+        const airTarget = magic >= 45 ? Math.min(SLAYER_MAX_AIR_RUNES, (casts + airBuffer) * 5) : casts * 3;
+        take(556, airTarget - have(556));
+        const elemTarget = maxCasts > 30 ? casts + airBuffer : casts;
+        take(554, elemTarget - have(554));
+        if (magic >= 31) take(557, elemTarget - have(557));
+        if (magic >= 37) take(555, elemTarget - have(555));
     }
     let need = 6 - countById(pack, PLAIN_FOOD);
     for (const id of [385, 373, 379, 365, 361, 329, ...PLAIN_FOOD.filter(n => ![385, 373, 379, 365, 361, 329].includes(n))]) {
         if (need <= 0) break;
         need -= take(id, need);
     }
+    // Withdraw already-banked Super Attack / Super Strength vials into spare slots (<= 20 total slots) for free combat DPS.
+    const takeBoosts = (ids: readonly number[], maxVials: number) => {
+        const heldVials = countById(pack, ids);
+        let want = Math.min(maxVials - heldVials, Math.max(0, 20 - usedSlots));
+        for (const id of ids) {
+            if (want <= 0) break;
+            want -= take(id, want);
+        }
+    };
+    takeBoosts(SUPER_ATTACK_IDS, 4);
+    takeBoosts(SUPER_STRENGTH_IDS, 2);
     return requests;
 }
 
@@ -1774,8 +1889,12 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
         new Set([...s.sdk.getEquipment().map(i => i.id), ...inv().map(i => i.id), ...bank.map(i => i.id)]);
     const foodCount = countById(inv(), PLAIN_FOOD);
     const hp = s.sdk.getState()?.player?.hp ?? 99;
+    const magic = s.sdk.getSkill('Magic')?.level ?? 1;
+    const bankSnap = s.bankView?.() ?? [];
+    const packOutOfTele = magic >= 25 && countById(inv(), 563) === 0 && countById(bankSnap, 563) >= 4
+        && countById(inv(), 556) + countById(bankSnap, 556) >= 12;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
-    if (!forceBank && !lowFoodOrPoisoned && armed(s) && inv().length <= 22 && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
+    if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= 22 && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error('Slayer bank start unknown');
@@ -1784,7 +1903,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id) || BOOST_POTION_IDS.has(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
@@ -1829,7 +1948,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         }
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
         const remainingXp = Math.max(0, xpForLevel(target) - (skill()?.experience ?? 0));
-        const maxCasts = remainingXp >= 150_000 ? 30 : 15;
+        const maxCasts = remainingXp >= 150_000 ? 90 : 30;
         await maybeCurePoison(s, poison);
         // On full 1-99 runs, observe the bank once on start so pebble/amulet/shield/coins/runes are known.
         const bankUnknown = tasks === 0 && remainingXp >= 150_000 && !(s.bankView?.()?.length);
@@ -1838,6 +1957,10 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (!weaponChecked) {
             weaponChecked = true;
             await maybeUpgradeWeapon(s, remainingXp, walk, stop);
+            if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop)) {
+                await provision(s, walk, stop, true, maxCasts);
+            }
+        } else if (countById(s.sdk.getInventory(), 556) < 20 && countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) >= 8) {
             if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop)) {
                 await provision(s, walk, stop, true, maxCasts);
             }
