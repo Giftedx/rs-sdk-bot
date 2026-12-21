@@ -4298,9 +4298,11 @@ export function mineTripLine(leg: MineTripLeg): string {
     return `MINE_TRIP ${JSON.stringify(leg)}`;
 }
 
-export function computeMineTripGoal(freeSlots: number, remainingOres: number): number {
+export function computeMineTripGoal(freeSlots: number, remainingOres: number, bankWhenFull = true): number {
     if (freeSlots < 1 || remainingOres < 1) return 0;
-    const gemBuffer = freeSlots > 1 && remainingOres > 1 ? 1 : 0;
+    // mining.rs2:199-218 rolls gem and ore in mutually exclusive if/else-if branches (at most 1 item per swing),
+    // and mining-rotation.ts:533 breaks cleanly to bank whenever bankWhenFull && inv.length >= 28.
+    const gemBuffer = !bankWhenFull && freeSlots > 1 && remainingOres > 1 ? 1 : 0;
     return Math.min(freeSlots - gemBuffer, remainingOres);
 }
 

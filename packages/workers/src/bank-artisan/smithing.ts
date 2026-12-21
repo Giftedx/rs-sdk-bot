@@ -3251,6 +3251,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const wornItems = (s.sdk.getEquipment?.() ?? []).filter(Boolean);
         const total = (id: number) => held(id) + countById(bankItems, id) + countById(wornItems, id);
+        const fireStaffId = selectSuperheatFireStaff(wornItems.map(e => e.id), inv(), bankItems).id;
         const snap = {
             ironTips: total(IRON_ARROWHEADS),
             ironArrows: total(IRON_ARROWS),
@@ -3266,7 +3267,9 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             fireRunes: total(FIRE_RUNE),
             dramenStaff: total(DRAMEN_STAFF),
             diamonds: total(DIAMOND),
-            hasFireStaff: selectSuperheatFireStaff(wornItems.map(e => e.id), inv(), bankItems).id !== undefined,
+            natures: total(NATURE_RUNE),
+            fireStaffId,
+            hasFireStaff: fireStaffId !== undefined,
         };
         await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
         return snap;
@@ -3349,19 +3352,16 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     let superheatStaffId: number | undefined;
     const wornEquipmentIds = () => (s.sdk.getEquipment?.() ?? []).filter(Boolean).map(e => e.id);
     if (superheat && ironMineTarget > 0 && !over()) {
-        await openNearestOrTargetBank(ARDOUGNE_SOUTH_BANK);
-        const bankRows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
-        const natures = held(NATURE_RUNE) + countById(bankRows, NATURE_RUNE);
-        const fireStaff = selectSuperheatFireStaff(wornEquipmentIds(), inv(), bankRows);
-        superheatStaffId = fireStaff.id;
-        const hasFireStaff = fireStaff.id !== undefined;
+        // Reuse snap0 totals so a short nature shelf / missing fire staff avoids reopening the bank before mining.
+        superheatStaffId = snap0.fireStaffId;
         const magicLevel = s.sdk.getSkill('Magic')?.level ?? 1;
-        superheatBars = superheatBarsFor(natures, ironMineTarget, { hasFireStaff, magicLevel });
+        superheatBars = superheatBarsFor(snap0.natures, ironMineTarget, { hasFireStaff: snap0.hasFireStaff, magicLevel });
         if (superheatBars < ironMineTarget) {
-            console.log(`SMITH_SUPERHEAT_SHORT ${JSON.stringify({ natures, bars: ironMineTarget, furnaceBars: ironMineTarget - superheatBars, hasFireStaff, magicLevel })}`);
+            console.log(`SMITH_SUPERHEAT_SHORT ${JSON.stringify({ natures: snap0.natures, bars: ironMineTarget, furnaceBars: ironMineTarget - superheatBars, hasFireStaff: snap0.hasFireStaff, magicLevel })}`);
         }
     }
     if (superheat && superheatBars > 0 && !over()) {
+        await openNearestOrTargetBank(ARDOUGNE_SOUTH_BANK);
         // The fire staff pays the 4 fire runes of a cast (magic_spells.dbrow); the pickaxe then rides in the pack.
         const bankRows = () => s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const staffWorn = () => selectSuperheatFireStaff(wornEquipmentIds(), [], []).worn;

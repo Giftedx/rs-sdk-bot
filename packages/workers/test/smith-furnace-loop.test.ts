@@ -118,8 +118,10 @@ test('planSmithFurnaceLoop plans steel platebodies plus reserved iron bars clean
     expect(xp95 + gained).toBeGreaterThanOrEqual(xpForLevel(99));
 });
 
-test('computeMineTripGoal keeps a gem buffer slot on multi-ore trips and includes mining-guild-coal', () => {
-    expect(computeMineTripGoal(25, 100)).toBe(24);
+test('computeMineTripGoal fills all free slots when bankWhenFull is enabled and includes mining-guild-coal', () => {
+    expect(computeMineTripGoal(26, 451)).toBe(26);
+    expect(computeMineTripGoal(25, 100)).toBe(25);
+    expect(computeMineTripGoal(25, 100, false)).toBe(24);
     expect(computeMineTripGoal(25, 1)).toBe(1);
     expect(computeMineTripGoal(1, 5)).toBe(1);
     expect(computeMineTripGoal(0, 5)).toBe(0);

@@ -1272,3 +1272,76 @@ test('runRotationMining with contest mines a rock that another player stands bes
     // that were up.
     expect(await run(undefined)).toBeGreaterThan(0);
 });
+
+test('runRotationMining defers knife pre-arm until within 2 run-ticks of a distant rock so action_delay lands on arrival', async () => {
+    const p = miningProfiles().find(pr => pr.name === 'iron_rock_table')!;
+    const rock = { x: 2602, z: 3233, level: 0 };
+    const standZ = 3232;
+    let tick = 0;
+    let z = 3225; // 7 tiles south of standZ -> ticksTo = ceil(7/2) = 4 run-ticks
+    let xp = 0;
+    let moving = false;
+    let arrivedAt = -1;
+    let serverDelay = -10;
+    const inv = [item(KNIFE, 0, 'Knife'), item(NORMAL_LOGS, 1, 'Logs')];
+    const sent: { tick: number; acts: string[] }[] = [];
+
+    const out = await runRotationMining(
+        {
+            tick: () => tick,
+            stop: () => false,
+            mine: async () => { throw Error('unexpected single mine'); },
+            wait: async () => { throw Error('unexpected wait'); },
+            state: () => ({
+                player: { worldX: 2602, worldZ: z, level: 0, hp: 10, lifeId: 1 },
+                skills: [
+                    { name: 'Mining', level: 99, baseLevel: 99, experience: xp },
+                    { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 },
+                ],
+                equipment: [{ slot: 3, id: 1265, name: 'Bronze pickaxe' }], // mining_rate = 8
+                inventory: inv.map(i => ({ ...i })),
+                nearbyLocs: [{ id: p.rocks[0]!, name: 'Rocks', x: rock.x, z: rock.z, level: 0, distance: Math.abs(rock.z - z), optionsWithIndex: [{ text: 'Mine', opIndex: 1 }] }],
+                nearbyPlayers: [],
+            } as any),
+            send: async actions => {
+                expect(actions.length).toBeLessThanOrEqual(USER_EVENT_CAP);
+                sent.push({ tick, acts: actions.map(a => a.type) });
+                const execTick = tick + 1;
+                if (actions.some(a => a.type === 'clickComponent')) {
+                    serverDelay = serverDelay < execTick ? execTick + 2 : serverDelay;
+                }
+                if (actions.some(a => a.type === 'interactLoc')) moving = true;
+            },
+            step: async () => {
+                tick++;
+                if (moving && z < standZ) {
+                    z = Math.min(standZ, z + 2);
+                    if (z === standZ) arrivedAt = tick;
+                } else if (moving && z === standZ && tick > arrivedAt) {
+                    // Exact mining.rs2:76-85: if %action_delay < map_clock, reset to map_clock + 8 (bronze pickaxe stall);
+                    // if %action_delay === map_clock, roll immediately.
+                    if (serverDelay < tick) {
+                        serverDelay = tick + 8;
+                    } else if (serverDelay === tick) {
+                        inv.push(item(440, 2, 'Iron ore'));
+                        xp += 350;
+                        moving = false;
+                    }
+                }
+            },
+        },
+        p,
+        { maximum: 1, cap: 20, idleTicks: 15, knife: true, drop: false, make1: 8892, rocks: [rock] },
+        8,
+        [],
+    );
+
+    expect(out.made).toBe(1);
+    expect(out.knifeCuts).toBe(1);
+    // Departure tick (ticksTo=4) must not fire knife prematurely.
+    expect(sent[0]).toEqual({ tick: 0, acts: ['interactLoc'] });
+    // Mid-run at z=3229 (3 steps left, ticksTo=2), pre-arms knife + re-sends interactLoc so delay lands on op tick 5.
+    expect(sent[1]).toEqual({ tick: 2, acts: ['useItemOnItem', 'clickComponent', 'interactLoc'] });
+    // Mined on op tick 5 (arrived tick 4, op tick 5), avoiding the 8-tick Bronze Pickaxe stall (tick 13).
+    expect(out.ticks).toBeLessThanOrEqual(6);
+});
