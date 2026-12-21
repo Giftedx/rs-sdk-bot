@@ -26,6 +26,7 @@ import {
     openEarthBankObserved,
     pickStartupShopBank,
     planShopPurchases,
+    planShopStartupTeleport,
     profileRefusal,
     resolveShopProfile,
     retainedEarthBank,
@@ -1060,4 +1061,137 @@ test('runShopBuy breaks aggro via leaveCombat on combat-blocked openShop and fai
     } finally {
         f3.dispose();
     }
+});
+
+describe('planShopStartupTeleport', () => {
+    const nurmof = PROFILES.nurmof!;
+    const ardyBank = { worldX: 2655, worldZ: 3283, level: 0 };
+
+    test('stages 2 Falador casts for Nurmof from Ardougne so both approach and Dwarven Mine bank return teleport', () => {
+        const plan = planShopStartupTeleport({
+            from: ardyBank,
+            bankSpot: nurmof.bankSpot,
+            npcSpot: nurmof.npcSpot,
+            hasRealm: false,
+            magicLevel: 70,
+            bank: { 563: 73, 555: 39, 556: 117 },
+            freeSlots: 27,
+            maxItems: 1,
+            stopAtTarget: true,
+            bankPack: true,
+        });
+        expect(plan).toEqual({
+            comp: 'magic:falador_teleport',
+            casts: 2,
+            runes: [
+                { id: 555, amount: 2 },
+                { id: 556, amount: 6 },
+                { id: 563, amount: 2 },
+            ],
+            runeIds: [555, 556, 563],
+        });
+    });
+
+    test('falls back to 1 outbound cast when bank only has 1 Law above WALK_RESERVE_COUNTS and omits worn staff runes', () => {
+        const plan = planShopStartupTeleport({
+            from: ardyBank,
+            bankSpot: nurmof.bankSpot,
+            npcSpot: nurmof.npcSpot,
+            hasRealm: false,
+            magicLevel: 40,
+            bank: { 563: 11, 555: 5, 556: 0 },
+            wornIds: [1381], // Staff of air covers Air runes
+            reserve: { lawrune: 10 },
+            freeSlots: 27,
+            maxItems: 1,
+            stopAtTarget: true,
+            bankPack: true,
+        });
+        expect(plan).toEqual({
+            comp: 'magic:falador_teleport',
+            casts: 1,
+            runes: [
+                { id: 555, amount: 1 },
+                { id: 563, amount: 1 },
+            ],
+            runeIds: [555, 563],
+        });
+    });
+
+    test('refuses to spend reserved runes from WALK_RESERVE_COUNTS, short walks, realm/via profiles, cargo, or tight packs', () => {
+        const base = {
+            from: ardyBank,
+            bankSpot: nurmof.bankSpot,
+            npcSpot: nurmof.npcSpot,
+            hasRealm: false,
+            magicLevel: 70,
+            bank: { 563: 10, 555: 10, 556: 30 },
+            freeSlots: 27,
+            maxItems: 1,
+            stopAtTarget: true,
+            bankPack: true,
+        };
+        expect(planShopStartupTeleport({ ...base, reserve: { lawrune: 10 } })).toBeNull();
+        expect(planShopStartupTeleport({ ...base, from: { worldX: 2946, worldZ: 3368, level: 0 } })).toBeNull();
+        expect(planShopStartupTeleport({ ...base, hasRealm: true })).toBeNull();
+        expect(planShopStartupTeleport({ ...base, hasVia: true })).toBeNull();
+        expect(planShopStartupTeleport({ ...base, inv: { 4033: 1 } })).toBeNull();
+        expect(planShopStartupTeleport({ ...base, freeSlots: 3, maxItems: 1 })?.comp).toBe('magic:camelot_teleport');
+        expect(planShopStartupTeleport({ ...base, freeSlots: 2, maxItems: 1 })).toBeNull();
+    });
+
+    test('stages 1 outbound cast for surface distant shops and gates Ardougne/Camelot on Plague City and members', () => {
+        const ardyProfile = PROFILES.ardy!;
+        const varrockStart = { worldX: 3185, worldZ: 3436, level: 0 };
+        const locked = planShopStartupTeleport({
+            from: varrockStart,
+            bankSpot: ardyProfile.bankSpot,
+            npcSpot: ardyProfile.npcSpot,
+            hasRealm: false,
+            magicLevel: 60,
+            members: true,
+            ardougneUnlocked: false,
+            bank: { 563: 10, 555: 10, 556: 20 },
+            freeSlots: 27,
+            maxItems: 100,
+            stopAtTarget: true,
+            bankPack: true,
+        });
+        expect(locked?.comp).toBe('magic:camelot_teleport');
+        expect(locked?.casts).toBe(1);
+
+        const unlocked = planShopStartupTeleport({
+            from: varrockStart,
+            bankSpot: ardyProfile.bankSpot,
+            npcSpot: ardyProfile.npcSpot,
+            hasRealm: false,
+            magicLevel: 60,
+            members: true,
+            ardougneUnlocked: true,
+            bank: { 563: 10, 555: 10, 556: 20 },
+            freeSlots: 27,
+            maxItems: 100,
+            stopAtTarget: true,
+            bankPack: true,
+        });
+        expect(unlocked?.comp).toBe('magic:ardougne_teleport');
+        expect(unlocked?.casts).toBe(1);
+
+        const f2p = planShopStartupTeleport({
+            from: varrockStart,
+            bankSpot: ardyProfile.bankSpot,
+            npcSpot: ardyProfile.npcSpot,
+            hasRealm: false,
+            magicLevel: 60,
+            members: false,
+            ardougneUnlocked: true,
+            bank: { 563: 10, 555: 10, 556: 20 },
+            freeSlots: 27,
+            maxItems: 100,
+            stopAtTarget: true,
+            bankPack: true,
+        });
+        expect(f2p?.comp).toBe('magic:falador_teleport');
+        expect(f2p?.casts).toBe(1);
+    });
 });
