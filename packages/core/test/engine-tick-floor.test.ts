@@ -153,7 +153,7 @@ test('GameMap.ts caches warm maps-server.zip entries behind PRACTICE_SAVE_PORT a
     expect(gm).toContain('rsmod.collisionFlags.freezeBaseline();');
 });
 
-test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5/6/7/9/11/12 fast-paths', () => {
+test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5/6/7/9/11/12/13 fast-paths', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('const observed = rsbuf.getObservedNpcIds();');
     expect(worldSrc).toContain('this.syncPlayerInfoBox(');
@@ -168,6 +168,7 @@ test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps W
     expect(worldSrc).toContain('soaMovePacked');
     expect(worldSrc).toContain('flushSimTrace(');
     expect(worldSrc).toContain('simNpcHashSoa(');
+    expect(worldSrc).toContain('Jagfile.load(\'data/pack/client/config\')');
 
     const infoSrc = engineSrc('network/rsbuf/info.ts');
     expect(infoSrc).toContain('decNpcObservers');
@@ -181,6 +182,7 @@ test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps W
     expect(ceSrc).toContain('zoneEpochs');
     expect(ceSrc).toContain('step1x1NormalInZone');
     expect(ceSrc).toContain('step2x2NormalInZone');
+    expect(ceSrc).toContain('allocateAndGetZone(');
 
     const simSrc = engineSrc('simseed.ts');
     expect(simSrc).toContain('simRandState');
@@ -206,6 +208,21 @@ test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps W
 
     const iterSrc = engineSrc('engine/script/ScriptIterators.ts');
     expect(iterSrc).toContain('ZoneNpcScanIterator');
+
+    const midiSrc = engineSrc('cache/midi/Midi.ts');
+    expect(midiSrc).toContain('new Array(count).fill(-1)');
+
+    const animFrameSrc = engineSrc('cache/graphics/AnimFrame.ts');
+    expect(animFrameSrc).toContain('static loadDelays(');
+
+    const seqSrc = engineSrc('cache/config/SeqType.ts');
+    expect(seqSrc).toContain('get duration(): number');
+
+    const providerSrc = engineSrc('engine/script/ScriptProvider.ts');
+    expect(providerSrc).toContain('private static rawDat:');
+
+    const packetSrc = engineSrc('io/Packet.ts');
+    expect(packetSrc).toContain('private latin1Buf:');
 });
 
 test('rsbuf OBSERVED_NPCS tracks multi-observer refcounts in ascending nid order and clears on remove', async () => {
