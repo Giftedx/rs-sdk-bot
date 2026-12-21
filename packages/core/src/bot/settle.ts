@@ -118,7 +118,7 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             if (!isSessionInCombat(s)) {
                 void prayerGuards.get(s)?.release(); prayerGuards.delete(s);
                 eatGuards.get(s)?.stop(); eatGuards.delete(s);
-                hpFloorOf(s)?.stop();
+                if (!borrowedFrom(s)) hpFloorOf(s)?.stop();
             }
             const e = randomEvents.get(s); if (e) { e.stop(); log(`EVENTS ${JSON.stringify(e.counts())} bot=${s.name}`); }
         }
@@ -189,7 +189,7 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             if (pg) { prayerGuards.delete(s); void pg.release().catch(() => {}); }
             eatGuards.get(s)?.stop();
             eatGuards.delete(s);
-            hpFloorOf(s)?.stop();
+            if (!borrowedFrom(s)) hpFloorOf(s)?.stop();
             statuses.get(s)?.stop();
             statuses.delete(s);
             (s.client as { interfaces?: { release?: () => void } } | undefined)?.interfaces?.release?.();

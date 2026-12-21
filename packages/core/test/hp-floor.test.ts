@@ -920,3 +920,40 @@ test('isPlannedLowHp and anyPlannedLowHp reflect configured plannedLowHp and cle
     floor.stop();
     expect(anyPlannedLowHp()).toBe(false);
 });
+
+test('unshielded dragonfire raises maxHit to 50 even with Protect from Melee, respects Anti-dragon shield and Protect from Magic', () => {
+    const { w, s, advance, attacker, hit } = world({ hp: 50, max: 99, inventory: [food(SHARK, 0)] });
+    let equipment: any[] = [];
+    let activePrayers: boolean[] = Array(15).fill(false);
+    activePrayers[14] = true; // Protect from Melee does not block dragonfire
+    const baseGetState = s.sdk.getState;
+    s.sdk.getState = () => ({
+        ...baseGetState(),
+        equipment: equipment as any,
+        prayers: { prayerPoints: 50, prayerLevel: 83, activePrayers },
+    });
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, distance: 3 })];
+    const { floor, lines } = start(s);
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 100, maxHit: 50 });
+    expect(lines.some(l => l.startsWith('HP_FLOOR eat '))).toBe(true);
+
+    // Protect from Magic reduces chromatic dragonfire max hit to 10 (dragon.rs2:114-115).
+    activePrayers = Array(15).fill(false);
+    activePrayers[12] = true;
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 20, maxHit: 10 });
+
+    // Metal dragon breath ignores Protect from Magic (metal_dragon.rs2:28).
+    w.npcs = [attacker({ id: 1591, name: 'Iron dragon', combatLevel: 189, distance: 3 })];
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 100, maxHit: 50 });
+
+    // Wearing Anti-dragon shield (1540) drops dragonfire back to the normal threat maxHit (10).
+    equipment = [{ id: 1540, slot: 5 }];
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, distance: 3 })];
+    hit(0);
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 20, maxHit: 10 });
+    floor.stop();
+});

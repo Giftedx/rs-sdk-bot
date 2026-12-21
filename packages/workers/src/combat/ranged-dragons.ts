@@ -22,6 +22,7 @@ import { BLACK_ARROWS, TRIP_HOMES, blueTripResumes, combatTrip, homeTeleport, ty
 import type { CombatSession } from './types';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
+import { holdSessionEater } from '../../../core/src/sustain';
 import { withdrawItemsBatchFast } from '../bank-artisan/burst';
 
 export const MAGIC_SHORTBOW_ID = 861;
@@ -581,6 +582,84 @@ export function planDargaudArrowUpgrade(o: {
     };
 }
 
+export interface EmergencyDargaudRestockPlan {
+    coinsToWithdraw: number;
+    bowsToSell: number;
+    plannedArrowCost: number;
+    buy: DargaudArrowBuy;
+}
+
+const DARGAUD_IRON_ARROW = { id: 884, name: 'iron_arrow' as const, baseCost: 3, baseStock: 500 } as const;
+
+/**
+ * Emergency post-death arrow restock at Dargaud's Bow & Arrows (Camelot -> Dargaud -> home bank).
+ * Runs ONLY when usable banked arrows fall below `minArrows`, adding zero ticks to normal runs.
+ * Uses `WILLOW_LONGBOW_RESERVE = 0` at Magic >= 90 so an account recovering from a lost quiver can
+ * sell just enough banked Willow longbows to buy Iron arrows (strictly capped at `baseStock = 500`).
+ */
+export function planEmergencyDargaudArrowRestock(o: {
+    stock: StockMap;
+    magicLevel: number;
+    home: TripHome;
+    reserve?: Readonly<Record<string, number>>;
+    minArrows: number;
+    targetXpShort: number;
+}): EmergencyDargaudRestockPlan | null {
+    const home = TRIP_HOMES[o.home];
+    if (o.magicLevel < Math.max(45, home.magic)) return null;
+    const freeRunes = (id: number, name: string) => (o.stock[id] ?? 0) - (o.reserve?.[name] ?? 0);
+    // Reserve 1 Camelot tele + 1 home tele for restock PLUS 1 home tele for the next dragon trip.
+    const needLaws = 1 + (home.runes.lawrune ?? 1) * 2;
+    const needAirs = 5 + (home.runes.airrune ?? 3) * 2;
+    const homeElem = o.home === 'falador' ? { id: 555, name: 'waterrune' } : { id: 554, name: 'firerune' };
+    const needElem = ((home.runes as Record<string, number>)[homeElem.name] ?? 1) * 2;
+    if (freeRunes(563, 'lawrune') < needLaws || freeRunes(556, 'airrune') < needAirs || freeRunes(homeElem.id, homeElem.name) < needElem) {
+        return null;
+    }
+
+    const availCoins = Math.max(0, o.stock[COINS_ID] ?? 0);
+    const reserveBows = o.magicLevel >= 90 ? 0 : WILLOW_LONGBOW_RESERVE;
+    const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - reserveBows));
+    const maxBudget = availCoins + dargaudWillowSellProceeds(maxBows);
+    const minTarget = Math.max(10, Math.ceil(o.minArrows / 10) * 10);
+    const desiredTarget = Math.min(
+        250,
+        Math.max(minTarget, Math.ceil(Math.max(0, o.targetXpShort) / 10_500) * 12),
+    );
+    let qty = Math.ceil(desiredTarget / 10) * 10;
+    let cost = 0;
+    while (qty >= minTarget) {
+        cost = dargaudBuyChunkCost(DARGAUD_IRON_ARROW.baseCost, DARGAUD_IRON_ARROW.baseStock, DARGAUD_IRON_ARROW.baseStock, qty);
+        if (cost <= maxBudget) break;
+        qty -= 10;
+    }
+    if (qty < minTarget || cost > maxBudget) return null;
+
+    const coinsToWithdraw = Math.min(availCoins, cost);
+    const shortCoins = Math.max(0, cost - coinsToWithdraw);
+    let bowsToSell = 0;
+    while (bowsToSell < maxBows && dargaudWillowSellProceeds(bowsToSell) < shortCoins) {
+        bowsToSell++;
+    }
+    if (dargaudWillowSellProceeds(bowsToSell) < shortCoins) return null;
+    // Carry 1 spare bow if banked in case live stock shifted slightly below baseStock.
+    if (bowsToSell < maxBows) bowsToSell++;
+
+    return {
+        coinsToWithdraw,
+        bowsToSell,
+        plannedArrowCost: cost,
+        buy: {
+            id: DARGAUD_IRON_ARROW.id,
+            name: DARGAUD_IRON_ARROW.name,
+            qty,
+            baseCost: DARGAUD_IRON_ARROW.baseCost,
+            baseStock: DARGAUD_IRON_ARROW.baseStock,
+            estCost: cost,
+        },
+    };
+}
+
 let dragonRsmod: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | undefined;
 /** Computes a size-4 Blue Dragon's actual 1-tile naive chase step toward `safe`, matching server PathingEntity.naivePathToTarget. */
 export function nextDragonChaseStep(swX: number, swZ: number, safe: { x: number; z: number }): { x: number; z: number } {
@@ -681,16 +760,22 @@ export async function eatSharkIfLow(s: CombatSession, minHp = 45): Promise<numbe
     let eaten = 0;
     // The target never passes the account's maximum Hitpoints: food eaten at full HP is wasted.
     const target = () => Math.min(minHp, s.sdk.getSkill('Hitpoints')?.baseLevel ?? minHp);
-    while ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < target()) {
-        const inv = s.sdk.getInventory();
-        const food = BLUE_DRAGON_FOOD_TIERS
-            .map(tier => inv.find(i => i.id === tier.id))
-            .find((i): i is NonNullable<typeof i> => !!i);
-        if (!food) break;
-        const before = heldCount(s, food.id);
-        await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
-        if (!(await waitUntil(s, () => heldCount(s, food.id) < before, { timeoutTicks: 5 }))) break;
-        eaten++;
+    if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) >= target()) return 0;
+    const eatHold = holdSessionEater(s.sdk);
+    try {
+        while ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < target()) {
+            const inv = s.sdk.getInventory();
+            const food = BLUE_DRAGON_FOOD_TIERS
+                .map(tier => inv.find(i => i.id === tier.id))
+                .find((i): i is NonNullable<typeof i> => !!i);
+            if (!food) break;
+            const before = heldCount(s, food.id);
+            await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+            if (!(await waitUntil(s, () => heldCount(s, food.id) < before, { timeoutTicks: 5 }))) break;
+            eaten++;
+        }
+    } finally {
+        eatHold.release();
     }
     return eaten;
 }
@@ -903,16 +988,27 @@ export function isCampStagingError(e: unknown): boolean {
     return String(e instanceof Error ? e.message : e).startsWith(RANGED_CAMP_STAGING_ERROR);
 }
 
-async function returnToCampSafe(s: CombatSession, safe: { x: number; z: number }, stop: () => boolean): Promise<void> {
+async function returnToCampSafe(s: CombatSession, safe: { x: number; z: number }, stop: () => boolean): Promise<boolean> {
     const onSafe = () => {
         const p = s.sdk.getState()?.player;
         return !!p && p.worldX === safe.x && p.worldZ === safe.z;
     };
     const halt = () => stop() || !!s.sdk.getState()?.player?.isDead;
-    for (let i = 0; i < 10 && !onSafe() && !halt(); i++) {
-        await s.sdk.sendWalk(safe.x, safe.z);
-        await waitUntil(s, () => onSafe() || halt(), { timeoutTicks: 3 });
+    if (onSafe()) return true;
+    const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
+    const meleeProtect = startDragonLootProtect(s);
+    try {
+        if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0 && !halt()) {
+            await equipBatchFastOrBot(s, [ANTIDRAGON_SHIELD_ID], { timeoutTicks: 3, stop: halt }).catch(() => undefined);
+        }
+        for (let i = 0; i < 10 && !onSafe() && !halt(); i++) {
+            await s.sdk.sendWalk(safe.x, safe.z);
+            await waitUntil(s, () => onSafe() || halt(), { timeoutTicks: 3 });
+        }
+    } finally {
+        meleeProtect?.release();
     }
+    return onSafe();
 }
 
 export async function collectCampArrows(
@@ -1219,20 +1315,48 @@ export async function campBlueDragonKills(
                     await equipBowAndArrows();
                 }
             }
+            const onSafe = () => {
+                const p = s.sdk.getState()?.player;
+                return !!p && p.worldX === campProfile.safe.x && p.worldZ === campProfile.safe.z;
+            };
+            if (!onSafe() && !o.stop()) {
+                const back = await returnToCampSafe(s, campProfile.safe, o.stop);
+                if (!back) break;
+                if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < CAMP_WALK_MIN_HP) foods += await eatSharkIfLow(s, CAMP_EAT_TO_HP);
+                if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
+                await equipBowAndArrows();
+            }
             if (!ready() && !o.stop()) {
                 const waitFrom = s.tick();
+                const hpAtWait = s.sdk.getSkill('Hitpoints')?.level ?? 0;
                 console.log('RANGED_DRAGONS_WAIT ' + JSON.stringify({ tick: waitFrom, kills, dragons: campDragonRoster(s.sdk.getState()?.nearbyNpcs ?? [], campProfile.safe, shootable, claims) }));
                 while (!o.stop() && !ready() && s.tick() - waitFrom < 200) {
+                    if (!onSafe() || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hpAtWait) break;
                     if (excessBones() > 0) {
                         // Do not abort a sent bury on ready(): bury_bone.rs2 p_delay(0) deletes the bone next tick.
                         if (await buryOneDragonBone(hardStop)) bonesBuried++;
                         else await waitTicks(s, 1);
                         continue;
                     }
-                    await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: Math.max(1, 200 - (s.tick() - waitFrom)) });
+                    await waitUntil(
+                        s,
+                        () => o.stop() || ready() || !onSafe() || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hpAtWait,
+                        { timeoutTicks: Math.max(1, 200 - (s.tick() - waitFrom)) },
+                    );
+                    if (!onSafe() || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hpAtWait) break;
                     break;
                 }
                 console.log('RANGED_DRAGONS_WAITED ' + JSON.stringify({ ticks: s.tick() - waitFrom, ready: ready(), dragons: campDragonRoster(s.sdk.getState()?.nearbyNpcs ?? [], campProfile.safe, shootable, claims) }));
+                if (!o.stop() && (!onSafe() || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hpAtWait)) {
+                    const back = await returnToCampSafe(s, campProfile.safe, o.stop);
+                    if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < CAMP_WALK_MIN_HP) foods += await eatSharkIfLow(s, CAMP_EAT_TO_HP);
+                    if (!back || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30 || (!ready() && (s.sdk.getSkill('Hitpoints')?.level ?? 0) < hpAtWait)) {
+                        if (!back) failure = 'strayed off safespot during wait';
+                        break;
+                    }
+                    await equipBowAndArrows();
+                    continue;
+                }
             }
             if (!ready()) {
                 if (!o.stop()) failure = 'no dragon in bow range for 200 ticks';
@@ -1739,6 +1863,136 @@ export async function runRangedDragons(
     }
 
     const startXp = currentXp();
+    let emergencyArrowRestocked = false;
+    const runEmergencyArrowRestock = async (restockPlan: EmergencyDargaudRestockPlan): Promise<boolean> => {
+        const t0 = s.tick();
+        const homeRunes = TRIP_HOMES[opts.home].runes;
+        const sellAsNote = restockPlan.bowsToSell > 10;
+        let boughtTotal = 0;
+        await ensureHomeBank();
+        try {
+            const reqs: Array<{ id: number; amount: number }> = [
+                { id: 563, amount: 1 + (homeRunes.lawrune ?? 1) },
+                { id: 556, amount: 5 + (homeRunes.airrune ?? 3) },
+                ...(opts.home === 'falador' ? [{ id: 555, amount: 1 }] : [{ id: 554, amount: 1 }]),
+            ];
+            if (restockPlan.coinsToWithdraw > 0) reqs.push({ id: COINS_ID, amount: restockPlan.coinsToWithdraw });
+            if (restockPlan.bowsToSell > 0 && !sellAsNote) reqs.push({ id: WILLOW_LONGBOW_ID, amount: restockPlan.bowsToSell });
+            const wd = await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 6, stop });
+            let bowsReady = !sellAsNote || restockPlan.bowsToSell <= 0;
+            if (wd.ok && sellAsNote && restockPlan.bowsToSell > 0) {
+                const bowRow = s.sdk.getState()?.bank?.items.find(i => i.id === WILLOW_LONGBOW_ID);
+                if (bowRow && bowRow.count >= restockPlan.bowsToSell) {
+                    try {
+                        const noteWd = await withdrawFast(s as any, bowRow, restockPlan.bowsToSell, { asNote: true });
+                        bowsReady = noteWd.success && (heldCount(s, WILLOW_LONGBOW_NOTE_ID) + heldCount(s, WILLOW_LONGBOW_ID)) > 0;
+                    } finally {
+                        if (s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.bank?.noteMode) {
+                            await s.sdk.sendClickComponent(5387).catch(() => undefined);
+                            await waitUntil(s, () => s.sdk.getState()?.bank?.noteMode === false || stop(), { timeoutTicks: 4 });
+                        }
+                    }
+                }
+            }
+            if (!wd.ok || !bowsReady) return false;
+            await s.bot.closeBank();
+            await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen || stop(), { timeoutTicks: 4 });
+            const nearCam = () => {
+                const p = s.sdk.getState()?.player;
+                return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - CAMELOT_SQUARE.x), Math.abs(p.worldZ - CAMELOT_SQUARE.z)) <= 6;
+            };
+            for (let i = 0; i < 4 && !nearCam() && !stop(); i++) {
+                await s.direct({ type: 'clickComponent', componentId: componentId('magic:camelot_teleport'), reason: 'emergency arrow restock' });
+                if (await waitUntil(s, () => nearCam() || stop(), { timeoutTicks: 8 })) break;
+            }
+            if (nearCam() && !stop()) {
+                const world = await getWorld();
+                const acct = accountOf(s);
+                const bowWalk = await goTo(s, world, RANGING_GUILD_BOW_SALESMAN, acct, { legTimeoutTicks: 100 }).catch(() => ({ ok: false }));
+                if (bowWalk.ok && !stop()) {
+                    const waitShop = () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 });
+                    let opened = await openShopWithDoor(s.bot, /^bow and arrow salesman$/i, waitShop).catch(() => false);
+                    if (!opened && !stop()) {
+                        const npc = s.sdk.getState()?.nearbyNpcs?.find(n => /^bow and arrow salesman$/i.test(n.name));
+                        if (npc) {
+                            await goTo(s, world, { x: npc.x, z: npc.z, level: s.sdk.getState()?.player?.level ?? 0 }, acct, { legTimeoutTicks: 25 }).catch(() => undefined);
+                            opened = await openShopWithDoor(s.bot, /^bow and arrow salesman$/i, waitShop).catch(() => false);
+                        }
+                    }
+                    if (opened) {
+                        const heldBows = () => heldCount(s, WILLOW_LONGBOW_NOTE_ID) + heldCount(s, WILLOW_LONGBOW_ID);
+                        const findBowItem = () => s.sdk.getInventory().find(i => i.id === WILLOW_LONGBOW_NOTE_ID || i.id === WILLOW_LONGBOW_ID);
+                        for (let pass = 0; pass < 14 && heldCount(s, COINS_ID) < restockPlan.plannedArrowCost && heldBows() > 0 && !stop(); pass++) {
+                            const bowItem = findBowItem();
+                            if (!bowItem) break;
+                            const beforeBows = heldBows();
+                            let rem = beforeBows;
+                            let sent = 0;
+                            const maxClicks = sellAsNote ? 4 : 1;
+                            while (rem > 0 && sent < maxClicks) {
+                                const sellAmt = rem >= 10 ? 10 : rem >= 5 ? 5 : 1;
+                                await s.direct({ type: 'shopSell', slot: bowItem.slot, amount: sellAmt, reason: 'SDK' }).catch(() => undefined);
+                                rem -= sellAmt;
+                                sent++;
+                            }
+                            await waitUntil(s, () => stop() || heldBows() < beforeBows, { timeoutTicks: 4 });
+                            if (heldBows() >= beforeBows) break;
+                        }
+                        const buy = restockPlan.buy;
+                        for (let pass = 0; pass < 12 && boughtTotal < buy.qty && !stop(); pass++) {
+                            const row = (s.sdk.getState()?.shop.shopItems ?? []).find(i => i.id === buy.id);
+                            // Strict Ironman safety: never buy overstocked player-sold items (count > baseStock).
+                            if (!row || row.count <= 0 || row.count > buy.baseStock) break;
+                            let liveSpare = heldCount(s, COINS_ID);
+                            let liveStock = row.count;
+                            let remBuy = buy.qty - boughtTotal;
+                            const chunks: number[] = [];
+                            while (remBuy >= 5 && chunks.length < 3) {
+                                const chunk = remBuy >= 10 && liveStock >= 10 ? 10 : liveStock >= 5 ? 5 : 0;
+                                if (chunk === 0) break;
+                                const chunkCost = dargaudBuyChunkCost(buy.baseCost, buy.baseStock, liveStock, chunk);
+                                if (chunkCost > liveSpare) {
+                                    if (chunk === 10 && liveStock >= 5) {
+                                        const cost5 = dargaudBuyChunkCost(buy.baseCost, buy.baseStock, liveStock, 5);
+                                        if (cost5 <= liveSpare) {
+                                            chunks.push(5);
+                                            liveSpare -= cost5;
+                                            liveStock -= 5;
+                                            remBuy -= 5;
+                                            continue;
+                                        }
+                                    }
+                                    break;
+                                }
+                                chunks.push(chunk);
+                                liveSpare -= chunkCost;
+                                liveStock -= chunk;
+                                remBuy -= chunk;
+                            }
+                            if (chunks.length === 0) break;
+                            const beforeArrows = heldCount(s, buy.id);
+                            for (const chunk of chunks) {
+                                await s.direct({ type: 'shopBuy', slot: row.slot, amount: chunk, reason: 'SDK' }).catch(() => undefined);
+                            }
+                            await waitUntil(s, () => stop() || heldCount(s, buy.id) > beforeArrows, { timeoutTicks: 4 });
+                            const gained = heldCount(s, buy.id) - beforeArrows;
+                            if (gained <= 0) break;
+                            boughtTotal += gained;
+                        }
+                        await s.sdk.sendCloseModal().catch(() => undefined);
+                        await waitUntil(s, () => !s.sdk.getState()?.shop?.isOpen || stop(), { timeoutTicks: 4 });
+                    }
+                }
+                await homeTeleport(s, opts.home, stop).catch(() => undefined);
+            }
+        } finally {
+            await ensureHomeBank();
+            stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
+            await s.bot.closeBank();
+        }
+        console.log('RANGED_DRAGONS_EMERGENCY_RESTOCK ' + JSON.stringify({ ticks: s.tick() - t0, bought: boughtTotal, arrowId: restockPlan.buy.id, bowsSoldCap: restockPlan.bowsToSell }));
+        return boughtTotal > 0;
+    };
     const bonesTarget = () => Math.max(
         opts.dragonBonesMin ?? 0,
         opts.prayerBones
@@ -1754,8 +2008,23 @@ export async function runRangedDragons(
         const tripMinArrows = bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides
             ? opts.minArrows
             : campMinArrows(opts.minArrows, targetXp - currentXp());
-        const arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
-        const arrow = arrowChain[0];
+        let arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
+        let arrow = arrowChain[0];
+        if (!arrow && !emergencyArrowRestocked && !resume) {
+            emergencyArrowRestocked = true;
+            const restockPlan = planEmergencyDargaudArrowRestock({
+                stock,
+                magicLevel: s.sdk.getSkill('Magic')?.baseLevel ?? 1,
+                home: opts.home,
+                reserve: envReserveCounts(),
+                minArrows: tripMinArrows,
+                targetXpShort: targetXp - currentXp(),
+            });
+            if (restockPlan && await runEmergencyArrowRestock(restockPlan)) {
+                arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
+                arrow = arrowChain[0];
+            }
+        }
         if (!arrow) {
             failure = `out of usable arrows (<${tripMinArrows})`;
             break;

@@ -204,3 +204,48 @@ test('settle stops hpFloor before logout when the session is out of combat', asy
     expect(events).toContain('logout');
     expect(events.indexOf('hpFloor.stop')).toBeLessThan(events.indexOf('logout'));
 });
+
+test('settle does NOT stop real hpFloor when settling a borrowed session proxy', async () => {
+    const events: string[] = [];
+    const real = {
+        name: 'pooledRealBot',
+        [Symbol.for('rs-sdk.hpFloor')]: {
+            stop: () => events.push('real.hpFloor.stop'),
+        },
+        sdk: {
+            getState: () => ({
+                tick: 10,
+                player: { index: 1, worldX: 2945, worldZ: 3368, level: 0, combat: { inCombat: false, lastDamageTick: -1 } },
+                nearbyNpcs: [],
+                nearbyPlayers: [],
+            }),
+        },
+        ended: Promise.resolve({ reason: 'logged-out' }),
+        close: async () => {},
+    } as unknown as Session;
+    const borrowed = new Proxy(real as unknown as Record<PropertyKey, unknown>, {
+        get(target, prop) {
+            if (prop === Symbol.for('rsbot.borrowedFrom')) return real;
+            const v = Reflect.get(target, prop, target);
+            return typeof v === 'function' ? v.bind(target) : v;
+        },
+    }) as unknown as Session;
+
+    expect(await settle([borrowed], true, 'borrowed step done', {
+        log: () => {},
+        logout: async () => {
+            events.push('borrowed.logout');
+            return 'logged-out';
+        },
+    })).toBe(true);
+    expect(events).toEqual(['borrowed.logout']);
+
+    expect(await settle([real], true, 'real done', {
+        log: () => {},
+        logout: async () => {
+            events.push('real.logout');
+            return 'logged-out';
+        },
+    })).toBe(true);
+    expect(events).toEqual(['borrowed.logout', 'real.hpFloor.stop', 'real.logout', 'real.hpFloor.stop']);
+});

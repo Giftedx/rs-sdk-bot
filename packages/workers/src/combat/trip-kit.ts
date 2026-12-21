@@ -17,7 +17,7 @@ import {
 import type { CombatSession } from './types';
 import { carriedItemId, countById } from '../../../core/src/inventory-count';
 import { gameText, messageCursor, type MessageLike } from '../../../core/src/game-messages';
-import { questFoodDefinitions } from '../../../core/src/sustain';
+import { holdSessionEater, questFoodDefinitions } from '../../../core/src/sustain';
 
 export { combatTeleportAllowed };
 
@@ -504,15 +504,20 @@ export async function combatTrip(
             await withdrawFireOwned(s, id, n);
         }
         await close();
-        for (const { id, n } of plan) {
-            // The server drops an eat sent inside the 3-tick eat delay: resend after 2 quiet ticks, do not give up.
-            for (let k = 0; k < n * 4 && hpNow() < floor && !over(); k++) {
-                const food = s.sdk.getInventory().find(i => i.id === id);
-                if (!food) break;
-                const before = held(id);
-                await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'combat trip staging heal' });
-                await waitUntil(s, () => held(id) < before, { timeoutTicks: 2 });
+        const eatHold = holdSessionEater(s.sdk);
+        try {
+            for (const { id, n } of plan) {
+                // The server drops an eat sent inside the 3-tick eat delay: resend after 2 quiet ticks, do not give up.
+                for (let k = 0; k < n * 4 && hpNow() < floor && !over(); k++) {
+                    const food = s.sdk.getInventory().find(i => i.id === id);
+                    if (!food) break;
+                    const before = held(id);
+                    await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'combat trip staging heal' });
+                    await waitUntil(s, () => held(id) < before, { timeoutTicks: 2 });
+                }
             }
+        } finally {
+            eatHold.release();
         }
         mark('healed ' + hpNow());
         await open();

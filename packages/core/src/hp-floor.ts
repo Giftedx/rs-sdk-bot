@@ -41,6 +41,11 @@ import { allFoodIds, selectQuestFood } from './sustain';
 
 // Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.
 const KNOCKOUT_ONLY_GUARDS = new Set([1442, 1443, 1444, 1445, 1446]);
+// Fire-breathing dragons from npc.pack: dragon.rs2 (chromatic), metal_dragon.rs2, king_black_dragon.rs2, quest_dragon.rs2 (Elvarg 742).
+// Unshielded dragonfire hits up to 50 (dragon.rs2:110-122); metal/KBD/Elvarg ignore Protect from Magic (metal_dragon.rs2:28).
+const CHROMATIC_DRAGON_IDS = new Set([53, 54, 55, 941]); // red, black, blue, green
+const UNBLOCKABLE_DRAGONFIRE_IDS = new Set([50, 742, 1590, 1591, 1592]); // KBD, Elvarg, bronze, iron, steel
+const ANTIDRAGON_SHIELD_ID = 1540;
 
 /**
  * An estimate of an NPC's max hit from its combat level, for the flee line (randomevents/combat.ts) and the floor:
@@ -545,20 +550,28 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
                 );
             const stylesMap = getAttackStyles();
             const threatsMap = getNpcThreats();
+            const hasAntiDragon = (st?.equipment ?? []).some((e: any) => e?.id === ANTIDRAGON_SHIELD_ID);
             for (const n of att.npcs) {
                 const id = typeof n.id === 'number' ? n.id : undefined;
                 if (id !== undefined && KNOCKOUT_ONLY_GUARDS.has(id)) continue;
+                const isChromatic = id !== undefined && CHROMATIC_DRAGON_IDS.has(id);
+                const isUnblockableBreath = id !== undefined && UNBLOCKABLE_DRAGONFIRE_IDS.has(id);
+                const isDragonfire = isChromatic || isUnblockableBreath;
                 const threat = id !== undefined ? threatsMap?.get(id) : undefined;
                 const npcStyles = id !== undefined ? stylesMap?.get(id) : undefined;
                 const effectiveStyles: readonly AttackStyle[] | undefined = npcStyles
                     ?? (threat && threat.meleeMaxHit > 0 && threat.rangedMaxHit === 0 && threat.magicMaxHit === 0 ? ['melee'] : undefined);
-                const meleeOnly = !effectiveStyles || (effectiveStyles.length === 1 && effectiveStyles[0] === 'melee');
+                const meleeOnly = !isDragonfire && (!effectiveStyles || (effectiveStyles.length === 1 && effectiveStyles[0] === 'melee'));
                 if (meleeOnly && (n.reachable === false || meleeGap(n, st) > 2)) continue;
-                if (effectiveStyles?.length === 1 && styleProtected(effectiveStyles[0]!)) continue;
+                if (!isDragonfire && effectiveStyles?.length === 1 && styleProtected(effectiveStyles[0]!)) continue;
                 activeNpcAttackers++;
-                estimate += threat && threat.maxHit > 0
+                const baseEst = threat && threat.maxHit > 0
                     ? threat.maxHit
                     : npcMaxHitEstimate(typeof n.combatLevel === 'number' ? n.combatLevel : null);
+                const breathEst = isDragonfire && !hasAntiDragon
+                    ? (isChromatic && styleProtected('magic') ? 10 : 50)
+                    : 0;
+                estimate += Math.max(baseEst, breathEst);
             }
         }
         for (const q of att.players) estimate += playerMaxHitEstimate(q.combatLevel);
