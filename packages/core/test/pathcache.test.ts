@@ -11,39 +11,44 @@ afterAll(() => {
 });
 
 type Probe = { restored: boolean; ms: number; paths: string[]; written?: boolean };
-function run(file: string, fixture = 'pathcache-probe.ts'): Probe {
-    const p = Bun.spawnSync([process.execPath, '--no-install', join(import.meta.dir, 'fixtures', fixture), file],
-        { stdout: 'pipe', stderr: 'pipe', windowsHide: true, timeout: 12_000 });
-    if (!p.success) throw Error(fixture + ' exited ' + p.exitCode + ': ' + p.stderr.toString().slice(-400));
-    const out = p.stdout.toString();
-    const line = out.split(/\r?\n/).find(l => l.startsWith('PROBE '));
-    if (!line) throw new Error(`no PROBE line: ${out.slice(-400)}`);
-    return JSON.parse(line.slice(6));
+async function run(file: string, fixture = 'pathcache-probe.ts'): Promise<Probe> {
+    const p = Bun.spawn([process.execPath, '--no-install', join(import.meta.dir, 'fixtures', fixture), file],
+        { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const deadline = setTimeout(() => p.kill(), 12_000);
+    try {
+        const [exitCode, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+        if (exitCode !== 0) throw Error(fixture + ' exited ' + exitCode + ': ' + err.slice(-400));
+        const line = out.split(/\r?\n/).find(l => l.startsWith('PROBE '));
+        if (!line) throw new Error(`no PROBE line: ${out.slice(-400)}`);
+        return JSON.parse(line.slice(6));
+    } finally {
+        clearTimeout(deadline);
+    }
 }
 
 // Share only the immutable cold input. Each restore and rebuild runs in a fresh process.
-let built: Probe | undefined;
+let built: Promise<Probe> | undefined;
 const coldBuild = () => built ??= run(original);
 
 // Seen: three proof runs built the snapshot at once and wrote the same file. A cut-off file must be
 // rebuilt, never restored as a partial map.
-test('a truncated snapshot is rebuilt, not restored', async () => {
-    const cold = coldBuild();
+test.concurrent('a truncated snapshot is rebuilt, not restored', async () => {
+    const cold = await coldBuild();
     const half = Math.floor(statSync(original).size / 2);
     await Bun.write(cut, await Bun.file(original).slice(0, half).arrayBuffer());
     expect(statSync(cut).size).toBe(half);
-    const again = run(cut);
+    const again = await run(cut);
     expect(again.restored).toBe(false);
     expect(again.paths).toEqual(cold.paths);
 }, 120_000);
 
 // Pathfinding setup takes about 14 s per process (12.8 s of it is allocating 136,704 zones in rsmod's wasm memory).
 // A saved copy of that memory must give the same paths, and load much faster.
-test('a restored pathfinding snapshot gives the same paths as a cold build, and loads fast', async () => {
-    const cold = coldBuild();
+test.concurrent('a restored pathfinding snapshot gives the same paths as a cold build, and loads fast', async () => {
+    const cold = await coldBuild();
     expect(cold.restored).toBe(false);
     expect(existsSync(original)).toBe(true);
-    const warm = run(original);
+    const warm = await run(original);
     expect(warm.restored).toBe(true);
     expect(warm.paths).toEqual(cold.paths);
     expect(warm.paths.every(p => p.length > 0)).toBe(true);
@@ -51,18 +56,18 @@ test('a restored pathfinding snapshot gives the same paths as a cold build, and 
 }, 120_000);
 
 // A process that does not call loadPathfinding (a bot at one bank) reaches the grid by its first SDK path call.
-test('the first SDK path call restores a valid snapshot, and with none it builds the grid and saves the snapshot', async () => {
-    const none = run(first, 'pathcache-first-use-probe.ts');
+test.concurrent('the first SDK path call restores a valid snapshot, and with none it builds the grid and saves the snapshot', async () => {
+    const none = await run(first, 'pathcache-first-use-probe.ts');
     expect(none.restored).toBe(false);
     expect(none.written).toBe(true);
     expect(none.paths.every(p => p.length > 0)).toBe(true);
-    const warm = run(first, 'pathcache-first-use-probe.ts');
+    const warm = await run(first, 'pathcache-first-use-probe.ts');
     expect(warm.restored).toBe(true);
     expect(warm.paths).toEqual(none.paths);
     expect(warm.ms).toBeLessThan(5000);
 }, 180_000);
 
-test('an open diagonal door is cleared from the grid; a locked one stays', async () => {
+test.concurrent('an open diagonal door is cleared from the grid; a locked one stays', async () => {
     const { diagonalDoors, openDiagonalDoors } = await import('../src/pathcache');
     const { mkdtempSync, writeFileSync } = await import('node:fs');
     const { join } = await import('node:path');
