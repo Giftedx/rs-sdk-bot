@@ -153,7 +153,7 @@ test('GameMap.ts caches warm maps-server.zip entries behind PRACTICE_SAVE_PORT a
     expect(gm).toContain('rsmod.collisionFlags.freezeBaseline();');
 });
 
-test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5/6/7/9/11/12/13 fast-paths', () => {
+test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps Wave 4/5/6/7/9/11/12/13/14 fast-paths', () => {
     const worldSrc = engineSrc('engine/World.ts');
     expect(worldSrc).toContain('const observed = rsbuf.getObservedNpcIds();');
     expect(worldSrc).toContain('this.syncPlayerInfoBox(');
@@ -223,6 +223,22 @@ test('World.processWorld scans only rsbuf.getObservedNpcIds() and engine keeps W
 
     const packetSrc = engineSrc('io/Packet.ts');
     expect(packetSrc).toContain('private latin1Buf:');
+    expect(packetSrc).toContain('private getView(): DataView');
+
+    const appSrc = engineSrc('app.ts');
+    expect(appSrc).toContain("await import('#tools/pack/PackAll.js')");
+
+    const fontSrc = engineSrc('cache/config/FontType.ts');
+    expect(fontSrc).toContain('private static ensureLoaded(): void');
+
+    const wordEncSrc = engineSrc('cache/wordenc/WordEnc.ts');
+    expect(wordEncSrc).toContain('private static ensureLoaded(): void');
+
+    expect(ceSrc).toContain('allocateMapsquarePlane(');
+    expect(ceSrc).toContain('addLocStatic(');
+
+    const zoneSrc = engineSrc('engine/zone/Zone.ts');
+    expect(zoneSrc).toContain('private _events: Set<ZoneEvent> | null = null;');
 });
 
 test('rsbuf OBSERVED_NPCS tracks multi-observer refcounts in ascending nid order and clears on remove', async () => {
