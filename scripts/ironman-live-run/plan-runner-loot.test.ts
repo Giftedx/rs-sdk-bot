@@ -169,8 +169,10 @@ describe('Ironman live owner hold', () => {
         expect(prestageStageEnv(hero, 0, 'RESULT ok hero-helper staged at=2780,3198')).toEqual({});
         const ready = 'RESULT ok hero-helper staged at=2780,3198 sideRoom=1 key=1 exitTele=1';
         expect(prestageStageEnv(hero, 0, ready)).toEqual({ HERO_HELPER_ASSIST: '1' });
+        expect(prestageStageEnv(hero, 0, ready.replace('exitTele=1', 'exitTele=0'))).toEqual({ HERO_HELPER_ASSIST: '1' });
         expect(prestageStageEnv(hero, 1, ready)).toEqual({});
-        for (const key of ['sideRoom', 'key', 'exitTele'])
+        expect(prestageStageEnv(hero, 0, ready.replace('at=2780,3198', 'at=2781,3198'))).toEqual({});
+        for (const key of ['sideRoom', 'key'])
             expect(prestageStageEnv(hero, 0, ready.replace(key + '=1', key + '=0'))).toEqual({});
     });
 
