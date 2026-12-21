@@ -6,20 +6,23 @@
   "windows": 24
  },
  "packages/core/test/fleet-trade-claim-async.test.ts": {
-  "windows": 16
+  "windows": 22
  },
  "packages/core/test/fleet-trade-claim.test.ts": {
-  "windows": 30
+  "windows": 29
  },
  "packages/core/test/pocket-exits.test.ts": {
   "linux": 124,
   "windows": 96
  },
+ "packages/core/test/route-scope-labels.test.ts": {
+  "linux": 15
+ },
  "packages/core/test/session-lifecycle.test.ts": {
   "windows": 18
  },
  "packages/core/test/session-recovery-permit.test.ts": {
-  "windows": 16
+  "windows": 13
  },
  "packages/core/test/world-golden.test.ts": {
   "linux": 140,
@@ -32,19 +35,16 @@
  "packages/fleet/test/live-update.test.ts": {
   "windows": 16
  },
- "packages/planner/test/ironman.test.ts": {
-  "windows": 13
- },
- "packages/practice/test/agility-order-proof.test.ts": {
-  "windows": 22
- },
  "packages/practice/test/proc.test.ts": {
   "windows": 15
  },
  "packages/practice/test/shark-supply-order-proof.test.ts": {
-  "windows": 15
+  "windows": 14
  },
  "scripts/fleet-owner-claim.test.ts": {
   "windows": 15
+ },
+ "scripts/fleet-sync.test.ts": {
+  "windows": 20
  }
 }
