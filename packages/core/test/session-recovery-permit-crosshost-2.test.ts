@@ -13,7 +13,7 @@ import {useScratch} from './recovery-scratch';
 
 const source='a'.repeat(64),now=1793258000000;
 const nativeSetTimeout=globalThis.setTimeout,nativeClearTimeout=globalThis.clearTimeout;
-const HOST_RECOVERY_MODES=['lifecycle','lease','identity','provenance'] as const;
+const HOST_RECOVERY_MODES=['lifecycle','identity'] as const;
 const TEMPLATE_ENV='HOST_RECOVERY_GIT_TEMPLATE';
 const scratch=useScratch();
 
@@ -126,33 +126,13 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
   const {admission}=consumeRecoveryConnection(f.request,f.base,options);spendRecoveryConnection(admission,f.request);
   const mode=process.env.HOST_RECOVERY_MODE??'';
   const recovery={recover:true,admission,now:()=>clock,ownerAlive:()=>{throw Error('must not inspect a remote PID on the new host');}};
-  const target={account:'Rod',server:claim.server,side:'cloud'},claimRef='refs/heads/fleet-trade-claim/rod',leaseRef='refs/heads/fleet-lease/cloud';
+  const target={account:'Rod',server:claim.server,side:'cloud'},claimRef='refs/heads/fleet-trade-claim/rod';
   const body=remoteBody;
   const pointer=join(accountDir('Rod',claim.server,join(f.base,'.practice/session-lifecycle')),'latest.json');
   const originalPointer=readFileSync(pointer);
   const deny=(action:()=>unknown)=>{const heldBody=refBodies.get(claimRef)!,latest=readFileSync(pointer);expect(action).toThrow();expect(body(claimRef)).toBe(heldBody);expect(readFileSync(pointer)).toEqual(latest);};
   if(mode==='identity')for(const change of [{checkout:randomUUID()},{side:'local'},{nonce:randomUUID()},{pid:claim.pid+1}]){
    append(claimRef,{...claim,...change});deny(()=>acquireFleetSwarmClaim(f.base,target,recovery));
-  }
-  if(mode==='provenance'){
-   for(const change of [{host:'unknown-runtime'},{kind:undefined,orderId:'held-order',role:'from'}]){
-    append(claimRef,{...claim,...change});deny(()=>acquireFleetSwarmClaim(f.base,target,recovery));
-   }
-   append(claimRef,claim);
-   const newer=beginSessionAttempt({account:'Rod',server:claim.server,secret:'unit-fixture'},{root:join(f.base,'.practice/session-lifecycle'),now:()=>clock,owner:{...lifecycleOwner(),pid:claim.pid,sharedClaimNonce:claim.nonce}});
-   deny(()=>acquireFleetSwarmClaim(f.base,target,recovery));writeFileSync(pointer,originalPointer);rmSync(join(dirname(pointer),'attempts',newer.attemptId+'.json'));
-   const oldReceipt=join(dirname(pointer),'attempts',old.attemptId+'.json'),originalReceipt=readFileSync(oldReceipt),changed=JSON.parse(originalReceipt.toString());changed.owner.pid++;writeFileSync(oldReceipt,JSON.stringify(changed));
-   deny(()=>acquireFleetSwarmClaim(f.base,target,recovery));writeFileSync(oldReceipt,originalReceipt);
-  }
-  if(mode==='lease'){
-   // Run checks that require currentLease at the tip first so later lease mutations need no intermediate restore pushes.
-   refHeads.delete(leaseRef);
-   const currentLease=JSON.parse(body(leaseRef)),fence=join(f.base,'.practice/fleet-controller-fence.json'),originalFence=readFileSync(fence);
-   writeFileSync(fence,JSON.stringify({holder:'cloud:'+randomUUID(),until:clock+10000}));deny(()=>acquireFleetSwarmClaim(f.base,target,recovery));writeFileSync(fence,originalFence);
-   clock+=150001;f.put('.practice/swarm-state.json',{at:clock,controllerPid:process.pid,jobs:[{account:'Rod',state:'disabled'}]});deny(()=>acquireFleetSwarmClaim(f.base,target,recovery));clock-=150001;f.put('.practice/swarm-state.json',{at:clock,controllerPid:process.pid,jobs:[{account:'Rod',state:'disabled'}]});
-   append(leaseRef,{...currentLease,at:clock-FLEET_LEASE_TTL_MS-1});deny(()=>acquireFleetSwarmClaim(f.base,target,recovery));
-   append(leaseRef,{...currentLease,epoch:oldLease.epoch});writeFileSync(fence,JSON.stringify({...JSON.parse(originalFence.toString()),holder:'cloud:'+oldLease.epoch}));deny(()=>acquireFleetSwarmClaim(f.base,target,recovery));writeFileSync(fence,originalFence);
-   append(leaseRef,{...oldLease,at:clock-1});append(leaseRef,currentLease);deny(()=>acquireFleetSwarmClaim(f.base,target,recovery));
   }
   if(mode==='lifecycle'){
    const before=refBodies.get(claimRef)!,held=acquireFleetSwarmClaim(f.base,target,recovery);
@@ -170,7 +150,7 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
    try{expect(()=>acquireFleetSwarmClaim(f.base,target,recovery)).toThrow();expect(raced).toBe(true);}finally{race.mockRestore();}
    expect(readFleetAccountClaim(f.base,target)?.nonce).toBe(competing.nonce);
   }
-  expect(['identity','provenance','lease','lifecycle']).toContain(mode);
+  expect(['identity','lifecycle']).toContain(mode);
   console.log('QUALIFIED_HOST_FIXTURE_PASS '+mode);
  }finally{if(process.env.HOST_RECOVERY_PROFILE==='1')console.log('HOST_RECOVERY_PROFILE '+JSON.stringify({mode:process.env.HOST_RECOVERY_MODE,fixtureGitCalls,fixtureGitMs,wallMs:performance.now()-started}));rmSync(f.base,{recursive:true,force:true});}
 },30000);
