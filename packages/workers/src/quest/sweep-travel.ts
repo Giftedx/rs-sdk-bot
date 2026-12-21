@@ -25,6 +25,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { walkQuestCorridor } from './helpers';
 import { basaltJumpWaitTicks } from './horror';
+import { druidBridgeJumpSettled } from './prep-utils';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
 import {
     approachOf,
@@ -2372,7 +2373,19 @@ export async function leaveMorytania(s: Session): Promise<{ ok: boolean; detail?
     if (pos() && inGrottoIsland(pos()!)) {
         const w = await morytaniaWalk(s, [{ x: 3440, z: 3332, tol: 0 }]);
         if (!w.ok) return w;
-        const b = await morytaniaLocStep(s, 'grotto bridge south', [3522], 3440, 3331, /jump/i, () => (pos()?.worldZ ?? 9999) <= 3329);
+        const startAgilityXp = s.sdk.getSkill('Agility')?.experience ?? 0;
+        let landedTick: number | undefined;
+        const b = await morytaniaLocStep(s, 'grotto bridge south', [3522], 3440, 3331, /jump/i, () => {
+            const across = (pos()?.worldZ ?? 9999) <= 3329;
+            if (across && landedTick === undefined) landedTick = s.tick();
+            return druidBridgeJumpSettled({
+                across,
+                agilityXp: s.sdk.getSkill('Agility')?.experience ?? startAgilityXp,
+                startAgilityXp,
+                tick: s.tick(),
+                landedTick,
+            });
+        });
         if (!b.ok) return b;
     }
     if (pos() && inMorytaniaSurface(pos()!)) {

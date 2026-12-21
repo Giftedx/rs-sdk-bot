@@ -135,6 +135,7 @@ try {
             if (!q.has(item)) await q.fail(`${label}: no item ${item}`);
             await q.useOnNpc(item, n);
             await q.waitNpcContact(20, ok);
+            if (!ok() && !q.dialogOpen()) continue;
             let shut = 0;
             await q.converse([], () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 2; }, maxTicks);
         }

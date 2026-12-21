@@ -11,7 +11,9 @@ import {
     CHOMPY_ROAST_POST_COOK_DELAY_TICKS,
     CHOMPY_TOAD_PUSH_DELAY_TICKS,
     DRUID_BRIDGE_POST_LAND_FALLBACK_TICKS,
+    HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS,
     MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS,
+    ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS,
     chompyNeedArrows,
     chompyWolfPrayerOps,
     chompyWolfWeaponId,
@@ -192,8 +194,12 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(DRUID_BRIDGE_POST_LAND_FALLBACK_TICKS).toBe(6);
     expect(druidBridgeJumpSettled({ across: true, agilityXp: 1000, startAgilityXp: 1000, tick: 113, landedTick: 107 })).toBe(true);
 
-    // Shades of Mort'ton temple repair (flamtaer_temple.rs2:2): p_arrivedelay needs 3t grace.
-    expect(MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS).toBe(3);
+    // Shades of Mort'ton temple repair (flamtaer_temple.rs2:2): arrival + p_arrivedelay needs 4t grace before anim=832.
+    expect(MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS).toBe(4);
+
+    // Myreque swamp bridge rung ~forcemove (agility.rs2:37-41) trailing p_delay(0) + Haunted Mine boss summon cutscene (7t).
+    expect(ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS).toBe(1);
+    expect(HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS).toBe(7);
 
     // In Search of the Myreque cutscene (route_cutscene.rs2:39,208-213): levels 1 & 2 are no-button cutscenes; 0 & 3 are live.
     expect(isMyrequeCutsceneLevel(1)).toBe(true);
@@ -203,6 +209,9 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
 
     // Source wiring checks.
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-druidspirit.ts'), 'utf8')).toContain('druidBridgeJumpSettled(');
+    expect(readFileSync(join(import.meta.dir, '../src/quest/sweep-travel.ts'), 'utf8')).toContain('druidBridgeJumpSettled(');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mortton.ts'), 'utf8')).toContain('MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8')).toContain('isMyrequeCutsceneLevel(');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8')).toContain('ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-hauntedmine.ts'), 'utf8')).toContain('HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS');
 });

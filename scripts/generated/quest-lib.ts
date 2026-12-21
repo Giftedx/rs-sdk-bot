@@ -804,6 +804,13 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         if (!d?.isOpen) return '';
         return [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ');
     };
+    const dlgSig = (): string => {
+        const d: any = s.sdk.getDialog();
+        if (!d?.isOpen) return '';
+        const text = [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ');
+        const opts = (d.options ?? []).map((o: any) => `${o.componentId ?? ''}:${o.text ?? ''}`).join(',');
+        return `${d.pageId ?? ''}|${lite?.chatModalId ?? ''}|${text}|${opts}`;
+    };
     const sawText = (re: RegExp): boolean => {
         const now = pageText();
         if (now && re.test(now)) return true;
@@ -1453,13 +1460,6 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
             overflow.arm(8 * 25 + maxTicks);
-            const dlgSig = (): string => {
-                const d: any = s.sdk.getDialog();
-                if (!d?.isOpen) return '';
-                const text = [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ');
-                const opts = (d.options ?? []).map((o: any) => `${o.componentId ?? ''}:${o.text ?? ''}`).join(',');
-                return `${d.pageId ?? ''}|${lite?.chatModalId ?? ''}|${text}|${opts}`;
-            };
             let freshDialog = false;
             for (let k = 0; k < 8 && !freshDialog && !delayedModalOpen() && !done() && !stats.died; k++) {
                 await guard(label);
@@ -1798,11 +1798,33 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex) : { release() {} };
     const holdPrayer = (): { release(): void } =>
         prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };
-    const waitContact = (ticks: number, ok: () => boolean = () => false): Promise<boolean> => waitNpcContact({
-        at: () => `${pos()?.worldX},${pos()?.worldZ},${pos()?.level}`,
-        reached: () => dialogOpen() || ok() || stats.died || retreating || T() > CAP,
-        tick: async () => { await waitTicks(s, 1); await guard('npc contact'); },
-    }, ticks);
+    const waitContact = (ticks: number, ok: () => boolean = () => false): Promise<boolean> => {
+        const startTick = s.tick();
+        const hadDialog = dialogOpen();
+        const seqBefore = textSeq;
+        const sigBefore = hadDialog ? dlgSig() : '';
+        let sawClosed = !hadDialog;
+        const fresh = (): boolean => {
+            const open = dialogOpen();
+            if (!open) { sawClosed = true; return false; }
+            return contactDialogFresh({
+                hadDialog,
+                dialogOpen: open,
+                tick: s.tick(),
+                startTick,
+                sawClosed,
+                textSeq,
+                seqBefore,
+                sig: dlgSig(),
+                sigBefore,
+            });
+        };
+        return waitNpcContact({
+            at: () => `${pos()?.worldX},${pos()?.worldZ},${pos()?.level}`,
+            reached: () => fresh() || ok() || stats.died || retreating || T() > CAP,
+            tick: async () => { await waitTicks(s, 1); await guard('npc contact'); },
+        }, ticks);
+    };
     return {
         stageFrom, stageName,
         waitNpcContact: waitContact,
@@ -1830,6 +1852,27 @@ export function npcMayShow(spotDistances: readonly number[]): boolean {
 
 /** The still ticks after which an op on an NPC with no dialog counts as missed (waitNpcContact). */
 export const CONTACT_STILL_TICKS = 3;
+
+/**
+ * Whether an open dialog observed during waitNpcContact is a fresh dialog from the newly sent NPC interaction
+ * rather than a stale page left open by the previous NPC (e.g. Dig Site student sample/tip handoffs).
+ */
+export function contactDialogFresh(i: {
+    hadDialog: boolean;
+    dialogOpen: boolean;
+    tick: number;
+    startTick: number;
+    sawClosed: boolean;
+    textSeq: number;
+    seqBefore: number;
+    sig: string;
+    sigBefore: string;
+}): boolean {
+    if (!i.dialogOpen) return false;
+    if (!i.hadDialog) return true;
+    if (i.tick <= i.startTick) return false;
+    return i.sawClosed || i.textSeq > i.seqBefore || (!!i.sig && i.sig !== i.sigBefore);
+}
 
 /**
  * The wait after an op on an NPC (a talk, an item used on it): it ends at reached() (the dialog, or the caller's own

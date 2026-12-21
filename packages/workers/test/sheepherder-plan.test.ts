@@ -114,4 +114,35 @@ describe('sheep herder push planner', () => {
         expect(jumped).toBeGreaterThan(3 + 7 * 2);
         expect(jumped).toBeLessThanOrEqual(3 + 7 * 2 + 6);
     });
+
+    // Qual #15 s7 t=155175..155177 at 2594,3365->2594,3364: prodding a sheep already in the gate zone from 1 step
+    // away (or adjacent right after moving) triggers p_arrivedelay; herdStep must wait on the next tick instead of
+    // firing a refused OpNpc|delayed=true.
+    test('gate-zone prod tracks pending fireAt so p_arrivedelay does not fire a duplicate prod', () => {
+        const plan = (s: Tile, d: readonly [number, number] | null) => pushPath(s.x, s.z, field, open, new Set(), d);
+        const a1 = herdStep({ tick: 100, bot: { x: 2594, z: 3365 }, botMovedAt: 99, sheep: { x: 2594, z: 3363 }, pending: null }, field, plan);
+        expect(a1.kind).toBe('prod');
+        expect(a1.kind === 'prod' && a1.pending?.fireAt).toBe(102);
+        const a2 = herdStep({
+            tick: 101,
+            bot: { x: 2594, z: 3364 },
+            botMovedAt: 101,
+            sheep: { x: 2594, z: 3363 },
+            pending: a1.kind === 'prod' ? a1.pending : null,
+        }, field, plan);
+        expect(a2).toEqual({ kind: 'wait', why: 'prod fires next tick' });
+
+        // Adjacent right after moving: fireFromHere = tick + 2 -> next tick waits.
+        const b1 = herdStep({ tick: 200, bot: { x: 2594, z: 3364 }, botMovedAt: 200, sheep: { x: 2594, z: 3363 }, pending: null }, field, plan);
+        expect(b1.kind).toBe('prod');
+        expect(b1.kind === 'prod' && b1.pending?.fireAt).toBe(202);
+        const b2 = herdStep({
+            tick: 201,
+            bot: { x: 2594, z: 3364 },
+            botMovedAt: 200,
+            sheep: { x: 2594, z: 3363 },
+            pending: b1.kind === 'prod' ? b1.pending : null,
+        }, field, plan);
+        expect(b2).toEqual({ kind: 'wait', why: 'prod fires next tick' });
+    });
 });
