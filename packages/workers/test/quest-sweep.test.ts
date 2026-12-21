@@ -4118,3 +4118,25 @@ test('sameSideSpawnsFirst gathers start-side spawns before crossing White Wolf M
  expect(sameSideSpawnsFirst(gathers,start,[],end,sets).before).toEqual([]);
  expect(sameSideSpawnsFirst(gathers,t(3013,3355,1),heckel,end,sets).before).toEqual([]);
 });
+
+test('stagingReserve protects food teleport runes during staging walks while leaving extra travel runes spendable', async () => {
+ const { stagingReserve } = await import('../src/quest/sweep');
+ const { accountWithoutReserve } = await import('../src/quest/sweep-travel');
+ const eadgarNeed = questNeeds(questPreset('eadgar'), false, 'eadgar');
+ const eadgarFood = questNeeds(questPreset('eadgar'), true, 'eadgar');
+ // Eadgar's 3 Falador Teleports (563:3, 556:9, 555:3) live in `food`, while Sharks (385) stay unreserved.
+ expect(eadgarNeed.has(563)).toBe(false);
+ expect([eadgarFood.get(563), eadgarFood.get(556), eadgarFood.get(555)]).toEqual([3, 9, 3]);
+ const res = stagingReserve(eadgarNeed, eadgarFood);
+ expect([res.get(563), res.get(556), res.get(555)]).toEqual([3, 9, 3]);
+ expect(res.has(385)).toBe(false);
+ // With only Eadgar's 3 Falador Teleports in pack, accountWithoutReserve withholds all of them from walkFar.
+ const exactPack: any = { items: ['lawrune', 'airrune', 'waterrune'], counts: { lawrune: 3, airrune: 9, waterrune: 3 }, coins: 0, skills: { magic: 99 }, quests: {} };
+ expect(accountWithoutReserve(exactPack, res).counts).toEqual({});
+ // Extra travel runes (e.g. from applyTeleRuneAdds: +1 law, +5 air for Camelot Teleport) stay spendable.
+ const withTravel: any = { items: ['lawrune', 'airrune', 'waterrune'], counts: { lawrune: 4, airrune: 14, waterrune: 3 }, coins: 0, skills: { magic: 99 }, quests: {} };
+ expect(accountWithoutReserve(withTravel, res).counts).toEqual({ lawrune: 1, airrune: 5 });
+ // Additive when both need and food hold the same rune ID (matching applyTeleRuneAdds).
+ expect(stagingReserve(new Map([[563, 1], [556, 3]]), new Map([[563, 2], [556, 6], [385, 5]])).get(563)).toBe(3);
+ expect(stagingReserve(new Map([[563, 1], [556, 3]]), new Map([[563, 2], [556, 6], [385, 5]])).get(556)).toBe(9);
+});

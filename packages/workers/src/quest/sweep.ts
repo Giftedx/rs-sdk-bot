@@ -367,6 +367,23 @@ export async function runSweepWithdrawBatch(
     return { ok: true };
 }
 
+const STAGING_TELE_RUNE_IDS = new Set([554, 555, 556, 557, 563]);
+// Preserves a quest's staged teleport runes in `food` alongside `need` during staging walks so `walkFar` never spends
+// them before handover (e.g., Eadgar's Ruse Falador Teleports 563:3, 556:9, 555:3 live in `food`, matching
+// applyTeleRuneAdds's `need + food` reserve contract).
+export function stagingReserve(
+    need: ReadonlyMap<number, number>,
+    food: ReadonlyMap<number, number>,
+): Map<number, number> {
+    const out = new Map(need);
+    for (const [id, count] of food) {
+        if (STAGING_TELE_RUNE_IDS.has(id) && count > 0) {
+            out.set(id, (out.get(id) ?? 0) + count);
+        }
+    }
+    return out;
+}
+
 // Adds bank-backed travel teleport runes without spending quest need/food reserves or overdrawing duplicate withdraw rows.
 export function applyTeleRuneAdds(
     tele: readonly Item[],
@@ -2068,13 +2085,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (work) {
                     if (wydinBeforeBank(here(), pack(), shop)) {
                         // Finish a one-stock berry purchase on the next login before leaving the shop.
-                        const why = await buyFromShops(s, world, shop.buys, false, undefined, need, preset.position as Tile);
+                        const why = await buyFromShops(s, world, shop.buys, false, undefined, stagingReserve(need, food), preset.position as Tile);
                         if (why) return fail(why);
                     } else if (scorpionShopBeforeBank(quest, here(), pack(), shop)) {
                         // Keep the bank on the Brimhaven exit route. From Jiminua the nearest
                         // straight-line bank is Yanille, south of the boat and the next quest.
                         bankApproach = here();
-                        const why = await buyFromShops(s, world, shop.buys, true, undefined, need, preset.position as Tile);
+                        const why = await buyFromShops(s, world, shop.buys, true, undefined, stagingReserve(need, food), preset.position as Tile);
                         console.log(`QUEST_SWEEP_BEFORE_BANK ${JSON.stringify({ quest, at: here(), why, held: countItems(pack(), 175) })}`);
                         // The open bank pass replans from the observed pack, including a missed purchase.
                     }
@@ -2210,12 +2227,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 (s as { questFrom?: number }).questFrom = opener.opener!.stage;
                 prepEnd = opener.start!(opener.opener!.stage, () => 0) as Tile;
             }
+            const stageReserve = stagingReserve(need, food);
             const buyOrder = buysAtStart(shop.buys, prepEnd, stageTourInputs(gather.gathers, toolIds), gather.gathers.length);
             if (quest === 'merlin' && !shop.buys.length && !knownEmpty(2309)) {
                 const loaf = merlinBaker(quest, here(), gather.gathers, shops([{ id: 2309, count: 1 }]).buys[0], countItems(pack(), COINS));
                 if (loaf) {
                     const before = countItems(pack(), loaf.id);
-                    await buyFromShops(s, world, [loaf], false, undefined, need, prepEnd);
+                    await buyFromShops(s, world, [loaf], false, undefined, stageReserve, prepEnd);
                     if (countItems(pack(), loaf.id) > before) gather.gathers = gather.gathers.filter(g => g.id !== loaf.id);
                 }
             }
@@ -2244,7 +2262,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         s,
                         world,
                         pre.before,
-                        (to) => walkFar(s, world, to, 100, { reserve: need }),
+                        (to) => walkFar(s, world, to, 100, { reserve: stageReserve }),
                         { destination: preDest, offlineRespawn: iron, offlineTravel: iron },
                     );
                     if (why && (parseWaitOffline(why) || why.startsWith('route-service timeout'))) return fail(why);
@@ -2252,15 +2270,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             if (buyOrder.early.length && !joint) {
-                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);
+                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, stageReserve, prepEnd);
                 if (why) return fail(why);
             }
             if (heckelDust) {
-                const dust = await fetchHeckelDust(heckelIO(s, world, need));
+                const dust = await fetchHeckelDust(heckelIO(s, world, stageReserve));
                 if (!dust.ok) return fail(dust.detail!);
             }
             if (manorFood || manorPoison) {
-                const food = await fetchManorFishFood(manorIO(s, world, need), preset.position, { food: manorFood, poison: manorPoison });
+                const food = await fetchManorFishFood(manorIO(s, world, stageReserve), preset.position, { food: manorFood, poison: manorPoison });
                 if (!food.ok) return fail(food.detail!);
             }
             let lateBuys = buyOrder.late;
@@ -2279,21 +2297,21 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     for (let k = 0; k < joint.steps.length; k++) {
                         const step = joint.steps[k]!;
                         if ('buys' in step) {
-                            const unbought = await buyFromShops(s, world, step.buys, false, undefined, need, stopAt(k));
+                            const unbought = await buyFromShops(s, world, step.buys, false, undefined, stageReserve, stopAt(k));
                             if (unbought) return fail(unbought);
                             continue;
                         }
-                        why = await gatherItems(s, world, step.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { ...gatherOpts, destination: stopAt(k) });
+                        why = await gatherItems(s, world, step.gathers, (to) => walkFar(s, world, to, 100, { reserve: stageReserve }), { ...gatherOpts, destination: stopAt(k) });
                         if (!why) continue;
                         const rest = joint.steps.slice(k + 1).flatMap((x) => ('buys' in x ? x.buys : []));
                         if (rest.length && !parseWaitOffline(why) && !why.startsWith('route-service timeout')) {
-                            const unbought = await buyFromShops(s, world, rest, false, undefined, need, prepEnd);
+                            const unbought = await buyFromShops(s, world, rest, false, undefined, stageReserve, prepEnd);
                             if (unbought) return fail(unbought);
                         }
                         break;
                     }
                 } else {
-                    why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), gatherOpts);
+                    why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: stageReserve }), gatherOpts);
                 }
                 if (why && (parseWaitOffline(why) || why.startsWith('route-service timeout'))) return fail(why);
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
@@ -2307,15 +2325,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (again && reshop) spareBuys(reshop.buys, again.still);
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
-                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, prepEnd) : null;
+                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, stageReserve, prepEnd) : null;
                         if (!unbought) lateBuys = lessBought(lateBuys, reshop.buys);
-                        why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), gatherOpts) : null);
+                        why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: stageReserve }), gatherOpts) : null);
                     }
                 }
                 if (why) return fail(why);
             }
             if (lateBuys.length) {
-                const why = await buyFromShops(s, world, lateBuys,quest === 'scorpion', undefined, need, prepEnd);
+                const why = await buyFromShops(s, world, lateBuys,quest === 'scorpion', undefined, stageReserve, prepEnd);
                 if (why) return fail(why);
             }
             if (training) {
@@ -2329,7 +2347,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const owned = (id: number) => countItems(pack(), id) + countItems(carryBank, id) + countItems(s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), id);
                 const taken = carryGathers(carry, owned, here(), 28 - pack().length);
                 const why = taken.gathers.length
-                    ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: prepEnd }).catch((e) => String(e))
+                    ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: stageReserve }), { destination: prepEnd }).catch((e) => String(e))
                     : null;
                 console.log(`QUEST_SWEEP_CARRY ${JSON.stringify({ gathers: taken.gathers, skipped: taken.skipped, held: carry.map((c) => ({ id: c.id, count: owned(c.id) })), why })}`);
             }
@@ -2355,11 +2373,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const start = resumeTile ?? preset.position;
         const exit = await leaveStronghold(s);
         if (!exit.ok) return fail(exit.detail!);
-        const unprayed = await prayBefore(s, world, quest, need);
+        const reachReserve = stagingReserve(need, food);
+        const unprayed = await prayBefore(s, world, quest, reachReserve);
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();
-        const reachReserve = new Map(need);
         for (const g of questTravelItems(quest, travelFrom, start)) {
             const left = (reachReserve.get(g.id) ?? 0) - g.count;
             if (left > 0) reachReserve.set(g.id, left);
