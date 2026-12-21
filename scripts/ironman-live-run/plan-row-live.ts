@@ -301,12 +301,13 @@ export function forgingSupplyForRow(
     shortRings: number;
     buyRubyRings: number;
     needCosmics: number;
+    mandatoryFire: number;
     needFire: number;
     needEarth: number;
     irksolSpendCap: number;
     runeCoins: number;
 } {
-    const off = { use: false, ringsNeeded: 0, shortRings: 0, buyRubyRings: 0, needCosmics: 0, needFire: 0, needEarth: 0, irksolSpendCap: 0, runeCoins: 0 };
+    const off = { use: false, ringsNeeded: 0, shortRings: 0, buyRubyRings: 0, needCosmics: 0, mandatoryFire: 0, needFire: 0, needEarth: 0, irksolSpendCap: 0, runeCoins: 0 };
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
     const totalBars = superheatNatures(view);
     const shortNatures = Math.max(0, totalBars - have(NATURE_RUNE));
@@ -334,22 +335,28 @@ export function forgingSupplyForRow(
     if (!base.use) return off;
     const shortRings = base.enchantRings;
     const needCosmics = shortRings;
+    const mandatoryFire = hasStaff ? 0 : shortRings * 5;
     // +1 fire rune for Varrock Teleport after smelting (even if a Fire staff is owned) and 1 earth rune for Lumbridge Teleport to Zanaris.
-    const needFire = (hasStaff ? 0 : shortRings * 5) + 1;
+    const needFire = mandatoryFire + 1;
     const needEarth = base.buyRubyRings > 0 ? 1 : 0;
     const cosmicShort = Math.max(0, needCosmics - have(564));
+    const mandatoryFireShort = Math.max(0, mandatoryFire - have(554));
     const fireShort = Math.max(0, needFire - have(554));
     const earthShort = Math.max(0, needEarth - have(557));
-    const runeCoins =
-        (cosmicShort > 0 ? lundailShelfCost(564, cosmicShort) : 0) +
-        (fireShort > 0 ? lundailShelfCost(554, fireShort) : 0) +
-        (earthShort > 0 ? lundailShelfCost(557, earthShort) : 0);
+    // Only budget Lundail rune coins when Lundail will actually run (natures available or mandatory enchant runes short).
+    const lundailWillRun = room >= LUNDAIL_TOPUP_MIN || cosmicShort > 0 || mandatoryFireShort > 0;
+    const runeCoins = lundailWillRun
+        ? (cosmicShort > 0 ? lundailShelfCost(564, cosmicShort) : 0) +
+          (fireShort > 0 ? lundailShelfCost(554, fireShort) : 0) +
+          (earthShort > 0 ? lundailShelfCost(557, earthShort) : 0)
+        : 0;
     return {
         use: true,
         ringsNeeded: base.ringsNeeded,
         shortRings,
         buyRubyRings: base.buyRubyRings,
         needCosmics,
+        mandatoryFire,
         needFire,
         needEarth,
         irksolSpendCap: base.irksolSpendCap,
@@ -372,10 +379,12 @@ export function superheatNatureStep(row: string, step: RowStep, view: AccountVie
     if (forging.use && forging.needCosmics > 0) needRunes.push(`564:${forging.needCosmics}`);
     if (forging.use && forging.needFire > 0) needRunes.push(`554:${forging.needFire}`);
     if (forging.use && forging.needEarth > 0) needRunes.push(`557:${forging.needEarth}`);
-    const runesShort = forging.use && (have(564) < forging.needCosmics || have(554) < forging.needFire || have(557) < forging.needEarth);
+    // Never launch a ~326t Level-56 Wilderness Lundail trip solely for 1 optional teleport Earth/Fire rune:
+    // smithing.ts falls back cleanly from Lumbridge to Varrock Teleport when Earth runes are 0.
+    const mandatoryRunesShort = forging.use && (have(564) < forging.needCosmics || have(554) < forging.mandatoryFire);
     const baseText = step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_LEAVE=\d+/, `NATURES_LEAVE=${leaveNow}`);
     const text = needRunes.length ? `${baseText} RUNES_HELD=${needRunes.join(',')}` : baseText;
-    if (runesShort) return { ...step, text };
+    if (mandatoryRunesShort) return { ...step, text };
     return {
         ...step,
         text,

@@ -3144,6 +3144,7 @@ export function planBankedStandardTeleport(
         inv: Stock;
         bank: Stock;
         extraWithdrawIds?: readonly number[];
+        reserveRunes?: Readonly<Record<number, number>>;
     },
 ): { ok: true; spell: NativeTeleport; withdraw: { id: number; amount: number }[] } | { ok: false } {
     const spell = nativeTeleport(spellName);
@@ -3155,9 +3156,12 @@ export function planBankedStandardTeleport(
         const eff = elementalRuneCost(id, qty, opts.worn, opts.members);
         if (eff <= 0) continue;
         const haveInv = count(opts.inv, id);
+        const haveBank = count(opts.bank, id);
+        const reserve = opts.reserveRunes?.[id] ?? 0;
+        if (haveInv + haveBank - reserve < eff) return { ok: false };
         const short = Math.max(0, eff - haveInv);
         if (short === 0) continue;
-        if (count(opts.bank, id) < short) return { ok: false };
+        if (haveBank < short) return { ok: false };
         withdraw.push({ id, amount: short });
     }
     for (const extraId of opts.extraWithdrawIds ?? []) {
@@ -3165,6 +3169,18 @@ export function planBankedStandardTeleport(
         if (count(opts.bank, extraId) > 0) withdraw.push({ id: extraId, amount: 1 });
     }
     return { ok: true, spell, withdraw };
+}
+
+/** Plan the first affordable standard-spellbook teleport from an ordered preference list without consuming reserved runes. */
+export function planFirstBankedStandardTeleport(
+    spells: readonly ('lumbridge' | 'varrock')[],
+    opts: Parameters<typeof planBankedStandardTeleport>[1],
+): { ok: true; spell: NativeTeleport; withdraw: { id: number; amount: number }[] } | { ok: false } {
+    for (const name of spells) {
+        const res = planBankedStandardTeleport(name, opts);
+        if (res.ok) return res;
+    }
+    return { ok: false };
 }
 
 export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOptions) {
@@ -3389,22 +3405,25 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         leg(heat ? 'mine-superheat' : 'mine', mineRes.banked);
     };
     const tryBankedStandardTeleport = async (
-        spellName: 'lumbridge' | 'varrock',
+        spellName: 'lumbridge' | 'varrock' | readonly ('lumbridge' | 'varrock')[],
         fallbackBank: { x: number; z: number; level: number },
         extraWithdrawIds: readonly number[] = [],
         equipAfterId?: number,
+        reserveRunes?: Readonly<Record<number, number>>,
     ): Promise<boolean> => {
         if (over()) return false;
         await openNearestOrTargetBank(fallbackBank);
         const bankRows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const worn = (s.sdk.getEquipment?.() ?? []).filter(Boolean).map(e => ({ id: e.id, slot: e.slot }));
-        const tp = planBankedStandardTeleport(spellName, {
+        const spells = Array.isArray(spellName) ? spellName : [spellName];
+        const tp = planFirstBankedStandardTeleport(spells, {
             magicLevel: s.sdk.getSkill('Magic')?.level ?? 1,
             members: isMembers(),
             worn,
             inv: inv(),
             bank: bankRows,
             extraWithdrawIds,
+            reserveRunes,
         });
         if (!tp.ok) {
             await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
@@ -3424,13 +3443,6 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             }
         }
         await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
-        if (equipAfterId !== undefined && !wornEquipmentIds().includes(equipAfterId)) {
-            const eqItem = inv().find(i => i.id === equipAfterId);
-            if (eqItem) {
-                await s.bot.equipItem(eqItem);
-                await waitUntil(s, () => wornEquipmentIds().includes(equipAfterId) || over(), { timeoutTicks: 5 });
-            }
-        }
         const comp = componentId(tp.spell.component);
         if (hasDirectChannel(s)) {
             await s.direct({ type: 'clickComponent', componentId: comp, reason: 'SDK' });
@@ -3446,6 +3458,14 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             { timeoutTicks: 10 },
         );
         if (landed && !over()) await waitTicks(s, 2);
+        // Equip after landing so a worn elemental staff (e.g. Staff of Fire) remains active during the teleport cast.
+        if (equipAfterId !== undefined && !over() && !wornEquipmentIds().includes(equipAfterId)) {
+            const eqItem = inv().find(i => i.id === equipAfterId);
+            if (eqItem) {
+                await s.bot.equipItem(eqItem);
+                await waitUntil(s, () => wornEquipmentIds().includes(equipAfterId) || over(), { timeoutTicks: 5 });
+            }
+        }
         return landed;
     };
     if (superheat ? superheatBars > 0 : ironMineTarget > 0) {
@@ -3492,7 +3512,14 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             const p = s.sdk.getState()?.player;
             let teleported = false;
             if (p && p.worldX < 3100) {
-                teleported = await split.time('walk', () => tryBankedStandardTeleport('lumbridge', ARDOUGNE_SOUTH_BANK, [DRAMEN_STAFF], DRAMEN_STAFF));
+                const enchantFiresReserve = snapForging.hasFireStaff ? 0 : Math.max(0, forging.ringsNeeded - snapForging.forgingRings) * 5;
+                teleported = await split.time('walk', () => tryBankedStandardTeleport(
+                    ['lumbridge', 'varrock'],
+                    ARDOUGNE_SOUTH_BANK,
+                    [DRAMEN_STAFF],
+                    DRAMEN_STAFF,
+                    { [FIRE_RUNE]: enchantFiresReserve },
+                ));
             }
             if (!teleported) {
                 const pNow = s.sdk.getState()?.player;

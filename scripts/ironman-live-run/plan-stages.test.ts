@@ -378,8 +378,17 @@ describe('the optimized-order stage plan', () => {
         expect(parseStep(step.text).env).toMatchObject({ NATURES_LEAVE: '250', RUNES_HELD: '564:4,554:21,557:1' });
         expect(step.skipIfOwnedIds).toBeUndefined();
         expect(stepDecision(step, v).run).toBe(true);
-        // Once cosmics + fire + earth runes are already owned and the Lundail shelf is reserved (leave=250), skip the empty trip.
+        // Once cosmics + enchant fire runes are owned and the Lundail shelf is reserved (leave=250), skip the 326t empty Wilderness trip
+        // even if 1 optional Lumbridge/Varrock teleport Earth or Fire rune is missing (smithing.ts falls back to Varrock Tele).
         v.ownedCounts!.set(564, 4);
+        v.ownedCounts!.set(554, 20);
+        v.ownedCounts!.set(557, 0);
+        const stepNoEarth = superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v, () => 250);
+        expect(stepNoEarth.skipIfOwnedIds).toEqual([561]);
+        expect(stepNoEarth.skipReason).toContain('leave=250');
+        expect(stepDecision(stepNoEarth, v).run).toBe(false);
+        expect(forgingSupplyForRow(v, () => 250).runeCoins).toBe(0);
+
         v.ownedCounts!.set(554, 21);
         v.ownedCounts!.set(557, 1);
         const stepOwned = superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v, () => 250);
