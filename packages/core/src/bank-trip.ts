@@ -512,6 +512,7 @@ export async function tryOpenBankerNpc(
  });
  if (!picked) return false;
  const genBefore = requireObs ? (s.bankObservation?.()?.generation ?? -1) : -1;
+ const sentTick = typeof s.tick === 'function' ? s.tick() : undefined;
  let sent = false;
  if (typeof s.direct === 'function') {
   const reply = (await s.direct({
@@ -530,8 +531,12 @@ export async function tryOpenBankerNpc(
  const waitFn = options.waitUntilFn ?? (typeof s.onTick === 'function' ? fastBankWaitUntil(s) : undefined);
  if (!waitFn) return bankOpenNow(s);
  const waitTicksCap = Math.max(1, Math.min(options.timeoutTicks ?? 3, 4));
+ // Wait past sentTick before inspecting dialog.isOpen: an already-open single level-up modal on sentTick is
+ // closed directly by the server's OpNpcHandler, so firing clickDialogOption on sentTick sends a refused
+ // ResumePauseButton behind OpNpc in the same tick (Qual #15 s7 t=165424 at Falador West Bank).
+ const pastSendTick = () => sentTick === undefined || (typeof s.tick === 'function' && s.tick() > sentTick);
  await waitFn(
-  () => Boolean(options.stop?.()) || ready(genBefore) || Boolean(state()?.dialog?.isOpen),
+  () => Boolean(options.stop?.()) || ready(genBefore) || (pastSendTick() && Boolean(state()?.dialog?.isOpen)),
   waitTicksCap,
  );
  // If stacked single-option continue dialogs (e.g. queued level-up notices) popped right after APNPC3 was queued,

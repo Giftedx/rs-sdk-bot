@@ -366,3 +366,38 @@ test('tryOpenBankerNpc does not treat a leaveBank tick stale bank.isOpen as alre
  for(const cb of [...listeners])cb();
  expect(await p).toBe(true);
 });
+
+test('tryOpenBankerNpc waits past sentTick so a single level-up modal closed by OpNpc does not send a refused ResumePauseButton', async () => {
+ const {tryOpenBankerNpc}=await import('../src/bank-trip');
+ // Qual #15 s7 t=165424 at Falador West Bank (2945,3368): a single Herblore level-up modal was open when APNPC3
+ // fired; OpNpcHandler closes the modal and opens the bank on sentTick, so clickDialogOption on sentTick is refused.
+ let tick=10,bankOpen=false,dialogOpen=true;
+ const directCalls:any[]=[];
+ const listeners=new Set<()=>void>();
+ const s={
+  tick:()=>tick,
+  onTick:(cb:()=>void)=>{listeners.add(cb);return ()=>listeners.delete(cb);},
+  sdk:{
+   getState:()=>({
+    tick,
+    player:{worldX:2945,worldZ:3368,level:0},
+    bank:{isOpen:bankOpen,items:[]},
+    dialog:{isOpen:dialogOpen,pageId:'lvl:1',options:[{index:0,text:'Click here to continue'}]},
+    nearbyNpcs:[{index:3167,name:'Banker',x:2945,z:3366,tileX:2945,tileZ:3366,distance:2,optionsWithIndex:[{text:'Bank',opIndex:3}]}],
+   }),
+  },
+  direct:async(a:any)=>{
+   directCalls.push({tick,...a});
+   return {success:true};
+  },
+ };
+ const p=tryOpenBankerNpc(s as any,{timeoutTicks:3});
+ for(let m=0;m<6;m++)await Promise.resolve();
+ // Same tick as send: must NOT fire clickDialogOption behind interactNpc.
+ expect(directCalls.map(c=>c.type)).toEqual(['interactNpc']);
+ // Next tick: server processed OpNpc, closed the single level-up modal, and opened the bank.
+ tick=11;dialogOpen=false;bankOpen=true;
+ for(const cb of [...listeners])cb();
+ expect(await p).toBe(true);
+ expect(directCalls.map(c=>c.type)).toEqual(['interactNpc']);
+});
