@@ -7,7 +7,7 @@ import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inSlayerTowerUpper, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -497,6 +497,8 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(inSlayerTowerUpper({ worldX: 3417, worldZ: 3565, level: 0 })).toBe(false);
     expect(inLegendsBasement({ worldX: 2701, worldZ: 9775, level: 0 })).toBe(true);
     expect(inLegendsBasement({ worldX: 2728, worldZ: 3348, level: 0 })).toBe(false);
+    expect(inLegendsYard({ worldX: 2728, worldZ: 3350, level: 0 })).toBe(true);
+    expect(inLegendsYard({ worldX: 2728, worldZ: 3349, level: 0 })).toBe(false);
     expect(slayerStallBudget('bloodveld')).toEqual({ minTicks: 180, maxTicks: 260 });
     expect(slayerStallBudget('trolls')).toEqual({ minTicks: 140, maxTicks: 200 });
 

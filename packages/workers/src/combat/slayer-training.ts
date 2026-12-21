@@ -349,7 +349,7 @@ const inAsgarnianIce = (p: Pos) => inBox(p, 2985, 9535, 3075, 9600);
 const inKaramjaVolcano = (p: Pos) => inBox(p, 2815, 9540, 2875, 9615);
 export const inSlayerTowerUpper = (p: Pos) => inBox(p, 3404, 3530, 3455, 3585, 1);
 export const inLegendsBasement = (p: Pos) => inBox(p, 2685, 9755, 2740, 9795);
-const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
+export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
 const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
 const isEdgeDest = (dest: Point) => EDGE_POINTS.some(e => e.x === dest.x && e.z === dest.z && e.level === dest.level);
 type Walk = (p: Point, tolerance: number) => Promise<void>;
@@ -678,7 +678,8 @@ async function leaveLegendsBasement(s: Session, stop: () => boolean) {
     }
     if (inLegendsYard(p())) {
         await walkLocal(s, { x: 2728, z: 3350, level: 0 }, 1, stop, 40);
-        await clickLocUntil(s, LEGENDS_GATE, () => (p()?.worldZ ?? 9999) <= 3348, stop, 'Legends gate exit');
+        // legends_gate.rs2 ~open_and_close_double_door3 steps 1 tile south onto (2728,3349) (!inLegendsYard).
+        await clickLocUntil(s, LEGENDS_GATE, () => !inLegendsYard(p()), stop, 'Legends gate exit');
     }
 }
 
