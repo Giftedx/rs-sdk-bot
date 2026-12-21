@@ -119,6 +119,7 @@ import {
     sameSideSpawnsFirst,
     stageTour,
     stageTourInputs,
+    useStageTour,
     lessBought,
     jailerBowKit,
     keepsItem,
@@ -2277,7 +2278,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const tour = buyOrder.early.length && gather.gathers.length && !heckelDust && !manorFood && !manorPoison && quest !== 'scorpion'
                 ? stageTour(buyOrder.early, gather.gathers, tourStart, prepEnd, gather.gathers.map((g) => gatherTourTiles(g, [tourStart, prepEnd], skill)), stageTourInputs(gather.gathers, toolIds))
                 : null;
-            const joint = tour && tour.steps.length > 2 ? tour : null;
+            const joint = useStageTour(tour) ? tour : null;
             if (tour) console.log(`QUEST_SWEEP_STAGE_TOUR ${JSON.stringify({ split: tour.split, joint: tour.joint, used: !!joint, steps: tour.steps.map((x) => ('buys' in x ? { buys: x.buys.map((b) => b.id) } : { gathers: x.gathers.map((g) => g.id) })) })}`);
             if (!joint && gather.gathers.length && !manorFood && !manorPoison && quest !== 'scorpion') {
                 const preTiles = [...buyOrder.early.map((b) => b.tile), ...(heckelDust ? [HECKEL_DUST.ground] : [])];

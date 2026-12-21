@@ -47,12 +47,15 @@ const TENZING = { npc: 1071, name: 'Tenzing', tile: { x: 2820, z: 3556, level: 0
 const FLOWER_GIRL = { npc: 1378, name: 'Flower Girl', tile: { x: 2514, z: 3866, level: 0 } };
 // Miscellania Gardener Gunnhild sells an iron sickle for 15 coins (area_miscellania/scripts/gardener_gunnhild.rs2:50-58).
 const GUNNHILD = { npc: 1398, name: 'Gardener Gunnhild', tile: { x: 2526, z: 3852, level: 0 } };
+// Falador Rising Sun Inn Barmaid sells Wizard's mind bomb for 2 coins (area_falador/scripts/barmaid.rs2:49-72, m46_52 0 13 42: 736).
+const RISING_SUN_BARMAID = { npc: 736, name: 'Barmaid', tile: { x: 2957, z: 3370, level: 0 } };
 export const NPC_SOURCES: Record<number, NpcSource> = {
     954: { ...NED, needs: [], coins: 15, yields: 1, choices: [/yes, i would like some rope/i, /okay, please sell me some rope/i] },
     1793: { ...WYSON, needs: [], coins: 20, yields: 2, choices: [/looking for woad leaves/i, /how about 20 coins/i] },
     1763: { ...AGGIE, needs: [{ id: 1951, count: 3 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make red dye/i, /^okay, make me some red dye/i] },
     1765: { ...AGGIE, needs: [{ id: 1957, count: 2 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make yellow dye/i, /^okay, make me some yellow dye/i] },
     1767: { ...AGGIE, needs: [{ id: 1793, count: 2 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make blue dye/i, /^okay, make me some blue dye/i] },
+    1907: { ...RISING_SUN_BARMAID, needs: [], coins: 2, yields: 1, choices: [/mind bomb/i] },
     2472: { ...FLOWER_GIRL, needs: [], coins: 15, yields: 1, choices: [/yes, please/i] },
     3105: { ...TENZING, needs: [], coins: 12, yields: 1, choices: [/can i buy some climbing boots/i, /ok, sounds good/i] },
     3899: { ...GUNNHILD, needs: [], coins: 15, yields: 1, choices: [/what do you have for sale/i, /i'd like an iron sickle, please/i] },

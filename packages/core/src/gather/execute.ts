@@ -225,8 +225,8 @@ const inRatPen = (t: Tile) => t.level === 0 && t.x >= RAT_PEN.x0 && t.x <= RAT_P
 // plan-34-qp-early-xp) walked its spawns in plan order, planks north of Ardougne, sand at Yanille, seaweed at Rellekka,
 // then the Falador range and furnace: 2,249 ticks to stage. Sand, seaweed, planks is a 1,374-tile tour against 1,606.
 export const KILL_ORDER_EXACT = 6;
+const TOPO_ORDER_EXACT = 8;
 const freeKill = (g: Gather) => g.how === 'spawn' || (g.how === 'kill' && !killSeries(g));
-const recipeStep = (g: Gather) => g.how === 'use' || g.how === 'combine' || g.how === 'identify';
 function gatherInputIds(g: Gather): number[] {
     if (g.how === 'use') {
         const src = USE_SOURCES[g.id];
@@ -240,23 +240,26 @@ function gatherInputIds(g: Gather): number[] {
     }
     if (g.how === 'burn') {
         const src = BURN_SOURCES[g.id];
-        return src ? (src.uses !== undefined ? [src.logs, src.uses] : [src.logs]) : [];
+        return src ? (src.uses !== undefined ? [src.logs, src.uses, TINDERBOX] : [src.logs, TINDERBOX]) : [];
     }
     if (g.how === 'npc') return (NPC_SOURCES[g.id]?.needs ?? []).map(n => n.id);
+    if (g.how === 'milk') return [BUCKET];
+    if (g.how === 'mine') return [...PICKAXES];
+    if (g.how === 'chop') return [...AXES];
     return [];
 }
 
 /**
- * Dependency-respecting topological tour order when a small gather list (<= KILL_ORDER_EXACT) consists of spawns and
- * recipe steps (use/combine/identify) with at least one in-list producer->consumer edge (e.g. Horror from the Deep and
- * Observatory Quest: planks, sand, seaweed, soda ash, molten glass). Independent spawns (such as Barbarian Outpost
- * planks) can move after recipe steps near the destination, and seaweed can pair directly with its range step.
+ * Dependency-respecting topological tour order when a gather list (<= TOPO_ORDER_EXACT) has at least one in-list
+ * producer->consumer edge (e.g. Observatory Quest, Horror from the Deep, Dragon Slayer, Goblin Diplomacy).
+ * Uses incremental frontier DP with lossless branch-and-bound pruning (`minV >= bestCost`), preserving exact
+ * `tourCost` and lexicographic tie-breaking with the plan order.
  */
 export function killTourOrder(gathers: readonly Gather[], start: Tile, destination: Tile | undefined, sets: readonly (readonly Tile[] | null)[]): number[] {
     let order = gathers.map((_, i) => i);
     const open = sets.map(s => s && s.filter(t => !inRatPen(t)));
     const cost = (o: readonly number[]) => tourCost(start, o.map(k => open[k] ?? null), destination);
-    if (gathers.length >= 2 && gathers.length <= KILL_ORDER_EXACT && gathers.every(g => g.how === 'spawn' || recipeStep(g))) {
+    if (gathers.length >= 2 && gathers.length <= TOPO_ORDER_EXACT) {
         const deps: number[][] = gathers.map(() => []);
         let hasEdge = false;
         for (let i = 0; i < gathers.length; i++) {
@@ -269,26 +272,43 @@ export function killTourOrder(gathers: readonly Gather[], start: Tile, destinati
             }
         }
         if (hasEdge) {
-            let best = order, bestCost = Infinity;
+            let best = order, bestCost = cost(order);
             const used = new Array<boolean>(gathers.length).fill(false);
             const taken: number[] = [];
-            const pickTopo = () => {
+            const pickTopo = (at: readonly Tile[], v: readonly number[]) => {
                 if (taken.length === gathers.length) {
-                    const c = cost(taken);
+                    let c = Infinity;
+                    for (let j = 0; j < at.length; j++) c = Math.min(c, v[j]! + (destination ? cheb(at[j]!, destination) : 0));
                     if (c < bestCost) { best = [...taken]; bestCost = c; }
                     return;
                 }
                 for (let i = 0; i < gathers.length; i++) {
                     if (used[i]) continue;
                     if (!deps[i]!.every(d => used[d])) continue;
+                    const set = open[i];
+                    let nextAt = at, nextV = v;
+                    if (set?.length) {
+                        let minV = Infinity;
+                        const nv = new Array<number>(set.length);
+                        for (let s = 0; s < set.length; s++) {
+                            const t = set[s]!;
+                            let m = Infinity;
+                            for (let j = 0; j < at.length; j++) m = Math.min(m, v[j]! + cheb(at[j]!, t));
+                            nv[s] = m;
+                            if (m < minV) minV = m;
+                        }
+                        if (minV >= bestCost) continue;
+                        nextAt = set;
+                        nextV = nv;
+                    }
                     used[i] = true;
                     taken.push(i);
-                    pickTopo();
+                    pickTopo(nextAt, nextV);
                     taken.pop();
                     used[i] = false;
                 }
             };
-            pickTopo();
+            pickTopo([start], [0]);
             return best;
         }
     }

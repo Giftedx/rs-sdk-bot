@@ -121,6 +121,51 @@ test('dependency-respecting topological tour uses Kandarin ranges and places ind
     expect(horSets[3]!.some(p => p.x === 2648 && p.z === 3297)).toBe(true);
 });
 
+test('mixed-how topological tour orders Dragon Slayer and Goblin Diplomacy without backtracking and preserves milk->bucket dependency', () => {
+    const FALADOR_WEST = t(2945, 3368);
+
+    // Dragon Slayer (7 gathers: spawn, npc, mine, use, combine, use, spawn): Falador Barmaid (1907) and
+    // Falador fountain (1929) run locally before crossing west to Fishing Guild / Barbarian Outpost.
+    const CHAMPIONS_GUILD = t(3190, 3358);
+    const dragon: Gather[] = [
+        { id: 960, count: 3, how: 'spawn' }, { id: 1907, count: 1, how: 'npc' }, { id: 434, count: 1, how: 'mine' },
+        { id: 1929, count: 1, how: 'use' }, { id: 1761, count: 1, how: 'combine' }, { id: 1791, count: 1, how: 'use' },
+        { id: 301, count: 1, how: 'spawn' },
+    ];
+    const dragonSets = dragon.map(g => gatherTourTiles(g, [FALADOR_WEST, CHAMPIONS_GUILD]));
+    const dragonOrder = killTourOrder(dragon, FALADOR_WEST, CHAMPIONS_GUILD, dragonSets);
+    const dragonIds = dragonOrder.map(k => dragon[k]!.id);
+    expect(dragonIds[0]).toBe(1907);
+    expect(dragonIds.indexOf(434)).toBeLessThan(dragonIds.indexOf(1761));
+    expect(dragonIds.indexOf(1929)).toBeLessThan(dragonIds.indexOf(1761));
+    expect(dragonIds.indexOf(1761)).toBeLessThan(dragonIds.indexOf(1791));
+    expect(tourCost(FALADOR_WEST, dragonOrder.map(k => dragonSets[k]!), CHAMPIONS_GUILD)).toBeLessThan(1100);
+    expect(tourCost(FALADOR_WEST, dragonSets, CHAMPIONS_GUILD)).toBeGreaterThan(1400);
+
+    // Goblin Diplomacy (7 gathers: kill, pick, npc, npc, npc, combine, npc): Falador Park woad (1793) and
+    // Draynor dyes run before Goblin Village kills (288), landing right at the quest start.
+    const GOBLIN_VILLAGE = t(2957, 3504);
+    const gobdip: Gather[] = [
+        { id: 288, count: 3, how: 'kill' }, { id: 1957, count: 2, how: 'pick' }, { id: 1793, count: 2, how: 'npc' },
+        { id: 1763, count: 1, how: 'npc' }, { id: 1765, count: 1, how: 'npc' }, { id: 1769, count: 1, how: 'combine' },
+        { id: 1767, count: 1, how: 'npc' },
+    ];
+    const gobSets = gobdip.map(g => gatherTourTiles(g, [FALADOR_WEST, GOBLIN_VILLAGE]));
+    const gobOrder = killTourOrder(gobdip, FALADOR_WEST, GOBLIN_VILLAGE, gobSets);
+    const gobIds = gobOrder.map(k => gobdip[k]!.id);
+    expect(gobIds[gobIds.length - 1]).toBe(288);
+    expect(gobIds.indexOf(1957)).toBeLessThan(gobIds.indexOf(1765));
+    expect(gobIds.indexOf(1763)).toBeLessThan(gobIds.indexOf(1769));
+    expect(gobIds.indexOf(1765)).toBeLessThan(gobIds.indexOf(1769));
+    expect(gobIds.indexOf(1793)).toBeLessThan(gobIds.indexOf(1767));
+    expect(tourCost(FALADOR_WEST, gobOrder.map(k => gobSets[k]!), GOBLIN_VILLAGE)).toBeLessThan(650);
+    expect(tourCost(FALADOR_WEST, gobSets, GOBLIN_VILLAGE)).toBeGreaterThan(800);
+
+    // Milk (1927) must keep its bucket (1925) dependency even when visiting the cow first would be shorter.
+    const milkList: Gather[] = [{ id: 1925, count: 1, how: 'spawn' }, { id: 1927, count: 1, how: 'milk' }];
+    expect(killTourOrder(milkList, t(0, 0), t(100, 0), [[t(90, 0)], [t(10, 0)]])).toEqual([0, 1]);
+});
+
 test('gatherItems walks the druid meats in tour order, the rats at 2999,3194 and not in the pen', async () => {
     const player = { worldX: FALADOR_BANK.x, worldZ: FALADOR_BANK.z, level: 0 };
     const inventory: { id: number; count: number }[] = [];
