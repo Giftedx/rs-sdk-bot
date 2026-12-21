@@ -230,6 +230,33 @@ export function menuBatchOption(
     return { component: menu, count: 1 };
 }
 
+/** True when a menu recipe uses the 2-tick %action_delay weakqueue loop (`cut_logs.rs2:80-109`), where re-sending
+ *  OpHeldU + IfButton on each observed cut tick T lands on T+1 with sub(%action_delay, map_clock) = 1 (2.00t vs 3.00t). */
+export function isTwoTickWeakQueueMenu(recipeName: string, menu?: string): boolean {
+    return Boolean(menu && /^(skill_multi[23]):make1_([a-c])$/.test(menu) && recipeName.startsWith('cut-bow:'));
+}
+
+/** Picks a 2-tick re-trigger menu option that never exceeds `want` (preserving kept logs / caps) while avoiding
+ *  Make-X (`3` packets) whenever Make-10/5/1 (`2` packets) covers the remaining count safely. */
+export function twoTickMenuBatchOption(
+    menu: string,
+    want: number,
+    heldCraftable?: number,
+    allowMakeX = true,
+): MenuBatchOption {
+    const multiMatch = /^(skill_multi[23]):make1_([a-c])$/.exec(menu);
+    if (!multiMatch) return menuBatchOption(menu, want, heldCraftable, allowMakeX);
+    const [, iface, slot] = multiMatch;
+    if (want <= 1) return { component: menu, count: 1 };
+    if (want >= 10) return { component: `${iface}:make10_${slot}`, count: Math.min(10, want) };
+    if (want >= 5) return { component: `${iface}:make5_${slot}`, count: 5 };
+    if (heldCraftable !== undefined && want === heldCraftable) {
+        return { component: `${iface}:make5_${slot}`, count: want };
+    }
+    if (allowMakeX) return { component: `${iface}:makex_${slot}`, count: want, makeX: true };
+    return { component: menu, count: 1 };
+}
+
 type CountClient = { writeOpcode?: (op: number) => void; out?: { p4?: (v: number) => void }; flush?: () => void; dialogInputOpen?: boolean };
 
 /** True when the native client can write RESUME_P_COUNTDIALOG before it sees the count box (lite submitCountDialog waits for it). */
@@ -518,6 +545,7 @@ export async function runInventoryBank(
             // on the first log, click the button, send the count) starts the next chain before the client sees the logs.
             // Withdraw-all fills the free slots in order (inv_add), so with only the tool left the first log lands in the
             // lowest slot the tool does not hold. A count that lands by %action_delay keeps the 3-tick rhythm.
+            const use2tReset = isTwoTickWeakQueueMenu(r.name, r.menu);
             type PreStart = { opt: ReturnType<typeof menuBatchOption>; xp: number };
             let preStarted: PreStart | null = null;
             const fastRefill = async (remActions: number): Promise<boolean> => {
@@ -536,7 +564,9 @@ export async function runInventoryBank(
                 if (!bankRow || !toolRow) return false;
                 const n = Math.min(27, bankRow.count);
                 if (n < 1 || n > remActions) return false;
-                const opt = menuBatchOption(r.menu, n, n, true);
+                const opt = use2tReset
+                    ? twoTickMenuBatchOption(r.menu, n, n, true)
+                    : menuBatchOption(r.menu, n, n, true);
                 const xp0 = s.sdk.getSkillXp(r.skill) ?? 0, held = count(r.product);
                 // Rev 289 isComponentVisible rejects inventory OpHeldU (3214) while bank ModalState.SIDE (5063) is open;
                 // walkCloseBank sends MOVE_GAMECLICK (234) on the current tile to close the bank synchronously.
@@ -744,7 +774,11 @@ export async function runInventoryBank(
                         const canCountDialog =
                             typeof s.sdk.sendCountDialog === 'function' ||
                             typeof (s.client as { collectBotState?: unknown } | undefined)?.collectBotState === 'function';
-                        const opt = pre ? pre.opt : menuBatchOption(r.menu, invCanMake, heldCraftable, canCountDialog);
+                        const opt = pre
+                            ? pre.opt
+                            : use2tReset && fastMenu
+                              ? twoTickMenuBatchOption(r.menu, invCanMake, heldCraftable, canSendCountNow(s.client))
+                              : menuBatchOption(r.menu, invCanMake, heldCraftable, canCountDialog);
                         const fast = Boolean(pre) || (fastMenu && (!opt.makeX || canSendCountNow(s.client)));
                         if (fast && !pre) {
                             // One tick: walkCloseBank synchronously clears bank ModalState.SIDE (Rev 289 isComponentVisible
@@ -818,8 +852,9 @@ export async function runInventoryBank(
                         // After a one-tick refill, every product held was made after the deposit.
                         let snapPrev = read();
                         if (pre) snapPrev = { items: { ...snapPrev.items, [r.product]: 0 }, xp: pre.xp };
-                        const maxMenuTicks = opt.count * 3 + 6;
-                        for (let mt = 0; mt < maxMenuTicks && batchActions < opt.count && made < maximum && attempts < maxAttempts && !over() && !reached(); mt++) {
+                        const batchTarget = use2tReset && fast ? invCanMake : opt.count;
+                        const maxMenuTicks = batchTarget * 3 + 6;
+                        for (let mt = 0; mt < maxMenuTicks && batchActions < batchTarget && made < maximum && attempts < maxAttempts && !over() && !reached(); mt++) {
                             await waitTicks(s, 1);
                             const snapNow = read();
                             const prodDelta = Math.max(0, (snapNow.items[r.product] ?? 0) - (snapPrev.items[r.product] ?? 0));
@@ -844,11 +879,38 @@ export async function runInventoryBank(
                             }
                             snapPrev = snapNow;
                             const stLoop = s.sdk.getState();
-                            if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen && (mt > 0 || batchActions > 0)) {
-                                await dismissDialogs(s, over);
+                            if (r.inputs.some(inp => count(inp.id) < inp.units) || (r.optionalInputs ?? []).some(id => count(id) < 1)) {
                                 break;
                             }
-                            if (r.inputs.some(inp => count(inp.id) < inp.units) || (r.optionalInputs ?? []).some(id => count(id) < 1)) {
+                            if (
+                                use2tReset
+                                && fast
+                                && totalActions > 0
+                                && batchActions < batchTarget
+                                && made < maximum
+                                && attempts < maxAttempts
+                                && !over()
+                                && !reached()
+                                && !stLoop?.player?.delayed
+                            ) {
+                                const heldNow = Math.min(...r.inputs.map(inp => Math.floor(count(inp.id) / inp.units)));
+                                const remNow = Math.min(batchTarget - batchActions, Math.ceil((maximum - made) / units), maxAttempts - attempts, heldNow);
+                                if (remNow > 0) {
+                                    const reOpt = twoTickMenuBatchOption(r.menu, remNow, heldNow, canSendCountNow(s.client));
+                                    const curInv = inv();
+                                    const reSrc = curInv.find(i => i.id === (r.tools[0] ?? r.inputs[0]!.id));
+                                    const reDst = r.tools.length ? curInv.find(i => i.id === r.inputs[0]!.id) : undefined;
+                                    if (reSrc && reDst && (!reOpt.makeX || canSendCountNow(s.client))) {
+                                        await reserveUserEvents(s, reOpt.makeX ? 3 : 2);
+                                        await s.direct({ type: 'useItemOnItem', sourceSlot: reSrc.slot, targetSlot: reDst.slot, reason: 'SDK' });
+                                        await s.direct({ type: 'clickComponent', componentId: componentId(reOpt.component), reason: 'SDK' });
+                                        if (reOpt.makeX) sendCountNow(s.client, reOpt.count);
+                                        continue;
+                                    }
+                                }
+                            }
+                            if (stLoop?.dialog?.isOpen && !stLoop?.interface?.isOpen && (mt > 0 || batchActions > 0)) {
+                                await dismissDialogs(s, over);
                                 break;
                             }
                             if (menuIdle >= 6) break;

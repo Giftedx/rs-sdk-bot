@@ -70,7 +70,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { envReserveCounts } from '../../packages/core/src/walk-leg';
-import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/workers/src/bank-artisan/crafting-production';
+import { canSendCountNow, clearCountFlag, sendCountNow, twoTickMenuBatchOption } from '../../packages/workers/src/bank-artisan/crafting-production';
 import { fletchLogMenuOption, fletchLongbowPlan, longbowLogsNeeded, shaftLogsNeeded, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { onEntrana } from '../../packages/core/src/danger';
 import { reserveUserEvents } from '../../packages/workers/src/bank-artisan/burst';
@@ -1182,11 +1182,14 @@ try {
         const count = () => ((s.sdk.getInventory() ?? []) as any[]).filter(isTarget).length;
         const fx0 = fxp(), n0 = count();
         const cutLimit = FLETCH === 'longbow' && FLETCH_USE_BANK_STRINGS ? willowLogsNeeded() : Infinity;
+        const cutMenu = `${menu}:make1_${slot}`;
         let cutThisPack = 0;
         for (let r = 0; r < 12 && count() > keep && cutThisPack < cutLimit && left() > 0 && !died; r++) {
             const want = Math.min(count() - keep, cutLimit - cutThisPack);
             if (want <= 0) break;
-            const opt = fletchLogMenuOption(menu, slot, want, count() - keep);
+            const opt = fastMenu
+                ? twoTickMenuBatchOption(cutMenu, want, count(), canSendCountNow(s.client))
+                : fletchLogMenuOption(menu, slot, want, count() - keep);
             const button = componentId(opt.component);
             const fast = fastMenu && (!opt.makeX || canSendCountNow(s.client));
             if (!fast && st()?.modalOpen) await closeModals();
@@ -1195,14 +1198,12 @@ try {
             if (knife === undefined || !log) await end(false, 'fletch needs a knife and a log');
             if (fast) {
                 // One tick (crafting-production.ts runInventoryBank): use the knife (the menu opens), click the button
-                // (it resumes) and send the count (it resumes p_countdialog). A count that lands by %action_delay keeps
-                // the 3-tick rhythm (cut_logs.rs2 process_fletch_logs). The use closes a level-up dialog at once
-                // (OpHeldUHandler.ts clearPendingAction); no CloseModal goes with it, because the engine acts on
-                // CloseModal in the player's turn and would close the new menu too (CloseModalHandler.ts).
+                // (it resumes) and send the count (it resumes p_countdialog). Re-triggering on each cut tick keeps the
+                // exact 2-tick %action_delay rhythm (cut_logs.rs2:80-109) and clears level-up banners in 0 extra ticks.
                 await reserveUserEvents(s, opt.makeX ? 3 : 2);
                 await s.direct({ type: 'useItemOnItem', sourceSlot: knife!, targetSlot: log.slot, reason: 'SDK' });
                 await s.direct({ type: 'clickComponent', componentId: button, reason: 'SDK' });
-                if (opt.makeX) sendCountNow(s.client, want);
+                if (opt.makeX) sendCountNow(s.client, opt.count);
             } else {
             const hadDlg = Boolean(st()?.dialog?.isOpen);
             const openTick = now();
@@ -1214,15 +1215,37 @@ try {
             if (opt.makeX && !fast) {
                 const c = s.client as { isChatBackInputOpen?: () => boolean } | undefined;
                 if (typeof c?.isChatBackInputOpen === 'function') await waitUntil(s, () => died || Boolean(c.isChatBackInputOpen?.()), { timeoutTicks: 4 });
-                if (typeof s.sdk.sendCountDialog === 'function') await s.sdk.sendCountDialog(want);
-                else await s.direct({ type: 'submitCountDialog', value: want, reason: 'SDK' });
+                if (typeof s.sdk.sendCountDialog === 'function') await s.sdk.sendCountDialog(opt.count);
+                else await s.direct({ type: 'submitCountDialog', value: opt.count, reason: 'SDK' });
             }
-            // A level-up dialog ends the chain: the next pass closes it and starts the chain again at once.
+            // Re-send OpHeldU + IfButton immediately on each cut tick T so it runs on T+1 with sub(%action_delay, map_clock) = 1,
+            // firing the next bow on T+2 (2.00t/log vs 3.00t/log auto-chain) and clearing any level-up dialog in 0 extra ticks.
             let prev = count(), idle = 0;
             while (count() > keep && cutThisPack < cutLimit && idle < 4 && left() > 0 && !died) {
                 await waitTicks(s, 1);
                 const n = count();
-                if (n < prev) { const d = prev - n; logsCut += d; cutThisPack += d; prev = n; idle = 0; } else idle++;
+                if (n < prev) {
+                    const d = prev - n;
+                    logsCut += d;
+                    cutThisPack += d;
+                    prev = n;
+                    idle = 0;
+                    const remWant = Math.min(n - keep, cutLimit - cutThisPack);
+                    if (fast && remWant > 0 && left() > 0 && !died && !st()?.player?.delayed) {
+                        const reOpt = twoTickMenuBatchOption(cutMenu, remWant, n, canSendCountNow(s.client));
+                        const reKnife = slotOf(/^knife$/i);
+                        const reLog = ((s.sdk.getInventory() ?? []) as any[]).find(isTarget);
+                        if (reKnife !== undefined && reLog && (!reOpt.makeX || canSendCountNow(s.client))) {
+                            await reserveUserEvents(s, reOpt.makeX ? 3 : 2);
+                            await s.direct({ type: 'useItemOnItem', sourceSlot: reKnife, targetSlot: reLog.slot, reason: 'SDK' });
+                            await s.direct({ type: 'clickComponent', componentId: componentId(reOpt.component), reason: 'SDK' });
+                            if (reOpt.makeX) sendCountNow(s.client, reOpt.count);
+                            continue;
+                        }
+                    }
+                } else {
+                    idle++;
+                }
                 if (st()?.dialog?.isOpen) break;
             }
             if (fast) {
