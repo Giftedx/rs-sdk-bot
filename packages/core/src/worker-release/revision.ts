@@ -13,25 +13,48 @@ import { codeFile, kind, launchEntries, posix, root, ts, tsVersion, workerLaunch
 // The digests are kept on disk under the hash of the file's bytes, so only a changed file is parsed again.
 const digestStore = (base: string) => join(base, '.practice', 'cache', 'release', 'digests.json');
 const digestStoreVersion = () => RELEASE_DIGEST_VERSION + ':typescript-' + tsVersion();
+// Process-wide content-addressed digest cache keyed strictly by (digestStoreVersion, sha256(bytes) + extname(p)).
+// Pure function of file bytes + extension + TS version, so verifying two checkouts (e.g. source vs scratch copy)
+// never parses the same 438 TypeScript files twice when digests.json is absent. Cleared by forgetReleaseMemory().
+const memoryDigests = new Map<string, string>();
+let memoryDigestsVersion = '';
 function revisionOf(base: string, files: readonly string[], memo: ReleaseMemo): string {
     const hash = createHash('sha256');
+    const ver = digestStoreVersion();
+    if (memoryDigestsVersion !== ver) {
+        memoryDigests.clear();
+        memoryDigestsVersion = ver;
+    }
     let kept = memo.get('digests') as Record<string, string> | undefined, added = false;
     if (!kept) {
         kept = {};
-        try { const disk = JSON.parse(readFileSync(digestStore(base), 'utf8')); if (disk?.version === digestStoreVersion() && disk.digests && typeof disk.digests === 'object') kept = disk.digests as Record<string, string>; } catch { /* no store yet */ }
+        try { const disk = JSON.parse(readFileSync(digestStore(base), 'utf8')); if (disk?.version === ver && disk.digests && typeof disk.digests === 'object') kept = disk.digests as Record<string, string>; } catch { /* no store yet */ }
         memo.set('digests', kept);
     }
     for (const p of files) {
         const key = 'd:' + p; let digest = memo.get(key) as string | undefined;
         if (!digest) {
-            const bytes = readFileSync(join(base, p)), raw = createHash('sha256').update(bytes).digest('hex') + extname(p);
-            digest = kept[raw];
-            if (!digest) { digest = kept[raw] = releaseFileDigest(p, bytes, ts); added = true; }
+            let raw = memo.get('raw:' + p) as string | undefined;
+            let bytes: Buffer | undefined;
+            if (!raw) {
+                bytes = readFileSync(join(base, p));
+                raw = createHash('sha256').update(bytes).digest('hex') + extname(p);
+            }
+            digest = kept[raw] ?? memoryDigests.get(raw);
+            if (!digest) {
+                bytes ??= readFileSync(join(base, p));
+                digest = releaseFileDigest(p, bytes, ts);
+                added = true;
+            } else if (kept[raw] === undefined) {
+                added = true;
+            }
+            kept[raw] = digest;
+            memoryDigests.set(raw, digest);
             memo.set(key, digest);
         }
         hash.update(p + '\0' + digest + '\0');
     }
-    if (added) try { writeAtomicFile(digestStore(base), JSON.stringify({ version: digestStoreVersion(), digests: kept }), { ensureDir: true }); } catch { /* the store is optional */ }
+    if (added) try { writeAtomicFile(digestStore(base), JSON.stringify({ version: ver, digests: kept }), { ensureDir: true }); } catch { /* the store is optional */ }
     return hash.digest('hex');
 }
 export function releaseRevision(entries: readonly string[], base = root, memo: ReleaseMemo = new Map()): string {
@@ -90,6 +113,7 @@ export const onForgetReleaseMemory = (hook: () => void) => { forgetHooks.push(ho
 export const forgetReleaseMemory = () => {
     releaseByEntries.clear();
     inFlightAsync.clear();
+    memoryDigests.clear();
     for (const hook of forgetHooks) hook();
 };
 const releaseCacheFile = (base: string, key: string) => join(base, '.practice', 'cache', 'release', createHash('sha256').update(key).digest('hex').slice(0, 32) + '.json');
