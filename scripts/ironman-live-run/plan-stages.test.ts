@@ -8,7 +8,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
-import { stageProfile, STAGE_GUARDS } from './plan-stages';
+import { assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
@@ -25,7 +25,7 @@ import {
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
-import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
+import { XP_99, evaluateStage, resumeStages, stageForScript, type KeyedState, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const rows = () => planStages().map(s => s.args![1]!);
@@ -114,10 +114,14 @@ describe('the optimized-order stage plan', () => {
             delete process.env[PLAN_ACCOUNT_ENV];
             delete process.env.IRONMAN_PUBLIC_PLAN;
             const base = planOrder();
+            expect(base.length).toBe(79);
+            expect(base).toContain('slayer-99');
+            expect(base).toContain('qp-fenkenstrain');
             process.env.IRONMAN_PUBLIC_PLAN = 'trial';
             const order = planOrder();
-            expect(order.length).toBe(base.length + 2);
-            expect(order.filter(row => row !== 'slayer-99' && row !== 'qp-fenkenstrain')).toEqual(loadIronmanNextOrder()!);
+            expect(order.length).toBe(base.length);
+            expect(order.filter(row => row !== 'slayer-99' && row !== 'qp-fenkenstrain'))
+                .toEqual(loadIronmanNextOrder()!.filter(row => row !== 'slayer-99' && row !== 'qp-fenkenstrain'));
             expect(order.indexOf('cook-catherby')).toBeLessThan(order.indexOf('dragon-slayer'));
             expect(order.indexOf('fletch-40-unlock')).toBeLessThan(order.indexOf('fletch-banked-willows'));
             expect(order[order.indexOf('cook-catherby') + 1]).toBe('slayer-99');
@@ -187,7 +191,7 @@ describe('the optimized-order stage plan', () => {
 
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
-        expect(order.length).toBe(77);
+        expect(order.length).toBe(79);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
         expect(planStages()[1]!.id).toBe(`plan-01-${order[0]}`);
@@ -381,7 +385,7 @@ describe('the optimized-order stage plan', () => {
         expect(forgingSupplyForRow(v, () => 250).runeCoins).toBe(0);
     });
 
-    test('every stage runs the row module and declares an output; quest points rise to 145', () => {
+    test('every stage runs the row module and declares an output; quest points rise to 147 across 20 skills', () => {
         let qp = -1;
         for (const s of planStages()) {
             expect(s.kind).toBe('module');
@@ -389,7 +393,7 @@ describe('the optimized-order stage plan', () => {
             expect(s.outputs.qpAtLeast).toBeGreaterThanOrEqual(qp);
             qp = s.outputs.qpAtLeast!;
         }
-        expect(qp).toBe(145);
+        expect(qp).toBe(147);
         // A skill the plan has taken to 99 stays in every later stage's outputs.
         let at99: string[] = [];
         for (const s of planStages()) {
@@ -397,19 +401,80 @@ describe('the optimized-order stage plan', () => {
             for (const skill of at99) expect(now).toContain(skill);
             at99 = now;
         }
-        expect(at99.length).toBeGreaterThanOrEqual(17);
+        expect(at99).toHaveLength(20);
+        expect(at99).toContain('Slayer');
     });
 
-    test('only the final Fire trip can keep its runes without a bank handoff', () => {
+    test('only the final Fire trip keeps FINISH_AT_ALTAR=1 across the 22-board plan', () => {
         const stages = planStages();
         const finish = stages.filter(s => {
             const spec = planRowInfo(s.id)!.spec;
             return !('gap' in spec) && spec.steps.some(step => step.text.includes('FINISH_AT_ALTAR=1'));
         });
-        expect(finish).toEqual([stages.at(-1)!]);
+        expect(finish).toHaveLength(1);
         expect(finish[0]!.id).toMatch(/-rc-fire-yanille$/);
         expect(finish[0]!.outputs.skillsAt99).toHaveLength(19);
-        expect(finish[0]!.outputs.qpAtLeast).toBe(145);
+        expect(finish[0]!.outputs.qpAtLeast).toBe(147);
+    });
+
+    test('all three live Ironman accounts resolve 80 production stages with qp-fenkenstrain + slayer-99, 0 guard errors, and preserved resume prefixes', () => {
+        const prevAcc = process.env[PLAN_ACCOUNT_ENV];
+        const prevPub = process.env.IRONMAN_PUBLIC_PLAN;
+        const mkPassed = (passed: ReturnType<typeof planStages>, account: string): KeyedState => ({
+            account,
+            alt: 'Mightyrod',
+            stages: Object.fromEntries(passed.map(st => [st.id, {
+                status: 'passed' as const,
+                attempts: 1,
+                receipt: { stage: st.id, account, alt: st.needsAlt ? 'Mightyrod' : null, source: { sha: 'a'.repeat(40), dirty: [] }, exitCode: 0, finishedAt: '2026-12-21T00:00:00.000Z', state: null, outputs: {}, evaluation: { pass: true, missing: [] }, pass: true },
+            }])),
+        });
+        try {
+            delete process.env.IRONMAN_PUBLIC_PLAN;
+            for (const [account, passedRows, expectedFirstRemaining, expectedRemaining] of [
+                ['MoreHaggis', 22, 'monkey-madness', 57],
+                ['HaggisIron', 68, 'qp-fenkenstrain', 11],
+                ['IronKilt', 77, 'qp-fenkenstrain', 2],
+            ] as const) {
+                usePlanAccount(account);
+                const ord = planOrder();
+                const stages = planStages();
+                const sched = accountPlanSchedule(account);
+                expect(ord).toHaveLength(79);
+                expect(stages).toHaveLength(80);
+                expect(ord).toContain('qp-fenkenstrain');
+                expect(ord).toContain('slayer-99');
+                expect(sched.boards).toHaveLength(22);
+                expect(sched.unfinishedBoards).toBe(0);
+                expect(sched.qp).toBe(147);
+                expect(stages.at(-1)!.outputs.qpAtLeast).toBe(147);
+                expect(stages.at(-1)!.outputs.skillsAt99).toHaveLength(20);
+                expect(stages.at(-1)!.outputs.skillsAt99).toContain('Slayer');
+                expect(planGaps()).toEqual([]);
+                for (const st of stages) assertStageGuards(stageProfile(st, {}));
+                // Played prefix preserved; remaining stages include both qp-fenkenstrain and slayer-99.
+                const remaining = resumeStages(stages, mkPassed(stages.slice(0, passedRows + 1), account), account, 'Mightyrod');
+                expect(remaining).toHaveLength(expectedRemaining);
+                expect(remaining[0]!.args?.[1]).toBe(expectedFirstRemaining);
+                const remRows = remaining.map(s => s.args?.[1]);
+                expect(remRows).toContain('qp-fenkenstrain');
+                expect(remRows).toContain('slayer-99');
+            }
+            // MoreHaggis runs shilo-village and qp-morytania-chain before qp-fenkenstrain, so Fenkenstrain wire/bar batching applies without IRONMAN_PUBLIC_PLAN.
+            usePlanAccount('MoreHaggis');
+            const morySpec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;
+            expect('steps' in morySpec && morySpec.steps[0]!.text).toBe('scripts/route/morytania-prep.ts fenk');
+            const shiloSpec = planRowInfo(planStageForRow('shilo-village')!.id)!.spec;
+            expect('steps' in shiloSpec && shiloSpec.steps.some(s => s.text === 'scripts/route/bronze-wire.ts 4')).toBe(true);
+            // Practice-only live-runner guard stays intact.
+            expect(readFileSync(resolve(ROOT, 'scripts/ironman-live-run/live-runner.ts'), 'utf8'))
+                .toContain("if (process.env.IRONMAN_PUBLIC_PLAN) throw Error('Public route rehearsals are practice only')");
+        } finally {
+            if (prevAcc === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else process.env[PLAN_ACCOUNT_ENV] = prevAcc;
+            if (prevPub === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
+            else process.env.IRONMAN_PUBLIC_PLAN = prevPub;
+        }
     });
 
     test('every step names a script on disk, a real quest, and never trains past the row target or 99', () => {

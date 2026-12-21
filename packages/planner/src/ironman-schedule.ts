@@ -741,13 +741,15 @@ export function withPublicIronmanActivities(base: readonly IronmanActivity[], me
         relogs: { count: row.relogs, source: row.source, evidence: 'MEASURED' as const },
     });
     const list: IronmanActivity[] = [
-        ...base.map(a => {
-            // Lowe can supply the whole shortfall. Only crafting arrows earns Fletching XP.
-            if (a.id === 'arrows-own') return { ...a, xp: { ...a.xp, fletching: 0 } };
-            // The measured alchemy rate spends strung longbows once the iron platebodies run out.
-            if (a.id === 'magic-alch-lundail') return { ...a, requires: [...new Set([...(a.requires ?? []), 'fletch-willow'])] };
-            return a;
-        }),
+        ...base
+            .filter(a => a.id !== 'qp-fenkenstrain' && a.id !== publicTraining.slayer)
+            .map(a => {
+                // Lowe can supply the whole shortfall. Only crafting arrows earns Fletching XP.
+                if (a.id === 'arrows-own') return { ...a, xp: { ...a.xp, fletching: 0 } };
+                // The measured alchemy rate spends strung longbows once the iron platebodies run out.
+                if (a.id === 'magic-alch-lundail') return { ...a, requires: [...new Set([...(a.requires ?? []), 'fletch-willow'])] };
+                return a;
+            }),
         {
             id: 'qp-fenkenstrain', label: 'Creature of Fenkenstrain', kind: 'quest', guideOrder: 57,
             place: 'morytania', requires: ['qp-morytania-chain'], minLevel: { crafting: 20, thieving: 25 },

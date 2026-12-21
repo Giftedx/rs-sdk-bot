@@ -3612,7 +3612,8 @@
       "place": "ardougne",
       "qp": 0,
       "requires": [
-        "smith-iron-furnace"
+        "smith-iron-furnace",
+        "fletch-willow"
       ],
       "minLevel": {
         "magic": 66
@@ -3790,6 +3791,108 @@
           45912,
           45848,
           45963
+        ]
+      }
+    },
+    {
+      "id": "qp-fenkenstrain",
+      "label": "Creature of Fenkenstrain",
+      "kind": "quest",
+      "guideOrder": 57,
+      "place": "morytania",
+      "requires": [
+        "qp-morytania-chain"
+      ],
+      "minLevel": {
+        "crafting": 20,
+        "thieving": 25
+      },
+      "qp": 2,
+      "xp": {
+        "thieving": 25000
+      },
+      "lump": true,
+      "ticks": {
+        "floor": 1713,
+        "realistic": 1720
+      },
+      "coins": {
+        "cost": 53,
+        "source": "Qual #13 (50713961752 @ 898ea47188, s7/s8/s9 carried): ticks=1713/1720/1717, relogs=0/0/0, coinsDelta=-53/-53/-53"
+      },
+      "relogs": {
+        "count": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "source": "Qual #13 (50713961752 @ 898ea47188, s7/s8/s9 carried): ticks=1713/1720/1717, relogs=0/0/0, coinsDelta=-53/-53/-53",
+        "evidence": "MEASURED"
+      },
+      "evidence": "MEASURED",
+      "source": "Qual #13 (50713961752 @ 898ea47188, s7/s8/s9 carried): ticks=1713/1720/1717, relogs=0/0/0, coinsDelta=-53/-53/-53",
+      "strict": {
+        "segment": "ironman-plan-stages 62-qp-fenkenstrain",
+        "run": "50713961752",
+        "ticks": [
+          1713,
+          1720,
+          1717
+        ]
+      }
+    },
+    {
+      "id": "slayer-99",
+      "label": "Slayer to 99",
+      "kind": "skill",
+      "guideOrder": 58,
+      "place": "falador",
+      "endPlace": "ardougne",
+      "qp": 0,
+      "requires": [
+        "monkey-madness",
+        "cook-catherby"
+      ],
+      "minCombat": 70,
+      "minLevel": {
+        "attack": 60,
+        "strength": 60,
+        "prayer": 43
+      },
+      "train": {
+        "skill": "slayer",
+        "toLevel": 99,
+        "xpPerTick": {
+          "floor": 10.2709,
+          "realistic": 8.274
+        },
+        "side": {
+          "defence": 0,
+          "strength": 10.0397,
+          "hitpoints": 3.3253,
+          "magic": 0.0189
+        }
+      },
+      "coins": {
+        "cost": 10000,
+        "source": "Qual #13 (50713961752 @ 898ea47188, s7/s8/s9 uncached --trace IRONMAN_ELIGIBLE=1 RANDOM_EVENTS=0): ticks=107588/120674/97245, slayerXp/t=9.2847/8.2758/10.2709"
+      },
+      "relogs": {
+        "count": {
+          "floor": 7,
+          "realistic": 9
+        },
+        "source": "Qual #13 (50713961752 @ 898ea47188, s7/s8/s9 uncached --trace IRONMAN_ELIGIBLE=1 RANDOM_EVENTS=0): ticks=107588/120674/97245, slayerXp/t=9.2847/8.2758/10.2709",
+        "evidence": "MEASURED"
+      },
+      "evidence": "MEASURED",
+      "source": "Qual #13 (50713961752 @ 898ea47188, s7/s8/s9 uncached --trace IRONMAN_ELIGIBLE=1 RANDOM_EVENTS=0): ticks=107588/120674/97245, slayerXp/t=9.2847/8.2758/10.2709",
+      "strict": {
+        "segment": "ironman-plan-stages 74-slayer-99",
+        "run": "50713961752",
+        "ticks": [
+          107588,
+          120674,
+          97245
         ]
       }
     }
