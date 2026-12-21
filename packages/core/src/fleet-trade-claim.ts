@@ -475,32 +475,58 @@ function orphanedSwarmClaim(git: ReturnType<typeof fleetGitWindow>, claim: Fleet
     return seen !== null && now - seen >= ORPHAN_CLAIM_MS;
 }
 
-function qualifiedHostProof(root:string,claim:FleetSwarmClaim,target:ClaimIdentity,authorized:ReturnType<typeof assertSpentRecoveryConnection>,git:ReturnType<typeof fleetGitWindow>,now:number){
+function localQualifiedHostProof(root:string,claim:FleetSwarmClaim,target:ClaimIdentity,authorized:ReturnType<typeof assertSpentRecoveryConnection>){
     if(claim.side!==target.side||claim.checkout!==fleetCheckoutId(root)||claim.host===hostname())return;
     const proof=readLogoutProof(target.account,target.server,lifecycleOptions(root));
     const producer=proof.state==='held'?readAttemptReceiptById(target.account,target.server,proof.attemptId,lifecycleOptions(root)):null;
     if(proof.state!=='held'||authorized.previous?.attemptId!==proof.attemptId||authorized.previous.sha256!==producer?.sha256
         ||producer?.receipt?.owner.sharedClaimNonce!==claim.nonce||producer.receipt.owner.pid!==claim.pid)return;
-    const lease=recoveryHostLease(git,target.side,claim.checkout,claim.host,now);
-    if(lease&&claim.at<=lease.previous.at+FLEET_LEASE_TTL_MS&&producer.receipt.createdAt<=lease.previous.at+FLEET_LEASE_TTL_MS
-        &&fleetLeaseAllowsWorker(root,target.side+':'+lease.current.epoch,now))return proof;
+    return {proof,producer};
+}
+
+function matchHostLeaseProof(root:string,claim:FleetSwarmClaim,target:ClaimIdentity,local:NonNullable<ReturnType<typeof localQualifiedHostProof>>,lease:ReturnType<typeof recoveryHostLease>,now:number){
+    if(lease&&claim.at<=lease.previous.at+FLEET_LEASE_TTL_MS&&local.producer.receipt!.createdAt<=lease.previous.at+FLEET_LEASE_TTL_MS
+        &&fleetLeaseAllowsWorker(root,target.side+':'+lease.current.epoch,now))return local.proof;
+}
+
+function qualifiedHostProof(root:string,claim:FleetSwarmClaim,target:ClaimIdentity,authorized:ReturnType<typeof assertSpentRecoveryConnection>,git:ReturnType<typeof fleetGitWindow>,now:number){
+    const local=localQualifiedHostProof(root,claim,target,authorized);
+    if(!local)return;
+    return matchHostLeaseProof(root,claim,target,local,recoveryHostLease(git,target.side,claim.checkout,claim.host,now),now);
+}
+
+function parseHostWitnessEntries(out:string):Array<{commit:string;parent:string;body:string}>|undefined{
+    const entries:Array<{commit:string;parent:string;body:string}>=[];
+    for(const chunk of out.split('\0')){
+        const rec=chunk.trimStart();
+        if(!rec)continue;
+        const nl=rec.indexOf('\n');
+        if(nl<0)return;
+        const [commit,parent,...extra]=rec.slice(0,nl).trim().split(/\s+/);
+        if(!commit||!parent||extra.length)return;
+        entries.push({commit,parent,body:rec.slice(nl+1).trim()});
+    }
+    return entries.length?entries:undefined;
 }
 
 function pendingHostWitness(root:string,head:string,inherited:FleetSwarmClaim,witness:string|undefined,target:ClaimIdentity,git:ReturnType<typeof fleetGitWindow>){
     const {account,server}=identity(target);
-    const parents=git(['show','-s','--format=%P',head]).split(/\s+/);
-    // Legacy first-interruption markers bind directly to the original parent.
-    witness??=parents.length===1?parents[0]:undefined;
-    if(!witness||! /^[0-9a-f]{40}$/.test(witness)||git(['show','-s','--format=%b',witness])!==JSON.stringify(inherited))return;
-    git(['merge-base','--is-ancestor',witness,head]);
     const attempts=listAttempts(target.account,target.server,lifecycleOptions(root));
     if(attempts.some(a=>!a.receipt))return;
-    const rows=git(['rev-list','--parents',head,'^'+witness]).split('\n'),seen=new Set<string>();
+    if(!witness){
+        // Legacy first-interruption markers bind directly to the original parent.
+        const parents=git(['show','-s','--format=%P',head]).split(/\s+/);
+        witness=parents.length===1?parents[0]:undefined;
+    }
+    if(!witness||!/^[0-9a-f]{40}$/.test(witness)||witness===head||git(['show','-s','--format=%b',witness])!==JSON.stringify(inherited))return;
+    git(['merge-base','--is-ancestor',witness,head]);
+    const entries=parseHostWitnessEntries(git(['log','--format=%H %P%n%b%x00',head,'^'+witness]));
+    if(!entries)return;
+    const seen=new Set<string>();
     let cursor=head;
-    for(const row of rows){
-        const [commit,parent,...extra]=row.split(/\s+/);
-        if(commit!==cursor||!parent||extra.length)return;
-        const claim=parseClaim(git(['show','-s','--format=%b',commit!]),account,server);
+    for(const {commit,parent,body} of entries){
+        if(commit!==cursor)return;
+        const claim=parseClaim(body,account,server);
         if(!isSwarmClaim(claim)||claim.phase!=='held'||!owningCheckout(root,claim,target.side)||claim.nonce===inherited.nonce||seen.has(claim.nonce)
             ||savedProcessAlive(claim.pid,claim.at)||attempts.some(a=>a.receipt!.owner.sharedClaimNonce===claim.nonce))return;
         seen.add(claim.nonce);cursor=parent;
@@ -525,7 +551,8 @@ export function acquireFleetSwarmClaim(root: string, input: ClaimIdentity, { rec
     let git = gitWindow(root, authority, patient ? SWARM_CLAIM_READ_MS : undefined);
     const read = (git: ReturnType<typeof gitForTrade>) => {
         const { ref, head, claim: current } = loadClaim(git, account, server);
-        let pending = current?.phase === 'held' ? abandonedPending(root, current, input) : undefined;
+        let pending: { inherited?: FleetSwarmClaim; inheritedHead?: string; hostProof?: NonNullable<ReturnType<typeof qualifiedHostProof>> } | undefined =
+            current?.phase === 'held' ? abandonedPending(root, current, input) : undefined;
         // A qualified child may die after pushing its claim but before recording intent.
         // Only its exact durable marker and linear Git witness can carry the foreign-host hold
         // forward; the spent admission and retired host lease must still authorize it.
@@ -533,10 +560,15 @@ export function acquireFleetSwarmClaim(root: string, input: ClaimIdentity, { rec
             const marker=abandonedBeforeNetwork(root,current,input);
             if(marker?.inherited){
                 const inherited=parseClaim(JSON.stringify(marker.inherited),account,server);
-                if(head&&isSwarmClaim(inherited)&&inherited.phase==='held'&&inherited.nonce!==current.nonce
-                    &&qualifiedHostProof(root,inherited,input,authorized,git,now())){
+                const localHost=head&&isSwarmClaim(inherited)&&inherited.phase==='held'&&inherited.nonce!==current.nonce
+                    ? localQualifiedHostProof(root,inherited,input,authorized) : undefined;
+                if(head&&isSwarmClaim(inherited)&&localHost){
                     const inheritedHead=pendingHostWitness(root,head,inherited,marker.inheritedHead,input,git);
-                    if(inheritedHead)pending={inherited,inheritedHead};
+                    if(inheritedHead){
+                        const at=now();
+                        const hostProof=matchHostLeaseProof(root,inherited,input,localHost,recoveryHostLease(git,input.side,inherited.checkout,inherited.host,at),at);
+                        if(hostProof)pending={inherited,inheritedHead,hostProof};
+                    }
                 }
             }
         }
@@ -545,7 +577,8 @@ export function acquireFleetSwarmClaim(root: string, input: ClaimIdentity, { rec
         if (claim?.phase === 'held') {
             if (!isSwarmClaim(claim)) throw Error('fleet trade claim held for order ' + claim.orderId);
             let prior = matchedWorkerProof(root, claim, input),continuedHost=false;
-            if(!prior&&recover&&authorized){prior=qualifiedHostProof(root,claim,input,authorized,git,now());continuedHost=!!prior;}
+            if(!prior&&pending?.hostProof){prior=pending.hostProof;continuedHost=true;}
+            else if(!prior&&recover&&authorized){prior=qualifiedHostProof(root,claim,input,authorized,git,now());continuedHost=!!prior;}
             if(authorized&&!prior)throw Error('qualified recovery claim identity or host continuation unavailable');
             if (!prior && orphanedSwarmClaim(git, claim, side, now(), fleetCheckoutId(root))) orphan = claim;
             else if (!prior && orphanedConfirmedPreNetworkClaim(root, claim, input, ownerAlive)) orphan = claim;
@@ -807,30 +840,28 @@ async function orphanedSwarmClaimAsync(git: FleetGitAsync, claim: FleetSwarmClai
 }
 
 async function qualifiedHostProofAsync(root: string, claim: FleetSwarmClaim, target: ClaimIdentity, authorized: ReturnType<typeof assertSpentRecoveryConnection>, git: FleetGitAsync, now: number) {
-    if (claim.side !== target.side || claim.checkout !== fleetCheckoutId(root) || claim.host === hostname()) return;
-    const proof = readLogoutProof(target.account, target.server, lifecycleOptions(root));
-    const producer = proof.state === 'held' ? readAttemptReceiptById(target.account, target.server, proof.attemptId, lifecycleOptions(root)) : null;
-    if (proof.state !== 'held' || authorized.previous?.attemptId !== proof.attemptId || authorized.previous.sha256 !== producer?.sha256
-        || producer?.receipt?.owner.sharedClaimNonce !== claim.nonce || producer.receipt.owner.pid !== claim.pid) return;
-    const lease = await recoveryHostLeaseAsync(git, target.side, claim.checkout, claim.host, now);
-    if (lease && claim.at <= lease.previous.at + FLEET_LEASE_TTL_MS && producer.receipt.createdAt <= lease.previous.at + FLEET_LEASE_TTL_MS
-        && fleetLeaseAllowsWorker(root, target.side + ':' + lease.current.epoch, now)) return proof;
+    const local = localQualifiedHostProof(root, claim, target, authorized);
+    if (!local) return;
+    return matchHostLeaseProof(root, claim, target, local, await recoveryHostLeaseAsync(git, target.side, claim.checkout, claim.host, now), now);
 }
 
 async function pendingHostWitnessAsync(root: string, head: string, inherited: FleetSwarmClaim, witness: string | undefined, target: ClaimIdentity, git: FleetGitAsync, ownerAlive: OwnerAliveAsync = savedProcessAliveAsync) {
     const { account, server } = identity(target);
-    const parents = (await git(['show', '-s', '--format=%P', head])).split(/\s+/);
-    witness ??= parents.length === 1 ? parents[0] : undefined;
-    if (!witness || !/^[0-9a-f]{40}$/.test(witness) || await git(['show', '-s', '--format=%b', witness]) !== JSON.stringify(inherited)) return;
-    await git(['merge-base', '--is-ancestor', witness, head]);
     const attempts = listAttempts(target.account, target.server, lifecycleOptions(root));
     if (attempts.some(a => !a.receipt)) return;
-    const rows = (await git(['rev-list', '--parents', head, '^' + witness])).split('\n'), seen = new Set<string>();
+    if (!witness) {
+        const parents = (await git(['show', '-s', '--format=%P', head])).split(/\s+/);
+        witness = parents.length === 1 ? parents[0] : undefined;
+    }
+    if (!witness || !/^[0-9a-f]{40}$/.test(witness) || witness === head || await git(['show', '-s', '--format=%b', witness]) !== JSON.stringify(inherited)) return;
+    await git(['merge-base', '--is-ancestor', witness, head]);
+    const entries = parseHostWitnessEntries(await git(['log', '--format=%H %P%n%b%x00', head, '^' + witness]));
+    if (!entries) return;
+    const seen = new Set<string>();
     let cursor = head;
-    for (const row of rows) {
-        const [commit, parent, ...extra] = row.split(/\s+/);
-        if (commit !== cursor || !parent || extra.length) return;
-        const claim = parseClaim(await git(['show', '-s', '--format=%b', commit!]), account, server);
+    for (const { commit, parent, body } of entries) {
+        if (commit !== cursor) return;
+        const claim = parseClaim(body, account, server);
         if (!isSwarmClaim(claim) || claim.phase !== 'held' || !owningCheckout(root, claim, target.side) || claim.nonce === inherited.nonce || seen.has(claim.nonce)
             || await ownerAlive(claim.pid, claim.at) || attempts.some(a => a.receipt!.owner.sharedClaimNonce === claim.nonce)) return;
         seen.add(claim.nonce); cursor = parent;
@@ -892,15 +923,21 @@ export async function acquireFleetSwarmClaimAsync(
         let git = gitWindow(root, authority, patient ? SWARM_CLAIM_READ_MS : undefined);
         const read = async (runGit: FleetGitAsync) => {
             const { ref, head, claim: current } = await loadClaimAsync(runGit, account, server);
-            let pending = current?.phase === 'held' ? await abandonedPendingAsync(root, current, input, ownerAlive) : undefined;
+            let pending: { inherited?: FleetSwarmClaim; inheritedHead?: string; hostProof?: NonNullable<ReturnType<typeof qualifiedHostProof>> } | undefined =
+                current?.phase === 'held' ? await abandonedPendingAsync(root, current, input, ownerAlive) : undefined;
             if (!pending && recover && authorized && current?.phase === 'held' && isSwarmClaim(current)) {
                 const marker = await abandonedBeforeNetworkAsync(root, current, input, ownerAlive);
                 if (marker?.inherited) {
                     const inherited = parseClaim(JSON.stringify(marker.inherited), account, server);
-                    if (head && isSwarmClaim(inherited) && inherited.phase === 'held' && inherited.nonce !== current.nonce
-                        && await qualifiedHostProofAsync(root, inherited, input, authorized, runGit, now())) {
+                    const localHost = head && isSwarmClaim(inherited) && inherited.phase === 'held' && inherited.nonce !== current.nonce
+                        ? localQualifiedHostProof(root, inherited, input, authorized) : undefined;
+                    if (head && isSwarmClaim(inherited) && localHost) {
                         const inheritedHead = await pendingHostWitnessAsync(root, head, inherited, marker.inheritedHead, input, runGit, ownerAlive);
-                        if (inheritedHead) pending = { inherited, inheritedHead };
+                        if (inheritedHead) {
+                            const at = now();
+                            const hostProof = matchHostLeaseProof(root, inherited, input, localHost, await recoveryHostLeaseAsync(runGit, input.side, inherited.checkout, inherited.host, at), at);
+                            if (hostProof) pending = { inherited, inheritedHead, hostProof };
+                        }
                     }
                 }
             }
@@ -909,7 +946,8 @@ export async function acquireFleetSwarmClaimAsync(
             if (claim?.phase === 'held') {
                 if (!isSwarmClaim(claim)) throw Error('fleet trade claim held for order ' + claim.orderId);
                 let prior = matchedWorkerProof(root, claim, input), continuedHost = false;
-                if (!prior && recover && authorized) { prior = await qualifiedHostProofAsync(root, claim, input, authorized, runGit, now()); continuedHost = !!prior; }
+                if (!prior && pending?.hostProof) { prior = pending.hostProof; continuedHost = true; }
+                else if (!prior && recover && authorized) { prior = await qualifiedHostProofAsync(root, claim, input, authorized, runGit, now()); continuedHost = !!prior; }
                 if (authorized && !prior) throw Error('qualified recovery claim identity or host continuation unavailable');
                 if (!prior && await orphanedSwarmClaimAsync(runGit, claim, side, now(), fleetCheckoutId(root))) orphan = claim;
                 else if (!prior && await orphanedConfirmedPreNetworkClaimAsync(root, claim, input, ownerAlive)) orphan = claim;

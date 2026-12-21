@@ -400,19 +400,34 @@ export function allLeaseLastSeen(git: FleetGit, legacyDir?: string): Map<string,
 // The newest renewal one checkout recorded on its side's lease ref (each renewal is a child commit, so the ref's
 // history is the side's controller record), with the record at the head. seen is null when the checkout is not among
 // the last `depth` records; head is null when the side has no lease ref.
+const MISSING_GIT_OBJECT = /bad object|unknown revision|not a valid object|does not exist/i;
+
 function sideLeaseHistory(git:FleetGit,side:string,depth=600):RemoteLease[]{
     if(!SIDE_NAME.test(side))throw Error('invalid fleet lease side');
     const ref = 'refs/heads/fleet-lease/' + side, tip = readFleetGitRefs(git, [ref]).get(ref);
     if (!tip) return [];
-    git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', tip]);
-    return git(['log', '-n', String(depth), '--format=%B%x00', tip]).split('\0').map(r => r.trim()).filter(Boolean).map(r => parseRemote(r, side));
+    // Commit SHAs bind exact content and ancestry (never shallow-fetched); read locally when present.
+    let raw: string;
+    try { raw = git(['log', '-n', String(depth), '--format=%B%x00', tip]); }
+    catch (error) {
+        if (!MISSING_GIT_OBJECT.test(String(error))) throw error;
+        git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', tip]);
+        raw = git(['log', '-n', String(depth), '--format=%B%x00', tip]);
+    }
+    return raw.split('\0').map(r => r.trim()).filter(Boolean).map(r => parseRemote(r, side));
 }
 async function sideLeaseHistoryAsync(git: FleetGitAsync, side: string, depth = 600): Promise<RemoteLease[]> {
     if (!SIDE_NAME.test(side)) throw Error('invalid fleet lease side');
     const ref = 'refs/heads/fleet-lease/' + side, tip = (await readFleetGitRefsAsync(git, [ref])).get(ref);
     if (!tip) return [];
-    await git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', tip]);
-    return (await git(['log', '-n', String(depth), '--format=%B%x00', tip])).split('\0').map(r => r.trim()).filter(Boolean).map(r => parseRemote(r, side));
+    let raw: string;
+    try { raw = await git(['log', '-n', String(depth), '--format=%B%x00', tip]); }
+    catch (error) {
+        if (!MISSING_GIT_OBJECT.test(String(error))) throw error;
+        await git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', tip]);
+        raw = await git(['log', '-n', String(depth), '--format=%B%x00', tip]);
+    }
+    return raw.split('\0').map(r => r.trim()).filter(Boolean).map(r => parseRemote(r, side));
 }
 export function fleetCheckoutLastSeen(git: FleetGit, side: string, checkout: string, depth = 600): { head: RemoteLease | null; seen: number | null } {
     if (!SIDE_NAME.test(side) || !HOLDER.test(checkout)) throw Error('invalid fleet lease checkout');
@@ -456,8 +471,14 @@ export function acquireFleetLease(root: string, side: string, now = Date.now, wi
     const refs = readFleetGitRefs(git, [ref, LEGACY_REF]);
     let head = refs.get(ref);
     if (head) {
-        git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', head]);
-        const old = parseRemote(git(['show', '-s', '--format=%B', head]), side);
+        let body: string;
+        try { body = git(['show', '-s', '--format=%B', head]); }
+        catch (error) {
+            if (!MISSING_GIT_OBJECT.test(String(error))) throw error;
+            git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', head]);
+            body = git(['show', '-s', '--format=%B', head]);
+        }
+        const old = parseRemote(body, side);
         const localSuccessor = old.host === host && old.holder === holder && deadLocalPid(old.pid);
         if (now() - old.at < FLEET_LEASE_TTL_MS && !localSuccessor) throw Error('fleet controller lease held by ' + old.host + ' pid ' + old.pid);
         // A routine controller rollout can adopt detached workers. After an expiry or
