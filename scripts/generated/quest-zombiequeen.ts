@@ -11,7 +11,7 @@
 // ZQ_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep';
-import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
+import { berviriusTombExited, createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { stoneInputLocked } from '../../packages/core/src/walk';
 import { ZQ_FOOD } from '../route/zombiequeen-food';
@@ -206,7 +206,7 @@ try {
         for (let i = 0; i < 6 && z() > 9000; i++) {
             await q.guard('holds');
             await q.opLoc(loc(HOLDS), 1);
-            await q.waitUntil(() => z() < 9000, 12);
+            await q.waitUntil(() => berviriusTombExited(q.pos()), 16);
         }
         if (z() > 9000) await q.fail('holds');
     };
