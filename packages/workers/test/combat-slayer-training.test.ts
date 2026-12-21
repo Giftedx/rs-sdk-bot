@@ -7,7 +7,7 @@ import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldFireSlayerSpec, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -538,6 +538,29 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyAdamantSword(1329, 998_458, 15_000, new Set([1329]))).toBe(false); // preserves coin floor
     expect(shouldBuyAdamantSword(1333, 998_458, 25_000, new Set([1333]))).toBe(false); // already has rune scimitar
     expect(shouldBuyAdamantSword(1329, 998_458, 25_000, new Set([1329, 1287]))).toBe(false); // already owns adamant sword
+
+    // Tiered Slayer weapon upgrade planner (Dragon dagger -> Rune sword -> Adamant sword -> null).
+    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 40_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, questPoints: 147, hasLostCity: true };
+    expect(chooseSlayerWeaponUpgrade(ddsReady)).toBe('dragon_dagger');
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772, 1601, 1215]) })).toBeNull(); // already owns DDS
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, weaponId: 1333 })).toBeNull(); // already wears Rune scimitar
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000 })).toBe('rune_sword'); // e.g. live IronKilt ~22k gp
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772]) })).toBe('rune_sword'); // missing Diamond -> Rune sword
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 16_000 })).toBeNull(); // e.g. live IronHaggis ~16k gp keeps banked weapon
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000, questPoints: 20 })).toBe('adamant_sword'); // <32 QP -> Adamant sword
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, remainingXp: 50_000 })).toBeNull(); // near 99 -> skip trip
+
+    // Dragon special attack gating.
+    expect(slayerSpecBar(1215)).toBe('combat_stabsword:specbar');
+    expect(slayerSpecBar(1305)).toBe('combat_hacksword:specbar');
+    expect(slayerSpecBar(1434)).toBe('combat_spiked:specbar');
+    expect(slayerSpecBar(1333)).toBeUndefined();
+    expect(shouldFireSlayerSpec(1215, 100, false, null, 10, -99)).toBe('combat_stabsword:specbar');
+    expect(shouldFireSlayerSpec(1215, 25, false, 50, 10, 7)).toBe('combat_stabsword:specbar');
+    expect(shouldFireSlayerSpec(1215, 24, false, 50, 10, 0)).toBeUndefined(); // <25% energy
+    expect(shouldFireSlayerSpec(1215, 100, true, 50, 10, 0)).toBeUndefined(); // already active
+    expect(shouldFireSlayerSpec(1215, 100, false, 14, 10, 0)).toBeUndefined(); // dying target <15 hp
+    expect(shouldFireSlayerSpec(1215, 100, false, 50, 10, 8)).toBeUndefined(); // 3-tick cooldown
 });
 
 test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and missing pageId avoids duplicate clicks', async () => {
@@ -636,4 +659,74 @@ test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and miss
     expect(onWaterfallLedge({ worldX: 2512, worldZ: 3466, level: 0 })).toBe(false);
     expect(onWaterfallLedge({ worldX: 2511, worldZ: 3463, level: 0 })).toBe(true);
     expect(onWaterfallIsland({ worldX: 2511, worldZ: 3463, level: 0 })).toBe(false);
+});
+
+test('engaged hunt flicks 3 melee prayers with same-tick re-attack, fires DDS spec on non-flick ticks, and releases offence on credit', async () => {
+    let tick = 0, xp = 0, specActive = false;
+    const activePrayers: boolean[] = Array(15).fill(false);
+    activePrayers[14] = true; // PFM on from prayer guard
+    const opsByTick = new Map<number, string[]>();
+    const pages = [
+        { text: '', options: [{ index: 4, text: 'How am I doing so far?' }] },
+        { options: [{ index: 0, text: 'Continue' }] },
+        { text: '', options: [{ index: 6, text: "That's all thanks." }] },
+    ];
+    const targetGoblin = { ...goblin, hp: 50, maxHp: 50 };
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        direct: async (a: { type: string; prayerIndex?: number; npcIndex?: number; componentId?: number }) => {
+            const list = opsByTick.get(tick) ?? [];
+            if (a.type === 'togglePrayer' && a.prayerIndex !== undefined) {
+                activePrayers[a.prayerIndex] = !activePrayers[a.prayerIndex];
+                list.push(`pray:${a.prayerIndex}`);
+            } else if (a.type === 'interactNpc') {
+                list.push(`atk:${a.npcIndex}`);
+            } else if (a.type === 'clickComponent') {
+                specActive = true;
+                list.push(`spec:${a.componentId}`);
+            }
+            opsByTick.set(tick, list);
+            if (tick >= 8) xp = 120;
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: {
+                    combatLevel: 100, hp: 99, worldX: 2954, worldZ: 3500, level: 0,
+                    combat: tick >= 4 ? { targetType: 'npc', targetIndex: 17 } : undefined,
+                },
+                skills: [
+                    { name: 'Prayer', baseLevel: 99, level: 99, experience: 1_000_000 },
+                    { name: 'Attack', baseLevel: 99, level: 99, experience: 1_000_000 },
+                    { name: 'Strength', baseLevel: 99, level: 99, experience: 1_000_000 },
+                    { name: 'Defence', baseLevel: 99, level: 99, experience: 1_000_000 },
+                ],
+                specialEnergy: 100,
+                specialActive: specActive,
+                recentDialogs: tick >= 2 ? [{ observationId: 22, text: ["You're currently assigned to kill goblins; only 15 more to go."] }] : [],
+                nearbyNpcs: [targetGoblin],
+                prayers: { prayerPoints: 99, activePrayers: [...activePrayers] },
+            }),
+            getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 99, experience: 1_000_000 },
+            getEquipment: () => [{ slot: 3, id: 1215, name: 'Dragon dagger' }],
+            getInventory: () => [{ slot: 1, id: 4155 }, { slot: 0, id: 385 }, { slot: 2, id: 995, count: 1100 }],
+            sendUseItem: async () => ({ success: true }),
+            getDialog: () => pages[tick] ? { ...pages[tick], isOpen: true, pageId: String(tick) } : null,
+            clickDialogByText: async () => ({ success: true }),
+            sendClickDialog: async () => ({ success: true }),
+        },
+        bot: { attack: async () => ({ success: true }) },
+    } as unknown as Session;
+    const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
+    try {
+        const res = await runSlayerTraining(session, 2, 20, () => false);
+        expect(res.kills).toBe(1);
+        const allTicks = [...opsByTick.values()];
+        expect(allTicks.some(ops => ops.includes('pray:10') && ops.includes('pray:11') && ops.includes('atk:17') && ops.length <= 5)).toBe(true);
+        expect(allTicks.some(ops => ops.some(o => o.startsWith('spec:')) && !ops.some(o => o.startsWith('pray:')))).toBe(true);
+        expect(activePrayers[10]).toBe(false);
+        expect(activePrayers[11]).toBe(false);
+        expect(activePrayers[14]).toBe(true);
+    } finally { guard.stop(); }
 });

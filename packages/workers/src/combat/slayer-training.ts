@@ -8,17 +8,21 @@ import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
+import { componentId } from '../../../core/src/logout';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { wornWeaponStyle } from '../../../core/src/opponent';
 import { stopFilePaths } from '../../../core/src/practice-paths';
-import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
+import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent } from '../stop';
+import { inZanarisRealm, PROFILES } from '../market/preflight';
+import { createMeleeBossFlick } from '../quest/mm-helpers';
 import { reconcileCombatLoadout } from './gear';
 import { inMorytania, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { TAVERLEY_ROUTE } from './melee-gather';
@@ -38,13 +42,29 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, ROPE = 954, ANTIDOTE = 175;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
-const ADAMANT_SWORD = 1287, RUNE_SCIMITAR = 1333;
+const DRAMEN_STAFF = 772, DIAMOND = 1601;
+const ADAMANT_SWORD = 1287, RUNE_SWORD = 1289, RUNE_SCIMITAR = 1333, DRAGON_DAGGER = 1215;
 const VARROCK_SWORDS = { x: 3205, z: 3399, level: 0 };
+const CHAMP_GUILD_OUTSIDE = { x: 3191, z: 3363, level: 0 };
+const CHAMP_GUILD_DOOR = { id: 1805, x: 3191, z: 3363 };
+const CHAMP_GUILD_STAIRS_UP = { id: 1722, x: 3188, z: 3355 };
+const CHAMP_GUILD_STAIRS_DOWN = { id: 1723, x: 3188, z: 3355 };
 const AUBURY_RUNES = { x: 3253, z: 3401, level: 0 };
+const TIER1_MELEE_WEAPONS: ReadonlySet<number> = new Set([
+    1215, 1231, 5698, // dragon dagger variants (4t + 25% double-hit spec)
+    1305, // dragon longsword
+    1333, // rune scimitar
+    4151, 4587, // whip / dragon scimitar
+]);
+const RUNE_OR_BETTER_WEAPONS: ReadonlySet<number> = new Set([
+    ...TIER1_MELEE_WEAPONS,
+    1289, 1303, 1373, 1319, 1432, // rune weapons
+    1377, 1434, 3204, // dragon battleaxe / mace / halberd
+]);
 const STRONG_MELEE_WEAPONS: ReadonlySet<number> = new Set([
     1287, 1331, 1301, 1371, 1317, 1430, // adamant
-    1289, 1333, 1303, 1373, 1319, 1432, // rune
-    4170, 1305, 1377, 1434, 4151, 3204, 1215, 5698, 4587, // slayer staff / dragon / whip
+    4170, // slayer staff
+    ...RUNE_OR_BETTER_WEAPONS,
 ]);
 export const SLAYER_CAMPS = {
     monkeys: camp(2920, 3027, [132]),
@@ -179,6 +199,57 @@ export function shouldBuyAdamantSword(weaponId: number | undefined, remainingXp:
     if (weaponId !== undefined && STRONG_MELEE_WEAPONS.has(weaponId)) return false;
     for (const id of STRONG_MELEE_WEAPONS) if (ownedIds.has(id)) return false;
     return true;
+}
+
+export type SlayerWeaponUpgrade = 'dragon_dagger' | 'rune_sword' | 'adamant_sword' | null;
+
+export function chooseSlayerWeaponUpgrade(opts: {
+    weaponId: number | undefined;
+    remainingXp: number;
+    totalCoins: number;
+    ownedIds: ReadonlySet<number>;
+    attackLevel: number;
+    questPoints: number;
+    hasLostCity: boolean;
+}): SlayerWeaponUpgrade {
+    if (opts.remainingXp < 150_000) return null;
+    const ownsAny = (set: ReadonlySet<number>) =>
+        (opts.weaponId !== undefined && set.has(opts.weaponId)) || [...set].some(id => opts.ownedIds.has(id));
+    if (ownsAny(TIER1_MELEE_WEAPONS)) return null;
+    if (
+        opts.totalCoins >= 35_000
+        && opts.attackLevel >= 60
+        && opts.hasLostCity
+        && opts.ownedIds.has(DRAMEN_STAFF)
+        && opts.ownedIds.has(DIAMOND)
+    ) {
+        return 'dragon_dagger';
+    }
+    if (!ownsAny(RUNE_OR_BETTER_WEAPONS) && opts.totalCoins >= 22_000 && opts.attackLevel >= 40 && opts.questPoints >= 32) {
+        return 'rune_sword';
+    }
+    return shouldBuyAdamantSword(opts.weaponId, opts.remainingXp, opts.totalCoins, opts.ownedIds) ? 'adamant_sword' : null;
+}
+
+export function slayerSpecBar(weaponId: number | undefined): string | undefined {
+    if (weaponId === 1215 || weaponId === 1231 || weaponId === 5698) return 'combat_stabsword:specbar';
+    if (weaponId === 1305) return 'combat_hacksword:specbar';
+    if (weaponId === 1434) return 'combat_spiked:specbar';
+    return undefined;
+}
+
+export function shouldFireSlayerSpec(
+    weaponId: number | undefined,
+    specialEnergy: number | undefined,
+    specialActive: boolean | undefined,
+    targetHp: number | null | undefined,
+    now: number,
+    lastSpecAt: number,
+): string | undefined {
+    const bar = slayerSpecBar(weaponId);
+    if (!bar || (specialEnergy ?? 0) < 25 || specialActive || now - lastSpecAt < 3) return undefined;
+    if (targetHp !== null && targetHp !== undefined && targetHp < 15) return undefined;
+    return bar;
 }
 
 export function readSlayerTask(text: string): Task | 'unassigned' | undefined {
@@ -420,6 +491,10 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         const destPos = { worldX: dest.x, worldZ: dest.z, level: dest.level };
         if (inTaverleyDungeon(p) && inTaverleyDungeon(destPos) && behindTaverleyDustyGate(p) === behindTaverleyDustyGate(destPos)) {
             await walkLocal(s, dest, radius, stop, 220);
+            return;
+        }
+        if (inZanarisRealm(p) && inZanarisRealm(destPos)) {
+            await walkLocal(s, dest, radius, stop, 120);
             return;
         }
         const east = onMorytaniaSurface({ worldX: dest.x, worldZ: dest.z, level: dest.level });
@@ -768,10 +843,43 @@ async function leaveTaverleyDungeon(s: Session, stop: () => boolean) {
     }
 }
 
+async function talkThroughLoc(
+    s: Session,
+    loc: { id: number; x: number; z: number },
+    say: RegExp,
+    done: () => boolean,
+    stop: () => boolean,
+    limit = 60,
+): Promise<boolean> {
+    const started = s.tick();
+    for (let sent = -10; !done() && !stop() && s.tick() - started < limit;) {
+        const d = s.sdk.getDialog();
+        if (d?.isOpen && !d.isWaiting) {
+            const choice = d.options.find(o => say.test(o.text.trim()));
+            if (choice) await s.sdk.clickDialogByText(choice.text);
+            else await s.sdk.sendClickDialog(d.options[0]?.index ?? 0);
+        } else if (!d?.isOpen && s.tick() - sent >= 10) {
+            sent = s.tick();
+            await s.direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: 1, reason: 'SDK' });
+        }
+        await waitTicks(s, 1);
+    }
+    return done();
+}
+
+async function leaveZanaris(s: Session, stop: () => boolean) {
+    const realm = PROFILES.jukat_dagger!.realm!;
+    const p = () => s.sdk.getState()?.player;
+    if (!p() || !inZanarisRealm(p()!)) return;
+    await walkLocal(s, { x: realm.ladder.x, z: realm.ladder.z - 2, level: 0 }, 2, stop, 120);
+    await talkThroughLoc(s, realm.ladder, realm.ladder.say, () => !p() || !inZanarisRealm(p()!), stop, 100);
+}
+
 async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => false, keepEdgeDungeon = false, allowTeleExit = false) {
     const p = s.sdk.getState()?.player;
     const canTele = allowTeleExit && canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
     if (!canTele && !keepEdgeDungeon && inEdgeDungeon(p)) await walk(EDGE_EXIT, 2);
+    if (!canTele && p && inZanarisRealm(p)) await leaveZanaris(s, stop);
     if (!canTele && inFremCave(s.sdk.getState()?.player)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
     if (!canTele && (inWaterfallDungeon(s.sdk.getState()?.player) || onWaterfallLedge(s.sdk.getState()?.player) || onWaterfallIsland(s.sdk.getState()?.player))) {
         await leaveWaterfall(s, stop);
@@ -991,6 +1099,118 @@ async function antipoison(s: Session): Promise<number> {
     return expires;
 }
 
+async function withdrawFromNearestBank(
+    s: Session,
+    walk: Walk,
+    stop: () => boolean,
+    reqs: readonly { id: number; amount: number }[],
+    label: string,
+): Promise<boolean> {
+    if (!reqs.length) return true;
+    await leaveCamp(s, walk, stop);
+    const p = s.sdk.getState()?.player;
+    if (!p) throw Error(label + ' bank start unknown');
+    if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+    if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) return false;
+    try {
+        return (await withdrawFastOrBot(s, [...reqs])).ok;
+    } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+}
+
+async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
+    const profile = PROFILES.jukat_dagger!;
+    const realm = profile.realm!;
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
+    const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
+    const oldWeapon = s.sdk.getEquipment().find(i => i.slot === 3)?.id;
+    const reqs: { id: number; amount: number }[] = [];
+    if (!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) reqs.push({ id: DRAMEN_STAFF, amount: 1 });
+    if (!held(DIAMOND)) reqs.push({ id: DIAMOND, amount: 1 });
+    const needCoins = Math.max(0, 30_500 - held(995));
+    if (needCoins > 0) reqs.push({ id: 995, amount: needCoins });
+    if (reqs.length && !(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer Dragon dagger'))) return false;
+    if ((!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) || !held(DIAMOND) || held(995) < 30_060) return false;
+    if (!worn(DRAMEN_STAFF)) {
+        if (!(await equipBatchFastOrBot(s, [DRAMEN_STAFF], { stop })).ok || !worn(DRAMEN_STAFF)) return false;
+    }
+    const p = () => s.sdk.getState()?.player;
+    let bought = false;
+    try {
+        if (!p() || !inZanarisRealm(p()!)) {
+            await leaveCamp(s, walk, stop, false, true);
+            await walk({ x: realm.stand.x, z: realm.stand.z, level: 0 }, 0);
+            for (let tries = 0; tries < 4 && (!p() || !inZanarisRealm(p()!)) && !stop(); tries++) {
+                await s.direct({ type: 'interactLoc', x: realm.door.x, z: realm.door.z, locId: realm.door.id, optionIndex: 1, reason: 'SDK' });
+                if (await waitUntil(s, () => stop() || (!!p() && inZanarisRealm(p()!)), { timeoutTicks: 12 })) break;
+            }
+        }
+        if (!p() || !inZanarisRealm(p()!) || stop()) return false;
+        if (p()!.worldX < realm.toll.x) {
+            await walkLocal(s, { x: realm.toll.stand.x, z: realm.toll.stand.z, level: 0 }, 0, stop, 120);
+            const passed = await talkThroughLoc(s, realm.toll, realm.toll.say, () => (p()?.worldX ?? 0) >= realm.toll.x, stop, 60);
+            if (!passed || stop()) return false;
+        }
+        await walkLocal(s, { x: profile.npcSpot.x, z: profile.npcSpot.z, level: 0 }, 3, stop, 120);
+        if (stop() || !(await s.bot.openShop(profile.npc)).success) return false;
+        try {
+            const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === DRAGON_DAGGER);
+            const cash = countById(s.sdk.getInventory(), 995);
+            if (!stop() && item && item.count >= 1 && item.buyPrice > 0 && item.buyPrice <= cash - 60 && s.sdk.getInventory().length < 28) {
+                await s.bot.buyFromShop(item, 1);
+                bought = await waitUntil(s, () => countById(s.sdk.getInventory(), DRAGON_DAGGER) > 0, { timeoutTicks: 8 });
+            }
+        } finally { await s.bot.closeShop(); }
+        if (bought && !stop()) {
+            await equipBatchFastOrBot(s, [DRAGON_DAGGER], { stop });
+        }
+        return bought;
+    } finally {
+        if (!bought && oldWeapon && oldWeapon !== DRAMEN_STAFF && countById(s.sdk.getInventory(), oldWeapon) > 0 && !stop()) {
+            await equipBatchFastOrBot(s, [oldWeapon], { stop }).catch(() => undefined);
+        }
+        const cur = p();
+        if (cur && inZanarisRealm(cur) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) && !stop()) {
+            await leaveZanaris(s, stop).catch(() => undefined);
+        }
+    }
+}
+
+async function buyRuneSword(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
+    const needCoins = Math.max(0, 21_000 - countById(s.sdk.getInventory(), 995));
+    if (needCoins > 0 && !(await withdrawFromNearestBank(s, walk, stop, [{ id: 995, amount: needCoins }], 'Slayer Rune sword'))) return false;
+    if (countById(s.sdk.getInventory(), 995) < 20_860 || s.sdk.getInventory().length >= 28) return false;
+    const p = () => s.sdk.getState()?.player;
+    await leaveCamp(s, walk, stop, false, true);
+    await walk(CHAMP_GUILD_OUTSIDE, 1);
+    if ((p()?.worldZ ?? 9999) > 3362) {
+        await clickLocUntil(s, CHAMP_GUILD_DOOR, () => (p()?.worldZ ?? 9999) <= 3362, stop, 'Champions Guild enter');
+    }
+    if ((p()?.level ?? 0) === 0) {
+        await walkLocal(s, { x: 3189, z: 3358, level: 0 }, 1, stop, 40);
+        await clickLocUntil(s, CHAMP_GUILD_STAIRS_UP, () => (p()?.level ?? 0) === 1, stop, 'Champions Guild stairs up');
+    }
+    await walkLocal(s, { x: 3191, z: 3351, level: 1 }, 2, stop, 40);
+    let bought = false;
+    if (!stop() && (await s.bot.openShop(/^scavvo$/i)).success) {
+        try {
+            const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === RUNE_SWORD);
+            const cash = countById(s.sdk.getInventory(), 995);
+            if (!stop() && item && item.count >= 1 && item.buyPrice > 0 && item.buyPrice <= cash - 60 && s.sdk.getInventory().length < 28) {
+                await s.bot.buyFromShop(item, 1);
+                bought = await waitUntil(s, () => countById(s.sdk.getInventory(), RUNE_SWORD) > 0, { timeoutTicks: 8 });
+            }
+        } finally { await s.bot.closeShop(); }
+    }
+    if (bought && !stop()) await equipBatchFastOrBot(s, [RUNE_SWORD], { stop });
+    if ((p()?.level ?? 0) === 1 && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) && !stop()) {
+        await walkLocal(s, { x: 3188, z: 3354, level: 1 }, 1, stop, 40);
+        await clickLocUntil(s, CHAMP_GUILD_STAIRS_DOWN, () => (p()?.level ?? 1) === 0, stop, 'Champions Guild stairs down');
+        await walkLocal(s, { x: 3191, z: 3362, level: 0 }, 1, stop, 40);
+        await clickLocUntil(s, CHAMP_GUILD_DOOR, () => (p()?.worldZ ?? 0) >= 3363, stop, 'Champions Guild exit');
+    }
+    return bought;
+}
+
 async function maybeUpgradeWeapon(s: Session, remainingXp: number, walk: Walk, stop: () => boolean) {
     const eq = s.sdk.getEquipment();
     const weaponId = eq.find(i => i.slot === 3)?.id;
@@ -998,7 +1218,26 @@ async function maybeUpgradeWeapon(s: Session, remainingXp: number, walk: Walk, s
     const bank = s.bankView?.() ?? [];
     const ownedIds = new Set([...eq.map(i => i.id), ...inv.map(i => i.id), ...bank.map(i => i.id)]);
     const totalCoins = countById(inv, 995) + countById(bank, 995);
-    if (!shouldBuyAdamantSword(weaponId, remainingXp, totalCoins, ownedIds)) return;
+    const attackLevel = s.sdk.getSkill('Attack')?.baseLevel ?? 1;
+    const flags = questFlags(s.client) ?? [];
+    const hasLostCity = flags.some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
+    const questPoints = (s.client as { varServ?: Record<number, number> } | undefined)?.varServ?.[101] ?? accountOf(s)?.varps?.qp ?? 0;
+    const upgrade = chooseSlayerWeaponUpgrade({
+        weaponId, remainingXp, totalCoins, ownedIds, attackLevel, questPoints, hasLostCity,
+    });
+    if (!upgrade) return;
+    if (upgrade === 'dragon_dagger') {
+        if (await buyDragonDagger(s, walk, stop)) return;
+        // Fallback to Rune sword if Jakut stock/entry was unavailable.
+        if (attackLevel >= 40 && questPoints >= 32 && countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995) >= 22_000) {
+            await buyRuneSword(s, walk, stop);
+        }
+        return;
+    }
+    if (upgrade === 'rune_sword') {
+        await buyRuneSword(s, walk, stop);
+        return;
+    }
     if (countById(inv, 995) < 2_140 || inv.length >= 28) return;
     await leaveCamp(s, walk, stop);
     await walk(VARROCK_SWORDS, 3);
@@ -1123,6 +1362,19 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // Leave PRAYER_GUARD unforced during travel for Slayer Tower L1 (auto-prays Magic past Aberrant Spectres) and
     // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
     let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, PROTECT.melee);
+    const weaponNow = () => s.sdk.getEquipment().find(i => i.slot === 3);
+    const makeFlick = () => hasSessionPrayerGuard(s.sdk) && typeof s.direct === 'function'
+        ? createMeleeBossFlick({
+            tick: () => s.tick(),
+            st: () => s.sdk.getState(),
+            togglePrayer: (prayerIndex) => s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
+            holdPrayer: () => holdSessionPrayer(s.sdk),
+            protectIndex: PROTECT.melee,
+            attackSpeed: inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
+        })
+        : null;
+    let flick = makeFlick();
+    let lastSpecAt = -99;
     try {
         await enterSite();
         if (stop()) return 0;
@@ -1137,19 +1389,22 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             const player = state?.player;
             if (!state || !player || xp() < last) throw Error('Slayer state lost');
             if (xp() > last) {
+                flick?.release();
                 last = xp();
                 since = s.tick();
                 repositioned = false;
                 credited++;
                 victim = undefined;
                 lostAt = undefined;
-                // Free Rune scimitar upgrade from own Fire Giant kill (loot-guard approved for Iron Man).
-                if (waterfall && !s.sdk.getEquipment().some(i => i.id === RUNE_SCIMITAR) && s.sdk.getInventory().length < 28) {
+                // Free Rune scimitar upgrade from own Fire Giant kill (skip if already wielding tier-1 weapon like Dragon dagger).
+                const curWeapId = weaponNow()?.id;
+                if (waterfall && (curWeapId === undefined || !TIER1_MELEE_WEAPONS.has(curWeapId)) && s.sdk.getInventory().length < 28) {
                     const scim = (state.groundItems ?? []).find(g => g.id === RUNE_SCIMITAR && g.reachable !== false && g.distance <= 8 && canSessionLootGroundItem(s, g));
                     if (scim) {
                         const r = await s.bot.pickupItem(scim);
                         if (r.success && countById(s.sdk.getInventory(), RUNE_SCIMITAR) > 0) {
                             await equipBatchFastOrBot(s, [RUNE_SCIMITAR], { stop });
+                            flick = makeFlick();
                         }
                     }
                 }
@@ -1181,16 +1436,19 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
             if (s.tick() >= safeUntil) {
+                flick?.release();
                 safeUntil = await antipoison(s);
                 continue; // Refresh combat state after the drink delay.
             }
             const active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
             const levelUp = isLevelUpDialog(state);
             if (levelUp && active) {
+                flick?.release();
                 const sentAt = s.tick();
                 await attackNpcNonBlocking(s, active, { xp, stop });
                 if (s.tick() !== sentAt) continue;
             } else if (!active || player.combat?.targetType !== 'npc' || player.combat.targetIndex !== victim) {
+                flick?.release();
                 // A dying NPC loses its target before the server queues Slayer credit. Do not pull the next
                 // spawn across the last kill of a task.
                 if (victim !== undefined && !active) lostAt ??= s.tick();
@@ -1223,11 +1481,23 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     if (hit.success) { victim = target.index; lostAt = undefined; }
                     if (s.tick() !== sentAt) continue;
                 }
+            } else {
+                const dialogOpen = !!state.dialog?.isOpen;
+                const toggled = flick ? flick.tick(dialogOpen) : false;
+                if (toggled) {
+                    void s.direct({ type: 'interactNpc', npcIndex: active.index, optionIndex: findAttackOp(active) ?? 2, reason: 'SDK' });
+                } else if (!dialogOpen) {
+                    const specBar = shouldFireSlayerSpec(weaponNow()?.id, state.specialEnergy, state.specialActive, active.hp, s.tick(), lastSpecAt);
+                    if (specBar) {
+                        lastSpecAt = s.tick();
+                        void s.direct({ type: 'clickComponent', componentId: componentId(specBar), reason: 'SDK' });
+                    }
+                }
             }
             await waitTicks(s, 1);
         }
         throw Error('Slayer hunt stopped');
-    } finally { prayer?.release(); }
+    } finally { flick?.release(); prayer?.release(); }
 }
 
 type Stock = readonly {id: number; count: number}[];
