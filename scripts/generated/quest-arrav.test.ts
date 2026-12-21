@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_SPOTS, arravJournalStage, arravPartnerRefusals, arravTraded, onceStart, runQuestArrav, seesPartner } from './quest-arrav';
+import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, onceStart, runQuestArrav, seesPartner } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 import { GANG_PRESETS } from '../../packages/practice/src/presets-gang';
 
@@ -152,5 +152,15 @@ describe('Shield of Arrav quest script', () => {
         const trade = source.indexOf("q.milestone('trade');");
         expect(source.indexOf('await takeCrossbows(q);', trade)).toBeGreaterThan(trade);
         expect(source.match(/takeCrossbows\(/g)?.length).toBe(2);
+    });
+
+    test('Shield of Arrav talk-plans match RS2 tramp, Katrine, Curator, and King Roald dialogs', () => {
+        expect(ARRAV_TRAMP_PLAN).toEqual(['R', 2485, 'R', 'R', 2462, 'R', 'R', 'R']);
+        expect(ARRAV_KATRINE1_PLAN).toHaveLength(23);
+        expect([ARRAV_KATRINE1_PLAN[2], ARRAV_KATRINE1_PLAN[5], ARRAV_KATRINE1_PLAN[8], ARRAV_KATRINE1_PLAN[13], ARRAV_KATRINE1_PLAN[20]])
+            .toEqual([2471, 2471, 2471, 2461, 2461]);
+        expect(ARRAV_KATRINE2_PLAN).toHaveLength(4);
+        expect(ARRAV_CURATOR_PLAN).toHaveLength(12);
+        expect(ARRAV_KING_PLAN).toHaveLength(7);
     });
 });

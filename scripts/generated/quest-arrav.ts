@@ -24,7 +24,7 @@
 // certificates from the curator, the reward from King Roald (king_roald.rs2:9-28). Then it gives the second certificate
 // to the helper, who claims too: both accounts finish the quest (needed for Heroes' Quest, quest_hero.rs2:1-7). The
 // RESULT `mainTicks` stops at the main's quest complete message; the certificate trade comes after it.
-import { openQuest } from './quest-lib';
+import { openQuest, type PlanToken } from './quest-lib';
 import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { accountOnline } from '../../packages/core/src/bot';
@@ -58,6 +58,15 @@ const LOC = {
     cupboard: { id: 2400, x: 3188, z: 3385 },          // level 1; blackarmcupboardopen 2401 op2 Search
 };
 const CROSSBOWS = [{ x: 3243, z: 3383 }, { x: 3245, z: 3385 }];  // level 1 obj spawns (maps/m50_52.jm2)
+// RS2-verified dialog burst plans (areas/area_varrock/scripts/{tramp,katrine,curator,king_roald}.rs2).
+export const ARRAV_TRAMP_PLAN: readonly PlanToken[] = ['R', 2485, 'R', 'R', 2462, 'R', 'R', 'R'];
+export const ARRAV_KATRINE1_PLAN: readonly PlanToken[] = [
+    'R', 'R', 2471, 'R', 'R', 2471, 'R', 'R', 2471, 'R', 'R', 'R', 'R', 2461,
+    'R', 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R',
+];
+export const ARRAV_KATRINE2_PLAN: readonly PlanToken[] = ['R', 'R', 'R', 'R'];
+export const ARRAV_CURATOR_PLAN: readonly PlanToken[] = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'];
+export const ARRAV_KING_PLAN: readonly PlanToken[] = ['R', 'R', 'R', 'R', 'R', 'R', 'R'];
 const exact = (n: string) => new RegExp(`^${n}$`, 'i');
 export function seesPartner(players: readonly { name: string }[], login: string): boolean {
     const target = exact(login);
@@ -168,7 +177,7 @@ const mainPrep = async (q: Q) => {
     }
     if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
     // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
-    await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp);
+    await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp, 60, true, ARRAV_TRAMP_PLAN);
     q.milestone(1);
     await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
 };
@@ -414,7 +423,7 @@ try {
         await h.walk('helper to king', [{ x: AT.king.x, z: AT.king.z - 2, tol: 2 }]);
         const r = await h.s.bot.serveTrades({ from: exact(MAIN), maxTrades: 1, timeout: 900_000 });
         if (!h.has(ITEM.cert)) return `no certificate (${JSON.stringify(r).slice(0, 120)})`;
-        await h.talk('helper king', NPC.king, [], () => helperDone(), AT.king, 60, true);
+        await h.talk('helper king', NPC.king, [], () => helperDone(), AT.king, 60, true, ARRAV_KING_PLAN);
         await h.converse([], () => !h.dialogOpen(), 10);
         return 'ok';
     })();
@@ -430,10 +439,10 @@ try {
         await q.openDoor('katrine door 2', 3190, 3384);
         if (mainStage < 2) {
             await q.talk('katrine 1', NPC.katrine, [/heard you're the black arm gang/i, /rather not reveal my sources/i, /become a member of your gang/i, /give me a try/i, /ok, no problem/i],
-                () => q.sawText(/weapon stash just next to a temple/i), { x: 3190, z: 3384 });
+                () => q.sawText(/weapon stash just next to a temple/i), { x: 3190, z: 3384 }, 60, true, ARRAV_KATRINE1_PLAN);
             q.milestone(2);
         }
-        await q.talk('katrine 2', NPC.katrine, [], () => q.cnt(ITEM.crossbow) === 0, AT.katrine);
+        await q.talk('katrine 2', NPC.katrine, [], () => q.cnt(ITEM.crossbow) === 0, AT.katrine, 60, true, ARRAV_KATRINE2_PLAN);
         q.milestone(3);
     }
     // 5. The HQ door, the stairs, the cupboard (Open, then Search).
@@ -457,7 +466,7 @@ try {
     // 6. The curator: both halves give 2 certificates (curator.rs2:7-23).
     if (q.cnt(ITEM.cert) < 2) {
         await q.walk('to curator', [{ x: AT.curator.x, z: AT.curator.z - 1, tol: 3 }]);
-        await q.talk('curator', NPC.curator, [], () => q.cnt(ITEM.cert) >= 2, AT.curator);
+        await q.talk('curator', NPC.curator, [], () => q.cnt(ITEM.cert) >= 2, AT.curator, 60, true, ARRAV_CURATOR_PLAN);
         q.milestone(4);
     }
     // 7. King Roald: one certificate, 600 coins, the quest (king_roald.rs2:9-28).
@@ -472,7 +481,7 @@ try {
     };
     const certFirst = sees(q, HELPER) && q.cnt(ITEM.cert) >= 2;
     if (certFirst) await giveCert();
-    await q.talk('king', NPC.king, [], () => mainDone(), AT.king, 60, true);
+    await q.talk('king', NPC.king, [], () => mainDone(), AT.king, 60, true, ARRAV_KING_PLAN);
     mainTicks = q.T();
     await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(5);
