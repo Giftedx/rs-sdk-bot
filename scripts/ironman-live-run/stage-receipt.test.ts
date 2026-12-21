@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
     EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
-    stageForScript, stateFileFor, type KeyedState, type StageDef, type StageState,
+    stageForScript, stateFileFor, writeFileAtomic, type KeyedState, type StageDef, type StageState,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
 import { planStages } from './plan-stages';
@@ -332,4 +332,43 @@ test('a session that the stand watch ended is a rerun at once, not a stage fault
     expect(isSessionStand(0, stand)).toBe(false);
     expect(isSessionStand(1, 'RESULT fail session ended: disconnected')).toBe(false);
     expect(isSessionStand(1, 'RESULT fail Error: worker finished: stand still at the bank')).toBe(false);
+});
+
+describe('writeFileAtomic', () => {
+    test('overwrites target atomically and leaves no temp file behind', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'atomic-ok-'));
+        const target = join(dir, 'state.json');
+        writeFileSync(target, '{"v":1}\n');
+        writeFileAtomic(target, '{"v":2}\n');
+        expect(readFileSync(target, 'utf8')).toBe('{"v":2}\n');
+        expect(readdirSync(dir)).toEqual(['state.json']);
+    });
+
+    test('preserves prior file contents and removes temp file on ENOSPC write failure', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'atomic-fail-'));
+        const target = join(dir, 'state.json');
+        writeFileSync(target, '{"v":1}\n');
+        expect(() => writeFileAtomic(target, '{"v":2}\n', {
+            writeFileSync: (tmp) => {
+                writeFileSync(tmp, '');
+                const err = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+                throw err;
+            },
+        })).toThrow(/ENOSPC/);
+        expect(readFileSync(target, 'utf8')).toBe('{"v":1}\n');
+        expect(readdirSync(dir)).toEqual(['state.json']);
+    });
+
+    test('leaves no 0-byte receipt file when writing a new file fails with ENOSPC', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'atomic-new-'));
+        const target = join(dir, 'receipt.json');
+        expect(() => writeFileAtomic(target, '{"pass":true}\n', {
+            writeFileSync: (tmp) => {
+                writeFileSync(tmp, '');
+                throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+            },
+        })).toThrow(/ENOSPC/);
+        expect(existsSync(target)).toBe(false);
+        expect(readdirSync(dir)).toEqual([]);
+    });
 });

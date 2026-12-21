@@ -31,7 +31,7 @@ import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEn
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
+    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor, writeFileAtomic,
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
@@ -290,14 +290,14 @@ function loadState(account: string, alt: string, acceptLegacy: boolean): RunnerS
 
 function saveState(state: RunnerState): void {
     state.updatedAt = new Date().toISOString();
-    writeFileSync(stateFileFor(LIVE_DIR, state.account, state.alt), JSON.stringify(state, null, 2) + '\n');
+    writeFileAtomic(stateFileFor(LIVE_DIR, state.account, state.alt), JSON.stringify(state, null, 2) + '\n');
 }
 
 function writeReceipt(receipt: StageReceipt): string {
     const dir = join(RECEIPTS_DIR, receipt.account);
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${receipt.stage}-${receipt.finishedAt.replace(/[:.]/g, '-')}.json`);
-    writeFileSync(file, JSON.stringify(receipt, null, 2) + '\n');
+    writeFileAtomic(file, JSON.stringify(receipt, null, 2) + '\n');
     appendFileSync(join(RECEIPTS_DIR, 'receipts.jsonl'), JSON.stringify(receipt) + '\n');
     return file;
 }
