@@ -43,6 +43,37 @@ export function isSpecialAttackToggle(a: Action, st?: any): boolean {
     if (a.componentId === bars.axe) return !worn?.some(i => i?.id === 1377);
     return false;
 }
+
+// Standard teleport spell buttons (skill_magic/scripts/spells/teleport.rs2:10) run if_close unconditionally,
+// closing any active PAUSEBUTTON chat modal in the same server tick.
+const MODAL_CLOSING_SPELL_NAMES = [
+    'magic:varrock_teleport', 'magic:lumbridge_teleport', 'magic:falador_teleport',
+    'magic:camelot_teleport', 'magic:ardougne_teleport', 'magic:watchtower_teleport',
+    'magic:trollheim_teleport',
+] as const;
+let modalClosingSpellCache: Set<number> | null = null;
+function modalClosingSpells(): Set<number> {
+    if (!modalClosingSpellCache) {
+        const resolve = (name: string) => { try { return componentId(name); } catch { return -1; } };
+        modalClosingSpellCache = new Set(MODAL_CLOSING_SPELL_NAMES.map(resolve).filter(id => id >= 0));
+    }
+    return modalClosingSpellCache;
+}
+
+// Actions whose server handler closes any active PAUSEBUTTON chat modal during processClientsIn():
+// - togglePrayer (skill_prayer/scripts/prayers/*.rs2:2 if_close)
+// - closeModal (CloseModalHandler -> Player.closeModal)
+// - walkTo (MoveClickHandler.ts:31,35 clearPendingAction/closeModal)
+// - interactLoc (OpLocHandler.ts:53 clearPendingAction)
+// - interactNpc (OpNpcHandler.ts:60 clearPendingAction)
+// - clickComponent for teleport spells (skill_magic/scripts/spells/teleport.rs2:10 if_close)
+export function actionClosesChatModal(a: Action): boolean {
+    if (a.type === 'togglePrayer' || a.type === 'closeModal'
+        || a.type === 'walkTo' || a.type === 'interactLoc' || a.type === 'interactNpc') {
+        return true;
+    }
+    return a.type === 'clickComponent' && typeof a.componentId === 'number' && modalClosingSpells().has(a.componentId);
+}
 // Ticks the player must stand with no animation before an interaction that is not an attack counts as ended.
 export const IDLE_TICKS = 6;
 // A pickup ends when the item count in the pack goes up, or when the player has stood idle for this many ticks.

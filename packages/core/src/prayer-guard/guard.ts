@@ -13,6 +13,7 @@ import {
     TICK_INPUTS,
 } from './choice';
 import {
+    actionClosesChatModal,
     actionInputCost,
     createFishingSync,
     held,
@@ -138,14 +139,17 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
     // Sent in order: the server reads the inputs of one tick in the order they arrive.
     // The inputs the guard sent in the current tick: with the script's input they must not pass TICK_INPUTS.
-    let sentAt = -1, sent = 0, levelUpClosedAt = -1;
+    let sentAt = -1, sent = 0, levelUpClosedAt = -1, modalClosedAt = -1;
     const send = (a: Action) => { const t = s.tick(); if (sentAt !== t) { sentAt = t; sent = 0; } sent += actionInputCost(a, s.sdk.getState()); own.add(a); if (a.type === 'interactNpc') markGuardAttackSent(s.sdk, t); holdWrites(); try { void Promise.resolve(s.direct(a)).catch(() => {}); } catch { /* session ended */ } };
     let why = '';
     const toggle = (prayerIndex: number) => {
         const now = s.tick();
         const usedNow = (sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0);
-        // Every [if_button,prayer:*] runs if_close on line 2, closing a level-up modal in the same server tick.
-        if (usedNow < TICK_INPUTS && levelUpDialog(s.sdk.getState(), dialogOpenedAt, client)) levelUpClosedAt = now;
+        // Every [if_button,prayer:*] runs if_close on line 2, closing any active chat/level-up modal in the same server tick.
+        if (usedNow < TICK_INPUTS) {
+            modalClosedAt = now;
+            if (levelUpDialog(s.sdk.getState(), dialogOpenedAt, client)) levelUpClosedAt = now;
+        }
         o.trace?.(`GUARD t=${now} prayer=${prayerIndex} ${why}`);
         send({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
     };
@@ -315,29 +319,46 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const original = client?.executeBotAction;
     const observer = typeof original === 'function' ? function (this: unknown, action: unknown) {
         const a = action as Action | null;
-        // If a prayer IfButton already ran if_close on a level-up dialog this tick, skip the redundant
-        // same-tick ResumePauseButton (166) that the server would refuse with !activeScript.
+        const now = s.tick();
+        // If a prior same-tick action already closed the active PAUSEBUTTON chat modal (prayer/teleport if_close,
+        // closeModal, or MoveClick/OpLoc/OpNpc clearPendingAction), skip the doomed same-tick ResumePauseButton (166)
+        // that ResumePauseButtonHandler.ts:8 would refuse with !activeScript.
         if (!stopped && a && typeof a === 'object' && !own.has(a)
             && a.type === 'clickDialogOption'
             && (a.optionIndex === undefined || a.optionIndex === 0)
-            && levelUpClosedAt === s.tick()) {
+            && (levelUpClosedAt === now || modalClosedAt === now)) {
             const st = s.sdk.getState();
             const opts = st?.dialog?.options;
-            if (levelUpDialog(st, dialogOpenedAt, client) && (!Array.isArray(opts) || opts.length <= 1)) {
-                if (client && typeof client === 'object' && 'resumedPauseButton' in client) {
+            const singlePageOpen = !!st?.dialog?.isOpen && (!Array.isArray(opts) || opts.length <= 1);
+            const isLevelUpClose = levelUpClosedAt === now && levelUpDialog(st, dialogOpenedAt, client) && (!Array.isArray(opts) || opts.length <= 1);
+            if (isLevelUpClose || (modalClosedAt === now && singlePageOpen)) {
+                // Only latch resumedPauseButton on the unconditional prayer level-up close; leave it unlatched for
+                // general modalClosedAt so tick T+1 can retry cleanly if a prior walkTo/OpLoc/OpNpc failed server-side.
+                if (isLevelUpClose && client && typeof client === 'object' && 'resumedPauseButton' in client) {
                     (client as { resumedPauseButton?: boolean }).resumedPauseButton = true;
                 }
-                return { success: true, message: 'Level-up dialog closed by prayer toggle' };
+                return { success: true, message: isLevelUpClose ? 'Level-up dialog closed by prayer toggle' : 'Dialog closed by prior action this tick' };
             }
         }
+        const usedBefore = (sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0);
+        const prevModalClosedAt = modalClosedAt;
+        const delayedBlocked = !!a && (a.type === 'walkTo' || a.type === 'interactLoc' || a.type === 'interactNpc')
+            && (s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed === true;
+        const markedModalClosed = !stopped && !!a && typeof a === 'object' && !delayedBlocked
+            && actionClosesChatModal(a) && usedBefore < TICK_INPUTS;
+        if (markedModalClosed) modalClosedAt = now;
         note(action);
         const noted = pending;
         const result = original.call(this, action);
         if (result && typeof result === 'object' && 'success' in result && (result as { success?: unknown }).success === false) {
             if (pending === noted) pending = { kind: 'none' };
+            if (markedModalClosed && modalClosedAt === now) modalClosedAt = prevModalClosedAt;
         } else if (result && typeof (result as Promise<unknown>).then === 'function') {
             void (result as Promise<{ success?: unknown } | undefined>).then(r => {
-                if (r && r.success === false && pending === noted) pending = { kind: 'none' };
+                if (r && r.success === false) {
+                    if (pending === noted) pending = { kind: 'none' };
+                    if (markedModalClosed && modalClosedAt === now) modalClosedAt = prevModalClosedAt;
+                }
             }, () => {});
         }
         return result;

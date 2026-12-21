@@ -308,7 +308,7 @@ try {
             try {
                 while (gone < 1 && q.T() - t1 < 500) {
                     await q.guard('arrg');
-                    if (q.dialogOpen()) { flick.release(); await closeDlg(); continue; }
+                    if (q.dialogOpen()) { if (flick.release()) await q.waitTicks(1); await closeDlg(); continue; }
                     const n = q.npc(/^arrg$/i);
                     if (!n) { flick.release(); if (seen) gone++; await q.waitTicks(1); continue; }
                     seen = true; gone = 0;

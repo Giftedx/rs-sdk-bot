@@ -706,7 +706,7 @@ export interface MeleeBossFlickIO {
  * Attack prayers). Releases the session prayer hold and disables active offensive prayers in `release()`, leaving
  * the protection prayer untouched so prayer-guard resumes seamlessly.
  */
-export function createMeleeBossFlick(io: MeleeBossFlickIO): { tick(dialogOpen: boolean): boolean; release(): void } {
+export function createMeleeBossFlick(io: MeleeBossFlickIO): { tick(dialogOpen: boolean): boolean; release(): boolean } {
     const protectIndex = io.protectIndex ?? 14;
     const minLevel = io.minPrayerLevel ?? 43;
     const speed = io.attackSpeed ?? 4;
@@ -751,16 +751,39 @@ export function createMeleeBossFlick(io: MeleeBossFlickIO): { tick(dialogOpen: b
             }
             return false;
         },
-        release(): void {
-            if (!hold) return;
+        release(): boolean {
+            if (!hold) return false;
             const active = io.st()?.prayers?.activePrayers;
+            let toggled = false;
             for (const idx of offence) {
-                if (active?.[idx]) void io.togglePrayer(idx);
+                if (active?.[idx]) {
+                    void io.togglePrayer(idx);
+                    toggled = true;
+                }
             }
             hold.release();
             hold = undefined;
+            return toggled;
         },
     };
+}
+
+// Troll Stronghold Dad knockback (troll_champion.rs2:83-87): anim(human_troll_flyback, 20) (seq.pack:1158 -> 1157)
+// followed by p_delay(1) (delayedUntil = T + 2). World.ts:1928 clears player.delayed in processPlayers() AFTER
+// processClientsIn(), so both tick T (when 1157 is observed) and tick T + 1 reject OpNpc/MoveClick packets.
+export const DAD_FLYBACK_ANIM = 1157;
+export const DAD_KNOCKBACK_DELAY_TICKS = 2;
+export function dadKnockbackBlocked(
+    animId: number | undefined,
+    tick: number,
+    state: { prevFlyback: boolean; until: number },
+): boolean {
+    const flyback = animId === DAD_FLYBACK_ANIM;
+    if (flyback && !state.prevFlyback) {
+        state.until = Math.max(state.until, tick + DAD_KNOCKBACK_DELAY_TICKS - 1);
+    }
+    state.prevFlyback = flyback;
+    return flyback || tick <= state.until;
 }
 
 // seq.pack:837 (836=human_death), played at tick 0 of aa_archer_knockout (mm_archer.rs2:70) and aa_guard_knockout

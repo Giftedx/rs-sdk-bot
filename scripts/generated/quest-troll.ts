@@ -11,7 +11,7 @@
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
 import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
-import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
+import { createMeleeBossFlick, dadKnockbackBlocked } from '../../packages/workers/src/quest/mm-helpers';
 import { guardAttackSentAt, holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest } from './quest-lib';
 
@@ -89,10 +89,16 @@ try {
         });
         const t1 = q.T();
         let lastAtk = -10;
+        const knockbackState = { prevFlyback: false, until: -1 };
         try {
             while (!done() && q.T() - t1 < maxTicks) {
                 await q.guard(label);
-                if (q.dialogOpen()) { flick.release(); await closeDlg(); continue; }
+                if (q.dialogOpen()) {
+                    const released = flick.release();
+                    if (released) await q.waitTicks(1);
+                    await closeDlg();
+                    continue;
+                }
                 const n = q.npc(re);
                 if (!n) {
                     flick.release();
@@ -101,7 +107,7 @@ try {
                     continue;
                 }
                 const isDad = label === 'dad';
-                const knockback = isDad && q.pos()?.animId === 1157;
+                const knockback = isDad && dadKnockbackBlocked(q.pos()?.animId, q.T(), knockbackState);
                 const delay = trollAttackDelay(isDad, q.pos(), n.index, guardAttackSentAt(q.s.sdk) === q.s.tick());
                 const toggled = flick.tick(q.dialogOpen());
                 if (!knockback && (toggled || (delay === 0 && q.T() - lastAtk >= 2))) {
@@ -112,7 +118,8 @@ try {
                 await q.waitTicks(1);
             }
         } finally {
-            flick.release();
+            const released = flick.release();
+            if (released && q.dialogOpen()) await q.waitTicks(1);
         }
         if (!done()) await q.fail(`fight ${label}`);
     };

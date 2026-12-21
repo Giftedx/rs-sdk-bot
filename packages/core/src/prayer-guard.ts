@@ -27,7 +27,7 @@
 export type { AttackStyle, GuardSession, Hunter, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './prayer-guard/types';
 export { assessThreat, attackTarget, findAttackerNpc, meleeGap, npcDead, QUIET_MARGIN, QuietHunters, wildernessLevel } from './prayer-guard/threats';
 export { afterToggle, areExclusivePrayers, believedPrayers, chooseWantedPrayers, intendToggle, PROTECT, protectByStyle, weakNpc } from './prayer-guard/choice';
-export { IDLE_TICKS, NEUTRAL, levelUpDialog } from './prayer-guard/interactions';
+export { actionClosesChatModal, IDLE_TICKS, NEUTRAL, levelUpDialog } from './prayer-guard/interactions';
 export { startPrayerGuard } from './prayer-guard/guard';
 export type { MeleeProtectPrayerInput } from './prayer-guard/hold';
 export {

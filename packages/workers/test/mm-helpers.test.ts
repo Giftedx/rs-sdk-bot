@@ -27,6 +27,9 @@ import {
     kitePrayerOps,
     meleeBossPrayerOps,
     createMeleeBossFlick,
+    DAD_FLYBACK_ANIM,
+    DAD_KNOCKBACK_DELAY_TICKS,
+    dadKnockbackBlocked,
     HUMAN_DEATH_ANIM,
     isAtollKnockedOut,
     BERVIRIUS_TOMB_EXIT_X,
@@ -657,7 +660,8 @@ test('meleeBossPrayerOps and createMeleeBossFlick run zero-drain 3-prayer flicki
     expect(flick.tick(true)).toBe(false);
     expect(sent).toEqual([]);
     // Release turns off active offence prayers only (leaves PFM active for prayer-guard) and releases hold.
-    flick.release();
+    expect(flick.release()).toBe(true);
+    expect(flick.release()).toBe(false);
     expect(sent).toEqual([10, 11]);
     expect(active[14]).toBe(true);
     expect(active[10]).toBe(false);
@@ -673,8 +677,28 @@ test('meleeBossPrayerOps and createMeleeBossFlick run zero-drain 3-prayer flicki
         holdPrayer: () => { lowHolds++; return { release() {} }; },
     });
     expect(lowFlick.tick(false)).toBe(false);
-    lowFlick.release();
+    expect(lowFlick.release()).toBe(false);
     expect(lowHolds).toBe(0);
+});
+
+test('dadKnockbackBlocked covers both delayed processClientsIn ticks of troll_champion.rs2 p_delay(1)', () => {
+    expect(DAD_FLYBACK_ANIM).toBe(1157);
+    expect(DAD_KNOCKBACK_DELAY_TICKS).toBe(2);
+    const st = { prevFlyback: false, until: -1 };
+    expect(dadKnockbackBlocked(-1, 99, st)).toBe(false);
+    // Tick 100: server emits anim(human_troll_flyback, 20) + p_delay(1) (delayedUntil = 102).
+    // Both tick 100 (packets for 101) and tick 101 (packets for 102, before processPlayers clears delayed) must suppress.
+    expect(dadKnockbackBlocked(1157, 100, st)).toBe(true);
+    expect(dadKnockbackBlocked(-1, 101, st)).toBe(true);
+    expect(dadKnockbackBlocked(-1, 102, st)).toBe(false);
+    // Rising-edge safety: if animId 1157 persists across 2 client states, it does not over-extend to tick 102.
+    const st2 = { prevFlyback: false, until: -1 };
+    expect(dadKnockbackBlocked(1157, 200, st2)).toBe(true);
+    expect(dadKnockbackBlocked(1157, 201, st2)).toBe(true);
+    expect(dadKnockbackBlocked(-1, 202, st2)).toBe(false);
+    const trollSrc = readFileSync(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url), 'utf8');
+    expect(trollSrc).toContain('dadKnockbackBlocked(');
+    expect(trollSrc).toContain('const released = flick.release();');
 });
 
 test('cutscene hold helpers match Rev 289 Ape Atoll knockout, Bervirius handholds, and Tree Gnome Village wall timings', () => {
