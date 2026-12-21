@@ -7,7 +7,7 @@ import { legCache, type LegCache } from '../src/leg-cache';
 import { loadPathfinding } from '../src/pathcache';
 import { withDanger } from '../src/danger';
 import { withDoorPolicy } from '../src/door-policy';
-import { doorBlock, getKnownDoorFacts, loadTransports, rsPathLength, type PathLength, type Tile } from '../src/world';
+import { createWorld, doorBlock, getKnownDoorFacts, loadTransports, rsPathLength, type PathLength, type Tile } from '../src/world';
 import { canTravelDirect, DIRECT_COLLISION_MASKS, fillCollisionBox, resolveDirectCollisionGrid } from '../src/wasm-grid';
 
 // Two path measures with empty leg stores: one measures with its flood (pathfinding.ts floodLength), one with
@@ -447,3 +447,90 @@ test('withDoorPolicy direct WASM flag read preserves exact 32-bit collision flag
     const after = tiles.map(([x, z, l]) => readSlow(x, z, l));
     expect(after).toEqual(before);
 });
+
+test('measurePrecheckedOrBound defers and prunes suboptimal detours in routeOnGraph while settling winning refined legs exactly', () => {
+    const start: Tile = { x: 0, z: 0, level: 0 };
+    const mid: Tile = { x: 20, z: 0, level: 0 };
+    const goal: Tile = { x: 40, z: 0, level: 0 };
+    const viaMid: Tile = { x: 20, z: 20, level: 0 };
+    const mkWorld = (detourExact: number, detourBound: number, altCost: number) => {
+        const exactCalls: string[] = [];
+        const boundCalls: string[] = [];
+        const edgeCost = (a: Tile, b: Tile): number | null => {
+            if (a.x === start.x && b.x === mid.x && b.z === mid.z) return detourExact;
+            if (a.x === mid.x && a.z === mid.z && b.x === goal.x) return 10;
+            if (a.x === start.x && b.x === viaMid.x && b.z === viaMid.z) return altCost;
+            if (a.x === viaMid.x && a.z === viaMid.z && b.x === goal.x) return 10;
+            return null;
+        };
+        const pl: PathLength = (a, b) => {
+            exactCalls.push(`${a.x},${a.z}->${b.x},${b.z}`);
+            return edgeCost(a, b);
+        };
+        pl.areaOf = () => 1;
+        pl.walkable = () => true;
+        pl.measurePrechecked = (a, b) => {
+            exactCalls.push(`${a.x},${a.z}->${b.x},${b.z}`);
+            return edgeCost(a, b);
+        };
+        pl.measurePrecheckedOrBound = (a, b) => {
+            const k = `${a.x},${a.z}->${b.x},${b.z}`;
+            boundCalls.push(k);
+            if (a.x === start.x && b.x === mid.x && b.z === mid.z) return { minCost: detourBound };
+            return edgeCost(a, b);
+        };
+        const transports = [
+            { locName: 'a', option: 'Go', from: mid, to: mid, exact: true },
+            { locName: 'b', option: 'Go', from: viaMid, to: viaMid, exact: true },
+        ] as any;
+        const w = createWorld({ transports, doors: [], travel: [], pathLength: pl });
+        return { w, exactCalls, boundCalls };
+    };
+    const acct = { skills: {}, varps: {}, items: [] };
+    // Case 1: detour bound (100) exceeds cheaper alternative (50 + 10 = 60) -> exact fallback is never invoked on start->mid.
+    const pruned = mkWorld(140, 100, 50);
+    const r1 = pruned.w.route(start, goal, acct);
+    expect(r1.ok && r1.cost).toBe(60);
+    expect(pruned.boundCalls).toContain('0,0->20,0');
+    expect(pruned.exactCalls).not.toContain('0,0->20,0');
+
+    // Case 2: detour bound (45) and exact cost (55) still beat alternative (80 + 10 = 90) -> refined leg settles via exact measurement.
+    const refined = mkWorld(55, 45, 80);
+    const r2 = refined.w.route(start, goal, acct);
+    expect(r2.ok && r2.cost).toBe(65);
+    expect(refined.exactCalls).toContain('0,0->20,0');
+});
+
+test('rsPathLength measurePrecheckedOrBound returns admissible flood boxBound without polluting legCache', async () => {
+    const store = legCache(join(dir, 'bound-check.sqlite'), 'route-flood-bound-check');
+    let sets = 0;
+    const counted: LegCache = { ...store, set: (k, v) => { sets++; store.set(k, v); } };
+    try {
+        const pl = await rsPathLength({ legs: counted, scopeLabelDir: null });
+        const from: Tile = { x: 2946, z: 3378, level: 0 };
+        const near1: Tile = { x: 2950, z: 3378, level: 0 };
+        const near2: Tile = { x: 2954, z: 3378, level: 0 };
+        const farDetour: Tile = { x: 2683, z: 3271, level: 0 };
+        pl.addTargets!([from, near1, near2, farDetour]);
+        const weak = { combatLevel: 15, skills: { hitpoints: 18, prayer: 1 }, varps: {}, items: [] };
+        pl.withDanger!(weak, from, farDetour, () => {
+            // Two short legs trigger and cache forward flood from `from`.
+            expect(pl.measurePrechecked!(from, near1, [], 0)).not.toBeNull();
+            expect(pl.measurePrechecked!(from, near2, [], 0)).not.toBeNull();
+            const setsBefore = sets;
+            const boundRes = pl.measurePrecheckedOrBound!(from, farDetour, [], 0);
+            expect(typeof boundRes).toBe('object');
+            expect(boundRes).not.toBeNull();
+            const minCost = (boundRes as { minCost: number }).minCost;
+            const expectedBoxBound = 2 * (420 + 1) - Math.max(Math.abs(from.x - farDetour.x), Math.abs(from.z - farDetour.z));
+            expect(minCost).toBe(expectedBoxBound);
+            // Deferred lower bound must not write to legCache.
+            expect(sets).toBe(setsBefore);
+            // Admissibility: exact length is either null or >= minCost.
+            const exact = pl.measurePrechecked!(from, farDetour, [], 0);
+            if (exact !== null) expect(exact).toBeGreaterThanOrEqual(minCost);
+        });
+    } finally {
+        store.close();
+    }
+}, 120_000);

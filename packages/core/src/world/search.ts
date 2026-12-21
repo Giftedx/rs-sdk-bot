@@ -68,6 +68,7 @@ type SearchEntry = {
     qId?: number;
     approach?: Transport;
     approachIdx?: number;
+    floodRefined?: boolean;
 };
 
 // A search still running after this long checks whether any chain of walks, transports and travel can join its start
@@ -379,28 +380,33 @@ export function routeOnGraph(
         const strCache = new Map<string, number | null>();
         const fastWalkKeyOk = totalNodes < 16384 && transports.length < 16384;
         const walkFn = (hasAreaOf && opts.pathLength.measurePrechecked) ? opts.pathLength.measurePrechecked : opts.pathLength;
+        const boundFn = hasAreaOf ? opts.pathLength.measurePrecheckedOrBound : undefined;
         const measureLeg = (aIdx: number, aTile: Tile, bTile: Tile, tol: number, interaction?: InteractionTarget) => {
             const fn = tol <= 1 || interaction ? walkFn : opts.pathLength;
             const open = escapeOf(aIdx, aTile);
             if (!open) return fn(aTile, bTile, blocked, tol, interaction);
             return opts.pathLength.withOpened!(open, aTile, () => fn(aTile, bTile, blocked, tol, interaction));
         };
-        const walk = (aIdx: number, aTile: Tile, bIdx: number, bTile: Tile, tol: number, interaction?: InteractionTarget, qId = -1) => {
+        const measureLegOrBound = (aIdx: number, aTile: Tile, bTile: Tile, tol: number, interaction?: InteractionTarget): number | null | { minCost: number } => {
+            if (!boundFn || !(tol === 0 || interaction)) return measureLeg(aIdx, aTile, bTile, tol, interaction);
+            const open = escapeOf(aIdx, aTile);
+            if (!open) return boundFn(aTile, bTile, blocked, tol, interaction);
+            return opts.pathLength.withOpened!(open, aTile, () => boundFn(aTile, bTile, blocked, tol, interaction));
+        };
+        const walk = (aIdx: number, aTile: Tile, bIdx: number, bTile: Tile, tol: number, interaction?: InteractionTarget, qId = -1, allowBound = false): number | null | { minCost: number } => {
             if (fastWalkKeyOk && tol >= 0 && tol < 64 && qId >= -1 && qId < 16383) {
                 const k = ((aIdx * 16384 + bIdx) * 64 + tol) * 16384 + (qId + 1);
-                let v = numCache.get(k);
-                if (v === undefined) {
-                    v = measureLeg(aIdx, aTile, bTile, tol, interaction);
-                    numCache.set(k, v);
-                }
+                const cached = numCache.get(k);
+                if (cached !== undefined) return cached;
+                const v = allowBound ? measureLegOrBound(aIdx, aTile, bTile, tol, interaction) : measureLeg(aIdx, aTile, bTile, tol, interaction);
+                if (typeof v !== 'object' || v === null) numCache.set(k, v);
                 return v;
             }
             const k = `${aIdx}>${bIdx}:${tol}:${qId >= 0 ? qId : interaction ? JSON.stringify(interaction) : ''}`;
-            let v = strCache.get(k);
-            if (v === undefined) {
-                v = measureLeg(aIdx, aTile, bTile, tol, interaction);
-                strCache.set(k, v);
-            }
+            const cached = strCache.get(k);
+            if (cached !== undefined) return cached;
+            const v = allowBound ? measureLegOrBound(aIdx, aTile, bTile, tol, interaction) : measureLeg(aIdx, aTile, bTile, tol, interaction);
+            if (typeof v !== 'object' || v === null) strCache.set(k, v);
             return v;
         };
 
@@ -451,6 +457,7 @@ export function routeOnGraph(
                 entry.walkToTile = undefined;
                 entry.interaction = undefined;
                 entry.approach = undefined;
+                entry.floodRefined = undefined;
                 entryPool.push(entry);
             };
             const pushEntry = (
@@ -467,12 +474,12 @@ export function routeOnGraph(
                     entry.walkFromIdx = walkFromIdx; entry.walkFromTile = walkFromTile;
                     entry.walkToIdx = walkToIdx; entry.walkToTile = walkToTile;
                     entry.tol = tol; entry.interaction = interaction; entry.qId = qId;
-                    entry.approach = approach; entry.approachIdx = approachIdx;
+                    entry.approach = approach; entry.approachIdx = approachIdx; entry.floodRefined = undefined;
                 } else {
                     entry = {
                         nodeIdx, stateBase, id, fare, tile, g, f, prev, leg,
                         walkFromIdx, walkFromTile, walkToIdx, walkToTile,
-                        tol, interaction, qId, approach, approachIdx,
+                        tol, interaction, qId, approach, approachIdx, floodRefined: undefined,
                     };
                 }
                 heap.push(entry);
@@ -551,7 +558,26 @@ export function routeOnGraph(
                         if (!trackFares && e.g >= bestResolvedFast![e.id]!) { releaseEntry(e); continue; }
                         // Both orientations measure the original FORWARD edge,
                         // under the same synchronous policy and shared cache.
-                        const c = walk(e.walkFromIdx!, e.walkFromTile!, e.walkToIdx!, e.walkToTile, e.tol!, e.interaction, e.qId);
+                        let res = walk(e.walkFromIdx!, e.walkFromTile!, e.walkToIdx!, e.walkToTile, e.tol!, e.interaction, e.qId, !e.floodRefined);
+                        if (typeof res === 'object' && res !== null) {
+                            const prevBest = trackFares ? bestMap!.get(e.prev)! : bestFast![e.prev]!;
+                            const ng = prevBest + res.minCost;
+                            if (ng > e.g) {
+                                const nf = ng + h(e.nodeIdx);
+                                if (ng >= maxCost || (fAdmissible && nf >= maxCost) || (!trackFares && ng >= bestResolvedFast![e.id]!)) {
+                                    releaseEntry(e); yield; continue;
+                                }
+                                e.g = ng;
+                                e.f = nf;
+                                e.floodRefined = true;
+                                heap.push(e);
+                                yield;
+                                continue;
+                            }
+                            e.floodRefined = true;
+                            res = walk(e.walkFromIdx!, e.walkFromTile!, e.walkToIdx!, e.walkToTile, e.tol!, e.interaction, e.qId, false);
+                        }
+                        const c = res as number | null;
                         if (c !== null) {
                             const prevBest = trackFares ? bestMap!.get(e.prev)! : bestFast![e.prev]!;
                             const g = prevBest + c;
