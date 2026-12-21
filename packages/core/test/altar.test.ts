@@ -461,3 +461,39 @@ test('from the Ardougne sewers the altar by the sewer exit ranks first', () => {
     const weak = { skills: { hitpoints: 10, prayer: 47, magic: 1 }, varps: {}, items: [] };
     expect(rankAltarCandidates({ x: 2632, z: 9694, level: 0 }, weak, {})!.ranked[0]!.altar.name).toBe('East Ardougne Church Altar');
 });
+
+test('pickBestAltar with destination avoids teleporting to Camelot Chapel when heading from Port Sarim to Lumbridge Swamp', () => {
+    const camelotAltar = PRAYER_ALTARS.find(a => a.name === 'Camelot Castle Chapel Altar')!;
+    const lumbridgeAltar = PRAYER_ALTARS.find(a => a.name === 'Lumbridge Church Altar')!;
+    const portSarimAltar = PRAYER_ALTARS.find(a => a.name === 'Port Sarim Church Altar')!;
+    const fromPortSarim: Tile = { x: 3012, z: 3260, level: 0 };
+    const lumbridgeSwamp: Tile = { x: 3144, z: 3203, level: 0 };
+    const acct = {
+        skills: { magic: 99, prayer: 81 },
+        varps: {},
+        items: ['lawrune', 'airrune', 'earthrune'],
+        counts: { lawrune: 5, airrune: 10, earthrune: 1 },
+    };
+    const world = {
+        route: (_from: Tile, to: Tile) => {
+            if (to.x === camelotAltar.stand.x && to.z === camelotAltar.stand.z) return { ok: true as const, cost: 57, legs: [] };
+            if (to.x === lumbridgeAltar.stand.x && to.z === lumbridgeAltar.stand.z) return { ok: true as const, cost: 40, legs: [] };
+            if (to.x === portSarimAltar.stand.x && to.z === portSarimAltar.stand.z) return { ok: true as const, cost: 90, legs: [] };
+            return { ok: false as const, reason: 'no_route' as const };
+        },
+    };
+    // Without destination, Camelot (57) vs Lumbridge (40) picks by reach cost alone; if only Camelot tele is cheap (57)
+    // and Lumbridge is a walk (200), without destination Camelot wins, while with destination Lumbridge wins (299 < 452).
+    const walkLumbridgeWorld = {
+        route: (_from: Tile, to: Tile) => {
+            if (to.x === camelotAltar.stand.x && to.z === camelotAltar.stand.z) return { ok: true as const, cost: 57, legs: [] };
+            if (to.x === lumbridgeAltar.stand.x && to.z === lumbridgeAltar.stand.z) return { ok: true as const, cost: 200, legs: [] };
+            if (to.x === portSarimAltar.stand.x && to.z === portSarimAltar.stand.z) return { ok: true as const, cost: 90, legs: [] };
+            return { ok: false as const, reason: 'no_route' as const };
+        },
+    };
+    const altars = [camelotAltar, lumbridgeAltar, portSarimAltar];
+    expect(pickBestAltar(walkLumbridgeWorld as never, fromPortSarim, acct, { altars })?.altar.name).toBe('Camelot Castle Chapel Altar');
+    expect(pickBestAltar(walkLumbridgeWorld as never, fromPortSarim, acct, { altars, destination: lumbridgeSwamp })?.altar.name).toBe('Port Sarim Church Altar');
+    expect(pickBestAltar(world as never, fromPortSarim, acct, { altars, destination: lumbridgeSwamp })?.altar.name).toBe('Lumbridge Church Altar');
+});
