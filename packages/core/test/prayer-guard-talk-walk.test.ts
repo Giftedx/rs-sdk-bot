@@ -53,3 +53,43 @@ test('a protect toggle during a walk to talk sends the talk again after the togg
     expect(w.interaction).toBe('interactNpc:5');
     guard.stop();
 });
+
+test('prayer-guard never resends interactLoc during player.delayed (p_delay on mining rock or crypt stairs)', () => {
+    const active = Array(15).fill(false);
+    active[PROTECT.melee] = true;
+    let tick = 0, delayed = false;
+    const sentActions: any[] = [];
+    const listeners = new Set<() => void>();
+    const locs = [{ id: 2099, x: 2741, z: 9685, level: 0, distance: 1, optionsWithIndex: [{ text: 'Mine', opIndex: 1 }] }];
+    const npcs = [{ index: 6, id: 4001, name: 'Spider', x: 2740, z: 9684, distance: 1, hp: 10, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] }];
+    const client = { selfSlot: 7, executeBotAction(a: any) { sentActions.push({ tick, delayed, ...a }); return { success: true }; } };
+    const state = () => ({
+        tick,
+        player: { worldX: 2740, worldZ: 9685, level: 0, animId: -1, isDead: false, delayed, combatLevel: 126, combat: { inCombat: true, targetType: 'none', targetIndex: -1 } },
+        prayers: { activePrayers: [...active], prayerPoints: 50, prayerLevel: 50 },
+        nearbyNpcs: npcs, nearbyPlayers: [], gameMessages: [], nearbyLocs: locs, inventory: [], equipment: [], combatEvents: [], modalOpen: false, skills: [],
+        dialog: { isOpen: false }, recentDialogs: [], interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
+    });
+    let published = state();
+    const s = { sdk: { getState: () => published }, tick: () => tick, client, onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); }, direct: async (a: any) => client.executeBotAction(a) };
+    const step = (isDelayed: boolean) => {
+        tick++;
+        delayed = isDelayed;
+        published = state();
+        for (const cb of [...listeners]) cb();
+    };
+    const guard = startPrayerGuard(s, { every: 1 });
+    step(false);
+    // Start mining a rock (skillTarget -> pending.kind='attack' interactLoc).
+    client.executeBotAction({ type: 'interactLoc', x: 2741, z: 9685, locId: 2099, optionIndex: 1 });
+    sentActions.length = 0;
+    // Winning mining roll enters p_delay(0): player.delayed becomes true on tick 2.
+    // Guard may flick prayers (allowed while delayed), but MUST NOT resend interactLoc while delayed=true.
+    step(true);
+    expect(sentActions.some(a => a.type === 'togglePrayer')).toBe(true);
+    expect(sentActions.filter(a => a.type === 'interactLoc' && a.delayed)).toHaveLength(0);
+    // Next tick clears delayed=false (and rock is still up): deferred resend fires cleanly when not delayed.
+    step(false);
+    expect(sentActions.filter(a => a.type === 'interactLoc' && !a.delayed).length).toBeGreaterThanOrEqual(1);
+    guard.stop();
+});

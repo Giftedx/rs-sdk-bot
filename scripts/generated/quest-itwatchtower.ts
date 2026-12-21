@@ -156,6 +156,7 @@ try {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
             if (!q.dialogOpen()) {
+                if (q.st()?.player?.delayed) await q.waitUntil(() => !q.st()?.player?.delayed, 6);
                 await q.opLoc(locOf(l), o.op ?? 1);
                 await q.waitUntil(() => q.dialogOpen() || done(), o.ticks ?? 20);
             }
