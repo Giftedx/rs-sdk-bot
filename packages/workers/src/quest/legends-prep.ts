@@ -4,6 +4,7 @@ import { ARDY_DRUID_STAND } from '../gather/thieving';
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
 import {
     KNIFE,
+    NORMAL_LOGS,
     USER_EVENT_CAP,
     dropSlotsBurst,
     findKnifeResetLog,
@@ -68,6 +69,7 @@ import {
 const SHILO_BANK = { x: 2852, z: 2955 };
 const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283 };
 const ARDOUGNE_GEM_MERCHANT = { x: 2668, z: 3303 };
+const ARDOUGNE_RESET_TREE = { x: 2663, z: 3287 };
 const FALADOR_WEST_BANK = { x: 2946, z: 3368 };
 const FALADOR_GENERAL_STORE = { x: 2956, z: 3387 };
 const CATHERBY_BANK = { x: 2809, z: 3441 };
@@ -1903,34 +1905,57 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     }
     bank = await ensurePrayerPots(q, bank, 3);
     const needVialWaterNow = (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0;
-    if (miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope || needVialWaterNow) {
-        await withdrawIdsChecked(q, [
-            { id: LEGENDS_ITEMS.coins, amount: Math.min(1500, bank[LEGENDS_ITEMS.coins] ?? 0) },
-        ]);
-        await fromBank(q, () => q.travel('to obli shilo store', { x: 2824, z: 2959, tol: 1 }));
-        await buyFromNpcShop(q, /^obli$/i, [
-            ...(miss.needPapyrus > 0 ? [{ id: LEGENDS_ITEMS.papyrus, pattern: /^papyrus$/i, wantTotal: miss.needPapyrus }] : []),
-            ...(miss.needCharcoal > 0 ? [{ id: LEGENDS_ITEMS.charcoal, pattern: /^charcoal$/i, wantTotal: miss.needCharcoal }] : []),
-            ...(miss.needHammer ? [{ id: LEGENDS_ITEMS.hammer, pattern: /^hammer$/i, wantTotal: 1 }] : []),
-            ...(miss.needChisel ? [{ id: LEGENDS_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }] : []),
-            ...(miss.needRope ? [{ id: LEGENDS_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 }] : []),
-            ...(needVialWaterNow ? [{ id: LEGENDS_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
-        ]);
-        bank = await openBankChecked(q, 'post obli bank', SHILO_BANK);
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-    }
-
+    const needObli = miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope || needVialWaterNow;
     const gemShop = legendsArdougneGemShopPlan(bank, (cutId) => isShopItemDrained(/^gem merchant$/i, cutId));
-    if (gemShop.specs.length > 0) {
-        const canArdyTele = (bank[LEGENDS_ITEMS.law] ?? 0) >= 4 && (bank[LEGENDS_ITEMS.water] ?? 0) >= 2;
+    const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
+    const anyGemMissing = LEGENDS_GEM_PAIRS.some(([cutId]) => (bank[cutId] ?? 0) === 0);
+    const needResetLog = anyGemMissing
+        && (bank[KNIFE] ?? 0) > 0
+        && (bank[LEGENDS_ITEMS.axe] ?? 0) > 0
+        && !pickKnifeResetLog(
+            Object.entries(bank).map(([id, count]) => ({ id: Number(id), count })),
+            fletchLevel,
+        );
+    const needArdyStop = gemShop.specs.length > 0 || needResetLog;
+    if (needArdyStop || needObli) {
+        // Combine East Ardougne Gem Merchant (+ 1 normal log for 3t Shilo gem knife-reset) with Obli in one trip:
+        // Yanille -> Ardougne dock already passes Gem Merchant (2668,3303) and Tree (2663,3287).
+        const obliCoins = needObli ? 1500 : 0;
+        const fareBuffer = 300;
+        const wantCoins = Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, gemShop.totalCost + obliCoins + fareBuffer);
         await withdrawIdsChecked(q, [
-            { id: LEGENDS_ITEMS.coins, amount: gemShop.totalCost },
-            ...(canArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),
+            ...(wantCoins > 0 ? [{ id: LEGENDS_ITEMS.coins, amount: wantCoins }] : []),
+            ...(needResetLog ? [{ id: LEGENDS_ITEMS.axe, amount: 1 }] : []),
         ]);
-        await fromBank(q, () => q.travel('to ardougne gem merchant', { ...ARDOUGNE_GEM_MERCHANT, tol: 2 }));
-        await buyFromNpcShop(q, /^gem merchant$/i, gemShop.specs);
-        bank = await openBankChecked(q, 'post gem merchant bank', ARDOUGNE_SOUTH_BANK);
+        if (gemShop.specs.length > 0) {
+            await fromBank(q, () => q.travel('to ardougne gem merchant', { ...ARDOUGNE_GEM_MERCHANT, tol: 2 }));
+            await buyFromNpcShop(q, /^gem merchant$/i, gemShop.specs);
+        }
+        if (needResetLog && q.has(LEGENDS_ITEMS.axe) && !q.has(NORMAL_LOGS)) {
+            await fromBank(q, () => q.travel('to ardougne reset tree', { ...ARDOUGNE_RESET_TREE, tol: 2 }));
+            const tree = (q.st()?.nearbyLocs ?? [])
+                .filter((l: any) => (l.id === 1276 || l.id === 1278) && l.reachable !== false)
+                .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+            if (tree) {
+                await q.opLoc(tree, 1);
+                await q.waitUntil(() => q.has(NORMAL_LOGS) || q.dialogOpen(), 12);
+                await shutDialog(q);
+            }
+        }
+        if (needObli) {
+            await fromBank(q, () => q.travel('to obli shilo store', { x: 2824, z: 2959, tol: 1 }));
+            await buyFromNpcShop(q, /^obli$/i, [
+                ...(miss.needPapyrus > 0 ? [{ id: LEGENDS_ITEMS.papyrus, pattern: /^papyrus$/i, wantTotal: miss.needPapyrus }] : []),
+                ...(miss.needCharcoal > 0 ? [{ id: LEGENDS_ITEMS.charcoal, pattern: /^charcoal$/i, wantTotal: miss.needCharcoal }] : []),
+                ...(miss.needHammer ? [{ id: LEGENDS_ITEMS.hammer, pattern: /^hammer$/i, wantTotal: 1 }] : []),
+                ...(miss.needChisel ? [{ id: LEGENDS_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }] : []),
+                ...(miss.needRope ? [{ id: LEGENDS_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 }] : []),
+                ...(needVialWaterNow ? [{ id: LEGENDS_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
+            ]);
+            bank = await openBankChecked(q, 'post obli bank', SHILO_BANK);
+        } else {
+            bank = await openBankChecked(q, 'post gem merchant bank', ARDOUGNE_SOUTH_BANK);
+        }
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }

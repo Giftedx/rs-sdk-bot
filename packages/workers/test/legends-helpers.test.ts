@@ -1297,11 +1297,11 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
         expect(rubyOnly.specs.map((s) => s.id)).toEqual([1603]);
         expect(rubyOnly.totalCost).toBe(1500);
         // Missing all 3 with enough coins -> buys Ruby, Emerald, Sapphire (2625 gp).
-        const allThree = legendsArdougneGemShopPlan({ 995: 3200 });
+        const allThree = legendsArdougneGemShopPlan({ 995: 3500 });
         expect(allThree.specs.map((s) => s.id)).toEqual([1603, 1605, 1607]);
         expect(allThree.totalCost).toBe(2625);
-        // Below coin reserve (2625 + 500 = 3125) -> skips shop visit.
-        expect(legendsArdougneGemShopPlan({ 995: 3000 }).specs).toEqual([]);
+        // Below coin reserve (2625 + 800 = 3425) -> skips shop visit.
+        expect(legendsArdougneGemShopPlan({ 995: 3400 }).specs).toEqual([]);
         // Drained shelf for ruby -> skips ruby, still buys emerald & sapphire.
         const drained = legendsArdougneGemShopPlan({ 995: 5000 }, (id) => id === 1603);
         expect(drained.specs.map((s) => s.id)).toEqual([1605, 1607]);

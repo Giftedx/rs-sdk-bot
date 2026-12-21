@@ -811,11 +811,11 @@ export const LEGENDS_ARDY_GEM_SHOP_ITEMS: ReadonlyArray<{
     { cutId: 1607, uncutId: 1623, pattern: /^sapphire$/i, cost: 375 },
 ];
 
-export const LEGENDS_ARDY_GEM_COIN_RESERVE = 500;
+export const LEGENDS_ARDY_GEM_COIN_RESERVE = 800;
 
 /**
  * Plans an optional stop at East Ardougne Gem Merchant for cut Ruby/Emerald/Sapphire when neither the cut nor uncut
- * gem is owned in `bank`, the shelf is not marked drained, and coins remain above the reserve.
+ * gem is owned in `bank`, the shelf is not marked drained, and coins remain above the reserve (including fare buffer).
  */
 export function legendsArdougneGemShopPlan(
     bank: Readonly<Record<number, number>>,
