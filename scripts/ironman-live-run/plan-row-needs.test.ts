@@ -8,8 +8,8 @@ import { expect, test } from 'bun:test';
 import ITEMS from '../../knowledge/items.json';
 import { loadIronmanActivities, type IronmanActivity } from '../../packages/planner/src/ironman-model';
 import { coinShelves, shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
-import { LAW_RUNE, NATURE_RUNE, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
-import { GOUTWEED_RUNES_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, START_ROW, type RowStep } from './plan-stages';
+import { LAW_RUNE, LUNDAIL_SHELF, NATURE_RUNE, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { ALCH_TRIP_RUNES, AMULET_OF_POWER_COSMICS, GOUTWEED_RUNES_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, RC_DUELING_COSMICS, REGICIDE_FLOAT_COSMICS, START_ROW, type RowStep } from './plan-stages';
 
 const rows = new Map(loadIronmanActivities().map(a => [a.id, a]));
 const itemCost = new Map<string, number>();
@@ -149,4 +149,11 @@ test('the check finds a need the row does not gate', () => {
     } finally {
         (a as { minLevel?: unknown }).minLevel = minLevel;
     }
+});
+
+test('Lundail cosmic reserve covers multi-ring RC Dueling, Legends, and Amulet of power within shelf stock', () => {
+    expect(RC_DUELING_COSMICS).toBe(10);
+    expect(REGICIDE_FLOAT_COSMICS).toBe(3 + RC_DUELING_COSMICS + AMULET_OF_POWER_COSMICS);
+    expect(REGICIDE_FLOAT_COSMICS).toBeLessThanOrEqual(LUNDAIL_SHELF[564]!.base);
+    expect(ALCH_TRIP_RUNES[564]).toBe(REGICIDE_FLOAT_COSMICS);
 });
