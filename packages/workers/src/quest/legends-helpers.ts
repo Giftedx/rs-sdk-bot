@@ -1091,3 +1091,29 @@ export function recordLegendsDialogPage(texts: string[], lastText: string, pageT
     if (pageText !== lastText) texts.push(pageText);
     return pageText;
 }
+
+/**
+ * Server truth (`nezikchened.rs2:151-176` `[label,nezi_summon_ancient_hero]`): each summoned ancient hero in the
+ * final Legends' Quest fight spawns with `npc_delay(1)` before `npc_setmode(opplayer2)` and its
+ * `"Bent to this demon's will..."` line. Any `OpNpc` sent during `npc_delay(1)` is refused by `OpNpcHandler.ts:27-31`.
+ */
+export const LEGENDS_FINAL_HERO_READY_PATTERNS: Readonly<Record<number, RegExp>> = {
+    936: /San Tojalon: Bent to this demon's will/i,
+    937: /Irvig Senay: Bent to this demon's will/i,
+    938: /Ranalph Devere: Bent to this demon's will/i,
+};
+
+export const LEGENDS_FINAL_HERO_DELAY_CAP_TICKS = 2;
+
+export function isLegendsFinalHeroSummonLocked(o: {
+    npcId: number;
+    hasSummonMark: boolean;
+    firstSeenTick: number;
+    nowTick: number;
+    sawReadyMessage: boolean;
+}): boolean {
+    if (!o.hasSummonMark) return false;
+    if (!(o.npcId in LEGENDS_FINAL_HERO_READY_PATTERNS)) return false;
+    if (o.sawReadyMessage) return false;
+    return o.nowTick - o.firstSeenTick < LEGENDS_FINAL_HERO_DELAY_CAP_TICKS;
+}

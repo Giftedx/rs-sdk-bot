@@ -48,6 +48,8 @@ import {
     LEGENDS_YOMMI_MAX_REFILLS,
     planYommiSeedStep,
     recordLegendsDialogPage,
+    LEGENDS_FINAL_HERO_READY_PATTERNS,
+    isLegendsFinalHeroSummonLocked,
 } from '../../packages/workers/src/quest/legends-helpers';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -196,7 +198,7 @@ try {
                         }
                     } else await q.s.sdk.sendClickDialog(0);
                 }
-            } else if (start && tick() - last >= every && tick() - lastDialogAt >= postDialog) { last = tick(); await start(); last = tick(); if (ok()) return true; }
+            } else if (start && !(q.st() as any)?.player?.delayed && tick() - last >= every && tick() - lastDialogAt >= postDialog) { last = tick(); await start(); last = tick(); if (ok()) return true; }
             await q.waitTicks(1);
         }
         return ok();
@@ -258,15 +260,17 @@ try {
                 : undefined;
             try {
             let target = -1, last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1;
+            const npcFirstSeen = new Map<string, number>();
             for (let t = 0; t < ticks && !done(); t++) {
                 const eats0 = q.stats.eats;
                 await q.guard(label);
                 const d: any = q.s.sdk.getDialog();
                 let acted = q.stats.eats !== eats0;
-                if (prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); acted = true; await drinkPrayer(); }
+                const playerDelayed = Boolean((q.st() as any)?.player?.delayed);
+                if (!playerDelayed && prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); acted = true; await drinkPrayer(); }
                 if (d?.isOpen && !d.isWaiting) { flick?.tick(true); await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
                 if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
-                if (o.boost && tick() - sip >= 3) {
+                if (!playerDelayed && o.boost && tick() - sip >= 3) {
                     const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
                     const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
                     if (b) { sip = tick(); acted = true; await held1(b); }
@@ -274,6 +278,9 @@ try {
                 const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick());
                 if (n && n.index !== target) { target = n.index; last = -100; }
                 if (!n) { flick?.release(); if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
+                const npcKey = `${n.id}:${n.index}`;
+                const firstSeenTick = npcFirstSeen.get(npcKey) ?? tick();
+                if (!npcFirstSeen.has(npcKey)) npcFirstSeen.set(npcKey, firstSeenTick);
                 const toggled = flick ? flick.tick(acted || q.dialogOpen()) : false;
                 // nezikchened.rs2:115-150 holds p_delay through summon_nezi_part3 until 2 ticks after
                 // "Your faith will help you little here." (p_delay(1)); skip attacking Nezikchened during that chant.
@@ -283,6 +290,16 @@ try {
                     lastNezTick = tick();
                     if (nezFaithAt < 0 && seen(/Your faith will help you little here/i, o.summonMark)) nezFaithAt = tick();
                     nezLocked = (nezFaithAt < 0 || tick() - nezFaithAt < 2) && tick() - nezSummonStart < 35;
+                }
+                const heroReadyRe = LEGENDS_FINAL_HERO_READY_PATTERNS[n.id];
+                if (!nezLocked && isLegendsFinalHeroSummonLocked({
+                    npcId: n.id,
+                    hasSummonMark: o.summonMark !== undefined,
+                    firstSeenTick,
+                    nowTick: tick(),
+                    sawReadyMessage: heroReadyRe !== undefined && o.summonMark !== undefined && seen(heroReadyRe, o.summonMark),
+                })) {
+                    nezLocked = true;
                 }
                 const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
                 // Until the first hit lands, every 2 ticks: an attack sent inside a summon's p_delay is dropped

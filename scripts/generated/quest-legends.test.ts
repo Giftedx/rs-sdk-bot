@@ -7,7 +7,12 @@ import{readFileSync}from'node:fs';
 import{parseJm2}from'../../packages/knowledge/src/jm2';
 import{startPrayerGuard}from'../../packages/core/src/prayer-guard';
 import{LEGENDS_ITEMS,legendsContext,legendsLoginOwner,finishLegendsOwned,legendsPotionWindows,legendsPackEffect,legendsMapEffect,legendsMapAttempt,legendsTrainingOptions,validateLegendsOrder,runLegends,type LegendsOrder}from'./quest-legends-owned';
-import { LEGENDS_BLESS_MAX_PRAYER, shouldBurnLegendsBlessPrayer } from '../../packages/workers/src/quest/legends-helpers';
+import {
+    LEGENDS_BLESS_MAX_PRAYER,
+    LEGENDS_FINAL_HERO_READY_PATTERNS,
+    isLegendsFinalHeroSummonLocked,
+    shouldBurnLegendsBlessPrayer,
+} from '../../packages/workers/src/quest/legends-helpers';
 const order:LegendsOrder={account:'legendsunit',server:'localhost:19081',cap:40000,returnTicks:4000,xpRate:25,maximumTrials:12,maximumFood:60,maximumDoses:30,coinBudget:3000,training:['Herblore','Agility','Thieving','Prayer']};
 test('Legends finite order rejects unknown training, exhausted return budget and unbounded trials',()=>{expect(()=>validateLegendsOrder(order)).not.toThrow();for(const patch of[{maximumTrials:21},{maximumDoses:61},{returnTicks:40000},{xpRate:0},{training:['Ranged','Attack','Attack','Attack']}])expect(()=>validateLegendsOrder({...order,...patch} as LegendsOrder)).toThrow();expect(legendsTrainingOptions('Herblore').map(r=>r.source)).toEqual(['Go to Skill Menu 2','Go to Skill Menu 3','Go to Skill Menu 4','^\\* Herblore \\*$']);});
 test('whole pack effects reject an unrelated debit, missing gem debit or extra quest reward',()=>{const before={995:37,1609:1,385:5};expect(legendsPackEffect(before,{995:37,385:5},{1609:-1})).toBe(true);expect(legendsPackEffect(before,{995:36,385:5},{1609:-1})).toBe(false);expect(legendsPackEffect(before,{995:37,385:5,730:1},{1609:-1})).toBe(false);expect(legendsPackEffect(before,before,{1609:-1})).toBe(false);});
@@ -216,4 +221,36 @@ test('Legends gujuo_bless_bowl prayer burn runs above 57 using scoped holdPrayer
  expect(burnSection).toContain('shouldBurnLegendsBlessPrayer(prayer())');
  expect(burnSection).toContain('q.holdPrayer()');
  expect(burnSection).not.toMatch(/process\.env\.PRAYER_GUARD\s*===\s*['"]0['"]/);
+});
+
+test('final summoned ancient heroes wait out nezikchened.rs2 npc_delay(1) before OpNpc and drive skips player.delayed', () => {
+ for (const [id, expectedLine] of [
+  [936, "San Tojalon: Bent to this demon's will and forced to bring you pain..."],
+  [937, "Irvig Senay: Bent to this demon's will and forced to bring you pain..."],
+  [938, "Ranalph Devere: Bent to this demon's will and forced to bring you pain..."],
+ ] as const) {
+  expect(LEGENDS_FINAL_HERO_READY_PATTERNS[id]!.test(expectedLine)).toBe(true);
+  // Locked on spawn tick T while npc_delay(1) is active and ready message has not arrived yet.
+  expect(isLegendsFinalHeroSummonLocked({ npcId: id, hasSummonMark: true, firstSeenTick: 6214, nowTick: 6214, sawReadyMessage: false })).toBe(true);
+  // Unlocks immediately on T+1 when server prints "Bent to this demon's will...".
+  expect(isLegendsFinalHeroSummonLocked({ npcId: id, hasSummonMark: true, firstSeenTick: 6214, nowTick: 6215, sawReadyMessage: true })).toBe(false);
+  // Failsafe unlocks at T+2 even if the ready message was somehow missed.
+  expect(isLegendsFinalHeroSummonLocked({ npcId: id, hasSummonMark: true, firstSeenTick: 6214, nowTick: 6216, sawReadyMessage: false })).toBe(false);
+  // Never locks Seg C cave hero fights (no summonMark).
+  expect(isLegendsFinalHeroSummonLocked({ npcId: id, hasSummonMark: false, firstSeenTick: 100, nowTick: 100, sawReadyMessage: false })).toBe(false);
+ }
+ // Never locks Nezikchened (934) or Viyeldi (935).
+ expect(isLegendsFinalHeroSummonLocked({ npcId: 934, hasSummonMark: true, firstSeenTick: 6200, nowTick: 6200, sawReadyMessage: false })).toBe(false);
+ expect(isLegendsFinalHeroSummonLocked({ npcId: 935, hasSummonMark: true, firstSeenTick: 6200, nowTick: 6200, sawReadyMessage: false })).toBe(false);
+
+ const src = readFileSync('scripts/generated/quest-legends.ts', 'utf8');
+ const driveStart = src.indexOf('const drive = async');
+ const driveEnd = src.indexOf('const must = async', driveStart);
+ expect(src.slice(driveStart, driveEnd)).toContain('player?.delayed');
+ const fightStart = src.indexOf('const fight = async');
+ const fightEnd = src.indexOf('await pfm(false);', fightStart);
+ const fightSection = src.slice(fightStart, fightEnd);
+ expect(fightSection).toContain('isLegendsFinalHeroSummonLocked');
+ expect(fightSection).toContain('const playerDelayed = Boolean((q.st() as any)?.player?.delayed);');
+ expect(fightSection).toContain('if (!nezLocked && (toggled || tick() - last >= every))');
 });
