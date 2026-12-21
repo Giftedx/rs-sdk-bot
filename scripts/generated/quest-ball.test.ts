@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { backTileWatched, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
+import { backTileWatched, ballShouldAttack, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
+import { canUseMeleeProtectFlick, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
+import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 
 test('the witch walks 1 tile a tick and turns at each end of her row with no stop', () => {
     // Route chain 50237482484 seed 7: 2929 at tick 8360 going east, 2930 at 8361, 2929 at 8362, 2917 at 8374.
@@ -108,4 +110,26 @@ test('the back door click waits while the witch can be on 2904 when the player s
     // Recorded entries (route chain 50268358759): seed 7 clicked with her on 2908 going east, seed 9 on 2913 going east.
     expect(backTileWatched(2908, 1, 0)).toBe(false);
     expect(backTileWatched(2913, 1, 0)).toBe(false);
+});
+
+test('Witchs House melee flick helpers keep <=4 toggles/tick, require Prayer >= 43, and preserve PFM', () => {
+    const offence = demonOffencePrayers(47);
+    expect(offence).toEqual([10, 11]);
+    expect(canUseMeleeProtectFlick(42, offence, 42)).toBe(false);
+    expect(canUseMeleeProtectFlick(47, offence, 4)).toBe(false);
+    expect(canUseMeleeProtectFlick(47, offence, 5)).toBe(true);
+    const flick = meleeProtectPrayerOps({
+        protectOn: true,
+        activeOffence: offence,
+        offence,
+        points: 47,
+        needFlick: meleeFlickDue(3, 10, 13),
+    });
+    expect(flick.flicked).toBe(true);
+    expect(flick.toggles.length).toBeLessThanOrEqual(4);
+    expect(flick.toggles[flick.toggles.length - 1]).toBe(14);
+    expect(ballShouldAttack(false, true, true, false, false)).toBe(true);
+    expect(ballShouldAttack(true, true, false, true, true)).toBe(false);
+    expect(ballShouldAttack(false, false, true, false, true)).toBe(false);
+    expect(ballShouldAttack(false, false, false, true, false)).toBe(true);
 });
