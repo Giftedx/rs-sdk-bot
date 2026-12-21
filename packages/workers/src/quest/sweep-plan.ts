@@ -751,6 +751,7 @@ export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly I
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
     regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
+    trolllove: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };
 // Moves the exit runes from the optional food plan to the required base plan when the Magic level casts the exit. A rune
 // in neither plan (a resume past the exit spent it) stays out.
@@ -773,6 +774,13 @@ export function withExitRunes(base: ReadonlyMap<number, number>, food: ReadonlyM
         for (const [id, count] of [[1409, 1], [560, 15], [554, 75]] as const) {
             if (!b.has(id) && !f.has(id)) f.set(id, count);
         }
+    }
+    if (quest === 'trolllove' && magic >= 45) {
+        // Troll Romance finishes inside Troll Stronghold Cave (2827,10065,1): stage optional Camelot Teleport exit runes
+        // (+1 Law on top of the 6 Trollheim Laws, +5 Air) in `food` so the bot teleports out beside Catherby Bank
+        // instead of walking ~410t out of Trollheim into family-crest, without failing or shopping on low-Law runs.
+        f.set(563, (f.get(563) ?? 0) + 1);
+        f.set(556, Math.max(f.get(556) ?? 0, 5));
     }
     return { base: b, food: f };
 }

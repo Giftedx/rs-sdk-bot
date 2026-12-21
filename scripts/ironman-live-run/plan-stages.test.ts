@@ -1658,3 +1658,19 @@ test('the goutweed rune step covers the crate, Sanfew, return teleports and extr
     expect(stepDecision(runes, at(XP_99 - 20_000, nearNeed - 1)).run).toBe(true);
     expect(stepDecision(runes, at(XP_99, 0)).run).toBe(false);
 });
+
+test('ranged-dragons banks Snape grass from Falador West Bank after Ranged 99 so Plague City and family-crest reuse it', async () => {
+    const { SNAPE_GRASS_STEP } = await import('./plan-stages');
+    const rangedSteps = (PLAN_ROWS['ranged-dragons'] as { steps: RowStep[] }).steps;
+    expect(rangedSteps[rangedSteps.length - 1]).toBe(SNAPE_GRASS_STEP);
+    expect((PLAN_ROWS['family-crest'] as { steps: RowStep[] }).steps[0]).toBe(SNAPE_GRASS_STEP);
+    // Skips once >= 1 Snape grass is already banked (e.g. family-crest after ranged-dragons + Plague City leaves 2 banked).
+    const withTwo = parseStatusView({ name: 'Iron', skills: [], bank: [{ id: 231, name: 'Snape grass', count: 2 }] }, 'Iron');
+    expect(stepDecision(SNAPE_GRASS_STEP, withTwo).run).toBe(false);
+    // Skips if both Plague City and Legends Quest are already complete.
+    const bothDone = { ...parseStatusView({ name: 'Iron', skills: [], bank: [] }, 'Iron')!, completeQuests: new Set(['plague city', 'legends quest']) };
+    expect(stepDecision(SNAPE_GRASS_STEP, bothDone).run).toBe(false);
+    // Runs when 0 Snape grass is owned and either consumer quest is still open.
+    const plagueDoneOnly = { ...parseStatusView({ name: 'Iron', skills: [], bank: [] }, 'Iron')!, completeQuests: new Set(['plague city']) };
+    expect(stepDecision(SNAPE_GRASS_STEP, plagueDoneOnly).run).toBe(true);
+});

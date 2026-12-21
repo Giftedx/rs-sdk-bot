@@ -10,6 +10,7 @@ import {
     CREST_PREP_ITEMS,
     CREST_PREP_KEEP_LAWS,
     CREST_RUBIES,
+    crestPrepEntryBank,
     crestPrepMagicGuildRuneTargets,
     crestPrepTeleRunes,
     shouldCrestPrepWatchtowerTele,
@@ -1457,4 +1458,11 @@ test('shouldCrestPrepWatchtowerTele gates on plan, floor 0, Magic >= 58, runes, 
     expect(shouldCrestPrepWatchtowerTele({ planned: true, pos: jiminua, magicLevel: 99, invLaws: 2, invEarths: 1 })).toBe(false);
     // Already near Yanille (<= 120 tiles): walk directly.
     expect(shouldCrestPrepWatchtowerTele({ planned: true, pos: { worldX: 2650, worldZ: 3120, level: 0 }, magicLevel: 99, invLaws: 2, invEarths: 2 })).toBe(false);
+});
+
+test('crestPrepEntryBank picks Catherby Bank directly from Camelot teleport landing (2757,3477) and Catherby', () => {
+    expect(crestPrepEntryBank({ worldX: 2757, worldZ: 3477, level: 0 })).toEqual({ x: 2809, z: 3441, level: 0 });
+    expect(crestPrepEntryBank({ worldX: 2809, worldZ: 3441, level: 0 })).toEqual({ x: 2809, z: 3441, level: 0 });
+    expect(crestPrepEntryBank({ worldX: 2945, worldZ: 3368, level: 0 })).toBeUndefined();
+    expect(crestPrepEntryBank({ worldX: 2757, worldZ: 3477, level: 1 })).toBeUndefined();
 });

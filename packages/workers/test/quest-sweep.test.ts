@@ -4512,3 +4512,32 @@ test('nearestBanks from Karamja prices ferry exits (Ardougne South Bank from TBW
  // Musa Point (2925,3143) -> Port Sarim ferry (3029,3217) -> Draynor Bank (3092,3243).
  expect((nearestBanks({ x: 2925, z: 3143, level: 0 })[0] as { site?: string })?.site).toBe('bank:draynor-bank:0');
 });
+
+test('withExitRunes stages optional Camelot exit runes (+1 Law, +5 Air) for Troll Romance at Magic >= 45 without making them required', async () => {
+ const { QUEST_EXIT_RUNES, withExitRunes, mealPlan } = await import('../src/quest/sweep-plan');
+ const { reservedUpcomingExitLaws } = await import('../src/quest/sweep');
+
+ expect(QUEST_EXIT_RUNES.trolllove).toEqual({ magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] });
+ expect(reservedUpcomingExitLaws(['trolllove'], 44)).toBe(0);
+ expect(reservedUpcomingExitLaws(['trolllove'], 45)).toBe(1);
+
+ const base = new Map([[563, 6], [554, 6]]);
+ const food = new Map([[385, 14]]);
+ const high = withExitRunes(base, food, 'trolllove', 45);
+ // Base Trollheim Laws remain 6 (never blocks low-Law accounts); optional food adds +1 Law and +5 Air.
+ expect(high.base.get(563)).toBe(6);
+ expect(high.base.has(556)).toBe(false);
+ expect(high.food.get(563)).toBe(1);
+ expect(high.food.get(556)).toBe(5);
+ // mealPlan withdraws the extra 1 Law (on top of base 6) + 5 Air when banked, and 0 when bank is empty.
+ const withBank = mealPlan(high.food, [], [{ id: 563, count: 20 }, { id: 556, count: 50 }], [{ id: 563, count: 6 }], high.base);
+ expect(withBank).toContainEqual({ id: 563, count: 1 });
+ expect(withBank).toContainEqual({ id: 556, count: 5 });
+ const dryBank = mealPlan(high.food, [], [{ id: 563, count: 6 }], [{ id: 563, count: 6 }], high.base);
+ expect(dryBank.some((i) => i.id === 563 || i.id === 556)).toBe(false);
+
+ // Below Magic 45: no exit runes staged.
+ const low = withExitRunes(base, food, 'trolllove', 44);
+ expect(low.food.has(563)).toBe(false);
+ expect(low.food.has(556)).toBe(false);
+});

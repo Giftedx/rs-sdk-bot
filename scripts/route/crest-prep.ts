@@ -922,12 +922,18 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
     await closeAnyDialog(q);
 }
 
+/** Picks Catherby Bank directly when already at Catherby or Camelot teleport landing (cheb <= 60). */
+export function crestPrepEntryBank(pos: { worldX: number; worldZ: number; level?: number } | undefined) {
+    if (!pos || (pos.level ?? 0) !== 0) return undefined;
+    return Math.max(Math.abs(pos.worldX - CATHERBY_BANK.x), Math.abs(pos.worldZ - CATHERBY_BANK.z)) <= 60 ? CATHERBY_BANK : undefined;
+}
+
 export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     // A rerun after the logged-out wait at the Shilo gem rocks (shiloGemsEmptyText) logs in at the rocks. No known bank
     // is near (the nearest, Yanille, is 210 tiles off Karamja), so the ruby search goes on before the entry bank. An
     // empty bank view keeps one of each gem Legends Quest needs.
     if (inShilo(q) && q.has(CREST_PREP_ITEMS.chisel) && q.cnt(CREST_PREP_ITEMS.ruby) < CREST_RUBIES) await acquireShiloRuby(q, {}, CREST_RUBIES);
-    const firstBank = q.cheb(CATHERBY_BANK.x, CATHERBY_BANK.z) <= 10 ? CATHERBY_BANK : undefined;
+    const firstBank = crestPrepEntryBank(q.pos());
     let bank = await openBankChecked(q, 'crest-prep entry bank', firstBank);
     const haveShrimp = q.cnt(CREST_PREP_ITEMS.shrimp) + (bank[CREST_PREP_ITEMS.shrimp] ?? 0);
     const haveBass = q.cnt(CREST_PREP_ITEMS.bass) + (bank[CREST_PREP_ITEMS.bass] ?? 0);
