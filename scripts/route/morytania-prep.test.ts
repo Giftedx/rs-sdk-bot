@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget } from './morytania-prep';
+import { bankAndWorn, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -377,4 +377,48 @@ test('coalMineTarget routes Mining >= 60 coal gathering straight into the 37-roc
     expect(coalMineTarget(59)).toBeUndefined();
     expect(coalMineTarget(60)).toEqual({ x: 3032, z: 9737, level: 0 });
     expect(coalMineTarget(99)).toEqual({ x: 3032, z: 9737, level: 0 });
+});
+
+test('nextGuildSteelLeg mines all 18 iron once then finishes coal via Mining Guild bank and smelts 9+9', () => {
+    const legs: string[] = [];
+    let iron = 0, coal = 0, made = 0;
+    for (let leg = nextGuildSteelLeg(18, iron, coal, 28, 2); leg; leg = nextGuildSteelLeg(18 - made, iron, coal, 28, 2)) {
+        if (leg.kind === 'mine') {
+            legs.push(`mine ${leg.iron}i+${leg.coal}c`);
+            iron += leg.iron;
+            coal += leg.coal;
+        } else {
+            legs.push(`smelt ${leg.bars}`);
+            iron -= leg.bars;
+            coal -= 2 * leg.bars;
+            made += leg.bars;
+        }
+        if (legs.length > 10) break;
+    }
+    expect(legs).toEqual(['mine 18i+8c', 'mine 0i+26c', 'mine 0i+2c', 'smelt 9', 'smelt 9']);
+    expect(made).toBe(18);
+    // An incidental gem on leg 1 leaves 7 coal instead of 8; leg 3 cleanly picks up the extra 1 coal.
+    expect(nextGuildSteelLeg(18, 18, 7, 28, 2)).toEqual({ kind: 'mine', iron: 0, coal: 26 });
+    expect(nextGuildSteelLeg(18, 18, 33, 28, 2)).toEqual({ kind: 'mine', iron: 0, coal: 3 });
+    expect(nextGuildSteelLeg(0, 0, 0, 28, 2)).toBeNull();
+});
+
+test('canCastMorytaniaTeleport recognizes a worn Staff of fire for Varrock Teleport out of Haunted Mine', () => {
+    const runes = (m: Record<number, number>) => (id: number) => m[id] ?? 0;
+    // Haunted Mine end pack: 1 law + 176 air + worn Staff of fire (1387), 0 fire runes in pack.
+    expect(canCastMorytaniaTeleport('varrock', 99, runes({ 563: 1, 556: 176 }), [1387])).toBe(true);
+    expect(canCastMorytaniaTeleport('varrock', 99, runes({ 563: 1, 556: 176 }), [])).toBe(false);
+    expect(canCastMorytaniaTeleport('varrock', 99, runes({ 563: 1, 556: 3, 554: 1 }), [])).toBe(true);
+    expect(canCastMorytaniaTeleport('varrock', 24, runes({ 563: 1, 556: 3 }), [1387])).toBe(false);
+    expect(canCastMorytaniaTeleport('varrock', 99, runes({ 556: 176 }), [1387])).toBe(false);
+    expect(canCastMorytaniaTeleport('varrock', 99, runes({ 563: 1, 556: 2 }), [1387])).toBe(false);
+});
+
+test('varrockBankSide and varrockShopOrder reuse Varrock West Bank and sweep shops west-to-east without backtracking', () => {
+    expect(varrockBankSide({ x: 3185, z: 3440, level: 0 })).toBe('west');
+    expect(varrockBankSide({ x: 3253, z: 3420, level: 0 })).toBe('east');
+    expect(varrockBankSide({ x: 3512, z: 3480, level: 0 })).toBeNull();
+    expect(varrockBankSide({ x: 2613, z: 3092, level: 0 })).toBeNull();
+    expect(varrockShopOrder('west')).toEqual(['zaff', 'sword', 'general', 'aubury']);
+    expect(varrockShopOrder('east')).toEqual(['aubury', 'general', 'sword', 'zaff']);
 });

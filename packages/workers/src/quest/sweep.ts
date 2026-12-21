@@ -65,6 +65,7 @@ import {
     MANOR_FOOD,
     MANOR_POISON,
     MEALS,
+    MIN_PICKUP_SLOTS,
     PRAYER_POTIONS,
     QUEST_ARROWS,
     QUEST_CASTS,
@@ -582,6 +583,38 @@ export function hauntedMineCastRunes(
     const spare = Math.min(2 * spec.casts, owned(rune), Math.floor(owned(556) / spec.air));
     const count = Math.max(spec.casts, rune === 565 ? presetBlood : 0, spare);
     return { rune, count, air: count * spec.air };
+}
+
+/**
+ * Stages 1 Law rune (563) on Haunted Mine so morytania-exit can cast Varrock Teleport straight out of the mine
+ * instead of walking the Paterdomus exit route (~-375t). Uses the worn Staff of fire (1387) and leftover combat
+ * Air runes (556); skips if Magic < 25, spendableLaws < 1, no fire staff/rune, or pack room after optional
+ * zero-spend coin deposit would drop below MIN_PICKUP_SLOTS (2) needed for Zealot's key + Glowing fungus.
+ */
+export function hauntedMineExitTelePlan(opts: {
+    magicLevel: number;
+    spendableLaws: number;
+    pack: readonly Item[];
+    bank: readonly Item[];
+    worn: readonly Item[];
+    withdraw: readonly Item[];
+    need: ReadonlyMap<number, number>;
+    shopCoins: number;
+}): { addLaw: boolean; depositCoins: boolean } {
+    const { magicLevel, spendableLaws, pack, bank, worn, withdraw, need, shopCoins } = opts;
+    if (magicLevel < 25 || spendableLaws < 1) return { addLaw: false, depositCoins: false };
+    if (countItems(pack, 563) + countItems(withdraw, 563) > 0) return { addLaw: false, depositCoins: false };
+    if (countItems(bank, 563) < 1) return { addLaw: false, depositCoins: false };
+    const hasFire = worn.some((i) => i.id === 1387)
+        || countItems(pack, 1387) + countItems(withdraw, 1387) > 0
+        || countItems(pack, 554) + countItems(withdraw, 554) > 0;
+    const hasAir = countItems(pack, 556) + countItems(withdraw, 556) >= 3;
+    if (!hasFire || !hasAir) return { addLaw: false, depositCoins: false };
+    const depositCoins = shopCoins === 0 && !need.has(COINS) && pack.some((i) => i.id === COINS);
+    const usedPack = pack.length - (depositCoins ? 1 : 0);
+    const addedSlots = slotsFor(withdraw, pack) + 1;
+    if (usedPack + addedSlots + MIN_PICKUP_SLOTS > 28) return { addLaw: false, depositCoins: false };
+    return { addLaw: true, depositCoins };
 }
 
 // The coins a chaos rune buy of `count` needs: three times the value (15) and 100 more, the budget shopPlan takes for
@@ -2030,6 +2063,25 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const tele = viewRows ? [] : await teleRunes();
             const teleAdds = applyTeleRuneAdds(tele, p.withdraw, pack(), bankForTele, need, food);
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
+            let hauntedExitDepositCoins = false;
+            if (quest === 'hauntedmine' && !viewRows) {
+                const exitTele = hauntedMineExitTelePlan({
+                    magicLevel: baseLevel('Magic'),
+                    spendableLaws,
+                    pack: pack(),
+                    bank: rows(),
+                    worn: worn(),
+                    withdraw: p.withdraw,
+                    need,
+                    shopCoins: shop.coins,
+                });
+                if (exitTele.addLaw) {
+                    p.withdraw.push({ id: 563, count: 1 });
+                    need.set(563, Math.max(need.get(563) ?? 0, 1));
+                    hauntedExitDepositCoins = exitTele.depositCoins;
+                    console.log(`QUEST_SWEEP_HAUNTED_EXIT_TELE ${JSON.stringify(exitTele)}`);
+                }
+            }
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();
             const keep = (id: number) => need.has(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins) || keepsFightMeal(fight, id);
@@ -2087,6 +2139,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
                 planDeposits.push({ id: 560, count: -1 });
+            }
+            if (hauntedExitDepositCoins && !planDeposits.some((d) => d.id === COINS)) {
+                planDeposits.push({ id: COINS, count: -1 });
             }
             const inputRows = () => [
                 ...p.withdraw,
