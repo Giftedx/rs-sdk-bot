@@ -354,16 +354,69 @@ export function slayerCreditStalled(now: number, since: number, victim: number |
     return true;
 }
 
-export function slayerTarget(s: Session, site: Camp, victim?: number, plan?: PathDeps['plan']): NearbyNpc | undefined {
+export const HELLHOUND_CHAMBERS: readonly Point[] = [
+    { x: 2860, z: 9840, level: 0 }, // West chamber (7 spawns: 2851..2864, 9837..9852)
+    { x: 2869, z: 9835, level: 0 }, // East corridor (5 spawns: 2867..2871, 9822..9840, safely north of Poison spiders)
+];
+const HELLHOUND_MAX_PATH_STEPS = 22; // Under RS2 findPathToEntity 25-step limit minus Hellhound wanderrange=3.
+const TARGET_REFUSAL_RE = /can't reach|cannot reach|already under attack|someone else is fighting/i;
+
+export function sawTargetRefusalMessage(
+    messages: readonly { tick?: number; text?: string }[] | undefined,
+    sinceTick: number,
+): number {
+    let newest = -1;
+    for (const m of messages ?? []) {
+        const t = m.tick ?? -1;
+        if (t >= sinceTick && TARGET_REFUSAL_RE.test(String(m.text ?? ''))) {
+            if (t > newest) newest = t;
+        }
+    }
+    return newest;
+}
+
+export function shouldDropStalledSlayerTarget(opts: {
+    now: number;
+    victimSince: number;
+    lastProgressTick: number;
+    refusalTick: number;
+    targetedByOther?: boolean;
+    stallTicks?: number;
+}): boolean {
+    if (opts.refusalTick >= opts.victimSince) return true;
+    if (opts.targetedByOther && opts.now - opts.lastProgressTick >= 5) return true;
+    return opts.now - opts.lastProgressTick >= (opts.stallTicks ?? 12);
+}
+
+export function nextSlayerPatrolPoint(taskName: SlayerTaskName, currentSite: Point): Point | null {
+    if (taskName !== 'hellhounds') return null;
+    const idx = HELLHOUND_CHAMBERS.findIndex(c => c.x === currentSite.x && c.z === currentSite.z && c.level === currentSite.level);
+    return HELLHOUND_CHAMBERS[(idx + 1) % HELLHOUND_CHAMBERS.length]!;
+}
+
+export function shouldLootSlayerLawRunes(ownedLaws: number, remainingXp: number, hasSpaceOrStack: boolean): boolean {
+    return remainingXp >= 30_000 && ownedLaws < 90 && hasSpaceOrStack;
+}
+
+export function slayerTarget(
+    s: Session,
+    site: Camp,
+    victim?: number,
+    plan?: PathDeps['plan'],
+    opts?: { maxSteps?: number; excluded?: ReadonlyMap<number, number>; now?: number },
+): NearbyNpc | undefined {
     const st = s.sdk.getState();
     if (!st || st.player?.level !== site.level) return;
     const self = resolveSelfSlot(st, s.client);
     const from = { x: st.player.worldX, z: st.player.worldZ };
     const radius = 15;
+    const excluded = opts?.excluded;
+    const now = opts?.now ?? (typeof s.tick === 'function' ? s.tick() : 0);
     const candidates = st.nearbyNpcs.flatMap(n => {
         const defending = isNpcTargetingMe(st, n, self);
         if (n.reachable === false || !site.ids.includes(n.id) || n.hp === 0 || findAttackOp(n) === undefined ||
-            isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending)) return [];
+            isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending) ||
+            (!defending && excluded && (excluded.get(n.index) ?? -Infinity) > now)) return [];
         const to = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
         // A worker can step beyond the camp boundary while the player closes. Finish a short pursuit
         // within one camp diameter, but never start a new pull outside the original radius.
@@ -374,9 +427,10 @@ export function slayerTarget(s: Session, site: Camp, victim?: number, plan?: Pat
     }).sort((a,b) => Number(b.defending) - Number(a.defending) ||
         Number(b.pursuing) - Number(a.pursuing) || a.n.distance - b.n.distance);
     if (!plan) return candidates[0]?.n;
-    // The client's reachable flag includes the 153-tile route through the Soldier tunnels.
+    // The client's reachable flag includes long paths across walls/tunnels (e.g. 153-tile Kalphite tunnels
+    // or 24-38 tile routes around Taverley Hellhounds' central rock wall, exceeding server findPathToEntity's 25-step cap).
     // Validate the priority target first. Only search for alternatives if it cannot be pursued.
-    let best: NearbyNpc | undefined, shortest = 2 * radius + 1;
+    let best: NearbyNpc | undefined, shortest = (opts?.maxSteps ?? 2 * radius) + 1;
     for (const { n, to, pursuing, defending } of candidates) {
         if (n.distance >= shortest) continue;
         if (to.x === from.x && to.z === from.z) return n;
@@ -1364,11 +1418,12 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
     return bought;
 }
 
-async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk, poison: PoisonState): Promise<number> {
+async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0): Promise<number> {
     const site = ALL_SLAYER_CAMPS[task.name];
     const inCaveTask = FREMENNIK_CAVE_TASKS.has(task.name);
     const crawlers = task.name === 'cave crawlers';
     const burrow = task.name === 'kalphite';
+    const hellhounds = task.name === 'hellhounds';
     const waterfall = task.name === 'fire giants';
     const iceTask = task.name === 'ice giants' || task.name === 'ice warriors';
     const volcanoTask = task.name === 'lesser demons';
@@ -1450,11 +1505,16 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         await enterSite();
         if (stop()) return 0;
         prayer ??= protectSessionPrayer(s.sdk, PROTECT.melee);
-        const plan = burrow ? (await sessionWalker(s)).plan : undefined;
+        const plan = burrow || hellhounds ? (await sessionWalker(s)).plan : undefined;
+        const maxSteps = hellhounds ? HELLHOUND_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
+        let activeSite: Camp = site;
         let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
-        let repositioned = false;
+        let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined;
+        let lastPosX: number | undefined, lastPosZ: number | undefined;
+        let lastRepositionAt = -99, emptySince: number | undefined;
         let lastLevelClick = -99;
+        const skipNpcUntil = new Map<number, number>();
         while (!stop()) {
             observeSpecialAttackInputDelay(s);
             const state = s.sdk.getState();
@@ -1463,10 +1523,14 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (xp() > last) {
                 last = xp();
                 since = s.tick();
-                repositioned = false;
+                lastRepositionAt = -99;
+                emptySince = undefined;
                 credited++;
                 victim = undefined;
                 lostAt = undefined;
+                victimSince = -1;
+                victimLastProgress = -1;
+                victimLastHp = undefined;
                 // Free Rune scimitar upgrade from own Fire Giant kill (+45/+44 max 22 beats DDS+spec; skip only if already wielding Rune scimitar/Dlong/Whip).
                 const curWeapId = weaponNow()?.id;
                 if (waterfall && curWeapId !== RUNE_SCIMITAR && curWeapId !== 1305 && curWeapId !== 4151 && s.sdk.getInventory().length < 28) {
@@ -1476,6 +1540,18 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         if (r.success && countById(s.sdk.getInventory(), RUNE_SCIMITAR) > 0) {
                             await equipBatchFastOrBot(s, [RUNE_SCIMITAR], { stop });
                         }
+                    }
+                }
+                // Zero-gp own-kill Law rune pickup (~2t for 2-3 Laws vs ~150-300t saved per teleport).
+                if (!done()) {
+                    const invNow = s.sdk.getInventory();
+                    const ownedLaws = countById(invNow, 563) + countById(s.bankView?.() ?? [], 563);
+                    const hasLawRoom = invNow.length < 28 || countById(invNow, 563) > 0;
+                    if (shouldLootSlayerLawRunes(ownedLaws, remainingXp, hasLawRoom)) {
+                        const laws = (state.groundItems ?? []).find(
+                            g => g.id === 563 && g.reachable !== false && g.distance <= 5 && canSessionLootGroundItem(s, g),
+                        );
+                        if (laws) await s.bot.pickupItem(laws);
                     }
                 }
                 if (credited === task.left || done()) return credited;
@@ -1492,6 +1568,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     await rechargeSlayerPrayer(s, safeWalk, halted, 'Slayer');
                     if (stop()) break;
                     await enterSite();
+                    activeSite = site;
+                    skipNpcUntil.clear();
+                    emptySince = undefined;
                     if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, PROTECT.melee);
                     since = s.tick();
                     continue;
@@ -1513,7 +1592,36 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (await maybeCurePoison(s, poison)) {
                 continue; // Refresh combat state after curing unexpected poison (e.g. Taverley Poison spiders).
             }
-            const active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
+            const now = s.tick();
+            const movedThisTick = lastPosX !== undefined && (player.worldX !== lastPosX || player.worldZ !== lastPosZ);
+            lastPosX = player.worldX;
+            lastPosZ = player.worldZ;
+            const self = resolveSelfSlot(state, s.client);
+            let active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
+            if (victim !== undefined) {
+                const dealtDamage = (state.combatEvents ?? []).some(
+                    e => e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc' &&
+                        e.targetIndex === victim && e.damage > 0 && e.tick >= now - 1,
+                );
+                const hpDropped = active?.hp !== undefined && active.hp !== null && victimLastHp !== undefined && active.hp < victimLastHp;
+                if (active?.hp !== undefined && active.hp !== null) {
+                    victimLastHp = victimLastHp === undefined ? active.hp : Math.min(victimLastHp, active.hp);
+                }
+                if (movedThisTick || (player.animId ?? -1) !== -1 || dealtDamage || hpDropped) {
+                    victimLastProgress = now;
+                }
+                const refusalTick = sawTargetRefusalMessage(state.gameMessages, victimSince);
+                const targetedByOther = !!active && isNpcTargetingOtherPlayer(state, active, self);
+                if (shouldDropStalledSlayerTarget({ now, victimSince, lastProgressTick: victimLastProgress, refusalTick, targetedByOther })) {
+                    skipNpcUntil.set(victim, now + 20);
+                    victim = undefined;
+                    lostAt = undefined;
+                    victimSince = -1;
+                    victimLastProgress = -1;
+                    victimLastHp = undefined;
+                    active = undefined;
+                }
+            }
             const levelUp = isLevelUpDialog(state);
             if (levelUp && active) {
                 const sentAt = s.tick();
@@ -1524,7 +1632,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 // spawn across the last kill of a task.
                 if (victim !== undefined && !active) lostAt ??= s.tick();
                 const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
-                const target = canPull ? slayerTarget(s, site, victim, plan) : undefined;
+                const target = canPull ? slayerTarget(s, activeSite, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
+                if (target) emptySince = undefined;
                 // An attack clears the level-up modal. After kill credit the next valid pull
                 // does both jobs. Keep Continue for a camp with no eligible target.
                 if (levelUp && !target && !state.dialog?.isWaiting && s.tick() - lastLevelClick >= 2) {
@@ -1534,11 +1643,26 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     if (s.tick() !== sentAt) continue;
                 }
                 // A pursuit can end outside sight of the spawn cluster or inside a fenced enclosure.
-                // Use the door-aware walker once per kill, then wait for a reachable target without spamming OpNpc.
-                if (!levelUp && canPull && !repositioned && !target && !near(s, site, 2)) {
-                    repositioned = true;
-                    await walk(site, 2);
-                    continue;
+                // Recenter when empty (cooldown-gated) and rotate across split Hellhound chambers when one clears.
+                if (!levelUp && canPull && !target) {
+                    emptySince ??= now;
+                    if (!near(s, activeSite, 2) && now - lastRepositionAt >= 15) {
+                        lastRepositionAt = now;
+                        emptySince = now;
+                        if (hellhounds) await walkLocal(s, activeSite, 2, stop, 100);
+                        else await walk(activeSite, 2);
+                        continue;
+                    }
+                    const patrol = hellhounds && now - emptySince >= 6 && now - lastRepositionAt >= 20
+                        ? nextSlayerPatrolPoint(task.name, activeSite)
+                        : null;
+                    if (patrol) {
+                        activeSite = { ...patrol, ids: site.ids };
+                        lastRepositionAt = now;
+                        emptySince = undefined;
+                        await walkLocal(s, activeSite, 3, stop, 100);
+                        continue;
+                    }
                 }
                 if (target) {
                     if (isInputDelayed(s, s.tick())) {
@@ -1553,7 +1677,15 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     if (stop() || done()) break;
                     const sentAt = s.tick();
                     const hit = await attackNpcNonBlocking(s, target, { xp, stop });
-                    if (hit.success) { victim = target.index; lostAt = undefined; }
+                    if (hit.success) {
+                        if (victim !== target.index) {
+                            victimSince = sentAt;
+                            victimLastProgress = sentAt;
+                            victimLastHp = target.hp ?? undefined;
+                        }
+                        victim = target.index;
+                        lostAt = undefined;
+                    }
                     if (s.tick() !== sentAt) continue;
                 }
             } else if (!state.dialog?.isOpen && typeof s.direct === 'function') {
@@ -1743,7 +1875,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer ' + activeName);
         }
         const before = skill()!.experience;
-        const count = await hunt(s, { name: activeName, left: task.left }, done, stop, halted, walk, poison);
+        const count = await hunt(s, { name: activeName, left: task.left }, done, stop, halted, walk, poison, remainingXp);
         if (!stop()) await maybeCurePoison(s, poison);
         kills += count;
         tasks++;

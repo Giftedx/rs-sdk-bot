@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldFireSlayerSpec, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -975,4 +975,76 @@ test('slayerMinCoinReserve drops from 500 to 100 once Dragon dagger and Mirror s
     const boards = JSON.parse(readFileSync(join(import.meta.dir, '../../planner/src/ironman-boards.json'), 'utf8'));
     const slayerRow = boards.activities.find((a: { id: string }) => a.id === 'slayer-99');
     expect(slayerRow?.coins?.cost).toBeGreaterThanOrEqual(40_000);
+});
+
+test('Taverley Hellhounds wall-aware targeting, stall blacklist, chamber patrol, and zero-gp Law looting (fixes IrnBru 182t crash)', () => {
+    const plan: NonNullable<Parameters<typeof slayerTarget>[3]> = (level, from, to) => findLongPath(level, from.x, from.z, to.x, to.z);
+    const makeNpc = (index: number, x: number, z: number, fromX: number, fromZ: number, extra: Record<string, unknown> = {}) => ({
+        index, id: 49, name: 'Hellhound', x, z, tileX: x, tileZ: z,
+        distance: Math.max(Math.abs(x - fromX), Math.abs(z - fromZ)),
+        hp: 116, maxHp: 116, inCombat: false, reachable: true,
+        optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        ...extra,
+    });
+    const makeSession = (worldX: number, worldZ: number, npcs: unknown[], tick = 100) => ({
+        tick: () => tick,
+        client: {},
+        sdk: {
+            getState: () => ({
+                player: { worldX, worldZ, level: 0, index: 1 },
+                nearbyNpcs: npcs,
+            }),
+        },
+    }) as unknown as Session;
+
+    // 1) From IrnBru's wall-stuck spot (2859,9846) and west camp (2860,9840), East-of-wall Hellhounds (2867,9840 / 2868,9833)
+    // are cheb 7-13 but 24-31 walk steps around the central rock wall (> 22 maxSteps) and must be rejected.
+    const eastAcrossWall = makeNpc(501, 2868, 9833, 2859, 9846);
+    const eastCloseCheb = makeNpc(502, 2867, 9840, 2860, 9840);
+    const westSpawn = makeNpc(503, 2856, 9847, 2859, 9846);
+    expect(slayerTarget(makeSession(2859, 9846, [eastAcrossWall]), VANNAKA_CAMPS.hellhounds, undefined, plan, { maxSteps: 22 })).toBeUndefined();
+    expect(slayerTarget(makeSession(2860, 9840, [eastCloseCheb]), VANNAKA_CAMPS.hellhounds, undefined, plan, { maxSteps: 22 })).toBeUndefined();
+    expect(slayerTarget(makeSession(2859, 9846, [eastAcrossWall, westSpawn]), VANNAKA_CAMPS.hellhounds, undefined, plan, { maxSteps: 22 })?.index).toBe(503);
+
+    // 2) From East patrol chamber (2869,9835), East corridor spawns are reachable (<= 22 steps) while West-of-wall (2861,9837) is rejected.
+    const eastCamp = { ...HELLHOUND_CHAMBERS[1]!, ids: [49] };
+    const westAcrossWall = makeNpc(504, 2861, 9837, 2869, 9835);
+    const eastInRoom = makeNpc(505, 2868, 9833, 2869, 9835);
+    expect(slayerTarget(makeSession(2869, 9835, [westAcrossWall]), eastCamp, undefined, plan, { maxSteps: 22 })).toBeUndefined();
+    expect(slayerTarget(makeSession(2869, 9835, [westAcrossWall, eastInRoom]), eastCamp, undefined, plan, { maxSteps: 22 })?.index).toBe(505);
+
+    // 3) Blacklisted (excluded) NPC is skipped until cooldown expires unless actively attacking us (defending).
+    const excluded = new Map<number, number>([[503, 120]]);
+    expect(slayerTarget(makeSession(2859, 9846, [westSpawn], 105), VANNAKA_CAMPS.hellhounds, undefined, plan, { maxSteps: 22, excluded, now: 105 })).toBeUndefined();
+    expect(slayerTarget(makeSession(2859, 9846, [westSpawn], 120), VANNAKA_CAMPS.hellhounds, undefined, plan, { maxSteps: 22, excluded, now: 120 })?.index).toBe(503);
+    const defendingWest = makeNpc(503, 2856, 9847, 2859, 9846, { targetIndex: 32768 + 1, inCombat: true });
+    expect(slayerTarget(makeSession(2859, 9846, [defendingWest], 105), VANNAKA_CAMPS.hellhounds, undefined, plan, { maxSteps: 22, excluded, now: 105 })?.index).toBe(503);
+
+    // 4) Refusal & no-progress stall detection drops stuck targets quickly while keeping active melee swings intact.
+    expect(sawTargetRefusalMessage([{ tick: 99, text: "I can't reach that!" }, { tick: 102, text: 'Someone else is fighting that.' }], 100)).toBe(102);
+    expect(sawTargetRefusalMessage([{ tick: 99, text: "I can't reach that!" }], 100)).toBe(-1);
+    expect(shouldDropStalledSlayerTarget({ now: 102, victimSince: 100, lastProgressTick: 101, refusalTick: 102 })).toBe(true);
+    expect(shouldDropStalledSlayerTarget({ now: 106, victimSince: 100, lastProgressTick: 101, refusalTick: -1, targetedByOther: true })).toBe(true);
+    expect(shouldDropStalledSlayerTarget({ now: 112, victimSince: 100, lastProgressTick: 100, refusalTick: -1 })).toBe(true);
+    expect(shouldDropStalledSlayerTarget({ now: 111, victimSince: 100, lastProgressTick: 100, refusalTick: -1 })).toBe(false);
+
+    // 5) Hellhounds chamber patrol rotates cleanly between West (2860,9840) and East (2869,9835).
+    expect(nextSlayerPatrolPoint('hellhounds', HELLHOUND_CHAMBERS[0]!)).toEqual(HELLHOUND_CHAMBERS[1]);
+    expect(nextSlayerPatrolPoint('hellhounds', HELLHOUND_CHAMBERS[1]!)).toEqual(HELLHOUND_CHAMBERS[0]);
+    expect(nextSlayerPatrolPoint('fire giants', VANNAKA_CAMPS['fire giants'])).toBeNull();
+
+    // 6) Zero-gp own-kill Law rune looting triggers only when Laws < 90, remainingXp >= 30k, and pack has space/stack.
+    expect(shouldLootSlayerLawRunes(0, 500_000, true)).toBe(true);
+    expect(shouldLootSlayerLawRunes(89, 30_000, true)).toBe(true);
+    expect(shouldLootSlayerLawRunes(90, 500_000, true)).toBe(false);
+    expect(shouldLootSlayerLawRunes(10, 29_999, true)).toBe(false);
+    expect(shouldLootSlayerLawRunes(10, 500_000, false)).toBe(false);
+
+    // 7) hunt() wires wall-aware plan, stall drop, patrol, and Ironman-guarded Law rune looting.
+    const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
+    expect(slayerSrc).toContain('const plan = burrow || hellhounds ? (await sessionWalker(s)).plan : undefined;');
+    expect(slayerSrc).toContain('shouldDropStalledSlayerTarget(');
+    expect(slayerSrc).toContain('nextSlayerPatrolPoint(task.name, activeSite)');
+    expect(slayerSrc).toContain('shouldLootSlayerLawRunes(ownedLaws, remainingXp, hasLawRoom)');
+    expect(slayerSrc).toContain('g.id === 563 && g.reachable !== false && g.distance <= 5 && canSessionLootGroundItem(s, g)');
 });
