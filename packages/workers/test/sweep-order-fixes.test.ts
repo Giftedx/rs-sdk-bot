@@ -7,7 +7,7 @@ import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
 import { castSwapAt, countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { castShelfEmpty, castSwaps, HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
+import { castShelfEmpty, castSwaps, HAUNTED_CASTS, hauntedMineCastRunes, hauntedMineExitTelePlan, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
 import { seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
@@ -336,4 +336,41 @@ test('sweep bankPass wires retryClosedBank across bare, deposit, capacity, and w
     expect(src).toContain("if (await retryClosedBank('sweep deposit unobserved')) continue bankPass;");
     expect(src).toContain('if (await retryClosedBank(capacity)) continue bankPass;');
     expect(src).toContain('if (withdrawRes.bankClosed && (await retryClosedBank(withdrawRes.reason))) continue bankPass;');
+});
+
+test('hauntedMineExitTelePlan stages 1 Law rune with Staff of fire and deposits unneeded coins to preserve 2 pickup slots', () => {
+    // Exact s8 Haunted Mine bank pass state: 9 pack slots (Coins, 200 Air, Druid pouch, 6 Sharks), 17 new withdraw slots.
+    const pack = [
+        { id: 995, count: 2374 },
+        { id: 556, count: 200 },
+        { id: 2958, count: 1 },
+        ...Array.from({ length: 6 }, () => ({ id: 385, count: 1 })),
+    ];
+    const withdraw = [
+        { id: 1755, count: 1 },
+        { id: 556, count: 40 },
+        { id: 560, count: 60 },
+        { id: 385, count: 3 },
+        { id: 329, count: 12 },
+    ];
+    const bank = [{ id: 563, count: 12 }, { id: 556, count: 40 }];
+    const worn = [{ id: 1387, count: 1 }];
+    const need = new Map([[1755, 1], [556, 240], [560, 60]]);
+
+    expect(hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 12, pack, bank, worn, withdraw, need, shopCoins: 0 }))
+        .toEqual({ addLaw: true, depositCoins: true });
+
+    // If shopCoins > 0, Coins cannot be deposited -> 27 slots + 2 pickup slots = 29 > 28 -> skips Law rune safely!
+    expect(hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 12, pack, bank, worn, withdraw, need, shopCoins: 1000 }))
+        .toEqual({ addLaw: false, depositCoins: false });
+
+    // Respects spendableLaws (reserveLaws) and Magic 25 gate.
+    expect(hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 0, pack, bank, worn, withdraw, need, shopCoins: 0 }))
+        .toEqual({ addLaw: false, depositCoins: false });
+    expect(hauntedMineExitTelePlan({ magicLevel: 24, spendableLaws: 12, pack, bank, worn, withdraw, need, shopCoins: 0 }))
+        .toEqual({ addLaw: false, depositCoins: false });
+
+    // Requires Staff of fire (or Fire rune).
+    expect(hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 12, pack, bank, worn: [], withdraw, need, shopCoins: 0 }))
+        .toEqual({ addLaw: false, depositCoins: false });
 });

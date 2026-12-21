@@ -151,11 +151,26 @@ export function coalMineTarget(mining: number): { x: number; z: number; level: n
     return mining >= 60 ? steelMineTarget(mining, true) : undefined;
 }
 
+export function canCastMorytaniaTeleport(
+    leg: MorytaniaTeleLeg,
+    magicLevel: number,
+    heldCount: (id: number) => number,
+    wornIds: readonly number[] = [],
+): boolean {
+    const spec = TELE_SPECS[leg];
+    const hasFire = spec.fire <= 0 || heldCount(FIRE_RUNE) >= spec.fire || wornIds.includes(STAFF_OF_FIRE);
+    return magicLevel >= spec.level
+        && heldCount(LAW_RUNE) >= 1
+        && heldCount(AIR_RUNE) >= spec.air
+        && heldCount(WATER_RUNE) >= spec.water
+        && hasFire;
+}
+
 async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise<boolean> {
     const spec = TELE_SPECS[leg];
     const magic = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
-    if (magic < spec.level || held(s, LAW_RUNE) < 1 || held(s, AIR_RUNE) < spec.air
-        || held(s, WATER_RUNE) < spec.water || held(s, FIRE_RUNE) < spec.fire) return false;
+    const wornIds = s.sdk.getEquipment().map(e => e.id);
+    if (!canCastMorytaniaTeleport(leg, magic, id => held(s, id), wornIds)) return false;
     const inBox = () => {
         const p = s.sdk.getState()?.player;
         return !!p && p.level === 0 && p.worldX >= spec.box.minX && p.worldX <= spec.box.maxX
@@ -581,7 +596,123 @@ export function nextSteelLeg(remaining: number, coal: number, packFree: number, 
     return fill > coal ? { kind: 'mine', coal: fill } : null;
 }
 
+export type GuildSteelLeg =
+    | { kind: 'mine'; iron: number; coal: number }
+    | { kind: 'smelt'; bars: number };
+
+/**
+ * Ore-first Mining Guild steel plan for Mining >= 60 without banked iron. Mines all needed Dwarven Mine iron in one
+ * pass before filling the rest of the pack with Mining Guild coal, banking at Falador East Bank (16 tiles from the
+ * guild ladder instead of 80 to Falador West Bank), then smelts 9-bar loads (27 slots) into Falador West Bank.
+ */
+export function nextGuildSteelLeg(
+    remaining: number,
+    iron: number,
+    coal: number,
+    packFree: number,
+    kitSlots: number,
+): GuildSteelLeg | null {
+    if (remaining <= 0) return null;
+    const ironShort = Math.max(0, remaining - iron);
+    const coalShort = Math.max(0, 2 * remaining - coal);
+    if (ironShort > 0 || coalShort > 0) {
+        const cap = packFree - kitSlots;
+        if (cap <= 0) return null;
+        const mineIron = Math.min(ironShort, cap);
+        const mineCoal = Math.min(coalShort, cap - mineIron);
+        return { kind: 'mine', iron: mineIron, coal: mineCoal };
+    }
+    const bars = Math.min(remaining, Math.floor(28 / 3));
+    return bars > 0 ? { kind: 'smelt', bars } : null;
+}
+
 const MINING_GUILD_BANK = ORE_AREAS['coal-guild'].bank;
+
+// Ore-first steel legs of nextGuildSteelLeg from an open Falador bank (Mining >= 60). Mines iron once in Dwarven Mine,
+// finishes coal via Falador East Bank (16 tiles from the Mining Guild ladder), and smelts 9-bar loads into Falador West
+// Bank (leaving it open with all remaining bars held or banked).
+async function guildOreFirstSteel(s: Session, needBars: number): Promise<void> {
+    const mining = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
+    const ironAt = steelMineTarget(mining, false);
+    const coalAt = steelMineTarget(mining, true);
+    const reopen = async (target: { x: number; z: number; level: number }, what: string) => {
+        await walkNoSpells(s, target, what);
+        if (!(await ensureBankOpen(s as any, { targetBank: target, boundsRadius: 4 })).ok) throw Error(`${what}: bank did not open`);
+    };
+    const mineTargetOre = async (id: number, wantTotal: number, target: { x: number; z: number; level: number }, what: string) => {
+        for (let round = 0; round < 4 && held(s, id) < wantTotal && s.sdk.getInventory().length < 28; round++) {
+            try {
+                await mine(s, [{ id, count: wantTotal - held(s, id), how: 'mine' }]);
+            } catch {
+                if (s.sdk.getInventory().length >= 28) break;
+                if (held(s, id) < wantTotal) await walkNoSpells(s, target, `${what} retry`);
+            }
+        }
+    };
+    for (let legs = 0; legs < 12; legs++) {
+        const remaining = needBars - bankCount(s, STEEL_BAR) - held(s, STEEL_BAR);
+        if (remaining <= 0) break;
+        const kit = bankCount(s, KNIFE) + held(s, KNIFE) > 0 && bankCount(s, NORMAL_LOG) + held(s, NORMAL_LOG) > 0;
+        const canWearPick = wornHas(s, PICKAXES)
+            || (!s.sdk.getEquipment().some(e => e.slot === 3) && (s.sdk.getSkill('Attack')?.baseLevel ?? 1) >= 40);
+        const leg = nextGuildSteelLeg(
+            remaining,
+            bankCount(s, IRON_ORE) + held(s, IRON_ORE),
+            bankCount(s, COAL) + held(s, COAL),
+            canWearPick ? 28 : 27,
+            kit ? 2 : 0,
+        );
+        console.log(`MORYTANIA_PREP_GUILD_STEEL_LEG ${JSON.stringify({ remaining, iron: bankCount(s, IRON_ORE) + held(s, IRON_ORE), coal: bankCount(s, COAL) + held(s, COAL), leg })}`);
+        if (!leg) break;
+        if (leg.kind === 'mine') {
+            await depositPack(s, i => PICKAXES.includes(i.id) || (kit && (i.id === KNIFE || i.id === NORMAL_LOG)));
+            const needPick = !wornHas(s, PICKAXES) && !PICKAXES.some(id => held(s, id) > 0);
+            const pickRow = needPick ? s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id)) : undefined;
+            const take = [
+                ...(pickRow ? [{ id: pickRow.id, amount: 1 }] : []),
+                ...(kit && held(s, KNIFE) === 0 ? [{ id: KNIFE, amount: 1 }] : []),
+                ...(kit && held(s, NORMAL_LOG) === 0 ? [{ id: NORMAL_LOG, amount: 1 }] : []),
+            ];
+            if (take.length && !(await withdrawBatchFast(s as any, take, undefined, { requireObservation: true })).ok) {
+                throw Error('guild steel mine kit withdrawal unobserved');
+            }
+            if (!wornHas(s, PICKAXES) && canWearPick) {
+                await s.bot.closeBank();
+                await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                const invPick = s.sdk.getInventory().find(i => PICKAXES.includes(i.id));
+                if (invPick) {
+                    await s.bot.equipItem(invPick).catch(() => undefined);
+                    await waitUntil(s, () => wornHas(s, PICKAXES), { timeoutTicks: 3 });
+                }
+            }
+            if (leg.iron > 0) {
+                await walkFromBank(s, () => walkNoSpells(s, ironAt, 'Dwarven Mine iron'));
+                await mineTargetOre(IRON_ORE, leg.iron, ironAt, 'Dwarven Mine iron');
+            }
+            if (leg.coal > 0 && s.sdk.getInventory().length < 28) {
+                if (leg.iron > 0) await walkNoSpells(s, coalAt, 'Mining Guild coal');
+                else await walkFromBank(s, () => walkNoSpells(s, coalAt, 'Mining Guild coal'));
+                await mineTargetOre(COAL, leg.coal, coalAt, 'Mining Guild coal');
+            }
+            await reopen(MINING_GUILD_BANK, 'Mining Guild bank steel ores');
+        } else {
+            await depositPack(s);
+            const take = [
+                { id: IRON_ORE, amount: leg.bars },
+                { id: COAL, amount: 2 * leg.bars },
+            ];
+            if (!(await withdrawBatchFast(s as any, take, undefined, { requireObservation: true })).ok) {
+                throw Error('guild steel smelt ore withdrawal unobserved');
+            }
+            await walkFromBank(s, () => walkNoSpells(s, FALADOR_FURNACE_STAND, 'Falador furnace'));
+            if (await smelt(s, 'steel', COAL, leg.bars, STEEL_BAR) !== leg.bars) throw Error('steel smelt short');
+            await reopen(FALADOR_WEST_BANK, 'Falador west bank steel bars');
+        }
+    }
+    if (bankCount(s, STEEL_BAR) + held(s, STEEL_BAR) < needBars) {
+        throw Error(`guild steel bars short: ${bankCount(s, STEEL_BAR) + held(s, STEEL_BAR)} < ${needBars}`);
+    }
+}
 
 // The coal-only steel legs of nextSteelLeg from an open bank. Ends at the open Mining Guild bank (Falador east) with
 // every bar banked.
@@ -662,10 +793,13 @@ async function smeltAndSmithAllNails(
     await ensurePickaxeEquippedOrHeld(s);
     const pickWorn = wornHas(s, PICKAXES);
     const barsLeft = needBarsTotal - bankCount(s, STEEL_BAR) - held(s, STEEL_BAR);
-    const useCoalFirst = barsLeft > 0 && (s.sdk.getSkill('Mining')?.baseLevel ?? 0) >= 60 && bankCount(s, IRON_ORE) + held(s, IRON_ORE) >= barsLeft;
+    const miningLevel = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
+    const useCoalFirst = barsLeft > 0 && miningLevel >= 60 && bankCount(s, IRON_ORE) + held(s, IRON_ORE) >= barsLeft;
+    const singleTripBars = Math.floor(((pickWorn ? 28 : 27) - 2) / 3);
+    const useGuildOreFirst = barsLeft > singleTripBars && miningLevel >= 60 && !useCoalFirst;
     // Always keep the 2-slot knife+log 3t mining kit (Bronze pickaxe drops from 8t -> 3t/swing); defer HAMMER during
     // multi-trip mining so two gem slots stay free without adding a bank trip.
-    const deferHammer = barsLeft > 0 && !useCoalFirst && barsLeft > Math.floor(((pickWorn ? 28 : 27) - 3) / 3);
+    const deferHammer = useGuildOreFirst || (barsLeft > 0 && !useCoalFirst && barsLeft > Math.floor(((pickWorn ? 28 : 27) - 3) / 3));
     const withdrawHammerAtOpenBank = async () => {
         if (held(s, HAMMER) > 0) return;
         const hRow = s.sdk.getState()?.bank?.items.find(i => i.id === HAMMER);
@@ -709,6 +843,8 @@ async function smeltAndSmithAllNails(
 
     if (useCoalFirst) {
         await coalFirstSteel(s, needBarsTotal);
+    } else if (useGuildOreFirst) {
+        await guildOreFirstSteel(s, needBarsTotal);
     }
     let bankedBars = bankCount(s, STEEL_BAR);
     while (bankedBars + held(s, STEEL_BAR) < needBarsTotal) {
@@ -1190,6 +1326,24 @@ export function morytaniaPrepTrip(plan: MorytaniaPrepPlan): string[] {
 
 const CANIFIS_BANK = { x: 3512, z: 3480, level: 0 };
 
+export type VarrockBankSide = 'west' | 'east';
+export type VarrockShopStop = 'aubury' | 'general' | 'sword' | 'zaff';
+
+/** Classifies a prepCheckBank coordinate inside Varrock West or Varrock East Bank so prep reuses the open bank. */
+export function varrockBankSide(bank: { x: number; z: number; level: number }): VarrockBankSide | null {
+    if (bank.level !== 0) return null;
+    if (bank.x >= 3180 && bank.x <= 3192 && bank.z >= 3432 && bank.z <= 3448) return 'west';
+    if (bank.x >= 3248 && bank.x <= 3259 && bank.z >= 3416 && bank.z <= 3426) return 'east';
+    return null;
+}
+
+/** Single-pass Varrock shop sweep order ending at Varrock East Bank for the Al Kharid road south. */
+export function varrockShopOrder(startSide: VarrockBankSide): readonly VarrockShopStop[] {
+    return startSide === 'west'
+        ? ['zaff', 'sword', 'general', 'aubury']
+        : ['aubury', 'general', 'sword', 'zaff'];
+}
+
 /**
  * The bank where a prep reads its stock before it plans: Canifis on the Morytania surface (the bank list of the
  * walker has no Morytania bank), else the nearest bank. The cellar, the grotto and the Haunted Mine have none: the prep
@@ -1210,7 +1364,11 @@ export function prepCheckBank(p: { worldX: number; worldZ: number; level: number
  */
 type SilverMode = 'fenk' | 'fenk-bar' | undefined;
 
-async function prepStays(s: Session, start: number, mode: SilverMode): Promise<{ craftedSickle: boolean; nails: number; stayed: true; ticks: number } | null> {
+type PrepCheckOutcome =
+    | { craftedSickle: boolean; nails: number; stayed: true; ticks: number }
+    | { stayed: false; openVarrockBank?: { x: number; z: number; level: number }; varrockSide?: VarrockBankSide };
+
+async function prepStays(s: Session, start: number, mode: SilverMode): Promise<PrepCheckOutcome> {
     const here = () => s.sdk.getState()?.player;
     let p = here();
     if (p && inMorytania(p) && !onMorytaniaSurface(p)) {
@@ -1219,7 +1377,7 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<{
         p = here();
     }
     const bank = p ? prepCheckBank(p) : null;
-    if (!bank) return null;
+    if (!bank) return { stayed: false };
     await walk(s, bank, 'prep check bank');
     if (!(await ensureBankOpen(s as any, { targetBank: bank, boundsRadius: 4 })).ok) throw Error(`prep check bank at ${bank.x},${bank.z} did not open`);
     const journal = await waitForCompleteQuests(s, s.name);
@@ -1236,24 +1394,36 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<{
     const work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
     if (mode && !journal.names.has('creature of fenkenstrain') && !countOf(SILVER_BAR)) work.push('conductor bar');
     const nails = countOf(STEEL_NAILS);
-    await s.bot.closeBank();
     console.log(`MORYTANIA_PREP_CHECK ${JSON.stringify({ bank, work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);
-    if (work.length === 0) return { craftedSickle: false, nails, stayed: true, ticks: s.tick() - start };
+    if (work.length === 0) {
+        await s.bot.closeBank();
+        return { craftedSickle: false, nails, stayed: true, ticks: s.tick() - start };
+    }
+    const side = varrockBankSide(bank);
+    if (side) {
+        // Already at an open Varrock bank: keep it open and sweep shops west-to-east (or east-to-east) without closing.
+        return { stayed: false, openVarrockBank: bank, varrockSide: side };
+    }
+    await s.bot.closeBank();
     p = here();
     if (p && inMorytania(p)) {
         const left = await leaveMorytania(s);
         if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
     }
-    return null;
+    return { stayed: false };
 }
 
 export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     const start = s.tick();
-    const stayed = await prepStays(s, start, mode);
-    if (stayed) return stayed;
-    await walk(s, VARROCK_EAST_BANK, 'Varrock east bank entry');
-    if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
-        throw Error('Varrock east bank did not open');
+    const check = await prepStays(s, start, mode);
+    if (check.stayed) return check;
+    const activeBank = check.openVarrockBank ?? VARROCK_EAST_BANK;
+    const shopSide: VarrockBankSide = check.varrockSide ?? 'east';
+    if (!check.openVarrockBank || !s.sdk.getState()?.bank?.isOpen) {
+        await walk(s, activeBank, 'Varrock east bank entry');
+        if (!(await ensureBankOpen(s as any, { targetBank: activeBank, boundsRadius: 4 })).ok) {
+            throw Error('Varrock east bank did not open');
+        }
     }
     await depositPack(s);
     // A journal that has not loaded reads as no complete quests; a plan from it rebuilds the kit of finished quests.
@@ -1273,7 +1443,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     }
     console.log(`MORYTANIA_PREP_DONE ${JSON.stringify({ source: journal.source, done: MORYTANIA_PREP_QUESTS.filter(q => done.has(q)) })}`);
     let tarrominReady = done.has('shades of mortton') || morttonTableAvailable(done)
-        || await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
+        || await ensureCleanTarrominAtOpenBank(s, activeBank);
 
     const plan = planMorytaniaPrep(
         bankAndWorn(id => bankCount(s, id), s.sdk.getEquipment()),
@@ -1290,55 +1460,64 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
         needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks,
     } = plan;
 
-    if (varrockWithdrawCoins > 0) {
-        const cRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
-        if (cRow && (await s.bot.withdrawItem(cRow, varrockWithdrawCoins)).success) {
-            await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
+    const anyVarrockShops = deathBuyQty > 0 || needAir > 0 || needChisel || needTinder > 0
+        || needLongsword || needSwords > 0 || needDagger || needFireStaff;
+    if (anyVarrockShops) {
+        if (varrockWithdrawCoins > 0) {
+            const cRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
+            if (cRow && (await s.bot.withdrawItem(cRow, varrockWithdrawCoins)).success) {
+                await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
+            }
         }
-    }
-    await leaveBank(s);
+        await leaveBank(s);
 
-    // 1. Varrock shops on-foot pass (Aubury + General Store + Sword Shop + Zaff), saving sweep detours later.
-    if (deathBuyQty > 0 || needAir > 0) {
-        await walk(s, AUBURY_SHOP, 'Aubury rune shop');
-        if (await openNearestShop(s, /^aubury$/i, 12)) {
-            if (deathBuyQty > 0) await buyExact(s, /^death rune$/i, DEATH_RUNE, deathBuyQty);
-            if (needAir > 0) await buyExact(s, /^air rune$/i, AIR_RUNE, needAir);
-            await s.bot.closeShop();
+        // 1. Single-pass Varrock shop sweep (west-to-east from Varrock West Bank, or east-loop from Varrock East Bank).
+        for (const stop of varrockShopOrder(shopSide)) {
+            if (stop === 'aubury' && (deathBuyQty > 0 || needAir > 0)) {
+                await walk(s, AUBURY_SHOP, 'Aubury rune shop');
+                if (await openNearestShop(s, /^aubury$/i, 12)) {
+                    if (deathBuyQty > 0) await buyExact(s, /^death rune$/i, DEATH_RUNE, deathBuyQty);
+                    if (needAir > 0) await buyExact(s, /^air rune$/i, AIR_RUNE, needAir);
+                    await s.bot.closeShop();
+                }
+            } else if (stop === 'general' && (needChisel || needTinder > 0)) {
+                await walk(s, VARROCK_GENERAL_STORE, 'Varrock general store');
+                if (await openNearestShop(s, /^shop\s*(?:keeper|assistant)$/i, 10, n => n.z >= 3408)) {
+                    if (needChisel) await buyExact(s, /^chisel$/i, CHISEL, 1);
+                    if (needTinder > 0) await buyExact(s, /^tinderbox$/i, TINDERBOX, needTinder);
+                    await s.bot.closeShop();
+                }
+            } else if (stop === 'sword' && (needLongsword || needSwords > 0 || needDagger)) {
+                await walk(s, VARROCK_SWORDSHOP, 'Varrock sword shop');
+                if (await openNearestShop(s, /^shop\s*(?:keeper|assistant)$/i, 10, n => n.z <= 3406)) {
+                    if (needLongsword) await buyExact(s, /^steel longsword$/i, STEEL_LONGSWORD, 1);
+                    if (needSwords > 0) await buyExact(s, /^steel sword$/i, STEEL_SWORD, needSwords);
+                    if (needDagger) await buyExact(s, /^steel dagger$/i, STEEL_DAGGER, 1);
+                    await s.bot.closeShop();
+                }
+            } else if (stop === 'zaff' && needFireStaff) {
+                await walk(s, ZAFF_SHOP, 'Zaff staff shop');
+                if (await openNearestShop(s, /^zaff$/i, 12)) {
+                    await buyExact(s, /^staff of fire$/i, STAFF_OF_FIRE, 1);
+                    await s.bot.closeShop();
+                }
+            }
+            await bankShut(s);
         }
-    }
-    await bankShut(s);
-    if (needChisel || needTinder > 0) {
-        await walk(s, VARROCK_GENERAL_STORE, 'Varrock general store');
-        if (await openNearestShop(s, /^shop\s*(?:keeper|assistant)$/i, 10, n => n.z >= 3408)) {
-            if (needChisel) await buyExact(s, /^chisel$/i, CHISEL, 1);
-            if (needTinder > 0) await buyExact(s, /^tinderbox$/i, TINDERBOX, needTinder);
-            await s.bot.closeShop();
-        }
-    }
-    if (needLongsword || needSwords > 0 || needDagger) {
-        await walk(s, VARROCK_SWORDSHOP, 'Varrock sword shop');
-        if (await openNearestShop(s, /^shop\s*(?:keeper|assistant)$/i, 10, n => n.z <= 3406)) {
-            if (needLongsword) await buyExact(s, /^steel longsword$/i, STEEL_LONGSWORD, 1);
-            if (needSwords > 0) await buyExact(s, /^steel sword$/i, STEEL_SWORD, needSwords);
-            if (needDagger) await buyExact(s, /^steel dagger$/i, STEEL_DAGGER, 1);
-            await s.bot.closeShop();
-        }
-    }
-    if (needFireStaff) {
-        await walk(s, ZAFF_SHOP, 'Zaff staff shop');
-        if (await openNearestShop(s, /^zaff$/i, 12)) {
-            await buyExact(s, /^staff of fire$/i, STAFF_OF_FIRE, 1);
-            await s.bot.closeShop();
-        }
-    }
 
-    // Return to Varrock East Bank, deposit bought sweep items, and prepare the Al Kharid -> Falador loop.
-    await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit buys');
-    if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
-        throw Error('Varrock east bank did not reopen');
+        // Return to Varrock East Bank, deposit bought sweep items, and prepare the Al Kharid -> Falador loop.
+        await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit buys');
+        if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
+            throw Error('Varrock east bank did not reopen');
+        }
+        await depositPack(s);
+    } else if (shopSide !== 'east') {
+        await walkFromBank(s, () => walk(s, VARROCK_EAST_BANK, 'Varrock east bank entry'));
+        if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
+            throw Error('Varrock east bank did not reopen');
+        }
+        await depositPack(s);
     }
-    await depositPack(s);
 
     if (roadCoins > 0) {
         const cRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
@@ -1427,15 +1606,18 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
 
 export async function morytaniaExit(s: Session) {
     const start = s.tick();
-    const left = await leaveMorytania(s);
-    if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
+    const tele = await castMorytaniaTeleport(s, 'varrock');
+    if (!tele) {
+        const left = await leaveMorytania(s);
+        if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
+    }
     await walk(s, VARROCK_EAST_BANK, 'Varrock east bank');
     if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
         throw Error('Varrock east bank did not open');
     }
     await depositPack(s);
     await s.bot.closeBank();
-    return { exited: true, ticks: s.tick() - start };
+    return { exited: true, tele, ticks: s.tick() - start };
 }
 
 if (import.meta.main) {
