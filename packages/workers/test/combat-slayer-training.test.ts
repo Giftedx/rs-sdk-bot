@@ -5,6 +5,7 @@ import type { Session } from '../../core/src/inprocess';
 import { inWilderness } from '../../core/src/danger';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
+import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
 import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldFireSlayerSpec, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
@@ -777,4 +778,97 @@ test('engaged hunt fires Dragon dagger special attack cleanly without touching p
         expect(ops.filter(o => o.type === 'clickComponent')).toHaveLength(1);
         expect(ops.some(o => o.type === 'togglePrayer')).toBe(false);
     } finally { guard.stop(); }
+});
+
+test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 tick without delaying normal hits', async () => {
+    let tick = 100;
+    let specialEnergy = 1000;
+    let animId = -1;
+    let weaponId = 1215;
+    let tickCb: (() => void) | undefined;
+    const sent: Array<{ tick: number; type: string }> = [];
+    const npc = { index: 7, id: 52, name: 'Baby blue dragon', x: 2896, z: 9766, distance: 1, hp: 40, maxHp: 50, combatLevel: 48, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { tickCb = cb; return () => { tickCb = undefined; }; },
+        direct: async (a: { type: string }) => { sent.push({ tick, type: a.type }); return { success: true }; },
+        sdk: {
+            getState: () => ({
+                tick,
+                specialEnergy,
+                player: { worldX: 2895, worldZ: 9766, level: 0, hp: 99, maxHp: 99, animId, isDead: false, combat: { inCombat: true, targetType: 'npc', targetIndex: 7 } },
+                equipment: [{ slot: 3, id: weaponId }],
+                inventory: [],
+                nearbyNpcs: [npc],
+                nearbyPlayers: [],
+                nearbyLocs: [],
+                prayers: { prayerPoints: 99, activePrayers: Array.from({ length: 18 }, (_, i) => i === 14 || i === 10) },
+                combatEvents: [],
+            }),
+            getEquipment: () => [{ slot: 3, id: weaponId }],
+        },
+        client: {
+            executeBotAction: async () => ({ success: true }),
+        },
+    } as any;
+
+    // Seed tick 100: full special energy, no delay.
+    expect(isInputDelayed(session, tick)).toBe(false);
+
+    // Tick 101: DDS special drains energy 1000 -> 750 and plays puncture (1062) + p_delay(0).
+    tick = 101;
+    specialEnergy = 750;
+    animId = PUNCTURE_ANIM_ID;
+    expect(isInputDelayed(session, tick)).toBe(true);
+    // Idempotent on repeated checks within the same tick.
+    expect(isInputDelayed(session, tick)).toBe(true);
+
+    // Tick 102: p_delay(0) has ended; unlocked immediately even while energy stays 750.
+    tick = 102;
+    animId = -1;
+    expect(isInputDelayed(session, tick)).toBe(false);
+
+    // Non-DDS weapon special drop must not trigger the DDS p_delay(0) hold.
+    tick = 103;
+    weaponId = 1305; // Dragon longsword
+    specialEnergy = 500;
+    expect(isInputDelayed(session, tick)).toBe(false);
+
+    // Full PRAYER_GUARD integration: flick on DDS spec tick defers interactNpc resend to tick+1.
+    const guard = startPrayerGuard(session, { every: 2 });
+    try {
+        weaponId = 1215;
+        specialEnergy = 750;
+        tick = 110;
+        observeSpecialAttackInputDelay(session, tick);
+        await session.client.executeBotAction({ type: 'interactNpc', npcIndex: 7, optionIndex: 2, reason: 'SDK' });
+        tickCb?.();
+
+        // Tick 111: no spec drop, normal tick.
+        tick = 111;
+        observeSpecialAttackInputDelay(session, tick);
+        tickCb?.();
+
+        // Tick 112: flick due AND DDS spec just fired (energy 750 -> 500, p_delay(0)).
+        sent.length = 0;
+        tick = 112;
+        specialEnergy = 500;
+        animId = PUNCTURE_ANIM_ID;
+        tickCb?.();
+        expect(sent.some(a => a.tick === 112 && a.type === 'togglePrayer')).toBe(true);
+        expect(sent.some(a => a.tick === 112 && a.type === 'interactNpc')).toBe(false);
+
+        // Tick 113: p_delay(0) cleared -> deferred interactNpc flushes cleanly!
+        tick = 113;
+        animId = -1;
+        tickCb?.();
+        expect(sent.some(a => a.tick === 113 && a.type === 'interactNpc')).toBe(true);
+    } finally {
+        guard.stop();
+    }
+
+    const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
+    expect(slayerSrc).toContain('const deferProtect = bloodveld || trolls || waterfall;');
+    expect(slayerSrc).toContain('observeSpecialAttackInputDelay(s);');
+    expect(slayerSrc).toContain("() => (p()?.worldZ ?? 3477) < 3477");
 });
