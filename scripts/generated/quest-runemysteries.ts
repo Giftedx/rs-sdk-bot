@@ -3,7 +3,8 @@
 // Server truth: areas/area_lumbridge/scripts/duke_horacio.rs2, areas/area_wizard_tower/scripts/sedridor.rs2,
 // areas/area_varrock/scripts/aubury.rs2.
 import { openQuest, type PlanToken } from './quest-lib';
-import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { hasFastBankDirect, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { castable, elementalStaffRunes, spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import { leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
 import type {Session} from '../../packages/core/src/inprocess';
 import {walkRuneMysteries,runeMysteriesStartProblem,exitRuneTower,runeMysteriesDecision,sedridorOutcome,nearestBankTile,RUNE_MYSTERIES_ITEMS} from '../../packages/workers/src/runecraft';
@@ -37,6 +38,87 @@ export function dukeTalkPlan(dragonState: QuestFlag['state'], hasShield: boolean
 
 export function inLumbridgeCastleFloor1(p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean {
     return !!p && p.level === 1 && p.worldX >= 3202 && p.worldX <= 3217 && p.worldZ >= 3205 && p.worldZ <= 3231;
+}
+
+const DRAYNOR_BANK = { x: 3092, z: 3243, tol: 2 } as const;
+const RUNE_MYSTERIES_TELE_SPELLS = [
+    { comp: 'magic:varrock_teleport', minMagic: 25 },
+    { comp: 'magic:lumbridge_teleport', minMagic: 31 },
+] as const;
+
+export interface RuneMysteriesTeleWithdraw {
+    id: number;
+    amount: number;
+}
+
+/**
+ * Whether a brief Draynor Bank stop on the Lumbridge -> Wizards' Tower road can supply missing
+ * Varrock / Lumbridge teleport runes to cut the ~386-tick Sedridor <-> Aubury round-trip walk.
+ */
+export function needsRuneMysteriesTeleBank(
+    magicLevel: number,
+    held: (id: number) => number,
+    wornIds: readonly number[],
+    freeSlots: number,
+    opts: { dukeCheckpoint?: boolean } = {},
+): boolean {
+    if (opts.dukeCheckpoint || magicLevel < 25) return false;
+    const eligible = RUNE_MYSTERIES_TELE_SPELLS.filter(s => magicLevel >= s.minMagic);
+    if (eligible.every(s => castable(s.comp, held, wornIds, magicLevel))) return false;
+    return freeSlots > 0 || held(563) > 0;
+}
+
+/**
+ * Missing runes to withdraw at Lumbridge Castle Level 2 Bank for Rune Mysteries' Aubury round-trip
+ * (Varrock Teleport from Sedridor basement -> Aubury, Lumbridge Teleport from Aubury -> Wizards' Tower).
+ * Prefers both teleports when Magic >= 31 and bank/slots cover them, falling back to Varrock-only or empty.
+ */
+export function runeMysteriesTeleWithdraw(o: {
+    magicLevel: number;
+    held: (id: number) => number;
+    wornIds: readonly number[];
+    bank: Readonly<Record<number, number>>;
+    freeSlots: number;
+}): RuneMysteriesTeleWithdraw[] {
+    if (o.magicLevel < 25) return [];
+    const staffMap = elementalStaffRunes();
+    const covered = new Set<number>();
+    for (const id of o.wornIds) {
+        for (const r of staffMap.get(id) ?? []) covered.add(r);
+    }
+    const eligible = RUNE_MYSTERIES_TELE_SPELLS.filter(s => o.magicLevel >= s.minMagic);
+    const subsets: Array<readonly (typeof RUNE_MYSTERIES_TELE_SPELLS)[number][]> = eligible.length === 2
+        ? [eligible, [eligible[0]!], [eligible[1]!]]
+        : [eligible];
+
+    for (const subset of subsets) {
+        const totals = new Map<number, number>();
+        for (const spell of subset) {
+            const runes = spellRunes(spell.comp);
+            if (!runes) continue;
+            for (const [rawId, count] of Object.entries(runes)) {
+                const id = Number(rawId);
+                if (covered.has(id)) continue;
+                totals.set(id, (totals.get(id) ?? 0) + count);
+            }
+        }
+        const reqs: RuneMysteriesTeleWithdraw[] = [];
+        let ok = true;
+        let newSlots = 0;
+        for (const [id, want] of totals) {
+            const have = o.held(id);
+            const need = Math.max(0, want - have);
+            if (need === 0) continue;
+            if ((o.bank[id] ?? 0) < need) {
+                ok = false;
+                break;
+            }
+            if (have === 0) newSlots++;
+            reqs.push({ id, amount: need });
+        }
+        if (ok && newSlots <= o.freeSlots) return reqs;
+    }
+    return [];
 }
 
 export type RuneMysteriesQuest = Awaited<ReturnType<typeof openQuest>>;
@@ -237,7 +319,51 @@ export async function executeRuneMysteries(
     }
 
     if (q.has(ITEM.talisman) && !q.has(ITEM.pack) && !q.has(ITEM.notes)) {
-        await toSedridor('sed 1');
+        const wornNow = (q.st()?.equipment ?? []).filter((i: any) => i.count > 0).map((i: any) => i.id);
+        const freeSlots = Math.max(0, 28 - q.inv().length);
+        let withdrewFromBank = false;
+        if (
+            !inBasement()
+            && typeof q.s.bot?.openBank === 'function'
+            && needsRuneMysteriesTeleBank(magicLevel(), q.cnt, wornNow, freeSlots, { dukeCheckpoint: options.dukeCheckpoint })
+        ) {
+            await walkOrTravel('to draynor bank', DRAYNOR_BANK);
+            const opened: any = await q.s.bot.openBank();
+            if (opened?.success) {
+                withdrewFromBank = true;
+                await q.waitUntil(() => (q.st()?.bank?.items?.length ?? 0) > 0, 10);
+                const bankMap: Record<number, number> = {};
+                const bankRows = (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
+                for (const row of bankRows) {
+                    if (row.count > 0) bankMap[row.id] = (bankMap[row.id] ?? 0) + row.count;
+                }
+                const reqs = runeMysteriesTeleWithdraw({
+                    magicLevel: magicLevel(),
+                    held: q.cnt,
+                    wornIds: wornNow,
+                    bank: bankMap,
+                    freeSlots: Math.max(0, 28 - q.inv().length),
+                });
+                if (reqs.length > 0) {
+                    if (hasFastBankDirect(q.s) && typeof (q.s.sdk as { sendWithdraw?: unknown }).sendWithdraw === 'function') {
+                        await withdrawBatchFast(q.s, reqs, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
+                    } else {
+                        for (const req of reqs) {
+                            const row = bankRows.find(i => i.id === req.id);
+                            if (!row) continue;
+                            const before = q.cnt(req.id);
+                            await q.s.bot.withdrawItem(row as any, req.amount);
+                            await q.waitUntil(() => q.cnt(req.id) >= before + req.amount, 8);
+                        }
+                    }
+                }
+            }
+        }
+        if (withdrewFromBank) {
+            await walkFromBank(q.s, () => toSedridor('sed 1'));
+        } else {
+            await toSedridor('sed 1');
+        }
         q.milestone('basement');
 
         // 4. Sedridor: "I'm looking for the head wizard.", "Ok, here you are.", "Yes, certainly." gives the package (2, 3).
