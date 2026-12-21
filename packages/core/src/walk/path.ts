@@ -327,7 +327,7 @@ function selectClickIndex(
 // pre-crossing alignment tile (border_gate.rs2:73-75 p_teleport($loc_coord); p_delay(2) when approaching from the east).
 export function fareGateCrossed(pre: PathTile, p: PathTile, loc: PathTile, idx: number, doorIdx: number): boolean {
     if ((p.x === pre.x && p.z === pre.z) || idx < doorIdx) return false;
-    return !(p.x === loc.x && p.z === loc.z && pre.x === loc.x);
+    return !(p.x === loc.x && p.z === loc.z && pre.x >= loc.x);
 }
 
 /** Walks through waypoints the way a player clicks ahead on the minimap. */

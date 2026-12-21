@@ -1833,7 +1833,7 @@ try {
                     // Adjacent ladder climb (2806,2785 -> level 1) takes 4 delayed ticks; wait before re-clicking.
                     if (Math.max(Math.abs(p.worldX - 2805), Math.abs(p.worldZ - 2785)) <= 1) {
                         await q.waitUntil(() => level() === 1 || !q.near(2805, 2785, 1), 4);
-                        continue;
+                        if (level() === 1 || !q.near(2805, 2785, 1)) continue;
                     }
                 } else if (plan.kind === 'trapdoor') {
                     if (k < 5) break;

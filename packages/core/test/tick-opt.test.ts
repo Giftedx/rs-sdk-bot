@@ -27,7 +27,7 @@ import {
 import { lootRoom, type LootTables } from '../src/loot';
 import { areExclusivePrayers, PROTECT, startPrayerGuard } from '../src/prayer-guard';
 import { takeItems } from '../src/trip';
-import { DEFAULT_RUN_THRESHOLD, walkPath, walkRoute, type PathDeps, type PathLoc } from '../src/walk';
+import { DEFAULT_RUN_THRESHOLD, fareGateCrossed, walkPath, walkRoute, type PathDeps, type PathLoc } from '../src/walk';
 
 // ---------------- 1. Zero-Tick-Waste Banking ----------------
 
@@ -302,10 +302,10 @@ test('walkPath skips redundant runOn when already enabled and re-enables run aft
 });
 
 test('walkPath paid toll gate waits out border_gate alignment p_delay(2) and landing p_delay(0) without refused OpLoc/MoveClick', async () => {
-    const { fareGateCrossed } = await import('../src/walk/path');
     const gate = { x: 3268, z: 3227 };
-    // West crossing from (3268,3226): alignment p_teleport(3268,3227) is NOT crossed; (3267,3227) IS crossed.
+    // West crossing from east-side tiles (pre.x >= loc.x): alignment p_teleport(3268,3227) is NOT crossed; (3267,3227) IS crossed.
     expect(fareGateCrossed({ x: 3268, z: 3226 }, { x: 3268, z: 3227 }, gate, 1, 1)).toBe(false);
+    expect(fareGateCrossed({ x: 3269, z: 3227 }, { x: 3268, z: 3227 }, gate, 1, 1)).toBe(false);
     expect(fareGateCrossed({ x: 3268, z: 3226 }, { x: 3267, z: 3227 }, gate, 2, 1)).toBe(true);
     // East crossing from (3267,3227) onto (3268,3227) IS crossed.
     expect(fareGateCrossed({ x: 3267, z: 3227 }, { x: 3268, z: 3227 }, gate, 1, 1)).toBe(true);
