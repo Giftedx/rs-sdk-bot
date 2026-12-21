@@ -363,10 +363,10 @@ export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
 const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
 export const inTaverleyDungeon = (p: Pos) => inBox(p, 2816, 9664, 2960, 9860);
 export const behindTaverleyDustyGate = (p: Pos) =>
-    !!p && p.level === 0 && (
-        (p.worldX >= 2892 && p.worldX < TAVERLEY_ROUTE.DUSTY_GATE.x && p.worldZ >= 9750 && p.worldZ <= 9818)
-        || (p.worldX >= 2875 && p.worldX < 2895 && p.worldZ >= 9760 && p.worldZ <= 9791)
-        || (p.worldX < 2880 && p.worldZ >= 9760 && p.worldZ <= 9860)
+    inTaverleyDungeon(p) && (
+        (p!.worldX >= 2892 && p!.worldX < TAVERLEY_ROUTE.DUSTY_GATE.x && p!.worldZ >= 9750 && p!.worldZ <= 9818)
+        || (p!.worldX >= 2875 && p!.worldX < 2895 && p!.worldZ >= 9760 && p!.worldZ <= 9791)
+        || (p!.worldX < 2880 && p!.worldZ >= 9760 && p!.worldZ <= 9860)
     );
 const isEdgeDest = (dest: Point) => EDGE_POINTS.some(e => e.x === dest.x && e.z === dest.z && e.level === dest.level);
 type Walk = (p: Point, tolerance: number) => Promise<void>;
@@ -718,7 +718,7 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
                 await walkLocal(s, { ...wp, level: 0 }, 4, stop, 160);
             }
         }
-        await walkLocal(s, { x: TAVERLEY_ROUTE.DUSTY_GATE.x, z: TAVERLEY_ROUTE.DUSTY_GATE.z, level: 0 }, 1, stop, 220);
+        await walkLocal(s, { x: TAVERLEY_ROUTE.DUSTY_GATE.x, z: TAVERLEY_ROUTE.DUSTY_GATE.z, level: 0 }, 1, stop, 360);
         const key = s.sdk.getInventory().find(i => i.id === DUSTY_KEY);
         if (!key) throw Error('Taverley gate needs Dusty key');
         for (let tries = 0; tries < 3 && !behindTaverleyDustyGate(p()) && !stop(); tries++) {
@@ -731,7 +731,11 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
         if (!behindTaverleyDustyGate(p())) throw Error('Taverley Dusty gate entry failed');
     }
     if (dest.z < 9780) {
-        if ((p()?.worldZ ?? 9999) > 9780) {
+        if ((p()?.worldX ?? 9999) < 2880) {
+            for (const wp of [...TAVERLEY_ROUTE.BLACK_CORRIDOR.slice(0, 5)].reverse()) {
+                await walkLocal(s, { ...wp, level: 0 }, 4, stop, 120);
+            }
+        } else if ((p()?.worldZ ?? 9999) > 9780) {
             await walkLocal(s, { x: 2895, z: 9792, level: 0 }, 4, stop, 120);
         }
     } else if ((p()?.worldX ?? 9999) >= 2880 || (p()?.worldZ ?? 0) < 9810) {
@@ -751,13 +755,13 @@ async function leaveTaverleyDungeon(s: Session, stop: () => boolean) {
         } else if ((p()?.worldZ ?? 9999) < 9785) {
             await walkLocal(s, { x: 2895, z: 9792, level: 0 }, 4, stop, 120);
         }
-        await walkLocal(s, { x: TAVERLEY_ROUTE.DUSTY_GATE.x - 1, z: TAVERLEY_ROUTE.DUSTY_GATE.z, level: 0 }, 1, stop, 120);
+        await walkLocal(s, { x: TAVERLEY_ROUTE.DUSTY_GATE.x - 1, z: TAVERLEY_ROUTE.DUSTY_GATE.z, level: 0 }, 1, stop, 160);
         // jail_doors.rs2 oploc1 opens deepdungeondoor from the west ($entering = false) without needing the key op.
         await clickLocUntil(s, TAVERLEY_ROUTE.DUSTY_GATE, () => !behindTaverleyDustyGate(p()), stop, 'Taverley Dusty gate exit');
     }
     if (inTaverleyDungeon(p())) {
         for (const wp of [...TAVERLEY_ROUTE.GATE_CORRIDOR].reverse()) {
-            await walkLocal(s, { ...wp, level: 0 }, 4, stop, 220);
+            await walkLocal(s, { ...wp, level: 0 }, 4, stop, 360);
         }
         await walkLocal(s, { x: TAVERLEY_ROUTE.LADDER_UP.x, z: TAVERLEY_ROUTE.LADDER_UP.z, level: 0 }, 2, stop, 120);
         await clickLocUntil(s, TAVERLEY_ROUTE.LADDER_UP, () => !inTaverleyDungeon(p()), stop, 'Taverley ladder up');

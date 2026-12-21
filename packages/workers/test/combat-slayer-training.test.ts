@@ -520,6 +520,7 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(behindTaverleyDustyGate({ worldX: 2884, worldZ: 9798, level: 0 })).toBe(false);
     expect(behindTaverleyDustyGate({ worldX: 2886, worldZ: 9817, level: 0 })).toBe(false);
     expect(behindTaverleyDustyGate({ worldX: 2910, worldZ: 9830, level: 0 })).toBe(false);
+    expect(behindTaverleyDustyGate({ worldX: 2701, worldZ: 9775, level: 0 })).toBe(false); // Legends' Guild Basement
     expect(slayerStallBudget('bloodveld')).toEqual({ minTicks: 180, maxTicks: 260 });
     expect(slayerStallBudget('hellhounds')).toEqual({ minTicks: 180, maxTicks: 260 });
     expect(slayerStallBudget('werewolves')).toEqual({ minTicks: 140, maxTicks: 200 });
