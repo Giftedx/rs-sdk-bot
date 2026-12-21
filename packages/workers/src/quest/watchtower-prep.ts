@@ -6,6 +6,7 @@ import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { questFlags } from '../../../core/src/quest-status';
 import { envReserveCounts } from '../../../core/src/walk-leg';
+import { COMBAT_WINDOW_TICKS, classifyDruidRefusal, messageCursor } from '../bank-artisan/druid-loop-steps';
 import { runGenericCombatSession, TAVERLEY_ROUTE } from '../combat/melee-gather';
 import { resolveOpenQuest } from './runtime';
 import {
@@ -446,6 +447,140 @@ async function mineAlKharidGoldBar(q: QuestPrepHandle, bank: Readonly<Record<num
     return bankCounts(q.s);
 }
 
+export interface ArdyDruidCandidate {
+    index: number;
+    inCombat?: boolean;
+    targetIndex?: number;
+    distance?: number;
+}
+
+/**
+ * Picks the best Chaos Druid inside the Ardougne Druid Tower without clicking a druid engaged with another player.
+ * Prefers a non-blocked druid already targeting us, otherwise the closest free unblocked druid.
+ */
+export function pickArdyDruidTarget<T extends ArdyDruidCandidate>(
+    druids: readonly T[],
+    opts: { selfSlot?: number; curTick: number; blockedUntil: ReadonlyMap<number, number> },
+): T | undefined {
+    const selfTarget = typeof opts.selfSlot === 'number' && opts.selfSlot >= 0 ? 32768 + opts.selfSlot : undefined;
+    const isBlocked = (n: T) => (opts.blockedUntil.get(n.index) ?? 0) > opts.curTick;
+    const targetingOtherPlayer = (n: T) =>
+        typeof n.targetIndex === 'number' && n.targetIndex >= 32768 && n.targetIndex !== selfTarget;
+    if (selfTarget !== undefined) {
+        const fightingMe = druids.find((n) => n.targetIndex === selfTarget && !isBlocked(n));
+        if (fightingMe) return fightingMe;
+    }
+    return druids
+        .filter((n) => !n.inCombat && !isBlocked(n) && !targetingOtherPlayer(n))
+        .sort((a, b) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+}
+
+/**
+ * Whether to leave the 4-spawn Ardougne Chaos Druid Tower for an uncontested Guam source.
+ * Never bails in an empty tower (preserving practice behavior); scales patience down as rival players crowd it.
+ */
+export function shouldBailArdyDruidTower(opts: { othersInTower: number; ticksWithoutXp: number }): boolean {
+    if (opts.othersInTower <= 0) return false;
+    if (opts.othersInTower >= 3) return opts.ticksWithoutXp >= 40;
+    if (opts.othersInTower >= 2) return opts.ticksWithoutXp >= 55;
+    return opts.ticksWithoutXp >= 90;
+}
+
+const YANILLE_GUAM_WAYPOINTS = [
+    { x: 2596, z: 3105 },
+    { x: 2567, z: 3083 },
+] as const;
+
+async function acquireGuamAtYanilleCitizens(q: QuestPrepHandle): Promise<void> {
+    if (q.has(WATCHTOWER_PREP_ITEMS.guam) || q.has(WATCHTOWER_PREP_ITEMS.grimyGuam)) return;
+    let wpIdx = 0;
+    await q.travel('to yanille citizens guam', { ...YANILLE_GUAM_WAYPOINTS[wpIdx]!, tol: 3 });
+    const deadline = q.s.tick() + 1200;
+    const failedLootUntil = new Map<string, number>();
+    const blockedUntil = new Map<number, number>();
+    let msgCursor = messageCursor(q.st()?.gameMessages ?? []);
+    let lastAttackTick = -10;
+    let lastTargetIdx = -1;
+    let noTargetTicks = 0;
+    while (!q.has(WATCHTOWER_PREP_ITEMS.guam) && !q.has(WATCHTOWER_PREP_ITEMS.grimyGuam) && q.s.tick() < deadline) {
+        await q.guard('yanille citizen guam');
+        const curTick = q.s.tick();
+        const msgs = (q.st()?.gameMessages ?? []) as Array<{ text?: string; observationId?: number; tick?: number }>;
+        for (const m of msgs) {
+            if ((m.observationId ?? m.tick ?? -Infinity) <= msgCursor) continue;
+            const refusal = classifyDruidRefusal(m.text);
+            if (!refusal) continue;
+            if ((refusal === 'contested' || refusal === 'unreachable') && lastTargetIdx >= 0) {
+                blockedUntil.set(lastTargetIdx, curTick + COMBAT_WINDOW_TICKS);
+            }
+            lastTargetIdx = -1;
+            lastAttackTick = -10;
+        }
+        msgCursor = messageCursor(msgs);
+        const wp = YANILLE_GUAM_WAYPOINTS[wpIdx]!;
+        const ground = (q.st()?.groundItems ?? []).find((g: any) =>
+            (g.id === WATCHTOWER_PREP_ITEMS.grimyGuam || g.id === WATCHTOWER_PREP_ITEMS.guam)
+            && Math.max(Math.abs(g.x - wp.x), Math.abs(g.z - wp.z)) <= 14
+            && canSessionLootGroundItem(q.s, g)
+            && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
+        );
+        if (ground) {
+            noTargetTicks = 0;
+            if (q.st()?.player?.delayed) { await q.waitTicks(1); continue; }
+            const before = q.cnt(ground.id);
+            const r: any = await q.s.bot.pickupItem(ground);
+            if (!r?.success || !(await q.waitUntil(() => q.cnt(ground.id) > before, 8))) {
+                failedLootUntil.set(`${ground.id}:${ground.x}:${ground.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
+            }
+            continue;
+        }
+        const self = (q.s.client as any)?.selfSlot;
+        const selfTarget = typeof self === 'number' && self >= 0 ? 32768 + self : undefined;
+        const candidates = ((q.st()?.nearbyNpcs ?? []) as any[]).filter((n: any) =>
+            /^(Man|Woman)$/i.test(n.name ?? '')
+            && n.hp !== 0
+            && n.reachable !== false
+            && (!Array.isArray(n.optionsWithIndex) || n.optionsWithIndex.some((op: any) => /^Attack$/i.test(op.text ?? '')))
+            && Math.max(Math.abs((n.x ?? 0) - wp.x), Math.abs((n.z ?? 0) - wp.z)) <= 14,
+        );
+        const c = (q.pos() as any)?.combat;
+        const currentAlive = Boolean(
+            c?.inCombat && candidates.some((n: any) =>
+                n.index === c.targetIndex && !(typeof n.targetIndex === 'number' && n.targetIndex >= 32768 && n.targetIndex !== selfTarget),
+            ),
+        );
+        if (!currentAlive && !q.st()?.player?.delayed) {
+            const target = pickArdyDruidTarget(candidates, { selfSlot: self, curTick, blockedUntil });
+            if (target) {
+                noTargetTicks = 0;
+                if (target.index !== lastTargetIdx || curTick - lastAttackTick >= 4) {
+                    lastTargetIdx = target.index;
+                    lastAttackTick = curTick;
+                    await q.attackNpc(target);
+                }
+            } else if (++noTargetTicks >= 6) {
+                noTargetTicks = 0;
+                wpIdx = (wpIdx + 1) % YANILLE_GUAM_WAYPOINTS.length;
+                await q.walk('swap yanille guam spot', [{ ...YANILLE_GUAM_WAYPOINTS[wpIdx]!, tol: 3 }]);
+            }
+        } else {
+            noTargetTicks = 0;
+        }
+        await q.waitTicks(1);
+    }
+    if (q.has(WATCHTOWER_PREP_ITEMS.grimyGuam) && !q.has(WATCHTOWER_PREP_ITEMS.guam)) {
+        await q.waitUntil(() => !q.st()?.player?.delayed, 3);
+        const gSlot = q.slot(WATCHTOWER_PREP_ITEMS.grimyGuam);
+        if (gSlot !== undefined) {
+            await q.s.direct({ type: 'useInventoryItem', slot: gSlot, optionIndex: 1, reason: 'clean guam' });
+            await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
+        }
+    }
+    if (!q.has(WATCHTOWER_PREP_ITEMS.guam)) {
+        await q.fail('watchtower-prep failed to acquire clean guam at Yanille citizens');
+    }
+}
+
 async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
     if (q.has(WATCHTOWER_PREP_ITEMS.guam)) return;
     const inTower = () => {
@@ -478,13 +613,36 @@ async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
         if (!inTower()) await q.fail('watchtower-prep failed to picklock Ardougne Chaos Druid Tower door');
     }
     await q.waitUntil(() => !q.st()?.player?.delayed, 3);
+    const combatXp = () => ['Attack', 'Strength', 'Defence', 'Hitpoints'].reduce((sum, skill) => sum + (q.xp(skill) ?? 0), 0);
     const deadline = q.s.tick() + 1000;
     const failedLootUntil = new Map<string, number>();
+    const blockedUntil = new Map<number, number>();
+    let msgCursor = messageCursor(q.st()?.gameMessages ?? []);
+    let lastXp = combatXp();
+    let lastXpTick = q.s.tick();
+    let bailedForCrowd = false;
     let lastAttackTick = -10;
     let lastTargetIdx = -1;
     while (!q.has(WATCHTOWER_PREP_ITEMS.guam) && !q.has(WATCHTOWER_PREP_ITEMS.grimyGuam) && q.s.tick() < deadline) {
         await q.guard('ardy druid guam');
         const curTick = q.s.tick();
+        const xpNow = combatXp();
+        if (xpNow > lastXp) {
+            lastXp = xpNow;
+            lastXpTick = curTick;
+        }
+        const msgs = (q.st()?.gameMessages ?? []) as Array<{ text?: string; observationId?: number; tick?: number }>;
+        for (const m of msgs) {
+            if ((m.observationId ?? m.tick ?? -Infinity) <= msgCursor) continue;
+            const refusal = classifyDruidRefusal(m.text);
+            if (!refusal) continue;
+            if ((refusal === 'contested' || refusal === 'unreachable') && lastTargetIdx >= 0) {
+                blockedUntil.set(lastTargetIdx, curTick + COMBAT_WINDOW_TICKS);
+            }
+            lastTargetIdx = -1;
+            lastAttackTick = -10;
+        }
+        msgCursor = messageCursor(msgs);
         const ground = (q.st()?.groundItems ?? []).find((g: any) =>
             (g.id === WATCHTOWER_PREP_ITEMS.grimyGuam || g.id === WATCHTOWER_PREP_ITEMS.guam)
             && g.x >= ARDY_DRUID_TOWER_BOX.x0 && g.x <= ARDY_DRUID_TOWER_BOX.x1
@@ -492,6 +650,20 @@ async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
             && canSessionLootGroundItem(q.s, g)
             && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
         );
+        const self = (q.s.client as any)?.selfSlot;
+        const othersInTower = ((q.st()?.nearbyPlayers ?? []) as any[]).filter((pl: any) => {
+            const px = pl.worldX ?? pl.x ?? -1;
+            const pz = pl.worldZ ?? pl.z ?? -1;
+            return (pl.level ?? 0) === 0
+                && (typeof self !== 'number' || pl.index !== self)
+                && px >= ARDY_DRUID_TOWER_BOX.x0 && px <= ARDY_DRUID_TOWER_BOX.x1
+                && pz >= ARDY_DRUID_TOWER_BOX.z0 && pz <= ARDY_DRUID_TOWER_BOX.z1;
+        }).length;
+        if (!ground && shouldBailArdyDruidTower({ othersInTower, ticksWithoutXp: curTick - lastXpTick })) {
+            console.log(`WATCHTOWER_ARDY_TOWER_CONTESTED ${JSON.stringify({ othersInTower, ticksWithoutXp: curTick - lastXpTick })}`);
+            bailedForCrowd = true;
+            break;
+        }
         if (ground) {
             if (q.st()?.player?.delayed) { await q.waitTicks(1); continue; }
             const before = q.cnt(ground.id);
@@ -508,16 +680,15 @@ async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
             && (n.x ?? 0) >= ARDY_DRUID_TOWER_BOX.x0 && (n.x ?? 0) <= ARDY_DRUID_TOWER_BOX.x1
             && (n.z ?? 0) >= ARDY_DRUID_TOWER_BOX.z0 && (n.z ?? 0) <= ARDY_DRUID_TOWER_BOX.z1,
         );
-        const self = (q.s.client as any)?.selfSlot;
-        const fightingMe = typeof self === 'number' && self >= 0
-            ? druids.find((n: any) => n.targetIndex === 32768 + self)
-            : undefined;
+        const selfTarget = typeof self === 'number' && self >= 0 ? 32768 + self : undefined;
         const c = (q.pos() as any)?.combat;
-        const currentAlive = Boolean(c?.inCombat && druids.some((n: any) => n.index === c.targetIndex));
+        const currentAlive = Boolean(
+            c?.inCombat && druids.some((n: any) =>
+                n.index === c.targetIndex && !(typeof n.targetIndex === 'number' && n.targetIndex >= 32768 && n.targetIndex !== selfTarget),
+            ),
+        );
         if (!currentAlive && !q.st()?.player?.delayed) {
-            const target = fightingMe
-                ?? druids.filter((n: any) => !n.inCombat).sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0]
-                ?? druids.sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+            const target = pickArdyDruidTarget(druids, { selfSlot: self, curTick, blockedUntil });
             if (target && (target.index !== lastTargetIdx || curTick - lastAttackTick >= 4)) {
                 lastTargetIdx = target.index;
                 lastAttackTick = curTick;
@@ -534,7 +705,7 @@ async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
             await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.guam), 6);
         }
     }
-    if (!q.has(WATCHTOWER_PREP_ITEMS.guam)) {
+    if (!q.has(WATCHTOWER_PREP_ITEMS.guam) && !bailedForCrowd) {
         await q.fail('watchtower-prep failed to acquire clean guam at Ardougne Chaos Druid Tower');
     }
     for (let i = 0; i < 12 && inTower(); i++) {
@@ -549,6 +720,9 @@ async function acquireGuamAtArdyDruidTower(q: QuestPrepHandle): Promise<void> {
         }
     }
     if (inTower()) await q.fail('watchtower-prep failed to exit Ardougne Chaos Druid Tower');
+    if (!q.has(WATCHTOWER_PREP_ITEMS.guam) && bailedForCrowd) {
+        await acquireGuamAtYanilleCitizens(q);
+    }
 }
 
 async function acquireGuamFromDruids(

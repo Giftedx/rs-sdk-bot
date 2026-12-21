@@ -6,6 +6,8 @@ import {
     goldOreStop,
     missingWatchtowerSupplies,
     nextWatchtowerShamanWaypoint,
+    pickArdyDruidTarget,
+    shouldBailArdyDruidTower,
     watchtowerAemadShopItems,
     watchtowerArdyTeleportRunes,
     watchtowerCanRunEastGold,
@@ -329,5 +331,32 @@ describe('watchtower-prep planners', () => {
         expect({ x: wp2.x, z: wp2.z }).toEqual(WATCHTOWER_SHAMAN_PATROL[2]);
         const wp3 = nextWatchtowerShamanWaypoint({ x: 2578, z: 9451 }, wp2.nextIdx);
         expect({ x: wp3.x, z: wp3.z }).toEqual(WATCHTOWER_SHAMAN_PATROL[3]);
+    });
+
+    test('pickArdyDruidTarget prefers attacker on self and skips rival-occupied or blocked targets', () => {
+        const selfSlot = 7;
+        const selfTarget = 32768 + selfSlot;
+        const rivalTarget = 32768 + 99;
+        const blocked = new Map<number, number>([[10, 108]]);
+        const druids = [
+            { index: 10, inCombat: false, distance: 1 },
+            { index: 11, inCombat: true, targetIndex: rivalTarget, distance: 1 },
+            { index: 12, inCombat: false, targetIndex: rivalTarget, distance: 1 },
+            { index: 13, inCombat: true, targetIndex: selfTarget, distance: 3 },
+            { index: 14, inCombat: false, distance: 2 },
+        ];
+        expect(pickArdyDruidTarget(druids, { selfSlot, curTick: 100, blockedUntil: blocked })?.index).toBe(13);
+        expect(pickArdyDruidTarget(druids.filter((d) => d.index !== 13), { selfSlot, curTick: 100, blockedUntil: blocked })?.index).toBe(14);
+        expect(pickArdyDruidTarget(druids.filter((d) => d.index !== 13 && d.index !== 14), { selfSlot, curTick: 100, blockedUntil: blocked })).toBeUndefined();
+    });
+
+    test('shouldBailArdyDruidTower keeps empty towers running and scales bail patience with crowd size', () => {
+        expect(shouldBailArdyDruidTower({ othersInTower: 0, ticksWithoutXp: 500 })).toBe(false);
+        expect(shouldBailArdyDruidTower({ othersInTower: 1, ticksWithoutXp: 89 })).toBe(false);
+        expect(shouldBailArdyDruidTower({ othersInTower: 1, ticksWithoutXp: 90 })).toBe(true);
+        expect(shouldBailArdyDruidTower({ othersInTower: 2, ticksWithoutXp: 54 })).toBe(false);
+        expect(shouldBailArdyDruidTower({ othersInTower: 2, ticksWithoutXp: 55 })).toBe(true);
+        expect(shouldBailArdyDruidTower({ othersInTower: 3, ticksWithoutXp: 39 })).toBe(false);
+        expect(shouldBailArdyDruidTower({ othersInTower: 3, ticksWithoutXp: 40 })).toBe(true);
     });
 });

@@ -433,6 +433,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         syncDialogOpened(st, now);
         const msgs = st.gameMessages;
         let refused = false;
+        let contested = false;
         if (msgs?.length) {
             const len = msgs.length;
             const head = msgs[0];
@@ -445,17 +446,25 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     const text = isGameText(m) ? m.text ?? '' : '';
                     if (t > refusedSeen) {
                         if (!refused && /^I'm already under attack/.test(text)) refused = true;
+                        if (!contested && /^Someone else is fighting that/i.test(text)) contested = true;
                         refusedSeen = t;
                     }
                     if (t > spiderDrainSeen) {
                         if (/^The spider drains your prayer/i.test(text)) spiderDrainTick = now;
                         if (/^You fail to pick the /i.test(text)) pickpocketFailTick = t;
-                        if (/^I can't reach that!$/.test(text) && pending.kind === 'other') pending = { kind: 'none' };
+                        if (/^I can't reach that!$/.test(text) && (pending.kind === 'other' || pending.kind === 'attack')) pending = { kind: 'none' };
                         if (pending.kind !== 'attack' || !attackTarget(pending.action, st)) flickCueAt = now;
                         spiderDrainSeen = t;
                     }
                 }
             }
+        }
+        if (contested && pending.kind === 'attack' && pending.action.type === 'interactNpc') {
+            if (retaliate?.action.type === 'interactNpc' && retaliate.action.npcIndex === pending.action.npcIndex) {
+                retaliate = null;
+            }
+            pending = { kind: 'none' };
+            attackerIndex = null;
         }
         if (pointsLast !== undefined && prayers.prayerPoints < pointsLast) {
             const drop = pointsLast - prayers.prayerPoints;
