@@ -214,7 +214,8 @@ export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hun
     const hTable = hunterTableOf(hunters);
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
     const hasGreegree = wearsMonkeyGreegree(st);
-    let best: any | null = null, bestImmediate = false, bestReaches = false;
+    let best: any | null = null, bestImmediate = false, bestReaches = false, bestInRange = false;
+    let thrower: any | null = null;
     for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i];
         const h = activeHunterFor(st, p, n, hasGreegree, wild, hunters, hTable, protect, quiet);
@@ -223,12 +224,18 @@ export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hun
         // distant melee NPC that must walk first, even when both fall inside the melee NPC's hunt range.
         const reaches = n.distance <= h.range + 1;
         const immediate = reaches && immediateThreat(n, st, protect);
+        if (immediate && n.distance <= h.range && isThrowerTroll(n.id)
+            && (!thrower || n.distance < thrower.distance)) thrower = n;
         if (!best
             || (immediate && !bestImmediate)
             || (immediate === bestImmediate && ((reaches && !bestReaches) || (reaches === bestReaches && n.distance < best.distance)))) {
             best = n; bestImmediate = immediate; bestReaches = reaches;
+            bestInRange = n.distance <= h.range;
         }
     }
+    // A rock checks protection at launch. A hunter in the extra warning tile
+    // cannot displace an in-range thrower before it can acquire the player.
+    if (thrower && !bestInRange) return thrower;
     return best;
 }
 
