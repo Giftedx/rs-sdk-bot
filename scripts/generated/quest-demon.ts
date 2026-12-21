@@ -10,6 +10,7 @@
 import { openQuest } from './quest-lib';
 import { magicKit } from '../../packages/core/src/gather';
 import { componentId } from '../../packages/core/src/logout';
+import { TRAIBORN_KEY_POST_ADD_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 const ARIS = { x: 3203, z: 3424 };
 const PRYSIN = { x: 3204, z: 3473 };
@@ -77,6 +78,8 @@ try {
         if (!q.sawText(/give 'em here/i)) await q.talk('traiborn bones', /^traiborn$/i, [], () => q.sawText(/give 'em here/i), TRAIBORN, 20, true);
         await q.converse([], () => q.has(ITEM.key1), 150);
         if (!q.has(ITEM.key1)) await q.fail('no key 1');
+        // traiborn.rs2:209-211 runs p_delay(2) (3t) after inv_add(silverlight_key_1) before ~chatplayer opens.
+        await q.waitUntil(() => q.dialogOpen(), TRAIBORN_KEY_POST_ADD_DELAY_TICKS);
         q.milestone(28);
 
         // 4. Varrock Teleport (staff of air); Captain Rovin on level 2 of the palace (captain_rovin.rs2:27-45) gives key 2.

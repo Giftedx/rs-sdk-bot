@@ -14,6 +14,7 @@ import {
     HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS,
     MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS,
     ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS,
+    TRAIBORN_KEY_POST_ADD_DELAY_TICKS,
     chompyNeedArrows,
     chompyWolfPrayerOps,
     chompyWolfWeaponId,
@@ -214,4 +215,13 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8')).toContain('isMyrequeCutsceneLevel(');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8')).toContain('ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-hauntedmine.ts'), 'utf8')).toContain('HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS');
+    expect(TRAIBORN_KEY_POST_ADD_DELAY_TICKS).toBe(3);
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-demon.ts'), 'utf8')).toContain('TRAIBORN_KEY_POST_ADD_DELAY_TICKS');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-biohazard.ts'), 'utf8')).toContain("{ x: 2592, z: 3339, level: 0, tol: 1 }");
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/route/morytania-prep.ts'), 'utf8')).toContain('!s.sdk.getState()?.bank?.isOpen');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-dig.ts'), 'utf8')).toContain('q.locAt(L.chest.x, L.chest.z)?.id === 2360');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-hauntedmine.ts'), 'utf8')).toContain('if (q.has(ITEM.rewardKey) && !boss()) await q.waitUntil(() => q.dialogOpen(), 2);');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mortton.ts'), 'utf8')).toContain('interrupted(q.T(), moved || !q.near(wx, wz, 1) || p?.animId === 832)');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mortton.ts'), 'utf8')).not.toContain('l0 === 10 ? 6 : 60');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-druidspirit.ts'), 'utf8')).toContain('/blessings of Saradomin/i');
 });

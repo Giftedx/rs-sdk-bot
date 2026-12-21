@@ -230,7 +230,8 @@ async function ensurePickaxeEquippedOrHeld(s: Session): Promise<void> {
     if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('pickaxe withdraw refused');
     await waitUntil(s, () => PICKAXES.some(id => held(s, id) > 0), { timeoutTicks: 4 });
     const invPick = s.sdk.getInventory().find(i => PICKAXES.includes(i.id));
-    if (invPick) {
+    // OpHeld is refused while the bank interface (modal=5) is open; mining works with the pickaxe held in pack.
+    if (invPick && !s.sdk.getState()?.bank?.isOpen) {
         await s.bot.equipItem(invPick).catch(() => undefined);
         await waitTicks(s, 1);
     }

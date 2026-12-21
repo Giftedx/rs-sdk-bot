@@ -843,41 +843,51 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 still = moved ? 0 : still + 1;
                 if (ticks > 0 && !moved) res.still++;
 
-                // The run button does not count as the tick's input: the server takes 5 per tick, and it goes first.
-                // With live runState: skip redundant clicks when already on, and re-enable after depletion once energy
-                // recovers to runThreshold (player_controls.rs2:38 disables run below 1% energy).
-                if (deps.runOn) {
+                // The run button does not count as the tick's input: the server takes 5 per tick.
+                // Send it AFTER continueDecide so MoveClick/OpLoc clears any deferred CloseModal (ModalState.SIDE from
+                // leaveBank) first — Player.isComponentVisible refuses IfButton(153) while ModalState.SIDE is still set.
+                // Capture `hadDoor` before continueDecide so starting a walk toward a closed door still activates run on tick 0.
+                const hadDoor = !!door;
+                const maybeRunOn = () => {
+                    if (done || replanning || !deps.runOn) return;
                     const rs = deps.runState?.();
                     if (rs) {
                         if (rs.enabled) {
                             ranOn = true;
-                        } else if (!door && ticks - runClickedAt >= RUN_TOGGLE_COOLDOWN && rs.energy >= (ranOn ? runThreshold : 1)) {
+                        } else if (!hadDoor && ticks - runClickedAt >= RUN_TOGGLE_COOLDOWN && rs.energy >= (ranOn ? runThreshold : 1)) {
                             ranOn = true;
                             runClickedAt = ticks;
+                            const prevWalk = lastSendWalk;
+                            sentThisTick = false;
                             send('run on', () => deps.runOn!());
+                            lastSendWalk = prevWalk;
                             sentThisTick = false;
                         }
                     } else if (!ranOn) {
                         ranOn = true;
+                        const prevWalk = lastSendWalk;
+                        sentThisTick = false;
                         send('run on', () => deps.runOn!());
+                        lastSendWalk = prevWalk;
                         sentThisTick = false;
                     }
-                }
+                };
 
                 if (rejectionReplan) {
                     rejectionReplan = false; rejectionReplanned = true;
                     if (!replanThen(p, 'client walk rejection', `no path from ${p.x},${p.z}`, cur => {
-                        if (deps.planAsync) continueDecide(cur);
+                        if (deps.planAsync) { continueDecide(cur); maybeRunOn(); }
                     })) return;
                 }
                 const n = nearest(p);
                 if (!altarTry && n.d > 3) {
                     // Off the planned path (the client routed round something): plan again from here.
                     if (!replanThen(p, `off path by ${n.d}`, `no path from ${p.x},${p.z}`, cur => {
-                        if (deps.planAsync) continueDecide(cur);
+                        if (deps.planAsync) { continueDecide(cur); maybeRunOn(); }
                     })) return;
                 } else idx = n.i;
                 continueDecide(p);
+                maybeRunOn();
             };
             const off = watchTickStream(deps, () => { ticks++; decide(); }, error => finish(false, error.message), opts.idleMs);
             const onAbort = () => finish(false, 'stopped');

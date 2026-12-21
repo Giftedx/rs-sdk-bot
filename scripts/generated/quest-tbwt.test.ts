@@ -259,3 +259,16 @@ test('the Cairn Isle climb ends only after the whole 4-tile move west', () => {
     expect(cairnClimbState(2795, 2795, true)).toBe('fell');
     expect(cairnClimbState(2795, 2795, false)).toBe('moving');
 });
+
+test('Holy Lake karambwanji deadline is loop-relative so a long hobgoblin spear streak cannot abort at tick 0', async () => {
+    const { TBWT_LAKE_KJI_BUDGET_TICKS, trioLakeKjiDeadline } = await import('./quest-tbwt');
+    // Reproduces 50737995614 s8: 204-kill iron spear streak (5,858t) arrived at Holy Lake at quest tick 7,425 (> old 6,500 absolute cap).
+    expect(trioLakeKjiDeadline(7425)).toBe(7425 + TBWT_LAKE_KJI_BUDGET_TICKS);
+    expect(trioLakeKjiDeadline(7425)).toBeGreaterThan(7425);
+    expect(trioLakeKjiDeadline(0)).toBe(TBWT_LAKE_KJI_BUDGET_TICKS);
+    expect(TBWT_LAKE_KJI_BUDGET_TICKS).toBeGreaterThanOrEqual(400);
+
+    const source = readFileSync(new URL('./quest-tbwt.ts', import.meta.url), 'utf8');
+    expect(source).toContain('const kjiDeadline = trioLakeKjiDeadline(kjiStart);');
+    expect(source).not.toMatch(/q\.T\(\)\s*>\s*6500/);
+});

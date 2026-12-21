@@ -2300,3 +2300,34 @@ test('pure @toggle_sa special-attack specbar clicks stay neutral without holding
     expect(guard.stats().holdsBy.clickComponent ?? 0).toBeGreaterThan(0);
     guard.stop();
 });
+
+test('Elemental Workshop rock 3403 is excluded from repeatable skillTarget and does not resend OpLoc on flicks', async () => {
+    // Qual #15 s7 t=48038..48043 at 2706,9905: rock 3403 (Mine) spawns Earth Elemental after p_delay(3);
+    // resending OpLoc on PFM flicks was refused while delayed.
+    const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+    w.x = 2706;
+    w.z = 9905;
+    w.locs.push({ id: 3403, x: 2708, z: 9905, level: 0, name: 'Elemental rock', optionsWithIndex: [{ text: 'Mine', opIndex: 1 }] } as any);
+    advance(1);
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    await s.direct({ type: 'interactLoc', locId: 3403, x: 2708, z: 9905, optionIndex: 1 });
+    advance(4);
+    expect(guard.stats().resends).toBe(0);
+    guard.stop();
+});
+
+test('already-reached gate/door (startDist <= 2) moving sideways during forcemove does not resend OpLoc', async () => {
+    // Qual #15 s7 t=307987..307989: Gnome Stronghold gate 190 at 2459,3383 clicked from 2459,3385 (startDist=2),
+    // then ~forcemove steps sideways to 2460,3385 (dist still 2); prayer flick must not resend OpLoc into p_delay.
+    const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+    w.x = 2459;
+    w.z = 3385;
+    w.locs.push({ id: 190, x: 2459, z: 3383, level: 0, name: 'Gate', optionsWithIndex: [{ text: 'Open', opIndex: 1 }] } as any);
+    advance(1);
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    await s.direct({ type: 'interactLoc', locId: 190, x: 2459, z: 3383, optionIndex: 1 });
+    w.x = 2460;
+    advance(2);
+    expect(guard.stats().resends).toBe(0);
+    guard.stop();
+});

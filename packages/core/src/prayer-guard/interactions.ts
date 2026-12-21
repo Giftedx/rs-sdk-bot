@@ -144,6 +144,9 @@ export function skillTarget(a: Action, st: any): boolean {
         return !!spot && FISHING_SPOT.test(spot.name ?? '') && (spot.optionsWithIndex ?? []).some((op: any) => op.opIndex === a.optionIndex);
     }
     if (a.type !== 'interactLoc') return false;
+    // Elemental Workshop rock (3403) is a one-shot quest trigger that runs p_delay(3) to spawn an Earth Elemental
+    // rather than repeating on %action_delay; resending OpLoc on prayer flicks is refused while delayed.
+    if (a.locId === 3403) return false;
     const loc = (st?.nearbyLocs ?? []).find((l: any) => l.id === a.locId && l.x === a.x && l.z === a.z);
     // Mort'ton repair repeats through p_oploc(3). Only restore the original
     // interaction while that exact wall level still occupies this tile.

@@ -634,10 +634,38 @@ async function ensureLitCandle(s: Session): Promise<number> {
 
 function totalCombatXp(s: Session): number {
     let total = 0;
-    for (const name of ['Hitpoints', 'Attack', 'Strength', 'Defence']) {
+    for (const name of ['Hitpoints', 'Attack', 'Strength', 'Defence', 'Ranged']) {
         total += s.sdk.getSkill(name)?.experience ?? 0;
     }
     return total;
+}
+
+const MSB_SPEC_ENERGY = 350;
+const MSB_SPEC_MIN_TARGET_HP = 12;
+
+/** True when Magic shortbow Snapshot spec (35% energy in Rev 289, 2 arrows with +10 Ranged & +43% accuracy) should fire. */
+export function shouldFireMsbSpec(o: {
+    weaponId: number | undefined;
+    ammoCount: number;
+    energy: number;
+    enabled: number;
+    targetHp: number | null | undefined;
+    now: number;
+    lastSpecAt: number;
+}): boolean {
+    if (o.weaponId !== MAGIC_SHORTBOW || o.ammoCount < 2) return false;
+    if (o.energy < MSB_SPEC_ENERGY || o.enabled !== 0) return false;
+    if (o.now - o.lastSpecAt < 3) return false;
+    return o.targetHp === undefined || o.targetHp === null || o.targetHp >= MSB_SPEC_MIN_TARGET_HP;
+}
+
+/** Only pause for death-animation drop spawn on the final drop or when the pack is about to fill for banking. */
+export function shouldWaitForKillDrop(o: {
+    expectsDropOnKill: boolean;
+    nearFinalDrop: boolean;
+    invLength: number;
+}): boolean {
+    return o.nearFinalDrop || (o.expectsDropOnKill && o.invLength >= 27);
 }
 
 type IkovCombatJob = {
@@ -655,6 +683,8 @@ type IkovCombatJob = {
     useEdgevilleTravel?: boolean;
     /** With no target, walk back to the spot when farther than this many tiles, so every spawn stays in view. */
     idleRecenterRadius?: number;
+    /** Keep the home bank open after the final deposit so the caller avoids closing and reopening it. */
+    leaveBankOpen?: boolean;
 };
 
 function ownedFastMeleeWeapon(s: Session): number | undefined {
@@ -668,7 +698,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
     while (!job.goalMet() && s.tick() < deadlineTick) {
         await depositPack(s, () => false);
         if (job.goalMet()) {
-            await s.bot.closeBank();
+            if (!job.leaveBankOpen) await s.bot.closeBank();
             break;
         }
         // A bow once every melee board is complete and Ranged is open (open-board-kit.ts); the fast melee weapon otherwise.
@@ -749,6 +779,19 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         const failedLootUntil = new Map<string, number>();
         const failedNpcUntil = new Map<number, number>();
         let tripKills = 0;
+        let lastSpecAt = -99;
+        const tryMsbSnapshotSpec = (targetHp: number | null | undefined) => {
+            if (loadoutStyle !== 'ranged' || typeof s.sdk.sendClickComponent !== 'function') return;
+            const eq = s.sdk.getEquipment();
+            const weaponId = eq.find(e => e.slot === 3)?.id;
+            const client = s.client as { var?: Record<number, number>; varServ?: Record<number, number> } | undefined;
+            const energy = client?.var?.[300] ?? client?.varServ?.[300] ?? 0;
+            const enabled = client?.var?.[301] ?? client?.varServ?.[301] ?? 0;
+            if (shouldFireMsbSpec({ weaponId, ammoCount: rangedAmmoLeft(eq), energy, enabled, targetHp, now: s.tick(), lastSpecAt })) {
+                lastSpecAt = s.tick();
+                void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
+            }
+        };
 
         while (!job.goalMet() && !died() && s.tick() < deadlineTick) {
             const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
@@ -817,11 +860,12 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 )[0];
             if (!monster) {
                 const back = job.idleRecenterRadius === undefined ? undefined : idleRecenterTile(p, job.spotTile, job.idleRecenterRadius);
-                if (back) await s.direct({ type: 'walkTo', x: back.x, z: back.z, running: false, reason: 'SDK' });
+                if (back) await s.direct({ type: 'walkTo', x: back.x, z: back.z, running: true, reason: 'SDK' });
                 await waitTicks(s, 1);
                 continue;
             }
 
+            tryMsbSnapshotSpec(monster.hp);
             const atk = await attackNpcNonBlocking(s as any, monster, {
                 xp: () => totalCombatXp(s),
                 stop: () => s.tick() >= deadlineTick || died() || job.goalMet(),
@@ -837,7 +881,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             let lastNpcX = monster.x;
             let lastNpcZ = monster.z;
             const waitKillDrop = async () => {
-                if (!job.expectsDropOnKill && !job.nearFinalDrop()) return;
+                if (!shouldWaitForKillDrop({ expectsDropOnKill: !!job.expectsDropOnKill, nearFinalDrop: job.nearFinalDrop(), invLength: inv(s).length })) return;
                 const dropT0 = s.tick();
                 await waitUntil(
                     s,
@@ -863,6 +907,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 if (npc) {
                     lastNpcX = npc.x;
                     lastNpcZ = npc.z;
+                    if (npc.hp !== 0) tryMsbSnapshotSpec(npc.hp);
                 }
                 if (npc && ((cst?.player?.combat?.targetType === 'npc' && cst.player.combat.targetIndex === monster.index) || npc.inCombat)) {
                     engaged = true;
@@ -899,12 +944,12 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         await ensureBankOpen(s as any, { targetBank: job.bankTile, boundsRadius: 5 });
         await depositPack(s, () => false);
         if (job.goalMet()) {
-            await s.bot.closeBank();
+            if (!job.leaveBankOpen) await s.bot.closeBank();
             break;
         }
         if (tripKills === 0 && !job.goalMet()) break;
     }
-    if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+    if (!job.leaveBankOpen && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
     console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick}`);
     return kills;
 }
@@ -959,11 +1004,14 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
                 }
                 return totalLimps() >= 20 && totalLaws() >= 2;
             },
+            leaveBankOpen: true,
         },
         deadlineTick,
     );
-    await openBankAt(s, FALADOR_WEST_BANK, 'Falador west bank state');
-    await depositPack(s, () => false);
+    if (!s.sdk.getState()?.bank?.isOpen) {
+        await openBankAt(s, FALADOR_WEST_BANK, 'Falador west bank state');
+        await depositPack(s, () => false);
+    }
     const limps = banked(s, LIMPWURT);
     const laws = banked(s, LAW_RUNE);
     const bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
@@ -1145,10 +1193,13 @@ async function prepIkov(s: Session, deadlineTick: number) {
                     return totalBig() >= MIN_BIG_BONES;
                 },
                 useEdgevilleTravel: true,
+                leaveBankOpen: true,
             },
             deadlineTick,
         );
-        await openBankAt(s, EDGEVILLE_BANK, 'Edgeville bank giants check');
+        if (!s.sdk.getState()?.bank?.isOpen) {
+            await openBankAt(s, EDGEVILLE_BANK, 'Edgeville bank giants check');
+        }
         const bigBankNow = banked(s, BIG_BONES);
         const limpBankNow = banked(s, LIMPWURT);
         if (await withdrawExactRunes(s, [[AIR_RUNE, 3], [WATER_RUNE, 1], [LAW_RUNE, 1]])) {

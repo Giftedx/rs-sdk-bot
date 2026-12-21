@@ -586,6 +586,8 @@ try {
             const k = keyNpc();
             if (k) await q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' });
             await q.waitUntil(() => q.has(ITEM.rewardKey) || !!boss(), 15);
+            // hauntedmine_boss_ghost.rs2:31-34: inv_add(reward_key) precedes p_delay(0); npc_del; ~mesbox(...).
+            if (q.has(ITEM.rewardKey) && !boss()) await q.waitUntil(() => q.dialogOpen(), 2);
             await shut();
             await q.waitUntil(() => q.has(ITEM.rewardKey) || !!boss(), 10);
             }

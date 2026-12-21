@@ -302,7 +302,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const p0 = st0?.player;
         const sawLoc = a.type === 'useItemOnLoc' && typeof a.locId === 'number' && typeof a.x === 'number' && typeof a.z === 'number'
             && (st0?.nearbyLocs ?? []).some((l: any) => l.id === a.locId && l.x === a.x && l.z === a.z);
-        pending = { kind: 'other', type: a.type, still: 0, need: IDLE_TICKS, action: { ...a }, startX: p0?.worldX, startZ: p0?.worldZ, startLevel: p0?.level, moved: false, sawLoc };
+        const startDist = targetDistance(a, st0);
+        pending = { kind: 'other', type: a.type, still: 0, need: IDLE_TICKS, action: { ...a }, startX: p0?.worldX, startZ: p0?.worldZ, startLevel: p0?.level, startDist, moved: false, sawLoc };
     };
 
     const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
@@ -680,7 +681,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // Walking to a distant non-combat loc/NPC: flick + re-send the walk-to-interact when > 2 tiles away
         // (or walking around an obstacle while > 1 tile away) so the drain timer resets without double-triggering an adjacent loc.
         const distOther = pending.kind === 'other' && pending.action ? targetDistance(pending.action, st) : 0;
-        const canResendOther = distOther > 2 || (movedThisTick && distOther > 1 && now - flickAt >= 2);
+        // Only resend at dist 2 while moving when the interaction started > 2 tiles away (walking around an obstacle);
+        // clicking an already-reached <= 2 tile gate/door (e.g. Gnome Stronghold gate 190) that force-moves sideways must not resend into p_delay.
+        const canResendOther = distOther > 2 || (movedThisTick && distOther > 1 && (pending.kind === 'other' ? (pending.startDist ?? 0) > 2 : false) && now - flickAt >= 2);
         const otherFlickEvery = o.every === undefined ? 2 : every;
         const resendCostOther = pending.kind === 'other' && pending.action ? actionInputCost(pending.action, st) : 1;
         if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && pending.action && (p.animId ?? -1) === -1 && 2 * active.length + resendCostOther <= TICK_INPUTS && !regenOn(active) && now - flickAt >= otherFlickEvery && canResendOther && (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0) === 0) {

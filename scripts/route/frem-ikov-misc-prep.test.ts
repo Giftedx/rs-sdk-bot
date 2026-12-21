@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { componentId } from '../../packages/core/src/logout';
-import { DOMMIK_SHOP, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
+import { DOMMIK_SHOP, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -85,4 +85,24 @@ test('the ring mould walk ends beside Dommik in Al Kharid (his spawn 3322,3194, 
 test('the gold ring is Make 1 on slot 0 of the furnace ring menu, a component the interface pack holds', () => {
     expect(goldRingMenu()).toEqual({ component: 'crafting_jewelry:rings_inv', slot: 0, option: 1 });
     expect(componentId(goldRingMenu().component)).toBeGreaterThan(0);
+});
+
+test('shouldFireMsbSpec enforces Rev 289 35% energy, >=2 arrows, MSB worn, fresh target HP, and 3t cooldown', () => {
+    const base = { weaponId: 861, ammoCount: 100, energy: 350, enabled: 0, targetHp: 29, now: 100, lastSpecAt: 90 };
+    expect(shouldFireMsbSpec(base)).toBe(true);
+    expect(shouldFireMsbSpec({ ...base, targetHp: null })).toBe(true);
+    expect(shouldFireMsbSpec({ ...base, energy: 349 })).toBe(false);
+    expect(shouldFireMsbSpec({ ...base, enabled: 1 })).toBe(false);
+    expect(shouldFireMsbSpec({ ...base, ammoCount: 1 })).toBe(false);
+    expect(shouldFireMsbSpec({ ...base, weaponId: 857 })).toBe(false);
+    expect(shouldFireMsbSpec({ ...base, targetHp: 11 })).toBe(false);
+    expect(shouldFireMsbSpec({ ...base, lastSpecAt: 98 })).toBe(false);
+});
+
+test('shouldWaitForKillDrop skips intermediate death-anim stalls until final drop or full pack', () => {
+    expect(shouldWaitForKillDrop({ expectsDropOnKill: true, nearFinalDrop: false, invLength: 10 })).toBe(false);
+    expect(shouldWaitForKillDrop({ expectsDropOnKill: true, nearFinalDrop: false, invLength: 27 })).toBe(true);
+    expect(shouldWaitForKillDrop({ expectsDropOnKill: true, nearFinalDrop: true, invLength: 5 })).toBe(true);
+    expect(shouldWaitForKillDrop({ expectsDropOnKill: false, nearFinalDrop: true, invLength: 5 })).toBe(true);
+    expect(shouldWaitForKillDrop({ expectsDropOnKill: false, nearFinalDrop: false, invLength: 27 })).toBe(false);
 });

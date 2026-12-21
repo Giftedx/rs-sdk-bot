@@ -100,7 +100,7 @@ export function createStandWatch(o: { limit?: number; commands?: number } = {}) 
     const limit = o.limit ?? STAND_TICKS, need = o.commands ?? STAND_COMMANDS;
     let hasPrev = false;
     let prevX: unknown = undefined, prevZ: unknown = undefined, prevLevel: unknown = undefined;
-    let prevXp = 0, prevTarget: unknown = -1, prevUnsets: unknown = 0;
+    let prevXp = 0, prevTarget: unknown = -1, prevUnsets: unknown = 0, prevOpen = false;
 
     // Reusable flat pack snapshot matching JSON.stringify(inv.map(i => i && [i.id, i.count])) without per-tick allocs.
     let prevInvLen = 0;
@@ -377,7 +377,7 @@ export function createStandWatch(o: { limit?: number; commands?: number } = {}) 
             const hit = updateHits(s.combatEvents);
             const tileChanged = !hasPrev || !sameCoord(x, prevX) || !sameCoord(z, prevZ) || !sameCoord(level, prevLevel);
             const sign = !hasPrev || tileChanged || moving || packChanged || xp !== prevXp || fresh || open
-                || hit || target !== prevTarget || unsets !== prevUnsets;
+                || open !== prevOpen || hit || target !== prevTarget || unsets !== prevUnsets;
 
             hasPrev = true;
             prevX = x;
@@ -386,6 +386,7 @@ export function createStandWatch(o: { limit?: number; commands?: number } = {}) 
             prevXp = xp;
             prevTarget = target;
             prevUnsets = unsets;
+            prevOpen = open;
 
             if (sign) { reset(); return null; }
             for (let i = 0; i < pending.length; i++) {

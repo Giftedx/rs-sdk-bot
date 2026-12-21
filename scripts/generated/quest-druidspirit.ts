@@ -187,7 +187,9 @@ try {
             }
             if (!under()) await q.fail('trapdoor');
         }
-        await q.talk('drezel bless', drezel, [], () => q.sawText(/you're now blessed/i), DREZEL, 80);
+        // drezel.rs2:233-244: if_close + 3x p_delay(0) blessing animation precedes "you're now blessed".
+        await q.talk('drezel bless', drezel, [], () => q.sawText(/you're now blessed/i), DREZEL, 80, false, undefined, undefined,
+            () => q.sawText(/blessings of Saradomin/i) && !q.sawText(/you're now blessed/i));
         reach(40);
         await q.walk('to barrier 2', [{ x: BARRIER.x, z: BARRIER.z + 1, tol: 1 }]);
         await q.climb('barrier 2', () => q.findLoc(l => l.id === BARRIER.id && l.distance <= 6) ?? BARRIER, /pass/i, () => !under(), 4);

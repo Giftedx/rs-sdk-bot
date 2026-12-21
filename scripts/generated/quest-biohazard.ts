@@ -88,7 +88,11 @@ try {
     // (areas/area_ardougne_east/scripts/doors.rs2:1-5); the walker stalled 150 ticks at it in two trials.
     const ELENA_DOOR = { id: 2054, x: 2592, z: 3339 };
     const outOfElena = async (label: string) => { await q.walk(`${label} to door`, [{ x: ELENA_DOOR.x, z: ELENA_DOOR.z - 1, tol: 0 }]); await cross(label, ELENA_DOOR, /^open$/i, () => z() >= ELENA_DOOR.z); };
-    const intoElena = async (label: string) => { await q.walk(`${label} to door`, [{ x: ELENA_DOOR.x, z: ELENA_DOOR.z, tol: 0 }]); await cross(label, ELENA_DOOR, /^open$/i, () => z() < ELENA_DOOR.z); };
+    const intoElena = async (label: string) => {
+        if (z() < ELENA_DOOR.z && x() >= 2590 && x() <= 2594 && z() >= 3334) return;
+        await q.walk(`${label} to door`, [{ x: ELENA_DOOR.x, z: ELENA_DOOR.z, tol: 0 }]);
+        await cross(label, ELENA_DOOR, /^open$/i, () => z() < ELENA_DOOR.z);
+    };
     // An account that holds the distillator is at step 7 already (a run that stopped inside West Ardougne): steps 1
     // to 7 would talk to Elena in East Ardougne, which it cannot reach.
     // BH_FROM=<varp stage>, else the stage that the quest sweep read from a started journal (packages/workers/src/quest/
@@ -361,7 +365,8 @@ try {
                 await q.walk('to guidor door out', [{ x: GUIDOR_DOOR.x + 1, z: GUIDOR_DOOR.z, tol: 0 }]);
                 await cross('guidor door out', GUIDOR_DOOR, /^open$/i, () => x() <= GUIDOR_DOOR.x);
             }
-            await q.travel('ardougne travel 2', { x: 2592, z: 3338, level: 0, tol: 4 });
+            // Stop outside Elena's door (2592,3339) so travel doesn't open elenadoor2 (open_and_close_door2 p_delay) right before intoElena clicks it.
+            await q.travel('ardougne travel 2', { x: 2592, z: 3339, level: 0, tol: 1 });
         }
         await intoElena('elena door in 2');
     }

@@ -496,6 +496,9 @@ export const ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS = 1;
 // before cam_reset clears player.delayed and fades the ghost.
 export const HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS = 7;
 
+// traiborn.rs2:209-211 runs inv_add(silverlight_key_1, 1) followed by p_delay(2) (3 ticks) before ~chatplayer opens.
+export const TRAIBORN_KEY_POST_ADD_DELAY_TICKS = 3;
+
 // route_cutscene.rs2:39,208-213 teleports the player to roomnum 1..4 on level 1 or 2 and plays ~chatnc_cutscene +
 // p_delay(3..4) captions with zero pause buttons until bailout_route_cutscene returns to level 0.
 export function isMyrequeCutsceneLevel(level: number): boolean {
