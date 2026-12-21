@@ -54,6 +54,8 @@ export interface FastStateRecord {
     readonly keys: readonly string[];
     readonly tokens: Int32Array;
     isCurrent(state: object): boolean;
+    /** Optional direct exact-JSON serializer by key index, bypassing lazy getter materialization on cache misses. */
+    serialize?(index: number): string | undefined;
 }
 // A synthetic skilling run (tick-record-measure.ts) writes about 84 MB of raw JSON and 2.2-2.4 MB of gzip per
 // 6,000 ticks, at 0.23-0.25 ms of process CPU per tick. The cap bounds one record to about 36,000 such ticks.
@@ -195,6 +197,7 @@ function serializeStateDeltaLine(
         }
         const fastSlots = tracker.fastSlots;
         const tokens = fast.tokens;
+        const fastSerialize = fast.serialize;
         const len = fastSlots.length;
         for (let i = 0; i < len; i++) {
             const slot = fastSlots[i]!;
@@ -203,6 +206,24 @@ function serializeStateDeltaLine(
                 slot.seenGen = gen;
                 existing++;
                 continue;
+            }
+            if (fastSerialize !== undefined) {
+                const directText = fastSerialize(i);
+                if (directText !== undefined) {
+                    const tokAfter = tokens[i]!;
+                    const hadText = slot.hasText;
+                    if (hadText) existing++;
+                    else { slot.hasText = true; tracker.activeCount++; }
+                    slot.seenGen = gen;
+                    slot.hasPrim = false;
+                    if (tokAfter !== 0) { slot.tok = tokAfter; slot.hasTok = true; }
+                    else slot.hasTok = false;
+                    if (!hadText || slot.text !== directText) {
+                        slot.text = directText;
+                        dBody += (dBody ? ',' : '') + slot.encodedKey + directText;
+                    }
+                    continue;
+                }
             }
             const value = obj[slot.key];
             if (value === undefined) continue;

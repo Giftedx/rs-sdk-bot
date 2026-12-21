@@ -830,29 +830,57 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
                 baselineAtStart.set(k, (baselineAtStart.get(k) ?? 0) + 1);
             }
         }
+        let lastIn: unknown = null;
+        let lastLen = -1;
+        let lastHead: unknown = null;
+        let lastTail: unknown = null;
+        let lastOut: unknown = null;
+        const hasBaseline = baselineAtStart.size > 0;
         return (list: unknown): unknown => {
             if (!Array.isArray(list)) return list;
-            const remaining = baselineAtStart.size > 0 ? new Map(baselineAtStart) : null;
-            return list.filter(raw => {
-                if (!raw || typeof raw !== 'object') return true;
-                const entry = raw as Record<string, unknown>;
-                if (maxObsId > 0 && typeof entry.observationId === 'number' && entry.observationId > 0) {
-                    return entry.observationId > maxObsId;
-                }
-                if (typeof entry.tick === 'number') {
-                    if (entry.tick < startTick) return false;
-                    if (entry.tick > startTick) return true;
-                }
-                if (remaining) {
-                    const k = keyOf(entry);
-                    const n = remaining.get(k) ?? 0;
-                    if (n > 0) {
-                        remaining.set(k, n - 1);
-                        return false;
+            const len = list.length;
+            if (len === 0) return list;
+            const head = list[0];
+            const tail = list[len - 1];
+            if (list === lastIn && len === lastLen && head === lastHead && tail === lastTail && lastOut !== null) {
+                return lastOut;
+            }
+            let remaining: Map<string, number> | null = null;
+            let out: unknown[] | null = null;
+            for (let i = 0; i < len; i++) {
+                const raw = list[i];
+                let keep = true;
+                if (raw && typeof raw === 'object') {
+                    const entry = raw as Record<string, unknown>;
+                    if (maxObsId > 0 && typeof entry.observationId === 'number' && entry.observationId > 0) {
+                        keep = entry.observationId > maxObsId;
+                    } else if (typeof entry.tick === 'number' && entry.tick < startTick) {
+                        keep = false;
+                    } else if (typeof entry.tick === 'number' && entry.tick > startTick) {
+                        keep = true;
+                    } else if (hasBaseline) {
+                        if (remaining === null) remaining = new Map(baselineAtStart);
+                        const k = keyOf(entry);
+                        const n = remaining.get(k) ?? 0;
+                        if (n > 0) {
+                            remaining.set(k, n - 1);
+                            keep = false;
+                        }
                     }
                 }
-                return true;
-            });
+                if (!keep) {
+                    if (out === null) out = list.slice(0, i);
+                } else if (out !== null) {
+                    out.push(raw);
+                }
+            }
+            const res = out ?? list;
+            lastIn = list;
+            lastLen = len;
+            lastHead = head;
+            lastTail = tail;
+            lastOut = res;
+            return res;
         };
     };
 
@@ -897,16 +925,23 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
             ) {
                 return cachedView;
             }
-            const descs = Object.getOwnPropertyDescriptors(st);
-            if ('gameMessages' in descs) {
-                const filteredMsgs = filterMsgs(rawMsgs);
-                descs.gameMessages = { value: filteredMsgs, writable: true, enumerable: true, configurable: true };
+            const hasMsgs = 'gameMessages' in st;
+            const hasDlgs = 'recentDialogs' in st;
+            const filteredMsgs = hasMsgs ? filterMsgs(rawMsgs) : rawMsgs;
+            const filteredDlgs = hasDlgs ? filterDialogs(rawDlgs) : rawDlgs;
+            let view: Record<string, unknown>;
+            if (filteredMsgs === rawMsgs && filteredDlgs === rawDlgs) {
+                view = st;
+            } else {
+                const descs = Object.getOwnPropertyDescriptors(st);
+                if (hasMsgs && filteredMsgs !== rawMsgs) {
+                    descs.gameMessages = { value: filteredMsgs, writable: true, enumerable: true, configurable: true };
+                }
+                if (hasDlgs && filteredDlgs !== rawDlgs) {
+                    descs.recentDialogs = { value: filteredDlgs, writable: true, enumerable: true, configurable: true };
+                }
+                view = Object.defineProperties({}, descs);
             }
-            if ('recentDialogs' in descs) {
-                const filteredDlgs = filterDialogs(rawDlgs);
-                descs.recentDialogs = { value: filteredDlgs, writable: true, enumerable: true, configurable: true };
-            }
-            const view = Object.defineProperties({}, descs);
             cachedRaw = st;
             cachedTick = st.tick;
             cachedMsgs = rawMsgs;
