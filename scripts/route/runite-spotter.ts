@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
-import { readStatusRow, repoRoot } from '../../packages/core/src/practice-paths';
+import { hasStopFile, readStatusRow, repoRoot } from '../../packages/core/src/practice-paths';
 import { SPOT_HEARTBEAT_MS as SITE_HEARTBEAT_MS, isSpotSite, spotDonePath, spotSitePath, spotterAccountRefusal, type SpotSiteKey } from '../../packages/core/src/spot-hold';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
@@ -177,7 +177,8 @@ if (import.meta.main) {
             console.log(`SITE_SPOTTER_AHEAD ${JSON.stringify({ for: served, ahead, rows: order.length, at: current() })}`);
             let lastLine = { at: current(), ms: Date.now() };
             for (;;) {
-                if (stopped) break;
+                // The session's stop monitor only exists while the spotter is logged in.
+                if (stopped || (!held.s && hasStopFile(account))) break;
                 if (Date.now() >= endAtMs) { end = 'hours'; break; }
                 const stop = nextSpotStop(order, current(), ahead);
                 if (!stop) {
