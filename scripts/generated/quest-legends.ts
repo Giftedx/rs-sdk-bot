@@ -863,8 +863,8 @@ try {
         await walk('barrier south', { x: 2421, z: 4691 }, 0);
         await opUntil('barrier south', LOC.barrier, 1, () => !north(), [], 30, 6);
         const goPushStand = async (label: string) => {
-            const liveB = npcsOf([NPC.boulder]).filter(n => q.cheb(n.x, n.z) <= 6)[0];
-            const bPos = liveB ? { x: liveB.x, z: liveB.z } : boulderAt;
+            const liveB = npcsOf([NPC.boulder]).filter(n => q.cheb(n.tileX ?? n.x, n.tileZ ?? n.z) <= 6)[0];
+            const bPos = liveB ? { x: liveB.tileX ?? liveB.x, z: liveB.tileZ ?? liveB.z } : boulderAt;
             for (const wp of legendsBoulderApproachWaypoints({ x: x(), z: z() }, bPos)) {
                 if (q.cheb(wp.x, wp.z) <= 12) await q.dash(label, wp.x, wp.z, 0, 12);
                 if (q.cheb(wp.x, wp.z) > 0) await walk(label, wp, 0);
