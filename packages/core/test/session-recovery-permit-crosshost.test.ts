@@ -1,5 +1,5 @@
 import {afterAll,beforeAll,test,expect,spyOn} from 'bun:test';
-import {appendFileSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {appendFileSync,cpSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -13,8 +13,29 @@ import {useScratch} from './recovery-scratch';
 
 const source='a'.repeat(64),now=1793258000000;
 const nativeSetTimeout=globalThis.setTimeout,nativeClearTimeout=globalThis.clearTimeout;
-const HOST_RECOVERY_MODES=['interrupted','admission'] as const;
+const HOST_RECOVERY_MODES=['admission'] as const;
+const TEMPLATE_ENV='HOST_RECOVERY_GIT_TEMPLATE_1';
 const scratch=useScratch();
+
+type GitTemplate={dir:string;bare:string;repo:string};
+let ownedTemplate:GitTemplate|undefined;
+function gitTemplate():GitTemplate{
+ const fromEnv=process.env[TEMPLATE_ENV];
+ if(fromEnv)return JSON.parse(fromEnv) as GitTemplate;
+ if(!ownedTemplate){
+  const dir=scratch('recovery-git-tpl-');
+  const bare=join(dir,'origin.git'),repo=join(dir,'repo');
+  const g=(cwd:string,...args:string[])=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:'pipe',windowsHide:true});
+  g(dir,'init','--template=','--bare',bare);
+  mkdirSync(repo,{recursive:true});
+  g(repo,'init','--template=');
+  // These short-lived repos never need maintenance subprocesses competing with the Git races.
+  appendFileSync(join(bare,'config'),'\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
+  appendFileSync(join(repo,'.git','config'),'\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+  ownedTemplate={dir,bare,repo};
+ }
+ return ownedTemplate;
+}
 
 function fixture(){
  const base=scratch('recovery-permit-');
@@ -45,7 +66,8 @@ function fixture(){
 }
 
 function spawnHostFixture(mode:string){
- const child=Bun.spawn([process.execPath,'test',import.meta.path,'--test-name-pattern','^qualified cross-host fixture body$'],{cwd:resolve(import.meta.dir,'../../..'),env:{...process.env,HOST_RECOVERY_FIXTURE:'1',HOST_RECOVERY_MODE:mode,FLEET_SIDE:'cloud'},stdout:'pipe',stderr:'pipe',windowsHide:true});
+ const tpl=gitTemplate();
+ const child=Bun.spawn([process.execPath,'test',import.meta.path,'--test-name-pattern','^qualified cross-host fixture body$'],{cwd:resolve(import.meta.dir,'../../..'),env:{...process.env,HOST_RECOVERY_FIXTURE:'1',HOST_RECOVERY_MODE:mode,FLEET_SIDE:'cloud',[TEMPLATE_ENV]:JSON.stringify(tpl)},stdout:'pipe',stderr:'pipe',windowsHide:true});
  const timer=nativeSetTimeout(()=>{try{child.kill();}catch{}},45000);
  const done=Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]).then(([code,out,err])=>({code,out,err})).finally(()=>nativeClearTimeout(timer));
  return {child,done};
@@ -53,7 +75,7 @@ function spawnHostFixture(mode:string){
 const hostFixtures=new Map<string,ReturnType<typeof spawnHostFixture>>();
 const prelaunchHostFixtures=process.env.HOST_RECOVERY_FIXTURE!=='1'&&!process.argv.some(a=>a==='-t'||a==='--test-name-pattern'||a.startsWith('--test-name-pattern='));
 if(process.env.HOST_RECOVERY_FIXTURE!=='1'){
- beforeAll(()=>{if(prelaunchHostFixtures)for(const mode of HOST_RECOVERY_MODES)hostFixtures.set(mode,spawnHostFixture(mode));});
+ beforeAll(()=>{if(prelaunchHostFixtures){gitTemplate();for(const mode of HOST_RECOVERY_MODES)hostFixtures.set(mode,spawnHostFixture(mode));}});
  afterAll(async()=>{
   for(const h of hostFixtures.values())if(h.child.exitCode===null)try{h.child.kill();}catch{}
   await Promise.all([...hostFixtures.values()].map(h=>h.done.catch(()=>{})));
@@ -61,14 +83,17 @@ if(process.env.HOST_RECOVERY_FIXTURE!=='1'){
  });
 }
 
-if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture body',async()=>{
- const f=fixture(),git=(...args:string[])=>execFileSync('git',args,{cwd:f.base,encoding:'utf8',stdio:'pipe',windowsHide:true}).trim();
+async function runHostRecoveryFixture(mode:string){
+ const f=fixture();
  const started=performance.now();let fixtureGitCalls=0,fixtureGitMs=0;
+ const priorSide=process.env.FLEET_SIDE;
+ process.env.FLEET_SIDE='cloud';
  try{
-  const remote=join(f.base,'private-origin.git');git('init','--template=','--bare',remote);git('init','--template=');git('remote','add','origin',remote);
-  // These short-lived repos never need maintenance subprocesses competing with the Git races.
-  appendFileSync(join(remote,'config'),'\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
-  appendFileSync(join(f.base,'.git','config'),'\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+  const tpl=gitTemplate();
+  const remote=join(f.base,'private-origin.git');
+  cpSync(tpl.bare,remote,{recursive:true});
+  cpSync(join(tpl.repo,'.git'),join(f.base,'.git'),{recursive:true});
+  appendFileSync(join(f.base,'.git','config'),`\n[remote "origin"]\n\turl = ${remote.replaceAll('\\','/')}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`);
   // The matrix performs independent Git operations; do not share a spent authority
   // deadline across the whole Windows fixture. Production admission budgets stay unchanged.
   const authority=(args:string[],input?:string)=>{const at=performance.now();fixtureGitCalls++;try{return fleetGitWindow(f.base)(args,input);}finally{fixtureGitMs+=performance.now()-at;}},tree=authority(['hash-object','-w','-t','tree','--stdin'],'');
@@ -94,7 +119,7 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
   f.put('.practice/swarm-deaths.json',{Rod:{at:f.request.endedAt,reason:'blocked'}});f.put('.practice/swarm-state.json',{at:clock,controllerPid:process.pid,jobs:[{account:'Rod',state:'disabled'}]});
   const reportPath=join(f.base,'.practice/deliveries/fixture/report.json'),report=JSON.parse(readFileSync(reportPath,'utf8'));report.at=clock-1;writeFileSync(reportPath,JSON.stringify(report));f.request.qualification.delivery.sha256=createHash('sha256').update(readFileSync(reportPath)).digest('hex');
   const options={...f.options,now:()=>clock,pidAlive:()=>false};
-  if(process.env.HOST_RECOVERY_MODE==='interrupted'){
+  if(mode==='interrupted'){
    const target={account:'Rod',server:claim.server,side:'cloud'},ref='refs/heads/fleet-trade-claim/rod';
    const body=()=>remoteBody(ref);
    const original=body(),pointer=join(accountDir('Rod',claim.server,join(f.base,'.practice/session-lifecycle')),'latest.json'),latest=readFileSync(pointer);
@@ -155,7 +180,6 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
   }
   issueRecoveryPermit(f.request,f.base,options);bindRecoveryChild(f.request,process.pid,f.base,options);
   const {admission}=consumeRecoveryConnection(f.request,f.base,options);spendRecoveryConnection(admission,f.request);
-  const mode=process.env.HOST_RECOVERY_MODE??'';
   const recovery={recover:true,admission,now:()=>clock,ownerAlive:()=>{throw Error('must not inspect a remote PID on the new host');}};
   const target={account:'Rod',server:claim.server,side:'cloud'},claimRef='refs/heads/fleet-trade-claim/rod';
   const body=remoteBody;
@@ -172,13 +196,26 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
   }
   expect(['admission']).toContain(mode);
   console.log('QUALIFIED_HOST_FIXTURE_PASS '+mode);
- }finally{if(process.env.HOST_RECOVERY_PROFILE==='1')console.log('HOST_RECOVERY_PROFILE '+JSON.stringify({mode:process.env.HOST_RECOVERY_MODE,fixtureGitCalls,fixtureGitMs,wallMs:performance.now()-started}));rmSync(f.base,{recursive:true,force:true});}
+ }finally{
+  if(priorSide===undefined)delete process.env.FLEET_SIDE;else process.env.FLEET_SIDE=priorSide;
+  if(process.env.HOST_RECOVERY_PROFILE==='1')console.log('HOST_RECOVERY_PROFILE '+JSON.stringify({mode,fixtureGitCalls,fixtureGitMs,wallMs:performance.now()-started}));
+  rmSync(f.base,{recursive:true,force:true});
+ }
+}
+
+if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture body',async()=>{
+ await runHostRecoveryFixture(process.env.HOST_RECOVERY_MODE??'');
 },30000);
 
-if(process.env.HOST_RECOVERY_FIXTURE!=='1')for(const mode of HOST_RECOVERY_MODES)test.concurrent('qualified cross-host recovery '+mode,async()=>{
- const handle=hostFixtures.get(mode)??spawnHostFixture(mode);
- hostFixtures.delete(mode);
- const {code,out,err}=await handle.done;
- expect({code,output:code?out+err:''}).toEqual({code:0,output:''});
- if(code===0)console.log(out.trim());
-},45000);
+if(process.env.HOST_RECOVERY_FIXTURE!=='1'){
+ test.concurrent('qualified cross-host recovery interrupted',async()=>{
+  await runHostRecoveryFixture('interrupted');
+ },45000);
+ for(const mode of HOST_RECOVERY_MODES)test.concurrent('qualified cross-host recovery '+mode,async()=>{
+  const handle=hostFixtures.get(mode)??spawnHostFixture(mode);
+  hostFixtures.delete(mode);
+  const {code,out,err}=await handle.done;
+  expect({code,output:code?out+err:''}).toEqual({code:0,output:''});
+  if(code===0)console.log(out.trim());
+ },45000);
+}

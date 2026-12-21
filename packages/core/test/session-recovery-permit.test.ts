@@ -1,7 +1,7 @@
 import {test,expect,spyOn} from 'bun:test';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,statSync} from 'node:fs';
 import {join,dirname,resolve,relative} from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {FLEET_HEARTBEAT_MAX_MS,RECOVERY_BINDING_MS,RECOVERY_SCRIPT,issueRecoveryPermit,bindRecoveryChild,consumeRecoveryPermit,consumeRecoveryConnection,spendRecoveryConnection,assertNoRecoveryLease,recoveryPermitPaths,finishRecoveryPermit,launchPermittedRecovery,launchObservations,recoveredSessionForRun,heldRecoveryOwners,cachedProcessStarts,releaseExpiredRecoveryLease,releaseExpiredRecoveryLeases,assertRecoveryNotStopped,verifyNativeRecoveryProof,NATIVE_RECOVERY_CHECKS} from '../src/session-recovery-permit';
 import {beginSessionAttempt,readLogoutProof,listAttempts,accountDir,lifecycleOwner} from '../src/session-lifecycle';
 import {applyEndRepair,type ScriptHold} from '../../fleet/src/swarm';
@@ -11,6 +11,9 @@ import {missionSignature,liveLogoutRef} from '../src/session-admission';
 import {budgetRefusal,MAX_WAITS,spentAttempts,waitedAttempts,retainedRecoveryTasks} from '../../../scripts/cloud-recover';
 import * as recoveryProcesses from '../src/proc';
 import {cachedReleaseFor} from '../src/worker-release';
+import {acquireFleetSwarmClaim,acquireFleetSwarmClaimAsync} from '../src/fleet-trade-claim';
+import {FLEET_LEASE_TTL_MS,fleetCheckoutId,recoveryHostLease,writeFence} from '../src/fleet-lease';
+import {hostname} from 'node:os';
 import {useScratch} from './recovery-scratch';
 const source='a'.repeat(64),runner='b'.repeat(64),now=1793258000000;
 const scratch=useScratch();
@@ -889,4 +892,121 @@ test('runtime callers passing options.source without options.capability verify p
   const {admission}=consumeRecoveryConnection(f.request,f.base,runtimeOpts);
   expect(admission.nonce).toBe(f.request.nonce);
  }finally{rmSync(f.base,{recursive:true,force:true});}
+});
+
+test('interrupted cross-host claim continuation verifies lease once, batches witness log, and skips remote lease on forged witness',async()=>{
+ const f=fixture();
+ const priorSide=process.env.FLEET_SIDE;
+ process.env.FLEET_SIDE='cloud';
+ try{
+  const checkout=fleetCheckoutId(f.base),server='rs-sdk-demo.fly.dev',ref='refs/heads/fleet-trade-claim/rod',leaseRef='refs/heads/fleet-lease/cloud';
+  const origNonce=randomUUID(),c1Nonce=randomUUID(),c2Nonce=randomUUID();
+  const old=beginSessionAttempt({account:'Rod',server,secret:'unit-fixture'},{root:join(f.base,'.practice/session-lifecycle'),owner:{...lifecycleOwner(),pid:process.pid,sharedClaimNonce:origNonce},now:()=>now-2*FLEET_LEASE_TTL_MS});
+  old.record('connect-failed','unit fixture; no network');
+  const receipt=listAttempts('Rod',server,{root:join(f.base,'.practice/session-lifecycle')}).find(a=>a.attemptId===old.attemptId)!.receipt!;
+  const at=receipt.createdAt,clock=at+2*FLEET_LEASE_TTL_MS;
+  const origClaim={kind:'swarm',account:'rod',server,side:'cloud',checkout,host:'previous-runtime',pid:process.pid,nonce:origNonce,phase:'held',at:at-1};
+  const c1Claim={kind:'swarm',account:'rod',server,side:'cloud',checkout,host:hostname(),pid:999991,nonce:c1Nonce,phase:'held',at:clock-20};
+  const c2Claim={kind:'swarm',account:'rod',server,side:'cloud',checkout,host:hostname(),pid:999992,nonce:c2Nonce,phase:'held',at:clock-10};
+  const prevLease={side:'cloud',host:'previous-runtime',holder:checkout,epoch:randomUUID(),pid:111,at:at-1};
+  const currLease={side:'cloud',host:hostname(),holder:checkout,epoch:randomUUID(),pid:process.pid,at:clock-1};
+  writeFence(f.base,'cloud:'+currLease.epoch,clock+FLEET_LEASE_TTL_MS);
+
+  const hOrig='1'.repeat(40),hC1='2'.repeat(40),hC2='3'.repeat(40),hLease='4'.repeat(40),hNew='5'.repeat(40);
+  const bodies:Record<string,string>={[hOrig]:JSON.stringify(origClaim),[hC1]:JSON.stringify(c1Claim),[hC2]:JSON.stringify(c2Claim)};
+  const leaseLog=`${JSON.stringify(currLease)}\0\n${JSON.stringify(prevLease)}\0`;
+  const witnessLog=`${hC2} ${hC1}\n${bodies[hC2]}\0\n${hC1} ${hOrig}\n${bodies[hC1]}\0`;
+
+  const setupRequest=(nonce:string)=>{
+   const leasePath=recoveryPermitPaths(f.request,f.base).lease;
+   if(existsSync(leasePath))rmSync(leasePath);
+   f.request.server=server;f.request.nonce=nonce;f.request.endedAt=receipt.updatedAt+5;
+   const recPath='.practice/live/fleet-runs/task-run/recovery.json';
+   const rec=JSON.parse(readFileSync(join(f.base,recPath),'utf8'));rec.spec.repairs[0].endedAt=f.request.endedAt;rec.spec.sessionRecovery.endedAt=f.request.endedAt;f.put(recPath,rec);
+   f.put('.practice/swarm-repair.json.lease',{pid:10,runId:'task-run',nonce});
+   f.put('.practice/swarm-deaths.json',{Rod:{at:f.request.endedAt,reason:'blocked'}});
+   f.put('.practice/swarm-state.json',{at:clock,controllerPid:process.pid,jobs:[{account:'Rod',state:'disabled'}]});
+   const reportPath=join(f.base,'.practice/deliveries/fixture/report.json'),report=JSON.parse(readFileSync(reportPath,'utf8'));
+   report.at=clock-1;writeFileSync(reportPath,JSON.stringify(report));
+   f.request.qualification.delivery.sha256=createHash('sha256').update(readFileSync(reportPath)).digest('hex');
+   const opts={...f.options,now:()=>clock,pidAlive:()=>false};
+   issueRecoveryPermit(f.request,f.base,opts);bindRecoveryChild(f.request,process.pid,f.base,opts);
+   const {admission}=consumeRecoveryConnection(f.request,f.base,opts);spendRecoveryConnection(admission,f.request);
+   return admission;
+  };
+  const writeMarker=(inheritedHead:string)=>f.put('.practice/fleet-account-pending/'+c2Nonce+'.json',{
+   claim:JSON.stringify(c2Claim),inherited:origClaim,inheritedHead,
+  });
+
+  const makeMockGit=(calls:string[][],failFirstLeaseLog=false)=>{
+   let fetchedLease=false;
+   const exec=(args:string[])=>{
+    calls.push(args);
+    if(args[0]==='ls-remote'){
+     if(args.includes(ref))return `${hC2}\t${ref}`;
+     if(args.includes(leaseRef))return `${hLease}\t${leaseRef}`;
+     return '';
+    }
+    if(args[0]==='fetch'){if(args.includes(hLease))fetchedLease=true;return '';}
+    if(args[0]==='show'&&args.includes('--format=%b')){
+     const sha=args[args.length-1]!;
+     if(!(sha in bodies))throw Error(`fatal: bad object ${sha}`);
+     return bodies[sha]!;
+    }
+    if(args[0]==='merge-base'&&args[1]==='--is-ancestor')return '';
+    if(args[0]==='log'&&args.includes('--format=%B%x00')){
+     if(failFirstLeaseLog&&!fetchedLease)throw Error(`fatal: bad object ${hLease}`);
+     return leaseLog;
+    }
+    if(args[0]==='show'&&args.includes('--format=%P'))return hC1;
+    if(args[0]==='rev-list')return `${hC2} ${hC1}\n${hC1} ${hOrig}`;
+    if(args[0]==='log'&&args.includes('--format=%H %P%n%b%x00'))return witnessLog;
+    if(args.includes('commit-tree'))return hNew;
+    if(args.includes('push'))return '';
+    throw Error(`unexpected mock git: ${args.join(' ')}`);
+   };
+   return exec;
+  };
+
+  // 1. Sync path: lease checked once, batched witness log, zero %P / rev-list / redundant fetch.
+  writeMarker(hOrig);
+  const adm1=setupRequest('sync-1');
+  const syncCalls:string[][]=[];
+  const syncExec=makeMockGit(syncCalls);
+  const syncClaim=acquireFleetSwarmClaim(f.base,{account:'Rod',server,side:'cloud'},{recover:true,admission:adm1,now:()=>clock,ownerAlive:()=>false,gitWindow:()=>syncExec});
+  expect(syncClaim.nonce).toBeTruthy();
+  expect(syncCalls.filter(a=>a[0]==='ls-remote'&&a.includes(leaseRef))).toHaveLength(1);
+  expect(syncCalls.filter(a=>a[0]==='show'&&a.includes('--format=%P'))).toHaveLength(0);
+  expect(syncCalls.filter(a=>a[0]==='rev-list')).toHaveLength(0);
+  expect(syncCalls.filter(a=>a[0]==='log'&&a.includes('--format=%H %P%n%b%x00'))).toHaveLength(1);
+  expect(syncCalls.filter(a=>a[0]==='fetch')).toHaveLength(0);
+
+  // 2. Async path: identical single lease read and batched witness log.
+  writeMarker(hOrig);
+  const adm2=setupRequest('async-1');
+  const asyncCalls:string[][]=[];
+  const asyncExec=makeMockGit(asyncCalls);
+  const asyncClaim=await acquireFleetSwarmClaimAsync(f.base,{account:'Rod',server,side:'cloud'},{recover:true,admission:adm2,now:()=>clock,ownerAlive:async()=>false,gitWindow:()=>async(a)=>asyncExec(a)});
+  expect(asyncClaim.nonce).toBeTruthy();
+  expect(asyncCalls.filter(a=>a[0]==='ls-remote'&&a.includes(leaseRef))).toHaveLength(1);
+  expect(asyncCalls.filter(a=>a[0]==='show'&&a.includes('--format=%P'))).toHaveLength(0);
+  expect(asyncCalls.filter(a=>a[0]==='rev-list')).toHaveLength(0);
+  expect(asyncCalls.filter(a=>a[0]==='log'&&a.includes('--format=%H %P%n%b%x00'))).toHaveLength(1);
+
+  // 3. Forged inheritedHead fails locally before querying remote lease ref.
+  writeMarker('0'.repeat(40));
+  const badCalls:string[][]=[];
+  const badExec=makeMockGit(badCalls);
+  expect(()=>acquireFleetSwarmClaim(f.base,{account:'Rod',server,side:'cloud'},{recover:true,admission:adm1,now:()=>clock,ownerAlive:()=>false,gitWindow:()=>badExec})).toThrow();
+  expect(badCalls.filter(a=>a[0]==='ls-remote'&&a.includes(leaseRef))).toHaveLength(0);
+
+  // 4. Local-first sideLeaseHistory falls back to fetch+log when tip is not yet local.
+  const missCalls:string[][]=[];
+  const missExec=makeMockGit(missCalls,true);
+  expect(recoveryHostLease(missExec,'cloud',checkout,'previous-runtime',clock)?.current.epoch).toBe(currLease.epoch);
+  expect(missCalls.filter(a=>a[0]==='fetch'&&a.includes(hLease))).toHaveLength(1);
+ }finally{
+  if(priorSide===undefined)delete process.env.FLEET_SIDE;else process.env.FLEET_SIDE=priorSide;
+  rmSync(f.base,{recursive:true,force:true});
+ }
 });
