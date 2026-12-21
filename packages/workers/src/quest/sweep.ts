@@ -1704,10 +1704,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             bankPass: for (;;) {
             if (!viewRows) {
             const bankTravel = world.offThread ? loadTravel() : (world.navigationGraph?.().travel ?? loadTravel());
-            const findBank = async () => {
+            const findBank = async (): Promise<{ ok: boolean; reason?: string; detail?: string; ticks?: number }> => {
                 if (stayInMorytania && st()?.player && inMorytania(st()!.player!)) {
                     console.log(`QUEST_SWEEP_BANK ${JSON.stringify({ from: here(), to: CANIFIS_BANK })}`);
-                    const result = await reachCanifisBank(s);
+                    const result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = await reachCanifisBank(s);
                     console.log(`QUEST_SWEEP_BANK_WALK ${JSON.stringify({ at: here(), to: CANIFIS_BANK, outcome: result })}`);
                     return result;
                 }
