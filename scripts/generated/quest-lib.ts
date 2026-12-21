@@ -969,7 +969,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
     const gains = (): string => SKILLS.map(k => [k, xp(k) - xp0[k]!] as const).filter(([, g]) => g > 0).map(([k, g]) => `${k.toLowerCase()}=${g}`).join(',');
     const all = (): Session[] => [s, ...(opts.others?.() ?? []).filter(o => o !== s)];
-    const dispose = async () => { overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    let cancelPlan: (() => void) | null = null;
+    const clearPacedPlan = () => { cancelPlan?.(); cancelPlan = null; };
+    void s.ended?.then(clearPacedPlan, () => {});
+    const dispose = async () => { clearPacedPlan(); overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if((opts.session&&!opts.ownsSession)||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -1227,7 +1230,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                     await waitUntil(s, () => ok() || stats.died || retreating || !!sustain.failure(), { timeoutTicks: drain });
                 }
                 await guard('dialogue');
-                if (ok()) return true;
+                if (ok()) { clearPacedPlan(); return true; }
             } else if (!activePlanTail) {
                 activePlanTail = [...plan];
                 seededTail = true;
@@ -1277,11 +1280,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // fence puts the token after it on a later tick. A continue sent to a choice page is refused, never applied.
     // Returns the number of ticks the plan needs to drain.
     // While a plan drains, the SDK can show a page that the plan has answered: a refused click then is not a fault.
-    let cancelPlan: (() => void) | null = null;
-    void s.ended?.then(() => { cancelPlan?.(); cancelPlan = null; }, () => {});
     const sendPlan = (plan: readonly PlanToken[]): number => {
-        cancelPlan?.();
-        cancelPlan = null;
+        clearPacedPlan();
         const c: any = (s as any).client;
         const writeTokens = (tokens: readonly PlanToken[]): number => {
             let k = 0;
@@ -1299,20 +1299,20 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             writeTokens(batches[0]!);
             n = plan.length;
             let nextIdx = 1;
-            const off = s.onTick(() => {
+            let offPaced: () => void = () => {};
+            const stopPaced = () => {
+                offPaced();
+                if (cancelPlan === stopPaced) cancelPlan = null;
+            };
+            cancelPlan = stopPaced;
+            offPaced = s.onTick(() => {
                 if (nextIdx >= batches.length || stats.died || !dialogOpen() || !talkDialogIntact(s.tick(), sustainAteAt)) {
-                    off();
-                    if (cancelPlan === stopPaced) cancelPlan = null;
+                    stopPaced();
                     return;
                 }
                 writeTokens(batches[nextIdx++]!);
-                if (nextIdx >= batches.length) {
-                    off();
-                    if (cancelPlan === stopPaced) cancelPlan = null;
-                }
+                if (nextIdx >= batches.length) stopPaced();
             });
-            const stopPaced = () => { off(); };
-            cancelPlan = stopPaced;
         } else {
             n = writeTokens(plan);
         }
@@ -1528,7 +1528,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 const seqBefore0 = textSeq;
                 const sigBefore0 = hadDialog0 ? dlgSig() : '';
                 const tr: any = await talkTo(npc(re) ?? n);
-                if (done()) { activePlanTail = undefined; recording = null; return; }
+                if (done()) { clearPacedPlan(); activePlanTail = undefined; recording = null; return; }
                 if (tr && tr.success === false) {
                     console.log(`WARN talk ${label}: ${tr.reason ?? ""} ${tr.message ?? ""}`);
                     if (!dialogOpen() && npc(re)?.reachable === false) await openDoorNear(npc(re) ?? n, label);
@@ -1566,7 +1566,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 }
                 const intact = talkDialogIntact(s.tick(), sustainAteAt);
                 freshDialog = !rejected() && openedFresh() && intact;
-                if (done()) { activePlanTail = undefined; recording = null; return; }
+                if (done()) { clearPacedPlan(); activePlanTail = undefined; recording = null; return; }
                 // Sustain OpHeld closed the modal on the server this tick; wait one tick so SDK sees modal=0 before re-talking.
                 if (!intact && !done() && !stats.died) await waitTicks(s, 1);
                 // On the live server a player can shut a door that is open on a fresh practice server.
@@ -1599,7 +1599,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             } else {
                 activePlanTail = talkPlan ? [...talkPlan] : undefined;
             }
-            if (done()) { activePlanTail = undefined; recording = null; return; }
+            if (done()) { clearPacedPlan(); activePlanTail = undefined; recording = null; return; }
             recording = TALK_RECORD && first && !planned ? [] : null;
             const started = !!startedMessage && msgCount(startedMessage) > messagesAtStart;
             if ((freshDialog && (dialogOpen() || started)) || talkDelayActive() || !!holdOpen?.() || ok()) {

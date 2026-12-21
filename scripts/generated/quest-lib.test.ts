@@ -2473,7 +2473,43 @@ test('sendPlan paces long (>10 token) fence-free plans 5/tick and aborts remaini
   await q.talk('waydar lumdo', /^waydar$/i, [], () => doneFlag, { x: 2896, z: 2728 }, 20, false, [2485, ...Array(19).fill('R')]);
   // Only batch 0 (5 packets) went out; batches 1-3 (15 packets) were aborted when modal closed!
   expect(writesByTick).toHaveLength(5);
+
+  // Also verify stopOpen=true early done() while modal stays open cancels remaining paced batches.
+  writesByTick.length = 0;
+  openAt = -1;
+  modalOpen = false;
+  client.chatModalId = -1;
+  let stopOpenDone = false;
+  const origDirect = session.direct;
+  session.direct = async (a: any) => {
+   if (a?.type === 'interactNpc') { openAt = tick + 1; stopOpenDone = false; }
+   return origDirect(a);
+  };
+  const keepOpen = () => {
+   if (openAt > 0 && tick >= openAt) { modalOpen = true; client.chatModalId = 4882; }
+   if (openAt > 0 && tick === openAt + 1) stopOpenDone = true;
+  };
+  callbacks.add(keepOpen);
+  await q.talk('waydar stopOpen', /^waydar$/i, [], () => stopOpenDone, { x: 2896, z: 2728 }, 20, true, [2485, ...Array(19).fill('R')]);
+  const writesAtExit = writesByTick.length;
+  // Wait 5 ticks while modal stays open: remaining paced batches must NOT fire after talk() exited.
+  const tExit = tick;
+  await new Promise<void>(r => { const chk = () => { if (tick >= tExit + 5) { callbacks.delete(chk); r(); } }; callbacks.add(chk); });
+  expect(writesByTick.length).toBe(writesAtExit);
+  expect(writesAtExit).toBeLessThan(20);
+
+  // Also verify q.dispose() mid-paced-plan cancels remaining batches even while modal stays open.
+  writesByTick.length = 0;
+  const conP = q.converse([], () => false, 20, false, [2485, ...Array(19).fill('R')]);
+  await new Promise<void>(r => setTimeout(r, 2));
   await q.dispose();
+  const writesAfterDispose = writesByTick.length;
+  const tDisp = tick;
+  await new Promise<void>(r => { const chk = () => { if (tick >= tDisp + 5) { callbacks.delete(chk); r(); } }; callbacks.add(chk); });
+  expect(writesByTick.length).toBe(writesAfterDispose);
+  expect(writesAfterDispose).toBeLessThan(20);
+  callbacks.delete(keepOpen);
+  void conP;
  } finally {
   clearInterval(timer);
  }
