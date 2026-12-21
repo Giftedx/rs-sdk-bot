@@ -744,12 +744,18 @@ export async function combatTrip(
     }
     stopMeals?.();
     const delta: Record<number, number> = { ...meals?.delta };
-    const detail = result as { ammo?: number; ammoUsed?: number; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number> } | undefined;
+    const detail = result as { ammo?: number; ammoUsed?: number; ammoUsedById?: Record<number, number>; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number> } | undefined;
     // The trip's own teleport home reads the home's runes; a fight that escaped by itself read a Varrock teleport.
     if (escaped || detail?.escaped) {
         for (const [rune, n] of Object.entries(escaped ? home.runes : TRIP_HOMES.varrock.runes)) delta[kitItem(rune).id] = -n;
     }
-    if (detail?.ammoUsed) delta[detail.ammo ?? 877] = -detail.ammoUsed;
+    if (detail?.ammoUsedById) {
+        for (const [id, n] of Object.entries(detail.ammoUsedById)) {
+            if (n) delta[Number(id)] = (delta[Number(id)] ?? 0) - n;
+        }
+    } else if (detail?.ammoUsed) {
+        delta[detail.ammo ?? 877] = -detail.ammoUsed;
+    }
     if (detail?.drops) for (const [id, n] of Object.entries(detail.drops)) delta[canonical(Number(id))] = (delta[canonical(Number(id))] ?? 0) + n;
     if (kind === 'kbd') for (const [id, n] of Object.entries(detail?.potions ?? {})) delta[Number(id)] = (delta[Number(id)] ?? 0) + n;
     const assets = initial && final ? combatAssetIssues(initial, final, delta) : [];
