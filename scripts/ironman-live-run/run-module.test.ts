@@ -80,6 +80,38 @@ describe('runStageModule', () => {
         }
     });
 
+    test('skips git sourceRevisionAsync when the script is not a stage in plan-stages.ts', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'run-module-nogit-'));
+        const account = `RunModNoGit${Date.now().toString(36)}`;
+        writeFileSync(join(dir, 'stage.ts'), 'export async function run() { return { session: null, usedQuest: false }; }\n');
+        const origSpawn = Bun.spawn;
+        const gitCalls: string[][] = [];
+        const lines: string[] = [];
+        const guard = process.env.OWN_KILL_LOOT_GUARD;
+        process.env.OWN_KILL_LOOT_GUARD = '0';
+        (Bun as { spawn: typeof Bun.spawn }).spawn = ((cmd: unknown, ...rest: unknown[]) => {
+            if (Array.isArray(cmd) && cmd[0] === 'git') gitCalls.push(cmd.map(String));
+            return (origSpawn as (...a: unknown[]) => ReturnType<typeof Bun.spawn>)(cmd, ...rest);
+        }) as typeof Bun.spawn;
+        try {
+            const res = await runStageModule({
+                args: ['--script', join(dir, 'stage.ts'), '--account', account],
+                keepSessionOpen: true,
+                skipProcessHooks: true,
+                abortFlagPath: join(dir, 'graceful-abort.flag'),
+                onLine: line => lines.push(line),
+            });
+            expect(res.ok).toBe(true);
+            expect(lines.some(l => l.startsWith('STAGE_RECEIPT_SKIPPED '))).toBe(true);
+            expect(gitCalls).toEqual([]);
+        } finally {
+            (Bun as { spawn: typeof Bun.spawn }).spawn = origSpawn;
+            if (guard === undefined) delete process.env.OWN_KILL_LOOT_GUARD;
+            else process.env.OWN_KILL_LOOT_GUARD = guard;
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('an abort flag ends an in-process stage whose script waits for a tick that never comes', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'run-module-'));
         const account = `RunModHang${Date.now().toString(36)}`;
@@ -230,6 +262,7 @@ describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => 
             const res = await runStageModule({
                 args: [account, '--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-66-curse'],
                 keepSessionOpen: true, skipProcessHooks: true, statusRoot: root,
+                source: { sha: 'test', dirty: [] },
                 abortFlagPath: join(root, 'graceful-abort.flag'), onLine: line => lines.push(line),
             });
             expect(logins).toBe(0);
@@ -275,6 +308,7 @@ describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => 
                 const res = await runStageModule({
                     args: [account, '--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'smith-iron-furnace'],
                     keepSessionOpen: true, skipProcessHooks: true, statusRoot: root,
+                    source: { sha: 'test', dirty: [] },
                     abortFlagPath: join(root, 'graceful-abort.flag'), onLine: line => lines.push(line),
                 }).catch((e: Error) => { failed = e.message; return null; });
                 expect(lines.some(l => l.startsWith('PLAN_ROW_FARM '))).toBe(!idle);
