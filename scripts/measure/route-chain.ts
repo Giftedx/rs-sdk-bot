@@ -240,6 +240,7 @@ type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; end
 // The bench environment of a chain, and the bench modules it reads, loaded once.
 async function chainTools(seed: number, sets: readonly string[]) {
   if (process.env.IRONMAN_PUBLIC_PLAN === '') delete process.env.IRONMAN_PUBLIC_PLAN;
+  if (process.env.IRONMAN_PLAN_ACCOUNT === '') delete process.env.IRONMAN_PLAN_ACCOUNT;
   process.env.BENCH_SEED = String(seed);
   process.env.BENCH_LOCKSTEP = '1';
   process.env.BENCH_ALL = '1';
@@ -1120,9 +1121,14 @@ function table(rows: SegmentRow[]): string {
 }
 
 // Accelerate wall time only. The engine, lite client and SDK waits must agree on the duration of a game tick.
-export function pinIronmanClock(sets: string[], publicPlan = process.env.IRONMAN_PUBLIC_PLAN): void {
+export function pinIronmanClock(
+  sets: string[],
+  publicPlan = process.env.IRONMAN_PUBLIC_PLAN,
+  planAccount = process.env.IRONMAN_PLAN_ACCOUNT,
+): void {
   if (!sets.includes('IRONMAN_SESSION_CHAIN=1')) return;
-  if (publicPlan) {
+  if (publicPlan && planAccount) throw Error('Cannot combine IRONMAN_PUBLIC_PLAN with IRONMAN_PLAN_ACCOUNT');
+  if (publicPlan || planAccount) {
     // A manifest stores only the last value. Reject conflicting inputs before normalization.
     const values = new Map<string, string>();
     for (const setting of sets) {

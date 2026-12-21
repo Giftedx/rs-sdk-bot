@@ -479,6 +479,12 @@ export async function analyzeRouteCache(opts: {
     if (!prevEnv.has(k)) prevEnv.set(k, process.env[k]);
     process.env[k] = v;
   };
+  for (const k of ['IRONMAN_PUBLIC_PLAN', 'IRONMAN_PLAN_ACCOUNT']) {
+    if (process.env[k] === '') {
+      prevEnv.set(k, '');
+      delete process.env[k];
+    }
+  }
   setEnv('BENCH_SEED', String(opts.seed));
   setEnv('BENCH_LOCKSTEP', '1');
   setEnv('BENCH_ALL', '1');

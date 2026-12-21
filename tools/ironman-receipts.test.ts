@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { IRONMAN_SAVE_TAG, RELOG_SAVE_TAG, parsePracticeSave, saveClock, saveFingerprint } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { loadIronmanNextOrder } from '../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountOrder, loadIronmanNextOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import { STAGE_GUARDS, planOrder, planStages, stageGameplay, stageIdFor, stageProfile, stagedHelperEnv } from '../scripts/ironman-live-run/plan-stages';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
-import { harnessDigest } from '../scripts/measure/bench-exec';
+import { caseHashPrefix, harnessDigest, isHashableEnvKey } from '../scripts/measure/bench-exec';
 import { IRONMAN_PLAN_STAGES, segmentKey } from '../scripts/measure/route-cases';
 import type { SegmentRow } from '../scripts/measure/route-chain';
 import { ROUTE_MANIFEST_FILE, buildRouteManifest, segmentSignature } from '../scripts/measure/route-manifest';
@@ -18,8 +18,8 @@ import { RELOG_PENALTY_TICKS } from '../vendor/rs-sdk/server/engine/src/util/Pla
 import { auditFrames } from './ironman-frames';
 import {
   boardClocks, checkBenchIdentity, checkPracticeManifest, checkPublicRoute, checkQualificationSkills,
-  checkReceiptPartners, hostedSdkBytes, proofSettings, resolvePlanRoute, scoreBoards, sdkCheckoutReader, takeAccountArg,
-  takeWorkflowShaArg, traceLength, verifyPractice, type Target,
+  checkReceiptPartners, hostedSdkBytes, proofSettings, resolvePlanRoute, resolveQualificationMode, scoreBoards,
+  sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target,
 } from './ironman-receipts';
 
 test('the public proof includes start and every scheduled activity in order', () => {
@@ -54,6 +54,40 @@ test('qualification derives explicit hosted settings independently of the manife
     'RANDOM_EVENTS=0', 'BENCH_TICK_MS=400', 'SIM_TICK_MS=400', 'SIM_WAIT_TICK_MS=400'];
   expect(sets.toSorted()).toEqual(expected.toSorted());
   expect(caseEnvironment).toEqual({ ...Object.fromEntries(expected.map(s => s.split('='))), IRONMAN_PUBLIC_PLAN: 'serialized plan' });
+  expect(proofSettings({ publicPlan: 'serialized plan' })).toEqual({ sets, caseEnvironment });
+
+  const acct = proofSettings({ account: 'MoreHaggis' });
+  expect(acct.sets.toSorted()).toEqual(expected.toSorted());
+  expect(acct.caseEnvironment).toEqual({ ...Object.fromEntries(expected.map(s => s.split('='))), IRONMAN_PLAN_ACCOUNT: 'MoreHaggis' });
+  expect(Object.hasOwn(acct.caseEnvironment, 'IRONMAN_PUBLIC_PLAN')).toBe(false);
+});
+
+test('resolveQualificationMode strictly separates named account and measured public-plan modes', () => {
+  const mh = resolveQualificationMode({ IRONMAN_PUBLIC_PLAN: '' }, 'MoreHaggis');
+  expect(mh.kind).toBe('account');
+  if (mh.kind === 'account') {
+    expect(mh.account).toBe('MoreHaggis');
+    expect(mh.order).toEqual(loadIronmanAccountOrder('MoreHaggis')!);
+    expect(mh.order).toHaveLength(79);
+    expect(mh.order).toContain('slayer-99');
+    expect(mh.order).toContain('qp-fenkenstrain');
+  }
+  expect(resolveQualificationMode({ IRONMAN_PLAN_ACCOUNT: 'MoreHaggis' })).toEqual(mh);
+  expect(resolveQualificationMode({ IRONMAN_PLAN_ACCOUNT: 'MoreHaggis', IRONMAN_PUBLIC_PLAN: '' }, 'MoreHaggis')).toEqual(mh);
+  expect(resolveQualificationMode({ IRONMAN_PUBLIC_PLAN: '{"order":[]}', IRONMAN_PLAN_ACCOUNT: '' }))
+    .toEqual({ kind: 'public-plan', publicPlan: '{"order":[]}' });
+
+  // Negative checks: trial, conflicting account + public plan, conflicting CLI vs env account, unknown account, empty.
+  expect(() => resolveQualificationMode({ IRONMAN_PUBLIC_PLAN: 'trial' })).toThrow(/trial/);
+  expect(() => resolveQualificationMode({ IRONMAN_PUBLIC_PLAN: 'trial' }, 'MoreHaggis')).toThrow(/trial/);
+  expect(() => resolveQualificationMode({ IRONMAN_PUBLIC_PLAN: '{"order":[]}' }, 'MoreHaggis')).toThrow(/cannot combine/);
+  expect(() => resolveQualificationMode({ IRONMAN_PUBLIC_PLAN: '{"order":[]}', IRONMAN_PLAN_ACCOUNT: 'MoreHaggis' })).toThrow(/cannot combine/);
+  expect(() => resolveQualificationMode({ IRONMAN_PLAN_ACCOUNT: 'HaggisIron' }, 'MoreHaggis')).toThrow(/conflicting qualification accounts/);
+  expect(() => resolveQualificationMode({}, 'DoesNotExist')).toThrow(/unknown qualification account/);
+  expect(() => resolveQualificationMode({ IRONMAN_PLAN_ACCOUNT: 'DoesNotExist' })).toThrow(/unknown qualification account/);
+  expect(() => resolveQualificationMode({}, '   ')).toThrow(/non-empty/);
+  expect(() => resolveQualificationMode({})).toThrow(/measured public plan or --account/);
+  expect(() => resolveQualificationMode({ IRONMAN_PUBLIC_PLAN: '', IRONMAN_PLAN_ACCOUNT: '' })).toThrow(/measured public plan or --account/);
 });
 
 test('only carried partner rows name the matching staged helper', () => {
@@ -512,12 +546,17 @@ function makeMeasuredPublicPlanJson(): string {
   });
 }
 
-function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill99?: boolean } = {}) {
+function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill99?: boolean; planAccount?: string } = {}) {
   const prevPublic = process.env.IRONMAN_PUBLIC_PLAN;
   const prevAccount = process.env.IRONMAN_PLAN_ACCOUNT;
-  const measuredPlan = makeMeasuredPublicPlanJson();
-  process.env.IRONMAN_PUBLIC_PLAN = measuredPlan;
-  delete process.env.IRONMAN_PLAN_ACCOUNT;
+  const measuredPlan = opts.planAccount ? undefined : makeMeasuredPublicPlanJson();
+  if (opts.planAccount) {
+    delete process.env.IRONMAN_PUBLIC_PLAN;
+    process.env.IRONMAN_PLAN_ACCOUNT = opts.planAccount;
+  } else {
+    process.env.IRONMAN_PUBLIC_PLAN = measuredPlan!;
+    delete process.env.IRONMAN_PLAN_ACCOUNT;
+  }
 
   const parent = mkdtempSync(join(tmpdir(), 'ironman-receipts-80-'));
   const testedSha = '1'.repeat(40);
@@ -529,7 +568,7 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
   mkdirSync(seedDir, { recursive: true });
 
   const { stages, groups, segments } = resolvePlanRoute();
-  const { sets, caseEnvironment } = proofSettings(measuredPlan);
+  const { sets, caseEnvironment } = proofSettings(opts.planAccount ? { account: opts.planAccount } : measuredPlan!);
   const envEntries = Object.entries(caseEnvironment).sort(([a], [b]) => a.localeCompare(b)) as [string, string][];
   const plan = { ...IRONMAN_PLAN_STAGES, segments };
   const harness = { 'bun.lock': 'e'.repeat(64) };
@@ -1150,5 +1189,120 @@ test('multi-relog segment brackets questPublication at transition relogs and seg
       .toThrow(/relog stamp mismatch/);
   } finally {
     fxSeg1.cleanup();
+  }
+});
+
+test('named-account 80-stage MoreHaggis qualification fixture passes verifyPractice + auditFrames and rejects account/env/hash/stage mutations', () => {
+  const fx = buildKnownGood80StageFixture({ planAccount: 'MoreHaggis' });
+  const mutateFile = (file: string, edit: (orig: string) => string, pattern: RegExp | string) => {
+    const orig = readFileSync(file, 'utf8');
+    try {
+      writeFileSync(file, edit(orig));
+      expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha)).toThrow(pattern);
+    } finally {
+      writeFileSync(file, orig);
+    }
+  };
+  try {
+    const expectedStages = ['start', ...loadIronmanAccountOrder('MoreHaggis')!].map((row, i) => stageIdFor(i, row));
+    expect(expectedStages).toHaveLength(80);
+    const verified = verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha);
+    expect(verified.receipts).toBe(80);
+    expect(verified.stages).toEqual(expectedStages);
+    expect(verified.packetAudit).toBe('verified');
+    expect(auditFrames(fx.seedDir, { strict: true }).every(g => g.sessions.every(s => s.complete))).toBe(true);
+
+    // Manifest & caseHash env parity: route-chain.ts isHashableEnvKey includes IRONMAN_PLAN_ACCOUNT and produces distinct caseHash values across accounts.
+    expect(isHashableEnvKey('IRONMAN_PLAN_ACCOUNT')).toBe(true);
+    const mhProfile = proofSettings({ account: 'MoreHaggis' });
+    const hiProfile = proofSettings({ account: 'HaggisIron' });
+    const setKeys = mhProfile.sets.map(kv => kv.split('=')[0]!);
+    const filteredEnv = Object.entries({ ...mhProfile.caseEnvironment, GITHUB_RUN_ID: '12345' })
+      .filter((e): e is [string, string] => e[1] !== undefined && isHashableEnvKey(e[0], setKeys))
+      .sort(([a], [b]) => a.localeCompare(b));
+    expect(filteredEnv).toEqual(fx.manifest.env);
+    const dummyCase = {
+      key: 'extra:route:ironman-plan-stages:00-start',
+      script: 'scripts/ironman-live-run/run-module.ts',
+      scriptArgs: ['--row', 'start'],
+      preset: 'fresh_lumbridge',
+      pass: () => true,
+      timeoutMs: 600_000,
+    };
+    const hashCtx = (env: Record<string, string | undefined>) => ({
+      seed: 7, runs: 1, timeout: 600_000, env, setKeys: [], presets: { fresh_lumbridge: {} }, sharedJobFiles: {},
+    });
+    const hMh = caseHashPrefix(dummyCase, hashCtx(mhProfile.caseEnvironment), 'h', 's').digest('hex');
+    const hHi = caseHashPrefix(dummyCase, hashCtx(hiProfile.caseEnvironment), 'h', 's').digest('hex');
+    const { IRONMAN_PLAN_ACCOUNT: _, ...noAcctEnv } = mhProfile.caseEnvironment;
+    const hNone = caseHashPrefix(dummyCase, hashCtx(noAcctEnv), 'h', 's').digest('hex');
+    expect(hMh).not.toBe(hHi);
+    expect(hMh).not.toBe(hNone);
+
+    const manifestPath = join(fx.seedDir, ROUTE_MANIFEST_FILE);
+    const seg0Name = '00-' + fx.segments[0]!.id;
+
+    // 1. Wrong account in manifest.env rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.env = m.env.map(([k, v]: [string, string]) => k === 'IRONMAN_PLAN_ACCOUNT' ? [k, 'HaggisIron'] : [k, v]);
+      return JSON.stringify(buildRouteManifest(m));
+    }, /env mismatch/);
+
+    // 2. Dropping IRONMAN_PLAN_ACCOUNT from manifest.env rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.env = m.env.filter(([k]: [string, string]) => k !== 'IRONMAN_PLAN_ACCOUNT');
+      return JSON.stringify(buildRouteManifest(m));
+    }, /env mismatch/);
+
+    // 3. Injecting IRONMAN_PUBLIC_PLAN alongside IRONMAN_PLAN_ACCOUNT rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.env = [...m.env, ['IRONMAN_PUBLIC_PLAN', '{"order":[]}']];
+      return JSON.stringify(buildRouteManifest(m));
+    }, /env mismatch/);
+
+    // 4. Omitting RANDOM_EVENTS=0 rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.sets = m.sets.filter((s: string) => s !== 'RANDOM_EVENTS=0');
+      m.env = m.env.filter(([k]: [string, string]) => k !== 'RANDOM_EVENTS');
+      return JSON.stringify(buildRouteManifest(m));
+    }, /sets mismatch/);
+
+    // 5. Flipping IRONMAN_ELIGIBLE=0 rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.sets = m.sets.map((s: string) => s === 'IRONMAN_ELIGIBLE=1' ? 'IRONMAN_ELIGIBLE=0' : s);
+      m.env = m.env.map(([k, v]: [string, string]) => k === 'IRONMAN_ELIGIBLE' ? [k, '0'] : [k, v]);
+      return JSON.stringify(buildRouteManifest(m));
+    }, /sets mismatch/);
+
+    // 6. Forged caseHash rejected
+    mutateFile(manifestPath, t => {
+      const m = JSON.parse(t);
+      m.segments[0].caseHash = '0'.repeat(32);
+      return JSON.stringify(buildRouteManifest(m));
+    }, /case hash/);
+
+    // 7. Incomplete packet evidence rejected
+    mutateFile(join(fx.seedDir, 'trace', seg0Name, 'seg.actions'), t => t.replace('opcode=181', 'opcode=77'), /incomplete packet evidence/);
+
+    // 8. 78-stage order (dropping slayer-99 and qp-fenkenstrain) rejected
+    const truncated = loadIronmanAccountOrder('MoreHaggis')!.filter(r => r !== 'slayer-99' && r !== 'qp-fenkenstrain');
+    expect(truncated).toHaveLength(77);
+    expect(() => checkPublicRoute(truncated, [], [])).toThrow(/incomplete public order/);
+
+    // 9. Switching ambient IRONMAN_PLAN_ACCOUNT to HaggisIron while auditing MoreHaggis artifacts rejected
+    process.env.IRONMAN_PLAN_ACCOUNT = 'HaggisIron';
+    expect(() => verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha))
+      .toThrow(/differ from planner|segment order mismatch|rows length mismatch|signature|STAGE_RECEIPT/);
+    process.env.IRONMAN_PLAN_ACCOUNT = 'MoreHaggis';
+
+    // Positive control passes again after restoring all mutations.
+    expect(verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha).receipts).toBe(80);
+  } finally {
+    fx.cleanup();
   }
 });
