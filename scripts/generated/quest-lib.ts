@@ -706,6 +706,21 @@ export function createWildernessThreatWatch(s: Session, opts: WildernessThreatWa
 // name: the account (default process.argv[2]). others: more sessions of a two-account quest (quest-arrav.ts); fail()
 // and end() log them out too. ownsSession: the caller opened `session` for this run, so fail() ends it as end() does
 // instead of throwing.
+// Suppresses raw interactNpc Attack / spellOnNpc sends against dying NPCs in npc_delay(2) across all quest scripts
+// (including scripts calling q.s.direct directly), while preserving Talk-to/Pickpocket/Pluck/Fish/Prod and Koschei.
+export function isDyingNpcAttackAction(
+    action: { type?: string; npcIndex?: unknown; optionIndex?: unknown } | null | undefined,
+    state: any,
+): boolean {
+    if (!action || (action.type !== 'interactNpc' && action.type !== 'spellOnNpc') || typeof action.npcIndex !== 'number') return false;
+    const live = (state?.nearbyNpcs ?? []).find((m: any) => m.index === action.npcIndex);
+    if (!live || !npcDead(live, state)) return false;
+    if (action.type === 'spellOnNpc') return true;
+    const opts = live.optionsWithIndex as readonly { text?: string; opIndex?: number }[] | undefined;
+    const opt = opts?.find((o) => o.opIndex === action.optionIndex);
+    return opt ? /^attack$/i.test(opt.text ?? '') : action.optionIndex === 2;
+}
+
 export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
@@ -848,6 +863,12 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const tally = messageTally(() => st()?.gameMessages);
     const msgCount = tally.count;
 
+    const rawDirect = s.direct;
+    const guardedDirect = ((a: any) => isDyingNpcAttackAction(a, st())
+        ? Promise.resolve({ success: false, message: 'npc dying' })
+        : rawDirect.call(s, a)) as typeof s.direct;
+    try { if (typeof rawDirect === 'function') s.direct = guardedDirect; } catch {}
+
     // Auto retaliate off (controls:com_3), so a hit never turns a walk or a loc click into a fight.
     // If the handed-off session still has a bank modal open (e.g. after plan-row-live inspectFundingBank),
     // wait for IfButton 151 to close it so the caller's openBankChecked does not observe a stale isOpen=true
@@ -972,7 +993,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let cancelPlan: (() => void) | null = null;
     const clearPacedPlan = () => { cancelPlan?.(); cancelPlan = null; };
     void s.ended?.then(clearPacedPlan, () => {});
-    const dispose = async () => { clearPacedPlan(); overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    const dispose = async () => { clearPacedPlan(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if((opts.session&&!opts.ownsSession)||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -1277,6 +1298,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 },
             }, pats, ok, maxTicks, { allowBurst });
         } finally {
+            clearPacedPlan();
             if (seededTail) activePlanTail = undefined;
         }
     };

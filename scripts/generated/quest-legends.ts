@@ -236,7 +236,7 @@ try {
     };
     // Melee until done(): nearest of ids, or one locked instance; Protect from Melee, prayer and boost upkeep.
     // Each NPC instance prints a LEGENDS_FIGHT_PHASE line when it leaves the view, and the fight a LEGENDS_FIGHT_END line.
-    const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean } = {}) => withPfm(async () => {
+    const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean; summonMark?: number } = {}) => withPfm(async () => {
             if (q.st()?.combatStyle?.currentStyle !== 1 && typeof q.s.sdk.sendSetCombatStyle === 'function') {
                 await q.s.sdk.sendSetCombatStyle(1);
             }
@@ -254,7 +254,7 @@ try {
                 })
                 : undefined;
             try {
-            let target = -1, last = -100, sip = -100;
+            let target = -1, last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1;
             for (let t = 0; t < ticks && !done(); t++) {
                 const eats0 = q.stats.eats;
                 await q.guard(label);
@@ -272,12 +272,21 @@ try {
                 if (n && n.index !== target) { target = n.index; last = -100; }
                 if (!n) { flick?.release(); if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
                 const toggled = flick ? flick.tick(acted || q.dialogOpen()) : false;
+                // nezikchened.rs2:115-150 holds p_delay through summon_nezi_part3 until 2 ticks after
+                // "Your faith will help you little here." (p_delay(1)); skip attacking Nezikchened during that chant.
+                let nezLocked = false;
+                if (n.id === NPC.nez && o.summonMark !== undefined && seen(/defile my sanctuary|screams in rage/i, o.summonMark)) {
+                    if (nezSummonStart < 0 || tick() - lastNezTick > 5) nezSummonStart = tick();
+                    lastNezTick = tick();
+                    if (nezFaithAt < 0 && seen(/Your faith will help you little here/i, o.summonMark)) nezFaithAt = tick();
+                    nezLocked = (nezFaithAt < 0 || tick() - nezFaithAt < 2) && tick() - nezSummonStart < 35;
+                }
                 const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
                 // Until the first hit lands, every 2 ticks: an attack sent inside a summon's p_delay is dropped
                 // (OpNpcHandler: no input while delayed), and the 10 or 25 tick wait after it cost each new NPC of the
                 // final fight up to 23 ticks before its first hit.
                 const every = n.distance > 1 ? 4 : !phases.struck(n.index) ? 2 : alreadyEngaged ? 25 : 10;
-                if (toggled || tick() - last >= every) { last = tick(); await attack(n); }
+                if (!nezLocked && (toggled || tick() - last >= every)) { last = tick(); await attack(n); }
                 await q.waitTicks(1);
             }
             } finally {
@@ -966,7 +975,7 @@ try {
         const m5 = mark();
         await withPfm(async () => {
             await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
-            await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true });
+            await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true, summonMark: m5 });
         });
         // The demon's death holds the player in p_delay for about 18 ticks after "final killing blow" (nezikchened.rs2
         // nezikchened_defeat), and a use sent inside it is dropped (OpLocUHandler). Sent every 2 ticks, the first use

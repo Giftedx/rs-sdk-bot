@@ -2550,9 +2550,23 @@ test('q.attack, q.attackNpc, and q.fireBlow skip dying NPCs (hp===0 in npc_delay
  await q.attack(dying);
  await q.attackNpc(dying);
  await fireBlow(dying);
+ // Raw q.s.direct Attack / spellOnNpc on dying NPCs is also suppressed (covers all 22 quest scripts using q.s.direct)
+ await q.s.direct({ type: 'interactNpc', npcIndex: dying.index, optionIndex: 2, reason: 'SDK' });
+ await q.s.direct({ type: 'spellOnNpc', npcIndex: dying.index, spellComponent: 1183, reason: 'SDK' });
  expect(sent).toEqual([]);
- await q.attack(alive);
+ // Non-attack ops (e.g. Pluck / Talk-to) and attacks on live NPCs pass through unchanged.
+ const pluckable = { index: 11, id: 1550, name: 'Chompy bird', hp: 0, lastCombatTick: 19, distance: 1, optionsWithIndex: [{ text: 'Pluck', opIndex: 1 }] };
+ dying.optionsWithIndex = [{ text: 'Talk-to', opIndex: 1 }, { text: 'Attack', opIndex: 2 }];
+ await q.s.direct({ type: 'interactNpc', npcIndex: dying.index, optionIndex: 1, reason: 'SDK' });
  expect(sent).toHaveLength(1);
- expect(sent[0].npcIndex).toBe(10);
+ expect(sent[0].optionIndex).toBe(1);
+ await q.attack(alive);
+ expect(sent).toHaveLength(2);
+ expect(sent[1].npcIndex).toBe(10);
+ const origDirect = session.direct;
  await q.dispose();
+ // dispose restores the unwrapped session.direct so chained sessions never stack wrappers.
+ expect(session.direct).not.toBe(origDirect);
+ await session.direct({ type: 'interactNpc', npcIndex: pluckable.index, optionIndex: 1, reason: 'SDK' });
+ expect(sent).toHaveLength(3);
 });
