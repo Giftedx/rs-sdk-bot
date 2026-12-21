@@ -17,6 +17,9 @@
 // skips the done steps: the arrows before 10, Rantz's toad talk before 15, the toad shown at 25, Rantz's miss at 40,
 // the hunt when a raw chompy is held, the seasonings and the roast at 60. Benches: extra:sweep-chompybird-resume-*.
 import { openQuest } from './quest-lib';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
+import { chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../../packages/workers/src/quest/prep-utils';
 
 const ITEM = {
     knife: 946, chisel: 1755, log: 2862, bones: 2859, feather: 314, shaft: 2864, headless: 2865, tips: 2861, arrow: 2866,
@@ -111,7 +114,7 @@ try {
         }
         if (!q.has(ITEM.log)) await q.fail('achey logs');
     };
-    const needArrows = Math.max(6, arrowEquip() >= 6 ? 6 : 9);
+    const needArrows = chompyNeedArrows(arrowEquip(), q.cnt(ITEM.feather), q.cnt(ITEM.headless), q.cnt(ITEM.arrow));
     const makeOgreArrows = async (need: number) => {
         let madeOne = false;
         const prepShafts = async (targetShafts: number) => {
@@ -140,33 +143,127 @@ try {
                 }
             }
             const rhand = () => (q.st()?.equipment ?? []).find((e: any) => e?.slot === 3);
-            if (!rhand() && q.has(1351)) {
-                const axeSlot = q.slot(1351);
-                if (axeSlot !== undefined) {
-                    await q.s.direct({ type: 'useInventoryItem', slot: axeSlot, optionIndex: 2, reason: 'SDK' });
-                    await q.waitUntil(() => !!rhand(), 4);
+            const atkLevel = q.st()?.skills?.find((k: any) => k.name === 'Attack')?.baseLevel ?? 1;
+            const wolfWep = chompyWolfWeaponId(id => q.has(id), atkLevel);
+            if ((!rhand() || (rhand()?.id === 1351 && wolfWep !== 1351)) && wolfWep !== undefined) {
+                const wepSlot = q.slot(wolfWep);
+                if (wepSlot !== undefined) {
+                    await q.s.direct({ type: 'useInventoryItem', slot: wepSlot, optionIndex: 2, reason: 'SDK' });
+                    await q.waitUntil(() => rhand()?.id === wolfWep, 4);
                 }
             }
             await q.strengthStyle('wolves');
-            for (let t = 0; t < 240 && q.cnt(ITEM.tips) < targetTips && !q.stats.died; t++) {
-                await q.guard('wolves');
-                await closeDlg();
-                const drop = ground(ITEM.bones);
-                if (drop) {
-                    await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
-                    await q.waitUntil(() => q.has(ITEM.bones), 6);
-                    if (q.has(ITEM.bones)) {
-                        const t0 = q.cnt(ITEM.tips);
-                        await combine('tips', ITEM.chisel, ITEM.bones, () => q.cnt(ITEM.tips) > t0);
-                    }
-                    continue;
+            const PFM = 14;
+            const prayLevel = q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.baseLevel ?? 1;
+            const wolfOffence = prayLevel >= 43 ? demonOffencePrayers(prayLevel) : [];
+            const prayPts = () => q.st()?.prayers?.prayerPoints ?? 0;
+            const meleeXp = () => (q.st()?.skills ?? [])
+                .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+                .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
+            let wolfHold: { release(): void } | undefined;
+            let lastFlick = q.T() - 3;
+            let lastHitTick: number | undefined;
+            let prevXp = meleeXp();
+            let lockedWolfIndex: number | undefined;
+            let avoidWolfIndex: number | undefined;
+            let busyCount = q.msgCount(/already under attack|someone else is fighting/i);
+            const selfSlot = (): number | undefined => {
+                const clientSlot = (q.s as { client?: { selfSlot?: unknown } }).client?.selfSlot;
+                if (typeof clientSlot === 'number' && Number.isInteger(clientSlot) && clientSlot >= 0) return clientSlot;
+                const pIdx = (q.st()?.player as { index?: unknown } | undefined)?.index;
+                return typeof pIdx === 'number' && Number.isInteger(pIdx) && pIdx >= 0 ? pIdx : undefined;
+            };
+            const releaseWolfPrayer = () => {
+                if (!wolfHold) return;
+                const active = q.st()?.prayers?.activePrayers;
+                for (const idx of wolfOffence) {
+                    if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
                 }
-                const wolf = npcs(/^wolf$/i)
-                    .filter(n => optOf(n, /attack/i) !== undefined)
-                    .sort((a, b) => Number(!!a.inCombat) - Number(!!b.inCombat) || q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
-                if (!wolf) { await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]); await q.waitTicks(2); continue; }
-                if (!q.engaged(wolf)) await q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
-                await q.waitUntil(() => !!ground(ITEM.bones) || !npcs(/^wolf$/i).some(n => n.index === wolf.index), 4);
+                if (!q.prayerGuardOn() && active?.[PFM]) {
+                    void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
+                }
+                wolfHold.release();
+                wolfHold = undefined;
+            };
+            try {
+                for (let t = 0; t < 900 && q.cnt(ITEM.tips) < targetTips && !q.stats.died; t++) {
+                    await q.guard('wolves');
+                    await closeDlg();
+                    const drop = ground(ITEM.bones);
+                    if (drop) {
+                        lockedWolfIndex = undefined;
+                        avoidWolfIndex = undefined;
+                        releaseWolfPrayer();
+                        await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' });
+                        await q.waitUntil(() => q.has(ITEM.bones), 6);
+                        if (q.has(ITEM.bones)) {
+                            const t0 = q.cnt(ITEM.tips);
+                            await combine('tips', ITEM.chisel, ITEM.bones, () => q.cnt(ITEM.tips) > t0);
+                        }
+                        continue;
+                    }
+                    const curBusy = q.msgCount(/already under attack|someone else is fighting/i);
+                    if (curBusy > busyCount) {
+                        busyCount = curBusy;
+                        avoidWolfIndex = lockedWolfIndex;
+                        lockedWolfIndex = undefined;
+                    }
+                    const wolf = pickChompyWolf(
+                        npcs(/^wolf$/i).filter(n => optOf(n, /attack/i) !== undefined),
+                        {
+                            selfIndex: selfSlot(),
+                            lockedIndex: lockedWolfIndex,
+                            avoidIndex: avoidWolfIndex,
+                            engaged: (n) => q.engaged(n),
+                            dist: (n) => q.cheb(n.x, n.z),
+                        },
+                    );
+                    if (!wolf) {
+                        lockedWolfIndex = undefined;
+                        avoidWolfIndex = undefined;
+                        releaseWolfPrayer();
+                        await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]);
+                        await q.waitTicks(2);
+                        continue;
+                    }
+                    const switched = wolf.index !== lockedWolfIndex;
+                    lockedWolfIndex = wolf.index;
+                    const curXp = meleeXp();
+                    if (curXp > prevXp) {
+                        prevXp = curXp;
+                        lastHitTick = q.T();
+                        avoidWolfIndex = undefined;
+                    }
+                    let toggled = false;
+                    if (wolfOffence.length > 0 && (wolfHold || prayPts() > 4)) {
+                        if (!wolfHold) {
+                            wolfHold = holdSessionPrayer(q.s.sdk);
+                            lastFlick = q.T() - 3;
+                        }
+                        const active = q.st()?.prayers?.activePrayers;
+                        const activeOffence = wolfOffence.filter(p => !!active?.[p]);
+                        const sinceFlick = q.T() - lastFlick;
+                        const onSwing = lastHitTick !== undefined && (q.T() - lastHitTick) % 4 === 0;
+                        const ops = chompyWolfPrayerOps({
+                            protectOn: !!active?.[PFM],
+                            activeOffence,
+                            offence: wolfOffence,
+                            points: prayPts(),
+                            needFlick: !q.dialogOpen() && (sinceFlick >= 4 || (sinceFlick >= 3 && !onSwing)),
+                        });
+                        if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
+                            for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                            if (ops.flicked) lastFlick = q.T();
+                            toggled = true;
+                        }
+                    }
+                    if (!q.dialogOpen() && (switched || toggled || (t % 4 === 0 && !q.engaged(wolf)))) {
+                        void q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
+                    }
+                    await q.waitTicks(1);
+                }
+            } finally {
+                releaseWolfPrayer();
             }
             if (q.cnt(ITEM.tips) < targetTips && !q.has(ITEM.tips)) await q.fail('wolf bones');
         };
@@ -317,7 +414,7 @@ try {
             if (!worn(ITEM.arrow) && q.has(ITEM.arrow)) {
                 await q.step('rewield arrows', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.arrow)!, optionIndex: 2, reason: 'SDK' }), () => worn(ITEM.arrow), 3, 3);
             }
-            const ga = (!worn(ITEM.arrow) && !q.has(ITEM.arrow)) || (!liveChompy() && !deadChompy() && !ground(ITEM.raw)) ? ground(ITEM.arrow) : undefined;
+            const ga = (!worn(ITEM.arrow) && !q.has(ITEM.arrow)) || (arrowEquip() + q.cnt(ITEM.arrow) < 4 && !liveChompy() && !deadChompy() && !ground(ITEM.raw)) ? ground(ITEM.arrow) : undefined;
             if (ga) {
                 const aBefore = q.cnt(ITEM.arrow) + arrowEquip();
                 await q.s.direct({ type: 'pickupItem', x: ga.x, z: ga.z, itemId: ga.id, reason: 'SDK' });

@@ -386,3 +386,77 @@ export function prepHandle(q: QuestRunner): QuestPrepHandle {
         waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
     };
 }
+
+export const CHOMPY_MELEE_WEAPONS: readonly [number, number][] = [
+    [4587, 60],
+    [1333, 40],
+    [1331, 30],
+    [1329, 20],
+    [35, 20],
+    [1351, 1],
+];
+
+/**
+ * Target ogre arrow batch for Big Chompy Bird Hunting: Rantz takes 6 arrows, so making 12 (when feathers allow)
+ * leaves 6 hunt arrows instead of 3 and avoids a ~250t mid-hunt wolf/arrow refill.
+ */
+export function chompyNeedArrows(equippedArrows: number, feathers: number, headless: number, packArrows: number): number {
+    if (equippedArrows >= 6) return 6;
+    const craftable = Math.floor(Math.max(0, feathers) / 4) + Math.max(0, headless) + Math.max(0, packArrows);
+    return Math.max(9, Math.min(12, craftable));
+}
+
+/** Best wieldable melee weapon in the pack for Big Chompy Bird Hunting wolf kills (Attack-gated, prefers scimitars/Excalibur over Bronze axe). */
+export function chompyWolfWeaponId(has: (id: number) => boolean, attackLevel = 99): number | undefined {
+    return CHOMPY_MELEE_WEAPONS.find(([id, req]) => attackLevel >= req && has(id))?.[0];
+}
+
+/**
+ * Picks the active wolf target for Big Chompy Bird Hunting: strictly prefers a wolf already targeting our player slot
+ * (`targetIndex === 32768 + selfIndex` in Rev 289 protocol) or engaged with us over idle wolves so re-clicking after
+ * prayer toggles never hits `"I'm already under attack!"`.
+ */
+export function pickChompyWolf<W extends { index: number; inCombat?: boolean; targetIndex?: number }>(
+    wolves: readonly W[],
+    opts: { selfIndex?: number; lockedIndex?: number; avoidIndex?: number; engaged?: (w: W) => boolean; dist: (w: W) => number },
+): W | undefined {
+    const selfTarget = opts.selfIndex !== undefined && Number.isInteger(opts.selfIndex) && opts.selfIndex >= 0
+        ? 32768 + opts.selfIndex
+        : undefined;
+    const rank = (w: W): number => {
+        if (selfTarget !== undefined && w.targetIndex === selfTarget) return 0;
+        if (opts.avoidIndex !== undefined && w.index === opts.avoidIndex) return 5;
+        if (opts.engaged?.(w)) return 1;
+        if (opts.lockedIndex !== undefined && w.index === opts.lockedIndex) return 2;
+        if (w.targetIndex !== undefined && w.targetIndex >= 32768 && w.targetIndex !== selfTarget) return 5;
+        return w.inCombat ? 4 : 3;
+    };
+    return [...wolves].sort((a, b) => rank(a) - rank(b) || opts.dist(a) - opts.dist(b))[0];
+}
+
+export interface ChompyWolfPrayerInput {
+    protectOn: boolean;
+    activeOffence: readonly number[];
+    offence: readonly number[];
+    points: number;
+    needFlick: boolean;
+}
+
+/** Tick-exact zero-drain 3-prayer melee toggles for Chompy wolf combat (<= 4 toggles/tick, PFM 14 always on at tick end). */
+export function chompyWolfPrayerOps(i: ChompyWolfPrayerInput): { toggles: number[]; flicked: boolean } {
+    const PFM = 14;
+    if (i.points <= 0) return { toggles: [], flicked: false };
+    if (!i.protectOn) return { toggles: [PFM], flicked: false };
+    const canOffence = i.points > 4 && i.offence.length > 0;
+    if (i.needFlick) {
+        if (i.activeOffence.length === 0) {
+            const add = canOffence ? i.offence : [];
+            return { toggles: [PFM, PFM, ...add], flicked: true };
+        }
+        return { toggles: [...i.activeOffence, PFM, PFM], flicked: true };
+    }
+    if (!canOffence) {
+        return i.activeOffence.length > 0 ? { toggles: [...i.activeOffence], flicked: false } : { toggles: [], flicked: false };
+    }
+    return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
+}
