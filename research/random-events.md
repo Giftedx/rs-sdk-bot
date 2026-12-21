@@ -6,9 +6,9 @@ Source: `vendor/rs-sdk/server/content/scripts/macro events/` (scripts and config
 
 Live state is NOT VERIFIED (INDEX C1). Checked: the Woodpecker run log names no dryad (it only
 shows `died ... hp=0` at 3233,3243); no event NPC and no event reward (lamp, strange box, axe handle, kebab and
-beer) is in the inventory or bank of any of the 7 demo bots in `.practice/status/`. The vendored
-`vendor/rs-sdk/fly.toml:25` sets `NODE_RANDOM_EVENTS = "false"`, but that file is not the live config (it sets
-tick 300; live runs 400 ms). The Woodpecker death was not a giant spider either: the river separates its tile
+beer) is in the inventory or bank of any of the 7 demo bots in `.practice/status/`. The engine defaults to
+`NODE_RANDOM_EVENTS=false` and 400 ms per tick in `vendor/rs-sdk/server/engine/src/util/Environment.ts`.
+The river separates the Woodpecker death tile
 from the spiders (section 6). Its cause is still unknown. The handler does nothing when no event spawns.
 The practice stack and the recovery proof set `NODE_RANDOM_EVENTS=false` in the engine.
 The worker can still watch for events with `RANDOM_EVENTS=1`.

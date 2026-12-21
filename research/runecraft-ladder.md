@@ -35,8 +35,8 @@ Access:
 - Cosmic (27): ruins in Zanaris. Zanaris needs the Lost City quest. Cosmic (80) is below chaos (85) at 35, so skip it.
 - Chaos (35): exit coords are at z 3584+, in the Wilderness. PvP risk on the demo server. Not verified.
 - Nature (44): Karamja. Law (54): Entrana (no weapons or armour allowed on the boat).
-- Members altars need a members world. `vendor/rs-sdk/fly.toml` sets `NODE_MEMBERS = "true"`. I have not
-  verified that this is the demo server's config.
+- Members altars need a members world. The engine defaults to members in
+  `vendor/rs-sdk/server/engine/src/util/WorldConfig.ts`. The demo server's `NODE_MEMBERS` setting is unverified.
 
 Hidden cost (not in the 19-tick rate):
 - The helper holds only one pack. The measured 12-tick resupply assumed the helper already has essence.

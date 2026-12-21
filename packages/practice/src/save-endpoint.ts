@@ -165,6 +165,8 @@ export interface SaveWorld {
     varsString?: (string | undefined)[];
     invs?: Set<unknown>;
     players?: (unknown | undefined)[];
+    playersByUid?: {size: number};
+    nextPlayerUid?: number;
     loginRequests?: {size: number};
     logoutRequests?: Map<string, unknown>;
     newPlayers?: {size: number};
@@ -205,6 +207,7 @@ const json = (body: unknown, status = 200) => Response.json(body, {status});
 
 export function isWorldIdle(world: SaveWorld): boolean {
     if (world.players?.some(Boolean)) return false;
+    if (world.playersByUid?.size) return false;
     if ((world.loginRequests?.size ?? 0) > 0) return false;
     if ((world.logoutRequests?.size ?? 0) > 0) return false;
     if ((world.newPlayers?.size ?? 0) > 0) return false;
@@ -230,6 +233,7 @@ function resetEntityListState(list: {
 
 export function resetPracticeWorld(world: SaveWorld, extras?: ResetPracticeWorldExtras): void {
     if (!isWorldIdle(world)) throw new Error('world is not idle');
+    if (typeof world.nextPlayerUid === 'number') world.nextPlayerUid = 0;
     world.queue?.clear();
     world.npcEventQueue?.clear();
     world.objDelayedQueue?.clear();

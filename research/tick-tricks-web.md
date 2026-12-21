@@ -380,8 +380,8 @@ Bank ops: `c/interface_bank/scripts/bank.rs2:1-5` (withdraw 1/5/10/All/X), `bank
 
 ### 16.6 Random events (`c/macro events/`)
 
-- Off on the demo deploy if `vendor/rs-sdk/fly.toml:25` (`NODE_RANDOM_EVENTS = "false"`) is the live config.
-  The engine default is false (`e/util/Environment.ts:53`). Content checks `map_random_events`
+- The engine defaults to `NODE_RANDOM_EVENTS=false` in `vendor/rs-sdk/server/engine/src/util/Environment.ts`.
+  Content checks `map_random_events`
   (`macro events/scripts/macro_events.rs2:66,87`, `login_logout/login.rs2:40`). Live state UNVERIFIED.
 - Even when on: one roll every 500 ticks at a 1/24 chance (1/12 in an unchanged aggro zone)
   (`World.ts:146-148, 694-695`), so about one event per 12,000 ticks. Too rare to plan around.

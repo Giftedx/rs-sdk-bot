@@ -60,7 +60,13 @@ export async function runRunePipeline(dir:string){
   const snapshot=(id:string,s:any,h:any,accepted?:boolean)=>{steps.push({id,accepted,actors:[s,h].map(p=>({name:p.username,uid:p.uid,main:p.modalMain,side:p.modalSide,status:p.getVar(Varp.getId('tradestatus')),partner:p.getVar(Varp.getId('tradepartner')),inventory:items(p,Inv.INV),offer:items(p,Inv.getId('tradeoffer')),delayed:p.delayed,until:p.delayedUntil}))});};
   const request=Scripts.getByName('[opplayer4,_]');if(!request)throw Error('Pinned trade request script missing');
   const op=(a:any,b:any)=>a.executeScript(Runner.init(request,a,b),true);
-  const pair=(coins=false,opened=true)=>{const [s,h]=['receiver','giver'].map((name,i)=>{const p=new Player(name,BigInt(i+1),BigInt(i+1));p.x=2523;p.z=4833;p.slot=2040+i;p.uid=((i+1)<<11)|p.slot;p.write=()=>{};World.players[p.slot]=p;return p;});h.invAdd(Inv.INV,1436,27);if(coins)h.invAdd(Inv.INV,995,27);if(opened){op(h,s);op(s,h);}return{s,h};};
+  const pair=(coins=false,opened=true)=>{const [s,h]=['receiver','giver'].map((name,i)=>{
+   const p=new Player(name,BigInt(i+1),BigInt(i+1));p.x=2523;p.z=4833;p.slot=2040+i;p.write=()=>{};
+   World.players[p.slot]=p;
+   World.assignPlayerUid(p);
+   if(World.getPlayerByUid(p.uid)!==p)throw Error('Trade fixture player is missing from the engine UID index');
+   return p;
+  });h.invAdd(Inv.INV,1436,27);if(coins)h.invAdd(Inv.INV,995,27);if(opened){op(h,s);op(s,h);}return{s,h};};
   const click=(p:any,id:number)=>new IfHandler().handle(new IfButton(id),p),offer=(p:any,obj=1436,slot=0)=>new InvHandler().handle(new InvButton(4,obj,slot,ids.offer),p);
   for(const order of ['helper-first','master-first']){
    const {s,h}=pair();snapshot(order+':opened',s,h);
