@@ -3132,6 +3132,16 @@ export async function runRangedCamp(
             if (countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < 1) throw Error('camp ammo depleted');
         }
         if (over() || !witness || !death) throw Error('camp death not observed inside budget');
+        // Pre-activate Protect from Melee and swap Anti-dragon shield during the 5-tick dragon death animation so
+        // both finish before the guaranteed bones spawn, cutting 2-3t/kill without leaving the safespot unshielded.
+        if (p.shield > 0 && requiredLoot.length > 0 && !over()) {
+            meleeProtect = startDragonLootProtect(s);
+            if (isMsb && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0) {
+                const swap = await equipBatchFastOrBot(s, [p.shield], { timeoutTicks: 4, stop: over });
+                if (!swap.ok || !eq().some(i => i.slot === 5 && i.id === p.shield)) throw Error('camp anti-dragon shield swap failed');
+                swappedShield = true;
+            }
+        }
         const countAtDeath = (id: number) =>
             countWhere(s.sdk.getGroundItems(), i => i.id === id && i.x === death!.x && i.z === death!.z);
         if (!(await waitUntil(s, () => {
@@ -3169,9 +3179,8 @@ export async function runRangedCamp(
         const willRecoverAmmo = !!o.recoverAmmo
             && (inv().length < 28 || held(activeAmmoId) > 0)
             && s.sdk.getGroundItems().some(canRecoverDeathAmmo);
-        // Hold Protect from Melee before the 1t Anti-dragon shield swap so Protect from Melee activates on the same
-        // tick and is confirmed on before sendPickup freezes prayer toggles during the off-safespot walk.
-        if (p.shield > 0 && (maxUnits > 0 || willRecoverAmmo)) {
+        // Hold Protect from Melee before the 1t Anti-dragon shield swap if not already started during death anim.
+        if (p.shield > 0 && !meleeProtect && (maxUnits > 0 || willRecoverAmmo)) {
             meleeProtect = startDragonLootProtect(s);
         }
         // When armed with 2H MSB, 1t swap Anti-dragon shield (1540) on before leaving safespot to loot.
@@ -3244,8 +3253,16 @@ export async function runRangedCamp(
             if (!ended && player()?.lifeId === p0.lifeId && !player()?.isDead) {
                 try {
                     if (o.returnSafe !== false) {
-                        const result = await walkPath(await sessionWalker(s as Session), [{ ...p.safe, tol: 0 }], { maxTicks: 60, stop: () => ended || !!player()?.isDead });
-                        if (!result.ok || !near()) throw Error('safespot return failed');
+                        const atSafe = () => player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
+                        const retStop = () => ended || !!player()?.isDead;
+                        for (let i = 0; i < 4 && !atSafe() && !retStop(); i++) {
+                            await s.sdk.sendWalk(p.safe.x, p.safe.z);
+                            if (await waitUntil(s, () => atSafe() || retStop(), { timeoutTicks: 3 })) break;
+                        }
+                        if (!atSafe() && !retStop()) {
+                            const result = await walkPath(await sessionWalker(s as Session), [{ ...p.safe, tol: 0 }], { maxTicks: 60, stop: retStop });
+                            if (!result.ok || !near()) throw Error('safespot return failed');
+                        }
                     }
                     if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
                         const reEquip = [MSB_ID, ...(o.recoverAmmo && activeAmmoId > 0 && held(activeAmmoId) > 0 ? [activeAmmoId] : [])];

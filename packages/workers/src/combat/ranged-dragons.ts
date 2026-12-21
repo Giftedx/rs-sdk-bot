@@ -3,6 +3,7 @@ import { ensureBankOpen, walkFromBank } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
+import { componentId } from '../../../core/src/logout';
 import { XP_RATE } from '../../../core/src/content-facts';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { setCombatStyleSeen } from '../../../core/src/open-board-style';
@@ -14,10 +15,11 @@ import { runDustyKey } from '../quest/helpers';
 import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget, startDragonLootProtect, waitDragonLootProtect } from './ranged';
 import { DRAGON_BONES_ID } from './survivability';
 import { equipBatchFastOrBot } from './tick-combat';
-import { BLACK_ARROWS, TRIP_HOMES, blueTripResumes, combatTrip, type CombatKit, type TripHome } from './trip-kit';
+import { BLACK_ARROWS, TRIP_HOMES, blueTripResumes, combatTrip, homeTeleport, type CombatKit, type TripHome } from './trip-kit';
 import type { CombatSession } from './types';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
+import { withdrawItemsBatchFast } from '../bank-artisan/burst';
 
 export const MAGIC_SHORTBOW_ID = 861;
 export const UNSTRUNG_MAGIC_SHORTBOW_ID = 72;
@@ -42,9 +44,12 @@ const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set(BLUE_DRAGON_FOOD_TI
 export const BLUE_DRAGONHIDE_ID = 1751;
 export const STUDDED_BODY_ID = 1133;
 export const STUDDED_CHAPS_ID = 1097;
+export const DRAGONHIDE_CHAPS_ID = 1099;
+export const DRAGON_VAMBRACES_ID = 1065;
 export const AMULET_OF_ACCURACY_ID = 1478;
 export const COIF_ID = 1169;
 export const LEATHER_VAMBRACES_ID = 1063;
+export const WILLOW_LONGBOW_ID = 847;
 export const COINS_ID = 995;
 export const BLUE_DRAGON_MULTI_SAFE = { x: 2904, z: 9808 } as const;
 // Non-walk-blocking cave stalactites (loc 543, blockwalk=false, blockrange=true) omitted from sdk collision-data.json.
@@ -55,6 +60,16 @@ const TAVERLEY_PROJ_BLOCKER_TILES = [
 
 const SEERS_BANK = { x: 2725, z: 3493, level: 0 } as const;
 const HICKTON_SHOP = { x: 2822, z: 3442, level: 0 } as const;
+export const RANGING_GUILD_BOW_SALESMAN = { x: 2673, z: 3434, level: 0 } as const;
+export const RANGING_GUILD_ARMOUR_SALESMAN = { x: 2667, z: 3436, level: 0 } as const;
+const CAMELOT_SQUARE = { x: 2757, z: 3478, level: 0 } as const;
+const WILLOW_LONGBOW_RESERVE = 50;
+const RANGING_GUILD_ARMOUR_SPECS = [
+    { id: STUDDED_BODY_ID, cost: 850, bonus: 8, name: 'Studded body', coveredBy: [STUDDED_BODY_ID, 1135, 2499, 2501, 2503] },
+    { id: STUDDED_CHAPS_ID, cost: 750, bonus: 6, name: 'Studded chaps', coveredBy: [STUDDED_CHAPS_ID, DRAGONHIDE_CHAPS_ID, 2493, 2495, 2497] },
+    { id: COIF_ID, cost: 200, bonus: 2, name: 'Coif', coveredBy: [COIF_ID, 3749] },
+    { id: LEATHER_VAMBRACES_ID, cost: 18, bonus: 4, name: 'Leather vambraces', coveredBy: [LEATHER_VAMBRACES_ID, DRAGON_VAMBRACES_ID, 2487, 2489, 2491] },
+] as const;
 
 const DUKE_ROOM = { x: 3209, z: 3221, level: 1 } as const;
 const DUKE_STAIRS = { x: 3205, z: 3209 } as const;
@@ -88,6 +103,8 @@ export type RangedDragonsOptions = {
     explicitKillsPerTrip?: boolean;
     explicitSharks?: boolean;
     keepAllHides?: boolean;
+    /** Bury excess dragon bones on-site during idle respawn waits / buffer cap (keeping Watch Tower's 1 bone). */
+    buryExcessBones?: boolean;
     prayerBones?: { pendingXp: number };
     /** Keep doing trips until the account owns at least this many dragon bones (a quest item such as Watch Tower's). */
     dragonBonesMin?: number;
@@ -102,6 +119,7 @@ export type BlueDragonTripSummary = {
     ammoUsed: number;
     arrowsRecovered?: number;
     bones: number;
+    bonesBuried?: number;
     hides: number;
     xpGain: number;
     level: number;
@@ -118,6 +136,7 @@ export type RangedDragonsResult = {
     trips: number;
     kills: number;
     bonesBanked: number;
+    bonesBuried?: number;
     hidesBanked: number;
     arrowsSpent: number;
     ticks: number;
@@ -254,6 +273,124 @@ export function buildBlueDragonTripKit(o: {
     return kit;
 }
 
+export function shouldBuryExcessDragonBones(
+    o: Pick<RangedDragonsOptions, 'keepAllHides' | 'explicitKillsPerTrip' | 'dragonBonesMin' | 'buryExcessBones'>,
+): boolean {
+    return o.buryExcessBones !== false
+        && !o.keepAllHides
+        && !o.explicitKillsPerTrip
+        && (o.dragonBonesMin ?? 0) === 0;
+}
+
+/** Excess dragon bones currently in the pack that can be buried on-site while preserving `keepBankedBones` (Watch Tower). */
+export function excessDragonBonesCount(
+    heldBones: number,
+    bankedBones: number,
+    keepBankedBones: number,
+    prayerLevel: number,
+): number {
+    if (prayerLevel >= 99 || heldBones <= 0) return 0;
+    const keepInPack = Math.max(0, keepBankedBones - Math.max(0, bankedBones));
+    return Math.max(0, heldBones - keepInPack);
+}
+
+/** Highest-tier owned ranged armour per slot that passes native combat-kit validation and level requirements. */
+export function selectBlueDragonExtraWorn(
+    stock: StockMap,
+    levels: { ranged: number; defence: number },
+): CombatKit[] {
+    const out: CombatKit[] = [];
+    if (levels.ranged >= 20 && (stock[COIF_ID] ?? 0) > 0) {
+        out.push({ id: COIF_ID, count: 1, slot: 0, native: 'coif' });
+    }
+    if ((stock[AMULET_OF_ACCURACY_ID] ?? 0) > 0) {
+        out.push({ id: AMULET_OF_ACCURACY_ID, count: 1, slot: 2, native: 'amulet_of_accuracy' });
+    }
+    if (levels.ranged >= 20 && levels.defence >= 20 && (stock[STUDDED_BODY_ID] ?? 0) > 0) {
+        out.push({ id: STUDDED_BODY_ID, count: 1, slot: 4, native: 'studded_body' });
+    }
+    if (levels.ranged >= 40 && (stock[DRAGONHIDE_CHAPS_ID] ?? 0) > 0) {
+        out.push({ id: DRAGONHIDE_CHAPS_ID, count: 1, slot: 7, native: 'dragonhide_chaps' });
+    } else if (levels.ranged >= 20 && (stock[STUDDED_CHAPS_ID] ?? 0) > 0) {
+        out.push({ id: STUDDED_CHAPS_ID, count: 1, slot: 7, native: 'studded_chaps' });
+    }
+    if (levels.ranged >= 40 && (stock[DRAGON_VAMBRACES_ID] ?? 0) > 0) {
+        out.push({ id: DRAGON_VAMBRACES_ID, count: 1, slot: 9, native: 'dragon_vambraces' });
+    } else if (levels.ranged >= 1 && (stock[LEATHER_VAMBRACES_ID] ?? 0) > 0) {
+        out.push({ id: LEATHER_VAMBRACES_ID, count: 1, slot: 9, native: 'leather_vambraces' });
+    }
+    return out;
+}
+
+/**
+ * Plans a one-shot Camelot -> Ranging Guild (+20 Ranged Attack: Studded body/chaps + Coif + Leather vambraces for
+ * 1,818 gp, funded by Dargaud's 50% Willow longbow buyback right next door) -> Falador trip when missing >= +10 bonus.
+ */
+export function planRangingGuildArmourTrip(o: {
+    stock: StockMap;
+    rangedLevel: number;
+    defenceLevel: number;
+    magicLevel: number;
+    reserve?: Readonly<Record<string, number>>;
+    targetXpShort: number;
+    home: TripHome;
+}): {
+    items: Array<{ id: number; cost: number; name: string }>;
+    totalCost: number;
+    coinsToWithdraw: number;
+    bowsToSell: number;
+} | null {
+    if (o.targetXpShort < 200_000 || o.rangedLevel < 40 || o.defenceLevel < 20 || o.magicLevel < 45) return null;
+    const missing = RANGING_GUILD_ARMOUR_SPECS.filter(spec => spec.coveredBy.every(id => (o.stock[id] ?? 0) === 0));
+    const missingBonus = missing.reduce((sum, s) => sum + s.bonus, 0);
+    if (missingBonus < 10) return null;
+    const home = TRIP_HOMES[o.home];
+    if (o.magicLevel < home.magic) return null;
+    const freeRunes = (id: number, name: string) => (o.stock[id] ?? 0) - (o.reserve?.[name] ?? 0);
+    // Reserve 1 Camelot tele + 1 home tele for this trip PLUS 1 home tele for the dragon trip itself.
+    const needLaws = 1 + (home.runes.lawrune ?? 1) * 2;
+    const needAirs = 5 + (home.runes.airrune ?? 3) * 2;
+    const homeElem = o.home === 'falador' ? { id: 555, name: 'waterrune' } : { id: 554, name: 'firerune' };
+    const needElem = ((home.runes as Record<string, number>)[homeElem.name] ?? 1) * 2;
+    if (freeRunes(563, 'lawrune') < needLaws || freeRunes(556, 'airrune') < needAirs || freeRunes(homeElem.id, homeElem.name) < needElem) {
+        return null;
+    }
+    const totalCost = missing.reduce((sum, s) => sum + s.cost, 0);
+    const availCoins = Math.max(0, o.stock[COINS_ID] ?? 0);
+    const shortCoins = Math.max(0, totalCost - availCoins);
+    let bowsToSell = 0;
+    if (shortCoins > 0) {
+        // Dargaud's Bow and Arrows (ranging.npc: shop_buy_multiplier=500, shop_delta=10, willow_longbow cost=320, base=20).
+        let proceeds = 0;
+        const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - WILLOW_LONGBOW_RESERVE));
+        while (bowsToSell < maxBows && proceeds < shortCoins) {
+            const mult = Math.max(100, 500 - 10 * bowsToSell);
+            proceeds += Math.floor((320 * mult) / 1000);
+            bowsToSell++;
+        }
+        if (proceeds < shortCoins) return null;
+        // Take 1 spare bow (within cap) in case another player recently sold 1 bow on live.
+        if (bowsToSell < maxBows) bowsToSell++;
+    }
+    return {
+        items: missing.map(({ id, cost, name }) => ({ id, cost, name })),
+        totalCost,
+        coinsToWithdraw: Math.min(availCoins, totalCost),
+        bowsToSell,
+    };
+}
+
+let dragonRsmod: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | undefined;
+/** Computes a size-4 Blue Dragon's actual 1-tile naive chase step toward `safe`, matching server PathingEntity.naivePathToTarget. */
+export function nextDragonChaseStep(swX: number, swZ: number, safe: { x: number; z: number }): { x: number; z: number } {
+    dragonRsmod ??= require('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') as typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    const wp = dragonRsmod.findNaivePath(0, swX, swZ, safe.x, safe.z, 4, 4, 1, 1, 0, 0);
+    if (!wp?.length) return { x: swX, z: swZ };
+    const wx = (wp[0]! >> 14) & 0x3fff;
+    const wz = wp[0]! & 0x3fff;
+    return { x: swX + Math.sign(wx - swX), z: swZ + Math.sign(wz - swZ) };
+}
+
 export function computeTripArrowWithdraw(available: number, minArrows = 100, maxPerTrip = 2000): number {
     if (available < minArrows) return 0;
     return Math.min(maxPerTrip, available);
@@ -279,6 +416,7 @@ export function parseRangedDragonsOptions(
     const explicitSharks = env.SHARKS !== undefined;
     const explicitKillsPerTrip = env.KILLS_PER_TRIP !== undefined;
     const keepAllHides = env.KEEP_ALL_HIDES === '1';
+    const buryExcessBones = env.BURY_EXCESS_BONES !== '0';
     const sharks = Number(env.SHARKS ?? 2);
     const maxTrips = Number(env.MAX_TRIPS ?? 100);
     const killsPerTrip = Number(env.KILLS_PER_TRIP ?? 13);
@@ -322,6 +460,7 @@ export function parseRangedDragonsOptions(
         ...(explicitKillsPerTrip ? { explicitKillsPerTrip: true } : {}),
         ...(explicitSharks ? { explicitSharks: true } : {}),
         ...(keepAllHides ? { keepAllHides: true } : {}),
+        ...(!buryExcessBones ? { buryExcessBones: false } : {}),
         ...(prayerBones ? { prayerBones: { pendingXp: prayerPendingXp } } : {}),
         ...(dragonBonesMin > 0 ? { dragonBonesMin } : {}),
     };
@@ -688,7 +827,18 @@ export function campDragonRoster(
 
 export async function campBlueDragonKills(
     s: CombatSession,
-    o: { kills: number; perKillCap: number; stop: () => boolean; targetXp?: number; hidesNeeded?: number; safe?: { x: number; z: number } },
+    o: {
+        kills: number;
+        perKillCap: number;
+        stop: () => boolean;
+        hardStop?: () => boolean;
+        targetXp?: number;
+        hidesNeeded?: number;
+        safe?: { x: number; z: number };
+        buryExcessBones?: boolean;
+        bankedBones?: number;
+        keepBankedBones?: number;
+    },
 ): Promise<{
     ok: boolean;
     failure: string;
@@ -696,12 +846,14 @@ export async function campBlueDragonKills(
     ammo: number;
     ammoUsed: number;
     arrowsRecovered: number;
+    bonesBuried: number;
     foods: number;
     drops: Record<number, number>;
     xpGain: number;
 }> {
     const campProfile = o.safe ? { ...BLUE_DRAGON, safe: o.safe } : BLUE_DRAGON;
     const startXp = s.sdk.getSkillXp('Ranged') ?? 0;
+    const startHeldBones = heldCount(s, DRAGON_BONES_ID);
     const quiver0 = () => s.sdk.getEquipment().find(e => e.slot === 13);
     const arrowId = quiver0()?.id ?? 884;
     const ammo0 = (quiver0()?.count ?? 0) + heldCount(s, arrowId);
@@ -761,16 +913,37 @@ export async function campBlueDragonKills(
         const swZ = n.tileZ ?? n.z;
         const npcs = [...(s.sdk.getState()?.nearbyNpcs ?? []), ...TAVERLEY_PROJ_BLOCKER_TILES];
         if (!shootableTile(swX, swZ, n, npcs)) return false;
-        const sx = swX + 1 < campProfile.safe.x ? 1 : swX + 1 > campProfile.safe.x ? -1 : 0;
-        const sz = swZ + 1 < campProfile.safe.z ? 1 : swZ + 1 > campProfile.safe.z ? -1 : 0;
-        if (sx !== 0 && !shootableTile(swX + sx, swZ, n, npcs)) return false;
-        if (sz !== 0 && !shootableTile(swX, swZ + sz, n, npcs)) return false;
-        if (sx !== 0 && sz !== 0 && !shootableTile(swX + sx, swZ + sz, n, npcs)) return false;
+        // Check the dragon's actual 1-tile naive chase step toward the safespot instead of rejecting all 3
+        // cardinal/diagonal neighbors (which falsely blocked 2898,9803 and 2896,9799 for 18-37t waits).
+        const step = nextDragonChaseStep(swX, swZ, campProfile.safe);
+        if ((step.x !== swX || step.z !== swZ) && !shootableTile(step.x, step.z, n, npcs)) return false;
         return true;
     };
     const occupied = () => {
         const st = s.sdk.getState();
         return campOccupied(st?.nearbyPlayers, st?.player?.name);
+    };
+    const buryEnabled = Boolean(o.buryExcessBones);
+    const keepBankedBones = o.keepBankedBones ?? 1;
+    const bankedBones = o.bankedBones ?? 0;
+    const hardStop = o.hardStop ?? o.stop;
+    const excessBones = () => buryEnabled
+        ? excessDragonBonesCount(
+            heldCount(s, DRAGON_BONES_ID),
+            bankedBones,
+            keepBankedBones,
+            s.sdk.getSkill('Prayer')?.baseLevel ?? 1,
+        )
+        : 0;
+    const buryOneDragonBone = async (halt: () => boolean): Promise<boolean> => {
+        const bone = s.sdk.getInventory().find(i => i.id === DRAGON_BONES_ID);
+        if (!bone) return false;
+        const op = bone.optionsWithIndex?.find(opItem => /^bury$/i.test(opItem.text))?.opIndex ?? 1;
+        const before = heldCount(s, DRAGON_BONES_ID);
+        const sent = await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: op, reason: 'SDK bury dragon bones' }) as { success?: boolean } | undefined;
+        if (sent?.success === false) return false;
+        await waitUntil(s, () => halt() || heldCount(s, DRAGON_BONES_ID) < before, { timeoutTicks: 5 });
+        return heldCount(s, DRAGON_BONES_ID) < before;
     };
     // The dragons this trip damaged: a camp attempt that ends before the kill leaves its dragon alive and hurt, and
     // only this account may finish it (selectCampTarget claims).
@@ -779,6 +952,7 @@ export async function campBlueDragonKills(
     let misses = 0;
     let lootRecoveries = 0;
     let arrowsRecovered = 0;
+    let bonesBuried = 0;
     let failure = '';
     const drops: Record<number, number> = {};
 
@@ -791,7 +965,12 @@ export async function campBlueDragonKills(
             const minAmmo = campMinArrows(100, xpShort);
             if ((quiver0()?.count ?? 0) < minAmmo) break;
             const hidingDone = o.hidesNeeded !== undefined && (drops[BLUE_DRAGONHIDE_ID] ?? 0) >= o.hidesNeeded;
-            if (s.sdk.getInventory().length > (hidingDone ? 27 : 26)) break;
+            const maxInvBeforeKill = hidingDone ? 27 : 26;
+            while (buryEnabled && !o.stop() && s.sdk.getInventory().length > maxInvBeforeKill && excessBones() > 0) {
+                if (await buryOneDragonBone(o.stop)) bonesBuried++;
+                else break;
+            }
+            if (s.sdk.getInventory().length > maxInvBeforeKill) break;
 
             const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], campProfile, own, shootable, claims);
             // The respawn wait is idle: spend it on our arrow piles, and end it the moment a dragon is ready. With a
@@ -810,7 +989,16 @@ export async function campBlueDragonKills(
             if (!ready() && !o.stop()) {
                 const waitFrom = s.tick();
                 console.log('RANGED_DRAGONS_WAIT ' + JSON.stringify({ tick: waitFrom, kills, dragons: campDragonRoster(s.sdk.getState()?.nearbyNpcs ?? [], campProfile.safe, shootable, claims) }));
-                await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: 200 });
+                while (!o.stop() && !ready() && s.tick() - waitFrom < 200) {
+                    if (excessBones() > 0) {
+                        // Do not abort a sent bury on ready(): bury_bone.rs2 p_delay(0) deletes the bone next tick.
+                        if (await buryOneDragonBone(hardStop)) bonesBuried++;
+                        else await waitTicks(s, 1);
+                        continue;
+                    }
+                    await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: Math.max(1, 200 - (s.tick() - waitFrom)) });
+                    break;
+                }
                 console.log('RANGED_DRAGONS_WAITED ' + JSON.stringify({ ticks: s.tick() - waitFrom, ready: ready(), dragons: campDragonRoster(s.sdk.getState()?.nearbyNpcs ?? [], campProfile.safe, shootable, claims) }));
             }
             if (!ready()) {
@@ -894,6 +1082,14 @@ export async function campBlueDragonKills(
             }
             kills += 1;
         }
+        // Finish burying any excess dragon bones remaining in the pack while safely on the safespot so the Prayer
+        // finish stage skips banking/burying them later, while keeping Watch Tower's reserved bone.
+        if (buryEnabled && !failure && !hardStop() && (s.sdk.getSkill('Hitpoints')?.level ?? 0) >= 35 && !s.sdk.getState()?.player?.isDead) {
+            while (!hardStop() && !s.sdk.getState()?.player?.isDead && (s.sdk.getSkill('Hitpoints')?.level ?? 0) >= 35 && excessBones() > 0) {
+                if (await buryOneDragonBone(hardStop)) bonesBuried++;
+                else break;
+            }
+        }
     } finally {
         if (typeof initialRetaliate === 'boolean' && s.sdk.getState()?.autoRetaliateEnabled !== initialRetaliate) {
             await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp trip auto-retaliate' }).catch(() => undefined);
@@ -912,6 +1108,13 @@ export async function campBlueDragonKills(
         }
     }
 
+    const netDrops: Record<number, number> = { ...drops };
+    if (buryEnabled) {
+        const actualNetBones = heldCount(s, DRAGON_BONES_ID) - startHeldBones;
+        bonesBuried = Math.max(bonesBuried, (drops[DRAGON_BONES_ID] ?? 0) - actualNetBones);
+        if (actualNetBones === 0) delete netDrops[DRAGON_BONES_ID];
+        else netDrops[DRAGON_BONES_ID] = actualNetBones;
+    }
     const ammoAfter = (s.sdk.getEquipment().find(e => e.slot === 13 && e.id === arrowId)?.count ?? 0) + heldCount(s, arrowId);
     return {
         ok: !failure,
@@ -920,8 +1123,9 @@ export async function campBlueDragonKills(
         ammo: arrowId,
         ammoUsed: Math.max(0, ammo0 - ammoAfter),
         arrowsRecovered,
+        bonesBuried,
         foods,
-        drops,
+        drops: netDrops,
         xpGain: (s.sdk.getSkillXp('Ranged') ?? startXp) - startXp,
     };
 }
@@ -960,6 +1164,7 @@ export async function runRangedDragons(
     const tripSummaries: BlueDragonTripSummary[] = [];
     let kills = 0;
     let bonesBanked = 0;
+    let bonesBuried = 0;
     let hidesBanked = 0;
     let arrowsSpent = 0;
     let failure = '';
@@ -974,6 +1179,7 @@ export async function runRangedDragons(
             trips: 0,
             kills: 0,
             bonesBanked: 0,
+            bonesBuried: 0,
             hidesBanked: 0,
             arrowsSpent: 0,
             ticks: 0,
@@ -1084,6 +1290,107 @@ export async function runRangedDragons(
             stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
         }
 
+        // Best-effort +20 Ranged Attack upgrade via Camelot -> Ranging Guild (funded by selling ~15 banked Willow
+        // longbows right beside Aaron's Armour Shop) -> Falador teleport (~90t detour vs ~410t saved on 50 dragons).
+        const armourPlan = planRangingGuildArmourTrip({
+            stock,
+            rangedLevel: currentLevel(),
+            defenceLevel: s.sdk.getSkill('Defence')?.baseLevel ?? 1,
+            magicLevel: s.sdk.getSkill('Magic')?.baseLevel ?? 1,
+            reserve: envReserveCounts(),
+            targetXpShort: targetXp - currentXp(),
+            home: opts.home,
+        });
+        if (armourPlan && !stop()) {
+            const tArmour0 = s.tick();
+            try {
+                const homeRunes = TRIP_HOMES[opts.home].runes;
+                const reqs: Array<{ id: number; amount: number }> = [
+                    { id: 563, amount: 1 + (homeRunes.lawrune ?? 1) },
+                    { id: 556, amount: 5 + (homeRunes.airrune ?? 3) },
+                    ...(opts.home === 'falador' ? [{ id: 555, amount: 1 }] : [{ id: 554, amount: 1 }]),
+                ];
+                if (armourPlan.coinsToWithdraw > 0) reqs.push({ id: COINS_ID, amount: armourPlan.coinsToWithdraw });
+                if (armourPlan.bowsToSell > 0) reqs.push({ id: WILLOW_LONGBOW_ID, amount: armourPlan.bowsToSell });
+                const wd = await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 6, stop });
+                if (wd.ok) {
+                    await s.bot.closeBank();
+                    await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen || stop(), { timeoutTicks: 4 });
+                    const nearCam = () => {
+                        const p = s.sdk.getState()?.player;
+                        return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - CAMELOT_SQUARE.x), Math.abs(p.worldZ - CAMELOT_SQUARE.z)) <= 6;
+                    };
+                    for (let i = 0; i < 4 && !nearCam() && !stop(); i++) {
+                        await s.direct({ type: 'clickComponent', componentId: componentId('magic:camelot_teleport'), reason: 'ranged guild armour trip' });
+                        if (await waitUntil(s, () => nearCam() || stop(), { timeoutTicks: 8 })) break;
+                    }
+                    if (nearCam() && !stop()) {
+                        if (armourPlan.bowsToSell > 0 && heldCount(s, COINS_ID) < armourPlan.totalCost) {
+                            const bowWalk = await goTo(s, world, RANGING_GUILD_BOW_SALESMAN, acct, { legTimeoutTicks: 100 }).catch(() => ({ ok: false }));
+                            if (bowWalk.ok && !stop()) {
+                                const opened = await openShopWithDoor(
+                                    s.bot,
+                                    /^bow and arrow salesman$/i,
+                                    () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 }),
+                                ).catch(() => false);
+                                if (opened) {
+                                    for (let pass = 0; pass < 6 && heldCount(s, COINS_ID) < armourPlan.totalCost && heldCount(s, WILLOW_LONGBOW_ID) > 0 && !stop(); pass++) {
+                                        const bowItem = s.sdk.getInventory().find(i => i.id === WILLOW_LONGBOW_ID);
+                                        if (!bowItem) break;
+                                        const beforeBows = heldCount(s, WILLOW_LONGBOW_ID);
+                                        const sellAmt = beforeBows >= 10 ? 10 : beforeBows >= 5 ? 5 : 1;
+                                        await s.direct({ type: 'shopSell', slot: bowItem.slot, amount: sellAmt, reason: 'SDK' }).catch(() => undefined);
+                                        await waitUntil(s, () => stop() || heldCount(s, WILLOW_LONGBOW_ID) < beforeBows, { timeoutTicks: 4 });
+                                    }
+                                    await s.sdk.sendCloseModal().catch(() => undefined);
+                                    await waitUntil(s, () => !s.sdk.getState()?.shop?.isOpen || stop(), { timeoutTicks: 4 });
+                                }
+                            }
+                        }
+                        if (heldCount(s, COINS_ID) >= armourPlan.totalCost && !stop()) {
+                            const armWalk = await goTo(s, world, RANGING_GUILD_ARMOUR_SALESMAN, acct, { legTimeoutTicks: 100 }).catch(() => ({ ok: false }));
+                            if (armWalk.ok && !stop()) {
+                                const opened = await openShopWithDoor(
+                                    s.bot,
+                                    /^armour salesman$/i,
+                                    () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 }),
+                                ).catch(() => false);
+                                if (opened) {
+                                    const shopItems = s.sdk.getState()?.shop.shopItems ?? [];
+                                    const buys: Promise<unknown>[] = [];
+                                    const boughtIds: number[] = [];
+                                    for (const spec of armourPlan.items) {
+                                        const row = shopItems.find(i => i.id === spec.id && i.count > 0);
+                                        if (row) {
+                                            buys.push(s.direct({ type: 'shopBuy', slot: row.slot, amount: 1, reason: 'SDK' }).catch(() => undefined));
+                                            boughtIds.push(spec.id);
+                                        }
+                                    }
+                                    if (buys.length > 0) {
+                                        await Promise.all(buys);
+                                        await waitUntil(s, () => stop() || boughtIds.every(id => heldCount(s, id) > 0), { timeoutTicks: 6 });
+                                    }
+                                    await s.sdk.sendCloseModal().catch(() => undefined);
+                                    await waitUntil(s, () => !s.sdk.getState()?.shop?.isOpen || stop(), { timeoutTicks: 4 });
+                                }
+                            }
+                        }
+                        await homeTeleport(s, opts.home, stop).catch(() => undefined);
+                    }
+                    await ensureHomeBank();
+                    stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
+                    console.log('RANGED_DRAGONS_ARMOUR ' + JSON.stringify({
+                        ticks: s.tick() - tArmour0,
+                        bought: armourPlan.items.filter(it => (stock[it.id] ?? 0) > 0).map(it => it.name),
+                    }));
+                }
+            } catch (e) {
+                console.log('RANGED_DRAGONS_ARMOUR_SKIP ' + JSON.stringify({ error: String(e) }));
+                await ensureHomeBank();
+                stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
+            }
+        }
+
         await s.bot.closeBank();
     }
 
@@ -1120,16 +1427,18 @@ export async function runRangedDragons(
         const hidesNeeded = opts.keepAllHides || opts.explicitKillsPerTrip
             ? undefined
             : Math.max(0, 1 - (stock[BLUE_DRAGONHIDE_ID] ?? 0));
-        const tripKillsCap = !opts.explicitKillsPerTrip && !opts.keepAllHides
-            ? Math.max(opts.killsPerTrip, 26)
-            : opts.killsPerTrip;
+        const buryEnabled = shouldBuryExcessDragonBones(opts);
+        const keepBankedBones = Math.max(1, opts.dragonBonesMin ?? 0);
+        const tripKillsCap = buryEnabled
+            ? Math.max(opts.killsPerTrip, 100)
+            : !opts.explicitKillsPerTrip && !opts.keepAllHides
+                ? Math.max(opts.killsPerTrip, 26)
+                : opts.killsPerTrip;
 
-        const extraWorn: CombatKit[] = [];
-        if ((stock[COIF_ID] ?? 0) > 0) extraWorn.push({ id: COIF_ID, count: 1, slot: 0, native: 'coif' });
-        if ((stock[AMULET_OF_ACCURACY_ID] ?? 0) > 0) extraWorn.push({ id: AMULET_OF_ACCURACY_ID, count: 1, slot: 2, native: 'amulet_of_accuracy' });
-        if ((stock[STUDDED_BODY_ID] ?? 0) > 0) extraWorn.push({ id: STUDDED_BODY_ID, count: 1, slot: 4, native: 'studded_body' });
-        if ((stock[STUDDED_CHAPS_ID] ?? 0) > 0) extraWorn.push({ id: STUDDED_CHAPS_ID, count: 1, slot: 7, native: 'studded_chaps' });
-        if ((stock[LEATHER_VAMBRACES_ID] ?? 0) > 0) extraWorn.push({ id: LEATHER_VAMBRACES_ID, count: 1, slot: 9, native: 'leather_vambraces' });
+        const extraWorn = selectBlueDragonExtraWorn(stock, {
+            ranged: currentLevel(),
+            defence: s.sdk.getSkill('Defence')?.baseLevel ?? 1,
+        });
 
         const kit = buildBlueDragonTripKit({
             arrow,
@@ -1153,9 +1462,13 @@ export async function runRangedDragons(
                     kills: tripKillsCap,
                     perKillCap: Math.min(2500, Math.max(400, opts.tripCap - 350)),
                     stop: () => tripStop() || stop() || goalMet(),
+                    hardStop: () => tripStop() || stop(),
                     ...(bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides ? {} : { targetXp }),
                     ...(hidesNeeded !== undefined ? { hidesNeeded } : {}),
                     safe: BLUE_DRAGON_MULTI_SAFE,
+                    buryExcessBones: buryEnabled,
+                    bankedBones: stock[DRAGON_BONES_ID] ?? 0,
+                    keepBankedBones,
                 });
                 return campRes;
             },
@@ -1171,11 +1484,13 @@ export async function runRangedDragons(
         );
 
         const tripKills = campRes?.kills ?? 0;
-        const tripBones = campRes?.drops[DRAGON_BONES_ID] ?? 0;
+        const tripBonesBuried = campRes?.bonesBuried ?? 0;
+        const tripBones = Math.max(0, campRes?.drops[DRAGON_BONES_ID] ?? 0);
         const tripHides = campRes?.drops[BLUE_DRAGONHIDE_ID] ?? 0;
         const tripAmmoUsed = campRes?.ammoUsed ?? 0;
         kills += tripKills;
         bonesBanked += tripBones;
+        bonesBuried += tripBonesBuried;
         hidesBanked += tripHides;
         arrowsSpent += tripAmmoUsed;
 
@@ -1187,6 +1502,7 @@ export async function runRangedDragons(
             ammoUsed: tripAmmoUsed,
             arrowsRecovered: campRes?.arrowsRecovered ?? 0,
             bones: tripBones,
+            ...(tripBonesBuried > 0 ? { bonesBuried: tripBonesBuried } : {}),
             hides: tripHides,
             xpGain: campRes?.xpGain ?? 0,
             level: currentLevel(),
@@ -1222,6 +1538,7 @@ export async function runRangedDragons(
         trips: tripSummaries.length,
         kills,
         bonesBanked,
+        ...(bonesBuried > 0 ? { bonesBuried } : {}),
         hidesBanked,
         arrowsSpent,
         ticks,
