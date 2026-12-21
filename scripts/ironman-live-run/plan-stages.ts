@@ -370,7 +370,9 @@ export const ALCH_TRIP_RUNES: Readonly<Record<number, number>> = { ...Object.fro
 export const MAGIC_LOG_STEP: RowStep = { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] };
 const CUT_MAGIC_BOW_STEP: RowStep = { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] };
 export const SNAPE_GRASS_STEP: RowStep = {
-    text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`, skipIfOwnedIds: [SNAPE_GRASS],
+    text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`,
+    skipIfOwnedIds: [SNAPE_GRASS],
+    skipIfQuestsDone: ['Plague City', 'Legends Quest'],
 };
 /** Sheep Shearer's finite wool order: 20 balls and the shears (foraging.ts runWool "finite wool target will not fit"). */
 export const SHEEP_WOOL_SLOTS = 21;
@@ -809,8 +811,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             MAGIC_LOG_STEP,
             CUT_MAGIC_BOW_STEP,
             { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
+            // ranged-dragons finishes at Falador West Bank (2945,3368), 80 tiles from Hobgoblin Peninsula's Snape grass
+            // spawns (2906,3297); banking 3 here feeds Plague City (1) and Legends prep (2) so Plague City skips its
+            // Falador->Sindarpos detour and family-crest skips SNAPE_GRASS_STEP after Troll Romance.
+            SNAPE_GRASS_STEP,
         ],
-        evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, and extra:ranged-blue-dragons-99',
+        evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, extra:ranged-blue-dragons-99, and extra:snape-grass-from-falador',
     },
     'witchs-potion': {
         steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }],
