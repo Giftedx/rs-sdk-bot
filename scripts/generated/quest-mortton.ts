@@ -14,6 +14,7 @@ import { actionInterrupted, openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { morttonNpcOption, razmirePlanks } from '../../packages/workers/src/quest/sweep-plan';
+import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 const ITEM = {
     book: 3395, remains: 3396, serum: [3414, 3412, 3410, 3408], tarromin: 253, vial: 227, ashes: 592, unf: 95,
@@ -404,8 +405,8 @@ try {
             }
             await q.opLoc(w, q.opIndex(w, /repair/i));
             ops++;
-            // Each repeat plays human_pickuptable, including a failed Crafting roll.
-            const interrupted = actionInterrupted(q.T(), 2);
+            // Each repeat plays human_pickuptable, including a failed Crafting roll; flamtaer_temple.rs2:2 p_arrivedelay delays anim 1t.
+            const interrupted = actionInterrupted(q.T(), MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS);
             await q.waitUntil(() => (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10)
                 || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15)
                 || (!hasSet() && resourcesP() < 1)
