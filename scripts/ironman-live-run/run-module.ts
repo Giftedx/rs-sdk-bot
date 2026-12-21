@@ -177,7 +177,12 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     if (!scriptArg) throw new Error('Missing --script <path>');
     const scriptPath = resolve(ROOT, scriptArg);
     if (!existsSync(scriptPath)) throw new Error(`Script not found: ${scriptPath}`);
-    const sourceAtStart: Promise<SourceRevision> = Promise.resolve(opts.source ?? sourceRevisionAsync(ROOT));
+    const stageAtStart = stageForScript(ROOT, scriptArg, process.env, args, allStageTables());
+    const sourceAtStart: Promise<SourceRevision> | null = opts.source !== undefined
+        ? Promise.resolve(opts.source)
+        : stageAtStart
+            ? sourceRevisionAsync(ROOT)
+            : null;
 
     // Ensure stage modules never touch local practice .sav files.
     if (!process.argv.includes('--resume-save')) process.argv.push('--resume-save');
@@ -458,12 +463,13 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         return q;
     };
 
-    const emitStageReceipt = (source: SourceRevision, preferredSession?: Session | null, offline = false): StageReceipt | undefined => {
+    const emitStageReceipt = async (preferredSession?: Session | null, offline = false): Promise<StageReceipt | undefined> => {
         const stage = stageForScript(ROOT, scriptArg, process.env, args, allStageTables());
         if (!stage) {
             emit(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in plan-stages.ts' })}`);
             return undefined;
         }
+        const source = await (sourceAtStart ?? sourceRevisionAsync(ROOT));
         const q = mainQuest;
         const session = preferredSession ?? q?.s ?? trackedSessions.find(t => t.name === account) ?? trackedSessions[0];
         let state: StageState | undefined;
@@ -550,7 +556,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             throw new Error(`LIVE_ANOMALY_ABORT: ${readAbortReason() ?? 'aborted during run'}`);
         }
         const preferredSession = rowOut?.session ?? opts.session ?? mainQuest?.s ?? trackedSessions.find(t => t.name === account) ?? trackedSessions[0] ?? null;
-        const receipt = emitStageReceipt(await sourceAtStart, preferredSession, rowOut?.offline === true);
+        const receipt = await emitStageReceipt(preferredSession, rowOut?.offline === true);
         if (opts.beforeSettle) {
             if (!preferredSession) throw Error('Missing session at stage receipt');
             await opts.beforeSettle(preferredSession);
