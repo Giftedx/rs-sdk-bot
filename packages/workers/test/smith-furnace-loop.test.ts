@@ -315,4 +315,32 @@ test('planBankedStandardTeleport plans Lumbridge + Dramen staff and Varrock tele
             reserveRunes: { 554: 20 },
         }),
     ).toEqual({ ok: false });
+    // Refuses Varrock fallback even when inv holds >= 1 Fire rune if inv + bank still equals the enchant reserve.
+    expect(
+        planFirstBankedStandardTeleport(['lumbridge', 'varrock'], {
+            magicLevel: 75,
+            members: true,
+            worn: [],
+            inv: [{ id: 554, count: 1 }],
+            bank: [{ id: 563, count: 42 }, { id: 556, count: 47 }, { id: 554, count: 19 }],
+            reserveRunes: { 554: 20 },
+        }),
+    ).toEqual({ ok: false });
+    // Allows Varrock fallback using the inv Fire rune when bank alone already covers the full 20-fire reserve.
+    const invSurplusFire = planFirstBankedStandardTeleport(['lumbridge', 'varrock'], {
+        magicLevel: 75,
+        members: true,
+        worn: [],
+        inv: [{ id: 554, count: 1 }],
+        bank: [{ id: 563, count: 42 }, { id: 556, count: 47 }, { id: 554, count: 20 }],
+        reserveRunes: { 554: 20 },
+    });
+    expect(invSurplusFire.ok).toBe(true);
+    if (invSurplusFire.ok) {
+        expect(invSurplusFire.spell.component).toBe('magic:varrock_teleport');
+        expect(invSurplusFire.withdraw).toEqual([
+            { id: 556, amount: 3 },
+            { id: 563, amount: 1 },
+        ]);
+    }
 });

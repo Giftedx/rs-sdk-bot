@@ -3156,11 +3156,12 @@ export function planBankedStandardTeleport(
         const eff = elementalRuneCost(id, qty, opts.worn, opts.members);
         if (eff <= 0) continue;
         const haveInv = count(opts.inv, id);
+        const haveBank = count(opts.bank, id);
         const reserve = opts.reserveRunes?.[id] ?? 0;
-        const availBank = Math.max(0, count(opts.bank, id) - reserve);
+        if (haveInv + haveBank - reserve < eff) return { ok: false };
         const short = Math.max(0, eff - haveInv);
         if (short === 0) continue;
-        if (availBank < short) return { ok: false };
+        if (haveBank < short) return { ok: false };
         withdraw.push({ id, amount: short });
     }
     for (const extraId of opts.extraWithdrawIds ?? []) {
@@ -3442,13 +3443,6 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             }
         }
         await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
-        if (equipAfterId !== undefined && !wornEquipmentIds().includes(equipAfterId)) {
-            const eqItem = inv().find(i => i.id === equipAfterId);
-            if (eqItem) {
-                await s.bot.equipItem(eqItem);
-                await waitUntil(s, () => wornEquipmentIds().includes(equipAfterId) || over(), { timeoutTicks: 5 });
-            }
-        }
         const comp = componentId(tp.spell.component);
         if (hasDirectChannel(s)) {
             await s.direct({ type: 'clickComponent', componentId: comp, reason: 'SDK' });
@@ -3464,6 +3458,14 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             { timeoutTicks: 10 },
         );
         if (landed && !over()) await waitTicks(s, 2);
+        // Equip after landing so a worn elemental staff (e.g. Staff of Fire) remains active during the teleport cast.
+        if (equipAfterId !== undefined && !over() && !wornEquipmentIds().includes(equipAfterId)) {
+            const eqItem = inv().find(i => i.id === equipAfterId);
+            if (eqItem) {
+                await s.bot.equipItem(eqItem);
+                await waitUntil(s, () => wornEquipmentIds().includes(equipAfterId) || over(), { timeoutTicks: 5 });
+            }
+        }
         return landed;
     };
     if (superheat ? superheatBars > 0 : ironMineTarget > 0) {
