@@ -15,7 +15,7 @@ test('lineKeeper keeps the last line of each key across chunk splits, CRLF and a
 
 test('keepOutput holds a bounded amount of a long child output and a line over the cap keeps its head', async () => {
     const script = `const f='x'.repeat(200);for(let i=0;i<200000;i++){console.log(f+i);if(i%50000===0)console.log('LEDGER ticks='+i)}console.log('y'.repeat(${MAX_KEPT_LINE * 2}));console.log('RESULT ok '+'z'.repeat(${MAX_KEPT_LINE * 2}))`;
-    const p = Bun.spawn(['bun', '-e', script], { stdout: 'pipe', stderr: 'inherit' });
+    const p = Bun.spawn(['bun', '-e', script], { stdout: 'pipe', stderr: 'inherit', windowsHide: true });
     const realWrite = process.stdout.write.bind(process.stdout);
     process.stdout.write = (() => true) as typeof process.stdout.write;
     let text: string;
@@ -482,15 +482,6 @@ test('crashResult turns the uncaught error Bun prints into the RESULT the worker
     expect(crashResult(undefined)).toBeUndefined();
 });
 
-test('the real Bun stderr of an uncaught throw yields that crash result', async () => {
-    const { crashResult, isUncaughtErrorLine } = await import('../src/supervise');
-    const p = Bun.spawn(['bun', '-e', "console.log('START 1 1 0'); throw Error('smith refused: integer CAP>=1 required')"], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
-    const [stdout, stderr] = await Promise.all([keepOutput(p.stdout, l => l.startsWith('RESULT') ? 'RESULT' : null, () => {}), keepOutput(p.stderr, l => isUncaughtErrorLine(l) ? 'ERROR' : null, () => {})]);
-    expect(await p.exited).not.toBe(0);
-    expect(stdout).toBe('');
-    expect(crashResult(stderr)).toBe('RESULT fail Error: smith refused: integer CAP>=1 required');
-}, 30_000);
-
 test('a crash with no RESULT line follows the same rules as a printed failure', async () => {
     const crash = (stderr: string) => async () => ({ stdout: '', stderr, exitCode: 1 });
     // A release hold thrown at login pauses at once, with no second login.
@@ -610,7 +601,17 @@ test('a flee stop ends the job: a restart would log in at low hitpoints with no 
     }
 });
 
-test('a worker that spins with no output and no status write is ended, and the job ends as blocked', async () => {
+// Independent subprocess/timer tests: each owns a unique mkdtempSync root and never patches process.stdout.write.
+test.concurrent('the real Bun stderr of an uncaught throw yields that crash result', async () => {
+    const { crashResult, isUncaughtErrorLine } = await import('../src/supervise');
+    const p = Bun.spawn(['bun', '-e', "console.log('START 1 1 0'); throw Error('smith refused: integer CAP>=1 required')"], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const [stdout, stderr] = await Promise.all([keepOutput(p.stdout, l => l.startsWith('RESULT') ? 'RESULT' : null, () => {}), keepOutput(p.stderr, l => isUncaughtErrorLine(l) ? 'ERROR' : null, () => {})]);
+    expect(await p.exited).not.toBe(0);
+    expect(stdout).toBe('');
+    expect(crashResult(stderr)).toBe('RESULT fail Error: smith refused: integer CAP>=1 required');
+}, 30_000);
+
+test.concurrent('a worker that spins with no output and no status write is ended, and the job ends as blocked', async () => {
     const { runWorker, STALL_RESULT } = await import('../src/supervise');
     const root = mkdtempSync(join(tmpdir(), 'supervise-stall-'));
     try {
@@ -642,7 +643,7 @@ function chainRoot(): string {
 }
 const chainMatch = { stdout: supervisorStdoutMatch, stderr: (l: string) => /^error: /.test(l) ? 'ERROR' : null };
 
-test('a chain job runs its steps in the supervisor with the output of chain.ts', async () => {
+test.concurrent('a chain job runs its steps in the supervisor with the output of chain.ts', async () => {
     const { runChainHere } = await import('../src/supervise');
     const root = chainRoot();
     try {
@@ -662,7 +663,7 @@ test('a chain job runs its steps in the supervisor with the output of chain.ts',
     } finally { rmSync(root, { recursive: true, force: true }); }
 }, 30_000);
 
-test('a chain step that worked before its failure counts as work and gain for the supervisor', async () => {
+test.concurrent('a chain step that worked before its failure counts as work and gain for the supervisor', async () => {
     const { runChainHere, gainedInRun } = await import('../src/supervise');
     const root = mkdtempSync(join(tmpdir(), 'supervise-chain-ledger-'));
     mkdirSync(join(root, 'scripts'));
@@ -679,7 +680,7 @@ test('a chain step that worked before its failure counts as work and gain for th
     } finally { rmSync(root, { recursive: true, force: true }); }
 }, 30_000);
 
-test('a chain job repeats ROUNDS times, and a stop file ends it before a step', async () => {
+test.concurrent('a chain job repeats ROUNDS times, and a stop file ends it before a step', async () => {
     const { runChainHere } = await import('../src/supervise');
     const root = chainRoot();
     const opts = { accounts: ['Acc'], root, match: chainMatch, write: { stdout: () => undefined, stderr: () => undefined } };
@@ -695,7 +696,7 @@ test('a chain job repeats ROUNDS times, and a stop file ends it before a step', 
     } finally { rmSync(root, { recursive: true, force: true }); }
 }, 30_000);
 
-test('a status write keeps a quiet worker alive past the stall limit', async () => {
+test.concurrent('a status write keeps a quiet worker alive past the stall limit', async () => {
     const { runWorker } = await import('../src/supervise');
     const root = mkdtempSync(join(tmpdir(), 'supervise-quiet-'));
     const dir = join(root, '.practice', 'live', 'status');
