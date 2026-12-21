@@ -147,3 +147,46 @@ test('trollPickpocketStandTile steps onto a cardinally reachable tile outside Tw
     expect(src).toContain('trollPickpocketOp(cur)');
     expect(src).not.toContain("{ x: 2833, z: 10080, tol: 2 }");
 });
+
+test('withExitRunes stages optional Camelot exit runes (+1 Law, +5 Air) for troll and eadgar at Magic >= 45 without making them required', async () => {
+    const { QUEST_EXIT_RUNES, withExitRunes, mealPlan } = await import('../src/quest/sweep-plan');
+    const { reservedUpcomingExitLaws } = await import('../src/quest/sweep');
+
+    expect(QUEST_EXIT_RUNES.troll).toEqual({ magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true });
+    expect(QUEST_EXIT_RUNES.eadgar).toEqual({ magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true });
+    expect(reservedUpcomingExitLaws(['troll', 'eadgar', 'trolllove'], 44)).toBe(0);
+    expect(reservedUpcomingExitLaws(['troll', 'eadgar', 'trolllove'], 45)).toBe(3);
+
+    // troll: base unchanged (never blocks low-Law accounts); optional food adds 1 Law + 5 Air.
+    const trollBase = new Map([[3105, 1]]);
+    const trollFood = new Map([[385, 6]]);
+    const trollHigh = withExitRunes(trollBase, trollFood, 'troll', 45);
+    expect(trollHigh.base.has(563)).toBe(false);
+    expect(trollHigh.base.has(556)).toBe(false);
+    expect(trollHigh.food.get(563)).toBe(1);
+    expect(trollHigh.food.get(556)).toBe(5);
+    expect(mealPlan(trollHigh.food, [], [{ id: 563, count: 10 }, { id: 556, count: 20 }], [], trollHigh.base)).toEqual(
+        expect.arrayContaining([{ id: 563, count: 1 }, { id: 556, count: 5 }]),
+    );
+    expect(mealPlan(trollHigh.food, [], [], [], trollHigh.base).some((i) => i.id === 563 || i.id === 556)).toBe(false);
+    const trollLow = withExitRunes(trollBase, trollFood, 'troll', 44);
+    expect(trollLow.food.has(563)).toBe(false);
+
+    // eadgar: stacks +1 Law and +5 Air onto existing Falador Teleport food runes (3->4 Law, 9->14 Air) without touching base.
+    const eadgarBase = new Map([[2116, 1], [2015, 1]]);
+    const eadgarFood = new Map([[563, 3], [556, 9], [555, 3], [385, 3]]);
+    const eadgarHigh = withExitRunes(eadgarBase, eadgarFood, 'eadgar', 45);
+    expect(eadgarHigh.base.has(563)).toBe(false);
+    expect(eadgarHigh.base.has(556)).toBe(false);
+    expect(eadgarHigh.food.get(563)).toBe(4);
+    expect(eadgarHigh.food.get(556)).toBe(14);
+    expect(eadgarHigh.food.get(555)).toBe(3);
+    const eadgarLow = withExitRunes(eadgarBase, eadgarFood, 'eadgar', 44);
+    expect(eadgarLow.food.get(563)).toBe(3);
+    expect(eadgarLow.food.get(556)).toBe(9);
+
+    const trollSrc = await Bun.file(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url)).text();
+    const eadgarSrc = await Bun.file(new URL('../../../scripts/generated/quest-eadgar.ts', import.meta.url)).text();
+    expect(trollSrc).toContain("q.teleport('troll camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true })");
+    expect(eadgarSrc).toContain("q.teleport('eadgar camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true })");
+});

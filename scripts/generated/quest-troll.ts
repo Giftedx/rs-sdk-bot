@@ -257,6 +257,14 @@ try {
     off();
     if (!questDone) await q.fail('no quest complete message');
     q.milestone(50);
+    if (q.cnt(563) >= 1 && q.cnt(556) >= 5 && (q.s.sdk.getSkill('Magic')?.level ?? 0) >= 45) {
+        if (q.st()?.modalOpen) {
+            await q.s.direct({ type: 'closeModal', reason: 'troll exit close modal' });
+            await q.waitUntil(() => !q.st()?.modalOpen, 4);
+        }
+        await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 6);
+        await q.teleport('troll camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true });
+    }
     await q.end(true, 'qp=1');
 } catch (e) {
     await q.fail(`error ${(e as Error).message}`);

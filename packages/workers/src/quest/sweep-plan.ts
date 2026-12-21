@@ -747,19 +747,26 @@ export const fightMeals = (quest: string, maxHp: number): number => {
 // optional) for an account that can cast the spell. Biohazard: the Mourner HQ is in West Ardougne, whose city doors
 // stay shut until the quest is complete, so without an Ardougne Teleport (Magic 51, 2 law, 2 water) the only exit is
 // Kilron's ladder on foot; a failed walk there left accounts at 2546,3325 with no route out.
-export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly Item[] }> = {
+export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly Item[]; optional?: boolean }> = {
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
     regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
+    troll: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true },
+    eadgar: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true },
     trolllove: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };
 // Moves the exit runes from the optional food plan to the required base plan when the Magic level casts the exit. A rune
-// in neither plan (a resume past the exit spent it) stays out.
+// in neither plan (a resume past the exit spent it) stays out. Entries marked `optional` add their exit runes only to
+// `food` so low-Law runs never fail or shop while high-Law runs teleport straight to the next hub.
 export function withExitRunes(base: ReadonlyMap<number, number>, food: ReadonlyMap<number, number>, quest: string, magic: number): { base: Map<number, number>; food: Map<number, number> } {
     const b = new Map(base);
     const f = new Map(food);
     const exit = QUEST_EXIT_RUNES[quest];
     if (!exit || magic < exit.magic) return { base: b, food: f };
+    if (exit.optional) {
+        for (const i of exit.items) f.set(i.id, (f.get(i.id) ?? 0) + i.count);
+        return { base: b, food: f };
+    }
     for (const i of exit.items) {
         const have = b.get(i.id) ?? 0;
         if (have >= i.count || (!b.has(i.id) && !f.has(i.id))) continue;
