@@ -527,7 +527,7 @@ try {
             await walk('anvil', { x: 2790, z: 3100 }, 1);
             for (let k = 0; k < 4 && !q.has(ITEM.bowl); k++) {
                 const m2 = mark();
-                await drive('bowl', [/^Yes$/], () => q.has(ITEM.bowl) || (!open() && seen(/make a mistake/i, m2)), 40, () => useL(ITEM.bar, LOC.anvil), 6);
+                await drive('bowl', [/^Yes$/], () => q.has(ITEM.bowl) || (!open() && seen(/make a mistake/i, m2)), 40, () => useL(ITEM.bar, LOC.anvil), 8);
                 if (!q.has(ITEM.bowl) && q.cnt(ITEM.bar) < 2) {
                     if (SOLO) {
                         await (await loadPrep()).soloRefillBowlBars(q as any);
@@ -855,11 +855,13 @@ try {
         const pushStand = { x: boulderAt.x + 2, z: boulderAt.z };
         await toRope();
         q.milestone('landing');
-        let stab = -100, take = -100;
+        let stab = -100, take = -100, vSeenAt = -1;
         for (let t = 0; t < 120 && !q.has(ITEM.daggerDone); t++) {
             await q.guard('viyeldi');
             const v = npcsOf([NPC.viyeldi])[0];
-            if (v && q.has(ITEM.dagger) && tick() - stab >= 3) { stab = tick(); await q.useOnNpc(ITEM.dagger, v); }
+            if (v && vSeenAt < 0) vSeenAt = tick();
+            // Picking up Viyeldi's hat runs p_delay(1) as Viyeldi spawns; wait 1 tick so OpNpcU lands on unlock tick.
+            if (v && q.has(ITEM.dagger) && tick() - vSeenAt >= 1 && tick() - stab >= 3) { stab = tick(); await q.useOnNpc(ITEM.dagger, v); }
             else if (!v && open()) await q.s.sdk.sendClickDialog(0);
             else if (!v && tick() - take >= 6) { take = tick(); await q.s.direct({ type: 'pickupItem', x: 2379, z: 4712, itemId: ITEM.hat, reason: 'SDK' }); }
             await q.waitTicks(1);

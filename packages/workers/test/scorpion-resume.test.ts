@@ -240,5 +240,9 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(mmSrc).toContain('await q.waitUntil(() => level() === 1 || !q.near(2805, 2785, 1), 4);');
     expect(mmSrc).toContain('await q.waitUntil(() => stop() || inCell() || q.stats.died, 10);');
     expect(mmSrc).toContain('idleTicks >= (adj ? 5 : 2)');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-biohazard.ts'), 'utf8')).toContain('z: ELENA_DOOR.z - 1, tol: 0');
+    const legSrc = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-legends.ts'), 'utf8');
+    expect(legSrc).toContain("useL(ITEM.bar, LOC.anvil), 8)");
+    expect(legSrc).toContain('tick() - vSeenAt >= 1');
     expect(readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8')).toContain('await walk({ x: 2728, z: 3351, level: 0 }, 1);');
 });
