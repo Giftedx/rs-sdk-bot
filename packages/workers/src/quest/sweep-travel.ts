@@ -191,6 +191,44 @@ export async function planTeleportRunes(
     return plan ? extractSpellRunes(plan.legs, idOf) : [];
 }
 
+/**
+ * Plans teleport runes across an optional distant first staging stop (`cheb(from, firstStop) > 120`, e.g.
+ * Edgeville Bank -> Heckel Funch in `eadgar`, Falador West Bank -> Arhein in `trolllove`) plus `firstStop -> dest`,
+ * deducting leg-1 runes from `bank` before planning leg 2 so reserves are never double-spent.
+ */
+export async function planStageTeleportRunes(
+    world: World,
+    from: Tile,
+    firstStop: Tile | undefined,
+    dest: Tile,
+    acct: Account,
+    bank: readonly Item[],
+    nameOf: (id: number) => string | undefined,
+    idOf: (name: string) => number | undefined,
+    budgetMs = SWEEP_PLAN_BUDGET_MS,
+    offThreadPlan = planTripOffThread,
+    priceDetour = false,
+): Promise<Item[]> {
+    if (priceDetour || !firstStop || from.level !== 0 || from.z >= UNDERGROUND || firstStop.level !== 0 || firstStop.z >= UNDERGROUND || cheb(from, firstStop) <= 120) {
+        return planTeleportRunes(world, from, dest, acct, bank, nameOf, idOf, budgetMs, offThreadPlan, priceDetour);
+    }
+    const leg1 = await planTeleportRunes(world, from, firstStop, acct, bank, nameOf, idOf, budgetMs, offThreadPlan, false);
+    const spent = new Map<number, number>();
+    for (const r of leg1) spent.set(r.id, (spent.get(r.id) ?? 0) + r.count);
+    const bankAfter = spent.size
+        ? bank.map((b) => {
+            const used = spent.get(b.id) ?? 0;
+            return used > 0 ? { id: b.id, count: Math.max(0, b.count - used) } : b;
+        })
+        : bank;
+    const leg2 = cheb(firstStop, dest) > 120 || dest.z >= UNDERGROUND || dest.level !== 0
+        ? await planTeleportRunes(world, firstStop, dest, acct, bankAfter, nameOf, idOf, budgetMs, offThreadPlan, false)
+        : [];
+    const totals = new Map<number, number>();
+    for (const r of [...leg1, ...leg2]) totals.set(r.id, (totals.get(r.id) ?? 0) + r.count);
+    return [...totals.entries()].map(([id, count]) => ({ id, count }));
+}
+
 /** The pack slots that `inputs` take beside the pack's own stacks: one a new stackable id, one an unstackable item. */
 export function inputSlots(s: Session, inputs: readonly Item[]): number {
     const client = s.client as { objType?: (id: number) => { stackable: boolean } };
@@ -1704,52 +1742,73 @@ async function walkFarLegs(
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
-    } else if (curPos.level === 0 && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
-        const hops = to.z < UNDERGROUND ? hopsTo(curPos, to) : [];
-        const shortcut = (o: { plan: Pick<TripPlan, 'cost' | 'legs'> | null }) =>
-            sweepPlanShortcut(o.plan, curPos, to, hops);
-        const planning = settle(sweepPlanOutcome(world, curPos, to, acct));
-        // A plan that does not come in the grace: the ground walk below starts while the search goes on, and a plan
-        // that proves no route or takes a shortcut stops it (early-walk.ts). The Ardougne gate and the east boats
-        // keep their own walks.
-        const early = routerOverride || (curPos.z < 3383 && to.x === 2466 && to.z === 3494) || eastOfArdougne(curPos, to, acct)
-            ? { kind: 'plan' as const, plan: await planning }
-            : await walkWhilePlanning({
-                planned: planning,
-                graceMs: EARLY_WALK_GRACE_MS,
-                // goTo walks the plan only from near its start (precomputedPlan near): farther on, a shortcut would
-                // be searched again from there, so the walk goes on.
-                wants: (o) => o.noRoute || (shortcut(o) && nearPlanStart(atTile(s), curPos)),
-                walk: async (stop) => {
-                    const outer = signal;
-                    signal = outer ? AbortSignal.any([outer, stop]) : stop;
-                    console.log(`QUEST_SWEEP_EARLY_WALK ${JSON.stringify({ from: curPos, to })}`);
-                    try { return await walkRest(); } finally { signal = outer; }
-                },
-            });
-        if (early.kind === 'walked') {
-            console.log(`QUEST_SWEEP_EARLY_END ${JSON.stringify({ from: curPos, to, at: atTile(s), ok: early.walked.ok })}`);
-            return early.walked;
+    } else if (curPos.level === 0 && curPos.z < UNDERGROUND) {
+        const transports = to.level === 0 && to.z < UNDERGROUND
+            ? null
+            : (world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports()));
+        const planTo = transports ? approachOf(transports, to) : to;
+        const planStraight = cheb(curPos, planTo);
+        if (planTo.level === 0 && planTo.z < UNDERGROUND && planStraight > 30 && !crossesWilderness(curPos, planTo)) {
+            const hops = hopsTo(curPos, planTo);
+            const shortcut = (o: { plan: Pick<TripPlan, 'cost' | 'legs'> | null }) =>
+                sweepPlanShortcut(o.plan, curPos, planTo, hops);
+            const planning = settle(sweepPlanOutcome(world, curPos, planTo, acct));
+            // A plan that does not come in the grace: the ground walk below starts while the search goes on, and a plan
+            // that proves no route or takes a shortcut stops it (early-walk.ts). The Ardougne gate and the east boats
+            // keep their own walks.
+            const early = routerOverride || (curPos.z < 3383 && planTo.x === 2466 && planTo.z === 3494) || eastOfArdougne(curPos, planTo, acct)
+                ? { kind: 'plan' as const, plan: await planning }
+                : await walkWhilePlanning({
+                    planned: planning,
+                    graceMs: EARLY_WALK_GRACE_MS,
+                    // goTo walks the plan only from near its start (precomputedPlan near): farther on, a shortcut would
+                    // be searched again from there, so the walk goes on.
+                    wants: (o) => o.noRoute || (shortcut(o) && nearPlanStart(atTile(s), curPos)),
+                    walk: async (stop) => {
+                        const outer = signal;
+                        signal = outer ? AbortSignal.any([outer, stop]) : stop;
+                        console.log(`QUEST_SWEEP_EARLY_WALK ${JSON.stringify({ from: curPos, to })}`);
+                        try { return await walkRest(); } finally { signal = outer; }
+                    },
+                });
+            if (early.kind === 'walked') {
+                console.log(`QUEST_SWEEP_EARLY_END ${JSON.stringify({ from: curPos, to, at: atTile(s), ok: early.walked.ok })}`);
+                return early.walked;
+            }
+            const { plan, noRoute } = early.kind === 'splice' ? early.plan : unwrap(early.plan);
+            const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
+            const significantShortcut = !!plan && shortcut({ plan });
+            console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to: planTo, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(plan ? { cost: plan.cost, hopLength: hopRouteLength(curPos, planTo, hops) } : {}), ...(noRoute ? { noRoute } : {}), ...(early.kind === 'splice' ? { spliced: atTile(s) } : {}) })}`);
+            if (stopped()) return STOPPED;
+            if (significantShortcut && plan) {
+                const approached = await router(planTo, { from: curPos, to: planTo, plan, near: true });
+                if (to.level === 0 && to.z < UNDERGROUND) return approached;
+                if (stopped()) return STOPPED;
+                if (approached.ok) return router(to);
+                // Fall back to ground hops/walkRest when an upstairs shortcut edge (e.g. Magic Guild portal) is rejected.
+                return walkRest();
+            }
+            // A straight corridor from Ardougne ends outside the east fence.
+            // Keep any valid tree transport, otherwise cross the observed gate.
+            if (!routerOverride && curPos.z < 3383 && planTo.x === 2466 && planTo.z === 3494 && !noRoute) {
+                if (plan) {
+                    const approached = await router(planTo, { from: curPos, to: planTo, plan });
+                    if (to.level === 0 && to.z < UNDERGROUND) return approached;
+                    if (stopped()) return STOPPED;
+                    if (approached.ok) return router(to);
+                    return walkRest();
+                }
+                const entered = await enterStronghold(heckelIO(s, world, reserve));
+                if (!entered.ok || stopped()) return stopped() ? STOPPED : entered;
+                const walked = await walkCorridor(await sessionWalker(s), [[planTo.x, planTo.z, 1]]);
+                if (to.level === 0 && to.z < UNDERGROUND) return walked.ok ? walked : router(to);
+                return router(to);
+            }
+            // A search that proved no route (without the bank) goes to goTo, which searches again with the bank and walks
+            // only a route it finds. The ground hops walk toward the goal before any search: Tourist Trap's hammer gather
+            // walked from Draynor to 3002,3133 for the spawns at 2989,3061 and 2963,3058, then found no route to either.
+            if (noRoute) return router(to);
         }
-        const { plan, noRoute } = early.kind === 'splice' ? early.plan : unwrap(early.plan);
-        const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
-        const significantShortcut = !!plan && shortcut({ plan });
-        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(plan ? { cost: plan.cost, hopLength: hopRouteLength(curPos, to, hops) } : {}), ...(noRoute ? { noRoute } : {}), ...(early.kind === 'splice' ? { spliced: atTile(s) } : {}) })}`);
-        if (stopped()) return STOPPED;
-        if (significantShortcut && plan) return router(to, { from: curPos, to, plan, near: true });
-        // A straight corridor from Ardougne ends outside the east fence.
-        // Keep any valid tree transport, otherwise cross the observed gate.
-        if (!routerOverride && curPos.z < 3383 && to.x === 2466 && to.z === 3494 && !noRoute) {
-            if (plan) return router(to, { from: curPos, to, plan });
-            const entered = await enterStronghold(heckelIO(s, world, reserve));
-            if (!entered.ok || stopped()) return stopped() ? STOPPED : entered;
-            const walked = await walkCorridor(await sessionWalker(s), [[to.x, to.z, 1]]);
-            return walked.ok ? walked : router(to);
-        }
-        // A search that proved no route (without the bank) goes to goTo, which searches again with the bank and walks
-        // only a route it finds. The ground hops walk toward the goal before any search: Tourist Trap's hammer gather
-        // walked from Draynor to 3002,3133 for the spawns at 2989,3061 and 2963,3058, then found no route to either.
-        if (noRoute) return router(to);
     }
     if (stopped()) return STOPPED;
     return walkRest();

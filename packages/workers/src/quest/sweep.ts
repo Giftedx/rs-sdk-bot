@@ -80,6 +80,7 @@ import {
     STURDY_MEALS,
     STURDY_OPTIONAL,
     UNDERGROUND,
+    approachOf,
     WORN_KIT,
     BANKS,
     bareDeposits,
@@ -208,6 +209,7 @@ import {
     lightAtBank,
     leaveWestArdougne,
     manorIO,
+    planStageTeleportRunes,
     planTeleportRunes,
     prayBefore,
     raiseFare,
@@ -2056,7 +2058,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 : reserveLaws > 0
                     ? rows().map((r) => (r.id === 563 ? { id: 563, count: Math.max(0, r.count - reserveLaws) } : r))
                     : rows();
-            const teleRunes = () => planTeleportRunes(world, here(), preset.position as Tile, sweepAcct, bankForTele, (id) => catalogItem(id)?.debugname, itemIdOf, undefined, undefined, Boolean(viewRows));
+            const firstBuyTile = shop.buys[0]?.tile;
+            const firstStageStop = firstBuyTile
+                ? (firstBuyTile.level === 0 && firstBuyTile.z < UNDERGROUND
+                    ? firstBuyTile
+                    : approachOf(world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports()), firstBuyTile))
+                : undefined;
+            const teleRunes = () => planStageTeleportRunes(world, here(), firstStageStop, preset.position as Tile, sweepAcct, bankForTele, (id) => catalogItem(id)?.debugname, itemIdOf, undefined, undefined, Boolean(viewRows));
             // The bank-view pass only decides whether to walk to a bank, and any bank work replans at the open bank, rune
             // plan included. So the view pass asks for the rune plan only when nothing else takes it to the bank: live
             // IronKilt stood 12.3 s and 6.0 s at the view for a rune plan that the open bank made again (troll chain).

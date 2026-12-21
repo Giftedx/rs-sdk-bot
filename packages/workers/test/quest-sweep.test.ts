@@ -3091,6 +3091,44 @@ test('planTeleportRunes with priceDetour=true skips bank detours beaten by direc
  const fault=async()=>{throw Error('route worker busy');};
  expect(await planTeleportRunes(offWorld,from,to,acct,bank,id=>names.get(id),n=>ids.get(n),5000,fault,true)).toEqual([]);
 });
+
+test('planStageTeleportRunes stages leg-1 teleport to distant first shop and deducts leg-1 runes before leg-2', async () => {
+ const {planStageTeleportRunes}=await import('../src/quest/sweep-travel');
+ const names=new Map([[563,'lawrune'],[556,'airrune'],[554,'firerune']]);
+ const ids=new Map([...names.entries()].map(([id,n])=>[n,id]));
+ const edgeville={x:3094,z:3491,level:0};
+ const grandTree={x:2466,z:3494,level:0};
+ const ardyZoo={x:2612,z:3285,level:0};
+ const acct={items:[],counts:{},coins:0,skills:{Magic:66},quests:{}} as any;
+ const bank=[{id:563,count:2},{id:556,count:10},{id:554,count:4}];
+ const offWorld={offThread:true,route:()=>{throw Error('the game thread must not search');}} as any;
+ const calls: { from: typeof edgeville; to: typeof edgeville; laws: number }[] = [];
+ const mockPlan = async (f: typeof edgeville, t: typeof edgeville, a: any) => {
+  calls.push({ from: f, to: t, laws: a.counts?.lawrune ?? 0 });
+  if (f.x === edgeville.x && t.x === grandTree.x) {
+   return { cost: 40, legs: [{ kind: 'travel', travel: { kind: 'spell', name: 'camelot', runes: [{ item: 'lawrune', count: 1 }, { item: 'airrune', count: 5 }] } }] } as any;
+  }
+  if (f.x === grandTree.x && t.x === ardyZoo.x) {
+   return { cost: 90, legs: [{ kind: 'walk', from: f, to: t, cost: 90 }] } as any;
+  }
+  return { cost: 50, legs: [{ kind: 'travel', travel: { kind: 'spell', name: 'trollheim', runes: [{ item: 'lawrune', count: 2 }, { item: 'firerune', count: 2 }] } }] } as any;
+ };
+
+ // Eadgar: Edgeville -> Grand Tree stages 1 Camelot tele; leg 2 sees bank reduced by 1 law and needs 0 extra tele runes.
+ const eadgarRunes = await planStageTeleportRunes(offWorld, edgeville, grandTree, ardyZoo, acct, bank, id => names.get(id), n => ids.get(n), 5000, mockPlan);
+ expect(eadgarRunes).toEqual([{ id: 563, count: 1 }, { id: 556, count: 5 }]);
+ expect(calls.map(c => ({ fromX: c.from.x, toX: c.to.x, laws: c.laws }))).toEqual([
+  { fromX: 3094, toX: 2466, laws: 2 },
+  { fromX: 2466, toX: 2612, laws: 1 },
+ ]);
+
+ // Nearby first shop (<= 120 tiles) skips two-leg split and plans directly from -> dest.
+ calls.length = 0;
+ const nearShop = { x: 3050, z: 3490, level: 0 };
+ const directRunes = await planStageTeleportRunes(offWorld, edgeville, nearShop, { x: 2827, z: 10066, level: 1 }, acct, bank, id => names.get(id), n => ids.get(n), 5000, mockPlan);
+ expect(directRunes).toEqual([{ id: 563, count: 2 }, { id: 554, count: 2 }]);
+ expect(calls).toHaveLength(1);
+});
 test('the far walk takes a route worker fault as no plan and walks the ground; an aborted run still rejects', async () => {
  const {sweepPlan}=await import('../src/quest/sweep');
  const {executionContext}=await import('../../../vendor/rs-sdk/sdk/execution-context');
