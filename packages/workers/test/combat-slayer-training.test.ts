@@ -19,6 +19,8 @@ test('the three Priest in Peril gated camps need the Salve crossing, including t
 test('hosted bench passes its tick cap after the Slayer target', () => {
     expect(parseSlayerTrainingArgs(['test', '2', 'CAP=800'], '5000')).toEqual({ account: 'test', cap: 800, target: 2 });
     expect(parseSlayerTrainingArgs(['test'], '2000')).toEqual({ account: 'test', cap: 2000, target: 99 });
+    // Entry shim must pass process.argv.slice(2) so plan-row-live host-rewrite injects step argv instead of outer CLI args.
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/route/slayer-training.ts'), 'utf8')).toContain('runSlayerTrainingCli(process.argv.slice(2))');
     expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=0'])).toThrow('Usage');
     expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=60', 'CAP=90'])).toThrow('Usage');
 });
