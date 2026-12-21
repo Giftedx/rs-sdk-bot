@@ -438,3 +438,107 @@ test('SDK adapter: unequips a worn required input such as Dragon dagger (1215) b
  }finally{clearInterval(timer);}
  }
 });
+
+test('cut-bow menu production closes bank via MOVE_GAMECLICK before OpHeldU (Rev 289 ModalState.SIDE)',async()=>{
+ const r=inventoryRecipes().find(x=>x.name==='cut-bow:unstrung_willow_longbow')!;
+ let tick=0,bankOpen=false,gen=0,xp=50000;
+ const cbs=new Set<()=>void>();
+ const inv:{id:number;name:string;count:number;slot:number}[]=[];
+ const bank:{id:number;name:string;count:number;slot:number}[]=[
+  {id:946,name:'Knife',count:1,slot:0},
+  {id:1519,name:'Willow logs',count:28,slot:1},
+ ];
+ const packets:string[]=[];
+ let opHeldUWhileBankOpen=0,pendingCut=0,menuOpen=false;
+ const tickEvents=new Map<number,number>();
+ const recordEvent=(label:string)=>{
+  packets.push(label);
+  tickEvents.set(tick,(tickEvents.get(tick)??0)+1);
+ };
+ const client={
+  writeOpcode:(op:number)=>{
+   if(op===234){recordEvent('moveClose');bankOpen=false;}
+   else if(op===200){
+    recordEvent('writeHeldUse');
+    if(bankOpen){opHeldUWhileBankOpen++;return;}
+    menuOpen=true;
+   }else if(op===180){
+    recordEvent('count');
+    if(menuOpen){pendingCut=inv.filter(i=>i.id===1519).length;menuOpen=false;}
+   }
+  },
+  out:{p1:()=>{},p2:()=>{},p4:()=>{}},
+  flush:()=>{},
+ };
+ const timer=setInterval(()=>{
+  tick++;
+  if(pendingCut>0){
+   const idx=inv.findIndex(i=>i.id===1519);
+   if(idx>=0){inv[idx]={id:58,name:'Willow longbow (u)',count:1,slot:inv[idx]!.slot};xp+=1037;pendingCut--;}
+   else pendingCut=0;
+  }
+  for(const cb of cbs)cb();
+ },1);
+ const s:any={
+  name:'Owned',
+  tick:()=>tick,
+  ended:new Promise(()=>{}),
+  onTick:(cb:()=>void)=>{cbs.add(cb);return()=>cbs.delete(cb);},
+  client,
+  bankObservation:()=>({generation:gen,items:bank}),
+  sdk:{
+   getInventory:()=>inv,
+   getSkill:()=>({level:50}),
+   getSkillXp:()=>xp,
+   getDialog:()=>({isOpen:false}),
+   getState:()=>({player:{lifeId:1,respawnCount:0,worldX:2945,worldZ:3368,level:0},inventory:inv,bank:{isOpen:bankOpen,items:bank},interface:{isOpen:bankOpen}}),
+  },
+  bot:{
+   openBank:async()=>{bankOpen=true;gen++;return{success:true};},
+   closeBank:async()=>{bankOpen=false;return{success:true};},
+   depositItem:async()=>({success:true}),
+  },
+  direct:async(act:any)=>{
+   if(act?.type==='bankDeposit'){
+    recordEvent('bankDeposit');
+    const keep=inv.filter(i=>i.slot!==act.slot&&i.id!==inv.find(x=>x.slot===act.slot)?.id);
+    const dep=inv.filter(i=>!keep.includes(i));
+    inv.length=0;inv.push(...keep);
+    for(const d of dep){const ex=bank.find(b=>b.id===d.id);if(ex)ex.count+=d.count;else bank.push({id:d.id,name:d.name,count:d.count,slot:bank.length});}
+    gen++;
+   }else if(act?.type==='bankWithdraw'){
+    recordEvent('bankWithdraw');
+    const row=bank[act.slot];
+    if(row&&row.count>0){
+     const free=28-inv.length;
+     const amt=act.amount===-1?Math.min(row.count,free):Math.min(row.count,act.amount,free);
+     row.count-=amt;
+     for(let k=0;k<amt;k++){
+      const used=new Set(inv.map(i=>i.slot));
+      let slot=0;while(used.has(slot))slot++;
+      inv.push({id:row.id,name:row.name,count:1,slot});
+     }
+     gen++;
+    }
+   }else if(act?.type==='useItemOnItem'){
+    recordEvent('useItemOnItem');
+    if(bankOpen){opHeldUWhileBankOpen++;return{success:true};}
+    menuOpen=true;
+   }else if(act?.type==='clickComponent'){
+    recordEvent('clickComponent');
+    if(menuOpen&&act.componentId!==8875){pendingCut=inv.filter(i=>i.id===1519).length;menuOpen=false;}
+   }else if(act?.type==='closeModal'){
+    recordEvent('closeModal');
+    bankOpen=false;
+   }
+   return{success:true};
+  },
+ };
+ try{
+  const res=await runInventoryBank(s,r,{maximum:28,cap:200,members:true,allowEmpty:true});
+  expect(res).toMatchObject({ok:true,made:28,banked:28});
+  expect(opHeldUWhileBankOpen).toBe(0);
+  expect(packets.filter(p=>p==='moveClose').length).toBeGreaterThanOrEqual(2);
+  expect(Math.max(...tickEvents.values())).toBeLessThanOrEqual(5);
+ }finally{clearInterval(timer);}
+});
