@@ -960,3 +960,39 @@ test('inDimintheisEstate gates Varrock East Bank and north fence through guidorg
     expect(inDimintheisEstate({ x: 3269, z: 3167, level: 0 })).toBe(false);
     expect(inDimintheisEstate({ x: 3280, z: 3403, level: 1 })).toBe(false);
 });
+
+test('tbwtMonkeyCastTools nets against preset need so melee+Prayer TBWT with 14 Mind runes skips Yanille', async () => {
+    const { tbwtMonkeyCastTools } = await import('../src/quest/sweep');
+    const { toolPlan } = await import('../src/quest/sweep-plan');
+
+    // MoreHaggis plan-67 baseline: preset need already includes 9 Mind + 18 Air + 31 Fire; bank holds 14 Mind + 156 Air + Staff of Fire.
+    const need = new Map<number, number>([[558, 9], [556, 18], [554, 31]]);
+    const tools = tbwtMonkeyCastTools(need, true, true);
+    expect(tools).toEqual([{ id: 558, count: 3 }, { id: 556, count: 6 }]);
+
+    const bank = [{ id: 558, count: 14 }, { id: 556, count: 156 }, { id: 554, count: 79 }];
+    const baseWithdraw = [{ id: 558, count: 9 }, { id: 556, count: 18 }, { id: 554, count: 31 }];
+    const planned = toolPlan(tools, need, [], [], bank, baseWithdraw);
+    expect(planned.missing).toEqual([]);
+    expect(planned.withdraw).toEqual([{ id: 558, count: 3 }, { id: 556, count: 6 }]);
+
+    // Without Staff of Fire and with empty need, melee+Prayer still brings 12 Mind / 24 Air / 36 Fire for the 6-HP monkey.
+    expect(tbwtMonkeyCastTools(new Map(), false, true)).toEqual([
+        { id: 558, count: 12 },
+        { id: 556, count: 24 },
+        { id: 554, count: 36 },
+    ]);
+
+    // Without melee+Prayer (hobgoblins maged), preserves full Chaos/Mind/Air/Fire combat rune pack.
+    expect(tbwtMonkeyCastTools(need, true, false)).toEqual([
+        { id: 562, count: 60 },
+        { id: 558, count: 150 },
+        { id: 556, count: 400 },
+    ]);
+    expect(tbwtMonkeyCastTools(need, false, false)).toEqual([
+        { id: 562, count: 60 },
+        { id: 558, count: 150 },
+        { id: 556, count: 400 },
+        { id: 554, count: 300 },
+    ]);
+});

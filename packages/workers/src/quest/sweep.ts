@@ -1250,6 +1250,33 @@ function observeQuestFlags(s: Session) {
     void s.ended.then(off);
 }
 
+/**
+ * Combat runes added to `gather.tools` for Tai Bwo Wannai Trio when jogre bones or a non-bronze spear still need to be
+ * gathered in-quest. With a melee weapon and Prayer >= 20, jogres and hobgoblins are fought in melee and spells are only
+ * cast on the single 6-HP Karamja Monkey (1-2 Fire Strikes). Because `toolPlan` adds `tools + need` for runes, emit only
+ * the shortfall above `need` to reach 12 Mind / 24 Air (/ 36 Fire without Fire Staff) so a 14-Mind bank skips Yanille.
+ */
+export function tbwtMonkeyCastTools(
+    need: ReadonlyMap<number, number>,
+    hasFireStaff: boolean,
+    meleePrayer: boolean,
+): Item[] {
+    if (!meleePrayer) {
+        const out: Item[] = [{ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 }];
+        if (!hasFireStaff) out.push({ id: 554, count: 300 });
+        return out;
+    }
+    const targets: readonly [number, number][] = hasFireStaff
+        ? [[558, 12], [556, 24]]
+        : [[558, 12], [556, 24], [554, 36]];
+    const out: Item[] = [];
+    for (const [id, total] of targets) {
+        const extra = total - (need.get(id) ?? 0);
+        if (extra > 0) out.push({ id, count: extra });
+    }
+    return out;
+}
+
 export async function sweep(
     account: string,
     quest: string,
@@ -2096,13 +2123,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
                     const hasFireStaff = countItems(owned, 1387) > 0;
                     if (hasFireStaff) gather.tools.push({ id: 1387, count: 1 });
-                    if (weapon !== undefined && baseLevel('Prayer') >= 20) {
-                        gather.tools.push({ id: 558, count: 15 }, { id: 556, count: 30 });
-                        if (!hasFireStaff) gather.tools.push({ id: 554, count: 45 });
-                    } else {
-                        gather.tools.push({ id: 562, count: 60 }, { id: 558, count: 150 }, { id: 556, count: 400 });
-                        if (!hasFireStaff) gather.tools.push({ id: 554, count: 300 });
-                    }
+                    gather.tools.push(...tbwtMonkeyCastTools(need, hasFireStaff, weapon !== undefined && baseLevel('Prayer') >= 20));
                 }
             }
             const training = questSkillTraining(quest, skill);

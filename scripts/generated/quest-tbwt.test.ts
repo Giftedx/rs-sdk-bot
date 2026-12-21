@@ -272,3 +272,22 @@ test('Holy Lake karambwanji deadline is loop-relative so a long hobgoblin spear 
     expect(source).toContain('const kjiDeadline = trioLakeKjiDeadline(kjiStart);');
     expect(source).not.toMatch(/q\.T\(\)\s*>\s*6500/);
 });
+
+test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redundant Holy Lake and Musa Point detours', async () => {
+    const { tbwtBuyRumBeforeLubufu, tbwtNeedsHolyLakeStep, tbwtPostLubufuKjiKeep } = await import('./quest-tbwt');
+
+    // Only buy rum before Lubufu when the peninsula spear loop already returned to Musa Point.
+    expect(tbwtBuyRumBeforeLubufu(true)).toBe(true);
+    expect(tbwtBuyRumBeforeLubufu(false)).toBe(false);
+
+    // Keep 1 karambwanji after Lubufu until burnt jogre bones are pasted or marinated.
+    expect(tbwtPostLubufuKjiKeep({ hasMarinade: false, hasJogrePaste: false })).toBe(1);
+    expect(tbwtPostLubufuKjiKeep({ hasMarinade: false, hasJogrePaste: true })).toBe(0);
+    expect(tbwtPostLubufuKjiKeep({ hasMarinade: true, hasJogrePaste: false })).toBe(0);
+
+    // Step 5 (Holy Lake) is skipped only when both the 2nd vessel and pasted/marinated bones are already held.
+    expect(tbwtNeedsHolyLakeStep({ hasVessel: true, hasMarinade: true, hasJogrePaste: false })).toBe(false);
+    expect(tbwtNeedsHolyLakeStep({ hasVessel: true, hasMarinade: false, hasJogrePaste: true })).toBe(false);
+    expect(tbwtNeedsHolyLakeStep({ hasVessel: true, hasMarinade: false, hasJogrePaste: false })).toBe(true);
+    expect(tbwtNeedsHolyLakeStep({ hasVessel: false, hasMarinade: true, hasJogrePaste: false })).toBe(true);
+});
