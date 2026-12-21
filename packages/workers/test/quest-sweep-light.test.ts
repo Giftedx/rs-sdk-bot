@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { inDimintheisEstate, VARROCK_EAST_GATE } from '../src/quest/sweep-travel';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
@@ -947,4 +948,15 @@ test('a seller whose walk failed is tried once more before the buy ends with a l
         shops.stop();
         resetDrainedShopsForTest();
     }
+});
+
+test('inDimintheisEstate gates Varrock East Bank and north fence through guidorgatelclosed (2050)', () => {
+    expect(VARROCK_EAST_GATE).toEqual({ id: 2050, x: 3264, z: 3405 });
+    expect(inDimintheisEstate({ x: 3280, z: 3403, level: 0 })).toBe(true);
+    expect(inDimintheisEstate({ x: 3264, z: 3405, level: 0 })).toBe(true);
+    expect(inDimintheisEstate({ x: 3263, z: 3405, level: 0 })).toBe(false);
+    expect(inDimintheisEstate({ x: 3252, z: 3420, level: 0 })).toBe(false);
+    expect(inDimintheisEstate({ x: 3280, z: 3408, level: 0 })).toBe(false);
+    expect(inDimintheisEstate({ x: 3269, z: 3167, level: 0 })).toBe(false);
+    expect(inDimintheisEstate({ x: 3280, z: 3403, level: 1 })).toBe(false);
 });

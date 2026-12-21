@@ -2194,8 +2194,40 @@ export async function reachStart(
         if (!await waitUntil(s, inside, { timeoutTicks: 8 })) throw Error('Lathas room entry unobserved');
         return;
     }
+    // Dimintheis's estate (3280,3403) sits behind Varrock's east teleport gate (guidorgatelclosed 2050 at 3264,3405,
+    // area_varrock/scripts/east_gate.rs2). When staging from outside the estate (e.g. Varrock East Bank 3252,3420),
+    // walk to the gate west tile (3263,3405), op 1 to teleport across to x >= 3264, wait for p_delay(0), then walk in.
+    if (quest === 'crest' && inDimintheisEstate(start) && !(p && inDimintheisEstate({ x: p.worldX, z: p.worldZ, level: p.level }))) {
+        const westTile = { x: VARROCK_EAST_GATE.x - 1, z: VARROCK_EAST_GATE.z, level: 0 } as const;
+        const w = await walkFar(s, world, westTile, 150, { reserve });
+        if (!w.ok) throw Error(`Varrock east gate approach failed: ${w.reason} ${w.detail}`);
+        const deps = await walker();
+        if (atTile(s).x !== westTile.x || atTile(s).z !== westTile.z) {
+            await walkPath(deps, [{ x: westTile.x, z: westTile.z, tol: 0 }], { maxTicks: 20 });
+        }
+        for (let i = 0; i < 6 && atTile(s).x < VARROCK_EAST_GATE.x; i++) {
+            const loc = (s.sdk.getState()?.nearbyLocs ?? []).find(
+                (l: any) => l.id === VARROCK_EAST_GATE.id && l.x === VARROCK_EAST_GATE.x && l.z === VARROCK_EAST_GATE.z,
+            );
+            if (loc) await s.bot.interactLoc(loc, 1);
+            else await s.direct({ type: 'interactLoc', locId: VARROCK_EAST_GATE.id, x: VARROCK_EAST_GATE.x, z: VARROCK_EAST_GATE.z, optionIndex: 1, reason: 'SDK' });
+            await waitUntil(s, () => atTile(s).x >= VARROCK_EAST_GATE.x, { timeoutTicks: 8 });
+        }
+        if (atTile(s).x < VARROCK_EAST_GATE.x) throw Error('Varrock east gate did not open for crest start');
+        // east_gate.rs2:49 runs p_delay(0) after p_teleport; wait 1 tick so the follow-up walkTo is not refused.
+        await waitTicks(s, 1);
+        const r = await walkPath(deps, [{ x: start.x, z: start.z, tol: 2 }], { maxTicks: 60 });
+        if (!r.ok) throw Error(`Dimintheis approach failed: ${r.detail}`);
+        return;
+    }
     const r = await walkFar(s, world, start, 150, { reserve });
     if (!r.ok) throw Error(`start walk failed to ${JSON.stringify(start)}: ${r.reason} ${r.detail}`);
+}
+
+export const VARROCK_EAST_GATE = { id: 2050, x: 3264, z: 3405 } as const;
+
+export function inDimintheisEstate(t: { x: number; z: number; level: number }): boolean {
+    return t.level === 0 && t.x >= VARROCK_EAST_GATE.x && t.x <= 3285 && t.z >= 3394 && t.z <= 3407;
 }
 
 const inHauntedMineGrid = (p: { worldX: number; worldZ: number; level: number }) =>

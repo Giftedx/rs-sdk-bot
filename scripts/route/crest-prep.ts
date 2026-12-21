@@ -1177,7 +1177,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             ...(needEarthRunes > 0 ? [{ id: CREST_PREP_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.earth) + needEarthRunes }] : []),
             ...(needFireRunes > 0 ? [{ id: CREST_PREP_ITEMS.fire, pattern: /^fire rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.fire) + needFireRunes }] : []),
             ...(needDeathRunes > 0 ? [{ id: CREST_PREP_ITEMS.death, pattern: /^death rune$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.death) + needDeathRunes }] : []),
-        ]);
+        ], { junk: JUNK_NET_DROPS });
     }
 
     // Bank beside Dimintheis (Varrock East Bank via Varrock Teleport; fallback Al Kharid Bank via Lumbridge Teleport).
