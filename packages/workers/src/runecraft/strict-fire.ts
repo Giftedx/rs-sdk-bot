@@ -8,6 +8,8 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
+import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
+import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { canUseFastUnequipDirect, depositRunePack, openObservedRuneBank, unequipBatchFastOrBot } from '../combat/tick-combat';
 import { ESSENCE_SITES, type EssenceSite, parseEssenceSite, runEssenceGatherer } from '../gather/mining';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
@@ -168,6 +170,7 @@ export function planDuelingPrep(opts: {
     bankItems: readonly { id: number; count: number }[];
     miningLevel: number;
     smithingLevel?: number;
+    combatLevel?: number;
     magicLevel: number;
     craftingLevel: number;
     canArdyTele: boolean;
@@ -189,6 +192,8 @@ export function planDuelingPrep(opts: {
     } = opts;
     const canSmeltGold = (opts.smithingLevel ?? 40) >= 40;
     const allowGoldMine = opts.allowGoldMine !== false && canSmeltGold;
+    // Brimhaven NW gold mine (2733,3225) has lvl-20 cowardly poison_scorpions (all.npc:2770-2800): aggressive iff combatLevel <= 40.
+    const safeBrimhaven = (opts.combatLevel ?? 41) > 40;
     const maxRingsCap = Math.min(opts.maxRings ?? 10, 10);
     if (maxRingsCap < 1 || magicLevel < 27 || craftingLevel < 27) return null;
 
@@ -226,11 +231,12 @@ export function planDuelingPrep(opts: {
         const rem2 = rem1 - (buyAlKharidCut ? 1 : 0);
         const buyArdyEmerald = rem2 >= 1;
         if (rem2 > 1) continue;
-        if (buyArdyEmerald && !canArdyTeleNow) continue;
+        const canArdyForOres = oresNeededToMine === 0 || safeBrimhaven;
+        if (buyArdyEmerald && (!canArdyTeleNow || !canArdyForOres)) continue;
 
-        const useArdyRoute = canArdyTeleNow && (oresNeededToMine > 2 || buyArdyEmerald);
+        const useArdyRoute = canArdyTeleNow && canArdyForOres && (oresNeededToMine > 2 || buyArdyEmerald);
         const usesRimmington = !useArdyRoute && oresNeededToMine > 2 && canRimmingtonBase;
-        const maxMineOres = useArdyRoute ? 10 : 2 + (usesRimmington ? 2 : 0);
+        const maxMineOres = useArdyRoute && safeBrimhaven ? 10 : 2 + (usesRimmington ? 2 : 0);
         if (oresNeededToMine > maxMineOres) continue;
 
         const travelAirs = useArdyRoute ? 3 : usesRimmington ? 6 : 0;
@@ -406,9 +412,12 @@ export async function craftAlKharidDuelingToCastleWars(
         return false;
     };
 
+    const offShop = hasIronmanLossGate(s.client) ? attachIronmanShopGuard(s, { account: s.name }) : undefined;
+    try {
     if (!s.bankObservation?.()) await openBankChecked('dueling-prep-load');
     const miningLvl = s.sdk.getSkill('Mining')?.baseLevel ?? 1;
     const smithingLvl = s.sdk.getSkill('Smithing')?.baseLevel ?? 1;
+    const combatLvl = s.sdk.getState()?.player?.combatLevel ?? 3;
     const canInteractLoc = typeof s.sdk.sendInteractLoc === 'function';
     const canClickComponent = typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function';
     const canShop = typeof s.bot?.openShop === 'function' && typeof s.bot?.buyFromShop === 'function' && typeof s.bot?.closeShop === 'function';
@@ -417,6 +426,7 @@ export async function craftAlKharidDuelingToCastleWars(
         bankItems: curBankItems(),
         miningLevel: miningLvl,
         smithingLevel: smithingLvl,
+        combatLevel: combatLvl,
         magicLevel: magicLevel(),
         craftingLevel: craftLevel(),
         canArdyTele: canCastArdougneTeleport(s),
@@ -473,7 +483,7 @@ export async function craftAlKharidDuelingToCastleWars(
         if (!tr.ok || stop()) return;
         const startOres = invCount(GOLD_ORE_ID);
         let failRocks = 0;
-        while (invCount(GOLD_ORE_ID) - startOres < desiredOres && !stop() && failRocks < 6) {
+        while (invCount(GOLD_ORE_ID) - startOres < desiredOres && s.sdk.getInventory().length < 28 && !stop() && failRocks < 6) {
             const rock = (s.sdk.getState()?.nearbyLocs ?? [])
                 .filter(l => (l.id === 2098 || l.id === 2099) && l.reachable !== false && l.distance <= 8)
                 .sort((a, b) => a.distance - b.distance)[0];
@@ -695,6 +705,9 @@ export async function craftAlKharidDuelingToCastleWars(
         at: pos() ? { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } : null,
     }));
     return true;
+    } finally {
+        offShop?.();
+    }
 }
 
 export async function runStrictFireRunecraft(
@@ -1095,6 +1108,7 @@ export async function runStrictFireRunecraft(
                     bankItems: bankItemsNow(),
                     miningLevel: s.sdk.getSkill('Mining')?.baseLevel ?? 1,
                     smithingLevel: s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
+                    combatLevel: s.sdk.getState()?.player?.combatLevel ?? 3,
                     magicLevel: magicLevel(),
                     craftingLevel: s.sdk.getSkill('Crafting')?.baseLevel ?? 1,
                     canArdyTele: canCastArdougneTeleport(s),

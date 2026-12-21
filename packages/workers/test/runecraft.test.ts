@@ -4729,4 +4729,61 @@ test('planDuelingPrep scales MoreHaggis to 7 rings via Ardy Gem Stall (Diamond s
         canClickComponent: true,
     });
     expect(planLowSmith).toBeNull();
+
+    // Low-combat accounts (combatLevel <= 40) skip Brimhaven lvl-20 poison scorpions -> Rimmington fallback (4 rings),
+    // while combatLevel >= 41 uses Brimhaven (7 rings) and combatLevel <= 40 with banked gold bars (0 mining) still allows Ardy Gem Stall.
+    const planCb40 = planDuelingPrep({
+        bankItems: baseBank,
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 40,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planCb40).toMatchObject({
+        targetRings: 4,
+        useArdyRoute: false,
+        usesRimmington: true,
+        buyArdyEmerald: false,
+        oresNeededToMine: 4,
+    });
+    const planCb41 = planDuelingPrep({
+        bankItems: baseBank,
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 41,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planCb41).toMatchObject({
+        targetRings: 7,
+        useArdyRoute: true,
+        oresNeededToMine: 7,
+    });
+    const planCb40Bars = planDuelingPrep({
+        bankItems: [...baseBank, { id: 2357, count: 7 }],
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 40,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+    });
+    expect(planCb40Bars).toMatchObject({
+        targetRings: 7,
+        useArdyRoute: true,
+        buyArdyEmerald: true,
+        oresNeededToMine: 0,
+    });
 });
