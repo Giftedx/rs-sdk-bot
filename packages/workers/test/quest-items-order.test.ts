@@ -257,7 +257,30 @@ test('Hetty from Seers replans the glider route before moving and checks the rep
   await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('bank refused');
   expect(route).toHaveBeenCalledTimes(2);
   expect(plan.mock.calls[4]![1]).toEqual({x:2894,z:3430,level:0});
-  expect(plan.mock.calls[5]![2]).toEqual({...actor,coins:0});
+  expect(plan.mock.calls[5]![2]).toEqual({...actor,coins:0,counts:{lawrune:0}});
+  // The unlocked portal and Camelot teleports fail Hetty's travel contract even with the runes in the pack.
+  const packed={...actor,items:['lawrune','airrune'],counts:{lawrune:2,airrune:10}};
+  account.mockReturnValue(packed);
+  const start={x:2618,z:3332,level:0}, seers={x:2724,z:3493,level:0};
+  const taverley={x:2894,z:3430,level:0}, bank={x:3092,z:3243,level:0};
+  state.player={level:0,worldX:start.x,worldZ:start.z,hp:99};
+  route.mockClear();
+  plan.mockClear();
+  blocked=true;
+  plan.mockImplementation(async(from,to,a)=>({
+   cost:300,legs:from.x===start.x && to.x===bank.x
+    ? [{kind:'travel',travel:{kind:'loc',coins:0},to}]
+    : a.items.includes('lawrune') || a.counts?.lawrune ? [{kind:'travel',travel:{kind:'spell',coins:0},to}]
+    : (from.x===start.x && to.x===taverley.x || blocked && to.x===bank.x) ? [bad] : [{kind:'walk',to}],
+  }) as any);
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('unsupported route');
+  expect(route).not.toHaveBeenCalled();
+  blocked=false;
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('bank refused');
+  expect(route.mock.calls.map(([,legs])=>legs[0]!.to)).toEqual([seers,taverley,bank]);
+  expect(plan.mock.calls.every(([, ,a])=>a.coins===0 && a.skills.hitpoints===99)).toBe(true);
+  expect(packed.counts).toEqual({lawrune:2,airrune:10});
+  expect(packed.items).toEqual(['lawrune','airrune']);
   expect(actor.questStages.grandtree).toBe(160);
   expect(actor.varps.grandtree).toBe(160);
  }finally{account.mockRestore();plan.mockRestore();route.mockRestore();}
