@@ -143,6 +143,16 @@ export interface QuestBallOptions {
     keepAlive?: boolean;
 }
 
+export function ballShouldAttack(
+    dialogOpen: boolean,
+    toggled: boolean,
+    engaged: boolean,
+    targetChanged: boolean,
+    periodic: boolean,
+): boolean {
+    return !dialogOpen && (toggled || ((targetChanged || periodic) && !engaged));
+}
+
 export async function runQuestBall(opts: QuestBallOptions = {}): Promise<void> {
 const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
@@ -387,11 +397,15 @@ try {
                 } else {
                     const pts = q.st()?.prayers?.prayerPoints ?? 0;
                     const wantFlick = wantPfm && canUseMeleeProtectFlick(prayLevel, meleeOffence, pts);
-                    if (wantFlick && n) {
-                        meleeHold ??= holdSessionPrayer(q.s.sdk);
+                    let toggled = false;
+                    if (wantFlick && (n || meleeHold)) {
+                        if (!meleeHold) {
+                            meleeHold = holdSessionPrayer(q.s.sdk);
+                            lastFlick = q.T() - 3;
+                        }
                         const active = q.st()?.prayers?.activePrayers;
                         const activeOffence = meleeOffence.filter(idx => !!active?.[idx]);
-                        const due = meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T());
+                        const due = !q.dialogOpen() && meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T());
                         const ops = meleeProtectPrayerOps({
                             protectOn: !!active?.[PFM],
                             activeOffence,
@@ -399,17 +413,22 @@ try {
                             points: pts,
                             needFlick: due,
                         });
-                        for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
-                        if (ops.flicked) lastFlick = q.T();
+                        if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
+                            for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                            toggled = true;
+                            if (ops.flicked) lastFlick = q.T();
+                        }
                     } else if (meleeHold && !wantFlick) {
                         const active = q.st()?.prayers?.activePrayers;
-                        for (const idx of meleeOffence) {
-                            if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                        if (!q.dialogOpen()) {
+                            for (const idx of meleeOffence) {
+                                if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+                            }
                         }
                         meleeHold.release();
                         meleeHold = undefined;
                     }
-                    if (n && (n.index !== lastTarget || t % 6 === 0) && !q.engaged(n)) {
+                    if (n && ballShouldAttack(q.dialogOpen(), toggled, q.engaged(n), n.index !== lastTarget, t % 6 === 0)) {
                         await attack(n);
                         lastTarget = n.index;
                     }

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backTileWatched, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
+import { backTileWatched, ballShouldAttack, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
 import { canUseMeleeProtectFlick, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 
@@ -128,4 +128,8 @@ test('Witchs House melee flick helpers keep <=4 toggles/tick, require Prayer >= 
     expect(flick.flicked).toBe(true);
     expect(flick.toggles.length).toBeLessThanOrEqual(4);
     expect(flick.toggles[flick.toggles.length - 1]).toBe(14);
+    expect(ballShouldAttack(false, true, true, false, false)).toBe(true);
+    expect(ballShouldAttack(true, true, false, true, true)).toBe(false);
+    expect(ballShouldAttack(false, false, true, false, true)).toBe(false);
+    expect(ballShouldAttack(false, false, false, true, false)).toBe(true);
 });
