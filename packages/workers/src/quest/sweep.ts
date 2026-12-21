@@ -455,7 +455,7 @@ export function collectStageStops(
     gatherTiles: readonly (readonly Tile[] | null)[],
     transports: readonly Transport[],
     gatherInputs: ReadonlySet<number>,
-    opts: { allowTour?: boolean; allowPreGather?: boolean; extraPreTiles?: readonly Tile[] } = {},
+    opts: { allowTour?: boolean; allowPreGather?: boolean; extraPreTiles?: readonly Tile[]; gliderUnlocked?: boolean } = {},
 ): Tile[] {
     const allowTour = opts.allowTour ?? true;
     const allowPreGather = opts.allowPreGather ?? true;
@@ -490,7 +490,7 @@ export function collectStageStops(
     const pushBuys = (list: readonly Buy[], nextDest: Tile) => {
         const rem = [...list];
         while (rem.length) {
-            const idx = nextBuyIndex(cursor, rem.map((b) => b.tile), nextDest);
+            const idx = nextBuyIndex(cursor, rem.map((b) => b.tile), nextDest, opts.gliderUnlocked);
             const [picked] = rem.splice(idx, 1);
             pushTile(picked!.tile);
         }
@@ -2260,6 +2260,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     allowTour: !heckelDust && !manorFood && !manorPoison && quest !== 'scorpion',
                     allowPreGather: !manorFood && !manorPoison && quest !== 'scorpion',
                     extraPreTiles: heckelDust ? [HECKEL_DUST.ground] : [],
+                    gliderUnlocked: questFlags(s.client)?.find((f) => f.name === 'The Grand Tree')?.state === 'complete',
                 },
             );
             const runeNameOf = (id: number) => catalogItem(id)?.debugname;
