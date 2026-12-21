@@ -5365,7 +5365,7 @@ test('runRuneBankCraft bursts walkTo+useInventoryItem at Castle Wars without dup
         player.worldX = to.x; player.worldZ = to.z; player.level = to.level;
         return { ok: true, ticks: 1 };
     });
-    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async () => ({ ok: true, ticks: 1 }));
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async () => ({ ok: true, ticks: 1, still: 0, clicks: 0, repaths: 0, doors: 0, next: 0 }));
     const listeners = new Set<() => void>();
     const stopTimer = startTickPump(() => { tick++; for (const fn of listeners) fn(); });
     try {

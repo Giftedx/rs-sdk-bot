@@ -1022,6 +1022,7 @@ export async function runStrictFireRunecraft(
     let peek40kDone = false;
     let pass2Done = false;
     let restockStock: { cut: boolean; uncut: boolean } | null = null;
+    const currentRestockStock = (): { cut: boolean; uncut: boolean } | null => restockStock;
 
     const rubRingToCastleWars = async (): Promise<boolean> => {
         const cwTele = () => {
@@ -1382,6 +1383,7 @@ export async function runStrictFireRunecraft(
             const fireBank = nearestBankForAltar('fire');
             const airBank = nearestBankForAltar('air');
             const canShop = typeof s.bot?.openShop === 'function' && typeof s.bot?.buyFromShop === 'function' && typeof s.bot?.closeShop === 'function';
+            const passRestock = currentRestockStock();
             const duelingPlan0 = !hasRing
                 && process.env.FIRE_DUELING !== '0'
                 && xpForLevel(targetLevel) - rcXp() >= 756
@@ -1399,13 +1401,13 @@ export async function runStrictFireRunecraft(
                     allowGoldMine: typeof s.sdk.sendInteractLoc === 'function',
                     maxRings: Math.max(1, Math.floor((xpForLevel(targetLevel) - rcXp()) / (26 * 7 * (options.xpRate ?? RUNE_BANK_XP_RATE) * 4))),
                     reserveCutDiamonds: targetLevel >= 99 ? 1 : 0,
-                    ...(restockStock ? { allowAlKharidCut: restockStock.cut, allowAlKharidUncut: restockStock.uncut, allowArdyCut: restockStock.cut } : {}),
+                    ...(passRestock ? { allowAlKharidCut: passRestock.cut, allowAlKharidUncut: passRestock.uncut, allowArdyCut: passRestock.cut } : {}),
                 })
                 : null;
             const wantsDuelingPrep = duelingPlan0 !== null;
             const nearAirBank = !!pos() && cheb(pos()!, airBank) <= 12;
             let craftedDirectFromAirBank = false;
-            if (wantsDuelingPrep && duelingPlan0.useArdyRoute && nearAirBank && !restockStock) {
+            if (wantsDuelingPrep && duelingPlan0.useArdyRoute && nearAirBank && !passRestock) {
                 craftedDirectFromAirBank = await tryCraftInitialDuelingRing(airBank, {
                     onShopBuy: t => { if (pass1ShopBuyTick < 0) pass1ShopBuyTick = t; },
                 }).catch(() => false);
@@ -1431,7 +1433,7 @@ export async function runStrictFireRunecraft(
                 if (!tr.ok) throw Error(`route refusal fire bank: ${tr.detail ?? 'walk failed'}`);
             }
             if (wantsDuelingPrep && !craftedDirectFromAirBank && pos() && cheb(pos()!, fireBank) <= 20) {
-                const pass2Stock = restockStock;
+                const pass2Stock = currentRestockStock();
                 restockStock = null;
                 const craftedOk = await tryCraftInitialDuelingRing(fireBank, {
                     ...(pass2Stock ? { allowAlKharidCut: pass2Stock.cut, allowAlKharidUncut: pass2Stock.uncut, allowArdyCut: pass2Stock.cut } : {}),
@@ -1498,7 +1500,7 @@ export async function runStrictFireRunecraft(
             totalConsumed += fireRes.consumed;
             totalCrafted += fireRes.crafted;
             totalTrips += fireRes.trips;
-            if (fireRes.pausedForRestock && restockStock && !stop() && rcLevel() < targetLevel) {
+            if ('pausedForRestock' in fireRes && fireRes.pausedForRestock && currentRestockStock() && !stop() && rcLevel() < targetLevel) {
                 continue;
             }
             if (!fireRes.ok && (rcLevel() < targetLevel || options.finishAtAltar)) {
