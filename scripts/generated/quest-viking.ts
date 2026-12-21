@@ -260,6 +260,27 @@ export function locateRepeats(history: readonly string[]): number {
     return repeats;
 }
 
+export const VIKING_CAMELOT_DEST = { x: 2757, z: 3478 } as const;
+const VIKING_LAW_RUNE = 563;
+const VIKING_AIR_RUNE = 556;
+const VIKING_CAMELOT_MAGIC = 45;
+
+/**
+ * True when Camelot Teleport after Lalli's cauldron (2772,3623 -> 2757,3478, 20 tiles from Seers' Village
+ * Poison Salesman at 2737,3491) beats the ~286t walk around the mountain. Peer banks any unused runes before
+ * Thorvald's arena, and `{ noWalkFallback: true }` falls back cleanly to walking if runes are absent.
+ */
+export function shouldVikingCamelotTele(o: {
+    pos: { worldX: number; worldZ: number } | undefined | null;
+    magicLevel: number;
+    laws: number;
+    airs: number;
+    hasKegLow: boolean;
+}): boolean {
+    if (o.hasKegLow || !o.pos || o.magicLevel < VIKING_CAMELOT_MAGIC || o.laws < 1 || o.airs < 5) return false;
+    return Math.max(Math.abs(o.pos.worldX - NPC.salesman.at.x), Math.abs(o.pos.worldZ - NPC.salesman.at.z)) > 60;
+}
+
 export async function runQuestViking(): Promise<void> {
 const q = await openQuest({ cap: 24000, eatAt: 40, food: [...VIKING_FOOD_IDS], reservedFood: VIKING_RESERVED_FOOD, burst: true });
 const FROM = q.stageName('VK_FROM', STAGES);
@@ -494,7 +515,18 @@ try {
             for (const id of [ITEM.rock, ITEM.cabbage, ITEM.potato, ITEM.onion]) if (q.has(id)) await useLoc(`stew ${id}`, id, LOC.cauldron, () => !q.has(id));
             await talk('lalli fleece', 'lalli', [], got(ITEM.fleece));
         }
-        // 12. Seers' Village: the poison salesman's low-alcohol keg ("Talk about the Fremennik Trials", "Yes").
+        // 12. Seers' Village: Camelot Teleport from Lalli's cauldron (2772,3623 -> 2757,3478, 20 tiles from
+        // Poison Salesman 2737,3491) skips the ~286t walk around the mountain when 1 Law + 5 Air are staged.
+        if (shouldVikingCamelotTele({
+            pos: q.pos(),
+            magicLevel: q.st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1,
+            laws: q.cnt(VIKING_LAW_RUNE),
+            airs: q.cnt(VIKING_AIR_RUNE),
+            hasKegLow: q.has(ITEM.kegLow),
+        })) {
+            await q.teleport('camelot teleport', 'magic:camelot_teleport', VIKING_CAMELOT_DEST.x, VIKING_CAMELOT_DEST.z, { noWalkFallback: true });
+        }
+        // The poison salesman's low-alcohol keg ("Talk about the Fremennik Trials", "Yes").
         if (!q.has(ITEM.kegLow)) await talk('salesman keg', 'salesman', [/fremennik trials/i, YES], got(ITEM.kegLow), 200);
         // 13. The spinning wheel: golden wool; on the lyre: the strung lyre (Fletching 25).
         // The wheel is upstairs (level 1) in the house east of the bank: door 2716,3472, ladder 2715,3470.

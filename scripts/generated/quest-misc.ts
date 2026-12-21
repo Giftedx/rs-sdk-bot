@@ -22,6 +22,7 @@ import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
+import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 
@@ -54,6 +55,41 @@ export const FLOWER_TARGET_COINS = 3300;                    // 220 purchases (>6
 export const FLOWER_FALLBACK_PURCHASES = 148;
 /** Tick-A 5-packet burst across flower_girl.rs2 pages 1..5 -> pauses on page 6 ("Thank you! Here you go."). */
 export const FLOWER_PURCHASE_PLAN: readonly ('R' | number)[] = ['R', 'R', 'R', 2461, 'R'];
+
+export const MISC_CAMELOT_DEST = { x: 2757, z: 3478 } as const;
+const MISC_LAW_RUNE = 563;
+const MISC_AIR_RUNE = 556;
+const MISC_CAMELOT_MAGIC = 45;
+
+/**
+ * Optional Camelot Teleport runes (1 Law + 5 Air) withdrawn during the already-open Etceteria bank pass so live
+ * runs teleport straight from King Vargas's throne room to Camelot (2757,3478) instead of sailing to Rellekka
+ * Dock and walking ~215t to Seers' Village Magic Trees. Respects WALK_RESERVE_COUNTS and pack room.
+ */
+export function miscExitCamelotWithdraw(o: {
+    liveStage: boolean;
+    magicLevel: number;
+    heldLaws: number;
+    heldAirs: number;
+    bankLaws: number;
+    bankAirs: number;
+    freeSlots: number;
+}): { id: number; amount: number }[] {
+    if (!o.liveStage || o.magicLevel < MISC_CAMELOT_MAGIC) return [];
+    const needLaws = Math.max(0, 1 - o.heldLaws);
+    const needAirs = Math.max(0, 5 - o.heldAirs);
+    if (o.bankLaws < needLaws || o.bankAirs < needAirs) return [];
+    const newSlots = (needLaws > 0 && o.heldLaws === 0 ? 1 : 0) + (needAirs > 0 && o.heldAirs === 0 ? 1 : 0);
+    if (newSlots > o.freeSlots) return [];
+    const out: { id: number; amount: number }[] = [];
+    if (needLaws > 0) out.push({ id: MISC_LAW_RUNE, amount: needLaws });
+    if (needAirs > 0) out.push({ id: MISC_AIR_RUNE, amount: needAirs });
+    return out;
+}
+
+export function shouldMiscExitCamelotTele(o: { magicLevel: number; laws: number; airs: number }): boolean {
+    return o.magicLevel >= MISC_CAMELOT_MAGIC && o.laws >= 1 && o.airs >= 5;
+}
 
 /** Read live %misc_approval (0..127) from transmitted varp 361 (misc_varbit_1), or undefined if unavailable. */
 export function readMiscApproval(
@@ -311,10 +347,25 @@ try {
         await q.walk('to misc bank', [{ x: MISC_BANK.x, z: MISC_BANK.z, tol: 0 }]);
         const opened = await ensureBankOpen(q.s, { targetBank: MISC_BANK, timeoutTicks: 10 });
         if (!opened.ok) return q.cnt(ITEM.coins) >= flowerApprovalCoinsMin(cur);
-        const bankCoins = countById(q.st()?.bank?.items, ITEM.coins);
+        const bankItems = q.st()?.bank?.items ?? [];
+        const bankCoins = countById(bankItems, ITEM.coins);
         const need = flowerApprovalCoinsToWithdraw(q.cnt(ITEM.coins), bankCoins, cur);
-        if (need > 0) {
-            await withdrawBatchFast(q.s, [{ id: ITEM.coins, amount: need }]);
+        const reserves = envReserveCounts();
+        const freeAfterCoins = 28 - q.inv().length - (need > 0 && q.cnt(ITEM.coins) === 0 ? 1 : 0);
+        const exitRunes = miscExitCamelotWithdraw({
+            liveStage: process.env.IRONMAN_LIVE_STAGE === '1',
+            magicLevel: q.st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1,
+            heldLaws: q.cnt(MISC_LAW_RUNE),
+            heldAirs: q.cnt(MISC_AIR_RUNE),
+            bankLaws: Math.max(0, countById(bankItems, MISC_LAW_RUNE) - (reserves?.lawrune ?? 0)),
+            bankAirs: Math.max(0, countById(bankItems, MISC_AIR_RUNE) - (reserves?.airrune ?? 0)),
+            freeSlots: freeAfterCoins,
+        });
+        const batch: { id: number; amount: number }[] = [];
+        if (need > 0) batch.push({ id: ITEM.coins, amount: need });
+        batch.push(...exitRunes);
+        if (batch.length > 0) {
+            await withdrawBatchFast(q.s, batch);
         }
         await leaveBank(q.s);
         await bankShut(q.s);
@@ -497,19 +548,30 @@ try {
     if (!questDone) await q.fail('no quest complete message');
     q.milestone(100);
     if (process.env.IRONMAN_LIVE_STAGE === '1') {
-        // The next gather starts on the mainland. Leave the two shut throne-room doors
-        // through the quest's verified stairs before asking the walker for the pier.
-        await down();
         const flowerSlots = q.inv().filter((it: any) => it.id === ITEM.flowers).map((it: any) => it.slot as number);
         if (flowerSlots.length > 0) {
             await dropSlotsBurst(a => q.s.direct(a), flowerSlots, { step: () => q.waitTicks(1) });
             q.overflow.release(new Set([ITEM.flowers]));
         }
-        const boat = loadTravel().find(t => t.id === 'npc:misc_sailor:rellekka@2581,3847');
-        if (!boat?.from || boat.coins !== 0) throw Error('Miscellania return crossing unavailable');
-        await q.walk('return to Sailor Fjord', [{ x: boat.from.x, z: boat.from.z, tol: 2 }]);
-        const sailing = await walkRoute(q.s, [{ kind: 'travel', travel: boat, at: boat.from, to: boat.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 100 });
-        if (!sailing.ok || !q.near(boat.to.x, boat.to.z, 8) || lv() !== 0) throw Error('Rellekka landing unobserved');
+        let landedMainland = false;
+        if (shouldMiscExitCamelotTele({
+            magicLevel: q.st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1,
+            laws: q.cnt(MISC_LAW_RUNE),
+            airs: q.cnt(MISC_AIR_RUNE),
+        })) {
+            await q.teleport('camelot teleport', 'magic:camelot_teleport', MISC_CAMELOT_DEST.x, MISC_CAMELOT_DEST.z, { noWalkFallback: true });
+            landedMainland = q.near(MISC_CAMELOT_DEST.x, MISC_CAMELOT_DEST.z, 10) && lv() === 0;
+        }
+        if (!landedMainland) {
+            // The next gather starts on the mainland. Leave the two shut throne-room doors
+            // through the quest's verified stairs before asking the walker for the pier.
+            await down();
+            const boat = loadTravel().find(t => t.id === 'npc:misc_sailor:rellekka@2581,3847');
+            if (!boat?.from || boat.coins !== 0) throw Error('Miscellania return crossing unavailable');
+            await q.walk('return to Sailor Fjord', [{ x: boat.from.x, z: boat.from.z, tol: 2 }]);
+            const sailing = await walkRoute(q.s, [{ kind: 'travel', travel: boat, at: boat.from, to: boat.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 100 });
+            if (!sailing.ok || !q.near(boat.to.x, boat.to.z, 8) || lv() !== 0) throw Error('Rellekka landing unobserved');
+        }
     }
     await q.end(true, 'qp=1');
 } catch (e) {
