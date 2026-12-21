@@ -78,4 +78,15 @@ test('trollMeleeWeaponId and wornKitPlan equip best owned melee weapon for Troll
     }
     const bare = wornKitPlan('troll', new Map([[3105, 1]]), [], [{ id: 3105, count: 1 }], []);
     expect(bare.wear).toEqual([{ id: 3105, required: true }]);
+
+    // Attack-gated: Attack 30 picks Mithril scimitar (1329) over banked Rune scimitar (1333); Attack 10 adds no weapon.
+    const atk30 = wornKitPlan('troll', new Map([[3105, 1]]), [], [{ id: 3105, count: 1 }, { id: 1333, count: 1 }, { id: 1329, count: 1 }], [], undefined, 30);
+    expect(atk30.wear).toEqual([{ id: 3105, required: true }, { id: 1329, required: false }]);
+    expect(atk30.need.get(1329)).toBe(1);
+    expect(atk30.need.has(1333)).toBe(false);
+
+    const atk10 = wornKitPlan('trolllove', new Map([[3105, 1]]), [], [{ id: 3105, count: 1 }, { id: 1333, count: 1 }, { id: 1329, count: 1 }], [], undefined, 10);
+    expect(atk10.wear).toEqual([{ id: 3105, required: true }]);
+    expect(atk10.need.has(1333)).toBe(false);
+    expect(atk10.need.has(1329)).toBe(false);
 });

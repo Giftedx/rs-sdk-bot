@@ -313,7 +313,7 @@ try {
                     if (!n) { flick.release(); if (seen) gone++; await q.waitTicks(1); continue; }
                     seen = true; gone = 0;
                     const attackOp = (n.optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex;
-                    if (attackOp === undefined && n.distance > 6) { await q.waitTicks(1); continue; }
+                    if (attackOp === undefined && n.distance > 6) { flick.release(); await q.waitTicks(1); continue; }
                     const toggled = flick.tick(q.dialogOpen());
                     const engaged = q.pos()?.combat?.targetIndex === n.index;
                     if (toggled || (!engaged && q.T() - lastAtk >= 2)) {
