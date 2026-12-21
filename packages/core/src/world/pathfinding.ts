@@ -11,7 +11,7 @@ import { blockedDoorsNear, doorBlock, doorBlocks, getKnownDoorFacts } from './fi
 import { npcBlockTiles, withNpcBlocks } from './npc-blocks';
 import { HINT_MOD, NO_CHANGES, WAYPOINT_LIMIT, changeBuilder, legKey, tileTable, windowKey, withHint, type ChangeTable } from './leg-key';
 import { cheb, tileKey, worldRepoRoot, type DoorBlock, type PathLength, type Tile } from './model';
-import { DIRECT_COLLISION_MASKS, resolveDirectCollisionGrid } from '../wasm-grid';
+import { DIRECT_COLLISION_MASKS, fillCollisionBox, resolveDirectCollisionGrid } from '../wasm-grid';
 import { buildLandmarksDirect, LUMBRIDGE, MAINLAND_BOX, type Landmarks } from './landmarks';
 import { unwrapGuarded } from '../worker-execution';
 
@@ -587,7 +587,9 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         }
         return undefined;
     };
-    let seen: Uint16Array | null = null, qBuf: Uint32Array | null = null, extractBuf: Float64Array | null = null;
+    const FLOOD_PAD_SIDE = FLOOD_SIDE + 2;
+    const FLOOD_BOX_SWITCH = 1024;
+    let seen: Uint16Array | null = null, qBuf: Uint32Array | null = null, extractBuf: Float64Array | null = null, floodFlagsBuf: Int32Array | null = null;
     const { BLOCK_WEST, BLOCK_EAST, BLOCK_SOUTH, BLOCK_NORTH, BLOCK_SOUTH_WEST, BLOCK_SOUTH_EAST, BLOCK_NORTH_WEST, BLOCK_NORTH_EAST } = DIRECT_COLLISION_MASKS;
     const floodFrom = (from: Tile): Flood => {
         const grid = getGrid();
@@ -606,7 +608,9 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                 const zp = mem[lvlBase + ((z >> 3) << 11) + (x >> 3)]!;
                 return zp ? (mem[(zp >>> 2) + ((x & 7) | ((z & 7) << 3))]! | 0) : -1;
             };
-            while (head < tail) {
+            // Keep tiny floods (rooms/upper floors <= 1024 tiles) on direct zone reads; once a flood grows past
+            // FLOOD_BOX_SWITCH, snapshot the 683x683 collision box once so 100% of remaining tiles skip zone lookups.
+            while (head < tail && head < FLOOD_BOX_SWITCH) {
                 const pq = q[head++]!;
                 const rx = pq >>> 10, rz = pq & 1023;
                 const si = rx * FLOOD_SIDE + rz, d = sBuf[si]! + 1;
@@ -701,6 +705,82 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                     if (nOk) {
                         if (rz === FLOOD_SIDE - 1) { complete = false; }
                         else { const i = si + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = (rx << 10) | (rz + 1); } }
+                    }
+                }
+            }
+            if (head < tail) {
+                const fBuf = floodFlagsBuf ??= new Int32Array(FLOOD_PAD_SIDE * FLOOD_PAD_SIDE);
+                fillCollisionBox(direct, lvl, x0 - 1, z0 - 1, FLOOD_PAD_SIDE, fBuf);
+                while (head < tail) {
+                    const pq = q[head++]!;
+                    const rx = pq >>> 10, rz = pq & 1023;
+                    const si = rx * FLOOD_SIDE + rz, d = sBuf[si]! + 1;
+                    const f = (rx + 1) * FLOOD_PAD_SIDE + (rz + 1);
+                    if (rx > 0 && rx < FLOOD_SIDE - 1 && rz > 0 && rz < FLOOD_SIDE - 1) {
+                        const wIdx = si - FLOOD_SIDE, eIdx = si + FLOOD_SIDE;
+                        const uW = sBuf[wIdx] === 0, uSW = sBuf[wIdx - 1] === 0, uNW = sBuf[wIdx + 1] === 0;
+                        const uE = sBuf[eIdx] === 0, uSE = sBuf[eIdx - 1] === 0, uNE = sBuf[eIdx + 1] === 0;
+                        const uS = sBuf[si - 1] === 0, uN = sBuf[si + 1] === 0;
+                        const needW = uW || uSW || uNW;
+                        const needE = uE || uSE || uNE;
+                        const needS = uS || uSW || uSE;
+                        const needN = uN || uNW || uNE;
+                        if (!needW && !needE && !needS && !needN) continue;
+                        const wOk = needW && (fBuf[f - FLOOD_PAD_SIDE]! & BLOCK_WEST) === 0;
+                        const eOk = needE && (fBuf[f + FLOOD_PAD_SIDE]! & BLOCK_EAST) === 0;
+                        const sOk = needS && (fBuf[f - 1]! & BLOCK_SOUTH) === 0;
+                        const nOk = needN && (fBuf[f + 1]! & BLOCK_NORTH) === 0;
+                        if (wOk) {
+                            const wrx = (rx - 1) << 10;
+                            if (uW) { sBuf[wIdx] = d; q[tail++] = wrx | rz; }
+                            if (sOk && uSW && (fBuf[f - FLOOD_PAD_SIDE - 1]! & BLOCK_SOUTH_WEST) === 0) { sBuf[wIdx - 1] = d; q[tail++] = wrx | (rz - 1); }
+                            if (nOk && uNW && (fBuf[f - FLOOD_PAD_SIDE + 1]! & BLOCK_NORTH_WEST) === 0) { sBuf[wIdx + 1] = d; q[tail++] = wrx | (rz + 1); }
+                        }
+                        if (eOk) {
+                            const erx = (rx + 1) << 10;
+                            if (uE) { sBuf[eIdx] = d; q[tail++] = erx | rz; }
+                            if (sOk && uSE && (fBuf[f + FLOOD_PAD_SIDE - 1]! & BLOCK_SOUTH_EAST) === 0) { sBuf[eIdx - 1] = d; q[tail++] = erx | (rz - 1); }
+                            if (nOk && uNE && (fBuf[f + FLOOD_PAD_SIDE + 1]! & BLOCK_NORTH_EAST) === 0) { sBuf[eIdx + 1] = d; q[tail++] = erx | (rz + 1); }
+                        }
+                        if (sOk && uS) { sBuf[si - 1] = d; q[tail++] = (rx << 10) | (rz - 1); }
+                        if (nOk && uN) { sBuf[si + 1] = d; q[tail++] = (rx << 10) | (rz + 1); }
+                    } else {
+                        const wOk = (fBuf[f - FLOOD_PAD_SIDE]! & BLOCK_WEST) === 0;
+                        const eOk = (fBuf[f + FLOOD_PAD_SIDE]! & BLOCK_EAST) === 0;
+                        const sOk = (fBuf[f - 1]! & BLOCK_SOUTH) === 0;
+                        const nOk = (fBuf[f + 1]! & BLOCK_NORTH) === 0;
+                        if (wOk) {
+                            if (rx === 0) { complete = false; }
+                            else { const i = si - FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx - 1) << 10) | rz; } }
+                            if (sOk && (fBuf[f - FLOOD_PAD_SIDE - 1]! & BLOCK_SOUTH_WEST) === 0) {
+                                if (rx === 0 || rz === 0) { complete = false; }
+                                else { const i2 = si - FLOOD_SIDE - 1; if (!sBuf[i2]) { sBuf[i2] = d; q[tail++] = ((rx - 1) << 10) | (rz - 1); } }
+                            }
+                            if (nOk && (fBuf[f - FLOOD_PAD_SIDE + 1]! & BLOCK_NORTH_WEST) === 0) {
+                                if (rx === 0 || rz === FLOOD_SIDE - 1) { complete = false; }
+                                else { const i2 = si - FLOOD_SIDE + 1; if (!sBuf[i2]) { sBuf[i2] = d; q[tail++] = ((rx - 1) << 10) | (rz + 1); } }
+                            }
+                        }
+                        if (eOk) {
+                            if (rx === FLOOD_SIDE - 1) { complete = false; }
+                            else { const i = si + FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx + 1) << 10) | rz; } }
+                            if (sOk && (fBuf[f + FLOOD_PAD_SIDE - 1]! & BLOCK_SOUTH_EAST) === 0) {
+                                if (rx === FLOOD_SIDE - 1 || rz === 0) { complete = false; }
+                                else { const i2 = si + FLOOD_SIDE - 1; if (!sBuf[i2]) { sBuf[i2] = d; q[tail++] = ((rx + 1) << 10) | (rz - 1); } }
+                            }
+                            if (nOk && (fBuf[f + FLOOD_PAD_SIDE + 1]! & BLOCK_NORTH_EAST) === 0) {
+                                if (rx === FLOOD_SIDE - 1 || rz === FLOOD_SIDE - 1) { complete = false; }
+                                else { const i2 = si + FLOOD_SIDE + 1; if (!sBuf[i2]) { sBuf[i2] = d; q[tail++] = ((rx + 1) << 10) | (rz + 1); } }
+                            }
+                        }
+                        if (sOk) {
+                            if (rz === 0) { complete = false; }
+                            else { const i = si - 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = (rx << 10) | (rz - 1); } }
+                        }
+                        if (nOk) {
+                            if (rz === FLOOD_SIDE - 1) { complete = false; }
+                            else { const i = si + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = (rx << 10) | (rz + 1); } }
+                        }
                     }
                 }
             }
@@ -800,7 +880,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                 const zp = mem[lvlBase + ((z >> 3) << 11) + (x >> 3)]!;
                 return zp ? (mem[(zp >>> 2) + ((x & 7) | ((z & 7) << 3))]! | 0) : -1;
             };
-            while (head < tail) {
+            while (head < tail && head < FLOOD_BOX_SWITCH) {
                 const pq = q[head++]!;
                 const rx = pq >>> 10, rz = pq & 1023;
                 const si = rx * FLOOD_SIDE + rz, d = sBuf[si]! + 1;
@@ -888,6 +968,78 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                     if (x < 16383 && z < 16383 && (cur & BLOCK_SOUTH_WEST) === 0 && (rf(x, z + 1) & BLOCK_WEST) === 0 && (rf(x + 1, z) & BLOCK_SOUTH) === 0) {
                         if (rx === FLOOD_SIDE - 1 || rz === FLOOD_SIDE - 1) { complete = false; }
                         else { const i = si + FLOOD_SIDE + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx + 1) << 10) | (rz + 1); } }
+                    }
+                }
+            }
+            if (head < tail) {
+                const fBuf = floodFlagsBuf ??= new Int32Array(FLOOD_PAD_SIDE * FLOOD_PAD_SIDE);
+                fillCollisionBox(direct, lvl, x0 - 1, z0 - 1, FLOOD_PAD_SIDE, fBuf);
+                while (head < tail) {
+                    const pq = q[head++]!;
+                    const rx = pq >>> 10, rz = pq & 1023;
+                    const si = rx * FLOOD_SIDE + rz, d = sBuf[si]! + 1;
+                    const x = x0 + rx, z = z0 + rz;
+                    const f = (rx + 1) * FLOOD_PAD_SIDE + (rz + 1);
+                    if (rx > 0 && rx < FLOOD_SIDE - 1 && rz > 0 && rz < FLOOD_SIDE - 1 && x > 0 && x < 16383 && z > 0 && z < 16383) {
+                        const wIdx = si - FLOOD_SIDE, eIdx = si + FLOOD_SIDE;
+                        const uW = sBuf[wIdx] === 0, uE = sBuf[eIdx] === 0, uS = sBuf[si - 1] === 0, uN = sBuf[si + 1] === 0;
+                        const uSW = sBuf[wIdx - 1] === 0, uSE = sBuf[eIdx - 1] === 0, uNW = sBuf[wIdx + 1] === 0, uNE = sBuf[eIdx + 1] === 0;
+                        if (!uW && !uE && !uS && !uN && !uSW && !uSE && !uNW && !uNE) continue;
+                        const cur = fBuf[f]!;
+                        if (uW && (cur & BLOCK_EAST) === 0) { sBuf[wIdx] = d; q[tail++] = ((rx - 1) << 10) | rz; }
+                        if (uE && (cur & BLOCK_WEST) === 0) { sBuf[eIdx] = d; q[tail++] = ((rx + 1) << 10) | rz; }
+                        if (uS && (cur & BLOCK_NORTH) === 0) { sBuf[si - 1] = d; q[tail++] = (rx << 10) | (rz - 1); }
+                        if (uN && (cur & BLOCK_SOUTH) === 0) { sBuf[si + 1] = d; q[tail++] = (rx << 10) | (rz + 1); }
+                        if (uSW && (cur & BLOCK_NORTH_EAST) === 0 && (fBuf[f - 1]! & BLOCK_EAST) === 0 && (fBuf[f - FLOOD_PAD_SIDE]! & BLOCK_NORTH) === 0) {
+                            sBuf[wIdx - 1] = d; q[tail++] = ((rx - 1) << 10) | (rz - 1);
+                        }
+                        if (uSE && (cur & BLOCK_NORTH_WEST) === 0 && (fBuf[f - 1]! & BLOCK_WEST) === 0 && (fBuf[f + FLOOD_PAD_SIDE]! & BLOCK_NORTH) === 0) {
+                            sBuf[eIdx - 1] = d; q[tail++] = ((rx + 1) << 10) | (rz - 1);
+                        }
+                        if (uNW && (cur & BLOCK_SOUTH_EAST) === 0 && (fBuf[f + 1]! & BLOCK_EAST) === 0 && (fBuf[f - FLOOD_PAD_SIDE]! & BLOCK_SOUTH) === 0) {
+                            sBuf[wIdx + 1] = d; q[tail++] = ((rx - 1) << 10) | (rz + 1);
+                        }
+                        if (uNE && (cur & BLOCK_SOUTH_WEST) === 0 && (fBuf[f + 1]! & BLOCK_WEST) === 0 && (fBuf[f + FLOOD_PAD_SIDE]! & BLOCK_SOUTH) === 0) {
+                            sBuf[eIdx + 1] = d; q[tail++] = ((rx + 1) << 10) | (rz + 1);
+                        }
+                    } else {
+                        const cur = fBuf[f]!;
+                        const fromWOk = (cur & BLOCK_EAST) === 0;
+                        const fromEOk = (cur & BLOCK_WEST) === 0;
+                        const fromSOk = (cur & BLOCK_NORTH) === 0;
+                        const fromNOk = (cur & BLOCK_SOUTH) === 0;
+                        if (x > 0 && fromWOk) {
+                            if (rx === 0) { complete = false; }
+                            else { const i = si - FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx - 1) << 10) | rz; } }
+                        }
+                        if (x < 16383 && fromEOk) {
+                            if (rx === FLOOD_SIDE - 1) { complete = false; }
+                            else { const i = si + FLOOD_SIDE; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx + 1) << 10) | rz; } }
+                        }
+                        if (z > 0 && fromSOk) {
+                            if (rz === 0) { complete = false; }
+                            else { const i = si - 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = (rx << 10) | (rz - 1); } }
+                        }
+                        if (z < 16383 && fromNOk) {
+                            if (rz === FLOOD_SIDE - 1) { complete = false; }
+                            else { const i = si + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = (rx << 10) | (rz + 1); } }
+                        }
+                        if (x > 0 && z > 0 && (cur & BLOCK_NORTH_EAST) === 0 && (fBuf[f - 1]! & BLOCK_EAST) === 0 && (fBuf[f - FLOOD_PAD_SIDE]! & BLOCK_NORTH) === 0) {
+                            if (rx === 0 || rz === 0) { complete = false; }
+                            else { const i = si - FLOOD_SIDE - 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx - 1) << 10) | (rz - 1); } }
+                        }
+                        if (x < 16383 && z > 0 && (cur & BLOCK_NORTH_WEST) === 0 && (fBuf[f - 1]! & BLOCK_WEST) === 0 && (fBuf[f + FLOOD_PAD_SIDE]! & BLOCK_NORTH) === 0) {
+                            if (rx === FLOOD_SIDE - 1 || rz === 0) { complete = false; }
+                            else { const i = si + FLOOD_SIDE - 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx + 1) << 10) | (rz - 1); } }
+                        }
+                        if (x > 0 && z < 16383 && (cur & BLOCK_SOUTH_EAST) === 0 && (fBuf[f + 1]! & BLOCK_EAST) === 0 && (fBuf[f - FLOOD_PAD_SIDE]! & BLOCK_SOUTH) === 0) {
+                            if (rx === 0 || rz === FLOOD_SIDE - 1) { complete = false; }
+                            else { const i = si - FLOOD_SIDE + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx - 1) << 10) | (rz + 1); } }
+                        }
+                        if (x < 16383 && z < 16383 && (cur & BLOCK_SOUTH_WEST) === 0 && (fBuf[f + 1]! & BLOCK_WEST) === 0 && (fBuf[f + FLOOD_PAD_SIDE]! & BLOCK_SOUTH) === 0) {
+                            if (rx === FLOOD_SIDE - 1 || rz === FLOOD_SIDE - 1) { complete = false; }
+                            else { const i = si + FLOOD_SIDE + 1; if (!sBuf[i]) { sBuf[i] = d; q[tail++] = ((rx + 1) << 10) | (rz + 1); } }
+                        }
                     }
                 }
             }
@@ -1323,6 +1475,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                 seen = null;
                 qBuf = null;
                 extractBuf = null;
+                floodFlagsBuf = null;
             }
         }
     };

@@ -215,10 +215,26 @@ export function fillCollisionBox(
             const xBase = zx << 3;
             const dx0 = xBase < xStart ? xStart - xBase : 0;
             const dx1 = xBase + 7 > xEnd ? xEnd - xBase : 7;
-            for (let dx = dx0; dx <= dx1; dx++) {
-                const dstCol = (xBase + dx - minX) * side + zDstBase;
-                for (let dz = dz0; dz <= dz1; dz++) {
-                    dst[dstCol + dz] = mem[zw + (dx | (dz << 3))]! | 0;
+            if (dx0 === 0 && dx1 === 7 && dz0 === 0 && dz1 === 7) {
+                let dstCol = (xBase - minX) * side + zDstBase;
+                for (let dx = 0; dx < 8; dx++) {
+                    const srcCol = zw + dx;
+                    dst[dstCol] = mem[srcCol]! | 0;
+                    dst[dstCol + 1] = mem[srcCol + 8]! | 0;
+                    dst[dstCol + 2] = mem[srcCol + 16]! | 0;
+                    dst[dstCol + 3] = mem[srcCol + 24]! | 0;
+                    dst[dstCol + 4] = mem[srcCol + 32]! | 0;
+                    dst[dstCol + 5] = mem[srcCol + 40]! | 0;
+                    dst[dstCol + 6] = mem[srcCol + 48]! | 0;
+                    dst[dstCol + 7] = mem[srcCol + 56]! | 0;
+                    dstCol += side;
+                }
+            } else {
+                for (let dx = dx0; dx <= dx1; dx++) {
+                    const dstCol = (xBase + dx - minX) * side + zDstBase;
+                    for (let dz = dz0; dz <= dz1; dz++) {
+                        dst[dstCol + dz] = mem[zw + (dx | (dz << 3))]! | 0;
+                    }
                 }
             }
         }
