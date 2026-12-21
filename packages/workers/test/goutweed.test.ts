@@ -7,7 +7,7 @@ import {
 } from '../src/bank-artisan/goutweed-guards';
 import {
     GOUTWEED_ID, GOUTWEED_NO_PLAN_TICKS, GOUTWEED_TRIP_XP, KNOCKOUT_MAX_HIT, MIN_TAKE_HP, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked,
-    goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedReplenishPlan, goutweedReturnFaladorRunes, goutweedTripRunes, goutweedTripsRemaining, hasFaladorTeleportRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
+    goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedReplenishPlan, goutweedReturnFaladorRunes, goutweedSupplyFaladorRunes, goutweedTripRunes, goutweedTripsRemaining, goutweedTripWant, hasFaladorTeleportRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
     type GoutweedTripDeps,
 } from '../src/bank-artisan/goutweed';
 import { parseHerbloreDruidsOptions } from '../src/bank-artisan/herblore-druids';
@@ -388,6 +388,27 @@ describe('goutweed trip', () => {
             expect(ret.calls.filter(c => c === 'teleport falador').length).toBe(2);
             expect(ret.calls.at(-1)).toBe('teleport falador');
         } finally { ret.done(); }
+    });
+
+    test('goutweedTripWant caps short final trips conservatively and goutweedSupplyFaladorRunes protects forward trips', async () => {
+        expect(goutweedTripWant(35_000, 0)).toBeUndefined();
+        expect(goutweedTripWant(17_841, 0)).toBe(23);
+        expect(goutweedTripWant(10_000, 0)).toBe(14);
+        expect(goutweedTripWant(2_000, 0)).toBe(5);
+        expect(goutweedTripWant(20_000, 12_000)).toBe(12);
+        // Supply Falador teleports allow 5 Jatix casts at full Lundail stock (142 laws, 234 air, 78 water) and refuse tight banks.
+        const full = { 563: 142, 556: 234, 555: 78 };
+        expect(goutweedSupplyFaladorRunes(undefined, full, 360_000, 5)).toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }]);
+        expect(goutweedSupplyFaladorRunes(1381, full, 360_000, 5)).toEqual([{ id: 563, amount: 1 }, { id: 555, amount: 1 }]);
+        expect(goutweedSupplyFaladorRunes(undefined, { 563: 96, 556: 234, 555: 78 }, 360_000, 1)).toEqual([]);
+        expect(goutweedSupplyFaladorRunes(undefined, { 563: 142, 556: 100, 555: 78 }, 360_000, 1)).toEqual([]);
+        // Short final trip (want=6) sizes food for 6 takes instead of failing the 10-take full-pack floor.
+        const bank = { x: 2946, z: 3368, level: 0 };
+        const shortTrip = fake({ at: bank, hp: 38, inv: [], bank: [{ id: 563, count: 20 }, { id: 554, count: 20 }, { id: 556, count: 30 }, { id: 555, count: 20 }, { id: 329, count: 2 }] });
+        try {
+            await runGoutweedTrip(shortTrip.s, shortTrip.deps, { bank, stop: () => true, log: () => {}, want: 6 }).catch(() => {});
+            expect(shortTrip.calls[1]).toBe('withdraw 563x3,554x2,556x3,555x1,329x1');
+        } finally { shortTrip.done(); }
     });
 
     test('bounded rune replenishment plans magic_guild top-ups on low-yield shortfall and retries cleanly', async () => {

@@ -37,6 +37,45 @@ const MAX_REPLENISH_TRIPS = 10;
 export function goutweedTripsRemaining(remainingXp: number): number {
     return Math.max(1, Math.ceil(Math.max(0, remainingXp) / GOUTWEED_TRIP_XP));
 }
+
+/** Conservative XP/goutweed (~28% below the measured 1,109-1,205 XP/herb mean across MoreHaggis s7-s9) used to size the final trip. */
+export const GOUTWEED_FINAL_TRIP_XP_PER_HERB = 850;
+
+/**
+ * Cap the final goutweed trip's `want` count so the run stops right after gathering enough herbs to cover 99
+ * (with a conservative 850 XP/herb rate + 2-herb cushion, floored at 5), avoiding 5-20 wasted takes on the last trip.
+ * Returns `undefined` when a full pack is still needed.
+ */
+export function goutweedTripWant(remainingXp: number, readyXp = 0): number | undefined {
+    const needXp = Math.max(0, remainingXp - Math.max(0, readyXp));
+    if (needXp <= 0 || needXp > 24_000) return undefined;
+    const want = Math.max(5, Math.ceil(needXp / GOUTWEED_FINAL_TRIP_XP_PER_HERB) + 2);
+    return want < GOUTWEED_TRIP_HERBS ? want : undefined;
+}
+
+/**
+ * Per-cast Falador Teleport runes to withdraw for a Herblore supply/secondary trip (`casts` planned casts),
+ * returning `[]` unless `stock` still covers every remaining forward goutweed trip plus a Watchtower/spare cushion.
+ */
+export function goutweedSupplyFaladorRunes(
+    wornWeaponId: number | undefined,
+    stock: Readonly<Record<number, number>>,
+    remainingXp: number,
+    casts = 1,
+): { id: number; amount: number }[] {
+    if (casts <= 0) return [];
+    const worn = (k: keyof typeof STAVES) => wornWeaponId !== undefined && (STAVES[k] as readonly number[]).includes(wornWeaponId);
+    const futureTrips = goutweedTripsRemaining(remainingXp);
+    const reqs: { id: number; amount: number; reserve: number }[] = [
+        { id: RUNE.law, amount: 1, reserve: 3 * futureTrips + 6 },
+    ];
+    if (!worn('air')) reqs.push({ id: RUNE.air, amount: 3, reserve: 3 * futureTrips + 12 });
+    if (!worn('water')) reqs.push({ id: RUNE.water, amount: 1, reserve: futureTrips + 4 });
+    for (const r of reqs) {
+        if ((stock[r.id] ?? 0) < r.amount * casts + r.reserve) return [];
+    }
+    return reqs.map(({ id, amount }) => ({ id, amount }));
+}
 /** Foods the trip takes and eats, best first (shark, swordfish, bass, lobster, tuna, salmon, pike, trout). */
 export const GOUTWEED_FOODS: readonly number[] = [385, 373, 365, 379, 361, 329, 351, 333];
 const healOf = (id: number) => foodTotalHeal(id) ?? 0;
@@ -508,7 +547,9 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
         const pack = s.sdk.getInventory();
         const heldHeal = pack.filter(i => GOUTWEED_FOODS.includes(i.id)).reduce((n, i) => n + healOf(i.id) * i.count, 0);
         const runeSlots = need.filter(r => !pack.some(i => i.id === r.id)).length;
-        const takes = Math.max(0, 28 - pack.length - runeSlots);
+        const maxTakes = Math.max(0, 28 - pack.length - runeSlots);
+        const takes = o.want !== undefined ? Math.min(maxTakes, o.want) : maxTakes;
+        const minTakes = o.want !== undefined ? Math.min(GOUTWEED_MIN_TAKES, takes) : GOUTWEED_MIN_TAKES;
         // Goutweed in the bank (a stopped trip that a later step banked) rides with this trip to Sanfew.
         const bankedGoutweed = () => (s.sdk.getBankItems?.() ?? []).find(b => b.id === GOUTWEED_ID)?.count ?? 0;
         const healNeed0 = Math.max(0, goutweedHealNeed(Number(player()?.hp ?? 0), takes) - heldHeal);
@@ -541,9 +582,9 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
             const food = goutweedFoodWithdraw(healNeed, bank, Math.floor((takes - banked) / 2));
             // With too little food a trip takes a few goutweed for a whole trip of travel: refuse it.
             const heal = Number(player()?.hp ?? 0) + heldHeal + food.reduce((n, f) => n + healOf(f.id) * f.amount, 0);
-            if (banked === 0 && heal - MIN_TAKE_HP < 3 * GOUTWEED_MIN_TAKES) {
+            if (banked === 0 && minTakes > 0 && heal - MIN_TAKE_HP < 3 * minTakes) {
                 await deps.leaveBank();
-                throw Error(`goutweed trip: hp and food heal ${heal} for under ${GOUTWEED_MIN_TAKES} takes: bank food first`);
+                throw Error(`goutweed trip: hp and food heal ${heal} for under ${minTakes} takes: bank food first`);
             }
             await deps.withdraw([...runeWithdraw, ...food, ...(banked > 0 ? [{ id: GOUTWEED_ID, amount: banked }] : [])]);
             await deps.leaveBank();

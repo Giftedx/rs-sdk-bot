@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { planCombatReturnTeleportRunes } from '../src/combat/melee-gather';
 import {
     ARDY_NORTH_BANK,
     BLUE_DRAGON_SCALE_ID,
@@ -479,6 +480,20 @@ describe('faladorChainedSecondary', () => {
         // Do not chain when 0 vials remain after `done` or when capped want < 3.
         expect(faladorChainedSecondary('scales', 98, { 263: 3, [BLUE_DRAGON_SCALE_ID]: 3, [PESTLE_AND_MORTAR]: 1, [VIAL_WATER_ID]: 3, 257: 12 }, 16_000)).toBeNull();
         expect(capSecondaryBatchToTargetXp('scales', 6, 8_346, 0)).toBe(3);
+        // Goutweed late secondary trips (< 90k remXp) cap over-gathering to banked shortfall + expected future drop share + 2,
+        // and respect maxSlots when carrying Falador return teleport runes.
+        expect(capSecondaryBatchToTargetXp('snape', 7, 55_478, 0, { herbSource: 'goutweed', maxSlots: 25 })).toBe(20);
+        expect(capSecondaryBatchToTargetXp('scales', 6, 55_000, 0, { herbSource: 'goutweed' })).toBe(15);
+        expect(capSecondaryBatchToTargetXp('snape', 10, 200_000, 0, { herbSource: 'goutweed', maxSlots: 25 })).toBe(25);
+        // Taverley scales return Falador teleport rune planner respects Magic 37, worn staves, bank stock, and pack slots.
+        expect(planCombatReturnTeleportRunes([], [{ id: 563, count: 10 }, { id: 556, count: 30 }, { id: 555, count: 10 }], [], 99, 'falador'))
+            .toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }]);
+        expect(planCombatReturnTeleportRunes([{ id: 1381 }], [{ id: 563, count: 10 }, { id: 555, count: 10 }], [], 99, 'falador'))
+            .toEqual([{ id: 563, amount: 1 }, { id: 555, amount: 1 }]);
+        expect(planCombatReturnTeleportRunes([], [{ id: 563, count: 10 }, { id: 556, count: 2 }, { id: 555, count: 10 }], [], 99, 'falador'))
+            .toBeNull();
+        expect(planCombatReturnTeleportRunes([], [{ id: 563, count: 10 }, { id: 556, count: 30 }, { id: 555, count: 10 }], [], 36, 'falador'))
+            .toBeNull();
         expect(vialsNeededForTargetXp(98, { 263: 5, 2481: 2, [BLUE_DRAGON_SCALE_ID]: 7, [PESTLE_AND_MORTAR]: 1 }, 10_000)).toBe(3);
     });
 
