@@ -320,6 +320,9 @@ export function questWornKit(quest: string, melee: boolean, weapon?: number): Wo
     return weapon ? [{ id: weapon, required: true }] : [];
 }
 
+export const PRINCE_SAFE_ATTACK_LEVEL = 60;
+export const PRINCE_HIGH_ATTACK_BEERS = 3;
+
 export function wornKitPlan(
     quest: string,
     base: ReadOnlyMap<number, number>,
@@ -347,6 +350,12 @@ export function wornKitPlan(
             if (ready === raw) need.delete(884);
             else need.set(884, raw - ready);
         }
+    }
+    // Barbarian Village Longhall holds 3 Beer (1917) ground spawns; asking for 5 guarantees a
+    // `spawn depleted` offline relog + 2nd bank/walk trip. At Attack >= 60, Jail Guards (cb 21)
+    // cannot interrupt Joe's 3-beer handoff (quest-prince.ts clearGuards/shutJail & cb > 42).
+    if (quest === 'prince' && attackLevel >= PRINCE_SAFE_ATTACK_LEVEL && (need.get(1917) ?? 0) > PRINCE_HIGH_ATTACK_BEERS) {
+        need.set(1917, PRINCE_HIGH_ATTACK_BEERS);
     }
     for (const i of wear) if (!countItems(equipment, i.id)) need.set(i.id, Math.max(1, need.get(i.id) ?? 0));
     return { need, wear };

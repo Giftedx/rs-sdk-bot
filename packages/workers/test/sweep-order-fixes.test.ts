@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
-import { TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
+import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
 import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
 import { seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
@@ -26,6 +26,17 @@ test('Regicide accepts both prepped and raw supplies for its two bridge crossing
 
 test('Prince Ali carries enough for a full dialogue after two interrupted first handoffs', () => {
     expect(countItems(presetFor('prince').inventory ?? [], 1917)).toBe(5);
+    const base = needs(presetFor('prince'), false, 'prince');
+    // Low-Attack accounts keep the 5-beer safety buffer against level-21 Jail Guard interruptions.
+    expect(wornKitPlan('prince', base, [], [], [], undefined, PRINCE_SAFE_ATTACK_LEVEL - 1).need.get(1917)).toBe(5);
+    expect(wornKitPlan('prince', base, [], [], [], undefined, 1).need.get(1917)).toBe(5);
+    // Attack >= 60 trims to the exact 3 beers Joe drinks so Barbarian Village's 3 spawns satisfy in one trip (no spawn-depleted relog).
+    expect(wornKitPlan('prince', base, [], [], [], undefined, PRINCE_SAFE_ATTACK_LEVEL).need.get(1917)).toBe(PRINCE_HIGH_ATTACK_BEERS);
+    expect(wornKitPlan('prince', base, [], [], [], undefined, 99).need.get(1917)).toBe(3);
+    // Resumed runs with beers already spent (0 in base) must not re-add beers.
+    const resumed = new Map(base);
+    resumed.delete(1917);
+    expect(wornKitPlan('prince', resumed, [], [], [], undefined, 99).need.get(1917)).toBeUndefined();
 });
 
 test('a long walk follows its route plan in place of the bank-hub walk', () => {
