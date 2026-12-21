@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797885969005,
+ "at": 1797886594181,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -141,13 +141,13 @@
     "--alt",
     "Mightyrod",
     "--arrav-alt",
-    "StickyFinger",
+    "RearGuard",
     "--plan",
     "optimized",
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-12-witchs-house"
+    "plan-19-qp-free-early"
    ],
    "enabled": true,
    "repeat": false,
@@ -177,18 +177,12 @@
   },
   {
    "account": "RearGuard",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "chicken",
-    "TRAIN_BANK=varrock",
-    "TRAIN_SKILL=Strength",
-    "TARGET_LEVEL=35",
-    "CAP=700"
-   ],
-   "enabled": true,
+   "script": "",
+   "args": [],
+   "enabled": false,
    "repeat": false,
-   "goal": "Dedicated non-specialist Shield of Arrav helper for DeadHaggis: train Strength 35 on chickens from Varrock East bank",
-   "role": "helper"
+   "goal": "DeadHaggis Shield of Arrav helper (live-runner --arrav-alt); idle and logged out until the run needs it",
+   "role": "quest"
   }
  ],
  "army": [
