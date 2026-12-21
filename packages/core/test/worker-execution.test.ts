@@ -99,3 +99,19 @@ test('owner cancellation ends a direct walk promptly instead of waiting for a fa
     expect(result).toMatchObject({ ok: false, detail: 'stopped' });
     await pending;
 });
+
+test('guarded proxy caches method wrappers across accesses and refreshes if reassigned on target', () => {
+    const owner = workerExecution(() => {});
+    let calls = 0;
+    const rawSdk: { getState: () => number } = { getState: () => ++calls };
+    const s = owner.bind({ sdk: rawSdk, bot: {}, direct: async () => ({}), onTick: () => () => {} } as unknown as Session);
+    const sdk = s.sdk as unknown as typeof rawSdk;
+    const fn1 = sdk.getState;
+    const fn2 = sdk.getState;
+    expect(fn1).toBe(fn2);
+    expect(fn1()).toBe(1);
+    rawSdk.getState = () => 99;
+    const fn3 = sdk.getState;
+    expect(fn3).not.toBe(fn1);
+    expect(fn3()).toBe(99);
+});

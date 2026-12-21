@@ -21,17 +21,25 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
     const controller = new AbortController();
     const context = { signal: controller.signal, log };
     const cancelled = () => { const caller = executionContext.getStore(); return !!caller && (controller.signal.aborted || caller.signal.aborted); };
-    const guarded = <T extends object>(object: T): T => new Proxy(unwrapGuarded(object), {
-        get(target, property) {
-            if (property === RAW_TARGET) return target;
-            const value = Reflect.get(target, property, target);
-            if (typeof value !== 'function') return value;
-            return (...args: unknown[]) => {
-                if (cancelled()) return new Promise(() => {});
-                return value.apply(target, args);
-            };
-        },
-    });
+    const guarded = <T extends object>(object: T): T => {
+        const rawTarget = unwrapGuarded(object);
+        const fnCache = new Map<PropertyKey, { fn: Function; wrapped: (...args: unknown[]) => unknown }>();
+        return new Proxy(rawTarget, {
+            get(target, property) {
+                if (property === RAW_TARGET) return target;
+                const value = Reflect.get(target, property, target);
+                if (typeof value !== 'function') return value;
+                const cached = fnCache.get(property);
+                if (cached !== undefined && cached.fn === value) return cached.wrapped;
+                const wrapped = (...args: unknown[]) => {
+                    if (cancelled()) return new Promise(() => {});
+                    return value.apply(target, args);
+                };
+                fnCache.set(property, { fn: value, wrapped });
+                return wrapped;
+            },
+        });
+    };
     return {
         signal: controller.signal,
         run<T>(work: () => T): T { return executionContext.run(context, work); },
@@ -48,12 +56,18 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
                 if (controller.signal.aborted) return () => {};
                 const caller = executionContext.getStore();
                 if (caller?.signal.aborted) return () => {};
-                const signals = [...new Set([controller.signal, caller?.signal].filter((signal): signal is AbortSignal => !!signal))];
+                const s0 = controller.signal;
+                const s1 = caller?.signal && caller.signal !== s0 ? caller.signal : null;
                 const off = listen(() => {
-                    if (!signals.some(signal => signal.aborted)) caller ? executionContext.run(caller, cb) : cb();
+                    if (!s0.aborted && (s1 === null || !s1.aborted)) caller ? executionContext.run(caller, cb) : cb();
                 });
-                const stop = () => { off(); for (const signal of signals) signal.removeEventListener('abort', stop); };
-                for (const signal of signals) signal.addEventListener('abort', stop, { once: true });
+                const stop = () => {
+                    off();
+                    s0.removeEventListener('abort', stop);
+                    if (s1 !== null) s1.removeEventListener('abort', stop);
+                };
+                s0.addEventListener('abort', stop, { once: true });
+                if (s1 !== null) s1.addEventListener('abort', stop, { once: true });
                 return stop;
             };
             return session;

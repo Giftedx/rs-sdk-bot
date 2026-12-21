@@ -246,6 +246,11 @@ describe('stage receipts', () => {
             expect(locGets).toBe(0);
             expect(st1.nearbyLocs).toEqual([{ id: 1, x: 3200, z: 3200 }]);
             expect(locGets).toBe(1);
+            // Once all pre-borrow entries have scrolled out, wrapped getState returns raw state directly without re-defining properties.
+            current = makeState(12, [{ tick: 11, text: 'fresh' }, { tick: 12, text: 'newer' }]);
+            const st3 = wrappedSdk.getState();
+            expect(st3).toBe(current);
+            expect(locGets).toBe(1);
         } finally {
             borrowed.cleanup();
         }

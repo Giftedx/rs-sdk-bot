@@ -2843,6 +2843,9 @@ type CachedSceneLoc = {
     reachMapVer: number;
     reachGen: number;
     reachVal: boolean;
+    lastDr: number;
+    lastCommaJson: string;
+    drCache: (string | undefined)[] | null;
 };
 const LOC_META_CACHE = new WeakMap<object, CachedLocMeta | null>();
 const OBJ_META_CACHE = new WeakMap<object, CachedObjMeta>();
@@ -3153,16 +3156,141 @@ function serializeNearbyLocs(locs: NearbyLoc[], refs: CachedSceneLoc[]): string 
         const loc = locs[i]!;
         const ref = refs[i]!;
         const d = loc.distance;
-        const dStr = d >= 0 && d < 128 ? DIST_STR[d]! : String(d);
         const r = loc.reachable;
-        parts[i + 1] = (i > 0 ? ref.jsonCommaPrefix : ref.jsonPrefix)
-            + dStr
-            + (r === undefined ? ref.jsonSufUndef : (r ? ref.jsonSufTrue : ref.jsonSufFalse));
+        const dr = (d << 2) | (r === undefined ? 0 : (r ? 1 : 2));
+        let s: string | undefined;
+        if (ref.lastDr === dr) {
+            s = ref.lastCommaJson;
+        } else if (ref.drCache !== null && dr < 64) {
+            s = ref.drCache[dr];
+        }
+        if (!s) {
+            const dStr = d >= 0 && d < 128 ? DIST_STR[d]! : String(d);
+            s = ref.jsonCommaPrefix + dStr + (r === undefined ? ref.jsonSufUndef : (r ? ref.jsonSufTrue : ref.jsonSufFalse));
+            if (ref.lastDr !== -1 && ref.drCache === null && dr < 64) {
+                const dc: (string | undefined)[] = new Array(64);
+                if (ref.lastDr < 64) dc[ref.lastDr] = ref.lastCommaJson;
+                ref.drCache = dc;
+            }
+            if (ref.drCache !== null && dr < 64) ref.drCache[dr] = s;
+            ref.lastDr = dr;
+            ref.lastCommaJson = s;
+        }
+        parts[i + 1] = i === 0 ? s.slice(1) : s;
     }
     parts[len + 1] = ']';
     const out = parts.join('');
     parts.length = 0;
     return out;
+}
+
+function serializeNpcFields(
+    cache: Map<number, CachedNpcJson>,
+    id: number, index: number, x: number, z: number, tileX: number, tileZ: number, size: number, distance: number,
+    hp: number | null, maxHp: number | null, healthPercent: number | null, targetIndex: number, inCombat: boolean,
+    lastCombatTick: number | null, animId: number, spotanimId: number, reachable: boolean | undefined,
+    headJson: string, opsJson: string,
+): string {
+    const hit = cache.get(index);
+    if (hit !== undefined) {
+        const preOk = hit.id === id
+            && hit.x === x
+            && hit.z === z
+            && hit.tileX === tileX
+            && hit.tileZ === tileZ
+            && hit.size === size
+            && hit.headJson === headJson;
+        const sufOk = hit.hp === hp
+            && hit.maxHp === maxHp
+            && hit.healthPercent === healthPercent
+            && hit.targetIndex === targetIndex
+            && hit.inCombat === inCombat
+            && hit.lastCombatTick === lastCombatTick
+            && hit.animId === animId
+            && hit.spotanimId === spotanimId
+            && hit.reachable === reachable
+            && hit.opsJson === opsJson;
+        if (preOk && sufOk) {
+            if (hit.distance === distance) return hit.json;
+            const dStr = distance >= 0 && distance < 128 ? DIST_STR[distance]! : String(distance);
+            hit.distance = distance;
+            const json = hit.pre + dStr + hit.suf;
+            hit.json = json;
+            return json;
+        }
+        if (!preOk) {
+            hit.id = id;
+            hit.x = x;
+            hit.z = z;
+            hit.tileX = tileX;
+            hit.tileZ = tileZ;
+            hit.size = size;
+            hit.headJson = headJson;
+            hit.pre = '{"kind":"npc","id":' + id
+                + ',"index":' + index
+                + headJson
+                + ',"x":' + x
+                + ',"z":' + z
+                + ',"tileX":' + tileX
+                + ',"tileZ":' + tileZ
+                + ',"size":' + size
+                + ',"distance":';
+        }
+        if (!sufOk) {
+            hit.hp = hp;
+            hit.maxHp = maxHp;
+            hit.healthPercent = healthPercent;
+            hit.targetIndex = targetIndex;
+            hit.inCombat = inCombat;
+            hit.lastCombatTick = lastCombatTick;
+            hit.animId = animId;
+            hit.spotanimId = spotanimId;
+            hit.reachable = reachable;
+            hit.opsJson = opsJson;
+            hit.suf = ',"hp":' + (hp === null ? 'null' : hp)
+                + ',"maxHp":' + (maxHp === null ? 'null' : maxHp)
+                + ',"healthPercent":' + (healthPercent === null ? 'null' : healthPercent)
+                + ',"targetIndex":' + targetIndex
+                + ',"inCombat":' + (inCombat ? 'true' : 'false')
+                + ',"lastCombatTick":' + (lastCombatTick === null ? 'null' : lastCombatTick)
+                + ',"animId":' + animId
+                + ',"spotanimId":' + spotanimId
+                + opsJson
+                + (reachable === undefined ? '}' : (reachable ? ',"reachable":true}' : ',"reachable":false}'));
+        }
+        const dStr = distance >= 0 && distance < 128 ? DIST_STR[distance]! : String(distance);
+        hit.distance = distance;
+        const json = hit.pre + dStr + hit.suf;
+        hit.json = json;
+        return json;
+    }
+    const pre = '{"kind":"npc","id":' + id
+        + ',"index":' + index
+        + headJson
+        + ',"x":' + x
+        + ',"z":' + z
+        + ',"tileX":' + tileX
+        + ',"tileZ":' + tileZ
+        + ',"size":' + size
+        + ',"distance":';
+    const suf = ',"hp":' + (hp === null ? 'null' : hp)
+        + ',"maxHp":' + (maxHp === null ? 'null' : maxHp)
+        + ',"healthPercent":' + (healthPercent === null ? 'null' : healthPercent)
+        + ',"targetIndex":' + targetIndex
+        + ',"inCombat":' + (inCombat ? 'true' : 'false')
+        + ',"lastCombatTick":' + (lastCombatTick === null ? 'null' : lastCombatTick)
+        + ',"animId":' + animId
+        + ',"spotanimId":' + spotanimId
+        + opsJson
+        + (reachable === undefined ? '}' : (reachable ? ',"reachable":true}' : ',"reachable":false}'));
+    const dStr = distance >= 0 && distance < 128 ? DIST_STR[distance]! : String(distance);
+    const json = pre + dStr + suf;
+    cache.set(index, {
+        id, x, z, tileX, tileZ, size, headJson, pre,
+        hp, maxHp, healthPercent, targetIndex, inCombat, lastCombatTick, animId, spotanimId,
+        reachable, opsJson, suf, distance, json,
+    });
+    return json;
 }
 
 function serializeNearbyNpcs(npcs: NearbyNpc[], metas: CachedNpcMeta[], cache: Map<number, CachedNpcJson>): string {
@@ -3175,117 +3303,11 @@ function serializeNearbyNpcs(npcs: NearbyNpc[], metas: CachedNpcMeta[], cache: M
     for (let i = 0; i < len; i++) {
         const e = npcs[i]!;
         const m = metas[i]!;
-        const hit = cache.get(e.index);
-        if (hit !== undefined) {
-            const preOk = hit.id === e.id
-                && hit.x === e.x
-                && hit.z === e.z
-                && hit.tileX === e.tileX
-                && hit.tileZ === e.tileZ
-                && hit.size === e.size
-                && hit.headJson === m.headJson;
-            const sufOk = hit.hp === e.hp
-                && hit.maxHp === e.maxHp
-                && hit.healthPercent === e.healthPercent
-                && hit.targetIndex === e.targetIndex
-                && hit.inCombat === e.inCombat
-                && hit.lastCombatTick === e.lastCombatTick
-                && hit.animId === e.animId
-                && hit.spotanimId === e.spotanimId
-                && hit.reachable === e.reachable
-                && hit.opsJson === m.opsJson;
-            if (preOk && sufOk) {
-                if (hit.distance === e.distance) {
-                    parts[i] = hit.json;
-                    continue;
-                }
-                const d = e.distance;
-                const dStr = d >= 0 && d < 128 ? DIST_STR[d]! : String(d);
-                hit.distance = d;
-                const json = hit.pre + dStr + hit.suf;
-                hit.json = json;
-                parts[i] = json;
-                continue;
-            }
-            if (!preOk) {
-                hit.id = e.id;
-                hit.x = e.x;
-                hit.z = e.z;
-                hit.tileX = e.tileX;
-                hit.tileZ = e.tileZ;
-                hit.size = e.size;
-                hit.headJson = m.headJson;
-                hit.pre = '{"kind":"npc","id":' + e.id
-                    + ',"index":' + e.index
-                    + m.headJson
-                    + ',"x":' + e.x
-                    + ',"z":' + e.z
-                    + ',"tileX":' + e.tileX
-                    + ',"tileZ":' + e.tileZ
-                    + ',"size":' + e.size
-                    + ',"distance":';
-            }
-            if (!sufOk) {
-                const r = e.reachable;
-                hit.hp = e.hp;
-                hit.maxHp = e.maxHp;
-                hit.healthPercent = e.healthPercent;
-                hit.targetIndex = e.targetIndex;
-                hit.inCombat = e.inCombat;
-                hit.lastCombatTick = e.lastCombatTick;
-                hit.animId = e.animId;
-                hit.spotanimId = e.spotanimId;
-                hit.reachable = r;
-                hit.opsJson = m.opsJson;
-                hit.suf = ',"hp":' + (e.hp === null ? 'null' : e.hp)
-                    + ',"maxHp":' + (e.maxHp === null ? 'null' : e.maxHp)
-                    + ',"healthPercent":' + (e.healthPercent === null ? 'null' : e.healthPercent)
-                    + ',"targetIndex":' + e.targetIndex
-                    + ',"inCombat":' + (e.inCombat ? 'true' : 'false')
-                    + ',"lastCombatTick":' + (e.lastCombatTick === null ? 'null' : e.lastCombatTick)
-                    + ',"animId":' + e.animId
-                    + ',"spotanimId":' + e.spotanimId
-                    + m.opsJson
-                    + (r === undefined ? '}' : (r ? ',"reachable":true}' : ',"reachable":false}'));
-            }
-            const d = e.distance;
-            const dStr = d >= 0 && d < 128 ? DIST_STR[d]! : String(d);
-            hit.distance = d;
-            const json = hit.pre + dStr + hit.suf;
-            hit.json = json;
-            parts[i] = json;
-            continue;
-        }
-        const r = e.reachable;
-        const pre = '{"kind":"npc","id":' + e.id
-            + ',"index":' + e.index
-            + m.headJson
-            + ',"x":' + e.x
-            + ',"z":' + e.z
-            + ',"tileX":' + e.tileX
-            + ',"tileZ":' + e.tileZ
-            + ',"size":' + e.size
-            + ',"distance":';
-        const suf = ',"hp":' + (e.hp === null ? 'null' : e.hp)
-            + ',"maxHp":' + (e.maxHp === null ? 'null' : e.maxHp)
-            + ',"healthPercent":' + (e.healthPercent === null ? 'null' : e.healthPercent)
-            + ',"targetIndex":' + e.targetIndex
-            + ',"inCombat":' + (e.inCombat ? 'true' : 'false')
-            + ',"lastCombatTick":' + (e.lastCombatTick === null ? 'null' : e.lastCombatTick)
-            + ',"animId":' + e.animId
-            + ',"spotanimId":' + e.spotanimId
-            + m.opsJson
-            + (r === undefined ? '}' : (r ? ',"reachable":true}' : ',"reachable":false}'));
-        const d = e.distance;
-        const dStr = d >= 0 && d < 128 ? DIST_STR[d]! : String(d);
-        const json = pre + dStr + suf;
-        cache.set(e.index, {
-            id: e.id, x: e.x, z: e.z, tileX: e.tileX, tileZ: e.tileZ, size: e.size, headJson: m.headJson, pre,
-            hp: e.hp, maxHp: e.maxHp, healthPercent: e.healthPercent, targetIndex: e.targetIndex,
-            inCombat: e.inCombat, lastCombatTick: e.lastCombatTick, animId: e.animId, spotanimId: e.spotanimId,
-            reachable: r, opsJson: m.opsJson, suf, distance: d, json,
-        });
-        parts[i] = json;
+        parts[i] = serializeNpcFields(
+            cache, e.id, e.index, e.x, e.z, e.tileX, e.tileZ, e.size, e.distance,
+            e.hp, e.maxHp, e.healthPercent, e.targetIndex, e.inCombat, e.lastCombatTick,
+            e.animId, e.spotanimId, e.reachable, m.headJson, m.opsJson,
+        );
     }
     const out = '[' + parts.join(',') + ']';
     parts.length = 0;
@@ -3465,7 +3487,20 @@ export class BotStateCollector implements ScanProvider {`,
     private _colVarKnown = new Uint8Array(104);
     private _locBuckets: NearbyLoc[][] = Array.from({ length: 33 }, () => []);
     private _locRefBuckets: CachedSceneLoc[][] = Array.from({ length: 33 }, () => []);
+    private _locStrBuckets: string[][] = Array.from({ length: 33 }, () => []);
     private _locRefsCache: CachedSceneLoc[] | null = null;
+    private _locDirectWorld: unknown = null;
+    private _locDirectWorldVer = -1;
+    private _locDirectVarVer: unknown = null;
+    private _locDirectBaseX = 0;
+    private _locDirectBaseZ = 0;
+    private _locDirectLevel = -1;
+    private _locDirectTileX = -1;
+    private _locDirectTileZ = -1;
+    private _locDirectProbeReady = false;
+    private _locDirectMap: unknown = null;
+    private _locDirectMapVer = -1;
+    private _locDirectTok = 0;
     private _npcCache: NearbyNpc[] | null = null;
     private _npcMetaCache: CachedNpcMeta[] | null = null;
     private _npcJsonCache: Map<number, CachedNpcJson> = new Map();
@@ -3473,6 +3508,8 @@ export class BotStateCollector implements ScanProvider {`,
     private _npcFastSafe = false;
     private _npcBuckets: NearbyNpc[][] = Array.from({ length: 33 }, () => []);
     private _npcMetaBuckets: CachedNpcMeta[][] = Array.from({ length: 33 }, () => []);
+    private _npcStrBuckets: string[][] = Array.from({ length: 33 }, () => []);
+    private _lastClientCycle = 0;
     private _chatJsons: string[] | null = null;
     private _pName = '';
     private _pNameJson = '""';
@@ -3507,10 +3544,469 @@ export class BotStateCollector implements ScanProvider {`,
         keys: _SC_STATE_KEYS,
         tokens: this._tickTokens,
         isCurrent: (st: object): boolean => this._lastTrustedState === st && (this.client as { _scTrustedRecord?: boolean })._scTrustedRecord === true,
+        serialize: (index: number): string | undefined => {
+            if (index === 10) return this._serializeNearbyLocsDirect();
+            if (index === 8) return this._serializeNearbyNpcsDirect();
+            return undefined;
+        },
     };
 
+    private _ensureLocCol(
+        world: any, c: any, currentLevel: number, baseX: number, baseZ: number, tileX: number,
+        hasColVer: boolean, curColVer: number, hasVarVer: boolean, curVarVer: number,
+        hasChunks: boolean, hasOv: boolean, cz0Full: number, chunkSpanZ: number,
+    ): { col: CachedSceneLoc[]; hasMulti: boolean } {
+        const cols = this._cols;
+        const colSeenVer = this._colSeenVer;
+        const colHasMulti = this._colHasMulti;
+        const colVarVer = this._colVarVer;
+        const colVarKnown = this._colVarKnown;
+        let col = cols[tileX];
+        if (col !== null
+            && (!hasColVer || colSeenVer[tileX] === curColVer)
+            && (colHasMulti[tileX] === 0 || (colVarKnown[tileX] !== 0 && hasVarVer && colVarVer[tileX] === curVarVer))) {
+            return { col, hasMulti: colHasMulti[tileX] !== 0 };
+        }
+        col = [];
+        let colHasMultiFlag = false;
+        const visibleMeta = (id: number): CachedLocMeta | null => {
+            const loc = LocType.list(id);
+            if (!loc.multiloc) return getLocMeta(loc, id);
+            colHasMultiFlag = true;
+            let index = c.var?.[loc.multivarp];
+            if (loc.multivarbit !== -1) {
+                const bit = VarBitType.list[loc.multivarbit];
+                if (!bit || c.var?.[bit.basevar] === undefined) return null;
+                index = (c.var[bit.basevar] >>> bit.startbit) & (2 ** (bit.endbit - bit.startbit + 1) - 1);
+            }
+            const child = loc.multiloc[index];
+            return child >= 0 ? getLocMeta(LocType.list(child), child) : null;
+        };
+        const wx = baseX + tileX;
+        if (hasChunks && chunkSpanZ <= 2) {
+            const cx = wx >> 6;
+            const xCell = (wx & 63) << 6;
+            const czMid = cz0Full + 1;
+            const cz1Full = cz0Full + chunkSpanZ;
+            const activeLayers: number[] = [];
+            const ch0: (Int32Array | null)[] = [];
+            const ch1: (Int32Array | null)[] = [];
+            const ch2: (Int32Array | null)[] = [];
+            for (let li = 0; li < 4; li++) {
+                const layer = RAW_SCAN_LAYERS[li]!;
+                const a0 = world.chunkAt(layer, currentLevel, cx, cz0Full);
+                const a1 = chunkSpanZ >= 1 ? world.chunkAt(layer, currentLevel, cx, czMid) : a0;
+                const a2 = chunkSpanZ >= 2 ? world.chunkAt(layer, currentLevel, cx, cz1Full) : a1;
+                if (hasOv || a0 || a1 || a2) {
+                    activeLayers.push(layer);
+                    ch0.push(a0);
+                    ch1.push(a1);
+                    ch2.push(a2);
+                }
+            }
+            const nActive = activeLayers.length;
+            if (nActive > 0) {
+                for (let tileZ = 0; tileZ < 104; tileZ++) {
+                    const wz = baseZ + tileZ;
+                    const zOff = (wz >> 6) - cz0Full;
+                    const cell = xCell | (wz & 63);
+                    for (let ai = 0; ai < nActive; ai++) {
+                        const layer = activeLayers[ai]!;
+                        let val: number;
+                        if (hasOv) {
+                            const ov = world.overlayRawAt(layer, currentLevel, wx, wz);
+                            if (ov !== undefined) {
+                                val = ov === -1 ? 0 : ov;
+                            } else {
+                                const ch = zOff === 0 ? ch0[ai] : (zOff === 1 ? ch1[ai] : ch2[ai]);
+                                val = ch ? ch[cell]! : 0;
+                            }
+                        } else {
+                            const ch = zOff === 0 ? ch0[ai] : (zOff === 1 ? ch1[ai] : ch2[ai]);
+                            val = ch ? ch[cell]! : 0;
+                        }
+                        if (val <= 0) continue;
+                        const locId = val >>> 7;
+                        try {
+                            const meta = visibleMeta(locId);
+                            if (!meta) continue;
+                            const isGround = layer === 2;
+                            const name = isGround ? meta.rockName : meta.name;
+                            const nameJson = isGround ? meta.rockNameJson : meta.nameJson;
+                            const jsonPrefix = '{"id":' + locId + ',"name":' + nameJson + ',"x":' + wx + ',"z":' + wz + ',"level":' + currentLevel + ',"distance":';
+                            col.push({
+                                id: locId, name, x: wx, z: wz, tx: tileX, tz: tileZ,
+                                shape: (val >>> 2) & 0x1f, angle: val & 0x3,
+                                optionsWithIndex: meta.optionsWithIndex, options: meta.options,
+                                jsonPrefix, jsonCommaPrefix: ',' + jsonPrefix,
+                                jsonSufTrue: meta.opsJson + ',"reachable":true}',
+                                jsonSufFalse: meta.opsJson + ',"reachable":false}',
+                                jsonSufUndef: meta.opsJson + '}',
+                                reachMap: null, reachMapVer: -1, reachGen: -1, reachVal: false,
+                                lastDr: -1, lastCommaJson: '', drCache: null,
+                            });
+                        } catch { /* ignore errors */ }
+                    }
+                }
+            }
+        } else {
+            for (let tileZ = 0; tileZ < 104; tileZ++) {
+                const wz = baseZ + tileZ;
+                for (let li = 0; li < 4; li++) {
+                    const layer = RAW_SCAN_LAYERS[li]!;
+                    const val = world.rawAt(layer, currentLevel, tileX, tileZ);
+                    if (val <= 0) continue;
+                    const locId = val >>> 7;
+                    try {
+                        const meta = visibleMeta(locId);
+                        if (!meta) continue;
+                        const isGround = layer === 2;
+                        const name = isGround ? meta.rockName : meta.name;
+                        const nameJson = isGround ? meta.rockNameJson : meta.nameJson;
+                        const jsonPrefix = '{"id":' + locId + ',"name":' + nameJson + ',"x":' + wx + ',"z":' + wz + ',"level":' + currentLevel + ',"distance":';
+                        col.push({
+                            id: locId, name, x: wx, z: wz, tx: tileX, tz: tileZ,
+                            shape: (val >>> 2) & 0x1f, angle: val & 0x3,
+                            optionsWithIndex: meta.optionsWithIndex, options: meta.options,
+                            jsonPrefix, jsonCommaPrefix: ',' + jsonPrefix,
+                            jsonSufTrue: meta.opsJson + ',"reachable":true}',
+                            jsonSufFalse: meta.opsJson + ',"reachable":false}',
+                            jsonSufUndef: meta.opsJson + '}',
+                            reachMap: null, reachMapVer: -1, reachGen: -1, reachVal: false,
+                            lastDr: -1, lastCommaJson: '', drCache: null,
+                        });
+                    } catch { /* ignore errors */ }
+                }
+            }
+        }
+        cols[tileX] = col;
+        if (hasColVer) colSeenVer[tileX] = curColVer;
+        colHasMulti[tileX] = colHasMultiFlag ? 1 : 0;
+        colVarVer[tileX] = curVarVer;
+        colVarKnown[tileX] = hasVarVer ? 1 : 0;
+        return { col, hasMulti: colHasMultiFlag };
+    }
+
+    private _serializeNearbyLocsDirect(): string | undefined {
+        const c = this.client as any;
+        const player = c.localPlayer;
+        const world = c.world;
+        if (!player || !world) return '[]';
+        if (typeof world.rawAt !== 'function') return undefined;
+        const currentLevel = c.minusedlevel || 0;
+        const playerTileX = (player.x || 0) >> 7;
+        const playerTileZ = (player.z || 0) >> 7;
+        const baseX = c.mapBuildBaseX || 0;
+        const baseZ = c.mapBuildBaseZ || 0;
+        const scanRadius = 15;
+        const minX = Math.max(0, playerTileX - scanRadius);
+        const maxX = Math.min(103, playerTileX + scanRadius);
+        const minZ = Math.max(0, playerTileZ - scanRadius);
+        const maxZ = Math.min(103, playerTileZ + scanRadius);
+        if (minX > maxX || minZ > maxZ) return '[]';
+        const reachWanted = this.reachabilityEnabled;
+        const probe: any = this.reachProbe;
+        const reachMap = reachWanted
+            ? (typeof probe.prepareFill === 'function' ? probe.prepareFill() : (this.reachProbeReady() ? (c.collision?.[currentLevel] ?? true) : null))
+            : null;
+        const activeMap = (reachMap && typeof reachMap === 'object' ? reachMap : c.collision?.[currentLevel]) ?? null;
+        const activeMapVer = activeMap?.version ?? -1;
+        if (typeof world.version !== 'number' || (reachWanted && typeof activeMap?.version !== 'number')) return undefined;
+        const hasDirectTest = reachMap !== null && typeof probe.testLocShapeDirect === 'function';
+        const hasDirectReach = reachMap !== null && typeof probe.canReachLocShape === 'function';
+        const reachGen: number = reachMap !== null && typeof probe.getFillStamp === 'function' ? probe.getFillStamp() : -1;
+        const canCacheReach = reachMap !== null && typeof activeMap?.version === 'number' && reachGen > 0;
+        const worldColVer: Uint32Array | null = world.colVersions instanceof Uint32Array ? world.colVersions : null;
+        const hasColVer = worldColVer !== null && typeof world.baseVersion === 'number';
+        if (this._colWorld !== world
+            || (hasColVer ? this._colBaseVer !== world.baseVersion : this._colWorldVer !== world.version)
+            || this._colBaseX !== baseX
+            || this._colBaseZ !== baseZ
+            || this._colLevel !== currentLevel) {
+            this._colWorld = world;
+            this._colWorldVer = world.version;
+            this._colBaseVer = hasColVer ? world.baseVersion : -1;
+            this._colBaseX = baseX;
+            this._colBaseZ = baseZ;
+            this._colLevel = currentLevel;
+            this._cols.fill(null);
+            this._colHasMulti.fill(0);
+            this._colVarKnown.fill(0);
+        } else {
+            this._colWorldVer = world.version;
+        }
+        const hasVarVer = typeof c.varVersion === 'number';
+        const curVarVer: number = hasVarVer ? c.varVersion : 0;
+        const hasChunks = typeof world.hasChunks === 'function' && world.hasChunks();
+        const hasOv: boolean = hasChunks && typeof world.hasOverlay === 'function' ? world.hasOverlay() : false;
+        const cz0Full = baseZ >> 6;
+        const chunkSpanZ = ((baseZ + 103) >> 6) - cz0Full;
+        const strBuckets = this._locStrBuckets;
+        let hasMultiLoc = false;
+        let maxD = -1;
+        let total = 0;
+
+        for (let tileX = minX; tileX <= maxX; tileX++) {
+            const curColVer = hasColVer ? worldColVer![tileX]! : 0;
+            const ensured = this._ensureLocCol(
+                world, c, currentLevel, baseX, baseZ, tileX,
+                hasColVer, curColVer, hasVarVer, curVarVer,
+                hasChunks, hasOv, cz0Full, chunkSpanZ,
+            );
+            if (ensured.hasMulti) hasMultiLoc = true;
+            const col = ensured.col;
+            const clen = col.length;
+            if (clen === 0) continue;
+            let ci = 0;
+            if (clen > 8 && col[0]!.tz < minZ) {
+                let lo = 0, hi = clen;
+                while (lo < hi) {
+                    const mid = (lo + hi) >>> 1;
+                    if (col[mid]!.tz < minZ) lo = mid + 1;
+                    else hi = mid;
+                }
+                ci = lo;
+            }
+            const absDx = tileX >= playerTileX ? tileX - playerTileX : playerTileX - tileX;
+            for (; ci < clen; ci++) {
+                const e = col[ci]!;
+                const tz = e.tz;
+                if (tz < minZ) continue;
+                if (tz > maxZ) break;
+                const absDz = tz >= playerTileZ ? tz - playerTileZ : playerTileZ - tz;
+                const distance = absDx >= absDz ? absDx : absDz;
+                let reachable: boolean | undefined;
+                if (reachMap === null) {
+                    reachable = undefined;
+                } else if (canCacheReach && e.reachMap === reachMap && e.reachMapVer === activeMapVer && e.reachGen === reachGen) {
+                    reachable = e.reachVal;
+                } else {
+                    const val = hasDirectTest
+                        ? probe.testLocShapeDirect(reachMap, e.tx, tz, e.id, e.shape, e.angle)
+                        : hasDirectReach
+                            ? probe.canReachLocShape(e.tx, tz, e.id, e.shape, e.angle)
+                            : (this.reachProbe.canReachLoc(e.tx, tz, e.id) ?? undefined);
+                    reachable = val;
+                    if (canCacheReach && typeof val === 'boolean') {
+                        e.reachMap = reachMap;
+                        e.reachMapVer = activeMapVer;
+                        e.reachGen = reachGen;
+                        e.reachVal = val;
+                    }
+                }
+                const dr = (distance << 2) | (reachable === undefined ? 0 : (reachable ? 1 : 2));
+                let s: string | undefined;
+                if (e.lastDr === dr) {
+                    s = e.lastCommaJson;
+                } else if (e.drCache !== null && dr < 64) {
+                    s = e.drCache[dr];
+                }
+                if (!s) {
+                    const dStr = distance >= 0 && distance < 128 ? DIST_STR[distance]! : String(distance);
+                    s = e.jsonCommaPrefix + dStr + (reachable === undefined ? e.jsonSufUndef : (reachable ? e.jsonSufTrue : e.jsonSufFalse));
+                    if (e.lastDr !== -1 && e.drCache === null && dr < 64) {
+                        const dc: (string | undefined)[] = new Array(64);
+                        if (e.lastDr < 64) dc[e.lastDr] = e.lastCommaJson;
+                        e.drCache = dc;
+                    }
+                    if (e.drCache !== null && dr < 64) e.drCache[dr] = s;
+                    e.lastDr = dr;
+                    e.lastCommaJson = s;
+                }
+                strBuckets[distance]!.push(s);
+                if (distance > maxD) maxD = distance;
+                total++;
+            }
+        }
+        let out: string;
+        if (total === 0) {
+            out = '[]';
+        } else {
+            const parts = _LOC_JSON_PARTS;
+            parts.length = total + 2;
+            parts[0] = '[';
+            let wi = 1;
+            for (let d = 0; d <= maxD; d++) {
+                const b = strBuckets[d]!;
+                const blen = b.length;
+                if (blen === 0) continue;
+                let j = 0;
+                if (wi === 1) {
+                    parts[1] = b[0]!.slice(1);
+                    wi = 2;
+                    j = 1;
+                }
+                for (; j < blen; j++) parts[wi++] = b[j]!;
+                b.length = 0;
+            }
+            parts[total + 1] = ']';
+            out = parts.join('');
+            parts.length = 0;
+        }
+        const canMemoAfter = typeof world.version === 'number'
+            && (!reachWanted || (typeof activeMap?.version === 'number' && !world.collisionDirty));
+        if (canMemoAfter && (!hasMultiLoc || typeof c.varVersion === 'number')) {
+            this._locDirectWorld = world;
+            this._locDirectWorldVer = world.version;
+            this._locDirectVarVer = hasMultiLoc ? c.varVersion : null;
+            this._locDirectBaseX = baseX;
+            this._locDirectBaseZ = baseZ;
+            this._locDirectLevel = currentLevel;
+            this._locDirectTileX = playerTileX;
+            this._locDirectTileZ = playerTileZ;
+            this._locDirectProbeReady = reachWanted;
+            this._locDirectMap = activeMap;
+            this._locDirectMapVer = activeMapVer;
+            this._locDirectTok = ++_scTokSeq;
+            this._tickTokens[10] = this._locDirectTok;
+        }
+        return out;
+    }
+
+    private _serializeNearbyNpcsDirect(): string | undefined {
+        const c = this.client as any;
+        const player = c.localPlayer;
+        const npcCount = c.npcCount || 0;
+        if (!player || npcCount === 0) {
+            this._tickTokens[8] = -1;
+            return '[]';
+        }
+        const clientCycle = this._lastClientCycle;
+        const npcArray = c.npc || [];
+        const npcIds = c.npcIds || [];
+        const baseX = c.mapBuildBaseX || 0;
+        const baseZ = c.mapBuildBaseZ || 0;
+        const px = player.x || 0;
+        const pz = player.z || 0;
+        const _npcProbe: any = this.reachProbe;
+        const _npcReachMap = this.reachabilityEnabled
+            ? (typeof _npcProbe.prepareFill === 'function' ? _npcProbe.prepareFill() : (this.reachProbeReady() ? true : null))
+            : null;
+        const _npcDirectReach = _npcReachMap !== null && typeof _npcProbe.testEntityDirect === 'function';
+        let _npcReachCacheOn = false;
+        let _npcReachGen = 0;
+        let _nrSnapVer = -1;
+        let _nrSnapStamp = -1;
+        const _npcReachSeen = this._npcReachSeen;
+        const _npcReachVal = this._npcReachVal;
+        if (_npcDirectReach) {
+            const _nrVer = (_npcReachMap as { version?: number }).version;
+            const _nrFillStamp = typeof _npcProbe.getFillStamp === 'function' ? _npcProbe.getFillStamp() : -1;
+            if (typeof _nrVer === 'number' && _nrFillStamp > 0) {
+                _npcReachCacheOn = true;
+                _nrSnapVer = _nrVer;
+                _nrSnapStamp = _nrFillStamp;
+                if (this._npcReachMap !== _npcReachMap || this._npcReachMapVer !== _nrVer || this._npcReachFillStamp !== _nrFillStamp) {
+                    this._npcReachMap = _npcReachMap;
+                    this._npcReachMapVer = _nrVer;
+                    this._npcReachFillStamp = _nrFillStamp;
+                    if (++this._npcReachGen >= 0xffff) {
+                        _npcReachSeen.fill(0);
+                        this._npcReachGen = 1;
+                    }
+                }
+                _npcReachGen = this._npcReachGen;
+            }
+        }
+        const cache = this._npcJsonCache;
+        if (cache.size > 512) cache.clear();
+        const strBuckets = this._npcStrBuckets;
+        const maxLocalCoord = 104 * 128;
+        const hasCombatTicks = this.lastNpcCombatTicks.size > 0;
+        let maxD = -1;
+        let total = 0;
+
+        for (let i = 0; i < npcCount; i++) {
+            const npcIndex = npcIds[i];
+            const npc = npcArray[npcIndex];
+            if (!npc || !npc.type) continue;
+            const npcX = npc.x || 0;
+            const npcZ = npc.z || 0;
+            if (npcX < 0 || npcX > maxLocalCoord || npcZ < 0 || npcZ > maxLocalCoord) continue;
+            const npcType = npc.type.multinpc ? npc.type.getVisible(c.var ?? []) : npc.type;
+            if (!npcType) continue;
+            const npcOpMeta = getNpcOpMeta(npcType);
+            const dx = npcX - px;
+            const dz = npcZ - pz;
+            const adx = dx < 0 ? -dx : dx;
+            const adz = dz < 0 ? -dz : dz;
+            const distance = (adx >= adz ? adx : adz) >> 7;
+            if (!npcOpMeta.fastSafe || distance < 0 || distance > 32) {
+                for (let d = 0; d <= maxD; d++) strBuckets[d]!.length = 0;
+                return undefined;
+            }
+            const targetId = npc.faceEntity ?? -1;
+            const combatCycle = npc.combatCycle ?? -1000;
+            const inCombat = targetId !== -1 || combatCycle > clientCycle;
+            const healthKnown = combatCycle > clientCycle && (npc.totalHealth ?? 0) > 0;
+            const hp = healthKnown ? (npc.health ?? 0) : null;
+            const maxHp = healthKnown ? npc.totalHealth : null;
+            const healthPercent = hp !== null && maxHp !== null && maxHp > 0 ? Math.round((hp / maxHp) * 100) : null;
+            const npcWorldX = baseX + (npcX >> 7);
+            const npcWorldZ = baseZ + (npcZ >> 7);
+            const tileSceneX = npc.routeX?.[0] ?? (npcX >> 7);
+            const tileSceneZ = npc.routeZ?.[0] ?? (npcZ >> 7);
+            const size = npcOpMeta.size;
+            let reachable: boolean | undefined;
+            if (_npcReachMap !== null) {
+                if (_npcDirectReach) {
+                    if (_npcReachCacheOn && size === 1 && tileSceneX >= 0 && tileSceneX < 104 && tileSceneZ >= 0 && tileSceneZ < 104) {
+                        const _rk = (tileSceneX << 7) | tileSceneZ;
+                        if (_npcReachSeen[_rk] === _npcReachGen) {
+                            reachable = _npcReachVal[_rk] === 1;
+                        } else {
+                            reachable = _npcProbe.testEntityDirect(_npcReachMap, tileSceneX, tileSceneZ, 1);
+                            _npcReachSeen[_rk] = _npcReachGen;
+                            _npcReachVal[_rk] = reachable ? 1 : 0;
+                        }
+                    } else {
+                        reachable = _npcProbe.testEntityDirect(_npcReachMap, tileSceneX, tileSceneZ, size);
+                    }
+                } else {
+                    reachable = this.reachProbe.canReachEntity(tileSceneX, tileSceneZ, size);
+                }
+            }
+            const json = serializeNpcFields(
+                cache, npcType.id, npcIndex, npcWorldX, npcWorldZ, baseX + tileSceneX, baseZ + tileSceneZ,
+                size, distance, hp, maxHp, healthPercent, targetId, inCombat,
+                hasCombatTicks ? (this.lastNpcCombatTicks.get(npcIndex) ?? null) : null,
+                npc.primaryAnim ?? -1, npc.spotanimId ?? -1, reachable,
+                npcOpMeta.headJson, npcOpMeta.opsJson,
+            );
+            strBuckets[distance]!.push(json);
+            if (distance > maxD) maxD = distance;
+            total++;
+        }
+        let out: string;
+        if (total === 0) {
+            out = '[]';
+        } else {
+            const parts = _NPC_JSON_PARTS;
+            parts.length = total;
+            let wi = 0;
+            for (let d = 0; d <= maxD; d++) {
+                const b = strBuckets[d]!;
+                const blen = b.length;
+                if (blen === 0) continue;
+                for (let j = 0; j < blen; j++) parts[wi++] = b[j]!;
+                b.length = 0;
+            }
+            out = '[' + parts.join(',') + ']';
+            parts.length = 0;
+        }
+        this._npcCache = null;
+        this._npcMetaCache = null;
+        this._npcFastSafe = false;
+        this._npcTok = total === 0 ? -1 : ++_scTokSeq;
+        this._tickTokens[8] = this._npcTok;
+        const _canSnap = !this.reachabilityEnabled || (_npcDirectReach && _npcReachCacheOn);
+        if (_canSnap) this._saveNpcSnapshot(clientCycle, baseX, baseZ, c.varVersion, this.reachabilityEnabled, _npcReachMap, _nrSnapVer, _nrSnapStamp);
+        else this._npcSnapReady = false;
+        return out;
+    }
+
     private _checkNpcsUnchanged(clientCycle: number, baseX: number, baseZ: number, varVer: unknown): boolean {
-        if (!this._npcSnapReady || this._npcCache === null) return false;
+        if (!this._npcSnapReady) return false;
         const c = this.client as any;
         const lp = c.localPlayer;
         if (!lp) return false;
@@ -3767,7 +4263,8 @@ export class BotStateCollector implements ScanProvider {`,
             && this._styleTab === (c.sideIcon?.[0] ?? -1)
             && this._styleRaw === styleRawKey;
         const npcsEmpty = !lp || (c.npcCount || 0) === 0;
-        const npcsHit = !npcsEmpty && _trustedRec && this._checkNpcsUnchanged(clientCycle, baseX, baseZ, varVer);
+        const npcsSnapHit = !npcsEmpty && _trustedRec && this._checkNpcsUnchanged(clientCycle, baseX, baseZ, varVer);
+        const npcsHit = npcsSnapHit && this._npcCache !== null;
         const playersEmpty = !lp || (c.playerCount || 0) === 0 || (c.playerCount === 1 && c.players?.[c.playerIds?.[0]] === lp);
         const locCacheHit = Boolean(lp && world)
             && !collisionDirty
@@ -3785,6 +4282,23 @@ export class BotStateCollector implements ScanProvider {`,
             && this._locCacheProbeReady === reachWanted
             && this._locCacheMap === curMap
             && this._locCacheMapVer === curMapVer;
+        const locDirectHit = !locCacheHit
+            && _trustedRec
+            && Boolean(lp && world)
+            && !collisionDirty
+            && typeof world.version === 'number'
+            && (!reachWanted || typeof curMap?.version === 'number')
+            && this._locDirectWorld === world
+            && this._locDirectWorldVer === world.version
+            && (this._locDirectVarVer === null || this._locDirectVarVer === varVer)
+            && this._locDirectBaseX === baseX
+            && this._locDirectBaseZ === baseZ
+            && this._locDirectLevel === curLevel
+            && this._locDirectTileX === playerTileX
+            && this._locDirectTileZ === playerTileZ
+            && this._locDirectProbeReady === reachWanted
+            && this._locDirectMap === curMap
+            && this._locDirectMapVer === curMapVer;
         const groundLevelRows = c.groundObj?.[curLevel];
         const groundEmpty = !lp || !c.groundObj || !groundLevelRows || groundLevelRows.length === 0;
         const groundCacheHit = !groundEmpty
@@ -3930,9 +4444,9 @@ export class BotStateCollector implements ScanProvider {`,
             toks[5] = invHit ? this._invTok : 0;
             toks[6] = equipHit ? this._equipTok : 0;
             toks[7] = styleHit ? this._styleTok : 0;
-            toks[8] = npcsEmpty ? -1 : (npcsHit ? this._npcTok : 0);
+            toks[8] = npcsEmpty ? -1 : (npcsSnapHit ? this._npcTok : 0);
             toks[9] = playersEmpty ? -1 : 0;
-            toks[10] = locCacheHit ? this._locTok : 0;
+            toks[10] = locCacheHit ? this._locTok : (locDirectHit ? this._locDirectTok : 0);
             toks[11] = groundEmpty ? -1 : (groundCacheHit ? this._groundTok : 0);
             toks[12] = chatHit ? this._chatTok : 0;
             toks[13] = dlgHit ? this._dlgTok : 0;
@@ -3948,6 +4462,7 @@ export class BotStateCollector implements ScanProvider {`,
             toks[25] = prayerHit ? this._prayerTok : 0;
             toks[26] = 0; toks[27] = 0; toks[28] = 0; toks[29] = 0;
             toks[30] = this._opFbTok;
+            this._lastClientCycle = clientCycle;
             this._lastTrustedState = state;
             (state as unknown as Record<symbol, unknown>)[_SC_FAST_STATE_SYM] = this._fastRecord;
         }
@@ -4174,8 +4689,9 @@ export class BotStateCollector implements ScanProvider {`,
         [
             '        const baseZ = c.mapBuildBaseZ || 0;\n        const probeReady = this.reachProbeReady();',
             `        const baseZ = c.mapBuildBaseZ || 0;
-        if (npcCount > 0 && this._checkNpcsUnchanged(clientCycle, baseX, baseZ, c.varVersion)) {
-            const cached = this._npcCache!;
+        const _npcSnapWasSame = npcCount > 0 && this._checkNpcsUnchanged(clientCycle, baseX, baseZ, c.varVersion);
+        if (_npcSnapWasSame && this._npcCache !== null) {
+            const cached = this._npcCache;
             const out = cached.length === 0 ? [] : cached.slice();
             if (c._scNoRecord === true) return out;
             _tagSc(out, this._npcTok);
@@ -4400,7 +4916,7 @@ export class BotStateCollector implements ScanProvider {`,
         this._npcCache = npcs;
         this._npcMetaCache = _npcMetas;
         this._npcFastSafe = _npcAllFast;
-        this._npcTok = ++_scTokSeq;
+        if (!_npcSnapWasSame || this._npcTok <= 0) this._npcTok = ++_scTokSeq;
         if (_canSnap) this._saveNpcSnapshot(clientCycle, baseX, baseZ, c.varVersion, this.reachabilityEnabled, _npcReachMap, _nrSnapVer, _nrSnapStamp);
         else this._npcSnapReady = false;
         const out = _tagSc(npcs.slice(), this._npcTok);
@@ -4508,6 +5024,7 @@ export class BotStateCollector implements ScanProvider {`,
             `    scanNearbyLocs(radius?: number): NearbyLoc[] {
         this.reachProbe.invalidate();
         this._locCacheWorld = null;
+        this._locDirectWorld = null;
         this._colWorld = null;
         return this.collectNearbyLocs(radius);
     }`,
@@ -4547,12 +5064,10 @@ export class BotStateCollector implements ScanProvider {`,
             // The scene ID is the target of OpLoc. Only the name and menu use the
             // child selected by opcode 77 (varbit or, on newer caches, whole varp).
             let hasMultiLoc = false;
-            let colHasMultiFlag = false;
             const visibleMeta = (id: number): CachedLocMeta | null => {
                 const loc = LocType.list(id);
                 if (!loc.multiloc) return getLocMeta(loc, id);
                 hasMultiLoc = true;
-                colHasMultiFlag = true;
                 let index = c.var?.[loc.multivarp];
                 if (loc.multivarbit !== -1) {
                     const bit = VarBitType.list[loc.multivarbit];
@@ -4602,11 +5117,6 @@ export class BotStateCollector implements ScanProvider {`,
                 } else {
                     this._colWorldVer = world.version;
                 }
-                const cols = this._cols;
-                const colSeenVer = this._colSeenVer;
-                const colHasMulti = this._colHasMulti;
-                const colVarVer = this._colVarVer;
-                const colVarKnown = this._colVarKnown;
                 const hasVarVer = typeof c.varVersion === 'number';
                 const curVarVer: number = hasVarVer ? c.varVersion : 0;
                 const hasChunks = typeof world.hasChunks === 'function' && world.hasChunks();
@@ -4620,141 +5130,28 @@ export class BotStateCollector implements ScanProvider {`,
                 let maxD = -1;
 
                 for (let tileX = minX; tileX <= maxX; tileX++) {
-                    let col = cols[tileX];
                     const curColVer = hasColVer ? worldColVer![tileX]! : 0;
-                    if (col === null
-                        || (hasColVer && colSeenVer[tileX] !== curColVer)
-                        || (colHasMulti[tileX] !== 0 && (colVarKnown[tileX] === 0 || !hasVarVer || colVarVer[tileX] !== curVarVer))) {
-                        col = [];
-                        colHasMultiFlag = false;
-                        const wx = baseX + tileX;
-                        if (hasChunks && chunkSpanZ <= 2) {
-                            const cx = wx >> 6;
-                            const xCell = (wx & 63) << 6;
-                            const czMid = cz0Full + 1;
-                            const activeLayers: number[] = [];
-                            const ch0: (Int32Array | null)[] = [];
-                            const ch1: (Int32Array | null)[] = [];
-                            const ch2: (Int32Array | null)[] = [];
-                            for (let li = 0; li < 4; li++) {
-                                const layer = RAW_SCAN_LAYERS[li]!;
-                                const a0 = world.chunkAt(layer, currentLevel, cx, cz0Full);
-                                const a1 = chunkSpanZ >= 1 ? world.chunkAt(layer, currentLevel, cx, czMid) : a0;
-                                const a2 = chunkSpanZ >= 2 ? world.chunkAt(layer, currentLevel, cx, cz1Full) : a1;
-                                if (hasOv || a0 || a1 || a2) {
-                                    activeLayers.push(layer);
-                                    ch0.push(a0);
-                                    ch1.push(a1);
-                                    ch2.push(a2);
-                                }
-                            }
-                            const nActive = activeLayers.length;
-                            if (nActive > 0) {
-                                for (let tileZ = 0; tileZ < 104; tileZ++) {
-                                    const wz = baseZ + tileZ;
-                                    const zOff = (wz >> 6) - cz0Full;
-                                    const cell = xCell | (wz & 63);
-                                    for (let ai = 0; ai < nActive; ai++) {
-                                        const layer = activeLayers[ai]!;
-                                        let val: number;
-                                        if (hasOv) {
-                                            const ov = world.overlayRawAt(layer, currentLevel, wx, wz);
-                                            if (ov !== undefined) {
-                                                val = ov === -1 ? 0 : ov;
-                                            } else {
-                                                const ch = zOff === 0 ? ch0[ai] : (zOff === 1 ? ch1[ai] : ch2[ai]);
-                                                val = ch ? ch[cell]! : 0;
-                                            }
-                                        } else {
-                                            const ch = zOff === 0 ? ch0[ai] : (zOff === 1 ? ch1[ai] : ch2[ai]);
-                                            val = ch ? ch[cell]! : 0;
-                                        }
-                                        if (val <= 0) continue;
-                                        const locId = val >>> 7;
-                                        try {
-                                            const meta = visibleMeta(locId);
-                                            if (!meta) continue;
-                                            const isGround = layer === 2;
-                                            const name = isGround ? meta.rockName : meta.name;
-                                            const nameJson = isGround ? meta.rockNameJson : meta.nameJson;
-                                            const jsonPrefix = '{"id":' + locId + ',"name":' + nameJson + ',"x":' + wx + ',"z":' + wz + ',"level":' + currentLevel + ',"distance":';
-                                            col.push({
-                                                id: locId,
-                                                name,
-                                                x: wx,
-                                                z: wz,
-                                                tx: tileX,
-                                                tz: tileZ,
-                                                shape: (val >>> 2) & 0x1f,
-                                                angle: val & 0x3,
-                                                optionsWithIndex: meta.optionsWithIndex,
-                                                options: meta.options,
-                                                jsonPrefix,
-                                                jsonCommaPrefix: ',' + jsonPrefix,
-                                                jsonSufTrue: meta.opsJson + ',"reachable":true}',
-                                                jsonSufFalse: meta.opsJson + ',"reachable":false}',
-                                                jsonSufUndef: meta.opsJson + '}',
-                                                reachMap: null,
-                                                reachMapVer: -1,
-                                                reachGen: -1,
-                                                reachVal: false,
-                                            });
-                                        } catch { /* ignore errors */ }
-                                    }
-                                }
-                            }
-                        } else {
-                            for (let tileZ = 0; tileZ < 104; tileZ++) {
-                                const wz = baseZ + tileZ;
-                                for (let li = 0; li < 4; li++) {
-                                    const layer = RAW_SCAN_LAYERS[li]!;
-                                    const val = world.rawAt(layer, currentLevel, tileX, tileZ);
-                                    if (val <= 0) continue;
-                                    const locId = val >>> 7;
-                                    try {
-                                        const meta = visibleMeta(locId);
-                                        if (!meta) continue;
-                                        const isGround = layer === 2;
-                                        const name = isGround ? meta.rockName : meta.name;
-                                        const nameJson = isGround ? meta.rockNameJson : meta.nameJson;
-                                        const jsonPrefix = '{"id":' + locId + ',"name":' + nameJson + ',"x":' + wx + ',"z":' + wz + ',"level":' + currentLevel + ',"distance":';
-                                        col.push({
-                                            id: locId,
-                                            name,
-                                            x: wx,
-                                            z: wz,
-                                            tx: tileX,
-                                            tz: tileZ,
-                                            shape: (val >>> 2) & 0x1f,
-                                            angle: val & 0x3,
-                                            optionsWithIndex: meta.optionsWithIndex,
-                                            options: meta.options,
-                                            jsonPrefix,
-                                            jsonCommaPrefix: ',' + jsonPrefix,
-                                            jsonSufTrue: meta.opsJson + ',"reachable":true}',
-                                            jsonSufFalse: meta.opsJson + ',"reachable":false}',
-                                            jsonSufUndef: meta.opsJson + '}',
-                                            reachMap: null,
-                                            reachMapVer: -1,
-                                            reachGen: -1,
-                                            reachVal: false,
-                                        });
-                                    } catch { /* ignore errors */ }
-                                }
-                            }
-                        }
-                        cols[tileX] = col;
-                        if (hasColVer) colSeenVer[tileX] = curColVer;
-                        colHasMulti[tileX] = colHasMultiFlag ? 1 : 0;
-                        colVarVer[tileX] = curVarVer;
-                        colVarKnown[tileX] = hasVarVer ? 1 : 0;
-                    } else if (colHasMulti[tileX] !== 0) {
-                        hasMultiLoc = true;
-                    }
+                    const ensured = this._ensureLocCol(
+                        world, c, currentLevel, baseX, baseZ, tileX,
+                        hasColVer, curColVer, hasVarVer, curVarVer,
+                        hasChunks, hasOv, cz0Full, chunkSpanZ,
+                    );
+                    if (ensured.hasMulti) hasMultiLoc = true;
+                    const col = ensured.col;
                     const clen = col.length;
                     if (clen === 0) continue;
+                    let ci = 0;
+                    if (clen > 8 && col[0]!.tz < minZ) {
+                        let lo = 0, hi = clen;
+                        while (lo < hi) {
+                            const mid = (lo + hi) >>> 1;
+                            if (col[mid]!.tz < minZ) lo = mid + 1;
+                            else hi = mid;
+                        }
+                        ci = lo;
+                    }
                     const absDx = tileX >= playerTileX ? tileX - playerTileX : playerTileX - tileX;
-                    for (let ci = 0; ci < clen; ci++) {
+                    for (; ci < clen; ci++) {
                         const e = col[ci]!;
                         const tz = e.tz;
                         if (tz < minZ) continue;
@@ -4973,7 +5370,19 @@ export class BotStateCollector implements ScanProvider {`,
                 this._locCacheMapVer = activeMapVer;
                 this._locCache = locs;
                 this._locRefsCache = locRefs;
-                this._locTok = ++_scTokSeq;
+                const directSame = this._locDirectTok > 0
+                    && this._locDirectWorld === world
+                    && this._locDirectWorldVer === world.version
+                    && this._locDirectVarVer === (hasMultiLoc ? c.varVersion : null)
+                    && this._locDirectBaseX === baseX
+                    && this._locDirectBaseZ === baseZ
+                    && this._locDirectLevel === currentLevel
+                    && this._locDirectTileX === playerTileX
+                    && this._locDirectTileZ === playerTileZ
+                    && this._locDirectProbeReady === reachWanted
+                    && this._locDirectMap === activeMap
+                    && this._locDirectMapVer === activeMapVer;
+                this._locTok = directSame ? this._locDirectTok : ++_scTokSeq;
                 const out = _tagSc(locs.slice(), this._locTok);
                 if (locRefs) _tagFastJson(out, () => serializeNearbyLocs(out, locRefs!));
                 return out;

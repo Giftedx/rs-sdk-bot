@@ -2014,3 +2014,131 @@ test('drainPacketsSync invokes overridden client.activate per packet while keepi
     expect(protoActivateCalls).toBe(1);
     expect([hooked.hintType, hooked.hintTileX, hooked.hintTileZ]).toEqual([2, 2785, 9579]);
 });
+
+test('direct-record serializers emit byte-for-byte identical nearbyLocs and nearbyNpcs while keeping lazy getters unmaterialized', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const CollisionMap = (await import(vendor('server/webclient/src/dash3d/CollisionMap.ts'))).default as any;
+    const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
+    const LocType = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as any;
+    const IfType = (await import(vendor('server/webclient/src/config/IfType.ts'))).default as any;
+    const { LocIndex } = await import(`${vendor('server/webclient/src/lite/world/LocIndex.ts')}?slimdirectrec=1`);
+    const { SceneLite } = await import(`${vendor('server/webclient/src/lite/world/SceneLite.ts')}?slimdirectrec=1`);
+    const { BotStateCollector } = await import(`${vendor('server/webclient/src/bot/StateCollector.ts')}?slimdirectrec=1`);
+    const { stateDelta, tickRecorder } = await import('../tick-record');
+
+    const origObjList = ObjType.list, origLocList = LocType.list, origIfList = IfType.list;
+    try {
+        ObjType.list = (id: number) => ({ id, name: `Obj${id}`, cost: 10, iop: [null, null, null, null, 'Drop'] });
+        LocType.list = (id: number) => ({ id, name: id === 1276 ? 'Tree' : 'Door', op: [id === 1276 ? 'Chop down' : 'Open', null, null, null, null], width: 1, length: 1, blockwalk: id === 1276, forceapproach: 0 });
+        IfType.list = [];
+        IfType.list[3214] = { linkObjType: Int32Array.of(996, 0), linkObjNumber: Int32Array.of(25, 0) };
+        IfType.list[1688] = { linkObjType: Int32Array.of(0, 0, 0, 1334), linkObjNumber: Int32Array.of(0, 0, 0, 1) };
+
+        // Dense column (>10 locs across z=5..95) exercises binary search minZ + drCache across back-and-forth walking.
+        const keysL2: number[] = [];
+        const valsL2: number[] = [];
+        for (let z = 5; z <= 95; z += 4) {
+            const wx = 3220, wz = 3200 + z;
+            const id = (z & 4) ? 1276 : 1530;
+            keysL2.push(wx * 0x4000 + wz);
+            valsL2.push((id << 7) | (10 << 2));
+        }
+        const layers = [
+            { keys: new Int32Array(0), values: new Int32Array(0) },
+            { keys: new Int32Array(0), values: new Int32Array(0) },
+            { keys: Int32Array.from(keysL2), values: Int32Array.from(valsL2) },
+            { keys: new Int32Array(0), values: new Int32Array(0) },
+            { keys: new Int32Array(0), values: new Int32Array(0) },
+        ];
+        const scene = new SceneLite(new (LocIndex as any)(layers));
+        scene.setBase(3200, 3200);
+        const map = new CollisionMap();
+        map.version = 1;
+
+        const npcTypeA = { id: 23, name: 'Knight', vislevel: 46, size: 1, op: ['Attack', 'Pickpocket', null, null, null] };
+        const npc1: any = { type: npcTypeA, x: 22 * 128, z: 50 * 128, routeX: Int32Array.of(22), routeZ: Int32Array.of(50), primaryAnim: -1, spotanimId: -1, faceEntity: -1, health: 40, totalHealth: 40, combatCycle: 0, damageCycles: new Int32Array(4) };
+        let cycle = 100;
+        const localPlayer: any = { name: 'Hero', x: 18 * 128, z: 50 * 128, routeX: Int32Array.of(18), routeZ: Int32Array.of(50), primaryAnim: -1, spotanimId: -1, damageCycles: new Int32Array(4) };
+        const client: any = {
+            world: scene, collision: [map, null, null, null], minusedlevel: 0, mapBuildBaseX: 3200, mapBuildBaseZ: 3200,
+            ingame: true, mainModalId: -1, chatModalId: -1, sideIcon: [2423], selfSlot: 1,
+            npcCount: 1, npcIds: Int32Array.of(1), npc: [null, npc1],
+            playerCount: 1, playerIds: Int32Array.of(1), players: [null, localPlayer],
+            groundObj: [[], [], [], []], groundObjVersion: 1,
+            statEffectiveLevel: new Int32Array(21).fill(70), statBaseLevel: new Int32Array(21).fill(70), statXP: new Int32Array(21).fill(5000), statVersion: 1,
+            invVersion: 1, var: new Int32Array(2048), varVersion: 1,
+            chatText: [], chatUsername: [], chatType: [], messageTick: [], messageSequence: [], nextMessageSequence: 0,
+            menuNumEntries: 0, resumedPauseButton: false, mapFlagUnsetCount: 0,
+            localPlayer,
+            getClientCycle: () => cycle, locSceneInfo: () => null, getDialogHistory: () => [], isShopOpen: () => false, isBankOpen: () => false,
+            executeBotAction: () => ({ success: true }), pumpPackets: () => Promise.resolve(),
+            setOnGameTickCallback(cb: any) { client._onTick = cb; },
+        };
+        const collector = new BotStateCollector(client);
+        client.collectBotState = (t: number) => collector.collectState(t, true);
+
+        const sdk: any = Object.assign(Object.create({ handleMessage() {} }), {
+            state: null, stateReceivedAt: 0, stateListeners: new Set(), pendingActions: new Map(),
+            chatHistory: { record() {} }, config: { showChat: true },
+        });
+        const shim = createShim(client, sdk);
+        const fastLines: string[] = [];
+        const rec = tickRecorder(
+            { account: 'Hero', server: 'localhost:8888', script: 'test.ts', argv: [], startedAt: 1 },
+            { write(line) { fastLines.push(line); }, close() {} },
+        );
+        const refPrev = new Map<string, string>();
+        const refLines: string[] = [];
+        let lastCollected: any = null;
+        const origCollect = client.collectBotState;
+        client.collectBotState = (t: number) => {
+            const st = origCollect(t);
+            lastCollected = st;
+            return st;
+        };
+
+        shim.start();
+        shim.record(rec);
+        const d0 = stateDelta(refPrev, JSON.parse(JSON.stringify(lastCollected)));
+        refLines.push(JSON.stringify({ k: 'p', t: 0, d: d0.d, ...(d0.x ? { x: d0.x } : {}) }) + '\n');
+
+        const step = (t: number, materializeLocs = false, materializeNpcs = false) => {
+            client._onTick();
+            const st = sdk.state;
+            // Direct recording must keep nearbyLocs & nearbyNpcs lazy even on walking/moving ticks.
+            expect(typeof Object.getOwnPropertyDescriptor(st, 'nearbyLocs')?.get).toBe('function');
+            expect(typeof Object.getOwnPropertyDescriptor(st, 'nearbyNpcs')?.get).toBe('function');
+            if (materializeLocs) expect(st.nearbyLocs.length).toBeGreaterThan(0);
+            if (materializeNpcs) expect(st.nearbyNpcs.length).toBe(1);
+            const clone = JSON.parse(JSON.stringify(st));
+            if (clone.player) delete clone.player.index;
+            const d = stateDelta(refPrev, clone);
+            refLines.push(JSON.stringify({ k: 's', t, d: d.d, ...(d.x ? { x: d.x } : {}) }) + '\n');
+        };
+
+        // Tick 1: walk east -> direct locs & npcs serialize without materializing lazy getters
+        localPlayer.x = 19 * 128; localPlayer.routeX[0] = 19;
+        step(1);
+        // Tick 2: stationary -> both _locDirectTok and _npcSnapReady skip in O(1)
+        step(2);
+        // Tick 3: walk back west (exercises drCache reuse) + NPC moves + script materializes both after publish
+        localPlayer.x = 18 * 128; localPlayer.routeX[0] = 18;
+        npc1.x = 23 * 128; npc1.routeX[0] = 23;
+        step(3, true, true);
+        // Tick 4: stationary after script materialization -> shared tokens keep skipping cleanly
+        step(4);
+        // Tick 5: scanNearbyLocs invalidates direct loc cache cleanly, then NPC enters hitbar window
+        collector.scanNearbyLocs();
+        npc1.combatCycle = 150; npc1.health = 25;
+        step(5);
+
+        shim.stop('done');
+        const actual = fastLines.filter(l => l.startsWith('{"k":"s"') || l.startsWith('{"k":"p"'));
+        expect(actual).toEqual(refLines);
+    } finally {
+        ObjType.list = origObjList;
+        LocType.list = origLocList;
+        IfType.list = origIfList;
+    }
+});
