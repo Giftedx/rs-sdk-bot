@@ -650,3 +650,110 @@ export function kitePrayerOps(i: KitePrayerInput): { toggles: number[]; nextOffe
     if (i.needFlick) return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
     return { toggles: [], nextOffenceOn: false, flicked: false };
 }
+
+export interface MeleeBossPrayerInput {
+    protectIndex?: number;
+    protectOn: boolean;
+    activeOffence: readonly number[];
+    offence: readonly number[];
+    points: number;
+    needFlick: boolean;
+}
+
+/**
+ * Tick-exact zero-drain 3-prayer melee toggles for melee quest bosses (<= 4 toggles/tick so +1 attack fits the
+ * 5-input cap, never leaves the protection prayer off at tick end, and clears prayer_drain when all active prayers
+ * hit 0 in prayer.rs2:30-44).
+ */
+export function meleeBossPrayerOps(i: MeleeBossPrayerInput): { toggles: number[]; flicked: boolean } {
+    const protect = i.protectIndex ?? 14;
+    if (i.points <= 0) return { toggles: [], flicked: false };
+    if (!i.protectOn) return { toggles: [protect], flicked: false };
+    const canOffence = i.points > 4 && i.offence.length > 0;
+    if (i.needFlick) {
+        if (i.activeOffence.length === 0) {
+            const add = canOffence ? i.offence : [];
+            return { toggles: [protect, protect, ...add], flicked: true };
+        }
+        return { toggles: [...i.activeOffence, protect, protect], flicked: true };
+    }
+    if (!canOffence) {
+        return i.activeOffence.length > 0 ? { toggles: [...i.activeOffence], flicked: false } : { toggles: [], flicked: false };
+    }
+    return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
+}
+
+export interface MeleeBossFlickIO {
+    tick: () => number;
+    st: () => {
+        skills?: readonly { name?: string; baseLevel?: number; experience?: number }[];
+        prayers?: { activePrayers?: readonly boolean[]; prayerPoints?: number };
+    } | null | undefined;
+    togglePrayer: (prayerIndex: number) => unknown;
+    holdPrayer: () => { release(): void };
+    protectIndex?: number;
+    minPrayerLevel?: number;
+    attackSpeed?: number;
+}
+
+/**
+ * Stateful per-fight controller for zero-drain 3-prayer melee boss flicking (PFM + highest unlocked Strength &
+ * Attack prayers). Releases the session prayer hold and disables active offensive prayers in `release()`, leaving
+ * the protection prayer untouched so prayer-guard resumes seamlessly.
+ */
+export function createMeleeBossFlick(io: MeleeBossFlickIO): { tick(dialogOpen: boolean): boolean; release(): void } {
+    const protectIndex = io.protectIndex ?? 14;
+    const minLevel = io.minPrayerLevel ?? 43;
+    const speed = io.attackSpeed ?? 4;
+    const prayerLevel = io.st()?.skills?.find(k => k.name === 'Prayer')?.baseLevel ?? 1;
+    const offence = prayerLevel >= minLevel ? demonOffencePrayers(prayerLevel) : [];
+    const points = () => io.st()?.prayers?.prayerPoints ?? 0;
+    const meleeXp = () => (io.st()?.skills ?? [])
+        .filter(k => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
+        .reduce((sum, k) => sum + (k.experience ?? 0), 0);
+    let hold: { release(): void } | undefined;
+    let lastFlick = io.tick() - 3;
+    let lastHitTick: number | undefined;
+    let prevXp = meleeXp();
+
+    return {
+        tick(dialogOpen: boolean): boolean {
+            if (offence.length === 0) return false;
+            const curXp = meleeXp();
+            if (curXp > prevXp) { prevXp = curXp; lastHitTick = io.tick(); }
+            if (!hold) {
+                if (points() <= 4) return false;
+                hold = io.holdPrayer();
+                lastFlick = io.tick() - 3;
+            }
+            const active = io.st()?.prayers?.activePrayers;
+            const activeOffence = offence.filter(p => !!active?.[p]);
+            const sinceFlick = io.tick() - lastFlick;
+            const onSwingTick = lastHitTick !== undefined && (io.tick() - lastHitTick) % speed === 0;
+            const needFlick = sinceFlick >= 4 || (sinceFlick >= 3 && !onSwingTick);
+            const ops = meleeBossPrayerOps({
+                protectIndex,
+                protectOn: !!active?.[protectIndex],
+                activeOffence,
+                offence,
+                points: points(),
+                needFlick: !dialogOpen && needFlick,
+            });
+            if (ops.toggles.length > 0 && (!dialogOpen || !active?.[protectIndex])) {
+                for (const idx of ops.toggles) void io.togglePrayer(idx);
+                if (ops.flicked) lastFlick = io.tick();
+                return true;
+            }
+            return false;
+        },
+        release(): void {
+            if (!hold) return;
+            const active = io.st()?.prayers?.activePrayers;
+            for (const idx of offence) {
+                if (active?.[idx]) void io.togglePrayer(idx);
+            }
+            hold.release();
+            hold = undefined;
+        },
+    };
+}
