@@ -2399,3 +2399,64 @@ test('pauseFlicks stops 2- and 4-packet flick bursts during settlement while kee
     expect(guard.stats().flicks).toBeGreaterThan(flicksAfterPause);
     guard.stop();
 });
+
+test('same-tick clickDialogOption(0) is skipped after prior modal-closing actions (togglePrayer, teleport, walkTo, interactLoc, interactNpc) without blocking dialog-first bursts', async () => {
+    const { actionClosesChatModal } = await import('../src/prayer-guard');
+    const varrockTele = componentId('magic:varrock_teleport');
+    expect(actionClosesChatModal({ type: 'togglePrayer', prayerIndex: 14 })).toBe(true);
+    expect(actionClosesChatModal({ type: 'closeModal' })).toBe(true);
+    expect(actionClosesChatModal({ type: 'walkTo', x: 3200, z: 3200 })).toBe(true);
+    expect(actionClosesChatModal({ type: 'interactLoc', locId: 100, x: 3200, z: 3200, optionIndex: 1 })).toBe(true);
+    expect(actionClosesChatModal({ type: 'interactNpc', npcIndex: 1, optionIndex: 2 })).toBe(true);
+    expect(actionClosesChatModal({ type: 'clickComponent', componentId: varrockTele })).toBe(true);
+    expect(actionClosesChatModal({ type: 'clickComponent', componentId: 151 })).toBe(false);
+    expect(actionClosesChatModal({ type: 'clickDialogOption', optionIndex: 0 })).toBe(false);
+
+    const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
+    const rawCalls: unknown[] = [];
+    const baseExec = client.executeBotAction;
+    client.executeBotAction = (action: unknown) => {
+        rawCalls.push(action);
+        return baseExec(action);
+    };
+    const guard = startPrayerGuard(s, { protect: false, every: 4 });
+    w.dialog = { isOpen: true, options: [{ index: 0, text: 'Click here to continue' }] } as any;
+
+    // 1. Dialog-first burst: [clickDialogOption(0), walkTo] on the same tick keeps clickDialogOption intact.
+    rawCalls.length = 0;
+    client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 });
+    client.executeBotAction({ type: 'walkTo', x: 3201, z: 3200 });
+    expect(rawCalls.map((a: any) => a.type)).toEqual(['clickDialogOption', 'walkTo']);
+
+    // 2. Prior walkTo / interactLoc / togglePrayer / teleport clickComponent on the same tick skips subsequent clickDialogOption(0).
+    for (const prior of [
+        { type: 'togglePrayer', prayerIndex: 10 },
+        { type: 'clickComponent', componentId: varrockTele },
+        { type: 'walkTo', x: 3202, z: 3200 },
+        { type: 'interactLoc', locId: 100, x: 3202, z: 3200, optionIndex: 1 },
+        { type: 'interactNpc', npcIndex: 2, optionIndex: 1 },
+    ] as const) {
+        advance(1);
+        rawCalls.length = 0;
+        client.executeBotAction(prior);
+        const res = client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 }) as { success: boolean; message?: string };
+        expect(res.success).toBe(true);
+        expect(res.message).toMatch(/Dialog closed by prior action/);
+        expect(rawCalls.map((a: any) => a.type)).toEqual([prior.type]);
+        // Non-zero optionIndex (choice IF_BUTTON) is not touched; next tick's clickDialogOption(0) is not blocked.
+        advance(1);
+        rawCalls.length = 0;
+        client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 });
+        expect(rawCalls.map((a: any) => a.type)).toEqual(['clickDialogOption']);
+    }
+
+    // 3. When 5 inputs are already queued this tick (USER_EVENT_CAP carryover), a 6th action does not close this tick's modal.
+    advance(1);
+    rawCalls.length = 0;
+    for (let i = 0; i < 5; i++) client.executeBotAction({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: 10 });
+    client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 });
+    expect(rawCalls.some((a: any) => a.type === 'clickDialogOption')).toBe(true);
+
+    guard.stop();
+});
