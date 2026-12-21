@@ -1668,9 +1668,9 @@ test('ranged-dragons banks Snape grass from Falador West Bank after Ranged 99 so
     const withTwo = parseStatusView({ name: 'Iron', skills: [], bank: [{ id: 231, name: 'Snape grass', count: 2 }] }, 'Iron');
     expect(stepDecision(SNAPE_GRASS_STEP, withTwo).run).toBe(false);
     // Skips if both Plague City and Legends Quest are already complete.
-    const bothDone = { ...parseStatusView({ name: 'Iron', skills: [], bank: [] }, 'Iron'), completeQuests: new Set(['plague city', 'legends quest']) };
+    const bothDone = { ...parseStatusView({ name: 'Iron', skills: [], bank: [] }, 'Iron')!, completeQuests: new Set(['plague city', 'legends quest']) };
     expect(stepDecision(SNAPE_GRASS_STEP, bothDone).run).toBe(false);
     // Runs when 0 Snape grass is owned and either consumer quest is still open.
-    const plagueDoneOnly = { ...parseStatusView({ name: 'Iron', skills: [], bank: [] }, 'Iron'), completeQuests: new Set(['plague city']) };
+    const plagueDoneOnly = { ...parseStatusView({ name: 'Iron', skills: [], bank: [] }, 'Iron')!, completeQuests: new Set(['plague city']) };
     expect(stepDecision(SNAPE_GRASS_STEP, plagueDoneOnly).run).toBe(true);
 });
