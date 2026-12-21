@@ -7,7 +7,7 @@ import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
 import { castSwapAt, countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { castShelfEmpty, castSwaps, HAUNTED_CASTS, hauntedMineCastRunes, hauntedMineExitTelePlan, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
+import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
 import { seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
@@ -373,4 +373,27 @@ test('hauntedMineExitTelePlan stages 1 Law rune with Staff of fire and deposits 
     // Requires Staff of fire (or Fire rune).
     expect(hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 12, pack, bank, worn: [], withdraw, need, shopCoins: 0 }))
         .toEqual({ addLaw: false, depositCoins: false });
+
+    // Preserves HAUNTED_EXIT_KEEP_LAWS (8, covering Legends' Quest's 7 laws + margin) without being blocked by 28-law row float.
+    expect(HAUNTED_EXIT_KEEP_LAWS).toBe(8);
+    expect(hauntedMineExitTelePlan({
+        magicLevel: 99,
+        spendableLaws: Math.max(0, 12 - HAUNTED_EXIT_KEEP_LAWS),
+        pack,
+        bank: [{ id: 563, count: 12 }, { id: 556, count: 40 }],
+        worn,
+        withdraw,
+        need,
+        shopCoins: 0,
+    })).toEqual({ addLaw: true, depositCoins: true });
+    expect(hauntedMineExitTelePlan({
+        magicLevel: 99,
+        spendableLaws: Math.max(0, 8 - HAUNTED_EXIT_KEEP_LAWS),
+        pack,
+        bank: [{ id: 563, count: 8 }, { id: 556, count: 40 }],
+        worn,
+        withdraw,
+        need,
+        shopCoins: 0,
+    })).toEqual({ addLaw: false, depositCoins: false });
 });
