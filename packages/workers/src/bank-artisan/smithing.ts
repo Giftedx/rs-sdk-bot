@@ -28,7 +28,7 @@ import {
     trySingleTickBankTurnaround,
     withdrawItemsBatchFast,
 } from './burst';
-import { FIRE_STAVES, runItemMagicBanked, runWalkWeaveSuperheat } from './magic';
+import { FIRE_STAVES, runItemMagic, runItemMagicBanked, runWalkWeaveSuperheat } from './magic';
 import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, SMITH_BANK as CATALOG_SMITH_BANK, smeltEntryRoute, smithStageRoute } from './catalog';
 import { SMELT_BAR_TYPES, itemMagicRecipe, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
 import { shopUnitPrice } from '../market/shop-price';
@@ -3245,9 +3245,13 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             if (coinRow) await depositObserved(s, coinRow);
         }
     };
-    const inspectTotals = async (fallbackBank: { x: number; z: number; level: number }, depositIds: readonly number[] = []) => {
+    const inspectTotals = async (
+        fallbackBank: { x: number; z: number; level: number },
+        depositIds: readonly number[] = [],
+        opts?: { includeCoins?: boolean; keepOpen?: boolean },
+    ) => {
         await openNearestOrTargetBank(fallbackBank);
-        if (depositIds.length) await split.time('bank', () => depositPackIds(depositIds));
+        if (depositIds.length || opts?.includeCoins) await split.time('bank', () => depositPackIds(depositIds, opts?.includeCoins ?? false));
         const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const wornItems = (s.sdk.getEquipment?.() ?? []).filter(Boolean);
         const total = (id: number) => held(id) + countById(bankItems, id) + countById(wornItems, id);
@@ -3271,7 +3275,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             fireStaffId,
             hasFireStaff: fireStaffId !== undefined,
         };
-        await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
+        if (!opts?.keepOpen) await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
         return snap;
     };
 
@@ -3410,9 +3414,13 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         extraWithdrawIds: readonly number[] = [],
         equipAfterId?: number,
         reserveRunes?: Readonly<Record<number, number>>,
+        extraOpts?: { extraWithdrawAmounts?: readonly { id: number; amount: number }[]; alreadyOpen?: boolean },
     ): Promise<boolean> => {
-        if (over()) return false;
-        await openNearestOrTargetBank(fallbackBank);
+        if (over()) {
+            if (extraOpts?.alreadyOpen) await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
+            return false;
+        }
+        if (!extraOpts?.alreadyOpen) await openNearestOrTargetBank(fallbackBank);
         const bankRows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const worn = (s.sdk.getEquipment?.() ?? []).filter(Boolean).map(e => ({ id: e.id, slot: e.slot }));
         const spells = Array.isArray(spellName) ? spellName : [spellName];
@@ -3429,14 +3437,27 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
             return false;
         }
-        const slotsNeeded = tp.withdraw.reduce((n, r) => n + (held(r.id) > 0 ? 0 : 1), 0);
+        const merged = new Map<number, number>();
+        for (const r of tp.withdraw) merged.set(r.id, (merged.get(r.id) ?? 0) + r.amount);
+        for (const r of extraOpts?.extraWithdrawAmounts ?? []) {
+            if (r.amount <= 0) continue;
+            const have = held(r.id);
+            const alreadyPlanned = merged.get(r.id) ?? 0;
+            // For rune IDs shared with the teleport spell, add on top; otherwise top up held(r.id) to r.amount.
+            const need = tp.spell.runes[r.id] !== undefined ? r.amount : Math.max(0, r.amount - have - alreadyPlanned);
+            if (need > 0 && countById(bankRows, r.id) >= alreadyPlanned + need) {
+                merged.set(r.id, alreadyPlanned + need);
+            }
+        }
+        const withdrawList = [...merged.entries()].map(([id, amount]) => ({ id, amount }));
+        const slotsNeeded = withdrawList.reduce((n, r) => n + (held(r.id) > 0 ? 0 : 1), 0);
         if (28 - inv().length < slotsNeeded) {
-            const keep = new Set<number>([...Object.keys(tp.spell.runes).map(Number), ...extraWithdrawIds]);
+            const keep = new Set<number>([...Object.keys(tp.spell.runes).map(Number), ...extraWithdrawIds, ...withdrawList.map(r => r.id)]);
             const clutterIds = inv().filter(i => !keep.has(i.id)).map(i => i.id);
             if (clutterIds.length) await split.time('bank', () => depositPackIds(clutterIds));
         }
-        if (tp.withdraw.length) {
-            const got = await split.time('bank', () => withdrawItemsBatchFast(s, tp.withdraw, { stop: over, timeoutTicks: 8 }));
+        if (withdrawList.length) {
+            const got = await split.time('bank', () => withdrawItemsBatchFast(s, withdrawList, { stop: over, timeoutTicks: 8 }));
             if (!got.ok) {
                 await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
                 return false;
@@ -3506,12 +3527,34 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const needFurnace = !superheat && (plan.ironBarsToSmelt > 0 || plan.steelBarsToSmelt > 0);
     let forgingRingsReady = 0;
     if (needFurnace && forging.use && !over()) {
-        let snapForging = await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS);
+        const pStart = s.sdk.getState()?.player;
+        const keepArdyOpen = !!pStart && pStart.worldX < 3100;
+        let snapForging = await inspectTotals(ARDOUGNE_SOUTH_BANK, inv().map(i => i.id), { keepOpen: keepArdyOpen });
         const buyNeed = Math.max(0, forging.ringsNeeded - snapForging.forgingRings - snapForging.rubyRings);
         if (buyNeed > 0 && !over()) {
-            const p = s.sdk.getState()?.player;
+            const spendCap = buyNeed * IRKSOL_RUBY_RING_BOUND + 200;
+            const plannedEnchant = Math.min(Math.max(0, forging.ringsNeeded - snapForging.forgingRings), buyNeed, snapForging.cosmics);
+            const canPreFundIrksol = snapForging.coins >= spendCap && snapForging.diamonds >= 1 && buyNeed <= 20;
+            const enchantFireNeed = snapForging.hasFireStaff ? 0 : plannedEnchant * 5;
+            const canPreStageEnchant = canPreFundIrksol
+                && plannedEnchant > 0
+                && snapForging.rubyRings === 0
+                && snapForging.cosmics >= plannedEnchant
+                && (snapForging.hasFireStaff || snapForging.fireRunes >= enchantFireNeed);
             let teleported = false;
-            if (p && p.worldX < 3100) {
+            let preStagedEnchant = false;
+            if (keepArdyOpen) {
+                const extraWithdrawAmounts: { id: number; amount: number }[] = [];
+                if (canPreFundIrksol) {
+                    extraWithdrawAmounts.push({ id: 995, amount: spendCap }, { id: DIAMOND, amount: 1 });
+                }
+                if (canPreStageEnchant) {
+                    extraWithdrawAmounts.push({ id: COSMIC_RUNE, amount: plannedEnchant });
+                    if (enchantFireNeed > 0) extraWithdrawAmounts.push({ id: FIRE_RUNE, amount: enchantFireNeed });
+                    else if (snapForging.fireStaffId !== undefined && !wornEquipmentIds().includes(snapForging.fireStaffId)) {
+                        extraWithdrawAmounts.push({ id: snapForging.fireStaffId, amount: 1 });
+                    }
+                }
                 const enchantFiresReserve = snapForging.hasFireStaff ? 0 : Math.max(0, forging.ringsNeeded - snapForging.forgingRings) * 5;
                 teleported = await split.time('walk', () => tryBankedStandardTeleport(
                     ['lumbridge', 'varrock'],
@@ -3519,13 +3562,17 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                     [DRAMEN_STAFF],
                     DRAMEN_STAFF,
                     { [FIRE_RUNE]: enchantFiresReserve },
+                    { extraWithdrawAmounts, alreadyOpen: true },
                 ));
+                preStagedEnchant = teleported
+                    && canPreStageEnchant
+                    && held(COSMIC_RUNE) >= plannedEnchant
+                    && (snapForging.hasFireStaff || held(FIRE_RUNE) >= enchantFireNeed);
             }
             if (!teleported) {
                 const pNow = s.sdk.getState()?.player;
                 if (pNow && pNow.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint for Zanaris');
             }
-            const spendCap = buyNeed * IRKSOL_RUBY_RING_BOUND + 200;
             const { runShopBuy } = await import('../market/shop-buy');
             const shopRes = await split.time('walk', () => runShopBuy(s as any, {
                 mode: 'shop-buy',
@@ -3537,12 +3584,33 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                 maxSpend: spendCap,
                 float: spendCap,
                 coinReserve: 0,
-                bankPack: true,
+                bankPack: !preStagedEnchant,
                 stopAtTarget: true,
                 noBuyTicks: 20,
             }, over));
             leg('forging-buy', shopRes.boughtTotal);
-            snapForging = await inspectTotals(AL_KHARID_BANK);
+            if (preStagedEnchant && held(RUBY_RING) > 0 && held(COSMIC_RUNE) > 0 && !over()) {
+                if (!near(AL_KHARID_BANK, 5)) {
+                    const pNow = s.sdk.getState()?.player;
+                    if (pNow && pNow.worldX < 2900) await walkTo(DRAYNOR_BANK, 'Draynor waypoint');
+                    await walkTo(AL_KHARID_BANK, 'Al Kharid bank');
+                }
+                const inPackCount = Math.min(Math.max(0, forging.ringsNeeded - snapForging.forgingRings), held(RUBY_RING), held(COSMIC_RUNE));
+                if (inPackCount > 0 && !over()) {
+                    const ench = await split.time('bank', () => runItemMagic(s, itemMagicRecipe('enchant:ruby_ring'), {
+                        count: inPackCount,
+                        cap: Math.min(left(), 200),
+                        members: true,
+                        stop: over,
+                    }));
+                    leg('forging-enchant', ench.casts);
+                }
+                snapForging = await inspectTotals(AL_KHARID_BANK, inv().map(i => i.id), { includeCoins: true });
+            } else {
+                snapForging = await inspectTotals(AL_KHARID_BANK);
+            }
+        } else if (keepArdyOpen) {
+            await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
         }
         const toEnchant = Math.min(Math.max(0, forging.ringsNeeded - snapForging.forgingRings), snapForging.rubyRings, snapForging.cosmics);
         if (toEnchant > 0 && !over()) {

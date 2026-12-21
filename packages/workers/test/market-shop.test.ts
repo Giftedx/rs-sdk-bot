@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { supervise } from '../../practice/src/supervise';
 import type { Session } from '../../core/src/inprocess';
-import { unaffordableShelf } from '../src/market/shop-buy';
+import { isPreFundedRealmShop, unaffordableShelf } from '../src/market/shop-buy';
 import { expandPath } from '../../core/src/walk';
 import {
     BLIND_SETTLE_TICKS,
@@ -915,6 +915,30 @@ test('pickStartupShopBank stages at nearby open bank when start is >40 tiles fro
     expect(pickStartupShopBank({ worldX: 3190, worldZ: 3436, level: 0 }, zaffBank, false, false)).toBeUndefined();
     expect(pickStartupShopBank({ worldX: 2724, worldZ: 3493, level: 0 }, zaffBank, true, false)).toBeUndefined();
     expect(pickStartupShopBank({ worldX: 2724, worldZ: 3493, level: 0 }, zaffBank, false, true)).toBeUndefined();
+});
+
+test('isPreFundedRealmShop skips realm bank only when coins, toll item, and free slots satisfy the finite buy', () => {
+    const base = {
+        hasRealm: true,
+        realmTollHeld: true,
+        coins: 4572,
+        desiredInitialFloat: 4572,
+        coinReserve: 0,
+        maxItems: 4,
+        freeSlots: 24,
+        bankPack: false,
+        hasUnexpectedPackItems: true,
+    };
+    expect(isPreFundedRealmShop(base)).toBe(true);
+    // With bankPack enabled, unexpected pack items still require clearing at the bank.
+    expect(isPreFundedRealmShop({ ...base, bankPack: true, hasUnexpectedPackItems: true })).toBe(false);
+    expect(isPreFundedRealmShop({ ...base, bankPack: true, hasUnexpectedPackItems: false })).toBe(true);
+    // Missing realm, missing toll item (Diamond), short coins, unbounded maxItems, or insufficient free slots fall back.
+    expect(isPreFundedRealmShop({ ...base, hasRealm: false })).toBe(false);
+    expect(isPreFundedRealmShop({ ...base, realmTollHeld: false })).toBe(false);
+    expect(isPreFundedRealmShop({ ...base, coins: 4571 })).toBe(false);
+    expect(isPreFundedRealmShop({ ...base, maxItems: Number.POSITIVE_INFINITY })).toBe(false);
+    expect(isPreFundedRealmShop({ ...base, freeSlots: 3 })).toBe(false);
 });
 
 test('runShopBuy breaks aggro via leaveCombat on combat-blocked openShop and fails fast on repeated combat/shop blocks', async () => {

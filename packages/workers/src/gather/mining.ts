@@ -4302,8 +4302,14 @@ export function computeMineTripGoal(freeSlots: number, remainingOres: number, ba
     if (freeSlots < 1 || remainingOres < 1) return 0;
     // mining.rs2:199-218 rolls gem and ore in mutually exclusive if/else-if branches (at most 1 item per swing),
     // and mining-rotation.ts:533 breaks cleanly to bank whenever bankWhenFull && inv.length >= 28.
+    // Distribute remainingOres evenly across the minimum trip count so exact multiples of 25 (e.g. 450 = 18x25)
+    // stop on the north rock before rock #2's 19t respawn boundary, while 451..455 run only the needed 26-ore trips first.
     const gemBuffer = !bankWhenFull && freeSlots > 1 && remainingOres > 1 ? 1 : 0;
-    return Math.min(freeSlots - gemBuffer, remainingOres);
+    const cap = Math.max(1, freeSlots - gemBuffer);
+    if (remainingOres <= cap) return remainingOres;
+    if (!bankWhenFull) return cap;
+    const trips = Math.ceil(remainingOres / cap);
+    return Math.ceil(remainingOres / trips);
 }
 
 const WOOD_AXES_DESC = [1359, 1357, 1355, 1353, 1361, 1349, 1351] as const;
