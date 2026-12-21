@@ -138,6 +138,74 @@ describe('own ground piles for an Iron Man account', () => {
         expect(rev.isOwn(p)).toBe(false);
     });
 
+    test('a second own kill or drop atop an already-own pile keeps both piles own while blocking foreign, revealed, or extra piles', () => {
+        const amulet = { id: 1499, x: 2134, z: 4555 };
+        const area = { minX: 2134, maxX: 2135, minZ: 4555, maxZ: 4556 };
+
+        // Own kill #1 -> pile #1 -> own kill #2 -> pile #2: both piles are ours.
+        const t = new OwnGroundPiles();
+        t.observe([], 100);
+        t.expectArea(area, 100);
+        t.observe([amulet], 103);
+        expect(t.isOwn(amulet)).toBe(true);
+        t.expectArea(area, 214);
+        t.observe([amulet, amulet], 217);
+        expect(t.isOwn(amulet)).toBe(true);
+        expect(t.pilesAt(amulet)).toBe(2);
+        // Taking pile #1 leaves pile #2 own; an unexplained 3rd pile poisons the tile.
+        t.observe([amulet], 218);
+        expect(t.isOwn(amulet)).toBe(true);
+        t.observe([amulet, amulet], 219);
+        expect(t.isOwn(amulet)).toBe(false);
+
+        // Two new piles arriving at once on kill #2 (1 expected, 2 arrived) poisons the tile.
+        const extra = new OwnGroundPiles();
+        extra.observe([], 100);
+        extra.expectArea(area, 100);
+        extra.observe([amulet], 103);
+        extra.expectArea(area, 214);
+        extra.observe([amulet, amulet, amulet], 217);
+        expect(extra.isOwn(amulet)).toBe(false);
+
+        // A pre-existing foreign pile is never turned own by a later kill atop it.
+        const foreign = new OwnGroundPiles();
+        foreign.observe([amulet], 100);
+        foreign.expectArea(area, 214);
+        foreign.observe([amulet, amulet], 217);
+        expect(foreign.isOwn(amulet)).toBe(false);
+
+        // ObjReveal before or after kill #2 poisons the tile.
+        const revBefore = new OwnGroundPiles();
+        revBefore.observe([], 100);
+        revBefore.expectArea(area, 100);
+        revBefore.observe([amulet], 103);
+        revBefore.markRevealed(amulet.x, amulet.z, amulet.id, 150);
+        revBefore.expectArea(area, 214);
+        revBefore.observe([amulet, amulet], 217);
+        expect(revBefore.isOwn(amulet)).toBe(false);
+
+        const revAfter = new OwnGroundPiles();
+        revAfter.observe([], 100);
+        revAfter.expectArea(area, 100);
+        revAfter.observe([amulet], 103);
+        revAfter.expectArea(area, 214);
+        revAfter.markRevealed(amulet.x, amulet.z, amulet.id, 215);
+        revAfter.observe([amulet, amulet], 217);
+        expect(revAfter.isOwn(amulet)).toBe(false);
+
+        // Picking up pile #1 before kill #2 drops cannot let a second unexplained pile reuse kill #2's expectation.
+        const cleared = new OwnGroundPiles();
+        cleared.observe([], 100);
+        cleared.expectArea(area, 100);
+        cleared.observe([amulet], 103);
+        cleared.expectArea(area, 214);
+        cleared.observe([], 215);
+        cleared.observe([amulet], 217);
+        expect(cleared.isOwn(amulet)).toBe(true);
+        cleared.observe([amulet, amulet], 218);
+        expect(cleared.isOwn(amulet)).toBe(false);
+    });
+
     test('the rules are on for Iron Man route stages only', () => {
         expect(ironmanGroundRules({ IRONMAN_LIVE_STAGE: '1' })).toBe(true);
         expect(ironmanGroundRules({ IRONMAN_ELIGIBLE: '1' })).toBe(true);
@@ -200,7 +268,7 @@ test('OwnGroundPiles matches reference map implementation across 500 randomized 
     let seen = new Map<string, number>();
     const own = new Map<string, number>();
     const foreign = new Set<string>();
-    let expects: { minX: number; maxX: number; minZ: number; maxZ: number; from: number; until: number; ids?: Set<number>; piles: number; taken: Map<string, number>; additive?: boolean }[] = [];
+    let expects: { minX: number; maxX: number; minZ: number; maxZ: number; from: number; until: number; ids?: Set<number>; piles: number; taken: Map<string, number>; baseOwn?: Map<string, number>; additive?: boolean }[] = [];
     const ownUntil = new Map<string, number>();
     const parked = new Map<string, { count: number; until: number }>();
     const revealed = new Map<string, number>();
@@ -224,7 +292,7 @@ test('OwnGroundPiles matches reference map implementation across 500 randomized 
             let addUsed = false;
             for (let i = before; i < n; i++) {
                 const e = expects.find(c => x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ && tick >= c.from
-                    && (!c.ids || c.ids.has(id)) && (c.additive ? (allOwn && singleNew && !addUsed) : (i < c.piles && (c.taken.get(k) ?? 0) < c.piles)));
+                    && (!c.ids || c.ids.has(id)) && (c.additive ? (allOwn && singleNew && !addUsed) : (i < (allOwn ? (c.baseOwn?.get(k) ?? 0) + c.piles : c.piles) && (c.taken.get(k) ?? 0) < c.piles)));
                 if (e) {
                     if (e.additive) addUsed = true;
                     else e.taken.set(k, (e.taken.get(k) ?? 0) + 1);
@@ -261,7 +329,10 @@ test('OwnGroundPiles matches reference map implementation across 500 randomized 
         const c = candidates[next() % candidates.length]!;
         if (r === 0) {
             fast.expectDrop(c.x, c.z, tick, [c.id], 6);
-            expects.push({ minX: c.x, maxX: c.x, minZ: c.z, maxZ: c.z, from: tick, until: tick + 6, ids: new Set([c.id]), piles: 1, taken: new Map() });
+            const k = keyOf(c.x, c.z, c.id);
+            const ow = own.get(k) ?? 0;
+            const baseOwn = ow > 0 && !foreign.has(k) && ow === (seen.get(k) ?? 0) ? new Map([[k, ow]]) : undefined;
+            expects.push({ minX: c.x, maxX: c.x, minZ: c.z, maxZ: c.z, from: tick, until: tick + 6, ids: new Set([c.id]), piles: 1, taken: new Map(), baseOwn });
         } else if (r === 1) {
             fast.expectFiredAmmo({ minX: c.x, maxX: c.x, minZ: c.z, maxZ: c.z }, tick, c.id, 6);
             const ex = expects.find(e => e.additive && e.minX === c.x && e.maxX === c.x && e.minZ === c.z && e.maxZ === c.z && e.ids?.size === 1 && e.ids.has(c.id));

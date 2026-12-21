@@ -43,6 +43,8 @@ interface Expect extends GroundArea {
     /** How many new piles of one item on one tile this expectation names (a script can add several at once). */
     piles: number;
     taken: Map<string, number>;
+    /** Own piles already observed on matching tiles when this expectation opened, so a later own kill/drop can land atop them. */
+    baseOwn?: Map<string, number>;
     /** Own fired ammo: permits at most one new pile per tick onto a tile whose visible piles of the item are already all own. */
     additive?: boolean;
 }
@@ -94,7 +96,22 @@ export class OwnGroundPiles {
 
     /** The account's kill covered this area (a large NPC), or its shots land there: one new pile of each item id is its own. */
     expectArea(area: GroundArea, tick: number, ids?: Iterable<number>, windowTicks = OWN_DROP_WINDOW_TICKS, piles = 1): void {
-        this.expects.push({ ...area, from: tick, until: tick + windowTicks, ids: ids ? new Set(ids) : undefined, piles, taken: new Map() });
+        const idSet = ids ? new Set(ids) : undefined;
+        let baseOwn: Map<string, number> | undefined;
+        if (this.own.size > 0) {
+            for (const [key, count] of this.own) {
+                if (count <= 0 || this.foreign.has(key) || count !== (this.seen.get(key) ?? 0)) continue;
+                const c1 = key.indexOf(',');
+                const c2 = key.indexOf(',', c1 + 1);
+                const x = Number(key.slice(0, c1));
+                const z = Number(key.slice(c1 + 1, c2));
+                const id = Number(key.slice(c2 + 1));
+                if (x >= area.minX && x <= area.maxX && z >= area.minZ && z <= area.maxZ && (!idSet || idSet.has(id))) {
+                    (baseOwn ??= new Map()).set(key, count);
+                }
+            }
+        }
+        this.expects.push({ ...area, from: tick, until: tick + windowTicks, ids: idSet, piles, taken: new Map(), baseOwn });
     }
 
     /**
@@ -186,14 +203,15 @@ export class OwnGroundPiles {
             const singleNew = n - before === 1;
             let additiveUsed = false;
             for (let i = before; i < n; i++) {
-                // Only the first pile of an item on a tile can be named (a pickup may take the other one), unless the
-                // expectation names several (a script that adds them all for this account) or own fired ammo adds one
-                // new private stack atop already-own stacks after an earlier own stack turned public at objRevealTicks.
+                // Only the first pile of an item on a tile can be named (a pickup may take the other one), unless every
+                // existing pile there was already proven ours when this expectation opened, the expectation names
+                // several (a script that adds them all for this account), or own fired ammo adds one new private stack
+                // atop already-own stacks after an earlier own stack turned public at objRevealTicks.
                 const e = this.expects.find(c => x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ && tick >= c.from
                     && (!c.ids || c.ids.has(id))
                     && (c.additive
                         ? (allExistingOwn && singleNew && !additiveUsed)
-                        : (i < c.piles && (c.taken.get(key) ?? 0) < c.piles)));
+                        : (i < (allExistingOwn ? (c.baseOwn?.get(key) ?? 0) + c.piles : c.piles) && (c.taken.get(key) ?? 0) < c.piles)));
                 if (e) {
                     if (e.additive) {
                         additiveUsed = true;
