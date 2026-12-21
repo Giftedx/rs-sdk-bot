@@ -2778,7 +2778,6 @@ export async function runRangedCamp(
     },
 ) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid camp cap');
-    holdSessionEater(s.sdk);
     const st = () => s.sdk.getState();
     const player = () => st()?.player;
     const inv = () => s.sdk.getInventory();
@@ -2832,6 +2831,7 @@ export async function runRangedCamp(
         throw Error(`${RANGED_CAMP_STAGING_ERROR}: ${stagingMiss.join(', ')}`);
     }
     if (typeof st()?.autoRetaliateEnabled !== 'boolean') throw Error('auto-retaliate state unknown');
+    const eatHold = holdSessionEater(s.sdk);
     let drops: Record<number, number> = {};
     const ground0 = new Map<string, number>();
     for (const i of st()!.groundItems) {
@@ -2857,6 +2857,7 @@ export async function runRangedCamp(
     let witness = false;
     let injured = false;
     let swappedShield = false;
+    let attackedAny = false;
     let meleeProtect: { release(): void } | null = null;
     let leftover = false;
     let failure = '';
@@ -2971,6 +2972,7 @@ export async function runRangedCamp(
     const clearAggressor = async () => {
         const until = s.tick() + 150;
         for (let foe = aggressor(); foe && s.tick() < until && !over(); foe = aggressor()) {
+            attackedAny = true;
             await s.sdk.sendInteractNpc(foe.index, foe.optionsWithIndex.find(isAttack)!.opIndex);
             const index = foe.index;
             await waitUntil(s, () => over() || !st()?.nearbyNpcs.some(n => n.index === index && n.hp !== 0 && n.targetIndex === 32768 + own!), { timeoutTicks: 6 });
@@ -3032,6 +3034,7 @@ export async function runRangedCamp(
             const option = target.optionsWithIndex.find(v => /^attack$/i.test(v.text))!;
             attackOp = option.opIndex;
             tryMsbSnapshotSpec();
+            attackedAny = true;
             if (!(await s.sdk.sendInteractNpc(target.index, option.opIndex)).success) throw Error('camp attack refused');
             await waitUntil(
                 s,
@@ -3086,6 +3089,7 @@ export async function runRangedCamp(
                     if (alt && alt.index !== targetIndex) {
                         aim(alt);
                         attackOp = alt.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
+                        attackedAny = true;
                         await s.sdk.sendInteractNpc(alt.index, attackOp);
                         strayAt = undefined;
                         unreachableAt = undefined;
@@ -3099,6 +3103,7 @@ export async function runRangedCamp(
                             if (retry) {
                                 aim(retry);
                                 attackOp = retry.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
+                                attackedAny = true;
                                 await s.sdk.sendInteractNpc(retry.index, attackOp);
                                 strayAt = undefined;
                                 lastAttack = s.tick();
@@ -3118,6 +3123,7 @@ export async function runRangedCamp(
                 if (next) {
                     aim(next);
                     attackOp = next.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
+                    attackedAny = true;
                     await s.sdk.sendInteractNpc(next.index, attackOp);
                 }
                 strayAt = undefined;
@@ -3138,6 +3144,7 @@ export async function runRangedCamp(
             // An attack the single-combat lock refused (player_combat.rs2:118, 8 ticks) or that ended goes again
             // after 6 ticks without damage, as the black dragon camp does (REATTACK).
             if (cur && reach(cur) && onSafe() && s.tick() - Math.max(lastProgress, lastAttack) >= 6) {
+                attackedAny = true;
                 await s.sdk.sendInteractNpc(cur.index, attackOp);
                 lastAttack = s.tick();
             }
@@ -3151,6 +3158,7 @@ export async function runRangedCamp(
                             activeAmmoId = nextId;
                             usedAmmoIds.add(nextId);
                             if (cur && reach(cur) && onSafe()) {
+                                attackedAny = true;
                                 await s.sdk.sendInteractNpc(cur.index, attackOp);
                                 lastAttack = s.tick();
                             }
@@ -3285,7 +3293,21 @@ export async function runRangedCamp(
                     if (o.returnSafe !== false) {
                         const atSafe = () => player()?.worldX === p.safe.x && player()?.worldZ === p.safe.z;
                         const retStop = () => ended || !!player()?.isDead;
+                        const needCancelWalk = attackedAny && !witness;
+                        if (!atSafe() && isMsb && p.shield > 0 && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0 && !retStop()) {
+                            const swap = await equipBatchFastOrBot(s, [p.shield], { timeoutTicks: 3, stop: retStop }).catch(() => ({ ok: false }));
+                            if (swap.ok || eq().some(i => i.slot === 5 && i.id === p.shield)) swappedShield = true;
+                        }
+                        if (needCancelWalk && atSafe() && !retStop()) {
+                            // Cancel any unacknowledged OpNpc walk left running by a mid-admission abort (e.g. 1-tick foreign claim).
+                            await s.sdk.sendWalk(p.safe.x, p.safe.z);
+                            await waitTicks(s, 1);
+                        }
                         for (let i = 0; i < 4 && !atSafe() && !retStop(); i++) {
+                            if (isMsb && p.shield > 0 && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0) {
+                                const swap = await equipBatchFastOrBot(s, [p.shield], { timeoutTicks: 3, stop: retStop }).catch(() => ({ ok: false }));
+                                if (swap.ok || eq().some(i => i.slot === 5 && i.id === p.shield)) swappedShield = true;
+                            }
                             await s.sdk.sendWalk(p.safe.x, p.safe.z);
                             if (await waitUntil(s, () => atSafe() || retStop(), { timeoutTicks: 3 })) break;
                         }
@@ -3293,8 +3315,15 @@ export async function runRangedCamp(
                             const result = await walkPath(await sessionWalker(s as Session), [{ ...p.safe, tol: 0 }], { maxTicks: 60, stop: retStop });
                             if (!result.ok || !near()) throw Error('safespot return failed');
                         }
-                    }
-                    if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
+                        if (swappedShield && atSafe() && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
+                            const reEquip = [MSB_ID, ...(o.recoverAmmo && activeAmmoId > 0 && held(activeAmmoId) > 0 ? [activeAmmoId] : [])];
+                            await equipBatchFastOrBot(s, reEquip, {
+                                timeoutTicks: 4,
+                                stop: retStop,
+                                ...(activeAmmoId > 0 ? { stackIds: new Set([activeAmmoId]) } : {}),
+                            });
+                        }
+                    } else if (swappedShield && !eq().some(i => i.slot === 3 && i.id === MSB_ID) && held(MSB_ID) > 0) {
                         const reEquip = [MSB_ID, ...(o.recoverAmmo && activeAmmoId > 0 && held(activeAmmoId) > 0 ? [activeAmmoId] : [])];
                         await equipBatchFastOrBot(s, reEquip, {
                             timeoutTicks: 4,
@@ -3312,6 +3341,7 @@ export async function runRangedCamp(
             }
         } finally {
             meleeProtect?.release();
+            eatHold.release();
         }
     }
     const loot = requiredLoot.map((id, n) => held(id) - loot0[n]!);

@@ -920,3 +920,57 @@ test('isPlannedLowHp and anyPlannedLowHp reflect configured plannedLowHp and cle
     floor.stop();
     expect(anyPlannedLowHp()).toBe(false);
 });
+
+test('unshielded dragonfire raises maxHit to 50 even with Protect from Melee, respects Anti-dragon shield and Protect from Magic', () => {
+    const { w, s, advance, attacker, hit } = world({ hp: 50, max: 99, inventory: [food(SHARK, 0)] });
+    let equipment: any[] = [];
+    let activePrayers: boolean[] = Array(15).fill(false);
+    activePrayers[14] = true; // Protect from Melee does not block dragonfire
+    const baseGetState = s.sdk.getState;
+    s.sdk.getState = () => ({
+        ...baseGetState(),
+        equipment: equipment as any,
+        prayers: { prayerPoints: 50, prayerLevel: 83, activePrayers },
+    });
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, distance: 3 })];
+    const { floor, lines } = start(s);
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 100, maxHit: 50 });
+    expect(lines.some(l => l.startsWith('HP_FLOOR eat '))).toBe(true);
+
+    // Protect from Magic reduces chromatic dragonfire max hit to 10 (dragon.rs2:114-115).
+    activePrayers = Array(15).fill(false);
+    activePrayers[12] = true;
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 20, maxHit: 10 });
+
+    // Metal dragon breath ignores Protect from Magic (metal_dragon.rs2:28).
+    w.npcs = [attacker({ id: 1591, name: 'Iron dragon', combatLevel: 189, distance: 3 })];
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 100, maxHit: 50 });
+
+    // Wearing Anti-dragon shield (1540) drops dragonfire back to the normal threat maxHit (10).
+    equipment = [{ id: 1540, slot: 5 }];
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, distance: 3 })];
+    hit(0);
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 20, maxHit: 10 });
+
+    // A safespotted chromatic dragon (distant or unreachable) cannot breathe fire (dragon.rs2:17-20).
+    equipment = [];
+    activePrayers = Array(15).fill(false);
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, x: w.x + 4, z: w.z, distance: 4, reachable: false })];
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 0, maxHit: 0 });
+
+    // Even when client reports reachable=true on a 4x4 dragon at meleeGap=2 from a safespot, chromatic breath requires meleeGap <= 1.
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, x: w.x + 2, z: w.z, distance: 2, reachable: true })];
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 20, maxHit: 10 });
+
+    // Stepping into meleeGap=1 unshielded brings chromatic dragonfire back in reach (50 max hit).
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, x: w.x + 1, z: w.z, distance: 1, reachable: true })];
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 100, maxHit: 50 });
+    floor.stop();
+});

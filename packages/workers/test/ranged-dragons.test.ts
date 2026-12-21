@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
+import { startEatGuard } from '../../core/src/eat-guard';
+import { registerSessionEater } from '../../core/src/sustain';
 import { attachOwnKillLootGuard, createOwnKillLootGuard } from '../../core/src/loot';
 import { PROTECT, startPrayerGuard } from '../../core/src/prayer-guard';
 import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
@@ -57,6 +59,7 @@ import {
     dargaudBuyChunkCost,
     dargaudWillowSellProceeds,
     planDargaudArrowUpgrade,
+    planEmergencyDargaudArrowRestock,
     campBlueDragonKills,
 } from '../src/combat/ranged-dragons';
 
@@ -2196,5 +2199,261 @@ describe('dragon off-safespot loot melee protection', () => {
 
     test('RANGING_GUILD_BOW_SALESMAN stands west of Dargaud display tables (m41_53 x=2672)', () => {
         expect(RANGING_GUILD_BOW_SALESMAN).toEqual({ x: 2671, z: 3434, level: 0 });
+    });
+
+    test('eatSharkIfLow holds session eater so EAT_GUARD does not permanently yield', async () => {
+        let tick = 0;
+        let hp = 30;
+        const inv = [{ id: 329, name: 'Salmon', count: 1, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+        const listeners = new Set<() => void>();
+        const client = {
+            selfSlot: 7,
+            executeBotAction(a: any) {
+                if (a.type === 'useInventoryItem' && a.slot === 0 && inv.length > 0) {
+                    inv.pop();
+                    hp = Math.min(99, hp + 9);
+                }
+                return { success: true };
+            },
+        };
+        const sdk = {
+            getState: () => ({
+                tick,
+                player: { worldX: 2945, worldZ: 3368, level: 0, animId: -1, isDead: false },
+                skills: [{ name: 'Hitpoints', level: hp, baseLevel: 99 }],
+                inventory: inv.map(i => ({ ...i })),
+                equipment: [],
+                nearbyNpcs: [],
+                nearbyPlayers: [],
+            }),
+            getInventory: () => inv.map(i => ({ ...i })),
+            getSkill: (name: string) => name === 'Hitpoints' ? { level: hp, baseLevel: 99 } : { level: 1, baseLevel: 1 },
+        };
+        const s: any = {
+            sdk,
+            client,
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async (a: any) => client.executeBotAction(a),
+        };
+        const guard = startEatGuard(s, { fightOnly: false });
+        registerSessionEater(sdk, () => guard.hold());
+        const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+        try {
+            const eaten = await eatSharkIfLow(s, 45);
+            expect(eaten).toBe(1);
+            expect(guard.stats().yielded).toBe(false);
+        } finally {
+            clearInterval(timer);
+            guard.stop();
+        }
+    });
+
+    test('runRangedCamp finally cancels pending OpNpc walk on a 1-tick foreign abort while still on safespot', async () => {
+        let tick = 0;
+        const sentWalks: Array<{ x: number; z: number }> = [];
+        const listeners = new Set<() => void>();
+        const dragon = {
+            index: 1422, id: BLUE_DRAGON.npc, name: 'Blue dragon',
+            x: 2904, z: 9803, tileX: 2904, tileZ: 9803,
+            hp: 105, maxHp: 105, animId: -1, inCombat: false, targetIndex: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        let attacked = false;
+        const state = () => ({
+            tick,
+            player: { worldX: BLUE_DRAGON_MULTI_SAFE.x, worldZ: BLUE_DRAGON_MULTI_SAFE.z, level: 0, isDead: false, lifeId: 1, animId: -1 },
+            skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }, { name: 'Ranged', level: 95, baseLevel: 95 }],
+            combatStyle: { currentStyle: 1 },
+            autoRetaliateEnabled: false,
+            inventory: [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0 }],
+            equipment: [{ id: MAGIC_SHORTBOW_ID, slot: 3, count: 1 }, { id: 884, slot: 13, count: 200 }],
+            nearbyNpcs: [dragon],
+            nearbyPlayers: [{ index: 99, name: 'OtherPlayer' }],
+            groundItems: [],
+            gameMessages: [],
+        });
+        const s: any = {
+            client: { selfSlot: 7, objType: () => ({ cost: 1, stackable: false }) },
+            tick: () => tick,
+            ended: new Promise(() => {}),
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async () => ({ success: true }),
+            bot: { equipItem: async () => ({ success: true }) },
+            sdk: {
+                getState: state,
+                getInventory: () => state().inventory,
+                getEquipment: () => state().equipment,
+                getGroundItems: () => [],
+                getSkill: (n: string) => state().skills.find(sk => sk.name === n),
+                getSkillXp: () => 790200,
+                sendInteractNpc: async () => {
+                    attacked = true;
+                    // On the very next tick, another player takes the dragon while player is still on safespot.
+                    dragon.inCombat = true;
+                    dragon.targetIndex = 33501;
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => { sentWalks.push({ x, z }); return { success: true }; },
+                sendSetCombatStyle: async () => ({ success: true }),
+                sendCloseModal: async () => ({ success: true }),
+            },
+        };
+        let eatHeldCount = 0;
+        const guard = {
+            hold: () => {
+                eatHeldCount++;
+                let released = false;
+                return {
+                    ateAt: -Infinity,
+                    release: () => {
+                        if (released) return;
+                        released = true;
+                        eatHeldCount--;
+                    },
+                };
+            },
+        };
+        registerSessionEater(s.sdk, () => guard.hold());
+        const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 1);
+        try {
+            const res = await runRangedCamp(s, { ...BLUE_DRAGON, safe: BLUE_DRAGON_MULTI_SAFE }, {
+                cap: 100, shareCamp: true, lootOnly: true, keepRetaliateOff: true, injuryFloor: 40,
+            });
+            expect(attacked).toBe(true);
+            expect(res.ok).toBe(false);
+            expect(res.foreign).toBe(true);
+            expect(sentWalks).toContainEqual({ x: BLUE_DRAGON_MULTI_SAFE.x, z: BLUE_DRAGON_MULTI_SAFE.z });
+            expect(eatHeldCount).toBe(0);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('campBlueDragonKills wait wakes immediately when pushed off safespot, swaps shield, and returns without waiting 200t', async () => {
+        let tick = 0;
+        const player: { worldX: number; worldZ: number; level: number; isDead: boolean; lifeId: number; animId: number } = { worldX: BLUE_DRAGON_MULTI_SAFE.x, worldZ: BLUE_DRAGON_MULTI_SAFE.z, level: 0, isDead: false, lifeId: 1, animId: -1 };
+        const inv = [{ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0 }];
+        const eq = [{ id: MAGIC_SHORTBOW_ID, slot: 3, count: 1 }, { id: 884, slot: 13, count: 200 }];
+        let hp = 99;
+        let shieldEquippedOnWalk = false;
+        let walkedBack = false;
+        const listeners = new Set<() => void>();
+        const state = () => ({
+            tick,
+            player: { ...player },
+            skills: [{ name: 'Hitpoints', level: hp, baseLevel: 99 }, { name: 'Ranged', level: 95, baseLevel: 95 }],
+            combatStyle: { currentStyle: 1 },
+            autoRetaliateEnabled: false,
+            inventory: inv.map(i => ({ ...i })),
+            equipment: eq.map(i => ({ ...i })),
+            nearbyNpcs: [],
+            nearbyPlayers: [],
+            groundItems: [],
+            gameMessages: [],
+        });
+        const s: any = {
+            client: { selfSlot: 7, objType: () => ({ cost: 1, stackable: false }) },
+            tick: () => tick,
+            ended: new Promise(() => {}),
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async (a: any) => {
+                if (a.type === 'useInventoryItem' && a.slot === 0) {
+                    const sh = inv.shift();
+                    if (sh) eq.push({ id: sh.id, slot: 5, count: 1 });
+                }
+                return { success: true };
+            },
+            bot: {
+                equipItem: async (it: any) => {
+                    if (it.id === ANTIDRAGON_SHIELD_ID) {
+                        const i = inv.findIndex(x => x.id === ANTIDRAGON_SHIELD_ID);
+                        if (i >= 0) { inv.splice(i, 1); eq.push({ id: ANTIDRAGON_SHIELD_ID, slot: 5, count: 1 }); }
+                    }
+                    return { success: true };
+                },
+            },
+            sdk: {
+                getState: state,
+                getInventory: () => state().inventory,
+                getEquipment: () => state().equipment,
+                getGroundItems: () => [],
+                getSkill: (n: string) => state().skills.find(sk => sk.name === n),
+                getSkillXp: () => 790200,
+                sendWalk: async (x: number, z: number) => {
+                    if (x === BLUE_DRAGON_MULTI_SAFE.x && z === BLUE_DRAGON_MULTI_SAFE.z) {
+                        shieldEquippedOnWalk = eq.some(e => e.slot === 5 && e.id === ANTIDRAGON_SHIELD_ID);
+                        player.worldX = x;
+                        player.worldZ = z;
+                        walkedBack = true;
+                    }
+                    return { success: true };
+                },
+                sendSetCombatStyle: async () => ({ success: true }),
+                sendCloseModal: async () => ({ success: true }),
+            },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            // Simulate being pulled off the safespot at tick 5 during RANGED_DRAGONS_WAIT.
+            if (tick === 5) {
+                player.worldX = 2906;
+                player.worldZ = 9807;
+                hp = 85;
+            }
+            for (const cb of [...listeners]) cb();
+        }, 1);
+        const startTick = tick;
+        try {
+            const res = await campBlueDragonKills(s, {
+                kills: 1,
+                perKillCap: 400,
+                stop: () => tick > 60,
+                hardStop: () => tick > 60,
+                hidesNeeded: 0,
+                safe: BLUE_DRAGON_MULTI_SAFE,
+            });
+            expect(walkedBack).toBe(true);
+            expect(shieldEquippedOnWalk).toBe(true);
+            expect(tick - startTick).toBeLessThan(60);
+            expect(res.failure).toBe('');
+            expect(player.worldX).toBe(BLUE_DRAGON_MULTI_SAFE.x);
+            expect(player.worldZ).toBe(BLUE_DRAGON_MULTI_SAFE.z);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('planEmergencyDargaudArrowRestock recovers MoreHaggis exact post-death bank into Iron arrows', () => {
+        const plan = planEmergencyDargaudArrowRestock({
+            stock: {
+                563: 86, // Law runes
+                556: 111, // Air runes
+                555: 82, // Water runes
+                995: 64, // Coins
+                847: 14, // Willow longbows
+            },
+            magicLevel: 94,
+            home: 'falador',
+            reserve: { lawrune: 80 },
+            minArrows: 100,
+            targetXpShort: 208_350,
+        });
+        expect(plan).not.toBeNull();
+        expect(plan!.buy.id).toBe(884);
+        expect(plan!.buy.baseStock).toBe(500);
+        expect(plan!.buy.qty).toBeGreaterThanOrEqual(150);
+        expect(plan!.bowsToSell).toBeLessThanOrEqual(14);
+        expect(plan!.coinsToWithdraw + dargaudWillowSellProceeds(plan!.bowsToSell)).toBeGreaterThanOrEqual(plan!.plannedArrowCost);
+
+        // Returns null when spare Law runes are insufficient for Camelot + 2 home teleports.
+        expect(planEmergencyDargaudArrowRestock({
+            stock: { 563: 82, 556: 111, 555: 82, 995: 64, 847: 14 },
+            magicLevel: 94,
+            home: 'falador',
+            reserve: { lawrune: 80 },
+            minArrows: 100,
+            targetXpShort: 208_350,
+        })).toBeNull();
     });
 });
