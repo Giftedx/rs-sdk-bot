@@ -131,7 +131,7 @@ function unmodelledNeeds(rowId: string): string[] {
 
 test('the Herblore budget covers the entire Lundail purchase even with the tutorial runes spent', () => {
     const cost = stepSpend(GOUTWEED_RUNES_STEP, [], {})!.coins;
-    expect(cost).toBe(12209);
+    expect(cost).toBe(21952);
     expect(rows.get('herb-druids')?.coins?.cost).toBe(Math.ceil(cost / 100) * 100);
 });
 

@@ -21,6 +21,10 @@ import { LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packag
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
+import {
+    GOUTWEED_SUPPLY_AIRS, GOUTWEED_SUPPLY_FIRES, GOUTWEED_SUPPLY_LAWS, GOUTWEED_SUPPLY_WATERS,
+    GOUTWEED_TRIPS, GOUTWEED_TRIP_XP,
+} from '../../packages/workers/src/bank-artisan/goutweed';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
 export const STAGE_PLANS = ['optimized'] as const;
@@ -57,8 +61,8 @@ export interface RowStep {
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
      *  (bank, pack and gear counts of the last status; default 1). */
     skipIfOwnedMin?: number;
-    /** Skip only when every supply covers the whole trips left to the target plus its reserve. */
-    skipIfOwnedPerXp?: { skill: string; level: number; xpPerTrip: number; supplies: readonly { id: number; perTrip: number; spare: number }[] };
+    /** Skip only when every supply covers the trips left to the target (capped by maxTrips when set) plus its reserve. */
+    skipIfOwnedPerXp?: { skill: string; level: number; xpPerTrip: number; maxTrips?: number; supplies: readonly { id: number; perTrip: number; spare: number }[] };
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
     prayerBones?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
@@ -175,26 +179,24 @@ export const LUNDAIL_FLOAT_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${LUNDAIL_ROW_BUY.law} RUNES_HELD=${Object.entries(LUNDAIL_ROW_BUY.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 45 },
 };
-// The runes of the goutweed trips of herb-druids (goutweed.ts goutweedTripRunes): Trollheim Teleport (2 law, 2 fire)
-// to the stronghold and Falador Teleport (1 law, 3 air, 1 water) to Sanfew. Run 50711173507 seed 9 gained
-// 319877 XP in 22 trips. Budget 14400 XP per trip and allow 18 extra Varrock/Falador casts plus two Watchtowers
-// (seed 7 had 13 extra city landings and two Watchtowers in 21 trips). The optional Watchtower uses held earth.
-export const GOUTWEED_TRIPS = 26;
-export const GOUTWEED_TRIP_HERBS = 24;
-export const GOUTWEED_HERB_XP = 600;
-const supplyCasts = 18;
+// The runes of the goutweed trips of herb-druids (goutweed.ts): Trollheim Teleport (2 law, 2 fire) to the stronghold,
+// Falador Teleport (1 law, 3 air, 1 water) to Sanfew, plus optional return Falador Teleport (1 law, 3 air, 1 water)
+// back to Falador West Bank (4 law, 6 air, 2 fire, 2 water per round-trip). Budget conservative 12,000 XP/trip
+// (500 XP/herb; MoreHaggis s7 50732493264 rolled 12,228 XP/trip over 28 trips) across 30 trips plus 18 supply casts
+// and two Watchtowers (4 laws) so return teleports and 2-sigma low rolls never starve runes.
+export { GOUTWEED_TRIPS, GOUTWEED_TRIP_HERBS, GOUTWEED_HERB_XP } from '../../packages/workers/src/bank-artisan/goutweed';
 const goutweedSupplies = [
-    { id: LAW_RUNE, perTrip: 3, spare: supplyCasts + 2 * 2 },
-    { id: 556, perTrip: 3, spare: 3 * supplyCasts },
-    { id: 554, perTrip: 2, spare: supplyCasts },
-    { id: 555, perTrip: 1, spare: supplyCasts },
+    { id: LAW_RUNE, perTrip: 4, spare: GOUTWEED_SUPPLY_LAWS },
+    { id: 556, perTrip: 6, spare: GOUTWEED_SUPPLY_AIRS },
+    { id: 554, perTrip: 2, spare: GOUTWEED_SUPPLY_FIRES },
+    { id: 555, perTrip: 2, spare: GOUTWEED_SUPPLY_WATERS },
 ] as const;
 const [goutweedLaws, ...goutweedElements] = goutweedSupplies;
 const tripStock = ({ perTrip, spare }: typeof goutweedSupplies[number]) => perTrip * GOUTWEED_TRIPS + spare;
 export const GOUTWEED_RUNES_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${tripStock(goutweedLaws)} RUNES_HELD=${goutweedElements.map(r => `${r.id}:${tripStock(r)}`).join(',')}`,
     skipAtLevel: { skill: 'Herblore', level: 99 },
-    skipIfOwnedPerXp: { skill: 'Herblore', level: 99, xpPerTrip: GOUTWEED_TRIP_HERBS * GOUTWEED_HERB_XP, supplies: goutweedSupplies },
+    skipIfOwnedPerXp: { skill: 'Herblore', level: 99, xpPerTrip: GOUTWEED_TRIP_XP, maxTrips: GOUTWEED_TRIPS, supplies: goutweedSupplies },
 };
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];

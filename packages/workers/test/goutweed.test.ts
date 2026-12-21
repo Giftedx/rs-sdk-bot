@@ -6,8 +6,8 @@ import {
     type CanStep, type Tile,
 } from '../src/bank-artisan/goutweed-guards';
 import {
-    GOUTWEED_ID, GOUTWEED_NO_PLAN_TICKS, KNOCKOUT_MAX_HIT, MIN_TAKE_HP, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked,
-    goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedReturnFaladorRunes, goutweedTripRunes, hasFaladorTeleportRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
+    GOUTWEED_ID, GOUTWEED_NO_PLAN_TICKS, GOUTWEED_TRIP_XP, KNOCKOUT_MAX_HIT, MIN_TAKE_HP, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked,
+    goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedReplenishPlan, goutweedReturnFaladorRunes, goutweedTripRunes, goutweedTripsRemaining, hasFaladorTeleportRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
     type GoutweedTripDeps,
 } from '../src/bank-artisan/goutweed';
 import { parseHerbloreDruidsOptions } from '../src/bank-artisan/herblore-druids';
@@ -351,14 +351,21 @@ describe('goutweed trip', () => {
         } finally { f.done(); }
     });
 
-    test('return Falador Teleport withdraws 0 extra slots and teleports back after Sanfew only when bank covers remaining trips + buffer', async () => {
+    test('return Falador Teleport withdraws 0 extra slots and teleports back after Sanfew only when bank covers remaining trips + supply reserve', async () => {
+        expect(GOUTWEED_TRIP_XP).toBe(12_000);
+        expect(goutweedTripsRemaining(358_863)).toBe(30);
         const base = goutweedTripRunes(undefined);
-        const fullBank = [{ id: 563, count: 100 }, { id: 554, count: 70 }, { id: 556, count: 132 }, { id: 555, count: 44 }];
-        expect(goutweedReturnFaladorRunes(undefined, fullBank, base, () => 0, 25)).toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }]);
-        expect(goutweedReturnFaladorRunes(1381, fullBank, goutweedTripRunes(1381), () => 0, 25)).toEqual([{ id: 563, amount: 1 }, { id: 555, amount: 1 }]);
-        // Insufficient spare laws for 25 remaining trips (needs 4 + 3*24 + 5 = 81): skips return teleport cleanly.
-        const tightBank = [{ id: 563, count: 76 }, { id: 554, count: 70 }, { id: 556, count: 132 }, { id: 555, count: 44 }];
-        expect(goutweedReturnFaladorRunes(undefined, tightBank, base, () => 0, 25)).toEqual([]);
+        const fullBank = [{ id: 563, count: 142 }, { id: 554, count: 78 }, { id: 556, count: 234 }, { id: 555, count: 78 }];
+        // With 44-law return reserve (Watchtower vials + secondary teleports): at 30 trips needs 4 + 3*29 + 44 = 135 <= 142.
+        expect(goutweedReturnFaladorRunes(undefined, fullBank, base, () => 0, 30)).toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }]);
+        expect(goutweedReturnFaladorRunes(1381, fullBank, goutweedTripRunes(1381), () => 0, 30)).toEqual([{ id: 563, amount: 1 }, { id: 555, amount: 1 }]);
+        // Regression (MoreHaggis s7/s8 50732493264): old 100-law / 132-air bank at 26 trips skips return teleports cleanly;
+        // 130 laws at 30 trips (130 - 4 = 126 < 3*29 + 44 = 131) also skips return teleports to protect supply laws.
+        const oldS7Bank = [{ id: 563, count: 100 }, { id: 554, count: 70 }, { id: 556, count: 132 }, { id: 555, count: 44 }];
+        expect(goutweedReturnFaladorRunes(undefined, oldS7Bank, base, () => 0, 26)).toEqual([]);
+        expect(goutweedReturnFaladorRunes(undefined, [{ id: 563, count: 130 }, { id: 554, count: 78 }, { id: 556, count: 234 }, { id: 555, count: 78 }], base, () => 0, 30)).toEqual([]);
+        const tightAirBank = [{ id: 563, count: 142 }, { id: 554, count: 78 }, { id: 556, count: 130 }, { id: 555, count: 78 }];
+        expect(goutweedReturnFaladorRunes(undefined, tightAirBank, base, () => 0, 26)).toEqual([]);
         expect(hasFaladorTeleportRunes(undefined, id => (id === 563 ? 1 : id === 556 ? 3 : id === 555 ? 1 : 0))).toBe(true);
         expect(hasFaladorTeleportRunes(undefined, id => (id === 563 ? 1 : id === 556 ? 2 : id === 555 ? 1 : 0))).toBe(false);
 
@@ -381,6 +388,59 @@ describe('goutweed trip', () => {
             expect(ret.calls.filter(c => c === 'teleport falador').length).toBe(2);
             expect(ret.calls.at(-1)).toBe('teleport falador');
         } finally { ret.done(); }
+    });
+
+    test('bounded rune replenishment plans magic_guild top-ups on low-yield shortfall and retries cleanly', async () => {
+        // Low-yield shortfall at Herblore 98 (~16k XP left): 2 trips + 1 cushion = 3 trips -> 11 laws, 6 fires, 15 airs, 5 waters.
+        const shortBank = [{ id: 995, count: 10_000 }, { id: 563, count: 1 }, { id: 554, count: 20 }, { id: 556, count: 2 }, { id: 555, count: 5 }];
+        const plan = goutweedReplenishPlan(shortBank, 16_000);
+        expect(plan.trips).toBe(3);
+        expect(plan.affordable).toBe(true);
+        expect(plan.lines.map(l => [l.id, l.target, l.short])).toEqual([[563, 11, 10], [556, 15, 13]]);
+        // Caps replenishment at 10 trips even for large remaining XP (e.g., Herblore 87 restart).
+        const capped = goutweedReplenishPlan([{ id: 995, count: 25_000 }], 580_000);
+        expect(capped.trips).toBe(10);
+        expect(capped.affordable).toBe(true);
+        expect(capped.lines.find(l => l.id === 563)?.target).toBe(32);
+        // Scales down cleanly when bank coins cover fewer than maxTrips (e.g., s8 with 2,836 gp and 29k XP left).
+        const s8Tail = goutweedReplenishPlan([{ id: 995, count: 2_836 }, { id: 563, count: 2 }, { id: 554, count: 19 }, { id: 556, count: 108 }, { id: 555, count: 39 }], 29_408);
+        expect(s8Tail.affordable).toBe(true);
+        expect(s8Tail.trips).toBe(4);
+        expect(s8Tail.lines.map(l => [l.id, l.target, l.short])).toEqual([[563, 14, 12]]);
+        const lowCoins = goutweedReplenishPlan([{ id: 995, count: 400 }, { id: 563, count: 1 }, { id: 554, count: 20 }, { id: 556, count: 50 }, { id: 555, count: 20 }], 50_000);
+        expect(lowCoins.affordable).toBe(true);
+        expect(lowCoins.trips).toBe(1);
+        expect(lowCoins.lines.map(l => [l.id, l.target, l.short])).toEqual([[563, 5, 4]]);
+        // Unaffordable when bank lacks coins even for 1 trip.
+        expect(goutweedReplenishPlan([{ id: 995, count: 100 }], 16_000).affordable).toBe(false);
+
+        // runGoutweedTrip invokes deps.replenishRunes on shortfall, re-opens bank, and continues when topped up.
+        const bankTile = { x: 2946, z: 3368, level: 0 };
+        const bankStock = [{ id: 563, count: 1 }, { id: 554, count: 20 }, { id: 556, count: 1 }, { id: 555, count: 10 }, { id: GOUTWEED_ID, count: 5 }];
+        const f = fake({ at: bankTile, hp: 99, inv: [], bank: bankStock });
+        let restocks = 0;
+        const depsWithReplenish: GoutweedTripDeps = {
+            ...f.deps,
+            replenishRunes: async (missing) => {
+                restocks++;
+                expect(missing.map(m => m.id)).toEqual([563, 556]);
+                bankStock[0]!.count = 15;
+                bankStock[2]!.count = 20;
+                return true;
+            },
+        };
+        try {
+            await runGoutweedTrip(f.s, depsWithReplenish, { bank: bankTile, stop: () => true, log: () => {}, tripsLeft: 2 }).catch(() => {});
+            expect(restocks).toBe(1);
+            expect(f.calls.filter(c => c.startsWith('withdraw '))[0]).toBe(`withdraw 563x3,554x2,556x3,555x1,${GOUTWEED_ID}x5`);
+        } finally { f.done(); }
+
+        // When replenishRunes declines (e.g., cap reached or no coins), fails with the original shortfall error.
+        const fFail = fake({ at: bankTile, hp: 99, inv: [], bank: [{ id: 563, count: 1 }, { id: 554, count: 20 }, { id: 556, count: 1 }, { id: 555, count: 10 }] });
+        try {
+            await expect(runGoutweedTrip(fFail.s, { ...fFail.deps, replenishRunes: async () => false }, { bank: bankTile, stop: () => false, log: () => {} }))
+                .rejects.toThrow(/too few runes \(563x3,556x3\)/);
+        } finally { fFail.done(); }
     });
 });
 

@@ -13,6 +13,30 @@ import {
 } from './goutweed-guards';
 
 export const GOUTWEED_ID = 3261;
+/** Herbs gathered per full goutweed trip (28 pack slots minus 4 rune stacks). */
+export const GOUTWEED_TRIP_HERBS = 24;
+/** Conservative 2-sigma Herblore XP per goutweed (MoreHaggis s7 50732493264 rolled 498.4 XP/herb = 12,228 XP/trip). */
+export const GOUTWEED_HERB_XP = 500;
+export const GOUTWEED_TRIP_XP = GOUTWEED_TRIP_HERBS * GOUTWEED_HERB_XP;
+/** Proactive Lundail trip budget covering Herblore 92->99 at conservative GOUTWEED_TRIP_XP (ceil(358,703 / 12,000) = 30). */
+export const GOUTWEED_TRIPS = 30;
+/** City/secondary supply teleport casts plus two Watchtower casts (4 laws) kept above forward goutweed trips. */
+export const GOUTWEED_SUPPLY_CASTS = 18;
+export const GOUTWEED_SUPPLY_LAWS = GOUTWEED_SUPPLY_CASTS + 4;
+/** Laws reserved above remaining forward goutweed trips before taking optional return Falador Teleports
+ *  (covers Watchtower vial trips at 2 laws each + secondary teleports; MoreHaggis s7/s8 used 42-52 supply laws). */
+export const GOUTWEED_RETURN_RESERVE_LAWS = 44;
+export const GOUTWEED_SUPPLY_AIRS = 3 * GOUTWEED_SUPPLY_CASTS;
+export const GOUTWEED_SUPPLY_FIRES = GOUTWEED_SUPPLY_CASTS;
+export const GOUTWEED_SUPPLY_WATERS = GOUTWEED_SUPPLY_CASTS;
+/** Maximum bounded mid-stage rune replenishment visits per Herblore session when actual herb yield falls below budget. */
+export const MAX_GOUTWEED_RUNE_RESTOCKS = 2;
+const MAX_REPLENISH_TRIPS = 10;
+
+/** Conservative estimate of remaining goutweed trips needed to cover `remainingXp`. */
+export function goutweedTripsRemaining(remainingXp: number): number {
+    return Math.max(1, Math.ceil(Math.max(0, remainingXp) / GOUTWEED_TRIP_XP));
+}
 /** Foods the trip takes and eats, best first (shark, swordfish, bass, lobster, tuna, salmon, pike, trout). */
 export const GOUTWEED_FOODS: readonly number[] = [385, 373, 365, 379, 361, 329, 351, 333];
 const healOf = (id: number) => foodTotalHeal(id) ?? 0;
@@ -326,7 +350,8 @@ export function goutweedTripRunes(wornWeaponId: number | undefined, trips = 1): 
 /**
  * Extra runes for an opportunistic return Falador Teleport from Sanfew back to Falador West Bank (1 law, 3 air,
  * 1 water — zero extra inventory slots since Trollheim+Sanfew already carry all three stacks). Only withdraws the
- * extra cast when bank + held runes cover all remaining forward trips plus a 5-law / 12-air / 4-water supply buffer.
+ * extra cast when bank + held runes cover all remaining forward trips plus the full supply-teleport reserve
+ * (22 law / 54 air / 18 water), so return teleports can never starve forward goutweed or secondary supply trips.
  */
 export function goutweedReturnFaladorRunes(
     wornWeaponId: number | undefined,
@@ -339,10 +364,10 @@ export function goutweedReturnFaladorRunes(
     const worn = (k: keyof typeof STAVES) => wornWeaponId !== undefined && (STAVES[k] as readonly number[]).includes(wornWeaponId);
     const futureTrips = Math.max(0, tripsLeft - 1);
     const extra: { id: number; amount: number; reserve: number }[] = [
-        { id: RUNE.law, amount: 1, reserve: 3 * futureTrips + 5 },
+        { id: RUNE.law, amount: 1, reserve: 3 * futureTrips + GOUTWEED_RETURN_RESERVE_LAWS },
     ];
-    if (!worn('air')) extra.push({ id: RUNE.air, amount: 3, reserve: 3 * futureTrips + 12 });
-    if (!worn('water')) extra.push({ id: RUNE.water, amount: 1, reserve: futureTrips + 4 });
+    if (!worn('air')) extra.push({ id: RUNE.air, amount: 3, reserve: 3 * futureTrips + GOUTWEED_SUPPLY_AIRS });
+    if (!worn('water')) extra.push({ id: RUNE.water, amount: 1, reserve: futureTrips + GOUTWEED_SUPPLY_WATERS });
     const bankCount = (id: number) => bank.find(b => b.id === id)?.count ?? 0;
     const baseAmt = (id: number) => baseNeed.find(r => r.id === id)?.amount ?? 0;
     for (const r of extra) {
@@ -355,6 +380,78 @@ export function goutweedReturnFaladorRunes(
         const alreadyExtra = Math.max(0, held(r.id) - (goutweedTripRunes(wornWeaponId).find(b => b.id === r.id)?.amount ?? 0));
         return { id: r.id, amount: Math.max(0, r.amount - alreadyExtra) };
     }).filter(r => r.amount > 0);
+}
+
+export interface GoutweedReplenishLine {
+    id: number;
+    pattern: string;
+    target: number;
+    short: number;
+    maxSpend: number;
+}
+
+export interface GoutweedReplenishPlan {
+    trips: number;
+    lines: GoutweedReplenishLine[];
+    totalMaxSpend: number;
+    affordable: boolean;
+}
+
+const REPLENISH_META: Readonly<Record<number, { pattern: string; maxUnitCost: number; minUnitCost: number }>> = {
+    // magic_guild stocks 1,000 Law (base cost 40 gp, ~40-60 gp near full shelf; worst-stock bound 240 gp)
+    // and 3,000 Fire/Air/Water (base cost 4 gp, worst-stock bound 24 gp).
+    [RUNE.law]: { pattern: '^law rune$', maxUnitCost: 240, minUnitCost: 80 },
+    [RUNE.fire]: { pattern: '^fire rune$', maxUnitCost: 24, minUnitCost: 6 },
+    [RUNE.air]: { pattern: '^air rune$', maxUnitCost: 24, minUnitCost: 6 },
+    [RUNE.water]: { pattern: '^water rune$', maxUnitCost: 24, minUnitCost: 6 },
+};
+
+/**
+ * Computes a bounded Wizards' Guild (`magic_guild`) replenishment order when goutweed runs out of teleport runes
+ * mid-stage (e.g., 2-sigma low herb yield or restarting from below Herblore 92). Caps each restock to at most
+ * MAX_REPLENISH_TRIPS (10) forward trips plus a small 2-cast cushion, scaling trips down to >=1 if bank coins
+ * only cover fewer trips.
+ */
+export function goutweedReplenishPlan(
+    bank: readonly { id: number; count: number }[],
+    remainingXp: number,
+    wornWeaponId?: number,
+): GoutweedReplenishPlan {
+    const maxTrips = Math.min(MAX_REPLENISH_TRIPS, goutweedTripsRemaining(remainingXp) + 1);
+    const worn = (k: keyof typeof STAVES) => wornWeaponId !== undefined && (STAVES[k] as readonly number[]).includes(wornWeaponId);
+    const have = (id: number) => bank.find(b => b.id === id)?.count ?? 0;
+    const bankCoins = have(995);
+    const buildFor = (trips: number) => {
+        const desired: { id: number; target: number }[] = [{ id: RUNE.law, target: 3 * trips + 2 }];
+        if (!worn('fire')) desired.push({ id: RUNE.fire, target: 2 * trips });
+        if (!worn('air')) desired.push({ id: RUNE.air, target: 3 * trips + 6 });
+        if (!worn('water')) desired.push({ id: RUNE.water, target: trips + 2 });
+        const lines: GoutweedReplenishLine[] = [];
+        let minNeededCoins = 0;
+        for (const d of desired) {
+            const short = Math.max(0, d.target - have(d.id));
+            if (short <= 0) continue;
+            const meta = REPLENISH_META[d.id]!;
+            minNeededCoins += short * meta.minUnitCost;
+            lines.push({
+                id: d.id,
+                pattern: meta.pattern,
+                target: d.target,
+                short,
+                maxSpend: Math.min(bankCoins, short * meta.maxUnitCost + 200),
+            });
+        }
+        return { trips, lines, totalMaxSpend: lines.reduce((sum, l) => sum + l.maxSpend, 0), minNeededCoins };
+    };
+    let best = buildFor(maxTrips);
+    for (let t = maxTrips; t >= 1; t--) {
+        const cand = t === maxTrips ? best : buildFor(t);
+        if (cand.lines.length > 0 && bankCoins >= cand.minNeededCoins) {
+            return { trips: cand.trips, lines: cand.lines, totalMaxSpend: cand.totalMaxSpend, affordable: true };
+        }
+        best = cand;
+    }
+    return { trips: best.trips, lines: best.lines, totalMaxSpend: best.totalMaxSpend, affordable: false };
 }
 
 /** True when inventory + worn staff can cast Falador Teleport (1 law, 3 air, 1 water). */
@@ -374,6 +471,8 @@ export interface GoutweedTripDeps {
     walk(to: { x: number; z: number; level: number }, label: string): Promise<void>;
     /** Casts a standard teleport and waits until the player moves (nativeTeleport component). */
     teleport(spell: 'trollheim' | 'falador'): Promise<boolean>;
+    /** Optional bounded replenishment when bank runes run short mid-stage; returns true if bank was topped up. */
+    replenishRunes?(missing: readonly { id: number; amount: number }[], bank: readonly { id: number; count: number }[]): Promise<boolean>;
 }
 
 export interface GoutweedTripResult { goutweed: number; herbs: number; crate: CrateResult | null; ticks: number; phases: Record<string, number> }
@@ -415,14 +514,22 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
         const healNeed0 = Math.max(0, goutweedHealNeed(Number(player()?.hp ?? 0), takes) - heldHeal);
         if (need.length || healNeed0 > 0 || bankedGoutweed() > 0) {
             await deps.openBank(o.bank);
-            const bank = s.sdk.getBankItems?.() ?? [];
-            const banked = Math.min(bankedGoutweed(), takes);
-            const healNeed = Math.max(0, goutweedHealNeed(Number(player()?.hp ?? 0), takes - banked) - heldHeal);
-            const missing = need.filter(r => (bank.find(b => b.id === r.id)?.count ?? 0) < r.amount);
+            let bank = s.sdk.getBankItems?.() ?? [];
+            let missing = need.filter(r => (bank.find(b => b.id === r.id)?.count ?? 0) < r.amount);
+            if (missing.length && deps.replenishRunes) {
+                await deps.leaveBank();
+                if (await deps.replenishRunes(missing, bank)) {
+                    await deps.openBank(o.bank);
+                    bank = s.sdk.getBankItems?.() ?? [];
+                    missing = need.filter(r => (bank.find(b => b.id === r.id)?.count ?? 0) < r.amount);
+                }
+            }
             if (missing.length) {
                 await deps.leaveBank();
                 throw Error(`goutweed trip: the bank has too few runes (${missing.map(m => `${m.id}x${m.amount}`).join(',')}): buy them first (shop-buy magic_guild)`);
             }
+            const banked = Math.min(bankedGoutweed(), takes);
+            const healNeed = Math.max(0, goutweedHealNeed(Number(player()?.hp ?? 0), takes - banked) - heldHeal);
             // Opportunistically add a return Falador Teleport (+1 law, +3 air, +1 water; 0 extra slots) when spare runes cover remaining trips.
             const returnExtra = o.tripsLeft ? goutweedReturnFaladorRunes(worn, bank, need, held, o.tripsLeft) : [];
             const runeWithdraw = need.map(r => {

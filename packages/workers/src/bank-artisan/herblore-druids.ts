@@ -67,7 +67,10 @@ import {
     type SiteMemory,
 } from './druid-site-contest';
 import { liveDruidSiteCensus } from './druid-site-census';
-import { runGoutweedTrip, type GoutweedTripDeps } from './goutweed';
+import {
+    goutweedReplenishPlan, goutweedTripsRemaining, MAX_GOUTWEED_RUNE_RESTOCKS, runGoutweedTrip,
+    type GoutweedTripDeps,
+} from './goutweed';
 import {
     EDGEVILLE_GATE_NORTH,
     classifyDruidRefusal,
@@ -3249,7 +3252,11 @@ async function gatherEdgevilleDruidsTrip(
 // A failed cross-country bank query can leave a usable gathering site at the
 // departure bank. Only opt in for the actual bank pair and configured sites.
 /** The bank, walk and teleport steps of a goutweed trip (goutweed.ts runGoutweedTrip), on this driver's helpers. */
-export function createGoutweedDeps(s: Session, stop: () => boolean): GoutweedTripDeps {
+export function createGoutweedDeps(
+    s: Session,
+    stop: () => boolean,
+    replenishRunes?: GoutweedTripDeps['replenishRunes'],
+): GoutweedTripDeps {
     let walkClosedAt = -1;
     const closeBankForTeleport = async () => {
         if (!s.sdk.getState()?.bank?.isOpen || s.tick() === walkClosedAt) return;
@@ -3285,6 +3292,7 @@ export function createGoutweedDeps(s: Session, stop: () => boolean): GoutweedTri
                 return stop() || (!!cur && (Math.abs(cur.worldX - p.worldX) > 20 || Math.abs(cur.worldZ - p.worldZ) > 20));
             }, { timeoutTicks: 8 });
         },
+        ...(replenishRunes ? { replenishRunes } : {}),
     };
 }
 
@@ -3469,7 +3477,51 @@ export async function runHerbloreDruids(
         let lastSite: DruidSite | undefined;
         let tripStartXp = currentXp();
         let lastTripHerbs = 0;
-        const goutweedDeps = createGoutweedDeps(s, stop);
+        let goutweedRuneRestocks = 0;
+        const replenishGoutweedRunes: NonNullable<GoutweedTripDeps['replenishRunes']> = async (missing, bank) => {
+            if (stop() || goutweedRuneRestocks >= MAX_GOUTWEED_RUNE_RESTOCKS) return false;
+            const magic = s.sdk.getSkill('Magic')?.baseLevel ?? s.sdk.getSkill('Magic')?.level ?? 1;
+            if (magic < 66) return false;
+            const wornWeapon = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+            const remainingXp = Math.max(0, targetXp - currentXp());
+            const plan = goutweedReplenishPlan(bank, remainingXp, wornWeapon);
+            if (!plan.affordable || !plan.lines.length) return false;
+            goutweedRuneRestocks++;
+            console.log('GOUTWEED_RUNE_RESTOCK ' + JSON.stringify({
+                attempt: goutweedRuneRestocks,
+                trips: plan.trips,
+                remainingXp,
+                missing,
+                lines: plan.lines.map(l => ({ id: l.id, target: l.target, short: l.short })),
+                tick: s.tick(),
+            }));
+            const { runShopBuy } = await import('../market/shop-buy');
+            for (const line of plan.lines) {
+                if (stop()) break;
+                const result = await runShopBuy(s, {
+                    mode: 'shop-buy',
+                    profile: line.id === 555 ? 'magic_guild_elemental' : 'magic_guild',
+                    items: line.pattern,
+                    stockTarget: line.target,
+                    maxItems: line.short,
+                    stopAtTarget: true,
+                    bankPack: true,
+                    bankAt: 0,
+                    maxSpend: line.maxSpend,
+                    float: line.maxSpend,
+                    noBuyTicks: 10,
+                    cap: 600,
+                }, stop);
+                console.log(`GOUTWEED_RUNE_RESTOCK_BUY id=${line.id} ${result.summary}`);
+                if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop();
+                if (result.strandedOnDeck || result.stop === 'combat-blocked') return false;
+            }
+            if (stop()) return false;
+            await refreshBankStock(s, YANILLE_BANK, stop);
+            const after = currentStock(s);
+            return missing.every(m => (after[m.id] ?? 0) >= m.amount);
+        };
+        const goutweedDeps = createGoutweedDeps(s, stop, replenishGoutweedRunes);
         // Eggs the last Edgeville druid trip with an egg want picked up (eggsInDruidTrip).
         let lastTripEggs: number | undefined;
         // The needs of chooseDruidSite: Yanille's door takes Thieving 82 (a missing lockpick is fetched) and Agility 57,
@@ -3563,7 +3615,7 @@ export async function runHerbloreDruids(
             druidTrips++;
             if (opts.herbSource === 'goutweed') {
                 tripStartXp = currentXp();
-                const tripsLeft = Math.max(1, Math.ceil(Math.max(0, targetXp - currentXp()) / 14_400));
+                const tripsLeft = goutweedTripsRemaining(targetXp - currentXp());
                 const trip = await runGoutweedTrip(s, goutweedDeps, { bank: activeBank, stop, tripsLeft });
                 lastTripHerbs = trip.herbs;
                 if (trip.herbs === 0 && trip.goutweed === 0 && !stop()) throw Error(`goutweed trip ${druidTrips} gave no herbs`);
