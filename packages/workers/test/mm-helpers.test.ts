@@ -705,4 +705,9 @@ test('cutscene hold helpers match Rev 289 Ape Atoll knockout, Bervirius handhold
     expect(canAttackNazastarool({ hp: 0 }, 100, 105)).toBe(false);
     const zqSrc = readFileSync(new URL('../../../scripts/generated/quest-zombiequeen.ts', import.meta.url), 'utf8');
     expect(zqSrc).toContain('canAttackNazastarool(');
+    const mmSrc = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
+    expect(mmSrc).toContain('for (let t = 0; t < maxTicks && !done() && !inCell() && !knockedOut(); t++)');
+    expect(mmSrc).toContain('if (knockedOut()) return true;');
+    expect(mmSrc).toContain('for (let i = 0; i < 6 && z() >= 2764 && !inCell() && !knockedOut(); i++)');
+    expect(mmSrc).toContain('return battleWieldReady(q.T(), readyAt, visible);');
 });
