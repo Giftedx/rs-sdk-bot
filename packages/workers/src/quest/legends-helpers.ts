@@ -122,9 +122,129 @@ export const LEGENDS_RUNE_WALL: ReadonlyMap<number, number> = new Map([
 export const LEGENDS_LAWS = 6;
 // The Ardougne Teleport out of the Yanille dungeon after the lockpick (legends-prep.ts needExitTele).
 export const LEGENDS_YANILLE_EXIT_LAWS = 2;
+export const YANILLE_MAGIC_GUILD = { x: 2599, z: 3088 } as const;
+export const WATCHTOWER_TELEPORT_MIN_DIST = 120;
+
 export function guildLawTarget(leftInBank: number, exitYanille: boolean): number {
     const exit = exitYanille ? LEGENDS_YANILLE_EXIT_LAWS : 0;
     return Math.max(0, LEGENDS_LAWS - leftInBank) + exit;
+}
+
+/**
+ * Total Law runes to hold leaving the Yanille Magic Guild rune shop. Preserves `guildLawTarget` while allowing
+ * optional extra Laws (`extraAltarLaws`, e.g. +3 so both solo altar trips can cast Ardougne Teleport without spending
+ * the final Camelot turn-in Law) when the shop is already being visited.
+ */
+export function legendsMagicGuildLawTarget(
+    leftInBank: number,
+    exitYanille: boolean,
+    extraAltarLaws = 0,
+): number {
+    const base = guildLawTarget(leftInBank, exitYanille);
+    if (extraAltarLaws <= 0) return base;
+    const exit = exitYanille ? LEGENDS_YANILLE_EXIT_LAWS : 0;
+    return Math.max(base, Math.max(0, (LEGENDS_LAWS + extraAltarLaws) - leftInBank) + exit);
+}
+
+/**
+ * Whether `prepSoloSegA` should cast Watchtower Teleport (2 Law + 2 Earth, Magic 58, Watch Tower complete) before
+ * walking to the Yanille Magic Guild instead of routing overland/spirit-tree from far mainland banks.
+ */
+export function shouldWatchtowerToYanille(o: {
+    pos: { x: number; z: number; level?: number };
+    magicLevel: number;
+    watchtowerComplete: boolean;
+    bankLaws: number;
+    bankEarths: number;
+}): boolean {
+    if (!o.watchtowerComplete || o.magicLevel < 58) return false;
+    if (o.bankLaws < 2 || o.bankEarths < 2) return false;
+    if ((o.pos.level ?? 0) !== 0) return false;
+    return Math.max(Math.abs(o.pos.x - YANILLE_MAGIC_GUILD.x), Math.abs(o.pos.z - YANILLE_MAGIC_GUILD.z)) > WATCHTOWER_TELEPORT_MIN_DIST;
+}
+
+export type LegendsAltarTeleport = 'ardougne' | 'camelot' | null;
+
+/**
+ * Picks the fastest safe teleport off Karamja for `rechargeAtAltar`. Prefers Ardougne Teleport (East Ardougne Church
+ * Altar at 2617,3308 -> Barnaby 2681,3275 = ~108 tiles vs Camelot -> Seers Altar -> Barnaby = ~258 tiles) when Plague
+ * City is complete and enough free Laws (preserving 1 Law for segE Camelot turn-in when `reserveSegELaw` is set) and
+ * free Waters (above any Charge Water Orb reserve) remain; otherwise falls back cleanly to Camelot Teleport.
+ */
+export function chooseLegendsAltarTeleport(o: {
+    freeLaws: number;
+    freeWaters: number;
+    freeAirs: number;
+    magicLevel: number;
+    plagueCityComplete: boolean;
+    reserveSegELaw?: boolean;
+}): LegendsAltarTeleport {
+    const ardyMinLaws = o.reserveSegELaw ? 3 : 2;
+    if (o.plagueCityComplete && o.magicLevel >= 51 && o.freeLaws >= ardyMinLaws && o.freeWaters >= 2) {
+        return 'ardougne';
+    }
+    if (o.magicLevel >= 45 && o.freeLaws >= 1 && o.freeAirs >= 5) {
+        return 'camelot';
+    }
+    return null;
+}
+
+export interface ObliShiloNeed {
+    needPapyrus: number;
+    needCharcoal: number;
+    needHammer: boolean;
+    needChisel: boolean;
+    needRope: boolean;
+    needVialWater: boolean;
+}
+
+export function planObliShiloNeed(owned: Readonly<Record<number, number>>): ObliShiloNeed {
+    const miss = missingLegendsSupplies(owned);
+    const cnt = (id: number) => owned[id] ?? 0;
+    return {
+        needPapyrus: miss.needPapyrus,
+        needCharcoal: miss.needCharcoal,
+        needHammer: miss.needHammer,
+        needChisel: miss.needChisel,
+        needRope: miss.needRope,
+        needVialWater: cnt(LEGENDS_ITEMS.bravery) === 0 && cnt(LEGENDS_ITEMS.vialWater) === 0,
+    };
+}
+
+export function hasObliShiloNeed(need: ObliShiloNeed): boolean {
+    return need.needPapyrus > 0
+        || need.needCharcoal > 0
+        || need.needHammer
+        || need.needChisel
+        || need.needRope
+        || need.needVialWater;
+}
+
+export function obliShiloBuySpecs(
+    need: ObliShiloNeed,
+    pack: Readonly<Record<number, number>> = {},
+): Array<{ id: number; pattern: RegExp; wantTotal: number }> {
+    const held = (id: number) => pack[id] ?? 0;
+    const specs: Array<{ id: number; pattern: RegExp; wantTotal: number }> = [];
+    if (need.needPapyrus > 0 && held(LEGENDS_ITEMS.papyrus) < 5) {
+        specs.push({ id: LEGENDS_ITEMS.papyrus, pattern: /^papyrus$/i, wantTotal: Math.min(5, held(LEGENDS_ITEMS.papyrus) + need.needPapyrus) });
+    }
+    if (need.needCharcoal > 0 && held(LEGENDS_ITEMS.charcoal) < 5) {
+        specs.push({ id: LEGENDS_ITEMS.charcoal, pattern: /^charcoal$/i, wantTotal: Math.min(5, held(LEGENDS_ITEMS.charcoal) + need.needCharcoal) });
+    }
+    if (need.needHammer && held(LEGENDS_ITEMS.hammer) < 1) {
+        specs.push({ id: LEGENDS_ITEMS.hammer, pattern: /^hammer$/i, wantTotal: 1 });
+    }
+    if (need.needChisel && held(LEGENDS_ITEMS.chisel) < 1) {
+        specs.push({ id: LEGENDS_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 });
+    }
+    if (need.needRope && held(LEGENDS_ITEMS.rope) < 1) {
+        specs.push({ id: LEGENDS_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 });
+    }
+    if (need.needVialWater && held(LEGENDS_ITEMS.vialWater) < 1) {
+        specs.push({ id: LEGENDS_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 });
+    }
+    return specs;
 }
 
 /**
@@ -476,14 +596,17 @@ export function shiloSwapLoadout(
     const out: ItemAmount[] = [];
     const pickId = MINING_PICKAXES_DESC.find((id) => (bank[id] ?? 0) > 0) ?? LEGENDS_ITEMS.pick;
     if (seg === 'A') {
-        addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
+        // When `altarTrip` is true for seg A (`deferObli`), Obli's Shilo shop supplies are bought on arrival at
+        // `MILESTONE shilo` (10 tiles from Obli) instead of making a separate pre-guild Shilo round-trip: carry coin
+        // float for fares + Obli (~350 gp actual, 700 gp buffer) and 4 food so all deferred Obli items fit in one open.
+        addIfAvail(out, bank, LEGENDS_ITEMS.coins, altarTrip ? 700 : 250);
         addIfAvail(out, bank, LEGENDS_ITEMS.papyrus, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.charcoal, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.air, 20);
         addIfAvail(out, bank, LEGENDS_ITEMS.water, 5);
-        addFood(out, bank, 8);
+        addFood(out, bank, altarTrip ? 4 : 8);
         return out;
     }
     if (seg === 'B_BOWL') {
@@ -556,11 +679,12 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
         addPrayerPot(out, bank, 4);
         if (altarTrip) {
-            addIfAvail(out, bank, LEGENDS_ITEMS.law, 1);
+            addIfAvail(out, bank, LEGENDS_ITEMS.law, (bank[LEGENDS_ITEMS.water] ?? 0) >= 2 && (bank[LEGENDS_ITEMS.law] ?? 0) >= 3 ? 2 : 1);
             addIfAvail(out, bank, LEGENDS_ITEMS.air, 5);
+            if ((bank[LEGENDS_ITEMS.water] ?? 0) >= 2) addIfAvail(out, bank, LEGENDS_ITEMS.water, 2);
             addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
         }
-        addFood(out, bank, 27 - out.reduce((sum, it) => sum + (it.id === LEGENDS_ITEMS.coins || it.id === LEGENDS_ITEMS.air ? 1 : it.amount), 0));
+        addFood(out, bank, 27 - out.reduce((sum, it) => sum + (it.id === LEGENDS_ITEMS.coins || it.id === LEGENDS_ITEMS.air || it.id === LEGENDS_ITEMS.law || it.id === LEGENDS_ITEMS.water ? 1 : it.amount), 0));
         return out;
     }
     // Seg E (Final Nezikchened + Camelot turn-in)
@@ -571,6 +695,9 @@ export function shiloSwapLoadout(
     addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
     addIfAvail(out, bank, LEGENDS_ITEMS.law, 10);
     addIfAvail(out, bank, LEGENDS_ITEMS.air, 30);
+    if (altarTrip && (bank[LEGENDS_ITEMS.water] ?? 0) >= 2) {
+        addIfAvail(out, bank, LEGENDS_ITEMS.water, 2);
+    }
     addIfAvail(out, bank, LEGENDS_ITEMS.coins, 200);
     addPrayerPot(out, bank, 1);
     // Spend an existing dose on the final summon. Count rune stacks as

@@ -13,6 +13,7 @@ import {
 } from '../gather/knife-reset';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
+import { questFlags } from '../../../core/src/quest-status';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { isShopItemDrained } from '../../../core/src/shop-memory';
 import { siteToken, type ResourceSite } from '../../../core/src/site-census';
@@ -34,9 +35,14 @@ import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYani
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
     campLeaveReason,
+    chooseLegendsAltarTeleport,
+    hasObliShiloNeed,
     legendsDruidSiteOrder,
+    legendsMagicGuildLawTarget,
     type CampLeave,
+    type LegendsAltarTeleport,
     type LegendsDruidSite,
+    type ObliShiloNeed,
     LEGENDS_ANTIPOS,
     LEGENDS_FOOD_PRIORITY,
     LEGENDS_GEM_PAIRS,
@@ -45,12 +51,16 @@ import {
     LEGENDS_RUNE_WALL,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
+    obliShiloBuySpecs,
+    planObliShiloNeed,
+    shouldWatchtowerToYanille,
     type LegendsSummon,
     guildLawTarget,
     legendsArdougneGemShopPlan,
     missingLegendsSupplies,
     shiloGemExtraDropSlots,
     shiloSwapLoadout,
+    YANILLE_MAGIC_GUILD,
 } from './legends-helpers';
 import {
     bankCounts,
@@ -68,9 +78,19 @@ import {
 } from './prep-utils';
 
 const SHILO_BANK = { x: 2852, z: 2955 };
+const OBLI_SHILO_STORE = { x: 2824, z: 2959 };
 const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283 };
+const ARDOUGNE_CHURCH_ALTAR = { x: 2617, z: 3308 };
 const ARDOUGNE_GEM_MERCHANT = { x: 2668, z: 3303 };
 const ARDOUGNE_RESET_TREE = { x: 2663, z: 3287 };
+
+const deferredObliBySession = new WeakMap<object, ObliShiloNeed>();
+
+function isQuestComplete(q: QuestPrepHandle, name: string): boolean {
+    const client = (q.s as { client?: Parameters<typeof questFlags>[0] })?.client;
+    if (!client) return false;
+    return questFlags(client)?.some((f) => f.name === name && f.state === 'complete') === true;
+}
 const FALADOR_WEST_BANK = { x: 2946, z: 3368 };
 const FALADOR_GENERAL_STORE = { x: 2956, z: 3387 };
 const CATHERBY_BANK = { x: 2809, z: 3441 };
@@ -399,6 +419,7 @@ async function acquireLockpickAndMagicGuild(
     needAir: number,
     needLockpick: boolean,
     knifeId?: number,
+    opts: { useWatchtower?: boolean; inlineRanarrNeed?: number } = {},
 ): Promise<void> {
     const requestedRuneIds: number[] = [
         ...(needSoul > 0 ? [LEGENDS_ITEMS.soul] : []),
@@ -416,7 +437,18 @@ async function acquireLockpickAndMagicGuild(
         }
         return;
     }
-    await q.travel('to yanille magic guild', { x: 2599, z: 3088, tol: 2 });
+    if (
+        opts.useWatchtower
+        && q.cheb(YANILLE_MAGIC_GUILD.x, YANILLE_MAGIC_GUILD.z) > 120
+        && q.cnt(LEGENDS_ITEMS.law) >= 2
+        && q.cnt(LEGENDS_ITEMS.earth) >= 2
+        && (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 58
+    ) {
+        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:watchtower_teleport'), reason: 'legends-prep watchtower teleport to yanille' });
+        const ok = await q.waitUntil(() => q.lvl() === 2 && Math.floor(x(q) / 64) === 45 && Math.floor(z(q) / 64) === 73, 8);
+        console.log('LEGENDS_WATCHTOWER_TELE', JSON.stringify({ ok, at: { x: x(q), z: z(q), level: q.lvl() } }));
+    }
+    await q.travel('to yanille magic guild', { ...YANILLE_MAGIC_GUILD, tol: 2 });
     if (needRunes) {
         for (let i = 0; i < 6 && x(q) >= 2597; i++) {
             const door = q.findLoc((l: any) => (l.id === 1600 || l.id === 1601) && l.x === 2597);
@@ -492,6 +524,40 @@ async function acquireLockpickAndMagicGuild(
     }
     const picked = await pickupGroundItem(q, 'lockpick spawn', LEGENDS_ITEMS.lockpick, { x: 2615, z: 9571, tol: 1 }, 1, 180);
     if (!picked) await q.fail('failed to pick up lockpick in Yanille Dungeon');
+    if ((opts.inlineRanarrNeed ?? 0) > 0) {
+        // Climb yanillestairsup (1729 at 2620,9562 -> 2621,9496, stairs.rs2:100) straight into the Yanille Chaos Druid
+        // room to collect Ranarrs in the same dungeon entry before teleporting to Ardougne.
+        await q.walk('to yanille dungeon stairs up for druids', [{ x: 2620, z: 9564, tol: 1 }]);
+        for (let i = 0; i < 6 && z(q) > 9550; i++) {
+            const st = q.findLoc((l: any) => l.id === 1729 || (/stair/i.test(l.name ?? '') && l.x === 2620 && l.z === 9562));
+            if (st) await q.opLoc(st, 1);
+            await q.waitUntil(() => z(q) <= 9550, 8);
+        }
+        if (inYanilleDruidRoom(q.pos())) {
+            const moveGround = await legendsDruidWalk.sceneGround(q);
+            await moveGround(YANILLE_DRUID_SPOT.x, YANILLE_DRUID_SPOT.z, 2);
+            const camp = druidCampIn('yanille', 'ranarr', YANILLE_DRUID_SPOT);
+            const start = q.s.tick();
+            const end = await farmCampDrops(
+                q,
+                camp,
+                [207, 257],
+                opts.inlineRanarrNeed!,
+                1800,
+                (reason) => reason === 'idle' || reason === 'contested',
+            );
+            console.log('LEGENDS_DRUID_SITE ' + JSON.stringify({
+                label: 'ranarr',
+                site: 'yanille',
+                inline: true,
+                end,
+                ticks: q.s.tick() - start,
+                held: q.cnt(207) + q.cnt(257),
+                want: opts.inlineRanarrNeed,
+            }));
+            await q.guard('post inline ranarr tele');
+        }
+    }
     if (q.cnt(LEGENDS_ITEMS.law) >= 2 && q.cnt(LEGENDS_ITEMS.water) >= 2 && (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 51) {
         await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'legends-prep exit yanille dungeon' });
         await q.waitUntil(() => z(q) < 9000, 10);
@@ -1867,13 +1933,52 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     }
     const needYanille = miss.needLockpick || miss.needSoul > 0 || miss.needWater > 0 || miss.needMind > 0 || miss.needEarth > 0 || miss.needLaw > 0 || miss.needAir > 0;
     if (needYanille) {
+        const level = (skill: string) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
+        const havePots = (bank[2434] ?? 0) + (bank[139] ?? 0);
+        const availRanarr = (bank[257] ?? 0) + (bank[207] ?? 0);
+        const needRanarr = farmRanarrFor(havePots, availRanarr, level('Prayer'));
+        const inlineRanarrNeed = miss.needLockpick
+            && needRanarr > 0
+            && legendsDruidSiteOrder({ agility: level('Agility'), thieving: level('Thieving'), lockpick: true })[0] === 'yanille'
+            ? needRanarr
+            : 0;
         const slashCandidates = [4587, 1333, 1303, 1329, 1359, 946] as const;
-        const slashId = miss.needLockpick ? slashCandidates.find((id) => (bank[id] ?? 0) > 0) : undefined;
+        if (inlineRanarrNeed > 0) {
+            await equipBestCombatGear(q, bank);
+            bank = await openBankChecked(q, 'yanille combat prep bank');
+        }
+        const wornSlash = (q.st()?.equipment ?? []).some((e: any) => e?.slot === 3 && slashesWeb(e.id));
+        const slashId = miss.needLockpick && !wornSlash ? slashCandidates.find((id) => (bank[id] ?? 0) > 0) : undefined;
         const needExitTele = miss.needLockpick;
-        const takeLaw = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.law] ?? 0) : 0;
+        const watchtowerComplete = isQuestComplete(q, 'Watch Tower');
+        const plagueCityComplete = isQuestComplete(q, 'Plague City');
+        const useWatchtower = shouldWatchtowerToYanille({
+            pos: { x: x(q), z: z(q), level: q.lvl() },
+            magicLevel: level('Magic'),
+            watchtowerComplete,
+            bankLaws: bank[LEGENDS_ITEMS.law] ?? 0,
+            bankEarths: bank[LEGENDS_ITEMS.earth] ?? 0,
+        });
+        const takeLaw = needExitTele || useWatchtower
+            ? Math.min((needExitTele ? 4 : 0) + (useWatchtower ? 2 : 0), bank[LEGENDS_ITEMS.law] ?? 0)
+            : 0;
         const takeWater = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.water] ?? 0) : 0;
         const takeAir = needExitTele ? Math.min(12, bank[LEGENDS_ITEMS.air] ?? 0) : 0;
         const takeFire = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.fire] ?? 0) : 0;
+        const takeEarth = useWatchtower ? Math.min(2, bank[LEGENDS_ITEMS.earth] ?? 0) : 0;
+        const inlineFood: Array<{ id: number; amount: number }> = [];
+        if (inlineRanarrNeed > 0) {
+            let remFood = 4;
+            for (const fid of LEGENDS_FOOD_PRIORITY) {
+                if (remFood <= 0) break;
+                const avail = bank[fid] ?? 0;
+                if (avail > 0) {
+                    const take = Math.min(avail, remFood);
+                    inlineFood.push({ id: fid, amount: take });
+                    remFood -= take;
+                }
+            }
+        }
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(5000, bank[LEGENDS_ITEMS.coins] ?? 0) },
             ...(slashId !== undefined ? [{ id: slashId, amount: 1 }] : []),
@@ -1881,9 +1986,12 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             ...(takeWater > 0 ? [{ id: LEGENDS_ITEMS.water, amount: takeWater }] : []),
             ...(takeAir > 0 ? [{ id: LEGENDS_ITEMS.air, amount: takeAir }] : []),
             ...(takeFire > 0 ? [{ id: LEGENDS_ITEMS.fire, amount: takeFire }] : []),
+            ...(takeEarth > 0 ? [{ id: LEGENDS_ITEMS.earth, amount: takeEarth }] : []),
+            ...inlineFood,
         ]);
         await closeBankChecked(q);
         if (slashId !== undefined && slashId !== 946) await equipFirstOwned(q, [slashId]);
+        const extraAltarLaws = plagueCityComplete && level('Magic') >= 51 && (bank[LEGENDS_ITEMS.coins] ?? 0) >= 3500 ? 3 : 0;
         await acquireLockpickAndMagicGuild(
             q,
             miss.needSoul,
@@ -1891,10 +1999,11 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             miss.needMind,
             miss.needEarth,
             // Carried laws can pay for the trip to Yanille. Only those left in the bank are guaranteed.
-            guildLawTarget((bank[LEGENDS_ITEMS.law] ?? 0) - takeLaw, needExitTele),
+            legendsMagicGuildLawTarget((bank[LEGENDS_ITEMS.law] ?? 0) - takeLaw, needExitTele, extraAltarLaws),
             miss.needAir + (needExitTele && takeAir < 6 ? 6 - takeAir : 0),
             miss.needLockpick,
             slashId === 946 ? 946 : undefined,
+            { useWatchtower, inlineRanarrNeed },
         );
         await unequipAll(q);
         bank = await openBankChecked(q, 'post yanille bank');
@@ -1931,8 +2040,9 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         bank = bankCounts(q.s);
     }
     bank = await ensurePrayerPots(q, bank, 3);
-    const needVialWaterNow = (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0;
-    const needObli = miss.needPapyrus > 0 || miss.needCharcoal > 0 || miss.needHammer || miss.needChisel || miss.needRope || needVialWaterNow;
+    const obliNeed = planObliShiloNeed(bank);
+    const needObliNow = hasObliShiloNeed(obliNeed);
+    const deferObliToShilo = process.env.LEG_PREP_ONLY !== '1' && needObliNow;
     const gemShop = legendsArdougneGemShopPlan(bank, (cutId) => isShopItemDrained(/^gem merchant$/i, cutId));
     const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
     const anyGemMissing = LEGENDS_GEM_PAIRS.some(([cutId]) => (bank[cutId] ?? 0) === 0);
@@ -1944,11 +2054,12 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             fletchLevel,
         );
     const needArdyStop = gemShop.specs.length > 0 || needResetLog;
-    if (needArdyStop || needObli) {
-        // Combine East Ardougne Gem Merchant (+ 1 normal log for 3t Shilo gem knife-reset) with Obli in one trip:
-        // Yanille -> Ardougne dock already passes Gem Merchant (2668,3303) and Tree (2663,3287).
-        const obliCoins = needObli ? 1500 : 0;
-        const fareBuffer = 300;
+    const buyObliPreGuild = needObliNow && !deferObliToShilo;
+    if (needArdyStop || buyObliPreGuild) {
+        // Combine East Ardougne Gem Merchant (+ 1 normal log for 3t Shilo gem knife-reset); defer Obli to the
+        // quest's own first Shilo arrival (`MILESTONE shilo`, 10 tiles from Obli) to avoid an extra Shilo round-trip.
+        const obliCoins = buyObliPreGuild ? 1500 : 0;
+        const fareBuffer = buyObliPreGuild ? 300 : 0;
         const wantCoins = Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, gemShop.totalCost + obliCoins + fareBuffer);
         await withdrawIdsChecked(q, [
             ...(wantCoins > 0 ? [{ id: LEGENDS_ITEMS.coins, amount: wantCoins }] : []),
@@ -1969,16 +2080,9 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
                 await shutDialog(q);
             }
         }
-        if (needObli) {
-            await fromBank(q, () => q.travel('to obli shilo store', { x: 2824, z: 2959, tol: 1 }));
-            await buyFromNpcShop(q, /^obli$/i, [
-                ...(miss.needPapyrus > 0 ? [{ id: LEGENDS_ITEMS.papyrus, pattern: /^papyrus$/i, wantTotal: miss.needPapyrus }] : []),
-                ...(miss.needCharcoal > 0 ? [{ id: LEGENDS_ITEMS.charcoal, pattern: /^charcoal$/i, wantTotal: miss.needCharcoal }] : []),
-                ...(miss.needHammer ? [{ id: LEGENDS_ITEMS.hammer, pattern: /^hammer$/i, wantTotal: 1 }] : []),
-                ...(miss.needChisel ? [{ id: LEGENDS_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }] : []),
-                ...(miss.needRope ? [{ id: LEGENDS_ITEMS.rope, pattern: /^rope$/i, wantTotal: 1 }] : []),
-                ...(needVialWaterNow ? [{ id: LEGENDS_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
-            ]);
+        if (buyObliPreGuild) {
+            await fromBank(q, () => q.travel('to obli shilo store', { ...OBLI_SHILO_STORE, tol: 1 }));
+            await buyFromNpcShop(q, /^obli$/i, obliShiloBuySpecs(obliNeed));
             bank = await openBankChecked(q, 'post obli bank', SHILO_BANK);
         } else {
             bank = await openBankChecked(q, 'post gem merchant bank', ARDOUGNE_SOUTH_BANK);
@@ -1991,10 +2095,59 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     bank = await openBankChecked(q, 'seg A loadout bank');
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
-    await withdrawIdsChecked(q, shiloSwapLoadout('A', bank));
+    if (deferObliToShilo) {
+        deferredObliBySession.set(q.s as object, planObliShiloNeed(bank));
+    } else {
+        deferredObliBySession.delete(q.s as object);
+    }
+    await withdrawIdsChecked(q, shiloSwapLoadout('A', bank, deferObliToShilo));
     // From this kit to the cave wall, a router teleport spends only the runes above the wall's.
     q.keepForQuest?.(LEGENDS_RUNE_WALL);
     await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
+}
+
+/**
+ * Buys deferred Obli's General Store supplies right on arrival in Shilo Village (`MILESTONE shilo`, 10 tiles from
+ * Obli at 2824,2959) so `prepSoloSegA` skips an entire pre-guild Ardougne <-> Brimhaven <-> Shilo round-trip.
+ */
+export async function ensureObliSuppliesAtShilo(q: QuestPrepHandle): Promise<void> {
+    const pack: Record<number, number> = {};
+    for (const it of q.inv()) pack[it.id] = (pack[it.id] ?? 0) + it.count;
+    const need: ObliShiloNeed = deferredObliBySession.get(q.s as object) ?? {
+        needPapyrus: Math.max(0, 5 - (pack[LEGENDS_ITEMS.papyrus] ?? 0)),
+        needCharcoal: Math.max(0, 5 - (pack[LEGENDS_ITEMS.charcoal] ?? 0)),
+        needHammer: false,
+        needChisel: false,
+        needRope: false,
+        needVialWater: false,
+    };
+    const specs = obliShiloBuySpecs(need, pack);
+    deferredObliBySession.delete(q.s as object);
+    if (specs.length === 0) return;
+    const slotsNeeded = specs.reduce((sum, sp) => sum + Math.max(0, sp.wantTotal - (pack[sp.id] ?? 0)), 0);
+    if (28 - q.inv().length < slotsNeeded) {
+        const bank = await openBankChecked(q, 'shilo obli space bank', SHILO_BANK);
+        const keep = new Set([
+            LEGENDS_ITEMS.coins,
+            LEGENDS_ITEMS.map,
+            LEGENDS_ITEMS.machete,
+            LEGENDS_ITEMS.axe,
+            LEGENDS_ITEMS.papyrus,
+            LEGENDS_ITEMS.charcoal,
+            LEGENDS_ITEMS.law,
+            LEGENDS_ITEMS.air,
+            LEGENDS_ITEMS.water,
+        ]);
+        await depositAllExcept(q, keep);
+        const needCoins = Math.max(0, 1500 - q.cnt(LEGENDS_ITEMS.coins));
+        if (needCoins > 0 && (bank[LEGENDS_ITEMS.coins] ?? 0) > 0) {
+            await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(needCoins, bank[LEGENDS_ITEMS.coins]!) }]);
+        }
+        await fromBank(q, () => q.walk('to obli shilo store', [{ ...OBLI_SHILO_STORE, tol: 1 }]));
+    } else {
+        await q.walk('to obli shilo store', [{ ...OBLI_SHILO_STORE, tol: 1 }]);
+    }
+    await buyFromNpcShop(q, /^obli$/i, specs);
 }
 
 // `wallLaws`: a run that resumes at the rune wall (quest-legends.ts segBWallResume) needs that many laws in the bank. With
@@ -2035,6 +2188,22 @@ export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } 
         || (bank[LEGENDS_ITEMS.bowl] ?? 0) > 0 || (bank[LEGENDS_ITEMS.bowlBless] ?? 0) > 0 || (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0;
 
     const missingGems = LEGENDS_GEM_PAIRS.filter(([cutId]) => (bank[cutId] ?? 0) === 0).map(([cutId]) => cutId);
+    const missingBTools = obliShiloBuySpecs({
+        needPapyrus: 0,
+        needCharcoal: 0,
+        needHammer: !hasBowl && (bank[LEGENDS_ITEMS.hammer] ?? 0) === 0,
+        needChisel: missingGems.length > 0 && (bank[LEGENDS_ITEMS.chisel] ?? 0) === 0,
+        needRope: false,
+        needVialWater: false,
+    });
+    if (missingBTools.length > 0 && (bank[LEGENDS_ITEMS.coins] ?? 0) >= 50) {
+        await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins]!) }]);
+        await fromBank(q, () => q.walk('to obli seg B tools', [{ ...OBLI_SHILO_STORE, tol: 1 }]));
+        await buyFromNpcShop(q, /^obli$/i, missingBTools);
+        bank = await openBankChecked(q, 'shilo bank post seg B tools', SHILO_BANK);
+        await depositAllExcept(q, new Set([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.bull, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete]));
+        bank = bankCounts(q.s);
+    }
     if (missingGems.length > 0) {
         const pickId = bestPick(bank, q);
         const uncuts = LEGENDS_GEM_PAIRS
@@ -2128,7 +2297,7 @@ export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     if (!q.has(LEGENDS_ITEMS.book) || !(q.has(LEGENDS_ITEMS.bowlPure) || q.has(LEGENDS_ITEMS.bowlBless))) {
         await q.fail(`LEG_B2 swap left the book or the bowl behind: pack ${q.inv().map((it) => it.id).join(',')}`);
     }
-    if (altarTrip) return rechargeAtAltar(q);
+    if (altarTrip) return rechargeAtAltar(q, { reserveSegELaw: true });
     await exitShiloVillage(q);
 }
 
@@ -2137,15 +2306,31 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'shilo bank seg C', SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
+    const missingCTools = obliShiloBuySpecs({
+        needPapyrus: 0,
+        needCharcoal: 0,
+        needHammer: false,
+        needChisel: false,
+        needRope: (bank[LEGENDS_ITEMS.rope] ?? 0) === 0,
+        needVialWater: (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0,
+    });
+    if (missingCTools.length > 0 && (bank[LEGENDS_ITEMS.coins] ?? 0) >= 50) {
+        await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins]!) }]);
+        await fromBank(q, () => q.walk('to obli seg C tools', [{ ...OBLI_SHILO_STORE, tol: 1 }]));
+        await buyFromNpcShop(q, /^obli$/i, missingCTools);
+        bank = await openBankChecked(q, 'shilo bank post seg C tools', SHILO_BANK);
+        await depositAllExcept(q, new Set([]));
+        bank = bankCounts(q.s);
+    }
     await withdrawIdsChecked(q, shiloSwapLoadout('C', bank));
     await closeBankChecked(q);
-    // The first summon drains 90% of base Prayer. Recharge before the
-    // crystal caves while the ship fare and teleport runes are available.
+    // The first summon drains 90% of base Prayer. Recharge before the crystal caves while the ship fare and teleport
+    // runes are available, then stop at Brimhaven dock (skipping Hajedy + Shilo exit) to walk directly to Palm -> Vine.
     const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
     const points = q.st()?.prayers?.prayerPoints ?? 0;
     const water = summonPrayer(q, 'water');
     if (needsLegendsCavesAltarRecharge(base, points, water)) {
-        await rechargeAtAltar(q, { toBelt: false });
+        await rechargeAtAltar(q, { toBelt: false, returnToBrimhaven: true, waterReserve: 30, reserveSegELaw: true });
         return;
     }
     await exitShiloVillage(q);
@@ -2159,11 +2344,12 @@ export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'shilo bank seg E', SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
-    await withdrawIdsChecked(q, shiloSwapLoadout('E', bank));
+    const altarTrip = !summonPrayer(q, 'final', id => bank[id] ?? 0).covered;
+    await withdrawIdsChecked(q, shiloSwapLoadout('E', bank, altarTrip));
     await closeBankChecked(q);
     await equipFirstOwned(q, prepMeleeTier(q, bank, { slash: true }));
     if (!summonPrayer(q, 'final').covered) {
-        await rechargeAtAltar(q);
+        await rechargeAtAltar(q, { reserveSegELaw: true });
         return;
     }
     await exitShiloVillage(q);
@@ -2204,14 +2390,32 @@ async function talkChoiceUntil(
     if (!done()) await q.fail(`${label}: failed`);
 }
 
-export async function leaveKaramjaForAltar(q: QuestPrepHandle): Promise<void> {
-    // The cast spends only laws and airs above the quest keep (the wall laws before the cave wall).
+export async function leaveKaramjaForAltar(
+    q: QuestPrepHandle,
+    opts: { waterReserve?: number; reserveSegELaw?: boolean } = {},
+): Promise<LegendsAltarTeleport> {
+    // The cast spends only runes above the quest keep (the wall laws before the cave wall, or Charge Water Orb waters).
     const kept = (id: number) => q.keptForQuest?.()?.get(id) ?? 0;
-    if (z(q) < 2900 || z(q) > 3050 || x(q) < 2750 || x(q) > 2950 ||
-        q.cnt(LEGENDS_ITEMS.law) - kept(LEGENDS_ITEMS.law) < 1 || q.cnt(LEGENDS_ITEMS.air) - kept(LEGENDS_ITEMS.air) < 5 ||
-        (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) < 45) return;
-    await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:camelot_teleport'), reason: 'legends altar recharge' });
-    await q.waitUntil(() => Math.abs(x(q) - 2757) <= 5 && Math.abs(z(q) - 3478) <= 5, 8);
+    if (z(q) < 2900 || z(q) > 3050 || x(q) < 2750 || x(q) > 2950) return null;
+    const choice = chooseLegendsAltarTeleport({
+        freeLaws: q.cnt(LEGENDS_ITEMS.law) - kept(LEGENDS_ITEMS.law),
+        freeWaters: q.cnt(LEGENDS_ITEMS.water) - kept(LEGENDS_ITEMS.water) - (opts.waterReserve ?? 0),
+        freeAirs: q.cnt(LEGENDS_ITEMS.air) - kept(LEGENDS_ITEMS.air),
+        magicLevel: q.s.sdk.getSkill('Magic')?.baseLevel ?? 1,
+        plagueCityComplete: isQuestComplete(q, 'Plague City'),
+        reserveSegELaw: opts.reserveSegELaw,
+    });
+    if (choice === 'ardougne') {
+        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'legends altar recharge' });
+        const landed = await q.waitUntil(() => Math.abs(x(q) - 2661) <= 5 && Math.abs(z(q) - 3301) <= 5, 8);
+        if (landed) return 'ardougne';
+    }
+    if (choice === 'camelot' || (choice === 'ardougne' && q.cnt(LEGENDS_ITEMS.law) - kept(LEGENDS_ITEMS.law) >= 1 && q.cnt(LEGENDS_ITEMS.air) - kept(LEGENDS_ITEMS.air) >= 5)) {
+        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:camelot_teleport'), reason: 'legends altar recharge' });
+        const landed = await q.waitUntil(() => Math.abs(x(q) - 2757) <= 5 && Math.abs(z(q) - 3478) <= 5, 8);
+        return landed ? 'camelot' : null;
+    }
+    return null;
 }
 
 export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<void> {
@@ -2224,12 +2428,21 @@ export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<voi
             return;
         }
     }
-    await rechargeAtAltar(q);
+    await rechargeAtAltar(q, { reserveSegELaw: true });
 }
 
-async function rechargeAtAltar(q: QuestPrepHandle, opts: { toBelt?: boolean } = {}): Promise<void> {
-    await leaveKaramjaForAltar(q);
-    await q.travel('seers altar recharge', { x: 2694, z: 3462, tol: 2 });
+async function rechargeAtAltar(
+    q: QuestPrepHandle,
+    opts: { toBelt?: boolean; returnToBrimhaven?: boolean; waterReserve?: number; reserveSegELaw?: boolean } = {},
+): Promise<void> {
+    const landed = await leaveKaramjaForAltar(q, opts);
+    const useArdyAltar = landed === 'ardougne'
+        || Math.max(Math.abs(x(q) - ARDOUGNE_CHURCH_ALTAR.x), Math.abs(z(q) - ARDOUGNE_CHURCH_ALTAR.z))
+            < Math.max(Math.abs(x(q) - 2694), Math.abs(z(q) - 3462));
+    await q.travel(
+        useArdyAltar ? 'ardy altar recharge' : 'seers altar recharge',
+        useArdyAltar ? { ...ARDOUGNE_CHURCH_ALTAR, tol: 2 } : { x: 2694, z: 3462, tol: 2 },
+    );
     const basePrayer = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
     for (let i = 0; i < 6 && (q.st()?.prayers?.prayerPoints ?? 0) < basePrayer; i++) {
         await q.guard('pray altar');
@@ -2246,6 +2459,7 @@ async function rechargeAtAltar(q: QuestPrepHandle, opts: { toBelt?: boolean } = 
         if (plank) await q.opLoc(plank, q.opIndex(plank, /cross/i));
         await q.waitUntil(() => q.lvl() === 0, 10);
     }
+    if (opts.returnToBrimhaven) return;
     await q.walk('to hajedy return', [{ x: 2779, z: 3213, tol: 3 }]);
     await talkChoiceUntil(q, 'hajedy return', 510, [/^Yes please, I'd like to go to Shilo Village\.$/i], () => q.near(2834, 2951, 4), 80);
     await exitShiloVillage(q);
