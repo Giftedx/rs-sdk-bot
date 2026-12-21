@@ -239,9 +239,10 @@ try {
             const k = q.findLoc(l => /ladder|stair|tree/i.test(l.name) && near3(l, p, 1) && (l.optionsWithIndex ?? []).some((o: any) => /climb/i.test(o.text)));
             if (!k) return q.waitTicks(1);
             const op = (k.optionsWithIndex ?? []).find((o: any) => direct.test(o.text)) ?? (k.optionsWithIndex ?? []).find((o: any) => /climb/i.test(o.text));
+            const sentAt = q.T();
             await q.opLoc(k, op.opIndex);
-            await q.waitUntil(() => level() === to || q.dialogOpen(), 12);
-            if (q.dialogOpen()) await q.converse([dir === 'up' ? /^climb up/i : /^climb down/i], () => level() === to, 8);
+            await q.waitUntil(() => level() === to || (q.T() > sentAt && q.dialogOpen()), 12);
+            if (q.T() > sentAt && q.dialogOpen()) await q.converse([dir === 'up' ? /^climb up/i : /^climb down/i], () => level() === to, 8);
         }, () => level() === to, 4, 5);
         await shutDialog();
     };

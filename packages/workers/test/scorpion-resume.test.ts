@@ -240,10 +240,13 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(mmSrc).toContain('await q.waitUntil(() => level() === 1 || !q.near(2805, 2785, 1), 4);');
     expect(mmSrc).toContain('await q.waitUntil(() => stop() || inCell() || q.stats.died, 10);');
     expect(mmSrc).toContain('idleTicks >= (adj ? 5 : 2)');
+    expect(mmSrc).toContain('await q.waitUntil(() => level() === to || (q.T() > sentAt && q.dialogOpen()), 12);');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-biohazard.ts'), 'utf8')).toContain('z: ELENA_DOOR.z - 1, tol: 0');
     const legSrc = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-legends.ts'), 'utf8');
     expect(legSrc).toContain("useL(ITEM.bar, LOC.anvil), 8)");
     expect(legSrc).toContain('tick() - vSeenAt >= 2');
+    expect(legSrc).toContain('summonMark: m5');
+    expect(legSrc).toContain('if (!nezLocked && (toggled || tick() - last >= every))');
     expect(legSrc).toContain("walkTo: { x: 2728, z: 3350 }");
     expect(legSrc).toContain("if (z() < 3350) await opUntil('guild gate'");
     expect(legSrc).toContain("return n ? talkTo(n) : undefined; }, 6, 6));");
