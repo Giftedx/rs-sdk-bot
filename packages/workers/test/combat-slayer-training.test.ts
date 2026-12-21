@@ -463,7 +463,8 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('fire giants', rich)).toBe(false);
     expect(shouldSkipSlayerTask('fire giants', { ...rich, hasWaterfallAccess: false })).toBe(true);
     expect(shouldSkipSlayerTask('basilisks', rich)).toBe(false);
-    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 500 })).toBe(true);
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 4_000 })).toBe(true); // Mirror shield costs 5,000 gp (slayer.obj:864)
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 5_100 })).toBe(false);
     expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true, coins: 500 })).toBe(false);
     for (const kept of ['ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'hill giants', 'ogres', 'pyrefiends', 'jellies']) {
         expect(shouldSkipSlayerTask(kept, { hasWaterfallAccess: false, hasMirrorShield: false, coins: 0 })).toBe(false);

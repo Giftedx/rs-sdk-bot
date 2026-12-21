@@ -163,7 +163,8 @@ export function shouldSkipSlayerTask(
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
     if (name === 'trolls') return !opts.hasTrollheimTele;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
-    if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && opts.coins < 1_100;
+    // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
+    if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && opts.coins < 5_100;
     return false;
 }
 
