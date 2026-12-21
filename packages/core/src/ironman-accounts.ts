@@ -111,10 +111,12 @@ export function nextRetryRepeatMark(stage: string, spent?: string): string {
  */
 export const FAILED_STAGE_KINDS: ReadonlySet<string> = new Set(['stage-failure', 'repeat-failure']);
 
-/** The stage that a runner line names as failed: `PLAN_ROW_STEP_FAILED <stage>:`, `REPEAT_FAILURE <stage>:`, `Stage <stage> failed`. */
+/** The stage that a runner line names as failed: `PLAN_ROW_STEP_FAILED <stage>:`, `REPEAT_FAILURE <stage>:`, `Stage <stage> failed`, `Stopped before <stage>:`. */
 export function failedStageOf(text: string | undefined): string | undefined {
     if (!text) return undefined;
-    return /\b(?:PLAN_ROW_STEP_FAILED|REPEAT_FAILURE)\s+([\w.-]+):/.exec(text)?.[1] ?? /\bStage ([\w.-]+) failed\b/.exec(text)?.[1];
+    return /\b(?:PLAN_ROW_STEP_FAILED|REPEAT_FAILURE)\s+([\w.-]+):/.exec(text)?.[1]
+        ?? /\bStage ([\w.-]+) failed\b/.exec(text)?.[1]
+        ?? /\bStopped before ([\w.-]+):/.exec(text)?.[1];
 }
 
 /** The marks that `args` holds, in any stage. */
@@ -134,8 +136,9 @@ export function failedStageVerdict(
     args: readonly string[],
     endArgs: readonly string[],
 ): FailedStageVerdict | undefined {
-    if (!repair || !FAILED_STAGE_KINDS.has(repair.kind)) return undefined;
-    const stage = repair.stage ?? failedStageOf(repair.why);
+    const legacyStage = repair?.kind === 'unknown' ? failedStageOf(repair.why) : undefined;
+    if (!repair || (!FAILED_STAGE_KINDS.has(repair.kind) && !legacyStage)) return undefined;
+    const stage = repair.stage ?? legacyStage ?? failedStageOf(repair.why);
     if (!stage) {
         // An end with no stage name (LIVE_ANOMALY_ABORT, IRONMAN_LOST): any new mark is the repair.
         const spent = new Set(allMarks(endArgs)), mark = allMarks(args).find(m => !spent.has(m));
