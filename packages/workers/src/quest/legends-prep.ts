@@ -44,6 +44,7 @@ import {
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
     legendsSummonPrayer,
+    needsLegendsCavesAltarRecharge,
     type LegendsSummon,
     guildLawTarget,
     legendsArdougneGemShopPlan,
@@ -2140,10 +2141,11 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
     await closeBankChecked(q);
     // The first summon drains 90% of base Prayer. Recharge before the
     // crystal caves while the ship fare and teleport runes are available.
+    const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
     const points = q.st()?.prayers?.prayerPoints ?? 0;
     const water = summonPrayer(q, 'water');
-    if (!water.covered || (!water.doses && points < 35)) {
-        await rechargeAtAltar(q);
+    if (needsLegendsCavesAltarRecharge(base, points, water)) {
+        await rechargeAtAltar(q, { toBelt: false });
         return;
     }
     await exitShiloVillage(q);
@@ -2225,7 +2227,7 @@ export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<voi
     await rechargeAtAltar(q);
 }
 
-async function rechargeAtAltar(q: QuestPrepHandle): Promise<void> {
+async function rechargeAtAltar(q: QuestPrepHandle, opts: { toBelt?: boolean } = {}): Promise<void> {
     await leaveKaramjaForAltar(q);
     await q.travel('seers altar recharge', { x: 2694, z: 3462, tol: 2 });
     const basePrayer = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
@@ -2247,5 +2249,7 @@ async function rechargeAtAltar(q: QuestPrepHandle): Promise<void> {
     await q.walk('to hajedy return', [{ x: 2779, z: 3213, tol: 3 }]);
     await talkChoiceUntil(q, 'hajedy return', 510, [/^Yes please, I'd like to go to Shilo Village\.$/i], () => q.near(2834, 2951, 4), 80);
     await exitShiloVillage(q);
-    await q.walk('to belt north post altar', [{ x: 2866, z: 2941, tol: 2 }, { x: 2816, z: 2940, tol: 0 }]);
+    if (opts.toBelt !== false) {
+        await q.walk('to belt north post altar', [{ x: 2866, z: 2941, tol: 2 }, { x: 2816, z: 2940, tol: 0 }]);
+    }
 }

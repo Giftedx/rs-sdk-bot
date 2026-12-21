@@ -93,6 +93,22 @@ export function legendsSummonPrayer(fight: LegendsSummon, base: number, points: 
     const needed = Math.max(0, Math.ceil((target - points) / (7 + Math.floor(base / 4))));
     return { drain, target, doses, needed, covered: doses >= needed };
 }
+
+// Echned drains 18 Prayer flat (echned_zekin.rs2:69), and Phase C+D (jungle, trials, 3 Ancient Heroes,
+// Nezikchened water, trialsBack Death Wings, Yommi totem Jungle Wolves, Shilo Undead Ones) spends ~18-23
+// more points in holds/flicks. With 0 potions and 36 points, both MoreHaggis s7 and s8 hit 0 Prayer before
+// Shilo Bank (s8 took protectableTaken=5 from Jungle Wolf/Undead One at points=0).
+export const LEGENDS_CAVES_MIN_PRAYER = 55;
+
+export function needsLegendsCavesAltarRecharge(
+    base: number,
+    points: number,
+    water: { covered: boolean; doses: number },
+): boolean {
+    const doseRestore = 7 + Math.floor(base / 4);
+    const effectivePoints = points + water.doses * doseRestore;
+    return !water.covered || effectivePoints < Math.min(base, LEGENDS_CAVES_MIN_PRAYER);
+}
 export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as const;
 export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
 export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
