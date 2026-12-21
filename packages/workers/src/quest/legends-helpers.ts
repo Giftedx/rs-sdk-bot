@@ -889,3 +889,62 @@ export function shouldEquipLegendsFinalAxe(
     );
     return best === LEGENDS_ITEMS.axe;
 }
+
+/**
+ * Maximum fresh-seed refill trips to Ungadulu (`ungadulu.rs2:284-293`, 3 seeds/trip) when Yommi tree planting
+ * (`quest_legends.rs2:1144` `stat_random(herblore, 40, 243)`) withers every seed in a batch. Four refills yield
+ * 15 total seeds (~0.002% failure at Herblore 45, ~2.5e-13 at Herblore 87) while keeping recovery strictly bounded.
+ */
+export const LEGENDS_YOMMI_MAX_REFILLS = 4;
+
+export interface YommiSeedState {
+    seedsGerm: number;
+    seedsRaw: number;
+    hasBowlPure: boolean;
+    hasBowlBless: boolean;
+    refillsDone: number;
+    maxRefills?: number;
+}
+
+export type YommiSeedStep =
+    | { kind: 'plant' }
+    | { kind: 'germinate' }
+    | { kind: 'refill_water' }
+    | { kind: 'fetch_seeds' }
+    | { kind: 'fail'; reason: string };
+
+/**
+ * Decides the next Legends' Quest Yommi tree planting/recovery step from inventory counts.
+ * Germinating fresh seeds from Ungadulu empties `goldbowlbless_pure` (`quest_legends.rs2:1393-1397`), which is
+ * refilled at the surface sacred pool (restored once `%legendsquest >= ^legends_defeated_nezikchened_water`).
+ */
+export function planYommiSeedStep(state: YommiSeedState): YommiSeedStep {
+    const maxRefills = state.maxRefills ?? LEGENDS_YOMMI_MAX_REFILLS;
+    if (state.seedsGerm > 0) {
+        if (state.hasBowlPure) return { kind: 'plant' };
+        if (state.hasBowlBless) return { kind: 'refill_water' };
+        return { kind: 'fail', reason: 'missing blessed golden bowl for Yommi tree' };
+    }
+    if (state.seedsRaw > 0) {
+        if (state.hasBowlPure) return { kind: 'germinate' };
+        if (state.hasBowlBless) return { kind: 'refill_water' };
+        return { kind: 'fail', reason: 'missing blessed golden bowl to germinate Yommi seeds' };
+    }
+    if (!state.hasBowlPure && !state.hasBowlBless) {
+        return { kind: 'fail', reason: 'missing blessed golden bowl for Yommi seed refill' };
+    }
+    if (state.refillsDone >= maxRefills) {
+        return { kind: 'fail', reason: 'every seed withered' };
+    }
+    return { kind: 'fetch_seeds' };
+}
+
+/**
+ * Records non-empty dialog pages while resetting `lastText` whenever the dialog closes, so consecutive identical
+ * mesboxes (such as repeated Yommi seed withers in `quest_legends.rs2:1146`) are each captured in `texts`.
+ */
+export function recordLegendsDialogPage(texts: string[], lastText: string, pageText: string): string {
+    if (!pageText) return '';
+    if (pageText !== lastText) texts.push(pageText);
+    return pageText;
+}

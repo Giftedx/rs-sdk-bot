@@ -25,6 +25,9 @@ import {
     legendsArdougneGemShopPlan,
     shiloGemExtraDropSlots,
     shouldEquipLegendsFinalAxe,
+    LEGENDS_YOMMI_MAX_REFILLS,
+    planYommiSeedStep,
+    recordLegendsDialogPage,
 } from '../src/quest/legends-helpers';
 import { enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
@@ -1385,5 +1388,50 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
         // No dropItem fired while inventory had < 25 items.
         const allSent = [...sentByTick.values()].flat();
         expect(allSent.some((a) => a.type === 'dropItem')).toBe(false);
+    });
+});
+
+describe('Legends Yommi seed planting and Ungadulu refill recovery', () => {
+    test('recordLegendsDialogPage captures consecutive identical mesboxes after a dialog closes', () => {
+        const texts: string[] = [];
+        const wither = 'You planted the seed incorrectly in the fertile soil. The plant withers and dies.';
+        let last = '';
+        // Attempt 1 opens wither mesbox across two ticks: recorded once.
+        last = recordLegendsDialogPage(texts, last, wither);
+        last = recordLegendsDialogPage(texts, last, wither);
+        expect(texts).toEqual([wither]);
+        // shut() closes the dialog -> resets lastText so attempt 2's identical wither mesbox is recorded.
+        last = recordLegendsDialogPage(texts, last, '');
+        expect(last).toBe('');
+        const mark2 = texts.length;
+        last = recordLegendsDialogPage(texts, last, wither);
+        expect(texts.slice(mark2)).toEqual([wither]);
+        // Attempt 3 closes and reopens the same wither mesbox again: also captured.
+        last = recordLegendsDialogPage(texts, last, '');
+        const mark3 = texts.length;
+        last = recordLegendsDialogPage(texts, last, wither);
+        expect(texts.slice(mark3)).toEqual([wither]);
+        expect(texts).toHaveLength(3);
+    });
+
+    test('planYommiSeedStep routes plant, Ungadulu refill, germination, surface water refill, and bounded failure', () => {
+        // Ready to plant with germinated seeds and sacred water.
+        expect(planYommiSeedStep({ seedsGerm: 3, seedsRaw: 0, hasBowlPure: true, hasBowlBless: false, refillsDone: 0 })).toEqual({ kind: 'plant' });
+        // All 3 seeds withered -> fetch 3 fresh seeds from Ungadulu.
+        expect(planYommiSeedStep({ seedsGerm: 0, seedsRaw: 0, hasBowlPure: true, hasBowlBless: false, refillsDone: 0 })).toEqual({ kind: 'fetch_seeds' });
+        // Fresh seeds obtained with pure bowl -> germinate (empties bowl to goldbowlbless_empty).
+        expect(planYommiSeedStep({ seedsGerm: 0, seedsRaw: 3, hasBowlPure: true, hasBowlBless: false, refillsDone: 1 })).toEqual({ kind: 'germinate' });
+        // Germinated seeds with empty blessed bowl -> refill pure water at surface sacred pool.
+        expect(planYommiSeedStep({ seedsGerm: 3, seedsRaw: 0, hasBowlPure: false, hasBowlBless: true, refillsDone: 1 })).toEqual({ kind: 'refill_water' });
+        // Raw seeds with empty blessed bowl -> refill water first, then germinate, then refill water again.
+        expect(planYommiSeedStep({ seedsGerm: 0, seedsRaw: 3, hasBowlPure: false, hasBowlBless: true, refillsDone: 1 })).toEqual({ kind: 'refill_water' });
+        // Strictly bounded: fails cleanly once LEGENDS_YOMMI_MAX_REFILLS trips are exhausted.
+        expect(planYommiSeedStep({ seedsGerm: 0, seedsRaw: 0, hasBowlPure: true, hasBowlBless: false, refillsDone: LEGENDS_YOMMI_MAX_REFILLS })).toEqual({
+            kind: 'fail',
+            reason: 'every seed withered',
+        });
+        // Missing blessed bowl fails explicitly rather than looping.
+        expect(planYommiSeedStep({ seedsGerm: 0, seedsRaw: 0, hasBowlPure: false, hasBowlBless: false, refillsDone: 0 }).kind).toBe('fail');
+        expect(planYommiSeedStep({ seedsGerm: 2, seedsRaw: 0, hasBowlPure: false, hasBowlBless: false, refillsDone: 0 }).kind).toBe('fail');
     });
 });
