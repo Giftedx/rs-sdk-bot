@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
-import { ARDY_WHEAT_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, summonsKnight, summonsPickAllowed } from './regicide-prep';
+import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, summonsKnight, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
     expect(summonsPickAllowed(99, 99, 99, 26, 0, 12500)).toBe(true);
@@ -47,7 +47,7 @@ test('messenger work chops regular logs beside East Ardougne wheat field only wi
     expect(summonsAxeChoice({ 1351: 1, 1359: 1 }, [], 15)).toBe(1351);
     expect(summonsAxeChoice({}, [1359], 41)).toBe(1359);
     expect(summonsAxeChoice({}, [], 99)).toBeUndefined();
-    expect(ARDY_WHEAT_TREES.length).toBeGreaterThanOrEqual(3);
+    expect(ARDY_SOUTH_TREES.length).toBeGreaterThanOrEqual(3);
 });
 
 test('only a short coal top-up fits in the three-rock pocket', () => {

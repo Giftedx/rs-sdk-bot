@@ -469,14 +469,13 @@ export function grainDuringSummons(target: number, owned: number, occupied: numb
 }
 
 // Regular logs (1511) for Eadgar's Ruse (2) and downstream quests/errands (vampire-slayer 1511 errand + late quests),
-// chopped during the mandatory King's Messenger wait right beside the East Ardougne wheat field (2642,3341) or South Bank.
-export const ARDY_WHEAT_TREES: readonly { x: number; z: number; id: number }[] = [
-    { x: 2638, z: 3345, id: 1276 },
-    { x: 2637, z: 3341, id: 1276 },
-    { x: 2636, z: 3336, id: 1278 },
-    { x: 2635, z: 3333, id: 1278 },
+// chopped from open regular trees right beside East Ardougne South Bank (2655,3283) — zero fence, 5 steps from bank.
+export const ARDY_SOUTH_TREES: readonly { x: number; z: number; id: number; stand: { x: number; z: number } }[] = [
+    { x: 2663, z: 3287, id: 1276, stand: { x: 2662, z: 3287 } },
+    { x: 2640, z: 3286, id: 1276, stand: { x: 2640, z: 3285 } },
+    { x: 2644, z: 3309, id: 1278, stand: { x: 2644, z: 3308 } },
+    { x: 2648, z: 3317, id: 1276, stand: { x: 2647, z: 3317 } },
 ];
-const ARDY_BANK_TREE = { x: 2663, z: 3287, id: 1276 } as const;
 const LOGS_ID = 1511;
 const REGULAR_TREE_IDS = new Set([1276, 1278]);
 const SUMMONS_AXES: readonly { id: number; wc: number }[] = [
@@ -638,15 +637,44 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     const logsEnv = process.env.EADGAR_LOGS;
     const logsTarget = logsEnv !== undefined ? Number(logsEnv) : (grainTarget === 10 ? 4 : 0);
     const heldAndWornIds = [...q.inv().map((i: any) => i.id), ...q.s.sdk.getEquipment().map((e: any) => e.id)];
-    const axeId = !haveSummons ? summonsAxeChoice(midBank, heldAndWornIds, q.s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1) : undefined;
+    const axeId = summonsAxeChoice(midBank, heldAndWornIds, q.s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1);
     const needAxeWithdraw = axeId !== undefined && !heldAndWornIds.includes(axeId);
-    const wantLogs = !haveSummons
-        ? logsDuringSummons(logsTarget, (midBank[LOGS_ID] ?? 0) + q.cnt(LOGS_ID), q.inv().length + grainPlan + (needAxeWithdraw ? 1 : 0), axeId !== undefined)
-        : 0;
+    const wantLogs = logsDuringSummons(logsTarget, (midBank[LOGS_ID] ?? 0) + q.cnt(LOGS_ID), q.inv().length + grainPlan + (needAxeWithdraw ? 1 : 0), axeId !== undefined);
     if (wantLogs > 0 && needAxeWithdraw && axeId !== undefined) {
         await withdrawIdsChecked(q, [{ id: axeId, amount: 1 }]);
     }
     await closeBankChecked(q);
+
+    const chopLogsNearArdyBank = async () => {
+        if (wantLogs <= 0) return;
+        const targetLogsHeld = q.cnt(LOGS_ID) + wantLogs;
+        await drainDialogs(q);
+        await q.travel('logs for Eadgar', { x: ARDY_SOUTH_TREES[0]!.stand.x, z: ARDY_SOUTH_TREES[0]!.stand.z, tol: 2 });
+        let spotIdx = 0;
+        for (let tries = 0; tries < 14 && q.cnt(LOGS_ID) < targetLogsHeld; tries++) {
+            if (q.dialogOpen()) { await drainDialogs(q); continue; }
+            if (q.st()?.player?.delayed) { await q.waitTicks(1); continue; }
+            const tree = (q.st()?.nearbyLocs ?? [])
+                .filter((l: any) => REGULAR_TREE_IDS.has(l.id) && l.reachable !== false
+                    && l.distance <= 14
+                    && (l.optionsWithIndex ?? []).some((o: any) => /^chop/i.test(o.text)))
+                .sort((a: any, b: any) => a.distance - b.distance)[0];
+            if (!tree) {
+                spotIdx = (spotIdx + 1) % ARDY_SOUTH_TREES.length;
+                const nxt = ARDY_SOUTH_TREES[spotIdx]!.stand;
+                await q.travel('next ardy tree', { x: nxt.x, z: nxt.z, tol: 2 });
+                continue;
+            }
+            const before = q.cnt(LOGS_ID), t0 = q.s.tick();
+            await q.s.bot.interactLoc(tree, /^chop/i);
+            await q.waitUntil(() => q.s.tick() > t0 && (
+                q.cnt(LOGS_ID) > before || q.dialogOpen()
+                || !(q.st()?.nearbyLocs ?? []).some((l: any) => l.x === tree.x && l.z === tree.z && REGULAR_TREE_IDS.has(l.id))
+            ), 18);
+        }
+        await drainDialogs(q);
+        console.log('REGICIDE_LOGS ' + JSON.stringify({ want: wantLogs, held: q.cnt(LOGS_ID) }));
+    };
 
     if (!haveSummons) {
         const received = () => q.has(REGICIDE_PREP_ITEMS.summons) || (q.st()?.varps?.[328] ?? 0) >= 1;
@@ -660,27 +688,9 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             });
             console.log('REGICIDE_GRAIN ' + JSON.stringify({ count, held: q.cnt(1947), why }));
         }
-        if (wantLogs > 0 && !received() && !q.dialogOpen()) {
-            const targetLogsHeld = q.cnt(LOGS_ID) + wantLogs;
-            const treeAnchor = count > 0 ? { x: 2639, z: 3341 } : { x: ARDY_BANK_TREE.x - 1, z: ARDY_BANK_TREE.z };
-            await q.travel('logs for Eadgar', { x: treeAnchor.x, z: treeAnchor.z, tol: 2 });
-            for (let tries = 0; tries < 10 && q.cnt(LOGS_ID) < targetLogsHeld && !received() && !q.dialogOpen(); tries++) {
-                if (q.st()?.player?.delayed) { await q.waitTicks(1); continue; }
-                const tree = (q.st()?.nearbyLocs ?? [])
-                    .filter((l: any) => REGULAR_TREE_IDS.has(l.id) && l.reachable !== false
-                        && Math.max(Math.abs(l.x - treeAnchor.x), Math.abs(l.z - treeAnchor.z)) <= 10
-                        && (l.optionsWithIndex ?? []).some((o: any) => /^chop/i.test(o.text)))
-                    .sort((a: any, b: any) => a.distance - b.distance)[0];
-                if (!tree) { await q.waitTicks(2); continue; }
-                const before = q.cnt(LOGS_ID), t0 = q.s.tick();
-                await q.s.bot.interactLoc(tree, /^chop/i);
-                await q.waitUntil(() => q.s.tick() > t0 && (
-                    q.cnt(LOGS_ID) > before || received() || q.dialogOpen()
-                    || !(q.st()?.nearbyLocs ?? []).some((l: any) => l.x === tree.x && l.z === tree.z && REGULAR_TREE_IDS.has(l.id))
-                ), 16);
-            }
-            console.log('REGICIDE_LOGS ' + JSON.stringify({ want: wantLogs, held: q.cnt(LOGS_ID) }));
-        }
+        // Chop 3 regular logs right outside East Ardougne South Bank (~12t) even if the messenger already arrived:
+        // eliminates the 523t Observatory log walk in Eadgar's Ruse + 95t 1511 foraging errand in Vampire Slayer.
+        await chopLogsNearArdyBank();
         const before = q.cnt(REGICIDE_PREP_ITEMS.coins), stored = midBank[REGICIDE_PREP_ITEMS.coins] ?? 0;
         const fund = process.env.IRONMAN_LIVE_STAGE === '1' && !received() && !q.dialogOpen() && !q.has(1275) && !midBank[1275] &&
             summonsPickAllowed(q.s.sdk.getSkill('Thieving')?.baseLevel ?? 0, q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
@@ -718,6 +728,8 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         endWait(received() ? 'received' : 'timeout');
         if (pick) console.log('REGICIDE_FUNDING ' + JSON.stringify({ ticks: q.s.tick() - waiting, coins: q.cnt(REGICIDE_PREP_ITEMS.coins) - before }));
         await drainDialogs(q);
+    } else if (wantLogs > 0) {
+        await chopLogsNearArdyBank();
     }
 
     // Final stage + verify all required Regicide prep items are in East Ardougne South Bank
