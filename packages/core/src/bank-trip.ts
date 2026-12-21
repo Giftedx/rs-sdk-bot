@@ -171,11 +171,43 @@ export function decomposeBankPresets(amount: number, maxPackets = BANK_BATCH_MAX
 }
 
 // The SDK openBank() finds only locs named "bank booth" or "bank chest" and NPCs named "banker".
-// The Shantay Pass bank (knowledge/banks.json) is the loc "Shantay chest" with op1 Open. Its trigger shows a mesbox,
-// then opens the bank (shantay_chest.rs2), and the loc sets forceapproach=north (shantay_pass.loc).
+// Rev 289 also has non-booth bank chests:
+// - Shantay Pass chest (2693 thbankchest, name "Shantay chest", op1 Open -> mesbox -> @openbank, shantay_chest.rs2)
+// - Duel Arena 2-state chest (3193 loc_3193 "Closed chest" op1 Open -> 3194 duel_chestopen "Open chest" op2 Bank -> @openbank, misc_locs.rs2)
+// - Castle Wars chest (4483 castlewars_bankchest, name "Bank chest", op1 Use -> @openbank, castlewars_bank.rs2)
 export const SHANTAY_CHEST_NAME = /^shantay chest$/i;
+export const SHANTAY_CHEST_ID = 2693;
+export const DUEL_CHEST_CLOSED_ID = 3193;
+export const DUEL_CHEST_OPEN_ID = 3194;
+export const CASTLE_WARS_CHEST_ID = 4483;
 
-type ChestLoc = { name: string; x: number; z: number; id: number; distance: number; optionsWithIndex: readonly { text: string; opIndex: number }[] };
+export type BankChestKind = 'direct' | 'two-state' | 'mesbox';
+
+export function classifyBankChest(
+ loc: { id: number; name: string; optionsWithIndex?: readonly { text: string; opIndex: number }[] },
+): { kind: BankChestKind; opIndex: number } | undefined {
+ const opts = loc.optionsWithIndex ?? [];
+ const bankOp = opts.find((o) => /^bank$/i.test(o.text));
+ if (loc.id === DUEL_CHEST_OPEN_ID || (bankOp && /\bchest\b/i.test(loc.name))) {
+  const opIndex = bankOp?.opIndex ?? (loc.id === DUEL_CHEST_OPEN_ID ? 2 : 0);
+  if (opIndex > 0) return { kind: 'direct', opIndex };
+ }
+ if (loc.id === CASTLE_WARS_CHEST_ID || /^bank chest$/i.test(loc.name)) {
+  const opIndex = bankOp?.opIndex ?? opts.find((o) => /^use$/i.test(o.text))?.opIndex ?? (loc.id === CASTLE_WARS_CHEST_ID ? 1 : 0);
+  if (opIndex > 0) return { kind: 'direct', opIndex };
+ }
+ if (loc.id === DUEL_CHEST_CLOSED_ID) {
+  const opIndex = opts.find((o) => /^open$/i.test(o.text))?.opIndex ?? 1;
+  return { kind: 'two-state', opIndex };
+ }
+ if (loc.id === SHANTAY_CHEST_ID || SHANTAY_CHEST_NAME.test(loc.name)) {
+  const opIndex = opts.find((o) => /^open$/i.test(o.text))?.opIndex ?? 0;
+  return { kind: 'mesbox', opIndex };
+ }
+ return undefined;
+}
+
+type ChestLoc = { name: string; x: number; z: number; id: number; distance: number; reachable?: boolean; optionsWithIndex?: readonly { text: string; opIndex: number }[] };
 export interface ChestBankSession {
  tick(): number;
  onTick(cb: () => void): () => void;
@@ -194,7 +226,96 @@ export interface ChestBankSession {
 
 const bankShown = (st: any): boolean => !!(st?.bank?.isOpen || st?.interface?.isOpen);
 
-/** Prefer a direct banker or booth before the SDK and Shantay chest fallbacks. */
+function nearbyChestLocs(s: { sdk: { getState(): any; getNearbyLocs?(): readonly ChestLoc[] } }): readonly ChestLoc[] {
+ if (typeof s.sdk.getNearbyLocs === 'function') {
+  const locs = s.sdk.getNearbyLocs();
+  if (locs.length) return locs;
+ }
+ return (s.sdk.getState()?.nearbyLocs ?? []) as readonly ChestLoc[];
+}
+
+async function tryOpenBankChest(
+ s: {
+  tick(): number;
+  onTick(cb: () => void): () => void;
+  sdk: {
+   getState(): any;
+   getNearbyLocs?(): readonly ChestLoc[];
+   sendInteractLoc?(x: number, z: number, id: number, opIndex: number): Promise<{ success: boolean; message?: string }>;
+   sendClickDialog?(index: number): Promise<unknown>;
+  };
+ },
+ opts: { timeoutTicks?: number; stop?: () => boolean; fallbackMessage?: string } = {},
+): Promise<{ success: boolean; message?: string } | null> {
+ if (typeof s.sdk.sendInteractLoc !== 'function') return null;
+ const stop = opts.stop ?? (() => false);
+ const timeoutTicks = opts.timeoutTicks ?? 20;
+ const candidates = nearbyChestLocs(s)
+  .filter((l) => l.reachable !== false)
+  .map((loc) => ({ loc, spec: classifyBankChest(loc) }))
+  .filter((c): c is { loc: ChestLoc; spec: { kind: BankChestKind; opIndex: number } } => !!c.spec)
+  .sort((a, b) => a.loc.distance - b.loc.distance);
+ const picked = candidates[0];
+ if (!picked) return null;
+ const deadline = s.tick() + timeoutTicks;
+
+ if (picked.spec.kind === 'mesbox') {
+  const { loc: chest, spec } = picked;
+  if (!spec.opIndex) return { success: false, message: `Shantay chest has no Open option (${opts.fallbackMessage ?? 'openBank failed'})` };
+  const sent = await s.sdk.sendInteractLoc(chest.x, chest.z, chest.id, spec.opIndex);
+  if (!sent.success) return { success: false, message: `Shantay chest: ${sent.message ?? 'interact not sent'}` };
+  while (s.tick() < deadline && !stop()) {
+   const left = Math.max(1, deadline - s.tick());
+   if (!(await waitUntil(s, (st) => stop() || bankShown(st) || !!st?.dialog?.isOpen, { timeoutTicks: left }))) break;
+   const st = s.sdk.getState();
+   if (bankShown(st)) return { success: true, message: 'Shantay chest opened' };
+   if (stop() || typeof s.sdk.sendClickDialog !== 'function') break;
+   await s.sdk.sendClickDialog(st?.dialog?.options?.[0]?.index ?? 0);
+   await waitUntil(s, (now) => stop() || bankShown(now) || !now?.dialog?.isOpen, { timeoutTicks: 3 });
+  }
+  return bankShown(s.sdk.getState())
+   ? { success: true, message: 'Shantay chest opened' }
+   : { success: false, message: 'Shantay chest: bank interface not seen' };
+ }
+
+ let openLoc: ChestLoc | undefined = picked.spec.kind === 'direct' ? picked.loc : undefined;
+ let openOp = picked.spec.kind === 'direct' ? picked.spec.opIndex : 0;
+
+ if (picked.spec.kind === 'two-state') {
+  const { loc: closed, spec } = picked;
+  const findOpened = () => nearbyChestLocs(s).find((l) => {
+   if (l.x !== closed.x || l.z !== closed.z) return false;
+   const c = classifyBankChest(l);
+   return c?.kind === 'direct';
+  });
+  const openDeadline = s.tick() + Math.min(timeoutTicks, 12);
+  for (let attempt = 0; attempt < 2 && s.tick() < openDeadline && !stop(); attempt++) {
+   const already = findOpened();
+   if (already) { openLoc = already; break; }
+   const sent = await s.sdk.sendInteractLoc(closed.x, closed.z, closed.id, spec.opIndex);
+   if (!sent.success) return { success: false, message: `Bank chest open: ${sent.message ?? 'interact not sent'}` };
+   await waitUntil(s, (st) => stop() || bankShown(st) || !!findOpened(), { timeoutTicks: Math.min(Math.max(1, openDeadline - s.tick()), 6) });
+   if (bankShown(s.sdk.getState())) return { success: true, message: 'Bank chest opened' };
+   openLoc = findOpened();
+   if (openLoc) break;
+  }
+  if (!openLoc) return { success: false, message: 'Bank chest did not open' };
+  openOp = classifyBankChest(openLoc)?.opIndex ?? 2;
+ }
+
+ if (!openLoc || !openOp) return { success: false, message: 'Bank chest has no Bank option' };
+ for (let attempt = 0; attempt < 2 && s.tick() < deadline && !stop(); attempt++) {
+  const sent = await s.sdk.sendInteractLoc(openLoc.x, openLoc.z, openLoc.id, openOp);
+  if (!sent.success) return { success: false, message: `Bank chest: ${sent.message ?? 'interact not sent'}` };
+  await waitUntil(s, (st) => stop() || bankShown(st), { timeoutTicks: Math.min(Math.max(1, deadline - s.tick()), 6) });
+  if (bankShown(s.sdk.getState())) return { success: true, message: 'Bank chest opened' };
+ }
+ return bankShown(s.sdk.getState())
+  ? { success: true, message: 'Bank chest opened' }
+  : { success: false, message: 'Bank chest: bank interface not seen' };
+}
+
+/** Prefer a direct banker or booth before the SDK and bank chest fallbacks. */
 export async function openBankOrChest(s: ChestBankSession, timeoutTicks = 20): Promise<{ success: boolean; message?: string }> {
  if (await tryOpenBankerNpc(s as unknown as FastBankSession, { timeoutTicks: Math.min(timeoutTicks, 4) })) {
   return { success: true, message: 'Banker opened' };
@@ -220,28 +341,16 @@ export async function openBankOrChest(s: ChestBankSession, timeoutTicks = 20): P
  }
  const first = await s.bot.openBank();
  if (first.success || bankShown(s.sdk.getState())) return { success: true, ...(first.message ? { message: first.message } : {}) };
- const chest = [...s.sdk.getNearbyLocs()].filter((l) => SHANTAY_CHEST_NAME.test(l.name)).sort((a, b) => a.distance - b.distance)[0];
- if (!chest) return first;
- const op = chest.optionsWithIndex.find((o) => /^open$/i.test(o.text));
- if (!op) return { success: false, message: `Shantay chest has no Open option (${first.message ?? 'openBank failed'})` };
- const sent = await s.sdk.sendInteractLoc(chest.x, chest.z, chest.id, op.opIndex);
- if (!sent.success) return { success: false, message: `Shantay chest: ${sent.message ?? 'interact not sent'}` };
- const deadline = s.tick() + timeoutTicks;
- while (s.tick() < deadline) {
-  const left = Math.max(1, deadline - s.tick());
-  if (!(await waitUntil(s, (st) => bankShown(st) || !!st?.dialog?.isOpen, { timeoutTicks: left }))) break;
-  const st = s.sdk.getState();
-  if (bankShown(st)) return { success: true, message: 'Shantay chest opened' };
-  await s.sdk.sendClickDialog(st?.dialog?.options?.[0]?.index ?? 0);
-  await waitUntil(s, (now) => bankShown(now) || !now?.dialog?.isOpen, { timeoutTicks: 3 });
- }
- return bankShown(s.sdk.getState()) ? { success: true, message: 'Shantay chest opened' } : { success: false, message: 'Shantay chest: bank interface not seen' };
+ const chest = await tryOpenBankChest(s, { timeoutTicks, fallbackMessage: first.message });
+ return chest ?? first;
 }
 
 export interface FastBankSession {
  tick(): number;
  sdk: {
   getState(): any;
+  getNearbyLocs?(): readonly ChestLoc[];
+  sendInteractLoc?(x: number, z: number, id: number, opIndex: number): Promise<{ success: boolean; message?: string }>;
   sendInteractNpc?(npcIndex: number, optionIndex: number): Promise<{ success: boolean; message?: string }>;
   sendClickDialog?(index: number): Promise<unknown>;
  };
@@ -498,7 +607,13 @@ export async function ensureBankOpen(
  }
  if (typeof s.bot?.openBank !== 'function') return { ok: false, opened: false, message: 'openBank unavailable' };
  const r = await s.bot.openBank();
- if (r.success !== true) return { ok: false, opened: false, ...(r.message ? { message: r.message } : {}) };
+ if (r.success !== true && !bankOpenNow(s)) {
+  const chest = !options.stop?.() ? await tryOpenBankChest(s, { timeoutTicks: Math.max(timeoutTicks, 20), stop: options.stop, fallbackMessage: r.message }) : null;
+  if (!chest?.success) {
+   const msg = chest?.message ?? r.message;
+   return { ok: false, opened: false, ...(msg ? { message: msg } : {}) };
+  }
+ }
  if (requireObs) {
   const okObs = await waitFn(() => Boolean(options.stop?.()) || (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > genBefore), timeoutTicks);
   if (!okObs || options.stop?.()) return { ok: false, opened: true, message: 'bank observation unavailable' };
