@@ -753,3 +753,24 @@ const LEGENDS_JOURNAL_ENTRIES: Readonly<Record<number, LegendsJournalEntry>> = {
     20: { from: 'D' }, 30: { from: 'D', env: 'LEG_D2' }, 45: { from: 'E' },
 };
 export const legendsJournalEntry = (stage: number): LegendsJournalEntry | undefined => LEGENDS_JOURNAL_ENTRIES[stage];
+
+// boulder_legends is a size=2 NPC with blockwalk=all occupying [bx..bx+1, bz..bz+1] (quest_legends.npc:444-455).
+// LiteClient local pathfinding ignores NPC collision, so walking directly from (2387,4691) to pushStand (2388,4689)
+// steps south into (2387,4690) and stalls on the server. Route around the 2x2 footprint with orthogonal legs.
+export function legendsBoulderApproachWaypoints(
+    from: { x: number; z: number },
+    boulderAt: { x: number; z: number },
+): { x: number; z: number }[] {
+    const pushStand = { x: boulderAt.x + 2, z: boulderAt.z };
+    if (from.x === pushStand.x && from.z === pushStand.z) return [];
+    if (from.x >= pushStand.x) return [pushStand];
+    const out: { x: number; z: number }[] = [];
+    let curZ = from.z;
+    if (curZ >= boulderAt.z && curZ <= boulderAt.z + 1) {
+        curZ = curZ === boulderAt.z ? boulderAt.z - 1 : boulderAt.z + 2;
+        out.push({ x: from.x, z: curZ });
+    }
+    out.push({ x: pushStand.x, z: curZ });
+    if (curZ !== pushStand.z) out.push(pushStand);
+    return out;
+}

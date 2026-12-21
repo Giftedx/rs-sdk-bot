@@ -19,6 +19,7 @@ import {
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
     shiloSwapLoadout,
+    legendsBoulderApproachWaypoints,
 } from '../src/quest/legends-helpers';
 import { enterLegendsOctagram, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
@@ -1225,6 +1226,42 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
             expect(bankItems.find((b) => b.id === LEGENDS_ITEMS.goldsmithGauntlets)?.count).toBe(1);
         } finally {
             listeners.clear();
+        }
+    });
+
+    test('legendsBoulderApproachWaypoints clears the 2x2 blockwalk=all boulder footprint from every surrounding tile', () => {
+        const b = { x: 2386, z: 4689 };
+        // Exact Qual #12 s8 failure tile (2387,4691) north of the boulder -> steps east to (2388,4691) before (2388,4689).
+        expect(legendsBoulderApproachWaypoints({ x: 2387, z: 4691 }, b)).toEqual([
+            { x: 2388, z: 4691 },
+            { x: 2388, z: 4689 },
+        ]);
+        expect(legendsBoulderApproachWaypoints({ x: 2388, z: 4689 }, b)).toEqual([]);
+        expect(legendsBoulderApproachWaypoints({ x: 2390, z: 4691 }, b)).toEqual([{ x: 2388, z: 4689 }]);
+        expect(legendsBoulderApproachWaypoints({ x: 2385, z: 4690 }, b)).toEqual([
+            { x: 2385, z: 4691 },
+            { x: 2388, z: 4691 },
+            { x: 2388, z: 4689 },
+        ]);
+        // Exhaustively verify no leg enters [bx..bx+1, bz..bz+1] for any non-boulder tile in the 7x6 room around all 3 boulders.
+        for (const boulder of [{ x: 2373, z: 4692 }, { x: 2386, z: 4689 }, { x: 2392, z: 4678 }]) {
+            const inBoulder = (tx: number, tz: number) =>
+                tx >= boulder.x && tx <= boulder.x + 1 && tz >= boulder.z && tz <= boulder.z + 1;
+            for (let z = boulder.z - 2; z <= boulder.z + 3; z++) {
+                for (let x = boulder.x - 2; x <= boulder.x + 4; x++) {
+                    if (inBoulder(x, z)) continue;
+                    const wps = legendsBoulderApproachWaypoints({ x, z }, boulder);
+                    let cx = x, cz = z;
+                    for (const wp of wps) {
+                        while (cx !== wp.x || cz !== wp.z) {
+                            const dx = Math.sign(wp.x - cx), dz = Math.sign(wp.z - cz);
+                            cx += dx; cz += dz;
+                            expect(inBoulder(cx, cz)).toBe(false);
+                        }
+                    }
+                    expect({ x: cx, z: cz }).toEqual({ x: boulder.x + 2, z: boulder.z });
+                }
+            }
         }
     });
 });
