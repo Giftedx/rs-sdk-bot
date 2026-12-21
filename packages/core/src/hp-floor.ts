@@ -561,14 +561,17 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
                 const npcStyles = id !== undefined ? stylesMap?.get(id) : undefined;
                 const effectiveStyles: readonly AttackStyle[] | undefined = npcStyles
                     ?? (threat && threat.meleeMaxHit > 0 && threat.rangedMaxHit === 0 && threat.magicMaxHit === 0 ? ['melee'] : undefined);
-                const meleeOnly = !isDragonfire && (!effectiveStyles || (effectiveStyles.length === 1 && effectiveStyles[0] === 'melee'));
+                // Chromatic dragons (dragon.rs2:17-20) only breathe fire in melee range (ai_opplayer2);
+                // metal dragons and KBD use far breath (ai_applayer2).
+                const canReachBreath = isUnblockableBreath || (n.reachable !== false && meleeGap(n, st) <= 2);
+                const meleeOnly = !isUnblockableBreath && (isChromatic || !effectiveStyles || (effectiveStyles.length === 1 && effectiveStyles[0] === 'melee'));
                 if (meleeOnly && (n.reachable === false || meleeGap(n, st) > 2)) continue;
                 if (!isDragonfire && effectiveStyles?.length === 1 && styleProtected(effectiveStyles[0]!)) continue;
                 activeNpcAttackers++;
                 const baseEst = threat && threat.maxHit > 0
                     ? threat.maxHit
                     : npcMaxHitEstimate(typeof n.combatLevel === 'number' ? n.combatLevel : null);
-                const breathEst = isDragonfire && !hasAntiDragon
+                const breathEst = isDragonfire && !hasAntiDragon && canReachBreath
                     ? (isChromatic && styleProtected('magic') ? 10 : 50)
                     : 0;
                 estimate += Math.max(baseEst, breathEst);

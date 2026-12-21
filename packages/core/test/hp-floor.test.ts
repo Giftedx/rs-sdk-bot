@@ -955,5 +955,12 @@ test('unshielded dragonfire raises maxHit to 50 even with Protect from Melee, re
     hit(0);
     advance(1);
     expect(floor.line()).toEqual({ floor: 20, maxHit: 10 });
+
+    // A safespotted chromatic dragon (distant or unreachable) cannot breathe fire (dragon.rs2:17-20).
+    equipment = [];
+    activePrayers = Array(15).fill(false);
+    w.npcs = [attacker({ id: 55, name: 'Blue dragon', combatLevel: 111, x: w.x + 4, z: w.z, distance: 4, reachable: false })];
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 0, maxHit: 0 });
     floor.stop();
 });
