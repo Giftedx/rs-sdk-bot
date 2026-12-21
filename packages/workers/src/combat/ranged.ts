@@ -2769,6 +2769,8 @@ export async function runRangedCamp(
         cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; bonusLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean; injuryFloor?: number;
         /** Minimum quiver ammo required to enter this kill (default 100); lowered for the final 1-2 kills before targetXp. */
         minAmmo?: number;
+        /** Ordered lower-tier arrow IDs carried in the pack as seamless mid-fight quiver fallbacks for Magic shortbow. */
+        fallbackAmmoIds?: readonly number[];
         /** Shoot beside other players: kill credit then rests on the target's own HP and XP (campForeignDamage), not an empty camp. */
         shareCamp?: boolean;
         /** The npcs this account damaged, kept across attempts: the camp adds its targets and may finish them (selectCampTarget). */
@@ -2803,10 +2805,16 @@ export async function runRangedCamp(
     const blocked = new Map<number, string>();
     const reach = (n: NearbyNpc) => shootable(n) && blocked.get(n.index) !== tileOf(n);
     const quiverItem = eq().find(i => i.slot === 13);
-    const activeAmmoId = isMsb ? (quiverItem && (ARROW_SET.has(quiverItem.id) || quiverItem.id === p.ammo) ? quiverItem.id : -1) : p.ammo;
+    let activeAmmoId = isMsb ? (quiverItem && (ARROW_SET.has(quiverItem.id) || quiverItem.id === p.ammo) ? quiverItem.id : -1) : p.ammo;
+    const fallbackAmmoList = isMsb
+        ? (o.fallbackAmmoIds ?? []).filter(id => id !== activeAmmoId && (ARROW_SET.has(id) || id === p.ammo))
+        : [];
+    const fallbackAmmoCount = fallbackAmmoList.reduce((n, id) => n + held(id), 0);
     const minAmmo = Math.max(1, o.minAmmo ?? 100);
     const hasValidKit = isMsb
-        ? activeAmmoId > 0 && (quiverItem?.count ?? 0) >= minAmmo && (eq().some(i => i.slot === 5 && i.id === p.shield) || held(p.shield) >= 1)
+        ? activeAmmoId > 0
+            && (fallbackAmmoCount > 0 ? (quiverItem?.count ?? 0) >= 2 && (quiverItem?.count ?? 0) + fallbackAmmoCount >= minAmmo : (quiverItem?.count ?? 0) >= minAmmo)
+            && (eq().some(i => i.slot === 5 && i.id === p.shield) || held(p.shield) >= 1)
         : wornWeapon === p.weapon && eq().some(i => i.slot === 5 && i.id === p.shield) && countPackItems(eq(), p.ammo) >= minAmmo;
     const skipLoot = new Set<number>(o.skipLootIds ?? []);
     const bonusLoot = new Set<number>(o.bonusLootIds ?? []);
@@ -2863,6 +2871,9 @@ export async function runRangedCamp(
     const xp0 = xp();
     const loot0 = requiredLoot.map(held);
     const ammo0 = countPackItems(eq(), activeAmmoId) + held(activeAmmoId);
+    const trackedAmmoIds = activeAmmoId > 0 ? [...new Set([activeAmmoId, ...fallbackAmmoList])] : [];
+    const ammo0ById = new Map<number, number>(trackedAmmoIds.map(id => [id, countPackItems(eq(), id) + held(id)]));
+    const usedAmmoIds = new Set<number>(activeAmmoId > 0 ? [activeAmmoId] : []);
     const otherPlayers = () => st()?.nearbyPlayers.some(n => n.name.toLowerCase() !== p0.name.toLowerCase()) ?? true;
     const unsafe = () => {
         const q = player();
@@ -3130,6 +3141,23 @@ export async function runRangedCamp(
                 await s.sdk.sendInteractNpc(cur.index, attackOp);
                 lastAttack = s.tick();
             }
+            if (isMsb && fallbackAmmoList.length > 0 && !over() && !witness) {
+                const curQuiver = eq().find(i => i.slot === 13);
+                if (!curQuiver || curQuiver.count < 2) {
+                    const nextId = fallbackAmmoList.find(id => id !== activeAmmoId && held(id) > 0);
+                    if (nextId !== undefined) {
+                        await equipBatchFastOrBot(s, [nextId], { timeoutTicks: 4, stop: over, stackIds: new Set([nextId]) }).catch(() => undefined);
+                        if (eq().find(i => i.slot === 13)?.id === nextId) {
+                            activeAmmoId = nextId;
+                            usedAmmoIds.add(nextId);
+                            if (cur && reach(cur) && onSafe()) {
+                                await s.sdk.sendInteractNpc(cur.index, attackOp);
+                                lastAttack = s.tick();
+                            }
+                        }
+                    }
+                }
+            }
             if (countPackItems(eq(), activeAmmoId) + held(activeAmmoId) < 1) throw Error('camp ammo depleted');
         }
         if (over() || !witness || !death) throw Error('camp death not observed inside budget');
@@ -3151,7 +3179,7 @@ export async function runRangedCamp(
         }, { timeoutTicks: 12 }))) {
             throw Error('camp guaranteed loot missing');
         }
-        const allAtDeath = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && i.id !== activeAmmoId);
+        const allAtDeath = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && !usedAmmoIds.has(i.id));
         // A pile left by an earlier kill on this tile (a loot walk cut short by a hit, or a full pack) is in ground0
         // and OwnKillLootGuard's pre-kill snapshot, so only loot the new count delta from this kill.
         leftover = allAtDeath.some(i => (ground0.get(`${i.id}:${i.x}:${i.z}`) ?? 0) > 0);
@@ -3174,11 +3202,11 @@ export async function runRangedCamp(
         const canRecoverDeathAmmo = (i: GroundItem) =>
             i.x === death!.x
             && i.z === death!.z
-            && i.id === activeAmmoId
+            && usedAmmoIds.has(i.id)
             && i.reachable !== false
-            && (guarded ? canSessionLootGroundItem(s, i) : (ground0.get(`${activeAmmoId}:${death!.x}:${death!.z}`) ?? 0) === 0);
+            && (guarded ? canSessionLootGroundItem(s, i) : (ground0.get(`${i.id}:${death!.x}:${death!.z}`) ?? 0) === 0);
         const willRecoverAmmo = !!o.recoverAmmo
-            && (inv().length < 28 || held(activeAmmoId) > 0)
+            && (inv().length < 28 || [...usedAmmoIds].some(id => held(id) > 0))
             && s.sdk.getGroundItems().some(canRecoverDeathAmmo);
         // Hold Protect from Melee before the 1t Anti-dragon shield swap if not already started during death anim.
         if (p.shield > 0 && !meleeProtect && (maxUnits > 0 || willRecoverAmmo)) {
@@ -3231,21 +3259,22 @@ export async function runRangedCamp(
             o.recoverAmmo
             && !over()
             && !unsafe()
-            && (inv().length < 28 || held(activeAmmoId) > 0)
+            && (inv().length < 28 || [...usedAmmoIds].some(id => held(id) > 0))
         ) {
-            for (let pass = 0; pass < 3 && !over() && !unsafe(); pass++) {
+            for (let pass = 0; pass < 4 && !over() && !unsafe(); pass++) {
                 const pile = s.sdk.getGroundItems()
                     .filter(canRecoverDeathAmmo)
                     .sort((a, b) => b.count - a.count)[0];
                 if (!pile) break;
-                const beforeAmmo = held(activeAmmoId);
+                if (inv().length >= 28 && held(pile.id) === 0) break;
+                const beforeAmmo = held(pile.id);
                 const r = await s.sdk.sendPickup(pile.x, pile.z, pile.id);
                 if (!r.success) break;
-                await waitUntil(s, () => over() || unsafe() || held(activeAmmoId) > beforeAmmo, { timeoutTicks: 6 });
-                if (held(activeAmmoId) <= beforeAmmo) break;
+                await waitUntil(s, () => over() || unsafe() || held(pile.id) > beforeAmmo, { timeoutTicks: 6 });
+                if (held(pile.id) <= beforeAmmo) break;
             }
         }
-        drops = Object.fromEntries(Object.entries(picked.acquired).filter(([id]) => Number(id) !== activeAmmoId));
+        drops = Object.fromEntries(Object.entries(picked.acquired).filter(([id]) => !usedAmmoIds.has(Number(id))));
     } catch (e) {
         failure = String(e);
     } finally {
@@ -3288,6 +3317,13 @@ export async function runRangedCamp(
     const loot = requiredLoot.map((id, n) => held(id) - loot0[n]!);
     const gain = xp() - xp0;
     const credited = campDeathCredit({ witness, foreign, xp: gain, loot }, p, requiredLoot.length);
+    const ammoUsedById: Record<number, number> = {};
+    let totalAmmoUsed = 0;
+    for (const [id, startCount] of ammo0ById) {
+        const used = startCount - countPackItems(eq(), id) - held(id);
+        if (used !== 0) ammoUsedById[id] = used;
+        totalAmmoUsed += used;
+    }
     return {
         ok: !failure && !ended && !injured && !o.stop?.() && (o.returnSafe === false || near()) && player()?.lifeId === p0.lifeId && !player()?.isDead && hp() > 0 && credited,
         profile: p.name,
@@ -3300,7 +3336,8 @@ export async function runRangedCamp(
         credited,
         leftover,
         rangedXp: gain,
-        ammoUsed: ammo0 - countPackItems(eq(), activeAmmoId) - held(activeAmmoId),
+        ammoUsed: totalAmmoUsed,
+        ammoUsedById,
         ticks: s.tick() - start,
     };
 }

@@ -1,4 +1,5 @@
 // Multi-trip strict Blue Dragon ranged worker (Falador West Bank <-> Taverley Dungeon safespot) to target level 99.
+import { withdrawFast } from '../../../core/src/bank-fast';
 import { ensureBankOpen, walkFromBank } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
@@ -69,6 +70,7 @@ export const AMULET_OF_POWER_ID = 1731;
 export const COIF_ID = 1169;
 export const LEATHER_VAMBRACES_ID = 1063;
 export const WILLOW_LONGBOW_ID = 847;
+export const WILLOW_LONGBOW_NOTE_ID = 848;
 export const COINS_ID = 995;
 export const BLUE_DRAGON_MULTI_SAFE = { x: 2904, z: 9808 } as const;
 // Non-walk-blocking cave stalactites (loc 543, blockwalk=false, blockrange=true) omitted from sdk collision-data.json.
@@ -79,10 +81,16 @@ const TAVERLEY_PROJ_BLOCKER_TILES = [
 
 const SEERS_BANK = { x: 2725, z: 3493, level: 0 } as const;
 const HICKTON_SHOP = { x: 2822, z: 3442, level: 0 } as const;
-export const RANGING_GUILD_BOW_SALESMAN = { x: 2673, z: 3434, level: 0 } as const;
+export const RANGING_GUILD_BOW_SALESMAN = { x: 2671, z: 3434, level: 0 } as const;
 export const RANGING_GUILD_ARMOUR_SALESMAN = { x: 2667, z: 3436, level: 0 } as const;
 const CAMELOT_SQUARE = { x: 2757, z: 3478, level: 0 } as const;
 const WILLOW_LONGBOW_RESERVE = 50;
+export const WILLOW_LONGBOW_RESERVE_HIGH_MAGIC = 10;
+// Dargaud's Bow and Arrows (ranging.inv + ranging.npc: sell=1000, buy=500, delta=10).
+export const DARGAUD_ARROW_TIERS = [
+    { id: 888, name: 'mithril_arrow' as const, baseCost: 32, baseStock: 500, deltaMaxHit: 2 },
+    { id: 886, name: 'steel_arrow' as const, baseCost: 12, baseStock: 500, deltaMaxHit: 1 },
+] as const;
 const RANGING_GUILD_ARMOUR_SPECS = [
     { id: STUDDED_BODY_ID, cost: 850, bonus: 8, name: 'Studded body', coveredBy: [STUDDED_BODY_ID, 1135, 2499, 2501, 2503] },
     { id: STUDDED_CHAPS_ID, cost: 750, bonus: 6, name: 'Studded chaps', coveredBy: [STUDDED_CHAPS_ID, DRAGONHIDE_CHAPS_ID, 2493, 2495, 2497] },
@@ -199,6 +207,49 @@ export function selectBlueArrow(
     return undefined;
 }
 
+/**
+ * Selects an ordered arrow tier chain (strongest first down to `preferred`, e.g. mithril -> steel -> iron) whose
+ * combined stock meets `minTotal`. Allows carrying small upgraded stacks bought at Dargaud's ahead of fallback iron
+ * arrows without risking mid-trip depletion or leaving upgraded arrows unused in the bank.
+ */
+export function selectBlueArrowChain(
+    stock: StockMap,
+    preferred: BlueArrowName | undefined,
+    minTotal: number,
+    maxPerTier = 2000,
+): Array<{ id: number; name: BlueArrowName; count: number }> {
+    const floorIdx = preferred ? BLUE_ARROW_SPECS.findIndex(a => a.name === preferred) : BLUE_ARROW_SPECS.length - 1;
+    if (floorIdx < 0) return [];
+    const tiers: Array<{ id: number; name: BlueArrowName; count: number }> = [];
+    for (let i = 0; i <= floorIdx; i++) {
+        const spec = BLUE_ARROW_SPECS[i]!;
+        const count = Math.min(maxPerTier, Math.max(0, Math.floor(stock[spec.id] ?? 0)));
+        if (count >= 2) tiers.push({ ...spec, count });
+    }
+    if (tiers.length === 0) return [];
+    // Cap at 3 stacks (1 worn + up to 2 pack fallbacks), always retaining the strongest tiers and the floor stack if needed.
+    const selected: Array<{ id: number; name: BlueArrowName; count: number }> = [];
+    let total = 0;
+    for (const t of tiers) {
+        if (selected.length < 2) {
+            selected.push(t);
+            total += t.count;
+            if (total >= minTotal && t.name === preferred) break;
+        } else {
+            // 3rd slot: pick the tier that reaches minTotal (preferring highest tier that covers the shortfall).
+            const need = minTotal - total;
+            const tail = tiers.slice(2);
+            const cover = tail.find(x => x.count >= need) ?? tail.sort((a, b) => b.count - a.count)[0];
+            if (cover) {
+                selected.push(cover);
+                total += cover.count;
+            }
+            break;
+        }
+    }
+    return total >= minTotal ? selected : [];
+}
+
 // Every trip carries food: with none, one run of dragon hits off the safespot ends the stage at the flee guard (live
 // plan-46: 99 -> 26 HP with 0 food). Eight pieces (160 HP in sharks, 0 eats across s7/s8/s9) leave 18 loot slots/trip
 // (53 kills + 1 hide across 3 trips), eliminating the 2-kill 4th Falador round trip (~550t).
@@ -262,6 +313,7 @@ export function selectBlueDragonFood(
 export function buildBlueDragonTripKit(o: {
     arrow: { id: number; name: BlueArrowName };
     arrows: number;
+    extraArrows?: readonly { id: number; name: BlueArrowName; count: number }[];
     sharks: number;
     home: TripHome;
     teleportRunes: boolean;
@@ -276,6 +328,13 @@ export function buildBlueDragonTripKit(o: {
         { id: ANTIDRAGON_SHIELD_ID, count: 1, slot: 5, native: 'antidragonbreathshield' },
         { id: DUSTY_KEY_ID, count: 1, native: 'dusty_key' },
     ];
+    if (o.extraArrows?.length) {
+        for (const extra of o.extraArrows) {
+            if (extra.id !== o.arrow.id && extra.count > 0) {
+                kit.push({ id: extra.id, count: extra.count, native: extra.name });
+            }
+        }
+    }
     if (o.teleportRunes) {
         kit.push({ id: 563, count: 1, native: 'lawrune' }, { id: 556, count: 3, native: 'airrune' });
         if (o.home === 'falador') kit.push({ id: 555, count: 1, native: 'waterrune' });
@@ -398,6 +457,127 @@ export function planRangingGuildArmourTrip(o: {
         totalCost,
         coinsToWithdraw: Math.min(availCoins, totalCost),
         bowsToSell,
+    };
+}
+
+/** Exact RS2 shop.rs2 calc_shop_value buy cost at Dargaud's (sell=1000, delta=10) for `qty` items from `currentStock`. */
+export function dargaudBuyChunkCost(baseCost: number, baseStock: number, currentStock: number, qty: number): number {
+    let total = 0;
+    for (let i = 0; i < qty; i++) {
+        const diff = currentStock - i - baseStock;
+        const int5 = Math.min(1000, Math.max(-5000, diff * 10));
+        const mult = Math.max(100, 1000 - int5);
+        total += Math.max(1, Math.floor((baseCost * mult) / 1000));
+    }
+    return total;
+}
+
+/** Exact RS2 shop.rs2 sell proceeds for `bows` Willow longbows (cost=320, buy=500, delta=10, base=20) at Dargaud's. */
+export function dargaudWillowSellProceeds(bows: number): number {
+    let total = 0;
+    for (let i = 0; i < bows; i++) {
+        const int5 = Math.min(1000, Math.max(-5000, i * 10));
+        const mult = Math.max(100, 500 - int5);
+        total += Math.floor((320 * mult) / 1000);
+    }
+    return total;
+}
+
+export interface DargaudArrowBuy {
+    id: number;
+    name: BlueArrowName;
+    qty: number;
+    baseCost: number;
+    baseStock: number;
+    estCost: number;
+}
+
+/**
+ * Plans a zero-coin, zero-extra-travel Mithril + Steel arrow upgrade right inside the existing Dargaud's Bow & Arrows
+ * visit of `planRangingGuildArmourTrip`, funded strictly by selling surplus noted Willow longbows above reserve.
+ */
+export function planDargaudArrowUpgrade(o: {
+    stock: StockMap;
+    magicLevel: number;
+    armourTotalCost: number;
+    armourCoinsToWithdraw: number;
+    armourBowsToSell: number;
+    targetXpShort: number;
+    preferredArrow?: BlueArrowName;
+}): {
+    totalBowsToSell: number;
+    extraBowsToSell: number;
+    plannedArrowCost: number;
+    buys: DargaudArrowBuy[];
+} | null {
+    if (o.targetXpShort < 200_000) return null;
+    if (o.preferredArrow === 'mithril_arrow' || o.preferredArrow === 'adamant_arrow' || o.preferredArrow === 'rune_arrow') return null;
+    const alreadyUpgraded = (o.stock[888] ?? 0) + (o.stock[890] ?? 0) + (o.stock[892] ?? 0) + (o.stock[886] ?? 0);
+    if (alreadyUpgraded >= 150) return null;
+    const reserve = o.magicLevel >= 90 ? WILLOW_LONGBOW_RESERVE_HIGH_MAGIC : WILLOW_LONGBOW_RESERVE;
+    const maxTotalBows = Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - reserve);
+    if (maxTotalBows <= o.armourBowsToSell) return null;
+
+    const maxBudget = Math.max(0, dargaudWillowSellProceeds(maxTotalBows) + o.armourCoinsToWithdraw - o.armourTotalCost);
+    if (maxBudget < 400) return null;
+
+    // Greedy 10-arrow chunk allocator maximizing marginal maxHit gain per gp across Mithril (+2) and Steel (+1).
+    const CHUNK = 10;
+    const MAX_PER_TIER = 200;
+    const qtyByTier = DARGAUD_ARROW_TIERS.map(() => 0);
+    const costByTier = DARGAUD_ARROW_TIERS.map(() => 0);
+    let spent = 0;
+    while (true) {
+        let bestIdx = -1;
+        let bestScore = 0;
+        let bestChunkCost = 0;
+        for (let i = 0; i < DARGAUD_ARROW_TIERS.length; i++) {
+            const tier = DARGAUD_ARROW_TIERS[i]!;
+            if (qtyByTier[i]! + CHUNK > MAX_PER_TIER) continue;
+            const c = dargaudBuyChunkCost(tier.baseCost, tier.baseStock, tier.baseStock - qtyByTier[i]!, CHUNK);
+            if (spent + c > maxBudget) continue;
+            const score = tier.deltaMaxHit / c;
+            if (score > bestScore) {
+                bestScore = score;
+                bestIdx = i;
+                bestChunkCost = c;
+            }
+        }
+        if (bestIdx < 0) break;
+        qtyByTier[bestIdx]! += CHUNK;
+        costByTier[bestIdx]! += bestChunkCost;
+        spent += bestChunkCost;
+    }
+
+    const buys: DargaudArrowBuy[] = [];
+    for (let i = 0; i < DARGAUD_ARROW_TIERS.length; i++) {
+        if (qtyByTier[i]! <= 0) continue;
+        const tier = DARGAUD_ARROW_TIERS[i]!;
+        buys.push({
+            id: tier.id,
+            name: tier.name,
+            qty: qtyByTier[i]!,
+            baseCost: tier.baseCost,
+            baseStock: tier.baseStock,
+            estCost: costByTier[i]!,
+        });
+    }
+    if (buys.length === 0) return null;
+
+    // Withdraw only the bows needed to fund armour + planned arrows (plus 2 spare bows if available for live shop variance).
+    const needProceeds = Math.max(0, o.armourTotalCost + spent - o.armourCoinsToWithdraw);
+    let totalBowsToSell = Math.max(o.armourBowsToSell, 0);
+    while (totalBowsToSell < maxTotalBows && dargaudWillowSellProceeds(totalBowsToSell) < needProceeds) {
+        totalBowsToSell++;
+    }
+    if (totalBowsToSell < maxTotalBows) totalBowsToSell = Math.min(maxTotalBows, totalBowsToSell + 2);
+    if (totalBowsToSell <= o.armourBowsToSell) return null;
+
+    return {
+        totalBowsToSell,
+        extraBowsToSell: totalBowsToSell - o.armourBowsToSell,
+        plannedArrowCost: spent,
+        buys,
     };
 }
 
@@ -860,6 +1040,8 @@ export async function campBlueDragonKills(
         bankedBones?: number;
         keepBankedBones?: number;
         prelootTbwtSpear?: boolean;
+        /** Ordered arrow IDs carried on this trip (strongest first, e.g. mithril -> steel -> iron). */
+        arrowChain?: readonly number[];
     },
 ): Promise<{
     ok: boolean;
@@ -867,6 +1049,7 @@ export async function campBlueDragonKills(
     kills: number;
     ammo: number;
     ammoUsed: number;
+    ammoUsedById?: Record<number, number>;
     arrowsRecovered: number;
     bonesBuried: number;
     foods: number;
@@ -877,10 +1060,31 @@ export async function campBlueDragonKills(
     const startXp = s.sdk.getSkillXp('Ranged') ?? 0;
     const startHeldBones = heldCount(s, DRAGON_BONES_ID);
     const quiver0 = () => s.sdk.getEquipment().find(e => e.slot === 13);
-    const arrowId = quiver0()?.id ?? 884;
-    const ammo0 = (quiver0()?.count ?? 0) + heldCount(s, arrowId);
+    const initialArrowId = quiver0()?.id ?? 884;
+    const allArrowIds = o.arrowChain?.length
+        ? [...new Set([...o.arrowChain, ...(o.arrowChain.includes(initialArrowId) ? [] : [initialArrowId])])]
+        : [initialArrowId];
+    const allArrowIdSet = new Set(allArrowIds);
+    const arrowCountOf = (id: number) =>
+        (s.sdk.getEquipment().find(e => e.slot === 13 && e.id === id)?.count ?? 0) + heldCount(s, id);
+    const totalCarriedArrows = () => allArrowIds.reduce((n, id) => n + arrowCountOf(id), 0);
+    const ammo0ById = new Map<number, number>(allArrowIds.map(id => [id, arrowCountOf(id)]));
+    const selectActiveArrowId = (): number => {
+        const worn = quiver0();
+        if (allArrowIds.length === 1) return allArrowIds[0]!;
+        // Prefer the highest-tier carried arrow with >= 2 arrows (avoiding 1-arrow thrash when already wearing a lower tier).
+        for (const id of allArrowIds) {
+            const isWorn = worn?.id === id;
+            const total = arrowCountOf(id);
+            if (isWorn && total >= 2) return id;
+            if (!isWorn && heldCount(s, id) >= 8) return id;
+        }
+        return allArrowIds.find(id => arrowCountOf(id) >= 2) ?? allArrowIds.find(id => arrowCountOf(id) > 0) ?? initialArrowId;
+    };
+    let arrowId = selectActiveArrowId();
     const initialRetaliate = s.sdk.getState()?.autoRetaliateEnabled;
     const equipBowAndArrows = async () => {
+        arrowId = selectActiveArrowId();
         const want: number[] = [];
         if (!s.sdk.getEquipment().some(e => e.id === MAGIC_SHORTBOW_ID && e.slot === 3) && heldCount(s, MAGIC_SHORTBOW_ID) > 0) {
             want.push(MAGIC_SHORTBOW_ID);
@@ -985,7 +1189,11 @@ export async function campBlueDragonKills(
             await equipBowAndArrows();
             const xpShort = o.targetXp === undefined ? undefined : o.targetXp - (s.sdk.getSkillXp('Ranged') ?? 0);
             const minAmmo = campMinArrows(100, xpShort);
-            if ((quiver0()?.count ?? 0) < minAmmo) break;
+            if (totalCarriedArrows() < minAmmo) break;
+            const activeIdx = allArrowIds.indexOf(arrowId);
+            const fallbackAmmoIds = activeIdx >= 0
+                ? allArrowIds.slice(activeIdx + 1).filter(id => heldCount(s, id) > 0)
+                : [];
             const hidingDone = o.hidesNeeded !== undefined && (drops[BLUE_DRAGONHIDE_ID] ?? 0) >= o.hidesNeeded;
             const maxInvBeforeKill = hidingDone ? 27 : 26;
             while (buryEnabled && !o.stop() && s.sdk.getInventory().length > maxInvBeforeKill && excessBones() > 0) {
@@ -995,12 +1203,15 @@ export async function campBlueDragonKills(
             if (s.sdk.getInventory().length > maxInvBeforeKill) break;
 
             const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], campProfile, own, shootable, claims);
-            // The respawn wait is idle: spend it on our arrow piles, and end it the moment a dragon is ready. With a
-            // dragon ready, only CAMP_ARROW_WALK_MIN arrows in reach are worth the walk (about 8 ticks, 3 shots).
-            const needWalk = needsCampArrowWalk(quiver0()?.count ?? 0, xpShort);
+            // The respawn wait is idle: spend it on our arrow piles, and end it the moment a dragon is ready. When
+            // shooting upgraded arrows ahead of a fallback stack, always recover upgraded piles (threshold 15) to extend
+            // their higher-DPS shot count (~3.8-4.5x shots per arrow).
+            const upgradedActive = fallbackAmmoIds.length > 0;
+            const needWalk = upgradedActive || needsCampArrowWalk(quiver0()?.count ?? 0, xpShort);
             const idle = needWalk && !ready();
             const ownGround = () => s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i));
-            const bigPile = needWalk && !idle && selectCampArrowPiles(ownGround(), campProfile.safe, arrowId, 8, CAMP_ARROW_WALK_MIN).length > 0;
+            const bigPileMin = upgradedActive ? 15 : CAMP_ARROW_WALK_MIN;
+            const bigPile = needWalk && !idle && selectCampArrowPiles(ownGround(), campProfile.safe, arrowId, 8, bigPileMin).length > 0;
             if ((idle || bigPile) && !o.stop()) {
                 const got = await collectCampArrows(s, campProfile.safe, arrowId, o.stop, idle ? ready : () => false);
                 if (got > 0) {
@@ -1042,6 +1253,7 @@ export async function campBlueDragonKills(
                 lootOnly: true,
                 recoverAmmo: true,
                 minAmmo,
+                ...(fallbackAmmoIds.length > 0 ? { fallbackAmmoIds } : {}),
                 keepRetaliateOff: true,
                 shootable,
                 injuryFloor: 40,
@@ -1082,7 +1294,7 @@ export async function campBlueDragonKills(
             const after = snapshotCarried(s);
             let gainedBones = 0;
             for (const [id, n] of after) {
-                if (id === arrowId || BLUE_DRAGON_FOOD_ID_SET.has(id) || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
+                if (allArrowIdSet.has(id) || BLUE_DRAGON_FOOD_ID_SET.has(id) || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
                 const gain = n - (before.get(id) ?? 0);
                 if (gain > 0) {
                     drops[id] = (drops[id] ?? 0) + gain;
@@ -1124,13 +1336,14 @@ export async function campBlueDragonKills(
             await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp trip auto-retaliate' }).catch(() => undefined);
             await waitUntil(s, () => s.sdk.getState()?.autoRetaliateEnabled === initialRetaliate, { timeoutTicks: 8 }).catch(() => undefined);
         }
-        // Re-equip arrows and the Anti-dragon shield in one step before walking past dragons on dungeon exit.
+        // Re-equip active arrows and the Anti-dragon shield in one step before walking past dragons on dungeon exit.
+        const exitArrowId = quiver0()?.id ?? arrowId;
         const exitEquip = [
-            ...(heldCount(s, arrowId) > 0 ? [arrowId] : []),
+            ...(heldCount(s, exitArrowId) > 0 ? [exitArrowId] : []),
             ...(heldCount(s, ANTIDRAGON_SHIELD_ID) > 0 ? [ANTIDRAGON_SHIELD_ID] : []),
         ];
         if (exitEquip.length > 0) {
-            const fastExit = await equipBatchFastOrBot(s, exitEquip, { timeoutTicks: 4, stackIds: new Set([arrowId]) }).catch(() => ({ ok: false }));
+            const fastExit = await equipBatchFastOrBot(s, exitEquip, { timeoutTicks: 4, stackIds: new Set([exitArrowId]) }).catch(() => ({ ok: false }));
             if (!fastExit.ok && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
                 await equipItemFromPack(s, ANTIDRAGON_SHIELD_ID, 5).catch(() => undefined);
             }
@@ -1144,13 +1357,20 @@ export async function campBlueDragonKills(
         if (actualNetBones === 0) delete netDrops[DRAGON_BONES_ID];
         else netDrops[DRAGON_BONES_ID] = actualNetBones;
     }
-    const ammoAfter = (s.sdk.getEquipment().find(e => e.slot === 13 && e.id === arrowId)?.count ?? 0) + heldCount(s, arrowId);
+    const ammoUsedById: Record<number, number> = {};
+    let totalAmmoUsed = 0;
+    for (const [id, startCount] of ammo0ById) {
+        const used = Math.max(0, startCount - arrowCountOf(id));
+        if (used > 0) ammoUsedById[id] = used;
+        totalAmmoUsed += used;
+    }
     return {
         ok: !failure,
         failure,
         kills,
-        ammo: arrowId,
-        ammoUsed: Math.max(0, ammo0 - ammoAfter),
+        ammo: initialArrowId,
+        ammoUsed: totalAmmoUsed,
+        ...(allArrowIds.length > 1 ? { ammoUsedById } : {}),
         arrowsRecovered,
         bonesBuried,
         foods,
@@ -1173,10 +1393,16 @@ export function campResumeArrow(
     if (!has(MAGIC_SHORTBOW_ID) || !has(ANTIDRAGON_SHIELD_ID) || inv.length > 26) return undefined;
     if (hp < CAMP_EAT_TO_HP && !inv.some(i => BLUE_DRAGON_FOOD_ID_SET.has(i.id))) return undefined;
     const quiver = eq.find(i => i.slot === 13);
-    const spec = BLUE_ARROW_SPECS.find(a => a.id === quiver?.id && (!o.arrow || a.name === o.arrow));
-    if (!spec || (quiver?.count ?? 0) < 100) return undefined;
-    const count = countById(inv, spec.id) + (quiver?.count ?? 0);
-    return count >= o.minArrows ? { ...spec, count } : undefined;
+    const floorIdx = o.arrow ? BLUE_ARROW_SPECS.findIndex(a => a.name === o.arrow) : BLUE_ARROW_SPECS.length - 1;
+    const specIdx = BLUE_ARROW_SPECS.findIndex(a => a.id === quiver?.id);
+    if (floorIdx < 0 || specIdx < 0 || specIdx > floorIdx) return undefined;
+    const spec = BLUE_ARROW_SPECS[specIdx]!;
+    const eligibleIds = BLUE_ARROW_SPECS.slice(0, floorIdx + 1).map(a => a.id);
+    const totalCount = eligibleIds.reduce((n, id) => n + countById(inv, id) + countById(eq, id), 0);
+    const hasPackFallback = eligibleIds.some(id => id !== spec.id && countById(inv, id) > 0);
+    const minQuiver = hasPackFallback ? 2 : 100;
+    if ((quiver?.count ?? 0) < minQuiver || totalCount < o.minArrows) return undefined;
+    return { ...spec, count: totalCount };
 }
 
 export async function runRangedDragons(
@@ -1319,19 +1545,34 @@ export async function runRangedDragons(
             stock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
         }
 
-        // Best-effort +20 Ranged Attack upgrade via Camelot -> Ranging Guild (funded by selling ~15 banked Willow
-        // longbows right beside Aaron's Armour Shop) -> Falador teleport (~90t detour vs ~410t saved on 50 dragons).
+        // Best-effort +20 Ranged Attack upgrade via Camelot -> Ranging Guild (funded by selling banked Willow
+        // longbows right beside Aaron's Armour Shop) -> Falador teleport (~115t detour vs ~410t saved on 50 dragons),
+        // plus zero-coin Mithril + Steel arrow upgrade right inside the same open Dargaud shop window using surplus
+        // noted Willow longbows above reserve.
+        const magicLevelNow = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
         const armourPlan = planRangingGuildArmourTrip({
             stock,
             rangedLevel: currentLevel(),
             defenceLevel: s.sdk.getSkill('Defence')?.baseLevel ?? 1,
-            magicLevel: s.sdk.getSkill('Magic')?.baseLevel ?? 1,
+            magicLevel: magicLevelNow,
             reserve: envReserveCounts(),
             targetXpShort: targetXp - currentXp(),
             home: opts.home,
         });
         if (armourPlan && !stop()) {
+            const arrowUpgrade = planDargaudArrowUpgrade({
+                stock,
+                magicLevel: magicLevelNow,
+                armourTotalCost: armourPlan.totalCost,
+                armourCoinsToWithdraw: armourPlan.coinsToWithdraw,
+                armourBowsToSell: armourPlan.bowsToSell,
+                targetXpShort: targetXp - currentXp(),
+                preferredArrow: opts.arrow,
+            });
+            const totalBowsToSell = arrowUpgrade ? arrowUpgrade.totalBowsToSell : armourPlan.bowsToSell;
+            const sellAsNote = totalBowsToSell > 10;
             const tArmour0 = s.tick();
+            const arrowsBought: Record<number, number> = {};
             try {
                 const homeRunes = TRIP_HOMES[opts.home].runes;
                 const reqs: Array<{ id: number; amount: number }> = [
@@ -1340,9 +1581,25 @@ export async function runRangedDragons(
                     ...(opts.home === 'falador' ? [{ id: 555, amount: 1 }] : [{ id: 554, amount: 1 }]),
                 ];
                 if (armourPlan.coinsToWithdraw > 0) reqs.push({ id: COINS_ID, amount: armourPlan.coinsToWithdraw });
-                if (armourPlan.bowsToSell > 0) reqs.push({ id: WILLOW_LONGBOW_ID, amount: armourPlan.bowsToSell });
+                if (totalBowsToSell > 0 && !sellAsNote) reqs.push({ id: WILLOW_LONGBOW_ID, amount: totalBowsToSell });
                 const wd = await withdrawItemsBatchFast(s, reqs, { timeoutTicks: 6, stop });
-                if (wd.ok) {
+                let bowsReady = !sellAsNote || totalBowsToSell <= 0;
+                if (wd.ok && sellAsNote && totalBowsToSell > 0) {
+                    const bowRow = s.sdk.getState()?.bank?.items.find(i => i.id === WILLOW_LONGBOW_ID);
+                    if (bowRow && bowRow.count >= totalBowsToSell) {
+                        try {
+                            const noteWd = await withdrawFast(s as any, bowRow, totalBowsToSell, { asNote: true });
+                            bowsReady = noteWd.success && (heldCount(s, WILLOW_LONGBOW_NOTE_ID) + heldCount(s, WILLOW_LONGBOW_ID)) > 0;
+                        } finally {
+                            // Always restore item withdrawal mode (varp 115 is sticky server-side across subsequent fast withdraws).
+                            if (s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.bank?.noteMode) {
+                                await s.sdk.sendClickComponent(5387).catch(() => undefined);
+                                await waitUntil(s, () => s.sdk.getState()?.bank?.noteMode === false || stop(), { timeoutTicks: 4 });
+                            }
+                        }
+                    }
+                }
+                if (wd.ok && bowsReady) {
                     await s.bot.closeBank();
                     await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen || stop(), { timeoutTicks: 4 });
                     const nearCam = () => {
@@ -1354,22 +1611,83 @@ export async function runRangedDragons(
                         if (await waitUntil(s, () => nearCam() || stop(), { timeoutTicks: 8 })) break;
                     }
                     if (nearCam() && !stop()) {
-                        if (armourPlan.bowsToSell > 0 && heldCount(s, COINS_ID) < armourPlan.totalCost) {
+                        const openGuildShop = async (keeper: RegExp): Promise<boolean> => {
+                            const waitShop = () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 });
+                            if (await openShopWithDoor(s.bot, keeper, waitShop).catch(() => false)) return true;
+                            const npc = s.sdk.getState()?.nearbyNpcs?.find(n => keeper.test(n.name));
+                            if (!npc || stop()) return false;
+                            await goTo(s, world, { x: npc.x, z: npc.z, level: s.sdk.getState()?.player?.level ?? 0 }, acct, { legTimeoutTicks: 25 }).catch(() => undefined);
+                            return openShopWithDoor(s.bot, keeper, waitShop).catch(() => false);
+                        };
+                        const heldBows = () => heldCount(s, WILLOW_LONGBOW_NOTE_ID) + heldCount(s, WILLOW_LONGBOW_ID);
+                        const findBowItem = () => s.sdk.getInventory().find(i => i.id === WILLOW_LONGBOW_NOTE_ID || i.id === WILLOW_LONGBOW_ID);
+                        const sellCoinTarget = armourPlan.totalCost + (arrowUpgrade?.plannedArrowCost ?? 0);
+                        if ((totalBowsToSell > 0 && heldCount(s, COINS_ID) < sellCoinTarget) || arrowUpgrade) {
                             const bowWalk = await goTo(s, world, RANGING_GUILD_BOW_SALESMAN, acct, { legTimeoutTicks: 100 }).catch(() => ({ ok: false }));
                             if (bowWalk.ok && !stop()) {
-                                const opened = await openShopWithDoor(
-                                    s.bot,
-                                    /^bow and arrow salesman$/i,
-                                    () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 }),
-                                ).catch(() => false);
+                                const opened = await openGuildShop(/^bow and arrow salesman$/i);
                                 if (opened) {
-                                    for (let pass = 0; pass < 6 && heldCount(s, COINS_ID) < armourPlan.totalCost && heldCount(s, WILLOW_LONGBOW_ID) > 0 && !stop(); pass++) {
-                                        const bowItem = s.sdk.getInventory().find(i => i.id === WILLOW_LONGBOW_ID);
+                                    for (let pass = 0; pass < 14 && heldCount(s, COINS_ID) < sellCoinTarget && heldBows() > 0 && !stop(); pass++) {
+                                        const bowItem = findBowItem();
                                         if (!bowItem) break;
-                                        const beforeBows = heldCount(s, WILLOW_LONGBOW_ID);
-                                        const sellAmt = beforeBows >= 10 ? 10 : beforeBows >= 5 ? 5 : 1;
-                                        await s.direct({ type: 'shopSell', slot: bowItem.slot, amount: sellAmt, reason: 'SDK' }).catch(() => undefined);
-                                        await waitUntil(s, () => stop() || heldCount(s, WILLOW_LONGBOW_ID) < beforeBows, { timeoutTicks: 4 });
+                                        const beforeBows = heldBows();
+                                        let rem = beforeBows;
+                                        let sent = 0;
+                                        const maxClicks = sellAsNote ? 4 : 1;
+                                        while (rem > 0 && sent < maxClicks) {
+                                            const sellAmt = rem >= 10 ? 10 : rem >= 5 ? 5 : 1;
+                                            await s.direct({ type: 'shopSell', slot: bowItem.slot, amount: sellAmt, reason: 'SDK' }).catch(() => undefined);
+                                            rem -= sellAmt;
+                                            sent++;
+                                        }
+                                        await waitUntil(s, () => stop() || heldBows() < beforeBows, { timeoutTicks: 4 });
+                                        if (heldBows() >= beforeBows) break;
+                                    }
+                                    if (arrowUpgrade && !stop()) {
+                                        for (const buy of arrowUpgrade.buys) {
+                                            let bought = 0;
+                                            for (let pass = 0; pass < 12 && bought < buy.qty && !stop(); pass++) {
+                                                const row = (s.sdk.getState()?.shop.shopItems ?? []).find(i => i.id === buy.id);
+                                                // Strict Ironman safety: never buy overstocked player-sold items (count > baseStock).
+                                                if (!row || row.count <= 0 || row.count > buy.baseStock) break;
+                                                let liveSpare = heldCount(s, COINS_ID) - armourPlan.totalCost;
+                                                let liveStock = row.count;
+                                                let remBuy = buy.qty - bought;
+                                                const chunks: number[] = [];
+                                                while (remBuy >= 5 && chunks.length < 3) {
+                                                    const chunk = remBuy >= 10 && liveStock >= 10 ? 10 : liveStock >= 5 ? 5 : 0;
+                                                    if (chunk === 0) break;
+                                                    const chunkCost = dargaudBuyChunkCost(buy.baseCost, buy.baseStock, liveStock, chunk);
+                                                    if (chunkCost > liveSpare) {
+                                                        if (chunk === 10 && liveStock >= 5) {
+                                                            const cost5 = dargaudBuyChunkCost(buy.baseCost, buy.baseStock, liveStock, 5);
+                                                            if (cost5 <= liveSpare) {
+                                                                chunks.push(5);
+                                                                liveSpare -= cost5;
+                                                                liveStock -= 5;
+                                                                remBuy -= 5;
+                                                                continue;
+                                                            }
+                                                        }
+                                                        break;
+                                                    }
+                                                    chunks.push(chunk);
+                                                    liveSpare -= chunkCost;
+                                                    liveStock -= chunk;
+                                                    remBuy -= chunk;
+                                                }
+                                                if (chunks.length === 0) break;
+                                                const beforeArrows = heldCount(s, buy.id);
+                                                for (const chunk of chunks) {
+                                                    await s.direct({ type: 'shopBuy', slot: row.slot, amount: chunk, reason: 'SDK' }).catch(() => undefined);
+                                                }
+                                                await waitUntil(s, () => stop() || heldCount(s, buy.id) > beforeArrows, { timeoutTicks: 4 });
+                                                const gained = heldCount(s, buy.id) - beforeArrows;
+                                                if (gained <= 0) break;
+                                                bought += gained;
+                                            }
+                                            if (bought > 0) arrowsBought[buy.id] = bought;
+                                        }
                                     }
                                     await s.sdk.sendCloseModal().catch(() => undefined);
                                     await waitUntil(s, () => !s.sdk.getState()?.shop?.isOpen || stop(), { timeoutTicks: 4 });
@@ -1379,11 +1697,7 @@ export async function runRangedDragons(
                         if (heldCount(s, COINS_ID) >= armourPlan.totalCost && !stop()) {
                             const armWalk = await goTo(s, world, RANGING_GUILD_ARMOUR_SALESMAN, acct, { legTimeoutTicks: 100 }).catch(() => ({ ok: false }));
                             if (armWalk.ok && !stop()) {
-                                const opened = await openShopWithDoor(
-                                    s.bot,
-                                    /^armour salesman$/i,
-                                    () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 }),
-                                ).catch(() => false);
+                                const opened = await openGuildShop(/^armour salesman$/i);
                                 if (opened) {
                                     const shopItems = s.sdk.getState()?.shop.shopItems ?? [];
                                     const buys: Promise<unknown>[] = [];
@@ -1411,6 +1725,7 @@ export async function runRangedDragons(
                     console.log('RANGED_DRAGONS_ARMOUR ' + JSON.stringify({
                         ticks: s.tick() - tArmour0,
                         bought: armourPlan.items.filter(it => (stock[it.id] ?? 0) > 0).map(it => it.name),
+                        ...(Object.keys(arrowsBought).length > 0 ? { arrowsBought } : {}),
                     }));
                 }
             } catch (e) {
@@ -1439,17 +1754,21 @@ export async function runRangedDragons(
         const tripMinArrows = bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides
             ? opts.minArrows
             : campMinArrows(opts.minArrows, targetXp - currentXp());
-        const arrow = selectBlueArrow(stock, opts.arrow, tripMinArrows);
+        const arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
+        const arrow = arrowChain[0];
         if (!arrow) {
             failure = `out of usable arrows (<${tripMinArrows})`;
             break;
         }
+        const extraArrows = arrowChain.slice(1);
         const tripNum = tripSummaries.length + 1;
         const resumeTrip = !!resume && tripSummaries.length === 0;
         const reserve = resumeTrip ? undefined : envReserveCounts();
         const canTele = canBlueTripTeleport(opts, stock, s.sdk.getSkill('Magic')?.baseLevel ?? 1, reserve);
         const effectiveReturn = canTele ? 'teleport' : 'walk';
-        const arrowCount = computeTripArrowWithdraw(arrow.count, tripMinArrows, 2000);
+        const arrowCount = extraArrows.length > 0
+            ? Math.min(2000, arrow.count)
+            : computeTripArrowWithdraw(arrow.count, tripMinArrows, 2000);
         const sharkLimit = blueTripFoodLimit(opts, effectiveReturn === 'teleport');
         const foodItems = selectBlueDragonFood(stock, sharkLimit);
         const sharkCount = sumCounts(foodItems);
@@ -1472,6 +1791,7 @@ export async function runRangedDragons(
         const kit = buildBlueDragonTripKit({
             arrow,
             arrows: arrowCount,
+            ...(extraArrows.length > 0 ? { extraArrows } : {}),
             sharks: sharkCount,
             home: opts.home,
             teleportRunes: effectiveReturn === 'teleport',
@@ -1502,6 +1822,7 @@ export async function runRangedDragons(
                     bankedBones: stock[DRAGON_BONES_ID] ?? 0,
                     keepBankedBones,
                     prelootTbwtSpear,
+                    ...(arrowChain.length > 1 ? { arrowChain: arrowChain.map(a => a.id) } : {}),
                 });
                 return campRes;
             },

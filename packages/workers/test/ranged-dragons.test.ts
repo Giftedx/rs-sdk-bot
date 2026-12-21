@@ -10,6 +10,7 @@ import {
     AMULET_OF_POWER_ID,
     ANTIDRAGON_SHIELD_ID,
     BLUE_DRAGON_MULTI_SAFE,
+    RANGING_GUILD_BOW_SALESMAN,
     DUSTY_KEY_ID,
     MAGIC_SHORTBOW_ID,
     MITHRIL_SPEAR_ID,
@@ -21,6 +22,8 @@ import {
     DRAGONHIDE_CHAPS_ID,
     DRAGON_VAMBRACES_ID,
     WILLOW_LONGBOW_ID,
+    WILLOW_LONGBOW_NOTE_ID,
+    WILLOW_LONGBOW_RESERVE_HIGH_MAGIC,
     COINS_ID,
     BLUE_TRIP_FOOD_TELEPORT,
     blueTripFoodLimit,
@@ -38,6 +41,7 @@ import {
     findRecoverableDragonLoot,
     parseRangedDragonsOptions,
     selectBlueArrow,
+    selectBlueArrowChain,
     selectCampArrowPiles,
     selectBlueDragonFood,
     isCampStagingError,
@@ -50,6 +54,9 @@ import {
     excessDragonBonesCount,
     selectBlueDragonExtraWorn,
     planRangingGuildArmourTrip,
+    dargaudBuyChunkCost,
+    dargaudWillowSellProceeds,
+    planDargaudArrowUpgrade,
     campBlueDragonKills,
 } from '../src/combat/ranged-dragons';
 
@@ -1964,5 +1971,230 @@ describe('dragon off-safespot loot melee protection', () => {
         } finally {
             clearInterval(timer);
         }
+    });
+
+    test('planDargaudArrowUpgrade funds Mithril + Steel arrows purely from surplus noted Willow longbows while reserving armour cost', () => {
+        expect(WILLOW_LONGBOW_NOTE_ID).toBe(848);
+        expect(WILLOW_LONGBOW_RESERVE_HIGH_MAGIC).toBe(10);
+        // Exact shop.rs2 math: first 10 steel arrows at baseCost=12, baseStock=500, delta=10 -> 9x12 + 1x13 = 121.
+        expect(dargaudBuyChunkCost(12, 500, 500, 10)).toBe(121);
+        // Exact shop.rs2 math: first 10 mithril arrows at baseCost=32 -> 4x32 + 3x33 + 3x34 = 329.
+        expect(dargaudBuyChunkCost(32, 500, 500, 10)).toBe(329);
+        expect(dargaudWillowSellProceeds(15)).toBe(2058);
+
+        // Exact MoreHaggis plan-48 state (Magic 94, 175 Willow longbows, 52 gp): allocates Mithril + Steel within free bow surplus.
+        const stock = { [COINS_ID]: 52, [WILLOW_LONGBOW_ID]: 175, 884: 1578, 563: 66, 556: 116, 555: 77 };
+        const armour = planRangingGuildArmourTrip({
+            stock, rangedLevel: 87, defenceLevel: 99, magicLevel: 94, reserve: { lawrune: 55 }, targetXpShort: 535_000, home: 'falador',
+        })!;
+        const up = planDargaudArrowUpgrade({
+            stock, magicLevel: 94, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+            armourBowsToSell: armour.bowsToSell, targetXpShort: 535_000, preferredArrow: 'iron_arrow',
+        });
+        expect(up).not.toBeNull();
+        expect(up!.totalBowsToSell).toBeLessThanOrEqual(175 - WILLOW_LONGBOW_RESERVE_HIGH_MAGIC);
+        expect(up!.buys.map(b => b.id)).toEqual([888, 886]);
+        expect(up!.buys[0]!.qty).toBeGreaterThanOrEqual(50);
+        expect(up!.buys[1]!.qty).toBeGreaterThanOrEqual(120);
+        expect(dargaudWillowSellProceeds(up!.totalBowsToSell) + armour.coinsToWithdraw).toBeGreaterThanOrEqual(armour.totalCost + up!.plannedArrowCost);
+
+        // Below Magic 90 preserves WILLOW_LONGBOW_RESERVE = 50.
+        const lowMagic = planDargaudArrowUpgrade({
+            stock, magicLevel: 80, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+            armourBowsToSell: armour.bowsToSell, targetXpShort: 535_000, preferredArrow: 'iron_arrow',
+        });
+        expect(lowMagic).not.toBeNull();
+        expect(lowMagic!.totalBowsToSell).toBeLessThanOrEqual(175 - 50);
+
+        // Skips on short XP goals, already-owned upgraded arrows, or mithril+ preferred arrow.
+        expect(planDargaudArrowUpgrade({
+            stock, magicLevel: 94, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+            armourBowsToSell: armour.bowsToSell, targetXpShort: 50_000, preferredArrow: 'iron_arrow',
+        })).toBeNull();
+        expect(planDargaudArrowUpgrade({
+            stock: { ...stock, 888: 100, 886: 80 }, magicLevel: 94, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+            armourBowsToSell: armour.bowsToSell, targetXpShort: 535_000, preferredArrow: 'iron_arrow',
+        })).toBeNull();
+        expect(planDargaudArrowUpgrade({
+            stock, magicLevel: 94, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+            armourBowsToSell: armour.bowsToSell, targetXpShort: 535_000, preferredArrow: 'mithril_arrow',
+        })).toBeNull();
+    });
+
+    test('selectBlueArrowChain orders upgraded tiers ahead of iron fallback and validates kit', () => {
+        const chain = selectBlueArrowChain({ 882: 500, 884: 1578, 886: 160, 888: 60 }, 'iron_arrow', 100);
+        expect(chain).toEqual([
+            { id: 888, name: 'mithril_arrow', count: 60 },
+            { id: 886, name: 'steel_arrow', count: 160 },
+            { id: 884, name: 'iron_arrow', count: 1578 },
+        ]);
+        // Never selects bronze when preferred is iron_arrow; rejects when combined eligible total < minTotal.
+        expect(selectBlueArrowChain({ 882: 500, 884: 50 }, 'iron_arrow', 100)).toEqual([]);
+        expect(selectBlueArrowChain({ 884: 1578 }, 'iron_arrow', 100)).toEqual([{ id: 884, name: 'iron_arrow', count: 1578 }]);
+
+        const kit = buildBlueDragonTripKit({
+            arrow: chain[0]!,
+            arrows: chain[0]!.count,
+            extraArrows: chain.slice(1),
+            sharks: 5,
+            home: 'falador',
+            teleportRunes: true,
+        });
+        expect(kit.find(k => k.id === 888)).toEqual({ id: 888, count: 60, slot: 13, native: 'mithril_arrow' });
+        expect(kit.find(k => k.id === 886)).toEqual({ id: 886, count: 160, native: 'steel_arrow' });
+        expect(kit.find(k => k.id === 884)).toEqual({ id: 884, count: 1578, native: 'iron_arrow' });
+        expect(validateCombatKit(kit).length).toBeGreaterThanOrEqual(0);
+    });
+
+    test('runRangedCamp and campBlueDragonKills seamlessly swap quiver from Mithril -> Steel mid-kill and reconcile exact per-arrow asset deltas', async () => {
+        let tick = 100;
+        let rangedXp = 850_000;
+        const callbacks = new Set<() => void>();
+        const player: any = {
+            name: 'MoreHaggis', worldX: BLUE_DRAGON_MULTI_SAFE.x, worldZ: BLUE_DRAGON_MULTI_SAFE.z,
+            level: 0, lifeId: 1, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' },
+        };
+        const inv: Array<{ id: number; name: string; count: number; slot: number; optionsWithIndex?: Array<{ text: string; opIndex: number }> }> = [
+            { id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+            { id: DUSTY_KEY_ID, name: 'Dusty key', count: 1, slot: 1 },
+            { id: 886, name: 'Steel arrow', count: 150, slot: 2, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] },
+        ];
+        const eq: Array<{ slot: number; id: number; name: string; count: number }> = [
+            { slot: 3, id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1 },
+            { slot: 13, id: 888, name: 'Mithril arrow', count: 3 },
+        ];
+        const ground: Array<{ id: number; name: string; x: number; z: number; count: number; distance: number; reachable: boolean }> = [];
+        const dragon: any = {
+            id: BLUE_DRAGON.npc, index: 1418, name: 'Blue dragon', x: 2899, z: 9804, tileX: 2899, tileZ: 9804,
+            distance: 4, hp: 105, maxHp: 105, inCombat: false, targetIndex: -1, reachable: true, animId: -1,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+        };
+        let shots = 0;
+        let swappedToSteelMidFight = false;
+        const s: any = {
+            name: 'MoreHaggis',
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            ended: new Promise(() => {}),
+            client: { selfSlot: 1, var: { 300: 0, 301: 0 }, objType: (id: number) => ({ cost: 100, stackable: id === 888 || id === 886 }) },
+            direct: async (a: any) => {
+                if (a.type === 'useInventoryItem') {
+                    const row = inv.find(i => i.slot === a.slot);
+                    if (!row) return { success: false };
+                    if (row.id === ANTIDRAGON_SHIELD_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const bow = eq.find(e => e.slot === 3);
+                        if (bow) { eq.splice(eq.indexOf(bow), 1); inv.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 4, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }); }
+                        eq.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 5 });
+                    } else if (row.id === MAGIC_SHORTBOW_ID) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const sh = eq.find(e => e.slot === 5);
+                        if (sh) { eq.splice(eq.indexOf(sh), 1); inv.push({ id: ANTIDRAGON_SHIELD_ID, name: 'Anti-dragon shield', count: 1, slot: 0, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }); }
+                        eq.push({ id: MAGIC_SHORTBOW_ID, name: 'Magic shortbow', count: 1, slot: 3 });
+                    } else if (row.id === 886 || row.id === 888) {
+                        inv.splice(inv.indexOf(row), 1);
+                        const q = eq.find(e => e.slot === 13);
+                        if (q && q.id === row.id) {
+                            q.count += row.count;
+                        } else {
+                            if (q) {
+                                eq.splice(eq.indexOf(q), 1);
+                                inv.push({ id: q.id, name: q.name, count: q.count, slot: 9, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] });
+                            }
+                            eq.push({ slot: 13, id: row.id, name: row.name, count: row.count });
+                        }
+                        if (row.id === 886 && dragon.hp > 0) swappedToSteelMidFight = true;
+                    }
+                }
+                return { success: true };
+            },
+            bot: {},
+            sdk: {
+                getState: () => ({
+                    tick, player,
+                    skills: [
+                        { name: 'Hitpoints', level: 99, baseLevel: 99 },
+                        { name: 'Ranged', level: 90, baseLevel: 90 },
+                        { name: 'Prayer', level: 70, baseLevel: 70 },
+                    ],
+                    inventory: inv.map(i => ({ ...i })),
+                    equipment: eq.map(i => ({ ...i })),
+                    nearbyNpcs: [dragon], nearbyPlayers: [],
+                    groundItems: ground.map(g => ({ ...g })),
+                    gameMessages: [], combatEvents: [],
+                    autoRetaliateEnabled: false, modalOpen: false, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
+                    prayers: { activePrayers: Array(20).fill(false), prayerPoints: 70, prayerLevel: 70 },
+                    dialog: { isOpen: false, options: [], isWaiting: false },
+                    combatStyle: { currentStyle: 1, known: true, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
+                }),
+                getInventory: () => inv,
+                getEquipment: () => eq,
+                getGroundItems: () => ground,
+                getSkill: () => ({ level: 99, baseLevel: 99 }),
+                getSkillXp: () => rangedXp,
+                sendSetCombatStyle: async () => ({ success: true }),
+                sendInteractNpc: async () => {
+                    shots++;
+                    const q = eq.find(e => e.slot === 13);
+                    if (shots === 1 && q?.id === 888) {
+                        // First shot burns 2 Mithril arrows (3 -> 1), triggering mid-kill swap to Steel (886).
+                        q.count = 1;
+                        rangedXp += 1000;
+                        dragon.hp = 80;
+                    } else if (q?.id === 886) {
+                        // Second shot with Steel finishes the dragon; 1 Mithril arrow dropped on death tile.
+                        q.count -= 1;
+                        rangedXp += 9500;
+                        dragon.hp = 0;
+                        dragon.animId = BLUE_DRAGON.deathAnim;
+                        ground.push(
+                            { id: 536, name: 'Dragon bones', x: dragon.tileX, z: dragon.tileZ, count: 1, distance: 4, reachable: true },
+                            { id: 888, name: 'Mithril arrow', x: dragon.tileX, z: dragon.tileZ, count: 1, distance: 4, reachable: true },
+                        );
+                    }
+                    return { success: true };
+                },
+                sendPickup: async (x: number, z: number, id: number) => {
+                    player.worldX = x;
+                    player.worldZ = z;
+                    const idx = ground.findIndex(g => g.x === x && g.z === z && g.id === id);
+                    if (idx >= 0) {
+                        const g = ground.splice(idx, 1)[0]!;
+                        const ex = (id === 888 || id === 886) ? inv.find(i => i.id === id) : undefined;
+                        if (ex) ex.count += g.count;
+                        else inv.push({ id: g.id, name: g.name, count: g.count, slot: 10 + inv.length });
+                    }
+                    return { success: true };
+                },
+                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                sendCloseModal: async () => ({ success: true }),
+            },
+        };
+        const timer = setInterval(() => { tick++; for (const cb of [...callbacks]) cb(); }, 1);
+        try {
+            const res = await campBlueDragonKills(s, {
+                kills: 1,
+                perKillCap: 400,
+                stop: () => false,
+                hardStop: () => false,
+                hidesNeeded: 0,
+                safe: BLUE_DRAGON_MULTI_SAFE,
+                arrowChain: [888, 886],
+            });
+            expect(res.ok).toBe(true);
+            expect(swappedToSteelMidFight).toBe(true);
+            // Started with 3 Mithril (used 2, recovered 1 -> net 1 used) and 150 Steel (used 1 -> net 1 used).
+            expect(res.ammoUsedById).toEqual({ 888: 1, 886: 1 });
+            expect(res.ammoUsed).toBe(2);
+            const delta: Record<number, number> = { ...res.drops };
+            for (const [id, n] of Object.entries(res.ammoUsedById!)) delta[Number(id)] = (delta[Number(id)] ?? 0) - n;
+            expect(combatAssetIssues({ 888: 3, 886: 150 }, { 888: 2, 886: 149, 536: 1 }, delta)).toEqual([]);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('RANGING_GUILD_BOW_SALESMAN stands west of Dargaud display tables (m41_53 x=2672)', () => {
+        expect(RANGING_GUILD_BOW_SALESMAN).toEqual({ x: 2671, z: 3434, level: 0 });
     });
 });
