@@ -168,7 +168,7 @@ try {
     const prepareSummon = async (fight: LegendsSummon) => (await loadPrep()).prepareLegendsSummon(q as any, fight);
     // Answers pages until ok(): the first pattern in list order wins, an unplanned menu takes its exit. `start` is sent every
     // `every` ticks while no page is open. A page that stays open for 8 ticks with no change is closed.
-    const drive = async (label: string, pats: RegExp[] | (() => RegExp[]), ok: () => boolean, ticks: number, start?: () => unknown, every = 6): Promise<boolean> => {
+    const drive = async (label: string, pats: RegExp[] | (() => RegExp[]), ok: () => boolean, ticks: number, start?: () => unknown, every = 6, postDialog = LEGENDS_DRIVE_POST_DIALOG_TICKS): Promise<boolean> => {
         const end = tick() + ticks;
         let last = -99, lastDialogAt = -99, sig = '', click = -99, page = '', since = tick();
         while (tick() < end) {
@@ -193,7 +193,7 @@ try {
                         }
                     } else await q.s.sdk.sendClickDialog(0);
                 }
-            } else if (start && tick() - last >= every && tick() - lastDialogAt >= LEGENDS_DRIVE_POST_DIALOG_TICKS) { last = tick(); await start(); last = tick(); if (ok()) return true; }
+            } else if (start && tick() - last >= every && tick() - lastDialogAt >= postDialog) { last = tick(); await start(); last = tick(); if (ok()) return true; }
             await q.waitTicks(1);
         }
         return ok();
@@ -377,8 +377,9 @@ try {
         // The router keeps the cave wall runes until the wall takes them (the solo prep sets the same keep at its kit).
         q.keepForQuest(LEGENDS_RUNE_WALL);
         if (PREP_ONLY) return;
+        // legends_guard.rs2:98-107 runs ~forcemove(2729,3348) + p_delay(0) + p_teleport(2728,3350) (5 ticks after if_close).
         if (z() < 3350) await must('guard', drive('guard', [/^What is this place\?$/, /^Can I go on the quest\?$/, /^Yes, I'd like to talk to Grand Vizier Erkle\.$/],
-            () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }));
+            () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }, 6, 6));
         q.milestone('gate');
         await walk('study', { x: 2725, z: 3369 }, 1);
         await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
@@ -860,8 +861,8 @@ try {
             await q.guard('viyeldi');
             const v = npcsOf([NPC.viyeldi])[0];
             if (v && vSeenAt < 0) vSeenAt = tick();
-            // Picking up Viyeldi's hat runs p_delay(1) as Viyeldi spawns; wait 1 tick so OpNpcU lands on unlock tick.
-            if (v && q.has(ITEM.dagger) && tick() - vSeenAt >= 1 && tick() - stab >= 3) { stab = tick(); await q.useOnNpc(ITEM.dagger, v); }
+            // viyeldi.rs2:10-16 runs npc_add; p_teleport; p_delay(0); npc_setmode; p_delay(0) = 2 ticks before unlock.
+            if (v && q.has(ITEM.dagger) && tick() - vSeenAt >= 2 && tick() - stab >= 3) { stab = tick(); await q.useOnNpc(ITEM.dagger, v); }
             else if (!v && open()) await q.s.sdk.sendClickDialog(0);
             else if (!v && tick() - take >= 6) { take = tick(); await q.s.direct({ type: 'pickupItem', x: 2379, z: 4712, itemId: ITEM.hat, reason: 'SDK' }); }
             await q.waitTicks(1);
@@ -985,9 +986,9 @@ try {
         if (attackers().length) await fightOff('E');
         // The altar trip can consume the last law on an empty shop shelf. Clear the jungle before routing overland.
         if (!q.canCast('magic:camelot_teleport') && z() < 2940) await beltNorth('out for guild');
-        await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478, { walkTo: { x: 2728, z: 3348 } });
-        await walk('guild gate', { x: 2728, z: 3348 }, 0);
-        await opUntil('guild gate', LOC.gate, 1, () => legendsGateLanding(x(), z()) && !open(), [], 40, 6);
+        await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478, { walkTo: { x: 2728, z: 3350 } });
+        await walk('guild gate', { x: 2728, z: 3350 }, 1);
+        if (z() < 3350) await opUntil('guild gate', LOC.gate, 1, () => legendsGateLanding(x(), z()) && !open(), [], 40, 6);
         await walk('study', { x: 2725, z: 3369 }, 1);
         await must('hand in', drive('hand in', [], () => !q.has(ITEM.gift) && !q.has(ITEM.comp) && !open(), 80, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
         q.milestone('hand in');

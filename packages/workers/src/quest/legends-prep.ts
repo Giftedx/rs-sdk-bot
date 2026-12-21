@@ -229,20 +229,51 @@ export function behindYanilleWeb(p: { worldX: number; worldZ: number; level: num
     return !!p && p.level === 0 && p.worldX >= 2564 && p.worldX <= 2580 && p.worldZ >= 3119 && p.worldZ <= 3126;
 }
 
-async function slashYanilleWebSouth(q: QuestPrepHandle): Promise<void> {
-    const KNIFE = 946;
-    for (let w = 0; w < 16 && z(q) >= 3119; w++) {
-        const web = q.findLoc((l: any) => l.id === 733 && Math.abs(l.x - 2569) <= 1 && l.z === 3118);
+const YANILLE_WEB_X = 2569;
+const YANILLE_WEB_Z = 3118;
+const YANILLE_WEB_ID = 733;
+
+/**
+ * Slash the x=2569 Yanille Dungeon web (m40_48.jm2:5392, directly in front of stairs 2569,3122) until cleared,
+ * skipping the unused adjacent web at 2570,3118. web.rs2:26-33 prints "You fail to cut through it." with 0 delay on
+ * failure or runs p_delay(1) before loc_change(bigweb_slashed, 100) on success; waiting until the web clears or a new
+ * fail message avoids resending OpLoc against the already-slashed loc id while keeping 1-tick retry on failure.
+ */
+export async function slashYanilleWeb(q: QuestPrepHandle, targetZ: number, knifeId?: number): Promise<void> {
+    const goingNorth = targetZ > YANILLE_WEB_Z;
+    const past = () => (goingNorth ? z(q) >= YANILLE_WEB_Z + 1 : z(q) < YANILLE_WEB_Z + 1);
+    const findWeb = () => q.findLoc((l: any) => l.id === YANILLE_WEB_ID && l.x === YANILLE_WEB_X && l.z === YANILLE_WEB_Z);
+    const webFailStamp = (): { count: number; lastId: number } => {
+        const msgs = ((q.st()?.gameMessages ?? []) as Array<{ text?: string; observationId?: number; tick?: number }>)
+            .filter((m) => /fail to cut through/i.test(m.text ?? ''));
+        let lastId = -1;
+        for (const m of msgs) {
+            const id = m.observationId ?? m.tick ?? -1;
+            if (id > lastId) lastId = id;
+        }
+        return { count: msgs.length, lastId };
+    };
+    for (let w = 0; w < 16 && !past(); w++) {
+        const web = findWeb();
         if (web) {
-            if (q.has(KNIFE)) await q.useOnLoc(KNIFE, web);
+            const before = webFailStamp();
+            if (knifeId !== undefined && q.has(knifeId)) await q.useOnLoc(knifeId, web);
             else await q.opLoc(web, 1);
-            await q.waitTicks(2);
+            await q.waitUntil(() => {
+                if (!findWeb()) return true;
+                const now = webFailStamp();
+                return now.count > before.count || now.lastId > before.lastId;
+            }, 5);
             continue;
         }
-        await q.s.direct({ type: 'walkTo', x: 2569, z: 3116, running: true, reason: 'SDK' });
-        await q.waitUntil(() => z(q) < 3119, 6);
+        await q.s.direct({ type: 'walkTo', x: YANILLE_WEB_X, z: targetZ, running: true, reason: 'SDK' });
+        await q.waitUntil(past, 6);
     }
-    if (z(q) >= 3119) await q.fail('failed slashing Yanille Dungeon web on the way out');
+    if (!past()) await q.fail(goingNorth ? 'failed slashing Yanille Dungeon web' : 'failed slashing Yanille Dungeon web on the way out');
+}
+
+async function slashYanilleWebSouth(q: QuestPrepHandle): Promise<void> {
+    await slashYanilleWeb(q, 3116, 946);
 }
 
 export async function exitYanilleAgilityDungeon(q: QuestPrepHandle): Promise<void> {
@@ -423,19 +454,8 @@ async function acquireLockpickAndMagicGuild(
         await q.fail(`legends-prep Magic Store Owner Soul rune shelf drained (${waitOfflineText(300)})`);
     }
     if (!needLockpick) return;
-    await q.walk('to yanille web', [{ x: 2569, z: 3117, tol: 1 }]);
-    for (let w = 0; w < 16 && z(q) < 3119; w++) {
-        const web = q.findLoc((l: any) => l.id === 733 && Math.abs(l.x - 2569) <= 1 && l.z === 3118);
-        if (web) {
-            if (knifeId !== undefined && q.has(knifeId)) await q.useOnLoc(knifeId, web);
-            else await q.opLoc(web, 1);
-            await q.waitTicks(2);
-            continue;
-        }
-        await q.s.direct({ type: 'walkTo', x: 2569, z: 3121, running: true, reason: 'SDK' });
-        await q.waitUntil(() => z(q) >= 3119, 6);
-    }
-    if (z(q) < 3119) await q.fail('failed slashing Yanille Dungeon web');
+    await q.walk('to yanille web', [{ x: 2569, z: 3117, tol: 0 }]);
+    await slashYanilleWeb(q, 3121, knifeId);
     for (let i = 0; i < 6 && z(q) < 9000; i++) {
         const st = q.findLoc((l: any) => l.id === 1733 || (/stair/i.test(l.name ?? '') && l.z === 3122));
         if (st) await q.opLoc(st, 1);

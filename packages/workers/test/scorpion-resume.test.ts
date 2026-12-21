@@ -7,7 +7,7 @@ import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ardyLeverCooldownTicks } from '../src/quest/legends-prep';
+import { ardyLeverCooldownTicks, slashYanilleWeb } from '../src/quest/legends-prep';
 import {
     CHOMPY_ROAST_POST_COOK_DELAY_TICKS,
     CHOMPY_TOAD_PUSH_DELAY_TICKS,
@@ -243,6 +243,53 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-biohazard.ts'), 'utf8')).toContain('z: ELENA_DOOR.z - 1, tol: 0');
     const legSrc = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-legends.ts'), 'utf8');
     expect(legSrc).toContain("useL(ITEM.bar, LOC.anvil), 8)");
-    expect(legSrc).toContain('tick() - vSeenAt >= 1');
+    expect(legSrc).toContain('tick() - vSeenAt >= 2');
+    expect(legSrc).toContain("walkTo: { x: 2728, z: 3350 }");
+    expect(legSrc).toContain("if (z() < 3350) await opUntil('guild gate'");
+    expect(legSrc).toContain("return n ? talkTo(n) : undefined; }, 6, 6));");
     expect(readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8')).toContain('await walk({ x: 2728, z: 3351, level: 0 }, 1);');
+});
+
+test('slashYanilleWeb slashes only (2569,3118), waits past p_delay(1) without resending, and retries on fail message', async () => {
+    let curZ = 3117;
+    let tick = 0;
+    let web2569 = true;
+    const msgs: Array<{ text: string; observationId: number }> = [];
+    const slashed: Array<{ x: number; z: number }> = [];
+    const walked: Array<{ x: number; z: number }> = [];
+    let attempts = 0;
+    const locs = () => [
+        ...(web2569 ? [{ id: 733, x: 2569, z: 3118 }] : []),
+        { id: 733, x: 2570, z: 3118 }, // adjacent unused web must never be slashed
+    ];
+    const q = {
+        pos: () => ({ worldX: 2569, worldZ: curZ, level: 0 }),
+        st: () => ({ gameMessages: msgs }),
+        has: () => false,
+        findLoc: (pred: (l: any) => boolean) => locs().find(pred),
+        opLoc: async (l: any) => {
+            slashed.push({ x: l.x, z: l.z });
+            attempts++;
+        },
+        useOnLoc: async (_id: number, l: any) => { slashed.push({ x: l.x, z: l.z }); attempts++; },
+        s: {
+            direct: async (a: any) => {
+                walked.push({ x: a.x, z: a.z });
+                curZ = a.z;
+            },
+        },
+        waitUntil: async (pred: () => boolean, max: number) => {
+            for (let i = 1; i <= max; i++) {
+                tick++;
+                if (attempts === 1 && i === 1) msgs.push({ text: 'You fail to cut through it.', observationId: tick });
+                if (attempts === 2 && i === 3) web2569 = false; // p_delay(1) -> loc_change on tick +3
+                if (pred()) return true;
+            }
+            return false;
+        },
+        fail: async (m: string) => { throw new Error(m); },
+    } as any;
+    await slashYanilleWeb(q, 3121);
+    expect(slashed).toEqual([{ x: 2569, z: 3118 }, { x: 2569, z: 3118 }]);
+    expect(walked).toEqual([{ x: 2569, z: 3121 }]);
 });

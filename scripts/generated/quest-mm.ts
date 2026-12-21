@@ -1283,6 +1283,7 @@ try {
         for (let i = 0; i < tries && !ok(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
+            if (knockedOut()) await q.waitUntil(() => inCell(), 10);
             if (inCell()) throw new Jailed(label);
             if (pests && q.near(at.x, at.z, 5)) await clearPests(label, 1);
             if (i > 0) console.log(`NOTE ${label} try ${i} npcs=${(q.st()?.nearbyNpcs ?? []).filter((k: any) => k.distance <= 6).map((k: any) => `${k.name}@${k.x},${k.z}`).join(' ')}`);
@@ -1301,6 +1302,7 @@ try {
                 await q.opLoc(l, q.opIndex(l, op));
                 await q.waitUntil(() => {
                     if (q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt)) return true;
+                    if (knockedOut()) return true;
                     const p = q.pos();
                     dropped = opClickDropped(from, p ? { x: p.worldX, z: p.worldZ } : undefined, l, q.T() - sentAt, q.st()?.player?.animId ?? -1, q.dialogOpen());
                     return dropped;
@@ -1308,6 +1310,7 @@ try {
             } finally {
                 locOpPending = false;
             }
+            if (knockedOut()) await q.waitUntil(() => inCell(), 10);
             if (inCell()) throw new Jailed(label);
             if (ok()) break;
             // The server dropped the click (a script held the player): send it again now, not after the 15 t wait.
@@ -1422,12 +1425,14 @@ try {
             await q.waitUntil(() => inCell() || ropeExitMove(ropeGuards()) === 'door', 55);
             console.log(`NOTE warehouse door held ${q.T() - t0} t for guards outside`);
         }
-        for (let i = 0; i < 6 && z() >= 2764 && !inCell(); i++) {
+        for (let i = 0; i < 6 && z() >= 2764 && !inCell() && !knockedOut(); i++) {
             await q.guard('warehouse exit');
+            if (knockedOut() || inCell()) break;
             const d = q.findLoc(l => l.x === 2764 && l.z === 2764 && /door/i.test(l.name)) ?? { id: 4710, x: 2764, z: 2764 };
             await q.opLoc(d, 1);
-            await q.waitUntil(() => z() <= 2763 || inCell(), 6);
+            await q.waitUntil(() => z() <= 2763 || inCell() || knockedOut(), 6);
         }
+        if (knockedOut()) await q.waitUntil(() => inCell(), 10);
         if (z() >= 2764 && !inCell()) await q.fail('warehouse exit');
         await ms(90);
     }
@@ -1445,8 +1450,9 @@ try {
             let lastX = -1, lastZ = -1, idleTicks = 0, sent = false;
             locOpPending = true;
             try {
-                for (let t = 0; t < maxTicks && !done() && !inCell(); t++) {
+                for (let t = 0; t < maxTicks && !done() && !inCell() && !knockedOut(); t++) {
                     await q.guard(subLabel);
+                    if (knockedOut() || inCell()) break;
                     const cur = q.pos();
                     const cx = cur?.worldX ?? -1, cz = cur?.worldZ ?? -1;
                     idleTicks = (cx === lastX && cz === lastZ) ? idleTicks + 1 : 0;
@@ -1466,6 +1472,7 @@ try {
             } finally {
                 locOpPending = false;
             }
+            if (knockedOut()) await q.waitUntil(() => inCell(), 10);
             if (inCell()) throw new Jailed(subLabel);
         };
         for (let k = 0; k < 8 && z() < 6400 && z() > 2727; k++) {
@@ -2609,17 +2616,22 @@ try {
                 if (q.T() - lastWield >= 2) { lastWield = q.T(); void q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }); }
                 return false;
             };
-            // Garkor's "Ready yourself" page comes first (garkor_final_battle, :146-152); the demon queue runs after it.
-            // Toggle Protect from Magic and swap amulet of magic (1727, +10 magic attack) in parallel once p_delay(15) clears.
+            // Garkor's "Ready yourself" page is the sole dialog (mm_demon.rs2:151-152); exit converse once ready so
+            // wieldNext's OpHeld never races a stale ResumePauseButton on the client's 1-tick lingering dialog frame.
             await q.converse([], () => {
                 if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
                 const visible = !!demon();
-                // The client can still display Garkor one tick after Continue is accepted.
                 if (readyAt === undefined && q.sawText(/ready yourself, human/i)) readyAt = q.T();
-                if (!battleWieldReady(q.T(), readyAt, visible)) return false;
-                const worn = wieldNext();
-                return visible && (q.prayerGuardOn() || pmOn()) && worn;
+                return battleWieldReady(q.T(), readyAt, visible);
             }, 80);
+            for (let t = 0; t < 40; t++) {
+                await q.guard('battle wield');
+                if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
+                const visible = !!demon();
+                const worn = wieldNext();
+                if (visible && (q.prayerGuardOn() || pmOn()) && worn) break;
+                await q.waitTicks(1);
+            }
             if (!demon()) await q.fail('no jungle demon');
             for (const id of wield) if (q.has(id)) await wear(id === 1387 ? 'staff' : 'weapon', id);
             if (q.has(1727)) await wear('amulet of magic', 1727);
