@@ -158,10 +158,12 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const resend = (st: any) => {
         const now = s.tick();
         if (resentAt === now) return;
-        // OpNpc cannot pass an OpHeld delay. Keep flicking; defer to unlock unless a post-delay scheduler owns it.
-        if ((gameFight(now) || (pending.kind === 'attack' && pending.action.type === 'interactNpc'))
-            && (isInputDelayed(s, now) || postDelayActionInTick(s, now))) {
-            pendingResend = isInputDelayed(s, now) && !postDelayActionPending(s);
+        // OpNpc/OpLoc cannot pass a server p_delay (st.player.delayed) or client OpHeld delay. Keep flicking; defer to
+        // unlock unless a post-delay scheduler owns it.
+        const playerDelayed = Boolean(st?.player?.delayed);
+        if ((gameFight(now) || (pending.kind === 'attack' && (pending.action.type === 'interactNpc' || pending.action.type === 'interactLoc')))
+            && (playerDelayed || isInputDelayed(s, now) || postDelayActionInTick(s, now))) {
+            pendingResend = (playerDelayed || isInputDelayed(s, now)) && !postDelayActionPending(s);
             return;
         }
         pendingResend = false;
@@ -377,6 +379,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (!l || !a || stopped || l.at !== s.tick() || sentAt !== l.at || sent === 0) return;
         if (a.type !== 'interactNpc' && a.type !== 'interactLoc' && a.type !== 'useItemOnLoc') return;
         const st = s.sdk.getState();
+        if (st?.player?.delayed) return;
         if (targetDistance(a, st) <= (a.type === 'interactNpc' ? 1 : 2)) {
             const p = st?.player;
             if (a.type !== 'interactNpc' && p) watch = { pending: l.pending, at: l.at, x: p.worldX, z: p.worldZ, level: p.level, still: 0 };
@@ -402,6 +405,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const message = (st?.gameMessages ?? []).some((m: any) => (m.tick ?? -1) > wt.at);
         if (stopped || stats.yielded || holders > 0 || !p || p.isDead || p.level !== wt.level || (p.animId ?? -1) !== -1 || now - wt.at > WATCH_TICKS
             || windowOpen(st, dialogOpenedAt, client) || message || !locHere || targetDistance(a, st) > 2) { watch = null; return; }
+        if (p.delayed) return;
         if (p.worldX !== wt.x || p.worldZ !== wt.z) { wt.x = p.worldX; wt.z = p.worldZ; wt.still = 0; return; }
         if (++wt.still < WATCH_STILL_TICKS) return;
         if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + actionInputCost(a, st) > TICK_INPUTS) return;
@@ -737,7 +741,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             && (distOther > 2 || (movedThisTick && distOther > 1 && (pending.kind === 'other' ? (pending.startDist ?? 0) > 2 : false) && now - flickAt >= 2));
         const otherFlickEvery = o.every === undefined ? 2 : every;
         const resendCostOther = pending.kind === 'other' && pending.action ? actionInputCost(pending.action, st) : 1;
-        if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && pending.action && (p.animId ?? -1) === -1 && 2 * active.length + resendCostOther <= TICK_INPUTS && !regenOn(active) && now - flickAt >= otherFlickEvery && canResendOther && (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0) === 0) {
+        if (!windows && !p.delayed && pending.kind === 'other' && pending.type !== 'pickupItem' && pending.action && (p.animId ?? -1) === -1 && 2 * active.length + resendCostOther <= TICK_INPUTS && !regenOn(active) && now - flickAt >= otherFlickEvery && canResendOther && (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0) === 0) {
             flickNow(active, now);
             send({ ...pending.action });
             stats.resends++;
@@ -840,7 +844,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const now = s.tick();
         if (resentAt === now || !fights(now)) { pendingResend = false; return; }
         if (windowOpen(st, dialogOpenedAt, client) || pending.kind === 'other') return;
-        if (isInputDelayed(s, now)) return;
+        if (p.delayed || isInputDelayed(s, now)) return;
         if (postDelayActionInTick(s, now) || postDelayActionPending(s)) { pendingResend = false; return; }
         const rCost = gameFight(now) && retaliate
             ? actionInputCost(retaliate.action, st)

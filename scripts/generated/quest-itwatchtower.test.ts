@@ -128,3 +128,12 @@ test('enchant consumer refuses absent terminal page or unrelated stock changes w
   expect(paid).toBe(1);expect(ladder).toBe(0);
  }
 });
+
+test('watchtower opLocUntil, crest furnace jewellery, and murder search guard against player.delayed / stale mesbox',()=>{
+ const wt=readFileSync('scripts/generated/quest-itwatchtower.ts','utf8');
+ expect(wt).toContain('if (q.st()?.player?.delayed) await q.waitUntil(() => !q.st()?.player?.delayed, 6);');
+ const crest=readFileSync('scripts/generated/quest-crest.ts','utf8');
+ expect(crest).toContain('q.T() > t0 && !!(q.st() as any)?.interface?.isOpen && !q.st()?.player?.delayed');
+ const murder=readFileSync('scripts/generated/quest-murder.ts','utf8');
+ expect(murder).toContain('await q.waitUntil(() => ok() || (q.T() > t0 && q.dialogOpen()), 8);');
+});

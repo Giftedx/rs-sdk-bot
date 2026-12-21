@@ -122,9 +122,9 @@ try {
             await q.step(label, async () => {
                 const f = furnace();
                 if (!f) return q.waitTicks(1);
+                const t0 = q.T();
                 await q.useOnLoc(ITEM.bar, f);
-                await q.waitUntil(() => q.cheb(f.x, f.z) <= 3, 15);
-                await q.waitTicks(2);
+                await q.waitUntil(() => q.T() > t0 && !!(q.st() as any)?.interface?.isOpen && !q.st()?.player?.delayed, 15);
                 return q.s.direct({ type: 'clickComponentWithOption', componentId: com, optionIndex: 1, slot: 3, reason: 'SDK' });
             }, () => q.has(product), 12, 4);
         };

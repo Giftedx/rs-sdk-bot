@@ -62,8 +62,9 @@ try {
     const search = async (label: string, l: Lvl, ok: () => boolean, pats: RegExp[] = [], plan: readonly PlanToken[] = ['R']) => {
         await goto(`to ${label}`, l.at ? { ...l.at, l: l.l } : l, l.at ? 0 : 1);
         for (let i = 0; i < 4 && !ok(); i++) {
+            const t0 = q.T();
             await q.opLoc(loc(l), 2);
-            await q.waitUntil(() => ok() || q.dialogOpen(), 8);
+            await q.waitUntil(() => ok() || (q.T() > t0 && q.dialogOpen()), 8);
             if (!ok() && q.dialogOpen()) await q.converse(pats, () => ok() && !q.dialogOpen(), 12, true, plan);
         }
         if (!ok()) await q.fail(`step ${label}`);
