@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { workspaceRoot } from '../../../core/src/build-workspace-root';
 import { writeLiveUpdate, type LiveUpdateMark } from '../../../core/src/live-reload';
@@ -41,6 +41,34 @@ export function daemonFiles(name: string, starts: readonly string[], root: strin
 export function reloadsFor(incoming: readonly string[], closures: Readonly<Record<string, readonly string[]>>): string[] {
     const changed = new Set(incoming);
     return Object.keys(closures).filter(name => closures[name]!.some(f => changed.has(f))).sort();
+}
+
+// Worker release files that moveVendor/resetVendor will touch on disk, including patched files stripped and reapplied
+// across a gitlink checkout or patch reset even when their patch hunk itself is unchanged.
+export function plannedVendorRelease(input: {
+    resets: boolean;
+    oldPatch: string;
+    nextPatch: string;
+    link?: { ok: true; release: readonly string[] } | null;
+    linkPatch: string;
+    linkNextPatch?: string;
+    trees?: readonly string[];
+}): string[] {
+    const out = new Set<string>();
+    const addPatch = (patch: string) => {
+        if (!patch) return;
+        for (const f of vendorReleaseFiles('', patch, input.trees)) out.add(f);
+    };
+    if (input.resets) {
+        addPatch(input.oldPatch);
+        addPatch(input.nextPatch);
+    }
+    if (input.link?.ok) {
+        for (const f of input.link.release) out.add(f);
+        addPatch(input.linkPatch);
+        addPatch(input.linkNextPatch ?? '');
+    }
+    return [...out].sort();
 }
 
 export async function runLiveUpdateCli(
@@ -116,8 +144,11 @@ export async function runLiveUpdateCli(
         const link = linkMoves ? planGitlinkMove(gitIn(join(root, SDK)), gitlinkAt(git, 'HEAD'), gitlinkAt(git, target), linkState) : null;
         if (link && !link.ok) return finish(`RESULT ok live-update wait: ${link.reason} (behind ${checkout.behind})`);
         const linkPatch = link?.ok && linkState === 'applied' ? readFileSync(join(root, SDK_PATCH), 'utf8') : '';
+        const linkNextPatch = link?.ok
+            ? (patchMoves ? nextPatch : existsSync(join(root, SDK_PATCH)) ? readFileSync(join(root, SDK_PATCH), 'utf8') : '')
+            : '';
         if (link?.ok) checkout.dirty = checkout.dirty.filter(d => d.path !== SDK);
-        const vendorRelease = [...(resets ? vendorReleaseFiles(oldPatch, nextPatch) : []), ...(link?.ok ? link.release : [])];
+        const vendorRelease = plannedVendorRelease({ resets, oldPatch, nextPatch, link, linkPatch, linkNextPatch });
         const liveOpts: LiveRunsOptions | undefined = env.FLEET_DIR ? { fleetDir: resolve(env.FLEET_DIR) } : undefined;
         const runs = () => liveRuns(root, LIVE_SERVER, releaseClosure(root), Date.now(), liveOpts);
         const plan = planUpdate({ ...checkout, vendorRelease, ...(checkout.behind ? { ...holds(), liveRuns: runs() } : { holds: [], heldFiles: [] }) });
