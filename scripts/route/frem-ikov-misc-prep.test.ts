@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { componentId } from '../../packages/core/src/logout';
-import { DOMMIK_SHOP, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { DOMMIK_SHOP, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldKeepIkovFlickHold, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -131,4 +131,12 @@ test('ikovBigBonesTarget skips Edgeville Hill Giants when downstream Prayer XP c
     expect(src).toContain('ikovBigBonesTarget(');
     expect(src).toContain('VARROCK_AND_FALADOR_TELE_RUNES');
     expect(src).toContain("comp: 'magic:falador_teleport'");
+});
+
+test('shouldKeepIkovFlickHold keeps melee flick hold only for adjacent kills with flick headroom', () => {
+    expect(shouldKeepIkovFlickHold(1, 0)).toBe(true);
+    expect(shouldKeepIkovFlickHold(1, 2)).toBe(true);
+    expect(shouldKeepIkovFlickHold(1, 3)).toBe(false);
+    expect(shouldKeepIkovFlickHold(2, 0)).toBe(false);
+    expect(shouldKeepIkovFlickHold(5, 1)).toBe(false);
 });

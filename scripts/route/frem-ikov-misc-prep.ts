@@ -7,6 +7,13 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
+import {
+    canUseMeleeProtectFlick,
+    holdSessionPrayer,
+    MELEE_PROTECT_PRAYER,
+    meleeFlickDue,
+    meleeProtectPrayerOps,
+} from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { defaultEatAt } from '../../packages/core/src/sustain';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -19,7 +26,8 @@ import { readSkillLevels, reconcileCombatLoadout } from '../../packages/workers/
 import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
 import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { createEdgevilleTravel } from '../../packages/workers/src/combat/survivability';
-import { attackNpcNonBlocking, equipBatchFastOrBot, isNpcTargetingMe, isNpcTargetingOtherPlayer, pickupFastOrBot, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
+import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, pickupFastOrBot, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
+import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { catchSharks } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
@@ -712,6 +720,11 @@ export function shouldWaitForKillDrop(o: {
     return o.nearFinalDrop || (o.expectsDropOnKill && o.invLength >= 27);
 }
 
+/** Keep the 3-prayer melee flick hold across back-to-back kills only when the next target is adjacent and flick headroom >= 2 ticks. */
+export function shouldKeepIkovFlickHold(distance: number, sinceFlick: number): boolean {
+    return distance <= 1 && sinceFlick < 3;
+}
+
 type IkovCombatJob = {
     bankTile: { x: number; z: number; level: number };
     spotTile: { x: number; z: number; level: number };
@@ -725,6 +738,8 @@ type IkovCombatJob = {
     nearFinalDrop: () => boolean;
     goalMet: () => boolean;
     useEdgevilleTravel?: boolean;
+    /** Maximum NPC distance to consider for target selection (default 15). */
+    scanRadius?: number;
     /** With no target, walk back to the spot when farther than this many tiles, so every spawn stays in view. */
     idleRecenterRadius?: number;
     /** Keep the home bank open after the final deposit so the caller avoids closing and reopening it. */
@@ -839,6 +854,63 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         const failedNpcUntil = new Map<number, number>();
         let tripKills = 0;
         let lastSpecAt = -99;
+        const prayLevel = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+        const meleeOffence = loadoutStyle !== 'ranged' ? demonOffencePrayers(prayLevel) : [];
+        let flickHold: { release(): void } | undefined;
+        let pfmWasOn = false;
+        let lastFlick = s.tick() - 3;
+        let lastHitTick: number | undefined;
+        let lastCombatXp = totalCombatXp(s);
+        const releaseMeleeFlick = () => {
+            if (!flickHold) return;
+            const active = s.sdk.getState()?.prayers?.activePrayers;
+            for (const idx of meleeOffence) {
+                if (active?.[idx]) void s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+            }
+            if (!pfmWasOn && active?.[MELEE_PROTECT_PRAYER]) {
+                void s.direct({ type: 'togglePrayer', prayerIndex: MELEE_PROTECT_PRAYER, reason: 'SDK' });
+            }
+            flickHold.release();
+            flickHold = undefined;
+            pfmWasOn = false;
+        };
+        const tickMeleeFlick = (targetNpc: { index: number; hp?: number | null; optionsWithIndex?: Array<{ text: string; opIndex: number }> } | undefined): boolean => {
+            if (loadoutStyle === 'ranged' || meleeOffence.length === 0) return false;
+            const stNow = s.sdk.getState();
+            if (stNow?.dialog?.isOpen || stNow?.modalOpen) return false;
+            const pts = stNow?.prayers?.prayerPoints ?? 0;
+            if (!flickHold && !canUseMeleeProtectFlick(prayLevel, meleeOffence, pts)) return false;
+            if (!flickHold) {
+                pfmWasOn = !!stNow?.prayers?.activePrayers?.[MELEE_PROTECT_PRAYER];
+                flickHold = holdSessionPrayer(s.sdk);
+                lastFlick = s.tick() - 3;
+            }
+            const curXp = totalCombatXp(s);
+            if (curXp !== lastCombatXp) {
+                lastCombatXp = curXp;
+                lastHitTick = s.tick();
+            }
+            const active = stNow?.prayers?.activePrayers;
+            const activeOffence = meleeOffence.filter(p => !!active?.[p]);
+            const nowTick = s.tick();
+            const ops = meleeProtectPrayerOps({
+                protectOn: !!active?.[MELEE_PROTECT_PRAYER],
+                activeOffence,
+                offence: meleeOffence,
+                points: pts,
+                needFlick: meleeFlickDue(nowTick - lastFlick, lastHitTick, nowTick, 4),
+            });
+            if (ops.toggles.length === 0) return false;
+            for (const idx of ops.toggles) {
+                void s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
+            }
+            if (ops.flicked) lastFlick = nowTick;
+            if (targetNpc && targetNpc.hp !== 0) {
+                const atkOp = findAttackOp(targetNpc as any) ?? 2;
+                void s.direct({ type: 'interactNpc', npcIndex: targetNpc.index, optionIndex: atkOp, reason: 'SDK' });
+            }
+            return true;
+        };
         const tryMsbSnapshotSpec = (targetHp: number | null | undefined) => {
             if (loadoutStyle !== 'ranged' || typeof s.sdk.sendClickComponent !== 'function') return;
             const eq = s.sdk.getEquipment();
@@ -852,10 +924,12 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             }
         };
 
+        try {
         while (!job.goalMet() && !died() && s.tick() < deadlineTick) {
             const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
             const maxHp = s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
             if (hp <= defaultEatAt(maxHp)) {
+                releaseMeleeFlick();
                 const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
                 if (!food) break;
                 await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
@@ -876,6 +950,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     })
                     .sort((a, b) => a.distance - b.distance)[0];
                 if (lootCand) {
+                    releaseMeleeFlick();
                     const stacksIntoLaw = lootCand.id === LAW_RUNE && held(s, LAW_RUNE) > 0;
                     if (inv(s).length >= 28 && !stacksIntoLaw) {
                         if (!(await freeFoodSlot())) break;
@@ -894,11 +969,13 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
 
             const p = st?.player;
             if (p && Math.max(Math.abs(p.worldX - job.spotTile.x), Math.abs(p.worldZ - job.spotTile.z)) > 20) {
+                releaseMeleeFlick();
                 await walk(s, job.spotTile, `${job.label} recenter`);
                 continue;
             }
 
             const selfSlot = resolveSelfSlot(st, s.client);
+            const scanRadius = job.scanRadius ?? 15;
             const monster = (st?.nearbyNpcs ?? [])
                 .filter(
                     n =>
@@ -908,7 +985,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                         && n.reachable !== false
                         && n.hp !== 0
                         && !isNpcTargetingOtherPlayer(st, n, selfSlot)
-                        && n.distance <= 15
+                        && n.distance <= scanRadius
                         && Math.max(Math.abs(n.x - job.spotTile.x), Math.abs(n.z - job.spotTile.z)) <= 22,
                 )
                 .sort(
@@ -918,12 +995,16 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                         || a.distance - b.distance,
                 )[0];
             if (!monster) {
+                releaseMeleeFlick();
                 const back = job.idleRecenterRadius === undefined ? undefined : idleRecenterTile(p, job.spotTile, job.idleRecenterRadius);
                 if (back) await s.direct({ type: 'walkTo', x: back.x, z: back.z, running: true, reason: 'SDK' });
                 await waitTicks(s, 1);
                 continue;
             }
 
+            if (flickHold && !shouldKeepIkovFlickHold(monster.distance, s.tick() - lastFlick)) {
+                releaseMeleeFlick();
+            }
             tryMsbSnapshotSpec(monster.hp);
             const atk = await attackNpcNonBlocking(s as any, monster, {
                 xp: () => totalCombatXp(s),
@@ -941,6 +1022,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             let lastNpcZ = monster.z;
             const waitKillDrop = async () => {
                 if (!shouldWaitForKillDrop({ expectsDropOnKill: !!job.expectsDropOnKill, nearFinalDrop: job.nearFinalDrop(), invLength: inv(s).length })) return;
+                releaseMeleeFlick();
                 const dropT0 = s.tick();
                 await waitUntil(
                     s,
@@ -991,12 +1073,18 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 }
                 const curHp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
                 if (curHp <= defaultEatAt(maxHp)) {
+                    releaseMeleeFlick();
                     const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
                     if (!food) break;
                     await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+                } else {
+                    tickMeleeFlick(npc);
                 }
                 await waitTicks(s, 1);
             }
+        }
+        } finally {
+            releaseMeleeFlick();
         }
 
         await enterAndExit(false);
@@ -1052,7 +1140,8 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
             bankLabel: 'Falador west bank',
             isTargetNpc: n => n.id === HOBGOBLIN_UNARMED || n.id === HOBGOBLIN_ARMED,
             inBounds: peninsulaHobgoblinInBounds,
-            idleRecenterRadius: 2,
+            scanRadius: 20,
+            idleRecenterRadius: 5,
             preferNpc: (a, b) => Number(a.id !== HOBGOBLIN_UNARMED) - Number(b.id !== HOBGOBLIN_UNARMED),
             wantLootId: id => (id === LIMPWURT && totalLimps() < 20) || (id === LAW_RUNE && totalLaws() < 2),
             nearFinalDrop: () => totalLimps() >= 19,
