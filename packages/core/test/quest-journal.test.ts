@@ -20,6 +20,7 @@ function createJournalSession(opts: {
     let tick = 0;
     let mainModalId = -1;
     let droppedOnce = false;
+    let npcs: any[] = [];
     const inbox: any[] = [];
     const listeners = new Set<() => void>();
     const sent: any[] = [];
@@ -49,7 +50,7 @@ function createJournalSession(opts: {
             combat: { inCombat: false, targetType: 'none', targetIndex: -1 },
         },
         prayers: { activePrayers: [...active], prayerPoints: 50, prayerLevel: 50 },
-        nearbyNpcs: [], nearbyPlayers: [], gameMessages: [], nearbyLocs: [],
+        nearbyNpcs: npcs, nearbyPlayers: [], gameMessages: [], nearbyLocs: [],
         inventory: [], equipment: [], combatEvents: [],
         modalOpen: mainModalId !== -1,
         skills: [],
@@ -112,10 +113,12 @@ function createJournalSession(opts: {
 
     return {
         q, s, advance, sent,
+        get active() { return active; },
         get mainModalId() { return mainModalId; },
         get toggles() { return sent.filter(a => a.type === 'togglePrayer').length; },
         get togglesDuringJournal() { return togglesDuringJournal; },
         setJournalActive(v: boolean) { journalActive = v; },
+        setNpcs(next: any[]) { npcs = next; },
     };
 }
 
@@ -204,6 +207,47 @@ describe('quest-journal', () => {
             for (let i = 0; i < 6; i++) sim.advance();
             const togglesAfter = sim.sent.filter(a => a.type === 'togglePrayer').length;
             expect(togglesAfter).toBeGreaterThan(togglesBefore);
+        } finally {
+            guard.stop();
+        }
+    });
+
+    test('preserves auto-owned protection across readQuestJournalStage so PRAYER_GUARD turns it off when safe', async () => {
+        const sim = createJournalSession({
+            questKey: 'tree',
+            title: 'Tree Gnome Village',
+            bodyLine: 'King Bolren wants me to find the orbs.',
+            activePrayers: [],
+        });
+        const guard = startPrayerGuard(sim.s as any);
+        try {
+            // A hostile melee attacker makes PRAYER_GUARD auto-enable Protect from Melee into `owned` (no forcedProtects).
+            sim.setNpcs([{
+                index: 1, id: 25, name: 'General Khazard', combatLevel: 112,
+                x: 2568, z: 3197, distance: 1, hp: 100, maxHp: 100,
+                inCombat: true, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }],
+            }]);
+            for (let i = 0; i < 5; i++) sim.advance();
+            expect(sim.active[PROTECT.melee]).toBe(true);
+
+            // Reading the quest journal holds PRAYER_GUARD (0 toggles during open/read/close) without losing ownership.
+            sim.setJournalActive(true);
+            const stage = await readQuestJournalStage(
+                sim.q,
+                'tree',
+                /Tree Gnome Village/i,
+                body => (journalText(body).includes('King Bolren') ? 2 : undefined),
+            );
+            sim.setJournalActive(false);
+            expect(stage).toBe(2);
+            expect(sim.mainModalId).toBe(-1);
+            expect(sim.togglesDuringJournal).toBe(0);
+
+            // Once the threat leaves, PRAYER_GUARD still owns Protect from Melee and turns it off after calm ticks.
+            sim.setNpcs([]);
+            for (let i = 0; i < 25; i++) sim.advance();
+            expect(sim.active[PROTECT.melee]).toBe(false);
+            expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
         } finally {
             guard.stop();
         }
