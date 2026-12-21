@@ -218,7 +218,7 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-hauntedmine.ts'), 'utf8')).toContain('HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS');
     expect(TRAIBORN_KEY_POST_ADD_DELAY_TICKS).toBe(3);
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-demon.ts'), 'utf8')).toContain('TRAIBORN_KEY_POST_ADD_DELAY_TICKS');
-    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-biohazard.ts'), 'utf8')).toContain("{ x: 2592, z: 3339, level: 0, tol: 1 }");
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-biohazard.ts'), 'utf8')).toContain("{ x: 2592, z: 3338, level: 0, tol: 0 }");
     expect(readFileSync(join(import.meta.dir, '../../../scripts/route/morytania-prep.ts'), 'utf8')).toContain('!s.sdk.getState()?.bank?.isOpen');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-dig.ts'), 'utf8')).toContain('q.locAt(L.chest.x, L.chest.z)?.id === 2360');
     expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-hauntedmine.ts'), 'utf8')).toContain('if (q.has(ITEM.rewardKey) && !boss()) await q.waitUntil(() => q.dialogOpen(), 2);');
@@ -236,5 +236,9 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(ardyLeverCooldownTicks(1)).toBe(8);
     expect(ardyLeverCooldownTicks(3)).toBe(11);
     expect(readFileSync(join(import.meta.dir, '../src/gather/thieving.ts'), 'utf8')).toContain('!st()?.bank?.isOpen &&\n            !st()?.modalOpen &&\n            canFreeEatBeforePick(');
-    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mm.ts'), 'utf8')).toContain('await q.waitUntil(() => level() === 1 || !q.near(2805, 2785, 1), 4);');
+    const mmSrc = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mm.ts'), 'utf8');
+    expect(mmSrc).toContain('await q.waitUntil(() => level() === 1 || !q.near(2805, 2785, 1), 4);');
+    expect(mmSrc).toContain('await q.waitUntil(() => stop() || inCell() || q.stats.died, 10);');
+    expect(mmSrc).toContain('idleTicks >= (adj ? 5 : 2)');
+    expect(readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8')).toContain('await walk({ x: 2728, z: 3351, level: 0 }, 1);');
 });
