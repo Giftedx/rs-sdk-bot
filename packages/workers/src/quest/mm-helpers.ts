@@ -249,6 +249,11 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
     return outside ? 'hold' : 'door';
 }
 
+/** Keep one law for the final return from Ape Atoll. */
+export function canReturnViaVarrock(q: { cnt(id: number): number; canCast(spell: string): boolean }): boolean {
+    return q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport');
+}
+
 export interface GuardFootprint {
     x: number;
     z: number;
