@@ -94,6 +94,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const intents = new Map<number, PrayerIntent>();
     // Holds of a loop that sends its own prayers (hold.ts): while one is on, the guard sends no input.
     let holders = 0;
+    let flicksPaused = false;
     // Scoped protection requests (hold.ts protectSessionPrayer): keeps guard ownership and 0-drain flicking.
     const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
     const heldProtections = new Set<number>();
@@ -193,7 +194,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (forcedProtects.length) threatNow = true;
         const st = s.sdk.getState(), prayers = st?.prayers;
         const now = s.tick();
-        if (forcedProtects.at(-1)?.steady) return;
+        if (flicksPaused || forcedProtects.at(-1)?.steady) return;
         syncDialogOpened(st, now);
         if (stats.yielded || !st?.player || st.player.isDead || !prayers || prayers.prayerPoints < 1 || windowOpen(st, dialogOpenedAt, client)) return;
         // The second tick of a flick comes before the script's input. In the flick's first tick the guard keeps one input
@@ -614,6 +615,22 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const windows = windowOpen(st, dialogOpenedAt, client);
         const required = forcedProtects.at(-1);
         const forcedMissing = required !== undefined && !active.includes(required.index);
+        // During settlement/logout, pause 2- and 4-packet flick bursts so logout never overflows USER_EVENT_CAP (5)
+        // on one TCP flush, while keeping steady overhead protection active if still threatened in combat.
+        if (flicksPaused) {
+            resume = []; expect = null; pendingResend = false;
+            if (!stats.manual && !windows) {
+                const needProtect = wanted.find(i => i >= 12 && !prayers.activePrayers[i] && !(intents.get(i)?.on && now - intents.get(i)!.at <= STATE_LAG));
+                if (needProtect !== undefined) {
+                    why = 'logout steady protection';
+                    toggle(needProtect);
+                    intents.set(needProtect, { on: true, at: now });
+                    owned.set(needProtect, now);
+                    stats.protects++;
+                }
+            }
+            return;
+        }
         // A server-controlled transition can accept one half of a flick. Keep
         // confirmed cover on, but still repair a lost overhead when controls return.
         if (required?.steady && !stats.manual) {
@@ -810,7 +827,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + rCost > TICK_INPUTS) return;
         resend(st);
     };
-    const off = s.onTick(() => { tickBody(); flushPendingResend(); resendLost(); resendWatched(); });
+    const off = s.onTick(() => { tickBody(); if (!flicksPaused) { flushPendingResend(); resendLost(); resendWatched(); } });
 
     const stop = () => {
         if (stopped) return;
@@ -871,7 +888,17 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             },
         };
     };
+    const pauseFlicks = (on: boolean) => {
+        flicksPaused = on;
+        if (on) {
+            resume = [];
+            expect = null;
+            pendingResend = false;
+            lost = null;
+            watch = null;
+        }
+    };
     registerSessionPrayer(s.sdk, holdGuard, protectGuard);
     void s.ended?.then(stop);
-    return { stop, release, hold: holdGuard, protect: protectGuard, stats: () => ({ ...stats, holdsBy: { ...stats.holdsBy }, takenFrom: { ...stats.takenFrom } }), note };
+    return { stop, release, hold: holdGuard, protect: protectGuard, pauseFlicks, stats: () => ({ ...stats, holdsBy: { ...stats.holdsBy }, takenFrom: { ...stats.takenFrom } }), note };
 }

@@ -2365,3 +2365,37 @@ test('multi-tile 3x3 Yommi tree clears pending on item consumption, animation en
     expect(guard.stats().resends).toBe(0);
     guard.stop();
 });
+
+test('pauseFlicks stops 2- and 4-packet flick bursts during settlement while keeping steady overhead protection', () => {
+    const { w, s, client, advance } = world({ level: 45, prayers: [10, PROTECT.melee] });
+    w.npcs = [cow(32768 + 7)];
+    const guard = startPrayerGuard(s, { offence: true, every: 2 });
+    advance(4);
+    expect(guard.stats().flicks).toBeGreaterThan(0);
+
+    // Pause flicks for logout/settlement: drain any pre-pause tick inbox, then verify zero flicks (including beforeInput).
+    guard.pauseFlicks(true);
+    advance(1);
+    const togglesAfterPause = w.toggles;
+    const flicksAfterPause = guard.stats().flicks;
+    const earlyAfterPause = guard.stats().early;
+    client.executeBotAction({ type: 'clickComponent', componentId: 2458 });
+    advance(12);
+    expect(w.toggles).toBe(togglesAfterPause);
+    expect(guard.stats().flicks).toBe(flicksAfterPause);
+    expect(guard.stats().early).toBe(earlyAfterPause);
+    expect(w.active[PROTECT.melee]).toBe(true);
+
+    // If overhead drops while paused under combat threat, steady mode re-enables ONLY overhead (1 toggle, 0 flicks).
+    w.active[PROTECT.melee] = false;
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.toggles).toBe(togglesAfterPause + 1);
+    expect(guard.stats().flicks).toBe(flicksAfterPause);
+
+    // Unpausing restores normal zero-drain flicking.
+    guard.pauseFlicks(false);
+    advance(6);
+    expect(guard.stats().flicks).toBeGreaterThan(flicksAfterPause);
+    guard.stop();
+});

@@ -51,6 +51,7 @@ export async function logout(
         direct?: (action: { type: 'closeModal'; reason: string }) => Promise<unknown>;
         ended: Promise<{ reason: string }>;
         onTick?: (cb: () => void) => () => void;
+        outBufferPos?: () => number;
     },
     ms: number,
     opts: { retryMs?: number; lockstep?: boolean; interrupt?: () => boolean } = {},
@@ -107,6 +108,8 @@ export async function logout(
     await Promise.resolve(); // let an already-ended session show before the first click
     let ticks = 0;
     let closedModalOnce = false;
+    let pendingLogoutBytes = 0;
+    let skippedUnflushed = false;
     while (ended === null && Date.now() < deadline && (!tickMode || ticks < maxTicks)) {
         if (ticks > 0 && opts.interrupt?.()) return 'interrupted';
         const st = s.sdk.getState?.();
@@ -125,7 +128,19 @@ export async function logout(
                 }
             }
             if (!closedNow || closedModalOnce) {
-                void s.sdk.sendClickComponent(id).catch(() => {});
+                // In lockstep, a tick-0 logout encoded after the prior tick flushed stays in conn.out until the next
+                // tick's flush; avoid stacking a duplicate IfButton(2458) into that same TCP write (USER_EVENT_CAP=5).
+                const curOut = tickMode && s.outBufferPos ? s.outBufferPos() : 0;
+                if (pendingLogoutBytes > 0 && curOut >= pendingLogoutBytes && !skippedUnflushed) {
+                    skippedUnflushed = true;
+                    pendingLogoutBytes = 0;
+                } else {
+                    skippedUnflushed = false;
+                    void s.sdk.sendClickComponent(id).catch(() => {});
+                    pendingLogoutBytes = tickMode && s.outBufferPos ? s.outBufferPos() : 0;
+                }
+            } else {
+                pendingLogoutBytes = 0;
             }
             if (closedNow) closedModalOnce = true;
             ticks++;

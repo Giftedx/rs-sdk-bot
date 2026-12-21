@@ -62,17 +62,24 @@ export const deathRecoveryOf = (s: Session): Promise<unknown> | undefined => dea
 export const logoutAdapter = (
     s: Pick<Session, 'direct' | 'ended'> & Partial<Pick<Session, 'onTick'>> & {
         sdk?: { getState?: () => ReturnType<Session['sdk']['getState']> };
+        client?: unknown;
     },
-) => ({
-    sdk: {
-        sendClickComponent: (id: number) => s.direct({ type: 'clickComponent', componentId: id, reason: 'SDK' }),
-        sendCloseModal: () => s.direct({ type: 'closeModal', reason: 'logout' }),
-        ...(typeof s.sdk?.getState === 'function' ? { getState: () => s.sdk!.getState!() } : {}),
-    },
-    direct: (action: { type: 'closeModal'; reason: string }) => s.direct(action),
-    ended: s.ended,
-    ...(s.onTick ? { onTick: (cb: () => void) => s.onTick!(cb) } : {}),
-});
+) => {
+    const outBuf = (s.client as { conn?: { out?: { pos?: unknown } } } | undefined)?.conn?.out;
+    return {
+        sdk: {
+            sendClickComponent: (id: number) => s.direct({ type: 'clickComponent', componentId: id, reason: 'SDK' }),
+            sendCloseModal: () => s.direct({ type: 'closeModal', reason: 'logout' }),
+            ...(typeof s.sdk?.getState === 'function' ? { getState: () => s.sdk!.getState!() } : {}),
+        },
+        direct: (action: { type: 'closeModal'; reason: string }) => s.direct(action),
+        ended: s.ended,
+        ...(s.onTick ? { onTick: (cb: () => void) => s.onTick!(cb) } : {}),
+        ...(outBuf && typeof outBuf.pos === 'number'
+            ? { outBufferPos: () => (typeof outBuf.pos === 'number' ? outBuf.pos : 0) }
+            : {}),
+    };
+};
 
 // Logs one session out in game. The click skips the action queue, and is retried through the combat window.
 // The result goes to this session's own lifecycle attempt; only its server end reason confirms logout.

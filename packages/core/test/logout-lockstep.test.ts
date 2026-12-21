@@ -189,3 +189,52 @@ test('wall-clock logout clears its retry timer when ended settles before retryMs
     expect(out.trim()).toBe('logged-out');
     expect(performance.now() - started).toBeLessThan(5000);
 });
+
+test('lockstep logout skips duplicate IfButton(2458) when tick-0 click is still unflushed in conn.out', async () => {
+    const listeners = new Set<() => void>();
+    let resolveEnd!: (v: { reason: string }) => void;
+    const ended = new Promise<{ reason: string }>(r => { resolveEnd = r; });
+    const outBuf = { pos: 1 }; // pre-buffered post-drain CloseModal (1 byte), mirroring Qual 50751416696 00-start main/3
+    let clicks = 0;
+
+    const adapter = logoutAdapter({
+        sdk: { getState: () => ({ inGame: true }) as any },
+        client: { conn: { out: outBuf } },
+        direct: async (action: any) => {
+            if (action.type === 'clickComponent') {
+                clicks++;
+                outBuf.pos += 3; // IfButton(86) encoded into conn.out (not flushed yet)
+            }
+            return { success: true };
+        },
+        ended,
+        onTick: (cb: () => void) => {
+            listeners.add(cb);
+            return () => { listeners.delete(cb); };
+        },
+    });
+
+    const p = logout(adapter, 5000, { retryMs: 300, lockstep: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    // Tick 0 encoded into unflushed conn.out (pos: 1 -> 4).
+    expect(clicks).toBe(1);
+    expect(outBuf.pos).toBe(4);
+
+    // Tick 1 arrives BEFORE conn.flush() runs: must NOT stack a 2nd IfButton(2458) into the same TCP write!
+    for (const cb of [...listeners]) cb();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(clicks).toBe(1);
+
+    // Tick 1 flushes (outBuf.pos -> 0), then tick 2 arrives (still in combat): retry sends cleanly.
+    outBuf.pos = 0;
+    for (const cb of [...listeners]) cb();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(clicks).toBe(2);
+
+    resolveEnd({ reason: 'logged-out' });
+    expect(await p).toBe('logged-out');
+    expect(listeners.size).toBe(0);
+});

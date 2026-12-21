@@ -141,9 +141,13 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
         for (const s of sessions) statuses.get(s)?.observe();
         const outs = await Promise.all(sessions.map(async s => {
             if (opts.logout) return opts.logout(s);
+            const pg = prayerGuards.get(s);
+            pg?.pauseFlicks?.(true);
             let out = await logoutSession(s);
             if (out === 'timeout' && isSessionInCombat(s)) {
+                pg?.pauseFlicks?.(false);
                 await leaveCombatIfNeeded(s, 'retry');
+                pg?.pauseFlicks?.(true);
                 out = await logoutSession(s);
             }
             return out;
