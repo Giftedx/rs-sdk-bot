@@ -2958,6 +2958,7 @@ export function forgingRingsPlan(input: ForgingRingsInput): ForgingRingsPlan {
     return { use: true, ringsNeeded, buyRubyRings, enchantRings: shortRings, irksolCoins, irksolSpendCap };
 }
 const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
+const YANILLE_BANK = { x: 2613, z: 3092, level: 0 } as const;
 const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 } as const;
 const SHILO_BANK = { x: 2852, z: 2955, level: 0 } as const;
@@ -2968,6 +2969,22 @@ const WOOD_AXE_IDS = [1359, 1357, 1355, 1353, 1361, 1349, 1351] as const;
 function shiloAccess(client: unknown): boolean {
     return (client as { membersAccount?: number } | null)?.membersAccount === 1 &&
         questFlags(client)?.some(q => q.name === 'Shilo Village' && q.state === 'complete') === true;
+}
+
+/** Choose Yanille north iron (7 rocks, 53-tile bank leg) over Ardougne zoo iron (6 rocks, 75-tile bank leg) when members and ore count covers the one-time transfer. */
+export function selectIronMiningSite(input: {
+    members: boolean;
+    targetOres: number;
+    superheat: boolean;
+    pos?: { worldX: number; worldZ: number; level: number } | null;
+}): 'yanille-north-iron' | 'ardougne-zoo-iron' {
+    if (!input.members || input.targetOres <= 0) return 'ardougne-zoo-iron';
+    if (input.pos && input.pos.level === 0) {
+        const dYanille = Math.max(Math.abs(input.pos.worldX - YANILLE_BANK.x), Math.abs(input.pos.worldZ - YANILLE_BANK.z));
+        const dArdy = Math.max(Math.abs(input.pos.worldX - ARDOUGNE_SOUTH_BANK.x), Math.abs(input.pos.worldZ - ARDOUGNE_SOUTH_BANK.z));
+        if (dYanille < dArdy) return 'yanille-north-iron';
+    }
+    return input.targetOres >= (input.superheat ? 250 : 150) ? 'yanille-north-iron' : 'ardougne-zoo-iron';
 }
 
 export function smithFurnaceBank(
@@ -3266,6 +3283,8 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             fireRunes: total(FIRE_RUNE),
             dramenStaff: total(DRAMEN_STAFF),
             diamonds: total(DIAMOND),
+            natures: total(NATURE_RUNE),
+            fireStaffId: selectSuperheatFireStaff(wornItems.map(e => e.id), inv(), bankItems).id,
             hasFireStaff: selectSuperheatFireStaff(wornItems.map(e => e.id), inv(), bankItems).id !== undefined,
         };
         await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
@@ -3349,19 +3368,16 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     let superheatStaffId: number | undefined;
     const wornEquipmentIds = () => (s.sdk.getEquipment?.() ?? []).filter(Boolean).map(e => e.id);
     if (superheat && ironMineTarget > 0 && !over()) {
-        await openNearestOrTargetBank(ARDOUGNE_SOUTH_BANK);
-        const bankRows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
-        const natures = held(NATURE_RUNE) + countById(bankRows, NATURE_RUNE);
-        const fireStaff = selectSuperheatFireStaff(wornEquipmentIds(), inv(), bankRows);
-        superheatStaffId = fireStaff.id;
-        const hasFireStaff = fireStaff.id !== undefined;
+        // Reuse snap0 totals so a short nature shelf / missing fire staff avoids reopening the bank before mining.
+        superheatStaffId = snap0.fireStaffId;
         const magicLevel = s.sdk.getSkill('Magic')?.level ?? 1;
-        superheatBars = superheatBarsFor(natures, ironMineTarget, { hasFireStaff, magicLevel });
+        superheatBars = superheatBarsFor(snap0.natures, ironMineTarget, { hasFireStaff: snap0.hasFireStaff, magicLevel });
         if (superheatBars < ironMineTarget) {
-            console.log(`SMITH_SUPERHEAT_SHORT ${JSON.stringify({ natures, bars: ironMineTarget, furnaceBars: ironMineTarget - superheatBars, hasFireStaff, magicLevel })}`);
+            console.log(`SMITH_SUPERHEAT_SHORT ${JSON.stringify({ natures: snap0.natures, bars: ironMineTarget, furnaceBars: ironMineTarget - superheatBars, hasFireStaff: snap0.hasFireStaff, magicLevel })}`);
         }
     }
     if (superheat && superheatBars > 0 && !over()) {
+        await openNearestOrTargetBank(ARDOUGNE_SOUTH_BANK);
         // The fire staff pays the 4 fire runes of a cast (magic_spells.dbrow); the pickaxe then rides in the pack.
         const bankRows = () => s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const staffWorn = () => selectSuperheatFireStaff(wornEquipmentIds(), [], []).worn;
@@ -3388,9 +3404,17 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         if (!cast.ok) throw Error(`smith-superheat cast failed: ${cast.stop} casts=${cast.casts}`);
         await waitTicks(s, 3);
     };
+    let lastMineBank: { x: number; z: number; level: number } = ARDOUGNE_SOUTH_BANK;
     const mineIron = async (target: number, heat: boolean) => {
+        const siteKey = selectIronMiningSite({
+            members: isMembers(),
+            targetOres: target,
+            superheat: heat,
+            pos: s.sdk.getState()?.player,
+        });
+        lastMineBank = siteKey === 'yanille-north-iron' ? YANILLE_BANK : ARDOUGNE_SOUTH_BANK;
         const mineRes = await runBankedRotationMining(s, {
-            siteKey: 'ardougne-zoo-iron',
+            siteKey,
             targetOres: target,
             cap: left(),
             stop: over,
@@ -3506,7 +3530,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const needFurnace = !superheat && (plan.ironBarsToSmelt > 0 || plan.steelBarsToSmelt > 0);
     let forgingRingsReady = 0;
     if (needFurnace && forging.use && !over()) {
-        let snapForging = await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS);
+        let snapForging = await inspectTotals(lastMineBank, WOOD_AXE_IDS);
         const buyNeed = Math.max(0, forging.ringsNeeded - snapForging.forgingRings - snapForging.rubyRings);
         if (buyNeed > 0 && !over()) {
             const p = s.sdk.getState()?.player;
@@ -3515,7 +3539,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                 const enchantFiresReserve = snapForging.hasFireStaff ? 0 : Math.max(0, forging.ringsNeeded - snapForging.forgingRings) * 5;
                 teleported = await split.time('walk', () => tryBankedStandardTeleport(
                     ['lumbridge', 'varrock'],
-                    ARDOUGNE_SOUTH_BANK,
+                    lastMineBank,
                     [DRAMEN_STAFF],
                     DRAMEN_STAFF,
                     { [FIRE_RUNE]: enchantFiresReserve },

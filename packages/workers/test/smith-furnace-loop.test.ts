@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planFirstBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
-import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
+import { IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planFirstBankedStandardTeleport, planSmithFurnaceLoop, selectIronMiningSite, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { MINING_SITES, computeMineTripGoal, mineTripLine, miningProfiles, siteTiles } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
 
@@ -118,12 +118,27 @@ test('planSmithFurnaceLoop plans steel platebodies plus reserved iron bars clean
     expect(xp95 + gained).toBeGreaterThanOrEqual(xpForLevel(99));
 });
 
-test('computeMineTripGoal keeps a gem buffer slot on multi-ore trips and includes mining-guild-coal', () => {
-    expect(computeMineTripGoal(25, 100)).toBe(24);
+test('computeMineTripGoal fills all free slots when bankWhenFull is enabled and registers yanille-north-iron (7 rocks)', () => {
+    expect(computeMineTripGoal(26, 451)).toBe(26);
+    expect(computeMineTripGoal(25, 100)).toBe(25);
+    expect(computeMineTripGoal(25, 100, false)).toBe(24);
     expect(computeMineTripGoal(25, 1)).toBe(1);
     expect(computeMineTripGoal(1, 5)).toBe(1);
     expect(computeMineTripGoal(0, 5)).toBe(0);
     expect(MINING_SITES.some(s => s.key === 'mining-guild-coal')).toBe(true);
+    const yanille = MINING_SITES.find(s => s.key === 'yanille-north-iron');
+    expect(yanille).toBeDefined();
+    const ironProfile = miningProfiles().find(p => p.name === 'iron_rock_table')!;
+    expect(siteTiles(ironProfile, yanille!).length).toBe(7);
+});
+
+test('selectIronMiningSite prefers yanille-north-iron on large members loads or when already nearer Yanille', () => {
+    expect(selectIronMiningSite({ members: true, targetOres: 451, superheat: false, pos: { worldX: 2655, worldZ: 3283, level: 0 } })).toBe('yanille-north-iron');
+    expect(selectIronMiningSite({ members: true, targetOres: 80, superheat: false, pos: { worldX: 2655, worldZ: 3283, level: 0 } })).toBe('ardougne-zoo-iron');
+    expect(selectIronMiningSite({ members: true, targetOres: 80, superheat: false, pos: { worldX: 2613, worldZ: 3092, level: 0 } })).toBe('yanille-north-iron');
+    expect(selectIronMiningSite({ members: true, targetOres: 200, superheat: true, pos: { worldX: 2655, worldZ: 3283, level: 0 } })).toBe('ardougne-zoo-iron');
+    expect(selectIronMiningSite({ members: true, targetOres: 300, superheat: true, pos: { worldX: 2655, worldZ: 3283, level: 0 } })).toBe('yanille-north-iron');
+    expect(selectIronMiningSite({ members: false, targetOres: 451, superheat: false, pos: { worldX: 2613, worldZ: 3092, level: 0 } })).toBe('ardougne-zoo-iron');
 });
 
 test('planSmithFurnaceLoop with Superheat mines one ore a bar and keeps the same bars and platebodies', () => {

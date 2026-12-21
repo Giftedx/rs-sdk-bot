@@ -198,6 +198,16 @@ export interface MiningSite {
 
 export const MINING_SITES: readonly MiningSite[] = [
     { key: 'ardougne-zoo-iron', profile: 'iron_rock_table', center: { x: 2603, z: 3235, level: 0 }, radius: 3, bank: { x: 2655, z: 3283, level: 0 } },
+    // Yanille north iron mine (7 rocks: 3 south around 2627,3141 + 4 north around 2626,3150; 0 aggressive NPCs),
+    // banked at Yanille bank (2613,3092): 53 tiles (~27t) each way vs Ardougne zoo iron 75 tiles (~38t) each way.
+    {
+        key: 'yanille-north-iron',
+        profile: 'iron_rock_table',
+        center: { x: 2627, z: 3141, level: 0 },
+        radius: 3,
+        bank: { x: 2613, z: 3092, level: 0 },
+        more: [{ center: { x: 2626, z: 3150, level: 0 }, radius: 2 }],
+    },
     // Bench extra:mining-zoo9-knife-99 and extra:mining-zoo9-knife-49 against extra:mining-zoo-knife-99 and -49.
     {
         key: 'ardougne-zoo-iron-9',
