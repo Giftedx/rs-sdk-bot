@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'bun:test';
 import { HAMMER } from '../../packages/workers/src/bank-artisan/smithing';
 import { KNIFE, WILLOW_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
@@ -88,4 +89,6 @@ test('rune-axe 3-tick knife fallback accepts willow logs at Fletching 35+ with s
         { type: 'useItemOnItem', sourceSlot: 2, targetSlot: 3 },
         { type: 'clickComponent', componentId: componentId('skill_multi2:make1_a') },
     ]);
+    const src = readFileSync('scripts/route/rune-axe.ts', 'utf8');
+    expect(src).toContain('if (s.sdk.getState()?.player?.delayed)');
 });

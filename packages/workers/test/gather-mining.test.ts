@@ -2157,6 +2157,80 @@ test('rune pickaxe, plenty of rocks: 3 ticks an ore with the knife, over 4 witho
     }
 });
 
+test('non-fast rock p_delay(0) winning tick sends zero refused knife-reset actions while player.delayed is true', async () => {
+    const coal = miningProfiles().find(p => p.name === 'coal_rock_table')!;
+    const rocks: MiningRotationTile[] = [{ x: 0, z: 0, level: 0 }, { x: 2, z: 0, level: 0 }];
+    let tick = 0;
+    let delay = -1;
+    let xp = 0;
+    let delayed = false;
+    let pendingOreAt = -1;
+    let pendingRock: number | undefined;
+    let activeRock: number | undefined;
+    const up = [true, true];
+    const inv: ({ id: number; count: number } | undefined)[] = [{ id: 1265, count: 1 }, { id: KNIFE, count: 1 }, { id: NORMAL_LOGS, count: 1 }];
+    let pending: MiningAction[] = [];
+    let refusedOnDelayed = 0;
+    const step = () => {
+        tick++;
+        const actions = pending;
+        pending = [];
+        if (delayed) {
+            refusedOnDelayed += actions.length;
+        } else {
+            for (const a of actions) {
+                if (a.type === 'clickComponent') {
+                    if (delay < tick) delay = tick + 2;
+                } else if (a.type === 'interactLoc') {
+                    activeRock = rocks.findIndex(r => r.x === a.x && r.z === a.z);
+                }
+            }
+        }
+        if (pendingOreAt === tick && pendingRock !== undefined) {
+            delayed = false;
+            up[pendingRock] = false;
+            inv.push({ id: coal.products[0]!, count: 1 });
+            xp += 1250;
+            pendingRock = undefined;
+            pendingOreAt = -1;
+            activeRock = undefined;
+        } else if (!delayed && activeRock !== undefined && up[activeRock] && delay === tick) {
+            // mining.rs2:158 p_delay(0): player.delayed becomes true on tick N; rock depletes + ore/XP land on tick N+1.
+            delayed = true;
+            pendingRock = activeRock;
+            pendingOreAt = tick + 1;
+        }
+    };
+    const state = () =>
+        ({
+            player: { worldX: 1, worldZ: 0, level: 0, lifeId: 1, delayed },
+            skills: [{ name: 'Mining', level: 99, experience: xp }, { name: 'Hitpoints', level: 99 }],
+            inventory: inv.flatMap((i, slot) => (i ? [{ ...i, slot }] : [])),
+            equipment: [],
+            nearbyPlayers: [],
+            dialog: { isOpen: false },
+            interface: { isOpen: false },
+            nearbyLocs: rocks.map((r, idx) => ({ id: up[idx] ? coal.rocks[0]! : 450, x: r.x, z: r.z, level: 0, distance: 1, optionsWithIndex: up[idx] ? [{ text: 'Mine', opIndex: 1 }] : [] })),
+        }) as unknown as BotWorldState;
+    const d: MiningDriver = {
+        state,
+        tick: () => tick,
+        stop: () => false,
+        mine: async () => true,
+        wait: async () => true,
+        step: async () => step(),
+        send: async a => { pending.push(...a); },
+    };
+    const res = await runAtSiteMining(d, coal, {
+        maximum: 2,
+        cap: 50,
+        idleTicks: 40,
+        rotation: { knife: true, drop: false, make1: MAKE1, players: 1, rocks },
+    });
+    expect(res.made).toBe(2);
+    expect(refusedOnDelayed).toBe(0);
+});
+
 test('adamant pickaxe (mining_rate 3): the knife holds 3 ticks an ore, plain mining takes over 5', async () => {
     expect((await runRot(false, 3, 4)).per).toBeGreaterThan(5);
     expect((await runRot(true, 3, 4)).per).toBeCloseTo(3, 2);
