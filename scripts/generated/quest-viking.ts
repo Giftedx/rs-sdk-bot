@@ -176,6 +176,31 @@ export function isKoscheiProtectForm(npcId: number): boolean {
     return npcId === 1290 || npcId === 1291 || npcId === 1292;
 }
 
+export type KoscheiAttackAction = 'attack' | 'transition' | 'wait';
+
+/**
+ * Decide whether to send `OpNpc(Attack)` on Koschei on this tick.
+ * - `hp <= 0`: Form 4 ends by defeating the player (`viking_thorvald.rs2:414-420`, `p_delay(1)+3+4`); do not attack into the death cutscene.
+ * - `lastId !== 0 && npcId !== lastId`: `ai_queue3,viking_enemy{1,2,3}` (`viking_thorvald.rs2:238,258,268`) runs `npc_changetype` +
+ *   `p_delay(0)` on the same tick; skipping that 1 transition tick avoids guaranteed `delayed=true` refused `OpNpc`/`MoveClick`
+ *   while attacking immediately on the next tick (the earliest `delayed=false` tick, 0 ticks lost).
+ */
+export function decideKoscheiAttack(i: {
+    hp: number;
+    npcId: number;
+    lastId: number;
+    tick: number;
+    lastHit: number;
+    toggled: boolean;
+    blind: boolean;
+    live: boolean;
+}): KoscheiAttackAction {
+    if (i.hp <= 0) return 'wait';
+    if (i.lastId !== 0 && i.npcId !== i.lastId) return 'transition';
+    if (i.toggled || i.npcId !== i.lastId || i.tick - i.lastHit >= 6 || (i.blind && i.live)) return 'attack';
+    return 'wait';
+}
+
 export interface VikingMeleePrayerInput {
     protectOn: boolean;
     activeOffence: readonly number[];
@@ -772,7 +797,22 @@ try {
                 // points run out (packages/core/src/prayer-guard.ts attackTarget). So the bot sends the attack again in
                 // the tick the bar is live.
                 const live = (n as any).hp !== 0;
-                if (toggled || n.id !== lastId || q.T() - lastHit >= 6 || (blind && live)) {
+                const koscheiAct = decideKoscheiAttack({
+                    hp: q.hp(),
+                    npcId: n.id,
+                    lastId,
+                    tick: q.T(),
+                    lastHit,
+                    toggled,
+                    blind,
+                    live,
+                });
+                if (koscheiAct === 'transition') {
+                    console.log(`KOSCHEI ${n.id} at ${q.T()} hp=${q.hp()}`);
+                    lastId = n.id;
+                    lastHit = q.T() - 6;
+                    blind = !live;
+                } else if (koscheiAct === 'attack') {
                     blind = !live;
                     if (n.id !== lastId) console.log(`KOSCHEI ${n.id} at ${q.T()} hp=${q.hp()}`);
                     lastId = n.id; lastHit = q.T();

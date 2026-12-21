@@ -10,6 +10,7 @@ import {
     VIKING_SPOTS,
     shouldAttackDraugen,
     isKoscheiProtectForm,
+    decideKoscheiAttack,
     vikingMeleePrayerOps,
     locateRepeats,
     vikingTrials,
@@ -119,4 +120,31 @@ test('Koschei prayer flick covers Forms 1-3 only, releases on Form 4, and keeps 
         .toEqual({ toggles: [10, 11], flicked: false });
     expect(vikingMeleePrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 0, needFlick: true }))
         .toEqual({ toggles: [], flicked: false });
+});
+
+test('decideKoscheiAttack skips the 1-tick form-transition p_delay(0) and Form 4 death cutscene without losing ticks', () => {
+    // Initial Form 1 spawn (lastId=0): attack immediately.
+    expect(decideKoscheiAttack({ hp: 99, npcId: 1290, lastId: 0, tick: 100, lastHit: -99, toggled: false, blind: false, live: true }))
+        .toBe('attack');
+    // Form transitions 1->2, 2->3, 3->4 (viking_thorvald.rs2:238,258,268 p_delay(0)): skip the transition tick even if toggled.
+    for (const [prev, next] of [[1290, 1291], [1291, 1292], [1292, 1293]] as const) {
+        expect(decideKoscheiAttack({ hp: 99, npcId: next, lastId: prev, tick: 200, lastHit: 196, toggled: true, blind: false, live: false }))
+            .toBe('transition');
+        // Next tick after recording lastId=next & lastHit=tick-6: attacks immediately at earliest delayed=false tick.
+        expect(decideKoscheiAttack({ hp: 99, npcId: next, lastId: next, tick: 201, lastHit: 194, toggled: false, blind: true, live: false }))
+            .toBe('attack');
+    }
+    // Form 4 death cutscene (viking_thorvald.rs2:414-420 p_delay(1)+3+4): hp=0 waits instead of sending refused OpNpc|delayed.
+    expect(decideKoscheiAttack({ hp: 0, npcId: 1293, lastId: 1293, tick: 300, lastHit: 294, toggled: false, blind: false, live: true }))
+        .toBe('wait');
+    // Normal mid-fight cadence: wait when engaged, attack on flick / 6t refresh / blind->live.
+    expect(decideKoscheiAttack({ hp: 80, npcId: 1291, lastId: 1291, tick: 203, lastHit: 201, toggled: false, blind: false, live: true }))
+        .toBe('wait');
+    expect(decideKoscheiAttack({ hp: 80, npcId: 1291, lastId: 1291, tick: 203, lastHit: 201, toggled: true, blind: false, live: true }))
+        .toBe('attack');
+    expect(decideKoscheiAttack({ hp: 80, npcId: 1291, lastId: 1291, tick: 207, lastHit: 201, toggled: false, blind: false, live: true }))
+        .toBe('attack');
+    expect(decideKoscheiAttack({ hp: 80, npcId: 1291, lastId: 1291, tick: 203, lastHit: 201, toggled: false, blind: true, live: true }))
+        .toBe('attack');
+    expect(readFileSync('scripts/generated/quest-viking.ts', 'utf8')).toContain('decideKoscheiAttack(');
 });
