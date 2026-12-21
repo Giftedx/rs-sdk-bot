@@ -46,6 +46,7 @@ import { canSessionLootGroundItem, otherTargetedNpcIndices } from '../../package
 import { settle } from '../../packages/core/src/bot';
 import {
     bankCounts,
+    buyFromNpcShop,
     closeBankChecked,
     depositAllExcept,
     openBankChecked,
@@ -56,6 +57,25 @@ import {
 
 export function inIceQueenLair(pos: { worldX: number; worldZ: number } | undefined): boolean {
     return !!pos && pos.worldZ > 6400 && pos.worldX >= 2810 && pos.worldX <= 2885 && pos.worldZ >= 9900 && pos.worldZ <= 9975;
+}
+
+/** True when Camelot Teleport beats walking straight to the White Wolf Mountain rockslide (2837,3517). */
+export function shouldTeleCamelotForIceQueen(pos: { worldX: number; worldZ: number } | undefined): boolean {
+    if (!pos) return true;
+    return pos.worldZ > 6400 || Math.max(Math.abs(pos.worldX - 2837), Math.abs(pos.worldZ - 3517)) > 95;
+}
+
+const SEERS_BANK = { x: 2725, z: 3493, level: 0 } as const;
+const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
+
+/** Picks Seers Bank right after Camelot Teleport (300t to Barnaby vs 326t via Ardougne South Bank), else Ardougne South Bank. */
+export function pickPreEntranaBank(pos: { worldX: number; worldZ: number; level?: number } | undefined): { x: number; z: number; level: number } {
+    if (pos && (pos.level ?? 0) === 0) {
+        const dSeers = Math.max(Math.abs(pos.worldX - SEERS_BANK.x), Math.abs(pos.worldZ - SEERS_BANK.z));
+        const dArdy = Math.max(Math.abs(pos.worldX - ARDOUGNE_SOUTH_BANK.x), Math.abs(pos.worldZ - ARDOUGNE_SOUTH_BANK.z));
+        if (dSeers < dArdy) return SEERS_BANK;
+    }
+    return ARDOUGNE_SOUTH_BANK;
 }
 
 export { isArdougneTeleportUnlocked };
@@ -198,7 +218,7 @@ const CAP = heroQuestCap(process.env.HERO_CAP);
 
 const ITEM = {
     gloves: 1580, feather: 1583, eel: 2149, rawEel: 2148, armband: 1579, candle: 1577, miscKey: 1586, gripKeys: 1588, papers: 1584,
-    slime: 1581, oil: 1582, oilyRod: 1585, rod: 307, harra: 97, logs: 1511, tinderbox: 590, vial: 229, jailKey: 1591, dusty: 1590,
+    slime: 1581, oil: 1582, oilyRod: 1585, rod: 307, bait: 313, harra: 97, logs: 1511, tinderbox: 590, vial: 229, jailKey: 1591, dusty: 1590,
     pickaxe: BRONZE_PICKAXE, helm: 1165, body: 1125, legs: 1077,
 };
 const BLACK = [ITEM.helm, ITEM.body, ITEM.legs];
@@ -645,6 +665,14 @@ async function gerrant(q: Q): Promise<void> {
         await teleIfCastable(q, 'falador teleport (gerrant)', 'magic:falador_teleport');
     }
     await q.walk('to gerrant', [{ x: AT.gerrant.x + 1, z: AT.gerrant.z, tol: 2 }]);
+    const needRod = !q.has(ITEM.rod);
+    const needBait = q.cnt(ITEM.bait) < 15;
+    if (needRod || needBait) {
+        await buyFromNpcShop(prepHandle(q), /^gerrant$/i, [
+            ...(needRod ? [{ id: ITEM.rod, pattern: /^fishing rod$/i, wantTotal: 1 }] : []),
+            ...(needBait ? [{ id: ITEM.bait, pattern: /^fishing bait$/i, wantTotal: 25 }] : []),
+        ]);
+    }
     await q.talk('gerrant', /^gerrant$/i, [/how to catch a lava eel/i], () => q.has(ITEM.slime) && !q.dialogOpen(), AT.gerrant, 60);
     await q.step('blamish oil', () => q.useOnItem(ITEM.slime, ITEM.harra), () => q.has(ITEM.oil), 6, 3);
     await q.step('oily rod', () => q.useOnItem(ITEM.oil, ITEM.rod), () => q.has(ITEM.oilyRod), 6, 3);
@@ -747,14 +775,15 @@ async function toBrimhaven(q: Q, blackArm = false): Promise<void> {
             if (eq) await q.step(`remove ${id}`, () => q.s.direct({ type: 'useEquipmentItem', slot: eq.slot, optionIndex: 1, reason: 'SDK' }), () => !worn(q, id), 4, 3);
         }
         const handle = prepHandle(q);
-        const bank = await openBankChecked(handle, 'Ardougne pre-Entrana bank', { x: 2655, z: 3283, level: 0 });
+        const bankSpot = pickPreEntranaBank(q.pos());
+        const bank = await openBankChecked(handle, 'pre-Entrana bank', bankSpot);
         await depositAllExcept(handle, depositPlan.keep);
         const beforeCounts = new Map(depositPlan.depositIds.map(id => [id, bank[id] ?? 0]));
         if (!await q.waitUntil(() => {
             const now = bankCounts(q.s);
             return depositPlan.depositIds.every(id => !q.has(id) && !worn(q, id) && (now[id] ?? 0) > (beforeCounts.get(id) ?? 0));
         }, 6)) {
-            await q.fail(`Ardougne bank deposit unconfirmed for ${depositPlan.depositIds.join(',')}`);
+            await q.fail(`pre-Entrana bank deposit unconfirmed for ${depositPlan.depositIds.join(',')}`);
         }
         await closeBankChecked(handle);
     }
@@ -1033,15 +1062,19 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
         await q.dash(`${label} room`, 3191, 3384, 0, 10);
         await q.openDoor(`${label} door 2`, 3190, 3384);
     };
+    // Run Ice Queen before Katrine on a fresh start: Achietties (2903,3510) is 66 tiles east of the White Wolf
+    // Mountain rockslide (no Camelot Teleport needed; white_wolf_mountain.rs2 and ice_queen death_drop require no Katrine stage).
+    if (plan.iceQueen) {
+        if (shouldTeleCamelotForIceQueen(q.pos())) {
+            await teleIfCastable(q, 'camelot teleport', 'magic:camelot_teleport');
+        }
+        await iceQueen(q);
+    }
     if (plan.katrine) {
-        await teleIfCastable(q, 'varrock teleport', 'magic:varrock_teleport');
+        await tele(q, 'varrock teleport', 'magic:varrock_teleport');
         await toKatrine('katrine');
         await q.talk('katrine', /^katrine$/i, [/rank of master thief/i], () => q.sawText(/four leafed clover/i) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
         q.milestone('katrine');
-    }
-    if (plan.iceQueen) {
-        await teleIfCastable(q, 'camelot teleport', 'magic:camelot_teleport');
-        await iceQueen(q);
     }
     const inMansion = () => z(q) >= 3188 && x(q) >= 2759 && x(q) <= 2781;
     const inTreasure = () => x(q) >= 2764 && x(q) <= 2772 && z(q) >= 3196 && z(q) <= 3200;

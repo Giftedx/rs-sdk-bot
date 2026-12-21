@@ -13,6 +13,8 @@ import {
     heroPickaxeDeposit,
     inIceQueenLair,
     isArdougneTeleportUnlocked,
+    pickPreEntranaBank,
+    shouldTeleCamelotForIceQueen,
 } from './quest-hero';
 
 test('before the furnace, Black Arm banks only the bronze pickaxe and keeps the ship fare and quest kit', () => {
@@ -216,4 +218,17 @@ test('heroArdougneDepositPlan banks Ice Queen melee weapon alongside bronze pick
     expect(wepOnly?.keep).toEqual(new Set([995, 1265]));
     // Phoenix helper never deposits via Black Arm Ardougne stop.
     expect(heroArdougneDepositPlan(false, 67, [995, 1265], [1329])).toBeUndefined();
+});
+
+test('shouldTeleCamelotForIceQueen skips Camelot Teleport from Achietties and casts from Varrock or underground', () => {
+    expect(shouldTeleCamelotForIceQueen({ worldX: 2903, worldZ: 3510 })).toBe(false);
+    expect(shouldTeleCamelotForIceQueen({ worldX: 3186, worldZ: 3385 })).toBe(true);
+    expect(shouldTeleCamelotForIceQueen({ worldX: 2863, worldZ: 9953 })).toBe(true);
+    expect(shouldTeleCamelotForIceQueen(undefined)).toBe(true);
+});
+
+test('pickPreEntranaBank prefers Seers Bank right after Camelot Teleport and Ardougne South Bank near Ardougne', () => {
+    expect(pickPreEntranaBank({ worldX: 2757, worldZ: 3477, level: 0 })).toEqual({ x: 2725, z: 3493, level: 0 });
+    expect(pickPreEntranaBank({ worldX: 2662, worldZ: 3305, level: 0 })).toEqual({ x: 2655, z: 3283, level: 0 });
+    expect(pickPreEntranaBank(undefined)).toEqual({ x: 2655, z: 3283, level: 0 });
 });

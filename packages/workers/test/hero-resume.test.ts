@@ -69,6 +69,10 @@ describe('heroResumeKitHeld', () => {
         expect(heroResumeKitHeld(counts([1588, 2149]))).toBe(true);
         expect(heroResumeKitHeld(counts([1588, 2148, 590, 1511]))).toBe(true);
         expect(heroResumeKitHeld(counts([1588, 1585, 590, 1511]))).toBe(false);
+        // A deferred-Gerrant kit holds harralander (unf) + >=125 coins (buys rod + bait at Gerrant during quest-hero).
+        const noRodBait = LIVE.filter(i => i !== 307 && i !== 313 && i !== 995);
+        expect(heroResumeKitHeld(id => (id === 995 ? 125 : counts(noRodBait)(id)))).toBe(true);
+        expect(heroResumeKitHeld(id => (id === 995 ? 124 : counts(noRodBait)(id)))).toBe(false);
     });
 });
 
