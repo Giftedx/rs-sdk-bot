@@ -1,5 +1,6 @@
 import {expect,test} from 'bun:test';
 import {waitWoodChild,runFletchingCycle,runWoodProcessingCycle,runWoodProductDrop,type WoodProcessingJob} from '../src/bank-artisan';
+import {isTwoTickWeakQueueMenu,twoTickMenuBatchOption} from '../src/bank-artisan/crafting-production';
 
 test('finite gathered normal logs use canonical cut and string children before a declared product-only drop',async()=>{
  const calls:any[]=[],job:WoodProcessingJob={tree:'normal',product:'shortbow',string:true,finish:'drop',maximum:2,minimumHP:99,cap:4000,reserve:1};
@@ -76,4 +77,24 @@ test('parent stop terminates its running child and awaits termination before ano
  const child=Bun.spawn([process.execPath,'-e','setInterval(()=>{},1000)'],{stdout:'ignore',stderr:'ignore',windowsHide:true});let stop=false,kills=0,finished=false;
  const timer=setTimeout(()=>{stop=true;},30);
  try{const code=await waitWoodChild(child,{stop:()=>stop,timeoutMs:2000,kill:async(pid)=>{expect(pid).toBe(child.pid);kills++;child.kill();await child.exited;finished=true;}});expect(code).toBe(1);expect(kills).toBe(1);expect(finished).toBe(true);expect(child.exitCode!==null||child.signalCode!==null).toBe(true);}finally{clearTimeout(timer);if(child.exitCode===null){child.kill();await child.exited;}}
+});
+
+test('isTwoTickWeakQueueMenu and twoTickMenuBatchOption keep cut-bow batches within want without makeX on large packs',()=>{
+ expect(isTwoTickWeakQueueMenu('cut-bow:unstrung_willow_longbow','skill_multi2:make1_b')).toBe(true);
+ expect(isTwoTickWeakQueueMenu('cut-bow:unstrung_longbow','skill_multi3:make1_c')).toBe(true);
+ expect(isTwoTickWeakQueueMenu('bow-string:willow_longbow',undefined)).toBe(false);
+ expect(isTwoTickWeakQueueMenu('leather:gloves','leather_crafting:com_8638')).toBe(false);
+
+ // Full 27-log pack picks make10 (2 packets, no makeX -> fastRefill fits in 5 <= 5 user events).
+ expect(twoTickMenuBatchOption('skill_multi2:make1_b',27,27)).toEqual({component:'skill_multi2:make10_b',count:10});
+ // Kept log (26 held, want 25 or want 7) never exceeds want.
+ expect(twoTickMenuBatchOption('skill_multi2:make1_b',25,26)).toEqual({component:'skill_multi2:make10_b',count:10});
+ expect(twoTickMenuBatchOption('skill_multi2:make1_b',7,8)).toEqual({component:'skill_multi2:make5_b',count:5});
+ // Small remainder with a kept log (4 held, want 3) uses makeX=3 so kept log can never be overcut.
+ expect(twoTickMenuBatchOption('skill_multi2:make1_b',3,4,true)).toEqual({component:'skill_multi2:makex_b',count:3,makeX:true});
+ expect(twoTickMenuBatchOption('skill_multi2:make1_b',3,4,false)).toEqual({component:'skill_multi2:make1_b',count:1});
+ // Exact held small remainder (3 held, want 3) uses make5 (2 packets; stops cleanly when logs hit 0).
+ expect(twoTickMenuBatchOption('skill_multi2:make1_b',3,3,true)).toEqual({component:'skill_multi2:make5_b',count:3});
+ // Final single log uses make1 so kept log is untouched.
+ expect(twoTickMenuBatchOption('skill_multi2:make1_b',1,2,true)).toEqual({component:'skill_multi2:make1_b',count:1});
 });
