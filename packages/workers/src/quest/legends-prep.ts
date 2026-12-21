@@ -598,6 +598,11 @@ export async function openGundaiBank(q: QuestPrepHandle): Promise<Record<number,
 // wilderness_lever.rs2:24-28: p_delay(1) + p_delay(0) + ~player_teleport_normal (p_delay(2) + p_teleport + p_delay(0)) = 7t.
 export const ARDY_LEVER_TELEPORT_TICKS = 8;
 
+/** Cooldown ticks before retrying the Ardougne lever, including run-approach ticks when clicked from >1 tile away. */
+export function ardyLeverCooldownTicks(distTiles: number): number {
+    return ARDY_LEVER_TELEPORT_TICKS + (distTiles > 1 ? Math.ceil(distTiles / 2) + 1 : 0);
+}
+
 /** Prefer option 3 ("Yes please, don't show this message again.") over option 1 ("Yes I'm brave.") so later trips skip the dialog. */
 export function pickArdyLeverDialogOption<T extends { text?: string; index?: number }>(options: readonly T[] | undefined): T | undefined {
     const list = options ?? [];
@@ -618,8 +623,9 @@ export async function pullArdyLever(q: QuestPrepHandle): Promise<void> {
                 await q.s.sdk.sendClickDialog(0);
             }
         } else if (t >= pullCooldownUntil) {
+            const dist = Math.max(Math.abs(x(q) - 2561), Math.abs(z(q) - 3311));
             await q.opLoc(q.findLoc((l: any) => l.id === 1814 && l.x === 2561 && l.z === 3311) ?? { id: 1814, x: 2561, z: 3311 }, 1);
-            pullCooldownUntil = t + ARDY_LEVER_TELEPORT_TICKS;
+            pullCooldownUntil = t + ardyLeverCooldownTicks(dist);
         }
         await q.waitTicks(1);
     }

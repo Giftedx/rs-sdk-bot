@@ -7,6 +7,7 @@ import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ardyLeverCooldownTicks } from '../src/quest/legends-prep';
 import {
     CHOMPY_ROAST_POST_COOK_DELAY_TICKS,
     CHOMPY_TOAD_PUSH_DELAY_TICKS,
@@ -231,4 +232,9 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     const demonSrc = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-demon.ts'), 'utf8');
     expect(demonSrc).toContain('/yes you are right\\. here you go/i');
     expect(demonSrc.match(/slot: q\.slot\(ITEM\.silverlight\)!/g)?.length).toBe(1);
+    expect(ardyLeverCooldownTicks(0)).toBe(8);
+    expect(ardyLeverCooldownTicks(1)).toBe(8);
+    expect(ardyLeverCooldownTicks(3)).toBe(11);
+    expect(readFileSync(join(import.meta.dir, '../src/gather/thieving.ts'), 'utf8')).toContain('!st()?.bank?.isOpen &&\n            !st()?.modalOpen &&\n            canFreeEatBeforePick(');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-mm.ts'), 'utf8')).toContain('await q.waitUntil(() => level() === 1 || !q.near(2805, 2785, 1), 4);');
 });
