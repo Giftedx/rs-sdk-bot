@@ -56,3 +56,38 @@ export function basaltJumpWaitTicks(
     const manhattan = Math.abs(from.x - rock.x) + Math.abs(from.z - rock.z);
     return Math.max(9, Math.min(18, Math.ceil(manhattan / 2) + 9));
 }
+
+export type BasaltRockStep = readonly [id: number, x: number, z: number, landed: (x: number, z: number) => boolean];
+
+// Basalt rocks (basalt_rocks.rs2:1-10): [loc id, x, z, $final_dest landing check].
+// Every jump runs ~agility_exactmove($start -> $dest) + ~forcemove($final_dest). Checking $final_dest (not $dest)
+// ensures the player has finished the ~forcemove p_delay(0) before sending the next rock click (spot 6 / 4555:
+// $dest = 2518,3611, $final_dest = 0_39_56_22_26 = 2518,3610).
+export const HORROR_BASALT_SOUTH: readonly BasaltRockStep[] = [
+    [4559, 2514, 3619, (_x, z) => z <= 3616],
+    [4557, 2514, 3615, (x, z) => z <= 3612 && x >= 2514],
+    [4555, 2516, 3611, (x, z) => x >= 2518 && z <= 3610],
+    [4553, 2522, 3602, (_x, z) => z <= 3599],
+    [4551, 2522, 3597, (_x, z) => z <= 3594],
+];
+
+export const HORROR_BASALT_NORTH: readonly BasaltRockStep[] = [
+    [4550, 2522, 3595, (_x, z) => z >= 3598],
+    [4552, 2522, 3600, (_x, z) => z >= 3603],
+    [4554, 2518, 3611, (x) => x <= 2515],
+    [4556, 2514, 3613, (_x, z) => z >= 3616],
+    [4558, 2514, 3617, (_x, z) => z >= 3620],
+];
+
+// quest_horror.rs2:97-108: crossing BRIDGE_L (2596,3608) runs ~agility_exactmove -> (2598,3608) followed on success by
+// ~forcemove(2599,3608) (2t extra p_delay), and ends BOTH pass and fail paths with stat_advance(agility, 5) on the
+// final delayed=true tick. Waiting for x >= 2598 && agiXp > agiXp0 fires plank-east on the earliest delayed=false tick.
+export function horrorBridgeGapCrossed(x: number, agiXp: number, agiXp0: number): boolean {
+    return x >= 2598 && agiXp > agiXp0;
+}
+
+// quest_horror.rs2:24-26: entering horror_lighthouse_doorway runs p_teleport(2445,4595) -> p_delay(0) ->
+// p_teleport(2445,4596). Waiting for z >= 4596 avoids clicking STAIRS_BASE on the delayed=true 2445,4595 tick.
+export function horrorDoorEntered(z: number): boolean {
+    return z >= 4596;
+}
