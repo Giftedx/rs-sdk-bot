@@ -1614,7 +1614,7 @@ export async function runRangedDragons(
                         const openGuildShop = async (keeper: RegExp): Promise<boolean> => {
                             const waitShop = () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 });
                             if (await openShopWithDoor(s.bot, keeper, waitShop).catch(() => false)) return true;
-                            const npc = s.sdk.getState()?.npcs?.find(n => keeper.test(n.name));
+                            const npc = s.sdk.getState()?.nearbyNpcs?.find(n => keeper.test(n.name));
                             if (!npc || stop()) return false;
                             await goTo(s, world, { x: npc.x, z: npc.z, level: s.sdk.getState()?.player?.level ?? 0 }, acct, { legTimeoutTicks: 25 }).catch(() => undefined);
                             return openShopWithDoor(s.bot, keeper, waitShop).catch(() => false);
