@@ -16,6 +16,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
+import { hasIronmanLossGate } from '../../packages/core/src/ironman-loss-gate';
 import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
@@ -23,6 +24,7 @@ import { BRIMHAVEN_ARENA, inBrimhavenArena, inBrimhavenPit } from '../../package
 import { ARDY_DRUID_STAND, ardyDruidRoomWalk } from '../../packages/workers/src/gather/thieving';
 import { createTaverleyTravel, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { countById } from '../../packages/core/src/inventory-count';
+import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironman-shop-guard';
 import { buyFromShops, sellerBuy } from '../../packages/workers/src/quest/sweep-travel';
 import { gatherItems } from '../../packages/core/src/gather';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
@@ -43,6 +45,7 @@ const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 } as const;
 export const SHILO_BANK = { x: 2852, z: 2955, level: 0 } as const;
+export const GNOME_STRONGHOLD_BANK = { x: 2445, z: 3425, level: 1 } as const;
 export const BRIMHAVEN_SHIP_FARE = 30;
 // agilityarena_zones.rs2:135-146 (spikes), :175-186 (pressurepad), :225-236 (sawblades) run
 // ~agility_exactmove(..., delay=0) followed by p_delay(0) before stat_advance(agility, ...).
@@ -280,23 +283,51 @@ export function hasShiloBankAccess(client: unknown): boolean {
         questFlags(client)?.some(q => q.name === 'Shilo Village' && q.state === 'complete') === true;
 }
 
+// Two-way Gnome Stronghold <-> Khazard/Village Spirit Tree access requires both Tree Gnome Village
+// (%treequest = ^tree_complete) and The Grand Tree (%grandtree = ^grandtree_complete; spirit_tree.rs2:2,26,50).
+export function hasSpiritTreeAccess(client: unknown): boolean {
+    if ((client as { membersAccount?: number } | null)?.membersAccount !== 1) return false;
+    const flags = questFlags(client);
+    return flags?.some(q => q.name === 'Tree Gnome Village' && q.state === 'complete') === true
+        && flags?.some(q => q.name === 'The Grand Tree' && q.state === 'complete') === true;
+}
+
+export function inGnomeStronghold(p: { worldX: number; worldZ: number }): boolean {
+    return p.worldZ >= 3385 && p.worldX < 2500;
+}
+
 export function chooseTbwtInitialBank(
     p: { worldX: number; worldZ: number; level: number },
     coins: number,
     shiloUnlocked: boolean,
 ): { bank: { x: number; z: number; level: number }; sailToMainlandFirst: boolean } {
     if (onKaramjaIsland(p)) {
-        if (coins >= BRIMHAVEN_SHIP_FARE) {
-            return { bank: ARDY_NORTH_BANK, sailToMainlandFirst: true };
-        }
+        // Shilo Village bank stays on Karamja (Hajedy cart from Brimhaven, Obli vials beside Vigroy cart back to
+        // Brimhaven Agility Arena), saving ~200t vs sailing to Ardougne North Bank and back.
         if (shiloUnlocked) {
             return { bank: SHILO_BANK, sailToMainlandFirst: false };
+        }
+        if (coins >= BRIMHAVEN_SHIP_FARE) {
+            return { bank: ARDY_NORTH_BANK, sailToMainlandFirst: true };
         }
         throw Error(`cannot leave Karamja for initial bank: need ${BRIMHAVEN_SHIP_FARE} coins (have ${coins}) or Shilo Village access`);
     }
     const bank = [DRAYNOR_BANK, FALADOR_WEST_BANK, ARDY_NORTH_BANK]
         .sort((a, b) => (Math.abs(a.x - p.worldX) + Math.abs(a.z - p.worldZ)) - (Math.abs(b.x - p.worldX) + Math.abs(b.z - p.worldZ)))[0]!;
     return { bank, sailToMainlandFirst: false };
+}
+
+export function chooseTbwtFinalBank(
+    p: { worldX: number; worldZ: number; level: number },
+    spiritTreeUnlocked: boolean,
+): { bank: { x: number; z: number; level: number }; exitGnomeGateFirst: boolean } {
+    if (inGnomeStronghold(p)) {
+        if (spiritTreeUnlocked) {
+            return { bank: GNOME_STRONGHOLD_BANK, exitGnomeGateFirst: false };
+        }
+        return { bank: ARDY_NORTH_BANK, exitGnomeGateFirst: true };
+    }
+    return { bank: ARDY_NORTH_BANK, exitGnomeGateFirst: false };
 }
 
 async function ensureMainland(s: Session) {
@@ -751,6 +782,10 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
 }
 
 async function gatherSwampToads(s: Session, wantLegs: number, stop: () => boolean) {
+    if ((s.sdk.getState()?.player?.worldZ ?? 0) < 3385 && hasSpiritTreeAccess(s.client)) {
+        // Let goTo use the Khazard -> Tree Gnome Village -> Stronghold Spirit Tree when unlocked.
+        await walkToTile(s, GNOME_SWAMP, 'Gnome swamp via spirit tree', 4).catch(() => {});
+    }
     if ((s.sdk.getState()?.player?.worldZ ?? 0) < 3385) {
         await walkToTile(s, GNOME_GATE_SOUTH, 'Gnome Stronghold south gate', 2);
         for (let i = 0; i < 6 && (s.sdk.getState()?.player?.worldZ ?? 0) < 3385 && !stop(); i++) {
@@ -933,6 +968,15 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     const start = s.tick();
     const cap = opts.cap ?? Number(process.env.CAP ?? 11000);
     const stop = () => !!opts.stop?.() || s.tick() - start >= cap;
+    const offShop = hasIronmanLossGate(s.client) ? attachIronmanShopGuard(s, { account: s.name }) : undefined;
+    try {
+    return await makeTbwtAgilityPotionInner(s, start, cap, stop);
+    } finally {
+        offShop?.();
+    }
+}
+
+async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number, stop: () => boolean) {
 
     const leftArena = await leaveBrimhavenArena(s, stop);
     if (held(s, AGILITY_POT_4) >= 1) {
@@ -1036,8 +1080,11 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     const coinRow = bankItems.find(i => i.id === COINS);
     if (coinRow) await takeUpTo(COINS, Math.min(600, coinRow.count));
     if (held(s, COINS) < 260) throw Error(`need >= 260 coins for Brimhaven + boat, have ${held(s, COINS)}`);
+    const atKaramjaBank = onKaramjaIsland(s.sdk.getState()!.player!);
     await takeUpTo(VIAL_WATER, 2);
-    await takeUpTo(VIAL_EMPTY, wantVials - held(s, VIAL_WATER));
+    // Only withdraw empty vials on the mainland (VIAL_WATER_SOURCES has no Karamja sink; Obli beside Shilo Bank sells
+    // 50 Vials of water at 3 gp with 0 Ironman shop advantage right beside Vigroy's cart).
+    if (!atKaramjaBank) await takeUpTo(VIAL_EMPTY, wantVials - held(s, VIAL_WATER));
     await takeUpTo(TOADFLAX_UNF, 2);
     await takeUpTo(TOADFLAX, 2);
     await takeUpTo(TOADS_LEGS, 2);
@@ -1055,7 +1102,7 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     await s.bot.closeBank();
     if (wep && held(s, wep.id) > 0) await wieldWeapon(s, wep.id);
     // Live HaggisIron plan-66 held 4 empty vials in the bank and farmed chaos druids for a 10/128 drop instead.
-    const fillVials = Math.min(held(s, VIAL_EMPTY), wantVials - held(s, VIAL_WATER));
+    const fillVials = atKaramjaBank ? 0 : Math.min(held(s, VIAL_EMPTY), wantVials - held(s, VIAL_WATER));
     if (fillVials > 0) {
         const why = await gatherItems(s, await getWorld(), [{ id: VIAL_WATER, count: fillVials, how: 'use' }]);
         console.log(`[TBWT_POT] vial fill empty=${fillVials} vials=${held(s, VIAL_WATER)}/${wantVials}${why ? ` ${why}` : ''}`);
@@ -1063,14 +1110,18 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
 
     const wantToadflaxTotal = Math.max(0, 2 - held(s, TOADFLAX_UNF) - held(s, AGILITY_POT_3));
     console.log(`[TBWT_POT] need toadflax=${wantToadflaxTotal} vialsNeeded=${Math.max(0, wantVials - held(s, VIAL_WATER))} legsNeeded=${Math.max(0, 2 - held(s, AGILITY_POT_3))} coins=${held(s, COINS)}`);
-    // Every vial of water seller, nearest first (sellerBuy): Jiminua from Brimhaven, before the boat leaves Karamja.
+    // Every vial of water seller, nearest first (sellerBuy): Obli right beside Shilo Bank / Vigroy, then Jiminua before leaving Karamja.
     const buyVials = async (where: string) => {
+        if (held(s, VIAL_WATER) >= wantVials) return;
         const p = s.sdk.getState()!.player!;
         const b = sellerBuy(VIAL_WATER, wantVials - held(s, VIAL_WATER), { x: p.worldX, z: p.worldZ, level: p.level });
         if (!b) return;
         const why = await buyFromShops(s, await getWorld(), [b]);
         console.log(`[TBWT_POT] vial buy ${where} from=${b.npc} vials=${held(s, VIAL_WATER)}/${wantVials}${why ? ` ${why}` : ''}`);
     };
+    if (atKaramjaBank && held(s, VIAL_WATER) < wantVials) {
+        await buyVials('shilo');
+    }
     if (held(s, TOADFLAX) < wantToadflaxTotal) {
         await earnBrimhavenToadflax(s, wantToadflaxTotal, stop, () => buyVials('karamja'));
     }
@@ -1116,8 +1167,10 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     }
     if (held(s, AGILITY_POT_4) < 1) throw Error('failed to brew Agility potion(4) (3032)');
 
-    // Exit Gnome gate if inside Stronghold, step clear south of gate, then bank at Ardougne North Bank.
-    if ((s.sdk.getState()?.player?.worldZ ?? 0) >= 3385 && (s.sdk.getState()?.player?.worldX ?? 9999) < 2500) {
+    // Bank at Gnome Stronghold Bank (beside the Stronghold Spirit Tree) when Spirit Trees are unlocked;
+    // otherwise exit Gnome gate and bank at Ardougne North Bank.
+    const finalPlan = chooseTbwtFinalBank(s.sdk.getState()!.player!, hasSpiritTreeAccess(s.client));
+    if (finalPlan.exitGnomeGateFirst && inGnomeStronghold(s.sdk.getState()!.player!)) {
         await walkToTile(s, GNOME_GATE_NORTH, 'Gnome gate exit', 2);
         for (let i = 0; i < 6 && (s.sdk.getState()?.player?.worldZ ?? 0) >= 3385; i++) {
             const gate = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === 190 || (/gate/i.test(l.name) && Math.abs(l.x - 2459) <= 2 && Math.abs(l.z - 3383) <= 2));
@@ -1127,9 +1180,9 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
         await s.direct({ type: 'walkTo', x: 2461, z: 3378, running: true, reason: 'SDK' });
         await waitUntil(s, () => (s.sdk.getState()?.player?.worldZ ?? 9999) <= 3380, { timeoutTicks: 8 });
     }
-    await walkToTile(s, ARDY_NORTH_BANK, 'Ardy bank final', 3);
-    const finalBank = await ensureBankOpen(s as any, { targetBank: ARDY_NORTH_BANK, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop });
-    if (!finalBank.ok) throw Error('failed to open Ardy bank to deposit Agility potion(4)');
+    await walkToTile(s, finalPlan.bank, 'final bank', 3);
+    const finalBank = await ensureBankOpen(s as any, { targetBank: finalPlan.bank, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop });
+    if (!finalBank.ok) throw Error(`failed to open final bank (${finalPlan.bank.x},${finalPlan.bank.z},${finalPlan.bank.level}) to deposit Agility potion(4)`);
     await depositPack(s, i => i.id === 2528 || i.id === 2875);
     await s.bot.closeBank().catch(() => {});
 
