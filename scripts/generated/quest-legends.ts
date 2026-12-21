@@ -422,6 +422,7 @@ try {
         await walk('to hajedy', { x: 2779, z: 3213 }, 3);
         await must('hajedy', drive('hajedy', [/^Yes please, I'd like to go to Shilo Village\.$/], () => q.near(2834, 2951, 4), 60, () => { const n = npcsOf([NPC.hajedy])[0]; return n ? talkTo(n) : undefined; }));
         q.milestone('shilo');
+        if (SOLO) await (await loadPrep()).ensureObliSuppliesAtShilo(q as any);
         await walk('shilo gate', { x: 2866, z: 2952 }, 1);
         await opUntil('wood gate', LOC.shiloWood, 1, () => x() >= 2868, [], 40);
         await walk('metal gate', { x: 2874, z: 2952 }, 0);
@@ -452,7 +453,7 @@ try {
         q.milestone('map');
         await walk('exit column', { x: 2819, z: 2936 });
         await hack('out 2819', 2819, 1, 2940);
-        await dropIds([ITEM.logs, ITEM.papyrus, ITEM.charcoal, ITEM.coins]);
+        await dropIds([ITEM.logs, ITEM.papyrus, ITEM.charcoal]);
         await must('forester', drive('forester', [/^Yes, go ahead make a copy!$/], () => q.has(ITEM.bull) && !open(), 160, () => {
             const n = npcsOf(NPC.foresters)[0]; return n ? q.useOnNpc(ITEM.comp, n) : undefined;
         }, 8));
@@ -798,15 +799,17 @@ try {
         } else {
             await meet('C');
         }
+        // Collect Ardrigal (palm 2869,3115) before Snake weed (vine 2761,3013): strictly shorter from Brimhaven dock
+        // (after soloSwapC altar recharge), Shilo exit, and MEET -> belt (2816,2940), while keeping the same mixing step.
+        await room(1);
+        await walk('palm', { x: 2869, z: 3115 }, 3);
+        await opUntil('palm', LOC.palm, 2, () => q.has(ITEM.ardrigalU) || q.has(ITEM.ardrigal), [], 40, 5);
+        await must('ardrigal id', drive('ardrigal id', [], () => q.has(ITEM.ardrigal), 15, () => held1(ITEM.ardrigalU), 3));
         await room(1);
         await walk('vine', { x: 2761, z: 3013 }, 3);
         await opUntil('vine', LOC.vine, 2, () => q.has(ITEM.weedU) || q.has(ITEM.weed), [], 40, 5);
         await must('weed id', drive('weed id', [], () => q.has(ITEM.weed), 15, () => held1(ITEM.weedU), 3));
         await useItems('weed mix', ITEM.weed, ITEM.vialWater, () => q.has(ITEM.weedSol));
-        await room(1);
-        await walk('palm', { x: 2869, z: 3115 }, 3);
-        await opUntil('palm', LOC.palm, 2, () => q.has(ITEM.ardrigalU) || q.has(ITEM.ardrigal), [], 40, 5);
-        await must('ardrigal id', drive('ardrigal id', [], () => q.has(ITEM.ardrigal), 15, () => held1(ITEM.ardrigalU), 3));
         await useItems('bravery', ITEM.ardrigal, ITEM.weedSol, () => q.has(ITEM.bravery));
         await must('drink', drive('drink', [/bravely drink/i], () => !q.has(ITEM.bravery) && !open(), 30, () => held1(ITEM.bravery), 6));
         q.milestone('brave');

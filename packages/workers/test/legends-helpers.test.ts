@@ -18,6 +18,12 @@ import {
     KHARAZI_JUNGLE_RECLICK_TICKS,
     LEGENDS_BOULDER_RECLICK_TICKS,
     guildLawTarget,
+    legendsMagicGuildLawTarget,
+    shouldWatchtowerToYanille,
+    chooseLegendsAltarTeleport,
+    planObliShiloNeed,
+    hasObliShiloNeed,
+    obliShiloBuySpecs,
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
     shiloSwapLoadout,
@@ -42,6 +48,8 @@ import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/drui
 import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
 import { parseSiteToken, RESOURCE_SITES } from '../../core/src/site-census';
 import { isContestedWait, parseWaitOffline } from '../../core/src/wait-offline';
+import { componentId } from '../../core/src/logout';
+import { questDefinitions } from '../../core/src/quest-status';
 
 describe('Legends ranarr druid sites', () => {
     test('the site order follows the druid worker: fastest empty site first, with its door needs', () => {
@@ -1460,5 +1468,120 @@ describe('Legends Yommi seed planting and Ungadulu refill recovery', () => {
         // Missing blessed bowl fails explicitly rather than looping.
         expect(planYommiSeedStep({ seedsGerm: 0, seedsRaw: 0, hasBowlPure: false, hasBowlBless: false, refillsDone: 0 }).kind).toBe('fail');
         expect(planYommiSeedStep({ seedsGerm: 2, seedsRaw: 0, hasBowlPure: false, hasBowlBless: false, refillsDone: 0 }).kind).toBe('fail');
+    });
+});
+
+describe('Legends prep route & altar optimizations', () => {
+    test('shouldWatchtowerToYanille gates on Watch Tower complete, Magic 58, 2 Laws + 2 Earths, floor 0, and dist > 120', () => {
+        const base = { pos: { x: 3092, z: 3242, level: 0 }, magicLevel: 99, watchtowerComplete: true, bankLaws: 11, bankEarths: 88 };
+        expect(shouldWatchtowerToYanille(base)).toBe(true);
+        // Near Yanille already (e.g. Yanille bank 2612,3092): walk directly without spending 2 Laws.
+        expect(shouldWatchtowerToYanille({ ...base, pos: { x: 2612, z: 3092, level: 0 } })).toBe(false);
+        expect(shouldWatchtowerToYanille({ ...base, watchtowerComplete: false })).toBe(false);
+        expect(shouldWatchtowerToYanille({ ...base, magicLevel: 57 })).toBe(false);
+        expect(shouldWatchtowerToYanille({ ...base, bankLaws: 1 })).toBe(false);
+        expect(shouldWatchtowerToYanille({ ...base, bankEarths: 1 })).toBe(false);
+        expect(shouldWatchtowerToYanille({ ...base, pos: { x: 3092, z: 3242, level: 1 } })).toBe(false);
+    });
+
+    test('legendsMagicGuildLawTarget preserves guildLawTarget at 0 extra and adds Ardy altar Law margin when requested', () => {
+        expect(legendsMagicGuildLawTarget(5, true, 0)).toBe(guildLawTarget(5, true));
+        // With 5 left in bank after taking 6 (2 Watchtower + 4 carried), +3 extra altar Laws targets 6 leaving shop (11 total).
+        expect(legendsMagicGuildLawTarget(5, true, 3)).toBe(6);
+        expect(legendsMagicGuildLawTarget(9, true, 3)).toBe(2);
+    });
+
+    test('chooseLegendsAltarTeleport prefers Ardougne Teleport while respecting Charge Water Orb and segE Law reserves', () => {
+        expect(chooseLegendsAltarTeleport({ freeLaws: 5, freeWaters: 7, freeAirs: 45, magicLevel: 99, plagueCityComplete: true, reserveSegELaw: true })).toBe('ardougne');
+        // With only 2 free Laws and reserveSegELaw=true, keep 1 Law for segE Camelot turn-in -> fall back to Camelot (1 Law).
+        expect(chooseLegendsAltarTeleport({ freeLaws: 2, freeWaters: 7, freeAirs: 45, magicLevel: 99, plagueCityComplete: true, reserveSegELaw: true })).toBe('camelot');
+        // Without segE reserve, 2 free Laws allow Ardougne Teleport.
+        expect(chooseLegendsAltarTeleport({ freeLaws: 2, freeWaters: 2, freeAirs: 45, magicLevel: 99, plagueCityComplete: true, reserveSegELaw: false })).toBe('ardougne');
+        // Free waters below 2 (e.g. 30 Waters reserved for Charge Water Orb): never touch orb waters -> fall back to Camelot.
+        expect(chooseLegendsAltarTeleport({ freeLaws: 5, freeWaters: 1, freeAirs: 45, magicLevel: 99, plagueCityComplete: true, reserveSegELaw: true })).toBe('camelot');
+        // Plague City incomplete or Magic < 51: fall back to Camelot.
+        expect(chooseLegendsAltarTeleport({ freeLaws: 5, freeWaters: 7, freeAirs: 45, magicLevel: 99, plagueCityComplete: false, reserveSegELaw: true })).toBe('camelot');
+        expect(chooseLegendsAltarTeleport({ freeLaws: 5, freeWaters: 7, freeAirs: 45, magicLevel: 50, plagueCityComplete: true, reserveSegELaw: true })).toBe('camelot');
+        expect(chooseLegendsAltarTeleport({ freeLaws: 0, freeWaters: 7, freeAirs: 45, magicLevel: 99, plagueCityComplete: true, reserveSegELaw: true })).toBeNull();
+    });
+
+    test('leaveKaramjaForAltar casts Ardougne Teleport when Plague City is complete and protects waterReserve', async () => {
+        const castComps: number[] = [];
+        let waterCount = 37;
+        let lawCount = 5;
+        let pos = { worldX: 2853, worldZ: 2956 };
+        const plagueId = questDefinitions().find((d) => d.name === 'Plague City')!.id;
+        const ardyComp = componentId('magic:ardougne_teleport');
+        const q = {
+            pos: () => pos,
+            cnt: (id: number) => id === LEGENDS_ITEMS.law ? lawCount : id === LEGENDS_ITEMS.water ? waterCount : id === LEGENDS_ITEMS.air ? 45 : 0,
+            s: {
+                client: { ingame: true, ifType: (id: number) => ({ colour: id === plagueId ? 0x00f800 : 0xf80000 }) },
+                sdk: { getSkill: () => ({ baseLevel: 99 }) },
+                direct: async (a: any) => {
+                    castComps.push(a.componentId);
+                    if (a.componentId === ardyComp) pos = { worldX: 2661, worldZ: 3301 };
+                    else pos = { worldX: 2757, worldZ: 3478 };
+                },
+            },
+            waitUntil: async (ok: () => boolean) => ok(),
+        };
+        const landedArdy = await leaveKaramjaForAltar(q as any, { waterReserve: 30, reserveSegELaw: true });
+        expect(landedArdy).toBe('ardougne');
+        // With only 31 waters and waterReserve=30 (1 free water), falls back to Camelot instead of spending orb waters.
+        pos = { worldX: 2853, worldZ: 2956 };
+        waterCount = 31;
+        const landedCam = await leaveKaramjaForAltar(q as any, { waterReserve: 30, reserveSegELaw: true });
+        expect(landedCam).toBe('camelot');
+        expect(castComps).toEqual([ardyComp, componentId('magic:camelot_teleport')]);
+    });
+
+    test('deferred Obli Shilo buy fits segA loadout alongside notes+machete and segE altarTrip carries 2 waters in 27 slots', () => {
+        const need = planObliShiloNeed({ [LEGENDS_ITEMS.coins]: 10_000, [LEGENDS_ITEMS.bar]: 2 });
+        expect(hasObliShiloNeed(need)).toBe(true);
+        const specs = obliShiloBuySpecs(need, {});
+        expect(specs.map((s) => [s.id, s.wantTotal])).toEqual([
+            [LEGENDS_ITEMS.papyrus, 5],
+            [LEGENDS_ITEMS.charcoal, 5],
+            [LEGENDS_ITEMS.hammer, 1],
+            [LEGENDS_ITEMS.chisel, 1],
+            [LEGENDS_ITEMS.rope, 1],
+            [LEGENDS_ITEMS.vialWater, 1],
+        ]);
+        const segADeferred = shiloSwapLoadout('A', {
+            [LEGENDS_ITEMS.coins]: 10_000,
+            [LEGENDS_ITEMS.axe]: 1,
+            [LEGENDS_ITEMS.law]: 10,
+            [LEGENDS_ITEMS.air]: 50,
+            [LEGENDS_ITEMS.water]: 40,
+            [LEGENDS_ITEMS.shark]: 20,
+        }, true);
+        expect(segADeferred).toContainEqual({ id: LEGENDS_ITEMS.coins, amount: 700 });
+        expect(segADeferred).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 4 });
+        const segASlots = segADeferred.reduce((n, it) => n + ([995, 563, 556, 555].includes(it.id) ? 1 : it.amount), 0);
+        // 9 withdrawn + 2 (notes + machete) + 14 max Obli items = 25 <= 28 slots (3 free).
+        expect(segASlots + 2 + 14).toBeLessThanOrEqual(28);
+
+        const segEAltar = shiloSwapLoadout('E', {
+            [LEGENDS_ITEMS.comp]: 1,
+            [LEGENDS_ITEMS.totem]: 1,
+            [LEGENDS_ITEMS.bull]: 1,
+            [LEGENDS_ITEMS.axe]: 1,
+            [LEGENDS_ITEMS.machete]: 1,
+            [LEGENDS_ITEMS.law]: 10,
+            [LEGENDS_ITEMS.air]: 30,
+            [LEGENDS_ITEMS.water]: 10,
+            [LEGENDS_ITEMS.coins]: 1000,
+            [LEGENDS_ITEMS.shark]: 25,
+        }, true);
+        expect(segEAltar).toContainEqual({ id: LEGENDS_ITEMS.water, amount: 2 });
+        const segESlots = segEAltar.reduce((n, it) => n + ([995, 563, 556, 555].includes(it.id) ? 1 : it.amount), 0);
+        expect(segESlots).toBe(27);
+    });
+
+    test('quest-legends defers Obli to MILESTONE shilo and visits palm before vine in segC', () => {
+        const src = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-legends.ts'), 'utf8');
+        expect(src).toContain('ensureObliSuppliesAtShilo(q as any)');
+        expect(src.indexOf("await walk('palm'")).toBeLessThan(src.indexOf("await walk('vine'"));
     });
 });
