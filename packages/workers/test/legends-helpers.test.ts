@@ -6,7 +6,9 @@ import {
     legendsJournalStage,
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
+    LEGENDS_CAVES_MIN_PRAYER,
     legendsSummonPrayer,
+    needsLegendsCavesAltarRecharge,
     quietBullroarerSpot,
     watchGujuoMeditation,
     legendsGateLanding,
@@ -293,6 +295,31 @@ describe('Nezikchened summons', () => {
         expect(legendsSummonPrayer('final', 83, 61, count)).toMatchObject({ drain: 62, needed: 1 });
         expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143)).covered).toBe(false);
         expect(legendsSummonPrayer('fire', 43, 43, count)).toMatchObject({ drain: 38, needed: 0 });
+    });
+    test('needsLegendsCavesAltarRecharge catches MoreHaggis s7/s8 36-pt dry caves entry and counts partial doses', () => {
+        const zero = () => 0;
+        // Exact MoreHaggis 50761061312 s7/s8 state at soloSwapC: base=86, points=36, 0 prayer pots left.
+        // Previously passed (!water.covered || (!water.doses && points < 35)) and drained to 0 before Shilo Bank
+        // (s8 protectableTaken=5 from Jungle Wolf/Undead One at points=0).
+        const s8Water = legendsSummonPrayer('water', 86, 36, zero);
+        expect(s8Water.covered).toBe(true);
+        expect(s8Water.doses).toBe(0);
+        expect(needsLegendsCavesAltarRecharge(86, 36, s8Water)).toBe(true);
+        expect(needsLegendsCavesAltarRecharge(86, LEGENDS_CAVES_MIN_PRAYER - 1, legendsSummonPrayer('water', 86, LEGENDS_CAVES_MIN_PRAYER - 1, zero))).toBe(true);
+        expect(needsLegendsCavesAltarRecharge(86, LEGENDS_CAVES_MIN_PRAYER, legendsSummonPrayer('water', 86, LEGENDS_CAVES_MIN_PRAYER, zero))).toBe(false);
+
+        // Partial 1-dose potion (28 pts at base 86): 10 + 28 = 38 < 55 still recharges; 30 + 28 = 58 >= 55 skips.
+        const oneDose = (id: number) => Number(id === 143);
+        expect(needsLegendsCavesAltarRecharge(86, 10, legendsSummonPrayer('water', 86, 10, oneDose))).toBe(true);
+        expect(needsLegendsCavesAltarRecharge(86, 30, legendsSummonPrayer('water', 86, 30, oneDose))).toBe(false);
+
+        // Low Prayer (base < LEGENDS_CAVES_MIN_PRAYER) caps threshold at base so full Prayer skips altar.
+        expect(needsLegendsCavesAltarRecharge(47, 47, legendsSummonPrayer('water', 47, 47, zero))).toBe(false);
+        expect(needsLegendsCavesAltarRecharge(47, 46, legendsSummonPrayer('water', 47, 46, zero))).toBe(true);
+        expect(needsLegendsCavesAltarRecharge(47, 35, legendsSummonPrayer('water', 47, 35, oneDose))).toBe(false);
+
+        // Uncovered water summon always recharges.
+        expect(needsLegendsCavesAltarRecharge(86, 18, legendsSummonPrayer('water', 86, 18, zero))).toBe(true);
     });
     test('each summon verifies the minimum sips, leaves positive Prayer after the drain and skips redundant drinks', async () => {
         for (const [fight, points, doses, used, drain] of [
