@@ -3500,7 +3500,7 @@ export async function runHerbloreDruids(
                 if (stop()) break;
                 const result = await runShopBuy(s, {
                     mode: 'shop-buy',
-                    profile: 'magic_guild',
+                    profile: line.id === 555 ? 'magic_guild_elemental' : 'magic_guild',
                     items: line.pattern,
                     stockTarget: line.target,
                     maxItems: line.short,
