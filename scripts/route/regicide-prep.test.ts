@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
-import { buildRegicidePrepPlan, grainDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
+import { buildRegicidePrepPlan, canRegicideDirectTeleport, grainDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
     expect(summonsPickAllowed(99, 99, 99, 26, 0, 12500)).toBe(true);
@@ -40,6 +40,28 @@ test('messenger work counts held and banked grain and keeps room for the message
 test('only a short coal top-up fits in the three-rock pocket', () => {
     expect(regicideCoalApproach(3)).toEqual({ x:3038, z:9801, tol:3 });
     expect(regicideCoalApproach(8)).toEqual({ x:3044, z:9770, tol:2 });
+});
+
+test('regicideCoalMineSite picks Mining Guild at Mining >= 60 and Dwarven Mine north ladder below 60', () => {
+    const guild = regicideCoalMineSite(8, 99);
+    expect(guild.guild).toBe(true);
+    expect(guild.surfaceLadder).toEqual({ x: 3019, z: 3339, tol: 2 });
+    expect(guild.approach).toEqual({ x: 3032, z: 9737, tol: 2 });
+    expect(guild.exitLadder).toEqual({ x: 3019, z: 9739, tol: 2 });
+    expect(regicideCoalMineSite(8, 60).guild).toBe(true);
+    const north = regicideCoalMineSite(8, 59);
+    expect(north.guild).toBe(false);
+    expect(north.surfaceLadder).toEqual({ x: 3019, z: 3451, tol: 1 });
+    expect(north.approach).toEqual({ x: 3044, z: 9770, tol: 2 });
+});
+
+test('canRegicideDirectTeleport enforces Plague City unlock, Magic level, and runes for Varrock and Ardougne teleports', () => {
+    const pack = (m: Record<number, number>) => (id: number) => m[id] ?? 0;
+    expect(canRegicideDirectTeleport('varrock', { count: pack({ 563: 1, 556: 3, 554: 1 }), wornIds: [], magicLevel: 25 })).toBe(true);
+    expect(canRegicideDirectTeleport('varrock', { count: pack({ 563: 1, 556: 2, 554: 1 }), wornIds: [], magicLevel: 99 })).toBe(false);
+    expect(canRegicideDirectTeleport('ardougne', { count: pack({ 563: 2, 555: 2 }), wornIds: [], magicLevel: 51, ardougneUnlocked: true })).toBe(true);
+    expect(canRegicideDirectTeleport('ardougne', { count: pack({ 563: 2, 555: 2 }), wornIds: [], magicLevel: 51, ardougneUnlocked: false })).toBe(false);
+    expect(canRegicideDirectTeleport('ardougne', { count: pack({ 563: 1, 555: 2 }), wornIds: [], magicLevel: 99, ardougneUnlocked: true })).toBe(false);
 });
 
 test('buildRegicidePrepPlan only requires druid law farming when banked laws are below 5', () => {

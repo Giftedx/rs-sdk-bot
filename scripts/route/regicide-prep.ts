@@ -4,8 +4,10 @@
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
 import { canRelog, finish, getWorld, openBot, randomEventsOf, relogSession } from '../../packages/core/src/bot';
+import { componentId } from '../../packages/core/src/logout';
 import { rearmLoginTrigger } from '../../packages/core/src/login-triggers';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { declarePlannedWait } from '../../packages/core/src/status';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { isAnyWindowOpen } from '../../packages/core/src/windows';
@@ -246,17 +248,76 @@ export function regicideCoalApproach(need: number) {
     return need <= 3 ? { x: 3038, z: 9801, tol: 3 } : { x: 3044, z: 9770, tol: 2 };
 }
 
-async function mineCoal(q: QuestPrepHandle, needCoal: number): Promise<void> {
-    await q.travel('to dwarven mine ladder', { x: 3019, z: 3451, tol: 1 });
-    await climbLadder(q, 'dwarven mine down', 'down', () => (q.pos()?.worldZ ?? 0) > 9000);
-    await q.walk('to dwarven coal', [regicideCoalApproach(needCoal)]);
+/** Mining Guild (Mining >= 60, mining_guild.rs2:2, world.json:33240-33243) vs Dwarven Mine north ladder coal site. */
+export function regicideCoalMineSite(need: number, miningLevel: number) {
+    if (miningLevel >= 60) {
+        return {
+            guild: true,
+            surfaceLadder: { x: 3019, z: 3339, tol: 2 },
+            approach: { x: 3032, z: 9737, tol: 2 },
+            bounds: { x0: 3025, x1: 3055, z0: 9730, z1: 9755 },
+            exitLadder: { x: 3019, z: 9739, tol: 2 },
+        } as const;
+    }
+    return {
+        guild: false,
+        surfaceLadder: { x: 3019, z: 3451, tol: 1 },
+        approach: regicideCoalApproach(need),
+        bounds: { x0: 3025, x1: 3055, z0: 9760, z1: 9815 },
+        exitLadder: { x: 3019, z: 9850, tol: 2 },
+    } as const;
+}
+
+const REGICIDE_TELE_DEST = {
+    varrock: { comp: 'magic:varrock_teleport', x: 3213, z: 3424 },
+    ardougne: { comp: 'magic:ardougne_teleport', x: 2661, z: 3301 },
+} as const;
+
+export function canRegicideDirectTeleport(
+    spell: keyof typeof REGICIDE_TELE_DEST,
+    o: { count: (id: number) => number; wornIds: readonly number[]; magicLevel: number; ardougneUnlocked?: boolean },
+): boolean {
+    if (spell === 'ardougne' && !o.ardougneUnlocked) return false;
+    return castable(REGICIDE_TELE_DEST[spell].comp, o.count, o.wornIds, o.magicLevel);
+}
+
+async function tryRegicideDirectTeleport(q: QuestPrepHandle, spell: keyof typeof REGICIDE_TELE_DEST): Promise<boolean> {
+    const dest = REGICIDE_TELE_DEST[spell];
+    const magicLevel = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
+    const wornIds = (q.st()?.equipment ?? []).map((e: any) => e.id).filter((id: any) => typeof id === 'number');
+    const ardougneUnlocked = spell !== 'ardougne' || isArdougneTeleportUnlocked(questFlags((q.s as { client?: unknown }).client) ?? undefined);
+    if (!canRegicideDirectTeleport(spell, { count: id => q.cnt(id), wornIds, magicLevel, ardougneUnlocked })) return false;
+    await drainDialogs(q);
+    if (q.st()?.player?.delayed) await q.waitTicks(1);
+    const beforeMsgs = (q.st()?.gameMessages ?? []).length;
+    await q.s.direct({ type: 'clickComponent', componentId: componentId(dest.comp), reason: `regicide-prep ${spell} teleport` });
+    const landed = await q.waitUntil(() => {
+        const p = q.pos();
+        if (p && p.level === 0 && p.worldZ < 6400 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 14) return true;
+        const msgs = (q.st()?.gameMessages ?? []).slice(beforeMsgs);
+        return msgs.some((m: any) => /haven't learnt how to cast/i.test(m.text ?? ''));
+    }, 8);
+    const p = q.pos();
+    return landed && !!p && p.level === 0 && p.worldZ < 6400 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 14;
+}
+
+async function mineCoal(q: QuestPrepHandle, needCoal: number, exitTeleport?: keyof typeof REGICIDE_TELE_DEST): Promise<void> {
+    const miningLevel = q.s.sdk.getSkill('Mining')?.baseLevel ?? q.s.sdk.getSkill('Mining')?.level ?? 1;
+    const site = regicideCoalMineSite(needCoal, miningLevel);
+    await q.travel(site.guild ? 'to mining guild ladder' : 'to dwarven mine ladder', site.surfaceLadder);
+    await climbLadder(q, site.guild ? 'mining guild down' : 'dwarven mine down', 'down', () => (q.pos()?.worldZ ?? 0) > 9000);
+    await q.walk(site.guild ? 'to mining guild coal' : 'to dwarven coal', [site.approach]);
     let miss = 0;
     for (let i = 0; i < 150 && q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal; i++) {
         await q.guard('mine coal');
         await drainDialogs(q);
         const before = q.cnt(REGICIDE_PREP_ITEMS.coal);
         const rocks = (q.st()?.nearbyLocs ?? [])
-            .filter((l: any) => [2096, 2097, 4985, 4986].includes(l.id) && l.x >= 3025 && l.x <= 3055 && l.z >= 9760 && l.z <= 9815 && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
+            .filter((l: any) => [2096, 2097, 4985, 4986].includes(l.id)
+                && l.x >= site.bounds.x0 && l.x <= site.bounds.x1
+                && l.z >= site.bounds.z0 && l.z <= site.bounds.z1
+                && l.reachable !== false
+                && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
             .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999));
         const rock = rocks[miss % Math.max(1, Math.min(4, rocks.length))];
         if (rock) {
@@ -269,8 +330,9 @@ async function mineCoal(q: QuestPrepHandle, needCoal: number): Promise<void> {
         }
     }
     if (q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal) await q.fail(`failed to mine ${needCoal} coal`);
-    await q.walk('to dwarven mine exit ladder', [{ x: 3019, z: 9850, tol: 2 }]);
-    await climbLadder(q, 'dwarven mine up', 'up', () => (q.pos()?.worldZ ?? 9999) < 9000);
+    if (exitTeleport && await tryRegicideDirectTeleport(q, exitTeleport)) return;
+    await q.walk(site.guild ? 'to mining guild exit ladder' : 'to dwarven mine exit ladder', [site.exitLadder]);
+    await climbLadder(q, site.guild ? 'mining guild up' : 'dwarven mine up', 'up', () => (q.pos()?.worldZ ?? 9999) < 9000);
 }
 
 function buildTravelRuneRequests(bank: Record<number, number>, maxExtraLaws: number): Array<{ id: number; amount: number }> {
@@ -480,9 +542,10 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
         }
         await closeBankChecked(q);
-        // Adjacent Dwarven Mine coal first, then Varrock Lowe (arrows + shortbow), then Limestone, then Spirit Tree home.
-        if (needCoal > 0) await mineCoal(q, needCoal);
+        // Adjacent Mining Guild / Dwarven Mine coal first, then Varrock Lowe (arrows + shortbow), then Limestone, then Ardougne Teleport home.
         const needLoweArrows = needIronArrows > 0;
+        const coalExitTele = (needLoweArrows || remShortbow || needLimestone) ? 'varrock' : 'ardougne';
+        if (needCoal > 0) await mineCoal(q, needCoal, coalExitTele);
         if (needLoweArrows || remShortbow) {
             await q.travel('to lowe supplies', { x: 3232, z: 3424, tol: 2 });
             await buyFromNpcShop(q, /^lowe$/i, [
@@ -496,9 +559,10 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
             await buyFromNpcShop(q, /^bob$/i, [{ id: REGICIDE_PREP_ITEMS.bronzePick, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
         }
-        if (needCoal > 0) await mineCoal(q, needCoal);
         const needLoweArrows = needIronArrows > 0;
         const needLoweBow = needShortbow && !q.has(REGICIDE_PREP_ITEMS.shortbow);
+        const coalExitTele = (needLoweArrows || needLoweBow || needLimestone) ? 'varrock' : 'ardougne';
+        if (needCoal > 0) await mineCoal(q, needCoal, coalExitTele);
         if (needLoweArrows || needLoweBow) {
             await q.travel('to lowe supplies', { x: 3232, z: 3424, tol: 2 });
             await buyFromNpcShop(q, /^lowe$/i, [
@@ -509,7 +573,10 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         if (needLimestone) await mineLimestone(q);
     }
 
-    // Bank heavy prep items at East Ardougne South Bank before the messenger wait
+    // Bank heavy prep items at East Ardougne South Bank before the messenger wait (direct Ardougne Teleport saves ~115t over Camelot walk).
+    if (q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z) > 60) {
+        await tryRegicideDirectTeleport(q, 'ardougne');
+    }
     await openBankChecked(q, 'ardy south mid prep bank', ARDY_SOUTH_BANK);
     await depositAllExcept(q, new Set([
         REGICIDE_PREP_ITEMS.coins,
