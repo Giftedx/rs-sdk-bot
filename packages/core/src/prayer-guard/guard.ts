@@ -857,9 +857,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // progress ends here, and the loop turns its prayers that are off on again.
     const holdGuard = () => {
         holders++;
-        // Keep responsibility for scoped protection across a fight. Otherwise
-        // the guard can keep flicking it during later tasks and cancel a weak queue.
-        for (const scope of forcedProtects) if (owned.has(scope.index)) heldProtections.add(scope.index);
+        // Keep responsibility for guard-owned prayers across a hold (both auto-enabled protection and forced scopes).
+        // Otherwise the guard loses ownership on release and keeps flicking them forever during calm/skilling tasks.
+        for (const index of owned.keys()) heldProtections.add(index);
         resume = []; expect = null; owned.clear(); pending = { kind: 'none' }; pendingResend = false; retaliate = null; lastEngagedNpcIndex = null;
         let held = true;
         return { release: () => {
