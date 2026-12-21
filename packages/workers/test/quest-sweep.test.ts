@@ -4259,3 +4259,137 @@ test('stagingReserve protects food teleport runes during staging walks while lea
  expect(stagingReserve(new Map([[563, 1], [556, 3]]), new Map([[563, 2], [556, 6], [385, 5]])).get(563)).toBe(3);
  expect(stagingReserve(new Map([[563, 1], [556, 3]]), new Map([[563, 2], [556, 6], [385, 5]])).get(556)).toBe(9);
 });
+
+test('spendableTeleBudget prevents bankForTele/withdraw double-count drops and strips reserved pack runes', async () => {
+ const { spendableTeleBudget, applyTeleRuneAdds } = await import('../src/quest/sweep');
+ const names = new Map([[563, 'lawrune'], [556, 'airrune'], [555, 'waterrune'], [554, 'firerune']]);
+ const nameOf = (id: number) => names.get(id);
+ // Troll Romance: 8 unreserved bank laws with 6 already committed to p.withdraw (need 6) leaves exactly 2 spendable laws.
+ const acct: any = { items: ['coins'], counts: { coins: 5000 }, skills: { magic: 99 }, varps: {}, coins: 5000 };
+ const bankForTele = [{ id: 563, count: 8 }, { id: 556, count: 50 }, { id: 555, count: 20 }, { id: 554, count: 20 }];
+ const withdraw = [{ id: 563, count: 6 }, { id: 554, count: 6 }];
+ const need = new Map([[563, 6], [554, 6]]);
+ const food = new Map<number, number>();
+ const budget = spendableTeleBudget(acct, bankForTele, withdraw, [], need, food, nameOf);
+ expect(budget.acct.counts).toEqual({ coins: 5000 });
+ expect(budget.bank).toEqual([{ id: 563, count: 2 }, { id: 556, count: 50 }, { id: 555, count: 20 }, { id: 554, count: 14 }]);
+ // Planning within spendableTeleBudget (2 laws: Camelot + Falador) is guaranteed accepted by applyTeleRuneAdds.
+ const wCopy = withdraw.map(r => ({ ...r }));
+ const added = applyTeleRuneAdds([{ id: 563, count: 2 }, { id: 556, count: 8 }, { id: 555, count: 1 }], wCopy, [], bankForTele, need, food);
+ expect(added).toEqual([{ id: 563, count: 2 }, { id: 556, count: 8 }, { id: 555, count: 1 }]);
+ expect(wCopy.find(r => r.id === 563)?.count).toBe(8);
+ // When bankForTele < planned withdraw (e.g. 3 < 6) and no pack excess exists, spendableTeleBudget exposes 0 laws.
+ const tight = spendableTeleBudget(acct, [{ id: 563, count: 3 }], [{ id: 563, count: 6 }], [], need, food, nameOf);
+ expect(tight.bank).toEqual([]);
+ // Reserved pack runes are withheld from budget.acct, while excess pack runes stay spendable.
+ const packAcct: any = { items: ['lawrune', 'airrune'], counts: { lawrune: 4, airrune: 9 }, skills: { magic: 99 }, varps: {}, coins: 0 };
+ const packBudget = spendableTeleBudget(packAcct, [{ id: 563, count: 5 }], [], [{ id: 563, count: 4 }, { id: 556, count: 9 }], new Map([[563, 3]]), new Map([[556, 9]]), nameOf);
+ expect(packBudget.acct.counts).toEqual({ lawrune: 1 });
+ expect(packBudget.acct.items).toEqual(['lawrune']);
+ expect(packBudget.bank).toEqual([{ id: 563, count: 5 }]);
+});
+
+test('planStageTeleportRunes plans multi-stop gather legs, deducts pack+bank per leg, and crosses 86..120 barrier hops', async () => {
+ const { planStageTeleportRunes, STAGE_TELE_LEG_CHEB } = await import('../src/quest/sweep-travel');
+ expect(STAGE_TELE_LEG_CHEB).toBe(85);
+ const names = new Map([[563, 'lawrune'], [556, 'airrune'], [554, 'firerune'], [555, 'waterrune']]);
+ const ids = new Map([...names.entries()].map(([id, n]) => [n, id]));
+ const offWorld = { offThread: true } as any;
+ const calls: { fromX: number; toX: number; laws: number }[] = [];
+ const mockPlan = async (from: any, to: any, a: any) => {
+  const laws = a.counts?.lawrune ?? 0;
+  calls.push({ fromX: from.x, toX: to.x, laws });
+  if (laws <= 0) return { cost: 400, legs: [] } as any;
+  if (from.x === 2807 && to.x === 3077) {
+   return { cost: 140, legs: [{ kind: 'travel', travel: { kind: 'spell', name: 'varrock', runes: [{ item: 'lawrune', count: 1 }, { item: 'airrune', count: 3 }, { item: 'firerune', count: 1 }] } }] } as any;
+  }
+  return { cost: 180, legs: [{ kind: 'travel', travel: { kind: 'spell', name: 'camelot', runes: [{ item: 'lawrune', count: 1 }, { item: 'airrune', count: 5 }] } }] } as any;
+ };
+ // Viking: Catherby -> Barbarian Village Beer -> Rellekka Onion -> Rellekka Start (trailing Onion <= 85 of dest collapses).
+ const catherby = { x: 2807, z: 3441, level: 0 };
+ const barbBeer = { x: 3077, z: 3439, level: 0 };
+ const rellekkaOnion = { x: 2680, z: 3655, level: 0 };
+ const rellekkaStart = { x: 2659, z: 3666, level: 0 };
+ const acct: any = { items: ['lawrune'], counts: { lawrune: 1 }, skills: { magic: 99 }, varps: {}, coins: 0 };
+ const bank = [{ id: 563, count: 1 }, { id: 556, count: 20 }, { id: 554, count: 10 }];
+ const vikingRunes = await planStageTeleportRunes(offWorld, catherby, [barbBeer, rellekkaOnion], rellekkaStart, acct, bank, id => names.get(id), n => ids.get(n), 5000, mockPlan);
+ expect(vikingRunes).toEqual([{ id: 563, count: 2 }, { id: 556, count: 8 }, { id: 554, count: 1 }]);
+ expect(calls).toEqual([
+  { fromX: 2807, toX: 3077, laws: 2 },
+  { fromX: 3077, toX: 2659, laws: 1 },
+ ]);
+ // Early exit: with only 1 law total, leg 2 is skipped without calling the planner.
+ calls.length = 0;
+ const oneLaw = await planStageTeleportRunes(offWorld, catherby, [barbBeer, rellekkaOnion], rellekkaStart, { ...acct, items: [], counts: {} }, [{ id: 563, count: 1 }, { id: 556, count: 20 }, { id: 554, count: 10 }], id => names.get(id), n => ids.get(n), 5000, mockPlan);
+ expect(oneLaw).toEqual([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }]);
+ expect(calls).toHaveLength(1);
+ // Barrier crossing (cheb = 113 > 85): Falador -> Harry (2834,3445) splits instead of skipping at <= 120.
+ calls.length = 0;
+ const falador = { x: 2947, z: 3368, level: 0 };
+ const harry = { x: 2834, z: 3445, level: 0 };
+ const ardyDest = { x: 2574, z: 3331, level: 0 };
+ const barrierRunes = await planStageTeleportRunes(offWorld, falador, [harry], ardyDest, { ...acct, items: [], counts: {} }, [{ id: 563, count: 2 }, { id: 556, count: 20 }], id => names.get(id), n => ids.get(n), 5000, mockPlan);
+ expect(barrierRunes).toEqual([{ id: 563, count: 2 }, { id: 556, count: 10 }]);
+ expect(calls).toEqual([
+  { fromX: 2947, toX: 2834, laws: 2 },
+  { fromX: 2834, toX: 2574, laws: 1 },
+ ]);
+});
+
+test('collectStageStops mirrors buyFromShops (nextBuyIndex) and gatherItems (ranksByTour + tourCostToGo) order', async () => {
+ const { collectStageStops } = await import('../src/quest/sweep');
+ const catherby = { x: 2807, z: 3441, level: 0 };
+ const rellekka = { x: 2659, z: 3666, level: 0 };
+ const barbBeer = { x: 3077, z: 3439, level: 0 };
+ const westArdyBeer = { x: 2521, z: 3379, level: 0 };
+ const rellekkaOnion = { x: 2680, z: 3655, level: 0 };
+ const lumbyOnion = { x: 3187, z: 3268, level: 0 };
+ // Viking: spawn (ranksByTour=false) keeps first open-access tile (Barbarian Village), pick (ranksByTour=true) picks Rellekka Onion over Lumbridge Onion.
+ const vikingStops = collectStageStops(
+  catherby,
+  rellekka,
+  [],
+  [{ id: 1917, count: 1, how: 'spawn' }, { id: 1957, count: 1, how: 'pick' }],
+  [[barbBeer, westArdyBeer], [lumbyOnion, rellekkaOnion]],
+  [],
+  new Set(),
+ );
+ expect(vikingStops).toEqual([barbBeer, rellekkaOnion]);
+ // Death Plateau: nextBuyIndex visits Blurberry -> Ardougne Baker -> Tostig (never Tostig before Blurberry, which staged 2 unused teleports).
+ const ardyBank = { x: 2615, z: 3332, level: 0 };
+ const denulth = { x: 2896, z: 3529, level: 0 };
+ const baker = { x: 2654, z: 3311, level: 0 };
+ const tostig = { x: 2906, z: 3537, level: 0 };
+ const blurberry = { x: 2466, z: 3495, level: 0 };
+ const deathStops = collectStageStops(
+  ardyBank,
+  denulth,
+  [
+   { id: 2309, count: 1, name: 'Bread', npcId: 571, npc: 'Baker', tile: baker },
+   { id: 1905, count: 1, name: 'Asgarnian ale', npcId: 1079, npc: 'Tostig', tile: tostig },
+   { id: 2028, count: 1, name: 'Blurberry special', npcId: 849, npc: 'Barman', tile: blurberry },
+  ] as any,
+  [],
+  [],
+  [],
+  new Set(),
+ );
+ expect(deathStops).toEqual([blurberry, baker, tostig]);
+});
+
+test('canCastTrollheimTeleport enforces Eadgar completion, Magic 61, and unreserved Law/Fire runes or fire staff', async () => {
+ const { canCastTrollheimTeleport } = await import('../src/quest/sweep-travel');
+ const acct: any = { skills: { magic: 61 }, baseSkills: { magic: 61 }, varps: { eadgar_quest: 110 } };
+ const reserve = new Map([[563, 6], [554, 6]]);
+ // Only quest-reserved 6 Law + 6 Fire -> false (never touches quest reserve).
+ expect(canCastTrollheimTeleport(acct, [{ id: 563, count: 6 }, { id: 554, count: 6 }], [], reserve)).toBe(false);
+ // +2 spare Law + +2 spare Fire -> true.
+ expect(canCastTrollheimTeleport(acct, [{ id: 563, count: 8 }, { id: 554, count: 8 }], [], reserve)).toBe(true);
+ // Worn Staff of Fire (1387) covers the 2 Fire runes with +2 spare Law -> true.
+ expect(canCastTrollheimTeleport(acct, [{ id: 563, count: 8 }, { id: 554, count: 6 }], [1387], reserve)).toBe(true);
+ // Magic 60 -> false.
+ expect(canCastTrollheimTeleport({ ...acct, skills: { magic: 60 }, baseSkills: { magic: 60 } }, [{ id: 563, count: 8 }, { id: 554, count: 8 }], [], reserve)).toBe(false);
+ // Eadgar incomplete without eadgarComplete flag -> false; with eadgarComplete=true -> true.
+ expect(canCastTrollheimTeleport({ ...acct, varps: { eadgar_quest: 0 } }, [{ id: 563, count: 8 }, { id: 554, count: 8 }], [], reserve, false)).toBe(false);
+ expect(canCastTrollheimTeleport({ ...acct, varps: { eadgar_quest: 0 } }, [{ id: 563, count: 8 }, { id: 554, count: 8 }], [], reserve, true)).toBe(true);
+});

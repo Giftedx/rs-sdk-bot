@@ -11,7 +11,7 @@ import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { bankShut, depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
-import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
+import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { productionStopRequested } from '../../../core/src/production-life';
@@ -23,7 +23,7 @@ import { holdSessionEater, questFoodDefinitions, selectQuestFood, startQuestSust
 import { USER_EVENT_CAP } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
-import { loadTransports, type Tile, type World } from '../../../core/src/world';
+import { loadTransports, type Account, type Tile, type Transport, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
 import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl';
@@ -88,6 +88,7 @@ import {
     bareWornDeposits,
     buildPack,
     catalogItem,
+    cheb,
     sellerStockChance,
     shelfCamped,
     shelfShortSinceSeen,
@@ -132,6 +133,7 @@ import {
     mergeShopAndToolMissing,
     leaveToManorTrip,
     nearestBanks,
+    nextBuyIndex,
     jungleChainNeeds,
     withJungleChainBread,
     needs,
@@ -185,6 +187,7 @@ import {
     inputsLeaveFirst,
     netBankPass,
     questPickupSlots,
+    type Buy,
     type CastSwap,
 } from './sweep-plan';
 import {
@@ -387,6 +390,156 @@ export function stagingReserve(
         if (STAGING_TELE_RUNE_IDS.has(id) && count > 0) {
             out.set(id, (out.get(id) ?? 0) + count);
         }
+    }
+    return out;
+}
+
+// Computes the unreserved pack and bank rune budget available for optional travel teleports, matching
+// applyTeleRuneAdds's exact `countItems(bank, id) >= planned + want` contract so planning never over-budgets
+// runes already committed to `withdraw` or `need + food` (which would cause applyTeleRuneAdds to drop all teleports).
+export function spendableTeleBudget(
+    acct: Account,
+    bank: readonly Item[],
+    withdraw: readonly Item[],
+    pack: readonly Item[],
+    need: ReadonlyMap<number, number>,
+    food: ReadonlyMap<number, number>,
+    nameOf: (id: number) => string | undefined,
+): { acct: Account; bank: Item[] } {
+    const ids = new Set<number>();
+    for (const r of pack) ids.add(r.id);
+    for (const r of bank) ids.add(r.id);
+    for (const r of withdraw) ids.add(r.id);
+    for (const id of need.keys()) ids.add(id);
+    for (const id of food.keys()) ids.add(id);
+    const counts: Record<string, number> = { ...(acct.counts ?? {}) };
+    const items = new Set(acct.items);
+    const freeBankRows: Item[] = [];
+    for (const id of ids) {
+        const n = nameOf(id);
+        if (!n || !/rune$/.test(n)) continue;
+        const P = countItems(pack, id);
+        const W = countItems(withdraw, id);
+        const B = countItems(bank, id);
+        const R = (need.get(id) ?? 0) + (food.get(id) ?? 0);
+        const freePack = Math.max(0, P - R);
+        const excess = Math.max(0, P + W - R);
+        const freeBank = B >= W ? (B - W) + (excess - freePack) : Math.max(0, excess - freePack);
+        if (freePack > 0) {
+            counts[n] = freePack;
+            items.add(n);
+        } else {
+            delete counts[n];
+            items.delete(n);
+        }
+        if (freeBank > 0) freeBankRows.push({ id, count: freeBank });
+    }
+    return { acct: { ...acct, items: [...items], counts }, bank: freeBankRows };
+}
+
+/**
+ * Builds the ordered surface staging stops (shops + gathers in execution order) for `planStageTeleportRunes`,
+ * matching `buysAtStart`, `stageTour`, `sameSideSpawnsFirst`, and `killTourOrder`.
+ */
+export function collectStageStops(
+    start: Tile,
+    dest: Tile,
+    buys: readonly Buy[],
+    gathers: readonly Gather[],
+    gatherTiles: readonly (readonly Tile[] | null)[],
+    transports: readonly Transport[],
+    gatherInputs: ReadonlySet<number>,
+    opts: { allowTour?: boolean; allowPreGather?: boolean; extraPreTiles?: readonly Tile[] } = {},
+): Tile[] {
+    const allowTour = opts.allowTour ?? true;
+    const allowPreGather = opts.allowPreGather ?? true;
+    const toSurface = (t: Tile | undefined): Tile | undefined =>
+        !t ? undefined : (t.level === 0 && t.z < UNDERGROUND ? t : approachOf(transports, t));
+    const bestTourTile = (from: Tile, set: readonly Tile[] | null | undefined, toGo: (t: Tile) => number): Tile | undefined => {
+        if (!set?.length) return undefined;
+        let best = set[0]!;
+        let bestC = cheb(from, best) + toGo(best);
+        for (let i = 1; i < set.length; i++) {
+            const c = cheb(from, set[i]!) + toGo(set[i]!);
+            if (c < bestC) { best = set[i]!; bestC = c; }
+        }
+        return best;
+    };
+    const buyOrder = buysAtStart(buys, dest, gatherInputs, gathers.length);
+    const tour = allowTour && buyOrder.early.length && gathers.length
+        ? stageTour(buyOrder.early, gathers, start, dest, gatherTiles, gatherInputs)
+        : null;
+    const joint = useStageTour(tour) ? tour : null;
+    const out: Tile[] = [];
+    let cursor = start;
+    const pushTile = (raw: Tile | undefined) => {
+        const s = toSurface(raw);
+        if (!s) return;
+        if (cheb(cursor, s) <= 40) return;
+        out.push(s);
+        cursor = s;
+    };
+    // Mirror buyFromShops's nextBuyIndex ordering so planned legs follow actual shop visitation order
+    // (e.g. Death Plateau visits Blurberry Bar -> Ardougne Baker -> Falador Tele -> Tostig, never Tostig first).
+    const pushBuys = (list: readonly Buy[], nextDest: Tile) => {
+        const rem = [...list];
+        while (rem.length) {
+            const idx = nextBuyIndex(cursor, rem.map((b) => b.tile), nextDest);
+            const [picked] = rem.splice(idx, 1);
+            pushTile(picked!.tile);
+        }
+    };
+    const tileByGather = new Map<Gather, readonly Tile[] | null>();
+    for (let i = 0; i < gathers.length; i++) tileByGather.set(gathers[i]!, gatherTiles[i] ?? null);
+    // Mirror gatherItems's killTourOrder + tourCostToGo tile selection so multi-spawn gathers pick the tile on the
+    // real route toward `nextDest` (e.g. Viking picks Rellekka Onion rather than Lumbridge Onion).
+    const pushGathers = (list: readonly Gather[], nextDest: Tile) => {
+        if (!list.length) return;
+        const sets = list.map((g) => tileByGather.get(g) ?? null);
+        const order = killTourOrder(list, cursor, nextDest, sets);
+        const orderedGathers = order.map((k) => list[k]!);
+        const orderedSets = order.map((k) => sets[k] ?? null);
+        for (let i = 0; i < orderedSets.length; i++) {
+            const set = orderedSets[i];
+            if (!set?.length) continue;
+            const picked = ranksByTour(orderedGathers, i, nextDest)
+                ? bestTourTile(cursor, set, tourCostToGo(orderedSets.slice(i + 1), nextDest))
+                : set[0];
+            pushTile(picked);
+        }
+    };
+    const firstDestOf = (nextBuys: readonly Buy[], nextGathers: readonly Gather[], fallback: Tile): Tile => {
+        if (nextBuys.length) return nextBuys[0]!.tile;
+        if (nextGathers.length) {
+            const s = tileByGather.get(nextGathers[0]!);
+            if (s?.length) return s[0]!;
+        }
+        return fallback;
+    };
+    if (joint) {
+        for (let k = 0; k < joint.steps.length; k++) {
+            const step = joint.steps[k]!;
+            const next = joint.steps[k + 1];
+            const stepDest = next
+                ? ('buys' in next ? firstDestOf(next.buys, [], dest) : firstDestOf([], next.gathers, dest))
+                : firstDestOf(buyOrder.late, [], dest);
+            if ('buys' in step) pushBuys(step.buys, stepDest);
+            else pushGathers(step.gathers, stepDest);
+        }
+        pushBuys(buyOrder.late, dest);
+    } else {
+        let afterGathers = gathers;
+        if (allowPreGather && gathers.length) {
+            const preTiles = [...buyOrder.early.map((b) => b.tile), ...(opts.extraPreTiles ?? [])];
+            const pre = sameSideSpawnsFirst(gathers, start, preTiles, dest, gatherTiles);
+            if (pre.before.length) {
+                pushGathers(pre.before, buyOrder.early[0]?.tile ?? opts.extraPreTiles?.[0] ?? dest);
+                afterGathers = pre.after;
+            }
+        }
+        pushBuys(buyOrder.early, firstDestOf([], afterGathers, firstDestOf(buyOrder.late, [], dest)));
+        pushGathers(afterGathers, firstDestOf(buyOrder.late, [], dest));
+        pushBuys(buyOrder.late, dest);
     }
     return out;
 }
@@ -2072,13 +2225,29 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 : reserveLaws > 0
                     ? rows().map((r) => (r.id === 563 ? { id: 563, count: Math.max(0, r.count - reserveLaws) } : r))
                     : rows();
-            const firstBuyTile = shop.buys[0]?.tile;
-            const firstStageStop = firstBuyTile
-                ? (firstBuyTile.level === 0 && firstBuyTile.z < UNDERGROUND
-                    ? firstBuyTile
-                    : approachOf(world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports()), firstBuyTile))
-                : undefined;
-            const teleRunes = () => planStageTeleportRunes(world, here(), firstStageStop, preset.position as Tile, sweepAcct, bankForTele, (id) => catalogItem(id)?.debugname, itemIdOf, undefined, undefined, Boolean(viewRows));
+            const transportsForStops = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
+            const teleStart = here();
+            const teleDest = preset.position as Tile;
+            const teleGatherTiles = gather.gathers.map((g) => gatherTourTiles(g, [teleStart, teleDest], skill));
+            const stageStops = collectStageStops(
+                teleStart,
+                teleDest,
+                shop.buys,
+                gather.gathers,
+                teleGatherTiles,
+                transportsForStops,
+                stageTourInputs(gather.gathers, toolIds),
+                {
+                    allowTour: !heckelDust && !manorFood && !manorPoison && quest !== 'scorpion',
+                    allowPreGather: !manorFood && !manorPoison && quest !== 'scorpion',
+                    extraPreTiles: heckelDust ? [HECKEL_DUST.ground] : [],
+                },
+            );
+            const runeNameOf = (id: number) => catalogItem(id)?.debugname;
+            const teleRunes = (plannedWithdraw: readonly Item[] = p.withdraw) => {
+                const budget = spendableTeleBudget(sweepAcct, bankForTele, plannedWithdraw, pack(), need, food, runeNameOf);
+                return planStageTeleportRunes(world, teleStart, stageStops, teleDest, budget.acct, budget.bank, runeNameOf, itemIdOf, undefined, undefined, Boolean(viewRows));
+            };
             // The bank-view pass only decides whether to walk to a bank, and any bank work replans at the open bank, rune
             // plan included. So the view pass asks for the rune plan only when nothing else takes it to the bank: live
             // IronKilt stood 12.3 s and 6.0 s at the view for a rune plan that the open bank made again (troll chain).
@@ -2183,7 +2352,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // A deposit that only makes room is no bank work when the pack holds the quest's own pickup slots (questPickupSlots).
                 const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;
                 const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) })
-                    ?? ((await teleRuneWork(teleRunes, planned, pack(), bankForTele, need, food)) ? 'tele runes' : null);
+                    ?? ((await teleRuneWork(() => teleRunes(planned), planned, pack(), bankForTele, need, food)) ? 'tele runes' : null);
                 if (work) p.withdraw = planned;
                 else planDeposits.length = 0;
                 if (work) {
