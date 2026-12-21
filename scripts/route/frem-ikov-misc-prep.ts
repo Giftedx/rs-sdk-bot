@@ -95,6 +95,24 @@ const RING_MOULD = 1592;
 const LIMPWURT = 225;
 const BIG_BONES = 532;
 const MIN_BIG_BONES = 35;
+// Rev 289 (25x XP) Prayer & Ranged constants used to decide whether Edgeville Hill Giants are still needed for Prayer 99:
+// quest_ikov.rs2 (10,500 * 25), priestperil.rs2:9 (1,406 * 25), Legends 3x Prayer picks (3 * 7,650 * 25),
+// Blue Dragon (105 HP * 4 * 25 Ranged XP, buried dragon bone 72 * 25 Prayer XP in ranged-dragons.ts), Big bone (15 * 25).
+const IKOV_RANGED_XP = 10_500 * 25;
+const PRIEST_IN_PERIL_PRAYER_XP = 1_406 * 25;
+const LEGENDS_3_PRAYER_XP = 3 * 7_650 * 25;
+const BLUE_DRAGON_RANGED_XP = 105 * 4 * 25;
+const DRAGON_BONE_PRAYER_XP = 72 * 25;
+const BIG_BONE_PRAYER_XP = 15 * 25;
+// Reserve 1 dragon bone for Watch Tower plus a 2-kill margin so minor Ranged XP variance never under-buries Prayer 99.
+const BLUE_DRAGON_BONE_MARGIN = 3;
+const VARROCK_TELE_MAGIC = 25;
+const FALADOR_TELE_MAGIC = 37;
+const FALADOR_TELE_DEST = { x: 2965, z: 3378 } as const;
+const VARROCK_TELE_RUNES: readonly [number, number][] = [[AIR_RUNE, 3], [FIRE_RUNE, 1], [LAW_RUNE, 1]];
+const FALADOR_TELE_RUNES: readonly [number, number][] = [[AIR_RUNE, 3], [WATER_RUNE, 1], [LAW_RUNE, 1]];
+const VARROCK_AND_FALADOR_TELE_RUNES: readonly [number, number][] = [[AIR_RUNE, 6], [FIRE_RUNE, 1], [WATER_RUNE, 1], [LAW_RUNE, 2]];
+const HOBGOBLIN_RETURN_MIN_RESERVE_LAWS = 10;
 const KNIFE = 946;
 const FLAX = 1779;
 const BOW_STRING = 1777;
@@ -128,8 +146,34 @@ const banked = (s: Session, id: number) =>
 const equipped = (s: Session, id: number) => s.sdk.getEquipment().some(e => e.id === id && e.count > 0);
 const fletchingLevel = (s: Session) => s.sdk.getSkill('Fletching')?.baseLevel ?? s.sdk.getSkill('Fletching')?.level ?? 1;
 const fletchingXp = (s: Session) => s.sdk.getSkill('Fletching')?.experience ?? 0;
+const magicLevel = (s: Session) => s.sdk.getSkill('Magic')?.level ?? 1;
 const FLETCH_65_XP = xpForLevel(65);
 const WILLOW_LONGBOW_XP = 41.5 * 25;
+
+/**
+ * Number of Big bones (0..35) to bank at Edgeville Hill Giants for downstream Prayer 99.
+ * Returns 0 when existing Prayer XP plus guaranteed downstream Prayer XP (blue dragon bones buried during
+ * ranged-dragons + Priest in Peril + Legends Quest 3x Prayer picks) already covers xpForLevel(99).
+ */
+export function ikovBigBonesTarget(o: {
+    prayerXp: number;
+    rangedXp: number;
+    ikovComplete: boolean;
+    priestInPerilComplete: boolean;
+    legendsComplete: boolean;
+}): number {
+    const target99 = xpForLevel(99);
+    const projectedRangedXp = o.rangedXp + (o.ikovComplete ? 0 : IKOV_RANGED_XP);
+    const dragonKills = projectedRangedXp < target99 ? Math.ceil((target99 - projectedRangedXp) / BLUE_DRAGON_RANGED_XP) : 0;
+    const buriedDragons = Math.max(0, dragonKills - BLUE_DRAGON_BONE_MARGIN);
+    const futurePrayerXp =
+        buriedDragons * DRAGON_BONE_PRAYER_XP
+        + (o.priestInPerilComplete ? 0 : PRIEST_IN_PERIL_PRAYER_XP)
+        + (o.legendsComplete ? 0 : LEGENDS_3_PRAYER_XP);
+    const shortfall = target99 - (o.prayerXp + futurePrayerXp);
+    if (shortfall <= 0) return 0;
+    return Math.min(MIN_BIG_BONES, Math.ceil(shortfall / BIG_BONE_PRAYER_XP));
+}
 
 async function walk(s: Session, to: { x: number; z: number; level: number }, label: string) {
     // Keep goTo off banked Law runes so reserved Ikov teleports are never drained mid-prep.
@@ -144,11 +188,11 @@ async function walk(s: Session, to: { x: number; z: number; level: number }, lab
 
 const RESERVED_IKOV_LAWS = 2;
 
-async function withdrawExactRunes(s: Session, reqs: readonly [number, number][]): Promise<boolean> {
+async function withdrawExactRunes(s: Session, reqs: readonly [number, number][], reserveLaws = RESERVED_IKOV_LAWS): Promise<boolean> {
     const bankItems = s.sdk.getState()?.bank?.items ?? [];
     const totalHeldAndBanked = (id: number) => held(s, id) + banked(s, id);
     const needLaw = reqs.find(([id]) => id === LAW_RUNE)?.[1] ?? 0;
-    if (totalHeldAndBanked(LAW_RUNE) < RESERVED_IKOV_LAWS + needLaw) return false;
+    if (totalHeldAndBanked(LAW_RUNE) < reserveLaws + needLaw) return false;
     for (const [id, need] of reqs) {
         if (totalHeldAndBanked(id) < need) return false;
     }
@@ -685,6 +729,14 @@ type IkovCombatJob = {
     idleRecenterRadius?: number;
     /** Keep the home bank open after the final deposit so the caller avoids closing and reopening it. */
     leaveBankOpen?: boolean;
+    /** Optional return teleport cast from the combat spot back toward `bankTile` when spare runes are available. */
+    returnTeleport?: {
+        comp: string;
+        dest: { x: number; z: number };
+        runes: readonly [number, number][];
+        minMagic: number;
+        minReserveLaws: number;
+    };
 };
 
 function ownedFastMeleeWeapon(s: Session): number | undefined {
@@ -726,6 +778,9 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             const take = Math.min(1 - foodPicked, row.count);
             if ((await s.bot.withdrawItem(row, take)).success) foodPicked += take;
         }
+        if (job.returnTeleport && magicLevel(s) >= job.returnTeleport.minMagic) {
+            await withdrawExactRunes(s, job.returnTeleport.runes, job.returnTeleport.minReserveLaws);
+        }
         await s.bot.closeBank();
         if (kit.weaponChanged || loadoutStyle === 'ranged') await applyOpenBoardKitStyle(s, job.label);
 
@@ -743,8 +798,12 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         const enterAndExit = async (toSpot: boolean) => {
             if (!job.useEdgevilleTravel) {
                 const target = toSpot ? job.spotTile : job.bankTile;
+                if (!toSpot && job.returnTeleport && magicLevel(s) >= job.returnTeleport.minMagic
+                    && job.returnTeleport.runes.every(([id, need]) => held(s, id) >= need)) {
+                    await castTeleportTo(s, job.returnTeleport.comp, job.returnTeleport.dest);
+                }
                 const p = s.sdk.getState()?.player;
-                if (job.label === 'ikov-hobgoblins' && p?.level === 0 && p.worldX >= 2890 && p.worldX <= 2970 && p.worldZ >= 3260 && p.worldZ <= 3390) {
+                if (job.label === 'ikov-hobgoblins' && p?.level === 0 && p.worldX >= 2890 && p.worldX <= 2975 && p.worldZ >= 3260 && p.worldZ <= 3390) {
                     const local = await walkPath(await sessionWalker(s), [{ x: target.x, z: target.z, tol: 2 }], {
                         stop: () => s.tick() >= deadlineTick || died(),
                     });
@@ -1005,6 +1064,13 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
                 return totalLimps() >= 20 && totalLaws() >= 2;
             },
             leaveBankOpen: true,
+            returnTeleport: {
+                comp: 'magic:falador_teleport',
+                dest: FALADOR_TELE_DEST,
+                runes: FALADOR_TELE_RUNES,
+                minMagic: FALADOR_TELE_MAGIC,
+                minReserveLaws: HOBGOBLIN_RETURN_MIN_RESERVE_LAWS,
+            },
         },
         deadlineTick,
     );
@@ -1056,8 +1122,21 @@ async function prepIkov(s: Session, deadlineTick: number) {
     }
     let hasCandle = held(s, LIT_CANDLE) + banked(s, LIT_CANDLE) > 0 || (banked(s, UNLIT_CANDLE) > 0 && banked(s, TINDERBOX) > 0);
     let laws = held(s, LAW_RUNE) + banked(s, LAW_RUNE);
-    // A resumed step that already banked the Big bones goes straight to the hobgoblins: no Edgeville round trip.
-    const bigBonesDone = held(s, BIG_BONES) + banked(s, BIG_BONES) >= MIN_BIG_BONES;
+    await waitUntil(s, () => (questFlags((s as { client?: unknown }).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
+    const qFlags = questFlags((s as { client?: unknown }).client) ?? [];
+    const questKnown = qFlags.some(q => q.state !== 'unknown');
+    const bigBonesTarget = questKnown
+        ? ikovBigBonesTarget({
+              prayerXp: s.sdk.getSkill('Prayer')?.experience ?? 0,
+              rangedXp: s.sdk.getSkill('Ranged')?.experience ?? 0,
+              ikovComplete: qFlags.some(q => q.name === 'Temple of Ikov' && q.state === 'complete'),
+              priestInPerilComplete: qFlags.some(q => q.name === 'Priest in Peril' && q.state === 'complete'),
+              legendsComplete: qFlags.some(q => q.name === 'Legends Quest' && q.state === 'complete'),
+          })
+        : MIN_BIG_BONES;
+    // Skip Edgeville Hill Giants when already holding enough Big bones or downstream Prayer XP already covers 99.
+    const bigBonesDone = held(s, BIG_BONES) + banked(s, BIG_BONES) >= bigBonesTarget;
+    console.log(`NOTE ikov-big-bones-target target=${bigBonesTarget} owned=${held(s, BIG_BONES) + banked(s, BIG_BONES)} skip=${bigBonesDone}`);
     if (!bowReady) {
         await depositPack(s, i => i.id === KNIFE || AXES.includes(i.id as any) || i.id === YEW_LOGS || i.id === UNSTRUNG_YEW_SHORTBOW || i.id === FLAX || i.id === BOW_STRING);
         const axeId = await withdrawOneOf(s, AXES, 'axe');
@@ -1148,23 +1227,37 @@ async function prepIkov(s: Session, deadlineTick: number) {
 
     let teleToVarrock = false;
     const needSword = ownedFastMeleeWeapon(s) === undefined && held(s, COINS) + banked(s, COINS) >= 2150;
-    if (needSword && await withdrawExactRunes(s, [[AIR_RUNE, 3], [FIRE_RUNE, 1], [LAW_RUNE, 1]])) {
-        if (held(s, COINS) < 2150) {
-            const coinRow = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === COINS);
-            if (coinRow && coinRow.count >= 2150 - held(s, COINS)) {
-                await s.bot.withdrawItem(coinRow, 2150 - held(s, COINS));
-                await waitUntil(s, () => held(s, COINS) >= 2150, { timeoutTicks: 4 });
+    if (needSword && magicLevel(s) >= VARROCK_TELE_MAGIC) {
+        // When Edgeville giants are skipped, pull Falador teleport runes alongside Varrock runes so we teleport directly
+        // from Varrock Swordshop to Falador instead of walking west across Varrock/Barbarian Village.
+        const pulledRunes = (bigBonesDone && magicLevel(s) >= FALADOR_TELE_MAGIC && await withdrawExactRunes(s, VARROCK_AND_FALADOR_TELE_RUNES))
+            || await withdrawExactRunes(s, VARROCK_TELE_RUNES);
+        if (pulledRunes) {
+            if (held(s, COINS) < 2150) {
+                const coinRow = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === COINS);
+                if (coinRow && coinRow.count >= 2150 - held(s, COINS)) {
+                    await s.bot.withdrawItem(coinRow, 2150 - held(s, COINS));
+                    await waitUntil(s, () => held(s, COINS) >= 2150, { timeoutTicks: 4 });
+                }
+            }
+            await s.bot.closeBank();
+            if (held(s, COINS) >= 2150) {
+                teleToVarrock = await castTeleportTo(s, 'magic:varrock_teleport', { x: 3213, z: 3424 });
             }
         }
+    } else if (!needSword && bigBonesDone && !resumed && magicLevel(s) >= FALADOR_TELE_MAGIC && await withdrawExactRunes(s, FALADOR_TELE_RUNES)) {
         await s.bot.closeBank();
-        if (held(s, COINS) >= 2150) {
-            teleToVarrock = await castTeleportTo(s, 'magic:varrock_teleport', { x: 3213, z: 3424 });
-        }
+        await castTeleportTo(s, 'magic:falador_teleport', FALADOR_TELE_DEST);
     }
     if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
-    if (needSword) await maybeBuyAdamantSword(s, teleToVarrock);
+    if (needSword) {
+        await maybeBuyAdamantSword(s, teleToVarrock);
+        if (bigBonesDone && magicLevel(s) >= FALADOR_TELE_MAGIC && FALADOR_TELE_RUNES.every(([id, need]) => held(s, id) >= need)) {
+            await castTeleportTo(s, 'magic:falador_teleport', FALADOR_TELE_DEST);
+        }
+    }
 
-    // 1. Bank >= 35 Big bones (532) from Edgeville Dungeon Hill Giants for downstream 56-pray-finish while keeping Limpwurts/Laws.
+    // 1. Bank >= bigBonesTarget Big bones (532) from Edgeville Dungeon Hill Giants if downstream Prayer 99 still needs them.
     if (!bigBonesDone) {
         let bankedBigBones = 0;
         let bankedLimps = 0;
@@ -1181,16 +1274,16 @@ async function prepIkov(s: Session, deadlineTick: number) {
                 bankLabel: 'Edgeville bank for giants',
                 isTargetNpc: n => /^(?:hill )?giant$/i.test(n.name ?? ''),
                 inBounds: n => n.x >= 3096 && n.x <= 3124 && n.z >= 9831 && n.z <= 9852,
-                wantLootId: id => (id === BIG_BONES && totalBig() < MIN_BIG_BONES) || (id === LIMPWURT && totalLimps() < 20) || (id === LAW_RUNE && totalLaws() < 2),
+                wantLootId: id => (id === BIG_BONES && totalBig() < bigBonesTarget) || (id === LIMPWURT && totalLimps() < 20) || (id === LAW_RUNE && totalLaws() < 2),
                 expectsDropOnKill: true,
-                nearFinalDrop: () => totalBig() >= MIN_BIG_BONES - 1,
+                nearFinalDrop: () => totalBig() >= bigBonesTarget - 1,
                 goalMet: () => {
                     if (s.sdk.getState()?.bank?.isOpen) {
                         bankedBigBones = banked(s, BIG_BONES);
                         bankedLimps = banked(s, LIMPWURT);
                         bankedLaws = banked(s, LAW_RUNE);
                     }
-                    return totalBig() >= MIN_BIG_BONES;
+                    return totalBig() >= bigBonesTarget;
                 },
                 useEdgevilleTravel: true,
                 leaveBankOpen: true,
@@ -1202,9 +1295,9 @@ async function prepIkov(s: Session, deadlineTick: number) {
         }
         const bigBankNow = banked(s, BIG_BONES);
         const limpBankNow = banked(s, LIMPWURT);
-        if (await withdrawExactRunes(s, [[AIR_RUNE, 3], [WATER_RUNE, 1], [LAW_RUNE, 1]])) {
+        if (magicLevel(s) >= FALADOR_TELE_MAGIC && await withdrawExactRunes(s, FALADOR_TELE_RUNES)) {
             await s.bot.closeBank();
-            await castTeleportTo(s, 'magic:falador_teleport', { x: 2965, z: 3378 });
+            await castTeleportTo(s, 'magic:falador_teleport', FALADOR_TELE_DEST);
         } else {
             await s.bot.closeBank();
         }
