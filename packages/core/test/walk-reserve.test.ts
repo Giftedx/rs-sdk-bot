@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { envReserveCounts, withoutReserveCounts, walkReserves } from '../src/walk-leg';
-import { castAccount, withoutSpells } from '../src/walk';
+import { applyWalkStockMask, castAccount, withoutSpells } from '../src/walk';
 import type { Account } from '../src/world-types';
 
 test('Shilo departure holds banked glass runes once and leaves the staged Camelot cast in the pack', () => {
@@ -45,4 +45,23 @@ test('a cast spends the staged pack runes while a later row holds bank runes', (
     } finally {
         if (prev === undefined) delete process.env.WALK_RESERVE_COUNTS; else process.env.WALK_RESERVE_COUNTS = prev;
     }
+});
+
+test('applyWalkStockMask strips bank lawrune under noSpells and teleport jewelry under noJewelry', () => {
+    const rawStock = {
+        coins: 5000,
+        items: { lawrune: 80, airrune: 200, firerune: 50, amulet_of_glory_4: 1, ring_of_dueling_8: 1 },
+    };
+    const noSpells = applyWalkStockMask(rawStock, { noSpells: true });
+    expect(noSpells?.coins).toBe(5000);
+    expect(noSpells?.items).toEqual({ airrune: 200, firerune: 50, amulet_of_glory_4: 1, ring_of_dueling_8: 1 });
+
+    const noJewelry = applyWalkStockMask(rawStock, { noJewelry: true });
+    expect(noJewelry?.items).toEqual({ lawrune: 80, airrune: 200, firerune: 50 });
+
+    const both = applyWalkStockMask(rawStock, { noSpells: true, noJewelry: true });
+    expect(both?.items).toEqual({ airrune: 200, firerune: 50 });
+
+    expect(applyWalkStockMask(rawStock, {})).toBe(rawStock);
+    expect(applyWalkStockMask(undefined, { noSpells: true })).toBeUndefined();
 });

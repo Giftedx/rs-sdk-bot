@@ -68,7 +68,8 @@ import {
 } from './druid-site-contest';
 import { liveDruidSiteCensus } from './druid-site-census';
 import {
-    goutweedReplenishPlan, goutweedTripsRemaining, MAX_GOUTWEED_RUNE_RESTOCKS, runGoutweedTrip,
+    goutweedReplenishPlan, goutweedSupplyFaladorRunes, goutweedTripsRemaining, goutweedTripWant,
+    hasFaladorTeleportRunes, MAX_GOUTWEED_RUNE_RESTOCKS, runGoutweedTrip,
     type GoutweedTripDeps,
 } from './goutweed';
 import {
@@ -599,23 +600,40 @@ export function readyStockBrewXp(level: number, stock: Stock, excludeKeys?: Read
     return total;
 }
 
+const GOUTWEED_SECONDARY_DROP_PCT: Readonly<Record<SecondarySourceKind, number>> = {
+    scales: 14,   // kwuarm + lantadyme = 14/128 (10.9%) + safety margin
+    snape: 20,    // ranarr + avantoe = 21/128 (16.4%) + safety margin
+    eggs: 20,     // harralander = 20/128 (15.6%) + safety margin
+    limpwurt: 20,
+    unicorn: 20,
+};
+
 /**
- * Cap a secondary or vial batch so finishing segments (< 40k XP remaining) never over-gather past targetXp.
+ * Cap a secondary or vial batch so finishing segments (< 40k XP remaining, or < 90k XP on goutweed runs where
+ * future herb drop shares are bounded) never over-gather past targetXp.
  */
 export function capSecondaryBatchToTargetXp(
     method: SecondarySourceKind,
     want: number,
     remXp: number,
     readyXp: number,
+    opts?: { herbSource?: 'druids' | 'goutweed'; maxSlots?: number },
 ): number {
-    const maxCap = method === 'scales' ? 21 : 27;
-    if (remXp >= 40_000) return maxCap;
+    const baseCap = method === 'scales' ? 21 : 27;
+    const maxCap = opts?.maxSlots !== undefined ? Math.min(baseCap, Math.max(1, opts.maxSlots)) : baseCap;
     const needXp = Math.max(0, remXp - readyXp);
-    if (needXp <= 0) return Math.min(maxCap, Math.max(1, want));
+    let goutweedCap = maxCap;
+    if (opts?.herbSource === 'goutweed' && remXp < 90_000) {
+        const futureHerbs = Math.ceil(needXp / 1100);
+        const expectedFuture = Math.ceil((futureHerbs * GOUTWEED_SECONDARY_DROP_PCT[method]) / 100) + 2;
+        goutweedCap = Math.min(maxCap, Math.max(1, want) + expectedFuture);
+    }
+    if (remXp >= 40_000) return goutweedCap;
+    if (needXp <= 0) return Math.min(goutweedCap, Math.max(1, want));
     const maxForGoal = Math.max(1, Math.ceil(needXp / SECONDARY_EST_XP[method]));
-    if (remXp < 15_000) return Math.min(maxCap, maxForGoal, Math.max(1, want));
+    if (remXp < 15_000) return Math.min(goutweedCap, maxForGoal, Math.max(1, want));
     const floorMin = method === 'scales' ? 14 : 6;
-    return Math.min(maxCap, maxForGoal, Math.max(want, Math.min(floorMin, maxForGoal)));
+    return Math.min(goutweedCap, maxForGoal, Math.max(want, Math.min(floorMin, maxForGoal)));
 }
 
 /**
@@ -1046,10 +1064,17 @@ async function teleportRunesForLeg(
     return need.every(r => haveCount(r.id) >= r.count) ? { spell, equipStaffId } : null;
 }
 
-async function walkToTile(s: Session, to: { x: number; z: number; level: number }, label: string, stop: () => boolean, tol = 2) {
+async function walkToTile(
+    s: Session,
+    to: { x: number; z: number; level: number },
+    label: string,
+    stop: () => boolean,
+    tol = 2,
+    opts?: { noSpells?: boolean },
+) {
     let p = s.sdk.getState()?.player;
     if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol) return;
-    const telePlan = p ? await teleportRunesForLeg(s, { x: p.worldX, z: p.worldZ, level: p.level }, to, stop) : null;
+    const telePlan = !opts?.noSpells && p ? await teleportRunesForLeg(s, { x: p.worldX, z: p.worldZ, level: p.level }, to, stop) : null;
     if (telePlan && hasDirectChannel(s)) {
         const prevWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
         if (telePlan.equipStaffId && prevWep !== telePlan.equipStaffId && held(s, telePlan.equipStaffId) > 0) {
@@ -1096,7 +1121,13 @@ async function walkToTile(s: Session, to: { x: number; z: number; level: number 
     try {
         for (const leg of legs) {
             if (stop()) break;
-            const res = await goTo(s as any, world, { x: leg.x, z: leg.z, level: leg.level }, acct, { legTimeoutTicks: 160, signal: ac.signal });
+            const res = await goTo(
+                s as any,
+                world,
+                { x: leg.x, z: leg.z, level: leg.level },
+                acct,
+                { legTimeoutTicks: 160, signal: ac.signal, ...(opts?.noSpells ? { noSpells: true } : {}) },
+            );
             if (!res.ok) {
                 const cur = s.sdk.getState()?.player;
                 if (!cur || cur.level !== leg.level || Math.max(Math.abs(cur.worldX - leg.x), Math.abs(cur.worldZ - leg.z)) > Math.max(leg.tol, 5)) {
@@ -1718,6 +1749,32 @@ export function shouldLeaveContestedSpawnPatch(p: {
     return p.ticksSincePickup >= (p.collected > 0 ? collectedCutoff : Math.max(90, collectedCutoff));
 }
 
+async function castFaladorTeleport(s: Session, stop: () => boolean): Promise<boolean> {
+    if (!hasDirectChannel(s) || (s.sdk.getSkill('Magic')?.baseLevel ?? 1) < 37) return false;
+    const before = s.sdk.getState()?.player;
+    if (!before) return false;
+    if (s.sdk.getState()?.bank?.isOpen) {
+        if (bankLeftThisTick(s)) await bankShut(s);
+        else if (!(await walkCloseBank(s).catch(() => false))) {
+            await leaveBank(s as any);
+            await bankShut(s);
+        }
+    }
+    if (s.sdk.getState()?.shop?.isOpen) {
+        await s.bot.closeShop().catch(() => undefined);
+    }
+    const tele = nativeTeleport('falador');
+    await s.direct({ type: 'clickComponent', componentId: componentId(tele.component), reason: 'SDK' });
+    return waitUntil(
+        s,
+        () => {
+            const cur = s.sdk.getState()?.player;
+            return stop() || (!!cur && (Math.abs(cur.worldX - before.worldX) > 20 || Math.abs(cur.worldZ - before.worldZ) > 20));
+        },
+        { timeoutTicks: 8 },
+    );
+}
+
 async function gatherGroundSpawns(
     s: Session,
     o: {
@@ -1728,6 +1785,8 @@ async function gatherGroundSpawns(
         cap: number;
         stop: () => boolean;
         travel?: ReturnType<typeof createEdgevilleTravel>;
+        returnTeleBank?: { x: number; z: number; level: number };
+        returnTeleRunes?: readonly { id: number; amount: number }[];
     },
 ): Promise<number> {
     const start = s.tick();
@@ -1740,10 +1799,24 @@ async function gatherGroundSpawns(
     };
     const useMeleeProtect = o.itemId === RED_SPIDERS_EGGS_ID && (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43;
     const meleeProtect = useMeleeProtect ? createScopedPrayerProtect(s.sdk, PROTECT.melee) : null;
+    const useReturnTele = Boolean(o.returnTeleRunes?.length && hasDirectChannel(s));
+    const startBank = useReturnTele && o.returnTeleBank ? o.returnTeleBank : o.bankTile;
     try {
         const curPos = s.sdk.getState()?.player;
-        const farFromBank = !curPos || Math.max(Math.abs(curPos.worldX - o.bankTile.x), Math.abs(curPos.worldZ - o.bankTile.z)) > 16;
-        if (s.sdk.getInventory().length > 0) {
+        const farFromBank = !curPos || Math.max(Math.abs(curPos.worldX - startBank.x), Math.abs(curPos.worldZ - startBank.z)) > 16;
+        if (useReturnTele && o.returnTeleRunes) {
+            await openBankAt(s, startBank, 'ground spawn tele bank start', localStop);
+            const runeKeep = new Set(o.returnTeleRunes.map(r => r.id));
+            await depositPackFastOrBot(s, localStop, runeKeep);
+            const shortRunes = o.returnTeleRunes
+                .map(r => ({ id: r.id, amount: Math.max(0, r.amount - held(s, r.id)) }))
+                .filter(r => r.amount > 0);
+            if (shortRunes.length > 0 && !localStop()) {
+                await withdrawItemsBatchFast(s, shortRunes, { stop: localStop, timeoutTicks: 8 });
+            }
+            captureOpenBank(s);
+            await closeBankForWalk(s);
+        } else if (s.sdk.getInventory().length > 0) {
             await openBankAt(s, o.bankTile, 'ground spawn bank start', localStop);
             await depositPackFastOrBot(s, localStop);
             captureOpenBank(s);
@@ -1754,15 +1827,19 @@ async function gatherGroundSpawns(
 
         const targetSpot = { x: o.spawns[0]!.x, z: o.spawns[0]!.z, level: 0 };
         if (o.travel) {
+            const pNow = s.sdk.getState()?.player;
+            if (pNow && pNow.worldZ < 6400 && Math.max(Math.abs(pNow.worldX - 3097), Math.abs(pNow.worldZ - 3467)) > 25) {
+                await walkToTile(s, { x: 3097, z: 3467, level: 0 }, 'Edgeville dungeon trapdoor', localStop, 3, { noSpells: useReturnTele });
+            }
             await o.travel.walk(s as any, 'druid', targetSpot, moveGround, localStop, 2);
         } else if (o.itemId === SNAPE_GRASS_ID) {
             await walkPath(walker, [{ x: 3007, z: 3320, tol: 2 }, { x: targetSpot.x, z: targetSpot.z, tol: 2 }], { maxTicks: 180, stop: localStop });
             const p = s.sdk.getState()?.player;
             if (!p || Math.max(Math.abs(p.worldX - targetSpot.x), Math.abs(p.worldZ - targetSpot.z)) > 5) {
-                await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2);
+                await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2, { noSpells: useReturnTele });
             }
         } else {
-            await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2);
+            await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2, { noSpells: useReturnTele });
         }
 
         let collected = 0;
@@ -1802,20 +1879,32 @@ async function gatherGroundSpawns(
             await waitTicks(s, 1);
         }
 
-        if (o.travel) {
-            await moveGround(targetSpot.x, targetSpot.z, 2);
-            await o.travel.walk(s as any, 'druid', o.bankTile, moveGround, () => false, 3);
-        } else if (o.itemId === SNAPE_GRASS_ID) {
-            await walkPath(walker, [{ x: 3007, z: 3320, tol: 2 }, { x: o.bankTile.x, z: o.bankTile.z, tol: 3 }], { maxTicks: 180 });
-            const p = s.sdk.getState()?.player;
-            if (!p || Math.max(Math.abs(p.worldX - o.bankTile.x), Math.abs(p.worldZ - o.bankTile.z)) > 5) {
+        const wornWeapon = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+        let teleportedHome = false;
+        if (useReturnTele && hasFaladorTeleportRunes(wornWeapon, id => held(s, id))) {
+            const landed = await castFaladorTeleport(s, () => false);
+            const curAfter = s.sdk.getState()?.player;
+            if (landed && curAfter && curAfter.worldZ < 6400) {
+                teleportedHome = true;
+            }
+        }
+        const depositBank = teleportedHome && o.returnTeleBank ? o.returnTeleBank : o.bankTile;
+        if (!teleportedHome) {
+            if (o.travel) {
+                await moveGround(targetSpot.x, targetSpot.z, 2);
+                await o.travel.walk(s as any, 'druid', o.bankTile, moveGround, () => false, 3);
+            } else if (o.itemId === SNAPE_GRASS_ID) {
+                await walkPath(walker, [{ x: 3007, z: 3320, tol: 2 }, { x: o.bankTile.x, z: o.bankTile.z, tol: 3 }], { maxTicks: 180 });
+                const p = s.sdk.getState()?.player;
+                if (!p || Math.max(Math.abs(p.worldX - o.bankTile.x), Math.abs(p.worldZ - o.bankTile.z)) > 5) {
+                    await walkToTile(s, o.bankTile, 'return to bank', () => false, 3);
+                }
+            } else {
                 await walkToTile(s, o.bankTile, 'return to bank', () => false, 3);
             }
-        } else {
-            await walkToTile(s, o.bankTile, 'return to bank', () => false, 3);
         }
         meleeProtect?.set(false);
-        await openBankAt(s, o.bankTile, 'ground spawn bank end', () => false);
+        await openBankAt(s, depositBank, 'ground spawn bank end', () => false);
         await depositPackFastOrBot(s, () => false);
         captureOpenBank(s);
         await s.bot.closeBank();
@@ -2286,6 +2375,119 @@ async function buyJatixPestlePack(
     console.log(`DRUID_SUPPLY jatix_pestle pestle=${after[PESTLE_AND_MORTAR] ?? 0} eyes=${after[RECIPES.super_attack!.sec] ?? 0} tick=${s.tick()}`);
 }
 
+/**
+ * Buys Pestle & mortar (when needed) and Eyes of newt from Jatix in Falador-teleport return loops (~85t/trip
+ * instead of ~147t walking both ways), carrying coins + 1 Falador Teleport cast per trip.
+ */
+async function buyJatixSupplyWithTele(
+    s: Session,
+    o: {
+        needPestle: boolean;
+        eyeTarget: number;
+        maxSpend: number;
+        teleRunes: readonly { id: number; amount: number }[];
+        stop: () => boolean;
+    },
+): Promise<void> {
+    const start = s.tick();
+    const eyeId = RECIPES.super_attack!.sec;
+    const runeIds = o.teleRunes.map(r => r.id);
+    const keepIds = new Set<number>([995, ...runeIds]);
+    let needPestle = o.needPestle;
+    let trips = 0;
+    let coinsWithdrawn = 0;
+    const wornWeapon = () => s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+    for (let trip = 0; trip < 6 && !o.stop(); trip++) {
+        await openBankAt(s, FALADOR_WEST_BANK, 'jatix tele bank', o.stop);
+        await depositPackFastOrBot(s, o.stop, keepIds);
+        captureOpenBank(s);
+        const stockNow = currentStock(s);
+        if (needPestle && (stockNow[PESTLE_AND_MORTAR] ?? 0) > 0) needPestle = false;
+        const eyesLeft = isShopItemDrained('jatix', eyeId) ? 0 : Math.max(0, o.eyeTarget - (stockNow[eyeId] ?? 0));
+        if (!needPestle && eyesLeft <= 0) {
+            await depositPackFastOrBot(s, o.stop, new Set());
+            captureOpenBank(s);
+            await s.bot.closeBank();
+            break;
+        }
+        const bankRows = s.sdk.getState()?.bank.items ?? [];
+        const bankCoins = bankRows.find(i => i.id === 995)?.count ?? 0;
+        const wantCoinsInPack = Math.min(o.maxSpend - coinsWithdrawn + held(s, 995), held(s, 995) + bankCoins);
+        const addCoins = Math.max(0, Math.min(bankCoins, wantCoinsInPack - held(s, 995)));
+        if (held(s, 995) + addCoins < 10) {
+            await depositPackFastOrBot(s, o.stop, new Set());
+            captureOpenBank(s);
+            await s.bot.closeBank();
+            break;
+        }
+        const reqs: { id: number; amount: number }[] = [];
+        if (addCoins > 0) {
+            reqs.push({ id: 995, amount: addCoins });
+            coinsWithdrawn += addCoins;
+        }
+        for (const r of o.teleRunes) {
+            const short = Math.max(0, r.amount - held(s, r.id));
+            if (short > 0) reqs.push({ id: r.id, amount: short });
+        }
+        if (reqs.length > 0) {
+            await withdrawItemsBatchFast(s, reqs, { stop: o.stop, timeoutTicks: 8 });
+            captureOpenBank(s);
+        }
+        await closeBankForWalk(s);
+        if (o.stop()) break;
+        trips++;
+        // Keep noSpells: true so goTo never spends the carried return Falador Teleport on the outbound walk to Jatix.
+        await walkToTile(s, JATIX_SHOP_TILE, 'Jatix herblore shop', o.stop, 2, { noSpells: true });
+        if (o.stop()) break;
+        let boughtAny = false;
+        const open = await s.bot.openShop(/^jatix$/i);
+        if (open.success && await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen || o.stop(), { timeoutTicks: 8 })) {
+            const shelf = s.sdk.getState()?.shop?.shopItems ?? [];
+            if (needPestle) {
+                const pestle = shelf.find(i => i.id === PESTLE_AND_MORTAR && i.count > 0);
+                if (pestle) {
+                    await s.bot.buyFromShop(/^pestle and mortar$/i, 1);
+                    await waitUntil(s, () => held(s, PESTLE_AND_MORTAR) > 0 || o.stop(), { timeoutTicks: 5 });
+                    if (held(s, PESTLE_AND_MORTAR) > 0) {
+                        needPestle = false;
+                        boughtAny = true;
+                    }
+                } else {
+                    markShopItemDrained('jatix', PESTLE_AND_MORTAR);
+                    needPestle = false;
+                }
+            }
+            const freeSlots = Math.max(0, 28 - s.sdk.getInventory().length);
+            const eyeWant = Math.min(freeSlots, eyesLeft);
+            if (eyeWant > 0 && !o.stop()) {
+                const eyeShelf = shelf.find(i => i.id === eyeId && i.count > 0);
+                if (eyeShelf) {
+                    const beforeEyes = held(s, eyeId);
+                    await s.bot.buyFromShop(/^eye of newt$/i, Math.min(eyeWant, eyeShelf.count));
+                    await waitUntil(s, () => held(s, eyeId) > beforeEyes || o.stop(), { timeoutTicks: 5 });
+                    if (held(s, eyeId) > beforeEyes) boughtAny = true;
+                } else {
+                    markShopItemDrained('jatix', eyeId);
+                }
+            }
+            await s.bot.closeShop().catch(() => undefined);
+        }
+        if (o.stop()) break;
+        if (hasFaladorTeleportRunes(wornWeapon(), id => held(s, id))) {
+            await castFaladorTeleport(s, o.stop);
+        }
+        if (!boughtAny) break;
+    }
+    if (!o.stop()) {
+        await openBankAt(s, FALADOR_WEST_BANK, 'jatix tele bank end', o.stop);
+        await depositPackFastOrBot(s, o.stop, new Set());
+        captureOpenBank(s);
+        await s.bot.closeBank();
+    }
+    const after = currentStock(s);
+    console.log(`DRUID_SUPPLY jatix_tele pestle=${after[PESTLE_AND_MORTAR] ?? 0} eyes=${after[eyeId] ?? 0} trips=${trips} ticks=${s.tick() - start}`);
+}
+
 /** 'skipped': the seller's shelf was camped or seen short and another source serves; a later trip past it can buy. */
 async function stockDruidSupplies(
     s: Session, profile: 'ardy' | 'betty' | 'taverley', targetXp: number, stop: () => boolean, wizardsVials = false,
@@ -2302,6 +2504,32 @@ async function stockDruidSupplies(
     const needPestle = profile === 'taverley'
         && shouldBuyJatixPestle(stock, level, targetXp - xp, herbSource)
         && !isShopItemDrained('jatix', PESTLE_AND_MORTAR);
+    if (profile === 'taverley' && herbSource === 'goutweed' && (needPestle || (order && !isShopItemDrained(npc, id)))) {
+        const { campedFor, seenShortFor } = await import('../quest/sweep-travel');
+        const npcId = DRUID_SUPPLY_SELLER[profile];
+        const skipEyes = !!order && skipDruidSupplyShop({
+            npcId, itemId: id, want: order.maxItems ?? 1, otherSource: (stock[id] ?? 0) > 0,
+            camped: campedFor(s.name), seenShort: seenShortFor(s.name),
+        });
+        const eyeTarget = !skipEyes && order && !isShopItemDrained(npc, id) ? (order.stockTarget ?? 0) : (stock[id] ?? 0);
+        const missingEyes = Math.max(0, eyeTarget - (stock[id] ?? 0));
+        const wornWeapon = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+        const perTripItems = 27 - (goutweedSupplyFaladorRunes(wornWeapon, stock, targetXp - xp, 1).length || 3);
+        const plannedTrips = Math.max(1, Math.ceil(((needPestle ? 1 : 0) + missingEyes) / Math.max(1, perTripItems)));
+        const teleRunes = (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 37 && hasDirectChannel(s)
+            ? goutweedSupplyFaladorRunes(wornWeapon, stock, targetXp - xp, plannedTrips)
+            : [];
+        if (teleRunes.length > 0 && (needPestle || missingEyes > 0)) {
+            await buyJatixSupplyWithTele(s, {
+                needPestle,
+                eyeTarget,
+                maxSpend: Math.min(750, Math.max(50, order?.maxSpend ?? 50)),
+                teleRunes,
+                stop,
+            });
+            return skipEyes && !needPestle ? 'skipped' : 'done';
+        }
+    }
     if (needPestle) {
         const eyesWanted = order && !isShopItemDrained(npc, id) ? (order.maxItems ?? 0) : 0;
         await buyJatixPestlePack(s, eyesWanted, Math.min(180, Math.max(10, order?.maxSpend ?? 50)), stop);
@@ -3555,8 +3783,19 @@ export async function runHerbloreDruids(
         const runSecondaryGather = async (method: SecondarySourceKind, want: number): Promise<void> => {
             const rem = Math.max(200, opts.cap - (s.tick() - start));
             const remXp = Math.max(0, targetXp - currentXp());
-            const readyXp = readyStockBrewXp(currentLevel(), currentStock(s), reserveExclude);
-            const wantBatch = capSecondaryBatchToTargetXp(method, want, remXp, readyXp);
+            const stockNow = currentStock(s);
+            const readyXp = readyStockBrewXp(currentLevel(), stockNow, reserveExclude);
+            const wornWeapon = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+            const faladorTeleRunes = opts.herbSource === 'goutweed' && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 37
+                ? goutweedSupplyFaladorRunes(wornWeapon, stockNow, remXp, 1)
+                : [];
+            const maxSlots = faladorTeleRunes.length > 0 && (method === 'eggs' || method === 'snape' || method === 'scales')
+                ? (method === 'scales' ? 21 : 28) - faladorTeleRunes.length
+                : undefined;
+            const wantBatch = capSecondaryBatchToTargetXp(method, want, remXp, readyXp, {
+                herbSource: opts.herbSource,
+                maxSlots,
+            });
             if (method === 'eggs') {
                 secondariesGathered += await gatherGroundSpawns(s, {
                     itemId: RED_SPIDERS_EGGS_ID,
@@ -3566,6 +3805,7 @@ export async function runHerbloreDruids(
                     cap: Math.min(1800, rem),
                     stop,
                     travel: createEdgevilleTravel(s as any, true),
+                    ...(faladorTeleRunes.length > 0 ? { returnTeleBank: FALADOR_WEST_BANK, returnTeleRunes: faladorTeleRunes } : {}),
                 });
             } else if (method === 'snape') {
                 secondariesGathered += await gatherGroundSpawns(s, {
@@ -3575,6 +3815,7 @@ export async function runHerbloreDruids(
                     want: wantBatch,
                     cap: Math.min(1800, rem),
                     stop,
+                    ...(faladorTeleRunes.length > 0 ? { returnTeleBank: FALADOR_WEST_BANK, returnTeleRunes: faladorTeleRunes } : {}),
                 });
             } else {
                 const combatTarget = method === 'limpwurt' ? 'giant' : method === 'scales' ? 'taverley_scales' : 'unicorn';
@@ -3590,6 +3831,7 @@ export async function runHerbloreDruids(
                         cap: Math.min(2500, rem),
                         maximum: method === 'scales' ? wantBatch : Math.max(1, wantBatch * 2),
                         includeGlobalLoot: false,
+                        ...(method === 'scales' && faladorTeleRunes.length > 0 ? { returnTeleport: 'falador' as const } : {}),
                         stop,
                     });
                 } finally {
@@ -3751,8 +3993,15 @@ export async function runHerbloreDruids(
             druidTrips++;
             if (opts.herbSource === 'goutweed') {
                 tripStartXp = currentXp();
-                const tripsLeft = goutweedTripsRemaining(targetXp - currentXp());
-                const trip = await runGoutweedTrip(s, goutweedDeps, { bank: activeBank, stop, tripsLeft });
+                const remXpNow = Math.max(0, targetXp - currentXp());
+                const tripsLeft = goutweedTripsRemaining(remXpNow);
+                const want = goutweedTripWant(remXpNow, readyStockBrewXp(currentLevel(), currentStock(s), reserveExclude));
+                const trip = await runGoutweedTrip(s, goutweedDeps, {
+                    bank: activeBank,
+                    stop,
+                    tripsLeft,
+                    ...(want !== undefined ? { want } : {}),
+                });
                 lastTripHerbs = trip.herbs;
                 if (trip.herbs === 0 && trip.goutweed === 0 && !stop()) throw Error(`goutweed trip ${druidTrips} gave no herbs`);
                 continue;

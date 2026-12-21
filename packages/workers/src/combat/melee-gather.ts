@@ -2794,9 +2794,41 @@ export async function ensureSurfaceGroundEntry(
     }
 }
 
+/**
+ * Compute shortfall runes to withdraw from bank for a single return Falador Teleport cast from an underground
+ * gather spot (e.g. Taverley Blue dragon scales), or `null` if Magic < 37, pack lacks room, or bank lacks runes.
+ */
+export function planCombatReturnTeleportRunes(
+    worn: readonly { id: number }[],
+    bank: readonly { id: number; count: number }[],
+    inv: readonly { id: number; count: number }[],
+    magicLevel: number,
+    spell: 'falador',
+): { id: number; amount: number }[] | null {
+    if (spell !== 'falador' || magicLevel < 37) return null;
+    const hasAirStaff = worn.some(i => i.id === 1381 || i.id === 1397 || i.id === 1405);
+    const hasWaterStaff = worn.some(i => i.id === 1383 || i.id === 1395 || i.id === 1403);
+    const reqs: { id: number; amount: number }[] = [{ id: 563, amount: 1 }];
+    if (!hasAirStaff) reqs.push({ id: 556, amount: 3 });
+    if (!hasWaterStaff) reqs.push({ id: 555, amount: 1 });
+    const needed: { id: number; amount: number }[] = [];
+    let newSlots = 0;
+    for (const r of reqs) {
+        const haveInv = countById(inv, r.id);
+        const short = Math.max(0, r.amount - haveInv);
+        if (short <= 0) continue;
+        if (countById(bank, r.id) < short) return null;
+        if (haveInv === 0) newSlots++;
+        needed.push({ id: r.id, amount: short });
+    }
+    if (28 - inv.length < newSlots) return null;
+    return needed;
+}
+
 async function prepareGenericCombatBankExtras(
     s: CombatSession,
     targetConf: { dragonShield?: boolean; dustyKey?: boolean; requireTelegrab?: boolean; yanille?: boolean },
+    returnTeleport?: 'falador',
 ): Promise<{ equipShield: boolean }> {
     const worn = s.sdk.getState()?.equipment ?? [];
     const needShield = !!targetConf.dragonShield && !worn.some(i => i.id === TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID);
@@ -2814,6 +2846,23 @@ async function prepareGenericCombatBankExtras(
     if (targetConf.requireTelegrab) {
         if (countItems(s as Session, /^law rune$/i) < 10) batchReqs.push({ id: 563, amount: 25 });
         if (!hasAirStaff && countItems(s as Session, /^air rune$/i) < 10) batchReqs.push({ id: 556, amount: 25 });
+    }
+    if (returnTeleport === 'falador') {
+        const bankItems = s.sdk.getState()?.bank?.items ?? s.bankObservation?.()?.items ?? [];
+        const teleReqs = planCombatReturnTeleportRunes(
+            worn,
+            bankItems,
+            s.sdk.getInventory(),
+            s.sdk.getSkill('Magic')?.baseLevel ?? 1,
+            'falador',
+        );
+        if (teleReqs) {
+            for (const r of teleReqs) {
+                const existing = batchReqs.find(b => b.id === r.id);
+                if (existing) existing.amount += r.amount;
+                else batchReqs.push(r);
+            }
+        }
     }
     if (batchReqs.length) {
         await withdrawFastOrBot(s, batchReqs, { timeoutTicks: 6 });
@@ -3102,6 +3151,8 @@ export async function runGenericCombatSession(
         includeGlobalLoot?: boolean;
         ignoreLootIds?: readonly number[];
         onlyLootId?: number;
+        /** Optional standard spell cast when returning to bank from underground (e.g. 'falador' for Taverley scales). */
+        returnTeleport?: 'falador';
     },
 ): Promise<{ ok: boolean; kills: number; itemsLooted: number; bankTrips: number; walkTicks: number; detail: string; untilHeld?: boolean }> {
     const TARGET_KEY = opts.target.toLowerCase();
@@ -3269,6 +3320,20 @@ export async function runGenericCombatSession(
         };
         const bankTrip = async (): Promise<boolean> => {
             await prayerFlicker.tick(false);
+            if (opts.returnTeleport === 'falador' && (pos()?.worldZ ?? 0) >= 6400 && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 37) {
+                const wornNow = s.sdk.getState()?.equipment ?? [];
+                const invNow = s.sdk.getInventory();
+                const hasAir = wornNow.some(i => i.id === 1381 || i.id === 1397 || i.id === 1405) || countById(invNow, 556) >= 3;
+                const hasWater = wornNow.some(i => i.id === 1383 || i.id === 1395 || i.id === 1403) || countById(invNow, 555) >= 1;
+                if (countById(invNow, 563) >= 1 && hasAir && hasWater) {
+                    const comp = componentId('magic:falador_teleport');
+                    const directFn = (s as { direct?: (cmd: unknown) => Promise<{ success?: boolean } | undefined> }).direct;
+                    const clickFn = (s.sdk as { sendClickComponent?: (c: number) => Promise<{ success?: boolean }> }).sendClickComponent;
+                    if (typeof directFn === 'function') await directFn({ type: 'clickComponent', componentId: comp, reason: 'SDK' }).catch(() => undefined);
+                    else if (typeof clickFn === 'function') await clickFn(comp).catch(() => undefined);
+                    await waitUntil(s, () => (pos()?.worldZ ?? 9999) < 6400 || over() || stopCheck() || lifeDied(), { timeoutTicks: 8 });
+                }
+            }
             if (!(await combatBankWalk(() => walk(conf.bankSpot.x, conf.bankSpot.z, 4), () => !recoveringPotions && over()))) {
                 capped = true;
                 return false;
@@ -3297,7 +3362,12 @@ export async function runGenericCombatSession(
                 })).weaponChanged;
                 console.log(combatKitLine('bank', s.sdk.getState()?.equipment ?? []));
             }
-            const extras = await prepareGenericCombatBankExtras(s, targetConf);
+            const wantReturnTele = opts.returnTeleport === 'falador'
+                && !recoveringPotions
+                && !(targetConf.gatherOnly && maximum !== undefined && itemsLooted >= maximum)
+                ? 'falador'
+                : undefined;
+            const extras = await prepareGenericCombatBankExtras(s, targetConf, wantReturnTele);
             // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
             // return of the potion cleanup takes no food, because the run ends there.
             const fed = foodWant === 0 || recoveringPotions || (await withdrawCombatFood(s, admissionGuard ? admissionGuard.foodWant(foodWant) : foodWant)) > 0;

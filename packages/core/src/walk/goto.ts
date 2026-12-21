@@ -173,6 +173,20 @@ export const withoutJewelry = (a: Account): Account => {
     for (const k of Object.keys(counts)) if (TELEPORT_JEWELRY_RE.test(k)) counts[k] = 0;
     return { ...a, items, counts };
 };
+/** Masks teleport jewelry and/or law runes from a bank snapshot so goTo never plans a masked bank-stop teleport. */
+export function applyWalkStockMask(
+    rawStock: { coins: number; items?: Record<string, number> } | undefined,
+    opts: Pick<WalkOptions, 'noJewelry' | 'noSpells'>,
+): { coins: number; items?: Record<string, number> } | undefined {
+    if (!rawStock || (!opts.noJewelry && !opts.noSpells)) return rawStock;
+    const items = Object.fromEntries(
+        Object.entries(rawStock.items ?? {}).filter(([k]) =>
+            (!opts.noJewelry || !TELEPORT_JEWELRY_RE.test(k))
+            && (!opts.noSpells || k !== 'lawrune'),
+        ),
+    );
+    return { ...rawStock, items };
+}
 export const withoutTeleports = (a: Account): Account => withoutJewelry(withoutSpells(a));
 export { withoutReserveCounts };
 /**
@@ -290,7 +304,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         }
         rawStock = { ...rawStock, items };
     }
-    const stock = opts.noJewelry && rawStock ? { coins: rawStock.coins, items: Object.fromEntries(Object.entries(rawStock.items ?? {}).filter(([k]) => !TELEPORT_JEWELRY_RE.test(k))) } : rawStock;
+    const stock = applyWalkStockMask(rawStock, opts);
     const budgetMs = opts.planBudgetMs ?? ROUTE_BUDGET_MS;
     const canStageFood = Boolean(hasBank && !opts.noFoodStage && rawStock);
     const bankItemsCount = rawStock?.items ? Object.keys(rawStock.items).length : 0;
