@@ -14,7 +14,8 @@ import { canUseFastUnequipDirect, depositRunePack, openObservedRuneBank, unequip
 import { ESSENCE_SITES, type EssenceSite, parseEssenceSite, runEssenceGatherer } from '../gather/mining';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isStopFilePresent } from '../stop';
-import { AIR, ALL_ALTARS_BY_NAME, ESSENCE, RING_OF_DUELING_IDS, insideRuneAltar, nearestBankForAltar } from './altars';
+import { AIR, ALL_ALTARS_BY_NAME, ESSENCE, RING_OF_DUELING_IDS, insideRuneAltar, nearestBankForAltar, runeAltarStaging } from './altars';
+import { craftAirRunes, enterAirAltar, RUNECRAFT_CRAFT_DELAY_TICKS } from './air';
 import { RUNE_BANK_XP_RATE, runeBankTarget, runRuneBankCraft } from './bank-craft';
 import { type RunecraftExternalDeps, xpForLevel } from './types';
 import { countById } from '../../../core/src/inventory-count';
@@ -63,7 +64,7 @@ export interface StrictFireDeps {
         s: Session,
         target?: number,
         options?: Parameters<typeof runRuneBankCraft>[2],
-    ) => Promise<{ ok: boolean; level: number; consumed: number; crafted: number; trips: number; xp?: number | null; failure?: string }>;
+    ) => Promise<{ ok: boolean; level: number; consumed: number; crafted: number; trips: number; xp?: number | null; failure?: string; pausedForRestock?: boolean }>;
     travel?: (s: Session, to: Tile) => Promise<{ ok: boolean; detail?: string }>;
     getWorld?: typeof defaultGetWorld;
     accountOf?: typeof defaultAccountOf;
@@ -109,6 +110,7 @@ const LAW_RUNE = 563;
 const CHISEL_ID = 1755;
 const COINS_ID = 995;
 const DIAMOND_ID = 1601;
+const UNCUT_DIAMOND_ID = 1617;
 const RING_MOULD_ID = 1592;
 const UNCUT_EMERALD_ID = 1621;
 const CUT_EMERALD_ID = 1605;
@@ -143,6 +145,7 @@ export interface DuelingPrepPlan {
     buyAlKharidCut: boolean;
     buyAlKharidUncut: boolean;
     sellDiamondAt: 'ardy' | 'alkharid' | null;
+    cutUncutDiamondToSell: boolean;
     takeGoldBars: number;
     takeGoldOres: number;
     oresNeededToMine: number;
@@ -179,6 +182,12 @@ export function planDuelingPrep(opts: {
     canClickComponent: boolean;
     allowGoldMine?: boolean;
     maxRings?: number;
+    /** Cut Diamonds (`1601`) to keep untouched in bank (e.g. `1` for Slayer's Zanaris market entry). */
+    reserveCutDiamonds?: number;
+    /** Shop restock gates: default true; Pass 2 passes observed stock so empty shops are never visited. */
+    allowAlKharidCut?: boolean;
+    allowAlKharidUncut?: boolean;
+    allowArdyCut?: boolean;
 }): DuelingPrepPlan | null {
     const {
         bankItems,
@@ -214,6 +223,10 @@ export function planDuelingPrep(opts: {
     const earths = bankCount(EARTH_RUNE);
     const coins = bankCount(COINS_ID);
     const diamonds = bankCount(DIAMOND_ID);
+    const reserveCutDiamonds = Math.max(0, opts.reserveCutDiamonds ?? 0);
+    const surplusCutDiamonds = Math.max(0, diamonds - reserveCutDiamonds);
+    const canCutDiamondToSell = surplusCutDiamonds < 1 && hasChisel && craftingLevel >= 43 && bankCount(UNCUT_DIAMOND_ID) >= 1;
+    const hasSellableDiamond = surplusCutDiamonds >= 1 || canCutDiamondToSell;
     const pickaxeId = pickaxeForDuelingGold(bankItems, miningLevel);
     const canMineGold = allowGoldMine && miningLevel >= 40 && pickaxeId !== undefined;
     const canArdyTeleNow = canArdyTele && canClickComponent && magicLevel >= 51 && laws >= 3 && waters >= 2 && earths >= 1;
@@ -225,12 +238,13 @@ export function planDuelingPrep(opts: {
 
         const shortEmeralds = Math.max(0, n - bankedEmeralds);
         if (shortEmeralds > 0 && !canShop) continue;
-        const buyAlKharidUncut = shortEmeralds >= 1 && hasChisel;
+        const buyAlKharidUncut = shortEmeralds >= 1 && hasChisel && opts.allowAlKharidUncut !== false;
         const rem1 = shortEmeralds - (buyAlKharidUncut ? 1 : 0);
-        const buyAlKharidCut = rem1 >= 1;
+        const buyAlKharidCut = rem1 >= 1 && opts.allowAlKharidCut !== false;
         const rem2 = rem1 - (buyAlKharidCut ? 1 : 0);
-        const buyArdyEmerald = rem2 >= 1;
-        if (rem2 > 1) continue;
+        const buyArdyEmerald = rem2 >= 1 && opts.allowArdyCut !== false;
+        const rem3 = rem2 - (buyArdyEmerald ? 1 : 0);
+        if (rem3 > 0) continue;
         const canArdyForOres = oresNeededToMine === 0 || safeBrimhaven;
         if (buyArdyEmerald && (!canArdyTeleNow || !canArdyForOres)) continue;
 
@@ -256,22 +270,23 @@ export function planDuelingPrep(opts: {
         let takeCoins = 0;
         if (coins >= coinsNeeded) {
             takeCoins = coinsNeeded;
-        } else if (canSellDiamond && diamonds >= 1 && useArdyRoute && coins + ARDY_DIAMOND_SELL >= coinsNeeded) {
+        } else if (canSellDiamond && hasSellableDiamond && useArdyRoute && coins + ARDY_DIAMOND_SELL >= coinsNeeded) {
             sellDiamondAt = 'ardy';
             takeCoins = Math.min(coins, coinsNeeded);
-        } else if (canSellDiamond && diamonds >= 1 && !useArdyRoute && (buyAlKharidCut || buyAlKharidUncut) && coins + AL_KHARID_DIAMOND_SELL >= coinsNeeded) {
+        } else if (canSellDiamond && hasSellableDiamond && !useArdyRoute && (buyAlKharidCut || buyAlKharidUncut) && coins + AL_KHARID_DIAMOND_SELL >= coinsNeeded) {
             sellDiamondAt = 'alkharid';
             takeCoins = Math.min(coins, coinsNeeded);
         } else {
             continue;
         }
+        const cutUncutDiamondToSell = sellDiamondAt !== null && surplusCutDiamonds < 1 && canCutDiamondToSell;
 
         const takeGoldBars = Math.min(goldBars, n);
         const takeGoldOres = Math.min(goldOresBank, n - takeGoldBars);
         const bankedEmeraldsToTake = n - (buyArdyEmerald ? 1 : 0) - (buyAlKharidCut ? 1 : 0) - (buyAlKharidUncut ? 1 : 0);
         const takeCutEmeralds = Math.min(cutEmeralds, bankedEmeraldsToTake);
         const takeUncutEmeralds = bankedEmeraldsToTake - takeCutEmeralds;
-        const needsChisel = takeUncutEmeralds > 0 || buyAlKharidUncut;
+        const needsChisel = takeUncutEmeralds > 0 || buyAlKharidUncut || cutUncutDiamondToSell;
 
         const withdrawSlots = takeGoldBars + takeGoldOres + 1 + takeCutEmeralds + takeUncutEmeralds
             + (needsChisel ? 1 : 0) + 2 + (oresNeededToMine > 0 ? 1 : 0)
@@ -297,6 +312,7 @@ export function planDuelingPrep(opts: {
             buyAlKharidCut,
             buyAlKharidUncut,
             sellDiamondAt,
+            cutUncutDiamondToSell,
             takeGoldBars,
             takeGoldOres,
             oresNeededToMine,
@@ -338,7 +354,54 @@ export function hasDuelingGoldSource(
     return allowGoldMine && miningLevel >= 40 && pickaxeForDuelingGold(bankItems, miningLevel) !== undefined;
 }
 
-/** Craft Ring(s) of Dueling(8) from Al Kharid Bank supplies and teleport to Castle Wars Arena. */
+export type DuelingRestockPeekPhase = 'none' | 'peek-post-rings' | 'peek-35k' | 'peek-40k';
+
+/**
+ * Pure scheduler for zero-waste mid-run Al Kharid Gem Trader restock peeks along the Fire Exit -> Al Kharid Bank walk.
+ * - `alkharid.inv` cut emerald & `ardougne_east.inv` cut emerald restock together every `World.currentTick % 35_000 === 0`.
+ * - `alkharid.inv` uncut emerald restocks every `World.currentTick % 40_000 === 0`.
+ */
+export function decideDuelingRestockPeek(opts: {
+    pass1ShopBuyTick: number;
+    currentTick: number;
+    bankEssence: number;
+    spareCosmics: number;
+    peek1Done: boolean;
+    peek35kDone: boolean;
+    peek40kDone: boolean;
+    pass2Done: boolean;
+}): DuelingRestockPeekPhase {
+    if (opts.pass2Done || opts.pass1ShopBuyTick < 0 || opts.spareCosmics < 1 || opts.bankEssence < 400) return 'none';
+    const elapsed = opts.currentTick - opts.pass1ShopBuyTick;
+    if (!opts.peek1Done) return 'peek-post-rings';
+    if (!opts.peek35kDone && elapsed >= 35_020) return 'peek-35k';
+    if (!opts.peek40kDone && opts.spareCosmics >= 3 && elapsed >= 40_020 && opts.bankEssence >= 500) return 'peek-40k';
+    return 'none';
+}
+
+/** Decide whether observed Al Kharid Gem Trader stock justifies pausing for Pass 2 now vs deferring for a 3-ring bundle. */
+export function shouldTriggerRestockPass2(opts: {
+    cutStock: number;
+    uncutStock: number;
+    spareCosmics: number;
+    canArdyTele: boolean;
+    hasChisel: boolean;
+    bankEssence: number;
+    elapsed: number;
+}): boolean {
+    const cutRings = opts.cutStock >= 1 ? (opts.canArdyTele ? 2 : 1) : 0;
+    const uncutRings = opts.uncutStock >= 1 && opts.hasChisel ? 1 : 0;
+    const availRings = Math.min(opts.spareCosmics, cutRings + uncutRings);
+    if (availRings < 1) return false;
+    // Defer 2->3 rings when >= 3 spare Cosmics remain and plenty of essence is left before the 40k uncut restock:
+    // bundling 3 rings into one Pass 2 trip (~202t) saves ~520t net vs ~287t for 2 rings, at zero extra walk cost.
+    if (availRings === 2 && opts.spareCosmics >= 3 && opts.uncutStock === 0 && opts.hasChisel && opts.bankEssence >= 1100 && opts.elapsed < 40_020) {
+        return false;
+    }
+    return availRings >= 2 || (!opts.canArdyTele && availRings >= 1 && opts.bankEssence >= 400);
+}
+
+/** Craft Ring(s) of Dueling(8) from bank supplies and teleport to Castle Wars Arena (or deposit at Al Kharid Bank when pre-mining). */
 export async function craftAlKharidDuelingToCastleWars(
     s: Session,
     opts: {
@@ -347,6 +410,15 @@ export async function craftAlKharidDuelingToCastleWars(
         maxRings?: number;
         allowGoldMine?: boolean;
         storeExtrasAtCastleWars?: boolean;
+        /** When true (pre-mining Pass 1), walk 10t from Al Kharid Furnace to Al Kharid Bank and deposit all rings with 0 charges spent. */
+        finishAtAlKharidBank?: boolean;
+        /** Leave Al Kharid Bank open after `finishAtAlKharidBank` deposit so caller can immediately withdraw Watchtower runes. */
+        leaveBankOpen?: boolean;
+        reserveCutDiamonds?: number;
+        allowAlKharidCut?: boolean;
+        allowAlKharidUncut?: boolean;
+        allowArdyCut?: boolean;
+        onShopBuy?: (tick: number) => void;
         bankItems?: readonly { id: number; count: number }[];
     },
 ): Promise<boolean> {
@@ -435,6 +507,10 @@ export async function craftAlKharidDuelingToCastleWars(
         canClickComponent,
         allowGoldMine: opts.allowGoldMine !== false && canInteractLoc,
         maxRings: opts.maxRings ?? 10,
+        reserveCutDiamonds: opts.reserveCutDiamonds,
+        allowAlKharidCut: opts.allowAlKharidCut,
+        allowAlKharidUncut: opts.allowAlKharidUncut,
+        allowArdyCut: opts.allowArdyCut,
     });
     if (!plan) return false;
     console.log('DUELING_PREP_PLAN ' + JSON.stringify({
@@ -445,7 +521,9 @@ export async function craftAlKharidDuelingToCastleWars(
         buyAlKharidCut: plan.buyAlKharidCut,
         buyAlKharidUncut: plan.buyAlKharidUncut,
         sellDiamondAt: plan.sellDiamondAt,
+        cutUncutDiamondToSell: plan.cutUncutDiamondToSell,
         oresNeededToMine: plan.oresNeededToMine,
+        finishAtAlKharidBank: !!opts.finishAtAlKharidBank,
     }));
 
     if (s.sdk.getInventory().length > 0) await depositAll('dueling-prep-clean');
@@ -464,7 +542,7 @@ export async function craftAlKharidDuelingToCastleWars(
         ...(plan.waterRunes > 0 ? [{ id: WATER_RUNE, amount: plan.waterRunes }] : []),
         ...(plan.earthRunes > 0 ? [{ id: EARTH_RUNE, amount: plan.earthRunes }] : []),
         ...(plan.takeCoins > 0 ? [{ id: COINS_ID, amount: plan.takeCoins }] : []),
-        ...(plan.sellDiamondAt ? [{ id: DIAMOND_ID, amount: 1 }] : []),
+        ...(plan.sellDiamondAt ? [{ id: plan.cutUncutDiamondToSell ? UNCUT_DIAMOND_ID : DIAMOND_ID, amount: 1 }] : []),
     ];
     const liveBank = s.sdk.getState()?.bank?.items ?? [];
     const ready = reqs.every(r => liveBank.some(i => i.id === r.id && i.count >= r.amount)) && s.sdk.getInventory().length === 0;
@@ -520,6 +598,18 @@ export async function craftAlKharidDuelingToCastleWars(
         if (stop() || (!spec.sellDiamond && !spec.buyCut && !spec.buyUncut)) return;
         const tr = await travel(s, spec.tile);
         if (!tr.ok || stop()) return;
+        if (spec.sellDiamond && invCount(DIAMOND_ID) < 1 && invCount(UNCUT_DIAMOND_ID) >= 1) {
+            const chisel = s.sdk.getInventory().find(i => i.id === CHISEL_ID);
+            const uncutDiamond = s.sdk.getInventory().find(i => i.id === UNCUT_DIAMOND_ID);
+            if (chisel && uncutDiamond) {
+                const beforeCut = invCount(DIAMOND_ID);
+                await s.sdk.sendUseItemOnItem(chisel.slot, uncutDiamond.slot);
+                await waitUntil(s, () => stop() || invCount(DIAMOND_ID) > beforeCut, { timeoutTicks: 8 });
+                if (s.sdk.getState()?.player?.delayed) {
+                    await waitUntil(s, () => stop() || !s.sdk.getState()?.player?.delayed, { timeoutTicks: 4 });
+                }
+            }
+        }
         const opened = await s.bot.openShop(spec.npc).catch(() => ({ success: false }));
         if (!opened.success || stop()) return;
         try {
@@ -527,10 +617,12 @@ export async function craftAlKharidDuelingToCastleWars(
                 await s.bot.sellToShop(/^diamond$/i, 1).catch(() => ({ success: false }));
             }
             if (spec.buyUncut && invCount(CHISEL_ID) >= 1 && invCount(COINS_ID) >= AL_KHARID_UNCUT_EMERALD_PRICE) {
-                await s.bot.buyFromShop(/^uncut emerald$/i, 1).catch(() => ({ success: false }));
+                const boughtUncut = await s.bot.buyFromShop(/^uncut emerald$/i, 1).catch(() => ({ success: false }));
+                if (boughtUncut?.success) opts.onShopBuy?.(s.tick());
             }
             if (spec.buyCut) {
-                await s.bot.buyFromShop(/^emerald$/i, 1).catch(() => ({ success: false }));
+                const boughtCut = await s.bot.buyFromShop(/^emerald$/i, 1).catch(() => ({ success: false }));
+                if (boughtCut?.success) opts.onShopBuy?.(s.tick());
             }
         } finally {
             if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop().catch(() => undefined);
@@ -638,6 +730,10 @@ export async function craftAlKharidDuelingToCastleWars(
         if (invCount(EMERALD_RING_ID) < 1) return false;
     }
     if (s.sdk.getState()?.dialog?.isOpen) await s.bot.dismissBlockingUI();
+    // crafting_jewelry finishes the last ring with p_delay(2); wait until !delayed so the first Lvl-2 Enchant is never refused.
+    if (s.sdk.getState()?.player?.delayed) {
+        await waitUntil(s, () => stop() || !s.sdk.getState()?.player?.delayed, { timeoutTicks: 6 });
+    }
 
     const enchantComp = componentId('magic:enchant_lvl2');
     while (invCount(EMERALD_RING_ID) > 0 && invCount(COSMIC_RUNE) >= 1 && invCount(AIR_RUNE) >= 3 && !stop()) {
@@ -654,6 +750,22 @@ export async function craftAlKharidDuelingToCastleWars(
         await waitTicks(s, 2);
     }
     if (invCount(RING_OF_DUELING_8_ID) < 1) return false;
+
+    if (opts.finishAtAlKharidBank) {
+        const craftedRings = invCount(RING_OF_DUELING_8_ID);
+        const trAk = await travel(s, AL_KHARID_BANK_TILE);
+        if (!trAk.ok || stop()) return false;
+        await depositAll('dueling-pre-mine-deposit');
+        if (!opts.leaveBankOpen && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+        console.log('DUELING_PREP_DONE ' + JSON.stringify({
+            craftedRings,
+            targetRings: plan.targetRings,
+            useArdyRoute: plan.useArdyRoute,
+            finishAtAlKharidBank: true,
+            at: pos() ? { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } : null,
+        }));
+        return true;
+    }
 
     const cwTele = () => {
         const p = pos();
@@ -873,7 +985,17 @@ export async function runStrictFireRunecraft(
         return false;
     };
 
-    const tryCraftInitialDuelingRing = async (fireBank: Tile): Promise<boolean> => {
+    const tryCraftInitialDuelingRing = async (
+        fireBank: Tile,
+        extraOpts: {
+            finishAtAlKharidBank?: boolean;
+            leaveBankOpen?: boolean;
+            allowAlKharidCut?: boolean;
+            allowAlKharidUncut?: boolean;
+            allowArdyCut?: boolean;
+            onShopBuy?: (tick: number) => void;
+        } = {},
+    ): Promise<boolean> => {
         if (stop() || xpForLevel(targetLevel) - rcXp() < 756 || remainingCap() <= 300) return false;
         if (!pos() || cheb(pos()!, fireBank) > 20) return false;
         const maxRingsByXp = Math.max(1, Math.floor((xpForLevel(targetLevel) - rcXp()) / (26 * 7 * (options.xpRate ?? RUNE_BANK_XP_RATE) * 4)));
@@ -882,9 +1004,55 @@ export async function runStrictFireRunecraft(
             travel,
             maxRings: maxRingsByXp,
             allowGoldMine: true,
-            storeExtrasAtCastleWars: true,
+            storeExtrasAtCastleWars: !extraOpts.finishAtAlKharidBank,
+            finishAtAlKharidBank: extraOpts.finishAtAlKharidBank,
+            leaveBankOpen: extraOpts.leaveBankOpen,
+            reserveCutDiamonds: targetLevel >= 99 ? 1 : 0,
+            allowAlKharidCut: extraOpts.allowAlKharidCut,
+            allowAlKharidUncut: extraOpts.allowAlKharidUncut,
+            allowArdyCut: extraOpts.allowArdyCut,
+            onShopBuy: extraOpts.onShopBuy,
             bankItems: bankItemsNow(),
         });
+    };
+
+    let pass1ShopBuyTick = -1;
+    let peek1Done = false;
+    let peek35kDone = false;
+    let peek40kDone = false;
+    let pass2Done = false;
+    let restockStock: { cut: boolean; uncut: boolean } | null = null;
+    const currentRestockStock = (): { cut: boolean; uncut: boolean } | null => restockStock;
+
+    const rubRingToCastleWars = async (): Promise<boolean> => {
+        const cwTele = () => {
+            const p = pos();
+            return !!p && p.level === CASTLE_WARS_TELE_AT.level && Math.max(Math.abs(p.worldX - CASTLE_WARS_TELE_AT.x), Math.abs(p.worldZ - CASTLE_WARS_TELE_AT.z)) <= 12;
+        };
+        for (let attempt = 0; attempt < 2 && !cwTele() && !stop(); attempt++) {
+            const ring = RING_OF_DUELING_IDS.map(id => s.sdk.getInventory().find(i => i.id === id)).find(Boolean);
+            if (!ring) break;
+            if (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.modalOpen) {
+                await s.bot.dismissBlockingUI();
+            }
+            const rubOp = ring.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
+            if (typeof s.direct === 'function') {
+                await s.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: rubOp, reason: 'SDK' });
+            } else if (typeof s.sdk.sendUseItem === 'function') {
+                await s.sdk.sendUseItem(ring.slot, rubOp);
+            } else {
+                break;
+            }
+            const ready = await waitUntil(
+                s,
+                () => stop() || (!!s.sdk.getState()?.dialog?.isOpen && !s.sdk.getState()?.dialog?.isWaiting && s.sdk.getState()!.dialog.options.some(o => /Castle Wars Arena/i.test(o.text))),
+                { timeoutTicks: 6 },
+            );
+            if (!ready || stop()) continue;
+            await s.sdk.clickDialogByText(/^Castle Wars Arena\.?$/i);
+            await waitUntil(s, () => stop() || cwTele(), { timeoutTicks: 10 });
+        }
+        return cwTele();
     };
 
     if (rcLevel() >= targetLevel) {
@@ -945,7 +1113,7 @@ export async function runStrictFireRunecraft(
         await s.bot.closeBank();
     }
 
-    for (let round = 0; round < 3 && rcLevel() < targetLevel && !stop(); round++) {
+    for (let round = 0; round < 5 && rcLevel() < targetLevel && !stop(); round++) {
         const ownedEssence = invCount(ESSENCE) + bankCount(ESSENCE);
         const plan = planStrictFireEssence({
             rcXp: rcXp(),
@@ -960,6 +1128,50 @@ export async function runStrictFireRunecraft(
         if (plan.mineNeeded > 0) {
             const essSiteBank = ESSENCE_SITES[plan.site].bank;
             const essBank: Tile = { x: essSiteBank.x, z: essSiteBank.z, level: 0 };
+            // Pre-mining Pass 1: craft Rings of Dueling BEFORE ~25k ticks of Distentor essence mining so gem shops
+            // (35k cut / 40k uncut) tick down during mining, unlocking Pass 2 mid-run for +2..+3 extra rings!
+            const hasRingPreMine = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0);
+            const nearPreMineBank = nearestKnownBank(pos());
+            if (
+                plan.mineNeeded >= 1000
+                && !hasRingPreMine
+                && process.env.FIRE_DUELING !== '0'
+                && xpForLevel(targetLevel) - rcXp() >= 756
+                && nearPreMineBank
+                && pos()
+                && cheb(pos()!, nearPreMineBank) <= 20
+                && plan.site === 'distentor'
+                && magicLevel() >= 58
+                && questFlags(s.client)?.some(q => q.name === 'Watch Tower' && q.state === 'complete') === true
+            ) {
+                const canShopPre = typeof s.bot?.openShop === 'function' && typeof s.bot?.buyFromShop === 'function' && typeof s.bot?.closeShop === 'function';
+                const prePlan = planDuelingPrep({
+                    bankItems: bankItemsNow(),
+                    miningLevel: s.sdk.getSkill('Mining')?.baseLevel ?? 1,
+                    smithingLevel: s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
+                    combatLevel: s.sdk.getState()?.player?.combatLevel ?? 3,
+                    magicLevel: magicLevel(),
+                    craftingLevel: s.sdk.getSkill('Crafting')?.baseLevel ?? 1,
+                    canArdyTele: canCastArdougneTeleport(s),
+                    canShop: canShopPre,
+                    canSellDiamond: canShopPre && typeof s.bot?.sellToShop === 'function',
+                    canClickComponent: typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function',
+                    allowGoldMine: typeof s.sdk.sendInteractLoc === 'function',
+                    maxRings: Math.max(1, Math.floor((xpForLevel(targetLevel) - rcXp()) / (26 * 7 * (options.xpRate ?? RUNE_BANK_XP_RATE) * 4))),
+                    reserveCutDiamonds: targetLevel >= 99 ? 1 : 0,
+                });
+                if (
+                    prePlan?.useArdyRoute
+                    && bankCount(LAW_RUNE) >= prePlan.lawRunes + 2
+                    && bankCount(EARTH_RUNE) >= prePlan.earthRunes + 2
+                ) {
+                    await tryCraftInitialDuelingRing(nearPreMineBank, {
+                        finishAtAlKharidBank: true,
+                        leaveBankOpen: true,
+                        onShopBuy: t => { if (pass1ShopBuyTick < 0) pass1ShopBuyTick = t; },
+                    }).catch(() => false);
+                }
+            }
             const nearBeforeMine = nearestKnownBank(pos());
             const canWatchtower = plan.site === 'distentor'
                 && !!pos()
@@ -1058,9 +1270,79 @@ export async function runStrictFireRunecraft(
                 bankTile,
             });
             const nextAirBank = rcLevel() < airLevel ? nearestBankForAltar('air') : undefined;
-            const hasRingNow = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0);
+            const bankedRingId = RING_OF_DUELING_IDS.find(id => bankCount(id) > 0);
+            const hasRingNow = bankedRingId !== undefined || RING_OF_DUELING_IDS.some(id => invCount(id) > 0);
             const nextFireBank = !nextAirBank && rcLevel() < targetLevel && !hasRingNow ? nearestBankForAltar('fire') : undefined;
-            if (nextAirBank && pos() && cheb(pos()!, nextAirBank) > 80) {
+            // Direct Yanille -> Falador Tele -> Air Altar -> Castle Wars transition when Pass 1 already banked Rings of Dueling:
+            // skips both Falador East Bank visits (~-67t) and enters Castle Wars directly with Air runes ready to deposit.
+            let didDirectAirToCw = false;
+            if (
+                nextAirBank
+                && bankedRingId !== undefined
+                && plan.airEssence >= 1
+                && plan.airEssence <= 23
+                && pos()
+                && cheb(pos()!, essBank) <= 12
+                && magicLevel() >= 37
+                && bankCount(AIR_TALISMAN_ID) >= 1
+                && bankCount(ESSENCE) >= plan.airEssence
+                && bankCount(LAW_RUNE) >= 1
+                && bankCount(WATER_RUNE) >= 1
+                && bankCount(AIR_RUNE) >= 3
+                && (typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function')
+                && typeof s.sdk.clickDialogByText === 'function'
+            ) {
+                if (!s.sdk.getState()?.bank?.isOpen) await openBankChecked('direct-air-bank');
+                const directReqs = [
+                    { id: AIR_TALISMAN_ID, amount: 1 },
+                    { id: bankedRingId, amount: 1 },
+                    { id: LAW_RUNE, amount: 1 },
+                    { id: WATER_RUNE, amount: 1 },
+                    { id: AIR_RUNE, amount: 3 },
+                    { id: ESSENCE, amount: plan.airEssence },
+                ];
+                const liveBank = s.sdk.getState()?.bank?.items ?? [];
+                const canDirect = s.sdk.getInventory().length === 0
+                    && directReqs.every(r => liveBank.some(i => i.id === r.id && i.count >= r.amount));
+                if (canDirect) {
+                    const withdrewDirect = await withdrawExactItems(directReqs);
+                    if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+                    await waitUntil(s, () => stop() || !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 6 });
+                    if (withdrewDirect && !stop()) {
+                        const clicked = await clickSpellComponent('magic:falador_teleport');
+                        const atFally = clicked && await waitUntil(
+                            s,
+                            () => stop() || (!!pos() && pos()!.level === 0 && Math.max(Math.abs(pos()!.worldX - FALADOR_TELE_AT.x), Math.abs(pos()!.worldZ - FALADOR_TELE_AT.z)) <= 10),
+                            { timeoutTicks: 10 },
+                        );
+                        if (atFally && !stop()) {
+                            const airAltar = ALL_ALTARS_BY_NAME.get('air')!;
+                            const trAir = await travel(s, runeAltarStaging(airAltar));
+                            if (trAir.ok && !stop()) {
+                                try {
+                                    await enterAirAltar(s, stop);
+                                    const airCrafted = await craftAirRunes(s, stop);
+                                    totalConsumed += airCrafted.consumed;
+                                    totalCrafted += airCrafted.runes;
+                                    totalTrips += 1;
+                                    await waitTicks(s, RUNECRAFT_CRAFT_DELAY_TICKS);
+                                    const cwArrived = await rubRingToCastleWars();
+                                    didDirectAirToCw = rcLevel() >= airLevel;
+                                    console.log('STRICT_FIRE_DIRECT_AIR ' + JSON.stringify({
+                                        consumed: airCrafted.consumed,
+                                        crafted: airCrafted.runes,
+                                        rcLevel: rcLevel(),
+                                        cwArrived,
+                                    }));
+                                } catch {
+                                    // Fall through to standard Air phase fallback.
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (!didDirectAirToCw && nextAirBank && pos() && cheb(pos()!, nextAirBank) > 80) {
                 await tryBankedTeleport({
                     label: 'falador',
                     spellComponent: 'magic:falador_teleport',
@@ -1069,7 +1351,7 @@ export async function runStrictFireRunecraft(
                     landed: p => p.level === 0 && Math.max(Math.abs(p.worldX - FALADOR_TELE_AT.x), Math.abs(p.worldZ - FALADOR_TELE_AT.z)) <= 10,
                     bankTile: essBank,
                 });
-            } else if (nextFireBank && pos() && cheb(pos()!, nextFireBank) > 80) {
+            } else if (!didDirectAirToCw && nextFireBank && pos() && cheb(pos()!, nextFireBank) > 80) {
                 await teleportLumbridgeFrom(essBank);
             }
             if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
@@ -1101,6 +1383,7 @@ export async function runStrictFireRunecraft(
             const fireBank = nearestBankForAltar('fire');
             const airBank = nearestBankForAltar('air');
             const canShop = typeof s.bot?.openShop === 'function' && typeof s.bot?.buyFromShop === 'function' && typeof s.bot?.closeShop === 'function';
+            const passRestock = currentRestockStock();
             const duelingPlan0 = !hasRing
                 && process.env.FIRE_DUELING !== '0'
                 && xpForLevel(targetLevel) - rcXp() >= 756
@@ -1117,13 +1400,17 @@ export async function runStrictFireRunecraft(
                     canClickComponent: typeof s.direct === 'function' || typeof s.sdk.sendClickComponent === 'function',
                     allowGoldMine: typeof s.sdk.sendInteractLoc === 'function',
                     maxRings: Math.max(1, Math.floor((xpForLevel(targetLevel) - rcXp()) / (26 * 7 * (options.xpRate ?? RUNE_BANK_XP_RATE) * 4))),
+                    reserveCutDiamonds: targetLevel >= 99 ? 1 : 0,
+                    ...(passRestock ? { allowAlKharidCut: passRestock.cut, allowAlKharidUncut: passRestock.uncut, allowArdyCut: passRestock.cut } : {}),
                 })
                 : null;
             const wantsDuelingPrep = duelingPlan0 !== null;
             const nearAirBank = !!pos() && cheb(pos()!, airBank) <= 12;
             let craftedDirectFromAirBank = false;
-            if (wantsDuelingPrep && duelingPlan0.useArdyRoute && nearAirBank) {
-                craftedDirectFromAirBank = await tryCraftInitialDuelingRing(airBank).catch(() => false);
+            if (wantsDuelingPrep && duelingPlan0.useArdyRoute && nearAirBank && !passRestock) {
+                craftedDirectFromAirBank = await tryCraftInitialDuelingRing(airBank, {
+                    onShopBuy: t => { if (pass1ShopBuyTick < 0) pass1ShopBuyTick = t; },
+                }).catch(() => false);
             }
             if (!hasRing && !craftedDirectFromAirBank && pos() && cheb(pos()!, fireBank) > 80 && cheb(pos()!, airBank) <= 12) {
                 await tryBankedTeleport({
@@ -1146,18 +1433,76 @@ export async function runStrictFireRunecraft(
                 if (!tr.ok) throw Error(`route refusal fire bank: ${tr.detail ?? 'walk failed'}`);
             }
             if (wantsDuelingPrep && !craftedDirectFromAirBank && pos() && cheb(pos()!, fireBank) <= 20) {
-                await tryCraftInitialDuelingRing(fireBank).catch(() => false);
+                const pass2Stock = currentRestockStock();
+                restockStock = null;
+                const craftedOk = await tryCraftInitialDuelingRing(fireBank, {
+                    ...(pass2Stock ? { allowAlKharidCut: pass2Stock.cut, allowAlKharidUncut: pass2Stock.uncut, allowArdyCut: pass2Stock.cut } : {}),
+                    onShopBuy: t => { if (pass1ShopBuyTick < 0) pass1ShopBuyTick = t; },
+                }).catch(() => false);
+                if (pass2Stock && craftedOk) pass2Done = true;
             }
+            const onFireWalkReturn = canShop && pass1ShopBuyTick >= 0 && !pass2Done
+                ? async ({ bankEssence, tick }: { bankEssence: number; tick: number }): Promise<boolean> => {
+                    const spareCosmics = bankCount(COSMIC_RUNE);
+                    const phase = decideDuelingRestockPeek({
+                        pass1ShopBuyTick,
+                        currentTick: tick,
+                        bankEssence,
+                        spareCosmics,
+                        peek1Done,
+                        peek35kDone,
+                        peek40kDone,
+                        pass2Done,
+                    });
+                    if (phase === 'none') return false;
+                    if (phase === 'peek-post-rings') peek1Done = true;
+                    else if (phase === 'peek-35k') peek35kDone = true;
+                    else if (phase === 'peek-40k') peek40kDone = true;
+                    const trPeek = await travel(s, AL_KHARID_GEM_TRADER);
+                    if (!trPeek.ok || stop()) return false;
+                    const opened = await s.bot.openShop(/^gem trader$/i).catch(() => ({ success: false }));
+                    if (!opened.success || stop()) return false;
+                    let cutStock = 0;
+                    let uncutStock = 0;
+                    try {
+                        const shopItems = s.sdk.getState()?.shop?.shopItems ?? [];
+                        cutStock = shopItems.find(i => i.id === CUT_EMERALD_ID)?.count ?? 0;
+                        uncutStock = shopItems.find(i => i.id === UNCUT_EMERALD_ID)?.count ?? 0;
+                    } finally {
+                        if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop().catch(() => undefined);
+                    }
+                    const elapsed = tick - pass1ShopBuyTick;
+                    const trigger = shouldTriggerRestockPass2({
+                        cutStock,
+                        uncutStock,
+                        spareCosmics,
+                        canArdyTele: canCastArdougneTeleport(s),
+                        hasChisel: bankCount(CHISEL_ID) >= 1,
+                        bankEssence,
+                        elapsed,
+                    });
+                    console.log('DUELING_RESTOCK_PEEK ' + JSON.stringify({ phase, tick, elapsed, bankEssence, spareCosmics, cutStock, uncutStock, trigger }));
+                    if (trigger) {
+                        restockStock = { cut: cutStock >= 1, uncut: uncutStock >= 1 };
+                        return true;
+                    }
+                    return false;
+                }
+                : undefined;
             const fireRes = await craft(s, targetLevel, {
                 altar: 'fire',
                 finishAtAltar: options.finishAtAltar,
                 cap: remainingCap(),
                 stop,
+                onFireWalkReturn,
                 deps: deps.runecraftDeps,
             });
             totalConsumed += fireRes.consumed;
             totalCrafted += fireRes.crafted;
             totalTrips += fireRes.trips;
+            if ('pausedForRestock' in fireRes && fireRes.pausedForRestock && currentRestockStock() && !stop() && rcLevel() < targetLevel) {
+                continue;
+            }
             if (!fireRes.ok && (rcLevel() < targetLevel || options.finishAtAltar)) {
                 const msg = 'failure' in fireRes && fireRes.failure ? String(fireRes.failure) : 'strict fire craft phase failed';
                 if (/needs\d+ essence|shortage/i.test(msg)) continue;

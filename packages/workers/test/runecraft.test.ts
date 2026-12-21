@@ -126,6 +126,7 @@ import {
     selectDuelingRingWithdraw,
     selectEssenceWithdrawAmount,
     selectRuinApproachTile,
+    shouldBurstDuelingRub,
     turnaroundDepartureTile,
 } from '../src/runecraft/bank-craft';
 
@@ -5102,6 +5103,392 @@ test('runRuneBankCraft pre-withdraws backup Ring(8) at Castle Wars when holding 
             'bank:2443,3083',
         ]);
         expect(events).not.toContain('exit-fire');
+    } finally {
+        stopTimer();
+        goSpy.mockRestore();
+        walkSpy.mockRestore();
+    }
+});
+
+test('shouldBurstDuelingRub gates same-tick walkTo+OpHeld dueling bursts to <= 5 packets with a held ring', () => {
+    expect(shouldBurstDuelingRub({
+        needsCloseForTeleport: true,
+        hasFastBank: true,
+        hasPreRubRing: true,
+        playerDelayed: false,
+        hasPos: true,
+        bankPacketCount: 2,
+    })).toBe(true);
+    // Regular turnaround with backup ring pre-withdrawal: 1 deposit + 1 backupRing + 1 ess + 1 walkTo + 1 rub = 5.
+    expect(shouldBurstDuelingRub({
+        needsCloseForTeleport: true,
+        hasFastBank: true,
+        hasPreRubRing: true,
+        playerDelayed: false,
+        hasPos: true,
+        bankPacketCount: 3,
+    })).toBe(true);
+    // 4 bank packets + 2 = 6 > BANK_BATCH_MAX (5) must fall back to closeModal.
+    expect(shouldBurstDuelingRub({
+        needsCloseForTeleport: true,
+        hasFastBank: true,
+        hasPreRubRing: true,
+        playerDelayed: false,
+        hasPos: true,
+        bankPacketCount: 4,
+    })).toBe(false);
+    expect(shouldBurstDuelingRub({
+        needsCloseForTeleport: true,
+        hasFastBank: true,
+        hasPreRubRing: false,
+        playerDelayed: false,
+        hasPos: true,
+        bankPacketCount: 2,
+    })).toBe(false);
+    expect(shouldBurstDuelingRub({
+        needsCloseForTeleport: true,
+        hasFastBank: true,
+        hasPreRubRing: true,
+        playerDelayed: true,
+        hasPos: true,
+        bankPacketCount: 2,
+    })).toBe(false);
+    expect(shouldBurstDuelingRub({
+        needsCloseForTeleport: false,
+        hasFastBank: true,
+        hasPreRubRing: true,
+        playerDelayed: false,
+        hasPos: true,
+        bankPacketCount: 2,
+    })).toBe(false);
+});
+
+test('planDuelingPrep reserves cut Diamonds for Slayer by cutting Uncut Diamonds and respects restock shop gates', async () => {
+    const { planDuelingPrep } = await import('../src/runecraft/strict-fire');
+    const pass2Bank = [
+        { id: 1592, count: 1 }, // Ring mould
+        { id: 1755, count: 1 }, // Chisel
+        { id: 1275, count: 1 }, // Rune pickaxe
+        { id: 1601, count: 1 }, // 1 Cut Diamond (must be reserved for Slayer!)
+        { id: 1617, count: 1 }, // 1 Uncut Diamond (cut to fund Pass 2!)
+        { id: 564, count: 3 },  // 3 spare Cosmic runes
+        { id: 556, count: 50 }, // Air runes
+        { id: 563, count: 40 }, // Law runes
+        { id: 555, count: 20 }, // Water runes
+        { id: 557, count: 40 }, // Earth runes
+        { id: 995, count: 340 }, // Coins left from Pass 1
+    ];
+    // 2-ring Pass 2 (cut emeralds restocked at 35k, uncut empty): cuts Uncut Diamond so the 1 Cut Diamond stays banked.
+    const plan2 = planDuelingPrep({
+        bankItems: pass2Bank,
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+        reserveCutDiamonds: 1,
+        allowAlKharidCut: true,
+        allowAlKharidUncut: false,
+        allowArdyCut: true,
+    });
+    expect(plan2).toMatchObject({
+        targetRings: 2,
+        useArdyRoute: true,
+        buyArdyEmerald: true,
+        buyAlKharidCut: true,
+        buyAlKharidUncut: false,
+        sellDiamondAt: 'ardy',
+        cutUncutDiamondToSell: true,
+        needsChisel: true,
+        oresNeededToMine: 2,
+    });
+
+    // 3-ring Pass 2 (both 35k cut and 40k uncut restocked): bundles all 3 rings in one Pass 2 trip.
+    const plan3 = planDuelingPrep({
+        bankItems: pass2Bank,
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+        reserveCutDiamonds: 1,
+        allowAlKharidCut: true,
+        allowAlKharidUncut: true,
+        allowArdyCut: true,
+    });
+    expect(plan3).toMatchObject({
+        targetRings: 3,
+        useArdyRoute: true,
+        buyArdyEmerald: true,
+        buyAlKharidCut: true,
+        buyAlKharidUncut: true,
+        sellDiamondAt: 'ardy',
+        cutUncutDiamondToSell: true,
+        needsChisel: true,
+        oresNeededToMine: 3,
+    });
+
+    // With 0 Uncut Diamonds and 1 reserved Cut Diamond, refuses selling the reserved Slayer Diamond.
+    const planNoUncut = planDuelingPrep({
+        bankItems: pass2Bank.filter(i => i.id !== 1617),
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 99,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+        reserveCutDiamonds: 1,
+        allowAlKharidCut: true,
+        allowAlKharidUncut: false,
+        allowArdyCut: true,
+    });
+    expect(planNoUncut).toBeNull();
+
+    // Below Crafting 43, cannot cut Uncut Diamond to fund Pass 2.
+    const planLowCraft = planDuelingPrep({
+        bankItems: pass2Bank,
+        miningLevel: 99,
+        smithingLevel: 99,
+        combatLevel: 99,
+        magicLevel: 99,
+        craftingLevel: 42,
+        canArdyTele: true,
+        canShop: true,
+        canSellDiamond: true,
+        canClickComponent: true,
+        reserveCutDiamonds: 1,
+        allowAlKharidCut: true,
+        allowAlKharidUncut: false,
+        allowArdyCut: true,
+    });
+    expect(planLowCraft).toBeNull();
+});
+
+test('decideDuelingRestockPeek and shouldTriggerRestockPass2 schedule 35k/40k peeks and defer 2->3 bundles cleanly', async () => {
+    const { decideDuelingRestockPeek, shouldTriggerRestockPass2 } = await import('../src/runecraft/strict-fire');
+    expect(decideDuelingRestockPeek({
+        pass1ShopBuyTick: -1, currentTick: 36_000, bankEssence: 3000, spareCosmics: 3,
+        peek1Done: false, peek35kDone: false, peek40kDone: false, pass2Done: false,
+    })).toBe('none');
+    expect(decideDuelingRestockPeek({
+        pass1ShopBuyTick: 250, currentTick: 26_900, bankEssence: 4800, spareCosmics: 3,
+        peek1Done: false, peek35kDone: false, peek40kDone: false, pass2Done: false,
+    })).toBe('peek-post-rings');
+    expect(decideDuelingRestockPeek({
+        pass1ShopBuyTick: 250, currentTick: 34_000, bankEssence: 3200, spareCosmics: 3,
+        peek1Done: true, peek35kDone: false, peek40kDone: false, pass2Done: false,
+    })).toBe('none');
+    expect(decideDuelingRestockPeek({
+        pass1ShopBuyTick: 250, currentTick: 35_270, bankEssence: 2800, spareCosmics: 2,
+        peek1Done: true, peek35kDone: false, peek40kDone: false, pass2Done: false,
+    })).toBe('peek-35k');
+    expect(decideDuelingRestockPeek({
+        pass1ShopBuyTick: 250, currentTick: 40_270, bankEssence: 1600, spareCosmics: 3,
+        peek1Done: true, peek35kDone: true, peek40kDone: false, pass2Done: false,
+    })).toBe('peek-40k');
+    // Only 2 spare Cosmics: no 40k peek needed once 35k peek finished.
+    expect(decideDuelingRestockPeek({
+        pass1ShopBuyTick: 250, currentTick: 40_270, bankEssence: 1600, spareCosmics: 2,
+        peek1Done: true, peek35kDone: true, peek40kDone: false, pass2Done: false,
+    })).toBe('none');
+
+    // s7 (2 spare Cosmics): triggers immediately at 35k when cut emerald restocks.
+    expect(shouldTriggerRestockPass2({
+        cutStock: 1, uncutStock: 0, spareCosmics: 2, canArdyTele: true, hasChisel: true, bankEssence: 2800, elapsed: 35_020,
+    })).toBe(true);
+    // s8/s9 (3..4 spare Cosmics): defers 2->3 when uncut hasn't restocked yet and >= 1100 essence remain before 40k.
+    expect(shouldTriggerRestockPass2({
+        cutStock: 1, uncutStock: 0, spareCosmics: 3, canArdyTele: true, hasChisel: true, bankEssence: 2800, elapsed: 35_020,
+    })).toBe(false);
+    // Triggers immediately once uncut restocks (3 rings) OR once elapsed >= 40_020 OR when low on essence (< 1100).
+    expect(shouldTriggerRestockPass2({
+        cutStock: 1, uncutStock: 1, spareCosmics: 3, canArdyTele: true, hasChisel: true, bankEssence: 1600, elapsed: 40_020,
+    })).toBe(true);
+    expect(shouldTriggerRestockPass2({
+        cutStock: 1, uncutStock: 0, spareCosmics: 3, canArdyTele: true, hasChisel: true, bankEssence: 900, elapsed: 35_020,
+    })).toBe(true);
+    expect(shouldTriggerRestockPass2({
+        cutStock: 0, uncutStock: 0, spareCosmics: 3, canArdyTele: true, hasChisel: true, bankEssence: 2800, elapsed: 26_900,
+    })).toBe(false);
+});
+
+test('runRuneBankCraft bursts walkTo+useInventoryItem at Castle Wars without duplicate rub and supports onFireWalkReturn restock pause', async () => {
+    const fakeWorld = {} as any;
+    let tick = 0;
+    const player = { worldX: 2443, worldZ: 3083, level: 0, animId: -1, delayed: false };
+    const bankOpen = { isOpen: false, noteMode: false };
+    let bankGen = 1;
+    const bankMap = new Map<number, number>([[1436, 600], [554, 0]]);
+    let invList: { id: number; name: string; count: number; slot: number; optionsWithIndex?: { text: string; opIndex: number }[] }[] = [
+        { id: 1442, name: 'Fire talisman', count: 1, slot: 0 },
+        { id: 2564, name: 'Ring of dueling(2)', count: 1, slot: 1, optionsWithIndex: [{ text: 'Rub', opIndex: 4 }] },
+    ];
+    let rcXp = xpForLevel(50);
+    let dialog: { isOpen: boolean; isWaiting: boolean; options: { index: number; text: string }[] } = { isOpen: false, isWaiting: false, options: [] };
+    const directCalls: { type: string; slot?: number; x?: number; z?: number }[] = [];
+    let pauseChecks = 0;
+    const bankItemsView = () => [...bankMap.entries()].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: `item-${id}`, count, slot }));
+    const openBankNow = () => { bankOpen.isOpen = true; bankGen++; };
+    const nextSlot = () => {
+        for (let sl = 0; sl < 28; sl++) if (!invList.some(i => i.slot === sl)) return sl;
+        return 27;
+    };
+    const removeInv = (id: number, n: number) => {
+        let left = n;
+        for (let i = invList.length - 1; i >= 0 && left > 0; i--) {
+            if (invList[i]!.id !== id) continue;
+            if (invList[i]!.count <= left) { left -= invList[i]!.count; invList.splice(i, 1); }
+            else { invList[i]!.count -= left; left = 0; }
+        }
+    };
+    const addInv = (id: number, n: number) => {
+        if (id === 554) {
+            const row = invList.find(i => i.id === 554);
+            if (row) { row.count += n; return; }
+            invList.push({ id: 554, name: 'Fire rune', count: n, slot: nextSlot() });
+            return;
+        }
+        for (let i = 0; i < n; i++) invList.push({ id, name: `item-${id}`, count: 1, slot: nextSlot() });
+    };
+    const goSpy = spyOn(walking, 'goTo').mockImplementation(async (_s, _w, to) => {
+        player.worldX = to.x; player.worldZ = to.z; player.level = to.level;
+        return { ok: true, ticks: 1 };
+    });
+    const walkSpy = spyOn(walking, 'walkPath').mockImplementation(async () => ({ ok: true, ticks: 1, still: 0, clicks: 0, repaths: 0, doors: 0, next: 0 }));
+    const listeners = new Set<() => void>();
+    const stopTimer = startTickPump(() => { tick++; for (const fn of listeners) fn(); });
+    try {
+        const s: any = {
+            name: 'bank-craft-burst-rub-mock',
+            ended: new Promise(() => {}),
+            tick: () => tick,
+            onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+            bankObservation: () => (bankOpen.isOpen ? { generation: bankGen, items: bankItemsView() } : undefined),
+            direct: async (cmd: any) => {
+                directCalls.push({ type: cmd.type, slot: cmd.slot, x: cmd.x, z: cmd.z });
+                if (cmd.type === 'bankDeposit') {
+                    const row = invList.find(i => i.slot === cmd.slot);
+                    if (row) { bankMap.set(row.id, (bankMap.get(row.id) ?? 0) + row.count); invList = invList.filter(i => i.slot !== cmd.slot); bankGen++; }
+                    return { success: true };
+                }
+                if (cmd.type === 'bankWithdraw') {
+                    const row = bankItemsView().find(i => i.slot === cmd.slot);
+                    if (row) {
+                        const free = 28 - invList.length;
+                        const amt = cmd.amount === -1 ? Math.min(row.count, free) : Math.min(row.count, cmd.amount, free);
+                        bankMap.set(row.id, row.count - amt);
+                        addInv(row.id, amt);
+                        bankGen++;
+                    }
+                    return { success: true };
+                }
+                if (cmd.type === 'walkTo') {
+                    // MoveClickHandler.ts:31 closes bank synchronously before the next packet in the same tick.
+                    bankOpen.isOpen = false;
+                    return { success: true };
+                }
+                if (cmd.type === 'closeModal') {
+                    bankOpen.isOpen = false;
+                    return { success: true };
+                }
+                if (cmd.type === 'useInventoryItem') {
+                    // Fail if bank wasn't synchronously closed by walkTo first!
+                    if (bankOpen.isOpen) return { success: false };
+                    dialog = { isOpen: true, isWaiting: false, options: [{ index: 1, text: 'Al Kharid Duel Arena.' }, { index: 2, text: 'Castle Wars Arena.' }] };
+                    return { success: true };
+                }
+                return { success: true };
+            },
+            sdk: {
+                getState: () => ({
+                    player: { ...player },
+                    inventory: invList.map(i => ({ ...i })),
+                    bank: { isOpen: bankOpen.isOpen, noteMode: false, items: bankOpen.isOpen ? bankItemsView() : [] },
+                    dialog: { ...dialog },
+                    interface: { isOpen: false },
+                    modalOpen: false,
+                    nearbyLocs: player.worldX === 2576
+                        ? [
+                            { id: 2482, name: 'Altar', x: 2584, z: 4838, distance: 2, reachable: true, optionsWithIndex: [{ text: 'Craft-rune', opIndex: 1 }] },
+                            { id: 2469, name: 'Portal', x: 2576, z: 4849, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Use', opIndex: 1 }] },
+                        ]
+                        : player.worldX === 2443
+                            ? [{ id: 4483, name: 'Bank chest', x: 2444, z: 3083, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Use', opIndex: 1 }] }]
+                            : player.worldX === 3269
+                                ? [{ id: 2213, name: 'Bank booth', x: 3269, z: 3168, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] }]
+                                : [{ id: 2456, name: 'Mysterious ruins', x: 3313, z: 3255, distance: 2, reachable: true, optionsWithIndex: [] }],
+                    nearbyNpcs: [],
+                    gameMessages: [],
+                }),
+                getInventory: () => invList.map(i => ({ ...i })),
+                getSkill: (name: string) => name === 'Runecraft' ? { baseLevel: levelForXp(rcXp), level: levelForXp(rcXp) } : undefined,
+                getSkillXp: (name: string) => name === 'Runecraft' ? rcXp : 0,
+                findNearbyLoc: (pat: RegExp) => s.sdk.getState().nearbyLocs.find((l: any) => pat.test(l.name)),
+                sendInteractLoc: async (_x: number, _z: number, id: number) => {
+                    if (id === 4483 || id === 2213) { openBankNow(); return { success: true }; }
+                    if (id === 2482) {
+                        const ess = invList.filter(i => i.id === 1436).length;
+                        removeInv(1436, ess);
+                        addInv(554, ess * 2);
+                        rcXp += ess * 7 * 25;
+                        return { success: true };
+                    }
+                    if (id === 2469) { player.worldX = 3310; player.worldZ = 3252; return { success: true }; }
+                    return { success: true };
+                },
+                sendUseItemOnLoc: async () => { player.worldX = 2576; player.worldZ = 4848; return { success: true }; },
+                clickDialogByText: async (pat: RegExp) => {
+                    dialog.isOpen = false;
+                    if (pat.test('Al Kharid Duel Arena.')) {
+                        const ring = invList.find(i => i.id === 2564 || i.id === 2566);
+                        if (ring) {
+                            if (ring.id === 2564) ring.id = 2566;
+                            else invList = invList.filter(i => i !== ring);
+                        }
+                        player.worldX = 3315; player.worldZ = 3235;
+                    } else if (pat.test('Castle Wars Arena.')) {
+                        player.worldX = 2440; player.worldZ = 3090;
+                    }
+                    return { success: true };
+                },
+                sendCloseModal: async () => { bankOpen.isOpen = false; dialog.isOpen = false; return { success: true }; },
+                findPath: () => ({ success: false, reachedDestination: false }),
+            },
+            bot: {
+                openBank: async () => { openBankNow(); return { success: true }; },
+                closeBank: async () => { bankOpen.isOpen = false; return { success: true }; },
+                dismissBlockingUI: async () => { dialog.isOpen = false; },
+            },
+        };
+        const res = await runRuneBankCraft(s, 99, {
+            altar: 'fire',
+            onFireWalkReturn: async ({ bankEssence }) => {
+                pauseChecks++;
+                expect(bankEssence).toBe(574);
+                return true;
+            },
+            deps: { getWorld: async () => fakeWorld, accountOf: () => ({} as any) },
+        });
+        expect(res).toMatchObject({ ok: true, consumed: 26, crafted: 52, trips: 1, pausedForRestock: true });
+        expect(runeBankBalanced(res.ledger!)).toBe(true);
+        expect(pauseChecks).toBe(1);
+        // Castle Wars turnaround burst emitted walkTo(2443,3083) + useInventoryItem(slot 1) with zero closeModal and zero duplicate rub!
+        const walkIdx = directCalls.findIndex(c => c.type === 'walkTo' && c.x === 2443 && c.z === 3083);
+        const rubCalls = directCalls.filter(c => c.type === 'useInventoryItem');
+        expect(walkIdx).toBeGreaterThan(-1);
+        expect(directCalls[walkIdx + 1]).toMatchObject({ type: 'useInventoryItem', slot: 1 });
+        expect(rubCalls.length).toBe(1);
     } finally {
         stopTimer();
         goSpy.mockRestore();
