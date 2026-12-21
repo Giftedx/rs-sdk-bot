@@ -130,6 +130,17 @@ export function arravJournalStage(body: string): ArravStage | undefined {
 export const arravTraded = (stage: ArravStage | undefined, key: number, half: number): boolean =>
     stage?.phoenix === 9 && key < 1 && half < 1;
 
+/** Only a helper with enough melee stats clears the Weaponsmaster (lvl 23); weaker helpers trade and let the main kill him. */
+export function shouldHelperClearWeaponsmaster(levels: { attack: number; strength: number; defence: number; hitpoints: number }): boolean {
+    return levels.attack >= 30 && levels.strength >= 30 && levels.hitpoints >= 35;
+}
+const helperLevels = (q: Q) => ({
+    attack: q.s.sdk.getSkill('Attack')?.baseLevel ?? 0,
+    strength: q.s.sdk.getSkill('Strength')?.baseLevel ?? 0,
+    defence: q.s.sdk.getSkill('Defence')?.baseLevel ?? 0,
+    hitpoints: q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
+});
+
 // Starts `start` at the first call and returns the same promise to every later call.
 export function onceStart<T>(start: () => Promise<T>): () => Promise<T> {
     let p: Promise<T> | undefined;
@@ -173,6 +184,9 @@ const mainPrep = async (q: Q) => {
     if (mainStage > 0) {
         await withdrawQuestItems(q);
         console.log(`ARRAV_RESUME ${JSON.stringify({ black: mainStage, held: Object.fromEntries(QUEST_ITEMS.map(id => [id, q.cnt(id)])) })}`);
+        if (mainStage < 3 && !q.has(ITEM.half1) && q.cnt(ITEM.cert) < 2 && q.cheb(AT.store.x, AT.store.z) > 2) {
+            await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
+        }
         return;
     }
     if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
@@ -352,16 +366,22 @@ async function helperPart(q: Q, from = 0): Promise<void> {
         await q.talk('straven 2', NPC.straven, [], () => q.has(ITEM.key), AT.straven);
         q.milestone('h-joined');
     }
-    if (!under()) await downCellar('hq');
-    // The HQ door (joined: it opens and moves the player through, quest_blackarmgang.rs2:14-30, 66-86), the chest.
-    await q.walk('hq door', [{ x: LOC.hqDoor.x, z: LOC.hqDoor.z + 1, tol: 1 }]);
-    await q.step('hq door in', () => q.opLoc(loc(q, LOC.hqDoor), 1), () => (q.pos()?.worldZ ?? 9999) <= LOC.hqDoor.z, 10, 4);
-    await q.walk('to chest', [{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 0 }]);
-    await searchFor(q, 'chest', LOC.chest, 2404, ITEM.half1);
-    q.milestone('h-half');
-    await q.walk('hq door out', [{ x: LOC.hqDoor.x, z: LOC.hqDoor.z, tol: 0 }]);
-    await q.step('hq door out', () => q.opLoc(loc(q, LOC.hqDoor), 1), () => (q.pos()?.worldZ ?? 0) > LOC.hqDoor.z, 10, 4);
-    await upLadder('store');
+    if (!q.has(ITEM.key)) {
+        if (!under()) await downCellar('straven spare');
+        await q.talk('straven spare', NPC.straven, [], () => q.has(ITEM.key), AT.straven);
+    }
+    if (!q.has(ITEM.half1)) {
+        if (!under()) await downCellar('hq');
+        // The HQ door (joined: it opens and moves the player through, quest_blackarmgang.rs2:14-30, 66-86), the chest.
+        await q.walk('hq door', [{ x: LOC.hqDoor.x, z: LOC.hqDoor.z + 1, tol: 1 }]);
+        await q.step('hq door in', () => q.opLoc(loc(q, LOC.hqDoor), 1), () => (q.pos()?.worldZ ?? 9999) <= LOC.hqDoor.z, 10, 4);
+        await q.walk('to chest', [{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 0 }]);
+        await searchFor(q, 'chest', LOC.chest, 2404, ITEM.half1);
+        q.milestone('h-half');
+        await q.walk('hq door out', [{ x: LOC.hqDoor.x, z: LOC.hqDoor.z, tol: 0 }]);
+        await q.step('hq door out', () => q.opLoc(loc(q, LOC.hqDoor), 1), () => (q.pos()?.worldZ ?? 0) > LOC.hqDoor.z, 10, 4);
+    }
+    if (under()) await upLadder('store');
     await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol: 0 }]);
     q.milestone('h-store');
 }
@@ -374,7 +394,6 @@ try {
     const traded = arravTraded(hStage, h.cnt(ITEM.key), h.cnt(ITEM.half1));
     if (hStage) console.log(`ARRAV_HELPER_RESUME ${JSON.stringify({ phoenix: hStage.phoenix, traded })}`);
     if (PREPARE) {
-        if (traded) return await h.end(true, 'phoenix-traded');
         await helperPart(h, hStage?.phoenix ?? 0);
         const half = h.cnt(ITEM.half1), key = h.cnt(ITEM.key);
         return await h.end(half === 1 && key === 1, `phoenix-ready half=${half} key=${key}`);
@@ -384,7 +403,7 @@ try {
     if (!staged) await helperPart(h, hStage?.phoenix ?? 0);
     if (!traded) {
         if (!h.has(ITEM.key) || !h.has(ITEM.half1)) await h.fail(`helper not ready key=${h.cnt(ITEM.key)} half1=${h.cnt(ITEM.half1)}`);
-        await helperStore(h);
+        if (shouldHelperClearWeaponsmaster(helperLevels(h))) await helperStore(h);
     }
     const helperPrep = h.T();
     console.log(`MILESTONE helper-ready ${helperPrep}`);
@@ -396,9 +415,10 @@ try {
 
     // A main that went on past the trade holds the half (or the certificates it gave): a traded helper has nothing left.
     const needStore = mainStage < 3 && q.cnt(ITEM.crossbow) < 2;
-    if (traded) {
-        if (q.cnt(ITEM.cert) < 2 && !q.has(ITEM.half1)) await q.fail('helper traded its half before; the main holds no half');
-        if (needStore && !q.has(ITEM.key)) await q.fail('helper traded its key before; the main holds no key');
+    const alreadyTraded = traded || q.cnt(ITEM.cert) >= 2 || q.has(ITEM.half1) || mainStage >= 3;
+    if (alreadyTraded) {
+        if (traded && q.cnt(ITEM.cert) < 2 && !q.has(ITEM.half1)) await q.fail('helper traded its half before; the main holds no half');
+        if (traded && needStore && !q.has(ITEM.key)) await q.fail('helper traded its key before; the main holds no key');
     } else {
         if (!(await h.waitUntil(() => sees(h, MAIN), 30))) await q.fail('helper does not see the main');
         // 2. The trade: the key and the Phoenix half only. Both are partner-quest items, so the main stays an Iron Man.
