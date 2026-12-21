@@ -136,6 +136,8 @@ export interface PickBestAltarOptions {
     routeOpts?: RouteOptions;
     allowUnsafe?: boolean;
     maxCost?: number;
+    /** Optional next destination after praying: scores each altar by `reachCost + destEst(altar.stand, destination)`. */
+    destination?: Tile;
 }
 
 export interface PickedAltar {
@@ -154,7 +156,7 @@ export function rankAltarCandidates(
     from: Tile,
     acct: Account,
     opts: PickBestAltarOptions,
-): { ranked: { altar: PrayerAltar; est: number; lb: number }[]; suffixMinLb: number[] } | null {
+): { ranked: { altar: PrayerAltar; est: number; lb: number; destCost: number }[]; suffixMinLb: number[] } | null {
     const pool = (opts.altars ?? PRAYER_ALTARS).filter(a => altarAllowed(a, acct, { allowUnsafe: opts.allowUnsafe }));
     if (pool.length === 0) return null;
 
@@ -182,6 +184,7 @@ export function rankAltarCandidates(
     // it (route chains 50054769635 and 50051113099, plan-05-fight-arena).
     const surface = (t: Tile): Tile => t.z >= 6400 ? { ...t, z: t.z - 6400 } : t;
     const planeEst = (a: Tile, b: Tile) => cheb(surface(a), surface(b));
+    const dest = opts.destination;
     const entryEst = (p: Tile): number => {
         let best = planeEst(from, p);
         for (const t of anywhereTeles) {
@@ -212,23 +215,24 @@ export function rankAltarCandidates(
         // The direct walk is counted at its surface distance too. By its raw z, an altar from the Ardougne sewers
         // (2632,9694) was nearer through any quest exit than by the sewer ladder: the Hazeel cult stairs ranked the
         // Monastery (route cost 98) before East Ardougne Church (route cost 30).
-        let est = planeEst(from, altar.stand) + (from.level === altar.stand.level ? 0 : 3);
-        let lb = planeLb(from, altar.stand);
+        let reachEst = planeEst(from, altar.stand) + (from.level === altar.stand.level ? 0 : 3);
+        let reachLb = planeLb(from, altar.stand);
         for (const t of anywhereTeles) {
             const c = t.cost + cheb(t.to, altar.stand) + (t.to.level === altar.stand.level ? 0 : 3);
-            if (c < est) est = c;
+            if (c < reachEst) reachEst = c;
             const l = t.cost + planeLb(t.to, altar.stand);
-            if (l < lb) lb = l;
+            if (l < reachLb) reachLb = l;
         }
         for (let i = 0; i < fixedTravels.length; i++) {
             const ft = fixedTravels[i]!;
             const reach = fixedEntryLbs[i]!;
             const c = fixedEntryEsts[i]! + ft.cost + cheb(ft.to, altar.stand) + (ft.to.level === altar.stand.level ? 0 : 3);
-            if (c < est) est = c;
+            if (c < reachEst) reachEst = c;
             const l = Math.min(reach, minFixedEntry) + ft.cost + planeLb(ft.to, altar.stand);
-            if (l < lb) lb = l;
+            if (l < reachLb) reachLb = l;
         }
-        return { altar, est, lb };
+        const destCost = dest ? planeEst(altar.stand, dest) + (altar.stand.level === dest.level ? 0 : 3) : 0;
+        return { altar, est: reachEst + destCost, lb: reachLb + destCost, destCost };
     }).sort((a, b) => a.est - b.est || a.lb - b.lb);
 
     const suffixMinLb = new Array<number>(ranked.length);
@@ -257,33 +261,38 @@ export function pickBestAltar(
     const routeOpts: RouteOptions = { ...opts.routeOpts, deadline };
 
     let best: PickedAltar | null = null;
-    let bestCost = opts.maxCost ?? Infinity;
+    let bestScore = Infinity;
+    const reachCap = opts.maxCost ?? Infinity;
 
     for (let i = 0; i < ranked.length; i++) {
         if (performance.now() >= deadline) break;
-        if (best && suffixMinLb[i]! >= bestCost) break;
-        const { altar, lb } = ranked[i]!;
-        if (best && lb >= bestCost) continue;
+        if (best && suffixMinLb[i]! >= bestScore) break;
+        const { altar, lb, destCost } = ranked[i]!;
+        if (best && lb >= bestScore) continue;
+        const bound = Math.min(reachCap, Number.isFinite(bestScore) ? bestScore - destCost : Infinity);
+        if (best && bound <= 0) continue;
 
-        const maxCost = Number.isFinite(bestCost) ? bestCost : undefined;
+        const maxCost = Number.isFinite(bound) ? bound : undefined;
         const share = performance.now() + altarShareMs(deadline - performance.now());
         const r = world.route(from, altar.stand, acct, { ...routeOpts, deadline: share, ...(maxCost !== undefined ? { maxCost } : {}) });
-        if (r.ok && r.cost < bestCost) {
-            bestCost = r.cost;
+        if (r.ok && r.cost <= reachCap && r.cost + destCost < bestScore) {
+            bestScore = r.cost + destCost;
             best = { altar, plan: { cost: r.cost, legs: r.legs } };
         }
     }
 
     if (!best && opts.stock) {
-        for (const { altar } of ranked.slice(0, 6)) {
+        for (const { altar, destCost } of ranked.slice(0, 6)) {
             if (performance.now() >= deadline) break;
-            const maxCost = Number.isFinite(bestCost) ? bestCost : undefined;
+            const bound = Math.min(reachCap, Number.isFinite(bestScore) ? bestScore - destCost : Infinity);
+            if (bound <= 0) continue;
+            const maxCost = Number.isFinite(bound) ? bound : undefined;
             const out = planTripOutcome(world as World, from, altar.stand, acct, opts.stock, undefined, 2, {
                 ...routeOpts,
                 ...(maxCost !== undefined ? { maxCost } : {}),
             });
-            if (out.plan && out.plan.cost < bestCost) {
-                bestCost = out.plan.cost;
+            if (out.plan && out.plan.cost <= reachCap && out.plan.cost + destCost < bestScore) {
+                bestScore = out.plan.cost + destCost;
                 best = { altar, plan: out.plan };
             } else if (!out.plan && out.reason === 'budget') {
                 break;
@@ -314,7 +323,8 @@ export async function pickBestAltarAsync(
 
     const deadline = opts.routeOpts?.deadline ?? performance.now() + 10_000;
     let best: PickedAltar | null = null;
-    let bestCost = opts.maxCost ?? Infinity;
+    let bestScore = Infinity;
+    const reachCap = opts.maxCost ?? Infinity;
 
     // Each search's status and time, printed when no altar is found.
     const tries: { altar: string; status: string; ms: number }[] = [];
@@ -323,20 +333,20 @@ export async function pickBestAltarAsync(
     for (let i = 0; i < ranked.length; i++) {
         const remainingMs = deadline - performance.now();
         if (remainingMs <= 0) break;
-        if (best && suffixMinLb[i]! >= bestCost) break;
-        const { altar, lb, est } = ranked[i]!;
-        if (best && lb >= bestCost) continue;
+        if (best && suffixMinLb[i]! >= bestScore) break;
+        const { altar, lb, est, destCost } = ranked[i]!;
+        if (best && lb >= bestScore) continue;
 
         const t0 = performance.now();
         // Once a safe plan beats the remaining estimates, spend at most a quarter tick
         // comparing cached alternatives. Searching for the first route keeps its full budget.
-        if (best && est >= bestCost && process.env.IRONMAN_LIVE_STAGE === '1') compareUntil ??= t0 + 100;
+        if (best && est >= bestScore && process.env.IRONMAN_LIVE_STAGE === '1') compareUntil ??= t0 + 100;
         const timeoutMs = compareUntil === undefined ? undefined : Math.floor(compareUntil - t0);
         if (timeoutMs !== undefined && timeoutMs <= 0) break;
         const out = await planTripOffThreadOutcome(from, altar.stand, acct, undefined, altarShareMs(remainingMs), 0, { timeoutMs });
         tries.push({ altar: altar.name, status: out.status, ms: Math.round(performance.now() - t0) });
-        if (out.status === 'ok' && out.plan.cost < bestCost) {
-            bestCost = out.plan.cost;
+        if (out.status === 'ok' && out.plan.cost <= reachCap && out.plan.cost + destCost < bestScore) {
+            bestScore = out.plan.cost + destCost;
             best = { altar, plan: out.plan };
         } else if (out.status === 'timeout') {
             // A live wait that runs out gives way to the next altar while the pick has time: from 2527,3413 Lumbridge
@@ -349,12 +359,12 @@ export async function pickBestAltarAsync(
     }
 
     if (!best && opts.stock) {
-        for (const { altar } of ranked.slice(0, 6)) {
+        for (const { altar, destCost } of ranked.slice(0, 6)) {
             const remainingMs = deadline - performance.now();
             if (remainingMs <= 0) break;
             const out = await planTripOffThreadOutcome(from, altar.stand, acct, opts.stock, remainingMs);
-            if (out.status === 'ok' && out.plan.cost < bestCost) {
-                bestCost = out.plan.cost;
+            if (out.status === 'ok' && out.plan.cost <= reachCap && out.plan.cost + destCost < bestScore) {
+                bestScore = out.plan.cost + destCost;
                 best = { altar, plan: out.plan };
             } else if (out.status === 'timeout' || out.status === 'unavailable' || out.status === 'budget') {
                 if (out.status === 'timeout') cold = { stand: altar.stand, stock: opts.stock };

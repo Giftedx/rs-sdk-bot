@@ -2409,7 +2409,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const exit = await leaveStronghold(s);
         if (!exit.ok) return fail(exit.detail!);
         const reachReserve = stagingReserve(need, food);
-        const unprayed = await prayBefore(s, world, quest, reachReserve);
+        const unprayed = await prayBefore(s, world, quest, reachReserve, start);
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();

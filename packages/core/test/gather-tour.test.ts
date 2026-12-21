@@ -259,7 +259,7 @@ test('a fire beside the last log does not count as that log catching: three ashe
     expect(f.lights.length).toBe(3);
     expect(f.lights[2]! - f.lights[1]!).toBeGreaterThanOrEqual(20);
 });
-import { seaweedForRange, nextKillPack, KILL_PACK_TILES } from '../src/gather';
+import { seaweedForRange, nextKillPack, KILL_PACK_TILES, isSeaIslandMine, nextMineSite, preferMineClusters, MINE_SOURCES } from '../src/gather';
 
 test('a depleted village moves to the other pack once per kill', () => {
     expect(nextKillPack(288, t(2952,3506), 9, 0)).toEqual(t(2953,3484));
@@ -283,4 +283,30 @@ test('a lighthouse glass trip uses the northern beach before trying offshore spa
     expect(seaweedForRange(sources, {x:2500,z:3630,level:0})).toEqual([sources[1], sources[0]]);
     expect(seaweedForRange(sources, {x:2439,z:3187,level:0})).toEqual([sources[1], sources[0]]);
     expect(seaweedForRange(sources, {x:2807,z:3129,level:0})).toEqual(sources);
+});
+
+test('preferMineClusters and nextMineSite avoid 2-rock coal depletion and Crandor/Karamja sea-island detours from mainland', () => {
+    const fallyWest = t(2945, 3368);
+    const seers = t(2715, 3481);
+    const coal = MINE_SOURCES[453]!.tiles.filter(p => p.level === 0);
+    const ranked = rankSourcesForTour(coal, [], fallyWest, p => Math.max(Math.abs(p.x - seers.x), Math.abs(p.z - seers.z)));
+    // Raw Chebyshev tour ranks the 2-rock west-Falador cluster (2909,3363) first and Crandor (2832,3294) second.
+    expect(near(ranked[0]!, t(2910, 3366), 5)).toBe(true);
+    expect(isSeaIslandMine(t(2837, 3291))).toBe(true);
+    expect(isSeaIslandMine(t(2847, 3032))).toBe(true);
+    expect(isSeaIslandMine(t(2704, 3328))).toBe(false);
+
+    // Mining 4 coal prefers a >=4-rock mainland cluster (Legends/Ardougne NE 8-rock cluster), never the 2-rock site or Crandor.
+    const ordered = preferMineClusters(ranked, 453, 4, fallyWest);
+    expect(isSeaIslandMine(ordered[0]!)).toBe(false);
+    expect(near(ordered[0]!, t(2910, 3366), 5)).toBe(false);
+    expect(near(ordered[0]!, t(2704, 3328), 10)).toBe(true);
+
+    // Fast-respawn clay (434) keeps the 2-rock Rimmington site first even for count 6 (Doric's Quest).
+    const rimClay = [t(2986, 3239), t(2987, 3240), t(3028, 9808), t(3030, 9809), t(3030, 9810), t(3053, 9818), t(3054, 9819), t(3055, 9819)];
+    expect(preferMineClusters(rimClay, 434, 6, fallyWest)[0]).toEqual(t(2986, 3239));
+
+    // nextMineSite from mainland west-Falador never jumps across the sea to Crandor (2837,3291).
+    const nextFromWestFally = nextMineSite([t(2837, 3291), t(2835, 3245)], t(2910, 3363), [], null);
+    expect(nextFromWestFally).toBeNull();
 });

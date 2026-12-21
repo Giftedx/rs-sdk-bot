@@ -1387,7 +1387,13 @@ export async function walkCorridor(deps: PathDeps, points: readonly Pt[], walk: 
     return { ok: near(), at: at() };
 }
 
-export async function prayBefore(s: Session, world: World, quest: string, reserve?: ReadonlyMap<number, number>): Promise<string | null> {
+export async function prayBefore(
+    s: Session,
+    world: World,
+    quest: string,
+    reserve?: ReadonlyMap<number, number>,
+    destination?: Tile,
+): Promise<string | null> {
     const level = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
     const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1), process.env.PRAYER_GUARD !== '0');
     if (wanted === undefined) return null;
@@ -1400,6 +1406,7 @@ export async function prayBefore(s: Session, world: World, quest: string, reserv
     const recharge = (budgetMs: number) => rechargePrayerNearest(s as any, world, {
         legTimeoutTicks: 150,
         ...(reserveCounts ? { reserveCounts } : {}),
+        ...(destination ? { destination } : {}),
         routeOpts: { deadline: performance.now() + budgetMs },
     });
     const scope = coldTripScope.getStore();

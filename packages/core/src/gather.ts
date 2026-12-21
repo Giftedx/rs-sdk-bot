@@ -71,4 +71,4 @@ export {
     type SpotRock,
     type SpotterOptions,
 } from './gather/respawn-race';
-export { climbDownToGround, gatherItems, gemToDrop, MINING_GEMS, gatherTourTiles, killTourOrder, KILL_ORDER_EXACT, nextMineSite, noRouteLast, rankSourcesForTour, ranksByTour, tourCost, tourCostToGo, useMenuChoice, seaweedForRange, nextKillPack, KILL_PACK_TILES, killTarget, KILL_STALE_TICKS, spareOnHand } from './gather/execute';
+export { climbDownToGround, gatherItems, gemToDrop, MINING_GEMS, gatherTourTiles, isSeaIslandMine, killTourOrder, KILL_ORDER_EXACT, nextMineSite, noRouteLast, preferMineClusters, rankSourcesForTour, ranksByTour, tourCost, tourCostToGo, useMenuChoice, seaweedForRange, nextKillPack, KILL_PACK_TILES, killTarget, KILL_STALE_TICKS, spareOnHand } from './gather/execute';

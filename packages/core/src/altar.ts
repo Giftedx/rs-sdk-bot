@@ -4,7 +4,7 @@ import { waitUntil } from './ticks';
 import { takeItems, type BankStock } from './trip';
 import { goTo, walkRoute, type WalkOptions, type Walker } from './walk';
 import { withoutReserveCounts } from './walk-leg';
-import type { Account, RouteOptions, World } from './world';
+import type { Account, RouteOptions, Tile, World } from './world';
 
 export * from './altar-catalog';
 
@@ -15,6 +15,8 @@ export interface RechargePrayerOptions extends WalkOptions {
     minMissing?: number;
     maxCost?: number;
     allowUnsafe?: boolean;
+    /** Optional next destination after praying so altar selection minimizes `reach + toDestination`. */
+    destination?: Tile;
     // The floor the account ends on after it prays. The Camelot Castle chapel altar is on floor 1, and a combat trip
     // walks only from the ground floor.
     endLevel?: number;
@@ -72,6 +74,7 @@ export async function rechargePrayerNearest(
         routeOpts,
         allowUnsafe: opts.allowUnsafe,
         maxCost: opts.maxCost,
+        destination: opts.destination,
     });
     if (!picked) {
         return {

@@ -138,6 +138,44 @@ const TOUR_REPS = 16;
 const TOUR_SPREAD = 8;
 const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const sameCluster = (a: Tile, b: Tile) => a.level === b.level && cheb(a, b) <= CLUSTER;
+// Slow-respawn rocks (100t+ in mine.dbrow: coal, silver, gold, mithril, adamant, runite). Depleting a cluster smaller
+// than the requested count forces either a 100t+ respawn wait or a second walk.
+const SLOW_ROCK_ORES: ReadonlySet<number> = new Set([453, 442, 444, 447, 449, 451]);
+// Sea-island surface mines (Crandor 2816..2879,3232..3319 and Karamja) require a boat/volcano detour despite short
+// straight-line Chebyshev distance from Falador/Port Sarim (e.g. Seaman Lorris 498-cost detour for Elemental Workshop coal).
+export const isSeaIslandMine = (t: Tile): boolean =>
+    t.level === 0 && (
+        (t.x >= 2816 && t.x <= 2879 && t.z >= 3232 && t.z <= 3319)
+        || (t.x >= 2688 && t.x <= 2960 && (t.z <= 3190 || (t.x <= 2825 && t.z <= 3240)))
+    );
+
+/**
+ * Reorders mining candidate tiles so mainland miners avoid sea-island mines (Crandor/Karamja) and slow-respawn
+ * multi-ore gathers (`count > 1`) prefer clusters with at least `count` rocks over undersized clusters that guarantee
+ * depletion (preserving the existing tour/distance order within each tier).
+ */
+export function preferMineClusters(sources: readonly Tile[], oreId: number, need: number, here: Tile): Tile[] {
+    if (sources.length <= 1) return [...sources];
+    const fromMainland = !isSeaIslandMine(here);
+    const hasMainland = fromMainland && sources.some(t => !isSeaIslandMine(t));
+    const checkSize = need > 1 && SLOW_ROCK_ORES.has(oreId);
+    const counts = checkSize
+        ? sources.map(t => {
+            let n = 0;
+            for (const u of sources) if (sameCluster(t, u)) n++;
+            return n;
+        })
+        : null;
+    const tier = (t: Tile, idx: number): number => {
+        const island = hasMainland && isSeaIslandMine(t) ? 2 : 0;
+        const small = counts && counts[idx]! < need ? 1 : 0;
+        return island + small;
+    };
+    return sources
+        .map((t, i) => ({ t, i, tier: tier(t, i) }))
+        .sort((a, b) => a.tier - b.tier || a.i - b.i)
+        .map(x => x.t);
+}
 const placeless = (g: Gather) => g.how === 'combine' || g.how === 'burn' || g.how === 'identify';
 const killSeries = (g: Gather) => g.how === 'kill' && (KILL_SOURCES[g.id]?.chance ?? 1) < 1;
 const tableSources = (g: Gather) => g.how === 'mine' || g.how === 'chop' || g.how === 'use' || g.how === 'npc' || g.how === 'loc' || g.how === 'pick' || g.how === 'milk';
@@ -349,7 +387,8 @@ export function nextMineSite(
     toGo: ((t: Tile) => number) | null,
     respawnTicks = COAL_RESPAWN_TICKS,
 ): { site: Tile; rest: Tile[] } | null {
-    const open = rest.filter(t => !sameCluster(t, here) && !skip.some(u => sameCluster(u, t)));
+    const fromMainland = !isSeaIslandMine(here);
+    const open = rest.filter(t => !sameCluster(t, here) && !skip.some(u => sameCluster(u, t)) && (!fromMainland || !isSeaIslandMine(t)));
     const ranked = rankSourcesForTour(open, [], here, toGo ?? (() => 0));
     const go = toGo ?? (() => 0);
     const site = ranked.find(t => (cheb(here, t) + go(t) - go(here)) / 2 < respawnTicks);
@@ -1227,6 +1266,7 @@ export async function gatherItems(
         const rest = tourSets.slice(i + 1);
         const toGo = ranksByTour(gathers, i, destination) ? tourCostToGo(rest, destination) : null;
         if (toGo) sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), toGo);
+        if (g.how === 'mine') sources = preferMineClusters(sources, g.id, Math.max(1, target - held(g.id)), here());
         if (g.how === 'spawn' && g.id === 401 && gathers[i + 1]?.id === 1781) sources = seaweedForRange(sources, destination);
         // The rat pen (RAT_PEN) beats the southern site by distance but has no route
         // from the cow fields. Keep it as a fallback if the southern leg fails.
