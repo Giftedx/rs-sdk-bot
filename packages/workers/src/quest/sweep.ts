@@ -586,6 +586,12 @@ export function hauntedMineCastRunes(
 }
 
 /**
+ * Minimum banked Law runes preserved by Haunted Mine's exit teleport so Legends' Quest (7 laws) and margin stay intact
+ * without being blocked by PLAN_ROW_RESERVE's late-game optional-walk float (28 laws).
+ */
+export const HAUNTED_EXIT_KEEP_LAWS = 8;
+
+/**
  * Stages 1 Law rune (563) on Haunted Mine so morytania-exit can cast Varrock Teleport straight out of the mine
  * instead of walking the Paterdomus exit route (~-375t). Uses the worn Staff of fire (1387) and leftover combat
  * Air runes (556); skips if Magic < 25, spendableLaws < 1, no fire staff/rune, or pack room after optional
@@ -2065,9 +2071,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             let hauntedExitDepositCoins = false;
             if (quest === 'hauntedmine' && !viewRows) {
+                const exitLawFloor = Math.max(reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')), HAUNTED_EXIT_KEEP_LAWS);
+                const exitSpendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - exitLawFloor);
                 const exitTele = hauntedMineExitTelePlan({
                     magicLevel: baseLevel('Magic'),
-                    spendableLaws,
+                    spendableLaws: exitSpendableLaws,
                     pack: pack(),
                     bank: rows(),
                     worn: worn(),
