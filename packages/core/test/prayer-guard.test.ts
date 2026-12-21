@@ -2421,6 +2421,7 @@ test('same-tick clickDialogOption(0) is skipped after prior modal-closing action
     };
     const guard = startPrayerGuard(s, { protect: false, every: 4 });
     w.dialog = { isOpen: true, options: [{ index: 0, text: 'Click here to continue' }] } as any;
+    advance(1);
 
     // 1. Dialog-first burst: [clickDialogOption(0), walkTo] on the same tick keeps clickDialogOption intact.
     rawCalls.length = 0;
@@ -2428,7 +2429,9 @@ test('same-tick clickDialogOption(0) is skipped after prior modal-closing action
     client.executeBotAction({ type: 'walkTo', x: 3201, z: 3200 });
     expect(rawCalls.map((a: any) => a.type)).toEqual(['clickDialogOption', 'walkTo']);
 
-    // 2. Prior walkTo / interactLoc / togglePrayer / teleport clickComponent on the same tick skips subsequent clickDialogOption(0).
+    // 2. Prior walkTo / interactLoc / togglePrayer / teleport clickComponent on the same tick skips subsequent clickDialogOption(0)
+    // WITHOUT latching client.resumedPauseButton = true so tick T+1 retries cleanly if the server rejected the prior action.
+    (client as any).resumedPauseButton = false;
     for (const prior of [
         { type: 'togglePrayer', prayerIndex: 10 },
         { type: 'clickComponent', componentId: varrockTele },
@@ -2438,19 +2441,63 @@ test('same-tick clickDialogOption(0) is skipped after prior modal-closing action
     ] as const) {
         advance(1);
         rawCalls.length = 0;
+        (client as any).resumedPauseButton = false;
         client.executeBotAction(prior);
         const res = client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 }) as { success: boolean; message?: string };
         expect(res.success).toBe(true);
         expect(res.message).toMatch(/Dialog closed by prior action/);
+        expect((client as any).resumedPauseButton).toBe(false);
         expect(rawCalls.map((a: any) => a.type)).toEqual([prior.type]);
-        // Non-zero optionIndex (choice IF_BUTTON) is not touched; next tick's clickDialogOption(0) is not blocked.
+        // Tick T+1 still dispatches clickDialogOption(0) if the dialog remained open server-side.
         advance(1);
         rawCalls.length = 0;
         client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 });
         expect(rawCalls.map((a: any) => a.type)).toEqual(['clickDialogOption']);
     }
 
-    // 3. When 5 inputs are already queued this tick (USER_EVENT_CAP carryover), a 6th action does not close this tick's modal.
+    // 3. While player.delayed === true, walkTo/interactNpc/interactLoc return false before clearPendingAction() on server,
+    // so they must not suppress same-tick clickDialogOption(0) (whereas togglePrayer still runs if_close unconditionally).
+    const baseState = s.sdk.getState;
+    let mockDelayed = true;
+    (s.sdk as any).getState = () => {
+        const st = baseState();
+        return st ? { ...st, player: st.player ? { ...st.player, delayed: mockDelayed } : st.player } : st;
+    };
+    advance(1);
+    rawCalls.length = 0;
+    client.executeBotAction({ type: 'walkTo', x: 3203, z: 3200 });
+    client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 });
+    expect(rawCalls.map((a: any) => a.type)).toEqual(['walkTo', 'clickDialogOption']);
+    advance(1);
+    rawCalls.length = 0;
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 2, optionIndex: 1 });
+    client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 });
+    expect(rawCalls.map((a: any) => a.type)).toEqual(['interactNpc', 'clickDialogOption']);
+    advance(1);
+    rawCalls.length = 0;
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: 10 });
+    client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 });
+    expect(rawCalls.map((a: any) => a.type)).toEqual(['togglePrayer']);
+    mockDelayed = false;
+    (s.sdk as any).getState = baseState;
+
+    // 4. Closed dialog or multi-option menu is not intercepted.
+    w.dialog = { isOpen: false, options: [] } as any;
+    advance(1);
+    rawCalls.length = 0;
+    client.executeBotAction({ type: 'walkTo', x: 3204, z: 3200 });
+    client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 });
+    expect(rawCalls.map((a: any) => a.type)).toEqual(['walkTo', 'clickDialogOption']);
+    w.dialog = { isOpen: true, options: [{ index: 1, text: 'Yes' }, { index: 2, text: 'No' }] } as any;
+    advance(1);
+    rawCalls.length = 0;
+    client.executeBotAction({ type: 'walkTo', x: 3205, z: 3200 });
+    client.executeBotAction({ type: 'clickDialogOption', optionIndex: 0 });
+    expect(rawCalls.map((a: any) => a.type)).toEqual(['walkTo', 'clickDialogOption']);
+    w.dialog = { isOpen: true, options: [{ index: 0, text: 'Click here to continue' }] } as any;
+    advance(1);
+
+    // 5. When 5 inputs are already queued this tick (USER_EVENT_CAP carryover), a 6th action does not close this tick's modal.
     advance(1);
     rawCalls.length = 0;
     for (let i = 0; i < 5; i++) client.executeBotAction({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });

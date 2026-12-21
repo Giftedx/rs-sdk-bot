@@ -329,17 +329,23 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             && (levelUpClosedAt === now || modalClosedAt === now)) {
             const st = s.sdk.getState();
             const opts = st?.dialog?.options;
-            const closedByPrior = modalClosedAt === now;
-            if (closedByPrior || (levelUpDialog(st, dialogOpenedAt, client) && (!Array.isArray(opts) || opts.length <= 1))) {
-                if (client && typeof client === 'object' && 'resumedPauseButton' in client) {
+            const singlePageOpen = !!st?.dialog?.isOpen && (!Array.isArray(opts) || opts.length <= 1);
+            const isLevelUpClose = levelUpClosedAt === now && levelUpDialog(st, dialogOpenedAt, client) && (!Array.isArray(opts) || opts.length <= 1);
+            if (isLevelUpClose || (modalClosedAt === now && singlePageOpen)) {
+                // Only latch resumedPauseButton on the unconditional prayer level-up close; leave it unlatched for
+                // general modalClosedAt so tick T+1 can retry cleanly if a prior walkTo/OpLoc/OpNpc failed server-side.
+                if (isLevelUpClose && client && typeof client === 'object' && 'resumedPauseButton' in client) {
                     (client as { resumedPauseButton?: boolean }).resumedPauseButton = true;
                 }
-                return { success: true, message: closedByPrior ? 'Dialog closed by prior action this tick' : 'Level-up dialog closed by prayer toggle' };
+                return { success: true, message: isLevelUpClose ? 'Level-up dialog closed by prayer toggle' : 'Dialog closed by prior action this tick' };
             }
         }
         const usedBefore = (sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0);
         const prevModalClosedAt = modalClosedAt;
-        const markedModalClosed = !stopped && !!a && typeof a === 'object' && actionClosesChatModal(a) && usedBefore < TICK_INPUTS;
+        const delayedBlocked = !!a && (a.type === 'walkTo' || a.type === 'interactLoc' || a.type === 'interactNpc')
+            && (s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed === true;
+        const markedModalClosed = !stopped && !!a && typeof a === 'object' && !delayedBlocked
+            && actionClosesChatModal(a) && usedBefore < TICK_INPUTS;
         if (markedModalClosed) modalClosedAt = now;
         note(action);
         const noted = pending;
