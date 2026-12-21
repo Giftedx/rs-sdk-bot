@@ -209,7 +209,6 @@ test('rub travel leg skips a stale pre-rub dialog on sentAt and clicks the fresh
         g.state.dialog.isOpen = false;
         g.state.player.worldX = dueling.to.x;
         g.state.player.worldZ = dueling.to.z;
-        return { success: true };
     };
     const origDirect = g.direct.bind(g);
     g.direct = async (a: any) => {

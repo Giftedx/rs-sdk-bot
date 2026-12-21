@@ -1,6 +1,5 @@
 import { test, expect } from 'bun:test';
-import { expandPath, walkPath, applyKnownDoorBlocks, type PathDeps, type PathLoc, type PathTile } from '../src/walk';
-import { doorOutsideSafeOpLocBounds } from '../src/walk/path';
+import { expandPath, walkPath, applyKnownDoorBlocks, doorOutsideSafeOpLocBounds, type PathDeps, type PathLoc, type PathTile } from '../src/walk';
 
 // A straight east-west road at z=3200. The fake bot runs 2 tiles per tick toward its last click. A shut door at
 // doorX blocks the road until a loc click opens it; the open takes effect `openDelay` ticks after the bot
