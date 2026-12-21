@@ -13,7 +13,7 @@
 //  E 45->end Camelot teleport, Radimus, the training, quest complete.
 import { openQuest } from './quest-lib';
 import { inferWeaponSpeedTicks } from '../../packages/core/src/weapon-speed';
-import { holdSessionPrayer } from '../../packages/core/src/prayer-guard/hold';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
