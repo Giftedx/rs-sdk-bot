@@ -2207,6 +2207,7 @@ test('useItemOnLoc clears pending once the observed target loc transforms so fli
     w.x = 2512;
     w.z = 3477;
     w.locs.push({ id: 1996, x: 2512, z: 3468, level: 0, name: 'Rock', optionsWithIndex: [] } as any);
+    advance(1);
     const guard = startPrayerGuard(s, { protect: false, every: 2 });
     await s.direct({ type: 'useItemOnLoc', itemSlot: 0, locId: 1996, x: 2512, z: 3468 });
     // Before loc_change (still walking toward 1996): resends normally when flicking > 2 tiles away.
@@ -2223,5 +2224,39 @@ test('useItemOnLoc clears pending once the observed target loc transforms so fli
     advance(2);
     expect(guard.stats().resends).toBe(resendsBefore);
     expect(guard.stats().flicks).toBeGreaterThanOrEqual(3);
+    guard.stop();
+});
+
+test('useItemOnLoc clears pending once the player moves and stops before loc_change so flicks never resend into Waterfall p_delay', async () => {
+    // Qual #15 s7 t=303204..303208: ~forcewalk2 moves 2512,3477 -> 2512,3476 and pauses in p_delay before loc_change(1997).
+    const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+    w.x = 2512;
+    w.z = 3477;
+    w.locs.push({ id: 1996, x: 2512, z: 3468, level: 0, name: 'Rock', optionsWithIndex: [] } as any);
+    advance(1);
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    await s.direct({ type: 'useItemOnLoc', itemSlot: 0, locId: 1996, x: 2512, z: 3468 });
+    // Tick 1: ~forcewalk2 steps south to 2512,3476.
+    w.z = 3476;
+    advance(1);
+    // Ticks 2-4: standing at 2512,3476 in p_delay while 1996 is still present — must flick without resending OpLocU.
+    advance(3);
+    expect(guard.stats().resends).toBe(0);
+    expect(guard.stats().flicks).toBeGreaterThanOrEqual(1);
+    guard.stop();
+});
+
+test('Brimhaven Agility Arena environmental trap damage does not activate Protect from Melee or resend obstacles', () => {
+    // Qual #15 s7 t=148794..148807: spike/sawblade/dart trap hits on level 3 (2790,9579) with no NPCs must not turn on PFM.
+    const { w, s, advance } = world({ prayers: [] });
+    w.x = 2790;
+    w.z = 9579;
+    w.plane = 3;
+    const guard = startPrayerGuard(s);
+    advance(1);
+    w.events = [{ tick: s.tick(), type: 'damage_taken', targetType: 'player', damage: 6, sourceType: 'npc', sourceIndex: -1, targetIndex: -1 }];
+    advance(3);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    expect(guard.stats().flicks).toBe(0);
     guard.stop();
 });

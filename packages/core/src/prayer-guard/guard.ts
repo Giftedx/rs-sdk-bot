@@ -481,8 +481,16 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         }
                     }
                 }
+                // Brimhaven Agility Arena (level 0 pit / level 3 arena, 2752..2815, 9536..9599) has zero hostile NPCs;
+                // floor spikes, pressure pads, sawblades, darts, and pit falls are unprayable traps that must not
+                // activate Protect from Melee or trigger mid-obstacle interactLoc resends.
+                const inBrimhavenBounds = (p.level === 3 || p.level === 0)
+                    && p.worldX >= 2752 && p.worldX <= 2815 && p.worldZ >= 9536 && p.worldZ <= 9599;
+                const agilityTrap = inBrimhavenBounds
+                    && !p.combat?.inCombat
+                    && !findDamageSourceNpc(st, selfSlot);
                 const hitWindow = p.combat?.inCombat ? 8 : 3;
-                if (!stunned && !poison && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
+                if (!stunned && !poison && !agilityTrap && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
             }
             if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick > swingAt) { swingBefore = swingAt; swingAt = e.tick; }
             newest = Math.max(newest, e.tick);
@@ -513,7 +521,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             pending.still = p.worldX === lastX && p.worldZ === lastZ && p.level === lastLevel && (p.animId ?? -1) === -1 ? pending.still + 1 : 0;
             const adjacentPickpocket = isPickpocketAction(pending.action, st) && targetDistance(pending.action!, st) <= 1;
             const clearTicks = pending.type === 'pickupItem' ? pending.need : pending.moved ? 2 : 3;
-            const staleBeforeDrain = pending.type !== 'pickupItem' && pending.still >= 1 && now - flickAt >= 3;
+            // Once a useItemOnLoc already moved and then stopped (e.g. Waterfall rock 1996 ~forcewalk2 + p_delay before
+            // loc_change(1997)), clear pending before the 2-tick flick interval so flicks stay 0-drain without resending.
+            const staleBeforeDrain = pending.type !== 'pickupItem' && pending.still >= 1 && now - flickAt >= (pending.type === 'useItemOnLoc' && pending.moved ? 2 : 3);
             if (adjacentPickpocket || staleBeforeDrain || pending.still >= clearTicks || (pending.item !== undefined && held(st, pending.item) > pending.had!)) pending = { kind: 'none' };
         }
         const movedThisTick = p.worldX !== lastX || p.worldZ !== lastZ;
