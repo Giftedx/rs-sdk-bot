@@ -390,3 +390,211 @@ test('solveLowerBounds enforces static map areas and interval-to-interval landma
     // Admissible on a nearby walkable tile in the same area (real GOAL_TOL walk 185->189 is 3).
     expect(bounds.fromStart({ x: 189, z: 100, level: 0 })).toBeLessThanOrEqual(3);
 });
+
+test('solveLowerBounds area-partitioned block pruning, landmark envelopes, and scratch reuse match unpruned Dijkstra bit-for-bit', () => {
+    // Multi-area synthetic graph on level 0 (surface + underground z >= 6400) and level 1:
+    // - Area 1 (lmArea): 40 surface waypoints split by a wall at x=126 with a gap at z=115, plus blocked tile (112,105)
+    // - Area 2: 20 surface waypoints east of x=200 (separate component, unflooded by lm)
+    // - Area 3: 15 underground waypoints (z >= 6500)
+    // - Blocked (-1) waypoint at (180, 180)
+    // - Multi-area [1, 2] and wildcard (-2, null) bridge waypoints
+    const waypoints: Tile[] = [];
+    for (let i = 0; i < 40; i++) waypoints.push({ x: 100 + (i % 10) * 5, z: 100 + Math.floor(i / 10) * 5, level: 0 });
+    for (let i = 0; i < 20; i++) waypoints.push({ x: 210 + (i % 5) * 6, z: 100 + Math.floor(i / 5) * 6, level: 0 });
+    for (let i = 0; i < 15; i++) waypoints.push({ x: 100 + i * 4, z: 6500 + (i % 3) * 5, level: 0 });
+    for (let i = 0; i < 10; i++) waypoints.push({ x: 100 + i * 5, z: 100 + (i % 2) * 5, level: 1 });
+    waypoints.push({ x: 180, z: 180, level: 0 }); // 85: blocked (-1)
+    waypoints.push({ x: 199, z: 110, level: 0 }); // 86: multi [1, 2]
+    waypoints.push({ x: 520, z: 100, level: 0 }); // 87: wildcard (-2, null)
+    const wpIdx = new Map(waypoints.map((w, i) => [tileKey(w), i]));
+    const transports: any[] = [
+        { locName: 'bridge', option: 'op1', exact: true, from: waypoints[4]!, to: waypoints[42]!, src: 'a', toSrc: 'a', handler: 'a' },
+        { locName: 'cave', option: 'op1', exact: true, from: waypoints[10]!, to: waypoints[60]!, src: 'b', toSrc: 'b', handler: 'b' },
+        { locName: 'caveOut', option: 'op1', exact: true, from: waypoints[70]!, to: waypoints[50]!, src: 'c', toSrc: 'c', handler: 'c' },
+        { locName: 'stairs', option: 'op1', exact: true, from: waypoints[8]!, to: waypoints[76]!, src: 'd', toSrc: 'd', handler: 'd' },
+    ];
+    const fixedTravel: any[] = [
+        { name: 'boat', from: waypoints[15]!, to: waypoints[55]!, cost: 18, coins: 0, runes: [], needs: [], run: { how: 'npc' } },
+    ];
+    const lm = buildLandmarks(
+        (x, z, dx, dz) => {
+            const nx = x + dx, nz = z + dz;
+            if (nx < 95 || nx > 165 || nz < 95 || nz > 130) return false;
+            if ((x === 112 && z === 105) || (nx === 112 && nz === 105)) return false; // blocked tile inside area 1
+            if ((x <= 126 && nx > 126 || x > 126 && nx <= 126) && z !== 128 && nz !== 128) return false;
+            return true;
+        },
+        { level: 0, x0: 95, z0: 95, sx: 75, sz: 40 },
+        { x: 100, z: 100, level: 0 },
+        10, // > 8 landmarks to exercise scratch buffer growth
+    )!;
+    expect(lm).not.toBeNull();
+    expect(lm.dists.length).toBeGreaterThan(8);
+
+    const areaOf = (t: Tile) => {
+        if (t.x >= 500) return -2;
+        if (t.x === 180 && t.z === 180) return -1;
+        if (t.level === 1) return 4;
+        if (t.z >= 6400) return 3;
+        if (t.x >= 200) return 2;
+        return 1;
+    };
+    const nodeAreas = buildNodeAreas(areaOf, waypoints, [], GOAL_TOL);
+    // Force explicit multi-area [1, 2] on node 86 and blocked (-1) on node 85.
+    nodeAreas.single[85] = -1;
+    nodeAreas.single[86] = -2;
+    nodeAreas.multi[86] = [1, 2];
+    nodeAreas.single[87] = -2;
+    nodeAreas.multi[87] = null;
+
+    const radius = 4;
+    const refSolveAreas = (
+        graph: ReturnType<typeof buildLowerBoundGraph>,
+        goalIdx: number,
+        goalTile: Tile,
+        relaxedRadius: number,
+        filter?: LowerBoundFilter,
+    ): Float32Array => {
+        const baseN = graph.nodeCount, totalN = goalIdx < baseN ? baseN : baseN + 1;
+        const best = new Float32Array(totalN).fill(Infinity), settled = new Uint8Array(totalN), byEdge = new Uint8Array(totalN);
+        best[goalIdx] = 0; byEdge[goalIdx] = 1;
+        if (filter?.extraSeeds) {
+            for (const s of filter.extraSeeds) {
+                const c = s.cost > 0 ? s.cost : 0;
+                if (s.nodeIdx < totalN && c < best[s.nodeIdx]!) { best[s.nodeIdx] = c; byEdge[s.nodeIdx] = 1; }
+            }
+        }
+        const areas = graph.nodeAreas!;
+        const alt = graph.landmarks && graph.landmarks.radius === relaxedRadius ? graph.landmarks : undefined;
+        const lmArea = alt ? alt.lmArea : -1;
+        const gTol = Math.max(areas.goalTol, GOAL_TOL);
+        const goalLo = alt && goalIdx >= baseN ? new Uint16Array(alt.count) : undefined;
+        const goalHi = alt && goalIdx >= baseN ? new Uint16Array(alt.count) : undefined;
+        if (alt && goalLo && goalHi) for (let k = 0; k < alt.count; k++) landmarkRange(alt.lm, k, goalTile, gTol, goalLo, goalHi, k);
+        // Compute goal area identically to solveLowerBounds.
+        const boxAreas = (tile: Tile, r: number): number[] | null => {
+            const out: number[] = [];
+            for (let x = tile.x - r; x <= tile.x + r; x++) {
+                for (let z = tile.z - r; z <= tile.z + r; z++) {
+                    const v = areas.areaOf({ x, z, level: tile.level });
+                    if (v === -2) return null;
+                    if (v >= 0 && !out.includes(v)) out.push(v);
+                }
+            }
+            return out;
+        };
+        let gList = boxAreas(goalTile, Math.max(areas.goalTol, 1));
+        if (goalIdx < baseN) {
+            const ws = areas.single[goalIdx]!;
+            const wl = ws >= 0 ? [ws] : ws === -1 ? [] : (areas.multi[goalIdx] ?? null);
+            if (gList === null || wl === null) gList = null;
+            else { gList = gList.slice(); for (const v of wl) if (!gList.includes(v)) gList.push(v); }
+        }
+        const goalSingle = gList === null ? -2 : gList.length === 0 ? -1 : gList.length === 1 ? gList[0]! : -2;
+        const goalMulti = gList !== null && gList.length > 1 ? gList : null;
+        const baseMinTol = Math.max(relaxedRadius, PORTAL_TOL);
+        for (;;) {
+            let u = -1, uCost = Infinity;
+            for (let i = 0; i < totalN; i++) if (!settled[i] && best[i]! < uCost) { uCost = best[i]!; u = i; }
+            if (u < 0) break;
+            settled[u] = 1;
+            const isGoal = u === goalIdx;
+            const tx = u < baseN ? graph.xs[u]! : goalTile.x, tz = u < baseN ? graph.zs[u]! : goalTile.z, tLvl = u < baseN ? graph.levels[u]! : goalTile.level;
+            const tol = isGoal ? gTol : Math.max(relaxedRadius, u < baseN ? graph.radii[u]! : PORTAL_TOL);
+            const uSingle = isGoal ? goalSingle : areas.single[u]!;
+            const uMulti = uSingle === -2 ? (isGoal ? goalMulti : areas.multi[u] ?? null) : null;
+            if (tLvl >= 0 && tLvl < 4 && uSingle !== -1 && (byEdge[u] === 1 || tol > baseMinTol || uSingle === -2)) {
+                const peers = graph.levelNodes[tLvl]!, pXs = graph.levelXs[tLvl]!, pZs = graph.levelZs[tLvl]!;
+                const rLo = alt ? (u < baseN ? alt.lo : goalLo) : undefined, rHi = alt ? (u < baseN ? alt.hi : goalHi) : undefined;
+                const rAt = u < baseN ? u : 0, rN = u < baseN ? baseN : 1;
+                for (let k = 0; k < peers.length; k++) {
+                    const i = peers[k]!;
+                    if (settled[i] || best[i]! <= uCost) continue;
+                    const iSingle = areas.single[i]!;
+                    let areaOk = true, onlyLmArea = false;
+                    if (iSingle === -1) areaOk = false;
+                    else if (uSingle >= 0) {
+                        areaOk = iSingle >= 0 ? iSingle === uSingle : (areas.multi[i] == null || areas.multi[i]!.includes(uSingle));
+                        onlyLmArea = areaOk && lmArea >= 0 && uSingle === lmArea;
+                    } else if (uMulti !== null) {
+                        if (iSingle >= 0) { areaOk = uMulti.includes(iSingle); onlyLmArea = areaOk && lmArea >= 0 && iSingle === lmArea; }
+                        else if (areas.multi[i] != null) {
+                            areaOk = false; let hasOther = false;
+                            for (const aid of uMulti) if (areas.multi[i]!.includes(aid)) { areaOk = true; if (aid !== lmArea) { hasOther = true; break; } }
+                            onlyLmArea = areaOk && lmArea >= 0 && !hasOther;
+                        }
+                    } else {
+                        onlyLmArea = lmArea >= 0 && iSingle === lmArea;
+                    }
+                    if (!areaOk) continue;
+                    let d = Math.max(Math.abs(pXs[k]! - tx), Math.abs(pZs[k]! - tz)) - tol;
+                    if (d < 0) d = 0;
+                    if (rLo) {
+                        for (let m = 0; m < alt!.count; m++) {
+                            const l = rLo[m * rN + rAt]!, h = rHi![m * rN + rAt]!;
+                            if (l === 0xffff) continue;
+                            const mIdx = m * baseN + i, p = alt!.point[mIdx]!;
+                            let v = 0;
+                            if (p !== 0) v = p > h ? p - h : l > p ? l - p : 0;
+                            else if (onlyLmArea) { const il = alt!.lo[mIdx]!; if (il !== 0xffff) { const ih = alt!.hi[mIdx]!; v = il > h ? il - h : l > ih ? l - ih : 0; } }
+                            if (v > d) d = v;
+                        }
+                    }
+                    const nc = uCost + d;
+                    if (nc < best[i]!) { best[i] = nc; byEdge[i] = 0; }
+                }
+            }
+            if (u < baseN) {
+                for (let k = graph.incomingOffsets[u]!; k < graph.incomingOffsets[u + 1]!; k++) {
+                    if (filter?.edgeAllowed && filter.edgeAllowed[graph.incomingEdgeIds[k]!] === 0) continue;
+                    const idx = graph.incomingNodes[k]!, nc = uCost + graph.incomingCosts[k]!;
+                    if (nc < best[idx]!) { best[idx] = nc; byEdge[idx] = 1; }
+                }
+            }
+        }
+        return best;
+    };
+
+    const filters: (LowerBoundFilter | undefined)[] = [
+        undefined,
+        { edgeAllowed: new Uint8Array([0, 1, 1, 1, 1]), key: 'no-bridge' },
+        { edgeAllowed: new Uint8Array([1, 0, 1, 1, 1]), key: 'seeds', extraSeeds: [{ nodeIdx: 45, cost: 12 }, { nodeIdx: 65, cost: 25 }] },
+    ];
+    const goals: { idx: number; tile: Tile }[] = [
+        { idx: waypoints.length, tile: { x: 142, z: 100, level: 0 } }, // dynamic in area 1 (lmArea) behind wall
+        { idx: waypoints.length, tile: { x: 222, z: 108, level: 0 } }, // dynamic in area 2
+        { idx: waypoints.length, tile: { x: 114, z: 6504, level: 0 } }, // dynamic underground area 3
+        { idx: 86, tile: waypoints[86]! }, // waypoint multi-area [1, 2]
+        { idx: 87, tile: waypoints[87]! }, // waypoint wildcard (-2)
+    ];
+
+    for (const backward of [false, true]) {
+        const g = buildLowerBoundGraph(waypoints, wpIdx, transports, fixedTravel, backward);
+        // Solve once with areas only, then attach landmarks to verify areaPartition invalidation rebuilds blkLmLo/blkLmHi.
+        attachNodeAreas(g, nodeAreas);
+        const beforeLm = solveLowerBounds(g, waypoints.length, goals[0]!.tile, radius);
+        expect(g.areaPartition).toBeDefined();
+        expect(g.areaPartition!.levels[0]!.byArea.get(1)!.blkLmLo).toBeUndefined();
+
+        attachLandmarks(g, lm, radius);
+        expect(g.areaPartition).toBeUndefined();
+        for (const r of [radius, PORTAL_TOL]) {
+            for (const f of filters) {
+                for (const goal of goals) {
+                    g.cachedByGoal?.clear();
+                    const got = solveLowerBounds(g, goal.idx, goal.tile, r, f);
+                    const expected = refSolveAreas(g, goal.idx, goal.tile, r, f);
+                    expect(Array.from(got)).toEqual(Array.from(expected));
+                }
+            }
+        }
+        expect(g.areaPartition!.levels[0]!.byArea.get(1)!.blkLmLo).toBeDefined();
+        // Landmark wall bound beats pure Chebyshev on at least one node behind the wall.
+        g.cachedByGoal?.clear();
+        const afterLm = solveLowerBounds(g, waypoints.length, goals[0]!.tile, radius);
+        expect(afterLm[0]!).toBeGreaterThan(beforeLm[0]!);
+        // Re-attaching nodeAreas clears areaPartition so updated areas take effect immediately.
+        attachNodeAreas(g, nodeAreas);
+        expect(g.areaPartition).toBeUndefined();
+    }
+});
