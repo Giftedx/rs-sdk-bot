@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { trollAttackDelay } from '../src/quest/helpers';
-import { trollLocationStep, trollMeleeWeaponId, unlockTrollCell } from '../src/quest/troll-rocks';
+import { TROLL_DAD_ARENA, trollLocationStep, trollMeleeWeaponId, trollMissingTargetAction, unlockTrollCell } from '../src/quest/troll-rocks';
 import { wornKitPlan } from '../src/quest/sweep-plan';
 
 test('Godric unlock cannot finish Eadgar while the second key is still in the pack', async () => {
@@ -89,4 +89,15 @@ test('trollMeleeWeaponId and wornKitPlan equip best owned melee weapon for Troll
     expect(atk10.wear).toEqual([{ id: 3105, required: true }]);
     expect(atk10.need.has(1333)).toBe(false);
     expect(atk10.need.has(1329)).toBe(false);
+});
+
+test('trollMissingTargetAction walks into Dad arena from ARENA_IN when Dad wanders out of 15-tile viewport, and waits once at home', async () => {
+    // At ARENA_IN (2897,3618), Dad's spawn (2912,3613) is 15 tiles away (viewport edge); stepping 1 tile east hides him.
+    expect(trollMissingTargetAction({ worldX: 2897, worldZ: 3618 }, TROLL_DAD_ARENA)).toBe('walk');
+    // Already within tol=4 of TROLL_DAD_ARENA: wait a tick instead of 0-tick spin.
+    expect(trollMissingTargetAction({ worldX: 2909, worldZ: 3615 }, TROLL_DAD_ARENA)).toBe('wait');
+    expect(trollMissingTargetAction({ worldX: 2897, worldZ: 3618 }, undefined)).toBe('wait');
+
+    const src = await Bun.file(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url)).text();
+    expect(src).toContain("fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA)");
 });
