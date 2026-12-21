@@ -1064,10 +1064,17 @@ async function teleportRunesForLeg(
     return need.every(r => haveCount(r.id) >= r.count) ? { spell, equipStaffId } : null;
 }
 
-async function walkToTile(s: Session, to: { x: number; z: number; level: number }, label: string, stop: () => boolean, tol = 2) {
+async function walkToTile(
+    s: Session,
+    to: { x: number; z: number; level: number },
+    label: string,
+    stop: () => boolean,
+    tol = 2,
+    opts?: { noSpells?: boolean },
+) {
     let p = s.sdk.getState()?.player;
     if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol) return;
-    const telePlan = p ? await teleportRunesForLeg(s, { x: p.worldX, z: p.worldZ, level: p.level }, to, stop) : null;
+    const telePlan = !opts?.noSpells && p ? await teleportRunesForLeg(s, { x: p.worldX, z: p.worldZ, level: p.level }, to, stop) : null;
     if (telePlan && hasDirectChannel(s)) {
         const prevWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
         if (telePlan.equipStaffId && prevWep !== telePlan.equipStaffId && held(s, telePlan.equipStaffId) > 0) {
@@ -1114,7 +1121,13 @@ async function walkToTile(s: Session, to: { x: number; z: number; level: number 
     try {
         for (const leg of legs) {
             if (stop()) break;
-            const res = await goTo(s as any, world, { x: leg.x, z: leg.z, level: leg.level }, acct, { legTimeoutTicks: 160, signal: ac.signal });
+            const res = await goTo(
+                s as any,
+                world,
+                { x: leg.x, z: leg.z, level: leg.level },
+                acct,
+                { legTimeoutTicks: 160, signal: ac.signal, ...(opts?.noSpells ? { noSpells: true } : {}) },
+            );
             if (!res.ok) {
                 const cur = s.sdk.getState()?.player;
                 if (!cur || cur.level !== leg.level || Math.max(Math.abs(cur.worldX - leg.x), Math.abs(cur.worldZ - leg.z)) > Math.max(leg.tol, 5)) {
@@ -1816,17 +1829,17 @@ async function gatherGroundSpawns(
         if (o.travel) {
             const pNow = s.sdk.getState()?.player;
             if (pNow && pNow.worldZ < 6400 && Math.max(Math.abs(pNow.worldX - 3097), Math.abs(pNow.worldZ - 3467)) > 25) {
-                await walkToTile(s, { x: 3097, z: 3467, level: 0 }, 'Edgeville dungeon trapdoor', localStop, 3);
+                await walkToTile(s, { x: 3097, z: 3467, level: 0 }, 'Edgeville dungeon trapdoor', localStop, 3, { noSpells: useReturnTele });
             }
             await o.travel.walk(s as any, 'druid', targetSpot, moveGround, localStop, 2);
         } else if (o.itemId === SNAPE_GRASS_ID) {
             await walkPath(walker, [{ x: 3007, z: 3320, tol: 2 }, { x: targetSpot.x, z: targetSpot.z, tol: 2 }], { maxTicks: 180, stop: localStop });
             const p = s.sdk.getState()?.player;
             if (!p || Math.max(Math.abs(p.worldX - targetSpot.x), Math.abs(p.worldZ - targetSpot.z)) > 5) {
-                await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2);
+                await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2, { noSpells: useReturnTele });
             }
         } else {
-            await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2);
+            await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2, { noSpells: useReturnTele });
         }
 
         let collected = 0;
@@ -2423,7 +2436,8 @@ async function buyJatixSupplyWithTele(
         await closeBankForWalk(s);
         if (o.stop()) break;
         trips++;
-        await walkToTile(s, JATIX_SHOP_TILE, 'Jatix herblore shop', o.stop, 2);
+        // Keep noSpells: true so goTo never spends the carried return Falador Teleport on the outbound walk to Jatix.
+        await walkToTile(s, JATIX_SHOP_TILE, 'Jatix herblore shop', o.stop, 2, { noSpells: true });
         if (o.stop()) break;
         let boughtAny = false;
         const open = await s.bot.openShop(/^jatix$/i);

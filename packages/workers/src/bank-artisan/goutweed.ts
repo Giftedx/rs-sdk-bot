@@ -38,18 +38,18 @@ export function goutweedTripsRemaining(remainingXp: number): number {
     return Math.max(1, Math.ceil(Math.max(0, remainingXp) / GOUTWEED_TRIP_XP));
 }
 
-/** Conservative XP/goutweed (~28% below the measured 1,109-1,205 XP/herb mean across MoreHaggis s7-s9) used to size the final trip. */
-export const GOUTWEED_FINAL_TRIP_XP_PER_HERB = 850;
+/** Conservative XP/goutweed (safe even when Eyes of newt are exhausted so Guam/Irit only clean) used to size the final trip. */
+export const GOUTWEED_FINAL_TRIP_XP_PER_HERB = 550;
 
 /**
- * Cap the final goutweed trip's `want` count so the run stops right after gathering enough herbs to cover 99
- * (with a conservative 850 XP/herb rate + 2-herb cushion, floored at 5), avoiding 5-20 wasted takes on the last trip.
- * Returns `undefined` when a full pack is still needed.
+ * Cap the final goutweed trip's `want` count so short finishes (needXp <= 11,500) avoid 5-16 wasted takes
+ * without risking a 200-tick extra trip even on a 2-sigma low herb roll or empty Eye of newt stock.
+ * Returns `undefined` when a full pack is still safer.
  */
 export function goutweedTripWant(remainingXp: number, readyXp = 0): number | undefined {
     const needXp = Math.max(0, remainingXp - Math.max(0, readyXp));
-    if (needXp <= 0 || needXp > 24_000) return undefined;
-    const want = Math.max(5, Math.ceil(needXp / GOUTWEED_FINAL_TRIP_XP_PER_HERB) + 2);
+    if (needXp <= 0 || needXp > 11_500) return undefined;
+    const want = Math.max(8, Math.ceil(needXp / GOUTWEED_FINAL_TRIP_XP_PER_HERB) + 3);
     return want < GOUTWEED_TRIP_HERBS ? want : undefined;
 }
 

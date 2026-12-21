@@ -391,11 +391,12 @@ describe('goutweed trip', () => {
     });
 
     test('goutweedTripWant caps short final trips conservatively and goutweedSupplyFaladorRunes protects forward trips', async () => {
-        expect(goutweedTripWant(35_000, 0)).toBeUndefined();
-        expect(goutweedTripWant(17_841, 0)).toBe(23);
-        expect(goutweedTripWant(10_000, 0)).toBe(14);
-        expect(goutweedTripWant(2_000, 0)).toBe(5);
-        expect(goutweedTripWant(20_000, 12_000)).toBe(12);
+        expect(goutweedTripWant(17_841, 0)).toBeUndefined();
+        expect(goutweedTripWant(11_500, 0)).toBeUndefined();
+        expect(goutweedTripWant(10_000, 0)).toBe(22);
+        expect(goutweedTripWant(5_000, 0)).toBe(13);
+        expect(goutweedTripWant(2_000, 0)).toBe(8);
+        expect(goutweedTripWant(18_000, 12_000)).toBe(14);
         // Supply Falador teleports allow 5 Jatix casts at full Lundail stock (142 laws, 234 air, 78 water) and refuse tight banks.
         const full = { 563: 142, 556: 234, 555: 78 };
         expect(goutweedSupplyFaladorRunes(undefined, full, 360_000, 5)).toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }]);
