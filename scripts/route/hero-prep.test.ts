@@ -145,3 +145,44 @@ test('heroStartTeleRunes carries Varrock + Falador tele runes from nearest start
     // Heavy armour sale fills pack: skips carrying tele runes so pack never overflows.
     expect(heroStartTeleRunes(bank, 55, false, true, 16)).toEqual({ varrock: false, falador: false, withdraw: [] });
 });
+
+test('buildHeroPrepPackRequests stages Attack-gated Ice Queen melee weapon while keeping <=23 slots', () => {
+    const bank: Record<number, number> = {
+        [HERO_PREP_ITEMS.coins]: 5000,
+        [HERO_PREP_ITEMS.harralanderUnf]: 1,
+        [HERO_PREP_ITEMS.rod]: 1,
+        [HERO_PREP_ITEMS.bait]: 25,
+        [HERO_PREP_ITEMS.pickaxe]: 1,
+        [HERO_PREP_ITEMS.logs]: 1,
+        [HERO_PREP_ITEMS.tinderbox]: 1,
+        [HERO_PREP_ITEMS.blackHelm]: 1,
+        [HERO_PREP_ITEMS.blackBody]: 1,
+        [HERO_PREP_ITEMS.blackLegs]: 1,
+        [HERO_PREP_ITEMS.dustyKey]: 1,
+        [HERO_PREP_ITEMS.lawRune]: 10,
+        [HERO_PREP_ITEMS.airRune]: 60,
+        [HERO_PREP_ITEMS.waterRune]: 20,
+        [HERO_PREP_ITEMS.fireRune]: 20,
+        1329: 1, // Mithril scimitar
+        35: 1,   // Excalibur
+        329: 100,
+    };
+    const reqs = buildHeroPrepPackRequests(bank, { attackLevel: 99 });
+    const byId = new Map(reqs.map(r => [r.id, r.amount]));
+    expect(byId.get(1329)).toBe(1);
+    expect(byId.has(35)).toBe(false);
+    expect(byId.get(329)).toBe(7);
+    const stackable = new Set<number>([
+        HERO_PREP_ITEMS.coins,
+        HERO_PREP_ITEMS.bait,
+        HERO_PREP_ITEMS.lawRune,
+        HERO_PREP_ITEMS.airRune,
+        HERO_PREP_ITEMS.waterRune,
+        HERO_PREP_ITEMS.fireRune,
+    ]);
+    expect(reqs.reduce((acc, r) => acc + (stackable.has(r.id) ? 1 : r.amount), 0)).toBe(23);
+    // Low Attack (<20) skips Mithril scimitar and keeps 8 food.
+    const lowAtk = buildHeroPrepPackRequests(bank, { attackLevel: 10 });
+    expect(lowAtk.some(r => r.id === 1329)).toBe(false);
+    expect(lowAtk.find(r => r.id === 329)?.amount).toBe(8);
+});
