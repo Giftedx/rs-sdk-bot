@@ -451,13 +451,15 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
     'fletch-10-unlock': {
-        // The trees east of Lumbridge castle: the plan can run this row first, at combat 3, and the Draynor site needs
-        // combat 15 for its jail guard (route run 47664972343).
-        steps: [{
+        // Spin the Monkey Madness ball of wool first: from Knights' Sword (Falador 2978,3342), the ground shears
+        // (3152,3306) -> Lumbridge sheep pen -> Castle wheel (3205,3209) sits directly on the way to the Lumbridge
+        // Swamp knife spawn (3224,3202, 19 tiles away) and normal trees, avoiding a ~240-tick northwest backtrack.
+        // Both steps stay safe at combat 3 (Draynor needs combat 15 for its jail guard, route run 47664972343).
+        steps: [MM_WOOL_STEP, {
             text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
             trains: { skill: 'Fletching', level: 10 },
-        }, MM_WOOL_STEP],
-        evidence: 'extra:fletch-10-lumbridge-fresh, then scripts/route/strict-wool.ts 1 for Monkey Madness',
+        }],
+        evidence: 'scripts/route/strict-wool.ts 1 for Monkey Madness, then extra:fletch-10-lumbridge-fresh',
     },
     // Fletching 40 for fletch-willow's gate, before arrows-own or the Heroes-gated quest bundle reach it. Seers Bank
     // sits 5 tiles from oak trees (625 XP/oak longbow at Fletching 25+, 8 logs/tree) and directly off Camelot Teleport
