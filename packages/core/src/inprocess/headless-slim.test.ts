@@ -1916,6 +1916,7 @@ test('drainPacketsSync invokes overridden client.activate per packet while keepi
     await import(vendor('server/webclient/src/lite/dom-shim.ts'));
     const { LiteClient } = await import(vendor('server/webclient/src/lite/LiteClient.ts'));
     const { drainPacketsSync } = await import(vendor('server/webclient/src/lite/protocol/incoming.ts'));
+    const { default: Packet } = await import(vendor('server/webclient/src/io/Packet.ts'));
     const { ServerProtSizes } = await import(vendor('server/webclient/src/io/ServerProt.ts'));
 
     // Build a minimal synchronous stream reader carrying encoded packets with zero-key ISAAC.
@@ -1967,13 +1968,13 @@ test('drainPacketsSync invokes overridden client.activate per packet while keepi
         c.recordDispatchError = (op: number, err: unknown) => { throw new Error(`dispatch ${op}: ${String(err)}`); };
         c.conn = {
             stream: makeStream(raw),
-            in: { data: new Uint8Array(64), pos: 0, g2() { const v = (this.data[this.pos]! << 8) | this.data[this.pos + 1]!; this.pos += 2; return v; } },
+            in: new Packet(new Uint8Array(64)),
             randomIn: { get nextInt() { return 0; } },
         };
         return c;
     };
 
-    // 1. Overridden activate (tbwt-agility-potion HINT_ARROW + recoveryWireTrace) runs per packet with ptype0/psize/in.data populated.
+    // 1. An observer such as recoveryWireTrace sees each packet with ptype0, psize and in.data populated.
     const hooked = makeClient(wireBytes);
     const origActivate = hooked.activate;
     const seen: { op: number; psize: number; recv: number; hintX?: number; hintZ?: number }[] = [];
@@ -2000,12 +2001,16 @@ test('drainPacketsSync invokes overridden client.activate per packet while keepi
         { op: 119, psize: 2, recv: 3 },
     ]);
     expect(hooked.mainModalId).toBe(3559);
+    expect([hooked.hintType, hooked.hintTileX, hooked.hintTileZ]).toEqual([2, 2785, 9579]);
 
     // 2. Restoring origActivate (= LiteClient.prototype.activate) returns to the hoisted 1-call-per-drain fast path.
     hooked.activate = origActivate;
+    hooked.hintType = 0;
+    hooked.hintTileX = hooked.hintTileZ = -1;
     let protoActivateCalls = 0;
     hooked.interfaces = { activate() { protoActivateCalls++; } };
     hooked.conn.stream = makeStream(wireBytes);
     expect(drainPacketsSync(hooked, 32)).toBe(3);
     expect(protoActivateCalls).toBe(1);
+    expect([hooked.hintType, hooked.hintTileX, hooked.hintTileZ]).toEqual([2, 2785, 9579]);
 });
