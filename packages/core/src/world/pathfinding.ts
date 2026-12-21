@@ -1086,7 +1086,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         map.delete(key);
         return true;
     };
-    const floodLength = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number): number | null | undefined => {
+    const floodLength = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, allowBound = false): number | null | { minCost: number } | undefined => {
         if (from.level !== to.level) return undefined;
         const scopeId = floodScopeId(blocked);
         const fKey = `${scopeId}:${from.level},${from.x},${from.z}`;
@@ -1105,20 +1105,28 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         }
         const c = cheb(from, to);
         if (c > FLOOD_R) return undefined;
+        const boxBound = 2 * (FLOOD_R + 1) - c;
         const goal = pack(to.level, to.x, to.z), startKey = pack(from.level, from.x, from.z);
         const goalTid = targetSet.get(goal), startTid = tol < NEAR_RING_COUNT.length ? targetSet.get(startKey) : undefined;
         if (goalTid === undefined && startTid === undefined) return undefined;
-        const readFwd = (f: Flood): number | null | undefined => {
+        const readFwd = (f: Flood): number | null | { minCost: number } | undefined => {
             if (goalTid === undefined || goalTid >= f.targets) return undefined;
             const d = lookupFloodDist(f, goal);
-            if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - c ? d : undefined;
-            return tol === 0 && f.complete ? null : undefined;
+            if (d !== undefined) {
+                if (d <= boxBound) return d;
+                return allowBound && tol === 0 ? { minCost: boxBound } : undefined;
+            }
+            if (tol === 0) return f.complete ? null : (allowBound ? { minCost: boxBound } : undefined);
+            return undefined;
         };
-        const readRev = (rf: Flood): number | null | undefined => {
+        const readRev = (rf: Flood): number | null | { minCost: number } | undefined => {
             if (startTid === undefined || startTid >= rf.targets) return undefined;
             const d = lookupFloodDist(rf, startKey);
-            if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - c ? d : undefined;
-            return rf.complete ? null : undefined;
+            if (d !== undefined) {
+                if (d <= boxBound) return d;
+                return allowBound ? { minCost: boxBound } : undefined;
+            }
+            return rf.complete ? null : (allowBound ? { minCost: boxBound } : undefined);
         };
         let fwdRead = false;
         if (existingFwd && goalTid !== undefined && goalTid < existingFwd.targets) {
@@ -1183,7 +1191,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         }
         return undefined;
     };
-    const floodInteractionLength = (from: Tile, to: Tile, blocked: DoorBlock[], q: InteractionTarget): number | null | undefined => {
+    const floodInteractionLength = (from: Tile, to: Tile, blocked: DoorBlock[], q: InteractionTarget, allowBound = false): number | null | { minCost: number } | undefined => {
         if (from.level !== to.level) return undefined;
         const span = Math.max(q.width, q.height);
         if (span < 1 || span > 8) return undefined;
@@ -1197,12 +1205,13 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         }
         const maxC = cheb(from, to) + span + 1;
         if (maxC > FLOOD_R) return undefined;
+        const boxBound = 2 * (FLOOD_R + 1) - maxC;
         const reached = reachedTilesOf(to, blocked, q);
         if (reached.length === 0) return null;
         const startKey = pack(from.level, from.x, from.z);
         if (cheb(from, to) <= span && reached.includes(startKey)) return 0;
         const startTid = targetSet.get(startKey);
-        const readFwd = (f: Flood): number | null | undefined => {
+        const readFwd = (f: Flood): number | null | { minCost: number } | undefined => {
             let minD = Infinity;
             for (let i = 0; i < reached.length; i++) {
                 const gk = reached[i]!;
@@ -1211,14 +1220,20 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                 const d = lookupFloodDist(f, gk);
                 if (d !== undefined && d < minD) minD = d;
             }
-            if (minD < Infinity) return minD <= 2 * (FLOOD_R + 1) - maxC && minD < WAYPOINT_LIMIT ? minD : undefined;
-            return f.complete ? null : undefined;
+            if (minD < Infinity) {
+                if (minD <= boxBound && minD < WAYPOINT_LIMIT) return minD;
+                return allowBound ? { minCost: minD < boxBound ? minD : boxBound } : undefined;
+            }
+            return f.complete ? null : (allowBound ? { minCost: boxBound } : undefined);
         };
-        const readRev = (rf: Flood): number | null | undefined => {
+        const readRev = (rf: Flood): number | null | { minCost: number } | undefined => {
             if (startTid === undefined || startTid >= rf.targets) return undefined;
             const d = lookupFloodDist(rf, startKey);
-            if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - maxC && d < WAYPOINT_LIMIT ? d : undefined;
-            return rf.complete ? null : undefined;
+            if (d !== undefined) {
+                if (d <= boxBound && d < WAYPOINT_LIMIT) return d;
+                return allowBound ? { minCost: d < boxBound ? d : boxBound } : undefined;
+            }
+            return rf.complete ? null : (allowBound ? { minCost: boxBound } : undefined);
         };
         if (existingRev && startTid !== undefined && startTid < existingRev.targets) {
             cacheFloodHit(revFloods, rKey, existingRev);
@@ -1265,21 +1280,37 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         }
         return undefined;
     };
-    const measureNow = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget): number | null => {
+    const measureNow = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget, allowBound = false): number | null | { minCost: number } => {
         const started = performance.now();
-        try { return measureLegNow(from, to, blocked, tol, interaction); } finally { pathWork.measured++; pathWork.measureMs += performance.now() - started; }
+        let counted = true;
+        try {
+            const res = measureLegNow(from, to, blocked, tol, interaction, allowBound);
+            if (typeof res === 'object' && res !== null) counted = false;
+            return res;
+        } finally {
+            if (counted) pathWork.measured++;
+            pathWork.measureMs += performance.now() - started;
+        }
     };
-    const measureLegNow = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget): number | null => {
+    const measureLegNow = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget, allowBound = false): number | null | { minCost: number } => {
         reachedGoal = false;
         const same = from.x === to.x && from.z === to.z;
         if (!interaction && !same && process.env.ROUTE_FLOOD !== '0') {
             floodNear = false;
-            const v = floodLength(from, to, blocked, tol);
-            if (v !== undefined) { reachedGoal = v !== null && !floodNear; return v; }
+            const v = floodLength(from, to, blocked, tol, allowBound);
+            if (v !== undefined) {
+                if (typeof v === 'object' && v !== null) return v;
+                reachedGoal = v !== null && !floodNear;
+                return v;
+            }
         }
         if (interaction && process.env.ROUTE_FLOOD !== '0') {
-            const v = floodInteractionLength(from, to, blocked, interaction);
-            if (v !== undefined) { reachedGoal = v !== null; return v; }
+            const v = floodInteractionLength(from, to, blocked, interaction, allowBound);
+            if (v !== undefined) {
+                if (typeof v === 'object' && v !== null) return v;
+                reachedGoal = v !== null;
+                return v;
+            }
         }
         if (!interaction) {
             const pf = getPf(), grid = getGrid();
@@ -1337,7 +1368,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     // Rows of one leg (leg-key.ts): `<leg>|h` the newest exact lengths; `<leg>|<len>|<changes near the walk>` an exact
     // length; `<leg>|w|<changes in the grid>` any other result. A row of the prior store (leg-cache.ts) is read with
     // the whole-scope key it was written with and copied into the rows of the current scope.
-    const lookupOrMeasure = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget): number | null => {
+    const lookupOrMeasure = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget, allowBound = false): number | null | { minCost: number } => {
         const leg = interaction
             ? `${from.x},${from.z},${from.level}>${to.x},${to.z},${to.level}:${tol}:${interactionKey(interaction)}`
             : `${from.x},${from.z},${from.level}>${to.x},${to.z},${to.level}:${tol}`;
@@ -1361,11 +1392,15 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             return flooded;
         }
         let prefix: string | undefined;
-        let v = store.prior?.(`${prefix ??= scopePrefix(blocked)}${leg}`), exact: boolean;
+        let v: number | null | { minCost: number } | undefined = store.prior?.(`${prefix ??= scopePrefix(blocked)}${leg}`), exact: boolean;
         // A prior length that ends on its goal: a non-null length of a leg with no tolerance or of a loc approach
         // under the waypoint limit (measureNow).
         if (v !== undefined) exact = v !== null && (tol === 0 && !interaction || !!interaction && v < WAYPOINT_LIMIT);
-        else { v = measureNow(from, to, blocked, tol, interaction); exact = reachedGoal; }
+        else {
+            v = measureNow(from, to, blocked, tol, interaction, allowBound);
+            if (typeof v === 'object' && v !== null) return v;
+            exact = reachedGoal;
+        }
         if (exact && v !== null) {
             store.set(`${leg}|${v}|${legKey(changes, from, to, v, span)}`, v);
             const next = withHint(hint, v);
@@ -1387,7 +1422,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         // Different connected areas: no walk exists, and the search would scan the whole grid (components.ts).
         if (interaction ? separatedInteraction(from, to, blocked, tol, interaction) : separated(areasOf(), from, to, tol)) return null;
         if (scopeSeparated(from, to, blocked, tol, interaction)) return null;
-        return lookupOrMeasure(from, to, blocked, tol, interaction);
+        return lookupOrMeasure(from, to, blocked, tol, interaction, false) as number | null;
     };
     measure.measurePrechecked = (from, to, blocked, tol, interaction) => {
         if (from.level !== to.level) return null;
@@ -1397,7 +1432,17 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             return null;
         }
         if (scopeSeparated(from, to, blocked, tol, interaction)) return null;
-        return lookupOrMeasure(from, to, blocked, tol, interaction);
+        return lookupOrMeasure(from, to, blocked, tol, interaction, false) as number | null;
+    };
+    measure.measurePrecheckedOrBound = (from, to, blocked, tol, interaction) => {
+        if (from.level !== to.level) return null;
+        if (interaction) {
+            if (separatedInteraction(from, to, blocked, tol, interaction)) return null;
+        } else if (tol === 0 && (from.x !== to.x || from.z !== to.z) && !(getPf() as any).isTileWalkable(to.level, to.x, to.z)) {
+            return null;
+        }
+        if (scopeSeparated(from, to, blocked, tol, interaction)) return null;
+        return lookupOrMeasure(from, to, blocked, tol, interaction, true);
     };
     measure.withPolicy = scoped;
     measure.walkable = t => { const pf = getPf(); (pf as any).initPathfinding(); return (pf as any).isTileWalkable(t.level, t.x, t.z); };

@@ -54,6 +54,9 @@ export type PathLength = ((from: Tile, to: Tile, blocked: DoorBlock[], tol: numb
     // `q` at `to`, null when one is outside the map. Called inside withPolicy and withDanger.
     scopeAreas?(blocked: DoorBlock[]): ScopeAreas | null;
     measurePrechecked?(from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget): number | null;
+    // Like measurePrechecked, but when a cached/built BFS flood proves every path exceeds the box guarantee without
+    // deciding exact length, returns { minCost } instead of falling back to findLongPath so lazy A* can defer or prune it.
+    measurePrecheckedOrBound?(from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget): number | null | { minCost: number };
     // The tiles that walks end on (route graph nodes): a flood from a walk start keeps its distances to them.
     addTargets?(tiles: readonly Tile[]): void;
     // The floods built so far (tests).
