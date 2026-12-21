@@ -10,6 +10,7 @@ import {
     juniorDefeated,
     motherTarget,
 } from '../../packages/workers/src/quest/horror';
+import { chooseFluffsBoy } from './quest-fluffs';
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {
     const junior = { id: 1347, hp: 0, lastCombatTick: 9439 };
@@ -87,6 +88,24 @@ test('Hazeel Cult cupboard plan matches exact 28 RS2 pages and Gertrude start cl
     expect(hazeelSrc).toContain("const CUPBOARD_PLAN: readonly PlanToken[] = Array(28).fill('R');");
     const fluffsSrc = readFileSync('scripts/generated/quest-fluffs.ts', 'utf8');
     expect(fluffsSrc).toContain("() => !q.dialogOpen() && q.sawText(/shilop and wilough/i)");
+    expect(fluffsSrc).toContain('chooseFluffsBoy(');
+});
+
+test('chooseFluffsBoy picks the boy with directional line of sight around the Varrock oak tree and rotates on retry', () => {
+    const shilop = { name: 'Shilop', x: 3223, z: 3433, distance: 1 };
+    const wilough = { name: 'Wilough', x: 3222, z: 3434, distance: 2 };
+    // Asymmetric oak-tree LoS (50773291973 s8): (3223,3433)->(3222,3434) is blocked, reverse is clear.
+    const oakLos = (from: { x: number; z: number }, to: { x: number; z: number }) =>
+        !(from.x === 3223 && from.z === 3433 && to.x === 3222 && to.z === 3434);
+    expect(chooseFluffsBoy(shilop, wilough, oakLos)).toBe(wilough);
+    // Mutual LoS block (e.g. Shilop 3223,3433 vs Wilough 3222,3436 across the 2x2 oak): wait instead of freezing Shilop.
+    expect(chooseFluffsBoy(shilop, { ...wilough, z: 3436 }, () => false)).toBeUndefined();
+    // Out of 3-tile .npc_find range: wait.
+    expect(chooseFluffsBoy(shilop, { ...wilough, z: 3437 }, () => true)).toBeUndefined();
+    // Mutual LoS: prefer closer boy initially, rotate away from a boy whose previous attempt did not pay.
+    expect(chooseFluffsBoy(shilop, wilough, () => true)).toBe(shilop);
+    expect(chooseFluffsBoy(shilop, wilough, () => true, 'Shilop')).toBe(wilough);
+    expect(chooseFluffsBoy(shilop, wilough, () => true, 'Wilough')).toBe(shilop);
 });
 
 test('Horror basalt spot 6, bridge gap, and lighthouse doorway wait for post-p_delay completion before next op', () => {

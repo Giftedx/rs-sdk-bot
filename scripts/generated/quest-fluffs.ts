@@ -8,6 +8,7 @@ import { openQuest } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { FLUFFS_FENCE, fluffsExit, fluffsKittenGiven } from '../../packages/workers/src/quest/sweep';
 import { fluffsTalkSettled } from '../../packages/workers/src/quest/sweep-plan';
+import { guardianLoadedSight } from '../../packages/workers/src/quest/clue-guardian-travel';
 
 const GERTRUDE = { x: 3151, z: 3410 };
 const SHILOP = { x: 3221, z: 3434 };
@@ -35,6 +36,36 @@ const CRATES: ReadonlyArray<{
     },
 ];
 const SHILOP_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 2472, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2462, 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+
+export type FluffsBoyPos = { x: number; z: number; distance: number; name?: string };
+
+// Server truth (quest_fluffs.rs2:38-47): .npc_find(npc_coord, $other_boy, 3, ^vis_lineofsight) checks line of sight
+// from the talked-to boy to his brother; the else branch returns at page 6 without jumping to @fluffs_boy_single.
+// Because rsmod hasLineOfSight is asymmetric around the 2x2 Varrock Square oak tree (3223..3224, 3434..3435) — e.g.
+// (3223,3433)->(3222,3434) is false while (3222,3434)->(3223,3433) is true — pick a boy whose own tile has LoS to
+// his brother and rotate away from a boy whose previous talk did not pay.
+export function chooseFluffsBoy<T extends FluffsBoyPos>(
+    s: T | undefined,
+    w: T | undefined,
+    hasLos: (from: FluffsBoyPos, to: FluffsBoyPos) => boolean,
+    avoidName?: string,
+): T | undefined {
+    if (!s || !w) return undefined;
+    if (Math.max(Math.abs(s.x - w.x), Math.abs(s.z - w.z)) > 3) return undefined;
+    const sOk = hasLos(s, w);
+    const wOk = hasLos(w, s);
+    if (!sOk && !wOk) return undefined;
+    if (sOk && !wOk) return s;
+    if (wOk && !sOk) return w;
+    if (avoidName) {
+        const avoid = avoidName.toLowerCase();
+        const sAvoid = s.name?.toLowerCase() === avoid;
+        const wAvoid = w.name?.toLowerCase() === avoid;
+        if (sAvoid && !wAvoid) return w;
+        if (wAvoid && !sAvoid) return s;
+    }
+    return s.distance <= w.distance ? s : w;
+}
 
 type ObserveTalk = (q: Awaited<ReturnType<typeof openQuest>>, sent: number, drained: number) => Promise<() => void>;
 
@@ -79,13 +110,16 @@ try {
         const paid = () => q.sawText(/broken fence/i);
         const coins = q.cnt(995);
         const charged = () => q.cnt(995) < coins;
+        const rawSight = typeof (q.s.client as any)?.ensureCollision === 'function' ? guardianLoadedSight(q.s.client) : null;
+        const boySight = (from: FluffsBoyPos, to: FluffsBoyPos) =>
+            rawSight ? rawSight({ x: from.x, z: from.z, level: 0 }, { x: to.x, z: to.z, size: 1 }) : true;
+        let avoidBoy: string | undefined;
         for (let tries = 0; tries < 8 && !paid(); tries++) {
             await q.guard('shilop');
             if (charged() || paid()) break;
             const s = q.npc(/^shilop$/i), w = q.npc(/^wilough$/i);
-            const together = s && w && Math.max(Math.abs(s.x - w.x), Math.abs(s.z - w.z)) <= 3;
-            if (!together) { await q.waitTicks(1); tries--; if (q.T() > 600) break; continue; }
-            const boy = s.distance <= w.distance ? s : w;
+            const boy = chooseFluffsBoy(s, w, boySight, avoidBoy);
+            if (!boy) { await q.waitTicks(1); tries--; if (q.T() > 600) break; continue; }
             const plan = q.dialogOpen() ? undefined : SHILOP_PLAN;
             const sent = q.T();
             if (plan) {
@@ -99,6 +133,7 @@ try {
                 () => settled(q.T(), q.dialogOpen(), paid(), charged()), 80, !!plan, plan);
             if (q.dialogOpen()) await q.fail('shilop dialogue still open');
             observed?.();
+            if (!paid() && !charged()) avoidBoy = boy.name;
         }
         if (!paid()) await q.fail('shilop not paid');
         q.milestone(2);
