@@ -460,3 +460,9 @@ export function chompyWolfPrayerOps(i: ChompyWolfPrayerInput): { toggles: number
     }
     return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
 }
+
+// Bloated toad placement (bloated_toad.rs2:78-79: p_delay(0) + ~push_player(coord) -> p_teleport + p_delay(0)) keeps
+// player.delayed = true for 2 ticks after inv_del(bloated_toad) arrives on T+1 (first accepted op/walk is T+3).
+export const CHOMPY_TOAD_PUSH_DELAY_TICKS = 2;
+// Quest chompy spit-roast (raw_chompy.rs2:204-207, 217-218) runs p_delay(1) (2 ticks) after inv_add(cooked/ruined_chompy).
+export const CHOMPY_ROAST_POST_COOK_DELAY_TICKS = 2;
