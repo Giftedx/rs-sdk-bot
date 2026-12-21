@@ -237,7 +237,8 @@ try {
             if (!q.near(cx, cz, 12)) await q.walk(`to chest ${cx},${cz}`, [{ x: cx, z: cz, tol: 3 }]);
             const shut = () => q.findLoc((k: any) => k.id === 103 && k.x === cx && k.z === cz);
             const open = () => q.findLoc((k: any) => k.id === 104 && k.x === cx && k.z === cz);
-            if (!open()) await q.step(`open chest ${cx},${cz}`, () => q.opLoc(shut() ?? { id: 103, x: cx, z: cz }, 1), () => !!open(), 10, 3);
+            // q.near(cx, cz, 12) skips q.walk up to 12 tiles away (~8t run + 3t p_delay(1) = 11t > 10t).
+            if (!open()) await q.step(`open chest ${cx},${cz}`, () => q.opLoc(shut() ?? { id: 103, x: cx, z: cz }, 1), () => !!open(), 15, 3);
             const a0 = q.cnt(ITEM.arrow), t0 = q.s.tick();
             await q.opLoc(open() ?? { id: 104, x: cx, z: cz }, 1);
             await q.waitUntil(() => q.cnt(ITEM.arrow) > a0 || (q.st()?.gameMessages ?? []).some((m: any) => m.tick > t0 && /find nothing/i.test(m.text)), 10);

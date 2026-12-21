@@ -131,3 +131,11 @@ export function dollParts(lines: readonly string[]): Set<DollPart> {
     }
     return parts;
 }
+
+// quest_upass.rs2:496-523: upass_soulless_cage runs ~forcewalk + 5*p_delay(1) (~13t total), calling inv_add(ibansdove)
+// at :511 BEFORE two more p_delay(1) ticks (4 delayed ticks) that end with "Klank's gauntlets protect you." (:519) or
+// ~damage_self(10) (:523). Waiting for upassDoveReady avoids sending OpHeldU(dove, doll) while delayed=true.
+export const UPASS_DOVE_WAIT_TICKS = 18;
+export function upassDoveReady(hasDove: boolean, protectCount: number, protect0: number, hp: number, hp0: number): boolean {
+    return hasDove && (protectCount > protect0 || hp < hp0);
+}

@@ -129,8 +129,14 @@ export function herdStep(v: HerdView, can: CanStep, plan: (t: Tile, lastDir: Dir
         return { kind: 'prod', pending: gatePending, why: 'gate zone' };
     }
     // A walking sheep moves each tick, so its push tile does too: a prod from any side stops the walk (the server walks
-    // the bot to the sheep, 2 tiles a tick to its 1) and costs one push at most.
-    if (v.wandering) return { kind: 'prod', pending: null, why: 'stop wander' };
+    // the bot to the sheep, 2 tiles a tick to its 1) and costs one push at most. Track fireAt when the bot reaches the
+    // sheep in the same tick (adjacent or <=2 cheb / <=3 manhattan) so p_arrivedelay does not drop the next tick's op.
+    if (v.wandering) {
+        const cheb = Math.max(Math.abs(v.bot.x - s.x), Math.abs(v.bot.z - s.z));
+        const wanderFireAt = adjacent ? fireFromHere : (cheb <= 2 || manhattan <= 3) ? v.tick + 2 : null;
+        const wanderPending: Pending | null = wanderFireAt !== null ? { fireAt: wanderFireAt, dir: null, from: s, bot: v.bot } : null;
+        return { kind: 'prod', pending: wanderPending, why: 'stop wander' };
+    }
     const path = plan(s, v.pending?.dir ?? null);
     const d = path ? firstDir(path) : null;
     if (!d) return { kind: 'wait', why: 'no push path' };
