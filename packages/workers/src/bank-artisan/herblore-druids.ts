@@ -1,7 +1,7 @@
 // Strict Ironman Herblore loop: Chaos Druids (Ardougne tower / Yanille dungeon / Taverley) + strict secondaries
 // (Edgeville red spiders' eggs, Hill Giant limpwurts, Rimmington snape grass, Taverley blue dragon scales, unicorn
 // horns) + optional Wizards' Guild Yanille vial spawns + 5/tick identifying and potion brewing.
-import { bankShut, ensureBankOpen, leaveBank } from '../../../core/src/bank-trip';
+import { bankLeftThisTick, bankShut, ensureBankOpen, leaveBank } from '../../../core/src/bank-trip';
 import { accountOf, borrowedFrom, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import { accountServer } from '../../../core/src/quest-complete';
@@ -1031,6 +1031,13 @@ async function walkToTile(s: Session, to: { x: number; z: number; level: number 
         const tele = nativeTeleport(telePlan.spell);
         const beforeX = p?.worldX ?? 0;
         const beforeZ = p?.worldZ ?? 0;
+        if (s.sdk.getState()?.bank?.isOpen) {
+            if (bankLeftThisTick(s)) await bankShut(s);
+            else if (!(await walkCloseBank(s).catch(() => false))) {
+                await leaveBank(s as any);
+                await bankShut(s);
+            }
+        }
         await s.direct({ type: 'clickComponent', componentId: componentId(tele.component), reason: 'SDK' });
         await waitUntil(
             s,
@@ -2047,6 +2054,13 @@ async function buyVarrockHerbloreGearIfNeeded(
         if (!hasDirectChannel(s)) return;
         const before = s.sdk.getState()?.player;
         const tele = nativeTeleport(spell);
+        if (s.sdk.getState()?.bank?.isOpen) {
+            if (bankLeftThisTick(s)) await bankShut(s);
+            else if (!(await walkCloseBank(s).catch(() => false))) {
+                await leaveBank(s as any);
+                await bankShut(s);
+            }
+        }
         await s.direct({ type: 'clickComponent', componentId: componentId(tele.component), reason: 'SDK' });
         await waitUntil(
             s,
@@ -3217,17 +3231,35 @@ async function gatherEdgevilleDruidsTrip(
 // departure bank. Only opt in for the actual bank pair and configured sites.
 /** The bank, walk and teleport steps of a goutweed trip (goutweed.ts runGoutweedTrip), on this driver's helpers. */
 export function createGoutweedDeps(s: Session, stop: () => boolean): GoutweedTripDeps {
+    let walkClosedAt = -1;
+    const closeBankForTeleport = async () => {
+        if (!s.sdk.getState()?.bank?.isOpen || s.tick() === walkClosedAt) return;
+        // Rev 289 isComponentVisible rejects magic tab IfButton (1151) while bank ModalState.SIDE is open;
+        // leaveBank sends deferred CloseModal (end-of-tick), so wait for bankShut if it already ran this tick,
+        // otherwise close synchronously via walkCloseBank (MOVE_GAMECLICK 234 -> MoveClickHandler clearPendingAction).
+        if (bankLeftThisTick(s)) {
+            await bankShut(s);
+            return;
+        }
+        if (hasDirectChannel(s) && (await walkCloseBank(s).catch(() => false))) {
+            walkClosedAt = s.tick();
+            return;
+        }
+        await leaveBank(s as any);
+        await bankShut(s);
+    };
     return {
         openBank: bank => openBankAt(s, bank, 'goutweed runes', stop),
         withdraw: async items => {
             await withdrawItemsBatchFast(s, items, { stop, timeoutTicks: 8 });
             captureOpenBank(s);
         },
-        leaveBank: () => leaveBank(s as any),
+        leaveBank: closeBankForTeleport,
         walk: (to, label) => walkToTile(s, to, label, stop, 1),
         teleport: async spell => {
             const p = s.sdk.getState()?.player;
             if (!p) return false;
+            await closeBankForTeleport();
             await s.direct({ type: 'clickComponent', componentId: componentId(nativeTeleport(spell).component), reason: 'SDK' });
             return waitUntil(s, () => {
                 const cur = s.sdk.getState()?.player;
