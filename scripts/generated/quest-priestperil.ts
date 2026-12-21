@@ -58,6 +58,33 @@ export function essenceTrip(need: number | undefined, banked: number): { mine: n
     const owed = need ?? PRIEST_ESSENCE;
     return { mine: Math.max(0, owed - banked), take: Math.min(28, owed) };
 }
+const PRIEST_FOOD_RE = /trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i;
+/**
+ * Choose which item slot to drop to make room for the Golden Key on a full 28-slot pack.
+ * At Hitpoints >= 40, drop uneaten food before Rune essence so all 23 carried essence reach Drezel (leaving 27 banked
+ * for a single zero-mining bank trip). Below 40 Hitpoints, keep food for safety and drop 1 essence first.
+ */
+export function pickGoldKeyDropSlot(
+    inv: readonly { id: number; name?: string; slot: number }[],
+    hp: number,
+    essId = 1436,
+): number | undefined {
+    const food = inv.find(it => PRIEST_FOOD_RE.test(it.name ?? ''));
+    const ess = inv.find(it => it.id === essId);
+    return (hp >= 40 ? (food ?? ess) : (ess ?? food))?.slot;
+}
+/** Collect dialog text seen strictly after `cursor` plus any currently open dialog page. */
+export function freshDialogTexts(
+    openDialog: { isOpen?: boolean; text?: string; allComponents?: readonly { text?: string }[] } | null | undefined,
+    recentDialogs: readonly { observationId?: number; tick?: number; text?: readonly string[] }[] | null | undefined,
+    cursor: number,
+): string[] {
+    const page = openDialog?.isOpen ? [openDialog.text ?? '', ...(openDialog.allComponents ?? []).map(c => c.text ?? '')].join(' ') : '';
+    const fresh = (recentDialogs ?? [])
+        .filter(e => (e.observationId ?? e.tick ?? 0) > cursor)
+        .map(e => (e.text ?? []).join(' '));
+    return [page, ...fresh];
+}
 const DOG = { x: 3405, z: 9902 };
 const CELLAR_LADDER = { id: 1755, x: 3405, z: 9907 };
 const GATE1 = { id: 3444, x: 3405, z: 9895 };              // pip_underground_door1, opens at 5 (gates.rs2:1-2)
@@ -224,9 +251,10 @@ try {
     // (evil_monks.rs2:52-56). Up to Drezel; through the cell door: "Tell me anyway.", "Yes." sets 5.
     const pickupGoldKey = async () => {
         if (!q.has(ITEM.goldKey) && q.inv().length >= 28) {
-            const drop = q.inv().find((it: any) => it.id === ITEM.ess) ?? q.inv().find((it: any) => /trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i.test(it.name ?? ''));
-            if (drop) {
-                await q.s.direct({ type: 'dropItem', slot: drop.slot, reason: 'SDK' });
+            const hp = q.s.sdk.getSkill('Hitpoints')?.level ?? 99;
+            const dropSlot = pickGoldKeyDropSlot(q.inv(), hp, ITEM.ess);
+            if (dropSlot !== undefined) {
+                await q.s.direct({ type: 'dropItem', slot: dropSlot, reason: 'SDK' });
                 await q.waitTicks(1);
             }
         }
@@ -373,17 +401,17 @@ try {
         q.milestone(10);
     }
     let need: number | undefined;
-    const dialogTexts = (): string[] => {
-        const d: any = q.s.sdk.getDialog();
-        const page = d?.isOpen ? [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ') : '';
-        return [page, ...((q.st() as any)?.recentDialogs ?? []).map((e: any) => (e.text ?? []).join(' '))];
-    };
+    const dialogCursorNow = (): number =>
+        Math.max(-1, ...((q.st() as any)?.recentDialogs ?? []).map((e: any) => e.observationId ?? e.tick ?? 0));
+    const dialogTexts = (cursor: number): string[] =>
+        freshDialogTexts(q.s.sdk.getDialog() as any, (q.st() as any)?.recentDialogs, cursor);
     const giveEss = async (label: string): Promise<void> => {
         await q.step(label, () => { const d = q.npc(/^drezel$/i); return d ? q.useOnNpc(ITEM.ess, d) : q.waitTicks(1); }, () => !q.has(ITEM.ess) || questDone, 20, 4);
         await q.converse([], () => !q.dialogOpen() || questDone, 10);
         if (questDone || q.has(ITEM.ess)) return;
         need = undefined;
-        await q.talk(`${label} count`, /^drezel$/i, [], () => (need = parseDrezelNeed(dialogTexts())) !== undefined || questDone, DREZEL2, 30);
+        const cursor = dialogCursorNow();
+        await q.talk(`${label} count`, /^drezel$/i, [], () => (need = parseDrezelNeed(dialogTexts(cursor))) !== undefined || questDone, DREZEL2, 30);
         await q.converse([], () => !q.dialogOpen() || questDone, 10);
         console.log(`PRIEST_ESSENCE_NEED ${JSON.stringify({ label, need: need ?? null })}`);
     };
@@ -424,6 +452,8 @@ try {
             const o2 = await q.s.bot.openBank();
             if (!o2.success) await q.fail(`openBank ${o2.message}`);
             await q.waitTicks(1);
+            // Deposit any pickaxe/mining kit left in pack by runEssenceGatherer so all 28 slots fit plan.take.
+            await depositPack(q.s, i => i.id === ITEM.ess || (keepHpFood && i.id === 385));
         }
         const w = await q.s.bot.withdrawItem(/^rune essence$/i, plan.take);
         if (!w.success) console.log(`WARN withdraw ${w.message}`);
