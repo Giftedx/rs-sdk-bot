@@ -302,10 +302,11 @@ export function forgingSupplyForRow(
     buyRubyRings: number;
     needCosmics: number;
     needFire: number;
+    needEarth: number;
     irksolSpendCap: number;
     runeCoins: number;
 } {
-    const off = { use: false, ringsNeeded: 0, shortRings: 0, buyRubyRings: 0, needCosmics: 0, needFire: 0, irksolSpendCap: 0, runeCoins: 0 };
+    const off = { use: false, ringsNeeded: 0, shortRings: 0, buyRubyRings: 0, needCosmics: 0, needFire: 0, needEarth: 0, irksolSpendCap: 0, runeCoins: 0 };
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
     const totalBars = superheatNatures(view);
     const shortNatures = Math.max(0, totalBars - have(NATURE_RUNE));
@@ -333,10 +334,16 @@ export function forgingSupplyForRow(
     if (!base.use) return off;
     const shortRings = base.enchantRings;
     const needCosmics = shortRings;
-    const needFire = hasStaff ? 0 : shortRings * 5;
+    // +1 fire rune for Varrock Teleport after smelting and 1 earth rune for Lumbridge Teleport to Zanaris.
+    const needFire = hasStaff ? 0 : shortRings * 5 + 1;
+    const needEarth = base.buyRubyRings > 0 ? 1 : 0;
     const cosmicShort = Math.max(0, needCosmics - have(564));
     const fireShort = Math.max(0, needFire - have(554));
-    const runeCoins = (cosmicShort > 0 ? lundailShelfCost(564, cosmicShort) : 0) + (fireShort > 0 ? lundailShelfCost(554, fireShort) : 0);
+    const earthShort = Math.max(0, needEarth - have(557));
+    const runeCoins =
+        (cosmicShort > 0 ? lundailShelfCost(564, cosmicShort) : 0) +
+        (fireShort > 0 ? lundailShelfCost(554, fireShort) : 0) +
+        (earthShort > 0 ? lundailShelfCost(557, earthShort) : 0);
     return {
         use: true,
         ringsNeeded: base.ringsNeeded,
@@ -344,6 +351,7 @@ export function forgingSupplyForRow(
         buyRubyRings: base.buyRubyRings,
         needCosmics,
         needFire,
+        needEarth,
         irksolSpendCap: base.irksolSpendCap,
         runeCoins,
     };
@@ -356,26 +364,30 @@ export function forgingSupplyForRow(
 export function superheatNatureStep(row: string, step: RowStep, view: AccountView | null, leave: (view: AccountView) => number = superheatLundailLeaveNow): RowStep {
     if (row !== 'smith-superheat-shop-99' || !view?.bankObserved || !/\bNATURES_TOTAL=\d+/.test(step.text)) return step;
     const n = superheatNatures(view);
+    const leaveNow = leave(view);
+    const room = Math.max(0, LUNDAIL_SHELF[NATURE_RUNE]!.base - leaveNow);
     const forging = forgingSupplyForRow(view, leave);
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
     const needRunes: string[] = [];
     if (forging.use && forging.needCosmics > 0) needRunes.push(`564:${forging.needCosmics}`);
     if (forging.use && forging.needFire > 0) needRunes.push(`554:${forging.needFire}`);
-    const runesShort = forging.use && (have(564) < forging.needCosmics || have(554) < forging.needFire);
-    const baseText = step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_LEAVE=\d+/, `NATURES_LEAVE=${leave(view)}`);
+    if (forging.use && forging.needEarth > 0) needRunes.push(`557:${forging.needEarth}`);
+    const runesShort = forging.use && (have(564) < forging.needCosmics || have(554) < forging.needFire || have(557) < forging.needEarth);
+    const baseText = step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_LEAVE=\d+/, `NATURES_LEAVE=${leaveNow}`);
     const text = needRunes.length ? `${baseText} RUNES_HELD=${needRunes.join(',')}` : baseText;
-    return runesShort
-        ? { ...step, text }
-        : {
-              ...step,
-              text,
-              skipIfOwnedIds: [NATURE_RUNE],
-              skipIfOwnedMin: Math.max(2, n - LUNDAIL_TOPUP_MIN + 1),
-          };
+    if (runesShort) return { ...step, text };
+    return {
+        ...step,
+        text,
+        skipIfOwnedIds: [NATURE_RUNE],
+        skipIfOwnedMin: Math.max(2, n - LUNDAIL_TOPUP_MIN + 1),
+        ...(room < LUNDAIL_TOPUP_MIN ? { skipReason: `Lundail shelf reserved (leave=${leaveNow}) and forging runes owned` } : {}),
+    };
 }
 
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
+    if (step.skipReason) return { run: false, why: step.skipReason };
     if (step.legendsPick) {
         const { pick, shortXp } = legendsFourthPick(view);
         if (pick !== step.legendsPick) return { run: false, why: `Legends fourth pick is ${pick} (Prayer ${shortXp} XP short)` };

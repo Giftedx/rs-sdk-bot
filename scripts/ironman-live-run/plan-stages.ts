@@ -80,6 +80,8 @@ export interface RowStep {
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
     needsPackClearOf?: readonly number[];
+    /** Explicit skip reason set by dynamic step planners when the step has nothing left to buy or do. */
+    skipReason?: string;
 }
 
 export type RowSpec =
@@ -156,10 +158,19 @@ export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(sh
 // run 50018078942 made 530 glass in 13,925 ticks against 15,274). Each cast takes 1 law and 1 air.
 export const TELEGRAB_GLASS = { law: 102, air: 102 } as const;
 export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } } as const;
-/** The lundail-runes buy: the teleport float and the Telekinetic Grab runes. Regicide's float stays LUNDAIL_FLOAT. */
+/** Ring of Forging (4x Lvl-3 Enchant: 4 cosmic + 20 fire) plus Lumbridge & Varrock teleports for smith-superheat-shop-99,
+ *  bundled into lundail-runes so smith-superheat-shop-99 skips its empty 321t Wilderness Lundail trip when natures are reserved. */
+export const FORGING_LUNDAIL_RUNES = { 564: 4, 554: 22, 557: 2 } as const;
+/** The lundail-runes buy: the teleport float, the Telekinetic Grab runes, and smith-superheat-shop-99's forging/teleport runes. Regicide's float stays LUNDAIL_FLOAT. */
 export const LUNDAIL_ROW_BUY = {
     law: LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law,
-    held: { ...LUNDAIL_FLOAT.held, 556: LUNDAIL_FLOAT.held[556] + TELEGRAB_GLASS.air },
+    held: {
+        ...LUNDAIL_FLOAT.held,
+        556: LUNDAIL_FLOAT.held[556] + TELEGRAB_GLASS.air,
+        554: LUNDAIL_FLOAT.held[554] + FORGING_LUNDAIL_RUNES[554],
+        557: LUNDAIL_FLOAT.held[557] + FORGING_LUNDAIL_RUNES[557],
+        564: FORGING_LUNDAIL_RUNES[564],
+    },
 } as const;
 const LAW_RUNE = 563;
 // Row rune-pickaxe's Nurmof price cap (ironman-boards.json coinCost). The regicide float keeps it in the bank.
