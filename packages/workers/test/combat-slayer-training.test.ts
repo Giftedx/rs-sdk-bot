@@ -1020,10 +1020,13 @@ test('Taverley Hellhounds wall-aware targeting, stall blacklist, chamber patrol,
     const defendingWest = makeNpc(503, 2856, 9847, 2859, 9846, { targetIndex: 32768 + 1, inCombat: true });
     expect(slayerTarget(makeSession(2859, 9846, [defendingWest], 105), VANNAKA_CAMPS.hellhounds, undefined, plan, { maxSteps: 22, excluded, now: 105 })?.index).toBe(503);
 
-    // 4) Refusal & no-progress stall detection drops stuck targets quickly while keeping active melee swings intact.
+    // 4) Refusal & no-progress stall detection drops stuck targets quickly while keeping active melee swings intact,
+    // and strictly requires refusalTick > victimSince so a tick-T refusal on NPC A never false-blacklists NPC B picked on tick T.
     expect(sawTargetRefusalMessage([{ tick: 99, text: "I can't reach that!" }, { tick: 102, text: 'Someone else is fighting that.' }], 100)).toBe(102);
-    expect(sawTargetRefusalMessage([{ tick: 99, text: "I can't reach that!" }], 100)).toBe(-1);
+    expect(sawTargetRefusalMessage([{ tick: 100, text: "I can't reach that!" }], 100)).toBe(-1);
     expect(shouldDropStalledSlayerTarget({ now: 102, victimSince: 100, lastProgressTick: 101, refusalTick: 102 })).toBe(true);
+    // Same-tick refusal from prior target A (refusalTick === victimSince === 102) must NOT drop healthy target B picked at sentAt=102.
+    expect(shouldDropStalledSlayerTarget({ now: 103, victimSince: 102, lastProgressTick: 102, refusalTick: 102 })).toBe(false);
     expect(shouldDropStalledSlayerTarget({ now: 106, victimSince: 100, lastProgressTick: 101, refusalTick: -1, targetedByOther: true })).toBe(true);
     expect(shouldDropStalledSlayerTarget({ now: 112, victimSince: 100, lastProgressTick: 100, refusalTick: -1 })).toBe(true);
     expect(shouldDropStalledSlayerTarget({ now: 111, victimSince: 100, lastProgressTick: 100, refusalTick: -1 })).toBe(false);

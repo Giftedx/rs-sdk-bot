@@ -363,12 +363,12 @@ const TARGET_REFUSAL_RE = /can't reach|cannot reach|already under attack|someone
 
 export function sawTargetRefusalMessage(
     messages: readonly { tick?: number; text?: string }[] | undefined,
-    sinceTick: number,
+    afterTick: number,
 ): number {
     let newest = -1;
     for (const m of messages ?? []) {
         const t = m.tick ?? -1;
-        if (t >= sinceTick && TARGET_REFUSAL_RE.test(String(m.text ?? ''))) {
+        if (t > afterTick && TARGET_REFUSAL_RE.test(String(m.text ?? ''))) {
             if (t > newest) newest = t;
         }
     }
@@ -383,7 +383,7 @@ export function shouldDropStalledSlayerTarget(opts: {
     targetedByOther?: boolean;
     stallTicks?: number;
 }): boolean {
-    if (opts.refusalTick >= opts.victimSince) return true;
+    if (opts.refusalTick > opts.victimSince) return true;
     if (opts.targetedByOther && opts.now - opts.lastProgressTick >= 5) return true;
     return opts.now - opts.lastProgressTick >= (opts.stallTicks ?? 12);
 }
@@ -1510,9 +1510,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
         let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
-        let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined;
+        let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined, lastRefusalTick = -1;
         let lastPosX: number | undefined, lastPosZ: number | undefined;
-        let lastRepositionAt = -99, emptySince: number | undefined;
+        let lastRepositionAt = -99, lastPatrolAt = -99, emptySince: number | undefined;
         let lastLevelClick = -99;
         const skipNpcUntil = new Map<number, number>();
         while (!stop()) {
@@ -1610,9 +1610,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (movedThisTick || (player.animId ?? -1) !== -1 || dealtDamage || hpDropped) {
                     victimLastProgress = now;
                 }
-                const refusalTick = sawTargetRefusalMessage(state.gameMessages, victimSince);
+                const refusalAfter = Math.max(victimSince, lastRefusalTick);
+                const refusalTick = sawTargetRefusalMessage(state.gameMessages, refusalAfter);
                 const targetedByOther = !!active && isNpcTargetingOtherPlayer(state, active, self);
                 if (shouldDropStalledSlayerTarget({ now, victimSince, lastProgressTick: victimLastProgress, refusalTick, targetedByOther })) {
+                    if (refusalTick > lastRefusalTick) lastRefusalTick = refusalTick;
                     skipNpcUntil.set(victim, now + 20);
                     victim = undefined;
                     lostAt = undefined;
@@ -1653,12 +1655,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         else await walk(activeSite, 2);
                         continue;
                     }
-                    const patrol = hellhounds && now - emptySince >= 6 && now - lastRepositionAt >= 20
+                    const patrol = hellhounds && now - emptySince >= 6 && now - lastPatrolAt >= 20
                         ? nextSlayerPatrolPoint(task.name, activeSite)
                         : null;
                     if (patrol) {
                         activeSite = { ...patrol, ids: site.ids };
-                        lastRepositionAt = now;
+                        lastPatrolAt = now;
                         emptySince = undefined;
                         await walkLocal(s, activeSite, 3, stop, 100);
                         continue;
