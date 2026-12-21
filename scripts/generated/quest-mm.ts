@@ -46,6 +46,7 @@ import {
     narnodeOpeningPage,
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
+    canReturnViaVarrock,
     templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
@@ -1720,7 +1721,7 @@ try {
     // Zooknock greegree.
     if (FROM < 105) {
         want = 'auto';
-        if (z() > 6400 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+        if (z() > 6400 && canReturnViaVarrock(q)) {
             await returnToAtollViaVarrock('zooknock1');
         } else if (z() > 6400) {
             want = PFM;
@@ -1844,7 +1845,7 @@ try {
             // With no teleport: one tile at a time toward the floor (x 2801-2802). The guards shift every tick and a
             // one-tile walk passes where a long one stops (practice seed 8: single steps moved the bot through tiles a
             // guard had stood on, while 560 ticks of walks to 2801,2784 never moved it).
-            if (q.cnt(563) < 2) {
+            if (!canReturnViaVarrock(q)) {
                 await clearTempleGuard();
                 if (level() !== 0 || floorOut()) break;
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
@@ -1929,7 +1930,7 @@ try {
         }
         if (level() === 1) await roofWay();
         // Boxed with no way out: Varrock Teleport fallback (preserving 1 law rune for stage 150) and return via Grand Tree hangar.
-        if (!floorOut() && level() === 0 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+        if (!floorOut() && level() === 0 && canReturnViaVarrock(q)) {
             console.log(`NOTE temple boxed at ${q.pos()?.worldX},${q.pos()?.worldZ}: Varrock Teleport and back`);
             await returnToAtollViaVarrock('box');
             await knockout('jail3');
@@ -2151,7 +2152,7 @@ try {
         console.log(`NOTE child done auntExits=${auntExits}`);
         q.milestone('talisman');
         if (STOP <= 108) await q.end(true, 'stopped at talisman');
-        if (meals() < 8 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+        if (meals() < 8 && canReturnViaVarrock(q)) {
             await returnToAtollViaVarrock('zooknock2 restock');
         }
         await toDungeon('zooknock2');
@@ -2270,7 +2271,7 @@ try {
     // 115. As a monkey: return via Varrock Teleport + Daero/Waydar/Lumdo before wearing greegree when >=2 laws remain
     // (else dungeon exit), then west gate, Garkor, Elder guard, Kruk over the watchtower bridge, and Awowogei.
     if (FROM < 115) {
-        if (z() > 6400 && !greegree() && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+        if (z() > 6400 && !greegree() && canReturnViaVarrock(q)) {
             await returnToAtollViaVarrock('zooknock2');
             want = 'auto';
             await wearGreegree('greegree');

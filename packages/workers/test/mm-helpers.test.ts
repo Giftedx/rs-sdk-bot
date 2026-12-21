@@ -43,6 +43,7 @@ import {
     ropeExitMove,
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
+    canReturnViaVarrock,
     templeEscapePath,
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
@@ -55,6 +56,16 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('a boxed temple landing needs a walking escape unless Varrock is castable with a spare law', () => {
+        const travel = (laws: number, castable: boolean) => canReturnViaVarrock({
+            cnt: id => id === 563 ? laws : 0,
+            canCast: spell => spell === 'magic:varrock_teleport' && castable,
+        });
+        expect(travel(2, false)).toBe(false);
+        expect(travel(1, true)).toBe(false);
+        expect(travel(2, true)).toBe(true);
+    });
+
     test('the backpack timer can interrupt Waydar and Lumdo before their first page', () => {
         const page = { isOpen: true, isWaiting: false, options: [{ text: 'Click here to continue' }] };
         const title = { text: 'The monkey in your backpack...' };
