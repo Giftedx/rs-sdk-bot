@@ -110,12 +110,12 @@ async function fullPack(ctx: GatherCtx, full: { error: string }): Promise<StepOu
 // the Falador cow field can all lie in the Taverley pen, which has no route.
 const SOURCE_WALKS = 6;
 const SOURCE_CANDIDATES = 24;
-function gatherSources(g: Gather, here: Tile, skill: (name: string) => number, wearing?: (id: number) => boolean): Tile[] {
+function gatherSources(g: Gather, here: Tile, skill: (name: string) => number, wearing?: (id: number) => boolean, destination?: Tile): Tile[] {
     if (g.how === 'combine' || g.how === 'burn' || g.how === 'identify') return [here];
     return openTiles(
         g.how === 'milk' ? nearest(cows(), here)
             : g.how === 'loc' ? [LOC_SOURCES[g.id]!.tile]
-            : g.how === 'kill' ? ((KILL_SOURCES[g.id]?.chance ?? 1) < 1 ? seriesSpawns(g.id, g.count, here) : nearest(killSpawns(g.id), here))
+            : g.how === 'kill' ? ((KILL_SOURCES[g.id]?.chance ?? 1) < 1 ? seriesSpawns(g.id, g.count, here, destination) : nearest(killSpawns(g.id), here))
             : g.how === 'pick' ? locsByDistance(PICK_SOURCES[g.id]!.loc, here)
             : g.how === 'npc' ? [NPC_SOURCES[g.id]!.tile]
             : g.how === 'use' ? nearest(USE_SOURCES[g.id]!.tiles, here)
@@ -155,7 +155,7 @@ export function ranksByTour(gathers: readonly Gather[], i: number, destination?:
 // one tile in each TOUR_SPREAD box. Null for a gather with no place of its own.
 export function gatherTourTiles(g: Gather, anchors: readonly Tile[], skill: (name: string) => number = () => 99, wearing?: (id: number) => boolean): Tile[] | null {
     if (placeless(g)) return null;
-    if (killSeries(g)) return gatherSources(g, anchors[0]!, skill, wearing).slice(0, 1);
+    if (killSeries(g)) return gatherSources(g, anchors[0]!, skill, wearing, anchors[1]).slice(0, 1);
     const reps: Tile[] = [];
     for (const a of anchors) {
         for (const t of gatherSources(g, a, skill, wearing)) {
@@ -1179,15 +1179,18 @@ export async function gatherItems(
 
     for (const [i, g] of gathers.entries()) {
         const target = goals[i]!, floor = floors[i]!;
-        let sources = gatherSources(g, here(), skillLevel, wearing);
+        const seriesDest = killSeries(g) && !gathers.slice(i + 1).some(h => !placeless(h) && !(killSeries(h) && KILL_SOURCES[h.id]?.name === KILL_SOURCES[g.id]?.name))
+            ? destination
+            : undefined;
+        let sources = gatherSources(g, here(), skillLevel, wearing, seriesDest);
         // An upstairs shop buy (e.g. Magic Store owner on level 1) leaves here().level > 0; descend first when ground sources exist.
         if (!sources.length && here().level > 0) {
             await climbDownToGround(s, st, here);
-            sources = gatherSources(g, here(), skillLevel, wearing);
+            sources = gatherSources(g, here(), skillLevel, wearing, seriesDest);
             // No way down in view: rank the ground sources from the tile below, and the routed walk takes the stairs.
             // Route chain 50066689913 seed 8 combined pineapple chunks at Heckel Funch (Grand Tree, 2489,3488,1), saw no
             // climb-down, and failed "gathered 0 of 5 item 2138 (kill)" with no walk: every chicken spawn is on floor 0.
-            if (!sources.length && here().level > 0) sources = gatherSources(g, { ...here(), level: 0 }, skillLevel, wearing);
+            if (!sources.length && here().level > 0) sources = gatherSources(g, { ...here(), level: 0 }, skillLevel, wearing, seriesDest);
         }
         const rest = tourSets.slice(i + 1);
         const toGo = ranksByTour(gathers, i, destination) ? tourCostToGo(rest, destination) : null;
