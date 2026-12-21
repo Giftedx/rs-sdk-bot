@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,12 +27,20 @@ function getRepoTemplate(): RepoTemplate {
     return repoTemplate;
 }
 
+beforeAll(() => {
+    getRepoTemplate();
+});
+
 afterAll(() => {
     if (repoTemplate && dirname(repoTemplate.dir) === tmpdir()) {
         rmSync(repoTemplate.dir, { recursive: true, force: true, maxRetries: 5 });
     }
     repoTemplate = undefined;
 });
+
+// On Linux, concurrent sync execFileSync (readFleetAccountClaim) + async Bun.spawn git children can hit a SIGCHLD wait race,
+// and sequential execution already takes ~0.4 s there. On Windows, overlapping the two async suites cuts runtime by ~1.6x.
+const runRefusalTest = process.platform === 'win32' ? test.concurrent : test;
 
 async function withRepos(run: (a: string, b: string) => Promise<void>) {
     const tpl = getRepoTemplate();
@@ -53,7 +61,7 @@ async function withRepos(run: (a: string, b: string) => Promise<void>) {
 // The partner of a live run whose session process died in game: its claim stays held, and its logout proof stays held
 // ("session active or outcome unknown"). Only an authenticated recovery takes that claim, so the check refuses it
 // with the same text as the login, and it passes once the session's logout is confirmed.
-test.concurrent('the partner check refuses a claim exactly when a login with no recovery is refused', async () => {
+runRefusalTest('the partner check refuses a claim exactly when a login with no recovery is refused', async () => {
     await withRepos(async (a, b) => {
         const target = { account: 'Partner', server, side: 'local' };
         const dead = { ownerAlive: async () => false };
@@ -88,7 +96,7 @@ test.concurrent('the partner check refuses a claim exactly when a login with no 
 // with the proof `ended disconnected`, and every next login of its own run was refused while the player stood in the
 // world. The same checkout and side now take the claim over at once; the claim of a session that is still open, a
 // failed connect, another checkout, another side and a trade login stay refused.
-test.concurrent('a dropped session hands its claim to the next login of its own checkout and side only', async () => {
+runRefusalTest('a dropped session hands its claim to the next login of its own checkout and side only', async () => {
     await withRepos(async (a, b) => {
         const target = { account: 'Mainrun', server, side: 'local' };
         const alive = { ownerAlive: async () => true };
