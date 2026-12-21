@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797872846625,
+ "at": 1797874738336,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -125,7 +125,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-49-ranged-dragons:3"
+    "plan-49-ranged-dragons:4"
    ],
    "enabled": true,
    "repeat": false,
@@ -147,7 +147,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-05-waterfall"
+    "plan-07-tree-gnome-village"
    ],
    "enabled": true,
    "repeat": false,
