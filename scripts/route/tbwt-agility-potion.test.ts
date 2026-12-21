@@ -130,4 +130,25 @@ describe('settleBrimhavenTrapLanding', () => {
         expect(ok).toBe(true);
         expect(polls).toBe(1);
     });
+
+    test('brimhavenTrapSettled and arena loops hold while player.delayed is true, and Mortton drops spare logs before opening Razmire shop', async () => {
+        expect(brimhavenTrapSettled(1000, 1240, 3, true)).toBe(false);
+        expect(brimhavenTrapSettled(1000, 1240, 3, false)).toBe(true);
+        expect(brimhavenTrapSettled(1000, 1000, 0, true)).toBe(true);
+
+        const { readFileSync } = await import('node:fs');
+        const { resolve } = await import('node:path');
+        const tbwtSrc = readFileSync(resolve(import.meta.dir, 'tbwt-agility-potion.ts'), 'utf8');
+        expect(tbwtSrc).toContain('const waitNotDelayed = async () =>');
+        expect(tbwtSrc).toContain('p.worldX === pClick.worldX && p.worldZ === pClick.worldZ && p.animId === -1 && !p.delayed;');
+
+        const mortSrc = readFileSync(resolve(import.meta.dir, '../generated/quest-mortton.ts'), 'utf8');
+        const buyStart = mortSrc.indexOf('const buy = async (label: string)');
+        expect(buyStart).toBeGreaterThan(-1);
+        const buySlice = mortSrc.slice(buyStart, buyStart + 1800);
+        const dropIdx = buySlice.indexOf("type: 'dropItem'");
+        const openIdx = buySlice.indexOf("await open(label, 'razmire', 4);");
+        expect(dropIdx).toBeGreaterThan(-1);
+        expect(openIdx).toBeGreaterThan(dropIdx);
+    });
 });

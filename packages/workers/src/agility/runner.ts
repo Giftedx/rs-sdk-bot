@@ -962,6 +962,13 @@ async function runBrimhavenArena(s: Session, o: AgilityOptions, ctx: BrimhavenCt
         still = tileKey === previousTile ? still + 1 : 0;
         previousTile = tileKey;
 
+        // A server p_delay (obstacle forcemove, trap knockback) refuses every click; count it as activity, not a stall,
+        // so the active obstacle is kept once the delay ends.
+        if (s.sdk.getState()?.player?.delayed) {
+            still = 0;
+            await ctx.tick();
+            continue;
+        }
         if (inBrimhavenPit(p)) {
             activeObstacle = null;
             avoidObstacleKey = '';
@@ -1058,6 +1065,9 @@ async function runBrimhavenArena(s: Session, o: AgilityOptions, ctx: BrimhavenCt
 
     if (o.tradeTickets && ticketCount() > 0 && inBrimhavenArena(ctx.pos())) {
         ctx.live();
+        if (s.sdk.getState()?.player?.delayed) {
+            await waitUntil(s, () => !s.sdk.getState()?.player?.delayed, { timeoutTicks: 8 });
+        }
         const up = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === BRIMHAVEN_ARENA.ladderUp.id) ?? BRIMHAVEN_ARENA.ladderUp;
         await s.direct({ type: 'interactLoc', x: up.x, z: up.z, locId: up.id, optionIndex: 1, reason: 'SDK' });
         await waitUntil(s, () => !inBrimhavenArena(ctx.pos()), { timeoutTicks: 15 });
