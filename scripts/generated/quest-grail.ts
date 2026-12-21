@@ -48,6 +48,9 @@ const SACKS = { x: 2960, z: 3507 };                       // percy_sacks 23 (map
 const GRAIL = { x: 2649, z: 4684 };                       // level 2, maps/m41_73.jm2 obj 2 25 12
 const LADY = { x: 2924, z: 3405 };                        // ladyofthelake 250 (maps/m45_53.jm2 0 44 13)
 const ITEM = { excalibur: 35, scimitar: 1333, napkin: 15, whistle: 16, bell: 17, grail: 19, coins: 995, food: 379 };
+// RS2-verified inline burst plan from [oploc2,percy_sacks] -> @percival_found -> @percival_father -> @percival_told_that
+// (quest_grail.rs2:22, sir_percival.rs2:14-48): 11 tokens ending on inv_del(magic_whistle, 1).
+export const GRAIL_PERCIVAL_SACKS_PLAN = ['R', 'R', 2473, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 const NPC = { titan: 221 };
 const PFM = 14;
 
@@ -436,7 +439,10 @@ try {
         const sacks = () => q.findLoc(l => l.id === 23) ?? { id: 23, x: SACKS.x, z: SACKS.z };
         const w0 = q.cnt(ITEM.whistle);
         await q.step('open sacks', () => q.opLoc(sacks(), 2), () => q.dialogOpen(), 8, 3);
-        await q.converse([/your father wishes to speak to you/i], () => q.cnt(ITEM.whistle) < w0 && !q.dialogOpen(), 60);
+        const sackDlg = q.s.sdk.getDialog() as any;
+        const sackText = sackDlg?.isOpen ? [sackDlg.text ?? '', ...(sackDlg.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ') : '';
+        const percivalPlan = q.has(ITEM.whistle) && /muffled noises from the sack/i.test(sackText) ? GRAIL_PERCIVAL_SACKS_PLAN : undefined;
+        await q.converse([/your father wishes to speak to you/i], () => q.cnt(ITEM.whistle) < w0 && !q.dialogOpen(), 60, true, percivalPlan);
         if (q.cnt(ITEM.whistle) >= w0) await q.talk('percival', /^sir percival$/i, [/your father wishes to speak to you/i], () => q.cnt(ITEM.whistle) < w0, SACKS, 60);
         await ms(7);
     }

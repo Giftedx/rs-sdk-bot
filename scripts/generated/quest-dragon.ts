@@ -44,6 +44,14 @@ const ITEM = {
     bomb: 1907, bowl: 1791, pot: 301, silk: 950, coins: 995, food: 379, meals: [385, 373, 379, 365, 361, 329, 333], cakes: [1891, 1893, 1895, 1897, 1899, 1901], bread: 2309, law: 563,
 };
 const NPC = { rat: 748, ghost: 749, skeleton: 750, zombie: 751, demon: 752, melzar: 753, elvarg: 742 };
+// RS2-verified inline dialog burst plans (oziach.rs2:10-143, dragonslayer_ned.rs2:29-31).
+const DRAGON_OZIACH_PLAN = [
+    'R', 2471, 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R',
+    2461, 'R', 'R', 2471, 'R', 'R', 'R', 'R',
+    2462, 'R', 'R', 2461, 'R', 'R', 'R', 'R',
+    2482, 'R', 'R', 'R', 'R', 2483, 'R', 'R', 2484, 'R', 'R', 2485, 'R', 'R',
+] as const;
+const DRAGON_CRASH_PLAN = ['R', 'R', 'R'] as const;
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
 
 const food = [...DRAGON_GNOME_MEALS, ...ITEM.meals, ...ITEM.cakes, ITEM.bread];
@@ -211,6 +219,11 @@ try {
         const oz = () => q.npc(/^oziach$/i);
         const openLeaf = () => q.findLoc(l => /door/i.test(l.name) && Math.max(Math.abs(l.x - 3070), Math.abs(l.z - 3515)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
         const done2 = () => q.has(ITEM.melzarKey) && q.sawText(/fare ye well/i);
+        const dlgText = (): string => {
+            const d: any = q.s.sdk.getDialog();
+            return d?.isOpen ? [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ') : '';
+        };
+        let oziachPlanSent = false;
         for (let i = 0; i < 6 && !done2(); i++) {
             await q.guard('oziach');
             const n = oz();
@@ -222,7 +235,18 @@ try {
             const m = oz();
             if (m) await q.talkTo(m);
             await q.waitUntil(() => q.dialogOpen(), 8);
-            if (q.dialogOpen()) { let shut = 0; await q.converse([pick], () => { shut = q.dialogOpen() ? 0 : shut + 1; return (done2() && !q.dialogOpen()) || shut >= 3; }, 120); }
+            if (q.dialogOpen()) {
+                const usePlan = !oziachPlanSent && !q.has(ITEM.melzarKey) && /fair day my friend/i.test(dlgText());
+                if (usePlan) oziachPlanSent = true;
+                let shut = 0;
+                await q.converse(
+                    [pick],
+                    () => { shut = q.dialogOpen() ? 0 : shut + 1; return (done2() && !q.dialogOpen()) || shut >= 3; },
+                    120,
+                    true,
+                    usePlan ? DRAGON_OZIACH_PLAN : undefined,
+                );
+            }
             else console.log(`WARN oziach no dialog: npc ${m?.tileX ?? m?.x},${m?.tileZ ?? m?.z} sameSide=${sameSide} leaf=${!!openLeaf()}`);
         }
         if (!done2()) await q.fail('oziach');
@@ -318,7 +342,7 @@ try {
         await keyDoor('blue door', ITEM.blue, 2931, 9643, { x: 2931, z: 9643 }, () => (q.pos()?.worldX ?? 99999) <= 2930);
         const melzarPfm = q.protectPrayer(PFM);
         try {
-            await kill('melzar', NPC.melzar, ITEM.magenta);
+            await kill('melzar', NPC.melzar, ITEM.magenta, 200, true);
         } finally {
             melzarPfm.release();
         }
@@ -477,7 +501,10 @@ try {
         await q.climb('ship ladder down 2', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 6 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
         await q.talk('ned sail', /^ned$/i, [/yep lets go/i], () => q.near(2851, 3235, 8), { x: 3047, z: 9640 }, 60);
         // p_delay(11), then the crash mesbox and two chat pages (dragonslayer_ned.rs2:20-30).
-        await q.converse([], () => q.sawText(/gee\.* you think/i) && !q.dialogOpen(), 30);
+        await q.waitUntil(() => q.dialogOpen() || q.sawText(/gee\.* you think/i), 15);
+        const crashDlg = q.s.sdk.getDialog() as any;
+        const crashText = crashDlg?.isOpen ? [crashDlg.text ?? '', ...(crashDlg.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ') : '';
+        await q.converse([], () => q.sawText(/gee\.* you think/i) && !q.dialogOpen(), 30, true, /loud crack/i.test(crashText) ? DRAGON_CRASH_PLAN : undefined);
         await ms(15);
     }
 

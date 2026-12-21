@@ -82,3 +82,20 @@ test('an unknown return destination fails clearly',()=>{
  expect(result.code).toBe(2);
  expect(String(result.calls[0]![1])).toContain('DS_RETURN must be varrock or empty');
 });
+
+test('inline Oziach and Crandor crash burst plans and Melzar flick match RS2 scripts',()=>{
+ const source=readFileSync(resolve(import.meta.dir,'quest-dragon.ts'),'utf8');
+ const parsePlan=(name:string):(string|number)[]=>{
+  const m=source.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\] as const;`));
+  expect(m).toBeTruthy();
+  return m![1]!.split(',').map(s=>s.trim()).filter(Boolean).map(t=>t==="'R'"?'R':Number(t));
+ };
+ const oziach=parsePlan('DRAGON_OZIACH_PLAN');
+ expect(oziach).toHaveLength(40);
+ expect(oziach.filter(t=>t==='R')).toHaveLength(30);
+ expect(oziach.filter(t=>typeof t==='number')).toEqual([2471,2461,2461,2471,2462,2461,2482,2483,2484,2485]);
+ expect(parsePlan('DRAGON_CRASH_PLAN')).toEqual(['R','R','R']);
+ expect(source).toContain('/fair day my friend/i.test(dlgText())');
+ expect(source).toContain("await kill('melzar', NPC.melzar, ITEM.magenta, 200, true);");
+ expect(source).toContain('/loud crack/i.test(crashText) ? DRAGON_CRASH_PLAN : undefined');
+});

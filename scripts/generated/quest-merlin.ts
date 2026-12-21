@@ -38,6 +38,21 @@ const KHAZARD_SYMBOL_MID = { x: 2681, z: 3418 };
 const SYMBOL_WALK_RADIUS = 60;
 const CRYSTAL = { x: 2767, z: 3493 };                     // level 2
 const ITEM = { wax: 30, unlit: 38, lit: 32, excalibur: 35, bones: 530, bread: 2309, tinderbox: 590, food: 379 };
+// RS2-verified inline dialog burst plans (quest_arthur.rs2, sir_mordred.rs2, beggar.rs2).
+const MERLIN_CATHERBY_CRATE_PLAN = [
+    'R', 2461, 'R',
+    'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R',
+    2461, 'R',
+] as const;
+const MERLIN_KEEP_CRATE_PLAN = [
+    'R', 2461, 'R',
+    'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R',
+    2461, 'R',
+] as const;
+const MERLIN_MORGAN_PLAN = ['R', 2471, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2472, 'R', 'R'] as const;
+const MERLIN_BEGGAR_PLAN = ['R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+const MERLIN_THRANTAX_PRE_PLAN = ['R', 'R'] as const;
+const MERLIN_THRANTAX_POST_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 const NPC = { mordred: 247 };
 const PFM = 14;
 
@@ -65,14 +80,19 @@ try {
     const levelIs = (lv: number) => () => q.lvl() === lv;
     const stairs = (re: RegExp, at: { x: number; z: number }, r = 8) => () => q.findLoc(l => /stair|ladder/i.test(l.name) && Math.max(Math.abs(l.x - at.x), Math.abs(l.z - at.z)) <= r && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
     const listLocs = (r = 6) => q.locs().filter((l: any) => l.distance <= r).map((l: any) => `${l.name}#${l.id}@${l.x},${l.z}:${(l.optionsWithIndex ?? []).map((o: any) => o.text).join('/')}`).join(' ');
+    const dlgText = (): string => {
+        const d: any = q.s.sdk.getDialog();
+        return d?.isOpen ? [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ') : '';
+    };
     // A crate ride: op 2 ("Search") on the crate, "Yes." to hide, the mesbox pages, "Yes." to get out.
-    const crate = async (label: string, locId: number, at: { x: number; z: number }, arrived: () => boolean): Promise<void> => {
+    const crate = async (label: string, locId: number, at: { x: number; z: number }, arrived: () => boolean, plan?: readonly ('R' | number)[]): Promise<void> => {
         for (let i = 0; i < 3 && !arrived(); i++) {
             await q.guard(label);
             const c = q.findLoc(l => l.id === locId && l.x === at.x && l.z === at.z) ?? { id: locId, x: at.x, z: at.z };
             await q.opLoc(c, 2);
             await q.waitUntil(() => q.dialogOpen(), 15);
-            await q.converse([/^yes\.?$/i], () => arrived() && !q.dialogOpen(), 80);
+            const burstPlan = i === 0 && plan && /crate is empty/i.test(dlgText()) ? plan : undefined;
+            await q.converse([/^yes\.?$/i], () => arrived() && !q.dialogOpen(), 80, true, burstPlan);
         }
         if (!arrived()) await q.fail(`${label}: ${listLocs()}`);
     };
@@ -128,7 +148,7 @@ try {
     // reserved quest law rune on a 31-tile Camelot teleport (which starves block 8's return from Varrock Chaos Altar).
     if (FROM < 4) {
         await q.walk('to catherby crate', [{ x: CATHERBY_CRATE_MID.x, z: CATHERBY_CRATE_MID.z, tol: 4 }, { x: CATHERBY_CRATE.x, z: CATHERBY_CRATE.z - 1, tol: 1 }]);
-        await crate('catherby crate', 63, CATHERBY_CRATE, () => q.near(2778, 3401, 3) && q.lvl() === 0);
+        await crate('catherby crate', 63, CATHERBY_CRATE, () => q.near(2778, 3401, 3) && q.lvl() === 0, MERLIN_CATHERBY_CRATE_PLAN);
         await setPfm(true);
         // Double doors 1516/1519 at 2776,3400-3401, west side (maps/m43_53.jm2 0 24 8-9), between the jetty and the keep.
         await q.dash('to keep door', 2776, 3401, 0, 10);
@@ -144,7 +164,13 @@ try {
             if (n && t % 4 === 0 && !q.engaged(n)) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
             await q.waitTicks(1);
         }
-        await q.converse([/tell me how to untrap merlin/i, /ok i will go do all that/i], () => q.sawText(/morgan le faye vanishes/i) && !q.dialogOpen(), 60);
+        await q.converse(
+            [/tell me how to untrap merlin/i, /ok i will go do all that/i],
+            () => q.sawText(/morgan le faye vanishes/i) && !q.dialogOpen(),
+            60,
+            true,
+            /spare my son/i.test(dlgText()) ? MERLIN_MORGAN_PLAN : undefined,
+        );
         if (!q.sawText(/morgan le faye vanishes/i)) await q.fail('morgan le faye');
         await ms(4);
     }
@@ -159,7 +185,7 @@ try {
             if (q.lvl() === 2) await q.climb('keep stairs down', stairs(/climb-down/i, MORDRED, 15), /climb-down/i, levelIs(1));
             if (q.lvl() === 1) await q.climb('keep stairs down 2', stairs(/climb-down/i, { x: 2769, z: 3404 }, 15), /climb-down/i, levelIs(0));
             await q.dash('to keep crate', KEEP_CRATE.x - 1, KEEP_CRATE.z, 0, 25);
-            await crate('keep crate', 64, KEEP_CRATE, () => q.near(2802, 3441, 3) && q.lvl() === 0);
+            await crate('keep crate', 64, KEEP_CRATE, () => q.near(2802, 3441, 3) && q.lvl() === 0, MERLIN_KEEP_CRATE_PLAN);
         }
         await setPfm(false);
         if (!q.has(ITEM.lit)) {
@@ -187,7 +213,8 @@ try {
         const door = () => q.findLoc(l => l.id === 59 && l.x === JEWELLER_DOOR.x && l.z === JEWELLER_DOOR.z) ?? { id: 59, x: JEWELLER_DOOR.x, z: JEWELLER_DOOR.z };
         await q.opLoc(door(), 1);
         await q.waitUntil(() => q.dialogOpen(), 10);
-        await q.converse([/^yes,? certainly/i], () => q.has(ITEM.excalibur) && !q.dialogOpen(), 60);
+        const beggarPlan = q.has(ITEM.bread) && /my family and i are starving/i.test(dlgText()) ? MERLIN_BEGGAR_PLAN : undefined;
+        await q.converse([/^yes,? certainly/i], () => q.has(ITEM.excalibur) && !q.dialogOpen(), 60, true, beggarPlan);
         if (!q.has(ITEM.excalibur)) await q.fail(`excalibur: ${listLocs()}`);
         await ms(6);
         // At FROM 8 the crystal is next: back to Camelot as block 8 does.
@@ -246,7 +273,14 @@ try {
             ? [{ x: KHAZARD_SYMBOL_MID.x, z: KHAZARD_SYMBOL_MID.z, tol: 4 }, { x: SYMBOL.x, z: SYMBOL.z, tol: 0 }]
             : [{ x: SYMBOL.x, z: SYMBOL.z, tol: 0 }]);
         await q.step('drop bat bones', () => q.s.sdk.sendDropItem(q.slot(ITEM.bones)!), () => q.dialogOpen() || !q.has(ITEM.bones), 6, 3);
-        await q.converse([/^snarthon candtrick termanto$/i], () => q.sawText(/the deed is done/i) && !q.dialogOpen(), 60);
+        if (/mighty spirit appears/i.test(dlgText())) {
+            await q.converse([], () => (q.s.sdk.getDialog()?.options?.length ?? 0) >= 3 || q.sawText(/the deed is done/i), 10, true, MERLIN_THRANTAX_PRE_PLAN);
+        }
+        if ((q.s.sdk.getDialog()?.options?.length ?? 0) >= 3) {
+            await q.converse([/^snarthon candtrick termanto$/i], () => (q.s.sdk.getDialog()?.options?.length ?? 0) === 0 || q.sawText(/the deed is done/i), 15);
+        }
+        const thrantaxPost = !q.sawText(/the deed is done/i) && /snarthon/i.test(dlgText()) ? MERLIN_THRANTAX_POST_PLAN : undefined;
+        await q.converse([/^snarthon candtrick termanto$/i], () => q.sawText(/the deed is done/i) && !q.dialogOpen(), 60, true, thrantaxPost);
         if (!q.sawText(/the deed is done/i)) await q.fail('thrantax');
         await ms(8);
     }
