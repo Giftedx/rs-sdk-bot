@@ -81,7 +81,7 @@ const TAVERLEY_PROJ_BLOCKER_TILES = [
 
 const SEERS_BANK = { x: 2725, z: 3493, level: 0 } as const;
 const HICKTON_SHOP = { x: 2822, z: 3442, level: 0 } as const;
-export const RANGING_GUILD_BOW_SALESMAN = { x: 2673, z: 3434, level: 0 } as const;
+export const RANGING_GUILD_BOW_SALESMAN = { x: 2671, z: 3434, level: 0 } as const;
 export const RANGING_GUILD_ARMOUR_SALESMAN = { x: 2667, z: 3436, level: 0 } as const;
 const CAMELOT_SQUARE = { x: 2757, z: 3478, level: 0 } as const;
 const WILLOW_LONGBOW_RESERVE = 50;
@@ -1611,17 +1611,21 @@ export async function runRangedDragons(
                         if (await waitUntil(s, () => nearCam() || stop(), { timeoutTicks: 8 })) break;
                     }
                     if (nearCam() && !stop()) {
+                        const openGuildShop = async (keeper: RegExp): Promise<boolean> => {
+                            const waitShop = () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 });
+                            if (await openShopWithDoor(s.bot, keeper, waitShop).catch(() => false)) return true;
+                            const npc = s.sdk.getState()?.npcs?.find(n => keeper.test(n.name));
+                            if (!npc || stop()) return false;
+                            await goTo(s, world, { x: npc.x, z: npc.z, level: s.sdk.getState()?.player?.level ?? 0 }, acct, { legTimeoutTicks: 25 }).catch(() => undefined);
+                            return openShopWithDoor(s.bot, keeper, waitShop).catch(() => false);
+                        };
                         const heldBows = () => heldCount(s, WILLOW_LONGBOW_NOTE_ID) + heldCount(s, WILLOW_LONGBOW_ID);
                         const findBowItem = () => s.sdk.getInventory().find(i => i.id === WILLOW_LONGBOW_NOTE_ID || i.id === WILLOW_LONGBOW_ID);
                         const sellCoinTarget = armourPlan.totalCost + (arrowUpgrade?.plannedArrowCost ?? 0);
                         if ((totalBowsToSell > 0 && heldCount(s, COINS_ID) < sellCoinTarget) || arrowUpgrade) {
                             const bowWalk = await goTo(s, world, RANGING_GUILD_BOW_SALESMAN, acct, { legTimeoutTicks: 100 }).catch(() => ({ ok: false }));
                             if (bowWalk.ok && !stop()) {
-                                const opened = await openShopWithDoor(
-                                    s.bot,
-                                    /^bow and arrow salesman$/i,
-                                    () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 }),
-                                ).catch(() => false);
+                                const opened = await openGuildShop(/^bow and arrow salesman$/i);
                                 if (opened) {
                                     for (let pass = 0; pass < 14 && heldCount(s, COINS_ID) < sellCoinTarget && heldBows() > 0 && !stop(); pass++) {
                                         const bowItem = findBowItem();
@@ -1693,11 +1697,7 @@ export async function runRangedDragons(
                         if (heldCount(s, COINS_ID) >= armourPlan.totalCost && !stop()) {
                             const armWalk = await goTo(s, world, RANGING_GUILD_ARMOUR_SALESMAN, acct, { legTimeoutTicks: 100 }).catch(() => ({ ok: false }));
                             if (armWalk.ok && !stop()) {
-                                const opened = await openShopWithDoor(
-                                    s.bot,
-                                    /^armour salesman$/i,
-                                    () => waitUntil(s, () => !!s.sdk.getState()?.shop.isOpen || stop(), { timeoutTicks: 8 }),
-                                ).catch(() => false);
+                                const opened = await openGuildShop(/^armour salesman$/i);
                                 if (opened) {
                                     const shopItems = s.sdk.getState()?.shop.shopItems ?? [];
                                     const buys: Promise<unknown>[] = [];

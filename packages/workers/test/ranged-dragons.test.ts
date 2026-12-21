@@ -10,6 +10,7 @@ import {
     AMULET_OF_POWER_ID,
     ANTIDRAGON_SHIELD_ID,
     BLUE_DRAGON_MULTI_SAFE,
+    RANGING_GUILD_BOW_SALESMAN,
     DUSTY_KEY_ID,
     MAGIC_SHORTBOW_ID,
     MITHRIL_SPEAR_ID,
@@ -2191,5 +2192,9 @@ describe('dragon off-safespot loot melee protection', () => {
         } finally {
             clearInterval(timer);
         }
+    });
+
+    test('RANGING_GUILD_BOW_SALESMAN stands west of Dargaud display tables (m41_53 x=2672)', () => {
+        expect(RANGING_GUILD_BOW_SALESMAN).toEqual({ x: 2671, z: 3434, level: 0 });
     });
 });
