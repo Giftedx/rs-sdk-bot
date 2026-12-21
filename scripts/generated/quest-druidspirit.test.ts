@@ -53,3 +53,13 @@ test('Nature Spirit confirms melee cover before a ghast can change type and rele
     expect(blocked).toEqual([14, 4, 'release', 'Error: ghast melee protection unavailable']);
     expect(low).toEqual(['walk', [2958, 7, false], 'Error: interrupted']);
 });
+
+test('Nature Spirit scales hidden-ghast pouch wait with NPC distance so approach walks never resend OpNpcU on transform tick', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(resolve(import.meta.dir, 'quest-druidspirit.ts'), 'utf8');
+    const idx = src.indexOf('const h = hidden();');
+    expect(idx).toBeGreaterThan(-1);
+    const slice = src.slice(idx, idx + 280);
+    expect(slice).toContain('Math.min(10, Math.max(5, Math.ceil((h.distance ?? 0) / 2) + 4))');
+    expect(slice).toContain('await q.waitUntil(() => !!visible(), waitTicks);');
+});

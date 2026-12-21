@@ -709,7 +709,7 @@ export async function pullArdyLever(q: QuestPrepHandle): Promise<void> {
             } else {
                 await q.s.sdk.sendClickDialog(0);
             }
-        } else if (t >= pullCooldownUntil) {
+        } else if (t >= pullCooldownUntil && !(q.st() as any)?.player?.delayed) {
             const dist = Math.max(Math.abs(x(q) - 2561), Math.abs(z(q) - 3311));
             await q.opLoc(q.findLoc((l: any) => l.id === 1814 && l.x === 2561 && l.z === 3311) ?? { id: 1814, x: 2561, z: 3311 }, 1);
             pullCooldownUntil = t + ardyLeverCooldownTicks(dist);

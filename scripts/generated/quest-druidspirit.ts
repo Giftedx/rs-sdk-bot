@@ -313,7 +313,12 @@ try {
                 continue;
             }
             const h = hidden();
-            if (h && q.has(ITEM.pouch)) { await q.useOnNpc(ITEM.pouch, h); await q.waitUntil(() => !!visible(), 4); continue; }
+            if (h && q.has(ITEM.pouch)) {
+                const waitTicks = Math.min(10, Math.max(5, Math.ceil((h.distance ?? 0) / 2) + 4));
+                await q.useOnNpc(ITEM.pouch, h);
+                await q.waitUntil(() => !!visible(), waitTicks);
+                continue;
+            }
             await q.waitTicks(2);
         }
         if (S < 105 && kills() < 3) await q.fail('ghasts');

@@ -259,6 +259,9 @@ try {
         for (let k = 0; k < 5 && !nearTarget(); k++) {
             await q.guard(label);
             await dialogs();
+            // Isafdar crossings (e.g. pit jump J:2267,3204>2267,3201) can still be in server p_delay
+            // when goTo starts; wait for !player.delayed so MoveClick is never refused.
+            if ((q.st() as any)?.player?.delayed) await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);
             if (k > 0) q.stats.retries++;
             const r0 = rejected();
             await q.s.direct({ type: 'walkTo', x: tx, z: tz, running, reason: 'SDK' });

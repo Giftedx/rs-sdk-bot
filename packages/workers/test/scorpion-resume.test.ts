@@ -7,7 +7,7 @@ import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ardyLeverCooldownTicks, slashYanilleWeb } from '../src/quest/legends-prep';
+import { ardyLeverCooldownTicks, pullArdyLever, slashYanilleWeb } from '../src/quest/legends-prep';
 import {
     CHOMPY_ROAST_POST_COOK_DELAY_TICKS,
     CHOMPY_TOAD_PUSH_DELAY_TICKS,
@@ -296,4 +296,31 @@ test('slashYanilleWeb slashes only (2569,3118), waits past p_delay(1) without re
     await slashYanilleWeb(q, 3121);
     expect(slashed).toEqual([{ x: 2569, z: 3118 }, { x: 2569, z: 3118 }]);
     expect(walked).toEqual([{ x: 2569, z: 3121 }]);
+});
+
+test('pullArdyLever never resends OpLoc while player.delayed is true', async () => {
+    let curZ = 3311;
+    let delayed = true;
+    const ops: Array<{ tick: number; delayed: boolean }> = [];
+    let tick = 0;
+    const q = {
+        pos: () => ({ worldX: 2561, worldZ: curZ, level: 0 }),
+        st: () => ({ player: { delayed }, dialog: { isOpen: false } }),
+        dialogOpen: () => false,
+        guard: async () => {},
+        findLoc: () => ({ id: 1814, x: 2561, z: 3311 }),
+        opLoc: async () => {
+            ops.push({ tick, delayed });
+            delayed = true;
+        },
+        waitTicks: async () => {
+            tick++;
+            if (tick === 2) delayed = false;
+            if (tick === 11) curZ = 3956; // teleport lands while delayed=true on t=10
+        },
+        s: { sdk: { sendClickDialog: async () => {} } },
+        fail: async (m: string) => { throw new Error(m); },
+    } as any;
+    await pullArdyLever(q);
+    expect(ops).toEqual([{ tick: 2, delayed: false }]);
 });
