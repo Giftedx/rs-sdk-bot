@@ -13,6 +13,7 @@ import { componentId } from '../../../core/src/logout';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import { isServiceWindowOpen } from '../../../core/src/windows';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { abortable, executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
@@ -3020,6 +3021,33 @@ export function atGlassStop(
     return !!p && p.level === (to.level ?? 0) && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol;
 }
 
+export type EntranaWalkBlowDecision = 'arm' | 'drop' | 'wait';
+
+/**
+ * Decides the glassblowing/dropping action for one tick during an Entrana transit walk (`glass.rs2:87-114`
+ * `weakqueue(crafting_glass)` runs concurrently with full running movement; `MoveClickHandler` clears `weakqueue`
+ * via `clearPendingAction()` while leaving `walkqueue` intact, so we re-arm right after each `MoveClick`).
+ */
+export function entranaWalkBlowAction(state: {
+    delayed: boolean;
+    moltenGlass: number;
+    targetReached: boolean;
+    droppableCount: number;
+    afterMove: boolean;
+    banner: 'none' | 'restart' | 'click' | 'stale' | 'other';
+    nowTick: number;
+    armedAtTick: number;
+    lastProgressTick: number;
+}): EntranaWalkBlowDecision {
+    if (state.delayed) return 'wait';
+    if (state.moltenGlass > 0 && !state.targetReached) {
+        if (state.afterMove || state.armedAtTick < 0 || state.banner === 'restart') return 'arm';
+        if (state.nowTick - Math.max(state.armedAtTick, state.lastProgressTick) >= 5) return 'arm';
+        return 'wait';
+    }
+    return state.droppableCount > 0 ? 'drop' : 'wait';
+}
+
 export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: () => boolean = () => false) {
     if (!o.members) throw Error('entrana glass refused: MEMBERS=1 required');
     const start = s.tick();
@@ -3172,6 +3200,114 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
     const fastLevelUp = () => hasDirectChannel(s) && canWriteHeldUse(s.client) && canSendCountNow(s.client);
     const levelUpStep = (restartedPage: unknown) =>
         glassLevelUpStep(s.sdk.getDialog(), isLevelUpDialog(s.sdk.getState()), fastLevelUp(), restartedPage);
+    const walkWhileBlowingAndDropping = async (
+        to: { x: number; z: number; level?: number },
+        tol: number,
+        stopEarly: (() => boolean) | undefined,
+        keepOneOrb: boolean,
+    ) => {
+        check();
+        if (atGlassStop(s.sdk.getState()?.player, to, tol) || stopEarly?.()) return;
+        let prevGlass = held(1775);
+        let lastActionTick = -1;
+        let walkedTick = -1;
+        let armedAtTick = -1;
+        let lastProgressTick = s.tick();
+        let restartedPage: unknown;
+        const syncMade = () => {
+            const cur = held(1775);
+            if (cur < prevGlass) {
+                made += prevGlass - cur;
+                prevGlass = cur;
+                lastProgressTick = s.tick();
+            }
+        };
+        const doneTarget = () => targetReached() || (o.maximum !== undefined && made >= o.maximum);
+        const stepBlowOrDrop = (afterMove: boolean) => {
+            syncMade();
+            if (over()) return;
+            const now = s.tick();
+            if (now === lastActionTick) return;
+            const st = s.sdk.getState();
+            if (isServiceWindowOpen(st)) return;
+            const banner = afterMove ? 'none' : levelUpStep(restartedPage);
+            const prods = entranaProductsToDrop(inv(), keepOneOrb);
+            const action = entranaWalkBlowAction({
+                delayed: st?.player?.delayed === true,
+                moltenGlass: held(1775),
+                targetReached: doneTarget(),
+                droppableCount: prods.length,
+                afterMove,
+                banner,
+                nowTick: now,
+                armedAtTick,
+                lastProgressTick,
+            });
+            if (action === 'arm') {
+                const pipe = inv().find(i => i.id === 1785);
+                const glass = inv().find(i => i.id === 1775);
+                if (!pipe || !glass) return;
+                const prod = entranaGlassProduct(craftingLvl());
+                const rem = remainingTargetCount();
+                const want = Math.min(held(1775), Math.max(1, rem));
+                const opt = menuBatchOption(prod.menu, want, held(1775), true);
+                lastActionTick = now;
+                armedAtTick = now;
+                restartedPage = banner === 'restart' ? s.sdk.getDialog()?.pageId : undefined;
+                noteUserEvent(s, 2 + (opt.makeX ? 1 : 0));
+                writeHeldUse(s.client, { obj: glass.id, slot: glass.slot, useObj: pipe.id, useSlot: pipe.slot });
+                const clickP = s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
+                if (opt.makeX) {
+                    void clickP.then(() => sendCountNow(s.client, opt.count)).catch(() => undefined);
+                } else {
+                    void clickP.catch(() => undefined);
+                }
+            } else if (action === 'drop') {
+                // Keep headroom in the 5-event/tick budget so MoveClick/Run never collide.
+                const cap = afterMove ? USER_EVENT_CAP - 2 : USER_EVENT_CAP - 1;
+                const batch = prods.slice(0, Math.max(1, cap));
+                lastActionTick = now;
+                noteUserEvent(s, batch.length);
+                for (const item of batch) {
+                    void s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' }).catch(() => undefined);
+                }
+            }
+        };
+        const baseDeps = await walker();
+        const blowDeps = {
+            ...baseDeps,
+            walk: (x: number, z: number) => {
+                walkedTick = s.tick();
+                const p = baseDeps.walk(x, z);
+                void Promise.resolve(p).then(() => stepBlowOrDrop(true)).catch(() => undefined);
+                return p;
+            },
+        };
+        const offBlow = s.onTick(() => {
+            syncMade();
+            const t = s.tick();
+            queueMicrotask(() => {
+                if (s.tick() === t && walkedTick !== t) stepBlowOrDrop(false);
+            });
+        });
+        try {
+            const r = await walkPath(blowDeps, [{ x: to.x, z: to.z, tol }], {
+                maxTicks: Math.min(200, Math.max(10, o.cap - (s.tick() - start))),
+                stop: () => over() || Boolean(stopEarly?.()),
+            });
+            check();
+            if (!stopEarly?.()) {
+                const after = s.sdk.getState()?.player;
+                if (!r.ok || !atGlassStop(after, to, Math.max(tol, 2))) {
+                    throw Error('entrana glass local walk failed ' + JSON.stringify({ to, r }));
+                }
+            }
+        } finally {
+            offBlow();
+            syncMade();
+            clearCountFlag(s.client);
+        }
+    };
     const blowHeld = async () => {
         let idle = 0;
         let restartedPage: unknown;
@@ -3597,7 +3733,31 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     smelted += delta;
                 }
             }
-            await blowHeld();
+            if (held(1775) > 0 && !over()) {
+                const moreCyclesAfter = !targetReached()
+                    && (o.maximum === undefined || made + held(1775) < o.maximum)
+                    && (o.targetLevel === undefined || remainingTargetCount() > held(1775));
+                if (fastLevelUp() && moreCyclesAfter) {
+                    const shoreDone = () => {
+                        if (held(1775) > 0 || entranaProductsToDrop(inv(), false).length > 0) return false;
+                        const p = s.sdk.getState()?.player;
+                        if (!atGlassStop(p, ENTRANA_SEAWEED_TOUR[7]!, 6)) return false;
+                        return (s.sdk.getState()?.groundItems ?? []).some(
+                            i => i.id === 401
+                                && entranaSeaweedTake(i as { x: number; z: number; reachable?: boolean }, false) === 'pickup'
+                                && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2),
+                        );
+                    };
+                    await walkWhileBlowingAndDropping(ENTRANA_SEAWEED_TOUR[7]!, 3, shoreDone, false);
+                } else if (fastLevelUp() && o.returnPort) {
+                    await walkWhileBlowingAndDropping(ENTRANA_RETURN_DOCK, 2, undefined, o.keepOrb);
+                }
+                if (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
+                    await blowHeld();
+                } else if (!moreCyclesAfter && entranaProductsToDrop(inv(), o.keepOrb).length && !over()) {
+                    await dropProducts();
+                }
+            }
             cycles++;
             if (cycles % 20 === 0 || targetReached() || (o.maximum !== undefined && made >= o.maximum)) {
                 const elapsed = Math.max(1, s.tick() - start);

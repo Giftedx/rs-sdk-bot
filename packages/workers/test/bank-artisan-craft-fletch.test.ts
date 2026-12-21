@@ -9,6 +9,7 @@ import {
     entranaSeaweedTake,
     entranaStartBank,
     entranaTelegrabRunes,
+    entranaWalkBlowAction,
     inventoryRecipes,
     parseProductionCli,
     runEntranaGlass,
@@ -152,6 +153,34 @@ test('entranaProductsToDrop keeps one orb on final cycle and entranaCanApproachL
     expect(entranaCanApproachLocDirect('furnace', { worldX: 2832, worldZ: 3346, level: 0 })).toBe(true);
     expect(entranaCanApproachLocDirect('furnace', { worldX: 2828, worldZ: 3346, level: 0 })).toBe(false);
     expect(entranaCanApproachLocDirect('furnace', { worldX: 2832, worldZ: 3354, level: 0 })).toBe(false);
+});
+
+test('entranaWalkBlowAction re-arms glassblowing after MoveClick, level-ups, and stalls without sending while delayed', () => {
+    const base = {
+        delayed: false,
+        moltenGlass: 10,
+        targetReached: false,
+        droppableCount: 0,
+        afterMove: false,
+        banner: 'none' as const,
+        nowTick: 10,
+        armedAtTick: 8,
+        lastProgressTick: 9,
+    };
+    // Never sends any packet while delayed.
+    expect(entranaWalkBlowAction({ ...base, delayed: true, afterMove: true })).toBe('wait');
+    // Re-arms immediately after MoveClick (which clears weakqueue via clearPendingAction).
+    expect(entranaWalkBlowAction({ ...base, afterMove: true })).toBe('arm');
+    // Waits quietly while weakqueue is actively blowing orbs (no OpHeldU spam).
+    expect(entranaWalkBlowAction(base)).toBe('wait');
+    // Re-arms immediately on a Crafting level-up banner without clicking Continue.
+    expect(entranaWalkBlowAction({ ...base, banner: 'restart' })).toBe('arm');
+    // Safety recovery if weakqueue ever goes silent for >= 5 ticks.
+    expect(entranaWalkBlowAction({ ...base, nowTick: 14, armedAtTick: 8, lastProgressTick: 9 })).toBe('arm');
+    // Switches to dropping orbs once all molten glass is blown (or target level reached).
+    expect(entranaWalkBlowAction({ ...base, moltenGlass: 0, droppableCount: 10 })).toBe('drop');
+    expect(entranaWalkBlowAction({ ...base, moltenGlass: 1, targetReached: true, droppableCount: 9 })).toBe('drop');
+    expect(entranaWalkBlowAction({ ...base, moltenGlass: 0, droppableCount: 0 })).toBe('wait');
 });
 
 test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, and executes full on-island cycle', async () => {
