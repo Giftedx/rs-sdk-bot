@@ -779,7 +779,29 @@ async function leaveLegendsBasement(s: Session, stop: () => boolean) {
     }
 }
 
-async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () => boolean) {
+type PoisonState = { seenTick: number; poisoned: boolean; immuneUntil: number };
+
+export function sawPoisonMessage(
+    messages: readonly { tick?: number; text?: string }[] | undefined,
+    afterTick: number,
+): number {
+    let newest = -1;
+    for (const m of messages ?? []) {
+        const t = m.tick ?? -1;
+        if (t > afterTick && /^You have been poisoned!/i.test(String(m.text ?? ''))) {
+            if (t > newest) newest = t;
+        }
+    }
+    return newest;
+}
+
+export function taverleyAntipoisonBudget(name: SlayerTaskName, canTele = false): number {
+    // Taverley Hellhounds corridor (m44_153: 8 Poison spiders id=134) poisons through Protect from Melee;
+    // keep 1 dose for entry when teleport exit is available, or 2 doses when walking back out on foot.
+    return name === 'hellhounds' ? (canTele ? 111 : 222) : 0;
+}
+
+async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () => boolean, poison?: PoisonState) {
     const p = () => s.sdk.getState()?.player;
     if (!inTaverleyDungeon(p())) {
         await leaveCamp(s, walk, stop, false, true);
@@ -813,16 +835,25 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
             await walkLocal(s, { x: 2895, z: 9792, level: 0 }, 4, stop, 120);
         }
     } else if ((p()?.worldX ?? 9999) >= 2880 || (p()?.worldZ ?? 0) < 9810) {
+        // Pre-drink Antipoison before crossing the m44_153 Poison spider corridor (poisons through PFM).
+        if (!stop() && (!poison || s.tick() >= poison.immuneUntil) && cover(s.sdk.getInventory()) > 0) {
+            const until = await antipoison(s);
+            if (poison) { poison.immuneUntil = until; poison.poisoned = false; }
+        }
         for (const wp of TAVERLEY_ROUTE.BLACK_CORRIDOR.slice(0, 5)) {
             await walkLocal(s, { ...wp, level: 0 }, 4, stop, 120);
         }
     }
 }
 
-async function leaveTaverleyDungeon(s: Session, stop: () => boolean) {
+async function leaveTaverleyDungeon(s: Session, stop: () => boolean, poison?: PoisonState) {
     const p = () => s.sdk.getState()?.player;
     if (behindTaverleyDustyGate(p())) {
         if ((p()?.worldX ?? 9999) < 2880) {
+            if (!stop() && (!poison || s.tick() >= poison.immuneUntil) && cover(s.sdk.getInventory()) > 0) {
+                const until = await antipoison(s);
+                if (poison) { poison.immuneUntil = until; poison.poisoned = false; }
+            }
             for (const wp of [...TAVERLEY_ROUTE.BLACK_CORRIDOR.slice(0, 5)].reverse()) {
                 await walkLocal(s, { ...wp, level: 0 }, 4, stop, 120);
             }
@@ -1061,7 +1092,10 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     if (TAVERLEY_TASKS.has(name)) {
         const needKey = !held(DUSTY_KEY);
         const needShield = !held(ANTI_DRAGON_SHIELD) && !worn(ANTI_DRAGON_SHIELD);
-        if (needKey || needShield) {
+        const canTeleExit = canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
+        const antiBudget = taverleyAntipoisonBudget(name, canTeleExit);
+        const needAntipoison = () => antiBudget > 0 && cover(s.sdk.getInventory()) < antiBudget;
+        if (needKey || needShield || (needAntipoison() && cover(s.bankView?.() ?? []) > 0)) {
             await leaveCamp(s, walk, stop);
             const p = s.sdk.getState()?.player;
             if (!p) throw Error('Slayer Taverley bank start unknown');
@@ -1071,13 +1105,35 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
                 const reqs: { id: number; amount: number }[] = [];
                 if (needKey) reqs.push({ id: DUSTY_KEY, amount: 1 });
                 if (needShield) reqs.push({ id: ANTI_DRAGON_SHIELD, amount: 1 });
-                await withdrawFastOrBot(s, reqs);
+                if (needAntipoison()) {
+                    const bank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+                    reqs.push(...antidoteWithdrawals(s.sdk.getInventory(), bank, antiBudget));
+                }
+                if (reqs.length) await withdrawFastOrBot(s, reqs);
             } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+        }
+        if (needAntipoison()) {
+            await leaveCamp(s, walk, stop);
+            const deficit = Math.ceil((antiBudget - cover(s.sdk.getInventory())) / bottle);
+            if (deficit > 0) await buy(/^Jiminua$/i, { x: 2767, z: 3122, level: 0 }, ANTIDOTE, held(ANTIDOTE) + deficit);
         }
         if (!held(DUSTY_KEY) || (!held(ANTI_DRAGON_SHIELD) && !worn(ANTI_DRAGON_SHIELD))) {
             throw Error('Slayer Taverley kit (Dusty key + Anti-dragon shield) unavailable');
         }
+        if (needAntipoison()) throw Error('Slayer Taverley antipoison unavailable for ' + name);
     }
+}
+
+async function maybeCurePoison(s: Session, poison: PoisonState): Promise<boolean> {
+    const hitTick = sawPoisonMessage(s.sdk.getState()?.gameMessages, poison.seenTick);
+    if (hitTick > poison.seenTick) {
+        poison.seenTick = hitTick;
+        poison.poisoned = true;
+    }
+    if (!poison.poisoned || cover(s.sdk.getInventory()) <= 0) return false;
+    poison.immuneUntil = await antipoison(s);
+    poison.poisoned = false;
+    return true;
 }
 
 async function antipoison(s: Session): Promise<number> {
@@ -1281,7 +1337,7 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
     return bought;
 }
 
-async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk): Promise<number> {
+async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk, poison: PoisonState): Promise<number> {
     const site = ALL_SLAYER_CAMPS[task.name];
     const inCaveTask = FREMENNIK_CAVE_TASKS.has(task.name);
     const crawlers = task.name === 'cave crawlers';
@@ -1352,7 +1408,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await enterLegendsBasement(s, walk, stop);
             }
         } else if (taverleyTask) {
-            await enterTaverleyCamp(s, site, walk, stop);
+            await enterTaverleyCamp(s, site, walk, stop, poison);
         } else {
             await leaveCamp(s, walk, stop, isEdgeDest(site), true);
         }
@@ -1423,7 +1479,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
             if (s.tick() >= safeUntil) {
                 safeUntil = await antipoison(s);
+                poison.immuneUntil = safeUntil;
+                poison.poisoned = false;
                 continue; // Refresh combat state after the drink delay.
+            }
+            if (await maybeCurePoison(s, poison)) {
+                continue; // Refresh combat state after curing unexpected poison (e.g. Taverley Poison spiders).
             }
             const active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
             const levelUp = isLevelUpDialog(state);
@@ -1534,9 +1595,12 @@ const armed = (s: Session) => {
     return !!weapon && wornWeaponStyle(weapon.id) === 'melee';
 };
 
-async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15) {
+async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15, poison?: PoisonState) {
     const inv = () => s.sdk.getInventory();
-    if (!forceBank && armed(s) && inv().some(i => PLAIN_FOOD.includes(i.id)) && inv().length <= 22 && countById(inv(), 995) >= 500) return;
+    const foodCount = countById(inv(), PLAIN_FOOD);
+    const hp = s.sdk.getState()?.player?.hp ?? 99;
+    const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
+    if (!forceBank && !lowFoodOrPoisoned && armed(s) && inv().length <= 22 && countById(inv(), 995) >= 500) return;
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error('Slayer bank start unknown');
@@ -1553,10 +1617,16 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
         if (requests.length && !(await withdrawFastOrBot(s, requests)).ok) throw Error('Slayer bank withdrawal failed');
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     if (countById(inv(), 995) < 500) throw Error('Slayer bank lacks fare and supply reserve');
+    if (poison && !stop()) await maybeCurePoison(s, poison);
 }
 
 export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean) {
     const start = s.tick(), born = s.sdk.getState()?.player;
+    const poison: PoisonState = { seenTick: -1, poisoned: false, immuneUntil: -Infinity };
+    // Ignore stale poison messages predating this session.
+    for (const m of s.sdk.getState()?.gameMessages ?? []) {
+        if ((m.tick ?? -1) > poison.seenTick) poison.seenTick = m.tick ?? -1;
+    }
     const skill = () => s.sdk.getSkill('Slayer');
     const done = () => slayerGoal(skill(), target);
     const initial = skill()?.experience;
@@ -1584,9 +1654,10 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
         const remainingXp = Math.max(0, xpForLevel(target) - (skill()?.experience ?? 0));
         const maxCasts = remainingXp >= 150_000 ? 30 : 15;
+        await maybeCurePoison(s, poison);
         // On full 1-99 runs, observe the bank once on start so pebble/amulet/shield/coins/runes are known.
         const bankUnknown = tasks === 0 && remainingXp >= 150_000 && !(s.bankView?.()?.length);
-        await provision(s, walk, stop, bankUnknown, maxCasts);
+        await provision(s, walk, stop, bankUnknown, maxCasts, poison);
         if (!s.sdk.getInventory().some(i => PLAIN_FOOD.includes(i.id))) throw Error('Slayer needs food');
         if (!weaponChecked) {
             weaponChecked = true;
@@ -1632,7 +1703,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             await rechargeCombatAltarIfLow(s, { stop, label: 'Slayer ' + activeName });
         }
         const before = skill()!.experience;
-        const count = await hunt(s, { name: activeName, left: task.left }, done, stop, halted, walk);
+        const count = await hunt(s, { name: activeName, left: task.left }, done, stop, halted, walk, poison);
+        if (!stop()) await maybeCurePoison(s, poison);
         kills += count;
         tasks++;
         console.log('MILESTONE slayer task=' + activeName + ' credited=' + count + ' xp=' + (skill()!.experience - before));
