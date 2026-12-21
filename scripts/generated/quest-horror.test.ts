@@ -75,9 +75,18 @@ test('basaltJumpWaitTicks sizes waitUntil above the 13-tick spot-5 approach+jump
     expect(basaltJumpWaitTicks({ x: 2518, z: 3610 }, { x: 2522, z: 3602 })).toBe(15);
     expect(basaltJumpWaitTicks({ x: 2522, z: 3594 }, { x: 2522, z: 3595 })).toBe(10);
     expect(basaltJumpWaitTicks(undefined, { x: 2518, z: 3611 })).toBe(10);
-    expect(basaltJumpWaitTicks({ x: 2500, z: 3550 }, { x: 2522, z: 3600 })).toBe(18);
+    // 26-tile Larrissa (2504,3635) -> spot 10 (2514,3619) approach takes 13t run + 3t align + 4t jump = 20t.
+    expect(basaltJumpWaitTicks({ x: 2504, z: 3635 }, { x: 2514, z: 3619 })).toBe(22);
+    expect(basaltJumpWaitTicks({ x: 2500, z: 3550 }, { x: 2522, z: 3600 })).toBe(24);
     expect(readFileSync('scripts/generated/quest-horror.ts', 'utf8')).toContain('basaltJumpWaitTicks(');
     expect(readFileSync('packages/workers/src/quest/sweep-travel.ts', 'utf8')).toContain('basaltJumpWaitTicks(');
+});
+
+test('Hazeel Cult cupboard plan matches exact 28 RS2 pages and Gertrude start closes before Varrock Teleport', () => {
+    const hazeelSrc = readFileSync('scripts/generated/quest-hazeelcult.ts', 'utf8');
+    expect(hazeelSrc).toContain("const CUPBOARD_PLAN: readonly PlanToken[] = Array(28).fill('R');");
+    const fluffsSrc = readFileSync('scripts/generated/quest-fluffs.ts', 'utf8');
+    expect(fluffsSrc).toContain("() => !q.dialogOpen() && q.sawText(/shilop and wilough/i)");
 });
 
 test('Horror basalt spot 6, bridge gap, and lighthouse doorway wait for post-p_delay completion before next op', () => {

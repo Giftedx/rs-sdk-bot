@@ -68,8 +68,9 @@ try {
         console.log(`NOTE gertrude's cat resumed at 5: ${journal()} at ${q.pos()?.worldX},${q.pos()?.worldZ},${q.pos()?.level}`);
         q.milestone(5);
     } else {
-        // 1. Gertrude: "Well, I suppose I could." sets 1 (gertrude.rs2:105-113).
-        await q.talk('gertrude 1', gert, [/i suppose i could/i], () => q.sawText(/shilop and wilough/i), GERTRUDE);
+        // 1. Gertrude: "Well, I suppose I could." sets 1 (gertrude.rs2:105-113). Wait for the final page (:113) to close
+        // so q.walk('to shilop') does not cast Varrock Teleport while dialog.isOpen is still true on the burst tick.
+        await q.talk('gertrude 1', gert, [/i suppose i could/i], () => !q.dialogOpen() && q.sawText(/shilop and wilough/i), GERTRUDE);
         q.milestone(1);
 
         // 2. Shilop in the market (door loc_1530 at 3150,3412): Wilough must be within 3 tiles in LoS (quest_fluffs.rs2:38).

@@ -62,7 +62,8 @@ const CAVE_STAIRS = { id: 2853, x: 2570, z: 9683 };   // -> 0_40_50_27_37 = 2587
 const HOUSE_STAIRS = { x: 2568, z: 3268 };
 const CUPBOARD = { x: 2573, z: 3267 };
 const ITEM = { armour: 2405 };
-const CUPBOARD_PLAN: readonly PlanToken[] = Array(29).fill('R');
+// quest_hazeelcult.rs2:86-120 has exact 28 dialog pages (86..87, 94..113, 115..120) before queue(hazeelcult_quest_complete).
+const CUPBOARD_PLAN: readonly PlanToken[] = Array(28).fill('R');
 
 async function main() {
 const q = await openQuest({ cap: 3000, food: [385,379], burst: true });
@@ -154,7 +155,7 @@ try {
     await q.s.direct({ type: 'closeModal', reason: 'SDK' });     // the "kind of completed" quest scroll (:159-167)
     q.milestone(7);
 
-    // 6. The cupboard: open it, search it with Ceril and Jones near; burst the 29-page ending cutscene.
+    // 6. The cupboard: open it, search it with Ceril and Jones near; burst the 28-page ending cutscene.
     const cb = () => q.findLoc(l => l.x === CUPBOARD.x && l.z === CUPBOARD.z);
     await q.step('open cupboard', () => { const k = cb(); return k ? q.opLoc(k, q.opIndex(k, /^open$/i)) : q.waitTicks(1); }, () => (cb()?.optionsWithIndex ?? []).some((o: any) => /search/i.test(o.text)), 8, 4);
     await q.step('search cupboard', () => { const k = cb(); return k ? q.opLoc(k, q.opIndex(k, /search/i)) : q.waitTicks(1); }, () => q.dialogOpen() || questDone, 8, 4);
