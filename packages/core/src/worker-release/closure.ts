@@ -10,12 +10,55 @@ import {
     releaseRootFiles, repoPath, root, runtimeTrees, skipped, ts, tsVersion, workerSourceRoots, type ReleaseMemo,
 } from './paths';
 
+// Directory-listing cache per ReleaseMemo: one readdirSync per visited folder replaces thousands of per-candidate
+// statSync syscalls from resolveImport and literalPaths while matching statSync on symlinks and Windows case folding.
+type DirMap = { exact: Map<string, 'file' | 'dir' | 'link'>; lower?: Map<string, 'file' | 'dir' | 'link'> } | null;
+const WIN32 = process.platform === 'win32';
+function dirListing(base: string, dir: string, memo: ReleaseMemo): DirMap {
+    const key = 'dl:' + dir;
+    if (memo.has(key)) return memo.get(key) as DirMap;
+    if (dir !== '.' && dir !== '') {
+        const parent = dirname(dir);
+        if (parent !== dir && dirListing(base, parent, memo) === null) {
+            memo.set(key, null);
+            return null;
+        }
+    }
+    try {
+        const entries = readdirSync(dir === '.' || dir === '' ? base : join(base, dir), { withFileTypes: true });
+        const exact = new Map<string, 'file' | 'dir' | 'link'>();
+        const lower = WIN32 ? new Map<string, 'file' | 'dir' | 'link'>() : undefined;
+        for (const e of entries) {
+            const t: 'file' | 'dir' | 'link' = e.isSymbolicLink() ? 'link' : e.isDirectory() ? 'dir' : e.isFile() ? 'file' : 'link';
+            exact.set(e.name, t);
+            if (lower) lower.set(e.name.toLowerCase(), t);
+        }
+        const out: DirMap = { exact, lower };
+        memo.set(key, out);
+        return out;
+    } catch {
+        memo.set(key, null);
+        return null;
+    }
+}
+
 // One stat for each path in one call: literalPaths checks the folder of each literal again for each literal of
 // a file, and a cold launch release made about half of its run time in these repeated stats.
 function kindOf(base: string, p: string, memo: ReleaseMemo): 'file' | 'dir' | undefined {
     const key = 'k:' + p;
     if (memo.has(key)) return memo.get(key) as 'file' | 'dir' | undefined;
-    const k = kind(base, p); memo.set(key, k); return k;
+    if (!p || p === '.') {
+        const k = kind(base, p); memo.set(key, k); return k;
+    }
+    const slash = p.lastIndexOf('/');
+    const dir = slash < 0 ? '.' : p.slice(0, slash);
+    const name = slash < 0 ? p : p.slice(slash + 1);
+    const listing = dirListing(base, dir, memo);
+    if (listing === null) { memo.set(key, undefined); return undefined; }
+    const hit = listing.exact.get(name) ?? (listing.lower ? listing.lower.get(name.toLowerCase()) : undefined);
+    const k = hit === undefined ? undefined : hit === 'link' ? kind(base, p) : hit;
+    memo.set(key, k);
+    return k;
 }
 function treeFiles(base: string, dir: string, memo: ReleaseMemo): string[] {
     const key = 't:' + dir; if (memo.has(key)) return memo.get(key) as string[];
@@ -211,6 +254,7 @@ function keptLinks(base: string, memo: ReleaseMemo): Record<string, ParsedLinks>
 }
 function parsedLinks(base: string, file: string, bytes: Buffer, memo: ReleaseMemo): ParsedLinks {
     const kept = keptLinks(base, memo), raw = createHash('sha256').update(bytes).digest('hex') + extname(file);
+    memo.set('raw:' + file, raw);
     const hit = kept[raw];
     if (hit && Array.isArray(hit.i) && Array.isArray(hit.l)) return hit;
     const text = bytes.toString('utf8');

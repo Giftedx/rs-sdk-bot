@@ -23,25 +23,41 @@ export const wholeContent:RuntimeContent=()=>true;
 // the danger content alone copies these, about 150 files. The paths are relative to the content folder.
 export const dangerContent:RuntimeContent=file=>file==='pack/npc.pack'||file.startsWith('scripts/')&&file.endsWith('.npc');
 function copyContent(from:string,to:string,keep:RuntimeContent,prefix=''){
+ let made=false;
  for(const entry of readdirSync(from,{withFileTypes:true})){
   if(SOURCE_COPY_SKIP.has(entry.name))continue;
   const path=prefix+entry.name;
   if(entry.isDirectory())copyContent(join(from,entry.name),join(to,entry.name),keep,path+'/');
-  else if(entry.isFile()&&keep(path)){mkdirSync(to,{recursive:true});copyFileSync(join(from,entry.name),join(to,entry.name));}
+  else if(entry.isFile()&&keep(path)){
+   if(!made){mkdirSync(to,{recursive:true});made=true;}
+   copyFileSync(join(from,entry.name),join(to,entry.name));
+  }
  }
 }
-export function materializeSwarmRuntime(sourceRoot:string,root:string,content:RuntimeContent=wholeContent){
+function copyDangerContent(from:string,to:string){
+ const npcPackSrc=join(from,'pack','npc.pack');
+ if(existsSync(npcPackSrc)){
+  mkdirSync(join(to,'pack'),{recursive:true});
+  copyFileSync(npcPackSrc,join(to,'pack','npc.pack'));
+ }
+ const scriptsSrc=join(from,'scripts');
+ if(existsSync(scriptsSrc))copyContent(scriptsSrc,join(to,'scripts'),dangerContent,'scripts/');
+}
+export function materializeSwarmRuntime(sourceRoot:string,root:string,content:RuntimeContent=wholeContent,opts?:{includeEngine?:boolean}){
+ const includeEngine=opts?.includeEngine??(content===wholeContent);
  const links:string[]=[];
  for(const path of ['vendor/rs-sdk/sdk','vendor/rs-sdk/server']){const p=join(root,path);if(lstatSync(p).isSymbolicLink())unlinkSync(p);mkdirSync(p,{recursive:true});}
  for(const path of runtimeTrees)copySourceTree(join(sourceRoot,path),join(root,path));
- for(const dir of ['vendor/rs-sdk/server/webclient','vendor/rs-sdk/server/engine']){
+ const dirs=includeEngine?['vendor/rs-sdk/server/webclient','vendor/rs-sdk/server/engine']:['vendor/rs-sdk/server/webclient'];
+ for(const dir of dirs){
   mkdirSync(join(root,dir),{recursive:true});
   if(existsSync(join(sourceRoot,dir,'package.json')))copyFileSync(join(sourceRoot,dir,'package.json'),join(root,dir,'package.json'));
   if(existsSync(join(sourceRoot,dir,'tsconfig.json')))copyFileSync(join(sourceRoot,dir,'tsconfig.json'),join(root,dir,'tsconfig.json'));
   const link=join(root,dir,'node_modules');linkSourceDirectory(join(sourceRoot,dir,'node_modules'),link);if(existsSync(link))links.push(link);
  }
- copySourceTree(join(sourceRoot,'vendor/rs-sdk/server/engine/src'),join(root,'vendor/rs-sdk/server/engine/src'));
+ if(includeEngine)copySourceTree(join(sourceRoot,'vendor/rs-sdk/server/engine/src'),join(root,'vendor/rs-sdk/server/engine/src'));
  if(content===wholeContent)copySourceTree(join(sourceRoot,'vendor/rs-sdk/server/content'),join(root,'vendor/rs-sdk/server/content'));
+ else if(content===dangerContent)copyDangerContent(join(sourceRoot,'vendor/rs-sdk/server/content'),join(root,'vendor/rs-sdk/server/content'));
  else copyContent(join(sourceRoot,'vendor/rs-sdk/server/content'),join(root,'vendor/rs-sdk/server/content'),content);
  return links;
 }
