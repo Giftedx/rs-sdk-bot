@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtInitialBank, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
+import { BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
 
 // Journal lines from tbwt_journal.rs2, one component each.
 const TIADECHE = '@dre@Tiadeche:| @dbl@He will only return to the village once he has caught a|@dre@Karambwan@dbl@.||';
@@ -23,16 +23,18 @@ describe('tbwtPotionGiven', () => {
 });
 
 describe('chooseTbwtInitialBank', () => {
-    test('uses Shilo Village bank without sailing when stranded on Karamja with under 30 coins (s7 50682190233 after sweep totem)', () => {
+    test('prefers Shilo Village bank without sailing whenever Shilo Village is unlocked on Karamja (saves Ardougne round-trip)', () => {
         const afterTotem = { worldX: 2792, worldZ: 3183, level: 0 };
         expect(onKaramjaIsland(afterTotem)).toBe(true);
-        const plan = chooseTbwtInitialBank(afterTotem, 0, true);
-        expect(plan.sailToMainlandFirst).toBe(false);
-        expect(plan.bank).toEqual(SHILO_BANK);
+        for (const coins of [0, BRIMHAVEN_SHIP_FARE, 1290]) {
+            const plan = chooseTbwtInitialBank(afterTotem, coins, true);
+            expect(plan.sailToMainlandFirst).toBe(false);
+            expect(plan.bank).toEqual(SHILO_BANK);
+        }
     });
 
-    test('sails off Karamja to Ardougne North Bank when carrying the 30-coin ship fare', () => {
-        const plan = chooseTbwtInitialBank({ worldX: 2792, worldZ: 3183, level: 0 }, BRIMHAVEN_SHIP_FARE, true);
+    test('sails off Karamja to Ardougne North Bank when Shilo Village is locked and carrying the 30-coin ship fare', () => {
+        const plan = chooseTbwtInitialBank({ worldX: 2792, worldZ: 3183, level: 0 }, BRIMHAVEN_SHIP_FARE, false);
         expect(plan.sailToMainlandFirst).toBe(true);
         expect(plan.bank).toEqual({ x: 2616, z: 3332, level: 0 });
     });
@@ -46,6 +48,25 @@ describe('chooseTbwtInitialBank', () => {
         const plan = chooseTbwtInitialBank({ worldX: 3201, worldZ: 3169, level: 0 }, 0, true);
         expect(plan.sailToMainlandFirst).toBe(false);
         expect(plan.bank).toEqual({ x: 3092, z: 3243, level: 0 });
+    });
+});
+
+describe('chooseTbwtFinalBank', () => {
+    test('skips manual Gnome south-gate walk when Spirit Tree is unlocked so goTo rides Stronghold -> Khazard -> Ardougne North Bank', () => {
+        const atSwamp = { worldX: 2421, worldZ: 3510, level: 0 };
+        expect(inGnomeStronghold(atSwamp)).toBe(true);
+        expect(chooseTbwtFinalBank(atSwamp, true)).toEqual({ bank: { x: 2616, z: 3332, level: 0 }, exitGnomeGateFirst: false });
+    });
+
+    test('exits Gnome gate to Ardougne North Bank when inside Stronghold without Spirit Tree access', () => {
+        const atSwamp = { worldX: 2421, worldZ: 3510, level: 0 };
+        expect(chooseTbwtFinalBank(atSwamp, false)).toEqual({ bank: { x: 2616, z: 3332, level: 0 }, exitGnomeGateFirst: true });
+    });
+
+    test('banks at Ardougne North Bank without gate exit when already outside Stronghold', () => {
+        const mainland = { worldX: 2615, worldZ: 3332, level: 0 };
+        expect(inGnomeStronghold(mainland)).toBe(false);
+        expect(chooseTbwtFinalBank(mainland, true)).toEqual({ bank: { x: 2616, z: 3332, level: 0 }, exitGnomeGateFirst: false });
     });
 });
 
