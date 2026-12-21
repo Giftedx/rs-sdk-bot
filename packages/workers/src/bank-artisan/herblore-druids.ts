@@ -1149,6 +1149,28 @@ async function batchSend5PerTick<T>(
     }
 }
 
+export async function identifyPackHerbs5PerTick(
+    s: Session,
+    dirtySet: ReadonlySet<number>,
+    targetXp: number,
+    stop: () => boolean,
+): Promise<number> {
+    const herbs = s.sdk.getInventory().filter(i => dirtySet.has(i.id));
+    if (herbs.length === 0 || stop() || (s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return 0;
+    if (s.sdk.getState()?.bank.isOpen) await closeBankForWalk(s);
+    const before = herbs.length;
+    await batchSend5PerTick(s, herbs, stop, item => {
+        if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
+        return s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
+    });
+    let after = s.sdk.getInventory().filter(i => dirtySet.has(i.id)).length;
+    if (after === before && !stop()) {
+        await waitTicks(s, 1);
+        after = s.sdk.getInventory().filter(i => dirtySet.has(i.id)).length;
+    }
+    return Math.max(0, before - after);
+}
+
 async function identifyAtBank5PerTick(
     s: Session,
     dirtyIds: readonly number[],
@@ -1158,6 +1180,9 @@ async function identifyAtBank5PerTick(
 ): Promise<number> {
     let cleaned = 0;
     const dirtySet = new Set(dirtyIds);
+    // Identify dirty herbs already in the inventory (e.g. straight from Sanfew's goutweed swap) before opening the bank
+    // so we never deposit unidentified herbs only to reopen the bank and withdraw them again.
+    cleaned += await identifyPackHerbs5PerTick(s, dirtySet, targetXp, stop);
     while (!stop() && (s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) {
         await openBankAt(s, bankTile, 'identify bank', stop);
         const bankRows = s.sdk.getState()?.bank.items ?? [];
@@ -1200,21 +1225,11 @@ async function identifyAtBank5PerTick(
             }
             await s.bot.closeBank();
         }
-        const herbs = s.sdk.getInventory().filter(i => dirtySet.has(i.id));
-        if (herbs.length === 0) break;
-        const before = herbs.length;
-        await batchSend5PerTick(s, herbs, stop, item => {
-            if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
-            return s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
-        });
-        let after = s.sdk.getInventory().filter(i => dirtySet.has(i.id)).length;
-        if (after === before && !stop()) {
-            await waitTicks(s, 1);
-            after = s.sdk.getInventory().filter(i => dirtySet.has(i.id)).length;
-        }
-        cleaned += Math.max(0, before - after);
-        if (after === before) break;
+        const passCleaned = await identifyPackHerbs5PerTick(s, dirtySet, targetXp, stop);
+        cleaned += passCleaned;
+        if (passCleaned === 0) break;
     }
+    if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return cleaned;
     await openBankAt(s, bankTile, 'identify deposit', stop);
     await depositPackFastOrBot(s, stop);
     captureOpenBank(s);
@@ -1666,9 +1681,12 @@ export function shouldLeaveContestedSpawnPatch(p: {
     ticksSincePickup: number;
     spawnsVisited: number;
     spawnCount: number;
+    /** Item respawn interval in ticks (potions_additives.obj: snape_grass=30, red_spiders_eggs=default 100). */
+    respawnTicks?: number;
 }): boolean {
     if (p.spawnsVisited < Math.max(1, p.spawnCount)) return false;
-    return p.ticksSincePickup >= (p.collected > 0 ? 45 : 90);
+    const collectedCutoff = Math.max(45, (p.respawnTicks ?? 30) + 15);
+    return p.ticksSincePickup >= (p.collected > 0 ? collectedCutoff : Math.max(90, collectedCutoff));
 }
 
 async function gatherGroundSpawns(
@@ -1745,6 +1763,7 @@ async function gatherGroundSpawns(
                 ticksSincePickup: s.tick() - lastPickupTick,
                 spawnsVisited: idx,
                 spawnCount: o.spawns.length,
+                respawnTicks: o.itemId === RED_SPIDERS_EGGS_ID ? 100 : 30,
             })) {
                 break;
             }
@@ -3544,7 +3563,8 @@ export async function runHerbloreDruids(
             druidTrips++;
             if (opts.herbSource === 'goutweed') {
                 tripStartXp = currentXp();
-                const trip = await runGoutweedTrip(s, goutweedDeps, { bank: activeBank, stop });
+                const tripsLeft = Math.max(1, Math.ceil(Math.max(0, targetXp - currentXp()) / 14_400));
+                const trip = await runGoutweedTrip(s, goutweedDeps, { bank: activeBank, stop, tripsLeft });
                 lastTripHerbs = trip.herbs;
                 if (trip.herbs === 0 && trip.goutweed === 0 && !stop()) throw Error(`goutweed trip ${druidTrips} gave no herbs`);
                 continue;
