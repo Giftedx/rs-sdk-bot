@@ -114,3 +114,48 @@ export function treusReserve(hp: number, pack: readonly {id: number; count: numb
 // hauntedmine_boss_ghost.rs2 suspends the timer by the east door and removes
 // the ghost beyond that zone. At x=2807 it is still present.
 export const beyondTreusDoor = (x: number, z: number) => x >= 2808 && z >= 4451 && z <= 4460;
+
+export type TreusBossNpc = { hp?: number; maxHp?: number } | null | undefined;
+
+// A dying Treus Dayth remains in nearbyNpcs for ~npc_death's npc_delay(2) (3 ticks) at hp=0
+// after hauntedmine_boss_death has already set %hauntedmine = ^hauntedmine_boss_defeated.
+// Only a living ghost (hp > 0, or undefined hp before bar updates) counts as an active boss.
+export function isLiveTreusBoss(npc: TreusBossNpc): boolean {
+    if (!npc) return false;
+    return typeof npc.hp === 'number' ? npc.hp > 0 : true;
+}
+
+// Takes the reward key (4077) after a Treus Dayth round.
+// When `defeated` is true (%hauntedmine >= ^hauntedmine_boss_defeated, hauntedmine_boss_ghost.rs2:30-35),
+// taking the key never spawns a new boss; waiting on raw `!!boss()` would short-circuit on the dying
+// hp=0 ghost during ~npc_death and exhaust all rounds before inv_add(4077) arrives.
+export async function takeTreusRewardKey<K>(opts: {
+    hasKey: () => boolean;
+    defeated: () => boolean;
+    boss: () => TreusBossNpc;
+    keyNpc: () => K | undefined;
+    dialogOpen: () => boolean;
+    takeKey: (k: K) => Promise<unknown>;
+    waitUntil: (ok: () => boolean, ticks: number) => Promise<unknown>;
+    shut: () => Promise<unknown>;
+}): Promise<boolean> {
+    const respawned = () => !opts.defeated() && isLiveTreusBoss(opts.boss());
+    const attempts = opts.defeated() ? 4 : 2;
+    for (let attempt = 0; attempt < attempts && !opts.hasKey() && !respawned(); attempt++) {
+        const k = opts.keyNpc();
+        if (k) await opts.takeKey(k);
+        await opts.waitUntil(() => opts.hasKey() || respawned() || (!opts.defeated() && opts.dialogOpen()), attempt === 0 ? 15 : 6);
+        // hauntedmine_boss_ghost.rs2:31-34: inv_add(reward_key) precedes p_delay(0); npc_del; ~mesbox(...).
+        if (opts.hasKey()) {
+            await opts.waitUntil(() => opts.dialogOpen(), 2);
+            await opts.shut();
+            return true;
+        }
+        if (opts.dialogOpen()) {
+            await opts.shut();
+            await opts.waitUntil(() => opts.hasKey() || respawned(), 10);
+            if (opts.hasKey()) return true;
+        }
+    }
+    return opts.hasKey();
+}

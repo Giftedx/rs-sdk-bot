@@ -336,7 +336,7 @@ describe('talk-plans.json integrity', () => {
 
     test('Haunted Mine makes room before taking the key and cutting the shard', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-hauntedmine.ts'), 'utf8');
-        expect(src).toMatch(/await makeRewardSpace\(\);\s+const k = keyNpc\(\);/);
+        expect(src).toMatch(/await makeRewardSpace\(\);\s+await takeTreusRewardKey\(/);
         expect(src).toMatch(/await makeRewardSpace\(\);\s+const crystal =/);
         expect(src).toContain("if (q.inv().length >= 28) await q.fail('no room for mine reward')");
     });
