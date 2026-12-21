@@ -22,8 +22,11 @@ import {
     legendsBoulderApproachWaypoints,
     legendsRockPocket,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
+    legendsArdougneGemShopPlan,
+    shiloGemExtraDropSlots,
+    shouldEquipLegendsFinalAxe,
 } from '../src/quest/legends-helpers';
-import { enterLegendsOctagram, prepareLegendsSummon } from '../src/quest/legends-prep';
+import { enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
@@ -1277,5 +1280,110 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
         expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-legends.ts'), 'utf8')).toContain('legendsRockPocket(');
         expect(LEGENDS_DRIVE_POST_DIALOG_TICKS).toBe(4);
         expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-legends.ts'), 'utf8')).toContain('LEGENDS_DRIVE_POST_DIALOG_TICKS');
+    });
+
+    test('shouldEquipLegendsFinalAxe keeps 4t Adamant sword over 5t Rune axe and equips axe when weaker or unarmed', () => {
+        expect(shouldEquipLegendsFinalAxe(1287, true)).toBe(false);
+        expect(shouldEquipLegendsFinalAxe(1333, true)).toBe(false);
+        expect(shouldEquipLegendsFinalAxe(1359, true)).toBe(false);
+        expect(shouldEquipLegendsFinalAxe(1277, true)).toBe(true);
+        expect(shouldEquipLegendsFinalAxe(undefined, true)).toBe(true);
+        expect(shouldEquipLegendsFinalAxe(undefined, false)).toBe(false);
+    });
+
+    test('legendsArdougneGemShopPlan buys missing cut Ruby/Emerald/Sapphire within coin reserve and respects uncuts and drained shelves', () => {
+        // Bank has uncut sapphire (1623) + uncut emerald (1621), missing ruby (1603/1619) -> buys Ruby only (1500 gp).
+        const rubyOnly = legendsArdougneGemShopPlan({ 995: 13000, 1601: 4, 1623: 2, 1621: 2 });
+        expect(rubyOnly.specs.map((s) => s.id)).toEqual([1603]);
+        expect(rubyOnly.totalCost).toBe(1500);
+        // Missing all 3 with enough coins -> buys Ruby, Emerald, Sapphire (2625 gp).
+        const allThree = legendsArdougneGemShopPlan({ 995: 3200 });
+        expect(allThree.specs.map((s) => s.id)).toEqual([1603, 1605, 1607]);
+        expect(allThree.totalCost).toBe(2625);
+        // Below coin reserve (2625 + 500 = 3125) -> skips shop visit.
+        expect(legendsArdougneGemShopPlan({ 995: 3000 }).specs).toEqual([]);
+        // Drained shelf for ruby -> skips ruby, still buys emerald & sapphire.
+        const drained = legendsArdougneGemShopPlan({ 995: 5000 }, (id) => id === 1603);
+        expect(drained.specs.map((s) => s.id)).toEqual([1605, 1607]);
+        expect(drained.totalCost).toBe(1125);
+    });
+
+    test('shiloGemExtraDropSlots drops crushed and unneeded uncuts while preserving tools, knife, protected log, and needed gems', () => {
+        const missing = new Set([1611, 1609, 1613]); // jade, opal, red topaz
+        const inv = [
+            { id: 1265, slot: 0 }, // bronze pickaxe
+            { id: 1755, slot: 1 }, // chisel
+            { id: 946, slot: 2 },  // knife
+            { id: 1511, slot: 3 }, // protected normal logs
+            { id: 1633, slot: 4 }, // crushed gem -> drop
+            { id: 1623, slot: 5 }, // uncut sapphire (not missing) -> drop
+            { id: 1627, slot: 6 }, // first uncut jade (needed) -> keep
+            { id: 1627, slot: 7 }, // duplicate uncut jade -> drop
+            { id: 1609, slot: 8 }, // cut opal (needed & cut) -> keep
+            { id: 1625, slot: 9 }, // uncut opal (already have cut opal) -> drop
+        ];
+        expect(shiloGemExtraDropSlots(inv, missing, 1265, 3)).toEqual([4, 5, 7, 9]);
+    });
+
+    test('mineAndCutShiloGems batches 3-tick knife-reset mining and skips per-gem drops until pack >= 25', async () => {
+        let curTick = 100;
+        let miningXp = 1000;
+        const inv: Array<{ id: number; slot: number; count: number }> = [
+            { id: 1265, slot: 0, count: 1 }, // bronze pick
+            { id: 1755, slot: 1, count: 1 }, // chisel
+            { id: 946, slot: 2, count: 1 },  // knife
+            { id: 1511, slot: 3, count: 1 }, // normal logs
+        ];
+        const sentByTick = new Map<number, any[]>();
+        const rock = { id: 2111, x: 2824, z: 2997, distance: 1, reachable: true };
+        const q: any = {
+            s: {
+                tick: () => curTick,
+                direct: async (a: any) => {
+                    const list = sentByTick.get(curTick) ?? [];
+                    list.push(a);
+                    sentByTick.set(curTick, list);
+                    return { success: true };
+                },
+                sdk: {
+                    getSkill: (name: string) => ({ baseLevel: name === 'Fletching' ? 99 : 99 }),
+                    getSkillXp: () => miningXp,
+                },
+            },
+            st: () => ({ nearbyLocs: [rock] }),
+            pos: () => ({ worldX: 2825, worldZ: 2997 }),
+            inv: () => inv,
+            has: (id: number) => inv.some((i) => i.id === id),
+            cnt: (id: number) => inv.filter((i) => i.id === id).reduce((s, i) => s + i.count, 0),
+            dialogOpen: () => false,
+            guard: async () => undefined,
+            walk: async () => undefined,
+            findLoc: (pred: (l: any) => boolean) => (pred(rock) ? rock : undefined),
+            opLoc: async () => { throw Error('expected knife-reset direct batch, not plain opLoc'); },
+            useOnItem: async (_a: number, uncutId: number) => {
+                const idx = inv.findIndex((i) => i.id === uncutId);
+                if (idx >= 0) inv[idx] = { id: 1609, slot: inv[idx]!.slot, count: 1 };
+            },
+            waitTicks: async (n: number) => { curTick += n; },
+            waitUntil: async (pred: () => boolean, max: number) => {
+                for (let i = 0; i < max; i++) {
+                    if (pred()) return true;
+                    curTick++;
+                    // First roll at tick 103 mines an unneeded uncut sapphire (1623); second roll at 106 mines uncut opal (1625).
+                    if (curTick === 103) { inv.push({ id: 1623, slot: 4, count: 1 }); miningXp += 1625; }
+                    if (curTick === 106) { inv.push({ id: 1625, slot: 5, count: 1 }); miningXp += 1625; }
+                    if (pred()) return true;
+                }
+                return pred();
+            },
+        };
+        await mineAndCutShiloGems(q, [1609], 1265);
+        expect(q.has(1609)).toBe(true);
+        // Batched [useItemOnItem(knife,log), clickComponent(make1), interactLoc(2111)] at tick 100 and 103 (3t apart).
+        expect((sentByTick.get(100) ?? []).map((a) => a.type)).toEqual(['useItemOnItem', 'clickComponent', 'interactLoc']);
+        expect((sentByTick.get(103) ?? []).map((a) => a.type)).toEqual(['useItemOnItem', 'clickComponent', 'interactLoc']);
+        // No dropItem fired while inventory had < 25 items.
+        const allSent = [...sentByTick.values()].flat();
+        expect(allSent.some((a) => a.type === 'dropItem')).toBe(false);
     });
 });

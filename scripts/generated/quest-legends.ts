@@ -13,6 +13,8 @@
 //  E 45->end Camelot teleport, Radimus, the training, quest complete.
 import { openQuest } from './quest-lib';
 import { inferWeaponSpeedTicks } from '../../packages/core/src/weapon-speed';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard/hold';
+import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -34,6 +36,7 @@ import {
     watchGujuoMeditation,
     legendsGateLanding,
     shouldBurnLegendsBlessPrayer,
+    shouldEquipLegendsFinalAxe,
     legendsFightLog,
     legendsFightTarget,
     inLegendsGemRoom,
@@ -238,33 +241,47 @@ try {
                 await q.s.sdk.sendSetCombatStyle(1);
             }
             const weapon: any = (q.st()?.equipment ?? []).find((e: any) => e?.slot === 3);
-            const phases = legendsFightLog(label, FIGHT_NAMES, tick(), inferWeaponSpeedTicks(weapon?.id, weapon?.name));
+            const weaponTicks = inferWeaponSpeedTicks(weapon?.id, weapon?.name);
+            const phases = legendsFightLog(label, FIGHT_NAMES, tick(), weaponTicks);
             const offPhases = q.s.onTick(() => { for (const l of phases.observe(tick(), npcsOf(ids), q.st()?.combatEvents ?? [])) console.log(l); });
+            const flick = q.prayerGuardOn()
+                ? createMeleeBossFlick({
+                    tick,
+                    st: () => q.st() as any,
+                    togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
+                    holdPrayer: () => holdSessionPrayer(q.s.sdk),
+                    attackSpeed: weaponTicks,
+                })
+                : undefined;
             try {
             let target = -1, last = -100, sip = -100;
             for (let t = 0; t < ticks && !done(); t++) {
+                const eats0 = q.stats.eats;
                 await q.guard(label);
                 const d: any = q.s.sdk.getDialog();
-                if (prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
-                if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
+                let acted = q.stats.eats !== eats0;
+                if (prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); acted = true; await drinkPrayer(); }
+                if (d?.isOpen && !d.isWaiting) { flick?.tick(true); await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
                 if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
                 if (o.boost && tick() - sip >= 3) {
                     const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
                     const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
-                    if (b) { sip = tick(); await held1(b); }
+                    if (b) { sip = tick(); acted = true; await held1(b); }
                 }
                 const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick());
                 if (n && n.index !== target) { target = n.index; last = -100; }
-                if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
+                if (!n) { flick?.release(); if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
+                const toggled = flick ? flick.tick(acted || q.dialogOpen()) : false;
                 const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
                 // Until the first hit lands, every 2 ticks: an attack sent inside a summon's p_delay is dropped
                 // (OpNpcHandler: no input while delayed), and the 10 or 25 tick wait after it cost each new NPC of the
                 // final fight up to 23 ticks before its first hit.
                 const every = n.distance > 1 ? 4 : !phases.struck(n.index) ? 2 : alreadyEngaged ? 25 : 10;
-                if (tick() - last >= every) { last = tick(); await attack(n); }
+                if (toggled || tick() - last >= every) { last = tick(); await attack(n); }
                 await q.waitTicks(1);
             }
             } finally {
+                flick?.release();
                 (offPhases as any)?.();
                 for (const l of phases.end()) console.log(l);
             }
@@ -928,7 +945,8 @@ try {
     };
     // LEG_D2=1 (with LEG_FROM=D): a run that holds the totem (stage 30, Viyeldi killed) starts here, at the final fight.
     const segDFinal = async () => {
-        if (![1305, 1434, 1377, 3204, 1333, 1303, 1289, 1329, 1359].some(id => worn(id)) && q.has(ITEM.axe)) {
+        const wornWeapon = (q.st()?.equipment ?? []).find((e: any) => e?.slot === 3)?.id;
+        if (shouldEquipLegendsFinalAxe(wornWeapon, q.has(ITEM.axe), (skill) => q.s.sdk.getSkill(skill)?.baseLevel ?? 1)) {
             await must('equip axe', drive('equip axe', [], () => worn(ITEM.axe), 12, () => {
                 const it = q.inv().find((e: any) => e.id === ITEM.axe);
                 return it ? q.s.bot.equipItem(it) : undefined;
