@@ -195,17 +195,21 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     };
     const freeSlots = Math.max(0, 28 - (acct.packSlots ?? acct.items.length));
     const lb = world.lowerBounds?.(from, to, acct, richer);
-    // The banks are ranked before any full search, with no cap. A bank whose bound exceeds a later best sorts after every
-    // bank under it, and the loop skips it on the same bound, so the banks searched are those of a ranking under the cap.
+    const minGainTo = lb?.gainToGoal?.();
+    const gainToFloor = minGainTo !== undefined && Number.isFinite(minGainTo) ? minGainTo : 0;
+    // The banks are ranked before any full search, with no cap. A bank stop only beats direct if its post-bank leg uses
+    // a bank-funded travel or door (`>= gainToFloor`), so a bank beside `to` (`lbTo ~ 0`) cannot outrank departure banks
+    // and trigger an uncapped full-map search to the destination without coins or runes.
     const ranked = lb
         ? sameLevelBanks
             .map(b => {
                 const lbFrom = lb.fromStart(b);
                 const lbTo = Number.isFinite(lbFrom) ? lb.toGoal(b) : Infinity;
-                return { b, lbFrom, lbTo, total: lbFrom + lbTo };
+                const effTo = Math.max(lbTo, gainToFloor);
+                return { b, lbFrom, lbTo, effTo, total: lbFrom + lbTo, effTotal: lbFrom + effTo };
             })
             .filter(x => Number.isFinite(x.total))
-            .sort((a, b) => a.total - b.total || a.lbFrom - b.lbFrom || bankDist(a.b) - bankDist(b.b))
+            .sort((a, b) => a.effTotal - b.effTotal || a.lbFrom - b.lbFrom || bankDist(a.b) - bankDist(b.b))
             .slice(0, 8)
         : undefined;
     const candidates = ranked
@@ -217,7 +221,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     // plan the bank searches would return, without them. On IronKilt's 202 logged walks of 150 tiles or less, bank
     // searches took 82.9 s of 128.5 s of search, and a bank stop won 5 of the 202 plans.
     if (ranked && (routeOpts?.deadline === undefined || performance.now() < routeOpts.deadline)) {
-        const banksFloor = ranked.length ? ranked[0]!.total + BANK_STOP_COST : Infinity;
+        const banksFloor = ranked.length ? ranked[0]!.effTotal + BANK_STOP_COST : Infinity;
         const floor = Math.max(banksFloor, (lb?.gain?.() ?? -Infinity) + BANK_STOP_COST);
         const direct = world.route(from, to, acct, Number.isFinite(floor) ? { ...routeOpts, maxCost: floor + TIE_EPSILON } : routeOpts);
         if (direct.ok) {
@@ -237,14 +241,16 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     const bankStop = (bank: Tile, cap: number | undefined): TripPlan | null | 'budget' => {
         const thereBound = cap !== undefined ? cap - BANK_STOP_COST : undefined;
         if (thereBound !== undefined && thereBound <= 0) return null;
+        let thereMax = thereBound;
         if (lb) {
             const lbFrom = lb.fromStart(bank, thereBound);
             if (!Number.isFinite(lbFrom) || (thereBound !== undefined && lbFrom >= thereBound)) return null;
             const onCap = thereBound !== undefined ? thereBound - lbFrom : undefined;
             const lbTo = lb.toGoal(bank, onCap);
             if (!Number.isFinite(lbTo) || (onCap !== undefined && lbTo >= onCap)) return null;
+            if (thereMax !== undefined && lbTo > 0) thereMax -= lbTo;
         }
-        const there = world.route(from, bank, acct, thereBound !== undefined ? { ...routeOpts, maxCost: thereBound } : routeOpts);
+        const there = world.route(from, bank, acct, thereMax !== undefined ? { ...routeOpts, maxCost: thereMax } : routeOpts);
         if (!there.ok) return there.reason === 'budget' ? 'budget' : null;
         if (cap !== undefined && there.cost + BANK_STOP_COST >= cap) return null;
         if (routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) return 'budget';

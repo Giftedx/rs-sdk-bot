@@ -416,8 +416,49 @@ test('lowerBounds.gain bounds a route through the travel that the bank coins ope
     expect(lb.gain!()).toBe(viaBoat);
     expect(viaBoat).toBeGreaterThanOrEqual(boat.cost);
     expect(viaBoat).toBeLessThan(boat.cost + 2 * 10 + 1);
+    expect(lb.gainToGoal!()).toBe(boat.cost + lb.toGoal(boat.to));
     expect(world.lowerBounds!(from, to, poor, poor).gain!()).toBe(Infinity);
+    expect(world.lowerBounds!(from, to, poor, poor).gainToGoal!()).toBe(Infinity);
     expect(world.lowerBounds!(from, to, { ...poor, coins: 500 }, { ...poor, coins: 1500 }).gain!()).toBe(Infinity);
+    // When both accounts hold coins and the bank adds more, multi-fare bank stops stay bounded by fare travels.
+    expect(world.lowerBounds!(from, to, { ...poor, coins: 500 }, { ...poor, coins: 1500 }).gainToGoal!()).toBe(boat.cost + lb.toGoal(boat.to));
+});
+
+test('gainToGoal ranks departure banks ahead of destination-adjacent banks and tightens there maxCost by lbTo', () => {
+    const start = { x: 0, z: 0, level: 0 };
+    const goal = { x: 300, z: 0, level: 0 };
+    const destBank = { x: 299, z: 0, level: 0 };
+    const startBank = { x: 1, z: 0, level: 0 };
+    const farBank = { x: 150, z: 0, level: 0 };
+    const calls: { fromX: number; toX: number; maxCost?: number }[] = [];
+    const w = {
+        route: (a: { x: number }, b: { x: number }, _acct: unknown, opts?: { maxCost?: number }) => {
+            calls.push({ fromX: a.x, toX: b.x, maxCost: opts?.maxCost });
+            if (a.x === start.x && b.x === startBank.x) return { ok: true as const, legs: [], cost: 1 };
+            if (a.x === startBank.x && b.x === goal.x) return { ok: true as const, legs: [], cost: 400 };
+            if (a.x === start.x && b.x === farBank.x) {
+                const c = 250;
+                return c < (opts?.maxCost ?? Infinity) ? { ok: true as const, legs: [], cost: c } : { ok: false as const, reason: 'no_route' as const };
+            }
+            return { ok: false as const, reason: 'no_route' as const };
+        },
+        blockedDoors: () => [],
+        lowerBounds: () => ({
+            fromStart: (b: { x: number }) => b.x,
+            toGoal: (b: { x: number }) => Math.max(0, goal.x - b.x),
+            gain: () => 300,
+            gainToGoal: () => 200,
+        }),
+    };
+    const out = planTripOutcome(w as any, start, goal, poor, { coins: 1000 }, [destBank, farBank, startBank], 3);
+    expect(out.plan?.bank?.at).toEqual(startBank);
+    expect(out.plan?.cost).toBe(411);
+    // Departure bank (effTotal = 1 + max(299, 200) = 300) is probed first, ahead of destBank (299 + 200 = 499).
+    const firstBankCall = calls.find(c => c.fromX === start.x && c.toX !== goal.x);
+    expect(firstBankCall).toEqual({ fromX: start.x, toX: startBank.x, maxCost: undefined });
+    // Secondary bank `there` search tightens `thereBound` (411 - 10 = 401) by `lbTo(farBank) = 150` -> `251`.
+    const farCall = calls.find(c => c.fromX === start.x && c.toX === farBank.x);
+    expect(farCall?.maxCost).toBe(251);
 });
 
 test('a direct route under the gain bound skips bank searches whose own bounds are lower', () => {

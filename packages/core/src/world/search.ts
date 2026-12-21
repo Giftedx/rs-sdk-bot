@@ -848,7 +848,36 @@ function buildWorld(opts: WorldOptions): World {
                 }
                 return best;
             };
-            return { fromStart, toGoal, gain };
+            // Lower bound of the post-bank leg (`bank -> to`) for any route that uses a travel or door gained at the
+            // bank (or a fare/rune/jewellery/held-item travel whose consumable stock the bank increases). Because the
+            // prefix `bank -> travel.from` costs >= 0, `t.cost + toGoal(t.to)` holds for every bank regardless of
+            // transports or teleports, preventing banks beside `to` (`toGoal ~ 0`) from outranking departure banks.
+            const gainToGoal = () => {
+                if (!richer) return Infinity;
+                const extraCoins = (richer.coins ?? 0) > (acct.coins ?? 0);
+                const heldCoins = (acct.coins ?? 0) > 0;
+                let best = Infinity;
+                for (const t of travel) {
+                    if (!travelAllowed(t, richer)) continue;
+                    const bankFunded = !travelAllowed(t, acct)
+                        || (extraCoins && heldCoins && t.coins > 0)
+                        || (t.runes.length > 0 && t.runes.some(r => (richer.counts?.[r.item] ?? 0) > (acct.counts?.[r.item] ?? 0)))
+                        || (t.run.how === 'rub' && t.run.items.some(i => (richer.counts?.[i] ?? 0) > (acct.counts?.[i] ?? 0)))
+                        || t.needs.some(n => 'held' in n && (richer.counts?.[n.held] ?? 0) > (acct.counts?.[n.held] ?? 0));
+                    if (!bankFunded) continue;
+                    if (!(t.cost < best)) continue;
+                    const c = t.cost + toGoal(t.to, best - t.cost);
+                    if (c < best) best = c;
+                }
+                for (const d of doors) {
+                    if (!doorBlocks(d, acct) || doorBlocks(d, richer)) continue;
+                    const at = { x: d.x, z: d.z, level: d.level };
+                    const c = Math.max(0, toGoal(at, best + PORTAL_TOL + 1) - (PORTAL_TOL + 1));
+                    if (c < best) best = c;
+                }
+                return best;
+            };
+            return { fromStart, toGoal, gain, gainToGoal };
         },
     };
 }
