@@ -9,7 +9,7 @@ import ITEMS from '../../knowledge/items.json';
 import { loadIronmanActivities, type IronmanActivity } from '../../packages/planner/src/ironman-model';
 import { coinShelves, shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
 import { LAW_RUNE, NATURE_RUNE, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
-import { PLAN_CANDIDATE_ROWS, PLAN_ROWS, START_ROW, type RowStep } from './plan-stages';
+import { GOUTWEED_RUNES_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, START_ROW, type RowStep } from './plan-stages';
 
 const rows = new Map(loadIronmanActivities().map(a => [a.id, a]));
 const itemCost = new Map<string, number>();
@@ -43,7 +43,7 @@ const arg = (text: string, key: string) => text.match(new RegExp(`(?:^| )${key}=
 
 /** The least coins a shop step spends from a full shelf at the base price, or null for a step that buys by XP
  *  (NATURES_TOTAL, NATURES_TO_LEVEL: the row's coins.shelf prices those). `shelfIds` names the row's shelves. */
-function stepSpend(step: RowStep, shelfIds: readonly string[]): { coins: number; what: string[]; ids?: number[] } | null {
+function stepSpend(step: RowStep, shelfIds: readonly string[], held = TUTORIAL_RUNES): { coins: number; what: string[]; ids?: number[] } | null {
     const t = step.text;
     const lundail = t.match(/scripts\/route\/lundail-laws\.ts (\d+)/);
     if (lundail) {
@@ -53,7 +53,7 @@ function stepSpend(step: RowStep, shelfIds: readonly string[]): { coins: number;
         if (laws > 0) { coins += lundailShelfCost(LAW_RUNE, laws); what.push(`${laws} law`); }
         for (const part of (arg(t, 'RUNES_HELD') ?? '').split(',').filter(Boolean)) {
             const [id, n] = part.split(':').map(Number) as [number, number];
-            const units = n - (TUTORIAL_RUNES[id] ?? 0);
+            const units = n - (held[id] ?? 0);
             if (units <= 0) continue;
             coins += lundailShelfCost(id, units);
             what.push(`${units} of ${id}`);
@@ -128,6 +128,12 @@ function unmodelledNeeds(rowId: string): string[] {
     if (need > cost) gaps.push(`${rowId}: shop steps spend at least ${need} coins (${what.join(', ')}), row coins.cost ${cost}`);
     return gaps;
 }
+
+test('the Herblore budget covers the entire Lundail purchase even with the tutorial runes spent', () => {
+    const cost = stepSpend(GOUTWEED_RUNES_STEP, [], {})!.coins;
+    expect(cost).toBe(12209);
+    expect(rows.get('herb-druids')?.coins?.cost).toBe(Math.ceil(cost / 100) * 100);
+});
 
 test('every plan stage need is a gate of its planner row', () => {
     const gaps = Object.keys(PLAN_ROWS).filter(r => r !== START_ROW && !PLAN_CANDIDATE_ROWS.has(r)).flatMap(unmodelledNeeds);

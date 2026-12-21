@@ -420,7 +420,15 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const min = step.needsOwnedMin ?? 1;
         if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
     }
-    const ownedMin = ownedMinToSkip(step, view);
+    const per = step.skipIfOwnedPerXp;
+    if (per && view.ownedCounts) {
+        const left = Math.max(0, Math.min(xpForLevel(per.level), XP_99) - (view.skills[per.skill] ?? 0));
+        const trips = Math.ceil(left / per.xpPerTrip);
+        if (per.supplies.every(r => (view.ownedCounts!.get(r.id) ?? 0) >= trips * r.perTrip + r.spare)) {
+            return { run: false, why: `supplies owned for ${trips} ${per.skill} trips plus reserve` };
+        }
+    }
+    const ownedMin = step.skipIfOwnedMin ?? 1;
     if (step.skipIfOwnedIds?.length && ownedMin > 1) {
         const min = ownedMin;
         const have = view.ownedCounts ? step.skipIfOwnedIds.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0) : 0;
@@ -440,14 +448,6 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
 export function shouldSkipPostSelfFundAlch(step: Pick<RowStep, 'text'>, selfFundCompleted: boolean, view: AccountView | null): boolean {
     if (!selfFundCompleted || !view?.bankObserved) return false;
     return /\balch-train\b/.test(step.text) && /\bALCH_ALLOW_EMPTY=1\b/.test(step.text) && (view.ownedCounts?.get(NATURE_RUNE) ?? 0) === 0;
-}
-
-/** The owned count of a step's skipIfOwnedIds that skips it: skipIfOwnedPerXp from the XP left, else skipIfOwnedMin (default 1). */
-export function ownedMinToSkip(step: RowStep, view: AccountView): number {
-    const per = step.skipIfOwnedPerXp;
-    if (!per) return step.skipIfOwnedMin ?? 1;
-    const left = Math.max(0, Math.min(xpForLevel(per.level), XP_99) - (view.skills[per.skill] ?? 0));
-    return Math.max(2, Math.ceil(left * per.perXp) + per.spare);
 }
 
 /**
