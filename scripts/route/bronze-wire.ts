@@ -21,12 +21,17 @@ import { countById } from '../../packages/core/src/inventory-count';
 
 const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 const VARROCK_ANVIL_STAND = { x: 3187, z: 3426, level: 0 } as const;
+const VARROCK_GENERAL_STORE = { x: 3218, z: 3415, level: 0 } as const;
+const KHAZARD_GENERAL_STORE = { x: 2641, z: 3171, level: 0 } as const;
+const COINS = 995;
+export const HAMMER_BUY_COINS = 10;
+const SHOP_NPC_RE = /^Shop (?:keeper|assistant)$/i;
 // m40_48 has an anvil at 2613,3081. The Khazard leg continues east to the boat.
 export function wireSite(p?: {worldX:number; worldZ:number; level:number} | null) {
     if (p?.level === 0 && p.worldX >= 2500 && p.worldX <= 2750 && p.worldZ >= 3050 && p.worldZ <= 3340) {
-        return { town: 'Yanille', bank: { x: 2612, z: 3093, level: 0 }, stand: { x: 2613, z: 3082, level: 0 } };
+        return { town: 'Yanille', bank: { x: 2612, z: 3093, level: 0 }, stand: { x: 2613, z: 3082, level: 0 }, hammerShop: KHAZARD_GENERAL_STORE };
     }
-    return { town: 'Varrock', bank: VARROCK_WEST_BANK, stand: VARROCK_ANVIL_STAND };
+    return { town: 'Varrock', bank: VARROCK_WEST_BANK, stand: VARROCK_ANVIL_STAND, hammerShop: VARROCK_GENERAL_STORE };
 }
 
 export const BRONZE_WIRE = 1794;
@@ -40,6 +45,36 @@ export function bronzeBarBankPlan(want: number, heldWire: number, heldBars: numb
     const takeBars = Math.min(barsLeft, bankedBars);
     const needBars = Math.max(0, barsLeft - takeBars);
     return { barsLeft, takeBars, needBars };
+}
+
+export function needsHammerBuy(heldHammer: number, bankedHammer: number, equippedHammer = false): boolean {
+    return heldHammer < 1 && bankedHammer < 1 && !equippedHammer;
+}
+
+export async function buyHammerAtStore(
+    s: Session,
+    shopTile: { x: number; z: number; level: number },
+    label: string,
+    walkFn: (s: Session, to: { x: number; z: number; level: number }, what: string) => Promise<void> = walk,
+): Promise<boolean> {
+    if (held(s, HAMMER) >= 1) return false;
+    await walkFn(s, shopTile, label);
+    const opened = await s.bot.openShop(SHOP_NPC_RE);
+    if (!opened.success) throw Error(`${label} unavailable: ${opened.message ?? 'openShop failed'}`);
+    try {
+        const item = s.sdk.getState()?.shop?.shopItems?.find(i => i.id === HAMMER);
+        const cash = held(s, COINS);
+        if (!item || item.count < 1) throw Error(`no hammer in stock at ${label}`);
+        if (item.buyPrice > cash) throw Error(`not enough coins (${cash}) for hammer (${item.buyPrice}) at ${label}`);
+        const bought = await s.bot.buyFromShop(item, 1);
+        if (!bought.success) throw Error(`hammer purchase refused at ${label}: ${bought.message ?? 'unknown'}`);
+        if (!(await waitUntil(s, () => held(s, HAMMER) >= 1, { timeoutTicks: 8 }))) {
+            throw Error(`hammer purchase unobserved at ${label}`);
+        }
+    } finally {
+        await s.bot.closeShop();
+    }
+    return true;
 }
 
 async function withdrawAtLeast(s: Session, id: number, target: number, what: string, allowEquipped = false) {
@@ -103,12 +138,24 @@ export async function ensureBronzeWire(s: Session, want = 1) {
         return { wire: totalWire, made: 0, alreadyOwned: true, ticks: s.tick() - start };
     }
 
-    await depositPack(s, i => i.id === BRONZE_WIRE || i.id === BRONZE_BAR || i.id === HAMMER || i.id === KNIFE || i.id === NORMAL_LOG);
+    const buyHammer = needsHammerBuy(
+        held(s, HAMMER),
+        banked(s, HAMMER),
+        s.sdk.getEquipment().some(e => e.id === HAMMER),
+    );
+    await depositPack(
+        s,
+        i => i.id === BRONZE_WIRE || i.id === BRONZE_BAR || i.id === HAMMER || i.id === KNIFE || i.id === NORMAL_LOG || (buyHammer && i.id === COINS),
+    );
     if (held(s, NORMAL_LOG) > 1) {
         const extra = s.sdk.getInventory().find(i => i.id === NORMAL_LOG);
         if (extra) await s.bot.depositItem(extra, held(s, NORMAL_LOG) - 1);
     }
-    await withdrawAtLeast(s, HAMMER, 1, 'hammer', true);
+    if (buyHammer) {
+        await withdrawAtLeast(s, COINS, HAMMER_BUY_COINS, 'coins for hammer');
+    } else {
+        await withdrawAtLeast(s, HAMMER, 1, 'hammer', true);
+    }
     const { takeBars } = bronzeBarBankPlan(want, held(s, BRONZE_WIRE), held(s, BRONZE_BAR), banked(s, BRONZE_BAR));
     await withdrawAtLeast(s, BRONZE_BAR, held(s, BRONZE_BAR) + takeBars, 'bronze bar');
 
@@ -129,6 +176,10 @@ export async function ensureBronzeWire(s: Session, want = 1) {
         }
     }
     await s.bot.closeBank();
+
+    if (buyHammer) {
+        await buyHammerAtStore(s, site.hammerShop, `${site.town} general store`);
+    }
 
     let usedFaladorFurnace = false;
     if (needBars > 0) {
