@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, GNOME_STRONGHOLD_BANK, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
+import { BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
 
 // Journal lines from tbwt_journal.rs2, one component each.
 const TIADECHE = '@dre@Tiadeche:| @dbl@He will only return to the village once he has caught a|@dre@Karambwan@dbl@.||';
@@ -52,10 +52,10 @@ describe('chooseTbwtInitialBank', () => {
 });
 
 describe('chooseTbwtFinalBank', () => {
-    test('banks at Gnome Stronghold Bank beside the Spirit Tree when inside Stronghold with Spirit Tree access', () => {
+    test('skips manual Gnome south-gate walk when Spirit Tree is unlocked so goTo rides Stronghold -> Khazard -> Ardougne North Bank', () => {
         const atSwamp = { worldX: 2421, worldZ: 3510, level: 0 };
         expect(inGnomeStronghold(atSwamp)).toBe(true);
-        expect(chooseTbwtFinalBank(atSwamp, true)).toEqual({ bank: GNOME_STRONGHOLD_BANK, exitGnomeGateFirst: false });
+        expect(chooseTbwtFinalBank(atSwamp, true)).toEqual({ bank: { x: 2616, z: 3332, level: 0 }, exitGnomeGateFirst: false });
     });
 
     test('exits Gnome gate to Ardougne North Bank when inside Stronghold without Spirit Tree access', () => {

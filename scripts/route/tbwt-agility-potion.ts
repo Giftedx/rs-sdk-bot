@@ -45,7 +45,6 @@ const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 } as const;
 export const SHILO_BANK = { x: 2852, z: 2955, level: 0 } as const;
-export const GNOME_STRONGHOLD_BANK = { x: 2445, z: 3425, level: 1 } as const;
 export const BRIMHAVEN_SHIP_FARE = 30;
 // agilityarena_zones.rs2:135-146 (spikes), :175-186 (pressurepad), :225-236 (sawblades) run
 // ~agility_exactmove(..., delay=0) followed by p_delay(0) before stat_advance(agility, ...).
@@ -321,13 +320,12 @@ export function chooseTbwtFinalBank(
     p: { worldX: number; worldZ: number; level: number },
     spiritTreeUnlocked: boolean,
 ): { bank: { x: number; z: number; level: number }; exitGnomeGateFirst: boolean } {
-    if (inGnomeStronghold(p)) {
-        if (spiritTreeUnlocked) {
-            return { bank: GNOME_STRONGHOLD_BANK, exitGnomeGateFirst: false };
-        }
-        return { bank: ARDY_NORTH_BANK, exitGnomeGateFirst: true };
-    }
-    return { bank: ARDY_NORTH_BANK, exitGnomeGateFirst: false };
+    // End at Ardougne North Bank (keeping sweep tbwt staging at 0 extra exit ticks; sweep.ts exits Stronghold on foot
+    // before banking). With Spirit Tree access, skip the manual south-gate exit so goTo rides Stronghold -> Khazard.
+    return {
+        bank: ARDY_NORTH_BANK,
+        exitGnomeGateFirst: inGnomeStronghold(p) && !spiritTreeUnlocked,
+    };
 }
 
 async function ensureMainland(s: Session) {
