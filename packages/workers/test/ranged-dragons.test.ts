@@ -57,6 +57,7 @@ import {
     selectBlueDragonExtraWorn,
     planRangingGuildArmourTrip,
     dargaudBuyChunkCost,
+    dargaudOakSellProceeds,
     dargaudWillowSellProceeds,
     planDargaudArrowUpgrade,
     planEmergencyDargaudArrowRestock,
@@ -2474,6 +2475,62 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(walkOnly!.useCamelotTele).toBe(false);
         expect(walkOnly!.useHomeTele).toBe(false);
         expect(walkOnly!.buy.qty).toBeGreaterThanOrEqual(270);
+    });
+
+    test('planEmergencyDargaudArrowRestock uses Oak longbows and Ardougne Knight coins for MoreHaggis Trip-2 depleted bank', () => {
+        const plan = planEmergencyDargaudArrowRestock({
+            stock: {
+                563: 81, // Law runes (80 reserved -> 1 free)
+                556: 110, // Air runes
+                555: 80, // Water runes
+                995: 20, // Coins
+                845: 10, // Oak longbows
+                884: 96, // Iron arrows (< 100 minArrows)
+            },
+            magicLevel: 94,
+            thievingLevel: 99,
+            home: 'falador',
+            reserve: { lawrune: 80 },
+            minArrows: 100,
+            targetXpShort: 111_650,
+        });
+        expect(plan).not.toBeNull();
+        expect(plan!.useCamelotTele).toBe(true);
+        expect(plan!.useHomeTele).toBe(false);
+        expect(plan!.bowsToSell).toBe(0);
+        expect(plan!.oakBowsToSell).toBe(10);
+        expect(plan!.thieveCoinsNeeded).toBeGreaterThan(0);
+        expect(plan!.buy.qty).toBeGreaterThanOrEqual(300);
+        expect(plan!.buy.qty + 96).toBeGreaterThanOrEqual(396);
+        const totalFunding = plan!.coinsToWithdraw
+            + dargaudWillowSellProceeds(plan!.bowsToSell)
+            + dargaudOakSellProceeds(plan!.oakBowsToSell)
+            + plan!.thieveCoinsNeeded;
+        expect(totalFunding).toBeGreaterThanOrEqual(plan!.plannedArrowCost);
+    });
+
+    test('planEmergencyDargaudArrowRestock falls back to Oak longbows only when Thieving is below 55', () => {
+        const plan = planEmergencyDargaudArrowRestock({
+            stock: {
+                563: 81,
+                556: 110,
+                555: 80,
+                995: 20,
+                845: 10,
+            },
+            magicLevel: 94,
+            thievingLevel: 1,
+            home: 'falador',
+            reserve: { lawrune: 80 },
+            minArrows: 100,
+            targetXpShort: 111_650,
+        });
+        expect(plan).not.toBeNull();
+        expect(plan!.bowsToSell).toBe(0);
+        expect(plan!.oakBowsToSell).toBeGreaterThan(0);
+        expect(plan!.thieveCoinsNeeded).toBe(0);
+        const totalFunding = plan!.coinsToWithdraw + dargaudOakSellProceeds(plan!.oakBowsToSell);
+        expect(totalFunding).toBeGreaterThanOrEqual(plan!.plannedArrowCost);
     });
 
     test('reclaimAntiDragonShieldFromDuke routes directly to Duke room, selects shield option, dismisses objbox, and descends', async () => {
