@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'bun:test';
-import { createJuniorCutsceneGate, juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
+import { basaltJumpWaitTicks, createJuniorCutsceneGate, juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {
     const junior = { id: 1347, hp: 0, lastCombatTick: 9439 };
@@ -56,4 +57,16 @@ test('junior spawn cutscene holds attacks across jr1-jr3 and 3 ticks after jr4 a
     // Re-entry when jr4 is already active (lines 260-264 return with no p_delay): ready on first tick.
     const alreadyActive = createJuniorCutsceneGate();
     expect(alreadyActive.ready({ id: 1347 }, 500)).toBe(true);
+});
+
+test('basaltJumpWaitTicks sizes waitUntil above the 13-tick spot-5 approach+jump while keeping adjacent retries fast', () => {
+    // Qual #7 s7 (t=83983..83996 & t=84213..84226): spot 5 (4554 at 2518,3611) from 2522,3603 takes 6t walk +
+    // 3t coord!=$start p_delay(0)+p_delay(1) + 4t exactmove+forcemove = 13t total. Fixed 8/10t retries fired mid-jump.
+    expect(basaltJumpWaitTicks({ x: 2522, z: 3603 }, { x: 2518, z: 3611 })).toBe(15);
+    expect(basaltJumpWaitTicks({ x: 2518, z: 3610 }, { x: 2522, z: 3602 })).toBe(15);
+    expect(basaltJumpWaitTicks({ x: 2522, z: 3594 }, { x: 2522, z: 3595 })).toBe(10);
+    expect(basaltJumpWaitTicks(undefined, { x: 2518, z: 3611 })).toBe(10);
+    expect(basaltJumpWaitTicks({ x: 2500, z: 3550 }, { x: 2522, z: 3600 })).toBe(18);
+    expect(readFileSync('scripts/generated/quest-horror.ts', 'utf8')).toContain('basaltJumpWaitTicks(');
+    expect(readFileSync('packages/workers/src/quest/sweep-travel.ts', 'utf8')).toContain('basaltJumpWaitTicks(');
 });

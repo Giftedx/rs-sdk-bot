@@ -11,7 +11,7 @@
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
-import { createJuniorCutsceneGate, juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
+import { basaltJumpWaitTicks, createJuniorCutsceneGate, juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
 
 const ITEM = { plank: 960, nails: 1539, key: 3848, tar: 1939, glass: 1775, tinder: 590, dagger: 1205, arrow: 882, fire: 554, water: 555, air: 556, earth: 557 };
 const LARRISSA = { x: 2508, z: 3635 };
@@ -96,7 +96,10 @@ try {
                 await q.guard(`${label} ${lx},${lz}`);
                 if (q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i)) break;
                 await q.opLoc(loc({ id, x: lx, z: lz }), 1);
-                await q.waitUntil(() => landed(x(), z()) || q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i), 8);
+                await q.waitUntil(
+                    () => landed(x(), z()) || q.msgCount(/tide sweeps you back/i) > sweep0 || sweptBack(i),
+                    basaltJumpWaitTicks({ x: x(), z: z() }, { x: lx, z: lz }),
+                );
             }
             if (landed(x(), z())) {
                 i++;

@@ -43,3 +43,16 @@ export function motherTarget(n: { id: number; x: number; z: number; tileX?: numb
     // approach first. Retreating there can carry us out of spell range.
     return { mx: x + 1, mz: z + 1, edgeDist, kite: edgeDist <= 5, protection: PROTECT.missiles };
 }
+
+// basalt_rocks.rs2:14-19,54-56: when approaching from off-$start (e.g. spot 5 at 2518,3611 from 2522,3603),
+// walking takes ceil(manhattan/2) ticks (6t) plus coord!=$start p_delay(0)+p_delay(1) (3t) plus exactmove+forcemove (4t)
+// = 13 ticks total. Sizing the waitUntil retry timeout from distance avoids mid-jump refused OpLoc|delayed while
+// still exiting on the exact tick the landing predicate passes (0 extra ticks).
+export function basaltJumpWaitTicks(
+    from: { x: number; z: number } | undefined,
+    rock: { x: number; z: number },
+): number {
+    if (!from) return 10;
+    const manhattan = Math.abs(from.x - rock.x) + Math.abs(from.z - rock.z);
+    return Math.max(9, Math.min(18, Math.ceil(manhattan / 2) + 9));
+}

@@ -24,6 +24,7 @@ import { EARLY_WALK_GRACE_MS, goTo, nearPlanStart, sessionWalker, settle, unwrap
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { walkQuestCorridor } from './helpers';
+import { basaltJumpWaitTicks } from './horror';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
 import {
     approachOf,
@@ -1989,10 +1990,15 @@ export async function reachStart(
             const sweep0 = tideWatch();
             const swept = () => i > 0 && ((pos()?.worldZ ?? 9999) <= 3596 || sweep0());
             for (let k = 0; k < 8 && !(pos() && landed(pos()!.worldX, pos()!.worldZ)) && !swept(); k++) {
+                const p0 = pos();
                 const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
                 if (loc) await s.bot.interactLoc(loc, 1);
                 else await s.direct({ type: 'interactLoc', locId: id, x, z, optionIndex: 1, reason: 'SDK' });
-                await waitUntil(s, () => (!!pos() && landed(pos()!.worldX, pos()!.worldZ)) || swept(), { timeoutTicks: 10 });
+                await waitUntil(
+                    s,
+                    () => (!!pos() && landed(pos()!.worldX, pos()!.worldZ)) || swept(),
+                    { timeoutTicks: basaltJumpWaitTicks(p0 ? { x: p0.worldX, z: p0.worldZ } : undefined, { x, z }) },
+                );
             }
             if (pos() && landed(pos()!.worldX, pos()!.worldZ)) {
                 i++;
