@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { raiseToNormalPriority, windowsPriorityAccess, type PriorityAccess } from '../src/process-priority';
+import { ensureLiveProcessPriority, raiseToNormalPriority, windowsPriorityAccess, type PriorityAccess } from '../src/process-priority';
 import { ROUTE_SERVICE_CPU_PRIORITY, raiseCpuPriority } from '../src/route-service';
 
 const repo = join(import.meta.dir, '..', '..', '..');
@@ -86,4 +86,18 @@ test.skipIf(process.platform !== 'win32')('the Windows calls lower and restore t
         if (before.memory !== null) a.setMemory(before.memory);
         if (before.io !== null) a.setIo(before.io);
     }
+});
+
+test('ensureLiveProcessPriority swallows bun:ffi invoke thunk OOM errors instead of crashing login', () => {
+    const oom = new RangeError('Out of memory: bun:ffi failed to allocate executable memory for the invoke thunk');
+    const failingAccess: PriorityAccess = {
+        memory: () => { throw oom; },
+        setMemory: () => { throw oom; },
+        io: () => { throw oom; },
+        setIo: () => { throw oom; },
+        cpu: () => { throw oom; },
+        setCpu: () => { throw oom; },
+    };
+    expect(() => ensureLiveProcessPriority(() => {}, failingAccess)).not.toThrow();
+    expect(ensureLiveProcessPriority(() => {}, failingAccess)).toBeNull();
 });

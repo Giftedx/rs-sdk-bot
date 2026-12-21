@@ -64,10 +64,10 @@ export function windowsPriorityAccess(): PriorityAccess | null {
         const cell = new Uint32Array(1), ret = new Uint32Array(1);
         const cpu = () => { try { return getPriority(); } catch { return null; } };
         windowsAccess = {
-            memory: () => (k32.symbols.GetProcessInformation(self, PROCESS_MEMORY_PRIORITY_CLASS, ptr(cell), 4) ? cell[0]! : null),
-            setMemory: v => { cell[0] = v; return k32.symbols.SetProcessInformation(self, PROCESS_MEMORY_PRIORITY_CLASS, ptr(cell), 4) !== 0; },
-            io: () => (nt.symbols.NtQueryInformationProcess(self, PROCESS_IO_PRIORITY_CLASS, ptr(cell), 4, ptr(ret)) === 0 ? cell[0]! : null),
-            setIo: v => { cell[0] = v; return nt.symbols.NtSetInformationProcess(self, PROCESS_IO_PRIORITY_CLASS, ptr(cell), 4) === 0; },
+            memory: () => { try { return k32.symbols.GetProcessInformation(self, PROCESS_MEMORY_PRIORITY_CLASS, ptr(cell), 4) ? cell[0]! : null; } catch { return null; } },
+            setMemory: v => { try { cell[0] = v; return k32.symbols.SetProcessInformation(self, PROCESS_MEMORY_PRIORITY_CLASS, ptr(cell), 4) !== 0; } catch { return false; } },
+            io: () => { try { return nt.symbols.NtQueryInformationProcess(self, PROCESS_IO_PRIORITY_CLASS, ptr(cell), 4, ptr(ret)) === 0 ? cell[0]! : null; } catch { return null; } },
+            setIo: v => { try { cell[0] = v; return nt.symbols.NtSetInformationProcess(self, PROCESS_IO_PRIORITY_CLASS, ptr(cell), 4) === 0; } catch { return false; } },
             cpu,
             setCpu: v => { try { setPriority(v); return true; } catch { return false; } },
         };
@@ -79,11 +79,17 @@ export function windowsPriorityAccess(): PriorityAccess | null {
 
 let done: PriorityResult | null = null;
 /** Once per process: a live session process restores normal memory, I/O and CPU priority (Windows only). */
-export function ensureLiveProcessPriority(log: (line: string) => void = l => console.log(l)): PriorityResult | null {
+export function ensureLiveProcessPriority(
+    log: (line: string) => void = l => console.log(l),
+    access: PriorityAccess | null = windowsPriorityAccess(),
+): PriorityResult | null {
     if (done) return done;
-    const access = windowsPriorityAccess();
     if (!access) return null;
-    done = raiseToNormalPriority(access);
+    try {
+        done = raiseToNormalPriority(access);
+    } catch {
+        return null;
+    }
     if (done.memory.raised || done.io.raised || done.cpu.raised) log(`PROCESS_PRIORITY ${JSON.stringify(done)}`);
     return done;
 }
