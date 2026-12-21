@@ -133,4 +133,25 @@ test('Horror basalt spot 6, bridge gap, and lighthouse doorway wait for post-p_d
     expect(src).toContain('HORROR_BASALT_SOUTH');
     expect(src).toContain('horrorBridgeGapCrossed(');
     expect(src).toContain('horrorDoorEntered(');
+    expect(src).toContain("if ((q.st() as any)?.player?.delayed)");
+});
+
+test('Monkey Madness narnode start / offPoison / prayerPot delay guards and Prince Ali Keli rope stale-dialog wait', () => {
+    const mmSrc = readFileSync('scripts/generated/quest-mm.ts', 'utf8');
+    const poisonIdx = mmSrc.indexOf('const offPoison = addTick');
+    expect(poisonIdx).toBeGreaterThan(-1);
+    expect(mmSrc.slice(poisonIdx, poisonIdx + 220)).toContain('if (q.dialogOpen() || (q.st() as any)?.player?.delayed) return;');
+
+    const startIdx = mmSrc.indexOf("await talkChoose('narnode start'");
+    expect(startIdx).toBeGreaterThan(-1);
+    const startSlice = mmSrc.slice(startIdx, startIdx + 360);
+    expect(startSlice).toContain('await shutDialog();');
+    expect(startSlice).toContain('await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);');
+
+    const princeSrc = readFileSync('scripts/generated/quest-prince.ts', 'utf8');
+    const ropeIdx = princeSrc.indexOf('q.useOnNpc(ITEM.rope');
+    expect(ropeIdx).toBeGreaterThan(-1);
+    const ropeSlice = princeSrc.slice(ropeIdx - 80, ropeIdx + 600);
+    expect(ropeSlice).toContain('const t0 = q.T();');
+    expect(ropeSlice).toContain('(q.T() > t0 && q.dialogOpen()) || tied()');
 });

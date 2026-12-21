@@ -325,9 +325,12 @@ try {
                 // 3128,3247 (route run 47676156856 seed 9, "cant_reach: Using item on NPC ... no route"). The door opens first.
                 if (k.reachable === false) await jailDoor();
                 const r0 = q.st()?.opFeedback?.opRejectedCount ?? 0;
+                const t0 = q.T();
                 await q.useOnNpc(ITEM.rope, q.npc(/^lady keli$/i) ?? k);
                 // The mesbox comes before the rope leaves the pack (quest_prince.rs2:27-32), so its page is clicked.
-                await q.waitUntil(() => q.dialogOpen() || tied(), 12);
+                // Require q.T() > t0 before reading dialogOpen() so Joe's leftover post-varp dialog does not trigger
+                // a same-tick ['R'] ResumePauseButton burst into the OpNpcU-closed modal (50785575085 s8/s9).
+                await q.waitUntil(() => (q.T() > t0 && q.dialogOpen()) || tied(), 12);
                 await q.converse([], tied, 6, true, ['R']);
                 if (tied()) break;
                 if (q.has(ITEM.rope)) console.log(`WARN rope ${i}: keli ${k.x},${k.z} d=${k.distance} me ${x()},${z()} rejected+${(q.st()?.opFeedback?.opRejectedCount ?? 0) - r0} msgs=${(q.st()?.gameMessages ?? []).slice(-2).map((m: any) => m.text).join(' / ')}`);

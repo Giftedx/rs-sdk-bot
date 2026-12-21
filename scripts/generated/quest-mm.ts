@@ -434,6 +434,7 @@ try {
     let poisonSeen = Math.max(-1, ...(q.st()?.gameMessages ?? []).map((m: any) => m.observationId ?? -1));
     let antipoisons = 0;
     const offPoison = addTick(() => {
+        if (q.dialogOpen() || (q.st() as any)?.player?.delayed) return;
         const m = (q.st()?.gameMessages ?? []).filter((x: any) => x.type === 0 && /you have been poisoned/i.test(x.text) && (x.observationId ?? -1) > poisonSeen);
         if (m.length === 0) return;
         poisonSeen = Math.max(...m.map((x: any) => x.observationId ?? -1));
@@ -462,7 +463,7 @@ try {
     };
     addTick(() => {
         if (prayerPotCool > 0) { prayerPotCool--; return; }
-        if (!pfmOn() || (q.st()?.prayers?.prayerPoints ?? 99) > 4 || q.hp() <= 0) return;
+        if (!pfmOn() || (q.st()?.prayers?.prayerPoints ?? 99) > 4 || q.hp() <= 0 || (q.st() as any)?.player?.delayed) return;
         if (drinkPrayerPot()) prayerPotCool = 3;
     });
     const setPfm = async (on: boolean): Promise<void> => {
@@ -595,8 +596,11 @@ try {
     };
 
     // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:70-137): inv_add(seal) runs before L132 objbox + ch1.
+    // Finish the trailing objbox + 2 chatnpc pages and wait out L136 p_delay(0) before treeTo(3) sends MoveClick.
     if (FROM < 10) {
         await talkChoose('narnode start', /^king narnode/i, pick(/^yes$/i), () => q.has(ITEM.seal), 80, NARNODE);
+        await shutDialog();
+        await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);
         await ms(10);
     }
 
