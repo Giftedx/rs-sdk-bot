@@ -481,6 +481,13 @@ export async function runRotationMining(
             }
             seen.set(k, up);
         }
+        // Server truth (mining.rs2:158): non-fast rocks (coal, mithril, adamantite, runite, gold, silver, ...) run
+        // p_delay(0) on a winning roll, setting player.delayed=true before depletion and ore/XP arrive on the next
+        // tick. Sending knife+interactLoc while delayed is 100% refused and overcounts knifeCuts/attempts.
+        if (s.player?.delayed) {
+            await d.step();
+            continue;
+        }
         const actions: MiningAction[] = [];
         const stepCache = new Map<number, number>();
         const stepsTo = (r: Tile) => {

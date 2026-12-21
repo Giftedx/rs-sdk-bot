@@ -270,6 +270,11 @@ export async function makeRuneAxe(
         const rockUp = () => locs().some(l => l.x === rock.x && l.z === rock.z && l.id === rock.id && l.optionsWithIndex.some(o => /^mine$/i.test(o.text)));
         const t0 = s.tick();
         while (held(RUNITE_ORE) < 1 && !halt() && rockUp() && !refusal()) {
+            // Server truth (mining.rs2:158): runite rolls p_delay(0) before depleting and awarding ore on the next tick.
+            if (s.sdk.getState()?.player?.delayed) {
+                await waitTicks(s, 1);
+                continue;
+            }
             const cut = knifeCut(inv(), make1, spec.id);
             if (!cut || typeof s.direct !== 'function') break;
             const actions: { type: string; [k: string]: unknown }[] = [];
@@ -327,7 +332,7 @@ export async function makeRuneAxe(
                         }
                         await go(snipe.stand, 'walk to the next runite rock');
                         const primeSpec = !owns(RUNE_PICKAXE) ? findKnifeResetLog(inv(), fletchLv()) : undefined;
-                        if (primeSpec && typeof s.direct === 'function') {
+                        if (primeSpec && typeof s.direct === 'function' && !s.sdk.getState()?.player?.delayed) {
                             if (primeBase < 0) primeBase = s.tick();
                             const act = primeAction(s.tick(), primeBase);
                             if (act === 'knife') {
