@@ -44,10 +44,11 @@ export function isSpecialAttackToggle(a: Action, st?: any): boolean {
     return false;
 }
 
-// Standard teleport spells (skill_magic/scripts/spells/teleport.rs2:10) and auto-retaliate buttons
-// (interface_controls/scripts/player_controls.rs2:6,15) run if_close unconditionally, closing any active PAUSEBUTTON modal.
+// Standard teleport spells (skill_magic/scripts/spells/teleport.rs2:10) and player control buttons
+// (interface_controls/scripts/player_controls.rs2:6,15,26,35: auto-retaliate & run toggle) run if_close unconditionally,
+// closing any active PAUSEBUTTON modal.
 const MODAL_CLOSING_COMPONENT_NAMES = [
-    'controls:com_2', 'controls:com_3',
+    'controls:com_2', 'controls:com_3', 'controls:com_4', 'controls:com_5',
     'magic:varrock_teleport', 'magic:lumbridge_teleport', 'magic:falador_teleport',
     'magic:camelot_teleport', 'magic:ardougne_teleport', 'magic:watchtower_teleport',
     'magic:trollheim_teleport',
@@ -61,16 +62,21 @@ function modalClosingComponents(): Set<number> {
     return modalClosingComponentCache;
 }
 
-// Actions whose server handler closes any active PAUSEBUTTON chat modal during processClientsIn():
+// Actions whose server handler closes any active PAUSEBUTTON chat modal during processClientsIn() without opening a new one:
 // - togglePrayer (skill_prayer/scripts/prayers/*.rs2:2 if_close)
 // - closeModal (CloseModalHandler -> Player.closeModal)
+// - setCombatStyle (skill_combat/scripts/player/player_attackstyles.rs2:83,95 if_close)
 // - walkTo (MoveClickHandler.ts:31,35 clearPendingAction/closeModal)
 // - interactLoc (OpLocHandler.ts:53 clearPendingAction)
 // - interactNpc (OpNpcHandler.ts:60 clearPendingAction)
-// - clickComponent for teleport spells (teleport.rs2:10) & auto-retaliate controls (player_controls.rs2:6,15)
+// - useItemOnNpc (OpNpcUHandler.ts:70 clearPendingAction)
+// - useItemOnLoc (OpLocUHandler.ts:68 clearPendingAction)
+// - pickupItem (OpObjHandler.ts:45 clearPendingAction)
+// - clickComponent for teleport spells (teleport.rs2:10) & auto-retaliate/run controls (player_controls.rs2:6,15,26,35)
 export function actionClosesChatModal(a: Action): boolean {
-    if (a.type === 'togglePrayer' || a.type === 'closeModal'
-        || a.type === 'walkTo' || a.type === 'interactLoc' || a.type === 'interactNpc') {
+    if (a.type === 'togglePrayer' || a.type === 'closeModal' || a.type === 'setCombatStyle'
+        || a.type === 'walkTo' || a.type === 'interactLoc' || a.type === 'interactNpc'
+        || a.type === 'useItemOnNpc' || a.type === 'useItemOnLoc' || a.type === 'pickupItem') {
         return true;
     }
     return a.type === 'clickComponent' && typeof a.componentId === 'number' && modalClosingComponents().has(a.componentId);
