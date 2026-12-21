@@ -757,3 +757,21 @@ export function createMeleeBossFlick(io: MeleeBossFlickIO): { tick(dialogOpen: b
         },
     };
 }
+
+// seq.pack:837 (836=human_death), played at tick 0 of aa_archer_knockout (mm_archer.rs2:70) and aa_guard_knockout
+// (aa_monkey_guard.rs2:62) before p_delay(2) + ~fade_out + p_delay(2..3) + p_telejump(jail).
+export const HUMAN_DEATH_ANIM = 836;
+export const isAtollKnockedOut = (animId: number | undefined): boolean => animId === HUMAN_DEATH_ANIM;
+
+// Shilo Village Bervirius tomb exit handholds (quest_zombiequeen.rs2:1335-1337): p_teleport(2764,2976), p_delay(1),
+// then ~forcemove(movecoord(coord, 1, 0, 0)) onto 2765,2976; waiting for worldX >= 2765 avoids 4x MoveClick|del.
+export const BERVIRIUS_TOMB_EXIT_X = 2765;
+export const berviriusTombExited = (pos: { worldX: number; worldZ: number } | null | undefined): boolean =>
+    !!pos && pos.worldZ < 9000 && pos.worldX >= BERVIRIUS_TOMB_EXIT_X;
+
+// Tree Gnome Village khazzacklowwall (quest_tree.rs2:54-65): ~agility_exactmove to z=3254, p_teleport to z=3255, then
+// when khazard_commander is within 4 tiles p_delay(1) + p_delay(2) + p_delay(2) = 7 ticks delayed from landing tick.
+export const TREE_WALL_EXIT_Z = 3255;
+export const TREE_WALL_CUTSCENE_DELAY_TICKS = 7;
+export const treeWallCutsceneDelay = (commanderNearby: boolean): number =>
+    commanderNearby ? TREE_WALL_CUTSCENE_DELAY_TICKS : 0;

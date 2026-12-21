@@ -11,7 +11,7 @@
 // TREE_FROM=<stage> starts later (debug presets with varp 111 set).
 import { openQuest } from './quest-lib';
 import { canUseMeleeProtectFlick, holdSessionPrayer, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
-import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
+import { demonOffencePrayers, TREE_WALL_EXIT_Z, treeWallCutsceneDelay } from '../../packages/workers/src/quest/mm-helpers';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const BOLREN = { x: 2542, z: 3169 };
@@ -131,18 +131,27 @@ try {
         await q.walk('to wall', [{ x: WALL.x, z: WALL.z - 1, tol: 1 }]);
         strongholdPfm.release();
         const wall = () => q.findLoc(l => l.x === WALL.x && l.z === WALL.z && (l.optionsWithIndex ?? []).length > 0);
-        // The wall op opens a mesbox before climbing (quest_tree.rs2:50-55).
-        for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) <= WALL.z; i++) {
+        // The wall op opens a mesbox, ~agility_exactmove to z=3254, p_teleport to z=3255, and runs a 7t cutscene if
+        // Khazard Commander is within 4 tiles (quest_tree.rs2:50-65).
+        let climbedWall = false;
+        for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) < TREE_WALL_EXIT_Z; i++) {
             await q.guard('climb wall');
             if (i > 0) q.stats.retries++;
             const w = wall();
             if (!w) { await q.waitTicks(1); continue; }
+            climbedWall = true;
             await q.opLoc(w, q.opIndex(w, /climb|cross/i));
-            await q.waitUntil(() => q.dialogOpen() || (q.pos()?.worldZ ?? 0) > WALL.z, 8);
-            if (q.dialogOpen()) await q.converse([], () => (q.pos()?.worldZ ?? 0) > WALL.z || !q.dialogOpen(), 8, true, ['R']);
-            await q.waitUntil(() => (q.pos()?.worldZ ?? 0) > WALL.z, 10);
+            await q.waitUntil(() => q.dialogOpen() || (q.pos()?.worldZ ?? 0) >= TREE_WALL_EXIT_Z, 8);
+            if (q.dialogOpen()) await q.converse([], () => (q.pos()?.worldZ ?? 0) >= TREE_WALL_EXIT_Z || !q.dialogOpen(), 8, true, ['R']);
+            await q.waitUntil(() => (q.pos()?.worldZ ?? 0) >= TREE_WALL_EXIT_Z, 12);
         }
-        if ((q.pos()?.worldZ ?? 0) <= WALL.z) await q.fail('climb wall');
+        if ((q.pos()?.worldZ ?? 0) < TREE_WALL_EXIT_Z) await q.fail('climb wall');
+        if (climbedWall) {
+            const delay = treeWallCutsceneDelay(
+                (q.st()?.nearbyNpcs ?? []).some((n: any) => /khazard commander/i.test(n.name ?? '') && (n.distance ?? 99) <= 4),
+            );
+            if (delay > 0) await q.waitTicks(delay);
+        }
         q.milestone('wall');
         // The wall room (x 2507-2512) opens west by a diagonal door (loc 1530 at 2505,3256, m39_50.jm2) to the ladder room.
         if (q.shutAt(2505, 3256)) {

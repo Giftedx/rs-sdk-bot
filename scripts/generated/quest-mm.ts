@@ -34,6 +34,7 @@ import {
     demonOffencePrayers,
     kitePrayerOps,
     inMonkeyCage,
+    isAtollKnockedOut,
     minderApproach,
     minderInSight,
     opClickDropped,
@@ -969,15 +970,17 @@ try {
         },
     };
     // A walk that stops when `stop()` holds (a knockout teleport, a cutscene).
+    const knockedOut = (): boolean => isAtollKnockedOut(q.st()?.player?.animId);
     const walkStop = async (label: string, pts0: { x: number; z: number; tol?: number }[], stop: () => boolean): Promise<void> => {
         const g = pts0[pts0.length - 1]!;
         for (let i = 0; i < 3 && !stop() && !q.near(g.x, g.z, g.tol ?? 2); i++) {
             await q.guard(label);
             walking = true;
             try {
-                const r = await walkPath(atollWalker, i === 0 ? pts0 : [g], { stop: () => stop() || q.stats.died || q.T() > 20000 });
+                const r = await walkPath(atollWalker, i === 0 ? pts0 : [g], { stop: () => stop() || knockedOut() || q.stats.died || q.T() > 20000 });
                 q.stats.walkTicks += r.ticks;
             } finally { walking = false; }
+            if (knockedOut()) await q.waitUntil(() => stop() || !knockedOut(), 12);
         }
     };
     atollWalk = async (label: string, pts: { x: number; z: number; tol?: number }[]): Promise<void> => {

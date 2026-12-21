@@ -27,6 +27,13 @@ import {
     kitePrayerOps,
     meleeBossPrayerOps,
     createMeleeBossFlick,
+    HUMAN_DEATH_ANIM,
+    isAtollKnockedOut,
+    BERVIRIUS_TOMB_EXIT_X,
+    berviriusTombExited,
+    TREE_WALL_EXIT_Z,
+    TREE_WALL_CUTSCENE_DELAY_TICKS,
+    treeWallCutsceneDelay,
     battleWieldReady,
     inMonkeyCage,
     minderApproach,
@@ -655,4 +662,22 @@ test('meleeBossPrayerOps and createMeleeBossFlick run zero-drain 3-prayer flicki
     expect(lowFlick.tick(false)).toBe(false);
     lowFlick.release();
     expect(lowHolds).toBe(0);
+});
+
+test('cutscene hold helpers match Rev 289 Ape Atoll knockout, Bervirius handholds, and Tree Gnome Village wall timings', () => {
+    expect(HUMAN_DEATH_ANIM).toBe(836);
+    expect(isAtollKnockedOut(836)).toBe(true);
+    expect(isAtollKnockedOut(-1)).toBe(false);
+    expect(isAtollKnockedOut(undefined)).toBe(false);
+
+    expect(BERVIRIUS_TOMB_EXIT_X).toBe(2765);
+    expect(berviriusTombExited(null)).toBe(false);
+    expect(berviriusTombExited({ worldX: 2765, worldZ: 9376 })).toBe(false);
+    expect(berviriusTombExited({ worldX: 2764, worldZ: 2976 })).toBe(false); // mid-p_delay(1) before ~forcemove east
+    expect(berviriusTombExited({ worldX: 2765, worldZ: 2976 })).toBe(true);
+
+    expect(TREE_WALL_EXIT_Z).toBe(3255);
+    expect(TREE_WALL_CUTSCENE_DELAY_TICKS).toBe(7);
+    expect(treeWallCutsceneDelay(true)).toBe(7);
+    expect(treeWallCutsceneDelay(false)).toBe(0);
 });
