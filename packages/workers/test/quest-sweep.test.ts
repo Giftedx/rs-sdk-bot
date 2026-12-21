@@ -4541,3 +4541,124 @@ test('withExitRunes stages optional Camelot exit runes (+1 Law, +5 Air) for Trol
  expect(low.food.has(563)).toBe(false);
  expect(low.food.has(556)).toBe(false);
 });
+
+test('resolveHorrorCastRunes avoids unowned Blood rune Yanille detour on practice while keeping owned Bloods', async () => {
+ const { resolveHorrorCastRunes } = await import('../src/quest/sweep');
+ // Practice with 0 Blood runes owned + 24 reserved Family Crest Deaths -> switches to Chaos 562:50 (Betty/Aubury).
+ const unownedPractice = resolveHorrorCastRunes(
+  new Map([[565, 40], [556, 200]]),
+  [{ id: 560, count: 24 }],
+  91,
+  { liveServer: false, reserveDeaths: 25, coins: 20000 },
+ );
+ expect(Object.fromEntries(unownedPractice)).toEqual({ 556: 200, 562: 50, 554: 120, 555: 100, 557: 100 });
+ // Practice with 40 Blood runes owned (standalone quest_horror preset) -> keeps Blood 565:40.
+ const ownedPractice = resolveHorrorCastRunes(
+  new Map([[565, 40], [556, 200]]),
+  [{ id: 565, count: 40 }],
+  91,
+  { liveServer: false, reserveDeaths: 25, coins: 20000 },
+ );
+ expect(Object.fromEntries(ownedPractice)).toEqual({ 556: 200, 565: 40 });
+});
+
+test('shop-backed elemental teleport runes, Aubury Varrock-tele retarget, and shop reserve relaxation', async () => {
+ const {
+  spendableTeleBudget,
+  shopBackedTeleBudget,
+  applyShopBackedTeleAdds,
+  trimShopTeleAdds,
+  reserveForShopBuys,
+  retargetVarrockTeleShop,
+ } = await import('../src/quest/sweep');
+ const names = new Map([[563, 'lawrune'], [556, 'airrune'], [555, 'waterrune'], [557, 'earthrune'], [554, 'firerune']]);
+ const nameOf = (id: number) => names.get(id);
+ const falador = { x: 2945, z: 3368, level: 0 };
+ const betty = { npc: 'Betty', npcId: 583, tile: { x: 3012, z: 3259, level: 0 }, title: 'betty', stock: 2000, short: false };
+ const aubury = { npc: 'Aubury', npcId: 553, tile: { x: 3253, z: 3402, level: 0 }, title: 'aubury', stock: 2000, short: false };
+
+ // 1. retargetVarrockTeleShop switches Betty -> Aubury with >=2 Laws, Fire, >=3 pre-shop Air, and equal stock chance.
+ const buys = [
+  { id: 556, count: 103, atLeast: 93, npc: betty.npc, npcId: betty.npcId, tile: betty.tile, alts: [{ npc: aubury.npc, npcId: aubury.npcId, tile: aubury.tile }] },
+  { id: 562, count: 50, atLeast: 45, npc: betty.npc, npcId: betty.npcId, tile: betty.tile, alts: [{ npc: aubury.npc, npcId: aubury.npcId, tile: aubury.tile }] },
+ ];
+ expect(retargetVarrockTeleShop(buys, falador, {
+  magicLevel: 91,
+  spendableLaws: 1, // < 2 Laws -> keeps Betty
+  hasFire: true,
+  preShopAir: 97,
+  freeCoins: 10000,
+  rankedSellers: () => [betty, aubury],
+  stockChance: () => 1,
+ })).toBe(false);
+ expect(buys[0]!.npc).toBe('Betty');
+
+ // Aubury camped/short -> keeps Betty.
+ expect(retargetVarrockTeleShop(buys, falador, {
+  magicLevel: 91,
+  spendableLaws: 23,
+  hasFire: true,
+  preShopAir: 97,
+  freeCoins: 10000,
+  rankedSellers: () => [betty, { ...aubury, short: true }],
+  stockChance: () => 1,
+ })).toBe(false);
+ expect(buys[0]!.npc).toBe('Betty');
+
+ // >=2 Laws + healthy Aubury -> retargets to Aubury, preserving Betty as first alt fallback.
+ expect(retargetVarrockTeleShop(buys, falador, {
+  magicLevel: 91,
+  spendableLaws: 23,
+  hasFire: true,
+  preShopAir: 97,
+  freeCoins: 10000,
+  rankedSellers: () => [betty, aubury],
+  stockChance: () => 1,
+ })).toBe(true);
+ expect(buys.every((b) => b.npc === 'Aubury')).toBe(true);
+ expect(buys[0]!.alts?.[0]?.npc).toBe('Betty');
+
+ // 2. shopBackedTeleBudget exposes 10 Air runes when bankAfter Air === 0 but shop buys Air and pre-shop Air >= 5.
+ const acct: any = { items: [], counts: {}, skills: { magic: 91 }, varps: {}, coins: 0 };
+ const bankForTele = [{ id: 563, count: 23 }, { id: 556, count: 97 }, { id: 554, count: 70 }];
+ const coinBank = [{ id: 995, count: 25000 }];
+ const withdraw = [{ id: 556, count: 97 }, { id: 554, count: 1 }, { id: 995, count: 5000 }];
+ const need = new Map([[556, 200], [554, 1]]);
+ const food = new Map<number, number>();
+ const baseBudget = spendableTeleBudget(acct, bankForTele, withdraw, [], need, food, nameOf);
+ expect(baseBudget.bank.find((r) => r.id === 556)).toBeUndefined();
+ const augBudget = shopBackedTeleBudget(baseBudget, buys, [], withdraw, nameOf);
+ expect(augBudget.bank.find((r) => r.id === 556)?.count).toBe(10);
+
+ // 3. applyShopBackedTeleAdds withdraws 2 Law + 1 Fire from bank, tops up Air buy +8 (103->111, atLeast 93->101) & +224 gp.
+ const applied = applyShopBackedTeleAdds(
+  [{ id: 563, count: 2 }, { id: 556, count: 8 }, { id: 554, count: 1 }],
+  withdraw,
+  buys,
+  [],
+  bankForTele,
+  need,
+  food,
+  coinBank,
+  () => 28,
+ );
+ expect(applied.bankAdds).toEqual([{ id: 563, count: 2 }, { id: 554, count: 1 }]);
+ expect(applied.shopAdds).toEqual([{ id: 556, count: 8 }]);
+ expect(applied.extraCoins).toBe(224);
+ expect(buys[0]!.count).toBe(111);
+ expect(buys[0]!.atLeast).toBe(101);
+ expect(withdraw.find((w) => w.id === 995)?.count).toBe(5224);
+
+ // 4. reserveForShopBuys relaxes Air reserve from 200 -> 89 so 97 carried Airs expose 8 spendable Airs for Varrock Tele.
+ const relaxed = reserveForShopBuys(need, buys, applied.shopAdds);
+ expect(relaxed.get(556)).toBe(89);
+ expect(relaxed.get(554)).toBe(1);
+ // No-op when shopAdds is empty.
+ expect(reserveForShopBuys(need, buys, [])).toBe(need);
+
+ // 5. trimShopTeleAdds cleanly reverts buys + extra coins on capacity trim.
+ trimShopTeleAdds(buys, withdraw, applied.shopAdds, applied.extraCoins);
+ expect(buys[0]!.count).toBe(103);
+ expect(buys[0]!.atLeast).toBe(93);
+ expect(withdraw.find((w) => w.id === 995)?.count).toBe(5000);
+});
