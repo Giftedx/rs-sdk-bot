@@ -752,7 +752,7 @@ export function regicideFrom(stage: number): number | undefined {
     const at = REGICIDE_STAGES.indexOf(`j${stage}` as (typeof REGICIDE_STAGES)[number]);
     return at < 0 ? undefined : at;
 }
-const RG = { summons: 3206, pendant: 3208, sulphur: 3209, sulphurDust: 3215, barrel: 3216, tar: 3220, cloth: 3224, rawRabbit: 3226, rabbit: 3228, message: 3207 };
+const RG = { summons: 3206, pendant: 3208, sulphur: 3209, quicklime: 3213, limeDust: 3214, sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224, rawRabbit: 3226, rabbit: 3228, message: 3207 };
 // The furnace, the still and the bomb take the pestle, pot, limestone and wool items at stage 11 -> 12; the second pass
 // and the Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
 export function regicideSpent(stage: number): readonly number[] {
@@ -764,7 +764,7 @@ export function regicideHeld(stage: number): readonly number[] {
     if (stage === 5) return [RG.barrel, RG.cloth, RG.pendant];
     if (stage >= 4 && stage <= 7) return [RG.barrel, RG.cloth];
     if (stage >= 8 && stage <= 10) return [RG.barrel, RG.tar, RG.cloth, RG.sulphur, RG.sulphurDust];
-    if (stage === 11) return [RG.tar, RG.sulphurDust, RG.cloth, RG.rawRabbit, RG.rabbit];
+    if (stage === 11) return [RG.fused, RG.lid, RG.mixQ, RG.mixS, RG.naphtha, RG.limeDust, RG.quicklime, RG.tar, RG.sulphurDust, RG.cloth, RG.rawRabbit, RG.rabbit];
     if (stage === 13) return [RG.message];
     return [];
 }

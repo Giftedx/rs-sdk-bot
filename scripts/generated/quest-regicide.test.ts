@@ -149,6 +149,8 @@ describe('Regicide cooked rabbit', () => {
     test('the Falador bank gives its cooked rabbit even when the pack holds a raw one', () => {
         expect(regicideBankWithdrawals(false).map(([re]) => re.test('Cooked rabbit'))).toEqual([false, true, false]);
         expect(regicideBankWithdrawals(true).some(([re]) => re.test('Cooked rabbit'))).toBe(false);
+        expect(regicideBankWithdrawals(false, false).some(([re]) => re.test('Coal'))).toBe(false);
+        expect(regicideBankWithdrawals(true, false).some(([re]) => re.test('Coal'))).toBe(false);
     });
     test('the Falador deposit keeps both rabbit forms, bomb parts, rope and unlisted items', () => {
         expect(keepForRegicide(233)).toBe(false); // Store the pestle for Eadgar's Ruse.

@@ -118,8 +118,12 @@ export function returnMeals(hp: number, pack: readonly {id: number; count: numbe
 
 // The Falador bank withdrawals. A cooked rabbit in the bank comes out even when the pack holds a raw one: the cook can
 // burn it (cooking_generic.dbrow cooking_generic_rabbit: 128-512 of 256, so half the time at Cooking 1).
-export function regicideBankWithdrawals(hasCookedRabbit: boolean): Array<[RegExp, number]> {
-    return [[/^rope$/i, 1], ...(hasCookedRabbit ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
+export function regicideBankWithdrawals(hasCookedRabbit: boolean, needCoal = true): Array<[RegExp, number]> {
+    return [
+        [/^rope$/i, 1],
+        ...(hasCookedRabbit ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]),
+        ...(needCoal ? [[/^coal$/i, 8] as [RegExp, number]] : []),
+    ];
 }
 
 const FALADOR_DEPOSITS = new Set([385, 379, 373, 365, 361, 329, 333, 2309, 2003, ITEM.pestle, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]);
@@ -612,7 +616,7 @@ try {
             await q.fail(`Falador bank not observed: ${opened.message ?? 'no bank rows'}`);
         // Meals and finished combat kit go in first so the pack has room for 8 coal, the second rope, rabbit and food.
         await depositPack(q.s, item => keepForRegicide(item.id));
-        for (const [re, n] of regicideBankWithdrawals(q.has(ITEM.rabbit))) {
+        for (const [re, n] of regicideBankWithdrawals(q.has(ITEM.rabbit), needNaphtha)) {
             const w = await q.s.bot.withdrawItem(re, n);
             if (!w.success && !(/rabbit/.test(re.source) && q.has(ITEM.rawRabbit))) console.log(`WARN withdraw ${re}: ${w.message}`);
         }
