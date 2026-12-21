@@ -2513,3 +2513,31 @@ test('same-tick clickDialogOption(0) is skipped after prior modal-closing action
 
     guard.stop();
 });
+
+test('stops resending interactNpc after "Someone else is fighting that."', async () => {
+    const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+    w.npcs.push(cow(-1));
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    await s.direct({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    advance();
+    w.interaction = null;
+    w.messages.push({ tick: s.tick() + 1, text: 'Someone else is fighting that.' });
+    advance(6);
+    expect(guard.stats().resends).toBe(0);
+    expect(w.interaction).toBeNull();
+    guard.stop();
+});
+
+test('stops resending interactNpc after "I can\'t reach that!"', async () => {
+    const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+    w.npcs.push(cow(-1));
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    await s.direct({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    advance();
+    w.interaction = null;
+    w.messages.push({ tick: s.tick() + 1, text: "I can't reach that!" });
+    advance(6);
+    expect(guard.stats().resends).toBe(0);
+    expect(w.interaction).toBeNull();
+    guard.stop();
+});
