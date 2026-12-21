@@ -1536,24 +1536,32 @@ test('accountPlanSchedule and planRowTicks(row, account) read the account its ow
     }
 });
 
-test('the goutweed rune step buys laws only when the account owns fewer than the Herblore XP left uses', () => {
+test('the goutweed rune step covers the crate, Sanfew and extra supply teleports together', () => {
     const runes = GOUTWEED_RUNES_STEP;
     expect((PLAN_ROWS['herb-druids'] as { steps: RowStep[] }).steps[0]).toBe(GOUTWEED_RUNES_STEP);
     expect(parseStep(runes.text).script).toBe('scripts/route/lundail-laws.ts');
-    expect(runes.text).toContain('lundail-laws.ts 75 RUNES_HELD=556:75,554:50,555:25');
-    const at = (xp: number, laws: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Herblore', xp }], bank: [{ id: 563, name: 'Law rune', count: laws }] }, 'Iron');
-    // Qual #6 (50690109447 s7/s8) entered plan-70-herb-druids at Herblore 92 (639,755 XP, 358,703 XP left) and ran out
-    // of 60 laws at trip 18 (~854 XP/herb + ~9 laws spent on secondary/shop teleports). Conservative 800 XP/herb + 12 spare
-    // requires 69 laws so 60 laws triggers a top-up to 75, while 69 skips.
+    expect(runes.text).toContain('lundail-laws.ts 81 RUNES_HELD=556:111,554:59,555:37');
+    const at = (xp: number, laws: number, air = 111, fire = 59, water = 37) => parseStatusView({
+        name: 'Iron', skills: [{ name: 'Herblore', xp }], bank: [
+            { id: 563, name: 'Law rune', count: laws }, { id: 556, name: 'Air rune', count: air },
+            { id: 554, name: 'Fire rune', count: fire }, { id: 555, name: 'Water rune', count: water },
+        ],
+    }, 'Iron');
     const left = XP_99 - 639_755;
-    const need = Math.ceil(left * 3 / (24 * 800)) + 12;
+    const trips = Math.ceil(left / (24 * 800));
+    const need = trips * 3 + 15;
     expect(need).toBeGreaterThan(60);
     expect(need).toBeLessThanOrEqual(75);
     expect(stepDecision(runes, at(639_755, 60)).run).toBe(true);
     expect(stepDecision(runes, at(639_755, need - 1)).run).toBe(true);
     expect(stepDecision(runes, at(639_755, need)).run).toBe(false);
-    // Near 99 the 12 spare laws plus remaining trips skip cleanly.
-    const nearNeed = Math.ceil(20_000 * 3 / (24 * 800)) + 12;
+    expect(stepDecision(runes, at(639_755, 81, 76)).run).toBe(true);
+    expect(stepDecision(runes, at(639_755, need, 102, 53, 34)).run).toBe(false);
+    expect(stepDecision(runes, at(639_755, need, 101, 53, 34)).run).toBe(true);
+    expect(stepDecision(runes, at(639_755, need, 102, 52, 34)).run).toBe(true);
+    expect(stepDecision(runes, at(639_755, need, 102, 53, 33)).run).toBe(true);
+    const nearNeed = Math.ceil(20_000 / (24 * 800)) * 3 + 15;
+    expect(stepDecision(runes, at(XP_99 - 20_000, nearNeed, 51, 19, 17)).run).toBe(false);
     expect(stepDecision(runes, at(XP_99 - 20_000, nearNeed)).run).toBe(false);
     expect(stepDecision(runes, at(XP_99 - 20_000, nearNeed - 1)).run).toBe(true);
     expect(stepDecision(runes, at(XP_99, 0)).run).toBe(false);

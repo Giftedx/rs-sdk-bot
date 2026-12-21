@@ -57,9 +57,8 @@ export interface RowStep {
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
      *  (bank, pack and gear counts of the last status; default 1). */
     skipIfOwnedMin?: number;
-    /** With skipIfOwnedIds, in place of skipIfOwnedMin: the step is skipped when the account owns what the XP left to
-     *  `level` in `skill` uses, ceil(XP left * perXp), plus `spare` (plan-row-live.ts ownedMinToSkip). */
-    skipIfOwnedPerXp?: { skill: string; level: number; perXp: number; spare: number };
+    /** Skip only when every supply covers the whole trips left to the target plus its reserve. */
+    skipIfOwnedPerXp?: { skill: string; level: number; xpPerTrip: number; supplies: readonly { id: number; perTrip: number; spare: number }[] };
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
     prayerBones?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
@@ -177,19 +176,24 @@ export const LUNDAIL_FLOAT_STEP: RowStep = {
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 45 },
 };
 // The runes of the goutweed trips of herb-druids (goutweed.ts goutweedTripRunes): Trollheim Teleport (2 law, 2 fire)
-// to the stronghold and Falador Teleport (1 law, 3 air, 1 water) to Sanfew. Measured Qual #6 (hosted run 50690109447
-// s7/s8, Herblore 92 -> 98): 17 trips yielded 401-403 herbs / 135 brewed / 344k-348k XP (~854 XP/herb, ~20.2k XP/trip),
-// plus ~9 laws for secondary/shop teleports (teleportRunesForLeg / Varrock shop), exhausting 60 laws 1 trip shy of 99.
-// GOUTWEED_TRIPS = 25 (75 laws) covers ~18-19 goutweed trips + secondary teleports + 3-4 spare trips; GOUTWEED_HERB_XP
-// = 800 and GOUTWEED_SPARE_LAWS = 12 keep skipIfOwnedPerXp conservative so partial law stocks top up cleanly.
-export const GOUTWEED_TRIPS = 25;
+// to the stronghold and Falador Teleport (1 law, 3 air, 1 water) to Sanfew. Run 50709991011 uses up to 9 extra
+// Varrock/Falador landings in 15 trips. Allow 15 supply casts over 22 trips, with either elemental rune available.
+export const GOUTWEED_TRIPS = 22;
 export const GOUTWEED_TRIP_HERBS = 24;
 export const GOUTWEED_HERB_XP = 800;
-export const GOUTWEED_SPARE_LAWS = 12;
+const supplyCasts = 15;
+const goutweedSupplies = [
+    { id: LAW_RUNE, perTrip: 3, spare: supplyCasts },
+    { id: 556, perTrip: 3, spare: 3 * supplyCasts },
+    { id: 554, perTrip: 2, spare: supplyCasts },
+    { id: 555, perTrip: 1, spare: supplyCasts },
+] as const;
+const [goutweedLaws, ...goutweedElements] = goutweedSupplies;
+const tripStock = ({ perTrip, spare }: typeof goutweedSupplies[number]) => perTrip * GOUTWEED_TRIPS + spare;
 export const GOUTWEED_RUNES_STEP: RowStep = {
-    text: `scripts/route/lundail-laws.ts ${3 * GOUTWEED_TRIPS} RUNES_HELD=556:${3 * GOUTWEED_TRIPS},554:${2 * GOUTWEED_TRIPS},555:${GOUTWEED_TRIPS}`,
-    skipIfOwnedIds: [LAW_RUNE], skipAtLevel: { skill: 'Herblore', level: 99 },
-    skipIfOwnedPerXp: { skill: 'Herblore', level: 99, perXp: 3 / (GOUTWEED_TRIP_HERBS * GOUTWEED_HERB_XP), spare: GOUTWEED_SPARE_LAWS },
+    text: `scripts/route/lundail-laws.ts ${tripStock(goutweedLaws)} RUNES_HELD=${goutweedElements.map(r => `${r.id}:${tripStock(r)}`).join(',')}`,
+    skipAtLevel: { skill: 'Herblore', level: 99 },
+    skipIfOwnedPerXp: { skill: 'Herblore', level: 99, xpPerTrip: GOUTWEED_TRIP_HERBS * GOUTWEED_HERB_XP, supplies: goutweedSupplies },
 };
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
