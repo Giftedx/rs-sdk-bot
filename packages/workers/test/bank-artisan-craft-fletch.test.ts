@@ -2,8 +2,10 @@ import { expect, test } from 'bun:test';
 import { atGlassStop, glassLevelUpStep } from '../src/bank-artisan/crafting';
 import {
     ENTRANA_SEAWEED_TOUR,
+    entranaCanApproachLocDirect,
     entranaGlassOptions,
     entranaGlassProduct,
+    entranaProductsToDrop,
     entranaSeaweedTake,
     entranaStartBank,
     entranaTelegrabRunes,
@@ -124,6 +126,32 @@ test('entranaTelegrabRunes takes two casts a cycle plus one spare cycle, capped 
     expect(entranaTelegrabRunes(530, 10, 32, 500)).toBe(0);
     expect(entranaTelegrabRunes(0, 10, 99, 500)).toBe(0);
     expect(entranaTelegrabRunes(5, 10, 99, 500)).toBe(4);
+});
+
+test('entranaProductsToDrop keeps one orb on final cycle and entranaCanApproachLocDirect gates on unobstructed rooms', () => {
+    const inv = [
+        { id: 1785, slot: 0 },
+        { id: 567, slot: 1 },
+        { id: 567, slot: 2 },
+        { id: 229, slot: 3 },
+        { id: 1925, slot: 4 },
+    ];
+    expect(entranaProductsToDrop(inv, false).map(i => i.slot)).toEqual([1, 2, 3]);
+    expect(entranaProductsToDrop(inv, true).map(i => i.slot)).toEqual([2, 3]);
+
+    // Range requires being inside the range house (past door 2822,3354); south tile 2822,3350 has a wall between it and 2822,3351.
+    expect(entranaCanApproachLocDirect('range', { worldX: 2821, worldZ: 3353, level: 0 })).toBe(true);
+    expect(entranaCanApproachLocDirect('range', { worldX: 2822, worldZ: 3350, level: 0 })).toBe(false);
+    expect(entranaCanApproachLocDirect('range', { worldX: 2824, worldZ: 3354, level: 0 })).toBe(false);
+
+    // Sandpit outdoor clearing south of the house.
+    expect(entranaCanApproachLocDirect('sandpit', { worldX: 2819, worldZ: 3343, level: 0 })).toBe(true);
+    expect(entranaCanApproachLocDirect('sandpit', { worldX: 2821, worldZ: 3352, level: 0 })).toBe(false);
+
+    // Furnace open south mouth (walls at x=2829 and z=3353).
+    expect(entranaCanApproachLocDirect('furnace', { worldX: 2832, worldZ: 3346, level: 0 })).toBe(true);
+    expect(entranaCanApproachLocDirect('furnace', { worldX: 2828, worldZ: 3346, level: 0 })).toBe(false);
+    expect(entranaCanApproachLocDirect('furnace', { worldX: 2832, worldZ: 3354, level: 0 })).toBe(false);
 });
 
 test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, and executes full on-island cycle', async () => {
