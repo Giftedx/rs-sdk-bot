@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797870334996,
+ "at": 1797870965335,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -57,7 +57,9 @@
     "--plan",
     "optimized",
     "--stage",
-    "plan-79-slayer-99"
+    "plan-79-slayer-99",
+    "--retry-repeat",
+    "plan-79-slayer-99:2"
    ],
    "enabled": true,
    "repeat": false,
@@ -87,7 +89,7 @@
     "--to",
     "plan-79-slayer-99",
     "--retry-repeat",
-    "plan-59-regicide"
+    "plan-79-slayer-99"
    ],
    "enabled": true,
    "repeat": false,
@@ -131,6 +133,26 @@
    "role": "rehearsal"
   },
   {
+   "account": "DeadHaggis",
+   "script": "scripts/ironman-live-run/live-runner.ts",
+   "args": [
+    "--account",
+    "DeadHaggis",
+    "--alt",
+    "Mightyrod",
+    "--arrav-alt",
+    "Fingerblastr",
+    "--plan",
+    "optimized",
+    "--resume",
+    "--ready-only"
+   ],
+   "enabled": true,
+   "repeat": false,
+   "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside MoreHaggis: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
+   "role": "rehearsal"
+  },
+  {
    "account": "HaggisIron",
    "script": "scripts/ironman-live-run/live-runner.ts",
    "args": [
@@ -144,7 +166,7 @@
     "optimized",
     "--resume",
     "--retry-repeat",
-    "plan-69-herb-druids:4"
+    "plan-73-rc-fire-yanille"
    ],
    "enabled": true,
    "repeat": false,
