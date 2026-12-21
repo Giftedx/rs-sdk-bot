@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, onceStart, runQuestArrav, seesPartner } from './quest-arrav';
+import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, onceStart, runQuestArrav, seesPartner, shouldHelperClearWeaponsmaster } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 import { GANG_PRESETS } from '../../packages/practice/src/presets-gang';
 
@@ -162,5 +162,20 @@ describe('Shield of Arrav quest script', () => {
         expect(ARRAV_KATRINE2_PLAN).toHaveLength(4);
         expect(ARRAV_CURATOR_PLAN).toHaveLength(12);
         expect(ARRAV_KING_PLAN).toHaveLength(7);
+    });
+
+    test('only a combat-ready helper clears Weaponsmaster, and resume/prepare recover safely', () => {
+        expect(shouldHelperClearWeaponsmaster({ attack: 99, strength: 99, defence: 99, hitpoints: 99 })).toBe(true);
+        expect(shouldHelperClearWeaponsmaster({ attack: 30, strength: 30, defence: 1, hitpoints: 35 })).toBe(true);
+        // RearGuard (dead at Weaponsmaster on DeadHaggis plan-19) and boundary misses.
+        expect(shouldHelperClearWeaponsmaster({ attack: 3, strength: 24, defence: 1, hitpoints: 17 })).toBe(false);
+        expect(shouldHelperClearWeaponsmaster({ attack: 29, strength: 30, defence: 30, hitpoints: 35 })).toBe(false);
+        expect(shouldHelperClearWeaponsmaster({ attack: 30, strength: 29, defence: 30, hitpoints: 35 })).toBe(false);
+        expect(shouldHelperClearWeaponsmaster({ attack: 30, strength: 30, defence: 30, hitpoints: 34 })).toBe(false);
+        const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
+        expect(source).toContain('if (shouldHelperClearWeaponsmaster(helperLevels(h))) await helperStore(h);');
+        expect(source).toContain("await q.talk('straven spare', NPC.straven, [], () => q.has(ITEM.key), AT.straven);");
+        expect(source).toContain('if (mainStage < 3 && !q.has(ITEM.half1) && q.cnt(ITEM.cert) < 2 && q.cheb(AT.store.x, AT.store.z) > 2)');
+        expect(source).not.toContain("if (traded) return await h.end(true, 'phoenix-traded');");
     });
 });
