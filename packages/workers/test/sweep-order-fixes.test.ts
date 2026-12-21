@@ -24,19 +24,20 @@ test('Regicide accepts both prepped and raw supplies for its two bridge crossing
     expect(plan(0, 0)).toEqual([2, undefined]);
 });
 
-test('Prince Ali carries enough for a full dialogue after two interrupted first handoffs', () => {
+test('Prince Ali stages coins for Rusty Anchor beers and wornKitPlan trims explicit beer needs at Attack >= 60', () => {
     expect(countItems(presetFor('prince').inventory ?? [], 1917)).toBe(5);
-    const base = needs(presetFor('prince'), false, 'prince');
-    // Low-Attack accounts keep the 5-beer safety buffer against level-21 Jail Guard interruptions.
-    expect(wornKitPlan('prince', base, [], [], [], undefined, PRINCE_SAFE_ATTACK_LEVEL - 1).need.get(1917)).toBe(5);
-    expect(wornKitPlan('prince', base, [], [], [], undefined, 1).need.get(1917)).toBe(5);
-    // Attack >= 60 trims to the exact 3 beers Joe drinks so Barbarian Village's 3 spawns satisfy in one trip (no spawn-depleted relog).
-    expect(wornKitPlan('prince', base, [], [], [], undefined, PRINCE_SAFE_ATTACK_LEVEL).need.get(1917)).toBe(PRINCE_HIGH_ATTACK_BEERS);
-    expect(wornKitPlan('prince', base, [], [], [], undefined, 99).need.get(1917)).toBe(3);
+    const staged = needs(presetFor('prince'), false, 'prince');
+    expect(staged.has(1917)).toBe(false);
+    expect(staged.get(995)).toBe((presetFor('prince').coins ?? 0) + 10);
+    // Callers with an explicit 5-beer base still trim to 3 at Attack >= 60 and keep 5 below it.
+    const explicit = new Map(staged);
+    explicit.set(1917, 5);
+    expect(wornKitPlan('prince', explicit, [], [], [], undefined, PRINCE_SAFE_ATTACK_LEVEL - 1).need.get(1917)).toBe(5);
+    expect(wornKitPlan('prince', explicit, [], [], [], undefined, 1).need.get(1917)).toBe(5);
+    expect(wornKitPlan('prince', explicit, [], [], [], undefined, PRINCE_SAFE_ATTACK_LEVEL).need.get(1917)).toBe(PRINCE_HIGH_ATTACK_BEERS);
+    expect(wornKitPlan('prince', explicit, [], [], [], undefined, 99).need.get(1917)).toBe(3);
     // Resumed runs with beers already spent (0 in base) must not re-add beers.
-    const resumed = new Map(base);
-    resumed.delete(1917);
-    expect(wornKitPlan('prince', resumed, [], [], [], undefined, 99).need.get(1917)).toBeUndefined();
+    expect(wornKitPlan('prince', staged, [], [], [], undefined, 99).need.get(1917)).toBeUndefined();
 });
 
 test('a long walk follows its route plan in place of the bank-hub walk', () => {

@@ -9,6 +9,7 @@
 // PRINCE_FROM=<stage>: it skips each talk done, and at 20 each disguise part it holds; Leela first, who gives the key
 // when Osman made it. Benches: extra:sweep-prince-resume-*.
 import { openQuest, type PlanToken } from './quest-lib';
+import { PRINCE_BEER_MIN, princeBeerTarget } from '../../packages/workers/src/quest/sweep-needs';
 
 const HASSAN = { x: 3302, z: 3163 };
 const OSMAN = { x: 3286, z: 3180 };
@@ -17,9 +18,14 @@ const JOE = { x: 3123, z: 3245 };
 const NED = { x: 3100, z: 3258 };
 const AGGIE = { x: 3086, z: 3259 };
 const LEELA = { x: 3113, z: 3263 };
+const RUSTY_ANCHOR_BARTENDER = { x: 3045, z: 3257 };        // area_port_sarim/scripts/bartender.rs2:1-41 (2 gp/beer)
+const RUSTY_ANCHOR_STAND = { x: 3048, z: 3257 };            // open pub floor east of bar counter (maps/m47_50.jm2)
+const RUSTY_ANCHOR_DOOR = { x: 3053, z: 3259 };             // east pub door loc_1531 (maps/m47_50.jm2:7806)
+// bartender.rs2:7-41: p_choice2("Could I buy a beer please?", 1) -> chatplayer -> chatnpc -> chatplayer -> inv_add + mesbox.
+const RUSTY_ANCHOR_BEER_PLAN: readonly PlanToken[] = [2461, 'R', 'R', 'R', 'R'];
 const GATE = { x: 3268, z: 3227 };                          // Al Kharid toll gate (border_gate.rs2, 10 coins)
 const ALIDOOR = { id: 2881, x: 3123, z: 3243 };            // the cell door, north wall of 3123,3243 (maps/m48_50.jm2)
-const ITEM = { wool: 1759, dye: 1765, skirt: 1013, rope: 954, clay: 1761, bar: 2349, beer: 1917, wig: 2421, blond: 2419, paste: 2424, print: 2423, key: 2418 };
+const ITEM = { wool: 1759, dye: 1765, skirt: 1013, rope: 954, clay: 1761, bar: 2349, beer: 1917, wig: 2421, blond: 2419, paste: 2424, print: 2423, key: 2418, coins: 995, barcrawlCard: 455 };
 
 const q = await openQuest({ cap: 2000, lumbridgeOk: true, burst: true });
 const FROM = q.stageFrom('PRINCE_FROM');
@@ -173,6 +179,38 @@ try {
         await q.opLoc(altar, q.opIndex(altar, /^pray/i));
         await q.waitUntil(() => pts() >= max, 20);
     };
+    // Buy Joe's beers (2 gp each) from the Rusty Anchor Inn bartender (3045,3257), 34 tiles west of Aggie (3086,3259),
+    // instead of walking to Barbarian Village Longhall during sweep staging (sweep-needs.ts QUEST_OPTIONAL).
+    const ensureBeers = async (): Promise<void> => {
+        const target = princeBeerTarget(
+            q.s.sdk.getSkill('Attack')?.baseLevel ?? 1,
+            q.st()?.player?.combatLevel ?? 3,
+        );
+        if (q.cnt(ITEM.beer) >= target) return;
+        const missing = target - q.cnt(ITEM.beer);
+        if (q.cnt(ITEM.coins) < missing * 2) {
+            if (q.cnt(ITEM.beer) >= PRINCE_BEER_MIN) return;
+            await q.fail(`short of coins for rusty anchor beers: need ${missing * 2} gp, have ${q.cnt(ITEM.coins)}`);
+        }
+        await q.walk('to rusty anchor', [{ x: RUSTY_ANCHOR_STAND.x, z: RUSTY_ANCHOR_STAND.z, tol: 2 }]);
+        for (let b = 0; b < 6 && q.cnt(ITEM.beer) < target && q.cnt(ITEM.coins) >= 2; b++) {
+            const before = q.cnt(ITEM.beer);
+            await q.talk(
+                'rusty anchor beer',
+                /^bartender$/i,
+                [/could i buy a beer please/i],
+                () => q.cnt(ITEM.beer) > before,
+                RUSTY_ANCHOR_BARTENDER,
+                40,
+                false,
+                q.has(ITEM.barcrawlCard) ? undefined : RUSTY_ANCHOR_BEER_PLAN,
+            );
+        }
+        if (q.cnt(ITEM.beer) < PRINCE_BEER_MIN) await q.fail(`rusty anchor beers ${q.cnt(ITEM.beer)}/${target}`);
+        if (!q.canCast('magic:lumbridge_teleport') && q.shutAt?.(RUSTY_ANCHOR_DOOR.x, RUSTY_ANCHOR_DOOR.z)) {
+            await q.openDoor('rusty anchor door out', RUSTY_ANCHOR_DOOR.x, RUSTY_ANCHOR_DOOR.z);
+        }
+    };
 
     // 1. Hassan: "Can I help you? You must need some help here in the desert." sets 10 (hassan.rs2:1-10).
     if (FROM < 10) {
@@ -236,6 +274,7 @@ try {
             await q.talk('aggie', /^aggie$/i, [/make skin paste/i, /mix me some skin paste/i], () => q.has(ITEM.paste), AGGIE, 60);
             q.milestone('paste');
         }
+        if (x() < GATE.x) await ensureBeers();
 
         // 6. Al Kharid: Osman takes the print and the bar; the key is made (osman.rs2:107-126).
         if (needKey) {
@@ -258,6 +297,7 @@ try {
     if (FROM < 100) {
         // A resume from 30 starts at Hassan's palace.
         if (x() >= GATE.x) { await lumbridge('lumbridge teleport jail', { x: 3128, z: 3247 }); await fillPrayer(); }
+        if (FROM < 40) await ensureBeers();
         await q.walk('to jail 2', [{ x: 3128, z: 3247, tol: 1 }]);
         await protectMelee(true);
         await jailDoor();

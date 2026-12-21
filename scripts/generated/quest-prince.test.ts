@@ -2,16 +2,25 @@ import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-function runPrinceAtCombat75(prayerGuard: '0' | '1', interruptions = 0) {
+function runPrinceAtCombat75(
+    prayerGuard: '0' | '1',
+    interruptions = 0,
+    opts?: { initialBeers?: number; coins?: number; combatLevel?: number; attackLevel?: number; canTeleport?: boolean; from?: number },
+) {
     const root = resolve(import.meta.dir, '../..');
     const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
     const script = pathToFileURL(resolve(root, 'scripts/generated/quest-prince.ts')).href;
+    const initialBeers = opts?.initialBeers ?? 3 + interruptions;
+    const initialCoins = opts?.coins ?? 0;
+    const combatLevel = opts?.combatLevel ?? 75;
+    const attackLevel = opts?.attackLevel ?? 43;
+    const canTeleport = opts?.canTeleport ?? true;
+    const fromStage = opts?.from ?? 0;
     const code = `import { mock } from 'bun:test';
     const events = [];
-    let wx = 3128, wz = 3247, doorOpen = true, activeMelee = false, dlgOpen = false, lastNpc = '';
-    const counts = { 1759: 3, 1765: 1, 1013: 1, 954: 1, 1761: 1, 2349: 1, 1917: 3, 2418: 0, 2419: 0, 2421: 0, 2423: 0, 2424: 0 };
+    let wx = 3128, wz = 3247, doorOpen = true, activeMelee = false, dlgOpen = false, lastNpc = '', pubDoorShut = true;
+    const counts = { 1759: 3, 1765: 1, 1013: 1, 954: 1, 1761: 1, 2349: 1, 1917: ${initialBeers}, 995: ${initialCoins}, 2418: 0, 2419: 0, 2421: 0, 2423: 0, 2424: 0 };
     let interrupted = ${interruptions};
-    counts[1917] += interrupted;
     const npcs = [
         { index: 1, name: 'Lady Keli', x: 3128, z: 3244, distance: 1, reachable: true },
         { index: 2, name: 'Joe', x: 3123, z: 3245, distance: 1, reachable: true },
@@ -28,17 +37,17 @@ function runPrinceAtCombat75(prayerGuard: '0' | '1', interruptions = 0) {
                 return { success: true };
             },
             sdk: {
-                getSkill: () => ({ baseLevel: 43, level: 43 }),
+                getSkill: (name) => name === 'Attack' ? ({ baseLevel: ${attackLevel}, level: ${attackLevel} }) : ({ baseLevel: 43, level: 43 }),
                 getDialog: () => null,
             },
         },
         msgCount: () => 1,
-        canCast: () => true,
+        canCast: () => ${canTeleport},
         prayerGuardOn: () => ${JSON.stringify(prayerGuard !== '0')},
         protectPrayer: () => ({ release() {} }),
         holdPrayer: () => ({ release() {} }),
         st: () => ({
-            player: { combatLevel: 75, worldX: wx, worldZ: wz },
+            player: { combatLevel: ${combatLevel}, worldX: wx, worldZ: wz },
             prayers: { prayerPoints: 43, activePrayers: { 14: activeMelee } },
             nearbyNpcs: npcs,
             opFeedback: {},
@@ -54,7 +63,7 @@ function runPrinceAtCombat75(prayerGuard: '0' | '1', interruptions = 0) {
         dialogOpen: () => dlgOpen,
         planFor: () => undefined,
         milestone: () => {},
-        stageFrom: (env) => Number(process.env[env] ?? 0),
+        stageFrom: (env) => Number(process.env[env] ?? ${fromStage}),
         guard: async () => {},
         waitTicks: async () => {},
         waitUntil: async () => true,
@@ -70,9 +79,11 @@ function runPrinceAtCombat75(prayerGuard: '0' | '1', interruptions = 0) {
             const p = pts[pts.length - 1];
             if (p) { wx = p.x; wz = p.z; }
         },
+        shutAt: (dx, dz) => dx === 3053 && dz === 3259 && pubDoorShut ? { id: 1531, x: dx, z: dz } : null,
         openDoor: async (label, dx, dz) => {
             events.push({ type: 'openDoor', label, x: dx, z: dz });
             if (dx === 3128 && dz === 3246) doorOpen = !doorOpen;
+            if (dx === 3053 && dz === 3259) pubDoorShut = false;
         },
         findLoc: (pred) => {
             const gate = { id: 2882, name: 'Border gate', x: 3268, z: 3227, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] };
@@ -109,11 +120,12 @@ function runPrinceAtCombat75(prayerGuard: '0' | '1', interruptions = 0) {
             if (label === 'cell door') { wx = 3123; wz = 3243; }
             await fn();
         },
-        talk: async (label) => {
-            events.push({ type: 'talk', label, doorOpen, wx, wz });
+        talk: async (label, _re, _pats, _ok, _home, _maxTicks, _stopOpen, plan) => {
+            events.push({ type: 'talk', label, doorOpen, wx, wz, plan });
             if (label === 'keli') counts[2423] = 1;
             if (label === 'ned') counts[2421] = 1;
             if (label === 'aggie') counts[2424] = 1;
+            if (label === 'rusty anchor beer') { counts[995] -= 2; counts[1917]++; }
             if (label === 'osman 2') counts[2423] = 0;
             if (label === 'leela') counts[2418] = 1;
             if (label === 'joe') counts[1917] = 0;
@@ -149,6 +161,25 @@ test('Joe gets three beers in one conversation after two interrupted offers', ()
     const run = runPrinceAtCombat75('1', 2);
     expect(run.ok).toBe(true);
     expect(run.events.filter(e => e.type === 'offer')).toEqual([5, 4, 3].map(beers => ({ type: 'offer', beers, doorOpen: false })));
+});
+
+test('quest-prince buys 3 beers at Rusty Anchor Inn after Aggie when starting without beers', () => {
+    const run = runPrinceAtCombat75('1', 0, { initialBeers: 0, coins: 20, combatLevel: 75, attackLevel: 99, canTeleport: true });
+    expect(run.ok).toBe(true);
+    const buys = run.events.filter(e => e.type === 'talk' && e.label === 'rusty anchor beer');
+    expect(buys.length).toBe(3);
+    expect(buys[0]?.plan).toEqual([2461, 'R', 'R', 'R', 'R']);
+    // With Lumbridge Teleport available, exits directly by teleport without opening pub door.
+    expect(run.events.some(e => e.type === 'openDoor' && e.label === 'rusty anchor door out')).toBe(false);
+    // Low-combat account without teleport buys 5 beers and opens the pub door on foot.
+    const low = runPrinceAtCombat75('1', 0, { initialBeers: 0, coins: 20, combatLevel: 20, attackLevel: 20, canTeleport: false });
+    expect(low.ok).toBe(true);
+    expect(low.events.filter(e => e.type === 'talk' && e.label === 'rusty anchor beer').length).toBe(5);
+    expect(low.events.some(e => e.type === 'openDoor' && e.label === 'rusty anchor door out')).toBe(true);
+    // Resume from stage 40 (Joe already drunk) never detours to Rusty Anchor Inn.
+    const resume40 = runPrinceAtCombat75('1', 0, { initialBeers: 0, coins: 20, from: 40 });
+    expect(resume40.ok).toBe(true);
+    expect(resume40.events.some(e => e.label === 'rusty anchor beer')).toBe(false);
 });
 
 test('quest-prince shuts the jail door and protects above combat 52 (draynor jailguard aggressive_melee)', () => {
