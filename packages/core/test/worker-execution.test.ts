@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import { workerExecution } from '../src/worker-execution';
+import { logout } from '../src/logout';
+import { logoutAdapter } from '../src/bot';
 import { waitTicks, waitUntil } from '../src/ticks';
 import { walkPath, walkRoute } from '../src/walk';
 import { fakeSession, at } from './fake';
@@ -114,4 +116,75 @@ test('guarded proxy caches method wrappers across accesses and refreshes if reas
     const fn3 = sdk.getState;
     expect(fn3).not.toBe(fn1);
     expect(fn3()).toBe(99);
+});
+
+test('cleanup onTick receives ticks after stop while cancelled work and post-stop uncontextualized listeners stay blocked', async () => {
+    const scope = workerExecution(() => {});
+    const listeners = new Set<() => void>();
+    const emit = () => { for (const cb of [...listeners]) cb(); };
+    const session = scope.bind({
+        sdk: { getState: () => ({}) },
+        bot: {},
+        direct: async () => ({ success: true }),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+    } as unknown as Session);
+
+    let preStopUnscoped = 0;
+    session.onTick(() => { preStopUnscoped++; });
+    emit();
+    expect(preStopUnscoped).toBe(1);
+
+    scope.stop('done');
+    emit();
+    expect(preStopUnscoped).toBe(1);
+
+    let runTicks = 0, postStopUnscoped = 0, cleanupTicks = 0;
+    scope.run(() => session.onTick(() => { runTicks++; }));
+    session.onTick(() => { postStopUnscoped++; });
+    const offCleanup = scope.cleanup(() => session.onTick(() => { cleanupTicks++; }));
+    emit();
+    expect(runTicks).toBe(0);
+    expect(postStopUnscoped).toBe(0);
+    expect(cleanupTicks).toBe(1);
+    offCleanup();
+    emit();
+    expect(cleanupTicks).toBe(1);
+});
+
+test('lockstep logout inside execution.cleanup closes open bank then logs out on next tick', async () => {
+    const scope = workerExecution(() => {});
+    const listeners = new Set<() => void>();
+    const emit = () => { for (const cb of [...listeners]) cb(); };
+    let bankOpen = true;
+    let endResolve!: (v: { reason: string }) => void;
+    const ended = new Promise<{ reason: string }>(r => { endResolve = r; });
+    const actions: Array<{ type: string; componentId?: number; reason?: string }> = [];
+    const session = scope.bind({
+        sdk: { getState: () => ({ inGame: true, bank: { isOpen: bankOpen } }) },
+        bot: {},
+        ended,
+        direct: async (a: { type: string; componentId?: number; reason?: string }) => {
+            actions.push(a);
+            if (a.type === 'closeModal') bankOpen = false;
+            if (a.type === 'clickComponent' && !bankOpen) endResolve({ reason: 'logged-out' });
+            return { success: true };
+        },
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+    } as unknown as Session);
+
+    scope.stop('worker finished');
+    const outPromise = scope.cleanup(async () => {
+        await Promise.resolve(); // async boundary before settle/logout
+        return logout(logoutAdapter(session), 5000, { lockstep: true });
+    });
+    await flush();
+    expect(actions).toEqual([{ type: 'closeModal', reason: 'logout' }]);
+    expect(listeners.size).toBe(1);
+    emit();
+    expect(await outPromise).toBe('logged-out');
+    expect(actions).toEqual([
+        { type: 'closeModal', reason: 'logout' },
+        { type: 'clickComponent', componentId: 2458, reason: 'SDK' },
+    ]);
+    expect(listeners.size).toBe(0);
 });

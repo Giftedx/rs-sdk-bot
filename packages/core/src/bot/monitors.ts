@@ -58,11 +58,20 @@ export const randomEventsOf = (s: Session): RandomEventWatch | undefined => rand
 // The death recovery of a session that runs now, or undefined. An end step that walks waits for it first.
 export const deathRecoveryOf = (s: Session): Promise<unknown> | undefined => deathRecoveries.get(s);
 
-// The session as logout() takes it (logout.ts): the logout click, the session's end, and optional tick notifier.
-export const logoutAdapter = (s: Pick<Session, 'direct' | 'ended'> & Partial<Pick<Session, 'onTick'>>) => ({
-    sdk: { sendClickComponent: (id: number) => s.direct({ type: 'clickComponent', componentId: id, reason: 'SDK' }) },
+// The session as logout() takes it (logout.ts): the logout click, modal close, state reader, session end, and optional tick notifier.
+export const logoutAdapter = (
+    s: Pick<Session, 'direct' | 'ended'> & Partial<Pick<Session, 'onTick'>> & {
+        sdk?: { getState?: () => ReturnType<Session['sdk']['getState']> };
+    },
+) => ({
+    sdk: {
+        sendClickComponent: (id: number) => s.direct({ type: 'clickComponent', componentId: id, reason: 'SDK' }),
+        sendCloseModal: () => s.direct({ type: 'closeModal', reason: 'logout' }),
+        ...(typeof s.sdk?.getState === 'function' ? { getState: () => s.sdk!.getState!() } : {}),
+    },
+    direct: (action: { type: 'closeModal'; reason: string }) => s.direct(action),
     ended: s.ended,
-    ...(s.onTick ? { onTick: s.onTick } : {}),
+    ...(s.onTick ? { onTick: (cb: () => void) => s.onTick!(cb) } : {}),
 });
 
 // Logs one session out in game. The click skips the action queue, and is retried through the combat window.

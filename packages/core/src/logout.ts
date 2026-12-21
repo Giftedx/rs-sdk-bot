@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isServiceWindowOpen } from './windows';
+import { isAnyWindowOpen } from './windows';
 
 // The logout click interval when no tick clock paces it. It is shorter than one live tick (LIVE_TICK_MS), so every
 // tick gets at least one click.
@@ -46,7 +46,7 @@ export async function logout(
         sdk: {
             sendClickComponent(id: number): Promise<unknown>;
             sendCloseModal?: () => Promise<unknown>;
-            getState?: () => { inGame?: boolean; modalOpen?: boolean; bank?: { isOpen?: boolean }; shop?: { isOpen?: boolean }; trade?: { isOpen?: boolean } } | null;
+            getState?: () => { inGame?: boolean; modalOpen?: boolean; dialog?: { isOpen?: boolean } | null; interface?: { isOpen?: boolean } | null; bank?: { isOpen?: boolean } | null; shop?: { isOpen?: boolean } | null; trade?: { isOpen?: boolean } | null; ge?: { isOpen?: boolean } | null } | null;
         };
         direct?: (action: { type: 'closeModal'; reason: string }) => Promise<unknown>;
         ended: Promise<{ reason: string }>;
@@ -106,16 +106,28 @@ export async function logout(
     };
     await Promise.resolve(); // let an already-ended session show before the first click
     let ticks = 0;
+    let closedModalOnce = false;
     while (ended === null && Date.now() < deadline && (!tickMode || ticks < maxTicks)) {
         if (ticks > 0 && opts.interrupt?.()) return 'interrupted';
         const st = s.sdk.getState?.();
         if (!tickMode || ticks === 0 || st?.inGame !== false) {
-            // Rev 289 isComponentVisible rejects sidebar logout (2458) while a side modal (bank/shop/trade) is open.
-            if (st?.modalOpen || isServiceWindowOpen(st)) {
-                if (typeof s.sdk.sendCloseModal === 'function') void s.sdk.sendCloseModal().catch(() => {});
-                else if (typeof s.direct === 'function') void s.direct({ type: 'closeModal', reason: 'logout' }).catch(() => {});
+            // Rev 289 isComponentVisible rejects sidebar logout (2458) while a side modal (bank/shop/trade) is open,
+            // and CloseModalHandler defers player.closeModal() to processQueues() after IfButtonHandler runs.
+            // On the first open-modal tick, send CloseModal alone so the next tick clicks logout with 0 refused packets.
+            let closedNow = false;
+            if (isAnyWindowOpen(st)) {
+                if (typeof s.sdk.sendCloseModal === 'function') {
+                    void s.sdk.sendCloseModal().catch(() => {});
+                    closedNow = true;
+                } else if (typeof s.direct === 'function') {
+                    void s.direct({ type: 'closeModal', reason: 'logout' }).catch(() => {});
+                    closedNow = true;
+                }
             }
-            void s.sdk.sendClickComponent(id).catch(() => {});
+            if (!closedNow || closedModalOnce) {
+                void s.sdk.sendClickComponent(id).catch(() => {});
+            }
+            if (closedNow) closedModalOnce = true;
             ticks++;
         }
         const remaining = Math.max(0, deadline - Date.now());
