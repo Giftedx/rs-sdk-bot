@@ -3055,6 +3055,42 @@ test('a route worker fault while the sweep plans teleport runes is no plan, not 
  const fault=async()=>{throw Error('route worker failed: out of memory');};
  expect(await planTeleportRunes(offWorld,from,to,acct,[{id:563,count:2},{id:556,count:6}],id=>names.get(id),n=>ids.get(n),5000,fault)).toEqual([]);
 });
+
+test('planTeleportRunes with priceDetour=true skips bank detours beaten by direct travel and extracts runes from plan.bank.then', async () => {
+ const {planTeleportRunes}=await import('../src/quest/sweep');
+ const names=new Map([[563,'lawrune'],[556,'airrune'],[557,'earthrune'],[995,'coins']]);
+ const ids=new Map([...names.entries()].map(([id,n])=>[n,id]));
+ const from={x:2808,z:3086,level:0},to={x:2881,z:2948,level:0};
+ const acct={items:[],counts:{},coins:0,skills:{Magic:60},quests:{}} as any;
+ const bank=[{id:563,count:20},{id:556,count:60},{id:557,count:20},{id:995,count:5000}];
+ const offWorld={offThread:true,route:()=>{throw Error('the game thread must not search');}} as any;
+ const seen: { acctLaws: number; stock: unknown }[] = [];
+
+ // Direct walk beats bank detour (plan.bank undefined, e.g. Tai Bwo Wannai -> Shilo Village): returns [].
+ const noDetour=await planTeleportRunes(offWorld,from,to,acct,bank,id=>names.get(id),n=>ids.get(n),5000,async(_f,_t,a,stock)=>{
+  seen.push({acctLaws:a.counts?.lawrune??0,stock});
+  return {cost:95,legs:[{kind:'walk',from,to,cost:95}]} as any;
+ },true);
+ expect(noDetour).toEqual([]);
+ expect(seen[0]).toEqual({acctLaws:0,stock:{coins:0,items:{lawrune:20,airrune:60,earthrune:20}}});
+
+ // Bank detour beats direct travel (plan.bank chosen): extracts spell runes from plan.bank.then (not plan.legs).
+ const withDetour=await planTeleportRunes(offWorld,from,to,acct,bank,id=>names.get(id),n=>ids.get(n),5000,async()=>{
+  return {
+   cost:60,
+   legs:[{kind:'walk',from,to:{x:3092,z:3243,level:0},cost:5}],
+   bank:{
+    at:{x:3092,z:3243,level:0},coins:0,items:{lawrune:1,airrune:3,earthrune:1},
+    then:[{kind:'travel',travel:{kind:'spell',name:'lumbridge',runes:[{item:'lawrune',count:1},{item:'airrune',count:3},{item:'earthrune',count:1}]}}],
+   },
+  } as any;
+ },true);
+ expect(withDetour).toEqual([{id:563,count:1},{id:556,count:3},{id:557,count:1}]);
+
+ // Route worker fault under priceDetour=true returns [] cleanly.
+ const fault=async()=>{throw Error('route worker busy');};
+ expect(await planTeleportRunes(offWorld,from,to,acct,bank,id=>names.get(id),n=>ids.get(n),5000,fault,true)).toEqual([]);
+});
 test('the far walk takes a route worker fault as no plan and walks the ground; an aborted run still rejects', async () => {
  const {sweepPlan}=await import('../src/quest/sweep');
  const {executionContext}=await import('../../../vendor/rs-sdk/sdk/execution-context');
