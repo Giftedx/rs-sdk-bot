@@ -6,7 +6,7 @@
   "windows": 24
  },
  "packages/core/test/fleet-trade-claim-async.test.ts": {
-  "windows": 31
+  "windows": 16
  },
  "packages/core/test/fleet-trade-claim.test.ts": {
   "windows": 30
@@ -15,15 +15,11 @@
   "linux": 124,
   "windows": 96
  },
- "packages/core/test/route-scope-labels.test.ts": {
-  "linux": 18,
-  "windows": 15
- },
  "packages/core/test/session-lifecycle.test.ts": {
   "windows": 18
  },
  "packages/core/test/session-recovery-permit.test.ts": {
-  "windows": 32
+  "windows": 16
  },
  "packages/core/test/world-golden.test.ts": {
   "linux": 140,
@@ -50,8 +46,5 @@
  },
  "scripts/fleet-owner-claim.test.ts": {
   "windows": 15
- },
- "scripts/fleet-sync.test.ts": {
-  "windows": 20
  }
 }
