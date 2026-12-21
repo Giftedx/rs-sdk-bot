@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     GRAIL_EXCALIBUR_SWITCH_HP,
     GRAIL_MELEE_WEAPONS,
+    GRAIL_PERCIVAL_SACKS_PLAN,
     grailCanFlick,
     grailMainWeapon,
     grailTitanAttackCapOk,
@@ -58,5 +59,9 @@ describe('Holy Grail Black Knight Titan melee & zero-drain prayer helpers', () =
         expect(grailCanFlick(42, 2, 40)).toBe(false);
         expect(grailCanFlick(47, 2, 4)).toBe(false);
         expect(grailCanFlick(47, 0, 40)).toBe(false);
+    });
+
+    test('GRAIL_PERCIVAL_SACKS_PLAN matches [oploc2,percy_sacks] -> @percival_found -> @percival_father (11 tokens)', () => {
+        expect([...GRAIL_PERCIVAL_SACKS_PLAN]).toEqual(['R', 'R', 2473, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R']);
     });
 });

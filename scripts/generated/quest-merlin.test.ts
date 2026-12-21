@@ -84,3 +84,40 @@ test('sweepPlanShortcut skips short spell teleports whose plan cost does not bea
     )).toBe(true);
     expect(sweepPlanShortcut(null, { x: 2807, z: 3451, level: 0 }, { x: 2762, z: 3440, level: 0 }, [])).toBe(false);
 });
+
+test('inline Merlin dialog burst plans match RS2 page and choice counts with entry guards', () => {
+    const source = readFileSync('scripts/generated/quest-merlin.ts', 'utf8');
+    const parsePlan = (name: string): (string | number)[] => {
+        const m = source.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\] as const;`));
+        expect(m).toBeTruthy();
+        return m![1]!.split(',').map(s => s.trim()).filter(Boolean).map(t => t === "'R'" ? 'R' : Number(t));
+    };
+    const catherby = parsePlan('MERLIN_CATHERBY_CRATE_PLAN');
+    expect(catherby).toHaveLength(24);
+    expect(catherby.filter(t => t === 'R')).toHaveLength(22);
+    expect(catherby.filter(t => t === 2461)).toHaveLength(2);
+
+    const keep = parsePlan('MERLIN_KEEP_CRATE_PLAN');
+    expect(keep).toHaveLength(22);
+    expect(keep.filter(t => t === 'R')).toHaveLength(20);
+    expect(keep.filter(t => t === 2461)).toHaveLength(2);
+
+    const morgan = parsePlan('MERLIN_MORGAN_PLAN');
+    expect(morgan).toHaveLength(14);
+    expect(morgan.filter(t => t === 'R')).toHaveLength(12);
+    expect(morgan[1]).toBe(2471);
+    expect(morgan[11]).toBe(2472);
+
+    const beggar = parsePlan('MERLIN_BEGGAR_PLAN');
+    expect(beggar).toHaveLength(9);
+    expect(beggar.filter(t => t === 'R')).toHaveLength(8);
+    expect(beggar[2]).toBe(2461);
+
+    expect(parsePlan('MERLIN_THRANTAX_PRE_PLAN')).toEqual(['R', 'R']);
+    expect(parsePlan('MERLIN_THRANTAX_POST_PLAN')).toEqual(['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R']);
+
+    expect(source).toContain('/crate is empty/i.test(dlgText())');
+    expect(source).toContain('/spare my son/i.test(dlgText())');
+    expect(source).toContain('/my family and i are starving/i.test(dlgText())');
+    expect(source).toContain('/mighty spirit appears/i.test(dlgText())');
+});
