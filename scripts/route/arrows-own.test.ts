@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, arrowAssemblyClicks, isSafeDraynorTree, planArrowsOwn, shaftChopMode, shaftLogsStillNeeded } from './arrows-own';
+import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, VARROCK_EAST_BANK, VARROCK_WEST_BANK, arrowAssemblyClicks, arrowsOwnFinalBank, isSafeDraynorTree, planArrowsOwn, postLoweBank, shaftChopMode, shaftLogsStillNeeded } from './arrows-own';
 import { nativeArrowProfile } from '../../packages/workers/src/bank-artisan/fletching';
 import { parsePen } from '../../packages/workers/src/gather';
 
@@ -134,4 +134,16 @@ test('isSafeDraynorTree accepts safe Draynor normal trees and rejects jail guard
 
 test("the shop call of runFeathers (no pen) gathers at arrows-own's Lumbridge pen when the shop is skipped", () => {
     expect(parsePen(undefined)).toEqual({ x: LUMBRIDGE_CHICKENS.x, z: LUMBRIDGE_CHICKENS.z });
+});
+
+test('postLoweBank and arrowsOwnFinalBank keep in-place assembly at Varrock East Bank instead of Ardougne/West detours', () => {
+    const ardySouth = { x: 2655, z: 3283, level: 0 };
+    expect(postLoweBank(ardySouth, true)).toEqual(VARROCK_EAST_BANK);
+    expect(postLoweBank(ardySouth, false)).toEqual(ardySouth);
+    expect(postLoweBank(VARROCK_WEST_BANK, true)).toEqual(VARROCK_WEST_BANK);
+
+    expect(arrowsOwnFinalBank(VARROCK_EAST_BANK, { barsToSmith: 0, logsToCut: 0, needsFeatherSupplies: false })).toEqual(VARROCK_EAST_BANK);
+    expect(arrowsOwnFinalBank(VARROCK_EAST_BANK, { barsToSmith: 0, logsToCut: 1, needsFeatherSupplies: false })).toEqual(VARROCK_WEST_BANK);
+    expect(arrowsOwnFinalBank(VARROCK_EAST_BANK, { barsToSmith: 0, logsToCut: 0, needsFeatherSupplies: true })).toEqual(VARROCK_WEST_BANK);
+    expect(arrowsOwnFinalBank(VARROCK_EAST_BANK, { barsToSmith: 1, logsToCut: 0, needsFeatherSupplies: false })).toEqual(VARROCK_WEST_BANK);
 });
