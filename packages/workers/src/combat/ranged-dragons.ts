@@ -11,7 +11,9 @@ import { goTo } from '../../../core/src/walk';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { BIG_BONES, prayerBonesTarget } from '../../../core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
+import { questFlags } from '../../../core/src/quest-status';
 import { runDustyKey } from '../quest/helpers';
+import { TBWT_SPEARS } from '../quest/sweep-plan';
 import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget, startDragonLootProtect, waitDragonLootProtect } from './ranged';
 import { DRAGON_BONES_ID } from './survivability';
 import { equipBatchFastOrBot } from './tick-combat';
@@ -42,6 +44,22 @@ export const BLUE_DRAGON_FOOD_TIERS: readonly { id: number; native: string }[] =
 ];
 const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set(BLUE_DRAGON_FOOD_TIERS.map(t => t.id));
 export const BLUE_DRAGONHIDE_ID = 1751;
+/** Mithril spear (blue_dragon.rs2:23) — backup pre-loot for Tai Bwo Wannai Trio when Hobgoblins drop none. */
+export const MITHRIL_SPEAR_ID = 1243;
+
+/**
+ * Loot at most 1 bonus Mithril spear on a Blue Dragon's death tile when Tai Bwo Wannai Trio is incomplete, no
+ * non-bronze spear is owned yet, and the pack has room for the guaranteed bones (+ optional hide) plus the spear.
+ */
+export function shouldPrelootDragonTbwtSpear(o: {
+    tbwtComplete: boolean;
+    ownedSpears: number;
+    freeSlots: number;
+    hidesRemaining: number;
+}): boolean {
+    const reservedForMandatory = o.hidesRemaining > 0 ? 2 : 1;
+    return !o.tbwtComplete && o.ownedSpears === 0 && o.freeSlots >= reservedForMandatory + 1;
+}
 export const STUDDED_BODY_ID = 1133;
 export const STUDDED_CHAPS_ID = 1097;
 export const DRAGONHIDE_CHAPS_ID = 1099;
@@ -841,6 +859,7 @@ export async function campBlueDragonKills(
         buryExcessBones?: boolean;
         bankedBones?: number;
         keepBankedBones?: number;
+        prelootTbwtSpear?: boolean;
     },
 ): Promise<{
     ok: boolean;
@@ -1011,6 +1030,12 @@ export async function campBlueDragonKills(
 
             const before = snapshotCarried(s);
             const skipLootIds = hidingDone ? [BLUE_DRAGONHIDE_ID] : undefined;
+            const wantBonusSpear = Boolean(o.prelootTbwtSpear) && shouldPrelootDragonTbwtSpear({
+                tbwtComplete: false,
+                ownedSpears: drops[MITHRIL_SPEAR_ID] ?? 0,
+                freeSlots: 28 - s.sdk.getInventory().length,
+                hidesRemaining: hidingDone ? 0 : 1,
+            });
             const campOpts = {
                 cap: o.perKillCap,
                 stop: o.stop,
@@ -1023,6 +1048,7 @@ export async function campBlueDragonKills(
                 shareCamp: true,
                 claims,
                 ...(skipLootIds ? { skipLootIds } : {}),
+                ...(wantBonusSpear ? { bonusLootIds: [MITHRIL_SPEAR_ID] } : {}),
             };
             // A failed entry check (off the safespot after an arrow walk, bow or arrows not worn) must not throw past
             // this loop: the trip would lose its kill, ammo and drop counts and fail its asset check. Repair once, then
@@ -1453,6 +1479,9 @@ export async function runRangedDragons(
             ...(extraWorn.length > 0 ? { extraWorn } : {}),
         });
 
+        const tbwtComplete = questFlags(s.client)?.some(f => f.name === 'Tai Bwo Wannai Trio' && f.state === 'complete') === true;
+        const prelootTbwtSpear = !resumeTrip && !tbwtComplete && TBWT_SPEARS.every(id => (stock[id] ?? 0) === 0);
+
         let campRes: Awaited<ReturnType<typeof campBlueDragonKills>> | undefined;
         const trip = await combatTrip(
             s,
@@ -1472,6 +1501,7 @@ export async function runRangedDragons(
                     buryExcessBones: buryEnabled,
                     bankedBones: stock[DRAGON_BONES_ID] ?? 0,
                     keepBankedBones,
+                    prelootTbwtSpear,
                 });
                 return campRes;
             },

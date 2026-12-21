@@ -22,7 +22,7 @@ import { createEdgevilleTravel } from '../../packages/workers/src/combat/surviva
 import { attackNpcNonBlocking, equipBatchFastOrBot, isNpcTargetingMe, isNpcTargetingOtherPlayer, pickupFastOrBot, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { catchSharks } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knife-reset';
-import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
+import { nearestBanks, TBWT_SPEARS } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -1381,11 +1381,31 @@ async function maybeBuyAdamantSword(s: Session, canTeleportFromCurrentBank = fal
     }
 }
 
+/** Iron and steel spears dropped by Hobgoblins (hobgoblin.rs2:23,29) and accepted by Tai Bwo Wannai Trio. */
+export const HOBGOBLIN_TBWT_SPEARS: readonly number[] = [1239, 1241];
+
+/**
+ * Pre-loot at most 1 iron/steel spear while killing peninsula Hobgoblins for Temple of Ikov's 20 limpwurt roots
+ * when Tai Bwo Wannai Trio is incomplete and no non-bronze spear is owned yet. Only loots while free pack slots
+ * strictly exceed remaining required drop slots so taking 1 spear never forces an extra bank trip.
+ */
+export function shouldPrelootTbwtSpear(o: {
+    tbwtComplete: boolean;
+    ownedSpears: number;
+    freeSlots: number;
+    remainingRequiredSlots: number;
+}): boolean {
+    return !o.tbwtComplete && o.ownedSpears === 0 && o.freeSlots > Math.max(0, o.remainingRequiredSlots);
+}
+
 async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{ limps: number; laws: number; bowReady: boolean }> {
     let bankedLimps = 0;
     let bankedLaws = 0;
+    let bankedSpears = 0;
+    const tbwtComplete = () => questFlags(s.client)?.some(f => f.name === 'Tai Bwo Wannai Trio' && f.state === 'complete') === true;
     const totalLimps = () => bankedLimps + held(s, LIMPWURT);
     const totalLaws = () => bankedLaws + held(s, LAW_RUNE);
+    const totalSpears = () => bankedSpears + countById(inv(s), TBWT_SPEARS) + countById(s.sdk.getEquipment(), TBWT_SPEARS);
     await runIkovGatherCombat(
         s,
         {
@@ -1397,12 +1417,24 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
             inBounds: peninsulaHobgoblinInBounds,
             idleRecenterRadius: 2,
             preferNpc: (a, b) => Number(a.id !== HOBGOBLIN_UNARMED) - Number(b.id !== HOBGOBLIN_UNARMED),
-            wantLootId: id => (id === LIMPWURT && totalLimps() < 20) || (id === LAW_RUNE && totalLaws() < 2),
+            wantLootId: id =>
+                (id === LIMPWURT && totalLimps() < 20)
+                || (id === LAW_RUNE && totalLaws() < 2)
+                || (
+                    HOBGOBLIN_TBWT_SPEARS.includes(id)
+                    && shouldPrelootTbwtSpear({
+                        tbwtComplete: tbwtComplete(),
+                        ownedSpears: totalSpears(),
+                        freeSlots: 28 - inv(s).length,
+                        remainingRequiredSlots: Math.max(0, 20 - totalLimps()) + (totalLaws() < 2 && held(s, LAW_RUNE) === 0 ? 1 : 0),
+                    })
+                ),
             nearFinalDrop: () => totalLimps() >= 19,
             goalMet: () => {
                 if (s.sdk.getState()?.bank?.isOpen) {
                     bankedLimps = banked(s, LIMPWURT);
                     bankedLaws = banked(s, LAW_RUNE);
+                    bankedSpears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
                 }
                 return totalLimps() >= 20 && totalLaws() >= 2;
             },
@@ -1423,9 +1455,10 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
     }
     const limps = banked(s, LIMPWURT);
     const laws = banked(s, LAW_RUNE);
+    const spears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
     const bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     await s.bot.closeBank();
-    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws}`);
+    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears}`);
     return { limps, laws, bowReady };
 }
 

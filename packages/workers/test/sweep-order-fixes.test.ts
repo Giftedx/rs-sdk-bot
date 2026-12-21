@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
-import { castSwapAt, countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor, wornKitPlan } from '../src/quest/sweep-plan';
+import { TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
 import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
 import { seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
@@ -396,4 +396,43 @@ test('hauntedMineExitTelePlan stages 1 Law rune with Staff of fire and deposits 
         need,
         shopCoins: 0,
     })).toEqual({ addLaw: false, depositCoins: false });
+});
+
+test('withOwnedTbwtSpear stages any owned non-bronze spear for Tai Bwo Wannai Trio and stays safe across bankPass retries', () => {
+    expect(TBWT_SPEARS).toEqual([1239, 1241, 1243, 1245, 1247]);
+    const base0 = new Map([[233, 1], [3032, 1]]);
+    const food0 = new Map([[1239, 1], [3125, 1]]);
+
+    // Banked steel spear (1241) promoted from optional 1239 to required base so plan withdraws it and depositPlan keeps it.
+    const steel = withOwnedTbwtSpear(base0, food0, [], [{ id: 1241, count: 1 }]);
+    expect(steel.base.get(1241)).toBe(1);
+    expect(steel.base.has(1239)).toBe(false);
+    expect(steel.food.has(1239)).toBe(false);
+    const steelPlan = plan(steel.base, [], [{ id: 233, count: 1 }, { id: 3032, count: 1 }, { id: 1241, count: 1 }]);
+    expect(steelPlan.missing).toEqual([]);
+    expect(steelPlan.withdraw).toContainEqual({ id: 1241, count: 1 });
+
+    // Banked mithril spear (1243) from Blue Dragons works identically.
+    const mith = withOwnedTbwtSpear(base0, food0, [], [{ id: 1243, count: 1 }]);
+    expect(mith.base.get(1243)).toBe(1);
+    expect(mith.food.has(1239)).toBe(false);
+
+    // Prefers iron spear (1239) over higher tiers when multiple are owned.
+    expect(tbwtOwnedSpear([{ id: 1243, count: 1 }, { id: 1241, count: 1 }, { id: 1239, count: 1 }])).toBe(1239);
+
+    // Pack-held steel spear stays in base (so depositPlan keeps it) and needs no withdrawal.
+    const inPack = withOwnedTbwtSpear(base0, food0, [{ id: 1241, count: 1 }], []);
+    expect(inPack.base.get(1241)).toBe(1);
+    expect(plan(inPack.base, [{ id: 1241, count: 1 }], [{ id: 233, count: 1 }, { id: 3032, count: 1 }]).withdraw).not.toContainEqual({ id: 1241, count: 1 });
+
+    // Stale bank-view retry: pass 1 saw 1241, pass 2 sees empty real bank -> restores optional 1239 without stranding 1241 in base.
+    const retry = withOwnedTbwtSpear(steel.base, steel.food, [], []);
+    expect(retry.base.has(1241)).toBe(false);
+    expect(retry.base.has(1239)).toBe(false);
+    expect(retry.food.get(1239)).toBe(1);
+
+    // Late resume where 1239 was spent and removed from food/base: never re-adds a spear.
+    const late = withOwnedTbwtSpear(new Map([[1712, 1]]), new Map(), [], [{ id: 1241, count: 1 }]);
+    expect(late.base.has(1241)).toBe(false);
+    expect(late.food.has(1239)).toBe(false);
 });

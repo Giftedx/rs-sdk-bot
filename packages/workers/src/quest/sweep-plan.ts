@@ -278,6 +278,40 @@ export function withOwnedIkovBow(base: ReadonlyMap<number, number>, owned: reado
     return out;
 }
 
+/** Non-bronze spears accepted by Tamayu after karambwan poisoning (tbwt_tamayu.rs2:110-126, spears.obj:95-295). */
+export const TBWT_SPEARS = [1239, 1241, 1243, 1245, 1247] as const;
+
+export function tbwtOwnedSpear(owned: readonly Item[]): number | undefined {
+    return TBWT_SPEARS.find((id) => countItems(owned, id) > 0);
+}
+
+/**
+ * Promote any owned non-bronze spear in pack/bank into Tai Bwo Wannai Trio's required `base` map so `plan`
+ * withdraws it, `depositPlan` keeps it, and `quest-tbwt.ts` skips the hobgoblin spear trip. Idempotent across
+ * `bankPass` retries (if a stale bank view drops out, re-evaluates from the live pack+bank without stranding a
+ * missing spear in `base`).
+ */
+export function withOwnedTbwtSpear(
+    base: ReadonlyMap<number, number>,
+    food: ReadonlyMap<number, number>,
+    pack: readonly Item[],
+    bank: readonly Item[],
+): { base: Map<number, number>; food: Map<number, number> } {
+    const outBase = new Map(base);
+    const outFood = new Map(food);
+    const needsSpear = outFood.has(1239) || TBWT_SPEARS.some((id) => outBase.has(id));
+    if (!needsSpear) return { base: outBase, food: outFood };
+    for (const id of TBWT_SPEARS) outBase.delete(id);
+    const owned = tbwtOwnedSpear([...pack, ...bank]);
+    if (owned !== undefined) {
+        outFood.delete(1239);
+        outBase.set(owned, 1);
+    } else {
+        outFood.set(1239, 1);
+    }
+    return { base: outBase, food: outFood };
+}
+
 export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
     [{ id: ikovBowFor(owned, ranged) ?? 861, required: true }];
 

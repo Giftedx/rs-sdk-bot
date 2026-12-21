@@ -2766,7 +2766,7 @@ export async function runRangedCamp(
     s: CombatSession,
     p: CampProfile,
     o: {
-        cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean; injuryFloor?: number;
+        cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; bonusLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean; injuryFloor?: number;
         /** Minimum quiver ammo required to enter this kill (default 100); lowered for the final 1-2 kills before targetXp. */
         minAmmo?: number;
         /** Shoot beside other players: kill credit then rests on the target's own HP and XP (campForeignDamage), not an empty camp. */
@@ -2809,6 +2809,7 @@ export async function runRangedCamp(
         ? activeAmmoId > 0 && (quiverItem?.count ?? 0) >= minAmmo && (eq().some(i => i.slot === 5 && i.id === p.shield) || held(p.shield) >= 1)
         : wornWeapon === p.weapon && eq().some(i => i.slot === 5 && i.id === p.shield) && countPackItems(eq(), p.ammo) >= minAmmo;
     const skipLoot = new Set<number>(o.skipLootIds ?? []);
+    const bonusLoot = new Set<number>(o.bonusLootIds ?? []);
     const requiredLoot = p.loot.filter(id => !skipLoot.has(id));
     const stagingMiss = [
         !p0 && 'no player',
@@ -3159,7 +3160,7 @@ export async function runRangedCamp(
             if (skipLoot.has(i.id)) continue;
             // In a shared camp another player's drop can share the death tile: the own-kill guard refuses its pickup.
             if (!canSessionLootGroundItem(s, i)) continue;
-            if (o.lootOnly && !p.loot.includes(i.id)) continue;
+            if (o.lootOnly && !p.loot.includes(i.id) && !bonusLoot.has(i.id)) continue;
             if (targetUnits.has(i.id)) continue;
             const prev = ground0.get(`${i.id}:${death!.x}:${death!.z}`) ?? 0;
             const delta = countAtDeath(i.id) - prev;

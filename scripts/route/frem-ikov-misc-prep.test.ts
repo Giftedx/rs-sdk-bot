@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { componentId } from '../../packages/core/src/logout';
-import { DOMMIK_SHOP, canPrepMiscLumbridgeTele, diamondAmuletMenu, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, diamondAmuletMenu, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -205,4 +205,18 @@ test('canPrepMiscLumbridgeTele teleports from Seers when runes and law reserves 
     expect(canPrepMiscLumbridgeTele({ ...base, laws: 10 })).toBe(false);
     expect(canPrepMiscLumbridgeTele({ ...base, earths: 25 })).toBe(false);
     expect(canPrepMiscLumbridgeTele({ ...base, magicLevel: 30 })).toBe(false);
+});
+
+test('shouldPrelootTbwtSpear loots at most 1 hobgoblin iron/steel spear without forcing an extra bank trip', () => {
+    expect(HOBGOBLIN_TBWT_SPEARS).toEqual([1239, 1241]);
+    // Standard peninsula trip: 1 food + 3 Falador tele rune stacks = 24 free slots > 20 limpwurts -> loot 1 spear.
+    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 0, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(true);
+    // Still room when 2 free slots remain for 1 remaining limpwurt root.
+    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 0, freeSlots: 2, remainingRequiredSlots: 1 })).toBe(true);
+    // Never steal the final slot needed for required limpwurts/law rune.
+    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 0, freeSlots: 20, remainingRequiredSlots: 20 })).toBe(false);
+    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 0, freeSlots: 1, remainingRequiredSlots: 1 })).toBe(false);
+    // Never loot once a non-bronze spear is already owned or Tai Bwo Wannai Trio is complete.
+    expect(shouldPrelootTbwtSpear({ tbwtComplete: false, ownedSpears: 1, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
+    expect(shouldPrelootTbwtSpear({ tbwtComplete: true, ownedSpears: 0, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
 });
