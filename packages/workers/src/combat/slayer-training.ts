@@ -945,7 +945,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const iceTask = task.name === 'ice giants' || task.name === 'ice warriors';
     const volcanoTask = task.name === 'lesser demons';
     const bloodveld = task.name === 'bloodveld';
+    const trolls = task.name === 'trolls';
     const shadowWarriors = task.name === 'shadow warriors';
+    const deferProtect = bloodveld || trolls;
     const mirror = MIRROR_TASKS.has(task.name);
     const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left);
@@ -1004,9 +1006,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         }
         if (!stop()) await walk(site, 4);
     };
-    // For Slayer Tower L1 (bloodveld), leave PRAYER_GUARD unforced during the corridor walk so it auto-prays Magic
-    // against Aberrant Spectres before locking Protect from Melee inside the Bloodveld room.
-    let prayer = bloodveld ? null : protectSessionPrayer(s.sdk, PROTECT.melee);
+    // Leave PRAYER_GUARD unforced during travel for Slayer Tower L1 (auto-prays Magic past Aberrant Spectres) and
+    // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
+    let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, PROTECT.melee);
     try {
         await enterSite();
         if (stop()) return 0;
@@ -1046,13 +1048,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 }
                 // Mid-task Prayer top-up for long high-HP tasks so we never abort at points < 4.
                 if ((state.prayers?.prayerPoints ?? 0) < 8 && !halted()) {
-                    if (bloodveld) { prayer?.release(); prayer = null; }
+                    if (deferProtect) { prayer?.release(); prayer = null; }
                     const safeWalk: Walk = (dest, r) => travel(s, dest, r, halted);
                     await leaveCamp(s, safeWalk, halted);
                     await rechargeCombatAltarIfLow(s, { stop: halted, label: 'Slayer' });
                     if (stop()) break;
                     await enterSite();
-                    if (bloodveld && !stop()) prayer ??= protectSessionPrayer(s.sdk, PROTECT.melee);
+                    if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, PROTECT.melee);
                     since = s.tick();
                     continue;
                 }
@@ -1248,7 +1250,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             hasNosePeg: owned(NOSE_PEG),
             hasLegendsAccess: questDone(/^legends/i),
             hasTrollheimTele: questDone(/eadgar/i) && magicLevel >= 61
-                && countById(inv, 563) >= 3 && countById(inv, 554) >= 3 && countById(inv, 556) >= 3,
+                && countById(inv, 563) >= 6 && countById(inv, 554) >= 6 && countById(inv, 556) >= 6,
         };
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;

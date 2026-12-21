@@ -6,6 +6,7 @@ import { inWilderness } from '../../core/src/danger';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
+import { nearestBanks } from '../src/quest/sweep-plan';
 import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inSlayerTowerUpper, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
@@ -496,6 +497,12 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(inLegendsBasement({ worldX: 2728, worldZ: 3348, level: 0 })).toBe(false);
     expect(slayerStallBudget('bloodveld')).toEqual({ minTicks: 180, maxTicks: 260 });
     expect(slayerStallBudget('trolls')).toEqual({ minTicks: 140, maxTicks: 200 });
+
+    // Fire Altar pocket (2584,4840,0 after rc-fire-yanille) skips unreachable Mage Arena Bank and ranks Duel Arena / Al Kharid via exit portal.
+    const fireBanks = nearestBanks({ x: 2584, z: 4840, level: 0 });
+    expect(fireBanks[0]).toMatchObject({ x: 3381, z: 3268, level: 0 });
+    expect(fireBanks.some(b => b.x === 2534 && b.z === 4714)).toBe(false);
+    expect(nearestBanks({ x: 2538, z: 4716, level: 0 })[0]).toMatchObject({ x: 2534, z: 4714, level: 0 });
 
     expect(shouldBuyAdamantSword(1329, 998_458, 21_700, new Set([1329]))).toBe(true);
     expect(shouldBuyAdamantSword(1329, 34_500, 21_700, new Set([1329]))).toBe(false); // single-task wolf bench
