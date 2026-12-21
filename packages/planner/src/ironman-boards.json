@@ -3873,8 +3873,8 @@
         }
       },
       "coins": {
-        "cost": 10000,
-        "source": "Qual #13 (50713961752 @ 898ea47188, s7/s8/s9 uncached --trace IRONMAN_ELIGIBLE=1 RANDOM_EVENTS=0): ticks=107588/120674/97245, slayerXp/t=9.2847/8.2758/10.2709"
+        "cost": 37000,
+        "source": "30000 gp Dragon dagger (1215) at Jakut in Zanaris + 5000 gp Mirror shield (slayer.obj:864) + 2000 gp Slayer supply buffer"
       },
       "relogs": {
         "count": {

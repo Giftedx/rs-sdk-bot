@@ -3,6 +3,7 @@ import { BONE_BURY_INPUT_DELAY, consumeInputDelayMap, isInputDelayed, KARAMBWAN_
 import { npcAttackStyles } from '../../knowledge/src/npc-attack-styles';
 import { npcHunters } from '../../knowledge/src/npc-hunters';
 import { afterToggle, holdSessionPrayer, protectByStyle, protectSessionPrayer, startPrayerGuard, wildernessLevel, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
+import { componentId } from '../src/logout';
 
 // A model of the server rules the guard depends on (skill_prayer/scripts/prayer.rs2 and prayers/*.rs2): a prayer
 // button closes the open window and clears the interaction; the drain timer starts at 5 when the first prayer goes
@@ -2258,6 +2259,45 @@ test('Brimhaven Agility Arena environmental trap damage does not activate Protec
     advance(3);
     expect(w.active[PROTECT.melee]).toBe(false);
     expect(guard.stats().flicks).toBe(0);
+    guard.stop();
+});
+
+test('pure @toggle_sa special-attack specbar clicks stay neutral without holding prayer guard or dropping offensive prayers', async () => {
+    // skill_combat/scripts/player/specwep.rs2: combat_stabsword:specbar and combat_hacksword:specbar (non-Excalibur)
+    // only toggle %sa_attack with no p_clearpendingaction or world interaction.
+    const { w, s, advance } = world({ prayers: [], level: 70, equipment: [{ id: 1215, count: 1 }] });
+    w.npcs.push({ index: 3, id: 81, hp: 50, combatLevel: 70, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
+    const guard = startPrayerGuard(s, { offence: true, every: 3 });
+    await s.direct({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    advance(2);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.active[10]).toBe(true); // Ultimate Strength
+
+    const stabSpec = componentId('combat_stabsword:specbar');
+    for (let i = 0; i < 6; i++) {
+        await s.direct({ type: 'clickComponent', componentId: stabSpec });
+        advance(3);
+    }
+    expect(guard.stats().holds).toBe(0);
+    expect(guard.stats().holdsBy.clickComponent).toBeUndefined();
+    expect(guard.stats().repairs).toBe(0);
+    expect(w.drains).toBe(0);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.active[10]).toBe(true);
+
+    // combat_hacksword:specbar is neutral for Dragon longsword (1305) but holds for Excalibur (35) self-buff.
+    const hackSpec = componentId('combat_hacksword:specbar');
+    w.equipment = [{ id: 1305, count: 1 }];
+    advance(1);
+    await s.direct({ type: 'clickComponent', componentId: hackSpec });
+    advance(3);
+    expect(guard.stats().holdsBy.clickComponent).toBeUndefined();
+
+    w.equipment = [{ id: 35, count: 1 }];
+    advance(1);
+    await s.direct({ type: 'clickComponent', componentId: hackSpec });
+    advance(3);
+    expect(guard.stats().holdsBy.clickComponent ?? 0).toBeGreaterThan(0);
     guard.stop();
 });
 

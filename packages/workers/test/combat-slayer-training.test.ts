@@ -7,7 +7,7 @@ import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, readSlayerDialogue, readSlayerTask, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldFireSlayerSpec, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -463,7 +463,8 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('fire giants', rich)).toBe(false);
     expect(shouldSkipSlayerTask('fire giants', { ...rich, hasWaterfallAccess: false })).toBe(true);
     expect(shouldSkipSlayerTask('basilisks', rich)).toBe(false);
-    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 500 })).toBe(true);
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 4_000 })).toBe(true); // Mirror shield costs 5,000 gp (slayer.obj:864)
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 5_100 })).toBe(false);
     expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true, coins: 500 })).toBe(false);
     for (const kept of ['ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'hill giants', 'ogres', 'pyrefiends', 'jellies']) {
         expect(shouldSkipSlayerTask(kept, { hasWaterfallAccess: false, hasMirrorShield: false, coins: 0 })).toBe(false);
@@ -538,6 +539,30 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyAdamantSword(1329, 998_458, 15_000, new Set([1329]))).toBe(false); // preserves coin floor
     expect(shouldBuyAdamantSword(1333, 998_458, 25_000, new Set([1333]))).toBe(false); // already has rune scimitar
     expect(shouldBuyAdamantSword(1329, 998_458, 25_000, new Set([1329, 1287]))).toBe(false); // already owns adamant sword
+
+    // Tiered Slayer weapon upgrade planner (Dragon dagger -> Rune sword -> Adamant sword -> null).
+    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 34_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, questPoints: 147, hasLostCity: true };
+    expect(chooseSlayerWeaponUpgrade(ddsReady)).toBe('dragon_dagger');
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 32_500 })).toBe('dragon_dagger');
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772, 1601, 1215]) })).toBeNull(); // already owns DDS
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, weaponId: 1333 })).toBeNull(); // already wears Rune scimitar
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000 })).toBe('rune_sword'); // e.g. live IronKilt ~22k gp
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772]) })).toBe('rune_sword'); // missing Diamond -> Rune sword
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 16_000 })).toBeNull(); // e.g. live IronHaggis ~16k gp keeps banked weapon
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000, questPoints: 20 })).toBe('adamant_sword'); // <32 QP -> Adamant sword
+    expect(chooseSlayerWeaponUpgrade({ ...ddsReady, remainingXp: 50_000 })).toBeNull(); // near 99 -> skip trip
+
+    // Dragon special attack gating.
+    expect(slayerSpecBar(1215)).toBe('combat_stabsword:specbar');
+    expect(slayerSpecBar(1305)).toBe('combat_hacksword:specbar');
+    expect(slayerSpecBar(1434)).toBe('combat_spiked:specbar');
+    expect(slayerSpecBar(1333)).toBeUndefined();
+    expect(shouldFireSlayerSpec(1215, 100, false, null, 10, -99)).toBe('combat_stabsword:specbar');
+    expect(shouldFireSlayerSpec(1215, 25, false, 50, 10, 7)).toBe('combat_stabsword:specbar');
+    expect(shouldFireSlayerSpec(1215, 24, false, 50, 10, 0)).toBeUndefined(); // <25% energy
+    expect(shouldFireSlayerSpec(1215, 100, true, 50, 10, 0)).toBeUndefined(); // already active
+    expect(shouldFireSlayerSpec(1215, 100, false, 14, 10, 0)).toBeUndefined(); // dying target <15 hp
+    expect(shouldFireSlayerSpec(1215, 100, false, 50, 10, 8)).toBeUndefined(); // 3-tick cooldown
 });
 
 test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and missing pageId avoids duplicate clicks', async () => {
@@ -700,5 +725,56 @@ test('hunt immediately cures unexpected poison via inventory antipoison dose', a
         expect(res.kills).toBe(1);
         expect(used.some(u => u.slot === 3 && u.op === 1)).toBe(true);
         expect(potId).toBe(179);
+    } finally { guard.stop(); }
+});
+
+test('engaged hunt fires Dragon dagger special attack cleanly without touching prayer guard toggles', async () => {
+    let tick = 0, xp = 0, specActive = false;
+    const ops: { type: string; componentId?: number }[] = [];
+    const pages = [
+        { text: '', options: [{ index: 4, text: 'How am I doing so far?' }] },
+        { options: [{ index: 0, text: 'Continue' }] },
+        { text: '', options: [{ index: 6, text: "That's all thanks." }] },
+    ];
+    const targetGoblin = { ...goblin, hp: 50, maxHp: 50 };
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        direct: async (a: { type: string; componentId?: number }) => {
+            ops.push(a);
+            if (a.type === 'clickComponent') {
+                specActive = true;
+                xp = 120;
+            }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: {
+                    combatLevel: 100, hp: 99, worldX: 2954, worldZ: 3500, level: 0,
+                    combat: tick >= 4 ? { targetType: 'npc', targetIndex: 17 } : undefined,
+                },
+                specialEnergy: 100,
+                specialActive: specActive,
+                recentDialogs: tick >= 2 ? [{ observationId: 22, text: ["You're currently assigned to kill goblins; only 15 more to go."] }] : [],
+                nearbyNpcs: [targetGoblin],
+                prayers: { prayerPoints: 99 },
+            }),
+            getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 99, experience: 1_000_000 },
+            getEquipment: () => [{ slot: 3, id: 1215, name: 'Dragon dagger' }],
+            getInventory: () => [{ slot: 1, id: 4155 }, { slot: 0, id: 385 }, { slot: 2, id: 995, count: 1100 }],
+            sendUseItem: async () => ({ success: true }),
+            getDialog: () => pages[tick] ? { ...pages[tick], isOpen: true, pageId: String(tick) } : null,
+            clickDialogByText: async () => ({ success: true }),
+            sendClickDialog: async () => ({ success: true }),
+        },
+        bot: { attack: async () => ({ success: true }) },
+    } as unknown as Session;
+    const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
+    try {
+        const res = await runSlayerTraining(session, 2, 20, () => false);
+        expect(res.kills).toBe(1);
+        expect(ops.filter(o => o.type === 'clickComponent')).toHaveLength(1);
+        expect(ops.some(o => o.type === 'togglePrayer')).toBe(false);
     } finally { guard.stop(); }
 });
