@@ -164,15 +164,20 @@ test('Seers bowstring booth selector targets eastern doorway booth (2727,3494) o
  expect(pickSeersBankBooth(blocked,{worldX:2725,worldZ:3482,level:0})?.x).toBe(2729);
 });
 
-test('Seers spinning ladder selector only fires when ladder is reachable (door open) and within range',()=>{
+test('Seers spinning ladder selector only fires when ladder is reachable (door open), in range, and inside doorway box',()=>{
  const ladder={id:1747,name:'Ladder',x:2715,z:3470,level:0,reachable:true,optionsWithIndex:[{text:'Climb-up',opIndex:1}]};
  const bankLadder={id:1747,name:'Ladder',x:2728,z:3491,level:0,reachable:true,optionsWithIndex:[{text:'Climb-up',opIndex:1}]};
- expect(pickReachableClimbLoc([bankLadder,ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2725,worldZ:3461,level:0},13)?.x).toBe(2715);
+ const doorBox={minX:2714,maxX:2718,minZ:3472,maxZ:3473};
+ // Inside doorway box (2717,3472) clicks ladder directly.
+ expect(pickReachableClimbLoc([bankLadder,ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2717,worldZ:3472,level:0},4,2,doorBox)?.x).toBe(2715);
+ // Outside east wall south of door (2727,3457 or 2717,3471) returns undefined so walkPath routes through door 1530.
+ expect(pickReachableClimbLoc([bankLadder,ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2727,worldZ:3457,level:0},13,2,doorBox)).toBeUndefined();
+ expect(pickReachableClimbLoc([bankLadder,ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2717,worldZ:3471,level:0},4,2,doorBox)).toBeUndefined();
  // Closed door makes ladder unreachable -> returns undefined so walkPath opens door 1530 first.
- expect(pickReachableClimbLoc([{...ladder,reachable:false}],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2720,worldZ:3467,level:0},13)).toBeUndefined();
+ expect(pickReachableClimbLoc([{...ladder,reachable:false}],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2717,worldZ:3472,level:0},4,2,doorBox)).toBeUndefined();
  // Wrong option name or too far returns undefined.
- expect(pickReachableClimbLoc([ladder],/^ladder$/i,'Climb-down',{x:2715,z:3470},{worldX:2716,worldZ:3471,level:0},13)).toBeUndefined();
- expect(pickReachableClimbLoc([ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2739,worldZ:3450,level:0},13)).toBeUndefined();
+ expect(pickReachableClimbLoc([ladder],/^ladder$/i,'Climb-down',{x:2715,z:3470},{worldX:2716,worldZ:3471,level:0},4,2,doorBox)).toBeUndefined();
+ expect(pickReachableClimbLoc([ladder],/^ladder$/i,'Climb-up',{x:2715,z:3470},{worldX:2739,worldZ:3450,level:0},4,2,doorBox)).toBeUndefined();
 });
 
 test('flax selector prefers cardinal-adjacent plants (0 walk ticks on despawn) over diagonal Chebyshev ties and respects approach box',()=>{

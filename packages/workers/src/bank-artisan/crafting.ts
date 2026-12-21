@@ -69,11 +69,12 @@ const SEERS_BANK_BOOTH_ANCHOR = { x: 2727, z: 3494 };
 const SEERS_BANK_EXIT = { x: 2726, z: 3478 };
 const WHEEL_HOUSE = { x: 2715, z: 3471, level: 0 };
 const SEERS_LADDER = { x: 2715, z: 3470, level: 0 };
-// Northern Seers flax pocket (2739,3450): wide open north entry (x=2739..2740, z=3451..3454),
-// surrounded by 5 flax plants (2738,3450; 2739,3449; 2740,3449; 2741,3450; 2741,3451), 8-10 tiles
-// closer to both Seers Bank and the spinning house than the south-west edge (2738,3441).
-const SEERS_FLAX = { x: 2739, z: 3450, level: 0 };
-const SEERS_FLAX_APPROACH_BOX = { minX: 2739, maxX: 2742, minZ: 3447, maxZ: 3450 };
+// Seers flax west-gate pocket (2738,3446): directly inside the open west fence gap at (2736,3445),
+// avoiding fence 980 (2738,3451) while staying 4-5 tiles closer to both Seers Bank and the spinning house
+// than the south-west edge (2738,3441) and adjacent to the 2.0t/flax northern plants.
+const SEERS_FLAX = { x: 2738, z: 3446, level: 0 };
+const SEERS_FLAX_GATE_BOX = { minX: 2735, maxX: 2742, minZ: 3444, maxZ: 3449 };
+const SEERS_LADDER_DOOR_BOX = { minX: 2714, maxX: 2718, minZ: 3472, maxZ: 3473 };
 const GNOME_BANK = { x: 2445, z: 3425, level: 1 };
 const GNOME_BANK_STAIRS_UP = { x: 2444, z: 3414, level: 0 };
 const GNOME_BANK_STAIRS_DOWN = { x: 2445, z: 3415, level: 1 };
@@ -128,8 +129,18 @@ export function pickReachableClimbLoc(
     playerPos: { worldX: number; worldZ: number; level?: number } | null | undefined,
     maxDist = 13,
     nearRadius = 2,
+    playerBox?: { minX: number; maxX: number; minZ: number; maxZ: number },
 ): (SpinNearbyLoc & { opIndex: number }) | undefined {
     if (!playerPos) return undefined;
+    if (
+        playerBox
+        && (playerPos.worldX < playerBox.minX
+            || playerPos.worldX > playerBox.maxX
+            || playerPos.worldZ < playerBox.minZ
+            || playerPos.worldZ > playerBox.maxZ)
+    ) {
+        return undefined;
+    }
     const opRe = new RegExp(`^${opName}$`, 'i');
     let best: (SpinNearbyLoc & { opIndex: number }) | undefined;
     let bestKey = Infinity;
@@ -754,7 +765,16 @@ export async function runSpinBowstrings(
                 } else {
                     const canDirectLadder = () =>
                         hasDirectChannel(s)
-                        && Boolean(pickReachableClimbLoc((s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[], /^ladder$/i, 'Climb-up', SEERS_LADDER, pos(), 13));
+                        && Boolean(pickReachableClimbLoc(
+                            (s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[],
+                            /^ladder$/i,
+                            'Climb-up',
+                            SEERS_LADDER,
+                            pos(),
+                            4,
+                            2,
+                            SEERS_LADDER_DOOR_BOX,
+                        ));
                     if (!canDirectLadder()) {
                         await walk(WHEEL_HOUSE.x, WHEEL_HOUSE.z, 1, 0, canDirectLadder);
                     }
@@ -865,13 +885,18 @@ export async function runSpinBowstrings(
                     throw Error('spinning gnome bank stairs descent unconfirmed');
                 }
             }
-            const approachFlax = () =>
-                !gnome && hasDirectChannel(s)
-                    ? pickSpinningFlaxLoc((s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[], pos(), SEERS_LADDER, {
-                        approachBox: SEERS_FLAX_APPROACH_BOX,
-                        maxDist: 13,
-                    })
-                    : undefined;
+            const insideFlaxGate = (p: { worldX: number; worldZ: number; level?: number } | null | undefined) =>
+                !!p
+                && p.level === 0
+                && p.worldX >= SEERS_FLAX_GATE_BOX.minX
+                && p.worldX <= SEERS_FLAX_GATE_BOX.maxX
+                && p.worldZ >= SEERS_FLAX_GATE_BOX.minZ
+                && p.worldZ <= SEERS_FLAX_GATE_BOX.maxZ;
+            const approachFlax = () => {
+                const p = pos();
+                if (gnome || !hasDirectChannel(s) || !insideFlaxGate(p)) return undefined;
+                return pickSpinningFlaxLoc((s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[], p, SEERS_LADDER, { maxDist: 4 });
+            };
             if (!approachFlax()) {
                 if (!await walk(flaxSite.x, flaxSite.z, gnome ? 4 : 2, 0, () => Boolean(approachFlax()))) {
                     throw Error('spinning flax field arrival unconfirmed');
@@ -885,8 +910,7 @@ export async function runSpinBowstrings(
                     continue;
                 }
                 const nearby = (s.sdk.getState()?.nearbyLocs ?? []) as SpinNearbyLoc[];
-                const farFromPocket = !gnome && Math.max(Math.abs(p.worldX - flaxSite.x), Math.abs(p.worldZ - flaxSite.z)) > 3;
-                const loc = (farFromPocket ? approachFlax() : undefined) ?? pickSpinningFlaxLoc(nearby, p, preferNear);
+                const loc = pickSpinningFlaxLoc(nearby, p, preferNear);
                 if (!loc) {
                     await waitTicks(s, 1);
                     if (++idle >= 40) throw Error('flax spawns unavailable');
