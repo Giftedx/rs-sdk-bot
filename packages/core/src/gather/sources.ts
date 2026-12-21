@@ -315,14 +315,15 @@ export const SERIES_KILL_TICKS = 20;
 // drops expect there. Three goblin mail take 38 Goblin Village kills against 77 at Lumbridge, about 780 ticks less, so
 // the village wins from anywhere within about 780 tiles; one mail saves about 260 ticks, so a goblin cluster nearer by
 // more than that wins. Only dense clusters count (denseSpawns).
-export const seriesSpawns = (id: number, count: number, at: Tile): Tile[] => {
+export const seriesSpawns = (id: number, count: number, at: Tile, dest?: Tile): Tile[] => {
     const each = KILL_SOURCES[id]?.each ?? 1;
     const scored: { t: Tile; c: number }[] = [];
     for (const t of denseSpawns(killSpawns(id))) {
         if (t.level !== at.level) continue;
         const chance = killChanceAt(id, t);
         if (!(chance > 0)) continue;
-        scored.push({ t, c: Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z)) + SERIES_KILL_TICKS * count / (chance * each) });
+        const toDest = dest && dest.level === t.level ? Math.max(Math.abs(t.x - dest.x), Math.abs(t.z - dest.z)) : 0;
+        scored.push({ t, c: Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z)) + toDest + SERIES_KILL_TICKS * count / (chance * each) });
     }
     return scored.sort((a, b) => a.c - b.c).map(x => x.t);
 };

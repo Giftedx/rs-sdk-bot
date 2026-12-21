@@ -29,6 +29,20 @@ test('a kill source with one chance ranks its dense spawns by distance', () => {
     expect(imps.map(d)).toEqual([...imps.map(d)].sort((a, b) => a - b));
 });
 
+test('seriesSpawns ranks dense clusters by walk-to + walk-to-destination when dest is supplied (Tourist Trap feathers)', () => {
+    const draynor = { x: 3092, z: 3245, level: 0 };
+    const shantay = { x: 3304, z: 3123, level: 0 };
+    // Without dest, nearest cluster is Falador Farm (west backtrack).
+    const nearestOnly = seriesSpawns(314, 50, draynor)[0]!;
+    expect(nearestOnly.x).toBeLessThan(3050);
+    // With Shantay Pass dest, Lumbridge West chickens (3185..3191, 3277..3279) beat Falador Farm by >100 tiles.
+    const onWay = seriesSpawns(314, 50, draynor, shantay)[0]!;
+    expect(onWay.x).toBeGreaterThanOrEqual(3180);
+    expect(onWay.x).toBeLessThanOrEqual(3235);
+    // Goblin Village still wins for 3 goblin mail when heading to Goblin Village.
+    expect(inVillage(seriesSpawns(GOBLIN_MAIL, 3, lumbridge, { x: 2956, z: 3512, level: 0 })[0]!)).toBe(true);
+});
+
 // water_sources.rs2: a sink or fountain fills an empty vial; a well fills only a bucket.
 test('an empty vial fills at a sink or fountain, not at the Rimmington well', () => {
     expect(USE_SOURCES[VIAL_OF_WATER]!.uses).toEqual([VIAL]);
