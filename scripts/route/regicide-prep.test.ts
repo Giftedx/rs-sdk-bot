@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
-import { buildRegicidePrepPlan, canRegicideDirectTeleport, grainDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
+import { ARDY_WHEAT_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, summonsKnight, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
     expect(summonsPickAllowed(99, 99, 99, 26, 0, 12500)).toBe(true);
@@ -35,6 +35,19 @@ test('messenger work counts held and banked grain and keeps room for the message
     expect(grainDuringSummons(10, 0, 26)).toBe(1);
     expect(grainDuringSummons(10, 10, 0)).toBe(0);
     expect(grainDuringSummons(NaN, 0, 0)).toBe(0);
+});
+
+test('messenger work chops regular logs beside East Ardougne wheat field only with axe and spare slots', () => {
+    expect(logsDuringSummons(4, 1, 20, true)).toBe(3);
+    expect(logsDuringSummons(4, 1, 25, true)).toBe(2);
+    expect(logsDuringSummons(4, 4, 10, true)).toBe(0);
+    expect(logsDuringSummons(4, 1, 10, false)).toBe(0);
+    expect(logsDuringSummons(0, 1, 10, true)).toBe(0);
+    expect(summonsAxeChoice({ 1351: 1, 1359: 1 }, [], 99)).toBe(1359);
+    expect(summonsAxeChoice({ 1351: 1, 1359: 1 }, [], 15)).toBe(1351);
+    expect(summonsAxeChoice({}, [1359], 41)).toBe(1359);
+    expect(summonsAxeChoice({}, [], 99)).toBeUndefined();
+    expect(ARDY_WHEAT_TREES.length).toBeGreaterThanOrEqual(3);
 });
 
 test('only a short coal top-up fits in the three-rock pocket', () => {

@@ -468,6 +468,34 @@ export function grainDuringSummons(target: number, owned: number, occupied: numb
     return target === 10 ? Math.max(0, Math.min(10 - owned, 27 - occupied)) : 0;
 }
 
+// Regular logs (1511) for Eadgar's Ruse (2) and downstream quests/errands (vampire-slayer 1511 errand + late quests),
+// chopped during the mandatory King's Messenger wait right beside the East Ardougne wheat field (2642,3341) or South Bank.
+export const ARDY_WHEAT_TREES: readonly { x: number; z: number; id: number }[] = [
+    { x: 2638, z: 3345, id: 1276 },
+    { x: 2637, z: 3341, id: 1276 },
+    { x: 2636, z: 3336, id: 1278 },
+    { x: 2635, z: 3333, id: 1278 },
+];
+const ARDY_BANK_TREE = { x: 2663, z: 3287, id: 1276 } as const;
+const LOGS_ID = 1511;
+const REGULAR_TREE_IDS = new Set([1276, 1278]);
+const SUMMONS_AXES: readonly { id: number; wc: number }[] = [
+    { id: 1359, wc: 41 }, { id: 1357, wc: 31 }, { id: 1355, wc: 21 },
+    { id: 1361, wc: 11 }, { id: 1353, wc: 6 }, { id: 1349, wc: 1 }, { id: 1351, wc: 1 },
+];
+
+export function summonsAxeChoice(bank: Readonly<Record<number, number>>, heldIds: readonly number[], wcLevel: number): number | undefined {
+    for (const a of SUMMONS_AXES) {
+        if (wcLevel >= a.wc && (heldIds.includes(a.id) || (bank[a.id] ?? 0) > 0)) return a.id;
+    }
+    return undefined;
+}
+
+export function logsDuringSummons(target: number, owned: number, occupied: number, hasAxe: boolean): number {
+    if (!Number.isSafeInteger(target) || target <= 0 || !hasAxe) return 0;
+    return Math.max(0, Math.min(target - owned, 27 - occupied));
+}
+
 export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'regicide-prep initial bank', ARDY_SOUTH_BANK);
     await unequipAll(q);
@@ -605,11 +633,24 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     await openBankChecked(q, 'pre-summons bank check', ARDY_SOUTH_BANK);
     const midBank = bankCounts(q.s);
     const haveSummons = q.has(REGICIDE_PREP_ITEMS.summons) || (midBank[REGICIDE_PREP_ITEMS.summons] ?? 0) > 0 || (q.st()?.varps?.[328] ?? 0) >= 1;
+    const grainTarget = Number(process.env.EADGAR_GRAIN);
+    const grainPlan = !haveSummons ? grainDuringSummons(grainTarget, (midBank[1947] ?? 0) + q.cnt(1947), q.inv().length) : 0;
+    const logsEnv = process.env.EADGAR_LOGS;
+    const logsTarget = logsEnv !== undefined ? Number(logsEnv) : (grainTarget === 10 ? 4 : 0);
+    const heldAndWornIds = [...q.inv().map((i: any) => i.id), ...q.s.sdk.getEquipment().map((e: any) => e.id)];
+    const axeId = !haveSummons ? summonsAxeChoice(midBank, heldAndWornIds, q.s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1) : undefined;
+    const needAxeWithdraw = axeId !== undefined && !heldAndWornIds.includes(axeId);
+    const wantLogs = !haveSummons
+        ? logsDuringSummons(logsTarget, (midBank[LOGS_ID] ?? 0) + q.cnt(LOGS_ID), q.inv().length + grainPlan + (needAxeWithdraw ? 1 : 0), axeId !== undefined)
+        : 0;
+    if (wantLogs > 0 && needAxeWithdraw && axeId !== undefined) {
+        await withdrawIdsChecked(q, [{ id: axeId, amount: 1 }]);
+    }
     await closeBankChecked(q);
 
     if (!haveSummons) {
         const received = () => q.has(REGICIDE_PREP_ITEMS.summons) || (q.st()?.varps?.[328] ?? 0) >= 1;
-        const count = grainDuringSummons(Number(process.env.EADGAR_GRAIN), (midBank[1947] ?? 0) + q.cnt(1947), q.inv().length);
+        const count = grainDuringSummons(grainTarget, (midBank[1947] ?? 0) + q.cnt(1947), q.inv().length + wantLogs);
         if (count && !received() && !q.dialogOpen()) {
             const why = await gatherItems(q.s, await getWorld(), [{ id: 1947, count, how: 'pick' }], async at => {
                 // Do not chase a distant field. The following sweep gathers any shortfall.
@@ -618,6 +659,27 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
                 return { ok: true };
             });
             console.log('REGICIDE_GRAIN ' + JSON.stringify({ count, held: q.cnt(1947), why }));
+        }
+        if (wantLogs > 0 && !received() && !q.dialogOpen()) {
+            const targetLogsHeld = q.cnt(LOGS_ID) + wantLogs;
+            const treeAnchor = count > 0 ? { x: 2639, z: 3341 } : { x: ARDY_BANK_TREE.x - 1, z: ARDY_BANK_TREE.z };
+            await q.travel('logs for Eadgar', { x: treeAnchor.x, z: treeAnchor.z, tol: 2 });
+            for (let tries = 0; tries < 10 && q.cnt(LOGS_ID) < targetLogsHeld && !received() && !q.dialogOpen(); tries++) {
+                if (q.st()?.player?.delayed) { await q.waitTicks(1); continue; }
+                const tree = (q.st()?.nearbyLocs ?? [])
+                    .filter((l: any) => REGULAR_TREE_IDS.has(l.id) && l.reachable !== false
+                        && Math.max(Math.abs(l.x - treeAnchor.x), Math.abs(l.z - treeAnchor.z)) <= 10
+                        && (l.optionsWithIndex ?? []).some((o: any) => /^chop/i.test(o.text)))
+                    .sort((a: any, b: any) => a.distance - b.distance)[0];
+                if (!tree) { await q.waitTicks(2); continue; }
+                const before = q.cnt(LOGS_ID), t0 = q.s.tick();
+                await q.s.bot.interactLoc(tree, /^chop/i);
+                await q.waitUntil(() => q.s.tick() > t0 && (
+                    q.cnt(LOGS_ID) > before || received() || q.dialogOpen()
+                    || !(q.st()?.nearbyLocs ?? []).some((l: any) => l.x === tree.x && l.z === tree.z && REGULAR_TREE_IDS.has(l.id))
+                ), 16);
+            }
+            console.log('REGICIDE_LOGS ' + JSON.stringify({ want: wantLogs, held: q.cnt(LOGS_ID) }));
         }
         const before = q.cnt(REGICIDE_PREP_ITEMS.coins), stored = midBank[REGICIDE_PREP_ITEMS.coins] ?? 0;
         const fund = process.env.IRONMAN_LIVE_STAGE === '1' && !received() && !q.dialogOpen() && !q.has(1275) && !midBank[1275] &&
