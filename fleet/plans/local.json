@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797833336092,
+ "at": 1797833962243,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -39,13 +39,11 @@
     "--plan",
     "optimized",
     "--stage",
-    "plan-67-qp-fenkenstrain",
-    "--retry-repeat",
-    "plan-67-qp-fenkenstrain"
+    "plan-79-slayer-99"
    ],
    "enabled": true,
    "repeat": false,
-   "goal": "Finish Creature of Fenkenstrain (plan-67-qp-fenkenstrain) then Slayer 99 (plan-79-slayer-99) via scripts/ironman-live-run/live-runner.ts",
+   "goal": "Finish Slayer 99 (plan-79-slayer-99) via scripts/ironman-live-run/live-runner.ts (Creature of Fenkenstrain complete)",
    "role": "rehearsal"
   },
   {
