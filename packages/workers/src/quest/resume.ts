@@ -1716,6 +1716,23 @@ export function waterfallLedgeKit(held: (id: number) => number): boolean {
     return WATERFALL_LEDGE_KIT.every(([id, n]) => held(id) >= n);
 }
 
+export const TREE_MONTAI_START = { x: 2523, z: 3209, level: 0 } as const;
+
+// tree_journal.rs2 keeps earlier lines struck through, so test the latest stage first.
+export function treeJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 9;
+    if (/I should return them now to\s+King Bolren/i.test(text)) return 8;
+    if (/I should retrieve the\s+two remaining orbs\s+from the\s+warlord/i.test(text)) return 7;
+    if (/I should return the\s+orb\s+to\s+King Bolren\s+immediately/i.test(text)) return 6;
+    if (/With the\s+Khazard stronghold\s+exposed I should get inside/i.test(text)) return 5;
+    if (/find the\s+three Gnome\s+trackers\s+who have the\s+firing coordinates/i.test(text)) return 4;
+    if (/I should speak to\s+Montai\s+again/i.test(text)) return 3;
+    if (/I need to bring Montai\s+logs\s+to fortify/i.test(text)) return 2;
+    if (/Commander Montai\s*,\s*North\s+of the maze\s*,\s*can help me get it/i.test(text)) return 1;
+    return undefined;
+}
+
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     murder: { key: 'murder', title: /Murder Mystery/i, stage: murderJournalStage, complete: 2, held: () => MURDER_HELD },
     // quest-scorpion.ts goes on after the Seer (FROM 2): the three catches have no stage check
@@ -1730,6 +1747,12 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 1 ? [SCORPION_CAGE_EMPTY] : []),
         start: (stage, held, here) => (stage === 1 ? SCORPION_SEERS
             : (held(BARCRAWL_CARD) > 0 || barcrawlDoneByCage(held)) && here ? here : SCORPION_OUTPOST_WEST),
+    },
+    tree: {
+        key: 'tree', title: /Tree Gnome Village/i, stage: treeJournalStage, complete: 9,
+        from: (stage) => (stage === 1 || stage === 2 || stage === 3 ? stage : undefined),
+        spent: (stage) => (stage >= 3 ? [1511] : []),
+        start: (stage) => (stage === 1 || stage === 2 || stage === 3 ? TREE_MONTAI_START : undefined),
     },
     // waterfall_journal.rs2 keeps the lines of the earlier stages struck through, so the latest stage is tested first.
     // Stage 5 (entered the falls) goes on in place with the ledge kit: waterfall.ts goes back in by the ledge door. The

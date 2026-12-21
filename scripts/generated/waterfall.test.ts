@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER } from './waterfall';
+import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { QUEST_RESUME, TREE_MONTAI_START, treeJournalStage } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 
@@ -254,4 +255,56 @@ test('talkToAlmera retries transient dialog misses and reapproaches when Almera 
         attempts: 3,
     });
     expect(exhausted).toEqual({ ok: false, attempts: 3, message: 'Dialog did not open' });
+});
+
+test('canUseBolrenMazeExit enables Bolren exit only for non-Mighty runs before Tree Gnome Village starts', () => {
+    expect(canUseBolrenMazeExit(undefined, false, 'not started')).toBe(true);
+    expect(canUseBolrenMazeExit(undefined, true, 'not started')).toBe(false);
+    expect(canUseBolrenMazeExit(undefined, false, 'started')).toBe(false);
+    expect(canUseBolrenMazeExit(undefined, false, 'complete')).toBe(false);
+    expect(canUseBolrenMazeExit(undefined, false, undefined)).toBe(false);
+    expect(canUseBolrenMazeExit(false, false, 'not started')).toBe(false);
+    expect(canUseBolrenMazeExit(true, true, 'not started')).toBe(true);
+});
+
+test('sendWaterfallDialogBurst writes RS2 continue and choice packets and respects Q_BURST=0', () => {
+    const writes: Array<[number, number]> = [];
+    let flushes = 0;
+    let lastOp = -1;
+    const mockSession = {
+        client: {
+            chatModalId: 972,
+            writeOpcode: (op: number) => { lastOp = op; },
+            out: { p2: (v: number) => { writes.push([lastOp, v]); } },
+            flush: () => { flushes++; },
+        },
+    } as unknown as Session;
+    expect(WATERFALL_ALMERA_BURST).toEqual(['R', 'R', 2462, 'R', 'R', 'R']);
+    expect(WATERFALL_HUDON_BURST).toHaveLength(7);
+    expect(WATERFALL_BOLREN_START_PLAN).toHaveLength(20);
+    expect(sendWaterfallDialogBurst(mockSession, WATERFALL_ALMERA_BURST)).toBe(2);
+    expect(flushes).toBe(1);
+    expect(writes).toHaveLength(6);
+    expect(writes[2]![1]).toBe(2462);
+    const prev = process.env.Q_BURST;
+    try {
+        process.env.Q_BURST = '0';
+        expect(sendWaterfallDialogBurst(mockSession, WATERFALL_ALMERA_BURST)).toBe(0);
+    } finally {
+        if (prev === undefined) delete process.env.Q_BURST; else process.env.Q_BURST = prev;
+    }
+});
+
+test('treeJournalStage and QUEST_RESUME.tree resume stage 1 at Commander Montai outside the maze', () => {
+    expect(treeJournalStage('@str@I spoke to King Bolren||@dre@Commander Montai@dbl@, @dre@North@dbl@ of the maze, can help me get it')).toBe(1);
+    expect(treeJournalStage('@str@I spoke to Montai||@dbl@I need to bring Montai @dre@logs@dbl@ to fortify their defences')).toBe(2);
+    expect(treeJournalStage('@str@I brought Montai logs|@dbl@I should speak to @dre@Montai@dbl@ again and see what to do next')).toBe(3);
+    expect(treeJournalStage('@red@QUEST COMPLETE!')).toBe(9);
+    const r = QUEST_RESUME.tree!;
+    expect(r.key).toBe('tree');
+    expect(r.from?.(1)).toBe(1);
+    expect(r.spent?.(1)).toEqual([]);
+    expect(r.spent?.(3)).toEqual([1511]);
+    expect(r.start?.(1, () => 0)).toEqual(TREE_MONTAI_START);
+    expect(r.from?.(4)).toBeUndefined();
 });

@@ -2200,7 +2200,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
             // A quest whose first talk is on the prep route takes it now, and the prep ends where the script goes next.
             const opener = openerFirst(quest, entryJournal ?? 'unknown', { buys: shop.buys.length, gathers: gather.gathers.length });
-            let prepEnd = preset.position as Tile;
+            const initialResumeStart = resumed?.resume.start?.(resumed.stage, (id) => countItems(pack(), id), here());
+            let prepEnd = (initialResumeStart ?? preset.position) as Tile;
             if (opener && questName) {
                 const at = here();
                 const why = await talkOpener(s, world, opener.opener!, questName, need);
