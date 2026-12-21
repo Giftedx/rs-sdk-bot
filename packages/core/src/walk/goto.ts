@@ -5,7 +5,7 @@ import { canStepLocal } from '../reach';
 import { waitTicks } from '../ticks';
 import type { TripPlan } from '../trip';
 import { topUpFareFloat, unpaidFaresNear } from './fare-float';
-import { envReserveCounts, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
+import { envReserveCounts, walkReserves, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import { blockedDoorsNear, installDoorPolicy, ROUTE_BUDGET_MS, type Account, type Tile, type World } from '../world';
 import { eatBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
 import { leaveIkovArmadyl, needsIkovShinyKeyExit } from './ikov-exit';
@@ -185,7 +185,7 @@ export function canBankStop(s: { name?: string; bot?: unknown; client?: unknown 
 const applyWalkMask = (a: Account, opts: WalkOptions): Account => {
     let out = opts.noJewelry ? withoutJewelry(a) : a;
     if (opts.noSpells) out = withoutSpells(out);
-    const reserve = envReserveCounts(process.env, opts.reserveCounts);
+    const reserve = opts.bankedAfterStaging ? walkReserves(opts).pack : envReserveCounts(process.env, opts.reserveCounts);
     if (reserve) out = withoutReserveCounts(out, reserve);
     return out;
 };
@@ -279,6 +279,16 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         const coins = accountForSdk(s.sdk).coins ?? 0;
         acct = { ...acct, coins, counts: { ...acct.counts, coins }, items: acct.items.includes('coins') ? acct.items : [...acct.items, 'coins'] };
         rawStock = bankStock(name!, { server: walkerServer(s) });
+    }
+    if (opts.bankedAfterStaging && rawStock?.items) {
+        // The saved snapshot can predate the withdrawal. Exclude the same hold from bank detours.
+        const items = { ...rawStock.items };
+        for (const [name, held] of Object.entries(walkReserves(opts).bank)) {
+            const free = Math.min(items[name] ?? 0, opts.bankedAfterStaging[name]!) - held;
+            if (free > 0) items[name] = free;
+            else delete items[name];
+        }
+        rawStock = { ...rawStock, items };
     }
     const stock = opts.noJewelry && rawStock ? { coins: rawStock.coins, items: Object.fromEntries(Object.entries(rawStock.items ?? {}).filter(([k]) => !TELEPORT_JEWELRY_RE.test(k))) } : rawStock;
     const budgetMs = opts.planBudgetMs ?? ROUTE_BUDGET_MS;

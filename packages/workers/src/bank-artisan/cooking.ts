@@ -587,6 +587,7 @@ export async function runCookFood(
         if (!p || (p.level === 0 && Math.max(Math.abs(p.worldX - CATHERBY_BANK.x), Math.abs(p.worldZ - CATHERBY_BANK.z)) <= 20)) {
             return;
         }
+        let bankedAfterStaging: Record<string, number> | undefined;
         // If starting near another bank (e.g. Shilo Village after fish-3t-shilo), grab travel fare coins before goTo.
         if (typeof s.sdk.sendInteractNpc === 'function' || typeof s.direct === 'function') {
             if (await tryOpenBankerNpc(s as any, { boundsRadius: 6, maxDistance: 4, requireObservation: !!s.bankObservation, timeoutTicks: 4, stop: over })) {
@@ -622,6 +623,11 @@ export async function runCookFood(
                             for (const req of fishReqs) await s.bot.withdrawItem(req.name, req.amount);
                         }
                     }
+                    const remaining = s.sdk.getState()?.bank?.items ?? [];
+                    bankedAfterStaging = {
+                        lawrune: Math.min(bankLaw - needLaw, countById(remaining, 563)),
+                        airrune: Math.min(bankAir - takeAir, countById(remaining, 556)),
+                    };
                 } else {
                     const bankCoins = bankItems.find(i => i.id === 995 && i.count > 0);
                     const heldCoins = countById(invNow, 995);
@@ -646,7 +652,7 @@ export async function runCookFood(
         }
         const world = await getWorld();
         const travelDest = rawCount() > 0 ? { ...CATHERBY_RANGE, level: 0 } : { ...CATHERBY_BANK, level: 0 };
-        const res = await goTo(s, world, travelDest, accountOf(s));
+        const res = await goTo(s, world, travelDest, accountOf(s), { bankedAfterStaging });
         if (!res.ok) throw Error(`cook-catherby travel failed: ${res.detail ?? 'unreachable'}`);
     };
 
