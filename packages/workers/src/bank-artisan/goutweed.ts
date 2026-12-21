@@ -8,8 +8,9 @@ import { countById } from '../../../core/src/inventory-count';
 import { foodTotalHeal } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import {
-    CRATE_TILE, GOUTWEED_CRATE, GUARD_PATROLS, KNOCKOUT_TILE, patrolLoop, phasesOf, planCrateWalk,
-    type CanStep, type GuardStep, type Tile, type TrackedGuard,
+    CRATE_TILE, GOUTWEED_CRATE, GOUTWEED_CRATE_TARGETS, GOUTWEED_PRECLICK_TARGETS, GUARD_PATROLS, KNOCKOUT_TILE,
+    patrolLoop, phasesOf, planCrateWalk,
+    type CanStep, type CrateTarget, type GuardStep, type Tile, type TrackedGuard,
 } from './goutweed-guards';
 
 export const GOUTWEED_ID = 3261;
@@ -75,6 +76,35 @@ export function goutweedSupplyFaladorRunes(
         if ((stock[r.id] ?? 0) < r.amount * casts + r.reserve) return [];
     }
     return reqs.map(({ id, amount }) => ({ id, amount }));
+}
+/**
+ * Per-cast Varrock Teleport runes (1 law, 3 air, 1 fire) for an outbound Herblore secondary trip (e.g. Falador ->
+ * Edgeville red spiders' eggs), returning `[]` unless `stock` still covers every remaining forward goutweed trip,
+ * `extraLaws` reserved for a paired return teleport, and the Watchtower/spare cushion.
+ */
+export function goutweedSupplyVarrockRunes(
+    wornWeaponId: number | undefined,
+    stock: Readonly<Record<number, number>>,
+    remainingXp: number,
+    extraLaws = 1,
+): { id: number; amount: number }[] {
+    const worn = (k: keyof typeof STAVES) => wornWeaponId !== undefined && (STAVES[k] as readonly number[]).includes(wornWeaponId);
+    const futureTrips = goutweedTripsRemaining(remainingXp);
+    const reqs: { id: number; amount: number; reserve: number }[] = [
+        { id: RUNE.law, amount: 1, reserve: 3 * futureTrips + 6 + extraLaws },
+    ];
+    if (!worn('air')) reqs.push({ id: RUNE.air, amount: 3, reserve: 3 * futureTrips + 12 + 3 * extraLaws });
+    if (!worn('fire')) reqs.push({ id: RUNE.fire, amount: 1, reserve: 2 * futureTrips + 4 });
+    for (const r of reqs) {
+        if ((stock[r.id] ?? 0) < r.amount + r.reserve) return [];
+    }
+    return reqs.map(({ id, amount }) => ({ id, amount }));
+}
+
+/** Matching crate target when `tile` can take immediately (adjacent) or via 1-tick running OpLoc (`allowPreClick`). */
+export function goutweedCrateTargetAt(tile: Tile, allowPreClick: boolean): CrateTarget | undefined {
+    const pool = allowPreClick ? GOUTWEED_PRECLICK_TARGETS : GOUTWEED_CRATE_TARGETS;
+    return pool.find(t => t.tile.x === tile.x && t.tile.z === tile.z);
 }
 /** Foods the trip takes and eats, best first (shark, swordfish, bass, lobster, tuna, salmon, pike, trout). */
 export const GOUTWEED_FOODS: readonly number[] = [385, 373, 365, 379, 361, 329, 351, 333];
@@ -247,7 +277,7 @@ export async function runGoutweedCrate(s: Session, o: {
     const count = () => countById(s.sdk.getInventory(), GOUTWEED_ID);
     const want = o.want ?? 28;
     const r: CrateResult = { goutweed: count(), takes: 0, patrolHits: 0, walks: 0, walkTicks: 0, runTicks: 0, doorOpens: 0, eats: 0, hpMin: 999, ticks: 0, end: 'cap' };
-    let takeAt = -1, walkFrom = -1, lastTile = '', eatTick = -99;
+    let takeAt = -1, takeGoutBefore = -1, walkFrom = -1, lastTile = '', eatTick = -99;
     // Waits: the tick of the last progress (a move, a take, a door op), the ticks with no plan, the last wait line.
     let progressAt = start, noPlanFrom = -1, waitLogged = -1;
     for (;;) {
@@ -270,6 +300,7 @@ export async function runGoutweedCrate(s: Session, o: {
         if (tileKey !== lastTile && here.x === KNOCKOUT_TILE.x && here.z === KNOCKOUT_TILE.z && lastTile) {
             if (takeAt < 0) r.patrolHits++;
             takeAt = -1;
+            takeGoutBefore = -1;
             walkFrom = t;
         }
         lastTile = tileKey;
@@ -291,16 +322,25 @@ export async function runGoutweedCrate(s: Session, o: {
         if (takeAt < 0 && hp < MIN_TAKE_HP && !s.sdk.getInventory().some(i => GOUTWEED_FOODS.includes(i.id))) { r.end = 'hp'; break; }
         if (takeAt >= 0) {
             // The take, the knock-out (2 ticks) and the teleport (1 tick): no patrol check hits meanwhile.
-            if (t - takeAt > 8) takeAt = -1;
-            progressAt = t;
-            await waitTicks(s, 1);
-            continue;
+            // If a pre-click did not gain goutweed within 2 ticks, resume planning immediately instead of waiting 8 ticks.
+            if (t - takeAt > 8 || (takeGoutBefore >= 0 && r.goutweed === takeGoutBefore && t - takeAt >= 2)) {
+                takeAt = -1;
+                takeGoutBefore = -1;
+            } else {
+                progressAt = t;
+                await waitTicks(s, 1);
+                continue;
+            }
         }
-        if (here.x === CRATE_TILE.x && here.z === CRATE_TILE.z && hp >= MIN_TAKE_HP) {
+        const energy = Number(p.runEnergy ?? 0);
+        const allowPreClick = energy >= 2 && p.runMode !== false;
+        const hitTarget = hp >= MIN_TAKE_HP ? goutweedCrateTargetAt(here, allowPreClick) : undefined;
+        if (hitTarget) {
             const before = r.goutweed;
-            await s.sdk.sendInteractLoc(GOUTWEED_CRATE.x, GOUTWEED_CRATE.z, GOUTWEED_CRATE.id, 1);
+            await s.sdk.sendInteractLoc(hitTarget.crate.x, hitTarget.crate.z, hitTarget.crate.id, 1);
             r.takes++;
             takeAt = t;
+            takeGoutBefore = before;
             if (walkFrom >= 0) { r.walks++; r.walkTicks += t - walkFrom; walkFrom = -1; }
             log(`GOUTWEED_TAKE ${JSON.stringify({ tick: t, goutweed: before, hp: p.hp, energy: p.runEnergy })}`);
             await waitTicks(s, 1);
@@ -311,14 +351,14 @@ export async function runGoutweedCrate(s: Session, o: {
         const blocked = new Set<number>([key(SLEEPING_GUARD)]);
         for (const n of (st.nearbyNpcs ?? []) as any[]) if (!GUARD_PATROLS[n.id]) blocked.add(key({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
         const canStep = withBlocked(withDoorShut(baseStep, !!door), blocked);
-        const energy = Number(p.runEnergy ?? 0);
-        const plan = (goal: Tile) => {
-            const walk = planCrateWalk({ from: here, goal, guards, canStep, step: 1 });
-            const run = energy >= 2 ? planCrateWalk({ from: here, goal, guards, canStep, step: 2, noVia: blocked }) : null;
+        const crateGoals = (allowPreClick ? GOUTWEED_PRECLICK_TARGETS : GOUTWEED_CRATE_TARGETS).map(gt => gt.tile);
+        const plan = (goals: readonly Tile[]) => {
+            const walk = planCrateWalk({ from: here, goals, guards, canStep, step: 1 });
+            const run = energy >= 2 ? planCrateWalk({ from: here, goals, guards, canStep, step: 2, noVia: blocked }) : null;
             // Walk when it arrives as early: a walking tick gives back run energy.
             return run && (!walk || run.ticks < walk.ticks) ? { plan: run, running: true } : walk ? { plan: walk, running: false } : null;
         };
-        let chosen = plan(CRATE_TILE);
+        let chosen = plan(crateGoals);
         if (!chosen && door) {
             if (here.x === DOOR_EAST.x && here.z === DOOR_EAST.z) {
                 const opIndex = (door.optionsWithIndex ?? []).find((x: any) => /^open$/i.test(x.text))?.opIndex ?? 1;
@@ -328,7 +368,7 @@ export async function runGoutweedCrate(s: Session, o: {
                 await waitTicks(s, 1);
                 continue;
             }
-            chosen = plan(DOOR_EAST);
+            chosen = plan([DOOR_EAST]);
         }
         const next = chosen?.plan.tiles[1];
         const moving = !!next && (next.x !== here.x || next.z !== here.z);
@@ -610,9 +650,9 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
         for (let i = 0; i < 3 && held(GOUTWEED_ID) > 0 && !o.stop(); i++) {
             const talk = await s.bot.talkTo(/^sanfew$/i);
             if (!talk.success) { await waitTicks(s, 1); continue; }
-            for (let j = 0; j < 30 && !o.stop(); j++) {
+            for (let j = 0; j < 30 && held(GOUTWEED_ID) > 0 && !o.stop(); j++) {
                 const d = s.sdk.getDialog();
-                if (!d?.isOpen) { if (held(GOUTWEED_ID) === 0) break; await waitTicks(s, 1); continue; }
+                if (!d?.isOpen) { await waitTicks(s, 1); continue; }
                 if (!d.isWaiting) {
                     const pick = d.options.find(x => /more goutweed for you|needed more goutweed/i.test(x.text));
                     await s.sdk.sendClickDialog(pick ? pick.index : d.options.length <= 1 ? 0 : d.options[0]!.index);
@@ -620,10 +660,20 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
                 await waitTicks(s, 1);
             }
         }
-        while (s.sdk.getDialog()?.isOpen && !o.stop()) { await s.sdk.sendClickDialog(0); await waitTicks(s, 1); }
         if (held(GOUTWEED_ID) > 0) throw Error('goutweed trip: Sanfew did not take the goutweed');
+        // sanfew_goutweed_exchange swaps immediately before its two trailing chat pages (sanfew.rs2:169-176):
+        // skip those pages when casting the return Falador Teleport (closed synchronously by walkTo/teleport).
+        const willReturnTele = Boolean(o.tripsLeft && !o.stop() && hasFaladorTeleportRunes(wornWeapon(), held));
+        if (!willReturnTele) {
+            while (s.sdk.getDialog()?.isOpen && !o.stop()) { await s.sdk.sendClickDialog(0); await waitTicks(s, 1); }
+        }
         phase('sanfew');
-        if (o.tripsLeft && !o.stop() && hasFaladorTeleportRunes(wornWeapon(), held)) {
+        if (willReturnTele) {
+            const pNow = player();
+            if (s.sdk.getDialog()?.isOpen && pNow && typeof s.direct === 'function') {
+                // MoveClickHandler clears ModalState.CHAT + protected dialog script synchronously on the same tick.
+                await s.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: false, reason: 'SDK' } as any).catch(() => undefined);
+            }
             await deps.teleport('falador');
             phase('return-tele');
         }

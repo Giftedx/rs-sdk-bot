@@ -632,3 +632,40 @@ test('the Ardougne druid room wait sends no walk inside the room and never targe
     expect(ardyDruidRoomWalk(null)).toEqual(ARDY_DRUID_STAND);
     expect(ARDY_DRUID_STAND).not.toEqual({ x: LADDER_DOWN.x, z: LADDER_DOWN.z });
 });
+
+test('identifyPackHerbs5PerTick walks toward the bank while identifying Sanfew herbs in 5-packet ticks', async () => {
+    let inv = Array.from({ length: 7 }, (_, slot) => ({ id: 207, count: 1, slot }));
+    let tick = 0;
+    const ops: string[] = [];
+    const listeners: Array<() => void> = [];
+    const session = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.push(cb); return () => {}; },
+        directBurst: true,
+        sdk: {
+            getInventory: () => inv,
+            getSkillXp: () => 700_000,
+            getState: () => ({
+                player: { worldX: 2965, worldZ: 3378, level: 0 },
+                bank: { isOpen: false, items: [] },
+            }),
+            onStateUpdate: (cb: () => void) => { listeners.push(cb); return () => {}; },
+        },
+        direct: async (cmd: { type: string; slot?: number; x?: number; z?: number }) => {
+            ops.push(cmd.type === 'walkTo' ? `walk:${cmd.x},${cmd.z}` : `use:${cmd.slot}`);
+            if (cmd.type === 'useInventoryItem' && cmd.slot !== undefined) {
+                inv = inv.filter(i => i.slot !== cmd.slot);
+            }
+        },
+        bot: { closeBank: async () => {} },
+    } as any;
+    const pump = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 2);
+    try {
+        const cleaned = await identifyPackHerbs5PerTick(session, new Set([207]), 998_458, () => false, { x: 2946, z: 3368, level: 0 });
+        expect(cleaned).toBe(7);
+        expect(ops[0]).toBe('walk:2946,3368');
+        expect(ops.slice(1)).toEqual(['use:0', 'use:1', 'use:2', 'use:3', 'use:4', 'use:5', 'use:6']);
+    } finally {
+        clearInterval(pump);
+    }
+});
