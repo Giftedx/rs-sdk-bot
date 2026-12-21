@@ -70,6 +70,36 @@ test('a sign of life starts a new stretch: a step, animation, pack, XP, new mess
     expect(run(0, still(41, { x: 1, z: 1 }), cmds)?.at).toBe(1 + STAND_TICKS);
 });
 
+test('closing a window in answer to closeModal resets the stretch before a planned Brimhaven pillar wait (50741396388 s8)', () => {
+    // 50741396388 s8 tbwt-agility-potion t4188-4252: pillar tag opens mesbox at t4188, closeModal closes it at t4189,
+    // bot waits 63 ticks at (2772,9569,3) for the 100t arena arrow rotation, then clicks the next obstacle at t4251
+    // (which has a 1t p_delay(0) before moving on t4253). The answered closeModal must not count as an open stand.
+    const views: View[] = [
+        { x: 2772, z: 9569, level: 3, dialog: true },
+        ...still(64, { x: 2772, z: 9569, level: 3, dialog: false }),
+        { x: 2772, z: 9570, level: 3, dialog: false },
+    ];
+    const cmds: Record<number, Cmd[]> = {
+        4188: [{ type: 'closeModal' }],
+        4251: [{ type: 'interactLoc', x: 2772, z: 9571 }],
+    };
+    expect(run(4188, views, cmds)).toBeNull();
+
+    // Negative control: an unanswered closeModal when no window was open still triggers a real stand.
+    const closedViews = still(40, { x: 2772, z: 9569, level: 3, dialog: false });
+    const deadCmds: Record<number, Cmd[]> = {
+        4188: [{ type: 'closeModal' }],
+        [4188 + STAND_TICKS - 1]: [{ type: 'interactLoc', x: 2772, z: 9571 }],
+    };
+    expect(run(4188, closedViews, deadCmds)?.stand).toEqual({
+        since: 4188,
+        ticks: STAND_TICKS,
+        commands: 2,
+        tile: '2772,9569,3',
+        first: 'closeModal',
+    });
+});
+
 test('one command and a wait, refused commands, prayer flicks and walks to the own tile are not a stand', () => {
     const many = (c: Cmd): Record<number, Cmd[]> => Object.fromEntries(Array.from({ length: 30 }, (_, i) => [1 + 2 * i, [c]]));
     const views = still(70, { x: 5, z: 5 });
@@ -164,7 +194,7 @@ function createReferenceStandWatch(o: { limit?: number; commands?: number } = {}
             seen = new Set(v.messages);
             seenHits = new Set(v.hits);
             const sign = !prev || v.tile !== prev.tile || v.moving || v.pack !== prev.pack || v.xp !== prev.xp || fresh || v.open
-                || hit || v.target !== prev.target || v.unsets !== prev.unsets;
+                || v.open !== prev.open || hit || v.target !== prev.target || v.unsets !== prev.unsets;
             prev = v;
             if (sign) { reset(); return null; }
             for (const c of pending) {
