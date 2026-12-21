@@ -60,56 +60,6 @@ test('warm tsc-daemon session catches same-mtime 2-hop barrel mutations, tsconfi
     }
 });
 
-test('runNarrowCheckAsync spawns warm loopback daemon, catches 2-hop barrel + tsconfig mutations, and shuts down cleanly', async () => {
-    const {runNarrowCheckAsync,shutdownWarmDaemon}=await import('./typecheck-narrow');
-    const repoRoot=join(import.meta.dir,'..');
-    const root=mkdtempSync(join(tmpdir(),'narrow-daemon-e2e-'));
-    const cacheDir=join(root,'.practice','tc');
-    const modules=join(root,'node_modules');
-    try{
-        // Assert startup order without injecting a slow compiler or a timing threshold.
-        const lib=join(modules,'typescript','lib');
-        mkdirSync(lib,{recursive:true});
-        writeFileSync(join(lib,'typescript.js'),`
-            const state=JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(cacheDir,'daemon.json'))},'utf8'));
-            if(state.pid!==process.pid)throw Error('daemon must publish before compiler load');
-            module.exports=require(${JSON.stringify(join(repoRoot,'node_modules','typescript','lib','typescript.js'))});
-        `);
-        mkdirSync(join(root,'scripts'),{recursive:true});
-        const leaf=join(root,'scripts','leaf.ts');
-        const barrel=join(root,'scripts','barrel.ts');
-        const caller=join(root,'scripts','caller.ts');
-        const tsconfig=join(root,'tsconfig.json');
-        writeFileSync(tsconfig,JSON.stringify({
-            compilerOptions:{target:'ES2015',lib:['ES2015'],types:[],module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true},
-            include:['scripts/**/*.ts'],
-        }));
-        writeFileSync(leaf,'export const n: number = 1;\n');
-        writeFileSync(barrel,"export { n } from './leaf';\n");
-        writeFileSync(caller,"import { n } from './barrel';\nexport const out: number = n * 2;\n");
-
-        let startup='';
-        const r1=await runNarrowCheckAsync({root,listed:['scripts/leaf.ts'],modules,cacheDir,daemon:true,onDiagnosticText:t=>{startup+=t;}});
-        expect(r1.exitCode,startup).toBe(0);
-        expect(r1.daemon).toBe(true);
-        expect(r1.files).toEqual(['scripts/barrel.ts','scripts/caller.ts','scripts/leaf.ts']);
-
-        // Break export behind barrel -> daemon catches TS2362 in caller.ts without pass-cache false hit.
-        writeFileSync(leaf,'export const n: string = "bad";\n');
-        let diag='';
-        const r2=await runNarrowCheckAsync({
-            root,listed:['scripts/leaf.ts'],modules,cacheDir,daemon:true,
-            onDiagnosticText:t=>{diag+=t;},
-        });
-        expect(r2.exitCode).toBe(2);
-        expect(r2.daemon).toBe(true);
-        expect(diag).toContain('TS2362');
-    }finally{
-        await shutdownWarmDaemon(cacheDir);
-        rmSync(root,{recursive:true,force:true});
-    }
-}, 20_000);
-
 test('adversarial: warm daemon handles module shadowing, missing-module creation, ambient global isolation, and two-statement re-exports', async () => {
     const {createWarmTypecheckSession}=await import('./tsc-daemon.mjs');
     const repoRoot=join(import.meta.dir,'..');
@@ -176,7 +126,57 @@ test('adversarial: warm daemon handles module shadowing, missing-module creation
     }
 });
 
-test('warm daemon resolves symlinked @types/bun (bun:test, node:path, Bun) from a worktree with no local node_modules', async () => {
+test.concurrent('runNarrowCheckAsync spawns warm loopback daemon, catches 2-hop barrel + tsconfig mutations, and shuts down cleanly', async () => {
+    const {runNarrowCheckAsync,shutdownWarmDaemon}=await import('./typecheck-narrow');
+    const repoRoot=join(import.meta.dir,'..');
+    const root=mkdtempSync(join(tmpdir(),'narrow-daemon-e2e-'));
+    const cacheDir=join(root,'.practice','tc');
+    const modules=join(root,'node_modules');
+    try{
+        // Assert startup order without injecting a slow compiler or a timing threshold.
+        const lib=join(modules,'typescript','lib');
+        mkdirSync(lib,{recursive:true});
+        writeFileSync(join(lib,'typescript.js'),`
+            const state=JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(cacheDir,'daemon.json'))},'utf8'));
+            if(state.pid!==process.pid)throw Error('daemon must publish before compiler load');
+            module.exports=require(${JSON.stringify(join(repoRoot,'node_modules','typescript','lib','typescript.js'))});
+        `);
+        mkdirSync(join(root,'scripts'),{recursive:true});
+        const leaf=join(root,'scripts','leaf.ts');
+        const barrel=join(root,'scripts','barrel.ts');
+        const caller=join(root,'scripts','caller.ts');
+        const tsconfig=join(root,'tsconfig.json');
+        writeFileSync(tsconfig,JSON.stringify({
+            compilerOptions:{target:'ES2015',lib:['ES2015'],types:[],module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true},
+            include:['scripts/**/*.ts'],
+        }));
+        writeFileSync(leaf,'export const n: number = 1;\n');
+        writeFileSync(barrel,"export { n } from './leaf';\n");
+        writeFileSync(caller,"import { n } from './barrel';\nexport const out: number = n * 2;\n");
+
+        let startup='';
+        const r1=await runNarrowCheckAsync({root,listed:['scripts/leaf.ts'],modules,cacheDir,daemon:true,onDiagnosticText:t=>{startup+=t;}});
+        expect(r1.exitCode,startup).toBe(0);
+        expect(r1.daemon).toBe(true);
+        expect(r1.files).toEqual(['scripts/barrel.ts','scripts/caller.ts','scripts/leaf.ts']);
+
+        // Break export behind barrel -> daemon catches TS2362 in caller.ts without pass-cache false hit.
+        writeFileSync(leaf,'export const n: string = "bad";\n');
+        let diag='';
+        const r2=await runNarrowCheckAsync({
+            root,listed:['scripts/leaf.ts'],modules,cacheDir,daemon:true,
+            onDiagnosticText:t=>{diag+=t;},
+        });
+        expect(r2.exitCode).toBe(2);
+        expect(r2.daemon).toBe(true);
+        expect(diag).toContain('TS2362');
+    }finally{
+        await shutdownWarmDaemon(cacheDir);
+        rmSync(root,{recursive:true,force:true});
+    }
+}, 20_000);
+
+test.concurrent('warm daemon resolves symlinked @types/bun (bun:test, node:path, Bun) from a worktree with no local node_modules', async () => {
     const {createWarmTypecheckSession}=await import('./tsc-daemon.mjs');
     const {runNarrowCheckAsync,shutdownWarmDaemon}=await import('./typecheck-narrow');
     const repoRoot=join(import.meta.dir,'..');
@@ -200,11 +200,13 @@ test('warm daemon resolves symlinked @types/bun (bun:test, node:path, Bun) from 
             "export { expect, test };",
         ].join('\n')+'\n');
 
+        // Start child daemon boot/compile concurrently with in-process warm session check (both read-only on spec.ts).
+        const r1Promise=runNarrowCheckAsync({root,listed:['scripts/spec.ts'],modules,cacheDir,daemon:true});
         const s1=session.check({targetFiles:[spec],allFiles:[spec]});
         expect(s1.exitCode).toBe(0);
         expect(s1.diagnosticCount).toBe(0);
 
-        const r1=await runNarrowCheckAsync({root,listed:['scripts/spec.ts'],modules,cacheDir,daemon:true});
+        const r1=await r1Promise;
         expect(r1.exitCode).toBe(0);
         expect(r1.daemon).toBe(true);
 
