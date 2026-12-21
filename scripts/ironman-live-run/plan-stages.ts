@@ -176,14 +176,15 @@ export const LUNDAIL_FLOAT_STEP: RowStep = {
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 45 },
 };
 // The runes of the goutweed trips of herb-druids (goutweed.ts goutweedTripRunes): Trollheim Teleport (2 law, 2 fire)
-// to the stronghold and Falador Teleport (1 law, 3 air, 1 water) to Sanfew. Run 50709991011 uses up to 9 extra
-// Varrock/Falador landings in 15 trips. Allow 15 supply casts over 22 trips, with either elemental rune available.
-export const GOUTWEED_TRIPS = 22;
+// to the stronghold and Falador Teleport (1 law, 3 air, 1 water) to Sanfew. Run 50711173507 seed 9 gained
+// 319877 XP in 22 trips. Budget 14400 XP per trip and allow 18 extra Varrock/Falador casts plus two Watchtowers
+// (seed 7 had 13 extra city landings and two Watchtowers in 21 trips). The optional Watchtower uses held earth.
+export const GOUTWEED_TRIPS = 26;
 export const GOUTWEED_TRIP_HERBS = 24;
-export const GOUTWEED_HERB_XP = 800;
-const supplyCasts = 15;
+export const GOUTWEED_HERB_XP = 600;
+const supplyCasts = 18;
 const goutweedSupplies = [
-    { id: LAW_RUNE, perTrip: 3, spare: supplyCasts },
+    { id: LAW_RUNE, perTrip: 3, spare: supplyCasts + 2 * 2 },
     { id: 556, perTrip: 3, spare: 3 * supplyCasts },
     { id: 554, perTrip: 2, spare: supplyCasts },
     { id: 555, perTrip: 1, spare: supplyCasts },

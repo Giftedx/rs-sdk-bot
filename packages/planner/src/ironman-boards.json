@@ -3413,8 +3413,8 @@
         "qp-troll-chain"
       ],
       "coins": {
-        "source": "GOUTWEED_RUNES_STEP covers 22 crate and Sanfew trips plus 15 supply casts at Lundail. The full shelf costs 8,844 coins for 81 law, 111 air, 59 fire and 37 water before credit for held runes (lundailShelfCost).",
-        "cost": 8900
+        "source": "GOUTWEED_RUNES_STEP covers 26 crate and Sanfew trips plus 18 city casts and four Watchtower laws. Lundail charges 12,209 coins for 100 law, 132 air, 70 fire and 44 water from a full shelf before credit for held runes (lundailShelfCost).",
+        "cost": 12300
       },
       "minLevel": {
         "magic": 61
