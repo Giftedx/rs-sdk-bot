@@ -1981,7 +1981,10 @@ export function slimIncomingSource(src: string): string {
     const bufData = buf.data;
     const randomIn = conn.randomIn;
     let count = 0;
-    c.activate();
+    let customActivate = c.activate !== LiteClient.prototype.activate;
+    if (!customActivate) {
+        c.activate();
+    }
     while (!c.loggedOut && available > 0) {
         if (c.ptype === -1) {
             const b = stream.readByteSync();
@@ -2019,12 +2022,18 @@ export function slimIncomingSource(src: string): string {
         c.ptype = -1;
         c.packetsReceived++;
         try {
+            if (customActivate) {
+                c.activate();
+            }
             dispatchBody(c, opcode, buf, psize);
         } catch (err) {
             c.recordDispatchError(opcode, err);
         }
         if (opcode === ServerProt.PLAYER_INFO) {
-            c.activate();
+            customActivate = c.activate !== LiteClient.prototype.activate;
+            if (!customActivate) {
+                c.activate();
+            }
         }
         if (++count > limit) {
             break;
