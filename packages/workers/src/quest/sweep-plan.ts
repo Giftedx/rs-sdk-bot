@@ -107,7 +107,8 @@ export function scorpionBarcrawlNeeds(
 
 /**
  * Stages optional teleport runes for quests that already teleport when runes are held (Scorpion Catcher post-barcrawl
- * Falador/Camelot legs, Gertrude's Cat, Pirate's Treasure, Murder Mystery, Black Knights' Fortress), bounded by
+ * Falador/Camelot legs, Gertrude's Cat, Pirate's Treasure, Murder Mystery, Black Knights' Fortress, Fremennik Trials
+ * Lalli -> Poison Salesman Camelot leg), bounded by
  * spendable Law runes (563) and available coins so zero-Law or low-coin runs never stall. A staged rune that the preset
  * also carries in `food` moves out of it, so the two withdrawals do not stack past the spendable laws.
  */
@@ -167,6 +168,8 @@ export function stageQuestTeleRunes(
     } else if (quest === 'blackknight' && magicLevel >= 37 && extraLaws >= 1) {
         const casts = Math.min(2, extraLaws);
         add([[563, casts], [556, casts * 3], [555, casts]]);
+    } else if (quest === 'viking' && magicLevel >= 45 && extraLaws >= 1) {
+        add([[563, 1], [556, 5]]);
     }
 }
 

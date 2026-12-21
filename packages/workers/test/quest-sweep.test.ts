@@ -3669,6 +3669,18 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     const blackknightZeroLaw = new Map<number, number>();
     stageQuestTeleRunes('blackknight', 45, 0, 1000, blackknightZeroLaw);
     expect(blackknightZeroLaw.size).toBe(0);
+
+    const viking = new Map<number, number>();
+    stageQuestTeleRunes('viking', 45, 2, 1000, viking);
+    expect(Object.fromEntries(viking)).toEqual({ 563: 1, 556: 5 });
+
+    const vikingLowMagic = new Map<number, number>();
+    stageQuestTeleRunes('viking', 44, 5, 1000, vikingLowMagic);
+    expect(vikingLowMagic.size).toBe(0);
+
+    const vikingZeroLaw = new Map<number, number>();
+    stageQuestTeleRunes('viking', 99, 0, 1000, vikingZeroLaw);
+    expect(vikingZeroLaw.size).toBe(0);
 });
 
 test('stageQuestTeleRunes moves the preset teleport runes out of food, so a reserved law rune stays in the bank', async () => {

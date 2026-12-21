@@ -18,6 +18,8 @@ import {
     vikingChainBackFrom,
     VIKING_CHAIN_BACK,
     DRAUGEN_CYCLE_REPEATS,
+    VIKING_CAMELOT_DEST,
+    shouldVikingCamelotTele,
 } from './quest-viking';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 
@@ -164,4 +166,20 @@ test('decideKoscheiAttack skips the 1-tick form-transition p_delay(0) and Form 4
     expect(src).toContain('await q.waitUntil(lyre, 3);');
     expect(src).toContain('await q.waitUntil(() => x() < LOC.backstage.x, 2);');
     expect(src).toContain('const withdraw0 = msgs(/withdraw your lyre/i);');
+    expect(src).toContain('shouldVikingCamelotTele(');
+    expect(src).toContain("q.teleport('camelot teleport', 'magic:camelot_teleport'");
+});
+
+test('shouldVikingCamelotTele gates Camelot Teleport after Lalli cauldron on distance, keg, Magic 45, and runes', () => {
+    expect(VIKING_CAMELOT_DEST).toEqual({ x: 2757, z: 3478 });
+    // At Lalli's cauldron (2772,3623) -> 132 tiles from Poison Salesman (2737,3491): teleport!
+    expect(shouldVikingCamelotTele({ pos: { worldX: 2772, worldZ: 3623 }, magicLevel: 45, laws: 1, airs: 5, hasKegLow: false })).toBe(true);
+    // Already near Seers / Poison Salesman or already holds keg -> skip teleport.
+    expect(shouldVikingCamelotTele({ pos: { worldX: 2750, worldZ: 3485 }, magicLevel: 99, laws: 1, airs: 5, hasKegLow: false })).toBe(false);
+    expect(shouldVikingCamelotTele({ pos: { worldX: 2772, worldZ: 3623 }, magicLevel: 99, laws: 1, airs: 5, hasKegLow: true })).toBe(false);
+    // Low Magic or missing runes -> fall back to walking.
+    expect(shouldVikingCamelotTele({ pos: { worldX: 2772, worldZ: 3623 }, magicLevel: 44, laws: 1, airs: 5, hasKegLow: false })).toBe(false);
+    expect(shouldVikingCamelotTele({ pos: { worldX: 2772, worldZ: 3623 }, magicLevel: 99, laws: 0, airs: 5, hasKegLow: false })).toBe(false);
+    expect(shouldVikingCamelotTele({ pos: { worldX: 2772, worldZ: 3623 }, magicLevel: 99, laws: 1, airs: 4, hasKegLow: false })).toBe(false);
+    expect(shouldVikingCamelotTele({ pos: undefined, magicLevel: 99, laws: 1, airs: 5, hasKegLow: false })).toBe(false);
 });

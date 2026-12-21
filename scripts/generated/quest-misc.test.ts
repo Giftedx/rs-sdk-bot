@@ -12,10 +12,13 @@ import {
     MISC_APPROVAL_TARGET,
     MISC_APPROVAL_VARP,
     MISC_BANK,
+    MISC_CAMELOT_DEST,
     flowerApprovalCoinsMin,
     flowerApprovalCoinsTarget,
     flowerApprovalCoinsToWithdraw,
+    miscExitCamelotWithdraw,
     readMiscApproval,
+    shouldMiscExitCamelotTele,
     shouldUseFlowerApproval,
 } from './quest-misc';
 
@@ -86,5 +89,40 @@ describe('quest-misc Flower Girl burst approval helpers', () => {
         expect(src).toContain('q.overflow.release(new Set([ITEM.flowers]))');
         expect(src).toContain('ClientProt.OPNPC1');
         expect(src).toContain('dropSlotsBurst');
+        expect(src).toContain('miscExitCamelotWithdraw(');
+        expect(src).toContain('shouldMiscExitCamelotTele(');
+    });
+
+    test('miscExitCamelotWithdraw and shouldMiscExitCamelotTele gate throne-room Camelot exit on live stage, Magic 45, bank stock, and pack room', () => {
+        expect(MISC_CAMELOT_DEST).toEqual({ x: 2757, z: 3478 });
+        // Live stage with Magic 91 and spare bank runes -> withdraws 1 Law + 5 Air.
+        expect(miscExitCamelotWithdraw({
+            liveStage: true, magicLevel: 91, heldLaws: 0, heldAirs: 0, bankLaws: 19, bankAirs: 100, freeSlots: 20,
+        })).toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 5 }]);
+        // Already holding some runes -> tops up only missing runes & counts only newly added slots.
+        expect(miscExitCamelotWithdraw({
+            liveStage: true, magicLevel: 45, heldLaws: 1, heldAirs: 2, bankLaws: 0, bankAirs: 3, freeSlots: 0,
+        })).toEqual([{ id: 556, amount: 3 }]);
+        // Non-live preset, low Magic, short bank (post-reserve), or tight slots -> skips cleanly.
+        expect(miscExitCamelotWithdraw({
+            liveStage: false, magicLevel: 99, heldLaws: 0, heldAirs: 0, bankLaws: 50, bankAirs: 100, freeSlots: 20,
+        })).toEqual([]);
+        expect(miscExitCamelotWithdraw({
+            liveStage: true, magicLevel: 44, heldLaws: 0, heldAirs: 0, bankLaws: 50, bankAirs: 100, freeSlots: 20,
+        })).toEqual([]);
+        expect(miscExitCamelotWithdraw({
+            liveStage: true, magicLevel: 99, heldLaws: 0, heldAirs: 0, bankLaws: 0, bankAirs: 100, freeSlots: 20,
+        })).toEqual([]);
+        expect(miscExitCamelotWithdraw({
+            liveStage: true, magicLevel: 99, heldLaws: 0, heldAirs: 0, bankLaws: 50, bankAirs: 4, freeSlots: 20,
+        })).toEqual([]);
+        expect(miscExitCamelotWithdraw({
+            liveStage: true, magicLevel: 99, heldLaws: 0, heldAirs: 0, bankLaws: 50, bankAirs: 100, freeSlots: 1,
+        })).toEqual([]);
+
+        expect(shouldMiscExitCamelotTele({ magicLevel: 45, laws: 1, airs: 5 })).toBe(true);
+        expect(shouldMiscExitCamelotTele({ magicLevel: 44, laws: 1, airs: 5 })).toBe(false);
+        expect(shouldMiscExitCamelotTele({ magicLevel: 99, laws: 0, airs: 5 })).toBe(false);
+        expect(shouldMiscExitCamelotTele({ magicLevel: 99, laws: 1, airs: 4 })).toBe(false);
     });
 });
