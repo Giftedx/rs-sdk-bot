@@ -417,6 +417,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-189b6cb4-0d56-46b9-987e-10d3f19a147a"
+  },
+  "StickyFinger": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-3aabd2be-9898-4cb3-adf7-d503a4c81f22"
   }
  }
 }
