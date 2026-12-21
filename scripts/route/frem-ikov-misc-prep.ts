@@ -640,16 +640,39 @@ async function shearAndSpinOneWool(s: Session, deadlineTick: number) {
         if (held(s, WOOL) === 0) throw Error('failed to shear sheep for amulet of power');
     }
     await climbLumbridgeSouthStairs(s, 1);
+    // m50_50.jm2:8507: closed door 1536 at (3207,3214,1) gates the spinning wheel room (2644 at 3209,3212,1).
+    const openSpinRoomDoor = async () => {
+        const door = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => /door/i.test(l.name ?? '') && l.x >= 3207 && l.x <= 3209 && l.z >= 3212 && l.z <= 3215 && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)))
+            .sort((a, b) => a.distance - b.distance)[0];
+        const op = door?.optionsWithIndex?.find(o => /^open$/i.test(o.text))?.opIndex;
+        if (!door || op === undefined) return false;
+        await s.sdk.sendInteractLoc(door.x, door.z, door.id, op);
+        await waitUntil(
+            s,
+            () => !(s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === door.x && l.z === door.z && l.id === door.id && l.optionsWithIndex?.some(o => /^open$/i.test(o.text))),
+            { timeoutTicks: 10 },
+        );
+        return true;
+    };
+    await openSpinRoomDoor();
     const wheel0 = s.sdk.findNearbyLoc(/^spinning wheel$/i);
-    if (!wheel0 || wheel0.reachable !== true) await walk(s, LUMBRIDGE_SPIN_WHEEL, 'Lumbridge spinning wheel');
+    if (!wheel0 || wheel0.reachable !== true) {
+        await walk(s, LUMBRIDGE_SPIN_WHEEL, 'Lumbridge spinning wheel');
+        if (s.sdk.findNearbyLoc(/^spinning wheel$/i)?.reachable !== true) await openSpinRoomDoor();
+    }
     for (let attempt = 0; attempt < 5 && held(s, BALL_OF_WOOL) === 0 && s.tick() < deadlineTick; attempt++) {
         const wool = inv(s).find(i => i.id === WOOL);
         const wheel = s.sdk.findNearbyLoc(/^spinning wheel$/i);
         if (!wool || !wheel) break;
+        if (wheel.reachable !== true) await openSpinRoomDoor();
         await s.sdk.sendUseItemOnLoc(wool.slot, wheel.x, wheel.z, wheel.id);
         await waitUntil(s, () => held(s, BALL_OF_WOOL) > 0, { timeoutTicks: 10 });
     }
     if (held(s, BALL_OF_WOOL) === 0) throw Error('failed to spin ball of wool for amulet of power');
+    // spinning.rs2:138 ends @craft_spinning with p_delay(2).
+    await waitTicks(s, 2);
+    await openSpinRoomDoor();
     await climbLumbridgeSouthStairs(s, 0);
 }
 
