@@ -82,7 +82,7 @@ export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: stri
 
 export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment[] {
     const { perRow = false, staged = false } = opts;
-    const proof = { staged, eligible: staged && !perRow && !!process.env.IRONMAN_PUBLIC_PLAN };
+    const proof = { staged, eligible: staged && !perRow && !!(process.env.IRONMAN_PUBLIC_PLAN || process.env.IRONMAN_PLAN_ACCOUNT) };
     const firstGap = planGaps()[0]?.stage;
     const segments: PlanRouteSegment[] = [];
     const stages: StageDef[] = [];

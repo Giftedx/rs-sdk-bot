@@ -1,7 +1,7 @@
 // Offline audit of downloaded, uncached ironman-plan-stages runs. No client or campaign starts.
 // bun tools/ironman-receipts.ts <artifact parent directory> <tested commit> [7,8,9]
-// Append --qualify to check the full three-seed rehearsal against this clean, patched checkout.
-// Add --account <name> to audit a run of that live account's order (ironman-seeds.json accounts; IRONMAN_PLAN_ACCOUNT).
+// Append --qualify to check the full three-seed rehearsal against this clean, patched checkout (using either a measured IRONMAN_PUBLIC_PLAN or --account <name>).
+// Add --account <name> to audit or qualify a run of that live account's 80-stage order (ironman-seeds.json accounts; IRONMAN_PLAN_ACCOUNT).
 // Add --workflow-sha <40-hex> when workflow artifact names use github.sha distinct from the checked-out bench_ref SHA.
 import { deepStrictEqual, ok, strictEqual as eq } from 'node:assert';
 import { createHash } from 'node:crypto';
@@ -10,6 +10,7 @@ import { join, relative } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
+import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock } from '../packages/practice/src/save-endpoint';
 import { PLAN_ACCOUNT_ENV, planGaps, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
@@ -79,14 +80,53 @@ export function checkReceiptPartners(
   eq(next, companions.length, 'extra partners');
 }
 
-export function proofSettings(publicPlan: string) {
-  const profile = {
+export type QualificationMode =
+  | { kind: 'public-plan'; publicPlan: string }
+  | { kind: 'account'; account: string; order: string[] };
+
+export function resolveQualificationMode(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  accountArg?: string,
+): QualificationMode {
+  const publicPlan = env.IRONMAN_PUBLIC_PLAN || undefined;
+  const envAccount = env[PLAN_ACCOUNT_ENV] || undefined;
+  if (accountArg !== undefined && !accountArg.trim()) {
+    throw Error('qualification account name must be non-empty');
+  }
+  if (accountArg && envAccount && accountArg !== envAccount) {
+    throw Error(`conflicting qualification accounts: --account ${accountArg} vs ${PLAN_ACCOUNT_ENV}=${envAccount}`);
+  }
+  const account = accountArg ?? envAccount;
+  if (publicPlan === 'trial') throw Error('Unpriced trial orders cannot qualify');
+  if (account && publicPlan) {
+    throw Error(`cannot combine ${PLAN_ACCOUNT_ENV} (${account}) with IRONMAN_PUBLIC_PLAN for qualification`);
+  }
+  if (account) {
+    const order = loadIronmanAccountOrder(account);
+    if (!order) throw Error(`unknown qualification account: ${account} (no stored order in ironman-seeds.json)`);
+    return { kind: 'account', account, order };
+  }
+  ok(publicPlan, 'qualification needs a measured public plan or --account <name>');
+  return { kind: 'public-plan', publicPlan };
+}
+
+export type ProofTargetInput = string | { publicPlan: string } | { account: string };
+
+export function proofSettings(input: ProofTargetInput): { sets: string[]; caseEnvironment: Record<string, string> } {
+  const profile: Record<string, string> = {
     BENCH_PACKET_COUNTS: '1', IRONMAN_SESSION_CHAIN: '1', ROUTE_SERVICE: '1', IRONMAN_ELIGIBLE: '1',
     RANDOM_EVENTS: '0', BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick,
   };
-  // The workflow passes the plan in the job environment, outside the explicit --set arguments.
-  return { sets: Object.entries(profile).map(([k, v]) => k + '=' + v),
-    caseEnvironment: { ...profile, IRONMAN_PUBLIC_PLAN: publicPlan } };
+  const selector: Record<string, string> = typeof input === 'string'
+    ? { IRONMAN_PUBLIC_PLAN: input }
+    : 'publicPlan' in input
+      ? { IRONMAN_PUBLIC_PLAN: input.publicPlan }
+      : { [PLAN_ACCOUNT_ENV]: input.account };
+  // The workflow passes the plan or account in the job environment, outside the explicit --set arguments.
+  return {
+    sets: Object.entries(profile).map(([k, v]) => k + '=' + v),
+    caseEnvironment: { ...profile, ...selector },
+  };
 }
 const patched = ['vendor/rs-sdk'];
 
@@ -124,13 +164,21 @@ export function sdkCheckoutReader(list: (paths: readonly string[]) => string, re
 
 // Resolve expected inputs independently of the downloaded files. Load the bench only
 // for qualification so historical replay needs neither a matching checkout nor an engine.
-async function qualification(sha: string, workflowSha: string = sha): Promise<(seed: number) => Target> {
+async function qualification(sha: string, workflowSha: string = sha, accountArg?: string): Promise<(seed: number) => Target> {
   ok(SHA40.test(sha) && SHA40.test(workflowSha), 'invalid tested or workflow commit SHA');
-  const plan = process.env.IRONMAN_PUBLIC_PLAN;
-  ok(plan && plan !== 'trial', 'qualification needs a measured public plan');
+  const mode = resolveQualificationMode(process.env, accountArg);
+  if (mode.kind === 'account') {
+    delete process.env.IRONMAN_PUBLIC_PLAN;
+    usePlanAccount(mode.account);
+  } else {
+    delete process.env[PLAN_ACCOUNT_ENV];
+  }
   const { stages, order, gaps, groups, segments } = resolvePlanRoute();
+  if (mode.kind === 'account') {
+    deepStrictEqual(order, mode.order, `resolved order differs from stored ${mode.account} order`);
+  }
   eq(gaps.length, 0, 'public route has unimplemented gaps');
-  const { sets, caseEnvironment } = proofSettings(plan);
+  const { sets, caseEnvironment } = proofSettings(mode.kind === 'account' ? { account: mode.account } : { publicPlan: mode.publicPlan });
   checkPublicRoute(order, groups.flat().map(s => s.id), stages.map(s => s.id));
   eq(segments.length, groups.length, 'partial chain: segment count differs from sessionGroups');
   deepStrictEqual(segments.flatMap(s => s.rows ?? [s.id]), stages.map(s => s.args![1]!), 'route segments differ from planStages');
@@ -922,11 +970,22 @@ if (import.meta.main) {
   const start = performance.now();
   const args = process.argv.slice(2);
   const account = takeAccountArg(args);
-  if (account) usePlanAccount(account);
   const workflowSha = takeWorkflowShaArg(args);
-  const strict = args.at(-1) === '--qualify';
-  if (strict && process.env.IRONMAN_PUBLIC_PLAN === 'trial') throw Error('Unpriced trial orders cannot qualify');
-  if (strict) args.pop();
+  const qualifyIdx = args.indexOf('--qualify');
+  const strict = qualifyIdx >= 0;
+  if (strict) {
+    args.splice(qualifyIdx, 1);
+    ok(!args.includes('--qualify'), 'duplicate --qualify');
+    const mode = resolveQualificationMode(process.env, account);
+    if (mode.kind === 'account') {
+      delete process.env.IRONMAN_PUBLIC_PLAN;
+      usePlanAccount(mode.account);
+    } else {
+      delete process.env[PLAN_ACCOUNT_ENV];
+    }
+  } else if (account) {
+    usePlanAccount(account);
+  }
   ok(args.length <= 3, 'unexpected arguments');
   const [folder, sha, list = '7,8,9'] = args;
   ok(folder && sha && /^\d+(,\d+)*$/.test(list), 'expected artifact parent, commit and optional seeds');
@@ -934,15 +993,16 @@ if (import.meta.main) {
   eq(seeds.length, new Set(seeds).size, 'duplicate seed');
   if (strict) deepStrictEqual(seeds, [7, 8, 9], 'qualification needs seeds 7,8,9');
   const effectiveWorkflowSha = workflowSha ?? sha;
-  const target = strict ? await qualification(sha, effectiveWorkflowSha) : undefined;
+  const target = strict ? await qualification(sha, effectiveWorkflowSha, account) : undefined;
   const targets = seeds.map(seed => target?.(seed));
   const runs = seeds.map((seed, i) => verifyPractice(folder, sha, seed, targets[i], effectiveWorkflowSha));
+  const activeAccount = process.env[PLAN_ACCOUNT_ENV] || null;
   console.log(JSON.stringify({
     proof: strict ? 'uncached practice identity, clocks, relogs and packet frames' : 'saved practice only',
     sha,
     workflowSha: effectiveWorkflowSha,
-    account: process.env[PLAN_ACCOUNT_ENV] || null,
-    orderSource: process.env.IRONMAN_PUBLIC_PLAN ? 'public practice' : 'stored',
+    account: activeAccount,
+    orderSource: process.env.IRONMAN_PUBLIC_PLAN ? 'public practice' : activeAccount ? `account:${activeAccount}` : 'stored',
     accountReadiness: 'not evaluated',
     stages: planStages().map(st => st.id),
     sdk: targets[0]?.sdk,

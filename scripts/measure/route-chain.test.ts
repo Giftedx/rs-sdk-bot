@@ -103,6 +103,13 @@ test('Ironman sessions pin every simulated clock before creating engines or hash
     expect(() => pinIronmanClock([bad, ...good], 'trial')).toThrow(bad.split('=')[0]);
     expect(() => pinIronmanClock([...good, bad], 'trial')).toThrow(bad.split('=')[0]);
   }
+  const acct = ['IRONMAN_SESSION_CHAIN=1'];
+  pinIronmanClock(acct, undefined, 'MoreHaggis');
+  pinIronmanClock(acct, undefined, 'MoreHaggis');
+  expect(acct.filter(key => key === 'IRONMAN_ELIGIBLE=1')).toHaveLength(1);
+  expect(() => pinIronmanClock(['IRONMAN_SESSION_CHAIN=1', 'IRONMAN_ELIGIBLE=0'], undefined, 'MoreHaggis')).toThrow('IRONMAN_ELIGIBLE');
+  expect(() => pinIronmanClock(['IRONMAN_SESSION_CHAIN=1', 'RANDOM_EVENTS=1'], undefined, 'MoreHaggis')).toThrow('RANDOM_EVENTS');
+  expect(() => pinIronmanClock(['IRONMAN_SESSION_CHAIN=1'], 'trial', 'MoreHaggis')).toThrow('Cannot combine');
   const sets = ['IRONMAN_SESSION_CHAIN=1', 'SIM_TICK_MS=400'];
   pinIronmanClock(sets);
   pinIronmanClock(sets);

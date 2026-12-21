@@ -124,6 +124,7 @@ describe('bench-exec soundness hardening', () => {
     for (const k of [
       'SIM_NPC_NEAR', 'SIM_DET', 'SIM_ACK_MS', 'SIM_EAGER_READ', 'ROUTE_LEG_CACHE',
       'CAP', 'TICKS', 'NODE_XP_RATE', 'QUEST_SWEEP_STRICT_SOURCES', 'RANDOM_EVENTS',
+      'IRONMAN_PUBLIC_PLAN', 'IRONMAN_PLAN_ACCOUNT',
     ]) {
       expect(isHashableEnvKey(k)).toBe(true);
     }

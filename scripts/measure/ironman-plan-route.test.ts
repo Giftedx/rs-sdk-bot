@@ -146,3 +146,24 @@ test('the live runner and the practice session loop take their edges from sessio
         expect(text).not.toMatch(/\bcanShareLiveSession\(/);
     }
 });
+
+test('staged session rehearsal enforces IRONMAN_ELIGIBLE=1 when IRONMAN_PLAN_ACCOUNT is set', () => {
+    const prevAcct = process.env.IRONMAN_PLAN_ACCOUNT;
+    const prevPub = process.env.IRONMAN_PUBLIC_PLAN;
+    try {
+        delete process.env.IRONMAN_PUBLIC_PLAN;
+        process.env.IRONMAN_PLAN_ACCOUNT = 'MoreHaggis';
+        const groups = sessionGroups(planStages());
+        const segments = planRouteSegments({ staged: true });
+        const seg0 = segments[0]!;
+        const receipts = groups[0]!.map(proof);
+        const log = ['IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS), ...receipts, 'LOGOUT logged-out'].join('\n');
+        expect(seg0.pass(log)).toBe(true);
+        expect(seg0.pass(log.replace('"IRONMAN_ELIGIBLE":"1"', '"IRONMAN_ELIGIBLE":"0"'))).toBe(false);
+    } finally {
+        if (prevAcct === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT;
+        else process.env.IRONMAN_PLAN_ACCOUNT = prevAcct;
+        if (prevPub === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
+        else process.env.IRONMAN_PUBLIC_PLAN = prevPub;
+    }
+});
