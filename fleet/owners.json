@@ -412,6 +412,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-82379c35-0c98-4615-8024-37f83052f21e"
+  },
+  "DeadHaggis": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-189b6cb4-0d56-46b9-987e-10d3f19a147a"
   }
  }
 }
