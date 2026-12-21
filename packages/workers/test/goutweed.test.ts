@@ -445,3 +445,50 @@ test('with no walk to the crate or the door, the crate loop prints its wait and 
         expect(lines.some(l => l.startsWith('GOUTWEED_WAIT') && l.includes('"reason":"stuck"'))).toBe(true);
     } finally { stopTimer(); }
 });
+
+test('createGoutweedDeps closes open bank synchronously before Trollheim teleport (Rev 289 ModalState.SIDE)', async () => {
+    const { createGoutweedDeps } = await import('../src/bank-artisan/herblore-druids');
+    let tick = 10;
+    let bankOpen = true;
+    let pos = { worldX: 2615, worldZ: 3332, level: 0 };
+    const ops: string[] = [];
+    const cbs = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        for (const cb of cbs) cb();
+    }, 1);
+    const s: any = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { cbs.add(cb); return () => cbs.delete(cb); },
+        client: {
+            writeOpcode: (op: number) => {
+                if (op === 234) {
+                    ops.push('moveClose');
+                    bankOpen = false;
+                }
+            },
+            out: { p1: () => {}, p2: () => {} },
+            flush: () => {},
+        },
+        sdk: {
+            getState: () => ({ tick, player: pos, bank: { isOpen: bankOpen, items: [] }, interface: { isOpen: bankOpen } }),
+        },
+        direct: async (a: any) => {
+            ops.push(a.type);
+            if (a.type === 'clickComponent') {
+                // Rev 289 isComponentVisible rejects magic tab IfButton while bank ModalState.SIDE is open.
+                if (!bankOpen) pos = { worldX: 2888, worldZ: 3674, level: 0 };
+            }
+            return { success: true };
+        },
+    };
+    try {
+        const deps = createGoutweedDeps(s, () => false);
+        await deps.leaveBank();
+        const moved = await deps.teleport('trollheim');
+        expect(moved).toBe(true);
+        expect(ops).toEqual(['moveClose', 'clickComponent']);
+    } finally {
+        clearInterval(timer);
+    }
+});
