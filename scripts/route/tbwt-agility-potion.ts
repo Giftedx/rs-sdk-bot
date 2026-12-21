@@ -331,26 +331,8 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
         await talkDialog(s, /^cap'n izzy/i, [/use the agility arena/i, /here's 200 coins/i], arenaPaid, 50);
     }
 
-    const cAny = s.client as any;
-    const origActivate = cAny.activate;
-    cAny.activate = function (this: any) {
-        if (this.ptype0 === 115 && this.psize === 6) {
-            const d: Uint8Array | undefined = this.conn?.in?.data;
-            if (d) {
-                const ht = d[0] & 0xff;
-                if (ht >= 2 && ht <= 6) {
-                    this.hintType = 2;
-                    this.hintTileX = ((d[1] & 0xff) << 8) | (d[2] & 0xff);
-                    this.hintTileZ = ((d[3] & 0xff) << 8) | (d[4] & 0xff);
-                } else if (ht === 255) {
-                    this.hintType = 0;
-                }
-            }
-        }
-        return origActivate.call(this);
-    };
-
-    try {
+    {
+        const hint = s.client as { hintType?: number; hintTileX?: number; hintTileZ?: number };
         if (!inside) {
             const down = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === BRIMHAVEN_ARENA.ladderDown.id) ?? BRIMHAVEN_ARENA.ladderDown;
             await s.direct({ type: 'interactLoc', x: down.x, z: down.z, locId: down.id, optionIndex: 1, reason: 'SDK' });
@@ -640,7 +622,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             if (s.tick() - lastLog >= 100) {
                 lastLog = s.tick();
                 const p = s.sdk.getState()?.player;
-                console.log(`[TBWT_POT] arena tick=${s.tick()} pos=${p?.worldX},${p?.worldZ},${p?.level} tickets=${held(s, AGILITY_TICKET)}/${needTickets} hint=${cAny?.hintType}:${cAny?.hintTileX},${cAny?.hintTileZ}`);
+                console.log(`[TBWT_POT] arena tick=${s.tick()} pos=${p?.worldX},${p?.worldZ},${p?.level} tickets=${held(s, AGILITY_TICKET)}/${needTickets} hint=${hint?.hintType}:${hint?.hintTileX},${hint?.hintTileZ}`);
             }
             const hp = s.sdk.getSkill('Hitpoints')?.level ?? 99;
             if (hp <= 22) {
@@ -649,8 +631,8 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             }
             await closeDialog(s);
             if (await pitOutIfNeeded()) continue;
-            const hx: number | undefined = cAny?.hintType === 2 && Number.isInteger(cAny?.hintTileX) ? cAny.hintTileX : undefined;
-            const hz: number | undefined = cAny?.hintType === 2 && Number.isInteger(cAny?.hintTileZ) ? cAny.hintTileZ : undefined;
+            const hx = hint?.hintType === 2 && Number.isInteger(hint.hintTileX) ? hint.hintTileX : undefined;
+            const hz = hint?.hintType === 2 && Number.isInteger(hint.hintTileZ) ? hint.hintTileZ : undefined;
             const curHint = hx !== undefined && hz !== undefined ? `${hx},${hz}` : '';
             if (curHint && curHint !== taggedHint) {
                 const tg = toGrid(hx!, hz!);
@@ -682,7 +664,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                                 got = true;
                                 return true;
                             }
-                            return cr0() || !!s.sdk.getState()?.dialog?.isOpen || cAny?.hintTileX !== hx || cAny?.hintTileZ !== hz;
+                            return cr0() || !!s.sdk.getState()?.dialog?.isOpen || hint?.hintTileX !== hx || hint?.hintTileZ !== hz;
                         }, { timeoutTicks: 8 });
                         await closeDialog(s);
                         if (got) {
@@ -736,8 +718,6 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             await stepToward(BRIMHAVEN_ARENA.ladderUp.x, BRIMHAVEN_ARENA.ladderUp.z);
         }
         if (inBrimhavenArena(s.sdk.getState()!.player!)) throw Error('failed to exit Brimhaven Agility Arena');
-    } finally {
-        cAny.activate = origActivate;
     }
     if (wantToadflax <= 0) return;
 
