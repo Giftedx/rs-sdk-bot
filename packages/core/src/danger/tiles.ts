@@ -77,10 +77,60 @@ const sortedClosedScopes = new WeakSet<DangerScope>();
 // Immutable cached danger Int32Arrays (e.g., guardRoute's routeTiles) whose WASM word indices can be compiled once.
 // The compiled words belong to one WASM grid instance (resolveDirectCollisionGrid returns one object per instance).
 const staticDangerTiles = new WeakSet<Int32Array>();
-const compiledDangerWords = new WeakMap<Int32Array, { direct: DirectCollisionGrid; words: Int32Array; sorted: boolean }>();
+type CompiledDangerWords = {
+    direct: DirectCollisionGrid;
+    livePacked: Int32Array;
+    liveWords: Uint32Array;
+    unallocZones: Int32Array;
+    sorted: boolean;
+};
+const compiledDangerWords = new WeakMap<Int32Array, CompiledDangerWords>();
 export function markStaticDangerTiles(tiles: Int32Array): Int32Array {
     staticDangerTiles.add(tiles);
     return tiles;
+}
+// Immutable cached Tile lists (e.g., guard.ts escapeTiles) safe to memoize per DangerScope in closedOf.
+const staticTileLists = new WeakSet<readonly Tile[]>();
+export function markStaticTileList<T extends readonly Tile[]>(tiles: T): T {
+    staticTileLists.add(tiles);
+    return tiles;
+}
+const EMPTY_CLOSED = new Int32Array(0);
+
+function compileDangerWords(direct: DirectCollisionGrid, packed: Int32Array): CompiledDangerWords {
+    const len = packed.length;
+    const mem = direct.mem();
+    const baseWord = direct.baseWord;
+    const livePackedBuf = new Int32Array(len);
+    const liveWordsBuf = new Uint32Array(len);
+    let liveLen = 0, lastZone = -1, lastZpWord = 0, cSorted = true, cPrev = -2147483649;
+    let lastUnallocZone = -1;
+    let unallocSet: Set<number> | null = null;
+    for (let i = 0; i < len; i++) {
+        const k = packed[i]!;
+        if (cSorted && k <= cPrev) cSorted = false;
+        cPrev = k;
+        const level = k >>> 28;
+        if (level > 3) continue;
+        const x = (k >>> 14) & 0x3fff, z = k & 0x3fff;
+        const zk = (level << 22) | ((z >>> 3) << 11) | (x >>> 3);
+        if (zk !== lastZone) { lastZone = zk; lastZpWord = mem[baseWord + zk]! >>> 2; }
+        if (lastZpWord !== 0) {
+            livePackedBuf[liveLen] = k;
+            liveWordsBuf[liveLen++] = lastZpWord + ((x & 7) | ((z & 7) << 3));
+        } else if (zk !== lastUnallocZone) {
+            lastUnallocZone = zk;
+            if (!unallocSet) unallocSet = new Set();
+            unallocSet.add(zk);
+        }
+    }
+    return {
+        direct,
+        livePacked: livePackedBuf.slice(0, liveLen),
+        liveWords: liveWordsBuf.slice(0, liveLen),
+        unallocZones: unallocSet ? Int32Array.from(unallocSet) : EMPTY_CLOSED,
+        sorted: cSorted,
+    };
 }
 // Reusable word-index scratch buffer for top-level (non-nested) direct-memory withDanger restores.
 let scratchWords = new Uint32Array(0);
@@ -101,58 +151,76 @@ export function withDanger<T>(grid: FloorGrid, tiles: readonly Tile[] | Int32Arr
     }
     const packed = tiles instanceof Int32Array ? tiles : Int32Array.from(tiles, t => pack(t.level, t.x, t.z));
     const len = packed.length;
-    const added = new Int32Array(len);
     let n = 0, sorted = true, prevK = -2147483649;
-    const scope: DangerScope = { key, kept, closed: added.subarray(0, 0), outer };
+    const scope: DangerScope = { key, kept, closed: EMPTY_CLOSED, outer };
     active = scope;
     const direct = resolveDirectCollisionGrid(grid);
     if (direct) {
-        const addedWords = outer === null ? ensureScratchWords(len) : new Uint32Array(len);
         const mem = direct.mem();
         const baseWord = direct.baseWord;
         const isStatic = tiles instanceof Int32Array && staticDangerTiles.has(tiles);
         let compiled = isStatic ? compiledDangerWords.get(packed) : undefined;
-        if (isStatic && (!compiled || compiled.direct !== direct)) {
-            const words = new Int32Array(len);
-            let lastZone = -1, lastZpWord = 0, cSorted = true, cPrev = -2147483649;
-            for (let i = 0; i < len; i++) {
-                const k = packed[i]!;
-                if (cSorted && k <= cPrev) cSorted = false;
-                cPrev = k;
-                const level = k >>> 28;
-                if (level > 3) continue;
-                const x = (k >>> 14) & 0x3fff, z = k & 0x3fff;
-                const zk = (level << 22) | ((z >>> 3) << 11) | (x >>> 3);
-                if (zk !== lastZone) { lastZone = zk; lastZpWord = mem[baseWord + zk]! >>> 2; }
-                if (lastZpWord !== 0) words[i] = lastZpWord + ((x & 7) | ((z & 7) << 3));
+        if (isStatic && compiled) {
+            let stale = compiled.direct !== direct;
+            if (!stale) {
+                const uz = compiled.unallocZones;
+                for (let i = 0; i < uz.length; i++) {
+                    if (mem[baseWord + uz[i]!] !== 0) { stale = true; break; }
+                }
             }
-            compiled = { direct, words, sorted: cSorted };
+            if (stale) compiled = undefined;
+        }
+        if (isStatic && !compiled) {
+            compiled = compileDangerWords(direct, packed);
             compiledDangerWords.set(packed, compiled);
         }
+        const capLen = compiled ? compiled.liveWords.length : len;
+        const added = new Int32Array(capLen);
+        const addedWords = outer === null ? ensureScratchWords(capLen) : new Uint32Array(capLen);
         try {
             if (compiled) {
-                const words = compiled.words;
-                for (let i = 0; i < len; i++) {
-                    let wordIdx = words[i]!;
-                    const k = packed[i]!;
-                    if (wordIdx === 0) {
-                        const level = k >>> 28;
-                        if (level > 3) continue;
-                        const x = (k >>> 14) & 0x3fff, z = k & 0x3fff;
-                        const zp = mem[baseWord + ((level << 22) | ((z >>> 3) << 11) | (x >>> 3))]!;
-                        if (zp === 0) continue;
-                        wordIdx = (zp >>> 2) + ((x & 7) | ((z & 7) << 3));
-                        words[i] = wordIdx;
+                const liveWords = compiled.liveWords;
+                const livePacked = compiled.livePacked;
+                const liveLen = liveWords.length;
+                if (open !== null) {
+                    for (let i = 0; i < liveLen; i++) {
+                        const k = livePacked[i]!;
+                        if (open.has(k)) {
+                            kept.add(`${k >>> 28},${(k >>> 14) & 0x3fff},${k & 0x3fff}`);
+                            continue;
+                        }
+                        const wordIdx = liveWords[i]!;
+                        const flags = mem[wordIdx]!;
+                        if ((flags & FLOOR) === 0) {
+                            mem[wordIdx] = flags | FLOOR;
+                            added[n] = k;
+                            addedWords[n++] = wordIdx;
+                        }
                     }
-                    if (open !== null ? open.has(k) : (keepLen > 0 && (k === k0 || k === k1))) {
-                        kept.add(`${k >>> 28},${(k >>> 14) & 0x3fff},${k & 0x3fff}`);
-                        continue;
+                } else if (keepLen > 0) {
+                    for (let i = 0; i < liveLen; i++) {
+                        const k = livePacked[i]!;
+                        if (k === k0 || k === k1) {
+                            kept.add(`${k >>> 28},${(k >>> 14) & 0x3fff},${k & 0x3fff}`);
+                            continue;
+                        }
+                        const wordIdx = liveWords[i]!;
+                        const flags = mem[wordIdx]!;
+                        if ((flags & FLOOR) === 0) {
+                            mem[wordIdx] = flags | FLOOR;
+                            added[n] = k;
+                            addedWords[n++] = wordIdx;
+                        }
                     }
-                    const flags = mem[wordIdx]!;
-                    if ((flags & FLOOR) === 0) {
-                        mem[wordIdx] = flags | FLOOR;
-                        added[n] = k;
-                        addedWords[n++] = wordIdx;
+                } else {
+                    for (let i = 0; i < liveLen; i++) {
+                        const wordIdx = liveWords[i]!;
+                        const flags = mem[wordIdx]!;
+                        if ((flags & FLOOR) === 0) {
+                            mem[wordIdx] = flags | FLOOR;
+                            added[n] = livePacked[i]!;
+                            addedWords[n++] = wordIdx;
+                        }
                     }
                 }
                 sorted = compiled.sorted;
@@ -195,6 +263,7 @@ export function withDanger<T>(grid: FloorGrid, tiles: readonly Tile[] | Int32Arr
             active = outer;
         }
     }
+    const added = new Int32Array(len);
     const hasAlloc = typeof grid.isZoneAllocated === 'function';
     // rsmod.changeFloor calls allocateIfAbsent, which permanently turns an unallocated void zone
     // into open walkable ground once the finally block clears FLOOR. Unallocated zones are already
@@ -237,10 +306,39 @@ export function withDanger<T>(grid: FloorGrid, tiles: readonly Tile[] | Int32Arr
 // count the opened tiles, so a length measured with them open is never read back with them shut. The scope is built
 // once for each active scope and tag.
 const openedScopes = new WeakMap<DangerScope, Map<string, DangerScope>>();
+const openedWordsCache = new WeakMap<DangerScope, Map<string, { open: Int32Array; direct: DirectCollisionGrid; words: Uint32Array }>>();
 export function withOpened<T>(grid: FloorGrid, open: Int32Array, tag: string, query: () => T): T {
     const outer = active;
     if (!outer || !open.length) return query();
     const direct = resolveDirectCollisionGrid(grid);
+    let byTag = openedScopes.get(outer);
+    if (!byTag) openedScopes.set(outer, byTag = new Map());
+    let top = byTag.get(tag);
+    if (direct && top) {
+        const cached = openedWordsCache.get(outer)?.get(tag);
+        if (cached && cached.open === open && cached.direct === direct) {
+            const words = cached.words;
+            if (words.length === 0) return query();
+            const mem = direct.mem();
+            for (let i = 0; i < words.length; i++) {
+                const wordIdx = words[i]!;
+                mem[wordIdx] = mem[wordIdx]! & INV_FLOOR;
+            }
+            active = top;
+            try {
+                const result = query();
+                if (result && typeof (result as any).then === 'function') throw Error('Danger queries must be synchronous');
+                return result;
+            } finally {
+                const restoreMem = direct.mem();
+                for (let i = 0; i < words.length; i++) {
+                    const wordIdx = words[i]!;
+                    restoreMem[wordIdx] = restoreMem[wordIdx]! | FLOOR;
+                }
+                active = outer;
+            }
+        }
+    }
     let opened = open;
     let openedWords: Uint32Array | null = null;
     if (direct) {
@@ -275,15 +373,15 @@ export function withOpened<T>(grid: FloorGrid, open: Int32Array, tag: string, qu
             opened = Int32Array.from(filtered);
         }
     }
-    let byTag = openedScopes.get(outer);
-    if (!byTag) openedScopes.set(outer, byTag = new Map());
-    let top = byTag.get(tag);
     if (!top) {
         const kept = new Set(outer.kept);
         for (let i = 0; i < opened.length; i++) { const k = opened[i]!; kept.add(`${k >>> 28},${(k >>> 14) & 0x3fff},${k & 0x3fff}`); }
-        byTag.set(tag, top = { key: `${outer.key}|open:${tag}`, kept, closed: new Int32Array(0), outer, opened });
+        byTag.set(tag, top = { key: `${outer.key}|open:${tag}`, kept, closed: EMPTY_CLOSED, outer, opened });
     }
     if (direct && openedWords) {
+        let byWords = openedWordsCache.get(outer);
+        if (!byWords) openedWordsCache.set(outer, byWords = new Map());
+        byWords.set(tag, { open, direct, words: openedWords });
         const mem = direct.mem();
         for (let i = 0; i < openedWords.length; i++) {
             const wordIdx = openedWords[i]!;
@@ -329,8 +427,14 @@ function binaryHas(arr: Int32Array, target: number): boolean {
 
 // The packed tiles of `squares` that the active scopes closed (empty when none, or no scope is active).
 const closedSets = new WeakMap<DangerScope, Set<number>>();
+const closedScopeMemo = new WeakMap<DangerScope, WeakMap<readonly Tile[], Int32Array>>();
 export function closedOf(squares: readonly Tile[]): Int32Array {
-    if (!active || !squares.length) return new Int32Array(0);
+    if (!active || !squares.length) return EMPTY_CLOSED;
+    const isStatic = staticTileLists.has(squares);
+    if (isStatic) {
+        const hit = closedScopeMemo.get(active)?.get(squares);
+        if (hit !== undefined) return hit;
+    }
     let out: Set<number> | null = null;
     for (let s: DangerScope | null = active; s; s = s.outer) {
         if (!s.closed.length) continue;
@@ -355,5 +459,11 @@ export function closedOf(squares: readonly Tile[]): Int32Array {
             }
         }
     }
-    return out ? Int32Array.from(out) : new Int32Array(0);
+    const result = out ? Int32Array.from(out) : EMPTY_CLOSED;
+    if (isStatic) {
+        let bySquares = closedScopeMemo.get(active);
+        if (!bySquares) closedScopeMemo.set(active, bySquares = new WeakMap());
+        bySquares.set(squares, result);
+    }
+    return result;
 }
