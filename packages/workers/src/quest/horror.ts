@@ -54,7 +54,7 @@ export function basaltJumpWaitTicks(
 ): number {
     if (!from) return 10;
     const manhattan = Math.abs(from.x - rock.x) + Math.abs(from.z - rock.z);
-    return Math.max(9, Math.min(18, Math.ceil(manhattan / 2) + 9));
+    return Math.max(9, Math.min(24, Math.ceil(manhattan / 2) + 9));
 }
 
 export type BasaltRockStep = readonly [id: number, x: number, z: number, landed: (x: number, z: number) => boolean];

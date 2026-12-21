@@ -10,6 +10,7 @@ import {
     juniorDefeated,
     motherTarget,
 } from '../../packages/workers/src/quest/horror';
+import { chooseFluffsBoy } from './quest-fluffs';
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {
     const junior = { id: 1347, hp: 0, lastCombatTick: 9439 };
@@ -75,9 +76,36 @@ test('basaltJumpWaitTicks sizes waitUntil above the 13-tick spot-5 approach+jump
     expect(basaltJumpWaitTicks({ x: 2518, z: 3610 }, { x: 2522, z: 3602 })).toBe(15);
     expect(basaltJumpWaitTicks({ x: 2522, z: 3594 }, { x: 2522, z: 3595 })).toBe(10);
     expect(basaltJumpWaitTicks(undefined, { x: 2518, z: 3611 })).toBe(10);
-    expect(basaltJumpWaitTicks({ x: 2500, z: 3550 }, { x: 2522, z: 3600 })).toBe(18);
+    // 26-tile Larrissa (2504,3635) -> spot 10 (2514,3619) approach takes 13t run + 3t align + 4t jump = 20t.
+    expect(basaltJumpWaitTicks({ x: 2504, z: 3635 }, { x: 2514, z: 3619 })).toBe(22);
+    expect(basaltJumpWaitTicks({ x: 2500, z: 3550 }, { x: 2522, z: 3600 })).toBe(24);
     expect(readFileSync('scripts/generated/quest-horror.ts', 'utf8')).toContain('basaltJumpWaitTicks(');
     expect(readFileSync('packages/workers/src/quest/sweep-travel.ts', 'utf8')).toContain('basaltJumpWaitTicks(');
+});
+
+test('Hazeel Cult cupboard plan matches exact 28 RS2 pages and Gertrude start closes before Varrock Teleport', () => {
+    const hazeelSrc = readFileSync('scripts/generated/quest-hazeelcult.ts', 'utf8');
+    expect(hazeelSrc).toContain("const CUPBOARD_PLAN: readonly PlanToken[] = Array(28).fill('R');");
+    const fluffsSrc = readFileSync('scripts/generated/quest-fluffs.ts', 'utf8');
+    expect(fluffsSrc).toContain("() => !q.dialogOpen() && q.sawText(/shilop and wilough/i)");
+    expect(fluffsSrc).toContain('chooseFluffsBoy(');
+});
+
+test('chooseFluffsBoy picks the boy with directional line of sight around the Varrock oak tree and rotates on retry', () => {
+    const shilop = { name: 'Shilop', x: 3223, z: 3433, distance: 1 };
+    const wilough = { name: 'Wilough', x: 3222, z: 3434, distance: 2 };
+    // Asymmetric oak-tree LoS (50773291973 s8): (3223,3433)->(3222,3434) is blocked, reverse is clear.
+    const oakLos = (from: { x: number; z: number }, to: { x: number; z: number }) =>
+        !(from.x === 3223 && from.z === 3433 && to.x === 3222 && to.z === 3434);
+    expect(chooseFluffsBoy(shilop, wilough, oakLos)).toBe(wilough);
+    // Mutual LoS block (e.g. Shilop 3223,3433 vs Wilough 3222,3436 across the 2x2 oak): wait instead of freezing Shilop.
+    expect(chooseFluffsBoy(shilop, { ...wilough, z: 3436 }, () => false)).toBeUndefined();
+    // Out of 3-tile .npc_find range: wait.
+    expect(chooseFluffsBoy(shilop, { ...wilough, z: 3437 }, () => true)).toBeUndefined();
+    // Mutual LoS: prefer closer boy initially, rotate away from a boy whose previous attempt did not pay.
+    expect(chooseFluffsBoy(shilop, wilough, () => true)).toBe(shilop);
+    expect(chooseFluffsBoy(shilop, wilough, () => true, 'Shilop')).toBe(wilough);
+    expect(chooseFluffsBoy(shilop, wilough, () => true, 'Wilough')).toBe(shilop);
 });
 
 test('Horror basalt spot 6, bridge gap, and lighthouse doorway wait for post-p_delay completion before next op', () => {
