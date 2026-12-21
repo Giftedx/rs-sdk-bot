@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
 import { loadIronmanNextOrder } from '../../packages/planner/src/ironman-schedule';
+import { PLAN_ACCOUNT_ENV, planStages, usePlanAccount } from './plan-stages';
 import { READY_ROWS_FILE, loadReadyRows, parseReadyRows, readyCut, readyStopLines, stageRowId } from './ready-gate';
 
 const ok = { reviews: ['#2630'], practice: 'hosted run 47615381221 seeds 7,8,9', method: 'bronze axe is the best axe owned at the row' };
@@ -13,6 +14,28 @@ describe('ready gate', () => {
         const known = new Set(['start', ...(loadIronmanNextOrder() ?? [])]);
         expect(rows.filter(r => !known.has(r))).toEqual([]);
         expect(Object.keys(JSON.parse(readFileSync(READY_ROWS_FILE, 'utf8')).rows)).toEqual(rows);
+    });
+
+    test('MoreHaggis production 80-stage 22-board order has contiguous 80/80 ready-rows.json coverage', () => {
+        const prevAcc = process.env[PLAN_ACCOUNT_ENV];
+        const prevPub = process.env.IRONMAN_PUBLIC_PLAN;
+        try {
+            delete process.env.IRONMAN_PUBLIC_PLAN;
+            usePlanAccount('MoreHaggis');
+            const stages = planStages();
+            const ready = loadReadyRows(READY_ROWS_FILE);
+            const cut = readyCut(stages, ready);
+            expect(stages).toHaveLength(80);
+            expect(ready.has('qp-fenkenstrain')).toBe(true);
+            expect(ready.has('slayer-99')).toBe(true);
+            expect(cut.stop).toBeNull();
+            expect(cut.run).toHaveLength(80);
+        } finally {
+            if (prevAcc === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else usePlanAccount(prevAcc);
+            if (prevPub === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
+            else process.env.IRONMAN_PUBLIC_PLAN = prevPub;
+        }
     });
 
     test('stage ids map to plan rows', () => {
