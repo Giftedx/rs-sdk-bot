@@ -23,9 +23,19 @@ export const QUEST_ITEMS_AMONG_FOOD: Record<string, number[]> = {
     hauntedmine: [556],
 };
 export const OPTIONAL = new Set([2446]);
-// Family Crest buys its ring and necklace moulds from Dommik on its own Al Kharid visit (quest-crest.ts), so the sweep
-// stages no trip for them; withOwnedCrestMoulds stages the moulds the account already owns.
-export const QUEST_OPTIONAL: Record<string, number[]> = { druidspirit: [2952], crest: [1592, 1597] };
+// Family Crest buys its ring and necklace moulds from Dommik on its own Al Kharid visit (quest-crest.ts),
+// Biohazard buys its priest gown + robe from the Fancy dress shop owner (3281,3398) 10 tiles from the Dancing Donkey
+// Inn (quest-biohazard.ts), and Vampire Slayer buys its 2-gp beer from the Jolly Boar Inn bartender 4 tiles from
+// Dr. Harlow (quest-vampire.ts), avoiding pre-quest Varrock/Barbarian Village detours.
+export const QUEST_OPTIONAL: Record<string, number[]> = {
+    druidspirit: [2952],
+    crest: [1592, 1597],
+    biohazard: [426, 428],
+    vampire: [1917],
+};
+// Extra coins staged by sweep when optional shop items are bought in-quest instead of pre-quest:
+// biohazard: 2x 5 gp priest gown/robe (+10 gp shelf-delta margin); vampire: 2 gp Jolly Boar Inn beer.
+export const QUEST_EXTRA_COINS: Record<string, number> = { biohazard: 20, vampire: 2 };
 // Items of OPTIONAL that a quest's script cannot do without: Family Crest uses an antipoison on Johnathon
 // (crest_johnathon.rs2:21; hosted bench extra:sweep-crest-resume-s2 failed "step antipoison" with none staged).
 export const QUEST_REQUIRED: Record<string, number[]> = { crest: [2446] };
@@ -34,6 +44,11 @@ export function withOwnedCrestMoulds(base: ReadonlyMap<number, number>, owned: r
     const out = new Map(base);
     for (const id of QUEST_OPTIONAL.crest!) if (owned.some(i => i.id === id && i.count > 0)) out.set(id, Math.max(1, out.get(id) ?? 0));
     return out;
+}
+
+/** Priest gown/robe IDs (426, 428) still missing from pack and worn equipment before Guidor's door in Biohazard. */
+export function biohazardMissingGowns(has: (id: number) => boolean, isWorn: (id: number) => boolean): number[] {
+    return QUEST_OPTIONAL.biohazard!.filter(id => !has(id) && !isWorn(id));
 }
 
 export function needs(preset: SaveConfig, food = false, quest = ''): Map<number, number> {
@@ -46,7 +61,8 @@ export function needs(preset: SaveConfig, food = false, quest = ''): Map<number,
             m.set(i.id, (m.get(i.id) ?? 0) + i.count);
         }
     }
-    if (!food && preset.coins) m.set(COINS, (m.get(COINS) ?? 0) + preset.coins);
+    const extraCoins = !food ? (QUEST_EXTRA_COINS[quest] ?? 0) : 0;
+    if (!food && (preset.coins || extraCoins)) m.set(COINS, (m.get(COINS) ?? 0) + (preset.coins ?? 0) + extraCoins);
     return m;
 }
 

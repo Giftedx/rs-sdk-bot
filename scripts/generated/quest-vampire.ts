@@ -9,9 +9,12 @@ import { questFlags, type QuestFlag } from '../../packages/core/src/quest-status
 
 const MORGAN = { x: 3098, z: 3268 };
 const HARLOW = { x: 3277, z: 3492 };
+const BARTENDER = { x: 3277, z: 3488 };
 const STAIRS = { id: 2616, x: 3115, z: 3357 };            // cryptstairsdown, to 3077,9771 (stairs.rs2:408-416)
 const COFFIN = { id: 2614, x: 3077, z: 9775 };
-const ITEM = { beer: 1917, stake: 1549, hammer: 2347, garlic: 1550 };
+const ITEM = { beer: 1917, stake: 1549, hammer: 2347, garlic: 1550, coins: 995, barcrawlCard: 455 };
+// bartender.rs2:1-19: Can I help you? -> p_choice3("I'll have a beer please.", 1) -> chatplayer -> chatnpc (2 gp -> beer).
+const JOLLY_BOAR_BEER_PLAN = ['R', 2471, 'R', 'R'] as const;
 
 // The talks still to do, from the observed quest list and pack. Morgan's opening runs only at %vampire 0; at 1 and 2
 // he says "How are you doing with the quest?" and sets nothing (morgan.rs2:3-9,32-35). The quest list shows 1 and 2
@@ -20,6 +23,11 @@ export function vampireOpening(state: QuestFlag['state'], stake: boolean): { mor
     if (state === 'unknown') throw Error('Vampire Slayer quest state unknown');
     if (state === 'complete') throw Error('Vampire Slayer already complete');
     return { morgan: state === 'not started', harlow: !stake };
+}
+
+/** Whether the account can satisfy Dr. Harlow's beer (either holding beer or 2 gp for the Jolly Boar Inn bartender). */
+export function vampireHasBeerOrCoins(hasBeer: boolean, coins: number): boolean {
+    return hasBeer || coins >= 2;
 }
 
 // Run directly, or imported by scripts/quest-sweep.ts (openQuest takes its session from globalThis.QUEST_SESSION).
@@ -33,9 +41,9 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         if (!await q.waitUntil(() => state() !== 'unknown' && Array.isArray(q.st()?.inventory) && !!q.pos(), 20))
             throw Error('Vampire entry state unobserved within deadline');
         const opening = vampireOpening(state(), q.has(ITEM.stake));
-        if (!q.has(ITEM.hammer) || !q.has(ITEM.garlic) || (opening.harlow && !q.has(ITEM.beer)))
-            throw Error(`Vampire requires hammer, garlic${opening.harlow ? ' and beer' : ''}`);
-        const beer0 = q.cnt(ITEM.beer);
+        if (!q.has(ITEM.hammer) || !q.has(ITEM.garlic) || (opening.harlow && !vampireHasBeerOrCoins(q.has(ITEM.beer), q.cnt(ITEM.coins))))
+            throw Error(`Vampire requires hammer, garlic${opening.harlow ? ' and beer (or 2 coins)' : ''}`);
+        let beer0 = q.cnt(ITEM.beer);
         const harlow = /^dr harlow$/i;
 
         // 1. Morgan: "Ok, I'm up for an adventure." sets 1 (morgan.rs2:11-26).
@@ -49,6 +57,21 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         if (opening.harlow) {
             await q.teleport('varrock teleport 1', 'magic:varrock_teleport', 3212, 3424);
             await q.walk('to harlow', [{ x: HARLOW.x, z: HARLOW.z, tol: 3 }]);
+            if (!q.has(ITEM.beer)) {
+                // Buy 1 beer (2 gp) from the Jolly Boar Inn bartender 4 tiles south of Harlow instead of walking 374 tiles
+                // to Barbarian Village during sweep staging (sweep-needs.ts QUEST_OPTIONAL).
+                await q.talk(
+                    'jolly boar beer',
+                    /^bartender$/i,
+                    [/i'll have a beer please/i],
+                    () => q.has(ITEM.beer),
+                    BARTENDER,
+                    40,
+                    false,
+                    q.has(ITEM.barcrawlCard) ? undefined : JOLLY_BOAR_BEER_PLAN,
+                );
+                beer0 = q.cnt(ITEM.beer);
+            }
             await q.talk('harlow 1', harlow, [/morgan needs your help/i, /ok mate/i], () => q.sawText(/buy ush a drink anyway/i) || q.has(ITEM.stake), HARLOW);
             q.milestone(2);
             if (!q.has(ITEM.stake)) await q.talk('harlow 2', harlow, [/ok mate/i], () => q.has(ITEM.stake), HARLOW, 60);
