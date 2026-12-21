@@ -172,6 +172,15 @@ export type DialogueBurstDeps = {
     settleTicks?: number;
     onBurst?(textSeq: number, tick: number, count?: number): void;
 };
+// Splits a fence-free long dialogue plan (> 10 tokens) into 5-token per-tick batches so sendPlan can abort
+// remaining batches if combat or an early modal close ends the dialogue (e.g. Monkey Madness Waydar/Lumdo on Crash Island).
+export function splitPlanBatches(plan: readonly PlanToken[], cap = 5, minPaced = 11): PlanToken[][] | null {
+    if (plan.length < minPaced || plan.includes('F')) return null;
+    const batches: PlanToken[][] = [];
+    for (let i = 0; i < plan.length; i += cap) batches.push(plan.slice(i, i + cap));
+    return batches;
+}
+
 // Count leading consecutive continue ('R') tokens in a TALK_PLANS / plan tail before any choice modal or fence.
 export function safeContinueRunLength(plan: readonly PlanToken[] | undefined): number {
     if (!plan?.length) return 0;
@@ -1268,15 +1277,45 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // fence puts the token after it on a later tick. A continue sent to a choice page is refused, never applied.
     // Returns the number of ticks the plan needs to drain.
     // While a plan drains, the SDK can show a page that the plan has answered: a refused click then is not a fault.
+    let cancelPlan: (() => void) | null = null;
+    void s.ended?.then(() => { cancelPlan?.(); cancelPlan = null; }, () => {});
     const sendPlan = (plan: readonly PlanToken[]): number => {
+        cancelPlan?.();
+        cancelPlan = null;
         const c: any = (s as any).client;
+        const writeTokens = (tokens: readonly PlanToken[]): number => {
+            let k = 0;
+            for (const t of tokens) {
+                if (t === 'R') { c.writeOpcode(RESUME); c.out.p2(c.chatModalId !== -1 ? c.chatModalId : 0); k++; }
+                else if (t === 'F') { while (k % 5 !== 0) { c.writeOpcode(ClientProt.CHAT_SETMODE); c.out.p1(0); c.out.p1(0); c.out.p1(0); k++; } }
+                else { c.writeOpcode(ClientProt.IF_BUTTON); c.out.p2(t); k++; }
+            }
+            c.flush?.();
+            return k;
+        };
+        const batches = splitPlanBatches(plan);
         let n = 0;
-        for (const t of plan) {
-            if (t === 'R') { c.writeOpcode(RESUME); c.out.p2(c.chatModalId !== -1 ? c.chatModalId : 0); n++; }
-            else if (t === 'F') { while (n % 5 !== 0) { c.writeOpcode(ClientProt.CHAT_SETMODE); c.out.p1(0); c.out.p1(0); c.out.p1(0); n++; } }
-            else { c.writeOpcode(ClientProt.IF_BUTTON); c.out.p2(t); n++; }
+        if (batches) {
+            writeTokens(batches[0]!);
+            n = plan.length;
+            let nextIdx = 1;
+            const off = s.onTick(() => {
+                if (nextIdx >= batches.length || stats.died || !dialogOpen() || !talkDialogIntact(s.tick(), sustainAteAt)) {
+                    off();
+                    if (cancelPlan === stopPaced) cancelPlan = null;
+                    return;
+                }
+                writeTokens(batches[nextIdx++]!);
+                if (nextIdx >= batches.length) {
+                    off();
+                    if (cancelPlan === stopPaced) cancelPlan = null;
+                }
+            });
+            const stopPaced = () => { off(); };
+            cancelPlan = stopPaced;
+        } else {
+            n = writeTokens(plan);
         }
-        c.flush?.();
         bursts++;
         answeredSeq = textSeq;
         planSentAt = s.tick();

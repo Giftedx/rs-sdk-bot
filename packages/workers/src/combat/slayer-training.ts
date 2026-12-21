@@ -752,8 +752,13 @@ async function enterLegendsBasement(s: Session, walk: Walk, stop: () => boolean)
     if (!inLegendsHall(p())) {
         if (!inLegendsYard(p())) {
             await leaveCamp(s, walk, stop);
-            await walk(LEGENDS_OUTSIDE, 1);
-            await clickLocUntil(s, LEGENDS_GATE, () => inLegendsYard(p()), stop, 'Legends gate enter');
+            // Walk directly inside the yard so walkPath crosses Legends' Guild gate (2391/2392, open_and_close_double_door3
+            // p_delay(1)) once without exiting early on the gate tile (2729,3349) right before clickLocUntil.
+            await walk({ x: 2728, z: 3351, level: 0 }, 1);
+            if (!inLegendsYard(p())) {
+                await walk(LEGENDS_OUTSIDE, 0);
+                await clickLocUntil(s, LEGENDS_GATE, () => inLegendsYard(p()), stop, 'Legends gate enter');
+            }
         }
         await walkLocal(s, { x: 2728, z: 3372, level: 0 }, 1, stop, 40);
         await clickLocUntil(s, LEGENDS_DOOR, () => inLegendsHall(p()), stop, 'Legends door enter');

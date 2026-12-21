@@ -2418,3 +2418,63 @@ test('talk() withholds sendPlan when sustain OpHeld closes the chat modal on the
   clearInterval(timer);
  }
 });
+
+test('sendPlan paces long (>10 token) fence-free plans 5/tick and aborts remaining batches if modal closes early', async () => {
+ const { openQuest, splitPlanBatches } = await import('./quest-lib');
+ expect(splitPlanBatches(['R', 'R', 'R', 'R', 'R', 'R', 'R'])).toBeNull();
+ expect(splitPlanBatches([2485, ...Array(19).fill('R'), 'F'])).toBeNull();
+ expect(splitPlanBatches([2485, ...Array(19).fill('R')])?.map(b => b.length)).toEqual([5, 5, 5, 5]);
+
+ let tick = 0, modalOpen = false, doneFlag = false, openAt = -1;
+ const callbacks = new Set<() => void>();
+ const writesByTick: number[] = [];
+ const client: any = {
+  chatModalId: -1,
+  writeOpcode: () => { writesByTick.push(tick); },
+  out: { p1: () => {}, p2: () => {} },
+  flush: () => {},
+ };
+ const state = () => ({
+  inGame: true,
+  player: { lifeId: 1, respawnCount: 0, worldX: 2896, worldZ: 2728, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+  skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+  inventory: [], equipment: [],
+  nearbyNpcs: [{ index: 7, name: 'Waydar', x: 2896, z: 2728, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
+  nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {},
+ });
+ const session: any = {
+  name: 'PacedPlanBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client,
+  sdk: {
+   getState: state,
+   getInventory: () => [],
+   getDialog: () => ({ isOpen: modalOpen, isWaiting: false, text: modalOpen ? 'Where is Lumdo?' : '', options: modalOpen ? [{ index: 1, text: 'Continue', componentId: 4886 }] : [], allComponents: [] }),
+   getSkill: () => ({ level: 99, baseLevel: 99 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }),
+  },
+  direct: async (a: any) => {
+   if (a?.type === 'interactNpc') openAt = tick + 1;
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (tick === openAt) { modalOpen = true; client.chatModalId = 4882; }
+  // Simulate Lumdo wandering > 10 tiles away: dialog ends after first 5-packet batch.
+  if (openAt > 0 && tick === openAt + 1) { modalOpen = false; client.chatModalId = -1; doneFlag = true; }
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  await q.talk('waydar lumdo', /^waydar$/i, [], () => doneFlag, { x: 2896, z: 2728 }, 20, false, [2485, ...Array(19).fill('R')]);
+  // Only batch 0 (5 packets) went out; batches 1-3 (15 packets) were aborted when modal closed!
+  expect(writesByTick).toHaveLength(5);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});

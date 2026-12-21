@@ -981,7 +981,12 @@ try {
                 const r = await walkPath(atollWalker, i === 0 ? pts0 : [g], { stop: () => stop() || knockedOut() || q.stats.died || q.T() > 20000 });
                 q.stats.walkTicks += r.ticks;
             } finally { walking = false; }
-            if (knockedOut()) await q.waitUntil(() => stop() || !knockedOut(), 12);
+            if (knockedOut()) {
+                // aa_archer_knockout / aa_guard_knockout play human_death (836) on tick 0 then delay 5-6 ticks
+                // before p_telejump(jail); animId resets before teleport so wait until jailed rather than !knockedOut().
+                await q.waitUntil(() => stop() || inCell() || q.stats.died, 10);
+                break;
+            }
         }
     };
     atollWalk = async (label: string, pts: { x: number; z: number; tol?: number }[]): Promise<void> => {
@@ -1449,7 +1454,8 @@ try {
                     lastZ = cz;
                     const dOpen = q.dialogOpen();
                     if (dOpen) void q.s.sdk.sendClickDialog(0);
-                    if ((!sent || dOpen || idleTicks >= 2) && !locOpBlocked()) {
+                    const adj = Math.max(Math.abs(cx - xLoc), Math.abs(cz - zLoc)) <= 1;
+                    if ((!sent || dOpen || idleTicks >= (adj ? 5 : 2)) && !locOpBlocked()) {
                         const loc = q.findLoc(l => l.x === xLoc && l.z === zLoc && nameRe.test(l.name)) ?? { id, x: xLoc, z: zLoc };
                         await q.opLoc(loc, 1);
                         sent = true;
