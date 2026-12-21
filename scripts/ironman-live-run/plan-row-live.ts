@@ -334,8 +334,8 @@ export function forgingSupplyForRow(
     if (!base.use) return off;
     const shortRings = base.enchantRings;
     const needCosmics = shortRings;
-    // +1 fire rune for Varrock Teleport after smelting and 1 earth rune for Lumbridge Teleport to Zanaris.
-    const needFire = hasStaff ? 0 : shortRings * 5 + 1;
+    // +1 fire rune for Varrock Teleport after smelting (even if a Fire staff is owned) and 1 earth rune for Lumbridge Teleport to Zanaris.
+    const needFire = (hasStaff ? 0 : shortRings * 5) + 1;
     const needEarth = base.buyRubyRings > 0 ? 1 : 0;
     const cosmicShort = Math.max(0, needCosmics - have(564));
     const fireShort = Math.max(0, needFire - have(554));
