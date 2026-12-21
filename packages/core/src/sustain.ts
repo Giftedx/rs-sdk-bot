@@ -92,8 +92,15 @@ export function opHeldActionInputDelay(
  return 0;
 }
 
+// Dragon dagger special attack (pvm_dragon_dagger.rs2:4,9 & pvp_dragon_dagger.rs2:5,11) plays anim(puncture=1062),
+// drains 250 special energy, and runs p_delay(0), rejecting OpNpc/action inputs on the single next input tick.
+export const PUNCTURE_ANIM_ID = 1062;
+const PUNCTURE_WEAPON_IDS: ReadonlySet<number> = new Set([1215, 1231, 5698]);
+
 type OpHeldDelayState={
  delayedUntilInputTick:number;
+ lastSpecEnergy?:number;
+ lastSpecTick?:number;
  pending?:{dueTick:number;action:{type:string;[k:string]:unknown};cancel:()=>void};
  // The tick in which the last scheduled post-delay action went to the server.
  sentAt?:number;
@@ -118,9 +125,43 @@ export function getDelayedUntilInputTick(s:object):number{
  return opHeldDelayStates.get(delayStateKey(s))?.delayedUntilInputTick??-Infinity;
 }
 
-export function isInputDelayed(s:object&{tick?:()=>number},now?:number):boolean{
+type SpecObservableSession = object & {
+ tick?: () => number;
+ sdk?: {
+  getState?: () => {
+   specialEnergy?: number;
+   player?: { animId?: number } | null;
+   equipment?: readonly { slot?: number; id?: number }[];
+  } | null | undefined;
+  getEquipment?: () => readonly { slot?: number; id?: number }[];
+ };
+};
+
+export function observeSpecialAttackInputDelay(s: SpecObservableSession, now?: number): number {
+ const t = now ?? (typeof s.tick === 'function' ? s.tick() : undefined);
+ if (t === undefined) return getDelayedUntilInputTick(s);
+ const state = s.sdk?.getState?.();
+ const energy = typeof state?.specialEnergy === 'number' ? state.specialEnergy : undefined;
+ if (energy === undefined) return getDelayedUntilInputTick(s);
+ const st = getOrCreateDelayState(s);
+ if (st.lastSpecTick !== undefined && t <= st.lastSpecTick) return st.delayedUntilInputTick;
+ const equip = state?.equipment ?? s.sdk?.getEquipment?.();
+ const weaponId = equip?.find((e) => e?.slot === 3)?.id;
+ const dropped = st.lastSpecEnergy !== undefined && energy < st.lastSpecEnergy;
+ const consecutive = st.lastSpecTick !== undefined && t === st.lastSpecTick + 1;
+ const punctureAnim = state?.player?.animId === PUNCTURE_ANIM_ID;
+ if (dropped && weaponId !== undefined && PUNCTURE_WEAPON_IDS.has(weaponId) && (consecutive || punctureAnim)) {
+  recordOpHeldInputDelay(s, t, 1);
+ }
+ st.lastSpecEnergy = energy;
+ st.lastSpecTick = t;
+ return st.delayedUntilInputTick;
+}
+
+export function isInputDelayed(s:SpecObservableSession,now?:number):boolean{
  const t=now??(typeof s.tick==='function'?s.tick():undefined);
  if(t===undefined)return false;
+ observeSpecialAttackInputDelay(s,t);
  return t<getDelayedUntilInputTick(s);
 }
 

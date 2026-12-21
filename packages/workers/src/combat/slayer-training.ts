@@ -14,6 +14,7 @@ import { wornWeaponStyle } from '../../../core/src/opponent';
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
+import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
@@ -565,11 +566,12 @@ async function openWaterfallDoubleDoor(s: Session, stop: () => boolean) {
 
 async function enterWaterfall(s: Session, walk: Walk, stop: () => boolean) {
     const p = () => s.sdk.getState()?.player;
-    const useRopeOn = async (loc: { id: number; x: number; z: number }, arrived: () => boolean, label: string) => {
+    const useRopeOn = async (loc: { id: number; x: number; z: number }, arrived: () => boolean, label: string, started?: () => boolean) => {
         for (let tries = 0; tries < 3 && !arrived() && !stop(); tries++) {
             const rope = s.sdk.getInventory().find(i => i.id === ROPE);
             if (!rope) throw Error('Waterfall entry needs rope');
-            if ((await s.sdk.sendUseItemOnLoc(rope.slot, loc.x, loc.z, loc.id)).success) {
+            const res = await s.sdk.sendUseItemOnLoc(rope.slot, loc.x, loc.z, loc.id);
+            if (res.success || started?.()) {
                 if (await waitUntil(s, () => stop() || arrived(), { timeoutTicks: 22 })) return;
             }
             await waitTicks(s, 1);
@@ -594,11 +596,11 @@ async function enterWaterfall(s: Session, walk: Walk, stop: () => boolean) {
         }
         if (onWaterfallIsland(p()) && (p()?.worldZ ?? 0) >= 3473) {
             await walkLocal(s, { x: 2512, z: 3477, level: 0 }, 0, stop, 20);
-            await useRopeOn(WF_ROCK, () => !!near(s, { x: 2513, z: 3468, level: 0 }, 0), 'rock');
+            await useRopeOn(WF_ROCK, () => !!near(s, { x: 2513, z: 3468, level: 0 }, 0), 'rock', () => (p()?.worldZ ?? 3477) < 3477);
             await waitTicks(s, 1);
         }
         if (onWaterfallIsland(p())) {
-            await useRopeOn(WF_TREE, () => onWaterfallLedge(p()), 'tree');
+            await useRopeOn(WF_TREE, () => onWaterfallLedge(p()), 'tree', () => (p()?.worldZ ?? 3468) < 3468);
         }
         if (onWaterfallLedge(p())) {
             await clickLoc(WF_LEDGE_DOOR, () => inWaterfallDungeon(p()), 'ledge door');
@@ -1354,7 +1356,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const trolls = task.name === 'trolls';
     const shadowWarriors = task.name === 'shadow warriors';
     const taverleyTask = TAVERLEY_TASKS.has(task.name);
-    const deferProtect = bloodveld || trolls;
+    const deferProtect = bloodveld || trolls || waterfall;
     const mirror = MIRROR_TASKS.has(task.name);
     const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left);
@@ -1434,6 +1436,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let repositioned = false;
         let lastLevelClick = -99;
         while (!stop()) {
+            observeSpecialAttackInputDelay(s);
             const state = s.sdk.getState();
             const player = state?.player;
             if (!state || !player || xp() < last) throw Error('Slayer state lost');
@@ -1519,6 +1522,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     continue;
                 }
                 if (target) {
+                    if (isInputDelayed(s, s.tick())) {
+                        await waitTicks(s, 1);
+                        continue;
+                    }
                     const picked = await applyOpenBoardStyle(s.sdk, 'Slayer', 'focus-last-melee');
                     if (picked === undefined) {
                         const agg = aggressiveFallbackStyle(s.sdk.getState()?.combatStyle, k => s.sdk.getSkill(k)?.baseLevel ?? 1);
