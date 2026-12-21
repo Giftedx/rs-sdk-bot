@@ -783,6 +783,7 @@ function estimateLowerBoundFromTile(
     goalTile: Tile,
     maxCost = Infinity,
 ): number {
+    if (tile.level === goalTile.level && tile.x === goalTile.x && tile.z === goalTile.z) return 0;
     const idx = waypointIndex.get(tileKey(tile));
     if (idx !== undefined) return lb[idx]!;
     const areas = lbGraph.nodeAreas;
@@ -805,9 +806,10 @@ function estimateLowerBoundFromTile(
     }
     const gTol = areas ? Math.max(areas.goalTol, GOAL_TOL) : GOAL_TOL;
     const alt = lbGraph.landmarks;
+    const lmArea = alt && areas ? alt.lmArea : -1;
     let tLo: Uint16Array | undefined, tHi: Uint16Array | undefined;
     let tLmCount = 0;
-    if (alt && tile.level === alt.lm.level) {
+    if (alt && lmArea >= 0 && tileSingle === lmArea && tile.level === alt.lm.level) {
         tLmCount = alt.count;
         tLo = new Uint16Array(tLmCount);
         tHi = new Uint16Array(tLmCount);

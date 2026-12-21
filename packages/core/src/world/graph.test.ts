@@ -279,16 +279,69 @@ test('solveLowerBounds enforces static map areas and interval-to-interval landma
     }
     const lm: Landmarks = { level: 0, x0: 0, z0: 0, sx, sz, dists: [dist] };
     const wps: Tile[] = [
-        { x: 12, z: 10, level: 0 }, // blocked waypoint: point=0, lo=15, hi=15
-        { x: 30, z: 10, level: 0 }, // goal-side waypoint: point=115, lo=115, hi=115
+        { x: 12, z: 10, level: 0 }, // blocked waypoint in mainArea (1): point=0, lo=15, hi=15
+        { x: 30, z: 10, level: 0 }, // goal-side waypoint in mainArea (1): point=115, lo=115, hi=115
     ];
+    const mainAreaOf = (t: Tile) => (t.x === 12 && t.z === 10 ? -1 : 1);
     const gLm = buildLowerBoundGraph(wps, new Map(wps.map((w, i) => [tileKey(w), i])), [], [], false);
     attachLandmarks(gLm, lm, PORTAL_TOL);
+    attachNodeAreas(gLm, buildNodeAreas(mainAreaOf, wps, [], GOAL_TOL));
+    expect(gLm.landmarks!.lmArea).toBe(1);
     expect(gLm.landmarks!.point[0]).toBe(0);
     expect(gLm.landmarks!.lo[0]).toBe(15);
     const lbLm = solveLowerBounds(gLm, 1, wps[1]!, PORTAL_TOL);
-    // Chebyshev is only 18 - 1 = 17, but interval landmark bound gives |15 - 115| = 100!
+    // Chebyshev is only 18 - 1 = 17, but interval landmark bound gives |15 - 115| = 100 inside lmArea!
     expect(lbLm[0]).toBe(100);
+
+    // Non-mainland counterexample (a): area 2 sits right beside mainArea (area 1, the only component flooded by lm),
+    // so area-2 waypoints have point === 0 while their ±PORTAL_TOL boxes peek into area 1's landmark gradient.
+    // solveLowerBounds MUST NOT apply interval-to-interval landmark bounds to non-lmArea nodes.
+    const distSplit = new Uint16Array(sx * sz);
+    for (let x = 0; x < sx; x++) {
+        for (let z = 0; z < sz; z++) {
+            if (x < 20) continue; // area 2 (unflooded by mainland landmarks -> d === 0)
+            distSplit[x * sz + z] = z < 15 ? 10 : 120; // steep gradient in area 1 right beside the fence
+        }
+    }
+    const lmSplit: Landmarks = { level: 0, x0: 0, z0: 0, sx, sz, dists: [distSplit] };
+    const splitAreaOf = (t: Tile) => (t.x < 0 || t.x >= sx || t.z < 0 || t.z >= sz ? -1 : t.x < 20 ? 2 : 1);
+    const area2Wps: Tile[] = [
+        { x: 19, z: 14, level: 0 }, // area 2, 1 tile west of area 1 (z=14 -> box sees d=10..120? keep z=12 vs z=17)
+        { x: 19, z: 12, level: 0 }, // area 2, ±2 box peeks into area 1 at z<=14 (lo=10, hi=10)
+        { x: 19, z: 17, level: 0 }, // area 2, ±2 box peeks into area 1 at z>=15 (lo=120, hi=120); real walk from (19,12) is 5!
+    ];
+    const gSplit = buildLowerBoundGraph(area2Wps, new Map(area2Wps.map((w, i) => [tileKey(w), i])), [], [], false);
+    attachLandmarks(gSplit, lmSplit, PORTAL_TOL);
+    attachNodeAreas(gSplit, buildNodeAreas(splitAreaOf, area2Wps, [], GOAL_TOL));
+    expect(gSplit.landmarks!.lmArea).toBe(1);
+    expect(gSplit.landmarks!.point[1]).toBe(0);
+    expect(gSplit.landmarks!.lo[1]).toBe(10);
+    expect(gSplit.landmarks!.lo[2]).toBe(120);
+    const lbArea2 = solveLowerBounds(gSplit, 2, area2Wps[2]!, PORTAL_TOL);
+    // Real walk (19,12) -> (19,17) in area 2 is 5 (<= 4 with GOAL_TOL=1); MUST NOT get |10-120| = 110!
+    expect(lbArea2[1]!).toBeLessThanOrEqual(5);
+
+    // Non-mainland counterexample (b): estimateLowerBoundFromTile on area-2 tiles within gTol=1 of area 1.
+    const measureSplit = (a: Tile, b: Tile) =>
+        splitAreaOf(a) === splitAreaOf(b) && splitAreaOf(a) >= 0
+            ? Math.max(0, Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) - GOAL_TOL)
+            : null;
+    const worldSplit = createWorld({
+        pathLength: Object.assign(measureSplit, { areaOf: splitAreaOf, landmarks: () => lmSplit }),
+        transports: [],
+        travel: [],
+        doors: [],
+    });
+    const splitBounds = worldSplit.lowerBounds!({ x: 19, z: 13, level: 0 }, { x: 19, z: 16, level: 0 }, { skills: {}, varps: {}, items: [] });
+    // Real walk (19,13) -> (19,16) in area 2 is 3 (2 with GOAL_TOL=1); ±1 boxes peek into area 1 (d=10 vs d=120)!
+    expect(splitBounds.fromStart({ x: 19, z: 16, level: 0 })).toBeLessThanOrEqual(3);
+    expect(splitBounds.toGoal({ x: 19, z: 13, level: 0 })).toBeLessThanOrEqual(3);
+
+    // Edge case (c): tile === goalTile with areaOf === -1 (empty ±tol area) must return 0, never Infinity.
+    const blockedTile: Tile = { x: 250, z: 250, level: 0 };
+    const blockedBounds = worldSplit.lowerBounds!(blockedTile, blockedTile, { skills: {}, varps: {}, items: [] });
+    expect(blockedBounds.fromStart(blockedTile)).toBe(0);
+    expect(blockedBounds.toGoal(blockedTile)).toBe(0);
 
     // world.lowerBounds() (estimateLowerBoundFromTile) enforces areaOf and landmarks for non-waypoint tiles
     // while keeping GOAL_TOL-admissible bounds on walkable tiles.

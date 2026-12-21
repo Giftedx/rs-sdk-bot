@@ -150,11 +150,33 @@ export type NodeLandmarks = {
     count: number;
     // The radius the ranges were taken with: max(radius, radii[node]) around each node.
     radius: number;
+    // Static map area id flooded by `lm` (>= 0 when nodeAreas is attached, -1 otherwise).
+    // Interval-to-interval landmark bounds on blocked (point === 0) nodes are only sound inside this area.
+    lmArea: number;
     // count x nodeCount: the landmark value of the node's tile (0 unknown), and the range of its box (landmarkRange).
     point: Uint16Array;
     lo: Uint16Array;
     hi: Uint16Array;
 };
+
+function resolveLandmarkArea(lm: Landmarks, areaOf: (t: Tile) => number): number {
+    const d0 = lm.dists[0];
+    if (!d0) return -1;
+    const { level, x0, z0, sx, sz } = lm;
+    const probe: Tile = { x: 0, z: 0, level };
+    for (let x = 0; x < sx; x++) {
+        const base = x * sz;
+        probe.x = x0 + x;
+        for (let z = 0; z < sz; z++) {
+            if (d0[base + z] !== 0) {
+                probe.z = z0 + z;
+                const a = areaOf(probe);
+                return a >= 0 ? a : -1;
+            }
+        }
+    }
+    return -1;
+}
 
 export function attachLandmarks(graph: LowerBoundGraph, lm: Landmarks, radius: number): void {
     const n = graph.nodeCount, count = lm.dists.length;
@@ -167,7 +189,8 @@ export function attachLandmarks(graph: LowerBoundGraph, lm: Landmarks, radius: n
             landmarkRange(lm, k, t, tol, lo, hi, k * n + i);
         }
     }
-    graph.landmarks = { lm, count, radius, point, lo, hi };
+    const lmArea = graph.nodeAreas ? resolveLandmarkArea(lm, graph.nodeAreas.areaOf) : -1;
+    graph.landmarks = { lm, count, radius, lmArea, point, lo, hi };
     graph.cachedByGoal = undefined;
     graph.cachedRadius = undefined;
 }
@@ -252,6 +275,7 @@ export function buildNodeAreas(
 
 export function attachNodeAreas(graph: LowerBoundGraph, nodeAreas: NodeAreas): void {
     graph.nodeAreas = nodeAreas;
+    if (graph.landmarks) graph.landmarks.lmArea = resolveLandmarkArea(graph.landmarks.lm, nodeAreas.areaOf);
     graph.cachedByGoal = undefined;
     graph.cachedRadius = undefined;
 }
@@ -521,6 +545,7 @@ export function solveLowerBounds(
             const upper = blkUpper[tLvl]!;
             const { starts, ends, minX, maxX, minZ, maxZ } = blks;
             const aSingle = areas?.single, aMulti = areas?.multi;
+            const lmArea = alt && areas ? alt.lmArea : -1;
             // The walk from a peer ends in the box around u: its landmark range is u's node range, or the goal's.
             // Hoist active landmarks for u once across the plane scan and skip landmark lookups once Chebyshev or any
             // landmark already proves the peer cannot improve best[i].
@@ -591,6 +616,7 @@ export function solveLowerBounds(
                             if (d < 0) d = 0;
                             if (uCost + d < curBest) {
                                 let pruned = false;
+                                const iIntervalOk = lmArea >= 0 && aSingle![i] === lmArea;
                                 for (let m = 0; m < lmCount; m++) {
                                     const mIdx = uLmOff![m]! + i;
                                     const p = pt![mIdx]!;
@@ -599,11 +625,13 @@ export function solveLowerBounds(
                                     let v: number;
                                     if (p !== 0) {
                                         v = p > h ? p - h : l > p ? l - p : 0;
-                                    } else {
+                                    } else if (iIntervalOk) {
                                         const il = pLo![mIdx]!;
                                         if (il === NO_RANGE) continue;
                                         const ih = pHi![mIdx]!;
                                         v = il > h ? il - h : l > ih ? l - ih : 0;
+                                    } else {
+                                        continue;
                                     }
                                     if (v > d) {
                                         d = v;
