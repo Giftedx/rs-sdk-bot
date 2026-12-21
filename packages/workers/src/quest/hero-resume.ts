@@ -11,9 +11,12 @@ export function heroQuestCap(raw: string | undefined): number {
 }
 
 const ITEM = {
-    gloves: 1580, feather: 1583, rawEel: 2148, eel: 2149, armband: 1579, candle: 1577, gripKeys: 1588, oil: 1582,
+    coins: 995, gloves: 1580, feather: 1583, rawEel: 2148, eel: 2149, armband: 1579, candle: 1577, gripKeys: 1588, oil: 1582,
     oilyRod: 1585, rod: 307, bait: 313, harraUnf: 97, logs: 1511, tinderbox: 590, helm: 1165, body: 1125, legs: 1077,
 } as const;
+
+/** Minimum coins needed on a deferred-Gerrant kit (rod + 25 bait ~85 gp + 30 gp Barnaby ship + margin). */
+export const HERO_DEFER_GERRANT_MIN_COINS = 125;
 
 /** The journal title: "@dre@Heroes' Quest" (hero_journal.rs2 $n). */
 export const HERO_JOURNAL_TITLE = /Hero(?:'s|es') Quest/i;
@@ -97,8 +100,10 @@ export function heroResumeKitHeld(held: (id: number) => number): boolean {
     const pastMansion = has(ITEM.gripKeys) || has(ITEM.candle) || has(ITEM.armband);
     const armour = pastMansion || (has(ITEM.helm) && has(ITEM.body) && has(ITEM.legs));
     if (has(ITEM.eel)) return armour;
-    const rod = has(ITEM.oilyRod) || (has(ITEM.rod) && (has(ITEM.harraUnf) || has(ITEM.oil)));
-    const fish = has(ITEM.rawEel) || (rod && has(ITEM.bait));
+    const hasHerbOrOil = has(ITEM.harraUnf) || has(ITEM.oil);
+    const deferredGerrant = hasHerbOrOil && held(ITEM.coins) >= HERO_DEFER_GERRANT_MIN_COINS;
+    const rod = has(ITEM.oilyRod) || (has(ITEM.rod) && hasHerbOrOil);
+    const fish = has(ITEM.rawEel) || (rod && has(ITEM.bait)) || deferredGerrant;
     return armour && fish && has(ITEM.tinderbox) && has(ITEM.logs);
 }
 

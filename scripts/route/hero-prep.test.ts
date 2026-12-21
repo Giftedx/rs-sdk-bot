@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildHeroPrepPackRequests, HERO_COIN_RESERVE, HERO_PREP_ITEMS, heroAuburyRuneBuy, heroStartTeleRunes, planHeroArmourCoins, gerrantEarlyBuy } from './hero-prep';
+import { buildDruidPrepWithdraw, buildHeroPrepPackRequests, canDeferGerrantSupplies, HERO_COIN_RESERVE, HERO_PREP_ITEMS, heroAuburyRuneBuy, heroStartTeleRunes, planHeroArmourCoins, gerrantEarlyBuy } from './hero-prep';
 
 test('buildHeroPrepPackRequests keeps <=23 inventory slots while staging dusty key, runes, and 8 food', () => {
     const bank: Record<number, number> = {
@@ -185,4 +185,45 @@ test('buildHeroPrepPackRequests stages Attack-gated Ice Queen melee weapon while
     const lowAtk = buildHeroPrepPackRequests(bank, { attackLevel: 10 });
     expect(lowAtk.some(r => r.id === 1329)).toBe(false);
     expect(lowAtk.find(r => r.id === 329)?.amount).toBe(8);
+});
+
+test('canDeferGerrantSupplies skips Port Sarim detour only when rod/bait are the sole missing supplies and coins cover Gerrant + fares', () => {
+    const onlyGerrant = { rod: true, bait: true, pick: false, tinder: false, logs: false };
+    expect(canDeferGerrantSupplies({ [HERO_PREP_ITEMS.coins]: 165, [HERO_PREP_ITEMS.lawRune]: 50 }, onlyGerrant)).toBe(true);
+    expect(canDeferGerrantSupplies({ [HERO_PREP_ITEMS.coins]: 125, [HERO_PREP_ITEMS.lawRune]: 3 }, onlyGerrant)).toBe(true);
+    expect(canDeferGerrantSupplies({ [HERO_PREP_ITEMS.coins]: 124, [HERO_PREP_ITEMS.lawRune]: 3 }, onlyGerrant)).toBe(false);
+    // Without >=3 law runes, customs ship adds 30 gp margin -> requires >=155 gp.
+    expect(canDeferGerrantSupplies({ [HERO_PREP_ITEMS.coins]: 154, [HERO_PREP_ITEMS.lawRune]: 2 }, onlyGerrant)).toBe(false);
+    expect(canDeferGerrantSupplies({ [HERO_PREP_ITEMS.coins]: 155, [HERO_PREP_ITEMS.lawRune]: 2 }, onlyGerrant)).toBe(true);
+    // Any other missing supply disables deferral.
+    expect(canDeferGerrantSupplies({ [HERO_PREP_ITEMS.coins]: 500, [HERO_PREP_ITEMS.lawRune]: 50 }, { ...onlyGerrant, logs: true })).toBe(false);
+});
+
+test('buildDruidPrepWithdraw bundles melee weapon, 5 plain food, Falador Teleport runes, and vial for fast inline brew', () => {
+    const plan = buildDruidPrepWithdraw({
+        1329: 1,
+        329: 20,
+        [HERO_PREP_ITEMS.lawRune]: 10,
+        [HERO_PREP_ITEMS.airRune]: 40,
+        [HERO_PREP_ITEMS.waterRune]: 12,
+        [HERO_PREP_ITEMS.vialEmpty]: 1,
+    }, 1329, 55);
+    expect(plan.canFallyTele).toBe(true);
+    expect(plan.requests).toEqual([
+        { id: 1329, amount: 1 },
+        { id: 329, amount: 5 },
+        { id: HERO_PREP_ITEMS.lawRune, amount: 1 },
+        { id: HERO_PREP_ITEMS.airRune, amount: 3 },
+        { id: HERO_PREP_ITEMS.waterRune, amount: 1 },
+        { id: HERO_PREP_ITEMS.vialEmpty, amount: 1 },
+    ]);
+    // Low Magic (<37) skips teleport runes cleanly.
+    const noTele = buildDruidPrepWithdraw({ 1329: 1, 329: 3, 333: 5, [HERO_PREP_ITEMS.vialWater]: 1 }, 1329, 30);
+    expect(noTele.canFallyTele).toBe(false);
+    expect(noTele.requests).toEqual([
+        { id: 1329, amount: 1 },
+        { id: 329, amount: 3 },
+        { id: 333, amount: 2 },
+        { id: HERO_PREP_ITEMS.vialWater, amount: 1 },
+    ]);
 });

@@ -22,7 +22,7 @@ import {
 } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest } from '../generated/quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { heroIceWeaponId, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
+import { HERO_DEFER_GERRANT_MIN_COINS, heroIceWeaponId, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
 
 export const HERO_PREP_ITEMS = {
     coins: 995,
@@ -65,8 +65,8 @@ export function buildHeroPrepPackRequests(
     const packRequests: Array<{ id: number; amount: number }> = [
         { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 500) },
         { id: HERO_PREP_ITEMS.harralanderUnf, amount: 1 },
-        { id: HERO_PREP_ITEMS.rod, amount: 1 },
-        { id: HERO_PREP_ITEMS.bait, amount: Math.min(bank[HERO_PREP_ITEMS.bait] ?? 0, 50) },
+        ...((bank[HERO_PREP_ITEMS.rod] ?? 0) > 0 ? [{ id: HERO_PREP_ITEMS.rod, amount: 1 }] : []),
+        ...((bank[HERO_PREP_ITEMS.bait] ?? 0) > 0 ? [{ id: HERO_PREP_ITEMS.bait, amount: Math.min(bank[HERO_PREP_ITEMS.bait] ?? 0, 50) }] : []),
         { id: HERO_PREP_ITEMS.pickaxe, amount: 1 },
         { id: HERO_PREP_ITEMS.logs, amount: 1 },
         { id: HERO_PREP_ITEMS.tinderbox, amount: 1 },
@@ -203,6 +203,60 @@ export function heroStartTeleRunes(
     if (varrock) withdraw.push({ id: HERO_PREP_ITEMS.fireRune, amount: 1 });
     if (falador && waters >= 1) withdraw.push({ id: HERO_PREP_ITEMS.waterRune, amount: 1 });
     return { varrock, falador, withdraw };
+}
+
+/** Minimum coins required to skip hero-prep's Falador <-> Port Sarim Gerrant round trip and buy rod+bait during quest-hero's Gerrant visit. */
+export function heroDeferGerrantMinCoins(lawRunes: number): number {
+    return HERO_DEFER_GERRANT_MIN_COINS + (lawRunes < 3 ? 30 : 0);
+}
+
+/** True when hero-prep can skip the Port Sarim Gerrant detour because quest-hero already visits Gerrant and banked coins cover rod+bait+fares. */
+export function canDeferGerrantSupplies(
+    bank: Readonly<Record<number, number>>,
+    needs: { rod: boolean; bait: boolean; pick: boolean; tinder: boolean; logs: boolean },
+): boolean {
+    if ((!needs.rod && !needs.bait) || needs.pick || needs.tinder || needs.logs) return false;
+    return (bank[HERO_PREP_ITEMS.coins] ?? 0) >= heroDeferGerrantMinCoins(bank[HERO_PREP_ITEMS.lawRune] ?? 0);
+}
+
+const DRUID_PLAIN_FOOD = [385, 373, 379, 329, 361, 333] as const;
+
+/** Withdraw plan for Taverley Chaos Druids: melee weapon + 5 plain food (skips redundant initial bank trip) + Falador Teleport + vial for inline unf brew. */
+export function buildDruidPrepWithdraw(
+    bank: Readonly<Record<number, number>>,
+    wep: number | undefined,
+    magicLvl: number,
+): { requests: Array<{ id: number; amount: number }>; canFallyTele: boolean } {
+    const requests: Array<{ id: number; amount: number }> = [];
+    if (wep && (bank[wep] ?? 0) > 0) requests.push({ id: wep, amount: 1 });
+    let foodLeft = 5;
+    for (const fid of DRUID_PLAIN_FOOD) {
+        if (foodLeft <= 0) break;
+        const avail = bank[fid] ?? 0;
+        if (avail > 0) {
+            const take = Math.min(avail, foodLeft);
+            requests.push({ id: fid, amount: take });
+            foodLeft -= take;
+        }
+    }
+    const canFallyTele = magicLvl >= 37
+        && (bank[HERO_PREP_ITEMS.lawRune] ?? 0) >= 1
+        && (bank[HERO_PREP_ITEMS.airRune] ?? 0) >= 3
+        && (bank[HERO_PREP_ITEMS.waterRune] ?? 0) >= 1;
+    if (canFallyTele) {
+        requests.push(
+            { id: HERO_PREP_ITEMS.lawRune, amount: 1 },
+            { id: HERO_PREP_ITEMS.airRune, amount: 3 },
+            { id: HERO_PREP_ITEMS.waterRune, amount: 1 },
+        );
+    }
+    const vialId = (bank[HERO_PREP_ITEMS.vialWater] ?? 0) > 0
+        ? HERO_PREP_ITEMS.vialWater
+        : (bank[HERO_PREP_ITEMS.vialEmpty] ?? 0) > 0
+            ? HERO_PREP_ITEMS.vialEmpty
+            : 0;
+    if (vialId) requests.push({ id: vialId, amount: 1 });
+    return { requests, canFallyTele };
 }
 
 async function castHeroTeleport(
@@ -479,10 +533,11 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                 ? [...DRUID_IGNORE_NON_HARRA_IDS, HERO_PREP_ITEMS.vialWater]
                 : DRUID_IGNORE_NON_HARRA_IDS;
             for (let round = 0; round < 5; round++) {
-                if (wep && (bank[wep] ?? 0) > 0) {
-                    await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
+                const druidPlan = buildDruidPrepWithdraw(bank, wep, magicLvl);
+                if (druidPlan.requests.length > 0) {
+                    await withdrawIdsChecked(q, druidPlan.requests);
                     await closeBankChecked(q);
-                    await equipFirstOwned(q, melee);
+                    if (wep && q.has(wep)) await equipFirstOwned(q, melee);
                 } else {
                     await closeBankChecked(q);
                 }
@@ -495,14 +550,35 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                     stop: () => q.has(HERO_PREP_ITEMS.harralander) || q.has(HERO_PREP_ITEMS.grimyHarralander),
                     env: { BANK_PACK: '1' },
                 });
+                if (druidPlan.canFallyTele) {
+                    await castHeroTeleport(q, 'magic:falador_teleport', FALADOR_TELE_LAND);
+                }
+                // Brew Harralander potion (unf) inline right after Falador Teleport so we open Falador West Bank once instead of twice.
+                if (q.has(HERO_PREP_ITEMS.grimyHarralander) && !q.has(HERO_PREP_ITEMS.harralander)) {
+                    const herbSlot = q.slot(HERO_PREP_ITEMS.grimyHarralander);
+                    if (herbSlot !== undefined) {
+                        await q.s.direct({ type: 'useInventoryItem', slot: herbSlot, optionIndex: 1, reason: 'identify harralander inline' });
+                        await q.waitUntil(() => q.has(HERO_PREP_ITEMS.harralander), 6);
+                    }
+                }
+                if (q.has(HERO_PREP_ITEMS.harralander) && !q.has(HERO_PREP_ITEMS.vialWater) && q.has(HERO_PREP_ITEMS.vialEmpty)) {
+                    await fillVialAtFountain(q, FALADOR_WATERPUMP);
+                }
+                if (q.has(HERO_PREP_ITEMS.harralander) && q.has(HERO_PREP_ITEMS.vialWater)) {
+                    for (let k = 0; k < 3 && !q.has(HERO_PREP_ITEMS.harralanderUnf); k++) {
+                        await q.useOnItem(HERO_PREP_ITEMS.harralander, HERO_PREP_ITEMS.vialWater);
+                        await q.waitUntil(() => q.has(HERO_PREP_ITEMS.harralanderUnf), 6);
+                    }
+                }
                 bank = await openBankChecked(q, 'post druid harralander check', FALADOR_WEST_BANK);
                 await unequipAll(q);
                 await depositAllExcept(q, new Set());
                 bank = bankCounts(q.s);
-                if ((bank[HERO_PREP_ITEMS.harralander] ?? 0) > 0 || (bank[HERO_PREP_ITEMS.grimyHarralander] ?? 0) > 0) break;
+                if ((bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) > 0 || (bank[HERO_PREP_ITEMS.harralander] ?? 0) > 0 || (bank[HERO_PREP_ITEMS.grimyHarralander] ?? 0) > 0) break;
             }
         }
 
+        if ((bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0) {
         const takeHerbId = (bank[HERO_PREP_ITEMS.harralander] ?? 0) > 0
             ? HERO_PREP_ITEMS.harralander
             : (bank[HERO_PREP_ITEMS.grimyHarralander] ?? 0) > 0
@@ -569,6 +645,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         );
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
+        }
     }
 
     const needRod = (bank[HERO_PREP_ITEMS.rod] ?? 0) === 0;
@@ -576,7 +653,11 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     const needPick = (bank[HERO_PREP_ITEMS.pickaxe] ?? 0) === 0;
     needTinder = (bank[HERO_PREP_ITEMS.tinderbox] ?? 0) === 0;
     const needLogs = (bank[HERO_PREP_ITEMS.logs] ?? 0) === 0;
-    if (needRod || needBait || needPick || needTinder || needLogs) {
+    const deferGerrant = canDeferGerrantSupplies(bank, { rod: needRod, bait: needBait, pick: needPick, tinder: needTinder, logs: needLogs });
+    if (deferGerrant) {
+        console.log(`HERO_PREP_DEFER_GERRANT ${JSON.stringify({ coins: bank[HERO_PREP_ITEMS.coins] ?? 0, needRod, needBait })}`);
+    }
+    if (!deferGerrant && (needRod || needBait || needPick || needTinder || needLogs)) {
         const axe = needLogs ? AXES.find(id => (bank[id] ?? 0) > 0) : undefined;
         const canTeleBackFromSupplies = (needRod || needBait || needPick)
             && magicLvl >= 37
@@ -641,8 +722,6 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
 
     for (const reqId of [
         HERO_PREP_ITEMS.harralanderUnf,
-        HERO_PREP_ITEMS.rod,
-        HERO_PREP_ITEMS.bait,
         HERO_PREP_ITEMS.pickaxe,
         HERO_PREP_ITEMS.logs,
         HERO_PREP_ITEMS.tinderbox,
@@ -651,6 +730,10 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         HERO_PREP_ITEMS.blackLegs,
     ]) {
         if (!q.has(reqId)) await q.fail(`hero-prep missing staged item ${reqId}`);
+    }
+    const gerrantCoveredByCoins = q.cnt(HERO_PREP_ITEMS.coins) >= heroDeferGerrantMinCoins(q.cnt(HERO_PREP_ITEMS.lawRune));
+    if (!gerrantCoveredByCoins && (!q.has(HERO_PREP_ITEMS.rod) || q.cnt(HERO_PREP_ITEMS.bait) < 15)) {
+        await q.fail(`hero-prep missing fishing rod/bait and coins (${q.cnt(HERO_PREP_ITEMS.coins)}) too low to defer Gerrant`);
     }
     if ((q.s.sdk.getEquipment?.() ?? []).length > 0) {
         await q.fail('hero-prep finished with equipped gear');
