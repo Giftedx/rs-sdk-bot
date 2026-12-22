@@ -29,8 +29,9 @@ export const ZOO_ROCKS = { x: 2603, z: 3234, level: 0 };
 // ticks each). With rivals at the zoo rocks (live MoreHaggis plan-20: two rivals, 4.18 ticks an ore) the west rocks
 // are three more rocks to take.
 const SITE = MINING_SITES.find(t => t.key === 'ardougne-zoo-iron-9')!;
-// The measured rate is 3.17 ticks an ore (six-rock respawn limit); the cap leaves room for the kit and a slow seed.
-const TICKS_PER_ORE_CAP = 4;
+// The measured rate is 3.17 ticks an ore alone (six-rock respawn limit) and 5.0 with three rivals at the rocks (live
+// NotHaggis plan-20). The rotation ends a run after 300 ticks with no ore, so the cap only has to bound a crowded run.
+export const TICKS_PER_ORE_CAP = 8;
 // The ore slots the drop keeps free: the ore lands, and the next one can land before the drop goes out.
 export const ORE_SLOTS = 2;
 
@@ -53,11 +54,18 @@ export function kitNeeds(owned: (ids: readonly number[]) => boolean, logs: numbe
 // Free pack slots the row needs: each kit item still to withdraw, the log when none is held, and the ore slots.
 export const zooSlotsNeeded = (needs: number, logHeld: boolean) => needs + (logHeld ? 0 : 1) + ORE_SLOTS;
 
+// A restart at the rocks holds the whole kit and some ore. Nothing else is in the pack, so the row skips the bank stop.
+export function readyAtRocks(pack: readonly { id: number }[], needs: number): boolean {
+    return needs === 0 && pack.some(i => i.id === NORMAL_LOG) && pack.length + ORE_SLOTS <= 28
+        && pack.every(i => i.id === NORMAL_LOG || i.id === IRON_ORE || i.id === KNIFE || PICKAXES.includes(i.id) || AXES.includes(i.id));
+}
+
 async function takeKit(s: Session, clearPack: boolean) {
     const need = kitNeeds(ids => owns(s, ids), held(s, NORMAL_LOG));
     const slots = zooSlotsNeeded(need.length, held(s, NORMAL_LOG) > 0);
     const free = () => 28 - s.sdk.getInventory().length;
     if (!clearPack && need.length === 0 && free() >= slots) return;
+    if (readyAtRocks(s.sdk.getInventory(), need.length)) return;
     await walk(s, SITE.bank, 'Ardougne south bank');
     if (!(await ensureBankOpen(s as any, { targetBank: SITE.bank, boundsRadius: 4 })).ok) throw Error('Ardougne south bank did not open');
     // Room for the kit, the log and the ore: bank what the mining does not use.
@@ -120,7 +128,7 @@ export async function zooIron(s: Session, level = 99, bankIron: boolean | 'last'
     const keep = [...PICKAXES, ...AXES, KNIFE, NORMAL_LOG].join(',');
     const r = await runMiningSession(s, normalizeGatherConfig({
         skill: 'mining', method: 'at-site', args: ['iron_rock_table', String(ores), String(ores * TICKS_PER_ORE_CAP + 300)],
-        env: { MINING_ROTATE: '1', MINING_DROP: '1', MINING_SITE: SITE.key, MINING_KNIFE: '1', MINING_KEEP: keep, MINING_KEEP_LAST_LOAD: last ? '1' : '0' },
+        env: { MINING_ROTATE: '1', MINING_DROP: '1', MINING_SITE: SITE.key, MINING_KNIFE: '1', MINING_KEEP: keep, MINING_KEEP_LAST_LOAD: last ? '1' : '0', IDLE_TICKS: '300' },
     }), () => false);
     const lvl = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
     console.log(`ZOO_IRON_MINE ${JSON.stringify({ ok: r.ok, ores, level: lvl, detail: String(r.detail ?? '').slice(0, 300) })}`);
