@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797904729134,
+ "at": 1797906224466,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -125,7 +125,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-56-family-crest:2"
+    "plan-61-legends-quest"
    ],
    "enabled": true,
    "repeat": false,
