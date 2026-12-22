@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -140,6 +140,26 @@ test('extra:slayer-full-bears and extra:slayer-full-wolves have dense surface sp
         const config = npc.split('[' + key + ']')[1]!.split('[')[0]!;
         expect(config).toContain('param=slayer_category,^slayer_' + category);
         expect(readFileSync(join(content, 'pack/npc.pack'), 'utf8').split(/\r?\n/)).toContain(site.ids[0] + '=' + key);
+    }
+});
+
+test('a strong account hunts the stronger monster of a spider or bird task', () => {
+    const at = (level: number) => (_skill: string) => level;
+    expect(slayerCamp('spiders', at(99))).toBe(STRONG_SLAYER_CAMPS.spiders!);
+    expect(slayerCamp('birds', at(70))).toBe(STRONG_SLAYER_CAMPS.birds!);
+    // One low level keeps the weak camp: without Protect from Melee the level 44 spiders hit.
+    expect(slayerCamp('spiders', k => k === 'Prayer' ? 42 : 99)).toBe(SLAYER_CAMPS.spiders);
+    expect(slayerCamp('birds', k => k === 'Defence' ? 69 : 99)).toBe(SLAYER_CAMPS.birds);
+    // A task with no strong camp keeps its camp at every level.
+    expect(slayerCamp('bloodveld', at(99))).toBe(ALL_SLAYER_CAMPS.bloodveld);
+    expect(Object.values(STRONG_SLAYER_CAMPS).every(c => !inWilderness(c.x, c.z))).toBe(true);
+    // The server counts a kill by the monster's slayer_category.
+    const root = process.env.SLAYER_TEST_SDK ?? join(import.meta.dir, '../../../vendor/rs-sdk');
+    const pack = readFileSync(join(root, 'server/content/pack/npc.pack'), 'utf8');
+    for (const [site, category, file] of [[STRONG_SLAYER_CAMPS.spiders!, 'spider', '_unpack/225/all.npc'], [STRONG_SLAYER_CAMPS.birds!, 'bird', 'areas/area_gnome/configs/gnome.npc']] as const) {
+        const all = readFileSync(join(root, 'server/content/scripts', file), 'utf8');
+        const key = pack.match(new RegExp('^' + site.ids[0] + '=(.+?)\\r?$', 'm'))![1]!;
+        expect(all.split('[' + key + ']')[1]!.split('\n[')[0]!).toContain('param=slayer_category,^slayer_' + category);
     }
 });
 

@@ -127,6 +127,19 @@ export const VANNAKA_CAMPS = {
     'kurask': camp(2694, 9997, [1608, 1609]),
 };
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
+// A task fixes the number of kills, and a kill gives 10 XP per hitpoint. So a stronger monster of the same slayer_category
+// turns a short task that gives almost no XP into a task at the normal rate. A strong account uses these camps.
+// Jungle spiders (50 HP, melee, no poison): 14 spawns north of the monkey camp. Terrorbirds (34 HP, melee): 9 spawns.
+// Bench cases: extra:slayer-strong-spiders and extra:slayer-strong-birds.
+export const STRONG_SLAYER_CAMPS: Partial<Record<keyof typeof SLAYER_CAMPS, Camp>> = {
+    spiders: camp(2914, 3046, [62]),
+    birds: camp(2375, 3432, [136]),
+};
+const STRONG_CAMP_LEVELS = { Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70, Prayer: 43 } as const;
+export function slayerCamp(name: SlayerTaskName, baseLevel: (skill: string) => number): Camp {
+    const strong = STRONG_SLAYER_CAMPS[name as keyof typeof SLAYER_CAMPS];
+    return strong && Object.entries(STRONG_CAMP_LEVELS).every(([skill, level]) => baseLevel(skill) >= level) ? strong : ALL_SLAYER_CAMPS[name];
+}
 // Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/quest/ranged-multi).
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
     'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'red dragons', 'black dragons',
@@ -1549,7 +1562,7 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
 }
 
 async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0): Promise<number> {
-    const site = ALL_SLAYER_CAMPS[task.name];
+    const site: Camp = slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1);
     const inCaveTask = FREMENNIK_CAVE_TASKS.has(task.name);
     const crawlers = task.name === 'cave crawlers';
     const burrow = task.name === 'kalphite';
