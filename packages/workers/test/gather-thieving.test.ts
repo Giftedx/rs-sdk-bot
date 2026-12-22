@@ -98,6 +98,7 @@ import {
     stealStall,
     validatePickpocketTrip,
     validatePocketOptions,
+    waitPickpocketCombatClear,
     walkBloodDungeon,
     withStallSightBlocker,
     withStallSightBlockers,
@@ -3327,5 +3328,56 @@ test('runPickpockets allows a full 28/28 pack when stackable coins are already h
         expect(res.loot[THIEVING_COINS_ID]).toBe(3);
     } finally {
         clearInterval(timer);
+    }
+});
+
+test('waitPickpocketCombatClear returns immediately when safe, waits until clear, and false on timeout', async () => {
+    const makeSession = (clearAtTick: number | null) => {
+        let tick = 0;
+        const listeners: (() => void)[] = [];
+        const s = {
+            sdk: {
+                getState: () => ({
+                    player: { combat: { inCombat: clearAtTick === null || tick < clearAtTick } },
+                }),
+            },
+            tick: () => tick,
+            onTick: (cb: () => void) => {
+                listeners.push(cb);
+                return () => {
+                    const i = listeners.indexOf(cb);
+                    if (i >= 0) listeners.splice(i, 1);
+                };
+            },
+        } as unknown as Session;
+        const timer = setInterval(() => {
+            tick++;
+            for (const f of [...listeners]) f();
+        }, 1);
+        return { s, getTick: () => tick, stop: () => clearInterval(timer) };
+    };
+
+    const safe = makeSession(0);
+    try {
+        expect(await waitPickpocketCombatClear(safe.s, () => false, 5)).toBe(true);
+        expect(safe.getTick()).toBe(0);
+    } finally {
+        safe.stop();
+    }
+
+    const clearing = makeSession(3);
+    try {
+        expect(await waitPickpocketCombatClear(clearing.s, () => false, 8)).toBe(true);
+        expect(clearing.getTick()).toBeGreaterThanOrEqual(3);
+    } finally {
+        clearing.stop();
+    }
+
+    const stuck = makeSession(null);
+    try {
+        expect(await waitPickpocketCombatClear(stuck.s, () => false, 3)).toBe(false);
+        expect(stuck.getTick()).toBeGreaterThanOrEqual(3);
+    } finally {
+        stuck.stop();
     }
 });

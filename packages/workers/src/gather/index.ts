@@ -270,6 +270,7 @@ export {
     stealStall,
     validatePickpocketTrip,
     validatePocketOptions,
+    waitPickpocketCombatClear,
     walkBloodDungeon,
     withStallSightBlocker,
     withStallSightBlockers,
