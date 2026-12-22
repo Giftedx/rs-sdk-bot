@@ -28,7 +28,7 @@ import { TAVERLEY_ROUTE } from './melee-gather';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
-type Camp = Point & { ids: readonly number[] };
+type Camp = Point & { ids: readonly number[]; first?: readonly number[] };
 type MasterKey = 'turael' | 'vannaka';
 const camp = (x: number, z: number, ids: number[], level = 0): Camp => ({ x, z, ids, level });
 const TURAEL = { x: 2931, z: 3536, level: 0 };
@@ -125,9 +125,9 @@ export const VANNAKA_CAMPS = {
     'turoth': camp(2722, 10008, [1627, 1628, 1629, 1630]),
     // Fremennik Slayer Cave (5 Kurask spawns on m42_156, 97 HP, pure melee; Leaf-bladed spear required).
     'kurask': camp(2694, 9997, [1608, 1609]),
-    // Lighthouse cavern (7 melee spawns on m39_156, 120 HP, 71 def, multi-combat; needs Horror from the Deep). The 70 HP
-    // kinds 1338-1340 shoot through Protect from Melee for up to 8 and are no targets.
-    'dagannoth': camp(2515, 10020, [1341, 1342, 1343]),
+    // Lighthouse cavern (22 spawns on m39_156, multi-combat; needs Horror from the Deep). Three or more ranged ones (70 HP)
+    // shoot at once, so this camp uses Protect from Missiles and kills the melee ones (120 HP) first.
+    'dagannoth': { ...camp(2515, 10020, [1338, 1339, 1340, 1341, 1342, 1343]), first: [1341, 1342, 1343] },
 };
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
 // A task fixes the number of kills, and a kill gives 10 XP per hitpoint. So a stronger monster of the same slayer_category
@@ -511,7 +511,8 @@ export function slayerTarget(
         if (Math.max(Math.abs(to.x - site.x), Math.abs(to.z - site.z)) > limit) return [];
         return [{ n, defending, pursuing, to }];
     }).sort((a,b) => Number(b.defending) - Number(a.defending) ||
-        Number(b.pursuing) - Number(a.pursuing) || a.n.distance - b.n.distance);
+        Number(b.pursuing) - Number(a.pursuing) ||
+        Number(site.first?.includes(b.n.id) ?? false) - Number(site.first?.includes(a.n.id) ?? false) || a.n.distance - b.n.distance);
     if (!plan) return candidates[0]?.n;
     // The client's reachable flag includes long paths across walls/tunnels (e.g. 153-tile Kalphite tunnels
     // or 24-38 tile routes around Taverley Hellhounds' central rock wall, exceeding server findPathToEntity's 25-step cap).
@@ -576,6 +577,23 @@ export const inSlayerTowerUpper = (p: Pos) => inBox(p, 3404, 3530, 3455, 3585, 1
 export const inLegendsBasement = (p: Pos) => inBox(p, 2685, 9755, 2740, 9795);
 export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
 const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
+// Melee dagannoths hit through Protect from Missiles. extra:slayer-dagannoth lost 138 to 175 HP in 39 kills.
+const DAGANNOTH_HEAL_PER_KILL = 4, DAGANNOTH_RESTOCK_HP = 65;
+const SLAYER_FOOD_HEAL: readonly (readonly [id: number, heal: number])[] = [[385, 20], [373, 14], [365, 13], [379, 12], [361, 10], [329, 9], [333, 7]];
+export const slayerFoodHeal = (items: Stock) => SLAYER_FOOD_HEAL.reduce((sum, [id, heal]) => sum + heal * countById(items, id), 0);
+/** The strongest banked food for `left` dagannoths, in the free pack slots less one. */
+export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: number; amount: number }[] {
+    let need = left * DAGANNOTH_HEAL_PER_KILL - slayerFoodHeal(pack), slots = 27 - pack.length;
+    const out: { id: number; amount: number }[] = [];
+    for (const [id, heal] of SLAYER_FOOD_HEAL) {
+        const amount = Math.min(Math.ceil(need / heal), slots, countById(bank, id));
+        if (amount <= 0) continue;
+        out.push({ id, amount });
+        need -= amount * heal;
+        slots -= amount;
+    }
+    return out;
+}
 export const inLighthouseCavern = (p: Pos) => inBox(p, 2496, 10007, 2559, 10047);
 const inLighthouseBasement = (p: Pos) => inBox(p, 2500, 9990, 2530, 10025, 1);
 export const inTaverleyDungeon = (p: Pos) => inBox(p, 2816, 9664, 2960, 9860);
@@ -1324,6 +1342,17 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await buy(/^Arhein$/i, { x: 2803, z: 3430, level: 0 }, ROPE, 1);
         }
     }
+    if (name === 'dagannoth' && dagannothFood(s.sdk.getInventory(), s.bankView?.() ?? [], left).length) {
+        const inCavern = inLighthouseCavern(s.sdk.getState()?.player);
+        await leaveCamp(s, walk, stop, false, true);
+        const p = s.sdk.getState()?.player;
+        if (!p) throw Error('Slayer dagannoth bank start unknown');
+        if (!s.sdk.getState()?.bank.isOpen) await walk(inCavern ? SEERS_BANK : findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+        if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer dagannoth bank unavailable');
+        try {
+            await withdrawFastOrBot(s, dagannothFood(s.sdk.getInventory(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], left));
+        } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+    }
     if (TAVERLEY_TASKS.has(name)) {
         const needKey = !held(DUSTY_KEY);
         const needShield = !held(ANTI_DRAGON_SHIELD) && !worn(ANTI_DRAGON_SHIELD);
@@ -1621,6 +1650,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const shadowWarriors = task.name === 'shadow warriors';
     const taverleyTask = TAVERLEY_TASKS.has(task.name);
     const deferProtect = bloodveld || trolls || waterfall;
+    const protection = task.name === 'dagannoth' ? PROTECT.missiles : PROTECT.melee;
     const mirror = MIRROR_TASKS.has(task.name);
     const leafBlade = LEAF_BLADE_TASKS.has(task.name);
     const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name);
@@ -1697,12 +1727,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     };
     // Leave PRAYER_GUARD unforced during travel for Slayer Tower L1 (auto-prays Magic past Aberrant Spectres) and
     // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
-    let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, PROTECT.melee);
+    let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, protection);
     let lastSpecAt = -99;
     try {
         await enterSite();
         if (stop()) return 0;
-        prayer ??= protectSessionPrayer(s.sdk, PROTECT.melee);
+        prayer ??= protectSessionPrayer(s.sdk, protection);
         const plan = burrow || hellhounds ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = hellhounds ? HELLHOUND_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
@@ -1769,7 +1799,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     activeSite = site;
                     skipNpcUntil.clear();
                     emptySince = undefined;
-                    if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, PROTECT.melee);
+                    if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, protection);
                     since = s.tick();
                     continue;
                 }
@@ -1786,6 +1816,18 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 poison.immuneUntil = safeUntil;
                 poison.poisoned = false;
                 continue; // Refresh combat state after the drink delay.
+            }
+            if (task.name === 'dagannoth' && (player.hp ?? 99) < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(s.sdk.getInventory()) === 0) {
+                prayer?.release();
+                prayer = null;
+                await slayerSupplies(s, task.name, walk, stop, task.left - credited);
+                if (slayerFoodHeal(s.sdk.getInventory()) === 0) throw Error('Slayer dagannoth food shortage after resupply');
+                await enterSite();
+                prayer = protectSessionPrayer(s.sdk, protection);
+                victim = undefined;
+                lostAt = undefined;
+                since = s.tick();
+                continue;
             }
             if (await maybeCurePoison(s, poison)) {
                 continue; // Refresh combat state after curing unexpected poison (e.g. Taverley Poison spiders).
@@ -2066,6 +2108,14 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             await rechargeSlayerPrayer(s, (dest, radius) => travel(s, dest, radius, halted), halted, 'Slayer');
         }
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
+        // Each hit closes the gem's dialog, so a login inside the lighthouse cavern leaves before it reads the task.
+        if (tasks === 0 && inLighthouseCavern(s.sdk.getState()?.player)) {
+            const guard = protectSessionPrayer(s.sdk, PROTECT.missiles);
+            try {
+                await leaveCamp(s, walk, stop, false, true);
+                await walk(SEERS_BANK, 4);
+            } finally { guard?.release(); }
+        }
         const remainingXp = Math.max(0, xpForLevel(target) - (skill()?.experience ?? 0));
         const maxCasts = remainingXp >= 150_000 ? 90 : 30;
         await maybeCurePoison(s, poison);
@@ -2100,7 +2150,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             slayerLevel: skill()?.baseLevel ?? 1,
             hasNosePeg: owned(NOSE_PEG),
             hasLegendsAccess: questDone(/^legends/i),
-            hasLighthouseAccess: questDone(/^horror from the deep/i),
+            hasLighthouseAccess: questDone(/^horror from the deep/i) && slayerFoodHeal(inv) + slayerFoodHeal(bank) >= 2 * DAGANNOTH_HEAL_PER_KILL * task.left
+                && Object.entries(STRONG_CAMP_LEVELS).every(([k, level]) => (s.sdk.getSkill(k)?.baseLevel ?? 1) >= level),
             hasTrollheimTele: questDone(/eadgar/i) && magicLevel >= 61
                 && countById(inv, 563) >= 6 && countById(inv, 554) >= 6 && countById(inv, 556) >= 6,
             hasDustyKey: owned(DUSTY_KEY),

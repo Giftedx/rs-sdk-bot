@@ -24,7 +24,7 @@ import { EARLY_WALK_GRACE_MS, goTo, nearPlanStart, sessionWalker, settle, unwrap
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { walkQuestCorridor } from './helpers';
-import { basaltJumpWaitTicks } from './horror';
+import { basaltJumpWaitTicks, HORROR_BASALT_NORTH } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
 import {
@@ -914,13 +914,7 @@ export async function crossBasaltRocks(s: Session, world: World, start: { x: num
     const deps = await sessionWalker(s);
     const st = () => s.sdk.getState() as any;
     const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
-    const rocks: Array<[number, number, number, (x: number, z: number) => boolean]> = [
-        [4550, 2522, 3595, (_x, z) => z >= 3598],
-        [4552, 2522, 3600, (_x, z) => z >= 3603],
-        [4554, 2518, 3611, (x) => x <= 2515],
-        [4556, 2514, 3613, (_x, z) => z >= 3616],
-        [4558, 2514, 3617, (_x, z) => z >= 3620],
-    ];
+    const rocks = HORROR_BASALT_NORTH;
     const tideWatch = () => gameTextWatch(() => st()?.gameMessages, /tide sweeps you back/i);
     for (let i = 0, slips = 0; i < rocks.length; ) {
         const [id, x, z, landed] = rocks[i]!;
