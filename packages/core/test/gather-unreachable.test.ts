@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { gatherItems, MINE_SOURCES, nextMineSite, noRouteLast } from '../src/gather';
+import { doorThresholdStep } from '../src/gather/execute';
 import type { Session } from '../src/inprocess';
 import { attachOwnKillLootGuard } from '../src/loot';
 
@@ -616,4 +617,122 @@ test('noRouteLast keeps the order and moves only the tiles with no route to the 
     const a = { x: 1, z: 1, level: 0 }, b = { x: 2, z: 2, level: 0 }, c = { x: 3, z: 3, level: 0 };
     expect(noRouteLast([a, b, c], new Set(['1,1,0']))).toEqual([b, c, a]);
     expect(noRouteLast([a, b, c], undefined)).toEqual([a, b, c]);
+});
+
+test('doorThresholdStep crosses onto the door tile from outside and steps inside from the doorway', () => {
+    expect(doorThresholdStep({ x: 3089, z: 3258 }, { x: 3088, z: 3258 }, { x: 3087, z: 3261 })).toEqual({ x: 3088, z: 3258 });
+    expect(doorThresholdStep({ x: 3088, z: 3258 }, { x: 3088, z: 3258 }, { x: 3087, z: 3261 })).toEqual({ x: 3088, z: 3259 });
+});
+
+test('indoor table spawn opens Aggie door, steps through the doorway, and picks up without falling back', async () => {
+    const TOMATO = 1982;
+    let tick = 10, doorOpen = false;
+    let at = { x: 3089, z: 3260 };
+    const inv: { id: number; name: string; count: number; slot: number }[] = [];
+    const actions: string[] = [];
+    const session = {
+        sdk: {
+            getState: () => ({
+                tick,
+                inventory: inv,
+                player: { worldX: at.x, worldZ: at.z, level: 0 },
+                groundItems: inv.length ? [] : [{
+                    id: TOMATO, name: 'Tomato', x: 3087, z: 3261, level: 0,
+                    distance: Math.max(Math.abs(at.x - 3087), Math.abs(at.z - 3261)),
+                    reachable: false,
+                }],
+                nearbyLocs: [{
+                    id: 1530, name: 'Door', x: 3088, z: 3258, level: 0, distance: 2, reachable: true,
+                    optionsWithIndex: [{ opIndex: 1, text: doorOpen ? 'Close' : 'Open' }],
+                }],
+            }),
+            getEquipment: () => [],
+            getSkill: () => ({ level: 1 }),
+        },
+        tick: () => tick,
+        onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(timer); },
+        bot: {
+            interactLoc: async (loc: any) => {
+                actions.push(`open:${loc.x},${loc.z}`);
+                doorOpen = true;
+                return { success: true };
+            },
+            walkTo: async (x: number, z: number, tol: number) => {
+                actions.push(`walkTo:${x},${z},${tol}`);
+                at = { x, z };
+                return { success: true };
+            },
+            pickupItem: async () => {
+                actions.push(`pickup:${at.x},${at.z}`);
+                if (!doorOpen || at.x > 3088) return { success: false, reason: 'cant_reach', message: 'Cannot reach Tomato - path blocked' };
+                inv.push({ id: TOMATO, name: 'Tomato', count: 1, slot: 0 });
+                return { success: true };
+            },
+        },
+    } as unknown as Session;
+    const walks: string[] = [];
+    const err = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: TOMATO, count: 1, how: 'spawn' }], async to => {
+        walks.push(`${to.x},${to.z}`);
+        return { ok: true };
+    });
+    expect(err).toBeNull();
+    expect(inv).toHaveLength(1);
+    expect(walks).toHaveLength(1);
+    expect(actions).toEqual(['open:3088,3258', 'walkTo:3088,3258,0', 'pickup:3088,3258']);
+});
+
+test('indoor spawn retries opening a newly blocking door after pickupItem returns cant_reach', async () => {
+    const TOMATO = 1982;
+    let tick = 10, doorOpen = false, firstPickup = true;
+    let at = { x: 3089, z: 3259 };
+    const inv: { id: number; name: string; count: number; slot: number }[] = [];
+    const actions: string[] = [];
+    const session = {
+        sdk: {
+            getState: () => ({
+                tick,
+                inventory: inv,
+                player: { worldX: at.x, worldZ: at.z, level: 0 },
+                groundItems: inv.length ? [] : [{
+                    id: TOMATO, name: 'Tomato', x: 3087, z: 3261, level: 0,
+                    distance: Math.max(Math.abs(at.x - 3087), Math.abs(at.z - 3261)),
+                    reachable: true,
+                }],
+                nearbyLocs: [{
+                    id: 1530, name: 'Door', x: 3088, z: 3258, level: 0, distance: 1, reachable: true,
+                    optionsWithIndex: [{ opIndex: 1, text: doorOpen ? 'Close' : 'Open' }],
+                }],
+            }),
+            getEquipment: () => [],
+            getSkill: () => ({ level: 1 }),
+        },
+        tick: () => tick,
+        onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(timer); },
+        bot: {
+            interactLoc: async (loc: any) => {
+                actions.push(`open:${loc.x},${loc.z}`);
+                doorOpen = true;
+                return { success: true };
+            },
+            walkTo: async (x: number, z: number, tol: number) => {
+                actions.push(`walkTo:${x},${z},${tol}`);
+                at = { x, z };
+                return { success: true };
+            },
+            pickupItem: async () => {
+                actions.push(`pickup:${at.x},${at.z}`);
+                if (firstPickup) {
+                    firstPickup = false;
+                    return { success: false, reason: 'cant_reach', message: 'Cannot reach Tomato - path blocked' };
+                }
+                if (!doorOpen || at.x > 3088) return { success: false, reason: 'cant_reach', message: 'Cannot reach Tomato - path blocked' };
+                inv.push({ id: TOMATO, name: 'Tomato', count: 1, slot: 0 });
+                return { success: true };
+            },
+        },
+    } as unknown as Session;
+    const err = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: TOMATO, count: 1, how: 'spawn' }], async () => ({ ok: true }));
+    expect(err).toBeNull();
+    expect(inv).toHaveLength(1);
+    expect(actions).toEqual(['pickup:3089,3259', 'open:3088,3258', 'walkTo:3088,3258,0', 'pickup:3088,3258']);
 });
