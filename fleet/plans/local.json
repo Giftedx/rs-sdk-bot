@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797915041391,
+ "at": 1797952331419,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -147,7 +147,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-32-dragon-slayer:4"
+    "plan-47-qp-frem-ikov-misc"
    ],
    "enabled": true,
    "repeat": false,
@@ -199,7 +199,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-09-thieve-knights"
+    "plan-19-qp-free-early:2"
    ],
    "enabled": true,
    "repeat": false,
