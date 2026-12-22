@@ -184,6 +184,8 @@ export function liveRepairStep(o: {
     now: number;
     stopFile: boolean;
     logout: LiveRepairLogout;
+    /** True when the account has never logged in (no status file); lets a pre-stage owner-hold retry once stop files clear. */
+    neverLoggedIn?: boolean;
 }): LiveRepairStep {
     if (!o.repair.retry) return { act: 'hold', why: `${o.repair.kind}: ${o.repair.why}` };
     if (o.stopFile) return { act: 'hold', why: 'stop file present' };
@@ -192,7 +194,8 @@ export function liveRepairStep(o: {
     }
     if (o.logout === 'dropped') return { act: 'retry', attempt: o.attempts + 1 };
     if (o.logout === 'held') return { act: 'hold', why: 'logout held: the retry waits for the session recovery to confirm the logout' };
-    if (o.logout !== 'confirmed') return { act: 'hold', why: 'no confirmed logout proof for the last session' };
+    const freshOwnerHold = o.logout === 'none' && o.neverLoggedIn === true && o.repair.kind === 'owner-hold';
+    if (o.logout !== 'confirmed' && !freshOwnerHold) return { act: 'hold', why: 'no confirmed logout proof for the last session' };
     const wait = o.endedAt + liveRepairBackoffMs(o.attempts + 1) - o.now;
     if (wait > 0) return { act: 'wait', ms: wait };
     return { act: 'retry', attempt: o.attempts + 1 };
@@ -221,6 +224,7 @@ export function liveRepairSteps(o: {
     now: number;
     stopFile: (account: string) => boolean;
     logout: (account: string) => LiveRepairLogout;
+    neverLoggedIn?: (account: string) => boolean;
 }): { account: string; step: LiveRepairStep }[] {
     const out: { account: string; step: LiveRepairStep }[] = [];
     for (const account of o.accounts) {
@@ -229,6 +233,7 @@ export function liveRepairSteps(o: {
         out.push({ account, step: liveRepairStep({
             repair: end.repair, attempts: end.repair.attempts, endedAt: end.at, now: o.now,
             stopFile: o.stopFile(account), logout: o.logout(account),
+            neverLoggedIn: o.neverLoggedIn?.(account),
         }) });
     }
     return out;

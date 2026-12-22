@@ -116,6 +116,17 @@ describe('the repair step', () => {
         expect(liveRepairStep({ ...late, repair: { kind: 'died', retry: false, why: 'x' } })).toEqual({ act: 'hold', why: 'died: x' });
     });
 
+    test('a fresh 0-login account retries after a pre-stage owner-hold once stop files clear; other logout=none cases still hold', () => {
+        const ownerHold = { ...base, logout: 'none' as const, repair: { kind: 'owner-hold' as const, retry: true, why: 'stop file present at .practice/stop-SidePiece' } };
+        expect(liveRepairStep({ ...ownerHold, neverLoggedIn: true, now: base.endedAt + 30_000 })).toEqual({ act: 'wait', ms: 30_000 });
+        expect(liveRepairStep({ ...ownerHold, neverLoggedIn: true, now: base.endedAt + 60_000 })).toEqual({ act: 'retry', attempt: 1 });
+        expect(liveRepairStep({ ...ownerHold, neverLoggedIn: true, stopFile: true, now: base.endedAt + 60_000 })).toEqual({ act: 'hold', why: 'stop file present' });
+        expect(liveRepairStep({ ...ownerHold, neverLoggedIn: false, now: base.endedAt + 60_000 })).toEqual({ act: 'hold', why: 'no confirmed logout proof for the last session' });
+        expect(liveRepairStep({ ...ownerHold, now: base.endedAt + 60_000 })).toEqual({ act: 'hold', why: 'no confirmed logout proof for the last session' });
+        expect(liveRepairStep({ ...ownerHold, neverLoggedIn: true, repair: { kind: 'login-refused', retry: true, why: 'refused' }, now: base.endedAt + 60_000 })).toEqual({ act: 'hold', why: 'no confirmed logout proof for the last session' });
+        expect(liveRepairStep({ ...ownerHold, neverLoggedIn: true, repair: { kind: 'release-refusal', retry: true, why: 'moved' }, now: base.endedAt + 60_000 })).toEqual({ act: 'hold', why: 'no confirmed logout proof for the last session' });
+    });
+
     // Live HaggisIron: `[lite] HaggisIron: session ended (disconnected)` left the proof held `ended disconnected` while the
     // server kept the player in the world. The next login takes the player over, so the retry waits for no backoff.
     test('a dropped session retries at once; a stop file and a cause that is not retryable still hold', () => {

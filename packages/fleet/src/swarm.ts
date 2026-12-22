@@ -3373,6 +3373,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                             serverOf: acc => liveAccountServer(acc, root), fallback: LIVE_SERVER, read: (acc, server) => readLogoutProof(acc, server, { base: root }),
                             below: (acc, server) => sessionBelowDeadPreConnects(acc, server, { base: root }, pidAlive, Date.now()),
                         }),
+                        neverLoggedIn: a => !statusHit(a),
                     });
                     for (const { account: a, step } of steps) {
                         const hit = endedByLower.get(a.toLowerCase()), key = hit![0], end = hit![1];
