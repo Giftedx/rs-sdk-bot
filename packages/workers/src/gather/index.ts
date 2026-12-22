@@ -249,6 +249,7 @@ export {
     pocketEffect,
     pocketOwnedActions,
     pocketTripStop,
+    rankPickpocketSpawns,
     receiveFoodAtBank,
     refugeDue,
     replenishFarmFood,

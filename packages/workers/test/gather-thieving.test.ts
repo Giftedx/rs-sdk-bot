@@ -83,6 +83,7 @@ import {
     pocketEffect,
     pocketOwnedActions,
     pocketTripStop,
+    rankPickpocketSpawns,
     receiveFoodAtBank,
     refugeDue,
     replenishFarmFood,
@@ -3212,5 +3213,119 @@ test('runGoldfarmKnights avoids OpNpc|delayed on diagonal steps and post-relog l
     } finally {
         s1.stop();
         s2.stop();
+    }
+});
+
+test('rankPickpocketSpawns filters level/wilderness, deduplicates, and prefers lowest routeCost', () => {
+    const profile = { npcs: [1, 2] };
+    const here = { x: 2527, z: 3413, level: 0 };
+    const npcs = [
+        {
+            id: 1,
+            spawns: [
+                { x: 2530, z: 3413, level: 1 }, // upper floor -> filtered
+                { x: 3100, z: 3530, level: 0 }, // wilderness -> filtered
+                { x: 2540, z: 3413, level: 0 }, // closer cheb, expensive route
+                { x: 2540, z: 3413, level: 0 }, // duplicate
+                { x: 2567, z: 3384, level: 0 }, // cheaper route
+            ],
+        },
+        {
+            id: 2,
+            spawns: [
+                { x: 2550, z: 3410, level: 0 }, // unreachable (routeCost null)
+            ],
+        },
+        {
+            id: 99,
+            spawns: [{ x: 2528, z: 3413, level: 0 }], // wrong npc
+        },
+    ];
+    const ranked = rankPickpocketSpawns(profile, here, npcs, to => {
+        if (to.x === 2540 && to.z === 3413) return 220;
+        if (to.x === 2567 && to.z === 3384) return 46;
+        return null;
+    });
+    expect(ranked).toEqual([
+        { x: 2567, z: 3384, level: 0 },
+        { x: 2540, z: 3413, level: 0 },
+    ]);
+    const unrouted = rankPickpocketSpawns(profile, here, npcs);
+    expect(unrouted).toEqual([
+        { x: 2540, z: 3413, level: 0 },
+        { x: 2550, z: 3410, level: 0 },
+        { x: 2567, z: 3384, level: 0 },
+    ]);
+});
+
+test('runPickpockets allows a full 28/28 pack when stackable coins are already held', async () => {
+    const p = pickpocketProfiles().find(x => x.name === 'man')!;
+    let tick = 1;
+    let xp = 0;
+    let coins = 2;
+    let obs = 1;
+    const msgs: { observationId: number; tick: number; text: string }[] = [];
+    const listeners: (() => void)[] = [];
+    const inv = () => [
+        { slot: 0, id: THIEVING_COINS_ID, name: 'Coins', count: coins, optionsWithIndex: [] },
+        ...Array.from({ length: 27 }, (_, idx) => ({ slot: idx + 1, id: 590 + idx, name: `Item ${idx}`, count: 1, optionsWithIndex: [] })),
+    ];
+    const state = (): any => ({
+        player: { worldX: 2567, worldZ: 3384, level: 0, isDead: false, lifeId: 1, respawnCount: 0, combat: { targetType: 'none', inCombat: false } },
+        inventory: inv(),
+        gameMessages: msgs,
+        nearbyPlayers: [],
+        nearbyNpcs: [
+            { index: 7, id: p.npcs[0]!, name: 'Man', distance: 1, reachable: true, inCombat: false, optionsWithIndex: [{ opIndex: 3, text: 'Pickpocket' }] },
+        ],
+    });
+    const sdk: any = {
+        getState: state,
+        getInventory: inv,
+        getSkill: (name: string) => (name === 'Hitpoints' ? { level: 10, baseLevel: 10 } : { level: 1, baseLevel: 1 }),
+        getSkillXp: () => xp,
+        sendInteractNpc: async () => {
+            msgs.push({ observationId: ++obs, tick, text: `You pick the ${p.pocket}.` });
+            coins += 3;
+            xp += p.xp * 25;
+            return { success: true };
+        },
+        sendCloseModal: async () => ({ success: true }),
+    };
+    const s = {
+        name: 'Test',
+        sdk,
+        bot: { dismissBlockingUI: async () => undefined },
+        tick: () => tick,
+        onTick: (cb: () => void) => {
+            listeners.push(cb);
+            return () => {
+                const i = listeners.indexOf(cb);
+                if (i >= 0) listeners.splice(i, 1);
+            };
+        },
+        ended: new Promise(() => {}),
+    } as unknown as Session;
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of [...listeners]) f();
+    }, 1);
+    try {
+        const res = await runPickpockets(s, p, {
+            successes: 1,
+            attempts: 5,
+            cap: 20,
+            maxNoProgress: 5,
+            hpFloor: 3,
+            eatAt: 3,
+            food: 0,
+            foodReserve: 0,
+            xpRate: 25,
+            members: true,
+        });
+        expect(res).toMatchObject({ ok: true, successes: 1, failures: 0, kitPreserved: true });
+        expect(res.loot[THIEVING_COINS_ID]).toBe(3);
+    } finally {
+        clearInterval(timer);
     }
 });

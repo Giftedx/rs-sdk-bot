@@ -21,6 +21,7 @@ import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
 import { FLOOR_HITS, hpFloorOf } from '../../../core/src/hp-floor';
+import { wildernessLevel } from '../../../core/src/danger';
 import { FLEE_HP } from '../../../core/src/death-recovery';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { isStopFilePresent } from '../stop';
@@ -223,6 +224,45 @@ export function validatePocketOptions(o: PocketOptions) {
     return o;
 }
 
+export function rankPickpocketSpawns(
+    profile: Pick<PocketProfile, 'npcs'>,
+    here: { x: number; z: number; level: number },
+    npcs: readonly { id?: number; spawns?: readonly { x: number; z: number; level: number }[] }[],
+    routeCost?: (to: { x: number; z: number; level: number }) => number | null,
+): { x: number; z: number; level: number }[] {
+    const npcIds = new Set(profile.npcs);
+    const seen = new Set<string>();
+    const candidates: { x: number; z: number; level: number; cheb: number }[] = [];
+    for (const npc of npcs) {
+        if (npc.id === undefined || !npcIds.has(npc.id)) continue;
+        for (const sp of npc.spawns ?? []) {
+            if (sp.level !== 0 || wildernessLevel(sp.x, sp.z) > 0) continue;
+            const key = `${sp.x},${sp.z},${sp.level}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            candidates.push({
+                x: sp.x,
+                z: sp.z,
+                level: sp.level,
+                cheb: Math.max(Math.abs(sp.x - here.x), Math.abs(sp.z - here.z)),
+            });
+        }
+    }
+    candidates.sort((a, b) => a.cheb - b.cheb);
+    const top = candidates.slice(0, 12);
+    if (!routeCost) return top.map(({ x, z, level }) => ({ x, z, level }));
+    const routed: { x: number; z: number; level: number; cost: number }[] = [];
+    for (const c of top) {
+        const cost = routeCost({ x: c.x, z: c.z, level: c.level });
+        if (typeof cost === 'number' && Number.isFinite(cost)) {
+            routed.push({ x: c.x, z: c.z, level: c.level, cost });
+        }
+    }
+    if (!routed.length) return top.map(({ x, z, level }) => ({ x, z, level }));
+    routed.sort((a, b) => a.cost - b.cost);
+    return routed.map(({ x, z, level }) => ({ x, z, level }));
+}
+
 export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOptions) {
     validatePocketOptions(o);
     const st = () => s.sdk.getState();
@@ -270,6 +310,36 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
         if (rem > 0) await wait(() => over() || s.tick() >= targetTick, rem);
     };
     let lastEatTick = -100;
+    const floor = hpFloorOf(s);
+    let pickpocketActive = true;
+    let lastCombatHitTick = -100;
+    let lastStunTick = -1;
+    let prevHp = hp();
+    let offHp: (() => void) | undefined;
+    if (floor) {
+        const targetNpcRe = /^(man|woman)$/i.test(p.name) ? /^(man|woman)$/i : new RegExp(p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        offHp = s.onTick(() => {
+            const msgs = st()?.gameMessages ?? [];
+            const tickNow = s.tick();
+            const stunned = msgs.some((m: any) => m.tick === tickNow && /been stunned/i.test(m.text));
+            if (stunned) lastStunTick = tickNow;
+            const curHp = hp();
+            if (curHp < prevHp && (prevHp - curHp > p.damage || (!stunned && tickNow - lastStunTick > 1))) {
+                lastCombatHitTick = tickNow;
+            }
+            prevHp = curHp;
+        });
+        floor.configure({
+            plannedLowHp: () =>
+                isSafePickpocketLowHp(st(), {
+                    hp: hp(),
+                    maxStunDamage: p.damage,
+                    targetNpcRe,
+                    active: pickpocketActive,
+                    recentCombatHit: s.tick() - lastCombatHitTick <= 16,
+                }),
+        });
+    }
     const cursor = () => Math.max(-1, ...(st()?.gameMessages ?? []).map(m => m.observationId ?? m.tick));
     try {
         while (successes < o.successes && attempts < o.attempts && !over()) {
@@ -311,7 +381,8 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                 stop = 'health/food';
                 break;
             }
-            if (inv().length > 28 - p.loot.length) {
+            const freeNeeded = p.loot.filter(l => !(l.id === THIEVING_COINS_ID && inv().some(i => i.id === l.id))).length;
+            if (inv().length > 28 - freeNeeded) {
                 stop = 'inventory space';
                 break;
             }
@@ -405,6 +476,10 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     } catch (e) {
         failure = String(e);
         stop = 'failure';
+    } finally {
+        pickpocketActive = false;
+        floor?.configure({ plannedLowHp: undefined });
+        offHp?.();
     }
     const final = read();
     const allowed = new Set([...p.loot.map(i => i.id), o.food]);
@@ -4368,6 +4443,42 @@ export async function runThievingSession(
                 members: resolveSetting(cfg, 'MEMBERS') === '1',
                 stop: () => stop() || productionStopRequested(s.name),
             });
+            if (resolveSetting(cfg, 'WALK') === '1') {
+                await waitUntil(s, () => !!s.sdk.getState()?.player && (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) > 0, { timeoutTicks: 5 });
+                const hasTarget = (dist: number) =>
+                    (s.sdk.getState()?.nearbyNpcs ?? []).find(
+                        n =>
+                            p.npcs.includes(n.id) &&
+                            n.reachable !== false &&
+                            !n.inCombat &&
+                            n.distance <= dist &&
+                            n.optionsWithIndex.some(v => v.opIndex === 3 && /^pick.?pocket$/i.test(v.text)),
+                    );
+                if (!hasTarget(5)) {
+                    const p0 = s.sdk.getState()?.player;
+                    if (p0) {
+                        const here = { x: p0.worldX, z: p0.worldZ, level: p0.level };
+                        const world = await getWorld();
+                        const acct = accountOf(s);
+                        const ranked = rankPickpocketSpawns(p, here, loadNpcs(), to => {
+                            const r = world.route(here, to, acct);
+                            return r?.ok ? r.cost : null;
+                        });
+                        for (const target of ranked.slice(0, 3)) {
+                            if (stop() || productionStopRequested(s.name)) break;
+                            await defaultWalkTargetPersist(s, target, 4, cfg.deps);
+                            if (hasTarget(5)) break;
+                            const closeNpc = hasTarget(15);
+                            if (closeNpc) {
+                                await s.bot.walkTo(closeNpc.x, closeNpc.z, 2);
+                            } else {
+                                await waitUntil(s, () => !!hasTarget(5) || stop() || productionStopRequested(s.name), { timeoutTicks: 5 });
+                            }
+                            if (hasTarget(5)) break;
+                        }
+                    }
+                }
+            }
             const r = await runPickpockets(s, p, o);
             const line = 'PICKPOCKET_RESULT ' + JSON.stringify(r);
             console.log(line);
