@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797981660404,
+ "at": 1797983561135,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -199,7 +199,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-19-qp-free-early:4"
+    "plan-20-mine-zoo-iron:1"
    ],
    "enabled": true,
    "repeat": false,
