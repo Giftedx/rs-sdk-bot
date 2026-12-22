@@ -19,12 +19,30 @@ import type { Session } from '../../../core/src/inprocess';
 import { countWhere } from '../../../core/src/inventory-count';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
-import { geometricStallSight, stallRecipes, stallSight, tileWatchedNextTick, type BakerNpc, type StallSight } from './stall-sight';
+import { geometricStallSight, ownerSeesTile, stallRecipes, stallSight, tileWatchedNextTick, type BakerNpc, type StallRecipe, type StallSight } from './stall-sight';
 
 export const BAKER_EAST_STALL = { x: 2667, z: 3310, level: 0 } as const;
 export const BAKER_TUCK_TILE = { x: 2669, z: 3310, level: 0 } as const;
+export const BAKER_EAST_TILES = [
+    BAKER_TUCK_TILE,
+    { x: 2666, z: 3310, level: 0 },
+    { x: 2666, z: 3311, level: 0 },
+    { x: 2668, z: 3312, level: 0 },
+    { x: 2667, z: 3312, level: 0 },
+] as const;
+// Static blockrange=true blockers around the east baker's stall (m41_51.jm2).
+export const BAKER_EAST_BLOCKERS = [
+    { x: 2667, z: 3310, width: 2, length: 2 }, // east baker's stall 2561
+    { x: 2667, z: 3308, width: 2, length: 2 }, // south bare market stall 634
+    { x: 2669, z: 3311, width: 1, length: 1 }, // boxes3 361
+    { x: 2669, z: 3309, width: 1, length: 1 }, // barrel 362
+    { x: 2669, z: 3308, width: 1, length: 1 }, // crates 359
+] as const;
 export const BAKER_STALL_FOOD = [1891, 2309, 1901] as const; // cake, bread, chocolate slice (stealing.dbrow loot)
+export const STALL_COMBAT_WAIT_TICKS = 12;
 const STALL_NAME = /^baker'?s stall$/i;
+const GUARD = /^guard$/i;
+const BAKER_COMBAT_REFUSAL = /can't steal from the market stall during combat/i;
 
 export type TuckLoc = {
     id: number;
@@ -55,6 +73,55 @@ export function guardSeesTuck(npcs: readonly BakerNpc[], sight: StallSight): boo
     const recipe = stallRecipes().find(r => r.name === 'stealing_bakery_stall');
     if (!recipe) throw Error('stealing_bakery_stall recipe missing');
     return tileWatchedNextTick(BAKER_TUCK_TILE, npcs, { ...recipe, owners: [] }, sight, 0);
+}
+
+/** True when the Baker has line of sight within 5 tiles of `tile` (stealing_check_for_owner). */
+export function bakerSeesTile(tile: { x: number; z: number }, npcs: readonly BakerNpc[], sight: StallSight): boolean {
+    const recipe = stallRecipes().find(r => r.name === 'stealing_bakery_stall');
+    if (!recipe) throw Error('stealing_bakery_stall recipe missing');
+    return ownerSeesTile(recipe, tile, 0, npcs, sight);
+}
+
+/** Picks the best safe tile around the east baker's stall: prefers the tucked tile, else the first shielded alternate. */
+export function pickBakerEastTile(
+    current: { x: number; z: number; level: number },
+    npcs: readonly BakerNpc[],
+    guardSight: StallSight,
+    ownerSight: StallSight,
+): { x: number; z: number; level: number } | null {
+    const recipe = stallRecipes().find(r => r.name === 'stealing_bakery_stall');
+    if (!recipe) throw Error('stealing_bakery_stall recipe missing');
+    const guardOnly = { ...recipe, owners: [] };
+    const safe = (tile: { x: number; z: number; level: number }) =>
+        !tileWatchedNextTick(tile, npcs, guardOnly, guardSight, 0) && !ownerSeesTile(recipe, tile, 0, npcs, ownerSight);
+    if (safe(BAKER_TUCK_TILE) && ((current.x === BAKER_TUCK_TILE.x && current.z === BAKER_TUCK_TILE.z) || !safe(current))) {
+        return BAKER_TUCK_TILE;
+    }
+    if (safe(current)) return current;
+    return BAKER_EAST_TILES.find(safe) ?? null;
+}
+
+/** Reports whether combat prevents stealing and whether a guard is actively engaged beside the thief. */
+export function stallCombatState(
+    state: {
+        player?: { worldX: number; worldZ: number; combat?: { inCombat?: boolean } };
+        nearbyNpcs?: readonly BakerNpc[];
+    } | null | undefined,
+    recipe: StallRecipe,
+    combatMessageSeen = false,
+): { inCombat: boolean; guardEngaged: boolean } {
+    const p = state?.player;
+    const inCombat = Boolean(p?.combat?.inCombat) || combatMessageSeen;
+    const guardEngaged =
+        inCombat &&
+        !!p &&
+        (state?.nearbyNpcs ?? []).some(
+            n =>
+                (GUARD.test(n.name) || recipe.guards.includes(n.id)) &&
+                n.inCombat &&
+                Math.max(Math.abs(n.x - p.worldX), Math.abs(n.z - p.worldZ)) <= 2,
+        );
+    return { inCombat, guardEngaged };
 }
 
 export type TuckAction = 'done' | 'walk' | 'eat' | 'stop' | 'drop' | 'full' | 'steal';
@@ -118,16 +185,16 @@ export type TuckOptions = {
     onSteal?: () => void;
 };
 
-export type TuckResult = { stolen: number; refused: number; guardTicks: number; ticks: number; why: TuckAction | 'deadline' };
+export type TuckResult = { stolen: number; refused: number; guardTicks: number; ticks: number; why: TuckAction | 'deadline' | 'combat' };
 
 const at = (s: Session) => {
     const p = s.sdk.getState()?.player;
     return p ? { x: p.worldX, z: p.worldZ, level: p.level ?? 0 } : undefined;
 };
-const onTuck = (p: { x: number; z: number; level: number } | undefined) =>
-    !!p && p.x === BAKER_TUCK_TILE.x && p.z === BAKER_TUCK_TILE.z && p.level === BAKER_TUCK_TILE.level;
+const onTile = (p: { x: number; z: number; level: number } | undefined, tile: { x: number; z: number; level: number }) =>
+    !!p && p.x === tile.x && p.z === tile.z && p.level === tile.level;
 
-/** Steals at the east baker's stall from the tucked tile until `done`, the deadline, low Hitpoints or a full pack. */
+/** Steals at the east baker's stall from the tucked tile (falling back around the stall if the Baker watches it) until `done`, combat, the deadline, low Hitpoints or a full pack. */
 export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<TuckResult> {
     const start = s.tick();
     const recipe = stallRecipes().find(r => r.name === 'stealing_bakery_stall');
@@ -143,11 +210,15 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
                 toZ,
                 (s.sdk.getState()?.nearbyLocs ?? []).filter(l => /stall/i.test(l.name)).map(l => ({ x: l.x, z: l.z, width: 2, length: 2 })),
             ));
+    const ownerSight: StallSight = o.sight ?? ((x, z, toX, toZ) => geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS));
     const keep = o.keep ?? (() => true);
     const isLoot = (id: number) => (BAKER_STALL_FOOD as readonly number[]).includes(id);
     const loot = () => countWhere(s.sdk.getInventory(), i => isLoot(i.id));
     const extra = () => s.sdk.getInventory().find(i => isLoot(i.id) && !keep(i.id));
+    let activeTile: { x: number; z: number; level: number } = BAKER_TUCK_TILE;
     let stolen = 0, refused = 0, guardTicks = 0, walks = 0;
+    let ownerBlockedTicks = 0, consecRefused = 0, combatTicks = 0;
+    let msgCursor = Math.max(-1, ...(s.sdk.getState()?.gameMessages ?? []).map((m: any) => m.observationId ?? m.tick ?? -1));
     // The click in flight outlives one wait: a wait can time out in the tick that sends a click.
     let pending: TuckPending | null = null;
     const finish = (why: TuckResult['why']): TuckResult => {
@@ -163,7 +234,7 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
         }
         const act = tuckAction({
             done: o.done(),
-            atTuck: onTuck(at(s)),
+            atTuck: onTile(at(s), activeTile),
             hpLow: o.hpLow?.() ?? false,
             canEat: !!o.eat,
             free: 28 - s.sdk.getInventory().length,
@@ -180,33 +251,63 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
             continue;
         }
         if (act === 'walk') {
-            if (walks++ >= 3) throw Error(`baker tuck tile ${BAKER_TUCK_TILE.x},${BAKER_TUCK_TILE.z} not reached`);
+            if (walks++ >= 3) throw Error(`baker tuck tile ${activeTile.x},${activeTile.z} not reached`);
             const p = at(s);
-            const far = !p || p.level !== 0 || Math.max(Math.abs(p.x - BAKER_TUCK_TILE.x), Math.abs(p.z - BAKER_TUCK_TILE.z)) > 12;
+            const far = !p || p.level !== 0 || Math.max(Math.abs(p.x - activeTile.x), Math.abs(p.z - activeTile.z)) > 12;
             if (far && o.walkTo) await o.walkTo(BAKER_TUCK_TILE);
             if (typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client)) {
                 const walker = await sessionWalker(s, { noFareFloat: true });
-                await walkPath(walker, [{ x: BAKER_TUCK_TILE.x, z: BAKER_TUCK_TILE.z, tol: 0 }], { stop: () => s.tick() >= o.deadline });
+                await walkPath(walker, [{ x: activeTile.x, z: activeTile.z, tol: 0 }], { stop: () => s.tick() >= o.deadline });
             } else {
-                await s.bot.walkTo(BAKER_TUCK_TILE.x, BAKER_TUCK_TILE.z, 0, { timeout: 8000 });
+                await s.bot.walkTo(activeTile.x, activeTile.z, 0, { timeout: 8000 });
             }
             continue;
         }
+        let combatExit = false;
+        let reposition = false;
         // act === 'steal': one look a tick, each in the tick callback, with no await between the look and the click.
         await waitUntil(
             s,
             state => {
                 // The loot of the click in flight can be what makes the caller done: count it before the wait ends.
                 const halt = o.done() || (o.hpLow?.() ?? false);
+                const msgs = (state?.gameMessages ?? []) as readonly { text?: string; tick?: number; observationId?: number }[];
+                let combatMsg = false;
+                for (const m of msgs) {
+                    const cur = m.observationId ?? m.tick ?? -1;
+                    if (cur > msgCursor) {
+                        msgCursor = cur;
+                        if (BAKER_COMBAT_REFUSAL.test(m.text ?? '')) combatMsg = true;
+                    }
+                }
+                const npcs = (state?.nearbyNpcs ?? []) as readonly BakerNpc[];
+                const combat = stallCombatState(state, recipe, combatMsg);
+                if (!halt && combat.inCombat) {
+                    combatTicks++;
+                    if (combat.guardEngaged || combatTicks >= STALL_COMBAT_WAIT_TICKS) {
+                        combatExit = true;
+                        return true;
+                    }
+                } else {
+                    combatTicks = 0;
+                }
                 const stall = tuckStall((state?.nearbyLocs ?? []) as readonly TuckLoc[]);
-                const guard = !halt && !!stall && guardSeesTuck((state?.nearbyNpcs ?? []) as readonly BakerNpc[], sight);
+                const guard = !halt && !combat.inCombat && !!stall && tileWatchedNextTick(activeTile, npcs, { ...recipe, owners: [] }, sight, 0);
+                const owner = !halt && !combat.inCombat && !!stall && bakerSeesTile(activeTile, npcs, ownerSight);
                 if (guard) guardTicks++;
-                const step = tuckTick({ pending, tick: s.tick(), loot: loot(), stallUp: !!stall, guard: guard || halt });
+                const step = tuckTick({ pending, tick: s.tick(), loot: loot(), stallUp: !!stall, guard: guard || owner || combat.inCombat || halt });
                 if (step.result === 'stolen') {
                     stolen++;
+                    ownerBlockedTicks = 0;
+                    consecRefused = 0;
                     o.onSteal?.();
                 }
-                if (step.result === 'refused') refused++;
+                if (step.result === 'refused') {
+                    refused++;
+                    consecRefused++;
+                }
+                if (!halt && !combat.inCombat && !!stall && owner) ownerBlockedTicks++;
+                else if (!owner && step.result !== 'refused') ownerBlockedTicks = 0;
                 if (step.result === 'stolen') {
                     // The stall is bare for 8 ticks: unwanted loot drops now, so the pack never fills with it.
                     const e = extra();
@@ -217,10 +318,42 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
                     void s.direct({ type: 'interactLoc', x: stall.x, z: stall.z, locId: stall.id, optionIndex: stealOption(stall), reason: 'SDK' } as never);
                 }
                 if (halt || s.sdk.getInventory().length >= 28) return !pending;
+                if (!combat.inCombat && !pending) {
+                    const onAlt = activeTile.x !== BAKER_TUCK_TILE.x || activeTile.z !== BAKER_TUCK_TILE.z;
+                    if (
+                        onAlt &&
+                        guard &&
+                        !tileWatchedNextTick(BAKER_TUCK_TILE, npcs, { ...recipe, owners: [] }, sight, 0) &&
+                        !bakerSeesTile(BAKER_TUCK_TILE, npcs, ownerSight)
+                    ) {
+                        activeTile = BAKER_TUCK_TILE;
+                        walks = 0;
+                        ownerBlockedTicks = 0;
+                        consecRefused = 0;
+                        reposition = true;
+                        return true;
+                    }
+                    if (ownerBlockedTicks >= 4 || consecRefused >= 3) {
+                        const alt = pickBakerEastTile(activeTile, npcs, sight, ownerSight);
+                        if (alt && (alt.x !== activeTile.x || alt.z !== activeTile.z)) {
+                            activeTile = alt;
+                            walks = 0;
+                            ownerBlockedTicks = 0;
+                            consecRefused = 0;
+                            reposition = true;
+                            return true;
+                        }
+                    }
+                }
                 return false;
             },
             { timeoutTicks: Math.max(1, Math.min(20, o.deadline - s.tick())) },
         );
+        if (combatExit) return finish('combat');
+        if (reposition) {
+            reposition = false;
+            continue;
+        }
     }
     return finish('deadline');
 }

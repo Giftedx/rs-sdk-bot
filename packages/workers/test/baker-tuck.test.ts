@@ -1,5 +1,20 @@
 import { expect, test } from 'bun:test';
-import { BAKER_EAST_STALL, BAKER_TUCK_TILE, guardSeesTuck, stealAtBakerTuck, stealOption, tuckAction, tuckStall, tuckTick } from '../src/gather/baker-tuck';
+import {
+    BAKER_EAST_BLOCKERS,
+    BAKER_EAST_STALL,
+    BAKER_EAST_TILES,
+    BAKER_TUCK_TILE,
+    bakerSeesTile,
+    guardSeesTuck,
+    pickBakerEastTile,
+    stallCombatState,
+    stealAtBakerTuck,
+    stealOption,
+    tuckAction,
+    tuckStall,
+    tuckTick,
+} from '../src/gather/baker-tuck';
+import { geometricStallSight } from '../src/gather/stall-sight';
 import { BAKERY_STALL, stallRecipes, stealStall } from '../src/gather/thieving';
 
 const stall = (x: number, z: number, name = "Baker's stall", steal = true) => ({
@@ -71,7 +86,15 @@ test('a refused click is seen two ticks on and the next click leaves in that tic
 
 // A market with the east baker's stall. A steal works only from the tucked tile: it gives one cake, and the stall is
 // bare for 8 ticks. `guardUntil` keeps a guard beside the tile until that tick.
-function market(o: { at?: { x: number; z: number }; guardUntil?: number; bare?: number } = {}) {
+function market(o: {
+    at?: { x: number; z: number };
+    guardUntil?: number;
+    bare?: number;
+    npcs?: (tick: number) => { id: number; name: string; x: number; z: number; inCombat: boolean }[];
+    inCombat?: (tick: number) => boolean;
+    allowTiles?: readonly { x: number; z: number }[];
+    gameMessages?: (tick: number) => { text: string; tick: number; observationId?: number }[];
+} = {}) {
     let tick = 0;
     let pos = o.at ?? { ...BAKER_TUCK_TILE };
     let bareUntil = -1;
@@ -79,15 +102,30 @@ function market(o: { at?: { x: number; z: number }; guardUntil?: number; bare?: 
     const listeners = new Set<() => void>();
     const inv: { id: number; name: string; count: number; slot: number }[] = [];
     const state = () => ({
-        player: { worldX: pos.x, worldZ: pos.z, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+        player: {
+            worldX: pos.x,
+            worldZ: pos.z,
+            level: 0,
+            lifeId: 1,
+            respawnCount: 0,
+            isDead: false,
+            combat: { inCombat: o.inCombat?.(tick) ?? false },
+        },
         inventory: inv,
+        gameMessages: o.gameMessages?.(tick) ?? [],
         nearbyLocs: tick < bareUntil ? [stall(2667, 3310, 'Market stall', false)] : [stall(2667, 3310)],
-        nearbyNpcs: tick < (o.guardUntil ?? -1) ? [{ id: 32, name: 'Guard', x: 2671, z: 3310, inCombat: false }] : [],
+        nearbyNpcs: o.npcs
+            ? o.npcs(tick)
+            : tick < (o.guardUntil ?? -1)
+                ? [{ id: 32, name: 'Guard', x: 2671, z: 3310, inCombat: false }]
+                : [],
     });
     const timer = setInterval(() => {
         tick++;
         for (const f of [...listeners]) f();
     }, 1);
+    const allowed = (x: number, z: number) =>
+        o.allowTiles ? o.allowTiles.some(t => t.x === x && t.z === z) : x === BAKER_TUCK_TILE.x && z === BAKER_TUCK_TILE.z;
     const session: any = {
         name: 'tuck-fixture',
         tick: () => tick,
@@ -99,7 +137,7 @@ function market(o: { at?: { x: number; z: number }; guardUntil?: number; bare?: 
         direct: async (a: any) => {
             if (a.type !== 'interactLoc') return { success: false };
             clicks.push({ tick, x: pos.x, z: pos.z });
-            if (pos.x !== BAKER_TUCK_TILE.x || pos.z !== BAKER_TUCK_TILE.z || tick < bareUntil) return { success: false };
+            if (!allowed(pos.x, pos.z) || tick < bareUntil) return { success: false };
             inv.push({ id: 1891, name: 'Cake', count: 1, slot: inv.length });
             bareUntil = tick + (o.bare ?? 8);
             return { success: true };
@@ -160,6 +198,83 @@ test('a click in flight when a wait times out still counts its steal', async () 
         expect(r).toMatchObject({ stolen: 15, refused: 0, why: 'done' });
         expect(calls).toBe(15);
         expect(m.clicks).toHaveLength(15);
+    } finally {
+        m.dispose();
+    }
+});
+
+test('bakerSeesTile uses east stall blockers so the west side is shielded from the east Baker', () => {
+    const ownerSight = (x: number, z: number, toX: number, toZ: number) => geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS);
+    const bakerOnTuck = [{ id: 571, name: 'Baker', x: 2669, z: 3310, inCombat: false }];
+    const bakerEast = [{ id: 571, name: 'Baker', x: 2671, z: 3310, inCombat: false }];
+    const bakerBehindBoxes = [{ id: 571, name: 'Baker', x: 2669, z: 3312, inCombat: false }];
+    const bakerWest = [{ id: 571, name: 'Baker', x: 2666, z: 3310, inCombat: false }];
+    expect(bakerSeesTile(BAKER_TUCK_TILE, bakerOnTuck, ownerSight)).toBe(true);
+    expect(bakerSeesTile(BAKER_TUCK_TILE, bakerEast, ownerSight)).toBe(true);
+    expect(bakerSeesTile({ x: 2666, z: 3310 }, bakerOnTuck, ownerSight)).toBe(false);
+    expect(bakerSeesTile({ x: 2666, z: 3310 }, bakerEast, ownerSight)).toBe(false);
+    expect(bakerSeesTile(BAKER_TUCK_TILE, bakerBehindBoxes, ownerSight)).toBe(false);
+    expect(bakerSeesTile(BAKER_TUCK_TILE, bakerWest, ownerSight)).toBe(false);
+});
+
+test('pickBakerEastTile prefers the tucked tile, switches to shielded west side when Baker watches, or returns null', () => {
+    const sight = (x: number, z: number, toX: number, toZ: number) => geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS);
+    expect(pickBakerEastTile(BAKER_TUCK_TILE, [], sight, sight)).toEqual(BAKER_TUCK_TILE);
+    const bakerOnTuck = [{ id: 571, name: 'Baker', x: 2669, z: 3310, inCombat: false }];
+    expect(pickBakerEastTile(BAKER_TUCK_TILE, bakerOnTuck, sight, sight)).toEqual({ x: 2666, z: 3310, level: 0 });
+    const guardsEverywhere = BAKER_EAST_TILES.map((t, i) => ({ id: 32, name: 'Guard', x: t.x, z: t.z + (i === 0 ? 0 : 0), inCombat: false }));
+    expect(pickBakerEastTile(BAKER_TUCK_TILE, guardsEverywhere, sight, sight)).toBeNull();
+});
+
+test('stealAtBakerTuck sends zero doomed clicks when Baker watches the tucked tile and steps to the shielded west tile', async () => {
+    const m = market({
+        npcs: () => [{ id: 571, name: 'Baker', x: 2669, z: 3310, inCombat: false }],
+        allowTiles: [{ x: 2666, z: 3310 }],
+    });
+    try {
+        const r = await stealAtBakerTuck(m.session, { done: () => m.inv.length >= 2, deadline: m.tick() + 60 });
+        expect(r).toMatchObject({ stolen: 2, refused: 0, why: 'done' });
+        expect(m.clicks.filter(c => c.x === BAKER_TUCK_TILE.x && c.z === BAKER_TUCK_TILE.z)).toHaveLength(0);
+        expect(m.clicks.every(c => c.x === 2666 && c.z === 3310)).toBe(true);
+    } finally {
+        m.dispose();
+    }
+});
+
+test('stealAtBakerTuck exits immediately with combat when a guard is engaged beside the thief', async () => {
+    const recipe = stallRecipes().find(r => r.name === BAKERY_STALL)!;
+    const combat = stallCombatState(
+        {
+            player: { worldX: 2669, worldZ: 3310, combat: { inCombat: true } },
+            nearbyNpcs: [{ id: 32, name: 'Guard', x: 2670, z: 3310, inCombat: true }],
+        },
+        recipe,
+    );
+    expect(combat).toEqual({ inCombat: true, guardEngaged: true });
+
+    const m = market({
+        inCombat: () => true,
+        npcs: () => [{ id: 32, name: 'Guard', x: 2670, z: 3310, inCombat: true }],
+    });
+    try {
+        const r = await stealAtBakerTuck(m.session, { done: () => m.inv.length >= 2, deadline: m.tick() + 60 });
+        expect(r).toMatchObject({ stolen: 0, refused: 0, why: 'combat' });
+        expect(m.clicks).toHaveLength(0);
+        expect(r.ticks).toBeLessThanOrEqual(3);
+    } finally {
+        m.dispose();
+    }
+});
+
+test('stealAtBakerTuck holds clicks during brief non-guard combat and resumes once combat clears', async () => {
+    const m = market({
+        inCombat: tick => tick < 5,
+        npcs: () => [],
+    });
+    try {
+        const r = await stealAtBakerTuck(m.session, { done: () => m.inv.length >= 2, deadline: m.tick() + 60 });
+        expect(r).toMatchObject({ stolen: 2, refused: 0, why: 'done' });
+        expect(m.clicks[0]!.tick).toBeGreaterThanOrEqual(5);
     } finally {
         m.dispose();
     }
