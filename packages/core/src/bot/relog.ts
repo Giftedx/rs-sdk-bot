@@ -65,8 +65,9 @@ export async function relogLogout(
     stopSessionMonitors(s);
 }
 
-/** A login refusal that a short wait clears: the server still holds the old player for a moment. */
-export const RELOG_RETRY = /already logged in|try again|econnreset|timeout/i;
+/** A login refusal that a short wait clears: the server still holds the old player or GitHub locked the claim ref briefly. */
+export const RELOG_CLAIM_RETRY = /fleet swarm claim authority unavailable|etimedout|gitcredentialmanager/i;
+export const RELOG_RETRY = /already logged in|try again|econnreset|timeout|etimedout|fleet swarm claim authority unavailable|gitcredentialmanager/i;
 export const RELOG_ATTEMPTS = 5;
 
 /**
@@ -91,7 +92,7 @@ export async function relogSession(s: Session, opts: { sleep?: (ms: number) => P
                 return next;
             } catch (error) {
                 if (attempt >= RELOG_ATTEMPTS || !RELOG_RETRY.test(String(error))) throw error;
-                await sleep(100 * attempt);
+                await sleep(RELOG_CLAIM_RETRY.test(String(error)) ? 1000 * attempt : 100 * attempt);
             }
         }
     } finally {

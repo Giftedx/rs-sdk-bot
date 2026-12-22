@@ -55,6 +55,35 @@ describe('relogSession', () => {
         await expect(relogSession(s, { sleep: async () => {} })).rejects.toThrow(/invalid password/);
         expect(tries).toBe(1);
     });
+
+    test('retries transient claim-authority ref-lock rejections with 1s backoff', async () => {
+        const s = fake('CL');
+        const next = fake('CL');
+        let tries = 0;
+        const sleeps: number[] = [];
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => {
+            if (++tries < 3) {
+                throw new Error("fleet swarm claim authority unavailable or changed: ! [remote rejected] 340a3c96 -> fleet-trade-claim/nothaggis (cannot lock ref 'refs/heads/fleet-trade-claim/nothaggis')");
+            }
+            return next;
+        });
+        expect(await relogSession(s, { sleep: async ms => { sleeps.push(ms); } })).toBe(next);
+        expect(tries).toBe(3);
+        expect(sleeps).toEqual([1000, 2000]);
+    });
+
+    test('does not retry a real held claim conflict', async () => {
+        const s = fake('CH');
+        let tries = 0;
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => {
+            tries++;
+            throw new Error('fleet swarm claim held by cloud');
+        });
+        await expect(relogSession(s, { sleep: async () => {} })).rejects.toThrow(/fleet swarm claim held by cloud/);
+        expect(tries).toBe(1);
+    });
 });
 
 describe('relogLogout', () => {
