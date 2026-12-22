@@ -557,6 +557,17 @@ export function dragonSpent(stage: number): readonly number[] {
     return [];
 }
 
+export function dragonInPlace(
+    stage: number,
+    here: { x: number; z: number; level: number },
+    held: (id: number) => number,
+): number | undefined {
+    if (stage !== 90 || held(ANTIDRAGON_SHIELD) <= 0 || here.level !== 0) return undefined;
+    const onCrandorSurface = here.x >= 2816 && here.x < 2880 && here.z >= 3215 && here.z <= 3315;
+    const inCrandorDungeon = here.x >= 2816 && here.x < 2880 && here.z >= 9536 && here.z < 9664;
+    return onCrandorSurface || inCrandorDungeon ? 15 : undefined;
+}
+
 const SQUIRE_PIE = 2325;
 // The Knight's Sword after the squire talk (1) goes to Reldo in the Varrock palace (quest-squire.ts 'to reldo' walks
 // through 3211,3470). The sweep stages there: the pie's prep ends in Varrock (the range at 3221,3497).
@@ -1828,7 +1839,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: (stage) => (stage >= 6 ? [MERLIN_WAX, MERLIN_BREAD] : stage === 5 ? [MERLIN_WAX] : []),
     },
     chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld },
-    dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent },
+    dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, inPlace: dragonInPlace },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent },
     grail: { key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra },
     gobdip: { key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld },

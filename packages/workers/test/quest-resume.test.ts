@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, dragonInPlace, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -564,6 +564,35 @@ describe('dragon', () => {
         test('the sweep resumes at the stage that live runs left, and refuses a complete journal', () => {
             expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 22)).toEqual({ kind: 'resume', from: 3, spent: [], held: [1542, 1537, 1535, 1540], extra: [] });
             expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 90)).toEqual({ kind: 'resume', from: 15, spent: [1907, 1791, 301, 950, 995], held: [1540], extra: [] });
+            const hasShield = (id: number) => (id === 1540 ? 1 : 0);
+            const noShield = () => 0;
+            for (const here of [
+                { x: 2853, z: 9636, level: 0 }, // Elvarg's lair
+                { x: 2833, z: 9658, level: 0 }, // Crandor dungeon entrance
+                { x: 2851, z: 3235, level: 0 }, // Crandor surface
+            ]) {
+                expect(dragonInPlace(90, here, hasShield)).toBe(15);
+                expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 90, { here, held: hasShield })).toEqual({
+                    kind: 'resume',
+                    from: 15,
+                    spent: [],
+                    held: [],
+                    extra: [],
+                    inPlace: true,
+                });
+            }
+            // Mainland, wrong stage, wrong floor, or missing anti-dragon shield fall back to normal bank/resail resume.
+            expect(dragonInPlace(90, { x: 3191, z: 3362, level: 0 }, hasShield)).toBeUndefined();
+            expect(dragonInPlace(80, { x: 2853, z: 9636, level: 0 }, hasShield)).toBeUndefined();
+            expect(dragonInPlace(90, { x: 2853, z: 9636, level: 1 }, hasShield)).toBeUndefined();
+            expect(dragonInPlace(90, { x: 2853, z: 9636, level: 0 }, noShield)).toBeUndefined();
+            expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 90, { here: { x: 3191, z: 3362, level: 0 }, held: hasShield })).toEqual({
+                kind: 'resume',
+                from: 15,
+                spent: [1907, 1791, 301, 950, 995],
+                held: [1540],
+                extra: [],
+            });
             expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 100)).toEqual({ kind: 'refuse', reason: 'refused: Dragon Slayer journal stage 100 is complete' });
             expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 24)).toEqual({ kind: 'refuse', reason: 'refused: Dragon Slayer journal stage 24 has no resume from the start tile' });
             expect(QUEST_RESUME.dragon!.key).toBe('dragon');

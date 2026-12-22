@@ -510,12 +510,20 @@ try {
 
     // 16. Crandor: down the hole, through the gate, Elvarg. Her melee is 0 under the prayer; the shield caps the
     // breath at 10. The quest completes on her death (last hit by the player, elvarg.rs2:1-15).
+    const inElvargLair = (): boolean => {
+        const p = q.pos();
+        return !!p && p.level === 0 && p.worldX >= ELVARG_GATE.x && p.worldX <= 2863 && p.worldZ >= 9628 && p.worldZ <= 9646;
+    };
     if (FROM < 16) {
         if (!(q.st()?.equipment ?? []).some((e: any) => e.id === ITEM.shield) && q.has(ITEM.shield)) await wear('wear shield 2', ITEM.shield, 5);
         await setPfm(true);
-        await q.walk('to crandor hole', [{ x: CRANDOR_HOLE.x + 1, z: CRANDOR_HOLE.z, tol: 1 }]);
-        await q.climb('crandor hole', () => q.findLoc(l => l.id === 2609 || (/opening|hole|rock/i.test(l.name) && l.x === CRANDOR_HOLE.x && l.z === CRANDOR_HOLE.z)), /enter|climb|go/i, () => (q.pos()?.worldZ ?? 0) > 9000);
-        await q.walk('to elvarg gate', [{ x: ELVARG_GATE.x - 1, z: ELVARG_GATE.z, tol: 0 }]);
+        if (!inCrandorDungeon()) {
+            await q.walk('to crandor hole', [{ x: CRANDOR_HOLE.x + 1, z: CRANDOR_HOLE.z, tol: 1 }]);
+            await q.climb('crandor hole', () => q.findLoc(l => l.id === 2609 || (/opening|hole|rock/i.test(l.name) && l.x === CRANDOR_HOLE.x && l.z === CRANDOR_HOLE.z)), /enter|climb|go/i, () => (q.pos()?.worldZ ?? 0) > 9000);
+        }
+        if (!inElvargLair()) {
+            await q.walk('to elvarg gate', [{ x: ELVARG_GATE.x - 1, z: ELVARG_GATE.z, tol: 0 }]);
+        }
         const gate = () => q.findLoc(l => /gate/i.test(l.name) && l.x === ELVARG_GATE.x && Math.abs(l.z - ELVARG_GATE.z) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text)));
         const effective = q.hp() + totalAvailableHeal(q.inv(), food);
         if (!q.s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ITEM.shield)) await q.fail('Elvarg shield not worn');
@@ -524,20 +532,35 @@ try {
         }
         const cover = q.protectPrayer(PFM);
         try {
-            await q.step('elvarg gate', () => { const g = gate(); return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) >= ELVARG_GATE.x, 8, 4);
-            const contact = elvargApproach(npcId(NPC.elvarg), q.pos());
-            if (contact) {
-                await q.walk('Elvarg south contact', [{ ...contact, tol: 0 }]);
-                console.log('DRAGON_CONTACT south');
+            if (!inElvargLair()) {
+                await q.step('elvarg gate', () => { const g = gate(); return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) >= ELVARG_GATE.x, 8, 4);
             }
-            await kill('elvarg', NPC.elvarg, undefined, 400, true);
+            for (let attempt = 0; attempt < 3 && !questDone; attempt++) {
+                if (attempt > 0) {
+                    const retryEffective = q.hp() + totalAvailableHeal(q.inv(), food);
+                    if (process.env.IRONMAN_LIVE_STAGE === '1' && (retryEffective < 180 || prayerPoints() <= 0)) break;
+                    await q.waitUntil(() => questDone || !!npcId(NPC.elvarg), 35);
+                    if (questDone || !npcId(NPC.elvarg)) break;
+                } else if (!npcId(NPC.elvarg)) {
+                    await q.waitUntil(() => questDone || !!npcId(NPC.elvarg), 35);
+                    if (questDone) break;
+                }
+                const contact = elvargApproach(npcId(NPC.elvarg), q.pos());
+                if (contact) {
+                    await q.walk('Elvarg south contact', [{ ...contact, tol: 0 }]);
+                    console.log('DRAGON_CONTACT south');
+                }
+                await kill('elvarg', NPC.elvarg, undefined, 400, true);
+                // dragon_complete is a normal queue (elvarg.rs2:13-15): it waits while a level-up dialog is open, so close
+                // dialogs until the quest completes (a partner below 99 Hitpoints levels up on the kill). Break early once
+                // Elvarg respawns after 10 ticks so a stolen last hit retries immediately instead of stalling 20 more ticks.
+                for (let t = 0; t < 30 && !questDone; t++) {
+                    if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
+                    if (t >= 10 && npcId(NPC.elvarg)) break;
+                    await q.waitTicks(1);
+                }
+            }
         } finally { cover.release(); }
-        // dragon_complete is a normal queue (elvarg.rs2:13-15): it waits while a level-up dialog is open, so close
-        // dialogs until the quest completes (a partner below 99 Hitpoints levels up on the kill).
-        for (let t = 0; t < 30 && !questDone; t++) {
-            if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
-            await q.waitTicks(1);
-        }
         await setPfm(false);
         await ms(16);
     }
