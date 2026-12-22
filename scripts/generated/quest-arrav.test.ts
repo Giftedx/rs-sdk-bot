@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, leaveHelperTutorial, onceStart, runQuestArrav, seesPartner, shouldHelperClearWeaponsmaster } from './quest-arrav';
+import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, helperClaimsReward, leaveHelperTutorial, onceStart, runQuestArrav, seesPartner, shouldHelperClearWeaponsmaster } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 import { GANG_PRESETS } from '../../packages/practice/src/presets-gang';
 
@@ -50,6 +50,19 @@ describe('Shield of Arrav quest script', () => {
         expect(arravTraded(joined, 1, 1)).toBe(false);
         expect(arravTraded({ ...joined, phoenix: 8 }, 0, 0)).toBe(false);
         expect(arravTraded(undefined, 0, 0)).toBe(false);
+    });
+    test('an Iron Man main finishes alone: the helper logs out after the trade and claims nothing', () => {
+        expect(helperClaimsReward('NotHaggis', {})).toBe(false);
+        expect(helperClaimsReward('Practice1', { IRONMAN_LIVE_STAGE: '1' })).toBe(false);
+        expect(helperClaimsReward('Practice1', { IRONMAN_ELIGIBLE: '1' })).toBe(false);
+        expect(helperClaimsReward('Haggis', {})).toBe(true);
+        // No walk, wait or result of the helper can end or hold the quest of an Iron Man main.
+        const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
+        const tail = source.slice(source.indexOf('const helperTail ='));
+        expect(tail.indexOf('if (!helperClaims)')).toBeLessThan(tail.indexOf("h.walk('helper to king'"));
+        expect(tail).toContain('const certFirst = helperClaims &&');
+        expect(tail).toContain('if (helperClaims && !certFirst)');
+        expect(tail).toContain('mainDone() && (!helperClaims ||');
     });
     test('importing quest-arrav is side-effect free outside main or QUEST_SESSION', () => {
         expect(typeof runQuestArrav).toBe('function');

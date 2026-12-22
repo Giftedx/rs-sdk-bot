@@ -24,10 +24,14 @@
 // certificates from the curator, the reward from King Roald (king_roald.rs2:9-28). Then it gives the second certificate
 // to the helper, who claims too: both accounts finish the quest (needed for Heroes' Quest, quest_hero.rs2:1-7). The
 // RESULT `mainTicks` stops at the main's quest complete message; the certificate trade comes after it.
+// An Iron Man main skips the helper's claim (helperClaimsReward): the helper logs out after the trade, and the main goes
+// to the king alone. The second certificate moves no board of the run, and the hand-over costs the main logged-in ticks.
+// Bench: extra:arrav-ironman, and extra:arrav-ironman-resume for a main that already holds both halves.
 import { openQuest, type PlanToken } from './quest-lib';
 import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
-import { accountOnline } from '../../packages/core/src/bot';
+import { accountOnline, settle } from '../../packages/core/src/bot';
+import { isProtectedIronmanAccount } from '../../packages/core/src/ironman-ground-gate';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { PARTNER_CANNOT_SERVE, PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
@@ -81,6 +85,14 @@ export const ARRAV_KATRINE1_PLAN: readonly PlanToken[] = [
 export const ARRAV_KATRINE2_PLAN: readonly PlanToken[] = ['R', 'R', 'R', 'R'];
 export const ARRAV_CURATOR_PLAN: readonly PlanToken[] = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'];
 export const ARRAV_KING_PLAN: readonly PlanToken[] = ['R', 'R', 'R', 'R', 'R', 'R', 'R'];
+/**
+ * True when the helper claims the second certificate at King Roald. An Iron Man run needs only the main's quest: live
+ * NotHaggis ended with both shield halves in its pack because its 11 Hitpoints helper had no safe route past the
+ * level 17 Monk of Zamorak in the palace hall.
+ */
+export function helperClaimsReward(main: string, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+    return !isProtectedIronmanAccount(main, env);
+}
 const exact = (n: string) => new RegExp(`^${n}$`, 'i');
 export function seesPartner(players: readonly { name: string }[], login: string): boolean {
     const target = exact(login);
@@ -453,8 +465,16 @@ try {
         await storeOut(q);
     }
 
-    // The helper waits beside the king for the second certificate (runs beside the main's part).
+    // The helper waits beside the king for the second certificate (runs beside the main's part), or logs out.
+    const helperClaims = helperClaimsReward(MAIN);
     const helperTail = (async () => {
+        if (!helperClaims) {
+            // The main's end settles its own session only, so a slow helper logout cannot fail a finished quest.
+            helper = undefined;
+            await h.dispose().catch(() => undefined);
+            await settle([h.s], true, `arrav helper ${HELPER} left after the trade`, { log: l => console.log(`HELPER_SETTLE ${l}`) });
+            return 'left';
+        }
         await h.walk('helper to king', [{ x: AT.king.x, z: AT.king.z - 2, tol: 2 }]);
         const r = await h.s.bot.serveTrades({ from: exact(MAIN), maxTrades: 1, timeout: 900_000 });
         if (!h.has(ITEM.cert)) return `no certificate (${JSON.stringify(r).slice(0, 120)})`;
@@ -514,13 +534,13 @@ try {
         const g2 = await q.s.bot.trade(exact(HELPER), { give: [{ item: /^certificate$/i, amount: 1 }], timeout: 60_000 });
         if (!g2.success) console.log(`WARN certificate trade ${(g2 as any).message}`);
     };
-    const certFirst = sees(q, HELPER) && q.cnt(ITEM.cert) >= 2;
+    const certFirst = helperClaims && sees(q, HELPER) && q.cnt(ITEM.cert) >= 2;
     if (certFirst) await giveCert();
     await q.talk('king', NPC.king, [], () => mainDone(), AT.king, 60, true, ARRAV_KING_PLAN);
     mainTicks = q.T();
     await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(5);
-    if (!certFirst) {
+    if (helperClaims && !certFirst) {
         if (!(await q.waitUntil(() => sees(q, HELPER), 200))) await q.fail('helper not at the king');
         await giveCert();
     }
@@ -529,7 +549,7 @@ try {
         helperTail,
         new Promise<string>(r => { tailTimer = setTimeout(() => r('helper timeout'), 120_000); (tailTimer as { unref?(): void }).unref?.(); }),
     ]).finally(() => { if (tailTimer) clearTimeout(tailTimer); });
-    await q.end(mainDone() && tail === 'ok' && helperDone(), `qp=1 mainTicks=${mainTicks} helperPrep=${READY ? 'preset' : helperPrep} helper=${tail} helperDone=${helperDone()} helperTicks=${h.T()}`);
+    await q.end(mainDone() && (!helperClaims || (tail === 'ok' && helperDone())), `qp=1 mainTicks=${mainTicks} helperPrep=${READY ? 'preset' : helperPrep} helper=${tail} helperDone=${helperDone()} helperTicks=${h.T()}`);
 } catch (e) { await (m ?? h).fail(String(e)); }
 }
 

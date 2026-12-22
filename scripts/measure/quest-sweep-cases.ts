@@ -1414,6 +1414,17 @@ export function buildQuestSweepCases(): BenchCase[] {
         presetConfig: { ...PRESETS.quest_arrav_helper_ready!, inventory: [], varps: { ...PRESETS.quest_arrav_helper_ready!.varps, 146: 9 } } }],
       timeoutMs: 900_000,
       pass: (s: string) => ok(s) && s.includes(`ARRAV_RESUME {"black":${black},`) && s.includes('helperDone=true') && !s.includes('MILESTONE trade') } as BenchCase)),
+    // An Iron Man main (quest-arrav.ts helperClaimsReward): the helper logs out after the trade and the main claims alone.
+    // `resume` is a main that already holds both halves of a helper whose Phoenix side is spent.
+    { key: 'extra:arrav-ironman', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1', 'IRONMAN_ELIGIBLE=1'],
+      companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
+      pass: s => ok(s) && s.includes('MILESTONE trade') && s.includes('HELPER_SETTLE LOGOUT logged-out') && s.includes('helper=left helperDone=false') },
+    { key: 'extra:arrav-ironman-resume', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'IRONMAN_ELIGIBLE=1'],
+      presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, varps: { ...PRESETS.quest_arrav!.varps, 145: 3 },
+        bank: [763, 765].map(id => ({ id, count: 1 })) },
+      companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready',
+        presetConfig: { ...PRESETS.quest_arrav_helper_ready!, inventory: [], varps: { ...PRESETS.quest_arrav_helper_ready!.varps, 146: 9 } } }],
+      pass: s => ok(s) && s.includes('ARRAV_RESUME {"black":3,') && s.includes('helper=left helperDone=false') && !s.includes('MILESTONE trade') },
     // The helper's pre-stage after Baraek (%phoenixgang 4): it goes on at Straven, with no coins and no Reldo talk.
     { key: 'extra:arrav-helper-resume-phoenix-4', script: 'scripts/generated/quest-arrav.ts', preset: 'quest_arrav_helper', scriptArgs: ['--prepare-helper'],
       presetConfig: { ...PRESETS.quest_arrav_helper!, position: { x: 3218, z: 3434, level: 0 }, coins: 0, equipment: [], inventory: [],
