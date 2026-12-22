@@ -263,6 +263,16 @@ export function rankPickpocketSpawns(
     return routed.map(({ x, z, level }) => ({ x, z, level }));
 }
 
+export async function waitPickpocketCombatClear(
+    s: Session,
+    stop: () => boolean,
+    timeoutTicks = 18,
+): Promise<boolean> {
+    if (!s.sdk.getState()?.player?.combat?.inCombat) return true;
+    await waitUntil(s, () => !s.sdk.getState()?.player?.combat?.inCombat || stop(), { timeoutTicks });
+    return !s.sdk.getState()?.player?.combat?.inCombat;
+}
+
 export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOptions) {
     validatePocketOptions(o);
     const st = () => s.sdk.getState();
@@ -4454,27 +4464,28 @@ export async function runThievingSession(
                             n.distance <= dist &&
                             n.optionsWithIndex.some(v => v.opIndex === 3 && /^pick.?pocket$/i.test(v.text)),
                     );
-                if (!hasTarget(5)) {
+                const stopWalk = () => stop() || productionStopRequested(s.name);
+                let ready = !!hasTarget(5) && (await waitPickpocketCombatClear(s, stopWalk));
+                if (!ready) {
                     const p0 = s.sdk.getState()?.player;
                     if (p0) {
                         const here = { x: p0.worldX, z: p0.worldZ, level: p0.level };
-                        const world = await getWorld();
-                        const acct = accountOf(s);
-                        const ranked = rankPickpocketSpawns(p, here, loadNpcs(), to => {
-                            const r = world.route(here, to, acct);
-                            return r?.ok ? r.cost : null;
-                        });
+                        const ranked = rankPickpocketSpawns(p, here, loadNpcs());
                         for (const target of ranked.slice(0, 3)) {
-                            if (stop() || productionStopRequested(s.name)) break;
+                            if (stopWalk()) break;
                             await defaultWalkTargetPersist(s, target, 4, cfg.deps);
-                            if (hasTarget(5)) break;
-                            const closeNpc = hasTarget(15);
-                            if (closeNpc) {
-                                await s.bot.walkTo(closeNpc.x, closeNpc.z, 2);
-                            } else {
-                                await waitUntil(s, () => !!hasTarget(5) || stop() || productionStopRequested(s.name), { timeoutTicks: 5 });
+                            if (!hasTarget(5)) {
+                                const closeNpc = hasTarget(15);
+                                if (closeNpc) {
+                                    await s.bot.walkTo(closeNpc.x, closeNpc.z, 2);
+                                } else {
+                                    await waitUntil(s, () => !!hasTarget(5) || stopWalk(), { timeoutTicks: 5 });
+                                }
                             }
-                            if (hasTarget(5)) break;
+                            if (hasTarget(5) && (await waitPickpocketCombatClear(s, stopWalk))) {
+                                ready = true;
+                                break;
+                            }
                         }
                     }
                 }
