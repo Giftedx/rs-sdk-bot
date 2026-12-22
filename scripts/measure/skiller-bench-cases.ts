@@ -1519,6 +1519,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 394: 30, 395: task }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }] },
     })),
+    // Dagannoths below the lighthouse from Vannaka with 30 kills left, after Horror from the Deep.
+    {
+      key: 'extra:slayer-dagannoth', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['51', 'CAP=4800'], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && s.split(/\r?\n/).includes('MILESTONE slayer task=dagannoth credited=30 xp=36000'),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3145, z: 9914, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 351: 10 + (15 << 12) + (511 << 16), 394: 30, 395: 35 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }] },
+    },
     // Turael's maximum roll. No antidotes in the bank. 55 to 58 needs 10,972 XP at 220 per kill.
     ...(['extra:slayer-crawlers-full', 'extra:slayer-crawlers-low-prayer'] as const).map((key): BenchCase => ({
       key, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',

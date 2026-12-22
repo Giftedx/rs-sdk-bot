@@ -23,7 +23,7 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { reconcileCombatLoadout } from './gear';
-import { inMorytania, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
+import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot } from './tick-combat';
 
@@ -125,6 +125,9 @@ export const VANNAKA_CAMPS = {
     'turoth': camp(2722, 10008, [1627, 1628, 1629, 1630]),
     // Fremennik Slayer Cave (5 Kurask spawns on m42_156, 97 HP, pure melee; Leaf-bladed spear required).
     'kurask': camp(2694, 9997, [1608, 1609]),
+    // Lighthouse cavern (7 melee spawns on m39_156, 120 HP, 71 def, multi-combat; needs Horror from the Deep). The 70 HP
+    // kinds 1338-1340 shoot through Protect from Melee for up to 8 and are no targets.
+    'dagannoth': camp(2515, 10020, [1341, 1342, 1343]),
 };
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
 // A task fixes the number of kills, and a kill gives 10 XP per hitpoint. So a stronger monster of the same slayer_category
@@ -145,7 +148,7 @@ export function slayerCamp(name: SlayerTaskName, baseLevel: (skill: string) => n
 // Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/quest/ranged-multi).
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
     'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'red dragons', 'black dragons',
-    'greater demons', 'black demons', 'vampires', 'dagannoth',
+    'greater demons', 'black demons', 'vampires',
     'infernal mages', 'aberrant specters', 'abyssal demons', 'gargoyles', 'dust devils',
     'nechryael', 'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
 ]);
@@ -154,7 +157,7 @@ const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const LEAF_BLADE_TASKS: ReadonlySet<string> = new Set(['turoth', 'kurask']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
-    'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask',
+    'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask', 'dagannoth',
 ]);
 const BOOST_TASKS: ReadonlySet<string> = new Set([
     ...HIGH_HP_TASKS, 'blue dragons', 'kalphite', 'pyrefiends', 'cockatrice',
@@ -189,6 +192,7 @@ export function shouldSkipSlayerTask(
         slayerLevel?: number;
         hasNosePeg?: boolean;
         hasLegendsAccess?: boolean;
+        hasLighthouseAccess?: boolean;
         hasTrollheimTele?: boolean;
         hasDustyKey?: boolean;
         hasAntiDragonShield?: boolean;
@@ -202,6 +206,7 @@ export function shouldSkipSlayerTask(
     if (name === 'fire giants') return !opts.hasWaterfallAccess;
     if (name === 'bloodveld') return (opts.slayerLevel ?? 1) < 60 || (!opts.hasNosePeg && opts.coins < 300);
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
+    if (name === 'dagannoth') return !opts.hasLighthouseAccess;
     if (name === 'trolls') return !opts.hasTrollheimTele;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
@@ -413,7 +418,7 @@ export async function readSlayerDialogue(
 // A late respawn can put the last hit and the server's XP queue across the no-credit deadline.
 // Only positive player damage to this victim buys time. Repeated clicks and other combat do not.
 export function slayerStallBudget(name: string): { minTicks: number; maxTicks: number } {
-    if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds') return { minTicks: 180, maxTicks: 260 };
+    if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds' || name === 'dagannoth') return { minTicks: 180, maxTicks: 260 };
     if (HIGH_HP_TASKS.has(name)) return { minTicks: 140, maxTicks: 200 };
     return { minTicks: 85, maxTicks: 125 };
 }
@@ -549,6 +554,10 @@ const WF_TOMB_STAND = { x: 2557, z: 3444, level: 0 }, WF_TOMBSTONE = { id: 1992,
 const WF_CHEST = { x: 2530, z: 9844, closed: 1994, open: 1995 };
 const SLAYER_TOWER_L0_STAIRS = { x: 3438, z: 3538, level: 0 }, SLAYER_TOWER_L1_STAIRS = { x: 3433, z: 3538, level: 1 };
 const SLAYER_TOWER_UP = { id: 4493, x: 3434, z: 3537 }, SLAYER_TOWER_DOWN = { id: 4494, x: 3434, z: 3537 };
+// The two ladders and the strange wall below the lighthouse (quest_horror.rs2:168-177,308-321,471-477).
+const LIGHTHOUSE_STEP = { x: 2509, z: 3635, level: 0 }, LIGHTHOUSE_DOOR = { id: 4577, x: 2509, z: 3636 };
+const LIGHTHOUSE_LADDER = { id: 4383, x: 2509, z: 3644 }, LIGHTHOUSE_WALL = { id: 4545, x: 2516, z: 10003 };
+const LIGHTHOUSE_LADDER_DOWN = { id: 4485, x: 2515, z: 10006 }, LIGHTHOUSE_LADDER_UP = { id: 4413, x: 2515, z: 10007 };
 const LEGENDS_OUTSIDE = { x: 2728, z: 3348, level: 0 };
 const LEGENDS_GATE = { id: 2391, x: 2728, z: 3349 }, LEGENDS_DOOR = { id: 2896, x: 2728, z: 3373 };
 const LEGENDS_STAIRS_DOWN = { id: 1733, x: 2724, z: 3374 }, LEGENDS_STAIRS_UP = { id: 1734, x: 2724, z: 9774 };
@@ -567,6 +576,8 @@ export const inSlayerTowerUpper = (p: Pos) => inBox(p, 3404, 3530, 3455, 3585, 1
 export const inLegendsBasement = (p: Pos) => inBox(p, 2685, 9755, 2740, 9795);
 export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
 const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
+export const inLighthouseCavern = (p: Pos) => inBox(p, 2496, 10007, 2559, 10047);
+const inLighthouseBasement = (p: Pos) => inBox(p, 2500, 9990, 2530, 10025, 1);
 export const inTaverleyDungeon = (p: Pos) => inBox(p, 2816, 9664, 2960, 9860);
 export const behindTaverleyDustyGate = (p: Pos) =>
     inTaverleyDungeon(p) && (
@@ -624,6 +635,10 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
             return;
         }
         const destPos = { worldX: dest.x, worldZ: dest.z, level: dest.level };
+        if (inLighthouseCavern(p) && inLighthouseCavern(destPos)) {
+            await walkLocal(s, dest, radius, stop, 120);
+            return;
+        }
         if (inTaverleyDungeon(p) && inTaverleyDungeon(destPos) && behindTaverleyDustyGate(p) === behindTaverleyDustyGate(destPos)) {
             await walkLocal(s, dest, radius, stop, 220);
             return;
@@ -921,6 +936,34 @@ async function leaveLegendsBasement(s: Session, stop: () => boolean) {
     }
 }
 
+async function enterLighthouseCavern(s: Session, walk: Walk, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (inLighthouseCavern(p())) return;
+    if (!inLighthouseBasement(p())) {
+        await leaveCamp(s, walk, stop, false, true);
+        if (stop()) throw Error('Slayer travel stopped');
+        await crossBasaltRocks(s, await getWorld(), LIGHTHOUSE_STEP);
+        await walkLocal(s, LIGHTHOUSE_STEP, 0, stop, 40);
+        await clickLocUntil(s, LIGHTHOUSE_DOOR, () => (p()?.worldZ ?? 0) >= 3636, stop, 'lighthouse door');
+        await clickLocUntil(s, LIGHTHOUSE_LADDER, () => inLighthouseBasement(p()), stop, 'lighthouse ladder');
+    }
+    if ((p()?.worldZ ?? 0) < 10003) {
+        await walkLocal(s, { x: 2516, z: 10002, level: 1 }, 0, stop, 40);
+        await clickLocUntil(s, LIGHTHOUSE_WALL, () => (p()?.worldZ ?? 0) >= 10003, stop, 'lighthouse strange wall');
+    }
+    await clickLocUntil(s, LIGHTHOUSE_LADDER_DOWN, () => inLighthouseCavern(p()), stop, 'lighthouse cavern ladder');
+}
+
+async function leaveLighthouseCavern(s: Session, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (inLighthouseCavern(p())) {
+        await walkLocal(s, { x: 2515, z: 10009, level: 0 }, 1, stop, 120);
+        await clickLocUntil(s, LIGHTHOUSE_LADDER_UP, () => inLighthouseBasement(p()), stop, 'lighthouse cavern ladder up');
+    }
+    const out = await leaveLighthouse(s);
+    if (!out.ok) throw Error(out.detail ?? 'Slayer lighthouse exit failed');
+}
+
 type PoisonState = { seenTick: number; poisoned: boolean; immuneUntil: number };
 
 export function sawPoisonMessage(
@@ -1070,6 +1113,7 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
     if (!canTele && inKaramjaVolcano(s.sdk.getState()?.player)) await passage(s, walk, VOLCANO_CAVE, VOLCANO_SURFACE, 1764);
     if (!canTele && inTaverleyDungeon(s.sdk.getState()?.player)) await leaveTaverleyDungeon(s, stop);
     if (!canTele && inSlayerTowerUpper(s.sdk.getState()?.player)) await leaveSlayerTowerUpper(s, stop);
+    if (!canTele && (inLighthouseCavern(s.sdk.getState()?.player) || inLighthouseBasement(s.sdk.getState()?.player))) await leaveLighthouseCavern(s, stop);
     if (!canTele && (inLegendsBasement(s.sdk.getState()?.player) || inLegendsHall(s.sdk.getState()?.player) || inLegendsYard(s.sdk.getState()?.player))) {
         await leaveLegendsBasement(s, stop);
     }
@@ -1642,6 +1686,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (!inLegendsBasement(s.sdk.getState()?.player)) {
                 await enterLegendsBasement(s, walk, stop);
             }
+        } else if (task.name === 'dagannoth') {
+            await enterLighthouseCavern(s, walk, stop);
         } else if (taverleyTask) {
             await enterTaverleyCamp(s, site, walk, stop, poison);
         } else {
@@ -2054,6 +2100,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             slayerLevel: skill()?.baseLevel ?? 1,
             hasNosePeg: owned(NOSE_PEG),
             hasLegendsAccess: questDone(/^legends/i),
+            hasLighthouseAccess: questDone(/^horror from the deep/i),
             hasTrollheimTele: questDone(/eadgar/i) && magicLevel >= 61
                 && countById(inv, 563) >= 6 && countById(inv, 554) >= 6 && countById(inv, 556) >= 6,
             hasDustyKey: owned(DUSTY_KEY),
