@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {beginSessionAttempt} from '../src/session-lifecycle';
-import {SERVER_SESSION_DROP_MS,SessionAdmissionError,deadProtectedIronmanSession,liveAccountServer,liveLogoutRef,withSessionAdmission} from '../src/session-admission';
+import {SERVER_SESSION_DROP_MS,SessionAdmissionError,deadProtectedIronmanSession,isReclaimableProtectedIronmanReason,liveAccountServer,liveLogoutRef,withSessionAdmission} from '../src/session-admission';
 const server='rs-sdk-demo.fly.dev';
 function fixture(){
  const base=mkdtempSync(join(tmpdir(),'launch-session-')),root=join(base,'.practice/session-lifecycle');
@@ -213,6 +213,9 @@ test('deadProtectedIronmanSession admits only a protected Iron Man session past 
  // Still refused while owner is alive, before SERVER_SESSION_DROP_MS, when dropped=false, or when required=true.
  expect(deadProtectedIronmanSession('DeadHaggis',server,root,null,live,later)).toBeNull();
  expect(deadProtectedIronmanSession('DeadHaggis',server,root,null,dead,now+SERVER_SESSION_DROP_MS-1000)).toBeNull();
+ expect(isReclaimableProtectedIronmanReason('ended stopped after logout timeout')).toBe(true);
+ expect(isReclaimableProtectedIronmanReason('session active or outcome unknown')).toBe(true);
+ expect(isReclaimableProtectedIronmanReason('ended stopped')).toBe(false);
  expect(()=>liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:false})).toThrow('not confirmed');
  expect(()=>liveLogoutRef('DeadHaggis',f.base,true,later,dead,{dropped:true})).toThrow('not confirmed');
 
@@ -248,6 +251,9 @@ test('dead protected Iron Man logout timeout reclaims only when dead, stale, and
  f.status('DeadHaggis',{at:now,result:''});
  expect(deadProtectedIronmanSession('DeadHaggis',server,root,null,()=>true,later)).toBeNull();
  expect(deadProtectedIronmanSession('DeadHaggis',server,root,null,dead,now+SERVER_SESSION_DROP_MS-1000)).toBeNull();
+ expect(isReclaimableProtectedIronmanReason('ended stopped after logout timeout')).toBe(true);
+ expect(isReclaimableProtectedIronmanReason('session active or outcome unknown')).toBe(true);
+ expect(isReclaimableProtectedIronmanReason('ended stopped')).toBe(false);
  expect(()=>liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:false})).toThrow('not confirmed');
  expect(()=>liveLogoutRef('DeadHaggis',f.base,true,later,dead,{dropped:true})).toThrow('not confirmed');
  expect(liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:true})).toEqual({kind:'producer',attemptId:iron.attemptId});

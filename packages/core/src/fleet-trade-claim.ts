@@ -8,7 +8,7 @@ import { commitFleetGitRecord, commitFleetGitRecordAsync, fleetGitRetryable, fle
 import {assertSpentRecoveryConnection,type RecoveryConnectionAdmission} from './session-recovery-permit';
 import { listAttempts, readAttemptReceiptById, readLogoutProof } from './session-lifecycle';
 import { isProtectedIronmanName } from './ironman-accounts';
-import { SERVER_SESSION_DROP_MS, sessionBelowDeadPreConnects } from './session-admission';
+import { isReclaimableProtectedIronmanReason, SERVER_SESSION_DROP_MS, sessionBelowDeadPreConnects } from './session-admission';
 import { pidAlive, savedProcessAlive, savedProcessAliveAsync } from './session-takeover';
 
 type Identity = { account: string; server: string };
@@ -286,7 +286,7 @@ function preConnectOnSettledSession(root: string, target: ClaimIdentity, claim: 
 function deadProtectedOwnSession(root: string, target: ClaimIdentity, claim: FleetSwarmClaim,
     prior: ReturnType<typeof matchedWorkerProof>, now: number): boolean {
     if (!isProtectedIronmanName(target.account) || !owningCheckout(root, claim, target.side)) return false;
-    if (prior?.state !== 'held' || prior.reason !== 'session active or outcome unknown') return false;
+    if (prior?.state !== 'held' || !isReclaimableProtectedIronmanReason(prior.reason)) return false;
     const latest = readAttemptReceiptById(target.account, target.server, prior.attemptId, lifecycleOptions(root))?.receipt;
     return !!latest && now - latest.updatedAt >= SERVER_SESSION_DROP_MS && now - claim.at >= SERVER_SESSION_DROP_MS;
 }
