@@ -110,6 +110,8 @@ async function fullPack(ctx: GatherCtx, full: { error: string }): Promise<StepOu
 // the Falador cow field can all lie in the Taverley pen, which has no route.
 const SOURCE_WALKS = 6;
 const SOURCE_CANDIDATES = 24;
+// The refused walks (no route found) that take no walk from the budget: they cost no game tick.
+const NO_ROUTE_SOURCES = 24;
 function gatherSources(g: Gather, here: Tile, skill: (name: string) => number, wearing?: (id: number) => boolean, destination?: Tile): Tile[] {
     if (g.how === 'combine' || g.how === 'burn' || g.how === 'identify') return [here];
     return openTiles(
@@ -125,6 +127,19 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number, w
         skill,
         wearing,
     ).slice(0, SOURCE_CANDIDATES);
+}
+
+/**
+ * The first spawn of each cluster past the nearest SOURCE_CANDIDATES, nearest first. The 24 swamp tar spawns nearest to
+ * Varrock all lie in Morytania, which is closed without Priest in Peril, and the Lumbridge swamp ones come after them.
+ */
+export function fartherSpawns(spawns: readonly Tile[], tried: readonly Tile[]): Tile[] {
+    const out: Tile[] = [];
+    for (const t of spawns) {
+        if (out.length >= SOURCE_CANDIDATES) break;
+        if (![...tried, ...out].some(u => sameCluster(u, t))) out.push(t);
+    }
+    return out;
 }
 
 // The gather tour: each gather takes the source with the cheapest walk to it plus the walk on through the later
@@ -1333,6 +1348,7 @@ export async function gatherItems(
             if (south > 0) sources.unshift(...sources.splice(south, 1));
         }
         let noRoute = noRouteBySession.get(s);
+        if (g.how === 'spawn') sources = [...sources, ...fartherSpawns(openTiles(spawnsByDistance(g.id, here()), skillLevel, wearing), sources)];
         sources = noRouteLast(sources, noRoute);
         const scope = opts.offlineTravel ? coldTripScope.getStore() : undefined;
         const prepared = scope?.prepared;
@@ -1353,7 +1369,7 @@ export async function gatherItems(
         const unreachable: Tile[] = [];
         const bare: Tile[] = [];
         const gatherStart = held(g.id);
-        let walks = 0;
+        let walks = 0, refused = 0;
         for (let k = 0; k < sources.length; k++) {
             const at = sources[k]!;
             // No walk to a source for a spare alone.
@@ -1379,6 +1395,8 @@ export async function gatherItems(
                 if (provedNoRoute(walked)) {
                     if (!noRoute) noRouteBySession.set(s, noRoute = new Set());
                     noRoute.add(tileKey(at));
+                    // The search refused the walk before a step, so it costs no game tick and takes no walk from the budget.
+                    if (++refused <= NO_ROUTE_SOURCES) walks--;
                 }
                 continue;
             }
