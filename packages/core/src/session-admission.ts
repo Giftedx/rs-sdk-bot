@@ -100,14 +100,15 @@ function priorConfirmedAfterDeadPreConnects(account:string,server:string,root:st
  return{kind:'producer',attemptId:below.attemptId};
 }
 
-/** Admits a protected Iron Man account whose last session crashed after ready with a dead owner PID and no live
- * heartbeat past SERVER_SESSION_DROP_MS (500 ticks / 200 s). Protected Iron Man accounts are barred from standalone
- * session-recovery (NEVER_RECOVERED / validateRecoveryRequest), so their own live-runner must reclaim a dead session. */
+/** Admits a protected Iron Man account whose last session crashed after ready or ended on a logout timeout with a
+ * dead owner PID and no live heartbeat past SERVER_SESSION_DROP_MS (500 ticks / 200 s). Protected Iron Man accounts
+ * are barred from standalone session-recovery (NEVER_RECOVERED / validateRecoveryRequest), so their own live-runner
+ * must reclaim a dead session. */
 export function deadProtectedIronmanSession(account:string,server:string,root:string,status:any,
  alive:(pid:number)=>boolean,now:number):ProducerProofRef|null{
  if(!isProtectedIronmanName(account))return null;
  const proof=readLogoutProof(account,server,{root});
- if(proof.state!=='held'||proof.reason!=='session active or outcome unknown')return null;
+ if(proof.state!=='held'||(proof.reason!=='session active or outcome unknown'&&proof.reason!=='ended stopped after logout timeout'))return null;
  const latest=readAttemptReceiptById(account,server,proof.attemptId,{root})?.receipt;
  if(!latest||!Number.isFinite(latest.owner?.pid)||latest.owner.pid<=0||alive(latest.owner.pid))return null;
  if(now-latest.updatedAt<SERVER_SESSION_DROP_MS)return null;
