@@ -1508,6 +1508,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 2, 394: 50, 395: task }, equipment: [{ id: 1329, count: 1, slot: 3 }],
         inventory: [{ id: 4155, count: 1 }, { id: 995, count: 15000 }, { id: 329, count: 1 }] },
     })),
+    // The strong camps (slayer-training.ts STRONG_SLAYER_CAMPS) from Vannaka with 30 kills left. The target level needs
+    // the last kill. The weak camp's 27 spiders took 402 ticks for 1,020 XP from the same start.
+    ...([['spiders', 4, 21, 42, 15000], ['birds', 5, 1, 34, 10200]] as const).map(([name, task, from, target, xp]): BenchCase => ({
+      key: 'extra:slayer-strong-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [String(target), 'CAP=4800'], timeoutMs: 100_000,
+      pass: (s: string) => ok(s) && s.split(/\r?\n/).includes('MILESTONE slayer task=' + name + ' credited=30 xp=' + xp),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3145, z: 9914, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: from },
+        varps: { 43: 1, 394: 30, 395: task }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }] },
+    })),
     // Turael's maximum roll. No antidotes in the bank. 55 to 58 needs 10,972 XP at 220 per kill.
     ...(['extra:slayer-crawlers-full', 'extra:slayer-crawlers-low-prayer'] as const).map((key): BenchCase => ({
       key, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
