@@ -7,7 +7,7 @@ import {readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttempts
 import {isProtectedIronmanName} from './ironman-accounts';
 import {assertNoRecoveryLease} from './session-recovery-permit';
 import {pidAlive} from './session-takeover';
-import {crashResidue} from './worker-release/peers';
+import {crashResidue} from './worker-release';
 export type ProducerProofRef={kind:'producer';attemptId:string};
 
 export { missionSignature, successfulEnd } from './session-mission';
