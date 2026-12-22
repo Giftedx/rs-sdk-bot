@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gatherItems } from '../src/gather';
-import { fartherSpawns } from '../src/gather/execute';
+import { fartherSpawns, gatherItems } from '../src/gather';
 import type { Session } from '../src/inprocess';
 
 const SWAMP_TAR = 1939;
