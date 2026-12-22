@@ -967,7 +967,7 @@ export function legendsJournalStage(body: string): number | undefined {
 export type LegendsJournalEntry = { from: 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B2' | 'LEG_C2' | 'LEG_D2' | 'LEG_D_WATER' };
 const LEGENDS_JOURNAL_ENTRIES: Readonly<Record<number, LegendsJournalEntry>> = {
     5: { from: 'B' }, 11: { from: 'B', env: 'LEG_B2' }, 12: { from: 'C' }, 14: { from: 'C', env: 'LEG_C2' },
-    20: { from: 'D' }, 21: { from: 'D', env: 'LEG_D_WATER' }, 30: { from: 'D', env: 'LEG_D2' }, 45: { from: 'E' },
+    20: { from: 'D' }, 21: { from: 'D', env: 'LEG_D_WATER' }, 30: { from: 'D', env: 'LEG_D2' }, 32: { from: 'D', env: 'LEG_D2' }, 45: { from: 'E' },
 };
 export const legendsJournalEntry = (stage: number): LegendsJournalEntry | undefined => LEGENDS_JOURNAL_ENTRIES[stage];
 
