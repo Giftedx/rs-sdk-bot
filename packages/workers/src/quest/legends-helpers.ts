@@ -4,7 +4,7 @@ import { KNIFE } from '../gather/knife-reset';
 import { fireMeleeWeapon } from './sweep-plan';
 import { journalText } from '../../../core/src/quest-journal';
 import { findAttackerNpc } from '../../../core/src/prayer-guard';
-import { CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
+import { censusTicksPerHerb, CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
     map: 714,
@@ -265,6 +265,52 @@ export function legendsDruidSiteOrder(o: { agility: number; thieving: number; lo
             : site === 'ardougne' ? o.thieving >= 46
                 : true;
     return LEGENDS_DRUID_SITES.filter(eligible).sort((a, b) => UNCONTESTED_TICKS_PER_HERB[a] - UNCONTESTED_TICKS_PER_HERB[b]);
+}
+
+/**
+ * Whether a contested druid camp should leave for one of `remaining`. Without a live census (`others === undefined`)
+ * it keeps moving down the list; with a census it stays on the current site unless some remaining site is empty or has
+ * a strictly lower expected `censusTicksPerHerb`.
+ */
+export function shouldLeaveContestedDruidSite(
+    site: LegendsDruidSite,
+    remaining: readonly LegendsDruidSite[],
+    others?: Partial<Record<LegendsDruidSite, number>>,
+): boolean {
+    if (remaining.length === 0) return false;
+    if (!others) return true;
+    const cur = censusTicksPerHerb(site, others[site]);
+    return remaining.some((next) => (others[next] ?? 0) === 0 || censusTicksPerHerb(next, others[next]) < cur);
+}
+
+/**
+ * Drops sites already proved contested inline (e.g. Yanille after the lockpick pickup) when another eligible site
+ * remains, falling back to `order` if every eligible site was in `skip`.
+ */
+export function orderLegendsDruidSites(
+    order: readonly LegendsDruidSite[],
+    skip?: ReadonlySet<LegendsDruidSite>,
+): LegendsDruidSite[] {
+    if (!skip || skip.size === 0) return [...order];
+    const filtered = order.filter((s) => !skip.has(s));
+    return filtered.length > 0 ? filtered : [...order];
+}
+
+/**
+ * Surplus teleport runes a druid camp trip can carry without touching `reserveLaws` (the quest's reserved Law runes).
+ */
+export function campKitTeleportRunes(
+    bank0: Readonly<Record<number, number>>,
+    reserveLaws = LEGENDS_LAWS,
+): Array<{ id: number; amount: number }> {
+    const surplusLaws = Math.min(4, Math.max(0, (bank0[LEGENDS_ITEMS.law] ?? 0) - reserveLaws));
+    if (surplusLaws <= 0) return [];
+    const out: Array<{ id: number; amount: number }> = [{ id: LEGENDS_ITEMS.law, amount: surplusLaws }];
+    const waters = Math.min(6, bank0[LEGENDS_ITEMS.water] ?? 0);
+    if (waters > 0) out.push({ id: LEGENDS_ITEMS.water, amount: waters });
+    const airs = Math.min(12, bank0[LEGENDS_ITEMS.air] ?? 0);
+    if (airs > 0) out.push({ id: LEGENDS_ITEMS.air, amount: airs });
+    return out;
 }
 
 // A chaos druid respawns 50 ticks after its death (all.npc respawnrate=50), so at a site with no other player a druid

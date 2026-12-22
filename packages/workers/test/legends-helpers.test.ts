@@ -38,12 +38,12 @@ import {
     recordLegendsDialogPage,
 } from '../src/quest/legends-helpers';
 import { enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon } from '../src/quest/legends-prep';
-import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
+import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
 import { acquireUnpoweredOrb, exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
-import { CAMP_CONTEST_FAST_REFUSALS, CAMP_CONTEST_SAMPLE_TICKS, CAMP_IDLE_LEAVE_TICKS, campLeaveReason, legendsDruidSiteOrder } from '../src/quest/legends-helpers';
+import { CAMP_CONTEST_FAST_REFUSALS, CAMP_CONTEST_SAMPLE_TICKS, CAMP_IDLE_LEAVE_TICKS, campKitTeleportRunes, campLeaveReason, legendsDruidSiteOrder, orderLegendsDruidSites, shouldLeaveContestedDruidSite } from '../src/quest/legends-helpers';
 import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/druid-loop-steps';
 import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
 import { parseSiteToken, RESOURCE_SITES } from '../../core/src/site-census';
@@ -82,6 +82,38 @@ describe('Legends ranarr druid sites', () => {
             expect(RESOURCE_SITES[key] as object).toEqual(box);
             expect(parseSiteToken(druidSitesTakenError('ranarr', [site as keyof typeof LEGENDS_DRUID_RESOURCE_SITE]))).toBe(key);
         }
+    });
+
+    test('shouldLeaveContestedDruidSite stays on the best live site when every remaining site is worse', () => {
+        // Without a census, leaves whenever another site remains.
+        expect(shouldLeaveContestedDruidSite('yanille', ['taverley', 'ardougne'])).toBe(true);
+        expect(shouldLeaveContestedDruidSite('yanille', [])).toBe(false);
+        // Live MoreHaggis snapshot: yanille=3 (62.4t/h), taverley=8 (166.3t/h), ardougne=2 (119.0t/h).
+        const live = { yanille: 3, taverley: 8, ardougne: 2 };
+        expect(shouldLeaveContestedDruidSite('yanille', ['taverley', 'ardougne'], live)).toBe(false);
+        expect(shouldLeaveContestedDruidSite('taverley', ['ardougne'], live)).toBe(true);
+        // Moves when a remaining site is empty or strictly beats the current rate.
+        expect(shouldLeaveContestedDruidSite('yanille', ['taverley', 'ardougne'], { yanille: 3, taverley: 0, ardougne: 2 })).toBe(true);
+        expect(shouldLeaveContestedDruidSite('yanille', ['ardougne'], { yanille: 8, ardougne: 1 })).toBe(true);
+    });
+
+    test('orderLegendsDruidSites skips inline-contested sites without emptying a single-site list', () => {
+        expect(orderLegendsDruidSites(['yanille', 'taverley', 'ardougne'], new Set(['yanille']))).toEqual(['taverley', 'ardougne']);
+        expect(orderLegendsDruidSites(['yanille'], new Set(['yanille']))).toEqual(['yanille']);
+        expect(orderLegendsDruidSites(['taverley', 'ardougne'])).toEqual(['taverley', 'ardougne']);
+    });
+
+    test('campKitTeleportRunes withdraws surplus teleport runes while preserving quest reserve laws', () => {
+        expect(campKitTeleportRunes({ 563: 6, 555: 20, 556: 50 })).toEqual([]);
+        expect(campKitTeleportRunes({ 563: 9, 555: 37, 556: 186 })).toEqual([
+            { id: 563, amount: 3 },
+            { id: 555, amount: 6 },
+            { id: 556, amount: 12 },
+        ]);
+        expect(campKitTeleportRunes({ 563: 15, 555: 2, 556: 0 })).toEqual([
+            { id: 563, amount: 4 },
+            { id: 555, amount: 2 },
+        ]);
     });
 });
 
@@ -898,6 +930,69 @@ describe('ensurePrayerPots', () => {
         } finally {
             h.listeners.clear();
         }
+    });
+
+    test('ensurePrayerPots skips inline-contested Yanille instead of walking back there', async () => {
+        const h = druidFarm(new Set(), { thieving: 99, agility: 99 });
+        const real = legendsDruidWalk.sceneGround;
+        legendsDruidWalk.sceneGround = h.sceneGround as typeof real;
+        try {
+            const outBank = await ensurePrayerPots(h.q, FARM_BANK, 3, { skipSites: new Set(['yanille']) });
+            expect(h.attacks.yanille).toBe(0);
+            expect(h.attacks.taverley).toBeGreaterThan(0);
+            expect(outBank[139]).toBe(2);
+        } finally {
+            legendsDruidWalk.sceneGround = real;
+            h.listeners.clear();
+        }
+    });
+
+    test('enterArdyDruidTower retries failed picklocks on the next tick and fails on missing Thieving level', async () => {
+        const makeHandle = (onPick: (attempt: number, msgs: Array<{ text: string; observationId: number; tick: number }>, setX: (nx: number) => void) => void) => {
+            let tick = 0;
+            let worldX = 2566;
+            let obs = 0;
+            let picks = 0;
+            const msgs: Array<{ text: string; observationId: number; tick: number }> = [];
+            const q: any = {
+                s: { tick: () => tick, direct: async () => {} },
+                pos: () => ({ worldX, worldZ: 3356, level: 0 }),
+                st: () => ({ gameMessages: msgs }),
+                travel: async () => { worldX = 2566; },
+                guard: async () => {},
+                findLoc: (pred: (l: any) => boolean) => [{ id: 2554, x: 2565, z: 3356, name: 'Door', optionsWithIndex: [{ text: 'Pick-lock', opIndex: 2 }] }].find(pred),
+                opIndex: (target: any, re: RegExp) => target.optionsWithIndex?.find((o: any) => re.test(o.text))?.opIndex ?? 0,
+                opLoc: async () => {
+                    picks++;
+                    tick += 1;
+                    onPick(picks, msgs, (nx) => { worldX = nx; });
+                    if (msgs.length > 0) msgs[msgs.length - 1]!.observationId = ++obs;
+                },
+                waitUntil: async (pred: () => boolean, maxTicks = 5) => {
+                    for (let i = 0; i < maxTicks; i++) {
+                        if (pred()) return true;
+                        tick += 1;
+                    }
+                    return pred();
+                },
+                fail: async (msg: string) => { throw new Error(msg); },
+            };
+            return { q, getTick: () => tick, getPicks: () => picks };
+        };
+
+        const ok = makeHandle((attempt, msgs, setX) => {
+            if (attempt < 3) msgs.push({ text: 'You fail to pick the lock.', observationId: 0, tick: attempt });
+            else setX(2564);
+        });
+        await enterArdyDruidTower(ok.q, 'ranarr');
+        expect(ok.getPicks()).toBe(3);
+        expect(ok.getTick()).toBeLessThanOrEqual(6);
+
+        const blocked = makeHandle((attempt, msgs) => {
+            msgs.push({ text: 'You need level 46 Thieving to pick this lock.', observationId: 0, tick: attempt });
+        });
+        await expect(enterArdyDruidTower(blocked.q, 'ranarr')).rejects.toThrow('Pick Lock needs Thieving 46');
+        expect(blocked.getPicks()).toBe(1);
     });
 
     test('snapeGrassToPick counts banked snape grass first', () => {
