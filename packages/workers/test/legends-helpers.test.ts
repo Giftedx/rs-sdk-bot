@@ -1211,8 +1211,9 @@ describe('Legends journal', () => {
         expect(legendsJournalEntry(14)).toEqual({ from: 'C', env: 'LEG_C2' });
         expect(legendsJournalEntry(21)).toEqual({ from: 'D', env: 'LEG_D_WATER' });
         expect(legendsJournalEntry(30)).toEqual({ from: 'D', env: 'LEG_D2' });
+        expect(legendsJournalEntry(32)).toEqual({ from: 'D', env: 'LEG_D2' });
         expect(legendsJournalEntry(45)).toEqual({ from: 'E' });
-        for (const stage of [0, 3, 8, 13, 19, 32, 35, 50]) expect(legendsJournalEntry(stage)).toBeUndefined();
+        for (const stage of [0, 3, 8, 13, 19, 35, 50]) expect(legendsJournalEntry(stage)).toBeUndefined();
     });
     test('summon patterns match server fire and water Nezikchened messages', () => {
         expect(LEGENDS_FIRE_SUMMON_RE.test('Nezikchened: Your faith will help you little here.')).toBe(true);
