@@ -50,6 +50,9 @@ import {
     recordLegendsDialogPage,
     LEGENDS_FINAL_HERO_READY_PATTERNS,
     isLegendsFinalHeroSummonLocked,
+    LEGENDS_FIRE_SUMMON_RE,
+    LEGENDS_WATER_SUMMON_RE,
+    classifyLegendsFightRefusal,
 } from '../../packages/workers/src/quest/legends-helpers';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -260,10 +263,25 @@ try {
                 : undefined;
             try {
             let target = -1, last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1;
+            let lastAttacked = -1, refuseMark = mark();
+            const refusedUntil = new Map<number, number>();
             const npcFirstSeen = new Map<string, number>();
             for (let t = 0; t < ticks && !done(); t++) {
                 const eats0 = q.stats.eats;
                 await q.guard(label);
+                if (texts.length > refuseMark) {
+                    const fresh = texts.slice(refuseMark);
+                    refuseMark = texts.length;
+                    if (lastAttacked >= 0) {
+                        for (const line of fresh) {
+                            const cd = classifyLegendsFightRefusal(line);
+                            if (cd !== null) {
+                                refusedUntil.set(lastAttacked, tick() + cd);
+                                if (target === lastAttacked) { target = -1; last = -100; }
+                            }
+                        }
+                    }
+                }
                 const d: any = q.s.sdk.getDialog();
                 let acted = q.stats.eats !== eats0;
                 const playerDelayed = Boolean((q.st() as any)?.player?.delayed);
@@ -275,7 +293,7 @@ try {
                     const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
                     if (b) { sip = tick(); acted = true; await held1(b); }
                 }
-                const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick());
+                const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick(), refusedUntil);
                 if (n && n.index !== target) { target = n.index; last = -100; }
                 if (!n) { flick?.release(); if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
                 const npcKey = `${n.id}:${n.index}`;
@@ -306,7 +324,7 @@ try {
                 // (OpNpcHandler: no input while delayed), and the 10 or 25 tick wait after it cost each new NPC of the
                 // final fight up to 23 ticks before its first hit.
                 const every = n.distance > 1 ? 4 : !phases.struck(n.index) ? 2 : alreadyEngaged ? 25 : 10;
-                if (!nezLocked && (toggled || tick() - last >= every)) { last = tick(); await attack(n); }
+                if (!nezLocked && (toggled || tick() - last >= every)) { last = tick(); lastAttacked = n.index; await attack(n); }
                 await q.waitTicks(1);
             }
             } finally {
@@ -528,7 +546,7 @@ try {
             useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30));
         const m4 = mark();
         await withPfm(async () => {
-            await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
+            await must('summon', drive('summon', [], () => seen(LEGENDS_FIRE_SUMMON_RE, m4) && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
             await fight('nezikchened', [NPC.nez], () => seen(/pile of ashes/i, m4), 600);
         });
         await shut();
@@ -886,26 +904,31 @@ try {
         if (process.env.LEG_D2 === '1') { await segDFinal(); return; }
         const boulderAt = [{ x: 2373, z: 4692 }, { x: 2386, z: 4689 }, { x: 2392, z: 4678 }].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
         const pushStand = { x: boulderAt.x + 2, z: boulderAt.z };
-        await toRope();
-        q.milestone('landing');
-        let stab = -100, take = -100, vSeenAt = -1;
-        for (let t = 0; t < 120 && !q.has(ITEM.daggerDone); t++) {
-            await q.guard('viyeldi');
-            const v = npcsOf([NPC.viyeldi])[0];
-            if (v && vSeenAt < 0) vSeenAt = tick();
-            // viyeldi.rs2:10-16 runs npc_add; p_teleport; p_delay(0); npc_setmode; p_delay(0) = 2 ticks before unlock.
-            if (v && q.has(ITEM.dagger) && tick() - vSeenAt >= 2 && tick() - stab >= 3) { stab = tick(); await q.useOnNpc(ITEM.dagger, v); }
-            else if (!v && open()) await q.s.sdk.sendClickDialog(0);
-            else if (!v && tick() - take >= 6) { take = tick(); await q.s.direct({ type: 'pickupItem', x: 2379, z: 4712, itemId: ITEM.hat, reason: 'SDK' }); }
-            await q.waitTicks(1);
+        const skipViyeldi = process.env.LEG_D_WATER === '1' || q.has(ITEM.daggerDone);
+        if (!skipViyeldi) {
+            await toRope();
+            q.milestone('landing');
+            let stab = -100, take = -100, vSeenAt = -1;
+            for (let t = 0; t < 120 && !q.has(ITEM.daggerDone); t++) {
+                await q.guard('viyeldi');
+                const v = npcsOf([NPC.viyeldi])[0];
+                if (v && vSeenAt < 0) vSeenAt = tick();
+                // viyeldi.rs2:10-16 runs npc_add; p_teleport; p_delay(0); npc_setmode; p_delay(0) = 2 ticks before unlock.
+                if (v && q.has(ITEM.dagger) && tick() - vSeenAt >= 2 && tick() - stab >= 3) { stab = tick(); await q.useOnNpc(ITEM.dagger, v); }
+                else if (!v && open()) await q.s.sdk.sendClickDialog(0);
+                else if (!v && tick() - take >= 6) { take = tick(); await q.s.direct({ type: 'pickupItem', x: 2379, z: 4712, itemId: ITEM.hat, reason: 'SDK' }); }
+                await q.waitTicks(1);
+            }
+            if (!q.has(ITEM.daggerDone)) await q.fail('viyeldi not stabbed');
+            await q.waitUntil(() => !npcsOf([NPC.viyeldi]).length, 14);
+            await shut();
+            q.milestone('viyeldi');
         }
-        if (!q.has(ITEM.daggerDone)) await q.fail('viyeldi not stabbed');
-        await q.waitUntil(() => !npcsOf([NPC.viyeldi]).length, 14);
-        await shut();
-        q.milestone('viyeldi');
-        await traverse(toCave, 'C');
-        await walk('barrier south', { x: 2421, z: 4691 }, 0);
-        await opUntil('barrier south', LOC.barrier, 1, () => !north(), [], 30, 6);
+        if (north()) {
+            if (pocket() !== 'C') await traverse(toCave, 'C');
+            await walk('barrier south', { x: 2421, z: 4691 }, 0);
+            await opUntil('barrier south', LOC.barrier, 1, () => !north(), [], 30, 6);
+        }
         const goPushStand = async (label: string) => {
             const liveB = npcsOf([NPC.boulder]).filter(n => q.cheb(n.tileX ?? n.x, n.tileZ ?? n.z) <= 6)[0];
             const bPos = liveB ? { x: liveB.tileX ?? liveB.x, z: liveB.tileZ ?? liveB.z } : boulderAt;
@@ -921,7 +944,7 @@ try {
         const m = mark();
         const pushBoulder = () => { const b = npcsOf([NPC.boulder]).filter(n => q.cheb(n.x, n.z) <= 4)[0]; return b ? q.s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: 1, reason: 'SDK' }) : undefined; };
         await withPfm(async () => {
-            await must('reveal', drive('reveal', [], () => npcsOf([NPC.nez]).length > 0, 60, pushBoulder, 8));
+            await must('reveal', drive('reveal', [], () => seen(LEGENDS_WATER_SUMMON_RE, m) && !open(), 60, pushBoulder, 8));
             await fight('nezikchened water', [NPC.nez], () => seen(/falls to the floor in a pile of ashes/i, m), 900, { boost: true });
         });
         await shut();

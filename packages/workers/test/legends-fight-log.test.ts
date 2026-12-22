@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { legendsFightLog, legendsFightTarget, type LegendsFightHit } from '../src/quest/legends-helpers';
+import {
+    LEGENDS_CONTESTED_IGNORE_TICKS,
+    LEGENDS_NOT_YOURS_IGNORE_TICKS,
+    classifyLegendsFightRefusal,
+    legendsFightLog,
+    legendsFightTarget,
+    type LegendsFightHit,
+} from '../src/quest/legends-helpers';
 
 test('an attacking Irvig takes priority over a closer or locked idle copy in single combat', () => {
     const idle = { id: 937, index: 3913, distance: 1, targetIndex: -1, optionsWithIndex: [{ opIndex: 2, text: 'Attack' }] };
@@ -12,6 +19,25 @@ test('an attacking Irvig takes priority over a closer or locked idle copy in sin
     expect(legendsFightTarget([idle, { ...attacker, reachable: false }], 3913, 1, 7300)).toBe(idle);
     expect(legendsFightTarget([idle, { ...attacker, hp: 0, lastCombatTick: 7299 }], 3913, 1, 7300)).toBe(idle);
     expect(legendsFightTarget([], 3913, 1, 7300)).toBeUndefined();
+});
+
+test('legendsFightTarget skips NPCs targeting another player and honors refusedUntil cooldowns', () => {
+    const base = { id: 934, distance: 1, optionsWithIndex: [{ opIndex: 2, text: 'Attack' }] };
+    const rivalNez = { ...base, index: 13956, targetIndex: 33078, hp: 100 };
+    const ownNez = { ...base, index: 14001, targetIndex: 32769, distance: 2, hp: 150 };
+    const idleNez = { ...base, index: 14002, targetIndex: -1, distance: 3, hp: 150 };
+    // Never locks onto a rival's Nezikchened even when it is the only one present.
+    expect(legendsFightTarget([rivalNez], 13956, 1, 5500)).toBeUndefined();
+    // Picks our own Nezikchened over a closer rival instance.
+    expect(legendsFightTarget([rivalNez, ownNez], 13956, 1, 5500)).toBe(ownNez);
+    // Honors refusedUntil until expiry, then falls back to the next free instance.
+    const refused = new Map([[14002, 5508]]);
+    expect(legendsFightTarget([idleNez], -1, 1, 5500, refused)).toBeUndefined();
+    expect(legendsFightTarget([idleNez], -1, 1, 5508, refused)).toBe(idleNez);
+    // Refusal classifier matches server multi-player messages.
+    expect(classifyLegendsFightRefusal("It's not after you...")).toBe(LEGENDS_NOT_YOURS_IGNORE_TICKS);
+    expect(classifyLegendsFightRefusal('Someone else is fighting that.')).toBe(LEGENDS_CONTESTED_IGNORE_TICKS);
+    expect(classifyLegendsFightRefusal('You hit the demon.')).toBeNull();
 });
 
 const hit = (tick: number, targetIndex: number, damage = 5): LegendsFightHit =>

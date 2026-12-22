@@ -789,12 +789,37 @@ export function shouldBurnLegendsBlessPrayer(points: number): boolean {
     return points > LEGENDS_BLESS_MAX_PRAYER;
 }
 
+export const LEGENDS_FIRE_SUMMON_RE = /Your faith will help you little here|sense of hopelessness fills your body/i;
+export const LEGENDS_WATER_SUMMON_RE = /Now I am revealed to you|rock is motionless and impossible to budge/i;
+export const LEGENDS_NOT_YOURS_IGNORE_TICKS = 600;
+export const LEGENDS_CONTESTED_IGNORE_TICKS = 8;
+
+/** Returns how long to ignore an attacked NPC instance after a multi-player refusal message, or null. */
+export function classifyLegendsFightRefusal(text: string): number | null {
+    if (/It's not after you/i.test(text)) return LEGENDS_NOT_YOURS_IGNORE_TICKS;
+    if (/Someone else is fighting that/i.test(text)) return LEGENDS_CONTESTED_IGNORE_TICKS;
+    return null;
+}
+
 // The caller supplies only the current fight's NPCs, nearest first. Single combat refuses a
 // different instance while the aggressor keeps hitting us (player_combat.rs2 player_in_combat_check).
-export function legendsFightTarget<T extends { index: number; targetIndex: number }>(nearby: readonly T[], locked: number, selfSlot: number | undefined, tick: number): T | undefined {
+// Skip dead, unreachable, temporarily refused, and rival-targeted instances so another player's
+// Nezikchened or hero cannot hijack the fight (nezikchened.rs2:58-62).
+export function legendsFightTarget<T extends { index: number; targetIndex: number; hp?: number | null; reachable?: boolean }>(
+    nearby: readonly T[],
+    locked: number,
+    selfSlot: number | undefined,
+    tick: number,
+    refusedUntil?: ReadonlyMap<number, number>,
+): T | undefined {
     const me = selfSlot !== undefined && Number.isSafeInteger(selfSlot) && selfSlot >= 0 ? 32768 + selfSlot : undefined;
-    const attacker: T | null = findAttackerNpc({ nearbyNpcs: nearby, tick }, me);
-    return attacker ?? nearby.find(n => n.index === locked) ?? nearby[0];
+    const eligible = nearby.filter(n => n.hp !== 0 && n.reachable !== false && (refusedUntil?.get(n.index) ?? -Infinity) <= tick);
+    const attacker: T | null = findAttackerNpc({ nearbyNpcs: eligible, tick }, me);
+    if (attacker) return attacker;
+    const free = me === undefined
+        ? eligible
+        : eligible.filter(n => typeof n.targetIndex !== 'number' || n.targetIndex < 32768 || n.targetIndex === me);
+    return free.find(n => n.index === locked) ?? free[0];
 }
 
 // One phase of a Legends fight: one NPC instance from its first sighting to its last. The final fight at the evil pole
@@ -910,6 +935,7 @@ const LEGENDS_JOURNAL_STAGES: ReadonlyArray<readonly [number, RegExp]> = [
     [30, /I've got a Yommi tree totem pole, I need to place this somewhere/i],
     [25, /I can now try to grow a Yommi tree/i],
     [22, /I need to collect some sacred water in order to grow a Yommi tree/i],
+    [21, /returned it to the spirit, but it turned into the demon/i],
     [19, /A strange spirit seems to be guarding the sacred water/i],
     [20, /I need to find a way to get some sacred water/i],
     [18, /which gave me access to a strange cave/i],
@@ -938,10 +964,10 @@ export function legendsJournalStage(body: string): number | undefined {
 
 // The segment that a journal stage starts, and the switch of its later start: the stages where a segment of
 // quest-legends.ts begins (the presets quest_legends_b to _e). Another stage has no entry.
-export type LegendsJournalEntry = { from: 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B2' | 'LEG_C2' | 'LEG_D2' };
+export type LegendsJournalEntry = { from: 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B2' | 'LEG_C2' | 'LEG_D2' | 'LEG_D_WATER' };
 const LEGENDS_JOURNAL_ENTRIES: Readonly<Record<number, LegendsJournalEntry>> = {
     5: { from: 'B' }, 11: { from: 'B', env: 'LEG_B2' }, 12: { from: 'C' }, 14: { from: 'C', env: 'LEG_C2' },
-    20: { from: 'D' }, 30: { from: 'D', env: 'LEG_D2' }, 45: { from: 'E' },
+    20: { from: 'D' }, 21: { from: 'D', env: 'LEG_D_WATER' }, 30: { from: 'D', env: 'LEG_D2' }, 45: { from: 'E' },
 };
 export const legendsJournalEntry = (stage: number): LegendsJournalEntry | undefined => LEGENDS_JOURNAL_ENTRIES[stage];
 
