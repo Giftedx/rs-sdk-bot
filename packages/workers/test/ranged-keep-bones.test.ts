@@ -5,6 +5,7 @@ import {
     keepBonePickup,
     rangedTrainOptions,
     selectRecoveredArrows,
+    shouldEndRangedTrainTrip,
     shouldEquipRecoveredArrows,
 } from '../src/combat/ranged';
 
@@ -54,5 +55,20 @@ describe('ranged-train RANGED_KEEP_BONES', () => {
         // Respects own-kill loot filter
         expect(selectRecoveredArrows(ground, 882, kill, 5, true, bounds, g => g.x === 3226))
             .toEqual([ground[2]!]);
+    });
+
+    test('shouldEndRangedTrainTrip stays on trip with 1-2 arrows until empty or upgraded', () => {
+        // Stays on trip when carried ammo is 1 or 2 and stock fell below MIN_TRIP_ARROWS (nextArrowId === undefined)
+        expect(shouldEndRangedTrainTrip({ carriedAmmo: 2, activeKit: false, bowId: 841, arrowId: 882, nextBowId: 841, nextArrowId: undefined })).toBe(false);
+        expect(shouldEndRangedTrainTrip({ carriedAmmo: 1, activeKit: false, bowId: 841, arrowId: 882, nextBowId: 841, nextArrowId: undefined })).toBe(false);
+        expect(shouldEndRangedTrainTrip({ carriedAmmo: 1, activeKit: true, bowId: 841, arrowId: 882, nextBowId: 843, nextArrowId: 884 })).toBe(false);
+        // Ends trip as soon as carried ammo reaches 0
+        expect(shouldEndRangedTrainTrip({ carriedAmmo: 0, activeKit: false, bowId: 841, arrowId: 882, nextBowId: 841, nextArrowId: 882 })).toBe(true);
+        expect(shouldEndRangedTrainTrip({ carriedAmmo: 0, activeKit: true, bowId: 841, arrowId: 882 })).toBe(true);
+        // Ends trip when a strictly better bow or arrow is owned in bank (!activeKit)
+        expect(shouldEndRangedTrainTrip({ carriedAmmo: 20, activeKit: false, bowId: 841, arrowId: 882, nextBowId: 843, nextArrowId: 882 })).toBe(true);
+        expect(shouldEndRangedTrainTrip({ carriedAmmo: 20, activeKit: false, bowId: 841, arrowId: 882, nextBowId: 841, nextArrowId: 884 })).toBe(true);
+        // Stays on trip when best owned bow and arrow match current trip gear
+        expect(shouldEndRangedTrainTrip({ carriedAmmo: 20, activeKit: false, bowId: 841, arrowId: 882, nextBowId: 841, nextArrowId: 882 })).toBe(false);
     });
 });

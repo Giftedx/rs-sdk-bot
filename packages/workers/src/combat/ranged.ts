@@ -184,6 +184,21 @@ export function selectRecoveredArrows<T extends { id: number; x: number; z: numb
     return eligible.slice(0, wide ? 4 : 2);
 }
 
+export function shouldEndRangedTrainTrip(opts: {
+    carriedAmmo: number;
+    activeKit: boolean;
+    bowId: number;
+    arrowId: number;
+    nextBowId?: number;
+    nextArrowId?: number;
+}): boolean {
+    if (opts.carriedAmmo < 1) return true;
+    if (opts.activeKit) return false;
+    if (opts.nextBowId !== undefined && opts.nextBowId !== opts.bowId) return true;
+    if (opts.nextArrowId !== undefined && opts.nextArrowId !== opts.arrowId) return true;
+    return false;
+}
+
 export function selectRangedTarget(
     npcs: readonly NearbyNpc[],
     plane: number | undefined,
@@ -1319,7 +1334,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             try {
             while (tripKills < o.killsPerTrip && lostTargets < 5 && level() < o.target && !over() && s.tick() - start < o.cap - 500) {
                 await heal();
-                if (held(arrow.id) + countPackItems(eq(), arrow.id) < 3) break;
+                if (held(arrow.id) + countPackItems(eq(), arrow.id) < (kitThrown ? MIN_TRIP_ARROWS : 1)) break;
                 if (shouldEquipRecoveredArrows(countPackItems(eq(), arrow.id), held(arrow.id))) await equip(arrow.id);
                 const target = selectRangedTarget(st()?.nearbyNpcs ?? [], st()?.player?.level, penBounds);
                 if (!target) {
@@ -1494,7 +1509,12 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                     picked += await pickup(item.id, item.x, item.z, false);
                 }
                 console.log('RANGED_TRAIN_KILL ' + JSON.stringify({ kills, level: level(), xp: xp() - startXp, ammo: sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS), picked, hp: hp(), tick: s.tick() }));
-                if (activeKit ? countPackItems(owned(), kitThrown ? activeKit.bow : activeKit.arrow) < MIN_TRIP_ARROWS : bestBow(owned(), level())?.id !== bow.id || chooseArrow(owned(), bow.req, level())?.id !== arrow.id) {
+                const carriedAmmo = held(arrow.id) + countPackItems(eq(), arrow.id);
+                const upgradeBowId = activeKit ? undefined : bestBow(owned(), level())?.id;
+                const upgradeArrowId = activeKit ? undefined : chooseArrow(owned(), bow.req, level())?.id;
+                if (kitThrown && activeKit
+                    ? countPackItems(owned(), activeKit.bow) < MIN_TRIP_ARROWS
+                    : shouldEndRangedTrainTrip({ carriedAmmo, activeKit: !!activeKit, bowId: bow.id, arrowId: arrow.id, nextBowId: upgradeBowId, nextArrowId: upgradeArrowId })) {
                     break;
                 }
             }
