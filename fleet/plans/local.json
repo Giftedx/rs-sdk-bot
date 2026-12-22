@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797904108690,
+ "at": 1797904729134,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -182,6 +182,35 @@
    "enabled": false,
    "repeat": false,
    "goal": "DeadHaggis Shield of Arrav helper (live-runner --arrav-alt); idle and logged out until the run needs it",
+   "role": "quest"
+  },
+  {
+   "account": "NotHaggis",
+   "script": "scripts/ironman-live-run/live-runner.ts",
+   "args": [
+    "--account",
+    "NotHaggis",
+    "--alt",
+    "Mightyrod",
+    "--arrav-alt",
+    "SidePiece",
+    "--plan",
+    "optimized",
+    "--resume",
+    "--ready-only"
+   ],
+   "enabled": true,
+   "repeat": false,
+   "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside MoreHaggis and DeadHaggis: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
+   "role": "rehearsal"
+  },
+  {
+   "account": "SidePiece",
+   "script": "",
+   "args": [],
+   "enabled": false,
+   "repeat": false,
+   "goal": "NotHaggis Shield of Arrav helper (live-runner --arrav-alt); idle and logged out until the run needs it",
    "role": "quest"
   }
  ],
