@@ -362,3 +362,21 @@ test('runSmithBatch without io targets VARROCK_WEST_NORTH_ANVIL directly and wai
   expect(botDialogClicks).toBe(0);
  }finally{g.stop();}
 });
+
+// A close packet leaves the old bank open in the client until the next tick. The walk to a far bank must still start.
+test('tryDirectBankOpen refuses a bank that is still open far from the wanted bank',async()=>{
+ const g=fake({at:[2949,3368]});
+ g.s.client.collectBotState=()=>{};
+ let at=[2949,3368,0];
+ g.s.sdk.getState=()=>({tick:g.s.tick(),player:{worldX:at[0],worldZ:at[1],level:at[2],lifeId:1,respawnCount:0},inventory:g.held(),equipment:[],gameMessages:[],
+  bank:{isOpen:true,items:g.bank},interface:{isOpen:false,interfaceId:-1,options:[]},nearbyLocs:[],nearbyNpcs:[],skills:[]});
+ g.s.bankObservation=()=>({generation:2,at:Date.now(),items:g.bank});
+ const yanille={x:2612,z:3094,level:0};
+ try{
+  expect(await tryDirectBankOpen(g.s,yanille,{boundsRadius:4,rangeRadius:14,timeoutTicks:5})).toBe(false);
+  at=[2612,3094,1];
+  expect(await tryDirectBankOpen(g.s,yanille,{boundsRadius:4,rangeRadius:14,timeoutTicks:5})).toBe(false);
+  at=[2610,3092,0];
+  expect(await tryDirectBankOpen(g.s,yanille,{boundsRadius:4,rangeRadius:14,timeoutTicks:5})).toBe(true);
+ }finally{g.stop();}
+});

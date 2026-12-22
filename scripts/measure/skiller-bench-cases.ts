@@ -1684,6 +1684,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Herblore: 98, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
         bank: [{ id: 1333, count: 1 }, { id: 127, count: 112 }, { id: 259, count: 28 }, { id: 221, count: 28 }] },
     },
+    // The vial trip right after an identify at the Falador bank, coins in the pack. The close packet leaves that bank open
+    // in the client for a tick, and the trip must still walk to Yanille before it banks and decants.
+    {
+      key: 'extra:herb-vials-from-falador', script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=2500', 'DRUID_SITE=taverley', 'WIZARDS_VIALS=1', 'HERB_SHOP_SUPPLIES=0'],
+      pass: s => ok(s) && /^HERBLORE_DRUIDS_PLAN \{"kind":"identify"[^\n]*\n[^\0]*?^HERBLORE_DRUIDS_PLAN \{"kind":"gather_vials"/m.test(s)
+        && (s.match(/^DRUID_DECANT recovered=7 /gm) ?? []).length === 4 && /"level":99,.*"druidTrips":0,"vialsPicked":0,"vialsFilled":28/.test(s),
+      output: /herblore-druids herblore=98->99 .*ticks=(\d+)/, timeoutMs: 240_000,
+      presetConfig: { position: { x: 2946, z: 3369, level: 0 },
+        skills: { Herblore: 98, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
+        inventory: [{ id: 995, count: 1000 }, { id: 209, count: 5 }],
+        bank: [{ id: 1333, count: 1 }, { id: 127, count: 112 }, { id: 259, count: 23 }, { id: 221, count: 28 }] },
+    },
     // Druid site lists (druid-site-contest.ts) with an IronHaggis-like kit at Herblore 92, to Herblore 93: vials of
     // water and secondaries banked so a trip's herbs brew. `-to-taverley` starts in the Yanille druid room (a restart
     // mid-trip) with Taverley first in the list: the walk out, Taverley trips and their brews. `-contest-switch` counts
