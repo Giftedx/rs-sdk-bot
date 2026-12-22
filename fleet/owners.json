@@ -427,6 +427,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-94bee84f-6018-40aa-b4c7-e4af2251229c"
+  },
+  "NotHaggis": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-fd3df90f-ecf7-463b-b47a-67c864769f78"
   }
  }
 }
