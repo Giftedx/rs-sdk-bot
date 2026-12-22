@@ -1334,7 +1334,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             try {
             while (tripKills < o.killsPerTrip && lostTargets < 5 && level() < o.target && !over() && s.tick() - start < o.cap - 500) {
                 await heal();
-                if (held(arrow.id) + countPackItems(eq(), arrow.id) < 1) break;
+                if (held(arrow.id) + countPackItems(eq(), arrow.id) < (kitThrown ? MIN_TRIP_ARROWS : 1)) break;
                 if (shouldEquipRecoveredArrows(countPackItems(eq(), arrow.id), held(arrow.id))) await equip(arrow.id);
                 const target = selectRangedTarget(st()?.nearbyNpcs ?? [], st()?.player?.level, penBounds);
                 if (!target) {
@@ -1512,7 +1512,9 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 const carriedAmmo = held(arrow.id) + countPackItems(eq(), arrow.id);
                 const upgradeBowId = activeKit ? undefined : bestBow(owned(), level())?.id;
                 const upgradeArrowId = activeKit ? undefined : chooseArrow(owned(), bow.req, level())?.id;
-                if (shouldEndRangedTrainTrip({ carriedAmmo, activeKit: !!activeKit, bowId: bow.id, arrowId: arrow.id, nextBowId: upgradeBowId, nextArrowId: upgradeArrowId })) {
+                if (kitThrown && activeKit
+                    ? countPackItems(owned(), activeKit.bow) < MIN_TRIP_ARROWS
+                    : shouldEndRangedTrainTrip({ carriedAmmo, activeKit: !!activeKit, bowId: bow.id, arrowId: arrow.id, nextBowId: upgradeBowId, nextArrowId: upgradeArrowId })) {
                     break;
                 }
             }
