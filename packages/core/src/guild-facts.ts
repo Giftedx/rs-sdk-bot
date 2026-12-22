@@ -93,11 +93,19 @@ export function priestPerilJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// %blackarmgang 3 (joined) in blackarmgang_journal.rs2. Each joined page says so, with or without the shield halves. No
+// earlier stage opens a gate, and a Phoenix member's page names the Phoenix Gang.
+export function blackArmJournalStage(body: string): number | undefined {
+    return /allowed me to join the Black Arm Gang\b/i.test(cleanGuildText(body)) ? 3 : undefined;
+}
+
 // Quests whose journal names the stage that their gates test (quest varps never reach the client). A walk with no route
 // reads the journal of each one that the quest list shows started, and plans again with the stage as a lower bound:
-// an account between the Paterdomus gates (gates.rs2) has a route out only from %priestperil 5.
+// an account between the Paterdomus gates (gates.rs2) has a route out only from %priestperil 5, and one inside the Black
+// Arm HQ (blackarmdoor, quest_blackarmgang.rs2) only from %blackarmgang 3.
 export const JOURNAL_STAGES: readonly { varp: string; questId: number; title: string; stage: (body: string) => number | undefined }[] = [
     { varp: 'priestperil', questId: 8115, title: 'Priest in Peril', stage: priestPerilJournalStage },
+    { varp: 'blackarmgang', questId: 7345, title: 'Shield of Arrav', stage: blackArmJournalStage },
 ];
 export function startedJournalQuests(client: any): string[] {
     const flags = questFlags(client) ?? [];

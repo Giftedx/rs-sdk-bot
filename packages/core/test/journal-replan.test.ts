@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import { goTo } from '../src/walk';
 import { journalGuildStage, startedJournalQuests } from '../src/guild-observation';
-import { doorBlocks } from '../src/world';
+import { doorBlocks, getKnownDoorFacts } from '../src/world';
 
 const PRIEST = 8115, STARTED = 0xf8f800, COMPLETE = 0x00f800;
 const STAGE5 = 'Priest in Peril|I need to find the key to his cell and free him.';
@@ -70,3 +70,23 @@ test('a journal stage below the gate still gives no route, and a quest not start
     expect(none.clicks).toBe(0);
     expect(none.actors.length).toBe(1);
 }, 5000);
+
+// NotHaggis plan-19-qp-free-early restarted inside the Black Arm HQ (3188,3388) with both shield halves: bank-all failed
+// "no route to 3185,3436,0", because blackarmdoor opens from %blackarmgang 3 and no journal gave that stage.
+test('the Shield of Arrav journal of a Black Arm member opens the Black Arm HQ door', () => {
+    const door = getKnownDoorFacts().find(d => d.loc === 'blackarmdoor')!;
+    const joined = [
+        // blackarmgang_journal.rs2 at %blackarmgang 3: both halves held, and no half held.
+        '@str@With the help of a Fellow Adventurer, I was able to obtain|@str@two Phoenix Crossbows. I gave them to Katrine and she|@str@allowed me to join the Black Arm Gang.|',
+        '@dbl@I gave them to @dre@Katrine@dbl@ and she|@dbl@allowed me to join the @dre@Black Arm Gang@dbl@. I can now search|',
+    ];
+    for (const body of joined) {
+        const found = journalGuildStage('Shield of Arrav', body);
+        expect(found).toEqual({ key: 'blackarmgang', lowerBound: 3 });
+        expect(doorBlocks(door, { skills: {}, varps: {}, items: [], questStages: { [found!.key]: found!.lowerBound } } as any)).toBe(false);
+    }
+    expect(doorBlocks(door, { skills: {}, varps: {}, items: [] } as any)).toBe(true);
+    // %blackarmgang 2 and a Phoenix member: the door stays shut.
+    expect(journalGuildStage('Shield of Arrav', '@dbl@She offered to let me join the gang in return for|@dbl@stealing two @dre@Phoenix Crossbows@dbl@')).toBeNull();
+    expect(journalGuildStage('Shield of Arrav', '@str@gave this Report to Straven and he allowed me to join the|@str@Phoenix Gang.|')).toBeNull();
+});

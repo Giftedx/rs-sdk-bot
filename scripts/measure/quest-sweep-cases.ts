@@ -1425,6 +1425,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready',
         presetConfig: { ...PRESETS.quest_arrav_helper_ready!, inventory: [], varps: { ...PRESETS.quest_arrav_helper_ready!.varps, 146: 9 } } }],
       pass: s => ok(s) && s.includes('ARRAV_RESUME {"black":3,') && s.includes('helper=left helperDone=false') && !s.includes('MILESTONE trade') },
+    // The whole plan-19 row from NotHaggis's restart state: logged out inside the Black Arm HQ with both halves in the
+    // pack. The row's first step is a bank trip, so the walker needs the journal stage that opens blackarmdoor.
+    { key: 'extra:arrav-ironman-hq-restart-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_arrav', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-free-early'],
+      presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3188, z: 3388, level: 0 }, varps: { ...PRESETS.quest_arrav!.varps, 145: 3 }, coins: 0,
+        inventory: [759, 763, 765].map(id => ({ id, count: 1 })), bank: [{ id: 995, count: 21_593 }] },
+      companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready',
+        presetConfig: { ...PRESETS.quest_arrav_helper_ready!, inventory: [], varps: { ...PRESETS.quest_arrav_helper_ready!.varps, 146: 9 } } }],
+      pass: (s: string) => /^WALK_JOURNAL_REPLAN .*"blackarmgang":3.*"ok":true/m.test(s) && /^PLAN_ROW_DONE /m.test(s) },
     // The helper's pre-stage after Baraek (%phoenixgang 4): it goes on at Straven, with no coins and no Reldo talk.
     { key: 'extra:arrav-helper-resume-phoenix-4', script: 'scripts/generated/quest-arrav.ts', preset: 'quest_arrav_helper', scriptArgs: ['--prepare-helper'],
       presetConfig: { ...PRESETS.quest_arrav_helper!, position: { x: 3218, z: 3434, level: 0 }, coins: 0, equipment: [], inventory: [],
