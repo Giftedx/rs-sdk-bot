@@ -38,7 +38,8 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     turael: { id: 70, name: 'Turael', pos: TURAEL },
     vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
 };
-const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, ROPE = 954, ANTIDOTE = 175;
+const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, ANTIDOTE = 175;
+const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
 const DRAMEN_STAFF = 772, DIAMOND = 1601;
@@ -120,20 +121,25 @@ export const VANNAKA_CAMPS = {
     'blue dragons': camp(2896, 9766, [52]),
     // Taverley Dungeon NW chamber (13 pure-melee Hellhound spawns on m44_153, 116 HP; Dusty key + Anti-dragon shield for crossing).
     'hellhounds': camp(2860, 9840, [49]),
+    // Fremennik Slayer Cave (22 Turoth spawns on m42_156, 76-81 HP, pure melee; Leaf-bladed spear required).
+    'turoth': camp(2722, 10008, [1627, 1628, 1629, 1630]),
+    // Fremennik Slayer Cave (5 Kurask spawns on m42_156, 97 HP, pure melee; Leaf-bladed spear required).
+    'kurask': camp(2694, 9997, [1608, 1609]),
 };
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
-// Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/spear/quest/ranged-multi).
+// Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/quest/ranged-multi).
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
     'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'red dragons', 'black dragons',
-    'greater demons', 'black demons', 'vampires', 'dagannoth', 'turoth',
-    'infernal mages', 'aberrant specters', 'abyssal demons', 'kurask', 'gargoyles', 'dust devils',
+    'greater demons', 'black demons', 'vampires', 'dagannoth',
+    'infernal mages', 'aberrant specters', 'abyssal demons', 'gargoyles', 'dust devils',
     'nechryael', 'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
 ]);
-const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies']);
+const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies', 'turoth', 'kurask']);
 const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds']);
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
+const LEAF_BLADE_TASKS: ReadonlySet<string> = new Set(['turoth', 'kurask']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
-    'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves',
+    'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask',
 ]);
 const BOOST_TASKS: ReadonlySet<string> = new Set([
     ...HIGH_HP_TASKS, 'blue dragons', 'kalphite', 'pyrefiends', 'cockatrice',
@@ -171,6 +177,9 @@ export function shouldSkipSlayerTask(
         hasTrollheimTele?: boolean;
         hasDustyKey?: boolean;
         hasAntiDragonShield?: boolean;
+        hasLeafBladedSpear?: boolean;
+        attackLevel?: number;
+        totalCoins?: number;
     },
 ): boolean {
     if (Object.hasOwn(SLAYER_CAMPS, name)) return false; // Turael cannot skip his own table (~has_turael_task).
@@ -182,6 +191,13 @@ export function shouldSkipSlayerTask(
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
     if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && opts.coins < 5_100;
+    if (LEAF_BLADE_TASKS.has(name)) {
+        const reqSlayer = name === 'kurask' ? 70 : 55;
+        const cash = opts.totalCoins ?? opts.coins;
+        return (opts.slayerLevel ?? 1) < reqSlayer
+            || (opts.attackLevel ?? 50) < 50
+            || (!opts.hasLeafBladedSpear && cash < LEAF_BLADED_SPEAR_MIN_COINS);
+    }
     return false;
 }
 
@@ -1145,6 +1161,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     const fromMaster = name === 'banshees' && !worn(EARMUFFS) && !held(EARMUFFS);
     const needNosePeg = name === 'bloodveld' && !worn(NOSE_PEG) && !held(NOSE_PEG);
     const needMirror = MIRROR_TASKS.has(name) && !worn(MIRROR_SHIELD) && !held(MIRROR_SHIELD);
+    const needLeafBlade = LEAF_BLADE_TASKS.has(name) && !worn(LEAF_BLADED_SPEAR) && !held(LEAF_BLADED_SPEAR);
     const buy = async (shop: RegExp, where: Point, id: number, total: number) => {
         const amount = total - held(id);
         if (amount <= 0) return;
@@ -1191,6 +1208,34 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             // Buy from Vannaka right in place when in Edgeville Dungeon, else Turael (identical slayershop.inv).
             const nearVannaka = inEdgeDungeon(s.sdk.getState()?.player);
             await buy(nearVannaka ? /^Vannaka$/i : /^Turael$/i, nearVannaka ? VANNAKA : TURAEL, MIRROR_SHIELD, 1);
+        }
+    }
+    if (needLeafBlade) {
+        if (countById(s.bankView?.() ?? [], LEAF_BLADED_SPEAR) > 0) {
+            await leaveCamp(s, walk, stop);
+            const p = s.sdk.getState()?.player;
+            if (!p) throw Error('Slayer leaf-bladed spear bank start unknown');
+            if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+            if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer leaf-bladed spear bank unavailable');
+            try {
+                await withdrawFastOrBot(s, [{ id: LEAF_BLADED_SPEAR, amount: 1 }]);
+            } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+        }
+        if (!held(LEAF_BLADED_SPEAR) && !worn(LEAF_BLADED_SPEAR)) {
+            if (held(995) < LEAF_BLADED_SPEAR_MIN_COINS) {
+                await leaveCamp(s, walk, stop);
+                const p = s.sdk.getState()?.player;
+                if (!p) throw Error('Slayer leaf-bladed spear coin bank start unknown');
+                if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+                if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer leaf-bladed spear coin bank unavailable');
+                try {
+                    const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+                    const withdraw = Math.min(LEAF_BLADED_SPEAR_MIN_COINS - held(995), countById(bankItems, 995));
+                    if (withdraw > 0) await withdrawFastOrBot(s, [{ id: 995, amount: withdraw }]);
+                } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+            }
+            const nearVannaka = inEdgeDungeon(s.sdk.getState()?.player);
+            await buy(nearVannaka ? /^Vannaka$/i : /^Turael$/i, nearVannaka ? VANNAKA : TURAEL, LEAF_BLADED_SPEAR, 1);
         }
     }
     if (name === 'cave crawlers') {
@@ -1518,11 +1563,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const taverleyTask = TAVERLEY_TASKS.has(task.name);
     const deferProtect = bloodveld || trolls || waterfall;
     const mirror = MIRROR_TASKS.has(task.name);
+    const leafBlade = LEAF_BLADE_TASKS.has(task.name);
     const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left);
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
     const nosePegWorn = () => s.sdk.getEquipment().some(i => i.id === NOSE_PEG);
     const mirrorWorn = () => s.sdk.getEquipment().some(i => i.id === MIRROR_SHIELD);
+    const leafBladeWorn = () => s.sdk.getEquipment().some(i => i.id === LEAF_BLADED_SPEAR);
     const antiDragonWorn = () => s.sdk.getEquipment().some(i => i.id === ANTI_DRAGON_SHIELD);
     if (task.name === 'banshees' && !muffs()) {
         if (!(await equipBatchFastOrBot(s, [EARMUFFS], { stop })).ok || !muffs()) throw Error('equip earmuffs before banshees');
@@ -1535,6 +1582,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     }
     if (taverleyTask && !antiDragonWorn()) {
         if (!(await equipBatchFastOrBot(s, [ANTI_DRAGON_SHIELD], { stop })).ok || !antiDragonWorn()) throw Error('equip anti-dragon shield before ' + task.name);
+    }
+    const weaponNow = () => s.sdk.getEquipment().find(i => i.slot === 3);
+    const prevWeaponId = leafBlade && !leafBladeWorn() ? weaponNow()?.id : undefined;
+    const prevShieldId = leafBlade && !leafBladeWorn() ? s.sdk.getEquipment().find(i => i.slot === 5)?.id : undefined;
+    if (leafBlade && !leafBladeWorn()) {
+        if (!(await equipBatchFastOrBot(s, [LEAF_BLADED_SPEAR], { stop })).ok || !leafBladeWorn()) throw Error('equip leaf-bladed spear before ' + task.name);
     }
     let safeUntil = Infinity;
     const enterSite = async () => {
@@ -1584,7 +1637,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // Leave PRAYER_GUARD unforced during travel for Slayer Tower L1 (auto-prays Magic past Aberrant Spectres) and
     // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
     let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, PROTECT.melee);
-    const weaponNow = () => s.sdk.getEquipment().find(i => i.slot === 3);
     let lastSpecAt = -99;
     try {
         await enterSite();
@@ -1790,7 +1842,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             await waitTicks(s, 1);
         }
         throw Error('Slayer hunt stopped');
-    } finally { prayer?.release(); }
+    } finally {
+        prayer?.release();
+        if (leafBlade && !stop() && prevWeaponId !== undefined && prevWeaponId !== LEAF_BLADED_SPEAR) {
+            const restoreIds = [prevWeaponId, ...(prevShieldId ? [prevShieldId] : [])].filter(id => countById(s.sdk.getInventory(), id) > 0);
+            if (restoreIds.length > 0) await equipBatchFastOrBot(s, restoreIds, { stop });
+        }
+    }
 }
 
 type Stock = readonly {id: number; count: number}[];
@@ -1832,7 +1890,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
         return Math.max(n, 0);
     };
     take(995, 15_000 - have(995));
-    for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET]) take(id, 1 - have(id));
+    for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET]) take(id, 1 - have(id));
     const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle);
     for (const r of antiReqs) { requests.push(r); usedSlots += r.amount; }
     // Camelot and Falador share the same law and air stacks. Load up to maxCasts
@@ -1903,7 +1961,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, GLARIAL_AMULET, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id) || BOOST_POTION_IDS.has(i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id) || BOOST_POTION_IDS.has(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
@@ -1985,6 +2043,9 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
                 && countById(inv, 563) >= 6 && countById(inv, 554) >= 6 && countById(inv, 556) >= 6,
             hasDustyKey: owned(DUSTY_KEY),
             hasAntiDragonShield: owned(ANTI_DRAGON_SHIELD),
+            hasLeafBladedSpear: owned(LEAF_BLADED_SPEAR),
+            attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1,
+            totalCoins: countById(inv, 995) + countById(bank, 995),
         };
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;
