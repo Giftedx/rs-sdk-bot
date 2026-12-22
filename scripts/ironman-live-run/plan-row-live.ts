@@ -58,7 +58,7 @@ import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCas
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
-import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
+import { QUEST_RESUME, resumeStart } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -634,6 +634,24 @@ export function startedResumeSweep(steps: readonly RowStep[], view: AccountView 
     if (!quest || !view.startedQuests.has(quest)) return undefined;
     const sweep = steps.map(s => s.quest?.toLowerCase() === quest ? sweepQuestName(s.text) : undefined).find(Boolean);
     return sweep && QUEST_RESUME[sweep] ? sweep : undefined;
+}
+
+/**
+ * When a started quest can resume in place at the account's live tile (e.g. DeadHaggis inside Elvarg's lair),
+ * returns the index of that quest's sweep step so earlier prep steps (which would try to walk to a bank) are skipped.
+ */
+export function inPlaceResumeStepIndex(
+    steps: readonly RowStep[],
+    quest: string | undefined,
+    stage: number | undefined,
+    at: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined,
+): number {
+    if (!quest || stage === undefined || !at) return -1;
+    const r = QUEST_RESUME[quest];
+    if (!r?.inPlace) return -1;
+    const start = resumeStart(r, r.key, stage, at);
+    if (start.kind !== 'resume' || !start.inPlace) return -1;
+    return steps.findIndex((s) => sweepQuestName(s.text) === quest);
 }
 
 /**
@@ -1695,6 +1713,14 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
         throw new Error(hold);
     };
+    // When already logged out in PLAN_ROW_WAIT_OFFLINE, reload onto a newly deployed release instead of looping on stale pinned code.
+    const holdIfOfflineReleaseMoved = async () => {
+        const release = await cachedReleaseForAsync([], ROOT);
+        const hold = stepReleaseHold(stageRelease, release, null);
+        if (!hold) return;
+        emit(`PLAN_ROW_RELEASE_MOVED ${JSON.stringify({ stage: stage.id, from: stageRelease.slice(0, 12), to: release.slice(0, 12), online: false })}`);
+        throw new Error(hold);
+    };
 
     const accountKey = ctx.account.toLowerCase();
     const runOnce = async (text: string): Promise<string> => {
@@ -1820,6 +1846,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 advancePracticeShopWait(offlineWaitMs(wait));
                 emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
             } else {
+                // Reload onto a newly deployed release while already logged out instead of looping on stale pinned code.
+                await holdIfOfflineReleaseMoved();
                 // A camped runite rock: wake when the spotter account sees a rock up or due back (gather/runite-spot.ts).
                 const runite = isContestedWait(result) && /\brunite\b/.test(result);
                 const stop = () => existsSync(ABORT_FLAG) || (runite && spotterWake(Date.now()));
@@ -1830,6 +1858,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     result, account: ctx.account, server: serverOf(ctx.account), owned: ownedAccounts, stop, sleep: ms => sleepOffline(ms, stop),
                 });
                 if (gate) emit(`PLAN_ROW_SITE_CENSUS ${JSON.stringify({ stage: stage.id, ...gate })}`);
+                await holdIfOfflineReleaseMoved();
             }
             previous = result;
             result = await execute();
@@ -1982,8 +2011,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     // A started quest's own steps run before the farm (resumeBeforeFarm); the farm is priced again before the next step.
     // The quest's floor counts its preset coins until its journal stage shows them spent (resumedSweepFloor).
     const startView = curView;
-    const resumeSweep = farm ? startedResumeSweep(info.spec.steps, startView) : undefined;
+    const candidateResume = !idle && !itemOnlySatisfied ? startedResumeSweep(info.spec.steps, startView) : undefined;
+    const resumeSweep = candidateResume && (farm || QUEST_RESUME[candidateResume]?.inPlace) ? candidateResume : undefined;
     let resumeStage: number | undefined;
+    let liveAt: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined;
     if (resumeSweep) {
         const r = QUEST_RESUME[resumeSweep]!;
         try {
@@ -1999,16 +2030,29 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 await waitUntil(s, () => !s.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
             }
             resumeStage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
+            const p = s.sdk.getState()?.player;
+            if (p) {
+                const holds = [...(s.sdk.getInventory?.() ?? []), ...(s.sdk.getEquipment?.() ?? [])];
+                liveAt = {
+                    here: { x: p.worldX, z: p.worldZ, level: p.level },
+                    held: (id: number) => holds.reduce((sum, it: any) => sum + (it?.id === id ? (it?.count ?? 1) : 0), 0),
+                };
+            }
         } catch (error) {
             emit(`PLAN_ROW_RESUME_STAGE_UNREAD ${JSON.stringify({ stage: stage.id, quest: resumeSweep, error: (error as Error).message.slice(0, 120) })}`);
         }
     }
-    const farmBefore = farm && startView
+    const inPlaceIndex = inPlaceResumeStepIndex(info.spec.steps, resumeSweep, resumeStage, liveAt);
+    if (inPlaceIndex >= 0) {
+        emit(`PLAN_ROW_INPLACE_RESUME ${JSON.stringify({ stage: stage.id, quest: resumeSweep, journalStage: resumeStage, stepIndex: inPlaceIndex })}`);
+    }
+    const baseFarmBefore = farm && startView
         ? resumeBeforeFarm(info.spec.steps, startView, q => {
             const floor = stageSupply([q], startView.skills, id => startView.ownedCounts?.get(id) ?? 0, startView.coins, undefined, startView.pos).coins.floor;
             return q === resumeSweep ? resumedSweepFloor(q, resumeStage, floor, k => levelForXp(startView.skills[k] ?? 0)) : floor;
         })
         : 0;
+    const farmBefore = inPlaceIndex >= 0 ? Math.max(baseFarmBefore, inPlaceIndex + 1) : baseFarmBefore;
     if (resumeSweep) emit(`PLAN_ROW_RESUME_FIRST ${JSON.stringify({ stage: stage.id, quest: resumeSweep, journalStage: resumeStage ?? null, before: farmBefore ? info.spec.steps[farmBefore]?.text ?? 'row end' : null })}`);
     let farmDeferred = !!farm && farmBefore > 0;
     if (farmDeferred) emit(`PLAN_ROW_FARM_DEFER ${JSON.stringify({ stage: stage.id, short: farm && !('error' in farm) ? farm.short : 0, before: info.spec.steps[farmBefore]?.text ?? null })}`);
@@ -2031,6 +2075,11 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     } else {
         let errands: StackedErrand[] | undefined;
         for (let i = 0; i < info.spec.steps.length; i++) {
+            if (inPlaceIndex >= 0 && i < inPlaceIndex) {
+                skipped++;
+                emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: info.spec.steps[i]!.text, why: `in-place resume of ${resumeSweep}` })}`);
+                continue;
+            }
             // An idle row's steps change nothing between them, so the decisions made before the farm stand.
             const { step, stepView, run: runs, why, provisioning } = idle ? firstDecisions[i]! : decideStep(i);
             if (!runs) {

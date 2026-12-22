@@ -517,6 +517,7 @@ try {
     if (FROM < 16) {
         if (!(q.st()?.equipment ?? []).some((e: any) => e.id === ITEM.shield) && q.has(ITEM.shield)) await wear('wear shield 2', ITEM.shield, 5);
         await setPfm(true);
+        const alreadyInLair = inElvargLair();
         if (!inCrandorDungeon()) {
             await q.walk('to crandor hole', [{ x: CRANDOR_HOLE.x + 1, z: CRANDOR_HOLE.z, tol: 1 }]);
             await q.climb('crandor hole', () => q.findLoc(l => l.id === 2609 || (/opening|hole|rock/i.test(l.name) && l.x === CRANDOR_HOLE.x && l.z === CRANDOR_HOLE.z)), /enter|climb|go/i, () => (q.pos()?.worldZ ?? 0) > 9000);
@@ -525,11 +526,24 @@ try {
             await q.walk('to elvarg gate', [{ x: ELVARG_GATE.x - 1, z: ELVARG_GATE.z, tol: 0 }]);
         }
         const gate = () => q.findLoc(l => /gate/i.test(l.name) && l.x === ELVARG_GATE.x && Math.abs(l.z - ELVARG_GATE.z) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text)));
+        const stepOutElvargGate = async (): Promise<void> => {
+            if (!inElvargLair()) return;
+            await q.step('elvarg gate out', () => {
+                const g = gate();
+                return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1);
+            }, () => (q.pos()?.worldX ?? 9999) < ELVARG_GATE.x, 8, 4).catch(() => undefined);
+        };
         const effective = q.hp() + totalAvailableHeal(q.inv(), food);
-        if (!q.s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ITEM.shield)) await q.fail('Elvarg shield not worn');
-        if (process.env.IRONMAN_LIVE_STAGE === '1' && (effective < 210 || prayerPoints() <= 0)) {
+        if (!q.s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ITEM.shield)) {
+            if (alreadyInLair) await stepOutElvargGate();
+            await q.fail('Elvarg shield not worn');
+        }
+        const minEntryEffective = alreadyInLair ? 120 : 210;
+        if (process.env.IRONMAN_LIVE_STAGE === '1' && (effective < minEntryEffective || prayerPoints() <= 0)) {
+            if (alreadyInLair) await stepOutElvargGate();
             await q.fail(`Elvarg entry short: effective hp=${effective} prayer=${prayerPoints()}`);
         }
+        if (alreadyInLair && q.hp() < 55) await q.guard('elvarg resume heal');
         const cover = q.protectPrayer(PFM);
         try {
             if (!inElvargLair()) {
@@ -538,7 +552,10 @@ try {
             for (let attempt = 0; attempt < 3 && !questDone; attempt++) {
                 if (attempt > 0) {
                     const retryEffective = q.hp() + totalAvailableHeal(q.inv(), food);
-                    if (process.env.IRONMAN_LIVE_STAGE === '1' && (retryEffective < 180 || prayerPoints() <= 0)) break;
+                    if (process.env.IRONMAN_LIVE_STAGE === '1' && (retryEffective < 180 || prayerPoints() <= 0)) {
+                        await stepOutElvargGate();
+                        break;
+                    }
                     await q.waitUntil(() => questDone || !!npcId(NPC.elvarg), 35);
                     if (questDone || !npcId(NPC.elvarg)) break;
                 } else if (!npcId(NPC.elvarg)) {
