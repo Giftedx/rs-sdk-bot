@@ -26,6 +26,7 @@
 // RESULT `mainTicks` stops at the main's quest complete message; the certificate trade comes after it.
 // An Iron Man main skips the helper's claim (helperClaimsReward): the helper logs out after the trade, and the main goes
 // to the king alone. The second certificate moves no board of the run, and the hand-over costs the main logged-in ticks.
+// Bench: extra:arrav-ironman, and extra:arrav-ironman-resume for a main that already holds both halves.
 import { openQuest, type PlanToken } from './quest-lib';
 import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
