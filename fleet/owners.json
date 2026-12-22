@@ -432,6 +432,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-fd3df90f-ecf7-463b-b47a-67c864769f78"
+  },
+  "SidePiece": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-d3fc46f3-0a45-4208-a23f-4aa8b623e8aa"
   }
  }
 }
