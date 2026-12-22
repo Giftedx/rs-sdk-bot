@@ -13,6 +13,7 @@ import {
 } from '../gather/knife-reset';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
+import { accountServer } from '../../../core/src/quest-complete';
 import { questFlags } from '../../../core/src/quest-status';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { isShopItemDrained } from '../../../core/src/shop-memory';
@@ -21,7 +22,8 @@ import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../..
 import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
 
 import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline';
-import { classifyDruidRefusal, druidRefusalStep, messageCursor } from '../bank-artisan/druid-loop-steps';
+import { ARDY_PICK_LOCK_TICKS, classifyDruidRefusal, druidRefusalStep, messageCursor, pickLockOutcome, type PickLockOutcome } from '../bank-artisan/druid-loop-steps';
+import { liveDruidSiteCensus } from '../bank-artisan/druid-site-census';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
@@ -35,10 +37,13 @@ import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYani
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
     campLeaveReason,
+    campKitTeleportRunes,
     chooseLegendsAltarTeleport,
     hasObliShiloNeed,
     legendsDruidSiteOrder,
     legendsMagicGuildLawTarget,
+    orderLegendsDruidSites,
+    shouldLeaveContestedDruidSite,
     type CampLeave,
     type LegendsAltarTeleport,
     type LegendsDruidSite,
@@ -409,6 +414,15 @@ async function equipBestCombatGear(q: QuestPrepHandle, bank: Readonly<Record<num
     }
 }
 
+async function resolveLegendsDruidCensus(
+    q: QuestPrepHandle,
+    eligible: readonly LegendsDruidSite[],
+): Promise<{ order: LegendsDruidSite[]; others?: Partial<Record<LegendsDruidSite, number>> }> {
+    const account = q.s?.name;
+    if (!account) return { order: [...eligible] };
+    return liveDruidSiteCensus(account, eligible, accountServer(account));
+}
+
 async function acquireLockpickAndMagicGuild(
     q: QuestPrepHandle,
     needSoul: number,
@@ -420,7 +434,7 @@ async function acquireLockpickAndMagicGuild(
     needLockpick: boolean,
     knifeId?: number,
     opts: { useWatchtower?: boolean; inlineRanarrNeed?: number } = {},
-): Promise<void> {
+): Promise<{ inlineRanarrContested: boolean }> {
     const requestedRuneIds: number[] = [
         ...(needSoul > 0 ? [LEGENDS_ITEMS.soul] : []),
         ...(q.cnt(LEGENDS_ITEMS.law) < lawTarget ? [LEGENDS_ITEMS.law] : []),
@@ -435,7 +449,7 @@ async function acquireLockpickAndMagicGuild(
         if (needSoul > 0 && q.cnt(LEGENDS_ITEMS.soul) === 0) {
             await q.fail(`legends-prep Magic Store Owner Soul rune shelf drained (${waitOfflineText(300)})`);
         }
-        return;
+        return { inlineRanarrContested: false };
     }
     if (
         opts.useWatchtower
@@ -486,7 +500,7 @@ async function acquireLockpickAndMagicGuild(
     if (needSoul > 0 && q.cnt(LEGENDS_ITEMS.soul) === 0) {
         await q.fail(`legends-prep Magic Store Owner Soul rune shelf drained (${waitOfflineText(300)})`);
     }
-    if (!needLockpick) return;
+    if (!needLockpick) return { inlineRanarrContested: false };
     await q.walk('to yanille web', [{ x: 2569, z: 3117, tol: 0 }]);
     await slashYanilleWeb(q, 3121, knifeId);
     for (let i = 0; i < 6 && z(q) < 9000; i++) {
@@ -524,6 +538,7 @@ async function acquireLockpickAndMagicGuild(
     }
     const picked = await pickupGroundItem(q, 'lockpick spawn', LEGENDS_ITEMS.lockpick, { x: 2615, z: 9571, tol: 1 }, 1, 180);
     if (!picked) await q.fail('failed to pick up lockpick in Yanille Dungeon');
+    let inlineRanarrContested = false;
     if ((opts.inlineRanarrNeed ?? 0) > 0) {
         // Climb yanillestairsup (1729 at 2620,9562 -> 2621,9496, stairs.rs2:100) straight into the Yanille Chaos Druid
         // room to collect Ranarrs in the same dungeon entry before teleporting to Ardougne.
@@ -534,6 +549,10 @@ async function acquireLockpickAndMagicGuild(
             await q.waitUntil(() => z(q) <= 9550, 8);
         }
         if (inYanilleDruidRoom(q.pos())) {
+            const level = (skill: string) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
+            const eligible = legendsDruidSiteOrder({ agility: level('Agility'), thieving: level('Thieving'), lockpick: true });
+            const census = await resolveLegendsDruidCensus(q, eligible);
+            const leaveOnContested = shouldLeaveContestedDruidSite('yanille', eligible.filter((s) => s !== 'yanille'), census.others);
             const moveGround = await legendsDruidWalk.sceneGround(q);
             await moveGround(YANILLE_DRUID_SPOT.x, YANILLE_DRUID_SPOT.z, 2);
             const camp = druidCampIn('yanille', 'ranarr', YANILLE_DRUID_SPOT);
@@ -544,8 +563,9 @@ async function acquireLockpickAndMagicGuild(
                 [207, 257],
                 opts.inlineRanarrNeed!,
                 1800,
-                (reason) => reason === 'idle' || reason === 'contested',
+                (reason) => reason === 'idle' || (reason === 'contested' && leaveOnContested),
             );
+            inlineRanarrContested = (end === 'contested' || end === 'idle') && (q.cnt(207) + q.cnt(257)) < opts.inlineRanarrNeed!;
             console.log('LEGENDS_DRUID_SITE ' + JSON.stringify({
                 label: 'ranarr',
                 site: 'yanille',
@@ -567,6 +587,7 @@ async function acquireLockpickAndMagicGuild(
         await q.waitUntil(() => z(q) < 9000, 10);
     }
     if (z(q) > 9000) await exitYanilleAgilityDungeon(q);
+    return { inlineRanarrContested };
 }
 
 // Lundail (Mage Arena cellar) sells cosmic and law runes (mage_arena.inv stock9=lawrune,250,300); one trip buys both.
@@ -1286,7 +1307,11 @@ export const ICE_DUNGEON_CAMP: DropCamp = {
 };
 
 // Up to 4 food and the best combat gear for a drop camp; the lockpick comes along for the Yanille trip.
-async function campKit(q: QuestPrepHandle, bank0: Readonly<Record<number, number>>): Promise<void> {
+async function campKit(
+    q: QuestPrepHandle,
+    bank0: Readonly<Record<number, number>>,
+    opts: { allowTeleportRunes?: boolean } = {},
+): Promise<void> {
     const foodWithdraw: Array<{ id: number; amount: number }> = [];
     let remFood = 4;
     for (const fid of LEGENDS_FOOD_PRIORITY) {
@@ -1299,9 +1324,11 @@ async function campKit(q: QuestPrepHandle, bank0: Readonly<Record<number, number
         }
     }
     const needLockpick = (bank0[LEGENDS_ITEMS.lockpick] ?? 0) > 0 && !q.has(LEGENDS_ITEMS.lockpick);
+    const teleRunes = opts.allowTeleportRunes ? campKitTeleportRunes(bank0) : [];
     await withdrawIdsChecked(q, [
         ...foodWithdraw,
         ...(needLockpick ? [{ id: LEGENDS_ITEMS.lockpick, amount: 1 }] : []),
+        ...teleRunes,
     ]);
     await equipBestCombatGear(q, bank0);
 }
@@ -1495,19 +1522,27 @@ async function farmCampDrops(
             clicked = druid.index;
             refusedTarget = undefined;
             phase = 'attack';
+            const atkCursor = messageCursor(q.st()?.gameMessages ?? []);
             const r: any = await q.attackNpc(druid);
-            if (r && r.success === false) retryAt.set(druid.index, now + 15);
-            else {
+            if (r && r.success === false) {
+                retryAt.set(druid.index, now + 15);
+                await q.waitTicks(1);
+            } else {
                 lastTarget = druid.index;
                 retryAt.set(druid.index, now + 4);
                 clickTick = now;
                 clickXp = progressXp;
+                await q.waitTicks(1);
+                const refused = (q.st()?.gameMessages ?? []).some(
+                    (m: any) => (m.observationId ?? m.tick ?? -1) > atkCursor && classifyDruidRefusal(m.text) !== null,
+                );
+                if (!refused && heldDrops() < wantCount) await q.waitTicks(1);
             }
-            await q.waitTicks(2);
         } else {
             phase = 'empty';
-            if (!q.near(camp.home.x, camp.home.z, 2)) await q.s.direct({ type: 'walkTo', x: camp.home.x, z: camp.home.z, running: true, reason: 'SDK' });
-            await q.waitTicks(2);
+            const moved = !q.near(camp.home.x, camp.home.z, 2);
+            if (moved) await q.s.direct({ type: 'walkTo', x: camp.home.x, z: camp.home.z, running: true, reason: 'SDK' });
+            await q.waitTicks(moved ? 2 : 1);
         }
     }
 }
@@ -1562,14 +1597,21 @@ export function druidSitesTakenError(label: string, tried: readonly LegendsDruid
 
 interface DruidSiteTrip { camp: DropCamp; bank: { x: number; z: number }; enter(): Promise<void>; exit(): Promise<void> }
 
-async function enterArdyDruidTower(q: QuestPrepHandle, label: string): Promise<void> {
+export async function enterArdyDruidTower(q: QuestPrepHandle, label: string): Promise<void> {
     await q.travel('to ardy druid tower', { x: 2566, z: 3356, tol: 1 });
-    for (let i = 0; i < 20 && x(q) > 2564; i++) {
+    const pickStart = q.s.tick();
+    for (let i = 0; i < 45 && x(q) > 2564 && q.s.tick() - pickStart < ARDY_PICK_LOCK_TICKS; i++) {
         await q.guard('enter ardy druid tower');
         const door = q.findLoc((l: any) => (l.id === 2554 || /door/i.test(l.name ?? '')) && l.x === 2565 && l.z === 3356);
         if (door) {
+            const cursor = messageCursor(q.st()?.gameMessages ?? []);
             await q.opLoc(door, q.opIndex(door, /pick/i) || 2);
-            await q.waitUntil(() => x(q) <= 2564, 8);
+            let outcome: PickLockOutcome = null;
+            await q.waitUntil(() => {
+                outcome = pickLockOutcome(q.st()?.gameMessages ?? [], cursor);
+                return outcome !== null || x(q) <= 2564;
+            }, 5);
+            if (outcome === 'blocked') await q.fail(`Ardy druid tower door: Pick Lock needs Thieving 46 (${label})`);
         } else {
             await q.s.direct({ type: 'walkTo', x: ARDY_DRUID_STAND.x, z: ARDY_DRUID_STAND.z, running: true, reason: 'SDK' });
             await q.waitUntil(() => x(q) <= 2564, 6);
@@ -1631,16 +1673,20 @@ async function acquireDruidDrops(
     wantCount: number,
     label: string,
     deadlineTicks = 1800,
+    opts: { skipSites?: ReadonlySet<LegendsDruidSite> } = {},
 ): Promise<Readonly<Record<number, number>>> {
     if (wantCount <= 0) return bank0;
     const level = (skill: string) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
-    const order = legendsDruidSiteOrder({
+    const eligible = legendsDruidSiteOrder({
         agility: level('Agility'),
         thieving: level('Thieving'),
         lockpick: q.has(LEGENDS_ITEMS.lockpick) || (bank0[LEGENDS_ITEMS.lockpick] ?? 0) > 0,
     });
+    const census = await resolveLegendsDruidCensus(q, eligible);
+    const order = orderLegendsDruidSites(census.order, opts.skipSites);
+    const skippedContested = eligible.filter((s) => opts.skipSites?.has(s) && !order.includes(s));
     const heldDrops = () => dropIds.reduce((n, id) => n + q.cnt(id), 0);
-    await campKit(q, bank0);
+    await campKit(q, bank0, { allowTeleportRunes: true });
     const deadline = q.s.tick() + deadlineTicks;
     const taken: LegendsDruidSite[] = [];
     let bank = ARDY_SOUTH_BANK;
@@ -1649,15 +1695,15 @@ async function acquireDruidDrops(
         bank = trip.bank;
         const start = q.s.tick();
         await trip.enter();
-        const more = i < order.length - 1;
+        const leaveOnContested = shouldLeaveContestedDruidSite(site, order.slice(i + 1), census.others);
         const end = await farmCampDrops(q, trip.camp, dropIds, wantCount, Math.max(0, deadline - q.s.tick()),
-            reason => reason === 'idle' || more);
+            reason => reason === 'idle' || (reason === 'contested' && leaveOnContested));
         console.log('LEGENDS_DRUID_SITE ' + JSON.stringify({ label, site, end, ticks: q.s.tick() - start, held: heldDrops(), want: wantCount }));
         await trip.exit();
         if (end !== 'idle' && end !== 'contested') break;
         taken.push(site);
     }
-    if (order.length > 0 && taken.length === order.length && heldDrops() < wantCount) await q.fail(druidSitesTakenError(label, taken));
+    if (order.length > 0 && taken.length === order.length && heldDrops() < wantCount) await q.fail(druidSitesTakenError(label, [...skippedContested, ...taken]));
 
     await unequipAll(q);
     await openBankChecked(q, `post druid ${label} bank`, bank);
@@ -1707,8 +1753,9 @@ async function acquireDruidRanarrs(
     q: QuestPrepHandle,
     bank0: Readonly<Record<number, number>>,
     needRanarr: number,
+    opts: { skipSites?: ReadonlySet<LegendsDruidSite> } = {},
 ): Promise<Readonly<Record<number, number>>> {
-    return acquireDruidDrops(q, bank0, [207, 257], needRanarr, 'ranarr');
+    return acquireDruidDrops(q, bank0, [207, 257], needRanarr, 'ranarr', 1800, opts);
 }
 
 // The summons drain 90% and 75% of current Prayer, regardless of level.
@@ -1724,6 +1771,7 @@ export async function ensurePrayerPots(
     q: QuestPrepHandle,
     bank0: Readonly<Record<number, number>>,
     wantPots = 2,
+    opts: { skipSites?: ReadonlySet<LegendsDruidSite> } = {},
 ): Promise<Readonly<Record<number, number>>> {
     let bank = bank0;
     const havePots = (bank[2434] ?? 0) + (bank[139] ?? 0);
@@ -1731,7 +1779,7 @@ export async function ensurePrayerPots(
     let availRanarr = (bank[257] ?? 0) + (bank[207] ?? 0);
     const farm = farmRanarrFor(havePots, availRanarr, q.s.sdk.getSkill?.('Prayer')?.baseLevel ?? 1);
     if (farm > 0) {
-        bank = await acquireDruidRanarrs(q, bank, farm);
+        bank = await acquireDruidRanarrs(q, bank, farm, opts);
         availRanarr = (bank[257] ?? 0) + (bank[207] ?? 0);
     }
     const wantNew = Math.min(wantPots - havePots, availRanarr);
@@ -1932,6 +1980,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         bank = bankCounts(q.s);
     }
     const needYanille = miss.needLockpick || miss.needSoul > 0 || miss.needWater > 0 || miss.needMind > 0 || miss.needEarth > 0 || miss.needLaw > 0 || miss.needAir > 0;
+    let yanille = { inlineRanarrContested: false };
     if (needYanille) {
         const level = (skill: string) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
         const havePots = (bank[2434] ?? 0) + (bank[139] ?? 0);
@@ -1992,7 +2041,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         await closeBankChecked(q);
         if (slashId !== undefined && slashId !== 946) await equipFirstOwned(q, [slashId]);
         const extraAltarLaws = plagueCityComplete && level('Magic') >= 51 && (bank[LEGENDS_ITEMS.coins] ?? 0) >= 3500 ? 3 : 0;
-        await acquireLockpickAndMagicGuild(
+        yanille = await acquireLockpickAndMagicGuild(
             q,
             miss.needSoul,
             miss.needWater + (needExitTele && takeWater < 2 ? 2 - takeWater : 0),
@@ -2039,7 +2088,12 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
-    bank = await ensurePrayerPots(q, bank, 3);
+    bank = await ensurePrayerPots(
+        q,
+        bank,
+        3,
+        yanille.inlineRanarrContested ? { skipSites: new Set<LegendsDruidSite>(['yanille']) } : undefined,
+    );
     const obliNeed = planObliShiloNeed(bank);
     const needObliNow = hasObliShiloNeed(obliNeed);
     const deferObliToShilo = process.env.LEG_PREP_ONLY !== '1' && needObliNow;
