@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797908823524,
+ "at": 1797910689419,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -197,7 +197,9 @@
     "--plan",
     "optimized",
     "--resume",
-    "--ready-only"
+    "--ready-only",
+    "--retry-repeat",
+    "plan-06-fight-arena"
    ],
    "enabled": true,
    "repeat": false,
