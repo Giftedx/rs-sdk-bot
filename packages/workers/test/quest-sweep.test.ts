@@ -3015,6 +3015,23 @@ test('a Magic Guild seller is entered by the nearest door at Magic 66 and refuse
   Object.defineProperty(state,'nearbyLocs',{get:()=>tick>=shutAt?closed:[],configurable:true});
   expect(await enterMagicGuild(s,{} as never,MAGIC_GUILD.doors[0]!,walk)).toEqual({ok:true});
   expect(opened).toEqual([1601]);
+  // Forward reserve to walk when supplied, and omit opts when not supplied.
+  const calls: ({ reserve?: ReadonlyMap<number, number> } | undefined)[] = [];
+  const recWalk = async (_s: Session, _w: unknown, to: Tile, _lim?: number, opts?: { reserve?: ReadonlyMap<number, number> }) => {
+   calls.push(opts);
+   player.worldX = to.x;
+   player.worldZ = to.z;
+   return { ok: true };
+  };
+  const reserve = new Map([[557, 100]]);
+  Object.defineProperty(state, 'nearbyLocs', { value: closed, configurable: true });
+  player.worldX = outside.x;
+  player.worldZ = outside.z;
+  expect(await enterMagicGuild(s, {} as never, MAGIC_GUILD.doors[0]!, recWalk, reserve)).toEqual({ ok: true });
+  player.worldX = outside.x;
+  player.worldZ = outside.z;
+  expect(await enterMagicGuild(s, {} as never, MAGIC_GUILD.doors[0]!, recWalk)).toEqual({ ok: true });
+  expect(calls).toEqual([{ reserve }, undefined]);
  }finally{timer();}
 },30000);
 
@@ -4653,6 +4670,16 @@ test('shop-backed elemental teleport runes, Aubury Varrock-tele retarget, and sh
  const relaxed = reserveForShopBuys(need, buys, applied.shopAdds);
  expect(relaxed.get(556)).toBe(89);
  expect(relaxed.get(554)).toBe(1);
+ // Once elemental rune buys complete, remaining fallback hops keep the full reserve (e.g. Chaos buy at Magic Guild).
+ const earthNeed = new Map([[557, 100], [556, 200], [555, 85]]);
+ const earthAdds = [{ id: 557, count: 1 }, { id: 556, count: 8 }, { id: 555, count: 1 }];
+ const chaosBuy = { id: 562, count: 50 };
+ const afterElementals = reserveForShopBuys(earthNeed, [chaosBuy], earthAdds);
+ expect(afterElementals.get(557)).toBe(100);
+ expect(afterElementals.get(556)).toBe(200);
+ expect(afterElementals.get(555)).toBe(85);
+ const sweepTravelSrc = readFileSync(resolve(import.meta.dir, '../src/quest/sweep-travel.ts'), 'utf8');
+ expect(sweepTravelSrc).toContain('enterMagicGuild(s, world, guild.door, undefined, hopReserve)');
  // No-op when shopAdds is empty.
  expect(reserveForShopBuys(need, buys, [])).toBe(need);
 

@@ -2723,9 +2723,10 @@ export async function enterMagicGuild(
     s: Session,
     world: World,
     door: Tile,
-    walk: (s: Session, world: World, to: Tile, legTimeoutTicks?: number) => Promise<Walked> = walkFar,
+    walk: (s: Session, world: World, to: Tile, legTimeoutTicks?: number, opts?: { reserve?: ReadonlyMap<number, number> }) => Promise<Walked> = walkFar,
+    reserve?: ReadonlyMap<number, number>,
 ): Promise<Walked> {
-    const w = await walk(s, world, door, 100);
+    const w = await walk(s, world, door, 100, reserve ? { reserve } : undefined);
     if (!w.ok) return w;
     const inside = () => inMagicGuild(atTile(s)) && atTile(s).level === 0;
     // The walker treats the guild doors as passable, so its walk can cross them and stop inside.
@@ -2948,11 +2949,12 @@ export async function buyFromShops(
     buys: readonly Buy[],
     observeScorpionTravel = false,
     approach = reachStart,
-    reserve?: ReadonlyMap<number, number>,
+    reserve?: ReadonlyMap<number, number> | ((remaining: readonly Buy[]) => ReadonlyMap<number, number>),
     dest?: Tile,
     camped: (npcId: number, itemId: number) => boolean = campedFor(s.name),
     seenShort: (npcId: number, itemId: number, want: number) => boolean = seenShortFor(s.name),
 ): Promise<string | null> {
+    const activeReserve = (rem: readonly Buy[]) => (typeof reserve === 'function' ? reserve(rem) : reserve);
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => countItems((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
     const here = (): Tile => {
@@ -3058,12 +3060,13 @@ export async function buyFromShops(
                         if (st()?.shop?.isOpen) await s.bot.closeShop();
                         openNpcId = null;
                     }
-                    const outside = await exitTreeFor(s, world, c.tile, reserve);
+                    const hopReserve = activeReserve([b, ...left]);
+                    const outside = await exitTreeFor(s, world, c.tile, hopReserve);
                     if (!outside.ok) return outside.detail ?? 'Grand Tree exit failed';
                     let cure = observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c });
                     const exit = observeScorpionTravel && !cure ? scorpionCureExit(here()) : null;
                     if (exit && scorpionCureJourney(exit, { ...b, ...c })) {
-                        const out = await walkFar(s, world, exit, 100, { reserve });
+                        const out = await walkFar(s, world, exit, 100, { reserve: hopReserve });
                         cure = out.ok && scorpionCureJourney(here(), { ...b, ...c });
                         console.log(`QUEST_SWEEP_CURE_EXIT ${JSON.stringify({ to: exit, at: here(), ok: out.ok, cure })}`);
                     }
@@ -3073,7 +3076,7 @@ export async function buyFromShops(
                     }
                     const guild = magicGuildApproach(c.tile, here(), s.sdk.getSkill('Magic')?.level ?? 1);
                     if (guild.refused || guild.door) {
-                        walked = guild.door ? await enterMagicGuild(s, world, guild.door) : { ok: false, reason: 'precondition', detail: guild.refused };
+                        walked = guild.door ? await enterMagicGuild(s, world, guild.door, undefined, hopReserve) : { ok: false, reason: 'precondition', detail: guild.refused };
                         console.log(`QUEST_SWEEP_GUILD ${JSON.stringify({ npc: c.npc, door: guild.door, at: here(), ...walked })}`);
                         if (!walked.ok) {
                             if (guild.door) tryAgain(c);
@@ -3086,7 +3089,7 @@ export async function buyFromShops(
                         await approach(s, world, c.tile, 'scorpion');
                         walked = { ok: true };
                     } else {
-                        walked = await walkFar(s, world, c.tile, 100, { reserve });
+                        walked = await walkFar(s, world, c.tile, 100, { reserve: hopReserve });
                     }
                     if (!walked.ok) {
                         if (!timedOut && routeTimedOut(walked)) {
@@ -3126,7 +3129,7 @@ export async function buyFromShops(
                     if (!(await opened())) {
                         const door = (await s.bot.openDoor(/door/i)).success;
                         const shopTile = typeof npc.x === 'number' && typeof npc.z === 'number' ? { x: npc.x, z: npc.z, level: here().level } : c.tile;
-                        await goToReserved(s, world, shopTile, { legTimeoutTicks: 40, planBudgetMs: SWEEP_PLAN_BUDGET_MS }, reserve).catch(() => {});
+                        await goToReserved(s, world, shopTile, { legTimeoutTicks: 40, planBudgetMs: SWEEP_PLAN_BUDGET_MS }, hopReserve).catch(() => {});
                         console.log(`QUEST_SWEEP_SHOP_DOOR ${JSON.stringify({ npc: c.npc, at: here(), door })}`);
                         if (!(await opened())) {
                             if (k + 1 < queue.length) continue;

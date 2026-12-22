@@ -2871,7 +2871,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             if (buyOrder.early.length && !joint) {
-                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, reserveForShopBuys(stageReserve, buyOrder.early, shopTeleAdds), prepEnd);
+                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, (rem) => reserveForShopBuys(stageReserve, rem, shopTeleAdds), prepEnd);
                 if (why) return fail(why);
             }
             if (heckelDust) {
@@ -2898,7 +2898,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     for (let k = 0; k < joint.steps.length; k++) {
                         const step = joint.steps[k]!;
                         if ('buys' in step) {
-                            const unbought = await buyFromShops(s, world, step.buys, false, undefined, reserveForShopBuys(stageReserve, step.buys, shopTeleAdds), stopAt(k));
+                            const unbought = await buyFromShops(s, world, step.buys, false, undefined, (rem) => reserveForShopBuys(stageReserve, rem, shopTeleAdds), stopAt(k));
                             if (unbought) return fail(unbought);
                             continue;
                         }
