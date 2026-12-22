@@ -816,6 +816,50 @@ test('dead pre-connect attempts above a settled session get no orphan end, and t
     expect(resolvedOrphanEnds(older, [], proof, at + 1, retriesDropped, settledBelow)).toEqual([]);
     expect(resolvedOrphanEnds(ended, ['ironkilt', 'logged'], proof, at + 1, retriesDropped, settledBelow)).toEqual([]);
 });
+test('reclaimable protected Iron Man sessions skip orphan ends and clear matching orphan ends', async () => {
+    const { orphanedSessionEnds, resolvedOrphanEnds } = await import('../packages/fleet/src/swarm');
+    const attempt = '1797905989303-0000019656-0000000001';
+    const proof = (a: string) => ({
+        state: 'held' as const,
+        account: a,
+        server: 'rs-sdk-demo.fly.dev',
+        domain: 'live' as const,
+        attemptId: attempt,
+        reason: 'session active or outcome unknown',
+    });
+    const producer = () => ({ pid: 19656, createdAt: 1, updatedAt: 2 });
+    const retriesDropped = (a: string) => a === 'MoreHaggis' || a === 'NotReclaimable';
+    const reclaimable = (a: string) => (a === 'MoreHaggis' || a === 'DisabledIron') ? attempt : (a === 'WrongAttempt' ? 'other' : null);
+
+    expect(orphanedSessionEnds(
+        ['MoreHaggis', 'DisabledIron', 'NotReclaimable', 'WrongAttempt'],
+        new Map(),
+        [],
+        proof,
+        producer,
+        () => false,
+        () => null,
+        retriesDropped,
+        () => null,
+        reclaimable,
+    )).toEqual([
+        ['DisabledIron', `exit orphaned: attempt ${attempt} owner 19656 gone`],
+        ['NotReclaimable', `exit orphaned: attempt ${attempt} owner 19656 gone`],
+        ['WrongAttempt', `exit orphaned: attempt ${attempt} owner 19656 gone`],
+    ]);
+
+    const at = 1_797_906_500_000;
+    const ended = new Map([
+        ['MoreHaggis', { at, reason: `exit orphaned: attempt ${attempt} owner 19656 gone` }],
+        ['DisabledIron', { at, reason: `exit orphaned: attempt ${attempt} owner 19656 gone` }],
+        ['NotReclaimable', { at, reason: `exit orphaned: attempt ${attempt} owner 19656 gone` }],
+        ['WrongAttempt', { at, reason: `exit orphaned: attempt ${attempt} owner 19656 gone` }],
+    ]);
+    expect(resolvedOrphanEnds(ended, [], proof, at + 1, retriesDropped, () => null, reclaimable)).toEqual([
+        { account: 'MoreHaggis', reason: `exit orphaned: attempt ${attempt} owner 19656 gone`, confirmed: attempt, dropped: true },
+    ]);
+    expect(resolvedOrphanEnds(ended, ['morehaggis'], proof, at + 1, retriesDropped, () => null, reclaimable)).toEqual([]);
+});
 test('a held session whose owner pid a later process holds gets an end record, from one read of the process table', async () => {
     const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');
     const held = (a: string) => ({ state: 'held' as const, account: a, server: 's', domain: 'live' as const, attemptId: 'id-' + a, reason: 'session active or outcome unknown' });

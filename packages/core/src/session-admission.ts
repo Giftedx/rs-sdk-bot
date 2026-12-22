@@ -1,5 +1,5 @@
 import { LIVE_SERVER, isLiveWorld } from './websocket-proxy';
-import {existsSync,readFileSync} from 'node:fs';
+import {existsSync,readFileSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 import {serverFromEnv} from './bot-env-server';
 import {liveStatusDir,resolveBotEnvPath,statusReadDirs} from './practice-paths';
@@ -7,6 +7,7 @@ import {readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttempts
 import {isProtectedIronmanName} from './ironman-accounts';
 import {assertNoRecoveryLease} from './session-recovery-permit';
 import {pidAlive} from './session-takeover';
+import {crashResidue} from './worker-release/peers';
 export type ProducerProofRef={kind:'producer';attemptId:string};
 
 export { missionSignature, successfulEnd } from './session-mission';
@@ -125,15 +126,29 @@ export function deadProtectedIronmanSession(account:string,server:string,root:st
 export type LiveAdmissionOptions={dropped?:boolean};
 export const DROPPED_SESSION_REASON='ended disconnected';
 
+function resolveAdmissionStatusPath(account:string,base:string):string{
+ const statusDirs=statusReadDirs(base);
+ return statusDirs.map(dir=>join(dir,account+'.json')).find(p=>existsSync(p))??join(liveStatusDir(base),account+'.json');
+}
+
+function readAdmissionStatusAt(statusPath:string,now:number):any{
+ if(!existsSync(statusPath))return null;
+ const raw=readFileSync(statusPath);
+ if(crashResidue(raw,statSync(statusPath).mtimeMs,now))return null;
+ return JSON.parse(raw.toString('utf8'));
+}
+
+export function readAdmissionStatus(account:string,base:string,now=Date.now()):any{
+ return readAdmissionStatusAt(resolveAdmissionStatusPath(account,base),now);
+}
+
 export function liveLogoutRef(account:string,base:string,required=false,now=Date.now(),
  alive:(pid:number)=>boolean=pidAlive,options:LiveAdmissionOptions={}):LiveLogoutRef|null{
  assertNoRecoveryLease(account,base);
  const server=liveAccountServer(account,base);
  const root=resolveLifecycleRoot(account,server,base),proof=readLogoutProof(account,server,{root});
- const statusDirs=statusReadDirs(base);
- const statusPath=statusDirs.map(dir=>join(dir,account+'.json')).find(p=>existsSync(p))??join(liveStatusDir(base),account+'.json');
- let status:any=null;
- if(existsSync(statusPath))status=JSON.parse(readFileSync(statusPath,'utf8'));
+ const statusPath=resolveAdmissionStatusPath(account,base);
+ const status=readAdmissionStatusAt(statusPath,now);
  if(proof.state==='confirmed'){
   const latest=readAttemptReceiptById(account,server,proof.attemptId,{root})?.receipt;
   if(!latest)throw Error('producer logout receipt changed: '+account);
