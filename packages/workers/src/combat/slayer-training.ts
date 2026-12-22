@@ -131,6 +131,8 @@ export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
 // turns a short task that gives almost no XP into a task at the normal rate. A strong account uses these camps.
 // Jungle spiders (50 HP, melee, no poison): 14 spawns north of the monkey camp. Terrorbirds (34 HP, melee): 9 spawns.
 // Bench cases: extra:slayer-strong-spiders and extra:slayer-strong-birds.
+// Kalphite soldiers (90 HP) are no strong camp: poison_severity 20 passes Protect from Melee, and practice seed 7 fell from
+// 99 to 8 HP before 30 kills.
 export const STRONG_SLAYER_CAMPS: Partial<Record<keyof typeof SLAYER_CAMPS, Camp>> = {
     spiders: camp(2914, 3046, [62]),
     birds: camp(2375, 3432, [136]),
