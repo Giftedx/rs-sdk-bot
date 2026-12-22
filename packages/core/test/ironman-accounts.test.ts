@@ -15,7 +15,7 @@ const RUNNER_WIN = 'F:\\dev-on-f\\rs-sdk-bot\\scripts\\ironman-live-run\\live-ru
 describe('Iron Man login gate', () => {
     test('the ground gate and the login gate read one set of names', () => {
         expect(GROUND_GATE_ACCOUNTS).toBe(PROTECTED_IRONMAN_ACCOUNTS);
-        for (const name of ['MoreHaggis', ' haggisiron ', 'IRONKILT', 'DeadHaggis']) expect(isProtectedIronmanName(name)).toBe(true);
+        for (const name of ['MoreHaggis', ' haggisiron ', 'IRONKILT', 'DeadHaggis', 'NotHaggis']) expect(isProtectedIronmanName(name)).toBe(true);
         expect(isProtectedIronmanName('Mightyrod')).toBe(false);
     });
 
@@ -40,6 +40,7 @@ describe('Iron Man login gate', () => {
         expect(ironmanLoginRefusal('MoreHaggis', { ...stage, env: { [IRONMAN_RUN_ACCOUNT_ENV]: 'HaggisIron' } })).not.toBeNull();
         // The partner of a run and every other account pass.
         expect(ironmanLoginRefusal('DeadHaggis', { entry: '/repo/scripts/aio-logistics.ts', env: {} })).toContain("logs in only through the Iron Man live-runner");
+        expect(ironmanLoginRefusal('NotHaggis', { entry: '/repo/scripts/aio-logistics.ts', env: {} })).toContain("logs in only through the Iron Man live-runner");
         expect(ironmanLoginRefusal('Mightyrod', { entry: '/repo/scripts/aio-logistics.ts', env: {} })).toBeNull();
     });
 
