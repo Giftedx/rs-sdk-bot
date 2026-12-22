@@ -423,7 +423,7 @@ for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Sl
 
 test('all Vannaka camps avoid the Wilderness, have real server spawns, and every Vannaka task parses cleanly', () => {
     const entries = Object.entries(VANNAKA_CAMPS);
-    expect(entries.length).toBe(16);
+    expect(entries.length).toBe(18);
     for (const [, site] of entries) {
         expect(site.ids.length).toBeGreaterThan(0);
         expect(inWilderness(site.x, site.z)).toBe(false);
@@ -472,9 +472,21 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     for (const kept of ['ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'hill giants', 'ogres', 'pyrefiends', 'jellies']) {
         expect(shouldSkipSlayerTask(kept, { hasWaterfallAccess: false, hasMirrorShield: false, coins: 0 })).toBe(false);
     }
-    for (const skipped of ['bronze dragons', 'green dragons', 'earth warriors', 'rockslugs', 'turoth', 'kurask']) {
+    for (const skipped of ['bronze dragons', 'green dragons', 'earth warriors', 'rockslugs']) {
         expect(shouldSkipSlayerTask(skipped, rich)).toBe(true);
     }
+    // Turoth (Slayer 55) and Kurask (Slayer 70) require Attack 50 + Leaf-bladed spear (4158, 31,000 gp).
+    expect(ALL_SLAYER_CAMPS.turoth).toEqual({ x: 2722, z: 10008, level: 0, ids: [1627, 1628, 1629, 1630] });
+    expect(ALL_SLAYER_CAMPS.kurask).toEqual({ x: 2694, z: 9997, level: 0, ids: [1608, 1609] });
+    expect(shouldSkipSlayerTask('turoth', { ...rich, slayerLevel: 54, hasLeafBladedSpear: true, attackLevel: 60 })).toBe(true);
+    expect(shouldSkipSlayerTask('turoth', { ...rich, slayerLevel: 55, hasLeafBladedSpear: true, attackLevel: 49 })).toBe(true);
+    expect(shouldSkipSlayerTask('turoth', { ...rich, slayerLevel: 55, hasLeafBladedSpear: false, attackLevel: 50, totalCoins: 31_099 })).toBe(true);
+    expect(shouldSkipSlayerTask('turoth', { ...rich, slayerLevel: 55, hasLeafBladedSpear: false, attackLevel: 50, totalCoins: 31_100 })).toBe(false);
+    expect(shouldSkipSlayerTask('turoth', { ...rich, slayerLevel: 55, hasLeafBladedSpear: true, attackLevel: 50, coins: 0, totalCoins: 0 })).toBe(false);
+    expect(shouldSkipSlayerTask('kurask', { ...rich, slayerLevel: 69, hasLeafBladedSpear: true, attackLevel: 60 })).toBe(true);
+    expect(shouldSkipSlayerTask('kurask', { ...rich, slayerLevel: 70, hasLeafBladedSpear: true, attackLevel: 50, coins: 0, totalCoins: 0 })).toBe(false);
+    expect(shouldSkipSlayerTask('kurask', { ...rich, slayerLevel: 70, hasLeafBladedSpear: false, attackLevel: 50, totalCoins: 31_100 })).toBe(false);
+    expect(slayerWithdrawals([], [{ id: 4158, count: 1 }])).toEqual([{ id: 4158, amount: 1 }]);
     // Taverley camps (Baby blue dragons & Hellhounds) require both Dusty key and Anti-dragon shield.
     for (const tav of ['blue dragons', 'hellhounds']) {
         expect(shouldSkipSlayerTask(tav, rich)).toBe(true);
