@@ -368,6 +368,7 @@ const BLOCKED_GATHER_AREAS = [
     { name: 'West Ardougne', x0: 2498, x1: 2553, z0: 3260, z1: 3336 },
     { name: 'Ardougne Chaos Druid Tower', x0: 2560, x1: 2565, z0: 3353, z1: 3359 },
     { name: 'Yanille Agility Dungeon', x0: 2568, x1: 2622, z0: 9475, z1: 9540 },
+    { name: 'Crandor', x0: 2816, x1: 2879, z0: 3215, z1: 3319 },
 ] as const;
 const gatherBlocked = (t: Tile) => BLOCKED_GATHER_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1);
 export const openTiles = (tiles: readonly Tile[], skill: (name: string) => number = () => 99, wearing: (id: number) => boolean = noneWorn): Tile[] =>

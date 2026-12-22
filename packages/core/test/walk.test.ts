@@ -363,6 +363,66 @@ test('a short passage on one floor ends on its landing, not within 8 tiles of it
     expect(r2.ok).toBe(true);
 });
 
+test('travelLocLeg waits for a transient gnome_areagate loc_del and retries after a non-crossing click', async () => {
+    const gate = { id: 190, name: 'Gate', x: 2459, z: 3383, level: 0, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] };
+    const travel = { id: 'loc:gnome_areagate@2459,3383,0>2461,3385', kind: 'passage', name: 'gnome_areagate op1', from: { x: 2464, z: 3383, level: 0 }, to: { x: 2461, z: 3385, level: 0 }, coins: 0, needs: [], runes: [],
+        run: { how: 'loc', loc: 'gnome_areagate', op: 1, option: null, id: 190, at: { x: 2459, z: 3383, level: 0 } }, cost: 5 } as any;
+    const leg = { kind: 'travel', travel, at: travel.from, to: travel.to } as any;
+
+    // 1) Gate missing for 4 ticks (another player just opened it: loc_del(5)), then reappears.
+    const g1 = fakeGame({ x: 2464, z: 3383, level: 0, nearbyLocs: [] });
+    const waitTimer = setInterval(() => {
+        if (g1.tick() >= 4 && g1.state.nearbyLocs.length === 0) g1.state.nearbyLocs = [gate];
+    }, 1);
+    g1.quirks.onDirectLoc = () => { g1.state.player.worldX = 2461; g1.state.player.worldZ = 3385; };
+    const r1 = await walkRoute(g1 as any, [leg], { maxRetriesPerLeg: 1, legTimeoutTicks: 150 });
+    clearInterval(waitTimer);
+    g1.stop();
+    expect(r1.ok).toBe(true);
+    expect(g1.calls.filter(c => c.startsWith('direct interact 2459,3383 op1'))).toHaveLength(1);
+
+    // 2) First click leaves player outside and briefly hides the gate; retry waits for respawn and crosses.
+    const g2 = fakeGame({ x: 2464, z: 3383, level: 0, nearbyLocs: [gate] });
+    let clicks = 0, reappearAt = -1;
+    const respawnTimer = setInterval(() => {
+        if (reappearAt >= 0 && g2.tick() >= reappearAt && g2.state.nearbyLocs.length === 0) {
+            g2.state.nearbyLocs = [gate];
+            reappearAt = -1;
+        }
+    }, 1);
+    g2.quirks.onDirectLoc = () => {
+        clicks++;
+        if (clicks === 1) {
+            g2.state.nearbyLocs = [];
+            reappearAt = g2.tick() + 3;
+        } else {
+            g2.state.player.worldX = 2461;
+            g2.state.player.worldZ = 3385;
+        }
+    };
+    const r2 = await walkRoute(g2 as any, [leg], { maxRetriesPerLeg: 1, legTimeoutTicks: 150 });
+    clearInterval(respawnTimer);
+    g2.stop();
+    expect(r2.ok).toBe(true);
+    expect(clicks).toBe(2);
+});
+
+test('travelGateLeg waits for a temporarily absent scripted gate to reappear', async () => {
+    const gate = { id: 190, name: 'Gate', x: 2459, z: 3383, level: 0, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] };
+    const travel = { id: 'gate:test-wait', kind: 'gate', name: 'Gnome Stronghold gate', from: { x: 2460, z: 3381, level: 0 }, to: { x: 2459, z: 3385, level: 0 }, coins: 0, needs: [], runes: [],
+        run: { how: 'gate', loc: 'Gate', action: 'Open', at: { x: 2461, z: 3382, level: 0 }, choices: [] }, cost: 8 } as any;
+    const g = fakeGame({ x: 2460, z: 3381, level: 0, nearbyLocs: [] });
+    const waitTimer = setInterval(() => {
+        if (g.tick() >= 3 && g.state.nearbyLocs.length === 0) g.state.nearbyLocs = [gate];
+    }, 1);
+    g.quirks.onDirectLoc = () => { g.state.player.worldX = 2461; g.state.player.worldZ = 3385; };
+    const r = await walkRoute(g as any, [{ kind: 'travel', travel, at: travel.from, to: travel.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 150 });
+    clearInterval(waitTimer);
+    g.stop();
+    expect(r.ok).toBe(true);
+    expect(g.calls.filter(c => c.startsWith('direct interact 2459,3383 op1'))).toHaveLength(1);
+});
+
 test('goTo reuses matching precomputedPlan without replanning and ignores mismatched endpoints', async () => {
     const { goTo } = await import('../src/walk');
     const g = fakeGame({ x: 3200, z: 3200, level: 0 });

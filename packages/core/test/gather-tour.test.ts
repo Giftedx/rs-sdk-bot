@@ -106,8 +106,9 @@ test('dependency-respecting topological tour uses Kandarin ranges and places ind
     expect(obsIds.indexOf(401)).toBeLessThan(obsIds.indexOf(1781));
     expect(obsIds.indexOf(1783)).toBeLessThan(obsIds.indexOf(1775));
     expect(obsIds.indexOf(1781)).toBeLessThan(obsIds.indexOf(1775));
-    expect(obsIds).toEqual([960, 401, 1781, 1783, 1775]);
-    expect(tourCost(SEERS_BANK, obsOrder.map(k => obsSets[k]!), OBSERVATORY)).toBeLessThan(1000);
+    // Without unreachable Crandor plank (2856,3236), mainland Barbarian Outpost planks (2556,3573) run after seaweed (401).
+    expect(obsIds).toEqual([401, 960, 1781, 1783, 1775]);
+    expect(tourCost(SEERS_BANK, obsOrder.map(k => obsSets[k]!), OBSERVATORY)).toBeLessThan(1200);
 
     // Horror from the Deep (Magic Guild -> Lighthouse): independent Barbarian Outpost planks (960) move last, right
     // before the Lighthouse, and seaweed (401) immediately precedes soda ash (1781) so seaweedForRange fires.
@@ -139,7 +140,8 @@ test('mixed-how topological tour orders Dragon Slayer and Goblin Diplomacy witho
     expect(dragonIds.indexOf(434)).toBeLessThan(dragonIds.indexOf(1761));
     expect(dragonIds.indexOf(1929)).toBeLessThan(dragonIds.indexOf(1761));
     expect(dragonIds.indexOf(1761)).toBeLessThan(dragonIds.indexOf(1791));
-    expect(tourCost(FALADOR_WEST, dragonOrder.map(k => dragonSets[k]!), CHAMPIONS_GUILD)).toBeLessThan(1100);
+    // Without unreachable Crandor plank (2856,3236), mainland Barbarian Outpost planks (2556,3573) cost 1240 vs unsorted >1400.
+    expect(tourCost(FALADOR_WEST, dragonOrder.map(k => dragonSets[k]!), CHAMPIONS_GUILD)).toBeLessThan(1300);
     expect(tourCost(FALADOR_WEST, dragonSets, CHAMPIONS_GUILD)).toBeGreaterThan(1400);
 
     // Goblin Diplomacy (7 gathers: kill, pick, npc, npc, npc, combine, npc): Falador Park woad (1793) and

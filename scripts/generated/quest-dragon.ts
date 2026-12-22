@@ -381,7 +381,7 @@ try {
     };
     const stairs = (re: RegExp) => () => q.findLoc(l => /stair/i.test(l.name) && Math.max(Math.abs(l.x - 3205), Math.abs(l.z - 3209)) <= 3 && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
     const doDuke = async (): Promise<void> => {
-        if (FROM >= 10 || holds(ITEM.shield)) return;
+        if ((FROM >= 10 && !resail) || holds(ITEM.shield)) return;
         if (q.canCast('magic:lumbridge_teleport')) await tele('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
         await q.walk('to castle stairs', [{ x: 3206, z: 3210, tol: 1 }]);
         await q.climb('castle stairs up', stairs(/climb-up/i), /climb-up/i, levelIs(1));
@@ -392,7 +392,7 @@ try {
         await q.talk('duke', /^duke horacio$/i, [/seek a shield/i], () => q.has(ITEM.shield), DUKE, 40);
         await wear('wear shield', ITEM.shield, 5);
         await q.climb('castle stairs down', stairs(/climb-down/i), /climb-down/i, levelIs(0));
-        await ms(10);
+        if (FROM < 10) await ms(10);
     };
 
     // 11-12. Klarense sells the Lady Lumbridge (2,000 coins, stage 3); 3 planks with 4 nails each on the hull hole
