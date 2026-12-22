@@ -20,7 +20,7 @@
     "knowledge:build": "bun packages/knowledge/src/build-all.ts"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "typescript": "5.9.3",
     "typescript-native": "npm:typescript@7.0.2"
   }
