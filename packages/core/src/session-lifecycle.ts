@@ -230,6 +230,45 @@ export function attemptOutcome(r: AttemptReceipt): { confirmed: true; at: number
     return { confirmed: false, reason: r.events.some(e => e.kind === 'ready') ? 'session active or outcome unknown' : 'connection attempt before START, outcome unknown' };
 }
 
+const isNullCrashBytes = (raw: Uint8Array): boolean => raw.length > 0 && raw.every(b => b === 0);
+
+function newestAttemptId(names: readonly string[]): string {
+    let newest = '';
+    for (let i = 0; i < names.length; i++) {
+        const id = names[i]!.slice(0, -5);
+        if (ATTEMPT.test(id) && id > newest) newest = id;
+    }
+    return newest;
+}
+
+// A power cut can zero-fill latest.json while the newest attempt receipt remains intact. Never promote that
+// state to 'confirmed'; fail safe to 'held' so admission/recovery still applies its own checks.
+function nullPointerHeldProof(
+    account: string,
+    server: string,
+    domain: 'live' | 'practice',
+    newest: string,
+    rawAttempt: Buffer | null,
+): LogoutProof {
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    if (!newest || !rawAttempt) return { state: 'invalid', account, server, reason: 'malformed latest pointer' };
+    let receipt: any;
+    try { receipt = JSON.parse(rawAttempt.toString('utf8')); }
+    catch { return { state: 'invalid', account, server, reason: 'malformed latest pointer' }; }
+    if (!validReceipt(receipt) || receipt.attemptId !== newest || !same(receipt.account, account) || receipt.server !== server || receipt.domain !== domain) {
+        return { state: 'invalid', account, server, reason: 'malformed latest pointer' };
+    }
+    const outcome = attemptOutcome(receipt);
+    return {
+        state: 'held',
+        account,
+        server,
+        domain,
+        attemptId: receipt.attemptId,
+        reason: outcome.confirmed ? 'latest pointer lost after crash' : outcome.reason,
+    };
+}
+
 function readLogoutProofAt(account: string, server: string, root?: string): LogoutProof {
     let dir: string;
     try { dir = accountDir(account, server, root); } catch { return { state: 'invalid', account, server, reason: 'invalid identity' }; }
@@ -239,8 +278,15 @@ function readLogoutProofAt(account: string, server: string, root?: string): Logo
     catch (e) { return { state: 'invalid', account, server, reason: `attempts unreadable: ${String(e).slice(0, 120)}` }; }
     const latestFile = join(dir, 'latest.json');
     if (!existsSync(latestFile)) return names.length ? { state: 'invalid', account, server, reason: 'attempts without a latest pointer' } : { state: 'none', account, server, domain };
-    let pointer: any, raw: Buffer, receipt: any;
-    try { pointer = JSON.parse(readFileSync(latestFile, 'utf8')); } catch { return { state: 'invalid', account, server, reason: 'malformed latest pointer' }; }
+    let pointer: any, pointerBytes: Buffer, raw: Buffer, receipt: any;
+    try { pointerBytes = readFileSync(latestFile); } catch { return { state: 'invalid', account, server, reason: 'malformed latest pointer' }; }
+    try { pointer = JSON.parse(pointerBytes.toString('utf8')); } catch {
+        if (!isNullCrashBytes(pointerBytes)) return { state: 'invalid', account, server, reason: 'malformed latest pointer' };
+        const newest = newestAttemptId(names);
+        let rawAttempt: Buffer | null = null;
+        if (newest) { try { rawAttempt = readFileSync(join(attempts, `${newest}.json`)); } catch { rawAttempt = null; } }
+        return nullPointerHeldProof(account, server, domain, newest, rawAttempt);
+    }
     if (!pointer || pointer.schema !== LIFECYCLE_SCHEMA || typeof pointer.attemptId !== 'string' || !ATTEMPT.test(pointer.attemptId)
         || typeof pointer.account !== 'string' || !same(pointer.account, account) || pointer.server !== server || pointer.domain !== domain)
         return { state: 'invalid', account, server, reason: 'latest pointer identity mismatch' };
@@ -360,9 +406,9 @@ async function readLogoutProofAtAsync(account: string, server: string, root?: st
         }
     }
     const latestFile = join(dir, 'latest.json');
-    let pointerRaw: string;
+    let pointerBytes: Buffer;
     try {
-        pointerRaw = await readFile(latestFile, 'utf8');
+        pointerBytes = await readFile(latestFile);
     } catch (e) {
         if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') {
             return names.length ? { state: 'invalid', account, server, reason: 'attempts without a latest pointer' } : { state: 'none', account, server, domain };
@@ -370,7 +416,13 @@ async function readLogoutProofAtAsync(account: string, server: string, root?: st
         return { state: 'invalid', account, server, reason: 'malformed latest pointer' };
     }
     let pointer: any, raw: Buffer, receipt: any;
-    try { pointer = JSON.parse(pointerRaw); } catch { return { state: 'invalid', account, server, reason: 'malformed latest pointer' }; }
+    try { pointer = JSON.parse(pointerBytes.toString('utf8')); } catch {
+        if (!isNullCrashBytes(pointerBytes)) return { state: 'invalid', account, server, reason: 'malformed latest pointer' };
+        const newest = newestAttemptId(names);
+        let rawAttempt: Buffer | null = null;
+        if (newest) { try { rawAttempt = await readFile(join(attempts, `${newest}.json`)); } catch { rawAttempt = null; } }
+        return nullPointerHeldProof(account, server, domain, newest, rawAttempt);
+    }
     if (!pointer || pointer.schema !== LIFECYCLE_SCHEMA || typeof pointer.attemptId !== 'string' || !ATTEMPT.test(pointer.attemptId)
         || typeof pointer.account !== 'string' || !same(pointer.account, account) || pointer.server !== server || pointer.domain !== domain)
         return { state: 'invalid', account, server, reason: 'latest pointer identity mismatch' };

@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {beginSessionAttempt} from '../src/session-lifecycle';
-import {SERVER_SESSION_DROP_MS,SessionAdmissionError,deadProtectedIronmanSession,isReclaimableProtectedIronmanReason,liveAccountServer,liveLogoutRef,withSessionAdmission} from '../src/session-admission';
+import {SERVER_SESSION_DROP_MS,SessionAdmissionError,deadProtectedIronmanSession,isReclaimableProtectedIronmanReason,liveAccountServer,liveLogoutRef,readAdmissionStatus,withSessionAdmission} from '../src/session-admission';
 const server='rs-sdk-demo.fly.dev';
 function fixture(){
  const base=mkdtempSync(join(tmpdir(),'launch-session-')),root=join(base,'.practice/session-lifecycle');
@@ -257,4 +257,25 @@ test('dead protected Iron Man logout timeout reclaims only when dead, stale, and
  expect(()=>liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:false})).toThrow('not confirmed');
  expect(()=>liveLogoutRef('DeadHaggis',f.base,true,later,dead,{dropped:true})).toThrow('not confirmed');
  expect(liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:true})).toEqual({kind:'producer',attemptId:iron.attemptId});
+});
+
+test('power-cut null status files are treated as null only past SERVER_SESSION_DROP_MS',()=>{
+ const f=fixture();
+ const iron=f.attempt('DeadHaggis');
+ iron.record('connected');
+ iron.record('ready','3012 3206 0');
+ const now=Date.now();
+ const later=now+SERVER_SESSION_DROP_MS+1000;
+ const statusFile=join(f.base,'.practice/status','DeadHaggis.json');
+ writeFileSync(statusFile,Buffer.alloc(128));
+ // Fresh NUL residue stays unreadable and blocks admission until the server drop window elapses.
+ expect(()=>readAdmissionStatus('DeadHaggis',f.base,now+SERVER_SESSION_DROP_MS-1000)).toThrow();
+ expect(()=>liveLogoutRef('DeadHaggis',f.base,false,now+SERVER_SESSION_DROP_MS-1000,dead,{dropped:true})).toThrow();
+ // Past SERVER_SESSION_DROP_MS, NUL residue is treated as null so the dead protected session can be reclaimed.
+ expect(readAdmissionStatus('DeadHaggis',f.base,later)).toBeNull();
+ expect(liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:true})).toEqual({kind:'producer',attemptId:iron.attemptId});
+ // Non-NUL corrupt JSON stays unreadable even past SERVER_SESSION_DROP_MS.
+ writeFileSync(statusFile,'{broken');
+ expect(()=>readAdmissionStatus('DeadHaggis',f.base,later)).toThrow();
+ expect(()=>liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:true})).toThrow();
 });

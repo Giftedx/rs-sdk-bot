@@ -475,6 +475,41 @@ test('confirmed logged-out prunes superseded attempts down to ATTEMPT_KEEP_CONFI
     }
 });
 
+test('a power-cut null-filled latest pointer falls back to held from the newest intact attempt, never confirmed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'lifecycle-null-pointer-'));
+    try {
+        const server = 'rs-sdk-demo.fly.dev';
+        const active = beginSessionAttempt({ account: 'CrashActive', server }, { root });
+        active.record('connected');
+        active.record('ready', '3012 3206 0');
+        const activeLatest = join(accountDir('CrashActive', server, root), 'latest.json');
+        writeFileSync(activeLatest, Buffer.alloc(171));
+        const activeExpected = { state: 'held', attemptId: active.attemptId, reason: 'session active or outcome unknown' };
+        expect(readLogoutProof('CrashActive', server, { root })).toMatchObject(activeExpected);
+        expect(await readLogoutProofAsync('CrashActive', server, { root })).toMatchObject(activeExpected);
+
+        // Even when the newest attempt ended logged-out, a corrupt latest pointer must stay held.
+        const loggedOut = beginSessionAttempt({ account: 'CrashLogged', server }, { root });
+        loggedOut.record('connected');
+        loggedOut.record('ready', '3012 3206 0');
+        loggedOut.record('ended', 'logged-out');
+        const loggedLatest = join(accountDir('CrashLogged', server, root), 'latest.json');
+        writeFileSync(loggedLatest, Buffer.alloc(171));
+        const loggedExpected = { state: 'held', attemptId: loggedOut.attemptId, reason: 'latest pointer lost after crash' };
+        expect(readLogoutProof('CrashLogged', server, { root })).toMatchObject(loggedExpected);
+        expect(await readLogoutProofAsync('CrashLogged', server, { root })).toMatchObject(loggedExpected);
+
+        // Non-null garbage and empty 0-byte latest.json remain invalid.
+        for (const bad of [Buffer.from('{'), Buffer.alloc(0)]) {
+            writeFileSync(activeLatest, bad);
+            expect(readLogoutProof('CrashActive', server, { root })).toMatchObject({ state: 'invalid', reason: 'malformed latest pointer' });
+            expect(await readLogoutProofAsync('CrashActive', server, { root })).toMatchObject({ state: 'invalid', reason: 'malformed latest pointer' });
+        }
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test('lockstep local practice receipts match logout proof, prune cleanly, and recreate removed attempt dirs', () => {
     const prev = process.env.SIM_LOCKSTEP;
     const root = mkdtempSync(join(tmpdir(), 'lifecycle-lockstep-'));

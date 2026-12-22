@@ -47,11 +47,12 @@ import { hasStopFile, lifecycleReadRoots, liveRoot, operatorCommandsDir, practic
 import { laterProcessHolds, PID_START_SLACK_MS, processInfoBatchAsync, processMatchesRecentAsync, processStartTimes, processStartTimesAsync } from '../../core/src/proc';
 import { ensureLiveProcessPriority } from '../../core/src/process-priority';
 import {
-    BOOTSTRAP_STATUS_AGE_MS, DROPPED_SESSION_REASON, SessionAdmissionError, liveAccountServer, missionSignature as sharedMissionSignature,
+    BOOTSTRAP_STATUS_AGE_MS, DROPPED_SESSION_REASON, SessionAdmissionError, deadProtectedIronmanSession,
+    liveAccountServer, missionSignature as sharedMissionSignature, readAdmissionStatus,
     sessionBelowDeadPreConnects, successfulEnd, withSessionAdmission, type LiveAdmissionOptions, type SessionBelowDeadPreConnects,
 } from '../../core/src/session-admission';
 import {
-    listAttempts, readLogoutProof, verifyLegacyLogout,
+    listAttempts, readLogoutProof, resolveLifecycleRoot, verifyLegacyLogout,
     type LegacyLogoutClaim, type LegacyLogoutProof, type LogoutProof,
 } from '../../core/src/session-lifecycle';
 import { createRecoveryDispatch } from '../../core/src/session-recovery-dispatch';
@@ -1692,6 +1693,7 @@ export function orphanedSessionEnds(
     starts: (pids: readonly number[]) => ReadonlyMap<number, number> | null = () => null,
     retriesDropped: (a: string) => boolean = () => false,
     settledBelow: SettledBelow = () => null,
+    reclaimableIronman: (a: string) => string | null = () => null,
 ): [string, string][] {
     const found: { end: [string, string]; pid: number; createdAt: number; answers: boolean }[] = [], seen = new Set<string>();
     for (const a of accounts) {
@@ -1700,7 +1702,8 @@ export function orphanedSessionEnds(
         seen.add(key);
         let p: LogoutProof;
         try { p = proof(a); } catch { continue; }
-        if (p.state !== 'held' || droppedRetry(p, a, retriesDropped) || settledRetry(a, retriesDropped, settledBelow)) continue;
+        if (p.state !== 'held' || droppedRetry(p, a, retriesDropped) || settledRetry(a, retriesDropped, settledBelow)
+            || (retriesDropped(a) && reclaimableIronman(a) === p.attemptId)) continue;
         const receipt = producer(a, p.attemptId);
         if (!receipt || !Number.isSafeInteger(receipt.pid) || receipt.pid < 1 || !Number.isFinite(receipt.createdAt) || !Number.isFinite(receipt.updatedAt)) continue;
         const prior = [...ended].find(([name]) => name.toLowerCase() === key);
@@ -1728,6 +1731,7 @@ export function resolvedOrphanEnds(
     now: number,
     retriesDropped: (a: string) => boolean = () => false,
     settledBelow: SettledBelow = () => null,
+    reclaimableIronman: (a: string) => string | null = () => null,
 ): { account: string; reason: string; confirmed: string; dropped?: true }[] {
     const out: { account: string; reason: string; confirmed: string; dropped?: true }[] = [], busyKeys = new Set(busy.map(b => b.toLowerCase()));
     for (const [account, end] of ended) {
@@ -1736,6 +1740,10 @@ export function resolvedOrphanEnds(
         let p: LogoutProof;
         try { p = proof(account); } catch { continue; }
         if (p.state === 'held' && p.attemptId === named && droppedRetry(p, account, retriesDropped)) {
+            out.push({ account, reason: end.reason, confirmed: p.attemptId, dropped: true });
+            continue;
+        }
+        if (p.state === 'held' && p.attemptId === named && retriesDropped(account) && reclaimableIronman(account) === named) {
             out.push({ account, reason: end.reason, confirmed: p.attemptId, dropped: true });
             continue;
         }
@@ -3014,13 +3022,21 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                 lifecycleReadRoots(root).flatMap(lcRoot => lifecycleAccounts(join(lcRoot, 'live', LIVE_SERVER))),
             );
             const dropRetries = droppedSessionRetries(planned), retriesDropped = (a: string) => dropRetries.has(a.toLowerCase());
+            const nowOrphan = Date.now();
             const proofOf = (a: string) => readLogoutProof(a, serverOf(a), { base: root });
-            const settledBelow = (a: string) => sessionBelowDeadPreConnects(a, serverOf(a), { base: root }, pidAlive, Date.now());
-            for (const [a, reason] of orphanedSessionEnds(accounts, ended, busy, proofOf, producer, pidAlive, orphanStartsLookup, retriesDropped, settledBelow)) {
+            const settledBelow = (a: string) => sessionBelowDeadPreConnects(a, serverOf(a), { base: root }, pidAlive, nowOrphan);
+            const reclaimableIronman = (a: string): string | null => {
+                let status: any = null;
+                try { status = readAdmissionStatus(a, root, nowOrphan); } catch { return null; }
+                return deadProtectedIronmanSession(
+                    a, serverOf(a), resolveLifecycleRoot(a, serverOf(a), root), status, pidAlive, nowOrphan,
+                )?.attemptId ?? null;
+            };
+            for (const [a, reason] of orphanedSessionEnds(accounts, ended, busy, proofOf, producer, pidAlive, orphanStartsLookup, retriesDropped, settledBelow, reclaimableIronman)) {
                 ended.set(a, { at: Date.now(), reason });
                 console.log(`SWARM end ${a} ${reason}`);
             }
-            const resolved = resolvedOrphanEnds(ended, busy, proofOf, Date.now(), retriesDropped, settledBelow);
+            const resolved = resolvedOrphanEnds(ended, busy, proofOf, nowOrphan, retriesDropped, settledBelow, reclaimableIronman);
             for (const r of resolved) {
                 ended.delete(r.account);
                 console.log(`SWARM end ${r.account} cleared: ${r.reason}; ${r.dropped ? 'the server dropped' : 'logout confirmed for'} attempt ${r.confirmed}`);
