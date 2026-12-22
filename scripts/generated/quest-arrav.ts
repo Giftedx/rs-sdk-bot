@@ -31,6 +31,20 @@ import { accountOnline } from '../../packages/core/src/bot';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { PARTNER_CANNOT_SERVE, PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
+import type { Session } from '../../packages/core/src/inprocess';
+import { onTutorialIsland } from '../../packages/workers/src/logistics/walk';
+import { skipTutorialFast } from '../fast-skills-lib';
+
+/** Leaves Tutorial Island when a fresh Shield of Arrav helper spawns there (e.g. SidePiece at 3093,3112,0). */
+export async function leaveHelperTutorial(
+    q: { s: Session; pos: () => { worldX: number; worldZ: number; level?: number } | undefined; milestone: (name: string) => void },
+    skip: (s: Session, deadlineTick: number) => Promise<void> = skipTutorialFast,
+): Promise<boolean> {
+    if (!onTutorialIsland(q.pos())) return false;
+    await skip(q.s, q.s.tick() + 120);
+    q.milestone('h-tutorial');
+    return true;
+}
 
 const MAIN = process.argv[2]!;
 const PREPARE = process.argv[3] === '--prepare-helper';
@@ -297,6 +311,7 @@ async function helperStore(q: Q): Promise<void> {
 // `from` is the helper's %phoenixgang from its journal (arravJournalStage): a helper that stopped part way goes on from
 // that step. Reldo serves only a quest not started, so a started helper never talks to him again from the start.
 async function helperPart(q: Q, from = 0): Promise<void> {
+    await leaveHelperTutorial(q);
     const under = () => (q.pos()?.worldZ ?? 0) > 6000;
     if (from < 4 && q.cnt(995) < 20) {
         const p = q.pos();

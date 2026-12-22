@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, onceStart, runQuestArrav, seesPartner, shouldHelperClearWeaponsmaster } from './quest-arrav';
+import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, leaveHelperTutorial, onceStart, runQuestArrav, seesPartner, shouldHelperClearWeaponsmaster } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 import { GANG_PRESETS } from '../../packages/practice/src/presets-gang';
 
@@ -177,5 +177,20 @@ describe('Shield of Arrav quest script', () => {
         expect(source).toContain("await q.talk('straven spare', NPC.straven, [], () => q.has(ITEM.key), AT.straven);");
         expect(source).toContain('if (mainStage < 3 && !q.has(ITEM.half1) && q.cnt(ITEM.cert) < 2 && q.cheb(AT.store.x, AT.store.z) > 2)');
         expect(source).not.toContain("if (traded) return await h.end(true, 'phoenix-traded');");
+    });
+
+    test('leaveHelperTutorial skips Tutorial Island when spawned there and is a no-op on mainland', async () => {
+        const skipped: number[] = [];
+        const milestones: string[] = [];
+        const fakeSession = { tick: () => 5 } as any;
+        const skip = async (_s: any, deadlineTick: number) => { skipped.push(deadlineTick); };
+        expect(await leaveHelperTutorial({ s: fakeSession, pos: () => ({ worldX: 3222, worldZ: 3218, level: 0 }), milestone: m => milestones.push(m) }, skip)).toBe(false);
+        expect(skipped).toEqual([]);
+        expect(milestones).toEqual([]);
+        expect(await leaveHelperTutorial({ s: fakeSession, pos: () => ({ worldX: 3093, worldZ: 3112, level: 0 }), milestone: m => milestones.push(m) }, skip)).toBe(true);
+        expect(skipped).toEqual([125]);
+        expect(milestones).toEqual(['h-tutorial']);
+        const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
+        expect(source).toContain('await leaveHelperTutorial(q);');
     });
 });
