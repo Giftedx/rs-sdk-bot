@@ -1117,6 +1117,38 @@ async function openDoorTo(
     return `${door.x},${door.z}`;
 }
 
+// Steps onto an opened door tile from outside, or one orthogonal tile inside toward `target` when already in the doorway.
+// Prevents table spawns behind a wall (e.g. Aggie's Tomato 3087,3261 behind door 3088,3258) from triggering
+// pickupItem's distance<=2 shortcut across the wall after opening the door from outside.
+export function doorThresholdStep(
+    here: { x: number; z: number },
+    door: { x: number; z: number },
+    target: { x: number; z: number },
+): { x: number; z: number } {
+    if (here.x !== door.x || here.z !== door.z) return { x: door.x, z: door.z };
+    const dx = target.x - door.x, dz = target.z - door.z;
+    if (Math.abs(dx) >= Math.abs(dz) && dx !== 0) return { x: door.x + Math.sign(dx), z: door.z };
+    if (dz !== 0) return { x: door.x, z: door.z + Math.sign(dz) };
+    return { x: door.x, z: door.z };
+}
+
+async function openAndEnterDoorTo(
+    ctx: GatherCtx,
+    target: { x: number; z: number },
+    open: () => boolean,
+    skip?: ReadonlySet<string>,
+): Promise<string | null> {
+    const key = await openDoorTo(ctx, target, open, skip);
+    if (!key) return null;
+    const [dx, dz] = key.split(',').map(Number);
+    const stillShut = (ctx.st()?.nearbyLocs ?? []).some((l: any) => l.x === dx && l.z === dz && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
+    if (!stillShut && !open() && typeof ctx.s.bot.walkTo === 'function') {
+        const step = doorThresholdStep(ctx.here(), { x: dx!, z: dz! }, target);
+        try { await ctx.s.bot.walkTo(step.x, step.z, 0); } catch { /* pickupItem still runs */ }
+    }
+    return key;
+}
+
 /**
  * Whether a gather past its needed count can take a spare without more travel or waiting: a spawn decides by what is in
  * view (stepSpawn), a use, combine or identify by its inputs in the pack. A kill, mine, chop, pick or NPC trade costs
@@ -1194,14 +1226,40 @@ async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: bo
         await waitUntil(s, state => ctx.held(g.id) > before || isAnyWindowOpen(state), { timeoutTicks: 4 });
         return 'continue';
     }
-    // An item on a table indoors behind a shut door (the cheese at 3084,3261 in Draynor, door 3088,3258) has no route:
-    // the pickup went out unrouted and the cheese stayed (hosted run 47488492631). The door opens first.
-    if (item.reachable === false) await openDoorTo(ctx, item, () => false);
-    const r: any = await s.bot.pickupItem(item);
+    // An item on a table indoors behind a shut door (the cheese at 3084,3261 or tomato at 3087,3261 in Draynor, door
+    // 3088,3258) has no route: open the door and step through the threshold before pickup so pickupItem's distance<=2
+    // check cannot click into the wall from outside.
+    const triedDoors = new Set<string>();
+    if (item.reachable === false) {
+        const opened = await openAndEnterDoorTo(ctx, item, () => false, triedDoors);
+        if (opened) triedDoors.add(opened);
+    }
+    let r: any = await s.bot.pickupItem(item);
     if (r?.success === false && r.reason === 'timeout') return 'continue';
     if (r && r.success === false && isOwnKillLootBlockedResult(r)) {
         blockedGround.add(groundKey(item));
         return 'continue';
+    }
+    if (r && r.success === false && r.reason === 'cant_reach') {
+        let retriedSame = false;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            let opened = await openAndEnterDoorTo(ctx, item, () => false, triedDoors);
+            if (!opened && !retriedSame) {
+                retriedSame = true;
+                opened = await openAndEnterDoorTo(ctx, item, () => false);
+            }
+            if (!opened) break;
+            triedDoors.add(opened);
+            const fresh = (st()?.groundItems ?? []).find((i: any) => i.x === item.x && i.z === item.z && candidate(i));
+            if (!fresh) return 'continue';
+            r = await s.bot.pickupItem(fresh);
+            if (r?.success === false && r.reason === 'timeout') return 'continue';
+            if (r && r.success === false && isOwnKillLootBlockedResult(r)) {
+                blockedGround.add(groundKey(fresh));
+                return 'continue';
+            }
+            if (r?.success !== false || r.reason !== 'cant_reach') break;
+        }
     }
     if (r && r.success === false && r.reason === 'cant_reach') {
         console.log(`QUEST_SWEEP_SPAWN ${JSON.stringify({ item: g.id, at: { x: item.x, z: item.z, level: item.level }, message: r.message })}`);
