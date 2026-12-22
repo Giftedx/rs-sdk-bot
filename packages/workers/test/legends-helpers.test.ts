@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import {
     legendsJournalEntry,
     legendsJournalStage,
+    LEGENDS_FIRE_SUMMON_RE,
+    LEGENDS_WATER_SUMMON_RE,
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     LEGENDS_CAVES_MIN_PRAYER,
@@ -1193,6 +1195,7 @@ describe('Legends journal', () => {
         [14, [...C14, 'I need to get some more @dre@sacred water']],
         [19, [...D, '@str@A strange spirit seems to be guarding', 'I need to find a way to get some']],
         [20, [...D, '@str@The spirit gave me a dagger', 'once I had @dre@killed Viyeldi', 'I need to find a way to get some']],
+        [21, [...D, 'returned it to|@str@the spirit, but it turned into the demon', 'I need to find a way to get some']],
         [30, [...D22, '@str@I collected some sacred water in order to', "I've got a @dre@Yommi tree totem pole"]],
         [32, [...D32, 'and the @dre@Viyeldi fighters@dbl@ in order to replace']],
         [35, [...D32, '@str@I fought Nezikchened and finally', 'I need to replace the @dre@evil totem pole']],
@@ -1206,9 +1209,17 @@ describe('Legends journal', () => {
         expect(legendsJournalEntry(5)).toEqual({ from: 'B' });
         expect(legendsJournalEntry(11)).toEqual({ from: 'B', env: 'LEG_B2' });
         expect(legendsJournalEntry(14)).toEqual({ from: 'C', env: 'LEG_C2' });
+        expect(legendsJournalEntry(21)).toEqual({ from: 'D', env: 'LEG_D_WATER' });
         expect(legendsJournalEntry(30)).toEqual({ from: 'D', env: 'LEG_D2' });
         expect(legendsJournalEntry(45)).toEqual({ from: 'E' });
         for (const stage of [0, 3, 8, 13, 19, 32, 35, 50]) expect(legendsJournalEntry(stage)).toBeUndefined();
+    });
+    test('summon patterns match server fire and water Nezikchened messages', () => {
+        expect(LEGENDS_FIRE_SUMMON_RE.test('Nezikchened: Your faith will help you little here.')).toBe(true);
+        expect(LEGENDS_FIRE_SUMMON_RE.test('A sense of hopelessness fills your body...')).toBe(true);
+        expect(LEGENDS_WATER_SUMMON_RE.test('Nezikchened: Now I am revealed to you, Vacu, so shall ye perish.')).toBe(true);
+        expect(LEGENDS_WATER_SUMMON_RE.test('The rock is motionless and impossible to budge.')).toBe(true);
+        expect(LEGENDS_WATER_SUMMON_RE.test('You hit the demon.')).toBe(false);
     });
 });
 
