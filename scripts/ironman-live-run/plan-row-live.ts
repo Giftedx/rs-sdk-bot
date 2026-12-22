@@ -95,6 +95,9 @@ export interface AccountView {
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
 export const KNIGHT_COINS_PER_TICK = 11.95;
+/** Small pre-99 coin shortfalls picked from Man/Woman NPCs without waiting for Thieving 99. */
+export const EARLY_MEN_COIN_MAX = 90;
+export const MAN_COINS_PER_PICK = 3;
 const COINS = 'coins';
 
 export function parseStatusView(raw: unknown, account: string): AccountView | null {
@@ -481,7 +484,15 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     if (cost <= 0 || !view) return null;
     const short = cost - view.coins;
     if (short <= 0) return null;
-    if ((view.skills.Thieving ?? 0) < XP_99) return { error: `row needs ${short} more coins and Thieving is below 99` };
+    if ((view.skills.Thieving ?? 0) < XP_99) {
+        if (short <= EARLY_MEN_COIN_MAX) {
+            const picks = Math.ceil(short / MAN_COINS_PER_PICK);
+            const attempts = Math.max(20, picks * 5);
+            const cap = Math.max(400, 300 + picks * 40);
+            return { text: `scripts/aio-skiller.ts thieving pickpocket-at-site man ${picks} ${attempts} ${cap} MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3`, short };
+        }
+        return { error: `row needs ${short} more coins and Thieving is below 99` };
+    }
     const cap = 1000 + Math.ceil(2 * short / KNIGHT_COINS_PER_TICK);
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
 }
