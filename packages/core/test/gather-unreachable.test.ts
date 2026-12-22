@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gatherItems, MINE_SOURCES, nextMineSite, noRouteLast } from '../src/gather';
-import { doorThresholdStep } from '../src/gather/execute';
+import { doorThresholdStep, gatherItems, MINE_SOURCES, nextMineSite, noRouteLast } from '../src/gather';
 import type { Session } from '../src/inprocess';
 import { attachOwnKillLootGuard } from '../src/loot';
 
