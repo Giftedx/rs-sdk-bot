@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -181,6 +181,20 @@ test('all Turael camps avoid the Wilderness and have distinct task IDs', () => {
     expect(varps).toMatch(/^395=slayer_target\r?$/m);
     expect(read('slayer.constant')).toMatch(/^\^slayer_goblin\s*=\s*2\r?$/m);
     expect(names.get(tasks.get('turael_goblins')!)).toBe('goblins');
+});
+
+test('a dagannoth task takes 4 HP of food for each kill, strongest first, and kills the melee kind first', () => {
+    const slots = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1 + i, count: 1 }));
+    expect(slayerFoodHeal([{ id: 385, count: 2 }, { id: 329, count: 1 }, { id: 995, count: 50 }])).toBe(49);
+    expect(dagannothFood(slots(8), [{ id: 329, count: 137 }, { id: 333, count: 288 }], 40)).toEqual([{ id: 329, amount: 18 }]);
+    expect(dagannothFood(slots(8), [{ id: 385, count: 2 }, { id: 329, count: 137 }], 20)).toEqual([{ id: 385, amount: 2 }, { id: 329, amount: 5 }]);
+    expect(dagannothFood(slots(20), [{ id: 333, count: 288 }], 47)).toEqual([{ id: 333, amount: 7 }]);
+    expect(dagannothFood([{ id: 385, count: 8 }], [{ id: 385, count: 90 }], 40)).toEqual([]);
+    const site = ALL_SLAYER_CAMPS.dagannoth;
+    const npc = (index: number, id: number, distance: number) => ({ id, index, x: site.x, z: site.z, distance, hp: null, targetIndex: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
+    const session = { sdk: { getState: () => ({ player: { level: 0, worldX: site.x, worldZ: site.z }, nearbyNpcs: [npc(1, 1338, 1), npc(2, 1342, 5)] }) } } as unknown as Session;
+    expect(slayerTarget(session, site)?.index).toBe(2);
+    expect(slayerTarget(session, site, 1)?.index).toBe(1);
 });
 
 test('a missing skill, boost or partial XP cannot close Slayer', async () => {
@@ -443,7 +457,7 @@ for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Sl
 
 test('all Vannaka camps avoid the Wilderness, have real server spawns, and every Vannaka task parses cleanly', () => {
     const entries = Object.entries(VANNAKA_CAMPS);
-    expect(entries.length).toBe(18);
+    expect(entries.length).toBe(19);
     for (const [, site] of entries) {
         expect(site.ids.length).toBeGreaterThan(0);
         expect(inWilderness(site.x, site.z)).toBe(false);
@@ -522,6 +536,12 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: true, coins: 0 })).toBe(false);
     expect(shouldSkipSlayerTask('shadow warriors', rich)).toBe(true);
     expect(shouldSkipSlayerTask('shadow warriors', { ...rich, hasLegendsAccess: true })).toBe(false);
+    // Dagannoths need Horror from the Deep. The camp holds the 120 HP melee kinds, inside the cavern box of the exit.
+    expect(shouldSkipSlayerTask('dagannoth', rich)).toBe(true);
+    expect(shouldSkipSlayerTask('dagannoth', { ...rich, hasLighthouseAccess: true })).toBe(false);
+    expect(ALL_SLAYER_CAMPS.dagannoth.ids).toEqual([1338, 1339, 1340, 1341, 1342, 1343]);
+    expect(inLighthouseCavern({ worldX: ALL_SLAYER_CAMPS.dagannoth.x, worldZ: ALL_SLAYER_CAMPS.dagannoth.z, level: 0 })).toBe(true);
+    expect(inLighthouseCavern({ worldX: 2509, worldZ: 3640, level: 0 })).toBe(false);
     expect(shouldSkipSlayerTask('trolls', rich)).toBe(true);
     expect(shouldSkipSlayerTask('trolls', { ...rich, hasTrollheimTele: true })).toBe(false);
 

@@ -24,7 +24,7 @@ import { EARLY_WALK_GRACE_MS, goTo, nearPlanStart, sessionWalker, settle, unwrap
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { walkQuestCorridor } from './helpers';
-import { basaltJumpWaitTicks } from './horror';
+import { basaltJumpWaitTicks, HORROR_BASALT_NORTH } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
 import {
@@ -905,6 +905,44 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
         if (!b.ok) return b;
     }
     return { ok: true };
+}
+
+/** Walk to the basalt rocks north of the Barbarian Outpost, jump them, and stop within 2 tiles of `start` on the lighthouse island. */
+export async function crossBasaltRocks(s: Session, world: World, start: { x: number; z: number }, reserve?: ReadonlyMap<number, number>): Promise<void> {
+    const w = await walkFar(s, world, { x: 2522, z: 3594, level: 0 }, 150, { reserve });
+    if (!w.ok) throw Error(`Horror basalt rocks approach failed: ${w.reason} ${w.detail}`);
+    const deps = await sessionWalker(s);
+    const st = () => s.sdk.getState() as any;
+    const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
+    const rocks = HORROR_BASALT_NORTH;
+    const tideWatch = () => gameTextWatch(() => st()?.gameMessages, /tide sweeps you back/i);
+    for (let i = 0, slips = 0; i < rocks.length; ) {
+        const [id, x, z, landed] = rocks[i]!;
+        const sweep0 = tideWatch();
+        const swept = () => i > 0 && ((pos()?.worldZ ?? 9999) <= 3596 || sweep0());
+        for (let k = 0; k < 8 && !(pos() && landed(pos()!.worldX, pos()!.worldZ)) && !swept(); k++) {
+            const p0 = pos();
+            const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
+            if (loc) await s.bot.interactLoc(loc, 1);
+            else await s.direct({ type: 'interactLoc', locId: id, x, z, optionIndex: 1, reason: 'SDK' });
+            await waitUntil(
+                s,
+                () => (!!pos() && landed(pos()!.worldX, pos()!.worldZ)) || swept(),
+                { timeoutTicks: basaltJumpWaitTicks(p0 ? { x: p0.worldX, z: p0.worldZ } : undefined, { x, z }) },
+            );
+        }
+        if (pos() && landed(pos()!.worldX, pos()!.worldZ)) {
+            i++;
+            continue;
+        }
+        if (swept() && ++slips <= 8) {
+            i = 0;
+            continue;
+        }
+        throw Error(`Horror basalt rock jump failed at ${x},${z}`);
+    }
+    const r = await walkPath(deps, [{ x: start.x, z: start.z, tol: 2 }], { maxTicks: 80 });
+    if (!r.ok) throw Error(`Horror lighthouse approach failed: ${r.detail}`);
 }
 
 export function inKoscheiArena(pos?: { level?: number; worldX?: number; worldZ?: number } | null): boolean {
@@ -2149,46 +2187,7 @@ export async function reachStart(
         return;
     }
     if (quest === 'horror' && (!p || p.level !== 0 || p.worldX > 2520 || p.worldZ < 3620)) {
-        const w = await walkFar(s, world, { x: 2522, z: 3594, level: 0 }, 150, { reserve });
-        if (!w.ok) throw Error(`Horror basalt rocks approach failed: ${w.reason} ${w.detail}`);
-        const deps = await walker();
-        const st = () => s.sdk.getState() as any;
-        const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
-        const rocks: Array<[number, number, number, (x: number, z: number) => boolean]> = [
-            [4550, 2522, 3595, (_x, z) => z >= 3598],
-            [4552, 2522, 3600, (_x, z) => z >= 3603],
-            [4554, 2518, 3611, (x) => x <= 2515],
-            [4556, 2514, 3613, (_x, z) => z >= 3616],
-            [4558, 2514, 3617, (_x, z) => z >= 3620],
-        ];
-        const tideWatch = () => gameTextWatch(() => st()?.gameMessages, /tide sweeps you back/i);
-        for (let i = 0, slips = 0; i < rocks.length; ) {
-            const [id, x, z, landed] = rocks[i]!;
-            const sweep0 = tideWatch();
-            const swept = () => i > 0 && ((pos()?.worldZ ?? 9999) <= 3596 || sweep0());
-            for (let k = 0; k < 8 && !(pos() && landed(pos()!.worldX, pos()!.worldZ)) && !swept(); k++) {
-                const p0 = pos();
-                const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
-                if (loc) await s.bot.interactLoc(loc, 1);
-                else await s.direct({ type: 'interactLoc', locId: id, x, z, optionIndex: 1, reason: 'SDK' });
-                await waitUntil(
-                    s,
-                    () => (!!pos() && landed(pos()!.worldX, pos()!.worldZ)) || swept(),
-                    { timeoutTicks: basaltJumpWaitTicks(p0 ? { x: p0.worldX, z: p0.worldZ } : undefined, { x, z }) },
-                );
-            }
-            if (pos() && landed(pos()!.worldX, pos()!.worldZ)) {
-                i++;
-                continue;
-            }
-            if (swept() && ++slips <= 8) {
-                i = 0;
-                continue;
-            }
-            throw Error(`Horror basalt rock jump failed at ${x},${z}`);
-        }
-        const r = await walkPath(deps, [{ x: start.x, z: start.z, tol: 2 }], { maxTicks: 80 });
-        if (!r.ok) throw Error(`Horror lighthouse approach failed: ${r.detail}`);
+        await crossBasaltRocks(s, world, start, reserve);
         return;
     }
     if (quest === 'trolllove' && (!p || p.worldZ < 9000)) {
