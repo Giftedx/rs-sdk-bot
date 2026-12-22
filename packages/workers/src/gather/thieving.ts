@@ -3483,10 +3483,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             });
             refused += r.refused;
             stallOwnerWaits += r.guardTicks;
-            if (hit) {
-                console.log(`STALL left: a guard hit, hp=${hp()} food=${food()} t=${now()}`);
+            if (hit || r.why === 'combat') {
+                console.log(`STALL left: ${hit ? 'a guard hit' : 'guard combat'}, hp=${hp()} food=${food()} t=${now()}`);
                 if (hp() <= eatAt() && food() > 0) await eat();
-                stallRestUntil = clock() + STALL_REST;
+                stallRestUntil = clock() + (hit || knightPickSafe(hp(), guardFloor()) ? STALL_REST : 20);
                 stallFled = true;
             }
         } catch (e) {
