@@ -557,6 +557,15 @@ export function dragonSpent(stage: number): readonly number[] {
     return [];
 }
 
+export const DRAGON_DUKE_STAIRS = { x: 3206, z: 3210, level: 0 } as const;
+export const DRAGON_NED_DOOR = { x: 3102, z: 3258, level: 0 } as const;
+export function dragonStart(
+    stage: number,
+    held: (id: number) => number,
+): typeof DRAGON_DUKE_STAIRS | typeof DRAGON_NED_DOOR | undefined {
+    return stage === 90 ? (held(ANTIDRAGON_SHIELD) > 0 ? DRAGON_NED_DOOR : DRAGON_DUKE_STAIRS) : undefined;
+}
+
 export function dragonInPlace(
     stage: number,
     here: { x: number; z: number; level: number },
@@ -1839,7 +1848,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: (stage) => (stage >= 6 ? [MERLIN_WAX, MERLIN_BREAD] : stage === 5 ? [MERLIN_WAX] : []),
     },
     chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld },
-    dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, inPlace: dragonInPlace },
+    dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, start: dragonStart, inPlace: dragonInPlace },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent },
     grail: { key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra },
     gobdip: { key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld },

@@ -163,7 +163,12 @@ async function travelGateLeg(
     const across = () => { const p = here(); return !!p && p.level === t.to.level && (!t.from || cheb(t.to, { worldX: p.x, worldZ: p.z }) < cheb(t.from, { worldX: p.x, worldZ: p.z })); };
     const dialogOpen = () => b.sdk.getDialog()?.isOpen === true;
     for (let i = 0; i < 3 && !across() && !stop(); i++) {
-        const gate = gateOf();
+        let gate = gateOf();
+        if (!gate && !across() && !stop()) {
+            await waitUntil(s, () => !!gateOf() || across() || stop(), { timeoutTicks: 8 });
+            if (across()) break;
+            gate = gateOf();
+        }
         if (!gate) return fail('precondition', `no ${run.loc} with ${run.action} at ${run.at.x},${run.at.z}`);
         const op = gate.optionsWithIndex.find((o: any) => o.text?.toLowerCase() === want).opIndex;
         await b.direct({ type: 'interactLoc', x: gate.x, z: gate.z, locId: gate.id, optionIndex: op, reason: 'SDK' });
@@ -199,11 +204,21 @@ async function travelLocLeg(
     // Spirit trees by kind: the Gnome Stronghold's and the village's are named ent and stronghold_ent (teleports.json).
     const name = run.loc.includes('spirit') || t.kind === 'spirit_tree' ? /spirit tree/i : /lever|door/i, at = run.at;
     const findAt = (id: number) => (st()?.nearbyLocs ?? []).find((l: any) => at && l.id === id && l.x === at.x && l.z === at.z && l.level === at.level);
-    const loc = (run.open && at && run.id !== undefined ? (findAt(run.id) ?? findAt(run.open.id)) : undefined)
+    const findLoc = () => (run.open && at && run.id !== undefined ? (findAt(run.id) ?? findAt(run.open.id)) : undefined)
         ?? (st()?.nearbyLocs ?? []).filter((l: any) => at && run.id !== undefined ? l.id === run.id && l.x === at.x && l.z === at.z && l.level === at.level : name.test(l.name ?? ''))
             .sort((x: any, y: any) => (x.distance ?? 0) - (y.distance ?? 0))[0]
         // The lite client sends an op for a loc it does not list (lite/actions.ts interactLoc); the server finds it.
         ?? (run.unlisted && at && run.id !== undefined ? { id: run.id, x: at.x, z: at.z } : undefined);
+    let loc = findLoc();
+    // Scripted passages like gnome_areagate (loc_del(5)) and treedoorl/treedoorr (loc_change(..., 6)) vanish briefly
+    // when another player passes through them; wait for them to respawn when already standing within sight range.
+    if (!loc && t.kind === 'passage' && at && run.id !== undefined && !stop()) {
+        const p = here();
+        if (p && p.level === at.level && cheb(at, { worldX: p.x, worldZ: p.z }) <= 8) {
+            await waitUntil(s, () => !!findLoc() || stop(), { timeoutTicks: 8 });
+            loc = findLoc();
+        }
+    }
     if (!loc) return fail('precondition', `no ${run.loc} in sight`);
     if (run.open && at && run.id !== undefined) {
         if (stop()) return fail('aborted', 'stopped before location travel');
@@ -292,10 +307,24 @@ async function travelLocLeg(
     // "No path to (2834, 3627) from (2861, 3627)"). Wait for an end tile and climb again from the start.
     const fallsBack = short && !!t.slipDamage && !t.slips?.length && !!t.from;
     const on = (k: { x: number; z: number; level: number }) => { const p = here(); return !!p && p.level === k.level && p.x === k.x && p.z === k.z; };
+    const retryTransientGate = run.loc === 'gnome_areagate';
     for (let attempt = 1; ; attempt++) {
+        if (attempt > 1 && retryTransientGate) {
+            loc = findLoc();
+            if (!loc && !landed() && !stop()) {
+                await waitUntil(s, () => !!findLoc() || landed() || stop(), { timeoutTicks: 8 });
+                loc = findLoc();
+            }
+            if (landed() || stop()) break;
+            if (!loc) return fail('precondition', `no ${run.loc} in sight`);
+        }
         await b.direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: run.op, reason: 'SDK' });
         // The river log's slip takes about 12 ticks from the click (shortcuts.rs2:65-89).
         await answerTravelDialog(s, b, choices, short ? landed : () => arrived() || slipped(), stop, t.slips?.length ? 40 : 20);
+        if (retryTransientGate && !landed() && !stop()) {
+            if (attempt < 3) continue;
+            break;
+        }
         if (!fallsBack || stop()) break;
         await waitUntil(s, () => on(t.to) || on(t.from!) || stop(), { timeoutTicks: 6 });
         if (!on(t.from!) || attempt >= ROLLED_CLIMB_TRIES) break;

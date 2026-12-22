@@ -53,3 +53,9 @@ test('the Crafting Guild hammer is skipped without Crafting 40 and a worn brown 
     // The tile north of the door is outside.
     expect(gateOpen(crafting(1))({ x: 2933, z: 3293, level: 0 })).toBe(true);
 });
+
+test('Crandor ground spawns are excluded while mainland plank spawns remain available', () => {
+    const crandorPlank = { x: 2856, z: 3236, level: 0 };
+    const barbOutpostPlank = { x: 2556, z: 3573, level: 0 };
+    expect(openTiles([crandorPlank, barbOutpostPlank])).toEqual([barbOutpostPlank]);
+});
