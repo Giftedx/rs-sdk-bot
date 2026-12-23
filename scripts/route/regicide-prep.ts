@@ -418,7 +418,7 @@ export async function fundSummonsWait(
     const stop = () => (fired ||= o.until());
     try {
         const r = await run(s, summonsFundingJob(o.held, o.banked, o.maxTicks), stop);
-        console.log('REGICIDE_FUNDING_RUN ' + JSON.stringify({ ok: r.ok, stopped: fired, detail: r.detail?.slice(0, 160) }));
+        console.log('REGICIDE_FUNDING_RUN ' + JSON.stringify({ ok: r.ok, stopped: fired, detail: r.detail?.slice(0, 160), last: r.detail?.match(/ last=(.*)$/)?.[1] }));
     } catch (e) {
         console.log('REGICIDE_FUNDING_RUN ' + JSON.stringify({ ok: false, stopped: fired, detail: String(e).slice(0, 160) }));
     }
