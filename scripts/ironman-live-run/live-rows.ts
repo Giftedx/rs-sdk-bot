@@ -120,28 +120,37 @@ export function holdText(hold: string | null, firstLine: (file: string) => strin
     return `stop file ${shortPath(stop[1]!)}${text ? `: "${text.slice(0, 120)}"` : ''}`;
 }
 
-/** The logged-in ticks of one stage log, counted line by line, so a later read takes only the new bytes. */
-export interface LogCount { size: number; rest: string; ticks: number; logins: number; last: number | undefined }
-export const emptyCount = (): LogCount => ({ size: 0, rest: '', ticks: 0, logins: 0, last: undefined });
+/** A part of a stage log in one login session: the first and the last session tick that a health line gave. */
+export interface LogSpan { at: number; login: boolean; first: number | undefined; last: number }
+/** The spans of one stage log, read line by line, so a later read takes only the new bytes. */
+export interface LogCount { size: number; rest: string; at: number; spans: LogSpan[] }
+export const emptyCount = (): LogCount => ({ size: 0, rest: '', at: 0, spans: [] });
 
 const HEALTH = /\[LIVE_HEALTH\] tick=(\d+)\b/;
-/**
- * Adds `text` to the count. A login starts a session at tick 0. A health line adds the ticks since the line before it.
- * The first health line of a session that an earlier stage logged in has no line before it and adds nothing.
- */
+const ATTEMPT = /^=== \[([^\]]+)\] START /;
+/** Adds `text` to the count. An attempt header and a login each start a span; so does a tick that falls (a relog). */
 export function countLog(count: LogCount, text: string): void {
     const lines = (count.rest + text).split('\n');
     count.rest = lines.pop()!;
+    const open = (login: boolean) => count.spans.push({ at: count.at, login, first: login ? 0 : undefined, last: 0 });
     for (const raw of lines) {
         const line = raw.trim();
-        if (LOGIN.test(line)) { count.logins++; count.last = 0; continue; }
+        const at = ATTEMPT.exec(line)?.[1];
+        if (at !== undefined) { count.at = Date.parse(at) || count.at; open(false); continue; }
+        if (LOGIN.test(line)) { open(true); continue; }
         const tick = HEALTH.exec(line)?.[1];
         if (tick === undefined) continue;
         const t = Number(tick);
-        if (count.last !== undefined) count.ticks += t >= count.last ? t - count.last : t;
-        count.last = t;
+        if (!count.spans.length) open(false);
+        if (t < count.spans.at(-1)!.last) open(true);
+        const span = count.spans.at(-1)!;
+        span.first ??= t;
+        span.last = t;
     }
 }
+
+/** The ticks that the health lines of one log cover. */
+export const countedTicks = (count: LogCount): number => count.spans.reduce((n, s) => n + s.last - (s.first ?? s.last), 0);
 
 const counts = new Map<string, LogCount>();
 /** The count of a stage log, with only the bytes read that a call before did not read. */
@@ -195,7 +204,7 @@ export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string
                 const log = stageLogsFor(liveDir, job.account, stage.stage).at(-1);
                 if (log) tail = stageTail(readTail(log, LOG_TAIL_BYTES), job.account);
                 // Only the account's own log holds no other account's attempts.
-                if (log === stageLogPath(liveDir, job.account, stage.stage)) stageTicks = countFile(log).ticks;
+                if (log === stageLogPath(liveDir, job.account, stage.stage)) stageTicks = countedTicks(countFile(log));
             } catch { /* unreadable log */ }
         }
         const row = tail?.row ?? stage?.stage.replace(/^plan-\d+-/, '') ?? null;

@@ -2,30 +2,36 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
-import { readRace, type Race } from '../scripts/ironman-live-run/race-read';
+import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
+import { joinLogs, readRace, type Race } from '../scripts/ironman-live-run/race-read';
 import { raceText } from './race';
 
-test('the log count adds every attempt, a new login, and lines cut between two reads', () => {
-    const log = [
-        'START 3222 3222 0', '[LIVE_HEALTH] tick=100 x', '[LIVE_HEALTH] tick=250 x',
-        '=== START plan-02 account=Runner ===', 'START 3000 3000 0', '[LIVE_HEALTH] tick=40 x', 'note [LIVE_HEALTH] nothing',
-    ].join('\r\n') + '\r\n';
-    const whole = emptyCount();
-    countLog(whole, log);
-    expect(whole).toMatchObject({ ticks: 290, logins: 2, last: 40 });
-    for (const cut of [5, 30, 47, 90]) {
-        const parts = emptyCount();
-        countLog(parts, log.slice(0, cut));
+const read = (text: string) => { const c = emptyCount(); countLog(c, text); return c; };
+const head = (time: string, stage: string) => `=== [2026-12-17T${time}.000Z] START ${stage} account=Runner release=abc ===`;
+const health = (tick: number) => `[LIVE_HEALTH] tick=${tick} x`;
+
+test('the log count adds every attempt, a relog, and lines cut between two reads', () => {
+    const log = [head('01:00:00', 'plan-02'), 'START 3222 3222 0', health(100), health(250), head('02:00:00', 'plan-02'), 'START 3000 3000 0', health(40), health(20), 'note [LIVE_HEALTH] nothing'].join('\r\n') + '\r\n';
+    expect(countedTicks(read(log))).toBe(250 + 40 + 20);
+    for (const cut of [5, 30, 90, 130, 180]) {
+        const parts = read(log.slice(0, cut));
         countLog(parts, log.slice(cut));
-        expect(parts).toMatchObject({ ticks: 290, logins: 2, last: 40 });
+        expect(parts).toEqual(read(log));
     }
 });
 
-test('a stage that keeps the session of the stage before it counts from its first health line', () => {
-    const c = emptyCount();
-    countLog(c, '[LIVE_HEALTH] tick=5000 a\n[LIVE_HEALTH] tick=5025 a\n');
-    expect(c).toMatchObject({ ticks: 25, logins: 0 });
+test('stages that share a session lose no ticks between their logs, in the order they were played', () => {
+    // plan-09 was played before plan-03, in one session, and a later login played plan-04.
+    const joined = joinLogs([
+        { stage: 'plan-03', count: read([head('02:00:00', 'plan-03'), health(500), health(700), ''].join('\n')) },
+        { stage: 'plan-04', count: read([head('03:00:00', 'plan-04'), 'START 1 1 0', health(90), ''].join('\n')) },
+        { stage: 'plan-09', count: read([head('01:00:00', 'plan-09'), 'START 1 1 0', health(400), ''].join('\n')) },
+    ]);
+    expect(joined.stages.get('plan-09')).toEqual({ ticks: 400, end: 400 });
+    expect(joined.stages.get('plan-03')).toEqual({ ticks: 300, end: 700 });
+    // The second login costs 6.
+    expect(joined.stages.get('plan-04')).toEqual({ ticks: 90, end: 796 });
+    expect(joined).toMatchObject({ clock: 796, last: 90 });
 });
 
 test('the text names each run, and says so when there is none', () => {
@@ -57,5 +63,7 @@ test('readRace joins the job, the passed rows, the logs of all stages and the re
         expect(run).toMatchObject({ account: 'RaceTest', state: 'playing', clock: 426, done: 0 });
         expect(run!.stage).toMatchObject({ row: 'witchs-house', title: "Witch's House", ticks: 120 });
         expect(run!.splits).toHaveLength(22);
+        // Offline, the run keeps the clock of its last status.
+        expect(readRace(root, now + 3_600_000).runs[0]).toMatchObject({ state: 'offline', clock: 426 });
     } finally { rmSync(root, { recursive: true, force: true }); }
 });

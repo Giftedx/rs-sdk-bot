@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { IRONMAN_HISCORES_FILE, type IronSnapshot } from '../../packages/planner/src/ironman-hiscores';
 import { bestRun, finishedRun, raceRun, type FinishedRun, type PlannedRow, type RaceRun } from '../../packages/planner/src/race-splits';
-import { countFile, readIronmanRows, type IronmanRow } from './live-rows';
+import { countFile, readIronmanRows, type IronmanRow, type LogCount } from './live-rows';
 import { accountPlanSchedule } from './plan-stages';
 import { stageLogDir } from './stage-logs';
 
@@ -14,44 +14,60 @@ const RELOG_TICKS = 6;
 
 export interface Race { at: number; snapshotAt: number | null; best: FinishedRun | null; finished: FinishedRun[]; runs: RaceRun[] }
 
-/** The logged-in session of a status file: its tick, the time of that tick, and the measured length of a tick. */
+/** The last session of a status file: its tick, the time of that tick, and the measured length of a tick. */
 interface Session { tick: number; at: number; tickMs: number }
+/** A stage in the joined logs: its ticks, and the board clock at its last health line. */
+interface StageCount { ticks: number; end: number }
 
-/** The most that the hiscores were ahead of the log count for each account: ticks that no health line showed. */
-const drift = new Map<string, number>();
-
-function readClock(liveDir: string, account: string, stage: string | null, session: Session | null, boardTime: number, snapshotAt: number): { clock: number; stageTicks: number } {
-    let ticks = 0, logins = 0, stageTicks = 0, unlogged = 0;
-    let files: string[] = [];
-    try { files = readdirSync(stageLogDir(liveDir, account)).filter(f => /^plan-\d+-.*\.log$/.test(f) && !f.endsWith('.partner-prestage.log')); } catch { /* no log yet */ }
-    for (const f of files) {
-        const c = countFile(join(stageLogDir(liveDir, account), f));
-        ticks += c.ticks;
-        logins += c.logins;
-        if (stage === null || f !== `${stage}.log`) continue;
-        // The status file is newer than the last health line of the running stage.
-        if (session && c.last !== undefined && session.tick > c.last) unlogged = session.tick - c.last;
-        stageTicks = c.ticks + unlogged;
+/**
+ * Joins the stage logs of one account in time order. A stage that takes over the session of the stage before it goes on
+ * from that stage's last tick, so the ticks between the two logs count too. `last` is the newest session tick.
+ */
+export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): { clock: number; last: number | undefined; stages: Map<string, StageCount> } {
+    const spans = logs.flatMap(l => l.count.spans.map(s => ({ ...s, stage: l.stage }))).sort((a, b) => a.at - b.at);
+    const stages = new Map<string, StageCount>();
+    let ticks = 0, logins = 0, last: number | undefined;
+    const clock = () => ticks + RELOG_TICKS * Math.max(0, logins - 1);
+    for (const s of spans) {
+        if (s.login) { logins++; last = 0; }
+        if (s.first === undefined) continue;
+        const add = s.last - (last !== undefined && last <= s.first ? last : s.first);
+        ticks += add;
+        last = s.last;
+        stages.set(s.stage, { ticks: (stages.get(s.stage)?.ticks ?? 0) + add, end: clock() });
     }
-    const logged = ticks + unlogged + RELOG_TICKS * Math.max(0, logins - 1);
-    // A hiscore time is the clock at the last level, so it is never above the true clock at the snapshot. The ticks of
-    // this session after the snapshot come on top of it.
-    const since = session && boardTime > 0 ? Math.max(0, Math.min(session.tick, (session.at - snapshotAt) / session.tickMs)) : 0;
-    const ahead = Math.max(drift.get(account) ?? 0, Math.round(boardTime - logged + since));
-    drift.set(account, ahead);
-    return { clock: logged + ahead, stageTicks };
+    return { clock: clock(), last, stages };
 }
 
-/** The clock at the first read that saw a board completed by a passed row, by account and board. */
-const settledAt = new Map<string, number>();
-function settledBoards(account: string, order: readonly PlannedRow[], passed: ReadonlySet<string>, clock: number): Record<string, number> {
-    const out: Record<string, number> = {};
-    for (const row of order) if (passed.has(row.id)) for (const board of row.boards) {
-        const key = `${account}/${board}`;
-        if (!settledAt.has(key)) settledAt.set(key, clock);
-        out[board] = settledAt.get(key)!;
-    }
-    return out;
+/** The most that the hiscores were ahead of the logs for each account: ticks that no health line showed. */
+const drift = new Map<string, number>();
+
+function readClock(liveDir: string, account: string, stage: string | null, session: Session | null, boardTime: number, snapshotAt: number): { clock: number; stageTicks: number; endOf: (stage: string) => number | undefined } {
+    const dir = stageLogDir(liveDir, account);
+    let files: string[] = [];
+    try { files = readdirSync(dir).filter(f => /^plan-\d+-.*\.log$/.test(f) && !f.endsWith('.partner-prestage.log')); } catch { /* no log yet */ }
+    const log = joinLogs(files.map(f => ({ stage: f.slice(0, -'.log'.length), count: countFile(join(dir, f)) })));
+    // The status file is newer than the last health line.
+    const unlogged = session && log.last !== undefined ? Math.max(0, session.tick - log.last) : 0;
+    const logged = log.clock + unlogged;
+    // A hiscore time is the clock at the last level, so it is never above the true clock at the snapshot. The ticks of
+    // the last session after the snapshot come on top of it.
+    const since = session && boardTime > 0 ? Math.max(0, Math.min(session.tick, (session.at - snapshotAt) / session.tickMs)) : 0;
+    const ahead = Math.max(drift.get(account) ?? 0, Math.round(boardTime + since - logged));
+    drift.set(account, ahead);
+    return {
+        clock: logged + ahead,
+        stageTicks: (stage ? log.stages.get(stage)?.ticks ?? 0 : 0) + unlogged,
+        endOf: id => { const end = log.stages.get(id)?.end; return end === undefined ? undefined : end + ahead; },
+    };
+}
+
+/** The clock at which each passed row completed its boards: the end of its stage log, else the clock now. */
+function settledBoards(order: readonly PlannedRow[], passed: ReadonlyMap<string, string>, clock: number, endOf: (stage: string) => number | undefined): Record<string, number> {
+    return Object.fromEntries(order.flatMap(row => {
+        const stage = passed.get(row.id);
+        return stage === undefined ? [] : row.boards.map(board => [board, endOf(stage) ?? clock]);
+    }));
 }
 
 /** The planned rows of the account's own order, each with the boards it completes. */
@@ -62,12 +78,13 @@ function plannedRows(account: string): PlannedRow[] {
     }));
 }
 
-function passedRows(liveDir: string, account: string): Set<string> {
-    const out = new Set<string>();
+/** The passed plan rows, each with its stage id. */
+function passedRows(liveDir: string, account: string): Map<string, string> {
+    const out = new Map<string, string>();
     for (const f of readdirSync(liveDir)) {
         if (!f.startsWith(`state-${account}-`) || !f.endsWith('.json')) continue;
         const stages = (JSON.parse(readFileSync(join(liveDir, f), 'utf8')) as { stages?: Record<string, { status?: string }> }).stages ?? {};
-        for (const [id, s] of Object.entries(stages)) if (s.status === 'passed') out.add(id.replace(/^plan-\d+-/, ''));
+        for (const [id, s] of Object.entries(stages)) if (s.status === 'passed') out.set(id.replace(/^plan-\d+-/, ''), id);
     }
     return out;
 }
@@ -94,12 +111,12 @@ export function readRace(main: string, now: number): Race {
     const runs = rows.filter(r => !done.has(r.account)).map(r => {
         const me = r.account.toLowerCase();
         const boardTime = Math.max(0, ...(snapshot?.boards ?? []).flatMap(b => b.rows.filter(x => x.name === me).map(x => x.ticks)));
-        const session = r.online ? readSession(main, r.account) : null;
+        const session = readSession(main, r.account);
         const running = r.stage && r.stage.status !== 'passed' ? r.stage.stage : null;
-        const { clock, stageTicks } = readClock(liveDir, r.account, running, session, boardTime, takenAt);
+        const { clock, stageTicks, endOf } = readClock(liveDir, r.account, running, session, boardTime, takenAt);
         const order = plannedRows(r.account), passed = passedRows(liveDir, r.account);
         return raceRun({
-            account: r.account, state: stateOf(r), note: r.hold, clock, order, passed, settled: settledBoards(r.account, order, passed, clock),
+            account: r.account, state: stateOf(r), note: r.hold, clock, order, passed: new Set(passed.keys()), settled: settledBoards(order, passed, clock, endOf),
             current: running ? { row: running.replace(/^plan-\d+-/, ''), ticks: stageTicks, idlePct: r.tail?.idlePct ?? null } : null,
         }, snapshot, best);
     });
