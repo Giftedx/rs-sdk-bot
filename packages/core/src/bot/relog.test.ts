@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { fleetGitWindowAsync } from '../fleet-lease';
 import type { Session } from '../inprocess';
 import { ledgers, settling } from './monitors';
-import { RELOG_LOGOUT, RELOG_REOPEN, canRelog, chainTick, isRelogEnded, isRelogPending, latestSession, relogLogout, relogSession, setRelogHook, settleTargets } from './relog';
+import { RELOG_GATE_PAUSE_MS, RELOG_GATE_WAIT_MS, RELOG_LOGOUT, RELOG_REOPEN, canRelog, chainTick, isRelogEnded, isRelogPending, latestSession, relogLogout, relogSession, setRelogHook, settleTargets } from './relog';
 
 const fake = (name = 'Relogger', ticks = 40): Session => ({
     name,
@@ -71,6 +72,63 @@ describe('relogSession', () => {
         expect(await relogSession(s, { sleep: async ms => { sleeps.push(ms); } })).toBe(next);
         expect(tries).toBe(3);
         expect(sleeps).toEqual([1000, 2000]);
+    });
+
+    test('retries a claim whose Git time budget ended', async () => {
+        const s = fake('CT');
+        const next = fake('CT');
+        let tries = 0;
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => {
+            // The real text of a spent Git time budget; no Git command starts.
+            if (++tries < 2) await fleetGitWindowAsync('.', 'fleet swarm claim authority', 0)(['version']);
+            return next;
+        });
+        expect(await relogSession(s, { sleep: async () => {} })).toBe(next);
+        expect(tries).toBe(2);
+    });
+
+    test('waits offline for a release gate that another process clears, and spends no login try on it', async () => {
+        const s = fake('G');
+        const next = fake('G');
+        const refusals = [
+            ...Array(8).fill('no worker progress: active legacy/different release; wait offline for coordinated rollout'),
+            'no worker progress: release peer state unknown; verify offline before rollout',
+            ...Array(4).fill('login refused: already logged in'),
+        ];
+        const sleeps: number[] = [];
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => {
+            const refusal = refusals.shift();
+            if (refusal) throw new Error(refusal);
+            return next;
+        });
+        expect(await relogSession(s, { sleep: async ms => { sleeps.push(ms); } })).toBe(next);
+        expect(sleeps.slice(0, 9)).toEqual(Array(9).fill(RELOG_GATE_PAUSE_MS));
+    });
+
+    test('the wait for the release gate has a bound', async () => {
+        const s = fake('GB');
+        let waited = 0;
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => { throw new Error('no worker progress: active legacy/different release; wait offline for coordinated rollout'); });
+        await expect(relogSession(s, { sleep: async ms => { waited += ms; } })).rejects.toThrow(/different release/);
+        expect(waited).toBe(RELOG_GATE_WAIT_MS);
+    });
+
+    test.each([
+        'no worker progress: release source changed; live starts paused',
+        'no worker progress: release pin missing; live starts paused',
+        'live admission paused by stop file',
+        'fleet account claim held by swarm (a by pid 1 since 2026-01-01T00:00:00.000Z; logout unproved)',
+        'fleet account claim held by swarm (a by pid 1 since 2026-01-01T00:00:00.000Z; logout held)',
+    ])('fails at once on a refusal that no wait clears: %s', async refusal => {
+        const s = fake('N');
+        let tries = 0;
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => { tries++; throw new Error(refusal); });
+        await expect(relogSession(s, { sleep: async () => {} })).rejects.toThrow(refusal);
+        expect(tries).toBe(1);
     });
 
     test('does not retry a real held claim conflict', async () => {
