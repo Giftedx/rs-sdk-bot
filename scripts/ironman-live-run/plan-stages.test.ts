@@ -1281,9 +1281,9 @@ describe('the row runner rules', () => {
         const spec = planRowInfo(planStageForRow('qp-troll-chain')!.id)!.spec;
         expect('steps' in spec).toBe(true);
         if (!('steps' in spec)) return;
-        expect(upcomingChainSweeps(spec.steps, 0)).toEqual(['troll', 'eadgar', 'trolllove']);
-        expect(upcomingChainSweeps(spec.steps, 2)).toEqual(['trolllove']);
-        expect(upcomingChainSweeps(spec.steps, 3)).toEqual([]);
+        expect(upcomingChainSweeps(spec.steps, 1)).toEqual(['troll', 'eadgar', 'trolllove']);
+        expect(upcomingChainSweeps(spec.steps, 3)).toEqual(['trolllove']);
+        expect(upcomingChainSweeps(spec.steps, 4)).toEqual([]);
     });
 });
 

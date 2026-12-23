@@ -9,7 +9,8 @@
 // 300), so at level 99 a climb fails at most 1 time in 256 and a pickpocket never fails.
 // Server truth: quests/quest_troll/scripts/*.rs2, quests/quest_death/scripts/death_ig_commander.rs2, death_smithy.rs2.
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
+import { exitsToArdougne, nextSweep, TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
+import { countById } from '../../packages/core/src/inventory-count';
 import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
 import { createMeleeBossFlick, dadKnockbackBlocked } from '../../packages/workers/src/quest/mm-helpers';
 import { guardAttackSentAt, holdSessionPrayer } from '../../packages/core/src/prayer-guard';

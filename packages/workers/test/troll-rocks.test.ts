@@ -152,21 +152,21 @@ test('withExitRunes stages optional Camelot exit runes (+1 Law, +5 Air) for trol
     const { QUEST_EXIT_RUNES, withExitRunes, mealPlan } = await import('../src/quest/sweep-plan');
     const { reservedUpcomingExitLaws } = await import('../src/quest/sweep');
 
-    expect(QUEST_EXIT_RUNES.troll).toEqual({ magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true });
+    expect(QUEST_EXIT_RUNES.troll).toEqual({ magic: 45, items: [{ id: 563, count: 2 }, { id: 556, count: 5 }, { id: 555, count: 2 }], optional: true });
     expect(QUEST_EXIT_RUNES.eadgar).toEqual({ magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true });
     expect(reservedUpcomingExitLaws(['troll', 'eadgar', 'trolllove'], 44)).toBe(0);
-    expect(reservedUpcomingExitLaws(['troll', 'eadgar', 'trolllove'], 45)).toBe(3);
+    expect(reservedUpcomingExitLaws(['troll', 'eadgar', 'trolllove'], 45)).toBe(4);
 
-    // troll: base unchanged (never blocks low-Law accounts); optional food adds 1 Law + 5 Air.
+    // troll: base unchanged (never blocks low-Law accounts); optional food adds 2 Law, 5 Air and 2 Water (Camelot or Ardougne Teleport).
     const trollBase = new Map([[3105, 1]]);
     const trollFood = new Map([[385, 6]]);
     const trollHigh = withExitRunes(trollBase, trollFood, 'troll', 45);
     expect(trollHigh.base.has(563)).toBe(false);
     expect(trollHigh.base.has(556)).toBe(false);
-    expect(trollHigh.food.get(563)).toBe(1);
+    expect(trollHigh.food.get(563)).toBe(2);
     expect(trollHigh.food.get(556)).toBe(5);
     expect(mealPlan(trollHigh.food, [], [{ id: 563, count: 10 }, { id: 556, count: 20 }], [], trollHigh.base)).toEqual(
-        expect.arrayContaining([{ id: 563, count: 1 }, { id: 556, count: 5 }]),
+        expect.arrayContaining([{ id: 563, count: 2 }, { id: 556, count: 5 }]),
     );
     expect(mealPlan(trollHigh.food, [], [], [], trollHigh.base).some((i) => i.id === 563 || i.id === 556)).toBe(false);
     const trollLow = withExitRunes(trollBase, trollFood, 'troll', 44);

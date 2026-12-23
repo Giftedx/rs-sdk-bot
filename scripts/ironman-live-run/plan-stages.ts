@@ -954,7 +954,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-troll-chain': {
         steps: [
-            { text: 'scripts/route/eadgar-prep.ts', quest: 'Death Plateau', skipIfOwnedIds: [2015, 2114] },
+            { text: 'scripts/route/eadgar-prep.ts', quest: 'Death Plateau', skipIfOwnedIds: [2015] },
             sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'), sweep('eadgar', "Eadgar's Ruse"),
             sweep('trolllove', 'Troll Romance'),
         ],
