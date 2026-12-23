@@ -393,6 +393,9 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         const mergedOpts: OpenBotOptions = {
             ...openOpts,
             allowTradePartners: openOpts?.allowTradePartners ?? tradePartners,
+            // The partner is the second bot of this process, which else gets one short claim window. The claim runs Git
+            // off the event loop (fleetGitWindowAsync), so the main bot plays on while it waits.
+            patientClaim: openOpts?.patientClaim ?? true,
         };
         for (let attempt = 1; ; attempt++) {
             try {
