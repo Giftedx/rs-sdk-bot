@@ -722,6 +722,18 @@ export const DRAGON_CAKE_RESERVE = DRAGON_CAKES - 9;
 // adds three ticks to action_delay (consume.rs2). The quest eater scans in slot order.
 export const DRAGON_GNOME_MEALS = [2229, 2231, 2233, 2235, 2219, 2221, 2223, 2225, 2227];
 
+/**
+ * Dragon Slayer from Melzar's maze on: true when Wormbrain and the ship come before the Duke. Port Sarim is a short walk
+ * from the maze, and the Lumbridge Teleport to the Duke then lies on the way to Ned in Draynor. The Duke first walks
+ * Lumbridge to Port Sarim and back to Draynor. A bot far from the maze (its map piece came from an earlier run), or still
+ * in the maze cellar, casts to the Duke first. With no teleport the ship is first from everywhere.
+ */
+export function dragonShipFirst(at: { x: number; z: number } | null, sails: boolean, lumbridgeTeleport: boolean): boolean {
+    if (!sails) return false;
+    if (!lumbridgeTeleport) return true;
+    return !!at && Math.abs(at.x - 2935) <= 40 && Math.abs(at.z - 3250) <= 40;
+}
+
 // Elvarg's AP -> OP roll requires lineofwalk(npc_coord, coord) from the SW corner.
 // The skull at 2848,9634 blocks that ray to 2849,9634 despite valid melee contact.
 export function elvargApproach(

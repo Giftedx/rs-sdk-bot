@@ -4771,3 +4771,15 @@ test('shop-backed elemental teleport runes, Aubury Varrock-tele retarget, and sh
  expect(buys[0]!.atLeast).toBe(93);
  expect(withdraw.find((w) => w.id === 995)?.count).toBe(5000);
 });
+
+test('Dragon Slayer buys the ship before the Duke only from the maze door, or with no teleport', async () => {
+    const { dragonShipFirst } = await import('../src/quest/sweep-plan');
+    const outside = { x: 2941, z: 3248 };
+    expect(dragonShipFirst(outside, true, true)).toBe(true);
+    // The cellar has one way out besides the teleport, and it needs Melzar's key.
+    expect(dragonShipFirst({ x: 2935, z: 9656 }, true, true)).toBe(false);
+    expect(dragonShipFirst({ x: 3191, z: 3362 }, true, true)).toBe(false);
+    expect(dragonShipFirst(null, true, true)).toBe(false);
+    expect(dragonShipFirst({ x: 3191, z: 3362 }, true, false)).toBe(true);
+    expect(dragonShipFirst(outside, false, true)).toBe(false);
+});
