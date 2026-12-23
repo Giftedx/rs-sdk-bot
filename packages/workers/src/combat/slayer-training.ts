@@ -579,11 +579,14 @@ export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
 const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
 // Melee dagannoths hit through Protect from Missiles. extra:slayer-dagannoth lost 138 to 175 HP in 39 kills.
 const DAGANNOTH_HEAL_PER_KILL = 4, DAGANNOTH_RESTOCK_HP = 65;
+// Food for the walk out. Without food the HP floor takes the walk over and prays against melee, while the crowd shoots
+// (extra:slayer-dagannoth-exit: 47 HP lost in 30 ticks).
+const DAGANNOTH_EXIT_HEAL = 20;
 const SLAYER_FOOD_HEAL: readonly (readonly [id: number, heal: number])[] = [[385, 20], [373, 14], [365, 13], [379, 12], [361, 10], [329, 9], [333, 7]];
 export const slayerFoodHeal = (items: Stock) => SLAYER_FOOD_HEAL.reduce((sum, [id, heal]) => sum + heal * countById(items, id), 0);
 /** The strongest banked food for `left` dagannoths, in the free pack slots less one. */
 export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: number; amount: number }[] {
-    let need = left * DAGANNOTH_HEAL_PER_KILL - slayerFoodHeal(pack), slots = 27 - pack.length;
+    let need = left * DAGANNOTH_HEAL_PER_KILL + DAGANNOTH_EXIT_HEAL - slayerFoodHeal(pack), slots = 27 - pack.length;
     const out: { id: number; amount: number }[] = [];
     for (const [id, heal] of SLAYER_FOOD_HEAL) {
         const amount = Math.min(Math.ceil(need / heal), slots, countById(bank, id));
@@ -594,6 +597,8 @@ export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: num
     }
     return out;
 }
+/** Leave the cavern for more food while the exit food is still in the pack. */
+export const dagannothRestockDue = (hp: number, pack: Stock): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL;
 export const inLighthouseCavern = (p: Pos) => inBox(p, 2496, 10007, 2559, 10047);
 const inLighthouseBasement = (p: Pos) => inBox(p, 2500, 9990, 2530, 10025, 1);
 export const inTaverleyDungeon = (p: Pos) => inBox(p, 2816, 9664, 2960, 9860);
@@ -975,8 +980,12 @@ async function enterLighthouseCavern(s: Session, walk: Walk, stop: () => boolean
 async function leaveLighthouseCavern(s: Session, stop: () => boolean) {
     const p = () => s.sdk.getState()?.player;
     if (inLighthouseCavern(p())) {
-        await walkLocal(s, { x: 2515, z: 10009, level: 0 }, 1, stop, 120);
-        await clickLocUntil(s, LIGHTHOUSE_LADDER_UP, () => inLighthouseBasement(p()), stop, 'lighthouse cavern ladder up');
+        // The small dagannoths shoot, so every way out keeps the missile prayer up to the ladder.
+        const guard = protectSessionPrayer(s.sdk, PROTECT.missiles);
+        try {
+            await walkLocal(s, { x: 2515, z: 10009, level: 0 }, 1, stop, 120);
+            await clickLocUntil(s, LIGHTHOUSE_LADDER_UP, () => inLighthouseBasement(p()), stop, 'lighthouse cavern ladder up');
+        } finally { guard.release(); }
     }
     const out = await leaveLighthouse(s);
     if (!out.ok) throw Error(out.detail ?? 'Slayer lighthouse exit failed');
@@ -1817,11 +1826,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 poison.poisoned = false;
                 continue; // Refresh combat state after the drink delay.
             }
-            if (task.name === 'dagannoth' && (player.hp ?? 99) < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(s.sdk.getInventory()) === 0) {
+            if (task.name === 'dagannoth' && dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory())) {
+                await leaveLighthouseCavern(s, stop);
                 prayer?.release();
                 prayer = null;
                 await slayerSupplies(s, task.name, walk, stop, task.left - credited);
-                if (slayerFoodHeal(s.sdk.getInventory()) === 0) throw Error('Slayer dagannoth food shortage after resupply');
+                if (slayerFoodHeal(s.sdk.getInventory()) <= DAGANNOTH_EXIT_HEAL) throw Error('Slayer dagannoth food shortage after resupply');
                 await enterSite();
                 prayer = protectSessionPrayer(s.sdk, protection);
                 victim = undefined;
@@ -2150,7 +2160,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             slayerLevel: skill()?.baseLevel ?? 1,
             hasNosePeg: owned(NOSE_PEG),
             hasLegendsAccess: questDone(/^legends/i),
-            hasLighthouseAccess: questDone(/^horror from the deep/i) && slayerFoodHeal(inv) + slayerFoodHeal(bank) >= 2 * DAGANNOTH_HEAL_PER_KILL * task.left
+            hasLighthouseAccess: questDone(/^horror from the deep/i) && slayerFoodHeal(inv) + slayerFoodHeal(bank) >= 2 * DAGANNOTH_HEAL_PER_KILL * task.left + DAGANNOTH_EXIT_HEAL
                 && Object.entries(STRONG_CAMP_LEVELS).every(([k, level]) => (s.sdk.getSkill(k)?.baseLevel ?? 1) >= level),
             hasTrollheimTele: questDone(/eadgar/i) && magicLevel >= 61
                 && countById(inv, 563) >= 6 && countById(inv, 554) >= 6 && countById(inv, 556) >= 6,
