@@ -337,7 +337,7 @@ test('the knight farm covers the sweeps\' coin floor only with Thieving at 99', 
 test('a complete quest takes no part in the stage count', () => {
     const info = planRowInfo(planStageForRow('qp-mid-skilling')!.id);
     if (!info || 'gap' in info.spec) throw new Error('qp-mid-skilling has no row');
-    expect(openRowSweeps(info.spec.steps, view(0, 0))).toEqual(['elemental', 'scorpion', 'chompybird', 'zanaris']);
+    expect(openRowSweeps(info.spec.steps, view(0, 0))).toEqual(['scorpion', 'elemental', 'chompybird', 'zanaris']);
     expect(openRowSweeps(info.spec.steps, view(0, 0, ['Elemental Workshop', 'Lost City']))).toEqual(['scorpion', 'chompybird']);
     const shilo = planRowInfo(planStageForRow('shilo-village')!.id);
     if (!shilo || 'gap' in shilo.spec) throw new Error('shilo-village has no row');
