@@ -11,7 +11,7 @@
 // (Foresters Arms), the walk back to the outpost.
 import { openQuest } from './quest-lib';
 import { questSail } from '../../packages/workers/src/quest/helpers';
-import { BARCRAWL_CARD, KARAMJA_BARS, barcrawlCost, barcrawlPostSignDelay, readBarcrawlCard, type BarcrawlBar } from '../../packages/workers/src/quest/barcrawl';
+import { BARCRAWL_CARD, KARAMJA_BARS, SCORPION_TOUR, barcrawlCost, barcrawlPostSignDelay, readBarcrawlCard, type BarcrawlBar, type ScorpionVisit } from '../../packages/workers/src/quest/barcrawl';
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
 
@@ -89,7 +89,19 @@ export function barcrawlCoinRefusal(coins: number, signed: ReadonlySet<BarcrawlB
     return coins < cost ? `barcrawl short of coins: held ${coins}, the ${10 - signed.size} bars left and their ships cost ${cost}` : null;
 }
 
-export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: number }> {
+// The landing tiles of the tour's teleports (barcrawl.ts SCORPION_TOUR).
+const TELEPORT_AT: Readonly<Record<string, { x: number; z: number }>> = {
+    'magic:falador_teleport': { x: 2965, z: 3378 },
+    'magic:varrock_teleport': { x: 3213, z: 3424 },
+    'magic:lumbridge_teleport': { x: 3222, z: 3218 },
+    'magic:camelot_teleport': { x: 2757, z: 3478 },
+};
+
+// `visits`: the Scorpion Catcher visits beside the bars (quest-scorpion.ts). With `tour` a fresh card runs SCORPION_TOUR;
+// a resumed card makes the Seer visit before the Foresters Arms.
+export type BarcrawlOptions = { tour?: boolean; visits?: Partial<Record<ScorpionVisit, () => Promise<void>>> };
+
+export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise<{ done: boolean; signed: number }> {
     // A card in the pack is a Barcrawl in progress: the card names the bars that signed it, and the guard's start talk
     // would only ask how it goes (barbarian_outpost_guard.rs2 outpost_guard_progress).
     const resume = q.has(CARD);
@@ -121,6 +133,7 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         const before = q.msgCount(SIGN);
         const door = (b as any).door as { x: number; z: number } | undefined;
         if (door) {
+            if (q.lvl() !== 0) await q.travel(`to ${name}`, { x: door.x + 1, z: door.z, level: 0, tol: 4 });
             await q.walk(`to ${name} door`, [{ x: door.x + 1, z: door.z, tol: 0 }]);
             await q.openDoor(`${name} door`, door.x, door.z);
         } else if (name !== 'blurberry' && q.lvl() !== 0) {
@@ -195,6 +208,7 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
                 await bar('blurberry');
                 continue;
             }
+            if (name === 'foresters') await opts.visits?.seer?.();
             if (name === karamja[0]) await toKaramja();
             await bar(name);
             if (name === karamja.at(-1)) await toArdougne();
@@ -204,7 +218,20 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         await q.talk('guard start', /^barbarian guard$/i, [/i want to come through this gate/i, /looks can be deceiving/i], () => q.has(CARD), GUARD, 40);
         await q.converse([], () => !q.dialogOpen(), 20);
         q.milestone('card');
-
+    }
+    if (!resume && opts.tour) {
+        q.milestone('order tour');
+        for (const stop of SCORPION_TOUR) {
+            const at = stop.teleport === undefined ? undefined : TELEPORT_AT[stop.teleport]!;
+            if (at) await q.teleport(`${stop.teleport!.replace(/^magic:|_teleport$/g, '')} teleport for ${stop.bar ?? stop.visit}`, stop.teleport!, at.x, at.z);
+            if (stop.visit) await opts.visits?.[stop.visit]?.();
+            if (!stop.bar) continue;
+            if (stop.bar === 'zambo') await toKaramja();
+            // Blurberry is upstairs: the glider lands in the Grand Tree, and the router knows its ladders.
+            if (stop.bar === 'blurberry') await q.travel('to blurberry', { ...BAR.blurberry.at, level: 1, tol: 4 });
+            await bar(stop.bar);
+        }
+    } else if (!resume) {
         await blurberryIn();
         await bar('blurberry');
         const teleports = barcrawlTeleportOrder(q.canCast, q.cnt(563));

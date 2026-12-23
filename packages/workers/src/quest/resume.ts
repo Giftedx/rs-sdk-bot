@@ -7,7 +7,7 @@
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { journalText } from '../../../core/src/quest-journal';
 import { UPASS_STAGES, upassInPlace } from './upass-resume';
-import { BARCRAWL_CARD, barcrawlDoneByCage } from './barcrawl';
+import { BARCRAWL_CARD, SCORPION_CAGES_WITH_C, barcrawlDoneByCage } from './barcrawl';
 
 export type QuestJournalState = 'not started' | 'started' | 'complete' | 'unknown';
 
@@ -27,7 +27,7 @@ export type QuestResume = {
     readonly from?: (stage: number) => number | undefined;
     // Quest items that the account got before a stage and that the script needs: the sweep withdraws them when the
     // pack and the worn slots do not hold them.
-    readonly held?: (stage: number) => readonly number[];
+    readonly held?: (stage: number, count?: (id: number) => number) => readonly number[];
     // Items that the sweep stages beyond the preset pack at a stage: the price of a lost quest item that the script
     // gets again.
     readonly extra?: (stage: number) => readonly { readonly id: number; readonly count: number }[];
@@ -1760,13 +1760,15 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // script signs the bars left from where the account stands, so the sweep stages it in place; without the card it
     // starts west of the Barbarian Outpost gate (debug preset quest_scorpion_s2). A cage that holds scorpion B also goes on
     // in place: the script skips the outpost. Stage 1 (Thormac gave the empty cage)
-    // goes on at the Seers (FROM 1, seer.rs2 case scorpcatcher_started) with the cage from the bank.
+    // goes on at the Seers (FROM 1, seer.rs2 case scorpcatcher_started) with the cage from the bank. The tour (barcrawl.ts
+    // SCORPION_TOUR) signs bars and catches scorpion C before the Seer, so a card in the pack goes on in place at stage 1
+    // too, and a cage with C (462) stands for the empty one.
     scorpion: {
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
         from: (stage) => (stage >= 2 ? 2 : stage === 1 ? 1 : undefined),
-        held: (stage) => (stage === 1 ? [SCORPION_CAGE_EMPTY] : []),
-        start: (stage, held, here) => (stage === 1 ? SCORPION_SEERS
-            : (held(BARCRAWL_CARD) > 0 || barcrawlDoneByCage(held)) && here ? here : SCORPION_OUTPOST_WEST),
+        held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY] : []),
+        start: (stage, held, here) => (here && (held(BARCRAWL_CARD) > 0 || (stage > 1 && barcrawlDoneByCage(held))) ? here
+            : stage === 1 ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
     },
     tree: {
         key: 'tree', title: /Tree Gnome Village/i, stage: treeJournalStage, complete: 9,
@@ -1987,7 +1989,7 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
         const tile = at && resume.inPlace ? ` or from ${at.here.x},${at.here.z},${at.here.level}` : '';
         return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile${tile}` };
     }
-    return { kind: 'resume', from, spent: resume.spent?.(stage) ?? [], held: resume.held?.(stage) ?? [], extra: resume.extra?.(stage) ?? [] };
+    return { kind: 'resume', from, spent: resume.spent?.(stage) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage) ?? [] };
 }
 
 // The refusal text starts with "refused:": the supervisor ends the job on it and does not log in again

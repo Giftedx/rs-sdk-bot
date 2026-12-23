@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { affordableBottles, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -212,6 +212,48 @@ test('a dagannoth task takes 4 HP of food for each kill and 20 for the way out, 
     expect(slayerTarget(session, site, 1)?.index).toBe(1);
 });
 
+test('a dagannoth task banks the kit of other tasks for food, and keeps the runes, the gem, the key and the boosts', () => {
+    for (const id of [954, 1854, 4166, 4168, 4156, 4158, 295, 175, 2448]) expect(dagannothSpare(id)).toBe(true);
+    for (const id of [995, 4155, 556, 563, 1590, 145, 329, 385]) expect(dagannothSpare(id)).toBe(false);
+    const pack = [995, 4155, 954, 1854, 4166, 4168, 4156, 295, 175, 175, 554, 555, 556, 557, 563, 1590, 145, 145].map(id => ({ id, count: 1 }));
+    const bank = [{ id: 329, count: 66 }];
+    const food = (items: typeof pack) => dagannothFood(items, bank, 45)[0]!.amount;
+    expect(food(pack)).toBe(9);
+    expect(food(pack.filter(i => !dagannothSpare(i.id)))).toBe(17);
+});
+
+test('the antidote stock takes two bottles at most, and a banked task kit asks for the next bank stop', () => {
+    const doses = [{ id: 179, count: 13 }];
+    expect(antidoteWithdrawals([], doses, 900).reduce((n, r) => n + r.amount, 0)).toBeGreaterThan(2);
+    expect(antidoteWithdrawals([], doses, 900, 2)).toEqual([{ id: 179, amount: 2 }]);
+    expect(antidoteWithdrawals([], doses, 900, 0)).toEqual([]);
+    expect(taskKitBanked([{ id: 295, count: 1 }], [{ id: 4155, count: 1 }])).toBe(true);
+    for (const id of [229, 145, 4156, 954]) expect(spareForTask('hellhounds', id)).toBe(true);
+    for (const id of [1590, 1540, 4155, 995, 563, 772, 329, 175]) expect(spareForTask('hellhounds', id)).toBe(false);
+    expect(spareForTask('basilisks', 4156)).toBe(false);
+    expect(chooseSlayerMaster(500_000, true, 10_000)).toBe('chaeldar');
+    expect(chooseSlayerMaster(500_000, true, 1_000)).toBe('vannaka');
+    expect(taskKitBanked([{ id: 295, count: 1 }, { id: 179, count: 3 }], [{ id: 295, count: 1 }])).toBe(false);
+});
+
+test('a Prayer trip from Chaeldar leaves Zanaris before the altar search', async () => {
+    let at = { worldX: 3212, worldZ: 9551, level: 0 };
+    const walks: number[] = [];
+    const s = { sdk: { getState: () => ({ player: at }), getInventory: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
+    const ok = await rechargeSlayerPrayer(s, async p => { walks.push(p.z); at = { worldX: p.x, worldZ: p.z, level: 0 }; }, () => false, 'test',
+        { leave: async () => {}, recharge: async () => at.worldZ < 6400 });
+    expect(ok).toBe(true);
+    expect(walks).toEqual([3207]);
+});
+
+test('a dragon dagger is poisoned once and is not given up for a dropped scimitar', () => {
+    for (const id of [1215, 1231, 1305, 1333, 4151]) expect(wantsDroppedScimitar(id)).toBe(false);
+    for (const id of [undefined, 1287, 1289]) expect(wantsDroppedScimitar(id)).toBe(true);
+    expect(daggerPoisonSlots([{ id: 187, slot: 3 }, { id: 1215, slot: 9 }])).toEqual({ poison: 3, dagger: 9 });
+    expect(daggerPoisonSlots([{ id: 187, slot: 3 }, { id: 1231, slot: 9 }])).toBeUndefined();
+    expect(daggerPoisonSlots([{ id: 1215, slot: 9 }])).toBeUndefined();
+});
+
 test('a missing skill, boost or partial XP cannot close Slayer', async () => {
     expect(() => slayerGoal(null, 99)).toThrow('unavailable');
     expect(slayerGoal({ baseLevel: 98, experience: 998458 }, 99)).toBe(false);
@@ -341,6 +383,9 @@ test('Slayer takes only castable travel supplies and tops up a held stack', () =
         { id: 563, amount: 2 }, { id: 556, amount: 3 }, { id: 557, amount: 2 },
     ]);
     expect(slayerWithdrawals([], [{ id: 1854, count: 2 }])).toEqual([{ id: 1854, amount: 1 }]);
+    // One Dramen staff opens Zanaris for Chaeldar.
+    expect(slayerWithdrawals([], [{ id: 772, count: 2 }])).toEqual([{ id: 772, amount: 1 }]);
+    expect(slayerWithdrawals([{ id: 772, count: 1 }], [{ id: 772, count: 1 }])).toEqual([]);
 });
 
 test('extra:slayer-bats-carried and extra:slayer-bats-banked compare the third teleport after two Camelot casts', () => {
@@ -509,6 +554,10 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(chooseSlayerMaster(3_000)).toBe('turael');
     expect(chooseSlayerMaster(3_001)).toBe('vannaka');
     expect(chooseSlayerMaster(998_458)).toBe('vannaka');
+    // Chaeldar needs the Dramen staff and Lost City. A short finish still goes to Turael.
+    expect(chooseSlayerMaster(998_458, true)).toBe('chaeldar');
+    expect(chooseSlayerMaster(3_001, true)).toBe('chaeldar');
+    expect(chooseSlayerMaster(3_000, true)).toBe('turael');
 
     const rich = { hasWaterfallAccess: true, hasMirrorShield: false, coins: 15_000 };
     // Never skip any Turael task (slayer_master.rs2:77 refuses).
