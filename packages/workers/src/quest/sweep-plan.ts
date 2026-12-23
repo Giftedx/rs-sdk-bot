@@ -784,6 +784,13 @@ export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly I
     eadgar: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true },
     trolllove: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };
+// Troll Romance starts inside the Troll Stronghold. Eadgar's Ruse, which it requires, teaches Trollheim Teleport (Magic 61,
+// 2 law, 2 fire), and that lands beside the top door of the stronghold (sweep-travel.ts reachStart). The quest script
+// casts it three times more (quest-trolllove.ts), so these runes come on top of the preset's 6 and 6. Without them the
+// staging kept every rune for the quest and walked from Catherby (plan-55 `QUEST_SWEEP_SPELL ... "cost":456`).
+export const TROLLHEIM_APPROACH = { quest: 'trolllove', magic: 61, items: [{ id: 563, count: 2 }, { id: 554, count: 2 }] as readonly Item[] };
+export const approachRunes = (quest: string, magic: number): readonly Item[] =>
+    quest === TROLLHEIM_APPROACH.quest && magic >= TROLLHEIM_APPROACH.magic ? TROLLHEIM_APPROACH.items : [];
 // Moves the exit runes from the optional food plan to the required base plan when the Magic level casts the exit. A rune
 // in neither plan (a resume past the exit spent it) stays out. Entries marked `optional` add their exit runes only to
 // `food` so low-Law runs never fail or shop while high-Law runs teleport straight to the next hub.
@@ -817,6 +824,7 @@ export function withExitRunes(base: ReadonlyMap<number, number>, food: ReadonlyM
         // instead of walking ~410t out of Trollheim into family-crest, without failing or shopping on low-Law runs.
         f.set(563, (f.get(563) ?? 0) + 1);
         f.set(556, Math.max(f.get(556) ?? 0, 5));
+        for (const i of approachRunes(quest, magic)) f.set(i.id, (f.get(i.id) ?? 0) + i.count);
     }
     return { base: b, food: f };
 }

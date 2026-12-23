@@ -157,6 +157,7 @@ import {
     withOwnedTbwtSpear,
     questSkillTraining,
     questTravelItems,
+    approachRunes,
     reservedEdible,
     returnToAmik,
     withFightMeals,
@@ -3024,7 +3025,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();
-        for (const g of questTravelItems(quest, travelFrom, start)) {
+        for (const g of [...questTravelItems(quest, travelFrom, start), ...approachRunes(quest, baseLevel('Magic'))]) {
             const left = (reachReserve.get(g.id) ?? 0) - g.count;
             if (left > 0) reachReserve.set(g.id, left);
             else reachReserve.delete(g.id);
