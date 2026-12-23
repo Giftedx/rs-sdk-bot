@@ -34,9 +34,9 @@ export const botsInThisProcess = () => botsInProcess;
 // The swarm declares how many bots the job of a process holds (SWARM_BOTS, scripts/swarm.ts). The count above sees a
 // bot only when it logs in: the first bot of a host logs in before its second bot starts. So only a process that is
 // declared to hold one bot may wait. A process with no declaration (a manual run, a fleet trade) does not wait.
-// A caller whose other bots stand idle while it logs in may ask for the wait (patientClaim): the startup of a squad
-// opens its members one at a time before any fight (packages/workers/src/pvp/squad.ts openSquad). A slow Git call then
-// stalls the members that stand at the bank for its length.
+// A caller that needs this bot may ask for the wait (patientClaim): the startup of a squad opens its members one at a
+// time before any fight (packages/workers/src/pvp/squad.ts openSquad), and a live Iron Man stage opens its partner while
+// the main bot plays (scripts/ironman-live-run/run-module.ts). The claim runs Git off the event loop.
 export const soloProcess = (env: Record<string, string | undefined> = process.env) => env.SWARM_BOTS === '1';
 
 const isReservedAccount = (name: string) => name.toLowerCase() === 'haggis' || isActiveSpecialist(name);

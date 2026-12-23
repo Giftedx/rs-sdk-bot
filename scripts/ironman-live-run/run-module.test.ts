@@ -43,6 +43,35 @@ describe('runStageModule', () => {
             else process.env.IRONMAN_ELIGIBLE = before;
         }
     });
+    test('each login of a stage asks for the patient claim, the partner included', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'run-module-patient-'));
+        const account = `RunModPat${Date.now().toString(36)}`, partner = `RunModPar${Date.now().toString(36)}`;
+        const asked: (boolean | undefined)[] = [];
+        writeFileSync(join(dir, 'stage.ts'), [
+            'export async function run(ctx: { openBot: (name: string) => Promise<unknown> }) {',
+            `    await ctx.openBot(${JSON.stringify(account)});`,
+            `    await ctx.openBot(${JSON.stringify(partner)});`,
+            '}',
+        ].join('\n'));
+        for (const name of [account, partner]) openHooks.set(name.toLowerCase(), async (_name, opts) => {
+            asked.push((opts as { patientClaim?: boolean } | undefined)?.patientClaim);
+            return { name, onTick: () => () => {} } as unknown as Session;
+        });
+        const guard = process.env.OWN_KILL_LOOT_GUARD;
+        process.env.OWN_KILL_LOOT_GUARD = '0';
+        try {
+            const res = await runStageModule({
+                args: ['--script', join(dir, 'stage.ts'), '--account', account],
+                keepSessionOpen: true, skipProcessHooks: true, abortFlagPath: join(dir, 'graceful-abort.flag'), onLine: () => {},
+            });
+            expect(res.ok).toBe(true);
+            expect(asked).toEqual([true, true]);
+        } finally {
+            for (const name of [account, partner]) openHooks.delete(name.toLowerCase());
+            if (guard === undefined) delete process.env.OWN_KILL_LOOT_GUARD;
+            else process.env.OWN_KILL_LOOT_GUARD = guard;
+        }
+    });
     test('reports a session it opens to onSession before the stage returns', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'run-module-'));
         const account = `RunModTest${Date.now().toString(36)}`;
