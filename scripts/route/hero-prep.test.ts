@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { DRUID_IGNORE_NON_HARRA_IDS, druidRoomDrop } from '../../packages/workers/src/quest/hero-herb';
+import { DRUID_FOOD_MIN, DRUID_IGNORE_NON_HARRA_IDS, druidLeanIgnore, druidRoomDrop } from '../../packages/workers/src/quest/hero-herb';
 import { HERO_ARMOUR, HERO_RUNE_PRICE_MAX, heroRowCoins, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { shopRules } from '../../packages/workers/src/market/shop-price';
 import { unitsWithin } from '../../packages/workers/src/quest/prep-utils';
@@ -157,10 +157,17 @@ test('heroDirectKit packs the quest kit and every coin from the start bank with 
     expect(heroHerbVial({ ...bank, 205: 1 })).toBeUndefined();
 });
 
-test('the druid hunt drops its worst food above 3 pieces to make room', () => {
+test('the druid hunt makes room without a bank trip: spare food first, then it leaves all loot but the harralander', () => {
     const pack = (ids: number[]) => ids.map((id, slot) => ({ id, slot }));
-    expect(druidRoomDrop(pack([207, 329, 333, 329, 329]))).toBe(2);
-    expect(druidRoomDrop(pack([207, 329, 329, 329]))).toBeUndefined();
+    // The combat worker banks when it starts with less than DRUID_FOOD_MIN food, so that much stays.
+    const food = Array.from({ length: DRUID_FOOD_MIN }, () => 329);
+    expect(druidRoomDrop(pack([207, 329, 333, ...food]))).toBe(2);
+    expect(druidRoomDrop(pack([207, ...food]))).toBeUndefined();
+    // With one free slot the worker banks too: a herb goes, never the harralander.
+    expect(druidRoomDrop(pack([...food, 205, 207, 203, ...Array.from({ length: 19 }, () => 1511)]))).toBe(7);
+    const left = druidLeanIgnore(pack([563, 556]));
+    for (const id of [203, 207, 211, 217, 227, 561]) expect(left).toContain(id);
+    for (const id of [205, 563, 556]) expect(left).not.toContain(id);
 });
 
 test('heroStartTeleRunes carries Varrock + Falador tele runes from nearest start bank when slots allow', () => {

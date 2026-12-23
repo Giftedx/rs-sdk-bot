@@ -31,7 +31,7 @@ import {
     heroQuestCap,
     HERO_VIALS,
 } from '../../packages/workers/src/quest/hero-resume';
-import { DRUID_FOOD_MIN, DRUID_PLAIN_FOOD, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
+import { DRUID_FOOD_MIN, DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import {
     canUseMeleeProtectFlick,
     holdSessionPrayer,
@@ -746,7 +746,15 @@ async function eel(q: Q): Promise<void> {
             const handle = prepHandle(q);
             if (!(await huntHarralander(handle))) await q.fail('no harralander from the Taverley druids');
             q.milestone('harralander');
-            if (!(await brewHarralander(handle))) await q.fail('no harralander potion (unf)');
+            if (!(await brewHarralander(handle))) {
+                // A bank trip of the hunt deposits the vial of water with the druid loot: fetch it and come back.
+                await openBankChecked(handle, 'harralander vial', FALADOR_WEST_BANK);
+                const vial = HERO_VIALS.find(id => (bankCounts(q.s)[id] ?? 0) > 0);
+                if (vial !== undefined) await withdrawIdsChecked(handle, [{ id: vial, amount: 1 }]);
+                await closeBankChecked(handle);
+                if (!(await brewHarralander(handle, FALADOR_WATERPUMP))) await q.fail('no harralander potion (unf)');
+                return eel(q);
+            }
             await makeOilyRod(q);
         }
         await pfm(q, true);

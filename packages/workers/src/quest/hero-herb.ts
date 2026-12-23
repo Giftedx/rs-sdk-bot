@@ -19,16 +19,32 @@ export const DRUID_IGNORE_NON_HARRA_IDS = [
     231, 1617, 1619, 1621, 1623, 985, 987, // snape grass, uncuts, key halves
 ] as const;
 
-/** Free slots at which the hunt stops to make room: at 1 the combat worker walks to its bank. */
+/** Free slots at which the hunt stops to make room: at 1 the combat worker walks to its bank, about 290 ticks there and
+ *  back, and it deposits the vial of water. */
 const ROOM_MIN = 2;
-/** The food kept when the hunt makes room. */
-const ROOM_FOOD_KEEP = 3;
+/** The druid loot that takes a slot for each piece, the first to drop first. */
+const SLOT_LOOT = [203, 209, 213, 211, 215, 217, 207, 219] as const;
+/** The druid runes: a kind that is not in the pack takes a slot. */
+const RUNE_LOOT = [561, 563, 556] as const;
 
-/** The pack slot to drop when the druid loot fills the pack: food above ROOM_FOOD_KEEP, the worst first. */
+/** The pack slot to drop when the druid loot fills the pack: food above DRUID_FOOD_MIN, the worst first. With fewer
+ *  than ROOM_MIN free slots and no such food, a herb. */
 export function druidRoomDrop(pack: readonly { id: number; slot: number }[]): number | undefined {
     const food = pack.filter(i => (DRUID_PLAIN_FOOD as readonly number[]).includes(i.id));
-    if (food.length <= ROOM_FOOD_KEEP) return undefined;
-    return [...food].sort((a, b) => DRUID_PLAIN_FOOD.indexOf(b.id as 385) - DRUID_PLAIN_FOOD.indexOf(a.id as 385))[0]!.slot;
+    if (food.length > DRUID_FOOD_MIN) {
+        return [...food].sort((a, b) => DRUID_PLAIN_FOOD.indexOf(b.id as 385) - DRUID_PLAIN_FOOD.indexOf(a.id as 385))[0]!.slot;
+    }
+    if (28 - pack.length >= ROOM_MIN) return undefined;
+    for (const id of SLOT_LOOT) {
+        const herb = pack.find(i => i.id === id);
+        if (herb) return herb.slot;
+    }
+    return undefined;
+}
+
+/** The loot that a hunt with no room left leaves: each piece that takes a new slot, except the harralander. */
+export function druidLeanIgnore(pack: readonly { id: number }[]): number[] {
+    return [...DRUID_IGNORE_NON_HARRA_IDS, HERB.vialWater, ...SLOT_LOOT, ...RUNE_LOOT.filter(id => !pack.some(i => i.id === id))];
 }
 
 const hasHerb = (q: QuestPrepHandle) => q.has(HERB.clean) || q.has(HERB.grimy);
@@ -37,29 +53,31 @@ const hasHerb = (q: QuestPrepHandle) => q.has(HERB.clean) || q.has(HERB.grimy);
  * Fights the Taverley druids until a harralander is in the pack, and ends beside them: the caller travels on. With
  * `finalBank`, for a caller with no teleport, the run ends at the Falador West bank. The
  * fight has no low cap, because an empty hunt that goes to the bank pays its travel twice (live DeadHaggis: 66 kills,
- * the bank, then 42 kills more).
+ * the bank, then 42 kills more). A full pack does not end it: the hunt drops spare food, then leaves all other loot.
  */
 export async function huntHarralander(q: QuestPrepHandle, opts: { finalBank?: boolean } = {}): Promise<boolean> {
     await equipFirstOwned(q, prepMeleeTier(q, {}));
     const ignoreLootIds = q.has(HERB.vialWater) ? [...DRUID_IGNORE_NON_HARRA_IDS, HERB.vialWater] : [...DRUID_IGNORE_NON_HARRA_IDS];
     const free = () => 28 - q.inv().length;
     for (let round = 0; round < 12 && !hasHerb(q); round++) {
+        for (let slot = free() <= ROOM_MIN ? druidRoomDrop(q.inv()) : undefined; slot !== undefined; slot = free() <= ROOM_MIN ? druidRoomDrop(q.inv()) : undefined) {
+            const before = q.inv().length;
+            await q.s.direct({ type: 'dropItem', slot, reason: 'druid loot room' });
+            await q.waitUntil(() => q.inv().length < before, 4);
+            if (q.inv().length >= before) break;
+        }
+        const lean = free() <= ROOM_MIN;
         const res = await runGenericCombatSession(q.s as Session as never, {
             target: 'taverley_druid',
             cap: 4000,
             maximum: 400,
             includeGlobalLoot: false,
-            ignoreLootIds,
-            stop: () => hasHerb(q) || free() <= ROOM_MIN,
+            ignoreLootIds: lean ? druidLeanIgnore(q.inv()) : ignoreLootIds,
+            stop: () => hasHerb(q) || (!lean && free() <= ROOM_MIN),
             finalBank: opts.finalBank ?? false,
         });
-        console.log(`HERO_HERB ${JSON.stringify({ round, herb: hasHerb(q), free: free(), detail: res.detail })}`);
-        if (hasHerb(q)) break;
-        const drop = free() <= ROOM_MIN ? druidRoomDrop(q.inv()) : undefined;
-        if (drop === undefined) break;
-        const before = q.inv().length;
-        await q.s.direct({ type: 'dropItem', slot: drop, reason: 'druid loot room' });
-        await q.waitUntil(() => q.inv().length < before, 4);
+        console.log(`HERO_HERB ${JSON.stringify({ round, lean, herb: hasHerb(q), free: free(), detail: res.detail })}`);
+        if (lean || free() > ROOM_MIN) break;
     }
     return hasHerb(q);
 }
